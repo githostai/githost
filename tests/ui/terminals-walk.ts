@@ -11,7 +11,8 @@
 // opens with one press where it sits (window.open is caught, so nothing leaves this machine), and a made-up
 // code pasted back reaches the terminal. Enter is never pressed, so no code is sent anywhere. The containers
 // it made, and only those (Docker is shared), are removed at the end. COUNT=<n> makes fewer than ten.
-// On Linux (away.ts) the image carries its own githostd: docker build -f crates/githostd/Dockerfile
+// On Linux (away.ts) containers share the machine's network, so one door answers at a time: use COUNT=1 there,
+// and ten on a Mac. The image carries its own githostd: docker build -f crates/githostd/Dockerfile
 // -t githost-agent:walk . , then GITHOST_AGENT_IMAGE=githost-agent:walk and no GITHOST_AGENT_GITHOSTD.
 //
 // KEEP=1 keeps the serve up after the walk, until stopped, and writes its address and mara's session to
@@ -350,9 +351,13 @@ try {
             .locator(".mc-term-f")
             .innerText()
             .catch(() => "");
+          const state = await tile
+            .locator(".mc-term-state")
+            .innerText({ timeout: 500 })
+            .catch(() => "");
           const id = (await tile.getAttribute("id")) ?? "?";
           note(
-            `${id} shows: ${JSON.stringify(lines.slice(-6))} foot ${JSON.stringify(foot)}`,
+            `${id} shows: ${JSON.stringify(lines.slice(-6))} says ${JSON.stringify(state)} foot ${JSON.stringify(foot)}`,
           );
           // Its sockets, what each joined and the terminals the machine listed: titles and ids, nothing typed.
           const frames = await p.evaluate((id) => {
@@ -465,8 +470,8 @@ try {
   // stand-in: a made-up login in the container, with Anthropic's hosts unreachable so it's never checked
   // (as tests/system's walk of one's own codespace does). Then, as a person would, Ctrl-C at githost-runner's
   // prompt and run it again, from the page.
-  const SIGNED = 2;
-  if (CONTAINERS && TEN > SIGNED)
+  const SIGNED = Math.min(2, TEN);
+  if (CONTAINERS)
     await step("signed in, folded", async () => {
       const c = await context(1440, "light");
       try {
@@ -500,11 +505,14 @@ try {
           await type.focus();
           await p.keyboard.press("Control+C");
           await p.waitForTimeout(1500);
-          await p.keyboard.type("hostname\n");
-          let host = "";
-          for (const end = Date.now() + 30_000; Date.now() < end;) {
+          const mine = containers().filter((id) => !before.has(id));
+          let host = mine.length === 1 ? (mine[0] ?? "") : "";
+          if (host === "") await p.keyboard.type("hostname\n");
+          for (
+            const end = Date.now() + 30_000;
+            host === "" && Date.now() < end;
+          ) {
             host = /^([0-9a-f]{12})\s*$/m.exec(await rows())?.[1] ?? "";
-            if (host !== "") break;
             await p.waitForTimeout(500);
           }
           if (host === "" || before.has(host))
@@ -532,6 +540,16 @@ try {
           signed.push((await tile.getAttribute("id")) ?? "");
         }
         const until = Date.now() + 180_000;
+        // On the page as it was opened, each says so where it is: nothing folds away under whoever's working there.
+        const here = p.locator('.tt-tile [data-standing="standing_by"]');
+        while (Date.now() < until && (await here.count()) < SIGNED)
+          await p.waitForTimeout(1000);
+        const kept = await p.locator(".tt-tile").count();
+        check(
+          `the ${String(SIGNED)} signed in say so where they are, without a reload`,
+          (await here.count()) === SIGNED && kept === TEN,
+          { say: await here.count(), tiles: kept },
+        );
         let ready: string[] = [];
         let tiles = 0;
         while (Date.now() < until) {
@@ -544,7 +562,7 @@ try {
           await p.waitForTimeout(5000);
         }
         check(
-          `the ${String(SIGNED)} signed in fold to their line, and the ${String(TEN - SIGNED)} still waiting lead`,
+          `opened again, the ${String(SIGNED)} signed in fold to their line, and the ${String(TEN - SIGNED)} still waiting lead`,
           signed.every((n) => ready.includes(n)) && tiles === TEN - SIGNED,
           { folded: ready.length, tiles },
         );

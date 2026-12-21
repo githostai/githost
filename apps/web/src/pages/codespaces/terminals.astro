@@ -114,9 +114,12 @@ const headOf = (q: Quiet): string => {
   return `${n === 1 ? "One is" : `${String(n)} are`} asleep. Wake ${n === 1 ? "it" : "them"} to see ${n === 1 ? "its terminal" : "their terminals"}; until then nothing runs.`;
 };
 const waiting = page.waiting.count;
+const one = waiting === 1 && !page.waiting.more;
+/** A link to open shows only in one that's up: with none, waking them comes first. */
+const next = tiles.length > 0 ? (one ? "Open the link in it, and paste the code back." : "Open the link in each, and paste the code back.") : one ? "Wake it, and its link opens here." : "Wake them, and their links open here.";
 const lead =
   waiting > 0
-    ? `${plural(waiting, "codespace")}${page.waiting.more ? "+" : ""} ${waiting === 1 && !page.waiting.more ? "is" : "are"} waiting for you to sign in to Claude. Open the link in each, and paste the code back.`
+    ? `${plural(waiting, "codespace")}${page.waiting.more ? "+" : ""} ${one ? "is" : "are"} waiting for you to sign in to Claude. ${next}`
     : "Every codespace of yours, live, side by side.";
 /** Whether what the page says of one is about to change. */
 const MOVING: ReadonlySet<OwnCodespace["standing"]> = new Set(["queued", "starting", "stopping", "sign_in"]);
@@ -145,7 +148,7 @@ const moving = shown.some((c) => MOVING.has(c.standing));
       )
     ) : (
       <Pagination label="Terminals pages" newest={at.trail.length > 0 ? here : undefined} newer={links.previous} older={links.next}>
-        <div class="stack">
+        <div class="tt-parts">
           {tiles.length > 0 && (
             <ul class="tt-grid" aria-label="Terminals">
               {tiles.map((c) => (
@@ -193,6 +196,7 @@ const moving = shown.some((c) => MOVING.has(c.standing));
   keepAsking((lead) => lead);
 </script>
 <style>
+  .tt-parts { display: grid; gap: var(--gap-rows); }
   .tt-grid { list-style: none; margin: 0; padding: 0; display: grid; align-items: start; grid-template-columns: repeat(auto-fill, minmax(min(100%, 34rem), 1fr)); gap: var(--space-parts); }
   .tt-tile { display: flex; flex-direction: column; gap: var(--space-pair); min-width: 0; scroll-margin-top: var(--space-parts); }
   .tt-tile:has(:global([data-standing="sign_in"])) { border-color: color-mix(in oklab, var(--fg-attention) 45%, var(--border-default)); }
@@ -203,7 +207,7 @@ const moving = shown.some((c) => MOVING.has(c.standing));
   .tt-term { display: flex; flex-direction: column; height: 26rem; min-height: 0; }
   .tt-q-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-pair) var(--space-inline); padding: var(--pad-sheet); border-bottom: 1px solid var(--border-default); }
   .tt-q-h { margin: 0; font-size: var(--text-body); font-weight: var(--fw-semibold); min-width: 0; overflow-wrap: anywhere; }
-  .tt-q-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-pair) var(--space-inline); padding: var(--space-inline) var(--pad-sheet); scroll-margin-top: var(--space-parts); }
+  .tt-q-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-pair) var(--space-inline); padding: var(--space-inline) var(--pad-inline); scroll-margin-top: var(--space-parts); }
   .tt-q-row :global(.ca[data-said] .ca-said) { display: none; }
   .tt-q-row + .tt-q-row { border-top: 1px solid var(--border-default); }
   @media (max-width: 40rem) {
