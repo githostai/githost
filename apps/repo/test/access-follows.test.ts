@@ -1264,17 +1264,97 @@ describe("a role given by hand to an organization's agent", () => {
   });
 });
 
-it("a repository's people say who made each agent, a person or an agent", async () => {
-  await made(MAKER, grantOf("all"));
-  await made(CHILD, grantOf([R1]));
-  const { people } = (await ok(
-    await owner(),
-    "GET",
-    `/reach/people?repoId=${String(R1)}&affiliation=all&limit=100`,
-  )) as { people: readonly Reach.Person[] };
-  expect(Object.fromEntries(people.map((p) => [p.accountId, p.maker]))).toEqual(
-    { [PERSON]: undefined, [MAKER]: PERSON, [CHILD]: MAKER },
-  );
+describe("a repository's people", () => {
+  /** A member, someone outside who writes here, someone outside who only reads, and the writer's agent. */
+  const [MEMBER, WRITER, READER] = [7102, 7120, 7121];
+  const THEIRS = 2 ** 40 + 7032;
+  const seenBy = async (id: number, login: string) => {
+    const seal = await testSeal({
+      iss: "auth",
+      key: TEST_KEYS.authPrivate,
+      sub: {
+        kind: "user",
+        id,
+        login,
+        owner: null,
+        chain: [],
+        token: null,
+        credential: { kind: "signed-in" },
+        session: null,
+        grantVersion: null,
+      },
+    });
+    const { people, trimmed } = (await ok(
+      seal,
+      "GET",
+      `/reach/people?repoId=${String(R1)}&affiliation=all&limit=100`,
+    )) as Reach.PeopleAnswer;
+    const { groups } = (await ok(
+      seal,
+      "GET",
+      `/reach/people/by-role?repoId=${String(R1)}`,
+    )) as Reach.PeopleByRoleAnswer;
+    const said = (of: readonly Reach.Person[]) =>
+      Object.fromEntries(
+        of
+          .filter((p) => p.maker !== undefined || p.person !== undefined)
+          .map((p) => [p.accountId, [p.maker, p.person]]),
+      );
+    const byRole = said(groups.flatMap((g) => g.people));
+    expect(byRole).toEqual(said(people));
+    return {
+      trimmed,
+      agents: people.map((p) => p.accountId).filter((x) => x >= 2 ** 40),
+      said: byRole,
+      limited: people.find((p) => p.accountId === THEIRS)?.limitedBy,
+    };
+  };
+
+  beforeEach(async () => {
+    await addAccount(env.directory, { id: MEMBER, login: "hubot" });
+    await addAccount(env.directory, { id: WRITER, login: "wren" });
+    await addAccount(env.directory, { id: READER, login: "rhea" });
+    await put(
+      `INSERT INTO agent_homes (account_id, home_id) VALUES (${String(THEIRS)}, ${String(WRITER)})`,
+    );
+    await put(
+      `INSERT INTO members (account_id, role) VALUES (${String(MEMBER)}, 'member')`,
+    );
+    await made(MAKER, grantOf("all"));
+    await made(CHILD, grantOf([R1]));
+    for (const [id, to, made] of [
+      [WRITER, "write", null],
+      [READER, "read", null],
+      [THEIRS, "admin", path(WRITER, THEIRS)],
+    ] as const)
+      await put(
+        `INSERT INTO access (repo_id, account_id, role, creator_path, given_at) VALUES (${String(R1)}, ${String(id)}, '${to}', ${made === null ? "NULL" : `'${made}'`}, 1)`,
+      );
+  });
+
+  it("say who made each agent and the person it acts for, the owner's agents and another's", async () => {
+    for (const [id, login] of [
+      [PERSON, "mona"],
+      [MEMBER, "hubot"],
+      [WRITER, "wren"],
+    ] as const)
+      expect(await seenBy(id, login), login).toMatchObject({
+        trimmed: false,
+        said: {
+          [MAKER]: [PERSON, PERSON],
+          [CHILD]: [MAKER, PERSON],
+          [THEIRS]: [WRITER, WRITER],
+        },
+        // The same person it's held to.
+        limited: { accountId: WRITER, role: "write" },
+      });
+  });
+
+  it("say neither to someone outside who only reads it", async () => {
+    const seen = await seenBy(READER, "rhea");
+    expect(seen).toMatchObject({ trimmed: true, said: {}, limited: null });
+    expect(seen.agents).toContain(THEIRS);
+  });
 });
 
 describe("a role an administrator raises", () => {

@@ -1383,6 +1383,14 @@ class TenantDomain extends DurableObject<Env> {
             intParam(url, "after", 0),
           ),
         );
+      case "GET /reach/keys-by/:accountId":
+        return json(
+          await ReachKeysOps.keysBy(
+            access,
+            param(params, "accountId"),
+            url.searchParams.get("after"),
+          ),
+        );
       case "GET /reach/agent-keys/:accountId":
         return json(
           ReachKeysOps.agentKeys(context, param(params, "accountId")),
@@ -2066,6 +2074,11 @@ class TenantDomain extends DurableObject<Env> {
           ),
         );
       }
+      case "GET /views/held":
+        return TenantAuth.removedId(access) === context.entity.tenantId &&
+          context.entity.kind === "User"
+          ? json(ViewsOps.held(context, Date.now()))
+          : notFound();
       case "GET /views/sources":
         return json(
           ViewsOps.sources(context, TenantAuth.principalOf(access).id),
