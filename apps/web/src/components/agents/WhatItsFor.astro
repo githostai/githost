@@ -45,7 +45,8 @@ const { bio, short, action, mayChange, typed } = Astro.props;
   </div>
 )}
 <style>
-  .wf { display: flex; flex-wrap: wrap; gap: var(--space-pair) var(--space-parts); align-items: baseline; padding-inline: var(--head-inset); font-size: var(--text-sm); color: var(--fg-muted); }
+  /* What it's for, its goal and where its work is read as one block under the tabs: what follows takes back most of the column's gap. */
+  .wf { margin-bottom: calc(var(--space-parts) - var(--gap-section)); display: flex; flex-wrap: wrap; gap: var(--space-pair) var(--space-parts); align-items: baseline; padding-inline: var(--head-inset); font-size: var(--text-sm); color: var(--fg-muted); }
   .wf-line { display: flex; gap: var(--space-inline); align-items: baseline; min-width: 0; margin: 0; }
   .wf-label { flex: none; font-weight: var(--fw-semibold); color: var(--fg-default); }
   .wf-bio { min-width: 0; overflow-wrap: anywhere; }
@@ -60,7 +61,6 @@ const { bio, short, action, mayChange, typed } = Astro.props;
   .wf-long { color: var(--fg-danger); }
   .wf-send { display: flex; flex-wrap: wrap; gap: var(--space-inline); }
   @media (max-width: 40rem) {
-    .wf-open > summary { display: inline-flex; align-items: center; min-height: 44px; }
     .wf-send .btn { min-height: 44px; }
   }
 </style>
