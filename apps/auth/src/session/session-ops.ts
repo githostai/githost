@@ -6263,7 +6263,7 @@ async function sessionMoved(
     )
       SessionSql.setResumed(context.sql, ref, body.why);
     const says = momentOf(session, body, until);
-    const toldBefore = SessionSql.isMomentTold(context.sql, ref);
+    const toldBefore = session.momentTold;
     const after = SessionSql.move(context.sql, ref, body.state, now, {
       why: body.state === "ended" ? body.why : null,
       nativeId: body.nativeId,
@@ -6271,6 +6271,8 @@ async function sessionMoved(
       kept: body.kept,
       // Its runner's person stopped everything on it (githost#245): who, as an agent's own stop says.
       by: body.state === "stopping" ? body.by : undefined,
+      // Read just before this transaction; unless the revert above moved it since.
+      before: caught.notRenewed ? undefined : session,
       said: {
         seq: body.seq,
         until,
