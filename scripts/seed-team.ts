@@ -2028,6 +2028,61 @@ function morning(): void {
 
 if (MORNING) morning();
 
+// runner-cloud asks mara whether to fund runner-pool and ends its turn on it, as githost's plugin ends one: so the
+// lists and its page say it waits for an answer from her (githost/githost#684). Asked through MCP, as an agent's
+// session asks: `send` with `asks`, then `turn_end` until what it waits on is kept (tests/system/walk-asks.ts).
+async function mcpTool(token: string, name: string, args: J): Promise<void> {
+  const r = await fetch(BASE + "/mcp", {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${token}`,
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name, arguments: args },
+    }),
+  });
+  const t = await r.text();
+  if (!r.ok || t.includes('"isError":true') || t.includes('"error":'))
+    throw new Error(`${name} -> ${String(r.status)} ${t.slice(0, 300)}`);
+}
+at(6, "runner-cloud asks mara", async () => {
+  const t = await asAgent("runner-cloud");
+  await mcpTool(t, "send", {
+    to: P,
+    text: "runner-pool can finish on another $20: what's left is one race, with a test that shows it. Shall I fund it?",
+    asks: true,
+  });
+  const until = Date.now() + 60_000;
+  for (;;) {
+    await mcpTool(t, "turn_end", {});
+    // The listing answers an array, which call's J holds by its indices.
+    const rows: unknown[] = Object.values(
+      await call(
+        "GET",
+        `/api/v3/orgs/${ORG}/agents?sort=status&per_page=100`,
+        maraToken,
+      ),
+    );
+    const waits = rows.some(
+      (a) =>
+        typeof a === "object" &&
+        a !== null &&
+        "login" in a &&
+        a.login === login("runner-cloud") &&
+        "waiting_for" in a &&
+        a.waiting_for !== null,
+    );
+    if (waits) return;
+    if (Date.now() > until) throw new Error("runner-cloud waits on nobody");
+    await new Promise((done) => setTimeout(done, 2_000));
+  }
+});
+
 // The other repositories the statuses name. harbor/books is outside every agent's grant, so a status that names its
 // issue names something most readers can't see.
 at(1100, "issues in harbor/program and harbor/books", async () => {
