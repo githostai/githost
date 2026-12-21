@@ -292,9 +292,14 @@ function nextMerge(
 /**
  * Mark a repack due when one is, and enqueue packs/repack only when the mark goes from unset to
  * set: after an insert, and after a reclaim or index job ends, since packs/repack clears the mark
- * and returns while such a job runs.
+ * and returns while such a job runs. Beside a job it plans nothing: no merge can start until the job
+ * ends, and its end plans over every pack listed by then. A plan reads up to three rows a pack listed,
+ * and packs pile up just while a job runs, so each push beside one cost more than the last for a mark
+ * packs/repack only cleared. (A job that never started ends without planning: its retry's end does,
+ * or the next insert.)
  */
 function noteRepack(sql: SqlStorage, now: number): void {
+  if (PacksSql.selectJobRunning(sql)) return;
   if (nextMerge(sql, PacksSql.select(sql), now) === undefined) return;
   if (PacksSql.markWork(sql, "repack", now))
     QueueSql.enqueue<RepackMessage>(
