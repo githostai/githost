@@ -1,0 +1,38 @@
+---
+/**
+ * A webhook delivery's body, as the Repo stored it (githost#722): JSON laid out to read, anything else as it
+ * came, and a line saying so where the Repo kept only its start. It wraps rather than scrolls sideways, and a
+ * long one scrolls within a bounded box that a keyboard can reach.
+ *
+ * @example <DeliveryBody half={delivery.request} label="Request body" />
+ */
+import type * as Webhooks from "@githost/repo/webhooks";
+import { bodyText } from "../../lib/repo/webhooks-words";
+
+interface Props { half: Webhooks.DeliveryHalf; label: string }
+const { half, label } = Astro.props;
+const text = bodyText(half.payload);
+---
+{text === undefined ? <p class="hook-meta">No body.</p> : (
+  <>
+    <pre class="hook-body" tabindex="0" aria-label={label}>{text}</pre>
+    {half.cut !== null && <p class="hook-meta">Only the first part is kept: it was {half.cut.toLocaleString("en-US")} characters long.</p>}
+  </>
+)}
+<style>
+  .hook-body {
+    margin: 0;
+    padding: var(--space-parts);
+    max-block-size: 24rem;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    line-height: 1.5;
+    color: var(--fg-default);
+    background: var(--bg-subtle);
+    border: 1px solid var(--border-surface);
+    border-radius: var(--radius-container);
+  }
+</style>

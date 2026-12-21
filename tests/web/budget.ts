@@ -159,6 +159,8 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/settings/index.astro": 12, // 7, and a move's confirmation counts what stays behind: the repository's, its keys', its Codespaces secrets', and its Tenant's grants and teams
   "[owner]/[repo]/settings/keys/index.astro": 9, // the keys, whether workflows have secrets, agents' asks and the names, plus the shell's and page's fixed calls
   "[owner]/[repo]/settings/keys/asks/[id].astro": 10, // the keys, workflow secrets, the asks and the names (keysList), plus the shell's; answering or declining one more
+  "[owner]/[repo]/settings/hooks/index.astro": 5, // the shell's 2, the repository (2), its webhooks (1)
+  "[owner]/[repo]/settings/hooks/[id].astro": 7, // the shell's 2, the repository (2), the hook, a page of its deliveries, and the one opened
   "[owner]/[repo]/settings/security_analysis.astro": 6, // the shell's and the repository's, then a save of push protection
   "[owner]/[repo]/security/secret-scanning/unblock-secret/[placeholder].astro": 7, // the shell's and the repository's, the placeholder, and taking its bypass
   "[owner]/[repo]/settings/mirror.astro": 10, // the mirror, then the keys and the names (or, with none, the keys to choose from), plus the shell's; a change one more

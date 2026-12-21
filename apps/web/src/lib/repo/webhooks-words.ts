@@ -1,0 +1,94 @@
+// The words a repository's Settings › Webhooks pages use (githost#722), apart from the reads (webhooks.ts)
+// so they can be tested alone.
+import type * as Webhooks from "@githost/repo/webhooks";
+
+/** Where a hook sends, as a reader scans it: the host and path, the scheme only when it isn't https. */
+export function hookTarget(url: string): string {
+  try {
+    const u = new URL(url);
+    const path = u.pathname === "/" ? "" : u.pathname;
+    return `${u.protocol === "https:" ? "" : `${u.protocol}//`}${u.host}${path}`;
+  } catch {
+    return url;
+  }
+}
+
+/** The events a hook is sent, in GitHub's names: "every event" for `*`. */
+export function eventsText(events: readonly string[]): string {
+  if (events.includes("*")) return "every event";
+  if (events.length === 0) return "no events";
+  return events.join(", ");
+}
+
+/** How a delivery went, in the page's words. */
+export interface Outcome {
+  readonly ok: boolean;
+  /** "200", or "No answer" where the receiver never answered. */
+  readonly code: string;
+  /** Said beside a failure: the status line, or what stopped it. */
+  readonly why: string | undefined;
+}
+
+/** A delivery is ok on a 2xx; 0 means the receiver never answered (refused, unreachable, timed out). */
+export function outcomeOf(
+  d: Pick<Webhooks.DeliverySummary, "statusCode" | "status">,
+): Outcome {
+  const ok = d.statusCode >= 200 && d.statusCode < 300;
+  const status = d.status.trim();
+  if (d.statusCode === 0)
+    return {
+      ok: false,
+      code: "No answer",
+      why: status === "" ? undefined : status,
+    };
+  return {
+    ok,
+    code: String(d.statusCode),
+    why: ok || status === "" ? undefined : status,
+  };
+}
+
+/** What a hook's last delivery says, for its row; undefined when it hasn't sent anything yet. */
+export function lastDelivery(
+  hook: Pick<Webhooks.Val, "lastResponse">,
+): Outcome | undefined {
+  const r = hook.lastResponse;
+  if (r.status === "unused") return undefined;
+  if (r.status === "active")
+    return {
+      ok: true,
+      code: r.code === null ? "OK" : String(r.code),
+      why: undefined,
+    };
+  const message = r.message?.trim() ?? "";
+  return {
+    ok: false,
+    code: r.code === null || r.code === 0 ? "No answer" : String(r.code),
+    why: message === "" ? undefined : message,
+  };
+}
+
+/** A delivery's event as GitHub names it: `issues.opened`, `push`, `ping`. */
+export function eventOf(
+  d: Pick<Webhooks.DeliverySummary, "event" | "action">,
+): string {
+  return d.action === null || d.action === ""
+    ? d.event
+    : `${d.event}.${d.action}`;
+}
+
+/** A body as stored, laid out to read: JSON indented, anything else as it came. */
+export function bodyText(payload: string | null): string | undefined {
+  if (payload === null || payload === "") return undefined;
+  try {
+    return JSON.stringify(JSON.parse(payload), null, 2);
+  } catch {
+    return payload;
+  }
+}
+
+/** A cursor or id from the address, or undefined when it isn't one. */
+export function deliveryParam(v: string | null): number | undefined {
+  if (v === null || !/^[1-9][0-9]{0,15}$/.test(v)) return undefined;
+  return Number(v);
+}

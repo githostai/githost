@@ -5091,6 +5091,101 @@ jobs:
   );
 
   await check(
+    "webhooks: an admin sees where the repository's events go and how each delivery went, opens one to read what was sent and what came back; anyone else is told it isn't theirs; axe-clean",
+    async () => {
+      const R = "/ada/hooked";
+      const asAda = `Bearer ${ada.token}`;
+      await api("POST", "/api/v3/user/repos", {
+        auth: asAda,
+        body: { name: "hooked", private: false, auto_init: true },
+      });
+      const list = `${R}/settings/hooks`;
+      const empty = await b.get(list);
+      expect(
+        empty.status === 200 && empty.html.includes("No webhooks yet"),
+        `${list} with none: ${String(empty.status)}`,
+      );
+      // A dead local address: its ping is a delivery that got no answer. Its query stands for a token.
+      const hook = await api<{ id: number }>(
+        "POST",
+        `/api/v3/repos${R}/hooks`,
+        {
+          auth: asAda,
+          body: {
+            name: "web",
+            events: ["push", "issues"],
+            active: true,
+            config: {
+              url: "http://127.0.0.1:9/in?token=hush-1234",
+              content_type: "json",
+            },
+          },
+        },
+      );
+      const page = `${list}/${String(hook.id)}`;
+      const listed = await b.get(list);
+      expect(
+        listed.status === 200 &&
+          listed.html.includes(`href="${page}"`) &&
+          text(listed.html).includes("http://127.0.0.1:9/in") &&
+          text(listed.html).includes("push, issues") &&
+          !listed.html.includes("hush-1234") &&
+          listed.html.includes(`href="${R}/mods"`),
+        `${list}: ${String(listed.status)}`,
+      );
+      let seen = "";
+      for (let i = 0; i < 40 && !seen.includes('id="delivery-'); i++) {
+        if (i > 0) await new Promise((done) => setTimeout(done, 500));
+        seen = (await b.get(page)).html;
+      }
+      const delivery = /id="delivery-(\d+)"/.exec(seen)?.[1];
+      expect(
+        delivery !== undefined &&
+          text(seen).includes("Recent deliveries") &&
+          text(seen).includes("ping") &&
+          text(seen).includes("No answer"),
+        `${page}: no ping delivery listed`,
+      );
+      const opened = await b.get(`${page}?delivery=${delivery ?? ""}`);
+      expect(
+        opened.status === 200 &&
+          /X-GitHub-Event/i.test(opened.html) &&
+          text(opened.html).includes("Request") &&
+          text(opened.html).includes("Response") &&
+          opened.html.includes('aria-label="Request body"'),
+        `${page}?delivery=${delivery ?? ""}: ${String(opened.status)}`,
+      );
+      for (const [at, html] of [
+        [list, listed.html],
+        [`${page}?delivery=${delivery ?? ""}`, opened.html],
+      ] as const) {
+        const v = await audit(at, html);
+        expect(v.length === 0, v.join("\n    "));
+      }
+      // A reader who isn't an admin, and a stranger: told it isn't theirs, and never where it sends.
+      const c = browser();
+      await c.post("/signin", {
+        name: AGENT_LOGIN("critic"),
+        token: critic.token,
+      });
+      for (const [who, r] of [
+        ["a reader", await c.get(list)],
+        ["a reader at the hook", await c.get(page)],
+        ["a stranger", await browser().get(list)],
+      ] as const)
+        expect(
+          r.status === 403 && !r.html.includes("127.0.0.1:9"),
+          `${who}: ${String(r.status)}`,
+        );
+      const gone = await b.get(`${list}/999999`);
+      expect(
+        gone.status === 303 && (gone.location ?? "").includes("did=gone"),
+        `a hook that isn't there: ${String(gone.status)}`,
+      );
+    },
+  );
+
+  await check(
     "people: a reader sees everyone with a role on the repository, grouped Admin / Write / Read, each with its source; the code page links it; axe-clean",
     async () => {
       const c = browser();

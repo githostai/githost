@@ -591,6 +591,7 @@ export type RepoSettingsKey =
   | "actions"
   | "keys"
   | "mirror"
+  | "hooks"
   | "security_analysis"
   | "secrets-actions"
   | "secrets-codespaces";
@@ -645,6 +646,13 @@ export function repoSettingsNav(
       icon: "repo",
       href: repoSettingsPath(repo, "mirror"),
       enabled: detail !== undefined && viewerCan(detail, "members:admin"),
+    },
+    {
+      key: "hooks",
+      label: "Webhooks",
+      icon: "webhook",
+      href: repoSettingsPath(repo, "hooks"),
+      enabled: detail === undefined || viewerCan(detail, "hooks:admin"),
     },
     {
       key: "security_analysis",

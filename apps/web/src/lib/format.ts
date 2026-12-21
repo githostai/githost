@@ -736,6 +736,7 @@ export const repoSettingsPath = (
     | "actions"
     | "keys"
     | "mirror"
+    | "hooks"
     | "security_analysis",
 ) => `${repoPath(repo)}/settings${section !== undefined ? `/${section}` : ""}`;
 /** Target: `/<owner>/<repo>/tree/<ref>/<path>`. */

@@ -1,0 +1,76 @@
+// A repository's webhooks and their deliveries for its Settings › Webhooks pages (githost#722): the reads,
+// on the viewer's seal, and the words the pages use. The Repo decides who may (hooks:admin) and answers
+// anyone else as if there were no hook, so a page checks lib/can.ts first and says why it's shut.
+//
+// Bounds, in subrequests: hooksList 1 (the hooks); hookPage 2 (the hook, a page of its deliveries), and 1
+// more with a delivery opened.
+import { HttpError } from "@githost/lib/http-error";
+import type * as Webhooks from "@githost/repo/webhooks";
+import * as WebhooksClient from "@githost/repo/webhooks-client";
+import type { Services } from "../services/request";
+import { onRepo } from "./collab";
+import type { FoundRepo } from "./page";
+
+/** Deliveries a hook's page lists at a time, as GitHub's own page does. */
+export const DELIVERIES_SHOWN = 30;
+
+/** Every webhook of the repository, oldest first. */
+export async function hooksList(
+  s: Services,
+  found: FoundRepo,
+): Promise<readonly Webhooks.Val[]> {
+  return onRepo(s, "webhooks", (a) =>
+    WebhooksClient.listHooks(a, found.repoId),
+  );
+}
+
+export interface HookPage {
+  readonly hook: Webhooks.Val;
+  readonly deliveries: readonly Webhooks.DeliverySummary[];
+  /** The cursor of the next, older page; undefined at the end. */
+  readonly older: string | undefined;
+  /** The delivery asked for by `open`, with its request and response; undefined when none was asked or it's gone. */
+  readonly opened: Webhooks.DeliveryVal | undefined;
+}
+
+/** One hook with a page of its deliveries, newest first; undefined when there's no such hook. */
+export async function hookPage(
+  s: Services,
+  found: FoundRepo,
+  webhookId: number,
+  page: {
+    readonly cursor: string | undefined;
+    readonly open: number | undefined;
+  },
+): Promise<HookPage | undefined> {
+  const hook = await onRepo(s, "webhook", (a) =>
+    WebhooksClient.getHook(a, found.repoId, webhookId),
+  ).catch(gone);
+  if (hook === undefined) return undefined;
+  const open = page.open;
+  const [listed, opened] = await Promise.all([
+    onRepo(s, "webhook deliveries", (a) =>
+      WebhooksClient.listDeliveries(a, found.repoId, webhookId, {
+        limit: DELIVERIES_SHOWN,
+        cursor: page.cursor ?? null,
+      }),
+    ),
+    open === undefined
+      ? Promise.resolve(undefined)
+      : onRepo(s, "webhook delivery", (a) =>
+          WebhooksClient.getDelivery(a, found.repoId, webhookId, open),
+        ).catch(gone),
+  ]);
+  return {
+    hook,
+    deliveries: listed.items,
+    older: listed.next ?? undefined,
+    opened,
+  };
+}
+
+/** A 404 is "not there"; anything else is the page's error. */
+function gone(e: unknown): undefined {
+  if (e instanceof HttpError && e.status === 404) return undefined;
+  throw e;
+}
