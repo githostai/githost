@@ -248,7 +248,7 @@ async function getAdminAccount(
   const ended = await endOf(call, who, tree.ownerId, accountId);
   const chosen = grant.chosen;
   // Without who and why, a restore would bring it back able to act: the backup fails instead.
-  if (tree.stopped?.reason === "unavailable")
+  if (tree.stopped === undefined || tree.stopped?.reason === "unavailable")
     throw new Error("backup: auth didn't say who stopped agent " + a.login);
   const stop =
     tree.stopped?.reason === "creator_left" ? tree.stopped.stop : tree.stopped;

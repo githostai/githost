@@ -29,9 +29,9 @@ import type { Compact } from "../sessions";
 import type { Services } from "../services/request";
 import type { AgentsOwner } from "./agents";
 
-/** A compact session as a row shows it: `exhausted` when its budget is spent. */
+/** A compact session as a row shows it: `exhausted` when its budget is spent, `unavailable` where the viewer isn't told why. */
 export type ShownCompact = Omit<Compact, "state"> & {
-  readonly state: Compact["state"] | "exhausted";
+  readonly state: Compact["state"] | "exhausted" | "unavailable";
 };
 
 /** How many of each list a page shows. */
@@ -109,7 +109,13 @@ export function compactOf(a: Agents.Listed): ShownCompact {
     c.state !== "stopping";
   return {
     // An ended session is no live one: the row shows none.
-    state: out ? "exhausted" : c.state === "ended" ? "none" : c.state,
+    state: a.unavailable
+      ? "unavailable"
+      : out
+        ? "exhausted"
+        : c.state === "ended"
+          ? "none"
+          : c.state,
     since: c.since,
     session: c.session,
   };
