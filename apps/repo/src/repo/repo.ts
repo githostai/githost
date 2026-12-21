@@ -30,7 +30,7 @@ import type * as PlanPort from "./plan-port.ts";
 import type * as Inbox from "./inbox-port.ts";
 import type * as Tenant from "./tenant-port.ts";
 import type * as Usage from "../tenant/usage/usage.ts";
-import type { RunMessage } from "../pushhooks/pushhooks-runs.ts";
+import type { RunMessage } from "../pushhooks/pushhooks.ts";
 import type * as WebhooksPort from "../webhooks/webhooks-port.ts";
 import type { Reads } from "@githost/directory/d1";
 

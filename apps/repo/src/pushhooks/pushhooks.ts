@@ -109,6 +109,34 @@ interface Landing {
   readonly pull: number | null;
 }
 
+/** What set a run off, by its ids. */
+type RunOf =
+  | {
+      readonly kind: "event";
+      /** The event, in the repository's log, and which of GitHub's events it is. */
+      readonly seq: number;
+      readonly event: string;
+      readonly action: string | null;
+      /** Whose act it was, as it was recorded (Events.By). */
+      readonly act: Acts.Id;
+      readonly foreign: boolean;
+    }
+  | {
+      readonly kind: "schedule";
+      /** When it was due. */
+      readonly at: number;
+    };
+
+/** One run, on githost-mod-runs. */
+interface RunMessage {
+  readonly kind: "mod-run";
+  readonly repoId: number;
+  /** push_hook_runs.seq. */
+  readonly run: number;
+  readonly hook: string;
+  readonly of: RunOf;
+}
+
 /** One stored run, as GET /push-hooks lists it. */
 interface RunRow extends Run {
   readonly seq: number;
@@ -172,6 +200,8 @@ interface Listing {
 }
 
 export type {
+  RunMessage,
+  RunOf,
   HookStart,
   Landed,
   Landing,
