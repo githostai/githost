@@ -72,6 +72,25 @@ async function addGrantRepository(
   return response.json<Agents.GrantView>();
 }
 
+/**
+ * `POST /grant/named`: one owner's repositories named for an agent that's made, checked, added to its grant and
+ * given, on the seal of whoever may set its grant (githost#648).
+ */
+async function nameRepositories(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  repos: readonly number[],
+): Promise<Agents.NamedView> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "POST",
+    "/grant/named",
+    { json: { repos } },
+  );
+  return response.json<Agents.NamedView>();
+}
+
 /** `PUT /may-start`: whether the agent may make and start agents (githost#530). */
 async function setMayStart(
   access: Client.AccountAccess,
@@ -404,6 +423,7 @@ export {
   resolveAgent,
   getGrant,
   addGrantRepository,
+  nameRepositories,
   setGrant,
   setMayStart,
   createAcceptanceAgent,

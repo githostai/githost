@@ -4482,6 +4482,24 @@ void describe("server rendering", () => {
     assert.match(other, /name="action" value="watch"/);
   });
 
+  void test("a version without the file says so by name, keeps the menu, and stays a 404", async () => {
+    const get = (ref: string, path: string) =>
+      fetch(`${base}/acceptance/atlas/blob?ref=${ref}&path=${path}`, {
+        headers: { cookie: `githost_session=${SESSION}` },
+      });
+    const missing = await get("refs/heads/main", "no/such-file.md");
+    const page = await missing.text();
+    assert.equal(missing.status, 404);
+    assert.match(page, /main has no no\/such-file\.md/);
+    assert.match(page, /Browse main(?:'|&#39;)s files/);
+    assert.match(page, /View all branches/);
+    assert.doesNotMatch(page, /Page not found/);
+    // A version the menu doesn't list is no version to name: the plain not-found page.
+    const unknown = await get("refs/heads/no-such-branch", "no/such-file.md");
+    assert.equal(unknown.status, 404);
+    assert.match(await unknown.text(), /Page not found/);
+  });
+
   void test("a ref picker listing 100 of its branches says so, and links them all", async () => {
     const page = await (
       await fetch(

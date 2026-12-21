@@ -796,6 +796,18 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
   )
     return await post(() => PrincipalsOps.postAgentState(call, b, c, act));
   if (
+    s.length === 5 &&
+    a === "agents" &&
+    b !== undefined &&
+    c !== undefined &&
+    act === "grant" &&
+    s[4] === "repositories" &&
+    routing.request.method === "POST"
+  )
+    return await post(() =>
+      PrincipalsOps.postAgentGrantRepositories(call, b, c),
+    );
+  if (
     s.length === 4 &&
     a === "agents" &&
     b !== undefined &&

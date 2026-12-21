@@ -25,6 +25,30 @@ async function putGrant(
   return AccountOps.json(await AgentsOps.setGrant(access, body, now));
 }
 
+/** POST /grant/named {repos}: one owner's repositories named for an agent that's made, and given (githost#648). */
+async function postGrantNamed(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const body = await AccountOps.readJson(request);
+  const repos = AccountOps.isRecord(body) ? body["repos"] : undefined;
+  if (
+    !Array.isArray(repos) ||
+    !repos.every(
+      (id): id is number =>
+        typeof id === "number" && Number.isSafeInteger(id) && id > 0,
+    )
+  )
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message: "repos: a list of repositories' ids",
+    });
+  return AccountOps.json(
+    await AgentsOps.nameRepositories(access, repos, Date.now()),
+  );
+}
+
 /** POST /grant/repositories {repoId}: one repository more in the list its grant keeps it to. */
 async function postGrantRepository(
   access: Account.ContextAccess,
@@ -184,6 +208,7 @@ export {
   postAcceptanceAgents,
   postAgents,
   postTokensReplace,
+  postGrantNamed,
   postGrantRepository,
   putGrant,
   putMayStart,

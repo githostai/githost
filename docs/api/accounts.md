@@ -358,6 +358,13 @@ No other agent acts on it: an agent starts, steers, wakes, funds and retires onl
   read. An organization's own agent loses its role on one the grant named before and no longer does, and keeps
   a role somebody gave it on any other. `"grant": null` removes the limit. An `expires_at` the agent has is put off or lifted only by
   someone signed in: on a token that's `403` `end-kept`, though it may bring the end nearer.
+- `POST /api/v3/agents/:owner/:name/grant/repositories` with `{"repositories": ["owner/name", …]}` names more
+  repositories for an agent that's already made, one owner's at a time, as naming them when you make it does: each
+  is checked first, and if any can't be given, it's `422` `repositories-not-given` with each one, why, and whom to
+  ask, and nothing changes. Otherwise they're added to its grant and it gets a role on each you administer or write
+  in. A second owner's in the same request is `422` `too-many-owners`: send one request per owner. It answers
+  `{"login", "version", "not_given", "takes_part"}`: those it wasn't given after all, and the public ones it only
+  takes part in. Sending it again changes nothing.
 
 A person sets it from a session they signed in to, a full-access token, or a token with
 [**Agents: write**](auth.md#managing-an-organizations-agents). That last one can't set or remove a
