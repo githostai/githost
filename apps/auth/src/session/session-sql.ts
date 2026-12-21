@@ -663,8 +663,8 @@ function moveSession(
   const asleep = to === "asleep";
   const told =
     said !== undefined && (said.moment || asleep || to === "running");
-  sql
-    .exec(
+  const written = sql
+    .exec<Omit<Session.Row, keyof typeof NO_GUIDE>>(
       "UPDATE Session SET unheardAt = CASE WHEN state = ? THEN unheardAt ELSE NULL END, " +
         "state = ?, since = CASE WHEN state = ? THEN since ELSE ? END, " +
         "nativeId = coalesce(?, nativeId), workdir = coalesce(?, workdir), " +
@@ -680,7 +680,9 @@ function moveSession(
         "wakeRefused = CASE WHEN ? THEN ? ELSE wakeRefused END, " +
         "stopCause = CASE WHEN ? THEN ? ELSE stopCause END, " +
         "momentToldAt = CASE WHEN ? THEN coalesce(momentToldAt, ?) ELSE momentToldAt END " +
-        "WHERE accountId = ? AND id = ? RETURNING id",
+        "WHERE accountId = ? AND id = ? RETURNING " +
+        COLUMNS +
+        ", momentToldAt, stopCause",
       to,
       to,
       to,
@@ -707,7 +709,7 @@ function moveSession(
       ref.accountId,
       ref.id,
     )
-    .toArray();
+    .toArray()[0];
   if (to !== before.state) logUnheard(ref, before.unheardAt, now, to);
   if (to === "ended")
     sql
@@ -717,8 +719,27 @@ function moveSession(
         ref.id,
       )
       .toArray();
-  return selectSession(sql, ref);
+  if (written === undefined) return undefined;
+  // The session as written, without reading it again: its guide is the one read before, which a move
+  // changes only by emptying its text at the end.
+  const guide =
+    before.guide === null || to !== "ended"
+      ? before.guide
+      : { ...before.guide, text: "" };
+  return { ...Session.fromRow({ ...written, ...NO_GUIDE }), guide };
 }
+
+/** A session row's guide columns, for a row read without its guide. */
+const NO_GUIDE = {
+  gRole: null,
+  gProgram: null,
+  gCommit: null,
+  gFiles: null,
+  gCut: null,
+  gText: null,
+  gSetAt: null,
+  gSetBy: null,
+} as const;
 
 /**
  * When the session's conversation began: as it started, or when an earlier one it goes on with did.

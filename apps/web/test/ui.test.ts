@@ -4792,6 +4792,17 @@ void describe("server rendering", () => {
         `>brew install githostai/tap/githost-runner &amp;&amp; githost-runner join --host ${base.replace(/[.]/g, "\\.")} <span[^>]*>7QK2-M4XD-9TWH</span><`,
       ),
     );
+    // Windows has no Homebrew: the same code, in PowerShell, with install.ps1, and how to take it off there.
+    assert.match(
+      madeHtml,
+      new RegExp(
+        `>irm https://raw\\.githubusercontent\\.com/githostai/githost/main/scripts/release/install\\.ps1 \\| iex; githost-runner join --host ${base.replace(/[.]/g, "\\.")} <span[^>]*>7QK2-M4XD-9TWH</span><`,
+      ),
+    );
+    assert.match(
+      madeHtml,
+      /then uninstall githost-runner under Settings › Apps › Installed apps\./,
+    );
     const joinPath = `/settings/runners/join/101-${"0".repeat(31)}1`;
     assert.match(madeHtml, new RegExp(`href="${joinPath}"`));
     // The three words are compared before the yes at the computer, not after it.
@@ -5564,6 +5575,45 @@ void describe("server rendering", () => {
         role: "write",
       }),
       /Members now get write/,
+    );
+    // Agents people bring (githost#648): on, with how many are there; turning it off asks first, saying how many
+    // agents it ends, whose, and what stays; turning it back on doesn't ask.
+    assert.match(
+      privileges,
+      /People who can write to a private repository can bring their own agent there/,
+    );
+    assert.match(privileges, /3 agents are there now\./);
+    assert.match(
+      privileges,
+      /href="\/orgs\/acceptance\/settings\/member-privileges\?confirm=writers-no#writers-no"/,
+    );
+    const turningOff = (
+      await get(
+        "/orgs/acceptance/settings/member-privileges?confirm=writers-no",
+      )
+    ).replaceAll("&#39;", "'");
+    assert.match(
+      turningOff,
+      /Stop people bringing their own agents to acceptance's private repositories\?/,
+    );
+    assert.match(
+      turningOff,
+      /2 people have brought 3 agents to its private repositories\. Turning this off removes their roles there now/,
+    );
+    assert.match(turningOff, /brought by grace \(2\) and hopper \(1\)/);
+    assert.match(turningOff, /roles an administrator gave agents/);
+    assert.match(turningOff, /Turn off, and remove 3 agents' roles/);
+    await done(
+      await post("/orgs/acceptance/settings/member-privileges", {
+        action: "writers-no",
+      }),
+      /People can't bring their own agents to acceptance's private repositories now/,
+    );
+    await done(
+      await post("/orgs/acceptance/settings/member-privileges", {
+        action: "writers-yes",
+      }),
+      /can bring their own agents there again/,
     );
     // People: its members, hopper's invitation; ada is the only owner, so she isn't offered a way to step down.
     const people = await get("/orgs/acceptance/people");
