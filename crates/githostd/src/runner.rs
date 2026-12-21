@@ -820,6 +820,13 @@ pub struct Runner {
     behind: Mutex<HashMap<String, Behind>>,
     /// In a codespace, whether its person is signed in to Claude.
     sign_in: Mutex<SignIn>,
+    /// In a codespace, whether its person has it standing by for their agents (standing_by.rs), and
+    /// whether githost has said which it is since this container started: no agent is taken before.
+    /// Always so anywhere else, where running at all is the choice.
+    standing_by: AtomicBool,
+    chosen: AtomicBool,
+    /// Who is told what agents do here, besides this process's own output: each githost-runner in front.
+    told: Mutex<Vec<std::sync::mpsc::Sender<String>>>,
     /// Set while githost saves this codespace's disk before stopping it (`rest`).
     resting: AtomicBool,
     /// Jobs under way.
@@ -1108,6 +1115,9 @@ struct SignIn {
 
 /// How often Claude Code is asked again whether it's signed in when nothing it keeps has changed.
 const SIGN_IN_AGAIN_SECS: i64 = 300;
+
+/// In a codespace's runner's home: `yes` while its person has it standing by, `no` once they stopped it.
+const STANDING_BY: &str = "standing-by";
 
 /// How long a codespace going to sleep waits for the jobs under way.
 const REST_WAIT: Duration = Duration::from_secs(60);
@@ -1743,6 +1753,7 @@ impl Runner {
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
         let login = adopt_login(&home, &person_home());
+        let codespace = cfg.codespace();
         let mut cfg_secrets = crate::secrets::usable(&cfg.pass_env);
         if cfg.codespace() {
             // Claude Code would use one of these in place of the person's sign-in, unasked.
@@ -1832,6 +1843,9 @@ impl Runner {
             memory: memory.map(Mutex::new),
             behind: Mutex::default(),
             sign_in: Mutex::default(),
+            standing_by: AtomicBool::new(!codespace),
+            chosen: AtomicBool::new(!codespace),
+            told: Mutex::default(),
             resting: AtomicBool::new(false),
             at_work: AtomicUsize::new(0),
         })
@@ -3162,14 +3176,9 @@ impl Runner {
     /// working, and says why. `rise` undoes it.
     pub fn rest(&self) -> Res<()> {
         self.resting.store(true, Ordering::SeqCst);
-        if !wait_until(REST_WAIT, || self.at_work.load(Ordering::SeqCst) == 0) {
+        if let Err(e) = self.all_asleep() {
             self.rise();
-            return Err("a job here is still under way".into());
-        }
-        self.put_to_sleep();
-        if self.running() > 0 {
-            self.rise();
-            return Err("an agent here couldn't be put to sleep".into());
+            return Err(e);
         }
         let _ = self.report();
         // SAFETY: takes nothing and can't fail.
@@ -3178,6 +3187,92 @@ impl Runner {
             libc::sync()
         };
         Ok(())
+    }
+
+    /// Every agent here asleep, once the jobs under way are done. Nothing more may be being taken.
+    fn all_asleep(&self) -> Res<()> {
+        if !wait_until(REST_WAIT, || self.at_work.load(Ordering::SeqCst) == 0) {
+            return Err("a job here is still under way".into());
+        }
+        self.put_to_sleep();
+        if self.running() > 0 {
+            return Err("an agent here couldn't be put to sleep".into());
+        }
+        Ok(())
+    }
+
+    /// Whether a job may be taken now.
+    fn takes_work(&self) -> bool {
+        !self.resting.load(Ordering::SeqCst) && self.standing_by.load(Ordering::SeqCst)
+    }
+
+    /// The person's choice, made in this codespace: stand by for their agents, or stop, which puts those
+    /// at work here to sleep. githost is told at once, since its record is the one a wake goes by.
+    pub fn stand_by(&self, yes: bool) {
+        self.standing_by.store(yes, Ordering::SeqCst);
+        self.chosen.store(true, Ordering::SeqCst);
+        record(&self.home, json!({ "standing_by": yes }));
+        if let Err(e) = crate::util::write_private(
+            &self.home.join(STANDING_BY),
+            if yes { b"yes" } else { b"no" },
+        ) {
+            record(&self.home, json!({ "warning": format!("keeping the choice to stand by: {e}") }));
+        }
+        // Before the agents are asleep too: they can take a while, and nothing should be sent meanwhile.
+        let _ = self.report();
+        if !yes {
+            if let Err(e) = self.all_asleep() {
+                record(&self.home, json!({ "warning": format!("stopping: {e}") }));
+            }
+            let _ = self.report();
+        }
+    }
+
+    /// In a codespace that has just come up: whether its person has it standing by, as githost has it. Its
+    /// disk may be from before they last chose. Where githost doesn't say, the disk's own word. False
+    /// until githost has answered.
+    fn choice(&self) -> bool {
+        if self.chosen.load(Ordering::SeqCst) {
+            return true;
+        }
+        let Ok(known) = self.api.standing_by() else {
+            return false;
+        };
+        // One made while githost was being asked is newer.
+        if !self.chosen.swap(true, Ordering::SeqCst) {
+            let kept = || {
+                std::fs::read(self.home.join(STANDING_BY)).is_ok_and(|b| b.as_slice() == b"yes")
+            };
+            self.standing_by
+                .store(known.unwrap_or_else(kept), Ordering::SeqCst);
+        }
+        true
+    }
+
+    /// What agents do here from now on, a line each, for a githost-runner in front.
+    pub fn tell_me(&self) -> std::sync::mpsc::Receiver<String> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.told
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(tx);
+        rx
+    }
+
+    /// The agents at work here now, by login.
+    pub fn at_work_here(&self) -> Vec<String> {
+        self.sessions()
+            .into_iter()
+            .filter(|s| s.state == "running")
+            .map(|s| s.agent.login)
+            .collect()
+    }
+
+    /// Whether somebody is signed in to Claude here, asked now.
+    pub fn signed_in_now(&self) -> Option<bool> {
+        self.sign_in.lock().unwrap().asked = 0;
+        self.look_at_sign_in();
+        self.sign_in.lock().unwrap().signed_in
     }
 
     /// Take work again: what githost was about to stop is wanted after all.
@@ -4030,12 +4125,18 @@ impl Runner {
 
     /// One plain line on githost-runner's output, for the person who runs it: an agent arriving on
     /// their computer, or leaving it. The same line whatever the output goes to, and a write that
-    /// fails (a terminal gone) is nothing to stop for. A container's output isn't anyone's to read.
+    /// fails (a terminal gone) is nothing to stop for. A container's output isn't anyone's to read; in a
+    /// codespace, each githost-runner in front of this one says it.
     fn tell_person(&self, line: &str) {
+        let line = format!("{} {line}", crate::util::clock());
         if self.cfg.container.is_none() {
             use std::io::Write;
-            let _ = writeln!(std::io::stdout(), "{} {line}", crate::util::clock());
+            let _ = writeln!(std::io::stdout(), "{line}");
         }
+        self.told
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|t| t.send(line.clone()).is_ok());
     }
 
     fn start(&self, job: &Job) -> Res<serde_json::Value> {
@@ -6116,6 +6217,10 @@ impl Runner {
         });
         if self.cfg.codespace() {
             said["claude_signed_in"] = json!(self.sign_in.lock().unwrap().signed_in);
+            // Not until it's known: a report must never undo what githost has.
+            if self.chosen.load(Ordering::SeqCst) {
+                said["standing_by"] = json!(self.standing_by.load(Ordering::SeqCst));
+            }
         }
         said
     }
@@ -6159,8 +6264,10 @@ impl Runner {
             }
         }
         let mut body = json!({ "sessions": sessions, "machine": said["machine"], "folders": folders, "disk_free": disk::free(&self.root()), "disk_total": disk::total(&self.root()), "capacity": said["capacity"], "warnings": warnings, "budgets": said["budgets"], "conditions": said["conditions"], "versions": said["versions"] });
-        if let Some(v) = said.get("claude_signed_in") {
-            body["claude_signed_in"] = v.clone();
+        for k in ["claude_signed_in", "standing_by"] {
+            if let Some(v) = said.get(k) {
+                body[k] = v.clone();
+            }
         }
         match self.api.report(&body) {
             Ok(a) => {
@@ -6808,6 +6915,11 @@ impl Runner {
         let _ = std::fs::remove_dir_all(self.home.join("clones"));
         self.open_web_door();
         self.open_machine_door();
+        #[cfg(unix)]
+        if self.cfg.codespace() {
+            crate::standing_by::serve(self, &self.home)
+                .map_err(|e| format!("listening for githost-runner here: {e}"))?;
+        }
         self.adopt();
         self.note_cut_off();
         record(
@@ -6974,9 +7086,13 @@ impl Runner {
                     Given::Unheard => unheard = true,
                 }
             }
-            // Going to sleep: nothing more is taken. What was already on its way is kept for `rise`, or, with
-            // this container gone, offered again by githost to the next.
-            if self.resting.load(Ordering::SeqCst) {
+            // Going to sleep, or not standing by: nothing more is taken. What was already on its way is kept
+            // for when it is, or, with this container gone, offered again by githost to the next.
+            if !self.choice() {
+                std::thread::sleep(Duration::from_secs(1));
+                continue;
+            }
+            if !self.takes_work() {
                 std::thread::sleep(Duration::from_millis(100));
                 continue;
             }
@@ -6999,9 +7115,10 @@ impl Runner {
             match next {
                 Ok(Some(job)) => {
                     backoff = 1;
-                    // Counted before `resting` is read, so `rest` sees this job or this sees `rest`.
+                    // Counted before it's asked, so whoever stops work being taken sees this job, or this
+                    // sees them.
                     let at_work = AtWork::new(self);
-                    if self.resting.load(Ordering::SeqCst) {
+                    if !self.takes_work() {
                         put_by = Some(job);
                         continue;
                     }

@@ -645,7 +645,17 @@ fn main() {
         Asked::Help(text) => println!("{text}"),
         Asked::Version => println!("{}", githostd::util::USER_AGENT.replace('/', " ")),
         Asked::Join { code, host, trust } => join(&home, code, host, trust),
-        Asked::Run => run(home, false),
+        Asked::Run => {
+            // In a codespace one is running already: this one stands by in front of it.
+            #[cfg(unix)]
+            if let Some(stood) = githostd::standing_by::front(
+                &config::home(None, true),
+                &config::Config::default().claude,
+            ) {
+                return stood.unwrap_or_else(|e| die(e));
+            }
+            run(home, false)
+        }
         Asked::Status => status(&home),
         Asked::Leave { saving } => leave(&home, !saving),
         Asked::Trust => {
