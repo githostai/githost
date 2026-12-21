@@ -11,5 +11,6 @@ const parts = wokenParts(Astro.props);
 {parts.map((p) =>
   p.kind === "text" ? p.text
   : p.cause.title === null ? <a href={p.cause.href}>{p.cause.words}</a>
+  : p.cause.quoted ? <>{p.cause.words} <q><a href={p.cause.href}><TitleText text={p.cause.title} /></a></q></>
   : <>{p.cause.words} <a href={p.cause.href}><TitleText text={p.cause.title} /></a></>
 )}

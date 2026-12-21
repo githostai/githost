@@ -48,7 +48,9 @@ export interface StoppedPage {
 /** Whether an agent has no live session: never started, ended, failed, or out of budget. */
 export function notRunning(a: Agents.Listed): boolean {
   const c = compactOf(a);
-  return !a.key.revoked && (c.state === "none" || c.state === "exhausted");
+  return (
+    !a.key.revoked && ["none", "exhausted", "unavailable"].includes(c.state)
+  );
 }
 
 /**
@@ -141,6 +143,7 @@ async function sessionMoments(
  */
 export function whyWords(now: SessionNow | null, row: StoppedRow): string {
   if (row.creatorLeft) return "Stopped: the person it worked for left";
+  if (row.session.state === "unavailable") return "Not available";
   if (row.session.state === "exhausted") return "Ran out of budget";
   if (now === null) return "Not running";
   const e = Ending.momentEnding({
