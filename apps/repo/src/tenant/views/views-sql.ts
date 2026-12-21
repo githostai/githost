@@ -5,6 +5,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0016 from "../../../migrations/views/0016-tables.sql";
 import migration0017 from "../../../migrations/views/0017-acted-elsewhere.sql";
+import migration0018 from "../../../migrations/views/0018-source-deleted.sql";
 import { POSTED_SQL } from "../../events/excerpt.ts";
 import type * as Feed from "../feed/feed.ts";
 import type * as Reach from "../reach/reach.ts";
@@ -18,6 +19,7 @@ const viewsMigrations: readonly Migration[] = [
     name: "acted-elsewhere",
     sql: migration0017,
   },
+  { aspect: "views", version: 18, name: "source-deleted", sql: migration0018 },
 ];
 
 // ---- a home's sources ----
@@ -27,10 +29,14 @@ type SourceRow = {
   readonly role: Reach.MemberRole | null;
   readonly sig: string | null;
   readonly epoch: number;
+  /** 1 while its organization is deleted. */
+  readonly deleted: number;
 };
 
-/** An account's sources, by id: at most `limit`. */
-/** How many sources an account has (its primary key's range). */
+/**
+ * How many sources an account has (its primary key's range). A deleted organization's count: it can
+ * be restored, and whoever was in it is in it again.
+ */
 function countSources(sql: SqlStorage, accountId: number): number {
   return sql
     .exec<{ readonly n: number }>(
@@ -51,17 +57,16 @@ function selectMemberSources(sql: SqlStorage, accountId: number): number[] {
     .map((r) => r.sourceId);
 }
 
+/** An account's sources, by id: one pass of its primary key's range. */
 function selectSources(
   sql: SqlStorage,
   accountId: number,
-  limit: number,
-): SourceRow[] {
+): readonly SourceRow[] {
   return sql
     .exec<SourceRow>(
-      "SELECT source_id AS sourceId, role, sig, epoch FROM sources WHERE account_id = ? " +
-        "ORDER BY source_id LIMIT ?",
+      "SELECT source_id AS sourceId, role, sig, epoch, deleted FROM sources WHERE account_id = ? " +
+        "ORDER BY source_id",
       accountId,
-      limit,
     )
     .toArray();
 }
@@ -72,15 +77,17 @@ function putSource(
   accountId: number,
   sourceId: number,
   role: Reach.MemberRole | null,
+  deleted: boolean,
 ): void {
   sql
     .exec(
-      "INSERT INTO sources (account_id, source_id, role, sig, epoch) VALUES (?, ?, ?, NULL, 0) " +
+      "INSERT INTO sources (account_id, source_id, role, sig, epoch, deleted) VALUES (?, ?, ?, NULL, 0, ?) " +
         "ON CONFLICT (account_id, source_id) DO UPDATE SET role = excluded.role, sig = NULL, " +
-        "epoch = 0 RETURNING source_id",
+        "epoch = 0, deleted = excluded.deleted RETURNING source_id",
       accountId,
       sourceId,
       role,
+      deleted ? 1 : 0,
     )
     .toArray();
 }
@@ -784,7 +791,6 @@ export {
   removeGrantsFrom,
   selectGrants,
   patterns,
-  countSources,
   viewsMigrations as migrations,
   ackThrough,
   append,
@@ -797,6 +803,7 @@ export {
   selectApplied,
   selectPending,
   selectReceived,
+  countSources,
   selectMemberSources,
   selectSources,
   setApplied,

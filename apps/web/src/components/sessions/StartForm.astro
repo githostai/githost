@@ -35,6 +35,8 @@ interface Props {
   maySet: boolean;
   /** What's left of a budget of its own, in dollars; null with none. */
   left: number | null;
+  /** That budget whole, as the page read it: sent back, so money is added only to what was seen (lib/account/start.ts). */
+  budget: number | null;
   /** Where it runs, and where its next start goes; null where the viewer can't read it. */
   place: Place.View | null;
   /** The model and effort it starts on unless the form says otherwise. */
@@ -52,7 +54,7 @@ interface Props {
   action: string;
   cancel: string;
 }
-const { short, owner, runners, claude, maySet, left, place, runsOn, runsOnNoRole, roles, had, keepsUnread, values, refused, action, cancel } = Astro.props;
+const { short, owner, runners, claude, maySet, left, budget, place, runsOn, runsOnNoRole, roles, had, keepsUnread, values, refused, action, cancel } = Astro.props;
 const containers = claude?.containers === true;
 const state = claude?.credential?.state ?? null;
 // githost is a choice when a start there would go, or when the viewer can make it go in another tab first: the start
@@ -80,7 +82,8 @@ const next = roles === null ? runsOn : withRole(runsOnNoRole, roles.roles.find((
 const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? refused.why : undefined);
 ---
 <form method="post" action={action} class="set-sheet sf" aria-labelledby="start-h" data-start-form data-awaits>
-  {left !== null && <input type="hidden" name="left" value={String(left)} />}
+  {left !== null && <input type="hidden" name="left" autocomplete="off" value={String(left)} />}
+  <input type="hidden" name="was" autocomplete="off" value={budget === null ? "" : String(budget)} />
   <div class="set-body stack">
     <h3 id="start-h" class="sess-form-h">Start {short}</h3>
     {refused !== null && refused.at === "form" && <p class="sf-said" role="status" data-focus-on-load tabindex="-1">{refused.why}</p>}

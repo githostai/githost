@@ -1687,6 +1687,16 @@ async function getTenantUsage(
   ).json<Usage.UsageAnswer>();
 }
 
+/** `GET /usage/deletion` (an organization's owner): what deleting it stops. */
+async function getTenantDeletionFacts(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+): Promise<Usage.DeletionFacts> {
+  return (
+    await callTenant(access, ref, "GET", "/usage/deletion")
+  ).json<Usage.DeletionFacts>();
+}
+
 // feed
 
 /** `GET /feed/pull`, or `/feed/wikis` for kind wikis (a principal): one source's page for the merge. */
@@ -2547,6 +2557,7 @@ export {
   getTenant as get,
   getTenantLeaving as leaving,
   getTenantUsage as usage,
+  getTenantDeletionFacts as deletionFacts,
   hideTenantView as hideView,
   listTenantInvitations as invitations,
   listTenantMembers as members,

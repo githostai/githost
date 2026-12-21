@@ -43,15 +43,24 @@ What access is for someone using githost is in [Access control](../using/access.
 
 **The person at the root of its chain caps it,** read with each request: an agent never holds more on a repository than that person holds there now (`lowestRank`). A person's reach ends in ways that delete no row of theirs (they leave the organization or a team, the base role drops), so the cap is read rather than copied, and it's one account however deep the chain. The agents between cap nothing. A refusal and the People list name whoever caps it ("capped by …, who has no role here").
 
-**Its grant bounds it as well,** read from its home with the role (`can.ts`): a repository the grant doesn't list, or a permission it doesn't give, is refused (`agent_grant`), whatever the rank says.
+**Its grant bounds it as well,** read from its home with the role (`can.ts`): a permission it doesn't give is refused (`agent_grant`), whatever the rank says. So is a repository a person's agent's grant doesn't list.
+
+**An organization's own agent works where it holds a role, and its grant's list doesn't decide** (`Reach.ServedGrant`). The list says which roles that grant gave, and whoever runs a repository may give the agent one there beyond it. Its home answers `repos: "roles"` in place of the list, never `"all"`, so each reader has to say what it does with it. Four things that a list or `"all"` used to settle ask for a role instead:
+
+- acting for the whole organization (its people, its teams, as an owner) takes "all of" its repositories at a role that would allow as much: admin to administer it, write to change anything else, read to read (`refusalWithin`);
+- its own lists (`/user/repos`, its feed) have the repositories it holds a role on, and leave out a public one it doesn't (`rankSql`). It still reads that one by name, as a visitor may;
+- with no role on a public repository it only reads, as a visitor may, and changes nothing there that any account could (`outsideOf`);
+- with no role on an internal repository, there's no such repository.
+
+A grant heard before its turn is the exception. Until its rows follow, its home answers the list, so what the grant takes away is refused at once (`served`, `narrowTo`).
 
 ### Where its rows come from
 
 - **An agent another agent made gets a copy of its maker's rows** as it first appears at its home, a page at a time from the queue (`reach/made-copy`): at most what its maker holds now, and only the repositories its grant names. Never more than its maker has.
-- **An organization's own agent gets the rows its grant names.** When the grant changes, the rows follow (`regranted`). What the new grant doesn't allow goes, reaching the agents below. What it newly allows is given. A grant sent again (a token rotated, the agent started) gives back nothing that was taken or lowered since.
+- **An organization's own agent gets the rows its grant names.** When the grant changes, the rows follow (`regranted`). What the one before named and the new one doesn't goes, and a role above its permissions is lowered, reaching the agents below. What it newly allows is given. A grant sent again (a token rotated, the agent started) gives back nothing that was taken or lowered since, and takes nothing a person gave beyond the list.
 - **A grant's role** is admin with `administration: write`, write with any other write permission, and read otherwise.
 - **An organization's agent with no grant** reaches at most read, and only where the base role gives members read. Whoever left it unset meant "its roles are the limit", never "unlimited". **A person's agent with no grant** has no limit beyond its rows and its person.
-- **A grant of nothing** (revoked, retired) leaves the rows. The agent is refused by the grant itself, and has them again if it's restored.
+- **A grant of nothing** (revoked, retired) leaves the rows. The agent is refused by the grant itself, and has them again if it's restored, those given beyond its list too. Its home keeps the last grant that allowed something (`before_end`), so one narrowed while it was revoked takes only what that one named.
 
 **A repository an agent makes** gives the maker admin (an organization's own agent, what its grant gives) and nobody else in its chain: a chain answers for an agent but doesn't own what it makes. An agent's own request to make one needs `make_repositories` in its grant. While its grant says so, what it makes joins the repositories it reaches (`made-repos.ts`); revoked or retired, that's dropped and not given back on a restore.
 

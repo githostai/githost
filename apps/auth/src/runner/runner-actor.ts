@@ -4,6 +4,12 @@
 //   row, so the queue hears of the removal whatever becomes of the request that removed it. api and web
 //   revoke the queue themselves right after, which closes its socket at once in the common case; this is
 //   what makes sure it's closed when they don't get that far.
+// - runner/ends: a computer added with a person's token is looked at when its end comes, and removed
+//   then (githost#549). Queued with the computer, and again whenever its end comes earlier.
+// - runner/added-by: whoever added computers here may no longer add one (they left the organization,
+//   aren't its owner, or their account ended); what they added ends, a page a step.
+// - runner/adder-gone: at a person, their account was revoked, so each organization they own is told
+//   (POST /runners/adder-gone, which queues its runner/added-by), a page at a time.
 import type * as Queue from "@githost/lib/queue";
 import type * as Account from "../account/account.ts";
 import * as RunnerOps from "./runner-ops.ts";
@@ -15,7 +21,35 @@ interface RunnerRemovedMessage {
   readonly attempt?: number | undefined;
 }
 
-type RunnerMessage = RunnerRemovedMessage;
+/** Remove computer `runnerId` if its end has come. */
+interface RunnerEndsMessage {
+  readonly type: "runner/ends";
+  readonly runnerId: string;
+}
+
+/** End the computers `memberId` added here by `at`, a page; queued again while there may be more. */
+interface RunnerAddedByMessage {
+  readonly type: "runner/added-by";
+  readonly memberId: number;
+  readonly at: number;
+}
+
+/**
+ * Tell the organizations this person owns, with ids past `after`, that they were revoked at `at`;
+ * `again`: the walk's second time round, which queues no third.
+ */
+interface RunnerAdderGoneMessage {
+  readonly type: "runner/adder-gone";
+  readonly at: number;
+  readonly after: number;
+  readonly again: boolean;
+}
+
+type RunnerMessage =
+  | RunnerRemovedMessage
+  | RunnerEndsMessage
+  | RunnerAddedByMessage
+  | RunnerAdderGoneMessage;
 
 const runnerPolicies: Queue.Policies<RunnerMessage> = {
   "runner/removed": {
@@ -25,17 +59,56 @@ const runnerPolicies: Queue.Policies<RunnerMessage> = {
     // The account and the runner's row read; a failed revoke's successor queued.
     rows: { read: 4, written: 3 },
   },
+  "runner/ends": {
+    kind: "must-not-be-lost",
+    why: "A computer added with a person's token stops at its end at every verify, but only its removal closes the socket it may hold and ends the sessions running there, so the removal at its end mustn't be lost. Synchronous and idempotent: a computer already removed, or whose end isn't due, is left.",
+    cost: 0,
+    // The account and the runner's row read; the row revoked, with its index entries, its audit entry and
+    // the queued close: 16 R, 17 W (token-computers.test.ts).
+    rows: { read: 30, written: 24 },
+  },
+  "runner/added-by": {
+    kind: "must-not-be-lost",
+    why: "Whoever added these computers may no longer add one here, so what they added mustn't go on taking this account's work. A page of them a step, each removed through revokeRow, as any removal is; the next page is queued while there may be more. Idempotent: a removed computer isn't found again.",
+    cost: 0,
+    // A page (Runner.ENDED_PAGE, 20) of computers, each revoked with its audit entry and queued close, and
+    // the next page queued: 31 R, 29 W for two (token-computers.test.ts), so 310 and 290 for a page, and a fifth more.
+    rows: { read: 380, written: 350 },
+  },
+  "runner/adder-gone": {
+    kind: "must-not-be-lost",
+    why: "Queued in the transaction that revokes a person: the organizations they own hear it a page at a time, so the computers they added there end. Lost, those computers go on taking work on a machine that's theirs after they've lost their standing. A failed step queues its successor from the last organization told. The walk goes round once more an hour later, for an organization the directory's copy of owners hadn't caught up with; telling one twice is harmless, since its runner/added-by finds nothing left.",
+    cost: RunnerOps.ADDER_GONE_COST,
+    // The account read; the next page queued.
+    rows: { read: 4, written: 3 },
+  },
 };
 
 async function receiveRunnerMessage(
   access: Queue.ReceiveAccess<Account.Context>,
   message: RunnerMessage,
 ): Promise<void> {
-  await RunnerOps.closeQueue(access.context, message);
+  switch (message.type) {
+    case "runner/removed":
+      await RunnerOps.closeQueue(access.context, message);
+      return;
+    case "runner/ends":
+      RunnerOps.endIfDue(access.context, message, Date.now());
+      return;
+    case "runner/added-by":
+      RunnerOps.endAddedByStep(access.context, message, Date.now());
+      return;
+    case "runner/adder-gone":
+      await RunnerOps.adderGoneStep(access.context, message);
+      return;
+  }
 }
 
 export type {
   RunnerMessage as Message,
+  RunnerAdderGoneMessage as AdderGoneMessage,
   RunnerRemovedMessage as RemovedMessage,
+  RunnerEndsMessage as EndsMessage,
+  RunnerAddedByMessage as AddedByMessage,
 };
 export { runnerPolicies as policies, receiveRunnerMessage as receive };

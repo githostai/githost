@@ -65,6 +65,7 @@ async function receiveTenantMessage(
       return UsageActor.receive(access, message);
     case "views/deliver":
     case "views/agent-reach":
+    case "views/deletion":
       return ViewsActor.receive(access, message);
     default:
       return Queue.unknownMessage(message);

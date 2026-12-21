@@ -828,6 +828,21 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
     s[3] === "repos"
   )
     return await get(() => RestOps.getUserRepos(call, b + "/" + c));
+  // Adding a computer with a code (runners-ops.ts), on a person's own full-access token.
+  if (a === "user" && b === "runners" && c === "joins" && s.length <= 5)
+    return await RunnersOps.joinsRoute(call, { kind: "user" }, s.slice(3));
+  if (
+    a === "orgs" &&
+    b !== undefined &&
+    c === "runners" &&
+    s[3] === "joins" &&
+    s.length <= 6
+  )
+    return await RunnersOps.joinsRoute(
+      call,
+      { kind: "org", login: b },
+      s.slice(4),
+    );
   // Runners (runners-ops.ts): a person's own, or an organization's.
   if (a === "user" && b === "runners" && (s.length === 2 || s.length === 3))
     return await RunnersOps.runnersRoute(call, { kind: "user" }, c);
@@ -1133,7 +1148,11 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
     if (s.length === 2)
       return method === "PATCH"
         ? await OrgV3Ops.patchOrg(call, b)
-        : await get(() => RestOps.getOrg(call, b));
+        : method === "DELETE"
+          ? await OrgV3Ops.deleteOrg(call, b)
+          : await get(() => RestOps.getOrg(call, b));
+    if (s.length === 3 && c === "restore")
+      return await post(() => OrgV3Ops.restoreOrg(call, b));
     if (s.length === 3 && c === "invitations")
       return await get(() => OrgV3Ops.getOrgInvitations(call, b));
     if (s.length === 4 && c === "invitations" && s[3] !== undefined) {
@@ -2299,6 +2318,10 @@ async function routeReleases(
   if (s.length === 2 && b === "latest")
     return method === "GET"
       ? await ReleasesOps.getRelease(call, owner, name, { kind: "latest" })
+      : notAllowed();
+  if (s.length === 2 && b === "generate-notes")
+    return method === "POST"
+      ? await ReleasesOps.postReleaseNotes(call, owner, name)
       : notAllowed();
   // A tag with slashes is one segment (%2F) or several, as GitHub's clients send it.
   if (b === "tags" && s.length >= 3)
