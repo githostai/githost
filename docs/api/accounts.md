@@ -60,6 +60,20 @@ If one owner is revoked in the same instant another leaves, neither may be told 
 is left without one. The list shows it all the same. A revoked owner keeps their place among the
 owners, so if their account works again, they own the organization beside whoever was named.
 
+**Deleting an organization** is an owner's, signed in to githost themselves: `DELETE /api/v3/orgs/:org`
+from a session they opened, answered `202`, or the end of the organization's General settings. A token is
+refused `403 sign-in-required`, whoever's it is. From then on:
+
+- its name, repositories, Projects and pages answer `404` to everyone, over the API and git. Its members
+  still see on its page who deleted it and until when it can be restored;
+- its agents stop and their tokens end, a few at a time, and none of its workflows starts. Work an agent
+  hadn't pushed is lost, so the settings page offers to stop the working ones first, which pushes it;
+- its name stays taken, and forks of its public repositories that others own stay.
+
+Within 90 days an owner restores it with `POST /api/v3/orgs/:org/restore`, or from its page. Everything
+comes back as it was, except that each agent the deletion stopped waits for someone to start it, with a
+new token. An agent that was revoked before stays revoked. After 90 days it answers `404`.
+
 **Deleting a team** is an owner's: `DELETE /api/v3/orgs/:org/teams/:team_slug`, or the organization's
 settings. Its members' roles through it and its repository grants go with it, and a team made later
 under the same slug starts with none.
@@ -408,8 +422,9 @@ again**):
   `PUT /api/v3/users/:agent/suspended`, with `{"reason"}` or no body. → `202` `{"suspended":
   {"by", "at", "reason"}, "session": {"id", "state"} | null}`. Nothing acts for it anywhere: no
   turns, wakes, schedules, CI jobs or writes. From its next request, wherever it runs, every token of the agent's own
-  can read, and save its work to a new `ended/<agent>/…` branch. Anything else is `403`
-  `agent-stopped`, saying who suspended it and when. A session it has is stopped too, its next call to
+  can only save its work to a new `ended/<agent>/…` branch. Anything else, reading included, is `403`
+  `agent-stopped`, saying who suspended it and when. It can still read who suspended it and why, report
+  what it already spent, and [ask to be started again](../using/agents.md#revoke-restore-retire). A session it has is stopped too, its next call to
   Claude is refused, its running CI jobs are cancelled at their next report, and its auto-merges and
   merge queue entries are put down when they're next read or tried. Suspending it
   again changes nothing, and asks its runner again if the session hasn't ended. `503`

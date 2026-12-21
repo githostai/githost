@@ -4533,6 +4533,16 @@ const TENANTS: Record<
           },
           422,
         );
+      // scout works only where its grant says: asked for maintain, this repository isn't there.
+      if (method === "PUT" && Reflect.get(Object(body), "role") === "maintain")
+        return json(
+          {
+            type: "outside-grant",
+            message:
+              "This agent's grant lists the repositories it can use, and this isn't one, so a role here would do nothing. Add this repository to its grant, then set the role again",
+          },
+          422,
+        );
       // A PUT answers the grant as it now stands, with the limits it didn't name as they were.
       if (method === "PUT")
         return json({
@@ -4808,6 +4818,7 @@ const TENANTS: Record<
       });
     if (method === "GET" && url.pathname === "/views/sources")
       return json({
+        deleted: [],
         sources: [{ sourceId: 1, sig: null, epoch: 0, role: "owner" }],
       });
     // ada is invited to acceptance, as an owner, by grace.
@@ -4951,6 +4962,46 @@ const TENANTS: Record<
         unheard: null,
         latest: null,
         made: [],
+      });
+    }
+    // ledger-bot's: ada asked, and it answered with what it needs from her.
+    if (
+      method === "GET" &&
+      url.pathname === "/timeline" &&
+      url.searchParams.get("accountId") === String(LEDGER) &&
+      url.searchParams.get("with") === null
+    ) {
+      const one = (id: string, ago: number, sent: boolean, text: string) => ({
+        id,
+        at: Date.now() - ago * 60_000,
+        agentId: LEDGER,
+        kind: "message",
+        direction: sent ? "sent" : "received",
+        fromId: sent ? LEDGER : 101,
+        fromKind: sent ? "agent" : "user",
+        toId: sent ? 101 : LEDGER,
+        toKind: sent ? "user" : "agent",
+        text,
+        session: "s14",
+        via: null,
+        steering: !sent,
+        heard: sent ? null : { at: Date.now() - 9 * 60_000, session: "s14" },
+      });
+      return json({
+        latest: null,
+        made: [],
+        events: [
+          one(
+            "l2",
+            5,
+            true,
+            "The ledger is balanced, but I can't push it: **`acceptance/atlas` refuses my push**.\n\n**What I need from you:** a role there that can write, and one that can open pull requests.\n\n- `march.csv` is ready\n- its tests pass",
+          ),
+          one("l1", 10, false, "Balance March, then open a pull request."),
+        ],
+        next: null,
+        retainedSince: 0,
+        unheard: null,
       });
     }
     if (
@@ -5128,6 +5179,13 @@ const TENANTS: Record<
         running: 1,
         runs: [{ repoId: 7, runId: 23, name: "ship" }],
       });
+    // ledger-bot has a role nowhere yet.
+    if (
+      method === "GET" &&
+      url.pathname === "/views/repos" &&
+      url.searchParams.get("accountId") === String(LEDGER)
+    )
+      return json({ repos: [], next: null });
     if (method === "GET" && url.pathname === "/views/repos")
       return url.searchParams.get("accountId") !== String(BUILDER)
         ? json({ type: "not-found", message: "No such agent here" }, 404)
@@ -5849,6 +5907,7 @@ export class RunnerQueueDomain {
         seenAt: this.name === "rr2" ? Date.now() : now - H,
         diskFree: 120e9,
         conditions: [],
+        claudeSignedIn: null,
         // The laptop's githost-runner was upgraded but not started again, and its Claude Code is old; the
         // rack hasn't said what it runs.
         runnerVersion: this.name === "rr1" ? "0.1.0" : null,

@@ -30,6 +30,7 @@
 // yet answers 404 as a deleted one does. Only a 404 that lasts GIVE_UP_ATTEMPTS retries (about a day
 // at the cap) is taken as gone, loudly, so a deleted account's stream doesn't hold the delete saga, or
 // retry, forever.
+import type * as Reviews from "../tenant/reviews/reviews.ts";
 import * as AuditSql from "@githost/lib/audit-sql";
 import { HttpError, errorText } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
@@ -401,6 +402,24 @@ function recordReview(context: Recording, number: number, now: number): void {
 }
 
 /**
+ * How issues here stand among their dependencies, sent outside an event of theirs: another issue
+ * closed or reopened. At most Reviews.MAX_BLOCKS, in one item, however many it moves.
+ */
+function recordBlocks(
+  context: Recording,
+  repoId: number,
+  issues: readonly Reviews.Blocks[],
+  now: number,
+): void {
+  if (issues.length === 0) return;
+  put(
+    context,
+    { to: "tenant", item: { type: "review/blocks", repoId, issues } },
+    now,
+  );
+}
+
+/**
  * In the caller's transaction: tell the payer's Tenant every label, milestone, issue and pull as they stand, from
  * the queue: for a restored repository, whose log says them but never sends them, and for a
  * transferred one, whose new owner has none of them. It tells only the
@@ -418,6 +437,22 @@ function retell(context: Recording): void {
   QueueSql.replace(context.sql, message, {
     priority: Queue.PRIORITY_BACKGROUND,
   });
+}
+
+/**
+ * Whether a retell is still under way: a page of it queued, or something on the log its Tenant hasn't
+ * taken, which on a busy repository may be newer than the retell. False once all of it has been taken.
+ */
+function telling(context: Repo.Context): boolean {
+  const { sql } = context;
+  if (QueueSql.pending(sql, "replication/retell")) return true;
+  if (
+    ReplicationSql.selectFanoutDone(sql) <
+    EventsSql.lastSeq(sql) * SLOTS + SLOTS - 1
+  )
+    return true;
+  const tenant = destOf("tenant", context.entity.tenantId);
+  return ReplicationSql.selectBehindOf(sql, [tenant]).has(tenant);
 }
 
 /**
@@ -1193,6 +1228,7 @@ export type {
 export {
   RETELL_PAGE,
   retell,
+  telling,
   startOver,
   retellQueued,
   FANOUT_ROWS,
@@ -1217,6 +1253,7 @@ export {
   recordWikiPages,
   recorded,
   retryQueued,
+  recordBlocks,
   savedWork,
   sendsOf,
 };

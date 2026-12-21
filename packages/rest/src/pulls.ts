@@ -270,11 +270,13 @@ export async function openStoredPull(
   return { d, stored };
 }
 
-/** What pulls' shapes name besides themselves: people and forks, and which repositories read private. */
+/** What pulls' shapes name besides themselves: people and forks, and which repositories the caller reads. */
 interface PullsSeen {
   readonly names: Names;
   /** Whether a repository reads as private to the caller: anything not public, or not readable. */
   readonly private: (repoId: number) => boolean;
+  /** Whether the caller reads a repository at all, as far as its owner answered. */
+  readonly reads: (repoId: number) => boolean;
   /** The requested teams the caller may see, by team id. */
   readonly teams: ReadonlyMap<number, Team>;
 }
@@ -347,7 +349,13 @@ async function seenOf(
       f.repo.visibility === "public" ? [f.repo.repoId] : [],
     ),
   );
-  return { names, private: (repoId) => !open.has(repoId), teams };
+  const read = new Set(found.found.map((f) => f.repo.repoId));
+  return {
+    names,
+    private: (repoId) => !open.has(repoId),
+    reads: (repoId) => read.has(repoId),
+    teams,
+  };
 }
 
 /**
@@ -373,11 +381,18 @@ function pullOf(
           queueEntry: null,
           queueRequired: false,
         };
+  const shaping = shapingOf(deps, d, seen.names);
+  // A fork's owner, whom the head names, comes with the fork.
+  const fork = seen.names.repos.get(p.head.repoId);
   return pullShape(
     {
-      ...shapingOf(deps, d, seen.names),
+      ...shaping,
+      people: (id) =>
+        fork?.ownerId === id
+          ? { id, login: fork.owner, type: fork.ownerType }
+          : shaping.people(id),
       private: seen.private(d.id),
-      forks: forksOf(seen.names, seen.private),
+      forks: forksOf(seen),
       teams: {
         org: { id: d.ownerId, login: d.owner },
         named: (id) => seen.teams.get(id),
@@ -399,15 +414,12 @@ export function shapingOf(deps: Deps, d: DirectoryRepo, names: Names): Shaping {
 }
 
 /**
- * A head's fork by id, as the directory named it, private as `isPrivate` says; undefined for one it
- * no longer names.
+ * A head's fork by id, as the directory named it, private and unseen as the caller reads it;
+ * undefined for one it no longer names.
  */
-function forksOf(
-  names: Names,
-  isPrivate: (repoId: number) => boolean,
-): (repoId: number) => ForkNaming | undefined {
+function forksOf(seen: PullsSeen): (repoId: number) => ForkNaming | undefined {
   return (repoId) => {
-    const r = names.repos.get(repoId);
+    const r = seen.names.repos.get(repoId);
     return r === undefined
       ? undefined
       : {
@@ -415,7 +427,8 @@ function forksOf(
           owner: r.owner,
           name: r.name,
           ownerId: r.ownerId,
-          private: isPrivate(repoId),
+          private: seen.private(repoId),
+          unseen: !seen.reads(repoId),
         };
   };
 }
