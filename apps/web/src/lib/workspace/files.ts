@@ -50,7 +50,9 @@ async function why(
     why:
       of("message") !== ""
         ? `${of("message").replace(/\.$/, "")}.`
-        : `The machine answered ${String(res.status)}.`,
+        : res.status >= 500
+          ? "The machine didn't answer."
+          : `The machine refused it (${String(res.status)}).`,
     type: of("type"),
   };
 }

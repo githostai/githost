@@ -84,6 +84,7 @@ const OPS: Readonly<Record<string, readonly string[]>> = {
   draft: ["GET", "PUT"],
   names: ["GET"],
   search: ["GET"],
+  unpushed: ["GET"],
   commit: ["PUT"],
 };
 
