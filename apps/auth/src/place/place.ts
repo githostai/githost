@@ -66,9 +66,11 @@ function holds(choices: readonly PlaceChoice[]): PlaceChoice | null {
 /**
  * Where an agent's next start goes: the one answer, for every kind of start and every page (product
  * requirements.md, "Where an agent runs"). What a person chose; else where it last ran, so joining or removing a
- * computer never moves it; else, for one that never ran, its owner's computers if there are any, and githost
- * only if there are none. githost spends its owner's money, so an agent goes there only by a person's choice, by
- * having run there, or for want of any computer before its first start.
+ * computer never moves it; else, for one that never ran, or whose computer was removed with none left, its
+ * owner's computers if there are any, and githost only if there are none. githost spends its owner's money, so an
+ * agent goes there only by a person's choice, by having run there, or for want of any computer: an agent its
+ * computer's removal left with none goes back to where it could have started when it was made, rather than
+ * waiting for someone to open its page (githost#237, product-head).
  */
 function nextOf(of: {
   readonly holds: PlaceChoice | null;
@@ -84,7 +86,7 @@ function nextOf(of: {
     return holds.place === "computer" && !computers ? NO_COMPUTER : holds;
   if (ran === "githost") return githost;
   if (computers) return computer;
-  return ran === null ? githost : NO_COMPUTER;
+  return githost;
 }
 
 export type {

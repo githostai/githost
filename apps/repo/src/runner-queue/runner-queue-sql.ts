@@ -336,6 +336,45 @@ function selectLost(
     .toArray();
 }
 
+/**
+ * The agents one leaving stopped, as its computer's person hears them: how many, the first
+ * `limit` of them, and that leaving's time; the newest leaving with any when `leftAt` is undefined.
+ */
+function selectLostAt(
+  sql: SqlStorage,
+  leftAt: number | undefined,
+  limit: number,
+):
+  | {
+      readonly leftAt: number;
+      readonly count: number;
+      readonly agents: readonly number[];
+    }
+  | undefined {
+  const at =
+    leftAt ??
+    sql
+      .exec<{ at: number | null }>("SELECT max(left_at) AS at FROM link_lost")
+      .one().at;
+  if (at === null) return undefined;
+  const count = sql
+    .exec<{ n: number }>(
+      "SELECT count(*) AS n FROM link_lost WHERE left_at = ?",
+      at,
+    )
+    .one().n;
+  if (count === 0) return undefined;
+  const agents = sql
+    .exec<{ agentId: number }>(
+      "SELECT agent_id AS agentId FROM link_lost WHERE left_at = ? ORDER BY agent_id LIMIT ?",
+      at,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.agentId);
+  return { leftAt: at, count, agents };
+}
+
 /** Those told it's back: each row up to and including `last`, in selectLost's order. */
 function deleteLostThrough(
   sql: SqlStorage,
@@ -353,6 +392,7 @@ export {
   deleteLostThrough,
   insertLost,
   selectLost,
+  selectLostAt,
   runnerMigrations as migrations,
   asked,
   endedFirst,

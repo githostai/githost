@@ -2354,15 +2354,21 @@ void describe("server rendering", () => {
       page,
       /pushed revision 2 to[\s\S]{0,400}?href="\/acceptance\/atlas\/pull\/4"/,
     );
-    // The merge's own push to main, and the closing that came with it, are said by its row: six
-    // rows, not eight.
+    // A bypasser's push is a push, said past the rule; not "restored".
+    assert.match(
+      page,
+      /pushed to[\s\S]{0,600}?release[\s\S]{0,300}?bypassing the branch(?:'|&#x27;|&#39;)s rule<\/strong>/,
+    );
+    assert.doesNotMatch(page, /restored[\s\S]{0,600}?release/);
+    // The merge's own push to main, and the closing that came with it, are said by its row: seven
+    // rows, not nine.
     assert.doesNotMatch(
       page,
       /closed[\s\S]{0,400}?href="\/acceptance\/atlas\/pull\/2"/,
     );
-    assert.equal(page.match(/<li class="fe[ "]/g)?.length, 6);
+    assert.equal(page.match(/<li class="fe[ "]/g)?.length, 7);
     // The side list counts what the feed shows.
-    assert.match(page, /In the latest 6 events/);
+    assert.match(page, /In the latest 7 events/);
     // The owners the merged reads left out are said, not dropped silently.
     assert.match(
       page,

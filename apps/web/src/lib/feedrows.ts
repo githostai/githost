@@ -68,7 +68,8 @@ export function feedRows(events: GitEvent[]): FeedRow[] {
       head.ref === e.ref &&
       head.repo === e.repo &&
       head.reason === e.reason &&
-      head.forced === e.forced
+      head.forced === e.forced &&
+      head.bypassed === e.bypassed
     ) {
       if ("run" in last!) last.run.push(e);
       else out[out.length - 1] = { run: [head, e] };

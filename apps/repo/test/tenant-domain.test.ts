@@ -5641,6 +5641,7 @@ describe("lists", () => {
                 title: l.delivery.subject.title,
                 reach: l.delivery.reach ?? null,
                 repo: l.delivery.repo?.repoId ?? null,
+                reason: l.delivery.reason,
               })),
             }));
           },
@@ -5662,6 +5663,8 @@ describe("lists", () => {
       ]);
       // It names the repository, so the Inbox shows it only to a reader who may read there (githost#674).
       expect(given[0]?.lines[0]?.repo).toBe(REPOS.orgRepo);
+      // Its own role: the Inbox lets it through without asking whether it reads there (githost#686).
+      expect(given[0]?.lines[0]?.reason).toBe("role");
       expect(given[0]?.lines[0]?.title).toMatch(
         / gave you Write in [^/]+\/[^/]+, so you can now push and merge pull requests there\.$/,
       );
@@ -5685,8 +5688,13 @@ describe("lists", () => {
         [A.orgAgent, "send"],
       ]);
       expect(taken[0]?.lines[0]?.title).toMatch(
-        / took away your role in [^ ]+, so you can't change anything there any more\.$/,
+        / removed your role in [^ ]+, so you can't change anything there any more\.$/,
       );
+      // Still named, and still its own role's, so it reaches an agent that no longer reads there.
+      expect(taken[0]?.lines[0]).toMatchObject({
+        repo: REPOS.orgRepo,
+        reason: "role",
+      });
       // "All of" the owner's repositories taken is one line, with no repository.
       await ok(
         o,
@@ -5703,7 +5711,7 @@ describe("lists", () => {
       });
       expect(all[0]?.lines[0]?.repo).toBeNull();
       expect(all[0]?.lines[0]?.title).toMatch(
-        / took away your role in all of .+'s repositories, so you can't change anything there any more\.$/,
+        / removed your role in all of .+'s repositories, so you can't change anything there any more\.$/,
       );
       // Given by somebody else (an administrator who isn't above it): it waits for its next turn, and its
       // person is told, by the agent's name.
@@ -5729,6 +5737,11 @@ describe("lists", () => {
             / gave [^ ]+ Write in .+, so it can now push and merge pull requests there\.$/,
           );
           expect(lines[1]?.delivery.subject.title).not.toMatch(/ you /);
+          // The person's is held from them where they can't read the repository; the agent's isn't.
+          expect(lines.map((l) => l.delivery.reason)).toEqual([
+            "role",
+            "account",
+          ]);
         },
       );
       expect(told).not.toHaveBeenCalled();
@@ -19423,6 +19436,55 @@ describe("an agent an agent made", () => {
     expect(await counts()).toMatchObject({ accountId: A.agent });
     await give(home, DESK, WORKER, "write");
     expect(await counts()).toBe(null);
+  });
+
+  it("tells an agent below, in one line that wakes nobody, that it lost what came through the one above (githost#686)", async () => {
+    const told = vi
+      .spyOn(ReachAgentToldOps, "tell")
+      .mockResolvedValue(undefined);
+    try {
+      await desk();
+      await made(WORKER, [A.agent, A.person]);
+      await made(CHILD, chainOf(CHILD));
+      await drainHome();
+      await all("PUT", WORKER, "maintain");
+      await all("PUT", CHILD, "maintain");
+      await drainHome();
+      told.mockClear();
+      expect((await all("DELETE", WORKER)).status).toBe(204);
+      await drainHome();
+      const below = told.mock.calls
+        .map((c) => c[1])
+        .filter((m) => m.came !== undefined);
+      expect(below).toHaveLength(1);
+      expect(below[0]).toMatchObject({
+        accountId: CHILD,
+        repoId: null,
+        from: "maintain",
+        to: null,
+        came: WORKER,
+      });
+      const m = below[0];
+      if (m === undefined) throw new Error("no line");
+      await runInDurableObject(
+        env.TenantDomain.getByName(home),
+        async (instance: TenantDomain) => {
+          const context = instance.context;
+          if (context === undefined) throw new Error("no context");
+          const lines = ReachAgentToldOps.deliveriesOf(context, m);
+          // Only the agent hears it, nothing wakes, and it names no repository to hold it from one that
+          // can no longer read there.
+          expect(
+            lines.map((l) => [l.to, l.delivery.reach ?? null, l.delivery.repo]),
+          ).toEqual([[CHILD, "send", null]]);
+          expect(lines[0]?.delivery.subject.title).toMatch(
+            /^You can no longer work in all of .+'s repositories: your access there came through [^ ,]+, and .+ removed [^ ]+'s role there\. If you still need it, tell [^ ]+\.$/,
+          );
+        },
+      );
+    } finally {
+      told.mockRestore();
+    }
   });
 
   it("takes all of away from those below in the same act", async () => {
