@@ -99,6 +99,7 @@ function ownCodespaces(
       savedAs: null,
       save: null,
       git: null,
+      unpushed: null,
       ...rest,
     };
   };
@@ -108,6 +109,25 @@ function ownCodespaces(
     behind: 0,
     uncommitted: false,
     at: now - HOUR,
+  };
+  /** A clone with nothing to push, and what githost looked at an hour ago. */
+  const clone = {
+    path: "harbor",
+    repository: "acceptance/harbor",
+    own: true,
+    branch: "main",
+    commits: 0,
+    behind: 0,
+    files: 0,
+    stashes: 0,
+    unsure: false,
+  };
+  const looked = {
+    at: now - HOUR,
+    clones: [clone],
+    more: 0,
+    unread: 0,
+    cut: false,
   };
   const all = none
     ? []
@@ -132,6 +152,28 @@ function ownCodespaces(
           on: on(7, "week-numbers"),
           size: "standard-3",
           git: { ...clean, ref: "week-numbers", ahead: 3, uncommitted: true },
+          // Work in its own repository and in another cloned beside it, and one githost couldn't read.
+          unpushed: {
+            ...looked,
+            clones: [
+              {
+                ...clone,
+                path: "week-numbers",
+                repository: "ada/week-numbers",
+                branch: "week-numbers",
+                commits: 3,
+                files: 1,
+              },
+              {
+                ...clone,
+                path: "scratch-notes",
+                repository: "grace/scratch-notes",
+                own: false,
+                stashes: 1,
+              },
+            ],
+            unread: 1,
+          },
         }),
         one(4, "notes", {
           state: "Failed",
@@ -163,6 +205,7 @@ function ownCodespaces(
           used: 300,
           on: null,
           standingBy: true,
+          unpushed: { ...looked, clones: [] },
         }),
         one(7, "docs", {
           state: "Available",
@@ -191,6 +234,22 @@ function ownCodespaces(
       }),
     );
   }
+  // A fresh look at one that's up: harbor has work, harbor-2 none, and docs doesn't answer.
+  const asked = /^\/codespaces\/([^/]+)\/machine\/unpushed$/.exec(path)?.[1];
+  if (asked !== undefined)
+    return asked.startsWith("docs")
+      ? json(JSON.stringify({ message: "It didn't answer" }), 503)
+      : json(
+          JSON.stringify({
+            ...looked,
+            at: now,
+            clones: [
+              asked.startsWith("harbor-2-")
+                ? clone
+                : { ...clone, commits: 2, files: 1 },
+            ],
+          }),
+        );
   const name = decodeURIComponent(path.slice("/codespaces/".length));
   const found = all.find((c) => c.name === name);
   return found === undefined

@@ -1,0 +1,56 @@
+// What a codespace's unpushed work is, in the words its delete question says (githost/program#474). Somebody
+// deletes on these, so anything githost couldn't look at is said, and "nothing" only when it looked everywhere.
+// The server draws them from what's stored; the browser again, from a fresh look, for one that's awake.
+import {
+  hasWork,
+  type MachineUnpushed,
+  nothingUnpushed,
+  type UnpushedClone,
+} from "@githost/lib/machine-unpushed";
+import { counted, plural } from "./format.ts";
+
+export const NOT_LOOKED =
+  "githost hasn't been able to look, so there may be work here that's nowhere else.";
+
+const NOTHING = "Nothing in its repositories is waiting to be pushed.";
+
+const inWords = (parts: readonly string[]): string =>
+  parts.length <= 1
+    ? parts.join("")
+    : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1) ?? ""}`;
+
+function cloneLine(c: UnpushedClone): string {
+  const counts = [
+    c.commits > 0 ? counted(c.commits, "commit") : "",
+    c.files > 0 ? counted(c.files, "changed file") : "",
+    c.stashes > 0 ? counted(c.stashes, "stash", "stashes") : "",
+  ].filter((w) => w !== "");
+  return `${c.repository ?? c.path}: ${c.unsure ? "about " : ""}${inWords(counts)} not pushed.`;
+}
+
+/** A line for each repository with work, then what githost couldn't tell. Never empty. */
+export function unpushedLines(u: MachineUnpushed): readonly string[] {
+  if (nothingUnpushed(u)) return [NOTHING];
+  const found = u.clones.filter(hasWork).map(cloneLine);
+  if (u.more > 0)
+    found.push(
+      `${plural(u.more, "more repository", "more repositories")} with work not pushed.`,
+    );
+  // One too big to compare, with nothing counted, wasn't really looked at.
+  const unseen =
+    u.unread + u.clones.filter((c) => c.unsure && !hasWork(c)).length;
+  const lines = [...found];
+  if (unseen > 0)
+    lines.push(
+      found.length > 0
+        ? `githost couldn't look in ${String(unseen)} more.`
+        : `githost couldn't look in ${plural(unseen, "repository", "repositories")}, so there may be work there that's nowhere else.`,
+    );
+  if (u.cut)
+    lines.push(
+      found.length > 0 || unseen > 0
+        ? "githost couldn't look everywhere, so there may be more."
+        : "githost couldn't look everywhere, so there may be work here that's nowhere else.",
+    );
+  return lines;
+}

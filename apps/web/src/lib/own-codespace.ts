@@ -2,6 +2,7 @@
 // person, admins and the organization's owners included, so the page is a 404 to them too.
 //
 // Bounds, in subrequests: ownCodespace 1; standInOf 2, and none for one that's running or has no repository.
+import { nothingUnpushed } from "@githost/lib/machine-unpushed";
 import type * as Codespace from "@githost/auth/codespace";
 import * as CodespaceClient from "@githost/auth/codespace-client";
 import { HttpError } from "@githost/lib/http-error";
@@ -54,6 +55,6 @@ export async function standInOf(
   return {
     repo: `${repo.owner}/${repo.name}`,
     ref: git?.ref ?? on.ref,
-    unpushed: git === null || git.uncommitted || git.ahead > 0,
+    unpushed: c.unpushed === null || !nothingUnpushed(c.unpushed),
   };
 }
