@@ -471,9 +471,10 @@ async function openReceive(
   const repo = context.entity;
   // Deleting refs sends no pack, and an account past its limit may still do it, to free space.
   const deletes = req.commands.every((c) => c.new === ZERO_OID);
+  const asked = deletes ? 0 : pushReservation(req.declared);
   const held = await context.ports.tenant.reserve(repo.tenantId, {
     repoId: repo.repoId,
-    bytes: deletes ? 0 : pushReservation(req.declared),
+    bytes: asked,
     use: "push",
     deletes,
     // A chunked push's size isn't known: past what's left, the commit refuses it by what it stored.
@@ -481,7 +482,7 @@ async function openReceive(
     counted: ReplicationOps.streams(repo),
   });
   if (!held.ok) return { overLimit: held, refs: refused };
-  const reserved = held.bytes;
+  const reserved = held.bytes ?? asked;
 
   const now = Date.now();
   const prefix = storageKey(repo.repoId);
