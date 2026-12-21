@@ -1111,6 +1111,9 @@ struct SignIn {
     /// When Claude Code's files last changed, as they were when it was asked.
     files: [Option<SystemTime>; 2],
     asked: i64,
+    /// Claude refused a turn over the sign-in written then. Claude Code goes on saying somebody is signed
+    /// in (2.1.348, tried), so it's this that counts, until it writes another.
+    refused: Option<SystemTime>,
 }
 
 /// How often Claude Code is asked again whether it's signed in when nothing it keeps has changed.
@@ -2025,6 +2028,9 @@ impl Runner {
                         &self.home,
                         json!({ "session": session, "asleep": e.cause.name(), "harness_said": e.text }),
                     );
+                    if e.cause == Cause::Credential {
+                        self.sign_in_refused();
+                    }
                     let sentence = e.cause.sentence_on(s.agent.model.as_deref());
                     report = Report::waiting(Some(e.cause), None);
                     report.message = Some(sentence.clone());
@@ -3141,12 +3147,25 @@ impl Runner {
                 return;
             }
         }
-        let signed_in = crate::walls::signed_in(&self.cfg.claude, &self.base_env());
-        *self.sign_in.lock().unwrap() = SignIn {
-            signed_in,
-            files,
-            asked: now(),
+        let said = crate::walls::signed_in(&self.cfg.claude, &self.base_env());
+        let mut s = self.sign_in.lock().unwrap();
+        s.refused = s.refused.filter(|at| files[0] == Some(*at));
+        s.signed_in = if s.refused.is_some() {
+            Some(false)
+        } else {
+            said
         };
+        (s.files, s.asked) = (files, now());
+    }
+
+    /// In a codespace, Claude refused a turn for want of a sign-in it takes: nobody is signed in, as far
+    /// as an agent is concerned, until Claude Code writes another.
+    fn sign_in_refused(&self) {
+        let at = self.sign_in_changed();
+        if self.cfg.codespace() && at.is_some() {
+            let mut s = self.sign_in.lock().unwrap();
+            (s.refused, s.signed_in, s.files[0]) = (at, Some(false), at);
+        }
     }
 
     /// When Claude Code last wrote its sign-in here.
@@ -3207,8 +3226,9 @@ impl Runner {
     }
 
     /// The person's choice, made in this codespace: stand by for their agents, or stop, which puts those
-    /// at work here to sleep. githost is told at once, since its record is the one a wake goes by.
-    pub fn stand_by(&self, yes: bool) {
+    /// at work here to sleep. githost is told at once, since its record is the one a wake goes by. An error
+    /// is that it couldn't be; the next report that reaches it says so.
+    pub fn stand_by(&self, yes: bool) -> Res<()> {
         self.standing_by.store(yes, Ordering::SeqCst);
         self.chosen.store(true, Ordering::SeqCst);
         record(&self.home, json!({ "standing_by": yes }));
@@ -3216,16 +3236,20 @@ impl Runner {
             &self.home.join(STANDING_BY),
             if yes { b"yes" } else { b"no" },
         ) {
-            record(&self.home, json!({ "warning": format!("keeping the choice to stand by: {e}") }));
+            record(
+                &self.home,
+                json!({ "warning": format!("keeping the choice to stand by: {e}") }),
+            );
         }
         // Before the agents are asleep too: they can take a while, and nothing should be sent meanwhile.
-        let _ = self.report();
+        let mut told = self.report();
         if !yes {
             if let Err(e) = self.all_asleep() {
                 record(&self.home, json!({ "warning": format!("stopping: {e}") }));
             }
-            let _ = self.report();
+            told = self.report();
         }
+        told
     }
 
     /// In a codespace that has just come up: whether its person has it standing by, as githost has it. Its
@@ -3240,9 +3264,8 @@ impl Runner {
         };
         // One made while githost was being asked is newer.
         if !self.chosen.swap(true, Ordering::SeqCst) {
-            let kept = || {
-                std::fs::read(self.home.join(STANDING_BY)).is_ok_and(|b| b.as_slice() == b"yes")
-            };
+            let kept =
+                || std::fs::read(self.home.join(STANDING_BY)).is_ok_and(|b| b.as_slice() == b"yes");
             self.standing_by
                 .store(known.unwrap_or_else(kept), Ordering::SeqCst);
         }
@@ -8496,6 +8519,93 @@ mod tests {
         assert_eq!(r.codespace_state()["resting"], true);
         r.rise();
         assert_eq!(r.codespace_state()["resting"], false);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_codespace_whose_sign_in_was_refused_is_signed_out_until_another_is_written() {
+        let d = std::env::temp_dir().join(format!("githostd-refused-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("githostd")).unwrap();
+        // Claude Code, which goes on saying so.
+        let claude = d.join("claude");
+        std::fs::write(&claude, "#!/bin/sh\necho '{\"loggedIn\":true}'\n").unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let cfg = Config {
+            claude: claude.display().to_string(),
+            container: Some(crate::config::Container {
+                codespace: true,
+                gateway: "http://127.0.0.1:9".into(),
+                save_secs: 60,
+                claude_token: false,
+                login_door: String::new(),
+            }),
+            ..Config::default()
+        };
+        let mut r = Runner::new(d.join("githostd"), cfg, "t", None);
+        Arc::get_mut(&mut r).unwrap().person = d.join("person");
+        let write = |at: u64| {
+            crate::claude_login::write(&r.person, &json!({ "claudeAiOauth": { "expiresAt": at } }))
+                .unwrap();
+            let f = std::fs::File::options()
+                .write(true)
+                .open(crate::claude_login::file(&r.person))
+                .unwrap();
+            f.set_modified(std::time::UNIX_EPOCH + Duration::from_secs(at))
+                .unwrap();
+        };
+        write(1000);
+        assert_eq!(r.signed_in_now(), Some(true));
+        r.sign_in_refused();
+        assert_eq!(r.signed_in_now(), Some(false));
+        write(2000);
+        assert_eq!(r.signed_in_now(), Some(true));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_codespace_takes_no_agent_until_its_person_has_it_stand_by() {
+        let d = std::env::temp_dir().join(format!("githostd-standing-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let answers = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let at = format!("http://{}", answers.server_addr().to_ip().unwrap());
+        // githost, whose word on waking is that its person stopped it.
+        std::thread::spawn(move || {
+            for rq in answers.incoming_requests() {
+                let _ = rq.respond(tiny_http::Response::from_string(
+                    r#"{"sessions":[],"standing_by":false}"#,
+                ));
+            }
+        });
+        let up = |gateway: &str| {
+            let cfg = Config {
+                container: Some(crate::config::Container {
+                    codespace: true,
+                    gateway: gateway.into(),
+                    save_secs: 60,
+                    claude_token: false,
+                    login_door: String::new(),
+                }),
+                ..Config::default()
+            };
+            Runner::new(d.clone(), cfg, "t", None)
+        };
+        let first = up(&at);
+        assert!(!first.takes_work());
+        assert!(first.said().get("standing_by").is_none());
+        let _ = first.stand_by(true);
+        assert!(first.choice() && first.takes_work());
+        assert_eq!(first.said()["standing_by"], true);
+        // Its disk still says it stood by. githost has the later word.
+        let woken = up(&at);
+        assert!(woken.choice() && !woken.takes_work());
+        // Not a guess, while githost can't be asked.
+        let alone = up("http://127.0.0.1:9");
+        assert!(!alone.choice() && !alone.takes_work());
+        // A person's computer stands by for as long as it runs.
+        assert!(Runner::new(d.join("laptop"), Config::default(), "t", None).takes_work());
         let _ = std::fs::remove_dir_all(&d);
     }
 

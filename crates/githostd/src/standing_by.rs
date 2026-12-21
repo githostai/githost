@@ -24,6 +24,10 @@ fn socket(home: &Path) -> PathBuf {
 
 const NEEDS_SIGN_IN: &str = "sign-in";
 const STOPPED: &str = "stopped";
+const STOPPED_UNTOLD: &str = "stopped, untold";
+
+/// What githost-runner says once agents can start here, on a person's computer and in a codespace alike.
+pub const STANDS_BY: &str = "Standing by for your agents. Ctrl-C to stop.";
 
 /// Answer `githost-runner` typed in this codespace, until the process ends.
 pub fn serve(r: &Arc<Runner>, home: &Path) -> std::io::Result<()> {
@@ -52,8 +56,10 @@ fn answer(r: &Arc<Runner>, s: UnixStream) -> std::io::Result<()> {
             "up" => {
                 // Before it stands by, so an agent that comes at once is heard of.
                 let told = r.tell_me();
-                r.stand_by(true);
-                writeln!(w, "Standing by for your agents. Ctrl-C to stop.")?;
+                // The next report says it, where this one didn't reach githost.
+                let _ = r.stand_by(true);
+                writeln!(w, "{STANDS_BY}")?;
+                writeln!(w, "It goes on when you close this page.")?;
                 for at_work in r.at_work_here() {
                     writeln!(w, "{at_work} is at work here")?;
                 }
@@ -67,8 +73,8 @@ fn answer(r: &Arc<Runner>, s: UnixStream) -> std::io::Result<()> {
                 });
             }
             "down" => {
-                r.stand_by(false);
-                writeln!(w, "{STOPPED}")?;
+                let told = r.stand_by(false).is_ok();
+                writeln!(w, "{}", if told { STOPPED } else { STOPPED_UNTOLD })?;
             }
             _ => {}
         }
@@ -90,7 +96,8 @@ pub fn front(home: &Path, claude: &str) -> Option<Result<(), String>> {
 }
 
 fn stay(mut s: UnixStream, claude: &str) -> Result<(), String> {
-    let gone = |e: std::io::Error| format!("this codespace's githost-runner stopped answering: {e}");
+    let gone =
+        |e: std::io::Error| format!("this codespace's githost-runner stopped answering: {e}");
     // Only Ctrl-C. A hangup or a SIGTERM ends this at once, saying nothing, which changes nothing.
     // SAFETY: the handler only stores to an atomic.
     unsafe { libc::signal(libc::SIGINT, stop as *const () as libc::sighandler_t) };
@@ -110,9 +117,11 @@ fn stay(mut s: UnixStream, claude: &str) -> Result<(), String> {
         writeln!(s, "up").map_err(gone)?;
         first = next()?;
         if first.as_deref() == Some(NEEDS_SIGN_IN) {
-            return Err("nobody is signed in to Claude here yet, so this codespace isn't standing by. \
+            return Err(
+                "nobody is signed in to Claude here yet, so this codespace isn't standing by. \
                         Run `githost-runner` again to sign in"
-                .into());
+                    .into(),
+            );
         }
     }
     println!("{}", first.unwrap_or_default());
@@ -125,7 +134,13 @@ fn stay(mut s: UnixStream, claude: &str) -> Result<(), String> {
         let _ = writeln!(asks, "down");
     });
     while let Some(line) = next()? {
-        if line == STOPPED {
+        if line == STOPPED || line == STOPPED_UNTOLD {
+            if line == STOPPED_UNTOLD {
+                println!(
+                    "githost can't be reached just now, so it doesn't know yet. It's told as soon as it \
+                     can be; nothing starts here meanwhile."
+                );
+            }
             println!(
                 "Stopped. Your agents can't start in this codespace until you run `githost-runner` again; \
                  those that were at work here carry on then."
@@ -134,5 +149,8 @@ fn stay(mut s: UnixStream, claude: &str) -> Result<(), String> {
         }
         println!("{line}");
     }
-    Err("this codespace's githost-runner stopped. It stands by again when the codespace is back".into())
+    Err(
+        "this codespace's githost-runner stopped. It stands by again when the codespace is back"
+            .into(),
+    )
 }
