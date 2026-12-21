@@ -2,7 +2,7 @@
 /**
  * An audit log's entries, newest first: an organization's (Settings › Audit log) and a person's own
  * (Settings › Security log). Under each of the reader's days (Today, Yesterday, Dec 18), each is a
- * sentence, its kind (a filter), its time of day in the reader's zone, where it can be changed, and
+ * sentence, its kind (a filter), its time of day (the zone in its hover, as every time on githost is the reader's), where it can be changed, and
  * below it what moved. A log is read to answer "what happened that day?" and "was that me at 3 AM?":
  * the day and the hour answer both, where "4 days ago" hides the hour.
  *
@@ -36,7 +36,7 @@ for (const r of rows) {
     <li id={`entry-${r.seq}`} class="al-entry">
       <p class="al-line">
         <span class="al-sentence">{r.sentence}{r.through !== null && ` ${r.through}`}{r.admin && r.what !== "site-admin" && ", as a site administrator"}{r.whyWords !== null && <>, <a href={`?why=${encodeURIComponent(r.why ?? "")}`}>{r.whyWords}</a></>}</span>
-        <span class="al-when"><a href={`?what=${encodeURIComponent(r.what)}`} class="al-what" title={`Show only ${r.whatWords} entries`} aria-label={`${r.whatWords}: show only these entries`}>{r.whatWords}</a> · <Time at={r.at} format="clock" />{r.restored && " · from a backup"}{r.place !== null && <> · <a href={r.place.href} aria-label={`${r.place.label}, where this can be changed`}>{r.place.label}</a></>}</span>
+        <span class="al-when"><a href={`?what=${encodeURIComponent(r.what)}`} class="al-what" title={`Show only ${r.whatWords} entries`} aria-label={`${r.whatWords}: show only these entries`}>{r.whatWords}</a> · <Time at={r.at} format="time" />{r.restored && " · from a backup"}{r.place !== null && <> · <a href={r.place.href} aria-label={`${r.place.label}, where this can be changed`}>{r.place.label}</a></>}</span>
       </p>
       {r.changes.length > 0 && (
         <table class="al-changes">
