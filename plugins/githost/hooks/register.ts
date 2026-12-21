@@ -3345,7 +3345,8 @@ export class Now {
         ? Object.fromEntries(
             Object.entries(input).filter(
               ([, value]) =>
-                (JSON.stringify(value) ?? "").length <= MAX_CUT_ARGUMENT_CHARS,
+                value === undefined ||
+                JSON.stringify(value).length <= MAX_CUT_ARGUMENT_CHARS,
             ),
           )
         : input,
