@@ -49,7 +49,7 @@ export function Search({ agent, focus, shown, onOpen }: Props): ReactNode {
     include: "",
   });
   const [found, setFound] = useState<readonly FoundIn[]>([]);
-  const [end, setEnd] = useState<Done | string | "looking" | undefined>();
+  const [end, setEnd] = useState<Done | string | { readonly looking: true } | undefined>();
   useEffect(() => {
     if (focus > 0) {
       input.current?.focus();
@@ -64,7 +64,7 @@ export function Search({ agent, focus, shown, onOpen }: Props): ReactNode {
     }
     const stop = new AbortController();
     const t = window.setTimeout(() => {
-      setEnd("looking");
+      setEnd({ looking: true });
       let first = true;
       void searchFiles(
         agent,
@@ -136,10 +136,10 @@ export function Search({ agent, focus, shown, onOpen }: Props): ReactNode {
       <p className="ws-search-end" role="status">
         {end === undefined
           ? ""
-          : end === "looking"
-            ? "Looking…"
-            : typeof end === "string"
-              ? end
+          : typeof end === "string"
+            ? end
+            : "looking" in end
+              ? "Looking…"
               : lines === 0
                 ? "Nothing found."
                 : `${String(lines)} ${lines === 1 ? "line" : "lines"} in ${String(found.length)} ${found.length === 1 ? "file" : "files"}${end.stopped === null ? "" : ". There are more, so narrow it down"}.`}

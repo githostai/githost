@@ -43,7 +43,7 @@ import {
   drawSelection,
   dropCursor,
   EditorView,
-  gutterLineClass,
+  lineNumberMarkers,
   GutterMarker,
   highlightActiveLine,
   highlightActiveLineGutter,
@@ -191,7 +191,7 @@ const theirs = StateField.define<DecorationSet>({
   },
   provide: (f) => [
     EditorView.decorations.from(f),
-    gutterLineClass.compute([f], (state) => {
+    lineNumberMarkers.compute([f], (state) => {
       const at: number[] = [];
       state.field(f).between(0, state.doc.length, (from) => void at.push(from));
       return RangeSet.of(
@@ -339,7 +339,9 @@ export function openClashes(state: EditorState): number {
   state
     .field(clashes)
     .between(0, state.doc.length, (_f, _t, d) => {
-      if (d.spec.block === true) n += 1;
+      const spec: unknown = d.spec;
+      if (typeof spec === "object" && spec !== null && Reflect.get(spec, "block") === true)
+        n += 1;
     });
   return n;
 }
@@ -354,21 +356,20 @@ export function firstClash(state: EditorState): number | undefined {
 }
 
 function settle(view: EditorView, id: number, choice: Choice): void {
-  let from: number | undefined;
-  let to = 0;
-  let theirs_ = "";
-  let cut = false;
+  const found: { from: number; to: number; clash: Clash }[] = [];
   view.state
     .field(clashes)
     .between(0, view.state.doc.length, (f, end, d) => {
       const c = clashOf(d);
       if (c?.id !== id) return;
-      from = Math.min(from ?? f, f);
-      to = Math.max(to, end);
-      theirs_ = c.clash.theirs;
-      cut = c.clash.mine === "";
+      found.push({ from: f, to: end, clash: c.clash });
     });
-  if (from === undefined) return;
+  const [first] = found;
+  if (first === undefined) return;
+  const from = Math.min(...found.map((x) => x.from));
+  const to = Math.max(...found.map((x) => x.to));
+  const theirs_ = first.clash.theirs;
+  const cut = first.clash.mine === "";
   const doc = view.state.doc;
   const line = theirs_.replace(/\n$/, "");
   let changes: ChangeSpec | undefined;

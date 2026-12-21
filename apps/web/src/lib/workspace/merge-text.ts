@@ -20,6 +20,8 @@ export interface Clash {
   readonly to: number;
   readonly mine: string;
   readonly theirs: string;
+  /** What those lines were before either changed them. */
+  readonly was: string;
 }
 
 export interface Merged {
@@ -102,7 +104,7 @@ export function mergeText(base: string, mine: string, theirs: string): Merged {
   };
 
   const changes: TextChange[] = [];
-  const clashes: { from: number; to: number; theirs: string }[] = [];
+  const clashes: Omit<Clash, "mine">[] = [];
   let i = 0;
   while (i < others.length) {
     const first = others[i];
@@ -146,7 +148,12 @@ export function mergeText(base: string, mine: string, theirs: string): Merged {
       end.to + (toA - end.toA),
     );
     if (theirPart !== mine.slice(from, to))
-      clashes.push({ from, to, theirs: theirPart });
+      clashes.push({
+        from,
+        to,
+        theirs: theirPart,
+        was: base.slice(fromA, toA),
+      });
   }
 
   const shifted = (at: number): number =>
@@ -161,6 +168,7 @@ export function mergeText(base: string, mine: string, theirs: string): Merged {
       to: shifted(c.from) + (c.to - c.from),
       mine: mine.slice(c.from, c.to),
       theirs: c.theirs,
+      was: c.was,
     })),
   };
 }

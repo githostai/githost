@@ -67,6 +67,17 @@ void test("your line, rewritten by somebody else, is said too, with yours to go 
   assert.deepEqual(back.clashes.map((c) => [c.mine, c.theirs]), [["c, scout\n", "c, mine\n"]]);
 });
 
+void test("a line you saved and went on typing in, changed by somebody else: one question about it, not two", () => {
+  const f = saved(opened(start, "1"), "a\nb\nc, mine\nd\ne\n", "2");
+  const r = arrived(f, "a\nb\nc, mine and more\nd\ne\n", "a\nb\nc, scout\nd\ne\n", "3");
+  assert.deepEqual(r.clashes.map((c) => [c.mine, c.theirs]), [["c, mine and more\n", "c, scout\n"]]);
+  assert.equal(r.takenOut, undefined);
+  // Another line of yours went at the same time, and that one is said.
+  const two = saved(opened(start, "1"), "a, mine\nb\nc, mine\nd\ne\n", "2");
+  const both = arrived(two, "a, mine\nb\nc, mine and more\nd\ne\n", "a\nb\nc, scout\nd\ne\n", "3");
+  assert.deepEqual(both.takenOut?.lost, ["a, mine"]);
+});
+
 const bytes = (s: string): ArrayBuffer => new TextEncoder().encode(s).buffer;
 
 void test("a file is saved with the bytes it had, wherever nobody changed it", () => {

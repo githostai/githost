@@ -37,6 +37,8 @@ export interface Arrival {
 export interface TakenOut {
   readonly before: string;
   readonly mine: string;
+  /** The lines of theirs that aren't there any more; none where what they'd done was to take lines out. */
+  readonly lost: readonly string[];
 }
 
 export const opened = (text: string, etag: string): SharedFile => ({
@@ -70,14 +72,20 @@ export function arrived(
 ): Arrival {
   const { changes, clashes } = mergeText(file.inFile, text, theirs);
   const missing = mergeText(file.withoutMine, theirs, file.inFile);
-  // Where both changed the same lines, only a line this person wrote counts, not one beside it that somebody took out.
-  const before = new Set(file.withoutMine.split("\n"));
+  // Only a line this person wrote counts, not one beside it that somebody took out. And not one they've gone on typing
+  // in since: that's still on the page, in a clash that asks about the same thing.
+  const known = new Set(
+    [file.withoutMine, theirs, ...clashes.map((c) => c.was)].flatMap((t) =>
+      t.split("\n"),
+    ),
+  );
+  const lost = file.inFile
+    .split("\n")
+    .filter((l) => l.trim() !== "" && !known.has(l));
   const out =
-    missing.changes.length > 0 ||
-    missing.clashes.some((c) => {
-      const there = new Set(c.mine.split("\n"));
-      return c.theirs.split("\n").some((l) => !before.has(l) && !there.has(l));
-    });
+    lost.length > 0
+      ? missing.changes.length + missing.clashes.length > 0
+      : missing.changes.length > 0 && clashes.length === 0;
   return {
     file: {
       inFile: theirs,
@@ -86,7 +94,7 @@ export function arrived(
     },
     changes,
     clashes,
-    takenOut: out ? { before: file.withoutMine, mine: file.inFile } : undefined,
+    takenOut: out ? { before: file.withoutMine, mine: file.inFile, lost } : undefined,
   };
 }
 

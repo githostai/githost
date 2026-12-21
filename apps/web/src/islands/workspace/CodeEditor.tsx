@@ -189,10 +189,11 @@ export default function CodeEditor({
     if (parent === null) return;
     const left = kept(sessionStorage, agent, path, login);
     if (left !== undefined) file.current = left.file;
-    let gone = false;
+    const run = { gone: false };
+    const given = (): boolean => run.gone;
     void (async () => {
       const language = await languageOf(path).catch(() => []);
-      if (gone) return;
+      if (given()) return;
       const v = new EditorView({
         parent,
         state: editorState(
@@ -228,7 +229,7 @@ export default function CodeEditor({
       if (at !== undefined) goTo(v, at.line, at.end);
     })();
     return () => {
-      gone = true;
+      run.gone = true;
       keepNow();
       view.current?.destroy();
       view.current = undefined;
@@ -390,7 +391,7 @@ export default function CodeEditor({
           {choose > 0
             ? "Not in the file yet: choose between the two versions above."
             : unsaved
-              ? "Not in the file yet. ⌘S saves, and so does going to something else."
+              ? "Not in the file yet. Saving puts it there, and so does going to something else."
               : ""}
         </span>
         {came > 0 && (
@@ -434,10 +435,7 @@ export default function CodeEditor({
 
 /** The lines of yours that went, a few of them. */
 function linesOf(out: TakenOut): string {
-  const before = new Set(out.before.split("\n"));
-  const mine = out.mine
-    .split("\n")
-    .filter((l) => l.trim() !== "" && !before.has(l));
+  const mine = out.lost;
   if (mine.length === 0) return "(lines you had taken out are back)";
   return mine.length > 5
     ? `${mine.slice(0, 4).join("\n")}\n… and ${String(mine.length - 4)} more lines`

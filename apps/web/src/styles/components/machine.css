@@ -102,7 +102,7 @@
   border-radius: calc(var(--radius-control) - 2px);
   cursor: pointer;
 }
-.mc-seg button[aria-selected="true"],
+.mc-seg button[aria-pressed="true"],
 .mc-fseg button[aria-pressed="true"] {
   background: var(--bg-canvas);
   color: var(--fg-default);

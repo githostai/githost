@@ -95,7 +95,7 @@ export function findFiles(
     });
   }
   return found
-    .sort((a, b) => b.n - a.n || a.path.localeCompare(b.path))
+    .sort((a, b) => b.n === a.n ? a.path.localeCompare(b.path) : b.n - a.n)
     .slice(0, most)
     .map(({ path, at }) => ({ path, at }));
 }

@@ -25,7 +25,7 @@ function Marked({ path, at }: Found): ReactNode {
   const { dir, name } = splitPath(path);
   const hit = new Set(at);
   const run = (text: string, from: number): ReactNode[] =>
-    [...text].map((c, i) =>
+    Array.from(text).map((c, i) =>
       hit.has(from + i) ? <mark key={i}>{c}</mark> : c,
     );
   return (

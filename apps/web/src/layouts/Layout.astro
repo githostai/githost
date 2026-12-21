@@ -43,6 +43,8 @@ interface Props {
   repo?: RepoHeaderProps | undefined;
   /** Narrow, centered column (sign-in, errors). */
   narrow?: boolean;
+  /** The page fills the screen and brings its own bar: no header, no footer, no margins (a space with an agent). */
+  bare?: boolean;
   /** A sentence on what the page is, for link previews and search engines (public pages). */
   description?: string | undefined;
   /** A prerendered page anyone may read: its header comes after it, as a server island
@@ -51,7 +53,7 @@ interface Props {
   /** The page as a feed, for a feed reader pointed at the page to find. */
   feed?: { href: string; title: string } | undefined;
 }
-const { title, barTitle = title.split(" · ")[0] ?? title, section = null, crumbs = [], repo, narrow = false, description, readerHeader, feed } = Astro.props;
+const { title, barTitle = title.split(" · ")[0] ?? title, section = null, crumbs = [], repo, narrow = false, bare = false, description, readerHeader, feed } = Astro.props;
 const codeViews = CODE_VIEWS.filter((v) => v.enabled);
 const codeHere = codeViews.find((v) => v.key === repo?.code);
 // The cross-repository pull request lists belong to the Overview: that is the section they mark.
@@ -98,11 +100,11 @@ const current: SectionKey | null = section === "reviews" || section === "pulls" 
       <DocsHeader server:defer path={Astro.url.pathname.replace(/\.html$/, "")} label={readerHeader}>
         <AppHeader slot="fallback" reader fallback label={readerHeader} path={Astro.url.pathname.replace(/\.html$/, "")} />
       </DocsHeader>
-    ) : <AppHeader section={repo ? "repos" : current} label={repo === undefined && (current === null || current !== section) ? barTitle : undefined} repo={repo ? { name: repo.name, full: repo.detail?.full_name ?? (repo.name.includes("/") ? repo.name : `acceptance/${repo.name}`) } : null} />}
+    ) : !bare && <AppHeader section={repo ? "repos" : current} label={repo === undefined && (current === null || current !== section) ? barTitle : undefined} repo={repo ? { name: repo.name, full: repo.detail?.full_name ?? (repo.name.includes("/") ? repo.name : `acceptance/${repo.name}`) } : null} />}
     <main id="main" tabindex="-1">
       <AgentLine />
       {repo && <RepoHeader {...repo} />}
-      <div class:list={["page", { narrow }]}>
+      <div class:list={[bare ? "page-bare" : "page", { narrow }]}>
         {repo?.detail?.archived === true && <Flash variant="attention" class="archived-banner">{repo.detail.archivedAt === null ? <>This repository has been archived by the owner. It is now read-only.</> : <>This repository was archived by the owner on <Time at={repo.detail.archivedAt} format="long" />. It is now read-only.</>}</Flash>}
         {crumbs.length > 0 && <Breadcrumbs items={crumbs} />}
         {repo?.code && <UnderlineNav label="Code" class="code-nav" items={codeViews.map((v) => ({ label: v.label, href: v.href(repo.name), icon: v.icon, current: v.key === repo.code }))} />}
@@ -120,12 +122,14 @@ const current: SectionKey | null = section === "reviews" || section === "pulls" 
         <slot />
       </div>
     </main>
+    {!bare && (
     <footer class="app-footer">
       <div class="app-footer-inner">
         <span>githost</span>
         <span class="app-footer-links"><a href="/docs">Docs</a> <a href="/changelog">Changelog</a></span>
       </div>
     </footer>
+    )}
     <script>
       import { landOnTab } from "../lib/tab-strip.ts";
       // Progressive enhancement only: every menu (a popover) and the drawer (a <dialog>) work

@@ -98,6 +98,10 @@ function readmeIn(dir: string, folder: MachineListing | undefined): string | und
 
 const DOCK_MIN = 120;
 
+/** One thing shows at a time (workspace.css). */
+const narrow = (): boolean =>
+  window.matchMedia("(max-width: 47.99rem)").matches;
+
 export default function Workspace({
   agent,
   short,
@@ -239,6 +243,8 @@ export default function Workspace({
         }
         return;
       }
+      // On a phone the files come first: opening one would hide them.
+      if (narrow()) return;
       const top = readmeIn("", folder);
       if (top !== undefined) {
         openFile({ path: top });
@@ -289,8 +295,10 @@ export default function Workspace({
 
   const showTerminal = useCallback((): void => {
     setEverShell(true);
-    setDock(true);
-  }, []);
+    // Where there's room for one thing at a time, it's the terminal.
+    if (narrow()) onOnlyTerminal(true);
+    else setDock(true);
+  }, [onOnlyTerminal]);
 
   useImperativeHandle(
     ref,
