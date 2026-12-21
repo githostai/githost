@@ -12,6 +12,7 @@ import type { PortsEnv } from "./env.ts";
 import { Grants, serve, type PortsDeps } from "./serve.ts";
 import { portClaim } from "./sign.ts";
 import { relay } from "./socket.ts";
+import { watched } from "./watch.ts";
 
 const grants = new Grants();
 
@@ -50,7 +51,8 @@ function depsOf(env: PortsEnv, rid: string): PortsDeps {
     },
     machine: async (runnerId, request) =>
       await env.ContainerDomain.getByName(runnerId).fetch(request),
-    pipe: () => new IdentityTransformStream(),
+    watch: (body, standing) =>
+      watched(body, new IdentityTransformStream(), standing),
     relay: (res, headers, standing) => {
       const app: unknown = Reflect.get(res, "webSocket");
       return isSocket(app)

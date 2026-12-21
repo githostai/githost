@@ -25,7 +25,6 @@ import {
   toBrowser,
 } from "./headers.ts";
 import * as Pages from "./pages.ts";
-import { watched, type Pipe } from "./watch.ts";
 
 /** A grant as auth gives it, and the machine it's for. */
 interface Granted {
@@ -55,8 +54,11 @@ interface PortsDeps {
   readonly grant: (at: AppAddress, pass: string) => Promise<Granted>;
   /** The machine's object. */
   readonly machine: (runnerId: string, request: Request) => Promise<Response>;
-  /** A pipe for an answer's body to go through unchanged (watch.ts). */
-  readonly pipe: () => Pipe;
+  /** An answer's body, ended once its person may no longer look (watch.ts). */
+  readonly watch: (
+    body: ReadableStream<Uint8Array>,
+    standing: () => Promise<Standing>,
+  ) => ReadableStream<Uint8Array>;
   /** A live connection relayed (socket.ts). */
   readonly relay: (
     res: Response,
@@ -264,7 +266,7 @@ async function serve(
   switch (res.headers.get("x-githost-app")) {
     case null:
       return new Response(
-        res.body === null ? null : watched(res.body, deps.pipe(), standing),
+        res.body === null ? null : deps.watch(res.body, standing),
         {
           status: res.status,
           statusText: res.statusText,
