@@ -90,6 +90,8 @@ interface Props {
   lately: readonly MachineChange[];
   now: number;
   beside?: Beside | undefined;
+  /** A commit can go out from here as this person: their own codespace, and never an agent's machine. */
+  pushes?: boolean | undefined;
   /** The person opened or typed in something themselves. */
   onTheirOwn?: (() => void) | undefined;
   ref?: Ref<WorkspaceHandle>;
@@ -127,6 +129,13 @@ function readmeIn(
 
 const DOCK_MIN = 120;
 
+const ONE = {
+  files: "Files",
+  search: "Search",
+  changes: "Changes",
+  terminal: "Terminal",
+} as const;
+
 /** One thing shows at a time (workspace.css). */
 const narrow = (): boolean =>
   window.matchMedia("(max-width: 47.99rem)").matches;
@@ -140,6 +149,7 @@ export default function Workspace({
   lately,
   now,
   beside,
+  pushes = false,
   onTheirOwn,
   ref,
 }: Props): ReactNode {
@@ -161,6 +171,8 @@ export default function Workspace({
   const [elsewhere, setElsewhere] = useState<ReadonlyMap<string, DraftAt>>(
     () => new Map(),
   );
+  /** Files this person typed in here, kept over a reload: a commit offers these first. */
+  const [mine, setMine] = useState<ReadonlySet<string>>(() => new Set());
   const [clonesFailed, setClonesFailed] = useState(false);
   const [searchFocus, setSearchFocus] = useState(0);
   const [finding, setFinding] = useState(false);
@@ -181,6 +193,7 @@ export default function Workspace({
   const [fresh, setFresh] = useState<ReadonlySet<string>>(() => new Set());
   const putInput = useRef<HTMLInputElement>(null);
   const files = useRef(new Map<string, OpenFile>());
+  const folders = useRef<readonly string[]>([]);
   const watch = useRef<Watch | undefined>(undefined);
   const count = useRef(0);
   const arrived = useRef(false);
@@ -300,8 +313,11 @@ export default function Workspace({
       // Somebody else's, on a computer that people share, goes before anything is read.
       sweep(sessionStorage, login);
       const were = keptOpen(sessionStorage, agent, login);
-      const mine = unsavedIn(sessionStorage, agent, login);
-      const left = new Set([...(were?.paths ?? []), ...mine]);
+      if (were !== undefined) setMine(new Set(were.mine));
+      const left = new Set([
+        ...(were?.paths ?? []),
+        ...unsavedIn(sessionStorage, agent, login),
+      ]);
       arrived.current = true;
       if (left.size > 0) {
         for (const path of left) {
@@ -401,8 +417,9 @@ export default function Workspace({
       keepOpen(sessionStorage, agent, login, {
         paths: tabs.map((t) => t.path),
         on,
+        mine: [...mine],
       });
-  }, [agent, login, tabs, on]);
+  }, [agent, login, tabs, on, mine]);
 
   // Signed out in another tab: nothing of theirs stays here to be read, on the page or kept.
   useEffect(() => {
@@ -421,7 +438,11 @@ export default function Workspace({
         if ("file" in news) files.current.get(news.file)?.changed(news.etag);
         else void refresh(news.folder);
       },
-      () => undefined,
+      // Back after being away: files are answered for by their ETags, and folders have none, so they're read again.
+      () => {
+        changedHere();
+        for (const dir of folders.current) void refresh(dir);
+      },
     );
     watch.current = w;
     return () => w.close();
@@ -436,7 +457,10 @@ export default function Workspace({
     }),
     [tabs, states, open, listings],
   );
-  useEffect(() => watch.current?.want(watched), [watched]);
+  useEffect(() => {
+    folders.current = watched.folders;
+    watch.current?.want(watched);
+  }, [watched]);
 
   const askNames = useCallback(async (): Promise<void> => {
     const got = await fileNames(agent, names);
@@ -622,6 +646,7 @@ export default function Workspace({
     );
 
   const terminalShows = onlyTerminal || dock;
+  const shows = onlyTerminal ? "terminal" : side;
   return (
     <div
       ref={root}
@@ -633,15 +658,11 @@ export default function Workspace({
     >
       {/* On a phone one thing shows at a time, and this says which. */}
       <div className="mc-seg ws-one" role="group" aria-label="What shows">
-        {(["files", "changes", "terminal"] as const).map((v) => (
+        {(["files", "search", "changes", "terminal"] as const).map((v) => (
           <button
             key={v}
             type="button"
-            aria-pressed={
-              v === "terminal"
-                ? onlyTerminal
-                : !onlyTerminal && (side === "changes") === (v === "changes")
-            }
+            aria-pressed={v === shows}
             onClick={() => {
               void saveAll();
               if (v === "terminal") {
@@ -650,15 +671,12 @@ export default function Workspace({
               }
               onOnlyTerminal(false);
               setSide(v);
-              // From one to the other, to its list. Pressed while it's the one, back to its list too.
-              if (
-                !onlyTerminal ||
-                v !== (side === "changes" ? "changes" : "files")
-              )
-                setOn(undefined);
+              // To its list, except from a terminal back to what was there before it.
+              if (!onlyTerminal || v !== side) setOn(undefined);
+              if (v === "search") setSearchFocus((n) => n + 1);
             }}
           >
-            {v === "files" ? "Files" : v === "changes" ? "Changes" : "Terminal"}
+            {ONE[v]}
             {v === "changes" && loose > 0 && (
               <span className="ws-count">{loose}</span>
             )}
@@ -685,7 +703,6 @@ export default function Workspace({
             </button>
             <button
               type="button"
-              className="ws-wide"
               aria-pressed={side === "changes"}
               onClick={() => {
                 void saveAll();
@@ -745,6 +762,19 @@ export default function Workspace({
           onOpen={(path, line) => opensTheirs({ path, line })}
         />
         <Changes
+          agent={agent}
+          mine={mine}
+          pushes={pushes}
+          before={async (paths) => {
+            await saveAll();
+            const left = unsavedIn(sessionStorage, agent, login).find((p) =>
+              paths.includes(p),
+            );
+            return left === undefined
+              ? undefined
+              : `${splitPath(left).name} has words that aren't in the file yet. Open it to see why, then commit.`;
+          }}
+          onCommitted={() => void lookAtChanges()}
           clones={clones}
           failed={clonesFailed}
           shown={side === "changes"}
@@ -824,7 +854,7 @@ export default function Workspace({
             }}
           >
             <Ico name="chevron-left" />
-            {side === "changes" ? "Changes" : "Files"}
+            {ONE[side]}
           </button>
           <ul aria-label="Open files">
             {tabs.map((t) => {
@@ -928,6 +958,9 @@ export default function Workspace({
               onState={(path, s) => {
                 setStates((had) => new Map(had).set(path, s));
                 if (s.unsaved) {
+                  setMine((had) =>
+                    had.has(path) ? had : new Set(had).add(path),
+                  );
                   keepTab(path);
                   onTheirOwn?.();
                 }

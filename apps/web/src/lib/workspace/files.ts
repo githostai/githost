@@ -143,26 +143,44 @@ interface Watched {
  * Hears what changes among the files and folders the page has open, on one connection for the page. It names them
  * again on connecting again, with the version it has of each, so nothing that changed meanwhile is missed.
  */
+const AWAY_MS = 60_000;
+
 export class Watch {
   readonly #agent: string;
   readonly #onNews: (news: News) => void;
-  readonly #onUp: (up: boolean) => void;
+  readonly #onBack: () => void;
   #socket: WebSocket | undefined;
   #want: Watched = { files: [], folders: [] };
   #tries = 0;
   #timer: number | undefined;
   #closed = false;
+  #away = false;
+  #been = false;
+  #leaving: number | undefined;
 
-  constructor(
-    agent: string,
-    onNews: (news: News) => void,
-    onUp: (up: boolean) => void,
-  ) {
+  constructor(agent: string, onNews: (news: News) => void, onBack: () => void) {
     this.#agent = agent;
     this.#onNews = onNews;
-    this.#onUp = onUp;
+    this.#onBack = onBack;
     this.#connect();
+    document.addEventListener("visibilitychange", this.#seen);
   }
+
+  /** A tab nobody looks at lets go after a minute, since a connection keeps githost's side awake, and catches up when seen. */
+  readonly #seen = (): void => {
+    window.clearTimeout(this.#leaving);
+    if (document.visibilityState === "hidden")
+      this.#leaving = window.setTimeout(() => {
+        this.#away = true;
+        window.clearTimeout(this.#timer);
+        this.#socket?.close();
+      }, AWAY_MS);
+    else if (this.#away) {
+      this.#away = false;
+      this.#tries = 0;
+      this.#connect();
+    }
+  };
 
   #connect(): void {
     const url = new URL(machineUrl(this.#agent, "watch"), window.location.href);
@@ -171,8 +189,9 @@ export class Watch {
     this.#socket = s;
     s.addEventListener("open", () => {
       this.#tries = 0;
-      this.#onUp(true);
       this.#say();
+      if (this.#been) this.#onBack();
+      this.#been = true;
     });
     s.addEventListener("message", (e: MessageEvent<unknown>) => {
       if (typeof e.data !== "string") return;
@@ -186,8 +205,7 @@ export class Watch {
       else if (typeof folder === "string") this.#onNews({ folder });
     });
     s.addEventListener("close", () => {
-      if (this.#closed || this.#socket !== s) return;
-      this.#onUp(false);
+      if (this.#closed || this.#away || this.#socket !== s) return;
       // Sooner at first, then every half minute: a machine that's asleep isn't woken by this, and may be a while.
       const after = Math.min(30_000, 1000 * 2 ** this.#tries++);
       this.#timer = window.setTimeout(() => this.#connect(), after);
@@ -207,6 +225,8 @@ export class Watch {
 
   close(): void {
     this.#closed = true;
+    document.removeEventListener("visibilitychange", this.#seen);
+    window.clearTimeout(this.#leaving);
     window.clearTimeout(this.#timer);
     this.#socket?.close();
   }
