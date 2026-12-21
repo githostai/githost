@@ -208,9 +208,12 @@ async function roleOfLogin(
       undefined,
     );
   const grant = reach?.grant ?? null;
-  // Outside its grant's repositories an agent has no role, whatever someone gave it here.
+  // Outside its grant's repositories a person's agent has no role, whatever someone gave it here.
   const within =
-    grant === null || grant.repos === "all" || grant.repos.includes(repo.id);
+    grant === null ||
+    grant.repos === "all" ||
+    grant.repos === "roles" ||
+    grant.repos.includes(repo.id);
   const rank = within ? (capped?.rank ?? own) : -1;
   const limits: Limit[] = [
     ...(grant === null
