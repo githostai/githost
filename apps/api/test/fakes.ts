@@ -439,6 +439,20 @@ async function jobSeal(): Promise<string> {
   });
 }
 
+/** The seal of a mod's run in repository 501, as repo mints it for the hooks Worker. */
+async function modSeal(): Promise<string> {
+  const key = await importSigningKey(testServiceKeys("repo"), {
+    iss: "repo",
+    ring: "service",
+  });
+  return await signClaims(key, {
+    sub: { kind: "mod", repoId: 501, run: 4, attempt: 1 },
+    aud: ["api", "repo"],
+    exp: Date.now() + 60_000,
+    rid: "test-" + String(++sealsSigned),
+  });
+}
+
 /** A running job's report claims, as the engine mints them for its machine's calls. */
 async function reportSeal(repoId: number, job: number): Promise<string> {
   const key = await importSigningKey(testServiceKeys("engine"), {
@@ -1328,9 +1342,10 @@ function fakeAccount(s: Sent): Answer {
       body: {
         agent: agentKey("owner", 0, String(field(s.body, "name"))),
         chain: [101],
-        token,
+        ...(field(s.body, "firstToken") === false ? {} : { token }),
         notGiven: [],
-      } satisfies Agents.Created,
+        takesPart: [],
+      } satisfies Agents.CreatedWithoutToken & Partial<Agents.Created>,
     };
   // The owner's agents, a page by name: scout, made by its owner (an agent asks by creator).
   if (s.method === "GET" && s.path.startsWith("/agents?"))
@@ -3236,6 +3251,7 @@ const RECLAIM_STATE: ReclaimState = {
   bytes_total: 1000,
   live_total: 900,
   scanned_at: "2026-12-15T00:00:00.000Z",
+  reach_sha256: null,
   due_at: null,
   job: null,
   collect: null,
@@ -5883,6 +5899,7 @@ export {
   jobKeySeal,
   keyUseSeal,
   mirrorKeySeal,
+  modSeal,
   newToken,
   update,
 };

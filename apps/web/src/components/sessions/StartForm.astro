@@ -17,7 +17,7 @@ import type * as Place from "@githost/auth/place";
 import RoleField from "./RoleField.astro";
 import MaySentence from "../agents/MaySentence.astro";
 import RunsOnFields from "../agents/RunsOnFields.astro";
-import { repoSettingsPath } from "../../lib/format";
+import { repoPath, repoSettingsPath } from "../../lib/format";
 import WhereFields from "../agents/WhereFields.astro";
 import { markedIn, ON_GITHOST, noComputerWords, whereChoices, type ClaudeHere } from "../../lib/where";
 import type { FirstStart } from "../../lib/first-start";
@@ -92,6 +92,9 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
       <div class="sf-made" role={first.made ? "status" : undefined} data-focus-on-load={first.made && refused === null ? "" : undefined} tabindex="-1">
         <h3 id="start-h" class="sess-form-h">{first.made ? `${short} is made` : `Start ${short}`}</h3>
         {first.works !== null && <p class="sf-plain"><MaySentence of={first.works} repositories={null} />.</p>}
+        {first.takesPart.length > 0 && (
+          <p class="sf-plain">In {first.takesPart.map((r, i) => <>{i > 0 && (i === first.takesPart.length - 1 ? " and " : ", ")}<a href={repoPath(r)}>{r}</a></>)} it can read, open issues and comment, as anyone can. It can't push there.</p>
+        )}
         {first.shutOut.length > 0 && (
           <div class="sf-out">
             <p>{short} can't work in {first.shutOut.map((r, i) => <>{i > 0 && (i === first.shutOut.length - 1 ? " or " : ", ")}<a href={repoSettingsPath(r, "access")} target="_blank" rel="noopener">{r}</a></>)} yet, because it hasn't been given access there.</p>

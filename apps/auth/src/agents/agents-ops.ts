@@ -9,6 +9,7 @@ import {
   checkGrantVersion,
   type Principal,
   type Token as ClaimsToken,
+  MAX_GRANT_REPOS,
 } from "@githost/lib/claims";
 import {
   choiceBeyond,
@@ -621,6 +622,66 @@ async function setGrant(
 }
 
 /**
+ * POST /grant/repositories: one repository more in the list its grant keeps it to, so that giving it a role there
+ * (its person adds it, accepts for it, or starts it there) is all it takes (githost#648). Whoever sets its
+ * grant (requireGrantChooser), as they set it, and only where there's a list that leaves it out: no grant, or
+ * every repository, or one that names it already, stays as it is. The person's choice grows with it, if there
+ * is one, and stays theirs who made it. The agents below keep what they have: nothing is taken from them
+ * (PUT /grant would, to what the new choice holds) and nothing given. Safe to repeat.
+ */
+async function addGrantRepository(
+  access: Account.ContextAccess,
+  repoId: number,
+  now: number,
+): Promise<Agents.GrantView> {
+  const { context } = access;
+  const { sql, entity } = context;
+  const { principal, within } = await requireGrantChooser(access);
+  /** The list with it added; null where it needs nothing. */
+  const added = (grant: Agents.Grant | null): Agents.Grant | null => {
+    if (grant === null || grant.repos === "all" || grant.repos.includes(repoId))
+      return null;
+    if (grant.repos.length >= MAX_GRANT_REPOS)
+      throw invalid(
+        "This agent's grant names " +
+          String(MAX_GRANT_REPOS) +
+          " repositories, as many as one may: take one out first, or let it reach all of them",
+      );
+    return { ...grant, repos: [...grant.repos, repoId] };
+  };
+  const judge = () => {
+    requireNotRetired(context);
+    const held = AgentsSql.selectGrant(sql, entity.accountId);
+    if (held === undefined) throw notAnAgent();
+    if (within !== undefined) requireInReach(context, within);
+    const grant = added(held.grant);
+    if (within !== undefined && grant !== null)
+      requireWithinToken(within, grant);
+    return { held, grant };
+  };
+  if (judge().grant !== null) {
+    const tokenId = tokenUsed(access);
+    if (tokenId !== null)
+      await recordTokenAgent(access, principal.id, tokenId, entity.accountId);
+  }
+  // Judged again after that call, and nothing is awaited from here to the write.
+  const { held, grant } = judge();
+  if (grant === null) return held;
+  const was = AgentsSql.selectChosen(sql, entity.accountId);
+  const chosen = added(was?.grant ?? null);
+  return await writeGrant(
+    access,
+    held.version,
+    grant,
+    now,
+    was === undefined || chosen === null
+      ? undefined
+      : { ...was, grant: chosen },
+    { below: false },
+  );
+}
+
+/**
  * PUT /grant from an agent: one above this agent in its chain, never a peer outside it (githost#530).
  * Grants don't nest (#105), so it widens or
  * narrows whatever its own grant holds, as far as the owner allows; what it adds lies within the
@@ -850,7 +911,7 @@ function requireNotRetired(context: Account.Context): void {
       type: "retired",
       message:
         entity.login +
-        " is a placeholder for an imported identity: it never acts here",
+        " is only a name, for what was done before it was here: it never acts here",
     });
   if (entity.retiredAt !== null)
     throw new HttpError({
@@ -864,7 +925,8 @@ function requireNotRetired(context: Account.Context): void {
  * A grant written at the next version, its fact recorded and delivered to the home Tenant. `chosen`
  * is a person's choice (#105) recorded with it, or null to clear one; undefined keeps what's there.
  * A choice reaches the agents it made, which keep only what lies within it and hold it as theirs:
- * told from its queue, a page a step (tree-ops narrowPage). No other change reaches them.
+ * told from its queue, a page a step (tree-ops narrowPage). No other change reaches them, nor does a choice
+ * that only grew (`below: false`), which takes nothing from them.
  */
 async function writeGrant(
   access: Account.ContextAccess,
@@ -872,6 +934,7 @@ async function writeGrant(
   grant: Agents.Grant | null,
   now: number,
   chosen: Agents.Chosen | null | undefined,
+  { below = true }: { readonly below?: boolean | undefined } = {},
 ): Promise<Agents.GrantView> {
   const { context } = access;
   const { sql, entity } = context;
@@ -897,7 +960,7 @@ async function writeGrant(
     if (!sameCaps(was, view.grant)) recordChoice(context, now);
     if (chosen !== undefined)
       AgentsSql.setChosen(sql, entity.accountId, chosen);
-    if (chosen !== undefined && chosen !== null)
+    if (chosen !== undefined && chosen !== null && below)
       TreeOps.queueNarrow(context, 0, now);
     return view;
   });
@@ -1104,7 +1167,11 @@ async function stoppedOf(
     // The stop its creator's leaving put says so, as the organization's agents list does.
     return StopOps.isCreatorLeft(access.context)
       ? { reason: "creator_left", orgId: ownerId, stop }
-      : { reason: "stopped", ...stop };
+      : {
+          reason: "stopped",
+          ...stop,
+          stops: StopOps.standingStops(access.context),
+        };
   }
   const head = chain.at(-1);
   // A person's agent is headed by its owner; an organization's, by the person who made the first.
@@ -1118,8 +1185,10 @@ async function stoppedOf(
 /**
  * GET /tree: the agent's place in its tree, by id, and whether it's stopped (stoppedOf, 1). Its grant
  * and narrowings go only to the near: itself, an account in its chain (an organization's Tenant, 1),
- * its person owner, or a site administrator (the caller's own Account, 1), each asked only when
- * nothing nearer settles it.
+ * its person owner, or a site administrator (their Account, 1), as whom the scheduled backup reads too
+ * (isSiteAdminReading), each asked only when nothing nearer settles it. Who stopped it and why go to
+ * the near and to an owner of its organization (1, only for a stopped agent), who are whoever may read its
+ * sessions (SessionOps.isReader) and an administrator; anyone else reads only that it's unavailable.
  */
 async function getTree(access: Account.ContextAccess): Promise<Agents.Tree> {
   const { context } = access;
@@ -1127,6 +1196,14 @@ async function getTree(access: Account.ContextAccess): Promise<Agents.Tree> {
   if (entity.type !== "Bot") throw notAnAgent();
   const tree = AgentsSql.selectTree(context.sql, entity.accountId);
   if (tree === undefined) throw notAnAgent();
+  const stopped = await stoppedOf(access, entity.ownerId, tree.chain);
+  const near =
+    AccountOps.isSelf(access) ||
+    AccountOps.isPersonOwner(access) ||
+    (await AccountOps.isChainMember(access, tree.chain)) ||
+    (await AccountOps.isSiteAdminReading(access));
+  const hearsWhy =
+    stopped === null || near || (await AccountOps.isOrgOwner(access));
   const far: Agents.Tree = {
     accountId: entity.accountId,
     creatorId: tree.creatorId,
@@ -1142,13 +1219,8 @@ async function getTree(access: Account.ContextAccess): Promise<Agents.Tree> {
           },
     // A revocation running through its children; retirement's and stops come with their sagas.
     cascade: cascadeOf(context.sql, entity.retiredAt),
-    stopped: await stoppedOf(access, entity.ownerId, tree.chain),
+    stopped: hearsWhy ? stopped : { reason: "unavailable" },
   };
-  const near =
-    AccountOps.isSelf(access) ||
-    AccountOps.isPersonOwner(access) ||
-    (await AccountOps.isChainMember(access, tree.chain)) ||
-    (await AccountOps.isSiteAdmin(access));
   if (!near) return far;
   // After the await: read the grant as it stands now.
   const grant = AgentsSql.selectGrant(context.sql, entity.accountId);
@@ -1195,6 +1267,9 @@ function parseAgentCreateBody(body: unknown, now: number): Agents.CreateBody {
   if (typeof mayStart !== "boolean")
     throw invalid("mayStart: whether it may start agents, true or false");
   const secrets = body["secrets"] ?? [];
+  const firstToken = body["firstToken"] ?? true;
+  if (typeof firstToken !== "boolean")
+    throw invalid("firstToken: whether to make its first token");
   if (
     !Array.isArray(secrets) ||
     secrets.length > Agents.MAX_NAMED_SECRETS ||
@@ -1224,6 +1299,7 @@ function parseAgentCreateBody(body: unknown, now: number): Agents.CreateBody {
     grant: grant === null ? null : parseGrant(grant, now),
     mayStart,
     secrets,
+    ...(firstToken ? {} : { firstToken }),
   };
 }
 
@@ -1333,14 +1409,16 @@ async function nextId(context: Account.Context): Promise<number> {
 }
 
 /**
- * POST /agents: make an owned agent, with its grant and its first token, and a role on each repository a
+ * POST /agents: make an owned agent, with its grant and, unless told not to, its first token, and a role on each repository a
  * person names in it (AgentsNamedOps): all of them checked first, so one that can't be given makes nothing.
  */
 async function createAgent(
   access: Account.ContextAccess,
   body: Agents.CreateBody,
   now: number,
-): Promise<Agents.Created> {
+): Promise<Agents.Created | Agents.CreatedWithoutToken> {
+  // With no token to hand out it's still an agent made: never by a browser a token opened.
+  if (body.firstToken === false) AccountOps.refuseOpenedMaking(access);
   const creatorId = await requireCreator(access, body.grant);
   const maker = creatorId >= AGENT_IDS;
   const named = maker
@@ -1357,14 +1435,16 @@ async function createAgent(
       tokenEnd: CredentialOps.endGivenBy(access),
     },
     now,
-    true,
+    body.firstToken !== false,
     maker ? "agent" : "person",
   );
-  const notGiven =
+  const left =
     named === null
-      ? []
+      ? NOTHING_LEFT
       : await AgentsNamedOps.giveNamed(access, named, made.agent.accountId);
-  return withToken(made, notGiven);
+  return body.firstToken === false
+    ? { agent: made.agent, chain: made.chain, ...left }
+    : withToken(made, left);
 }
 
 /** The built-in org that owns the acceptance interface's repositories (directory id 1). */
@@ -1413,15 +1493,14 @@ async function createAcceptanceAgent(
 ): Promise<Agents.Created> {
   if (!isAcceptance(access)) throw forbidden();
   const holder = access.context.entity.accountId;
-  return withToken(
-    await makeOwned(
-      access,
-      body,
-      { creatorId: holder, chain: [holder], tokenId: null, tokenEnd: null },
-      now,
-      true,
-    ),
+  const made = await makeOwned(
+    access,
+    body,
+    { creatorId: holder, chain: [holder], tokenId: null, tokenEnd: null },
+    now,
+    true,
   );
+  return withToken(made, NOTHING_LEFT);
 }
 
 /** Make an owned agent of this owner, made by `creatorId`, with its grant and its first token. */
@@ -1495,17 +1574,20 @@ interface Made {
   readonly token: Credential.TokenCreated | null;
 }
 
+/** Nothing named was left ungiven. */
+const NOTHING_LEFT = { notGiven: [], takesPart: [] } as const;
+
 /** A made agent with its first token, as POST /agents answers it. */
 function withToken(
   made: Made,
-  notGiven: readonly number[] = [],
+  left: Pick<Agents.Created, "notGiven" | "takesPart">,
 ): Agents.Created {
   if (made.token === null) throw new Error("an agent made without its token");
   return {
     agent: made.agent,
     chain: made.chain,
     token: made.token,
-    notGiven,
+    ...left,
   };
 }
 
@@ -2291,7 +2373,7 @@ function parsePlaceholderBody(
   now: number,
 ): Agents.PlaceholderBody {
   if (!AccountOps.isRecord(body)) throw invalid("Expected an object");
-  const { name, createdAt } = body;
+  const { name, createdAt, formerIds } = body;
   if (typeof name === "string" && reservedAgentName(name))
     throw invalid(`invalid login: "${name}" is reserved`);
   if (typeof name !== "string" || !validAgentName(name))
@@ -2302,25 +2384,41 @@ function parsePlaceholderBody(
     throw invalid(
       "created_at: null, or a time in the past (shown as when it was made)",
     );
-  return { name, createdAt };
+  if (
+    formerIds !== undefined &&
+    !(
+      Array.isArray(formerIds) &&
+      formerIds.length <= 100 &&
+      formerIds.every((x) => isId(x))
+    )
+  )
+    throw invalid("formerIds: at most 100 agent ids");
+  return {
+    name,
+    createdAt,
+    formerIds: Array.isArray(formerIds) ? formerIds.filter(isId) : [],
+  };
 }
 
 /**
  * Who may make a placeholder here: an owner of the organization (its Tenant says, 1) on a
  * full credential or their token that manages its agents, never a session's; or one of its agents
  * rooted in an owner: its person still an owner (1), and it may start agents, its grant not ended
- * (its Account, 1). Or a site administrator restoring a backup (S(api, admin), whom api
- * asked auth about), for a retired agent its history names. Who it is, for the audit log.
+ * (its Account, 1). Or, at a person's Account too, a site administrator restoring a backup
+ * (S(api, admin), whom api asked auth about), for a retired agent its history names; only that one
+ * says what ids it had. Who it is, for the audit log.
  */
 async function requirePlaceholderMaker(
   access: Account.ContextAccess,
+  body: Agents.PlaceholderBody,
   now: number,
 ): Promise<number> {
   const { context } = access;
   const org = context.entity;
   const principal = AccountOps.principalOf(access);
-  if (org.type !== "Organization")
-    throw invalid("Placeholders are an organization's");
+  // An agent owns no agents, whoever asks.
+  if (org.type === "Bot")
+    throw invalid("Placeholders are a person's or an organization's");
   const { caller } = access;
   if (
     caller.kind === "claims" &&
@@ -2330,6 +2428,14 @@ async function requirePlaceholderMaker(
     caller.opened.claims.acting.kind === "for"
   )
     return caller.opened.claims.acting.id;
+  if (org.type !== "Organization")
+    throw invalid("Placeholders are an organization's");
+  if ((body.formerIds ?? []).length > 0)
+    throw new HttpError({
+      status: 403,
+      type: "forbidden",
+      message: "Only a restore says what ids an agent had before",
+    });
   const refused = new HttpError({
     status: 403,
     type: "forbidden",
@@ -2371,14 +2477,15 @@ async function requirePlaceholderMaker(
 }
 
 /**
- * POST /agents/placeholders, at an organization: an
- * agent `org/name` for an identity from before githost, made already retired, so history can name
+ * POST /agents/placeholders: at an organization, an agent `org/name` for an identity from before
+ * githost, or at a person or an organization, one a restored backup's history names that was retired
+ * before it (githost#596). Made already retired, so history can name
  * it. It has no credential, no session, no budget and the empty grant, and every path that could
  * revive or empower an agent refuses it, as it does any retired agent. A name a real agent has or
  * had (live or retired) is 409, naming it, so an importer maps to that one and no twin is made; a
- * placeholder there already is answered again (200, `created: false`). Its organization is its
+ * placeholder there already is answered again (200, `created: false`). Its owner is its
  * creator and the root of its chain; who made it, and when, is in its audit log. Calls: the
- * maker's (1–2), the team names (1), an id block (≤1), its construction (1), the directory's index
+ * maker's (1–2), an organization's team names (1), an id block (≤1), its construction (1), the directory's index
  * and its retirement there (2).
  */
 async function makePlaceholder(
@@ -2389,7 +2496,7 @@ async function makePlaceholder(
   const { context } = access;
   const org = context.entity;
   const body = parsePlaceholderBody(raw, now);
-  const by = await requirePlaceholderMaker(access, now);
+  const by = await requirePlaceholderMaker(access, body, now);
   const login = org.login + "/" + body.name;
   const taken = (agent: AgentsSql.Owned, live: boolean): HttpError =>
     new HttpError({
@@ -2411,7 +2518,7 @@ async function makePlaceholder(
   // Live: a real agent (409), or a placeholder a call that stopped partway left, finished here.
   if (held !== undefined && !held.placeholder) throw taken(held, true);
   if (held === undefined) {
-    await requireNoTeam(access, body.name);
+    if (org.type === "Organization") await requireNoTeam(access, body.name);
     const accountId = await nextId(context);
     // After the awaits: the name may have been taken meanwhile.
     const live = AgentsSql.selectLiveByName(context.sql, body.name);
@@ -2478,6 +2585,9 @@ async function makePlaceholder(
       name: body.name,
       makerId: org.accountId,
       placeholder: true,
+      ...(body.formerIds === undefined || body.formerIds.length === 0
+        ? {}
+        : { formerIds: body.formerIds }),
     },
     body.createdAt ?? now,
   );
@@ -2890,6 +3000,7 @@ export {
   parseVersion,
   sealGrantVersion,
   sameGrant,
+  addGrantRepository,
   setGrant,
   withinGrant,
   writeGrant,

@@ -1,0 +1,18 @@
+{
+  "now": 1800000000000,
+  "description": "A run of a repository's mod, repo's service ring's to state: which run, and nothing it may do",
+  "self": "api",
+  "headers": {
+    "Authorization": "Bearer v2.eyJhdWQiOlsiYXBpIl0sImV4cCI6MTgwMDAwMDA2MDAwMCwiaXNzIjoicmVwbyIsImtpZCI6ImsxIiwicmlkIjoiZml4dHVyZS0xIiwic3ViIjp7ImF0dGVtcHQiOjEsImtpbmQiOiJtb2QiLCJyZXBvSWQiOjcsInJ1biI6M30sInYiOjJ9.bjrSUKxunAmR2OrpIBmLRGqoyeWioUiPj9PZQe10X_dWLpVWPy3ZgfzKnazbXYXI-I5wtlb8v5yED-ZaCWbMAQ"
+  },
+  "expect": {
+    "outcome": "opened",
+    "iss": "repo",
+    "claims": {
+      "kind": "mod",
+      "repoId": 7,
+      "run": 3,
+      "attempt": 1
+    }
+  }
+}

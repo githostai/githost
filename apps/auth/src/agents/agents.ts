@@ -132,30 +132,50 @@ interface AgentsCreateBody {
    * follow its repositories.
    */
   readonly secrets: readonly string[];
+  /**
+   * False: make it with no token, for a caller that starts it and has nobody to show one to
+   * (githost/program#191). Its session gets a credential of its own.
+   */
+  readonly firstToken?: false | undefined;
 }
 
-/** POST /agents' answer: the agent, and its first token, shown once. */
-interface AgentsCreated {
+/** POST /agents' answer where no first token was asked for. */
+interface AgentsCreatedWithoutToken {
   readonly agent: AgentsKey;
   /** Who made it, up to the root: its creator first. */
   readonly chain: readonly number[];
-  readonly token: Credential.TokenCreated;
   /**
    * The repositories its person named that it wasn't given, though they could have been when asked just
    * before (githost#648): given from the repository's Access page. Empty nearly always.
    */
   readonly notGiven: readonly number[];
+  /**
+   * The public repositories named that its person can't give, or its organization doesn't own: it has no role
+   * there, and still reads them, opens issues and comments as its grant allows. Asking again changes nothing.
+   */
+  readonly takesPart: readonly number[];
+}
+
+/** POST /agents' answer: the agent, and its first token, shown once. */
+interface AgentsCreated extends AgentsCreatedWithoutToken {
+  readonly token: Credential.TokenCreated;
 }
 
 /**
- * POST /agents/placeholders, at an organization: a placeholder agent for an identity from before
- * githost (an import's author), made already retired, with no credential, grant or budget.
+ * POST /agents/placeholders: at an organization, a placeholder agent for an identity from before
+ * githost (an import's author), or at any owner, an agent retired before the backup a site
+ * administrator restores. Made already retired, with no credential, grant or budget.
  */
 interface AgentsPlaceholderBody {
   /** Its name within the organization, as an agent's (reserved names refused). */
   readonly name: string;
   /** The identity's own creation, shown as the agent's: not ahead of now. Null: now. */
   readonly createdAt: number | null;
+  /**
+   * A restore's alone: its ids on the instances the backup came from, so its commits' noreply
+   * addresses stay its (githost#197, githost#596). Absent or [] for none.
+   */
+  readonly formerIds?: readonly number[] | undefined;
 }
 
 /** POST /agents/placeholders' answer: the placeholder, and whether this call made it. */
@@ -364,13 +384,20 @@ type TreeStopped =
       /** What they stopped it as, which says who may start it again (a backup carries it). */
       readonly rank: Stop.Rank;
       readonly why: string;
+      /** Every stop that stands on it: its own first, then each it's under with others (githost#428). */
+      readonly stops: readonly Stop.Said[];
     }
   | {
       readonly reason: "creator_left";
       readonly orgId: number;
       /** The organization's stop, for a backup to carry; null until it's here. */
       readonly stop: AgentsRestoredStop | null;
-    };
+    }
+  /**
+   * It can't be reached now, and that's all this reader is told: who stopped it, when and why are for
+   * whoever may read its sessions. The why is free text, written for the people who run the agent.
+   */
+  | { readonly reason: "unavailable" };
 
 /**
  * That the agent was retired: when, and who did it by login as it was then (null: auth did, for
@@ -394,6 +421,7 @@ const MAX_NAMED_SECRETS = 100;
  * GET /tree, at the agent's object: its place in its tree, by id (a front resolves logins and
  * repository names in one bulk read each). `grant`, `narrowed` and `narrowedMore` are present only
  * for the near: the agent itself, an account in its chain, its person owner, a site administrator.
+ * `stopped` says who and why to those and to an owner of its organization; to anyone else, `unavailable`.
  */
 interface AgentsTree {
   readonly accountId: number;
@@ -806,6 +834,7 @@ export type {
   TreeStopped as Stopped,
   TreeRetired as Retired,
   AgentsCreateBody as CreateBody,
+  AgentsCreatedWithoutToken as CreatedWithoutToken,
   AgentsCreated as Created,
   AgentsPlaceholderBody as PlaceholderBody,
   AgentsPlaceholderMade as PlaceholderMade,

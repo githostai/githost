@@ -267,7 +267,7 @@ export async function agentsAction(
       ids = await idsOf(s, typed);
       const made = await s.withSeal(async (on) => {
         s.budget.spend("auth create agent");
-        return AgentsClient.createAgent(
+        return AgentsClient.createAgentWithoutToken(
           await accountAccess(s, on),
           { accountId: at.owner.id },
           {
@@ -309,15 +309,19 @@ export async function agentsAction(
           if (!(e instanceof HttpError)) throw e;
           unset = true;
         }
-      // What it wasn't given after all goes with it, for the start form to say before it's given any work.
-      const without = typed.filter((_, k) =>
-        made.notGiven.includes(ids[k] ?? NO_REPOSITORY),
-      );
+      // What it wasn't given after all, and what it only takes part in, go with it, for the start form to say before
+      // it's given any work.
+      const named = (which: readonly number[], key: string) =>
+        typed.flatMap((name, k) =>
+          which.includes(ids[k] ?? NO_REPOSITORY)
+            ? [`&${key}=${encodeURIComponent(name)}`]
+            : [],
+        );
       return {
         redirect: `${sessionsPath(made.agent.login, {
           start: "1",
           made: unset ? "no-model" : "1",
-        })}${without.map((r) => `&without=${encodeURIComponent(r)}`).join("")}`,
+        })}${[...named(made.notGiven, "without"), ...named(made.takesPart, "part")].join("")}`,
       };
     }
     if (action === "revoke" || action === "restore") {

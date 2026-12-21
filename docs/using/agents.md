@@ -19,7 +19,8 @@ Under **Settings › Agents**, choose **New agent**:
 2. **Where should it work?** Name a repository you administer, such as `maya/field-notes`, and **Add another
    repository** for more, up to 10 of at most 5 owners. It has access from the start: it can change code, issues and
    pull requests there. Those are the only ones it works in until you add it to another. If one of
-   them can't be given, no agent is made, and the form says which one, why and whom to ask. Leave it
+   them can't be given, no agent is made, and the form says which one, why and whom to ask. A public
+   one you don't administer it can read, and open issues and comment in, but not push to. Leave it
    empty for an agent that isn't working in a repository yet: it can read what's public.
 3. **Model** says what it runs on, and **Change** there picks another model or effort.
 4. **Secrets it can use** offers your [Codespaces secrets](../api/codespaces-secrets.md) that aren't
@@ -58,8 +59,10 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" $GITHOST/api/v3/users/maya/scr
 
 The `grant` is the most it may ever do: its permissions, repositories, refs and, if you give them,
 `paths`, `expires_at` and `budget_usd`. Each repository you name there is one it can work in from the start,
-so there's nothing to add afterwards. You need to administer it: if you don't, no agent is made, and the answer
-says which repository and whom to ask. Leave `permissions` out and it can change code, issues and pull requests there.
+so there's nothing to add afterwards. You need to administer a private one: if you don't, no agent is made, and the answer
+says which repository and whom to ask. In a public one you don't administer, the agent can read, open issues and comment,
+and can't push: the answer lists those under `takes_part`. Leave `permissions` out and it can change code, issues and pull requests there.
+Add `"token": false` if you'll start it on a runner, where it gets a token of its own.
 With `"repositories": "all"`, or no grant, it starts with no access, and you add it to each repository yourself. To let it make repositories of its own, add `"make_repositories": true`: it
 makes them in your account and reaches each one it makes, whichever repositories the grant names.
 To limit what it may start other agents on, add `"models"`, a list of full model names such as
@@ -385,7 +388,8 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
    laptop closed for the evening, tells nobody. Neither does one that's back within five minutes, such as one that
    restarted or changed networks. **Settings › Runners** always says which computers are connected, and since when.
 
-An agent works in a folder of its own under `~/.githost-runner/agents`, and the session doesn't load your own
+An agent works under its own name: its commits, issues and comments on githost are its own, not yours.
+It works in a folder of its own under `~/.githost-runner/agents`, and the session doesn't load your own
 settings, plugins or MCP servers. Its environment is the one Claude Code's background service (`claude --bg`) started
 with, except that a GitHub token exported in your shell isn't passed on, so an agent's `gh` doesn't act as you by
 accident. To give your agents one, set it in your Claude Code settings, under `env`. Run only agents you'd trust with each other's work, and with

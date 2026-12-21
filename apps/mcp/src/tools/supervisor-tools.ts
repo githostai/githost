@@ -30,6 +30,8 @@ import * as BudgetClient from "@githost/auth/budget-client";
 import * as Ending from "@githost/auth/ending";
 import * as Session from "@githost/auth/session";
 import * as SessionClient from "@githost/auth/session-client";
+import type * as StopWalk from "@githost/auth/stop-walk";
+import * as StopWalkClient from "@githost/auth/stop-walk-client";
 import {
   accountsByLogins,
   agentsByLogins,
@@ -48,6 +50,7 @@ import {
   withGrant,
   type GrantBody,
 } from "@githost/rest/limits";
+import { suspensionShape } from "@githost/rest/suspensions";
 import { iso, loginOf } from "./collab-kit.ts";
 import { budgetView } from "./session-tools.ts";
 import {
@@ -99,6 +102,11 @@ const AGENT = {
   type: "string",
   description:
     "The agent's login (an owned agent's in full, `owner/name`): one you made, or one in your tree.",
+};
+const EVERYONE_BELOW = {
+  type: "boolean",
+  description:
+    "The agent and everyone below it. A person gives their own login as `agent` for all of their own agents. Default: false, that agent alone.",
 };
 const GRANT = {
   type: "object",
@@ -226,6 +234,8 @@ interface Report {
 /** A report just made: which of the repositories its grant names it wasn't given (githost#648), nearly never any. */
 interface MadeReport extends Report {
   readonly notGiven: readonly string[];
+  /** Public ones it has no role on, where it reads, opens issues and comments. */
+  readonly takesPart: readonly string[];
 }
 
 /** A report as the directory has it. */
@@ -600,7 +610,8 @@ async function makeAgent(
         ctx.call(
           "auth",
           (token) =>
-            AgentsClient.createAgent(
+            // Started next, it gets its session's own token: nobody would be shown a first one.
+            AgentsClient.createAgentWithoutToken(
               at(ctx, token),
               { accountId: owner },
               {
@@ -614,12 +625,21 @@ async function makeAgent(
           "agents",
         ),
     );
-    const left = await reposByIds(ctx.directory, made.notGiven);
+    const left = await reposByIds(ctx.directory, [
+      ...made.notGiven,
+      ...made.takesPart,
+    ]);
+    const namesOf = (ids: readonly number[]): readonly string[] =>
+      ids.flatMap((id) => {
+        const repo = left.get(id);
+        return repo === undefined ? [] : [repo.owner + "/" + repo.name];
+      });
     return {
       id: made.agent.accountId,
       login: made.agent.login,
       owner,
-      notGiven: [...left.values()].map((r) => r.owner + "/" + r.name),
+      notGiven: namesOf(made.notGiven),
+      takesPart: namesOf(made.takesPart),
     };
   } catch (error) {
     if (
@@ -840,8 +860,19 @@ const agent: Tool = {
   name: "agent",
   title: "One report",
   description:
-    "How one of your reports stands: its state and live session, whether it's `suspended` (by whom, when and the reason: `unsuspend_agent` lifts it; null when it isn't), its newest sessions (who started each, with what goal and words; how each ended, what model and effort it ran on and where each came from, and what its runner kept of its work), the model and effort `chosen` for its next session (null: nobody chose, so its role's file, else its maker, decides), and its grant as set_grant takes it, with the version to give set_grant (`grant: null` when it has none and reaches what its roles do; left out when you may not read it).",
-  inputSchema: object({ agent: AGENT }, ["agent"]),
+    "How one of your reports stands: its state and live session, whether it's `suspended` (by whom, when and the reason: `unsuspend_agent` lifts it; null when it isn't), its newest sessions (who started each, with what goal and words; how each ended, what model and effort it ran on and where each came from, and what its runner kept of its work), the model and effort `chosen` for its next session (null: nobody chose, so its role's file, else its maker, decides), and its grant as set_grant takes it, with the version to give set_grant (`grant: null` when it has none and reaches what its roles do; left out when you may not read it). With `everyone_below`, only how suspending it with everyone below it, or unsuspending them, is going: `counts`, `done`, and those left to look at (`agents`, 50 a page; `after` continues from `next`).",
+  inputSchema: object(
+    {
+      agent: AGENT,
+      everyone_below: EVERYONE_BELOW,
+      after: {
+        type: "integer",
+        minimum: 0,
+        description: "With `everyone_below`: a page's `next`.",
+      },
+    },
+    ["agent"],
+  ),
   annotations: { title: "One report", ...READ },
   purpose: "session",
   // Its grant is auth's `agents` route, as set_grant reads it.
@@ -851,6 +882,9 @@ const agent: Tool = {
   bound: 6,
   write: false,
   async handler(a, ctx) {
+    const below = belowOf(a);
+    if (typeof below === "string") return badArguments(below);
+    if (below) return await readBelow(ctx, a);
     const report = await reportOf(ctx, a);
     if (!isReport(report)) return report;
     const [list, held, suspended] = await Promise.all([
@@ -1108,12 +1142,18 @@ const startAgent: Tool = {
     if (!isReport(report)) return report;
     const made = newOne !== null;
     const notGiven = newOne?.notGiven ?? [];
+    const takesPart = newOne?.takesPart ?? [];
     const without =
-      notGiven.length === 0
+      (notGiven.length === 0
         ? ""
         : " It wasn't given " +
           notGiven.join(", ") +
-          ": an administrator there adds it.";
+          ": an administrator there adds it.") +
+      (takesPart.length === 0
+        ? ""
+        : " In " +
+          takesPart.join(", ") +
+          " it has no role: it can read and, as its grant allows, open issues and comment, but not push.");
     let started: Session.Started;
     try {
       started = await ctx.call("auth", (token) =>
@@ -1165,6 +1205,7 @@ const startAgent: Tool = {
         resumes: started.resumes,
         pending: started.pending,
         ...(notGiven.length === 0 ? {} : { not_given: notGiven }),
+        ...(takesPart.length === 0 ? {} : { takes_part: takesPart }),
       },
       (made ? "Made " + report.login + ". " : "") +
         (started.state === "starting"
@@ -1222,11 +1263,72 @@ const cancelSession: Tool = {
   },
 };
 
+/** Where a suspension with everyone below begins: an agent, or a person for all of their own. */
+type Top = Pick<Report, "id" | "login">;
+
+const isTop = (t: Top | ToolResult): t is Top => "id" in t;
+
+/** `everyone_below`, or why it isn't one. */
+function belowOf(a: ToolArgs): boolean | string {
+  const v = a["everyone_below"] ?? false;
+  return typeof v === "boolean" ? v : "everyone_below is true or false";
+}
+
+/** The agent `agent` names, or the caller themself, a person who gave their own login (1 at most). */
+async function topOf(ctx: ToolContext, a: ToolArgs): Promise<Top | ToolResult> {
+  const { principal } = ctx;
+  return principal.kind === "user" &&
+    str(a, "agent")?.toLowerCase() === principal.login.toLowerCase()
+    ? { id: principal.id, login: principal.login }
+    : await reportOf(ctx, a);
+}
+
+/** How a suspension with everyone below stands, in words and in full (1: names). */
+async function belowResult(
+  ctx: ToolContext,
+  top: Top,
+  view: StopWalk.View,
+): Promise<ToolResult> {
+  const { counts, done } = view;
+  const all =
+    String(counts.agents) + (counts.agents === 1 ? " agent" : " agents");
+  const left = String(counts.waiting + counts.stopping);
+  const words =
+    view.going === "stop"
+      ? done
+        ? `Suspended: ${all}. None of them can change anything on githost until they're unsuspended.`
+        : `Suspending: ${all} found so far, ${left} not there yet. It goes on by itself; \`agent\` with \`everyone_below\` says how it stands.`
+      : done
+        ? `Unsuspended: ${String(counts.started)} of ${all}.`
+        : `Unsuspending: ${left} of ${all} still to go. It goes on by itself; \`agent\` with \`everyone_below\` says how it stands.`;
+  return toolResult(
+    false,
+    { agent: top.login, ...(await suspensionShape(ctx.directory, view)) },
+    words,
+  );
+}
+
+/** `agent` with `everyone_below`: the top, how it stands, names (3). */
+async function readBelow(ctx: ToolContext, a: ToolArgs): Promise<ToolResult> {
+  const after = int(a, "after", 0, 999_999_999);
+  if (typeof after === "string") return badArguments(after);
+  const top = await topOf(ctx, a);
+  if (!isTop(top)) return top;
+  const view = await ctx.call("auth", (token) =>
+    StopWalkClient.getAll(
+      at(ctx, token),
+      { accountId: top.id },
+      { which: "open", after: after ?? 0 },
+    ),
+  );
+  return await belowResult(ctx, top, view);
+}
+
 const suspendAgent: Tool = {
   name: "suspend_agent",
   title: "Suspend an agent",
   description:
-    "Suspend an agent, as GitHub suspends a user (pages say Stop): from its next request, wherever it runs, it can only read, and save its work to an ended branch in a repository it can write to. Nothing acts for it (no turns, wakes, schedules, CI jobs or writes) and it isn't started, until `unsuspend_agent`. Its session, if it has one, ends too, its work pushed first. The agents it made stay its own. Who suspended it, when and the reason show on its page and in `agent`. Only someone who outranks whoever suspended it may unsuspend it, so a person's suspension holds against its lead.",
+    "Suspend an agent, as GitHub suspends a user (pages say Stop): from its next request, wherever it runs, it can only read, and save its work to an ended branch in a repository it can write to. Nothing acts for it (no turns, wakes, schedules, CI jobs or writes) and it isn't started, until `unsuspend_agent`. Its session, if it has one, ends too, its work pushed first. The agents it made stay its own, and work on; `everyone_below` suspends them too, however many, and says how that stands: `counts`, `done`, and by name who is still ending and why, who is working outside githost, and who was spared (another owner's that you may not suspend). It goes on after this answers: `agent` with `everyone_below` reads it again. Who suspended it, when and the reason show on its page and in `agent`. Only someone who outranks whoever suspended it may unsuspend it, so a person's suspension holds against its lead.",
   inputSchema: object(
     {
       agent: AGENT,
@@ -1236,15 +1338,30 @@ const suspendAgent: Tool = {
         description:
           "Why, in a sentence: kept with the suspension, for whoever finds it suspended.",
       },
+      everyone_below: EVERYONE_BELOW,
     },
     ["agent"],
   ),
   annotations: { title: "Suspend an agent", ...DESTRUCTIVE },
   purpose: "session",
-  // The directory read, the suspension.
-  bound: 2,
+  // The directory read, the suspension, names for those below it not reached yet.
+  bound: 3,
   write: true,
   async handler(a, ctx) {
+    const below = belowOf(a);
+    if (typeof below === "string") return badArguments(below);
+    if (below) {
+      const top = await topOf(ctx, a);
+      if (!isTop(top)) return top;
+      const view = await ctx.call("auth", (token) =>
+        StopWalkClient.stopAll(
+          at(ctx, token),
+          { accountId: top.id },
+          { why: str(a, "reason") ?? null },
+        ),
+      );
+      return await belowResult(ctx, top, view);
+    }
     const report = await reportOf(ctx, a);
     if (!isReport(report)) return report;
     const { stopped, session } = await ctx.call("auth", (token) =>
@@ -1277,14 +1394,26 @@ const unsuspendAgent: Tool = {
   name: "unsuspend_agent",
   title: "Unsuspend an agent",
   description:
-    "Unsuspend an agent, as GitHub unsuspends a user (pages say Start it again): from its next request it acts as before, wherever it runs, and what's addressed to it wakes it. No session is started here (`start_agent` for that). Only whoever suspended it, or someone who outranks them; a refusal says who suspended it and when. Nothing happens when it isn't suspended.",
-  inputSchema: object({ agent: AGENT }, ["agent"]),
+    "Unsuspend an agent, as GitHub unsuspends a user (pages say Start it again): from its next request it acts as before, wherever it runs, and what's addressed to it wakes it. No session is started here (`start_agent` for that). With `everyone_below`, exactly those that suspended with it are unsuspended, and those that were working carry on by themselves; one with a suspension of its own keeps it. Only whoever suspended it, or someone who outranks them; a refusal says who suspended it and when. Nothing happens when it isn't suspended.",
+  inputSchema: object({ agent: AGENT, everyone_below: EVERYONE_BELOW }, [
+    "agent",
+  ]),
   annotations: { title: "Unsuspend an agent", ...IDEMPOTENT_WRITE },
   purpose: "session",
-  // The directory read, the unsuspend.
-  bound: 2,
+  // The directory read, the unsuspend, names for those below it not reached yet.
+  bound: 3,
   write: true,
   async handler(a, ctx) {
+    const below = belowOf(a);
+    if (typeof below === "string") return badArguments(below);
+    if (below) {
+      const top = await topOf(ctx, a);
+      if (!isTop(top)) return top;
+      const view = await ctx.call("auth", (token) =>
+        StopWalkClient.startAll(at(ctx, token), { accountId: top.id }),
+      );
+      return await belowResult(ctx, top, view);
+    }
     const report = await reportOf(ctx, a);
     if (!isReport(report)) return report;
     await ctx.call("auth", (token) =>

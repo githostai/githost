@@ -19,6 +19,7 @@
 // Subrequests: the caller (CALLER_CALLS), then at most 5 (routes.ts has each).
 import {
   createAgent,
+  createAgentWithoutToken,
   getGrant,
   makePlaceholder,
   replaceAgentTokens,
@@ -275,6 +276,7 @@ const AGENT_FIELDS: readonly string[] = [
   "grant",
   "may_start",
   "secrets",
+  "token",
 ];
 
 /**
@@ -299,6 +301,9 @@ async function postAgent(
   const secrets = body["secrets"] ?? [];
   if (!isNames(secrets))
     throw invalid("secrets: names of your Codespaces secrets");
+  // Made with a token, shown in this answer alone, unless said.
+  const firstToken = body["token"] ?? true;
+  if (typeof firstToken !== "boolean") throw invalid("token: true or false");
   const caller = await signedIn(call);
   const principal = caller.principal;
   let ownerId = principal?.id ?? 0;
@@ -314,16 +319,35 @@ async function postAgent(
     if (o?.type !== "Organization") throw notFound();
     ownerId = o.id;
   }
-  const made = await withGrant(asked, readableBy(call, caller), (given) =>
-    createAgent(
-      { AccountDomain: call.env.AccountDomain, token: caller.seal },
-      { accountId: ownerId },
-      { name, displayName, ...given, mayStart, secrets },
-    ),
+  const made = await withGrant(
+    asked,
+    readableBy(call, caller),
+    async (given) => {
+      const at = {
+        AccountDomain: call.env.AccountDomain,
+        token: caller.seal,
+      };
+      const owner = { accountId: ownerId };
+      const making = { name, displayName, ...given, mayStart, secrets };
+      return firstToken
+        ? await createAgent(at, owner, making)
+        : {
+            ...(await createAgentWithoutToken(at, owner, making)),
+            token: undefined,
+          };
+    },
   );
   const named = await namedByIds(call.directory, made.chain);
-  // Named by its person and not given after all, nearly never: the directory once more (1).
-  const notGiven = await reposByIds(call.directory, made.notGiven);
+  // Named by its person and given no role: the directory once more (1).
+  const left = await reposByIds(call.directory, [
+    ...made.notGiven,
+    ...made.takesPart,
+  ]);
+  const namesOf = (ids: readonly number[]): readonly string[] =>
+    ids.flatMap((id) => {
+      const repo = left.get(id);
+      return repo === undefined ? [] : [repo.owner + "/" + repo.name];
+    });
   const chain = made.chain.flatMap((id) => {
     const agent = named.agents.get(id);
     const login = agent?.login ?? named.accounts.get(id)?.login;
@@ -356,10 +380,8 @@ async function postAgent(
               max_effort: asked.effort,
             },
       budget: budgetOut({ ...NONE, budget: asked?.budget ?? null }),
-      not_given: made.notGiven.flatMap((id) => {
-        const repo = notGiven.get(id);
-        return repo === undefined ? [] : [repo.owner + "/" + repo.name];
-      }),
+      not_given: namesOf(made.notGiven),
+      takes_part: namesOf(made.takesPart),
     },
     201,
   );

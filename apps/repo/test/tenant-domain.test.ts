@@ -6497,7 +6497,15 @@ describe("an agent reading an org's people (#64)", () => {
 });
 
 describe("the repositories a person names as they make an agent (githost#648)", () => {
-  beforeEach(buildWorld);
+  beforeEach(async () => {
+    await buildWorld();
+    // Whose the agent is comes from the directory's id blocks, taken before an agent has its id.
+    await applyDirectory(env.directory);
+    await env.directory
+      .prepare("INSERT OR REPLACE INTO id_blocks (b, owner_id) VALUES (?, ?)")
+      .bind(blockOf(A.agent), A.person)
+      .run();
+  });
   const org = (): string => tenantName("org");
   /** auth's ask, on `on`'s own seal: check them (no agent), or give them to one. */
   const asks = (
@@ -6546,6 +6554,36 @@ describe("the repositories a person names as they make an agent (githost#648)", 
       missing,
     ]);
     // Asking gives nothing.
+    expect(await row(A.agent)).toEqual([]);
+  });
+
+  it("says which are public, by the repository and not by who reads it", async () => {
+    const openOf = async (
+      on: Account,
+      agentId: number | null = null,
+    ): Promise<unknown> => {
+      const res = await asks(on, [REPOS.orgRepo, NOWHERE], agentId);
+      expect(res.status).toBe(200);
+      return field(await res.json(), "open");
+    };
+    // Private: a member reads it by the base role, and an agent with no role couldn't.
+    for (const who of ["person", "member", "stranger"] as const)
+      expect(await openOf(who)).toEqual([]);
+    await runInDurableObject(
+      env.TenantDomain.getByName(org()),
+      (_i: TenantDomain, state: DurableObjectState) => {
+        state.storage.sql.exec(
+          "UPDATE repos SET visibility = 'public' WHERE repo_id = ?",
+          REPOS.orgRepo,
+        );
+      },
+    );
+    for (const who of ["person", "member", "stranger"] as const)
+      expect(await openOf(who)).toEqual([REPOS.orgRepo]);
+    // Somebody who can only read it still can't give a role there.
+    expect(
+      await refusedOf(await asks("stranger", [REPOS.orgRepo], null)),
+    ).toEqual([{ repoId: REPOS.orgRepo, why: "not-admin" }]);
     expect(await row(A.agent)).toEqual([]);
   });
 
@@ -10422,6 +10460,7 @@ describe("the feed and reviews, as a reader sees them", () => {
           state: "open",
           title: "Carriers",
           authorId: A.agent,
+          authorRelation: "none",
           involved: [],
           assignees: [],
           requested: [],

@@ -2,7 +2,8 @@
 // `node scripts/look.ts --walk scripts/walk-new-agent.ts /settings/agents`, signed in as mara on the seeded team:
 // the form, two repositories named in it, one refused with why beside it and everything typed kept, Create, the
 // step after it that asks what the agent should do, Not now, the agent reading the private repository it was
-// named for with a token of its own, the same form from a repository's Agents page, and an organization's.
+// named for with a token of its own, the same form from a repository's Agents page, and an
+// organization's, naming a public repository it doesn't own.
 import type { Walk } from "./look.ts";
 
 export default async function walk({
@@ -33,6 +34,15 @@ export default async function walk({
     await page.emulateMedia({ colorScheme: "light" });
   };
   const create = () => page.locator('button[value="create"]').click();
+  const make = async (name: string, visibility: string): Promise<void> => {
+    await page.goto(`${base}/new`);
+    await page.locator("#repo-name").fill(name);
+    await page
+      .locator(`input[name="visibility"][value="${visibility}"]`)
+      .check();
+    await page.getByRole("button", { name: "Create repository" }).click();
+    await page.waitForURL((url) => url.pathname === `/mara/${name}`);
+  };
   const box = (n: number) => page.locator(`#agent-repo-${String(n)}`);
 
   await page.goto(`${base}/settings/agents?new=1`);
@@ -80,10 +90,7 @@ export default async function walk({
   );
 
   // Taken off a repository of its person's own since: its start form says so before it's given work there.
-  await page.goto(`${base}/new`);
-  await page.locator('input[name="name"]').fill("garden");
-  await page.locator('main form button[type="submit"]').last().click();
-  await page.waitForURL(/\/mara\/garden/);
+  await make("garden", "private");
   await page.goto(`${base}/settings/agents?new=1&repo=mara/garden`);
   await page.locator("#agent-login").fill("gardener");
   await box(1).fill("mara/garden harbor/host");
@@ -131,12 +138,18 @@ export default async function walk({
     (await box(1).inputValue()) === "harbor/host",
   );
 
+  await make("commons", "public");
   await page.goto(`${base}/orgs/harbor/settings/agents?new=1`);
   await four("organization");
   await page.locator("#agent-login").fill("surveyor");
-  await box(1).fill("harbor/host");
+  // Somebody else's public repository is one it takes part in, without a role there.
+  await box(1).fill("harbor/host mara/commons");
   await create();
   await page.waitForURL((url) => url.searchParams.get("made") === "1");
   await says("an organization's agent is made too", /surveyor is made/);
-  await shot("organization-next", true);
+  await says(
+    "a public repository it only takes part in",
+    /Works only in harbor\/host.*In mara\/commons it can read, open issues and comment, as anyone can\. It can't push there\./,
+  );
+  await four("takes-part");
 }

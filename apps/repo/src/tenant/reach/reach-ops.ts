@@ -1949,12 +1949,22 @@ async function giveNamed(
   const p = TenantAuth.principalOf(access);
   if (p.kind === "agent")
     refuse(403, "forbidden", "An agent hands down only what it has itself");
-  const judged = (): NamedAnswer["refused"] =>
-    body.repos.flatMap((repoId) => {
+  const judged = (): NamedAnswer => {
+    const refused = body.repos.flatMap((repoId) => {
       const why = TenantAuth.notAdministered(access, repoId);
       return why === null ? [] : [{ repoId, why }];
     });
-  if (agentId === null) return { refused: judged() };
+    const unseen = new Set(
+      refused.flatMap((r) => (r.why === "not-found" ? [r.repoId] : [])),
+    );
+    const open = body.repos.filter(
+      (repoId) =>
+        !unseen.has(repoId) &&
+        DirectorySql.selectRepo(context.sql, repoId)?.visibility === "public",
+    );
+    return { refused, open };
+  };
+  if (agentId === null) return judged();
   const home = await agentHomeToLearn(context, agentId);
   if (!isAgentId(agentId) || agentOwner(context, agentId, home) !== p.id)
     refuse(
@@ -1964,12 +1974,12 @@ async function giveNamed(
     );
   const path = await AccessSetOps.pathOf(context, agentId);
   // Judged after the awaits, with the writes: nothing comes between.
-  const refused = judged();
-  const kept = new Set(refused.map((r) => r.repoId));
+  const answer = judged();
+  const kept = new Set(answer.refused.map((r) => r.repoId));
   for (const repoId of body.repos)
     if (!kept.has(repoId))
       writeAccess(access, repoId, agentId, { role }, home, path);
-  return { refused };
+  return answer;
 }
 
 /** An agent's grant at its home; null too where its home holds none yet, which refuses its requests itself. */

@@ -141,21 +141,23 @@ under `/api/v3`, with `{"message"}` errors. Changing them needs a session or a f
   `"max_effort"`, what it may start agents on ([Model and effort](runners.md#model-and-effort));
   each `null` or left out is any. **Each repository you name in `grant` is given to the agent too**, at the
   most its permissions come to (`administration: write` is admin, any other write is write, else read), so
-  naming one is all it takes for it to work there. You need to administer it, with the credential you make the agent with.
+  naming one is all it takes for it to work there. You need to administer it, with the credential you make the agent with,
+  unless it's public: there the agent is made with no role, so it can read, open issues and comment as its grant allows, and can't push.
   If you leave `permissions` out, it gets the ordinary work in the repositories you name: `contents`, `issues` and
   `pull_requests`, each `write`. Every repository is checked before the agent is made. If any can't be given, the answer is
   `422` and nothing is made: `errors` has one entry for each, `{"resource": "Repository", "field": "owner/name", "code", "message"}`,
   saying why and whom to ask. One you can't see is answered as one that isn't there. Name repositories of at
   most 5 owners. `"all"` gives it a role nowhere: it only says there's no limit. An
   agent that makes an agent gives it its own roles instead. An organization's agent gets the organization's repositories from its grant, so a
-  name outside the organization is `422`. `secrets` names which of your Codespaces secrets it can use (at most
+  private one outside the organization is `422`, and in a public one it takes part the same way. `secrets` names which of your Codespaces secrets it can use (at most
   100), besides those for all your agents: a name you don't have is `404`, and nothing is made. An
   organization's agent takes none (`422`): it uses the secrets of the organization and of the
   repositories it works in. Any other field
   is `422`, so nothing you ask for is dropped. If making one fails partway, the same request finishes
   it; a different grant or budget is `422`. The answer also has `creator`, `chain`, `grant`,
   `budget` and `not_given`, the repositories you named that it couldn't be given after all, nearly always `[]`: give it those with
-  `PUT /repos/{owner}/{repo}/collaborators/{agent}`. `422` too for an invalid, reserved or taken name, a
+  `PUT /repos/{owner}/{repo}/collaborators/{agent}`. `takes_part` lists the public ones where it has no role. `"token": false` makes it
+  with no token, and the answer has no `token`: it gets one when it's started on a runner, or when you make it one. `422` too for an invalid, reserved or taken name, a
   name that is one of GitHub's `/users/{u}/…` endpoints (`repos`, `orgs`, `tokens`, …), an org's
   agent named as one of its teams (and a team as one of its agents: they share one set of
   names), or past 10,000. The `:login` of the paths below is the full login or the bare name.
@@ -413,7 +415,8 @@ again**):
   it. `422` for a retired agent: its session is stopped already, and CI runs it started before that
   finish. Revoke it to cut those off from githost, or cancel them.
 - `GET /api/v3/users/:agent` shows `stopped: {"reason": "stopped", "by", "at", "why"}` while it's
-  suspended.
+  suspended, to whoever may read its sessions (the agent, its person, its chain, an owner of its org) and
+  a site administrator. Anyone else reads `{"reason": "unavailable"}`.
 - A suspended agent isn't started: `409` `suspended`, saying who suspended it and when.
   `DELETE /api/v3/users/:agent/suspended` → `204` unsuspends it (pages say **Start it again**),
   starting nothing itself; what's addressed to it then wakes it. Only whoever suspended it, or
@@ -421,7 +424,32 @@ again**):
   saying who suspended it and when.
 
 A suspension leaves the agents it made with it, so a lift gives it back whole. Retiring it is what
-passes them up to its creator.
+passes them up to its creator. They work on, unless they're suspended with it.
+
+**With everyone below it.** `PUT /api/v3/users/:agent/suspended` with `{"everyone_below": true}`
+suspends the agent and every agent below it, however many: those it made, those they made, and so on.
+A person suspends all of their own with `PUT /api/v3/user/suspended_agents`. The agent itself is
+suspended before the answer; the rest follow by themselves, a few at a time. → `202`, and
+`GET` on the same path says how it's going:
+
+- `suspended` (`by`, `at`, `reason`), `unsuspended` (`by`, `at`; `null` while they're suspended), `going`
+  (`suspending` or `unsuspending`), and `done`: everyone has answered and no session is still ending. Once a suspension is
+  done, none of them is working and none starts.
+- `counts`: `agents` found so far, and of those `waiting` (not reached yet), `suspending`, `suspended`,
+  `unsuspended`, `were_working`, `outside`, `own`, `not_resumed` and `spared`.
+- `agents`, 50 a page, past `?after=` a page's `next`: those there's something to say about, or everyone
+  with `?state=all`. Each has its `login`, its `state`, why the last try to reach it `failed`, where its
+  session is `ending` and since when, whether it's working `outside` githost, which can't be stopped from
+  here though it can change nothing on githost, and a suspension of its `own` (`by`, `at`).
+
+An agent another owner answers for is judged by its own owner's rules, and is `spared` when you may not
+suspend it; those below it are still asked. One made or moved there while it's going through is
+suspended too. One that joins later isn't.
+
+`DELETE` with `?everyone_below=true` (or on `/user/suspended_agents`) unsuspends exactly those, wherever
+they've moved since. Those that were working carry on by themselves, and `not_resumed` says why one
+couldn't. One somebody suspended separately stays suspended, as does one under another such suspension.
+`404` `not-stopped` when there's none to undo. Unsuspending one of them alone takes it out of both.
 
 Who may stop its session or suspend it: its person owner, anyone in its chain, an owner of the org that owns it, or a site
 administrator, never with a fine-grained token. Someone who has left the org can't, though they made
@@ -449,7 +477,8 @@ An org's agent does at most what its creator can, so when the member who made it
 can do nothing there, at once. It is never silent:
 
 - `GET /api/v3/users/:agent` shows `stopped: {"reason": "creator_left", "org"}` (`null`
-  otherwise), and its page says so;
+  otherwise), and its page says so, to the same readers as a suspension: anyone else reads
+  `{"reason": "unavailable"}`;
 - the org's agents list, `GET /api/v3/orgs/:org/agents`, has the same `stopped` on each agent;
 - the org's owners get one notice saying who left, how many agents stopped, and the first three by
   name.

@@ -60,6 +60,7 @@ const create = {
       },
     },
     notGiven: [],
+    takesPart: [],
   },
   match: [],
 } satisfies Fixture<Agents.CreateBody, Agents.Created>;

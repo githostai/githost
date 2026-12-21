@@ -147,6 +147,8 @@ interface AgentStop {
   readonly by: string;
   /** Why, in the words of who stopped it ('' when none; absent from an Account before it said). */
   readonly why?: string;
+  /** The agent, or person, it was stopped with, by login; null or absent for a stop of its own. */
+  readonly top?: string | null;
 }
 
 /** A grant as /reach/role answers it: with its version. */
@@ -360,6 +362,12 @@ interface NamedAnswer {
     readonly repoId: number;
     readonly why: "not-found" | "not-admin";
   }[];
+  /**
+   * Those the person reads that are public, whether or not they may give them. An agent with no role still
+   * reads one, and opens issues and comments there as its grant allows; in any other it can do nothing. By the
+   * repository being public, never by the person reading it.
+   */
+  readonly open: readonly number[];
 }
 const MAX_ROLES_ACCOUNTS = 64;
 

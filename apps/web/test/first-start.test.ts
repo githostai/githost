@@ -19,6 +19,7 @@ const COVERS = {
 const ask = (q: {
   has: string[] | null;
   without?: string[];
+  part?: string[];
   made?: string;
   org?: boolean;
 }) =>
@@ -37,6 +38,7 @@ const ask = (q: {
     ),
     made: q.made ?? null,
     without: q.without ?? [],
+    part: q.part ?? [],
     has: q.has,
     person: q.org === true ? null : "Ada",
     tokens: "/t",
@@ -90,4 +92,15 @@ void test("a list that isn't all of them says nothing about what's missing", () 
 
 void test("an organization's own agent works where its grant says, with no role to list", () => {
   assert.deepEqual(ask({ has: [], org: true }).shutOut, []);
+});
+
+void test("a public repository it only takes part in is said apart, until it has a role there", () => {
+  const got = ask({ has: ["ada/site"], part: ["harbor/host"] });
+  assert.deepEqual(got.takesPart, ["harbor/host"]);
+  assert.deepEqual(got.shutOut, []);
+  assert.deepEqual(got.works?.repos, ["ada/site"]);
+  assert.deepEqual(
+    ask({ has: ["ada/site", "harbor/host"], part: ["harbor/host"] }).takesPart,
+    [],
+  );
 });
