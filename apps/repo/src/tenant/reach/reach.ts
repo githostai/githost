@@ -92,6 +92,11 @@ interface RoleAnswer {
    */
   readonly named?: boolean | undefined;
   /**
+   * The principal or a link of its chain is blocked by whoever this Tenant answers for (githost#363): it may read
+   * what it could anyway, and write nothing. Absent in an answer from code that predates the field: no.
+   */
+  readonly blocked?: boolean | undefined;
+  /**
   /**
    * Whom a required review counts the principal as, where that isn't itself: an agent an agent made,
    * holding no role here that somebody gave it, counts as the nearest agent above it that was given

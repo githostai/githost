@@ -1429,23 +1429,15 @@ function holdRun(
     context,
     { ...run, status: "completed", conclusion: "action_required" },
     now,
-    { approvers, ...askedOn(sql, body, run) },
+    { approvers, pull: askedOn(sql, body) },
   );
 }
 
-/** What the approval of a run is asked on: its pull request, or the run itself. */
-function askedOn(
-  sql: Repo.Context["sql"],
-  body: Dispatch.Body,
-  run: Pick<Ci.RunVal, "title" | "workflowPath">,
-): { readonly pull: number | null; readonly title: string } {
-  const issue =
-    body.pr === undefined
-      ? undefined
-      : IssuesSql.selectRow(sql, body.pr.number);
-  return issue === undefined
-    ? { pull: null, title: run.title ?? run.workflowPath }
-    : { pull: issue.number, title: issue.title };
+/** The pull request the approval of a run is asked on; null for the run itself. */
+function askedOn(sql: Repo.Context["sql"], body: Dispatch.Body): number | null {
+  return body.pr === undefined
+    ? null
+    : (IssuesSql.selectRow(sql, body.pr.number)?.number ?? null);
 }
 
 /** Whose change a run is of: its pull request's author, or else `actor`, who started it. */

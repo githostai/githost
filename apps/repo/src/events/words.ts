@@ -6,10 +6,15 @@
 //   one event that posted it, and an edit, a delete or a restore changes that row (feed/reworded).
 // - a webhook for an edit says what it replaced (`replacedBody`), from the version the edit kept,
 //   which only its author and those who may change the text can read.
-// Two things stay in an event because nobody can take them back where they're shown either: a title
-// (a rename shows the old one on the timeline, as on GitHub) and the message a review is dismissed with.
+// - a rename's old title is on its timeline row (`replacedTitle`), and so is the title of an issue in
+//   another repository that named one here; one in this repository has its own (`mentionedBy`).
+// - any other issue's or pull request's title is read from its row by its number, or a run's from its run.
+// A deleted issue's title goes with it, so the log never has one to take out (githost#551).
+// One thing stays in an event because nobody can take it back where it's shown either: the message a
+// review is dismissed with.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { listVersions, readVersion } from "@githost/lib/versions";
+import type * as Issues from "../issues/issues.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
 import type * as Repo from "../repo/repo.ts";
@@ -146,6 +151,37 @@ function replacedBody(
   return typeof body === "string" ? body : undefined;
 }
 
+/** The timeline event a payload names, as it was written. */
+function timelineOf(
+  sql: SqlStorage,
+  named: unknown,
+): Issues.EventData | undefined {
+  const id = fieldOf(named, "timeline");
+  return typeof id === "number"
+    ? IssuesSql.selectEventData(sql, id)
+    : undefined;
+}
+
+/** The title an edit replaced, from the rename its `changes.title` names; undefined when it changed none. */
+function replacedTitle(
+  sql: SqlStorage,
+  event: Pick<Events.Def, "payload">,
+): string | undefined {
+  const renamed = timelineOf(sql, fieldOf(event.payload.changes, "title"));
+  return renamed?.event === "renamed" ? renamed.from : undefined;
+}
+
+/** The title of the issue an `issues.cross_referenced` says named its subject; "" when there's none to say. */
+function mentionedBy(
+  sql: SqlStorage,
+  { payload }: Pick<Events.Def, "payload">,
+): string {
+  if (payload.from === "here")
+    return IssuesSql.selectRow(sql, Number(payload.sourceNumber))?.title ?? "";
+  const said = timelineOf(sql, payload);
+  return said?.event === "cross-referenced" ? (said.sourceTitle ?? "") : "";
+}
+
 /** The text a comment or review had before the latest change to it, while the window keeps it. */
 function priorBody(
   sql: SqlStorage,
@@ -176,40 +212,14 @@ function teamsIn(text: string): string[] {
 /** As many as one call to the organization expands (tenant/reach MAX_MENTION_TEAMS). */
 const TEAMS_MAX = 10;
 
-const isObject = (v: unknown): v is Readonly<Record<string, unknown>> =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
-
-/**
- * A stored payload (an event's, or a timeline item's) without the words one written before this
- * kept: an export made then is restored without them.
- */
-function withoutWords(payload: unknown): unknown {
-  if (!isObject(payload)) return payload;
-  const { excerpt: _, sentence: __, sourceSentence: ___, ...rest } = payload;
-  const { changes } = rest;
-  return {
-    ...rest,
-    ...(isObject(changes) && isObject(changes.body)
-      ? {
-          changes: {
-            ...changes,
-            body:
-              typeof changes.body.version === "number"
-                ? { version: changes.body.version }
-                : {},
-          },
-        }
-      : {}),
-  };
-}
-
 export type { Written };
 export {
   currentBody,
+  mentionedBy,
   priorBody,
   replacedBody,
+  replacedTitle,
   teamsIn,
-  withoutWords,
   written,
   wrote,
 };
