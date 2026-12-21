@@ -13,6 +13,7 @@ import {
   COMMITS_SERVICE_ROUTES,
 } from "./commits/commits-routes.ts";
 import { OBJECTS_ROUTES } from "./objects/objects-routes.ts";
+import { EXPORT_OBJECT_ROUTES } from "./export/export-table.ts";
 import { GIT_OBJECT_ROUTES, GIT_SERVICE_ROUTES } from "./git/git-table.ts";
 import {
   IMPORTS_OBJECT_ROUTES,
@@ -81,6 +82,7 @@ const OBJECT_ROUTES: Readonly<Record<string, readonly Route[]>> = {
     ...PULLS_ROUTES,
     ...GIT_OBJECT_ROUTES,
     ...IMPORTS_OBJECT_ROUTES,
+    ...EXPORT_OBJECT_ROUTES,
     ...CODE_OBJECT_ROUTES,
     ...MERGE_ROUTES,
     ...MERGE_QUEUE_ROUTES,

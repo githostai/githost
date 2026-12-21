@@ -107,6 +107,9 @@ const stands = standsAfter(sentence);
 <style>
   .goal-line { padding-inline: var(--head-inset); font-size: var(--text-sm); color: var(--fg-muted); }
   .goal-plain { display: flex; gap: var(--space-inline); align-items: baseline; margin: 0; }
+  /* Under what it's for, as one block with it: it takes back most of the column's gap. Its own, so a row
+     after it (Its work, which takes back the gap under the goal) isn't moved with it. */
+  .goal-line:not(.goal-call) { margin-block-start: calc(var(--space-parts) - var(--gap-section)); }
   .goal-line > summary {
     display: flex;
     gap: var(--space-inline);
@@ -115,6 +118,8 @@ const stands = standsAfter(sentence);
     list-style: none;
   }
   .goal-line > summary::-webkit-details-marker { display: none; }
+  /* Its chevron hangs into the inset, so "Asked for" starts where "Its work" does, a row without one. */
+  .goal-line > summary::before { margin-inline-start: calc(-1 * (var(--chevron) + 0.25em + var(--space-inline))); } /* spacing: the chevron's own width and its gap, taken back */
   .goal-says { color: var(--fg-default); font-weight: var(--fw-medium); }
   /* Under its goal, not a section of its own: it takes back the column's gap, as the goal's buttons do. */
   .goal-call { margin: calc(var(--space-inline) - var(--gap-section)) 0 0; }
