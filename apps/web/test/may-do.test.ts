@@ -302,17 +302,12 @@ void test("a repository its grant names, and it has no role in, is said before a
   assert.ok(m.works.limits.every((l) => !/pull requests/.test(l.words)));
 });
 
-void test("a repository is added and taken away on the page where its grant keeps a list (githost#665)", () => {
+void test("a repository is added on the page where its grant keeps a list, and a person's agent's list points nowhere else (githost#665)", () => {
   const listOf = { ...FULL, repos: [1, 2, 200] };
   const limits = (covers: Covers, org: boolean) =>
     shown(answer(covers), org).works.limits.map((m) => m.words);
   assert.equal(shown(answer(listOf)).adds, true);
   assert.equal(shown(answer(listOf), true).adds, true);
-  // Each it's kept to that the viewer reads, by id; one they can't see isn't offered.
-  assert.deepEqual(shown(answer(listOf)).kept, [
-    { id: 1, name: "ada/r1" },
-    { id: 2, name: "ada/r2" },
-  ]);
   // A person's agent's list is wholly the page's; an organization's says what's left to the API.
   assert.ok(!limits(listOf, false).some((w) => w.includes("through the API")));
   assert.ok(
@@ -322,7 +317,6 @@ void test("a repository is added and taken away on the page where its grant keep
   );
   // Every repository: nothing to add to or take from.
   assert.equal(shown(answer(FULL), true).adds, false);
-  assert.deepEqual(shown(answer(FULL), true).kept, []);
   // Nobody set it a grant, or none limits it: no list.
   assert.equal(shown(answer(null)).adds, false);
   const unset = shown(
@@ -330,5 +324,4 @@ void test("a repository is added and taken away on the page where its grant keep
     true,
   );
   assert.equal(unset.adds, false);
-  assert.deepEqual(unset.kept, []);
 });

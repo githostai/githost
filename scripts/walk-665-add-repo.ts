@@ -2,8 +2,7 @@
 // `node scripts/look.ts --walk scripts/walk-665-add-repo.ts /agents`, signed in as mara, who owns harbor on the
 // seeded team: an agent of harbor's made to work in harbor/host; under What it may do, Add a repository…; a name
 // harbor has no repository by, refused beside its box; then harbor/books, added, and its Repositories tab lists it.
-// Then taken away: the confirmation in place; refused once what it may do changed meanwhile; then taken away, and
-// gone from its Repositories tab.
+// Then taken away: the confirmation in place, then its role there removed, and gone from its Repositories tab.
 // Only made-up people and repositories.
 import type { Walk } from "./look.ts";
 
@@ -95,26 +94,15 @@ export default async function walk(w: Walk): Promise<void> {
   await page.waitForLoadState("load");
   await says(
     "the confirmation says what it loses",
-    /Take harbor\/books away from wren\? wren can't work there from then on\./,
+    /Take harbor\/books away from wren\? wren can't work there from its next request\./,
   );
   await four("take-away");
-  // Changed meanwhile, from another tab: the confirmation is refused, and the page says what it is now.
-  await page.evaluate(
-    `fetch(location.pathname, { method: "POST", body: new URLSearchParams({ action: "add-repos", repo: "harbor/program" }) })`,
-  );
   await page.getByRole("button", { name: "Take harbor/books away" }).click();
   await page.waitForLoadState("load");
   await says(
-    "a changed grant is refused",
-    /Nothing was taken away: what wren may do changed since you opened this page/,
+    "it's taken away",
+    /Taken away\. wren can't work in harbor\/books now\./,
   );
-  await page
-    .getByRole("link", { name: "Take harbor/books away from wren" })
-    .click();
-  await page.waitForLoadState("load");
-  await page.getByRole("button", { name: "Take harbor/books away" }).click();
-  await page.waitForLoadState("load");
-  await says("it's taken away", /Taken away\. wren can't work there now\./);
   check(
     "harbor/books isn't offered any more",
     (await page

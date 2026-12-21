@@ -20,7 +20,7 @@ import * as Tenant from "@githost/repo/tenant";
 import type { OwnedAgent } from "../agents";
 import { formText } from "../form";
 import { sessionsPath } from "../format";
-import { agentNamed, onAccount } from "./sessions";
+import { agentNamed } from "./sessions";
 import {
   MOST_NAMED,
   MOST_OWNERS,
@@ -545,41 +545,35 @@ export function addedWords(r: AddedRepos): string {
   return `${added.length > 0 ? `Added ${listed(added)}.` : ""}${part}${lost}`.trim();
 }
 
-/** How taking a repository away went: done; its grant changed since the page was read; or it wasn't in the list. */
-export type TakenAway = "done" | "changed" | "not-listed";
+/** How taking a repository away went: done, or no repository has that name now. */
+export type TakenAway = "done" | "not-found";
 
 /**
- * Repository `repoId` out of the list agent `login`'s grant keeps it to, on the grant's `version` as the page read
- * it (PUT /grant: 409 once it has changed, said as "changed"). Like any narrower grant a person sets, the agents it
- * made lose it too (auth's tree/narrow). The rest of its grant stays as it was read. Bounds, in subrequests: the
- * agent's login (1), its grant (1), the write (1).
+ * Agent `login`'s role on repository `repo` (`owner/name`) taken away, as removing a collaborator does (the
+ * repository's Tenant, DELETE /reach/access): it and every agent below it are refused there from their next request,
+ * and each is told why. Who may is the Tenant's to decide; removing a role that's gone already changes nothing.
+ * Bounds, in subrequests: the agent's login (1), the repository's name (1), the removal (1).
  */
 export async function takeRepositoryAway(
   s: Services,
   login: string,
-  repoId: number,
-  version: number,
+  repo: string,
 ): Promise<TakenAway> {
+  const parts = repoParts(repo);
+  if (parts === null) return "not-found";
   const agent = await agentNamed(s, login);
-  const ref = { accountId: agent.id };
-  const read = await onAccount(s, "auth grant", (a) =>
-    AgentsClient.getGrant(a, ref),
-  );
-  if (read.version !== version) return "changed";
-  const g = read.grant;
-  if (g === null || g.repos === "all" || !g.repos.includes(repoId))
-    return "not-listed";
-  const left = g.repos.filter((id) => id !== repoId);
-  try {
-    await onAccount(s, "auth set grant", (a) =>
-      AgentsClient.setGrant(a, ref, {
-        grant: { ...g, repos: left },
-        version,
-      }),
+  s.budget.spend("directory repos by name");
+  const [found] = await reposByNames(await s.directory(), [parts]);
+  if (found === undefined) return "not-found";
+  const e = await s.env();
+  await s.withSeal((on) => {
+    s.budget.spend("tenant delete access");
+    return Tenant.deleteAccess(
+      { TenantDomain: e.TenantDomain, token: on ?? undefined },
+      { tenantId: found.ownerId },
+      found.id,
+      agent.id,
     );
-  } catch (e) {
-    if (e instanceof HttpError && e.status === 409) return "changed";
-    throw e;
-  }
+  });
   return "done";
 }

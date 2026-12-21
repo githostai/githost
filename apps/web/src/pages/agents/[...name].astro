@@ -207,20 +207,18 @@ if (Astro.request.method === "POST") {
       return backTo({ add: "1", failed: `That didn't work: ${e.message}.` });
     }
   }
-  // One repository out of where it works (components/agents/MayDo.astro, githost#665), on the grant's version as read:
-  // the agents below it lose it too, as the confirmation said.
+  // Its role on one repository taken away (components/agents/MayDo.astro, githost#665), as removing a collaborator
+  // does: the agents below it lose it too, as the confirmation said.
   if (action === "take-away") {
     const backTo = (q: Record<string, string>) => Astro.redirect(`${here}?${new URLSearchParams(q)}#may-h`, 303);
-    const repoId = Number(field("repo"));
-    const version = Number(field("version"));
-    if (!Number.isSafeInteger(repoId) || !Number.isSafeInteger(version)) return backTo({ failed: "That didn't say which repository to take away." });
+    const repo = field("repo");
     const short = name.slice(name.indexOf("/") + 1);
     try {
-      const r = await takeRepositoryAway(s, name, repoId, version);
-      return backTo(r === "done" ? { done: `Taken away. ${short} can't work there now.` } : r === "changed" ? { failed: `Nothing was taken away: what ${short} may do changed since you opened this page. Here's what it is now.` } : { done: `It wasn't one ${short} was kept to, so nothing changed.` });
+      const r = await takeRepositoryAway(s, name, repo);
+      return backTo(r === "done" ? { done: `Taken away. ${short} can't work in ${repo} now.` } : { failed: `No repository is called ${repo} now, so nothing was taken away.` });
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
-      return backTo({ failed: `That didn't work: ${e.message}.` });
+      return backTo({ failed: `Nothing was taken away: ${e.message}.` });
     }
   }
   // Whether it makes and starts agents (components/agents/MayDo.astro): its own switch (githost#530).
@@ -933,7 +931,7 @@ const haltRunner = live === undefined ? null : (() => {
       {retired === null && !revoked && (a.mayDo !== null || a.narrowed.length > 0) && (
         <section aria-labelledby="may-h" class="pf-sec">
           <div class="pf-head"><h2 id="may-h">What it may do</h2></div>
-          <MayDo {short} labelledby="may-h" may={a.mayDo} narrowed={a.narrowed} repositories={a.repos !== null ? tabPath("repositories") : null} hasBelow={a.started.length > 0} change={may.grant && signedIn ? { page: here, open: Astro.url.searchParams.get("starts") !== null, running: live !== undefined && (live.state === "running" || live.state === "starting") } : null} adding={addRefused ?? (Astro.url.searchParams.get("add") !== null ? { sent: [], added: [] } : null)} org={a.agent.ownerType === "Organization" ? a.agent.owner : null} />
+          <MayDo {short} labelledby="may-h" may={a.mayDo} narrowed={a.narrowed} repositories={a.repos !== null ? tabPath("repositories") : null} hasBelow={a.started.length > 0} change={may.grant && signedIn ? { page: here, open: Astro.url.searchParams.get("starts") !== null, running: live !== undefined && (live.state === "running" || live.state === "starting") } : null} adding={addRefused ?? (Astro.url.searchParams.get("add") !== null ? { sent: [], added: [] } : null)} org={a.agent.ownerType === "Organization" ? a.agent.owner : null} kept={a.repos?.rows.map((r) => r.name) ?? []} />
           {may.grant && !ownPress && me.kind === "user" && <SignInFirst what="Changing what an agent may reach" here={here} />}
         </section>
       )}

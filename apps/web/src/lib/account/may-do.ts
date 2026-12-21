@@ -55,8 +55,6 @@ export type MayDo = {
   readonly all: readonly MaySentence[];
   /** Whether a repository can be added to the list its grant keeps it to (githost#665): it has a list, set by someone. */
   readonly adds: boolean;
-  /** Where `adds`, the repositories in that list the viewer reads, each of which can be taken away; empty otherwise. */
-  readonly kept: readonly { readonly id: number; readonly name: string }[];
   /** The grant's version as read, which a change sends back (grant-change.ts). */
   readonly version: number;
 } | null;
@@ -142,7 +140,6 @@ export function mayDo(
       starts: null,
       all: [],
       adds: false,
-      kept: [],
       version,
     };
   const may = read.mayStart;
@@ -184,13 +181,6 @@ export function mayDo(
     },
     all,
     adds: g !== null && read.grant !== null && g.repos !== "all",
-    kept:
-      g === null || read.grant === null || g.repos === "all"
-        ? []
-        : g.repos.slice(0, MAY_REPOS).flatMap((id) => {
-            const repo = nameOf(id);
-            return repo === undefined ? [] : [{ id, name: repo }];
-          }),
     version,
   };
 }

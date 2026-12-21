@@ -703,9 +703,9 @@ agent gets that organization's repositories, and takes part in other owners' pub
 its person can write. One that can't be added is said beside its name, and nothing else in its grant changes, nor in
 the agents below it.
 
-**Take away…**, beside each repository in that list, takes it out after a confirmation in place. Like any narrower
-grant, the agents it made lose it too, and the confirmation says so. It's refused if what the agent may do changed
-since the page was opened, and the page then shows what it is now.
+**Take away…**, beside each repository it has a role in, removes that role after a confirmation in place, as
+removing it under the repository's **Collaborators** does. It and every agent below it are refused there from their
+next request, and each is told why.
 
 A person's agent gets its role on each repository from that repository's **Settings › Access**, like
 anyone else. Where its person can write and doesn't administer, naming the repository as the agent is made gives it
