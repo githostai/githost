@@ -7275,23 +7275,27 @@ jobs:
     },
   );
 
-  let issueN!: number;
+  // ada's issue in atlas, opened through the form: the checks below comment on it, lock it and read it.
+  const openedIssue = once(async () => {
+    const r = await b.post("/acceptance/atlas/issues/new", {
+      title: "Quoted fields with newlines break the parser",
+      body: "See #1 and ask @acceptance-agents/builder.",
+    });
+    // The new issue is the answer: a line above it only when its text named someone it didn't tell.
+    const n =
+      r.status === 303
+        ? /\/acceptance\/atlas\/issues\/(\d+)(?:\?done=|$)/.exec(
+            r.location ?? "",
+          )?.[1]
+        : undefined;
+    return Number(must(n, `create: ${r.status} ${r.location}`));
+  });
   await check(
     "open an issue through the UI, then comment, label, assign, react, close as not planned and reopen",
     async () => {
-      let r = await b.post("/acceptance/atlas/issues/new", {
-        title: "Quoted fields with newlines break the parser",
-        body: "See #1 and ask @acceptance-agents/builder.",
-      });
-      expect(
-        // The new issue is the answer: a line above it only when its text named someone it didn't tell.
-        r.status === 303 &&
-          /\/acceptance\/atlas\/issues\/\d+(\?done=|$)/.test(r.location ?? ""),
-        `create: ${r.status} ${r.location}`,
-      );
-      issueN = Number(/issues\/(\d+)/.exec(r.location!)![1]);
+      const issueN = await openedIssue();
       const page = `/acceptance/atlas/issues/${issueN}`;
-      r = await b.post(page, {
+      let r = await b.post(page, {
         action: "comment",
         body: "Reproduced with RFC 4180 sample 6.",
       });
@@ -7441,6 +7445,7 @@ jobs:
   await check(
     "a locked issue or pull request says so once, where the composer would be, and a reader gets nothing to compose",
     async () => {
+      const issueN = await openedIssue();
       const page = `/acceptance/atlas/issues/${issueN}`;
       const lockLine =
         "The conversation is locked: only people with write access can comment.";
@@ -9018,6 +9023,7 @@ jobs:
   await check(
     "a box's preview is drawn as its comment will be, its people and references named, in a fixed number of calls",
     async () => {
+      const issueN = await openedIssue();
       // Its worst case: a person named and an issue referred to, so each of its reads is made.
       const r = await b.post("/acceptance/atlas/preview", {
         text: `Seen by @ada too, see #${String(issueN)}. **Twice** now.`,
@@ -9066,6 +9072,7 @@ jobs:
   await check(
     "a reader sees issues without triage or close controls, and is told why",
     async () => {
+      const issueN = await openedIssue();
       const c = browser();
       await c.post("/signin", {
         name: AGENT_LOGIN("critic"),
