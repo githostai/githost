@@ -2071,6 +2071,7 @@ describe("collab caps", () => {
         },
       ],
       ["PUT", "/labels/" + long(101), "name", { color: "ededed" }],
+      ["PATCH", "/issues/" + n, "a label name", { labels: [long(101)] }],
       ["PUT", "/labels/bug", "description", { description: long(101) }],
       ["POST", "/milestones", "title", { title: long(256) }],
       [
