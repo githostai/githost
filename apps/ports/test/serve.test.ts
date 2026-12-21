@@ -134,6 +134,7 @@ void describe("back from githost", () => {
     const res = await ask(w, open, PAGE);
     assert.equal(res.status, 400);
     assert.equal(res.headers.get("location"), null);
+    assert.match(await res.text(), /didn't keep a cookie/);
     assert.deepEqual(w.asked, []);
   });
 

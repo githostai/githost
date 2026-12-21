@@ -43,9 +43,6 @@ if (waking) Astro.response.headers.set("refresh", "2");
 const agent = "agent" in standing ? standing.agent : "";
 const short = agent.slice(agent.indexOf("/") + 1);
 const { port } = asked.at;
-const retry = new URL(Astro.url);
-retry.searchParams.delete("why");
-retry.searchParams.delete("since");
 ---
 {standing.kind === "none" ? (
   <Layout title="Nothing here you can open">
@@ -80,8 +77,9 @@ retry.searchParams.delete("since");
           ? "It hasn't come up after three minutes. You can try again."
           : `Wake it to open port ${String(port)}. The app has to be started again if nothing starts it for you.`}</p>
       <form method="post" action={here}>
-        <Button variant="primary" type="submit" icon="play">Wake it</Button>
-        <Button href={retry.pathname + retry.search}>Try the app again</Button>
+        <Button variant="primary" type="submit" icon="play">
+          {tooLong || (standing.kind === "asleep" && standing.failed) ? "Try again" : "Wake it"}
+        </Button>
       </form>
     </section>
   </Layout>

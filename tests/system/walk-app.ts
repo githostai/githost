@@ -278,9 +278,16 @@ APP`,
             .url()
             .includes(encodeURIComponent(encodeURIComponent("/deep?x=1"))),
       );
-      // Back from githost in a browser that kept no cookie here.
-      await stranger.goto(at(5173, "/.githost/open?code=x"));
-      await picture(stranger, "cookies-blocked");
+      // Back from githost in a browser that kept no cookie here: one that has never been to the address.
+      const noCookies = await (await browser.newContext()).newPage();
+      await noCookies.goto(at(5173, "/.githost/open?code=x"));
+      const blocked = (await noCookies.locator("h1").textContent()) ?? "";
+      await picture(noCookies, "cookies-blocked");
+      says(
+        `${name}: back from githost with no cookie kept here`,
+        blocked,
+        blocked.includes("didn't keep a cookie"),
+      );
       await page.goto(at(7703));
       says(
         `${name}: githost's own door in the machine isn't an app`,
