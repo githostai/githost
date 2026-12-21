@@ -139,6 +139,16 @@ async function moveOne(env: Env, message: RunnerMessage): Promise<void> {
   };
   if (message.kind === "runner/link") {
     await RunnerClient.linkRunner(access, { accountId: account }, message);
+    // How long after the computer connected or left its owner's list says so (githost#229).
+    console.log(
+      "runner " +
+        message.runner +
+        " told " +
+        (message.online === true ? "online" : "offline") +
+        " " +
+        String(Date.now() - message.at) +
+        " ms after",
+    );
     return;
   }
   if (message.kind === "runner/codespace") {

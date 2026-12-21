@@ -3202,26 +3202,27 @@ describe("a computer's socket (docs/contributing/runners.md)", () => {
     await settle();
   });
 
-  it("a computer that shuts down before it was told online is told offline, once", async () => {
+  it("a computer is told online as it connects, and offline once when it shuts down", async () => {
     const f = await fresh(RN1);
     await register(RN1, 2);
     let { ws } = await connect();
-    await pass(ToldActor.TELL_MS);
+    await pass(0);
+    expect(f.links.map((l) => l.online)).toEqual([true]);
     ws.close(1000, "shutdown");
     await settle();
     await pass(ToldActor.TELL_MS);
     expect(f.links.map((l) => l.online)).toEqual([true, false]);
-    // Its first call marked it used at the Account, whose list may say online already.
+    // Back and gone again at once: online is told as it connects, so its going is told too.
     ({ ws } = await connect());
     ws.close(1000, "shutdown");
     await settle();
     await pass(ToldActor.TELL_MS);
-    expect(f.links.map((l) => l.online)).toEqual([true, false, false]);
-    expect(f.links[2]?.at).toBeGreaterThan(f.links[1]?.at ?? Infinity);
+    expect(f.links.map((l) => l.online)).toEqual([true, false, true, false]);
+    expect(f.links[3]?.at).toBeGreaterThanOrEqual(f.links[2]?.at ?? Infinity);
     await leftLongAgo();
     await pass(0);
     await pass(ToldActor.TELL_MS);
-    expect(f.links).toHaveLength(3);
+    expect(f.links).toHaveLength(4);
   });
 
   it("an idle computer that goes silent, with nobody asking, is told offline", async () => {
