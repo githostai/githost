@@ -343,6 +343,13 @@ function storePacks(f: Fakes, repoId: number): void {
   f.stored.add("search/r999999/1-b.seg");
 }
 
+/** An item the Tenant was sent, as far as these tests read it. */
+type Told = {
+  readonly type: string;
+  readonly visibility?: string;
+  readonly hasWiki?: boolean;
+};
+
 /** Run the alarm until nothing due is left (or the object is wiped): each scheduled step made due. */
 async function drain(stub: DurableObjectStub<RepoDomain>): Promise<void> {
   for (let i = 0; i < 6; i += 1)
@@ -800,6 +807,94 @@ describe("Repo shell", () => {
       await drain(r.stub);
     }
     expect(f.beacon.purged).toEqual([repoId, shown.repoId]);
+  });
+
+  it("tells the owner's Tenant before it answers, when some who could read it no longer may", async () => {
+    // Each listing and search asks the Tenant who may read a repository: it has the change at once,
+    // with no alarm run, so nobody's next search finds what was just hidden from them. Strangers
+    // lose a public one; an organization's members who aren't collaborators, an internal one.
+    const madePrivate = (e: Told) =>
+      e.type === "repo/visibility" && e.visibility === "private";
+    const wikiOff = (e: Told) => e.type === "repo/facts" && e.hasWiki === false;
+    const deleted = (e: Told) => e.type === "repo/deleted";
+    const hides: (readonly [
+      Repo.Visibility,
+      string,
+      object | undefined,
+      (e: Told) => boolean,
+    ])[] = [
+      ["public", "PATCH", { visibility: "private" }, madePrivate],
+      ["internal", "PATCH", { visibility: "private" }, madePrivate],
+      ["public", "PATCH", { settings: { hasWiki: false } }, wikiOff],
+      ["internal", "PATCH", { settings: { hasWiki: false } }, wikiOff],
+      ["public", "DELETE", undefined, deleted],
+      ["private", "DELETE", undefined, deleted],
+    ];
+    for (const [visibility, method, body, told] of hides) {
+      const f = fakes();
+      const { stub } = await repo(visibility, f);
+      await drain(stub);
+      f.sent.length = 0;
+      const res = await stub.fetch("https://repo/", {
+        method,
+        headers: { ...(await as(OWNER)), "Content-Type": "application/json" },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      expect(res.ok).toBe(true);
+      expect((f.sent as readonly Told[]).some(told)).toBe(true);
+    }
+
+    // An edit that hides nothing waits for the alarm, as before.
+    const f = fakes();
+    const { stub } = await repo("public", f);
+    await drain(stub);
+    f.sent.length = 0;
+    const res = await stub.fetch("https://repo/", {
+      method: "PATCH",
+      headers: { ...(await as(OWNER)), "Content-Type": "application/json" },
+      body: JSON.stringify({ description: "still public" }),
+    });
+    expect(res.status).toBe(200);
+    expect(f.sent).toEqual([]);
+
+    // Behind its fan-out by more than the few rows the edit reads (TELL_ROWS), the edit reads no
+    // more: the Tenant is sent what came first, and the fan-out sends the rest.
+    const busy = await repo("public", f);
+    await drain(busy.stub);
+    for (let i = 0; i < 12; i += 1)
+      await busy.stub.fetch("https://repo/", {
+        method: "PATCH",
+        headers: { ...(await as(OWNER)), "Content-Type": "application/json" },
+        body: JSON.stringify({ description: "edit " + String(i) }),
+      });
+    f.sent.length = 0;
+    const late = await busy.stub.fetch("https://repo/", {
+      method: "PATCH",
+      headers: { ...(await as(OWNER)), "Content-Type": "application/json" },
+      body: JSON.stringify({ visibility: "private" }),
+    });
+    expect(late.status).toBe(200);
+    expect((f.sent as readonly Told[]).some(madePrivate)).toBe(false);
+    await drain(busy.stub);
+    expect((f.sent as readonly Told[]).some(madePrivate)).toBe(true);
+    f.sent.length = 0;
+
+    // A Tenant that can't be reached doesn't fail the edit: the fan-out sends it once it's back.
+    f.tenant.up = false;
+    const hidden = await stub.fetch("https://repo/", {
+      method: "PATCH",
+      headers: { ...(await as(OWNER)), "Content-Type": "application/json" },
+      body: JSON.stringify({ visibility: "private" }),
+    });
+    expect(hidden.status).toBe(200);
+    expect(f.sent).toEqual([]);
+    f.tenant.up = true;
+    await drain(stub);
+    expect(
+      (f.sent as readonly Told[]).some(
+        (e) => e.type === "repo/visibility" && e.visibility === "private",
+      ),
+    ).toBe(true);
   });
 
   it("purges the beacon of its wiki too, when it's made private, deleted, or has its wiki turned off", async () => {

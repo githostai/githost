@@ -54,7 +54,8 @@ own New issue page opens. Otherwise you pick the repository first, with the link
 The form has the title filled in, this Project already ticked and the column or group named, and
 **Change repository** lets you pick again.
 **Open issue** opens it there, as you, and brings you back to the Project with the issue added and
-given the column's or group's value it was made from.
+given the column's or group's value it was made from. With **Create more** ticked, the form comes back
+instead, its title and description empty and its other choices kept, for the next issue in the same place.
 
 In a filtered view, whatever you add takes the values the filter names, so it shows where you added it:
 under `status:Todo iteration:@current` a new item starts in Todo and the current iteration. Only a
@@ -115,6 +116,8 @@ A table also works from the keyboard, like a spreadsheet:
 - Shift with an arrow key, or with a click, chooses several cells down a column.
 - Copy takes a cell's value. Paste sets every chosen cell, up to 50 at once, and several lines fill down from the first.
 - Delete clears the chosen cells.
+- Drag the small square on the chosen cells' corner, the fill handle, up or down the column: the cells it
+  passes over take the chosen values in turn. Ctrl+D (⌘D on a Mac) fills the chosen cells from the first.
 
 **Undo** puts back what each cell held. A cell someone else has changed since you saw it is left as it is.
 
