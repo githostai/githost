@@ -280,7 +280,8 @@ are UTC's day.
 **Nothing you change here affects anyone else until you save it.** The view says **Unsaved changes**.
 **Save** keeps them for everyone, **Discard** drops them, and **Save changes to new view…** in
 the **▾** menu leaves this view as it was. The address holds your changes too, so you can send someone
-exactly what you're looking at.
+exactly what you're looking at. If the address asks for something the view can't do, such as a board's columns by a
+multi-select, you get the view as saved, with a note saying why.
 
 ## Who can see and change it
 

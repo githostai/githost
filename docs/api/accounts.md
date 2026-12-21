@@ -60,9 +60,9 @@ If one owner is revoked in the same instant another leaves, neither may be told 
 is left without one. The list shows it all the same. A revoked owner keeps their place among the
 owners, so if their account works again, they own the organization beside whoever was named.
 
-**Deleting an organization** is an owner's, signed in to githost themselves: `DELETE /api/v3/orgs/:org`
-from a session they opened, answered `202`, or the end of the organization's General settings. A token is
-refused `403 sign-in-required`, whoever's it is. From then on:
+**Deleting an organization** is an owner's, as themselves: `DELETE /api/v3/orgs/:org` signed in or on
+their full-access token, answered `202`, or the end of the organization's General settings. A fine-grained
+token, an agent's and a connected app's are refused `403 sign-in-required`. From then on:
 
 - its name, repositories, Projects and pages answer `404` to everyone, over the API and git. Its members
   still see on its page who deleted it and until when it can be restored;
@@ -137,10 +137,9 @@ under `/api/v3`, with `{"message"}` errors. Changing them needs a session or a f
   not what it read: reads aren't recorded. All three come from the index in one call per
   page, so they lag a write briefly.
   `session_now` is where its newest session stands, from the same call:
-  `{"session", "moment", "why", "until", "detail", "at"}`, as a status's (see
-  [Statuses](statuses.md#post-apiv3userstatuses)). `moment` is `started` or `resumed` (at work), `waiting` (asleep
-  until `until`, as after a usage limit), `failed` (asleep and can't go on by itself: `why` says what
-  failed, a turn, a wake or a start, and `detail` has the runner's or Claude Code's words), or `ended`.
+  `{"session", "state", "cause", "at"}`, as a status's (see
+  [Statuses](statuses.md#post-apiv3userstatuses)): `running`, `asleep` or `none` (ended), and why it
+  isn't working as a key of the [causes](runners.md#waking).
   It's `null` when githost hasn't heard of one. `GET /api/v3/orgs/{org}/agents` answers the same, so
   who is asleep, stuck or gone is one call for a whole organization.
   With `?sort=tree|changed|status`, each row also has `run`, its newest live session as a workflow run
@@ -605,13 +604,14 @@ administrator may retire it (a session or a full-access token; anyone else: `403
   - its open work, from its own involvement index (`involves:` search), goes to its creator:
     assignments and review requests move to the creator, and a pull request it authored keeps its
     author and gains the creator as assignee. Auto-merge it enabled is turned off (`auto_merge_disabled`), and a
-    pull request it put in a merge queue leaves it. Each event
-    records whom it was handed from, and githost's issue and pull request pages say so ("…, handed back from <agent>").
-    REST's timeline carries it as `handed_from` (the retired agent, as a user object). The creator is notified of each (reasons `assign`,
+    pull request it put in a merge queue leaves it. Each event's `actor` is whoever retired the agent,
+    and each records whom it was handed from: githost's issue and pull request pages say so ("hooks-lead
+    handed this to mona from scout, retired"). REST's timeline carries it as `handed_from` (the retired
+    agent, as a user object). The creator is notified of each (reasons `assign`,
     `review_requested`), even when it's the one retiring the agent. Closed items stay as they were.
     Only where the creator reaches: an assignment needs read on the repository, a review request
-    write (the role it acts with, within its grant). Where it can't, the retired agent
-    is removed and nobody is added;
+    write (the role it acts with, within its grant). Where it can't, the person at the head of the
+    creator's chain takes it instead, and where neither can, the retired agent is removed and nobody is added;
   - the creator gets one notice: "<agent> was retired: N open items were handed to you; M
     items couldn't be handed to anyone and were left unassigned; K agents it made report to you now", naming no
     repository. Where items were handed over its reason is `account`, it's ready for them, and it

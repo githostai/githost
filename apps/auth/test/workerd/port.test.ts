@@ -164,10 +164,14 @@ describe("a browser let into a port of an agent's machine", () => {
     expect((await trade(late)).status).toBe(404);
   });
 
-  it("gives a code only to the browser a person signed in with", async () => {
+  it("gives a code only to the person's own browser", async () => {
     const session = await world();
+    // Their full-access token is them.
+    expect(
+      (await code(session, {}, "person", await principalSeal("person", "full")))
+        .status,
+    ).toBeLessThan(300);
     for (const seal of [
-      await principalSeal("person", "full"),
       await principalSeal("person", "fine-grained"),
       await principalSeal("person", "session", true),
     ])
@@ -184,14 +188,14 @@ describe("a browser let into a port of an agent's machine", () => {
     expect((await code("nonsense")).status).toBe(404);
   });
 
-  it("gives none to a session a token opened, whatever the seal beside it says", async () => {
+  it("gives one to a browser the person's full-access token opened, which ends with it", async () => {
     const session = await world();
     await runInDurableObject(stubOf("person"), (_i, { storage }) => {
       storage.sql.exec(
         "UPDATE Token SET openedBy = 't-personal' WHERE tokenId = 't-session'",
       );
     });
-    expect((await code(session)).status).toBe(404);
+    expect((await code(session)).status).toBeLessThan(300);
   });
 
   it("grants nothing on a pass to another port, or another machine", async () => {

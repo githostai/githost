@@ -128,7 +128,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(["auth"], "claim")],
     subrequests: 3,
     summary:
-      "Make or unmake a person a site administrator: an administrator in a session they signed in to, or the instance's own restore (403 sign-in-required for a token; the caller's Account says it is one, 1), or auth's first-administrator claim (`claim`, for this account). The row first, then signin.admins (D1, 1), then the directory's display copy (D1, 1).",
+      "Make or unmake a person a site administrator: an administrator themselves, signed in or on their full-access token (403 sign-in-required for a fine-grained token; the caller's Account says it is one, 1), or auth's first-administrator claim (`claim`, for this account). The row first, then signin.admins (D1, 1), then the directory's display copy (D1, 1).",
     // The row, and its audit entry with a copy queued for their home: 14 R, 15 W.
     rows: { read: 20, written: 20 },
   },
@@ -264,7 +264,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(["auth"], "issue")],
     subrequests: 2,
     summary:
-      "Make a fine-grained token, shown once. A person's: themselves or an administrator, in a session they signed in to (403 for any token, a session a token opened, or a connector). An agent's: itself, its person owner, an owner of its organization (1), an administrator (the caller's Account says it is one, 1) signed in (403 sign-in-required for a token of theirs), or auth's own issue (an agent's first token, the one full token made here). An organization holds none (422).",
+      "Make a fine-grained token, shown once. A person's: themselves or an administrator, signed in or on a full-access token (403 for a fine-grained token or a connector). An agent's: itself, its person owner, an owner of its organization (1), an administrator (the caller's Account says it is one, 1) as themselves, or auth's own issue (an agent's first token, the one full token made here). An organization holds none (422).",
     // Measured over the API suite: 14 R and 21 W. The writes are the token, its indexes, its audit entry and, for one
     // that expires, the wake at its end. It also reads each live token once, to hold the account to its cap.
     rows: { read: 40, written: 25 },
@@ -287,7 +287,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: 0,
     summary:
-      "A person's full-access token, shown once, on their web session's own text: {name, expires}. 403 for any token, and for a session a token opened; it always ends (422 for never).",
+      "A person's full-access token, shown once, on the text of their own web session or full-access token: {name, expires}. 403 for a fine-grained token or anyone else's; it always ends (422 for never).",
     // Measured over the API suite: 14 R and 21 W, and in its fixture 28 R and 29 W. The writes are the token, its
     // indexes, its audit entry and, for one that expires, the wake at its end. It also reads each live token once, to
     // hold the account to its cap.
@@ -311,7 +311,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: 3,
     summary:
-      "web's /login/device approves a code {code, repositories}: on a session the person signed in to themselves (never a token, nor a session a token opened: 403), gh's token is made here (DEVICE_PERMISSIONS, 90 days) and held sealed in the grant (signin D1: the read and the approval, 2) for the poll to take once; charged to the person (1). A grant gone meanwhile revokes the token and is 404.",
+      "web's /login/device approves a code {code, repositories}: on the person's own web session, signed in or opened by their full-access token, gh's token is made here (DEVICE_PERMISSIONS, 90 days) and held sealed in the grant (signin D1: the read and the approval, 2) for the poll to take once; charged to the person (1). A grant gone meanwhile revokes the token and is 404.",
     // The token gh's grant holds, made here as POST /tokens makes one; measured over auth's tests
     // (rows-from-units).
     rows: { read: 30, written: 32 },
@@ -370,7 +370,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 3,
     summary:
-      "Change a live personal token (githost#548): its name, an earlier end, and a person's token's permissions and repositories. Asked as making one is (the account itself, its person owner, an owner of its organization (1) or an administrator (1) signed in (403 sign-in-required for a token of theirs), on a full credential; a person signed in), or by the token itself, which may narrow, rename itself or end sooner and never widen (403). A later end is rotate's (422). An agent's: its grant version goes up and reaches its home Tenant (1) before this answers.",
+      "Change a live personal token (githost#548): its name, an earlier end, and a person's token's permissions and repositories. Asked as making one is (the account itself, its person owner, an owner of its organization (1) or an administrator (1), on a full credential; a person's by them, signed in or on a full-access token), or by the token itself, which may narrow, rename itself or end sooner and never widen (403). A later end is rotate's (422). An agent's: its grant version goes up and reaches its home Tenant (1) before this answers.",
   },
   {
     aspect: "credential",
@@ -381,7 +381,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 3,
     summary:
-      "Rotate a token, with `{expires}` for a new end (Renew…, judged as making one is, and never asked by the token itself, 403) or none to keep its lifetime (the account itself, its person owner, an owner of its organization, 1, or an administrator, 1, signed in (403 sign-in-required for a token of theirs); a person's fine-grained one, only in a session they signed in to, and their full-access one never, 403): a new one in its place, shown once, and the old one and every session it opened end. An agent's: its grant version goes up and is delivered to its home Tenant (1); the new token is answered even if that delivery is queued, and the agent waits (grant-pending) until it lands.",
+      "Rotate a token, with `{expires}` for a new end (Renew…, judged as making one is, and never asked by the token itself, 403) or none to keep its lifetime (the account itself, its person owner, an owner of its organization, 1, or an administrator, 1; a person's fine-grained one, only by them, signed in or on a full-access token, and their full-access one never, 403): a new one in its place, shown once, and the old one and every session it opened end. An agent's: its grant version goes up and is delivered to its home Tenant (1); the new token is answered even if that delivery is queued, and the agent waits (grant-pending) until it lands.",
   },
   {
     aspect: "ratelimit",
@@ -466,7 +466,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 3,
     summary:
-      "An owner of the organization, signed in themselves, deletes it (its Tenant says who owns it, 1): restorable for 90 days, and from now its login, repositories and pages are found by nobody but its owners' Restore. One act with its audit entry; the directory's copy (1) and the Tenant's `account/deletion` (1) on the request, and again from the queue until each holds. A repeat answers the mark that stands. 403 sign-in-required for a token, a token-opened session, an agent or a connector; 403 for a member; 404 for anyone else.",
+      "An owner of the organization, as themselves (signed in or on their full-access token), deletes it (its Tenant says who owns it, 1): restorable for 90 days, and from now its login, repositories and pages are found by nobody but its owners' Restore. One act with its audit entry; the directory's copy (1) and the Tenant's `account/deletion` (1) on the request, and again from the queue until each holds. A repeat answers the mark that stands. 403 sign-in-required for a fine-grained token, an agent or a connector; 403 for a member; 404 for anyone else.",
     rows: { read: 20, written: 12 },
   },
   {
@@ -476,7 +476,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 1,
     summary:
-      "An owner of the organization, signed in themselves (its Tenant says, 1), stops each of its agents that has a session open, from its queue, as PUT /stop stops one: its runner pushes its work, and an owner starts it again. Offered before a delete, which loses work not pushed. 202. 403 as PUT /deletion; 404 while it's deleted; 409 `restoring` while a restore is giving its agents back.",
+      "An owner of the organization, as themselves (its Tenant says, 1), stops each of its agents that has a session open, from its queue, as PUT /stop stops one: its runner pushes its work, and an owner starts it again. Offered before a delete, which loses work not pushed. 202. 403 as PUT /deletion; 404 while it's deleted; 409 `restoring` while a restore is giving its agents back.",
     rows: { read: 20, written: 10 },
   },
   {
@@ -528,7 +528,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 2,
     summary:
-      "{caps: {organizations?, agents?, tokens?, runners?, repositories?}, reason?}, each a whole number up to its ceiling or null for the default: a site administrator in a web session they signed in to (the caller's Account says it is one, 1). Each change is kept with who made it. A repository cap goes to the Tenant as `account/caps`, acked (1), before this answers; 503 when it hasn't, with the change kept and its delivery queued. 422 for an agent.",
+      "{caps: {organizations?, agents?, tokens?, runners?, repositories?}, reason?}, each a whole number up to its ceiling or null for the default: a site administrator themselves, signed in or on their full-access token (the caller's Account says it is one, 1). Each change is kept with who made it. A repository cap goes to the Tenant as `account/caps`, acked (1), before this answers; 503 when it hasn't, with the change kept and its delivery queued. 422 for an agent.",
     // Measured in auth's own suite (rows-from-units, 2026-12-20): the account's own rows, nothing that grows.
     rows: { read: 40, written: 14 },
   },
@@ -629,7 +629,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // Measured in auth's own tests (rows-from-units.ts): at most 56 read and 43 written past the floor.
     rows: { read: 80, written: 56 },
     summary:
-      "Restore a revoked agent, that agent only, with a new token shown once: its person owner, an owner of its organization (1) or a site administrator (1) signed in (403 sign-in-required for a token of theirs), never the agents above it. Recorded under the caller's personal token when one was used (their Account, 1). Its grant version reaches its home Tenant (1) before this answers; the `tree/step` saga tells its owner's list.",
+      "Restore a revoked agent, that agent only, with a new token shown once: its person owner, an owner of its organization (1) or a site administrator (1), as themselves, never the agents above it. Recorded under the caller's personal token when one was used (their Account, 1). Its grant version reaches its home Tenant (1) before this answers; the `tree/step` saga tells its owner's list.",
   },
   {
     aspect: "tree",
@@ -1486,7 +1486,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     rows: { read: 70, written: 10 },
     summary:
-      "{plan, version}: the press, and pressing again. The person signed in themselves, never a token, a connected chat or an agent. The first freezes the plan; a later one changes only what isn't made yet. {proposal, hold}: `hold` for the one request that takes the steps, null while another does or once it's done.",
+      "{plan, version}: the press, and pressing again. The person themselves (signed in, their full-access token, or a browser it opened), never a fine-grained token, a connected chat or an agent. The first freezes the plan; a later one changes only what isn't made yet. {proposal, hold}: `hold` for the one request that takes the steps, null while another does or once it's done.",
   },
   {
     aspect: "proposal",
@@ -1496,7 +1496,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     rows: { read: 10, written: 4 },
     summary:
-      "{hold, made, end}: what the request with the hold just made, each thing once, and whether the start is done or stopped partway. The person signed in themselves.",
+      "{hold, made, end}: what the request with the hold just made, each thing once, and whether the start is done or stopped partway. The person themselves (signed in, their full-access token, or a browser it opened).",
   },
   {
     aspect: "runner",
@@ -1871,8 +1871,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "session")],
     // mayRun (2), the budget it spends from (7), and the wake (1), or in its place a move's: who
     // started it (1), whether they still may (≤ 2), the owner's runner pick (1), the gone computer's
-    // queue asked (1), and githost's container (1).
-    subrequests: 15,
+    // queue asked (1), githost's container (1), and its person told (1).
+    subrequests: 16,
     // Measured in auth's own tests (rows-from-units.ts), a move to another computer among them: at most
     // 15 read and 0 written past the floor.
     rows: { read: 30, written: 0 },
@@ -2061,8 +2061,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/session/wake-check",
     accepts: [service(["auth"], "inbox/wake")],
     // The budget it spends from (≤ 6). One canceled: who started it (1), whether they still may (an
-    // organization's people 1, an agent's grant 1), and the owner's runner pick (1).
-    subrequests: 10,
+    // organization's people 1, an agent's grant 1), and the owner's runner pick (1). One asleep on a
+    // computer that's gone, moved (startElsewhere): who started it (1), whether they still may (≤ 2), the
+    // owner's runner pick (1), the gone computer's queue (1), githost's container (1), its person told (1).
+    subrequests: 13,
     summary:
       "The wake consumer asks whether the agent wakes for what waits, whoever caused it, and where its session runs: an asleep session does, unless its budget is spent or it's asleep on its owner's Claude limit. A canceled one is started again, going on with its conversation, by what its owner or someone in its chain addressed to it since, if whoever started it still may.",
     // Asleep and woken: 12 R, 1 W. Canceled, with nothing addressed to it since: none. Canceled and started
@@ -2648,7 +2650,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(["auth"], "carry")],
     subrequests: 1,
     summary:
-      "At an agent: the tokens it has that end last, run out or not, go on until {expiresAt}, within a year. Its person owner or an owner of its organization (its Tenant says, 1), in a session they signed in to, or auth for one who pressed for it at their own Account (PUT /tokens/ending): 403 for any token, and for a session a token opened. 409 when none can: revoked, replaced, or lasting longer already.",
+      "At an agent: the tokens it has that end last, run out or not, go on until {expiresAt}, within a year. Its person owner or an owner of its organization (its Tenant says, 1), as themselves, or auth for one who pressed for it at their own Account (PUT /tokens/ending): 403 for a fine-grained token or an agent's. 409 when none can: revoked, replaced, or lasting longer already.",
   },
   {
     aspect: "credential",
@@ -2681,7 +2683,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 0,
     summary:
-      "{agents, expiresAt}: this person carries on agents of that list (at most 200) until then, in a session they signed in to: 403 for any token, and for a session a token opened. 202: the queue asks each agent's Account (credential/carry, 8 a step), and one that refuses stays in the list with why; one that doesn't answer is asked again after the rest.",
+      "{agents, expiresAt}: this person carries on agents of that list (at most 200) until then, the person themselves (signed in, their full-access token, or a browser it opened): 403 for a fine-grained token or an agent's. 202: the queue asks each agent's Account (credential/carry, 8 a step), and one that refuses stays in the list with why; one that doesn't answer is asked again after the rest.",
   },
   {
     aspect: "credential",
@@ -3146,7 +3148,7 @@ const SERVICE_ROUTES: readonly Route[] = [
     accepts: [service(["web", "api"], "admin")],
     subrequests: 3,
     summary:
-      "A one-time sign-in link for an existing person (`{login, hours?}`), replacing any they had, in a session the administrator signed in to (the claim acts on its seal; 403 for any token): administrators (1), the person in the directory (1), the link's hash in signin (1). Its URL is shown once.",
+      "A one-time sign-in link for an existing person (`{login, hours?}`), replacing any they had, by the administrator themselves, signed in or on their full-access token (the claim acts on its seal; 403 for a fine-grained token): administrators (1), the person in the directory (1), the link's hash in signin (1). Its URL is shown once.",
   },
   {
     aspect: "signin",
@@ -3181,7 +3183,7 @@ const SERVICE_ROUTES: readonly Route[] = [
     accepts: [service(["web"], "identities")],
     subrequests: 1,
     summary:
-      "Unlink an identity, unless it's the last way in (409): in a session the person signed in to (403 for one a token opened).",
+      "Unlink an identity, unless it's the last way in (409): the person themselves (signed in, their full-access token, or a browser it opened) (403 for a fine-grained token).",
   },
   {
     aspect: "agents",
@@ -3217,7 +3219,7 @@ const SERVICE_ROUTES: readonly Route[] = [
     accepts: [service(["web"], "consent")],
     subrequests: 1,
     summary:
-      "Approve, in a session the person signed in to (403 for one a token opened), or decline: the account's /connector/codes makes the code; the answer is the client's redirect.",
+      "Approve, the person themselves (signed in, their full-access token, or a browser it opened) (403 for a fine-grained token), or decline: the account's /connector/codes makes the code; the answer is the client's redirect.",
   },
   {
     aspect: "oauth",

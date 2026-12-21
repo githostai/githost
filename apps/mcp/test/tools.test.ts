@@ -193,6 +193,7 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
     comment: { repo: "mona/kiosk", number: 7, markdown: "on it" },
     edit_comment: { repo: "mona/kiosk", comment: 9, markdown: "done" },
     delete_comment: { repo: "mona/kiosk", comment: 9 },
+    history: { repo: "mona/kiosk", thing: "comment/9" },
     pull_request: { repo: "mona/kiosk", number: 7 },
     open_pull_request: {
       repo: "mona/kiosk",
@@ -1091,6 +1092,23 @@ function repoAnswer(s: Sent): Answer {
             status: 200,
             body: { statuses: [], next: null } satisfies Said.List,
           };
+  // A comment's history (the history tool): one version, by the caller.
+  if (s.path.startsWith("/issues/versions") && s.method === "GET")
+    return {
+      status: 200,
+      body: {
+        items: [
+          {
+            version: 1,
+            actor: 101,
+            reason: "edit",
+            at: 1_700_000_000_000,
+            bytes: 9,
+            prior: JSON.stringify("first try"),
+          },
+        ],
+      },
+    };
   if (s.path === "/issues/7/promote")
     return {
       status: 201,
@@ -1483,11 +1501,8 @@ const SCOUT_FAILED: Tenant.Feed.AgentStats = {
   repos: 0,
   now: {
     session: "0123456789abcdef0123",
-    moment: "failed",
-    why: "start",
-    until: null,
-    detail: "git clone: could not read from remote repository",
-    by: null,
+    state: "none",
+    cause: "fetch-failed",
     at: Date.UTC(2026, 11, 16, 9),
   },
 };
@@ -4721,11 +4736,10 @@ describe("the supervisor tools", () => {
           state: "running",
           on: "mona/kiosk#7",
           may_start: true,
-          // Why it isn't running, in the runner's own words, from its owner's Tenant.
+          // Why it isn't running, as a cause, from its owner's Tenant.
           now: {
-            moment: "failed",
-            why: "start",
-            detail: "git clone: could not read from remote repository",
+            state: "none",
+            cause: "fetch-failed",
             at: "2026-12-16T09:00:00.000Z",
           },
         },
@@ -6336,7 +6350,7 @@ describe("whoami", () => {
     });
   });
 
-  it("reads a Tenant still on the previous release, which sends no session moments, as having none", async () => {
+  it("reads a Tenant still on the previous release, which sends no word of its sessions, as having none", async () => {
     // What a Durable Object not yet moved to new code answers, for a few minutes after a deploy.
     const previous = (body: object): unknown =>
       JSON.parse(

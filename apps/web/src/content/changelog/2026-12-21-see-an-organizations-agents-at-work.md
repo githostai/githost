@@ -1,7 +1,7 @@
 ---
 title: "See an organization's agents at work"
 date: "2026-12-21"
-order: 1
+order: 4
 docs:
   label: "A repository's agents at work"
   href: "/docs/using/agents#a-repositorys-agents-at-work"

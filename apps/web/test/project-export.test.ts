@@ -37,6 +37,7 @@ const row = (itemId: number, more: Partial<GridRow>): GridRow => ({
   labels: [],
   parent: null,
   subIssues: { total: 0, completed: 0 },
+  milestone: null,
   linkedPulls: [],
   reviewers: [],
   updatedAt: 0,
@@ -55,6 +56,7 @@ const fields = [
   }),
   field(4, "Estimate", "NUMBER"),
   field(5, "Notes", "TEXT"),
+  field(6, "Milestone", "MILESTONE"),
 ];
 
 void test("a view's export is its title and address, then its visible fields in order, a row per item", () => {
@@ -63,6 +65,7 @@ void test("a view's export is its title and address, then its visible fields in 
       title: "Berth booking opens",
       number: 12,
       repo: { owner: "rhea", name: "harbor" },
+      milestone: { title: "Spring berths", dueOn: "2027-03-01" },
       assignees: [
         { id: 1, login: "rhea", type: "User" },
         { id: 2, login: "ines", type: "User" },
@@ -77,16 +80,16 @@ void test("a view's export is its title and address, then its visible fields in 
   ];
   const csv = csvOf(
     { fields, groups: [{ cells: [{ rows }] }] } as never,
-    [5, 1, 3, 2, 4, 99],
+    [5, 1, 3, 2, 4, 6, 99],
     "https://githost.example",
   );
   assert.equal(
     csv,
     "\uFEFF" +
       [
-        "Title,URL,Notes,Status,Assignees,Estimate",
-        'Berth booking opens,https://githost.example/rhea/harbor/issues/12,"Says ""soon"", again\nand again",In Progress,"rhea, ines",2.5',
-        "'=HYPERLINK(1),,,,,",
+        "Title,URL,Notes,Status,Assignees,Estimate,Milestone",
+        'Berth booking opens,https://githost.example/rhea/harbor/issues/12,"Says ""soon"", again\nand again",In Progress,"rhea, ines",2.5,Spring berths',
+        "'=HYPERLINK(1),,,,,,",
       ].join("\r\n") +
       "\r\n",
   );
