@@ -102,22 +102,29 @@ void test("an edit is its page's when it's to one page, and a commit when it's t
   assert.equal(fileEdited([]), undefined);
 });
 
-void test("an undo says what it takes out, with no quotes inside quotes", () => {
+void test("an undo says what it does, from the edit back to before it", () => {
+  const [eight, nine] = ["It opens at eight.", "It opens at nine."];
+  const mine = "Update Undo trial: “eight” is now “nine”";
   assert.equal(
-    undoMessage("Undo trial", "Update Undo trial: “eight” is now “nine”"),
-    "Undo: “eight” is now “nine”",
+    undoMessage("Undo trial", mine, eight, nine),
+    "Undo: “nine” is now “eight”",
   );
   assert.equal(
-    undoMessage("Undo trial", "Update Undo trial"),
+    undoMessage("Undo trial", "Update Undo trial", "One.", "One.\n\nTwo."),
+    "Undo: removed “Two.”",
+  );
+  // Nothing a reader would see: it names the page.
+  assert.equal(
+    undoMessage("Undo trial", "Update Undo trial", eight, eight + "\n"),
     "Undo an edit to Undo trial",
   );
+  // A message someone wrote, or another page's, is quoted whole.
   assert.equal(
-    undoMessage("Undo trial", "Fix the hours"),
+    undoMessage("Undo trial", "Fix the hours", eight, nine),
     'Revert "Fix the hours"',
   );
-  // Another page's edit is quoted whole.
   assert.equal(
-    undoMessage("Undo", "Update Undo trial: more"),
+    undoMessage("Undo", "Update Undo trial: more", eight, nine),
     'Revert "Update Undo trial: more"',
   );
 });

@@ -474,6 +474,8 @@ interface AsleepBody {
   readonly at: number;
   /** The agent was stopped and is started again: what came meanwhile is judged as new. */
   readonly again?: true | undefined;
+  /** The session ended: nothing it says from now on takes or acknowledges a message here (githost#279). */
+  readonly ended?: true | undefined;
 }
 
 /** Which watch: a repository's watches are named by their watcher, so the id is the repository's. */
