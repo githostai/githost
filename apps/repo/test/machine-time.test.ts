@@ -119,18 +119,18 @@ describe("machine time", () => {
       };
       MachineTimeOps.hold(sql, "a", SMALL, true, T0);
       expect(start(T0 + 100 * HOUR)).not.toThrow();
-      MachineTimeOps.setLimit(sql, { limitMicros: 1_000_000 }, T0);
+      MachineTimeOps.setLimit(sql, "site", { limitMicros: 1_000_000 }, T0);
       expect(start(T0 + 10 * HOUR - 60_000)).not.toThrow();
       expect(start(T0 + 10 * HOUR)).toThrow(
         /reached their limit for the month, \$1\.00, .* until January 1 \(UTC\)/,
       );
-      MachineTimeOps.setLimit(sql, { limitMicros: 2_000_000 }, T0);
+      MachineTimeOps.setLimit(sql, "site", { limitMicros: 2_000_000 }, T0);
       expect(start(T0 + 10 * HOUR)).not.toThrow();
-      MachineTimeOps.setLimit(sql, { limitMicros: 0 }, T0);
+      MachineTimeOps.setLimit(sql, "site", { limitMicros: 0 }, T0);
       expect(start(T0)).toThrow(/\$0\.00/);
-      MachineTimeOps.setLimit(sql, { limitMicros: null }, T0);
+      MachineTimeOps.setLimit(sql, "site", { limitMicros: null }, T0);
       expect(start(T0 + 100 * HOUR)).not.toThrow();
-      MachineTimeOps.setLimit(sql, { limitMicros: 1_000_000 }, T0);
+      MachineTimeOps.setLimit(sql, "site", { limitMicros: 1_000_000 }, T0);
       expect(start(Date.UTC(2027, 0, 1, 1))).not.toThrow();
     });
   });
@@ -141,7 +141,7 @@ describe("machine time", () => {
         MachineTimeOps.limitedAt(sql, ["a", "b"], RATES, now);
       MachineTimeOps.hold(sql, "a", SMALL, true, T0);
       expect(at(T0)).toBeNull();
-      MachineTimeOps.setLimit(sql, { limitMicros: 1_000_000 }, T0);
+      MachineTimeOps.setLimit(sql, "site", { limitMicros: 1_000_000 }, T0);
       expect(at(T0)).toBe(T0 + 10 * HOUR);
       expect(at(T0 + HOUR)).toBe(T0 + 10 * HOUR);
       // Another starts: sooner. $0.80 is left at $0.50 an hour.
@@ -150,10 +150,10 @@ describe("machine time", () => {
       // Seen reached: from then on that's when it was.
       expect(at(T0 + 4 * HOUR)).toBe(T0 + 4 * HOUR);
       expect(at(T0 + 5 * HOUR)).toBe(T0 + 4 * HOUR);
-      MachineTimeOps.setLimit(sql, { limitMicros: 100_000_000 }, T0);
+      MachineTimeOps.setLimit(sql, "site", { limitMicros: 100_000_000 }, T0);
       expect(at(T0 + 5 * HOUR)).toBe(T0 + 5 * HOUR + 196.6 * HOUR);
       // Not this month.
-      MachineTimeOps.setLimit(sql, { limitMicros: 900_000_000 }, T0);
+      MachineTimeOps.setLimit(sql, "site", { limitMicros: 900_000_000 }, T0);
       expect(at(T0 + 5 * HOUR)).toBeNull();
     });
   });
@@ -165,7 +165,7 @@ describe("machine time", () => {
       MachineTimeOps.hold(sql, "a", SMALL, true, T0);
       MachineTimeOps.hold(sql, "b", LARGE, true, T0);
       expect(due(T0 + 9 * HOUR)).toBeNull();
-      MachineTimeOps.setLimit(sql, { limitMicros: 5_000_000 }, T0);
+      MachineTimeOps.setLimit(sql, "site", { limitMicros: 5_000_000 }, T0);
       expect(due(T0 + 7 * HOUR)).toBeNull();
       expect(due(T0 + 8 * HOUR)).toEqual({
         period: "2026-12",
@@ -180,13 +180,133 @@ describe("machine time", () => {
       expect(due(T0 + 9 * HOUR)).toBeNull();
       expect(due(T0 + 10 * HOUR)).toMatchObject({ level: 100 });
       // Set to what it is: nothing new to hear.
-      MachineTimeOps.setLimit(sql, { limitMicros: 5_000_000 }, T0);
+      MachineTimeOps.setLimit(sql, "site", { limitMicros: 5_000_000 }, T0);
       expect(due(T0 + 10 * HOUR)).toBeNull();
       // Raised: told again as they come near it, and at it.
-      MachineTimeOps.setLimit(sql, { limitMicros: 10_000_000 }, T0);
+      MachineTimeOps.setLimit(sql, "site", { limitMicros: 10_000_000 }, T0);
       expect(due(T0 + 11 * HOUR)).toBeNull();
       expect(due(T0 + 16 * HOUR)).toMatchObject({ level: 80 });
       expect(due(T0 + 20 * HOUR)).toMatchObject({ level: 100 });
+    });
+  });
+
+  it("holds to the lower of the site's limit and the account's own, and says whose it is", async () => {
+    await withMachines((sql) => {
+      const site = (limitMicros: number | null) =>
+        MachineTimeOps.setLimit(sql, "site", { limitMicros }, T0);
+      const own = (limitMicros: number | null) =>
+        MachineTimeOps.setLimit(sql, "own", { limitMicros }, T0);
+      const limits = () => {
+        const s = MachineTimeOps.state(sql, [], RATES, T0);
+        return [s.siteLimitMicros, s.ownLimitMicros, s.limitMicros];
+      };
+      const said = () =>
+        MachineTimeOps.refusal(sql, ["a"], RATES, T0 + 20 * HOUR)?.message;
+      MachineTimeOps.hold(sql, "a", SMALL, true, T0);
+      own(1_000_000);
+      expect(limits()).toEqual([null, 1_000_000, 1_000_000]);
+      expect(said()).toMatch(
+        /cloud machines have reached their limit for the month, \$1\.00, which the account set itself, .* or until it's raised in the account's settings/,
+      );
+      site(2_000_000);
+      expect(limits()).toEqual([2_000_000, 1_000_000, 1_000_000]);
+      expect(said()).toMatch(/\$1\.00, which the account set itself/);
+      // Its own raised past the site's: the site's holds, as it does when they're the same.
+      for (const micros of [9_000_000, 2_000_000]) {
+        own(micros);
+        expect(limits()).toEqual([2_000_000, micros, 2_000_000]);
+        expect(said()).toMatch(
+          /\$2\.00, so .* until whoever runs this githost raises it/,
+        );
+      }
+      own(null);
+      expect(limits()).toEqual([2_000_000, null, 2_000_000]);
+      site(null);
+      expect(limits()).toEqual([null, null, null]);
+      expect(said()).toBeUndefined();
+    });
+  });
+
+  it("tells again only when what holds changes", async () => {
+    await withMachines((sql) => {
+      const due = () =>
+        MachineTimeOps.noticeDue(sql, ["a"], RATES, T0 + 9 * HOUR);
+      MachineTimeOps.hold(sql, "a", SMALL, true, T0);
+      MachineTimeOps.setLimit(sql, "own", { limitMicros: 1_000_000 }, T0);
+      expect(due()).toMatchObject({ level: 80, included: 1_000_000 });
+      // The site's, above it: nothing new holds.
+      MachineTimeOps.setLimit(sql, "site", { limitMicros: 5_000_000 }, T0);
+      expect(due()).toBeNull();
+      MachineTimeOps.setLimit(sql, "own", { limitMicros: 1_100_000 }, T0);
+      expect(due()).toMatchObject({ level: 80, included: 1_100_000 });
+    });
+  });
+
+  it("lists who used the most, a person's own codespace by its name, what runs now included", async () => {
+    await withMachines((sql) => {
+      const space = { codespace: "harbor-3-x7", size: "standard-4" } as const;
+      const most = (runners: readonly string[], at: number) => {
+        const m = MachineTimeOps.most(sql, runners, RATES, at);
+        return { most: m.most, more: m.more };
+      };
+      expect(most([], T0)).toEqual({ most: [], more: false });
+      MachineTimeOps.hold(sql, "a", SMALL, true, T0);
+      MachineTimeOps.hold(sql, "c", space, true, T0);
+      MachineTimeOps.charge(
+        sql,
+        { runnerId: "c", ...space, from: T0, to: T0 + HOUR, end: false },
+        RATES,
+      );
+      const both = {
+        most: [
+          { codespace: "harbor-3-x7", micros: 800_000 },
+          { agentId: 7, micros: 200_000 },
+        ],
+        more: false,
+      };
+      expect(most(["a", "c"], T0 + 2 * HOUR)).toEqual(both);
+      expect(used(sql, ["a", "c"], T0 + 2 * HOUR)).toBe(1_000_000);
+      // What was charged stays, once its machine and its name are gone.
+      MachineTimeOps.release(sql, "c");
+      expect(most([], T0 + 2 * HOUR).most).toEqual([
+        { codespace: "harbor-3-x7", micros: 400_000 },
+      ]);
+      // Told of by its name too.
+      MachineTimeOps.hold(sql, "c", space, true, T0 + 2 * HOUR);
+      MachineTimeOps.setLimit(sql, "own", { limitMicros: 500_000 }, T0);
+      expect(
+        MachineTimeOps.noticeDue(sql, ["a", "c"], RATES, T0 + 2 * HOUR),
+      ).toMatchObject({
+        level: 100,
+        agents: [
+          { codespace: "harbor-3-x7", micros: 400_000 },
+          { id: 7, micros: 200_000 },
+        ],
+      });
+    });
+  });
+
+  it("lists one that runs now above those charged more, and reads no more however many used some", async () => {
+    await withMachines((sql) => {
+      // Agent 7 was charged least of 150, and has run since.
+      for (let i = 0; i < 150; i++)
+        MachineTimeSql.addSpent(
+          sql,
+          "2026-12",
+          { agentId: i === 0 ? 7 : 1000 + i, size: "standard-1" },
+          10_000 + i,
+        );
+      MachineTimeOps.hold(sql, "a", SMALL, true, T0);
+      const m = MachineTimeOps.most(sql, ["a"], RATES, T0 + HOUR);
+      expect(m.most).toHaveLength(MachineTimeOps.MAX_MOST);
+      expect(m.more).toBe(true);
+      expect(m.most[0]).toEqual({ agentId: 7, micros: 110_000 });
+      expect(m.most[1]).toEqual({ agentId: 1149, micros: 10_149 });
+      const reads = sql.exec(
+        "SELECT agent_id FROM machine_spend WHERE period = '2026-12' ORDER BY micros DESC LIMIT 3",
+      );
+      reads.toArray();
+      expect(reads.rowsRead).toBe(3);
     });
   });
 

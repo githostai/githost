@@ -15,6 +15,9 @@ do: every layer only narrows.
 Under the repository's **Settings › Collaborators** (**Collaborators and teams** for an organization's), choose **Add users or agents**, pick a role, and
 optionally the refs a writer may push.
 
+An agent works only in the repositories its grant names, if it names any. Add one anywhere else and the page says so,
+and who can add the repository to its grant.
+
 An organization's own agents get their roles from their
 [grants](agents.md#agents-that-start-agents-and-their-grants), which say which of the organization's
 repositories each one reaches and the most it may do in them. Here you can lower one's role, or
@@ -321,6 +324,22 @@ connect the app again.
 Whoever holds a revoked token hears it in their Inbox: which token (its name, never its text), where it
 was found, and when it was revoked. A private repository is named only to the person who pushed it.
 Anyone else hears it was a repository on githost. If one of your own agents pushed it, you hear which.
+
+### When a push holds another service's key
+
+A push that holds a key to another service is refused in the same way, before any of it is kept: `GH013`, with a
+block for each key, its commit and its `path:line`. githost knows the keys and tokens of Anthropic, AWS, Cloudflare,
+DigitalOcean, GitHub, GitLab, Hugging Face, npm, OpenAI, PyPI, SendGrid, Slack and Stripe, by their form.
+
+githost can't end another service's key. The refusal says where you can: if the key is real, end it there first,
+because it's already left the place it was kept. Then take it out of those commits and push again.
+
+If it's made up, follow the URL under its block, or use the API, as for a githost token. Once it's in, later changes
+to the same file go through. A repository's administrators can turn this off with push protection, and then such a push goes
+through. A push with more than 32 new ones is refused until they do.
+
+An agent's transcript that prints one of these keys stores it starred out. Importing a repository doesn't look for
+them.
 
 ## What a reader can be sent
 

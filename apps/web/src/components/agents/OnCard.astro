@@ -76,7 +76,7 @@ const unfunded = shown.next === "fund";
 const waits = shown.next === "wait";
 const closed = closedThere(live);
 // Only between turns is githost bringing it back: working, it's acting already.
-const reaching = pending !== undefined && !stopped && !unfunded && !waits && !closed && (shown.state === "done" || shown.state === "failed");
+const reaching = pending !== undefined && !stopped && !unfunded && !waits && !closed && (shown.state === "done" || shown.state === "asking" || shown.state === "failed");
 const late = reaching && now - pending.at >= REACH.worstMs;
 const pendingWords = (at: number): string => (now - at < REACH.typicalMs ? "Received" : "Received · on its way");
 // What went wrong is fixed from here, in one step: a failed or stopped one started again, an

@@ -67,10 +67,11 @@ const PULLS_ROUTES: readonly Route[] = [
     aspect: "pulls",
     method: "POST",
     path: "/pulls",
+    movesRoots: true,
     accepts: write,
     subrequests: 3,
     summary:
-      "Open a pull request (pulls:write, 1): its issue part takes the next number. Refused for the same head and base twice, and past 100 open pulls per head branch. A head in another repository must be in this one's fork network and readable by the caller, its branch there existing at the oid given (taken from it when none is): its head says so (forks/lend, 1), else 422, or 409 when the branch moved. Teams it mentions are expanded (1). 201 with Pulls.Val.",
+      "Open a pull request (pulls:write, 1): its issue part takes the next number. Refused for a head the base's log shows it already holds (its tip now, or one it has only moved forward from), for the same head and base twice, and past 100 open pulls per head branch. A head in another repository must be in this one's fork network and readable by the caller, its branch there existing at the oid given (taken from it when none is): its head says so (forks/lend, 1), else 422, or 409 when the branch moved. Teams it mentions are expanded (1). 201 with Pulls.Val.",
     // Rows: measured at most 151 R / 42 W past the floor (rows, system and api suites, 2026-12-20: api-1 89/35, api-2 151/42, api-3 96/39, rows 86/35, system 85/35), and a quarter more.
     rows: { read: 200, written: 55 },
   },
@@ -114,6 +115,7 @@ const PULLS_ROUTES: readonly Route[] = [
     aspect: "pulls",
     method: "PATCH",
     path: "/pulls/:number(\\d+)",
+    movesRoots: true,
     accepts: writeMods,
     subrequests: 2,
     summary:
@@ -217,6 +219,7 @@ const PULLS_ROUTES: readonly Route[] = [
     aspect: "pulls",
     method: "POST",
     path: "/pulls/:number(\\d+)/suggestions",
+    movesRoots: true,
     accepts: [principal, COLLAB],
     subrequests: 14,
     summary:

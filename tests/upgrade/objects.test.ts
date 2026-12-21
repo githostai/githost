@@ -73,3 +73,28 @@ void test("a D1 database is compared too", (t) => {
     "D1 01234567: repos has no column wiki (1 objects)",
   ]);
 });
+
+void test("an object is compared with a new one that has the same aspects", (t) => {
+  const codespaces = session("id TEXT", "codespaces/3");
+  const both = `${session("id TEXT", "codespaces/3", "keys/14")} CREATE TABLE keys_saved (name TEXT);`;
+  const old = shapes(
+    state(t, { [account("a")]: codespaces, [account("b")]: both }),
+  );
+  const now = shapes(
+    state(t, { [account("a")]: codespaces, [account("b")]: both }),
+  );
+  const fresh = shapes(
+    state(t, { [account("m")]: both, [account("n")]: codespaces }),
+  );
+  const ran = now.map((s) => ({
+    ...s,
+    records: new Set([...s.records, "x/1"]),
+  }));
+  const freshRan = fresh.map((s) => ({
+    ...s,
+    records: new Set([...s.records, "x/1"]),
+  }));
+  const { problems, compared } = differing(old, ran, freshRan);
+  assert.deepEqual(problems, []);
+  assert.deepEqual([...compared], [["AccountDomain", 2]]);
+});
