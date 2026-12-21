@@ -36,8 +36,32 @@ interface Waiting {
   readonly waiting: readonly WaitingFact[];
   /** The newest such word, for the agent to be told nobody answered it; null when there is none. */
   readonly lapsed: WaitingLapsed | null;
+  /**
+   * The other owners the agent last acted in, newest first, at most MAX_ELSEWHERE: what it waits on in
+   * their repositories is theirs to say, by the same read. Only its home names any.
+   */
+  readonly elsewhere: readonly number[];
 }
 
+/** How many other owners the goal check asks, so its calls stay fixed however widely an agent works. */
+const MAX_ELSEWHERE = 2;
+
+/** One of each kind: the one that counts longest, and people's alone only if every one of them is. */
+function oneOfEach(facts: readonly WaitingFact[]): WaitingFact[] {
+  const byKind = new Map<WaitingOn, WaitingFact>();
+  for (const f of facts) {
+    const was = byKind.get(f.on);
+    const last =
+      was === undefined ||
+      (was.until !== null && f.until !== null && f.until > was.until)
+        ? f
+        : was;
+    byKind.set(f.on, { ...last, person: f.person && (was?.person ?? true) });
+  }
+  return [...byKind.values()];
+}
+
+export { MAX_ELSEWHERE, oneOfEach };
 export type {
   Waiting,
   WaitingFact as Fact,

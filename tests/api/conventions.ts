@@ -193,7 +193,7 @@ async function run(system: System): Promise<void> {
     await ok("POST", `${at}/releases`, {
       tag_name: "v1",
       target_commitish: "main",
-      body: "**Bold** news",
+      body: "**Bold** news ![shot](https://img.example/a.png)",
     });
     const read = async (accept: string) =>
       obj(
@@ -202,6 +202,13 @@ async function run(system: System): Promise<void> {
     const html = await read("application/vnd.github.html+json");
     if (typeof html !== "string" || !html.includes("<strong>Bold</strong>"))
       throw new Error(`body_html is ${JSON.stringify(html)}`);
+    // An outside image's address is whole, and signed for the image proxy (githost#447).
+    if (
+      !/<img src="https?:\/\/[^/"]+\/-\/img\/\w+\.\d+\.[\w-]{22}\/[\w-]+"/.test(
+        html,
+      )
+    )
+      throw new Error(`its image isn't signed: ${html}`);
     eq(
       (await read("application/vnd.github+json")) ?? null,
       null,
