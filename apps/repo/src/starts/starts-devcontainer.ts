@@ -81,12 +81,14 @@ async function folderAt(
 /**
  * GET /starts/devcontainer?path=: what a codespace's start takes from the repository's devcontainer.json,
  * at the default branch's tip; null when it has none (or no commits). `path` names one, as `gh codespace
- * create --devcontainer-path` does: 422 when it isn't where Codespaces looks, or isn't there.
+ * create --devcontainer-path` does: 422 when it isn't where Codespaces looks, or isn't there. `at`: that
+ * commit, in place of the tip.
  */
 async function devcontainer(
   access: Repo.ContextAccess,
   forId: number | null,
   asked: string | null,
+  at: string | null = null,
 ): Promise<DevcontainerStart | null> {
   const { context } = access;
   if (asked !== null && !isDevcontainerPath(asked))
@@ -96,10 +98,10 @@ async function devcontainer(
       message:
         "path: .devcontainer/devcontainer.json, .devcontainer.json, or .devcontainer/<name>/devcontainer.json",
     });
-  const commit = RefsSql.select(
-    context.sql,
-    "refs/heads/" + context.entity.defaultBranch,
-  )?.oid;
+  const commit =
+    at ??
+    RefsSql.select(context.sql, "refs/heads/" + context.entity.defaultBranch)
+      ?.oid;
   if (commit === undefined) return null;
   if (asked !== null) {
     const [file] = await blobsAt(access, forId, commit, [asked]);
@@ -107,7 +109,13 @@ async function devcontainer(
       throw new HttpError({
         status: 422,
         type: "validation",
-        message: "there's no " + asked + " on " + context.entity.defaultBranch,
+        message:
+          "there's no " +
+          asked +
+          " " +
+          (at === null
+            ? "on " + context.entity.defaultBranch
+            : "at " + at.slice(0, 12)),
       });
     return devcontainerStart(asked, commit, file.text);
   }
@@ -154,4 +162,24 @@ async function devcontainerFor(
   return parentId === null ? start : withheld(start, "fork");
 }
 
-export { devcontainer, devcontainerFor };
+/**
+ * GET /starts/setup?commit=&path=: the setup a person said to run in a codespace of their own, at the commit
+ * they saw, for whoever may read the code. Nothing's withheld: they said to run it, whoever wrote it, and it
+ * runs as them and not as an agent of theirs.
+ */
+async function setup(
+  access: Repo.ContextAccess,
+  forId: number | null,
+  commit: string,
+  asked: string | null,
+): Promise<DevcontainerStart | null> {
+  if (!/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(commit))
+    throw new HttpError({
+      status: 422,
+      type: "validation",
+      message: "commit: a commit's id",
+    });
+  return await devcontainer(access, forId, asked, commit);
+}
+
+export { devcontainer, devcontainerFor, setup };

@@ -63,7 +63,7 @@ void test("a table's cell is marked when it holds prose", () => {
   assert.match(t.html, /<td align="right">3<\/td>/);
 });
 
-void test("a table of three columns with prose in it carries its headings for a phone's cards", () => {
+void test("a table with prose in it carries its headings for a phone's cards", () => {
   const long = "The organizations a person has made that still exist.";
   const t = transform(
     `<table>\n<thead>\n<tr>\n<th>What</th>\n<th align="right">Default</th>\n<th>Counted</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>Organizations</td>\n<td align="right">10</td>\n<td>${long}</td>\n</tr>\n</tbody>\n</table>`,
@@ -77,7 +77,7 @@ void test("a table of three columns with prose in it carries its headings for a 
     `<table>\n<thead>\n<tr>\n<th>a</th>\n<th>b</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>x</td>\n<td>${long}</td>\n</tr>\n</tbody>\n</table>`,
     ctx(),
   );
-  assert.doesNotMatch(two.html, /docs-cards|data-label/);
+  assert.match(two.html, /^<table class="docs-cards docs-pair">/);
 });
 
 void test("relative links go to /docs routes, other files to the repository, fragments kept", () => {

@@ -572,6 +572,9 @@ class AccountDomain extends DurableObject<Env> {
       case "POST /grant/repositories":
         AccountOps.refuseTokenOpened(access, OWN_PRESS.access);
         return await AgentsDomain.postGrantRepository(access, request);
+      case "POST /grant/named":
+        AccountOps.refuseTokenOpened(access, OWN_PRESS.access);
+        return await AgentsDomain.postGrantNamed(access, request);
       case "PUT /may-start":
         AccountOps.refuseTokenOpened(access, OWN_PRESS.access);
         return await AgentsDomain.putMayStart(access, request);
@@ -657,6 +660,8 @@ class AccountDomain extends DurableObject<Env> {
         );
       case "POST /codespaces/machine":
         return await CodespaceDomain.postMachine(access, request);
+      case "POST /codespaces/opened":
+        return await CodespaceDomain.postOpened(access);
       case "POST /codespaces/:id/look":
         return await CodespaceDomain.look(access, params["id"] ?? "");
       case "GET /places/:agentId":

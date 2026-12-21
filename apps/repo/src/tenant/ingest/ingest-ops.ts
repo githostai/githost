@@ -80,7 +80,7 @@ function detailOf(v: unknown, why: Ingest.SessionWhy | null): string | null {
   return why === "turn" ? failedCause(v) : failedWhy(v);
 }
 
-/** A feed event's subject, or null where it's absent or malformed: the event stands without it. */
+/** A feed event's subject, or null where it's absent or malformed. */
 function parseSubject(v: unknown): Subject | null {
   if (typeof v !== "object" || v === null) return null;
   const kind: unknown = Reflect.get(v, "kind");
@@ -746,13 +746,15 @@ function parseEvent(v: unknown): StreamEvent | null {
       return isInt(v.repoId)
         ? { ...base, type: v.type, repoId: v.repoId }
         : null;
-    case "feed/event":
+    case "feed/event": {
+      const subject = parseSubject(v.subject);
       return isInt(v.repoId) &&
         isIntOrNull(v.actorId) &&
         isIntOrNull(v.actorHome) &&
         isStr(v.kind) &&
         isObject(v.payload) &&
-        isIds(v.involved)
+        isIds(v.involved) &&
+        subject !== null
         ? {
             ...base,
             type: v.type,
@@ -762,10 +764,11 @@ function parseEvent(v: unknown): StreamEvent | null {
             kind: v.kind,
             payload: v.payload,
             involved: v.involved,
-            subject: parseSubject(v.subject),
+            subject,
             title: isStr(v.title) ? v.title : null,
           }
         : null;
+    }
     case "feed/reworded": {
       const subject = parseSubject(v.subject);
       const excerpt = excerptIn(v.excerpt);

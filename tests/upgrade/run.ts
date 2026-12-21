@@ -29,10 +29,12 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { makeKeys, type KeySet } from "../../config/keys.ts";
 import { WORKERS } from "../../config/workers.ts";
 import { client, told } from "./client.ts";
 import { deployOrder } from "../../scripts/selfhost/order.ts";
@@ -49,6 +51,7 @@ import { differing, shapes } from "./objects.ts";
 import { makeProject, projectFacts } from "./project.ts";
 import { seed as seedNew } from "./seed.ts";
 import { joinComputer } from "../runner/join.ts";
+import { GRANT_PERMISSIONS } from "../../packages/lib/src/claims.ts";
 import { notRead, seedMore } from "./seed-more.ts";
 import { changedSince } from "./shipped.ts";
 
@@ -155,11 +158,34 @@ function partway(older: string, newer: string): string {
   const first = order.slice(0, order.indexOf("auth"));
   if (!first.includes("repo"))
     throw new Error(`a deploy replaces auth before repo: ${order.join(", ")}`);
-  for (const w of WORKERS.filter((x) => first.includes(x.role))) {
+  // A Worker the older version hasn't got serves nothing of its data yet, and this checkout's serve needs it.
+  for (const w of WORKERS.filter(
+    (x) => first.includes(x.role) || !existsSync(join(older, x.dir)),
+  )) {
     rmSync(join(dir, w.dir), { recursive: true, force: true });
     cpSync(join(newer, w.dir), join(dir, w.dir), { recursive: true });
   }
   return dir;
+}
+
+/**
+ * The state's keys, with what this version's serve asks for that the older one's had none of, as a deploy
+ * leaves them: a new secret is filled, and a Worker that isn't deployed gets a signing key that no other
+ * Worker lists, since a deploy keeps each Worker's own list of signers. What the older version made is
+ * kept: it opens what's stored.
+ */
+function withNewKeys(file: string): void {
+  const kept = JSON.parse(readFileSync(file, "utf8")) as KeySet;
+  const fresh = makeKeys();
+  writeFileSync(
+    file,
+    JSON.stringify({
+      ...kept,
+      service: { ...fresh.service, ...kept.service },
+      shared: { ...fresh.shared, ...kept.shared },
+    }),
+    { mode: 0o600 },
+  );
 }
 
 const here = instances({ work, root, log, acceptance: TOKEN });
@@ -215,6 +241,11 @@ async function main(): Promise<void> {
     client,
     project,
     join: joining,
+    grants: (
+      await theirs<{ GRANT_PERMISSIONS: readonly string[] }>(
+        "../../packages/lib/src/claims.ts",
+      )
+    ).GRANT_PERMISSIONS,
   });
   check("seed-more.ts makes the rest", more.stopped);
   const people = manifest.principals;
@@ -247,6 +278,7 @@ async function main(): Promise<void> {
   for (const [part, v] of Object.entries(wasMore))
     log(`it had ${part}: ${String(JSON.stringify(v)).slice(0, 300)}`);
   await before.stop();
+  withNewKeys(join(state, "keys.json"));
   images?.stopped();
   const wasShaped = shapes(state);
   log(`seeded, read and stopped after ${since(t0)}`);
@@ -352,6 +384,7 @@ async function main(): Promise<void> {
       client,
       project: { makeProject, projectFacts },
       join: { joinComputer },
+      grants: GRANT_PERMISSIONS,
     });
     check("seed-more.ts makes the rest on a new instance", itsMore.stopped);
   } finally {
