@@ -14,6 +14,7 @@ const OBJECTS_ROUTES: readonly Route[] = [
     aspect: "objects",
     method: "POST",
     path: "/objects",
+    movesRoots: true,
     accepts: [principal, job, service(FRONTS, "collab")],
     subrequests: 13,
     summary:
@@ -26,6 +27,7 @@ const OBJECTS_ROUTES: readonly Route[] = [
     aspect: "objects",
     method: "POST",
     path: "/objects/ref",
+    movesRoots: true,
     accepts: [principal, job, service(FRONTS, "collab")],
     subrequests: 13,
     summary:
