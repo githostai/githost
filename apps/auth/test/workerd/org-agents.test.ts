@@ -904,6 +904,59 @@ describe("carrying an agent on", () => {
     ]);
   });
 
+  it("marks what another owner's token gave, once they revoke it, and what those agents made", async () => {
+    const at = Date.now() + 2 * DAY;
+    const ends = { expires: { kind: "at", at } };
+    await setMembers("org", ["person", "stranger"], []);
+    const own = await makeToken("person", ends);
+    const theirs = await makeToken("stranger", ends);
+    const mine = await makeAgent(own.seal, "a-mine");
+    const given = await makeAgent(own.seal, "given", GRANT);
+    const replaced = await call(
+      given.id,
+      theirs.seal,
+      "POST",
+      "/tokens/replace",
+    );
+    expect(replaced.status).toBe(201);
+    const child = await makeAgent(
+      await sealFor(given.id, text(replaced.body, "token", "token")),
+      "given-too",
+    );
+    for (const { id } of [mine, given, child]) await wakes(id, Date.now());
+    const fine = { madeWith: null, givenWith: null };
+    expect(await listed()).toMatchObject([
+      { agentId: mine.id, ...fine },
+      { agentId: given.id, ...fine },
+      { agentId: child.id, ...fine },
+    ]);
+    // Revoked after the agents told their person: the list asks as it's read.
+    const revoked = await call(
+      ACCOUNTS.stranger,
+      await signedIn("stranger"),
+      "DELETE",
+      "/tokens/" + theirs.tokenId,
+    );
+    expect(revoked.status).toBe(204);
+    expect(await listed()).toMatchObject([
+      { agentId: given.id, madeWith: null, givenWith: "revoked" },
+      { agentId: child.id, madeWith: null, givenWith: "revoked" },
+      { agentId: mine.id, ...fine },
+    ]);
+    // An owner whose Account can't say leaves them to be looked at, never fine.
+    await runInDurableObject(
+      stubOfId(ACCOUNTS.stranger),
+      (_instance, state) => {
+        state.storage.sql.exec("ALTER TABLE TokenAgent RENAME TO Away");
+      },
+    );
+    expect(await listed()).toMatchObject([
+      { agentId: given.id, givenWith: "unknown" },
+      { agentId: child.id, givenWith: "unknown" },
+      { agentId: mine.id, ...fine },
+    ]);
+  });
+
   it("is refused to every token, a session one opened, the agent and a stranger", async () => {
     const full = await fullToken();
     const limited = await makeToken("person", {

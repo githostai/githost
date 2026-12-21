@@ -275,6 +275,22 @@ async function carryListed(
   });
 }
 
+/** `POST /tokens/made-with`: whether an owner's tokens that made these agents ended since (auth `tree`). */
+async function madeWith(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Credential.MadeWithBody,
+): Promise<Credential.MadeWithAnswer> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "POST",
+    "/tokens/made-with",
+    { json: body },
+  );
+  return response.json<Credential.MadeWithAnswer>();
+}
+
 /** `GET /tokens/ending`: the person's agents whose tokens end within a week, or have ended. */
 async function listEnding(
   access: Client.AccountAccess,
@@ -415,6 +431,7 @@ export {
   tellEnding,
   forgetEnding,
   carryListed,
+  madeWith,
   listEnding,
   carryOn,
   createToken,

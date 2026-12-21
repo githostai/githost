@@ -2230,9 +2230,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // Reads every agent in the person's list, about 4 rows each, to sort them before it cuts at 200: 1,001 R beside 250. Nothing caps the list (tests/system/rows.json).
     rows: { read: 1300, written: 0 },
     accepts: [principal],
-    subrequests: 0,
+    subrequests: 10 /* credential.ts MAX_GIVERS */,
     summary:
-      "The agents that answer to this person whose last token ends within a week or ended in the last 90 days, soonest first, then those made with a token since revoked or gone, then the never used (at most 200, and whether there are more): the account itself, on a full credential.",
+      "The agents that answer to this person whose last token ends within a week or ended in the last 90 days, soonest first, then those made with a token since revoked or gone, then the never used (at most 200, and whether there are more): the account itself, on a full credential. Each other owner whose token gave one of them a token is asked whether that token ended since (1 each, at most 10).",
   },
   {
     aspect: "credential",
@@ -2266,6 +2266,17 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "At the person an agent answers to: the last of its tokens ends at `endsAt`. They hear a week before and the day before, once for all the agents whose tokens end together (credential/ending-notice on its queue). A repeat changes nothing. 204.",
+  },
+  {
+    aspect: "credential",
+    method: "POST",
+    path: "/tokens/made-with",
+    // At most 200 agents, each with those above it, by TokenAgentByAgent and the token's key.
+    rows: { read: 2500, written: 0 },
+    accepts: [service(["auth"], "tree")],
+    subrequests: 0,
+    summary:
+      "{agents: [[id, …those above it]]}, at most 200: for each, whether a token of this account's that made one of them, or gave it a token, was revoked since or is gone, or null. Asked for the person those agents answer to (GET /tokens/ending).",
   },
   {
     aspect: "credential",

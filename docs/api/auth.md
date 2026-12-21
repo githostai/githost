@@ -344,8 +344,8 @@ token that agent makes or gives with it, its own agents' included. The answer sa
 in, keeps it going or replaces its token. The person it answers to hears in their notifications a week
 before and again the day before, once for all the agents whose tokens end together. The notice opens
 **Agents whose tokens end**, where one press keeps the ones they tick going for 90 days more, with the
-tokens they have. Agents that were never used, or were made with a token since replaced or revoked,
-start unticked. Each owner's page lists the agents given tokens with that owner's own tokens. An agent githost runs needs no token of its own, so it carries on, and
+tokens they have. Agents that were never used, or were made or given one with a token since replaced or revoked, that
+person's or another owner's, start unticked. An agent githost runs needs no token of its own, so it carries on, and
 an agent it makes can hold a token that doesn't end. If a token leaks, look through the agents it made
 ([If a token leaks](../using/access.md#if-a-token-leaks)): its end doesn't stop them all. The same
 holds for an agent made, restored or given a token with a full-access token.

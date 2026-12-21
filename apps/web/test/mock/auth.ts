@@ -989,7 +989,7 @@ const PUBLIC: Record<string, ReturnType<typeof view>> = {
 
 /**
  * ada's agents whose tokens end soon, as auth's GET /tokens/ending lists them: one that ended
- * yesterday; then, in three days, one made with a token since revoked, one never used, two that start
+ * yesterday; then, in three days, one made with a token since revoked, one given its token with another owner's, one never used, two that start
  * ticked, and one whose organization she doesn't own. Made at each call: a Worker has no clock before.
  */
 const endingAt = (now: number) => {
@@ -1002,10 +1002,12 @@ const endingAt = (now: number) => {
     until: null,
     refused: null,
     madeWith: null,
+    givenWith: null,
   });
   return [
     { ...one(2 ** 40 + 9, "ada/x-sync"), endsAt: now - 86_400_000 },
     { ...one(2 ** 40 + 11, "ada/y-sync"), madeWith: "revoked" },
+    { ...one(2 ** 40 + 14, "acceptance/relay"), givenWith: "revoked" },
     { ...one(2 ** 40 + 12, "ada/z-sync"), usedAt: null },
     one(2 ** 40 + 2, "acceptance/scout"),
     one(2 ** 40 + 1, "ada/builder-1"),

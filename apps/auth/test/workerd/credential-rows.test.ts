@@ -105,6 +105,7 @@ async function fill(account: FixtureAccount, openedBy: string): Promise<void> {
         agentId: 2_000_000 + i,
         login: "mona/a" + String(i),
         chain: [],
+        givers: [],
         warning: "week",
         endsAt: now + 5 * 86_400_000,
         madeAt: now - 86_400_000,
@@ -263,6 +264,18 @@ const MEASURED: readonly {
     token: "t1",
   },
   { f: CREDENTIAL_FIXTURES.anAgentTellsItsPersonItsTokensEnd, token: "t1" },
+  {
+    f: {
+      ...CREDENTIAL_FIXTURES.anotherOwnersTokensAreAskedAfter,
+      name: "an owner's account says it of 200 agents, each with two above it",
+      body: {
+        agents: Array.from({ length: 200 }, (_, i) =>
+          [i, i + 1, i + 2].map((n) => 1_000_000 + (n % MANY.agents)),
+        ),
+      },
+    },
+    token: "t1",
+  },
   {
     f: CREDENTIAL_FIXTURES.anAgentWithATokenThatNeverEndsIsntCarriedOn,
     token: "t1",
