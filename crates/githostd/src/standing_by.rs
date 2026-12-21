@@ -12,6 +12,7 @@
 //! signed in to Claude, and nothing has changed then.
 
 use crate::runner::Runner;
+use crate::sign_in::STANDS_BY;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -25,9 +26,6 @@ fn socket(home: &Path) -> PathBuf {
 const NEEDS_SIGN_IN: &str = "sign-in";
 const STOPPED: &str = "stopped";
 const STOPPED_UNTOLD: &str = "stopped, untold";
-
-/// What githost-runner says once agents can start here, on a person's computer and in a codespace alike.
-pub const STANDS_BY: &str = "Standing by for your agents. Ctrl-C to stop.";
 
 /// Answer `githost-runner` typed in this codespace, until the process ends.
 pub fn serve(r: &Arc<Runner>, home: &Path) -> std::io::Result<()> {
@@ -106,14 +104,8 @@ fn stay(mut s: UnixStream, claude: &str) -> Result<(), String> {
     writeln!(s, "up").map_err(gone)?;
     let mut first = next()?;
     if first.as_deref() == Some(NEEDS_SIGN_IN) {
-        println!(
-            "Sign in to Claude first: your agents here work on your sign-in. To sign in another way, such \
-             as with an API account, run `claude` and choose /login.\n"
-        );
-        let _ = std::process::Command::new(claude)
-            .args(["auth", "login"])
-            .status();
-        STOP.store(false, Ordering::SeqCst);
+        // Whether anybody is signed in after it is the codespace's runner's to say, below.
+        let _ = crate::sign_in::open(claude);
         writeln!(s, "up").map_err(gone)?;
         first = next()?;
         if first.as_deref() == Some(NEEDS_SIGN_IN) {

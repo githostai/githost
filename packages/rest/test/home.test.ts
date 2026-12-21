@@ -39,7 +39,7 @@ const row = (
   statusWithheld: false,
   statusElsewhere: false,
   spendWithheld: false,
-  budgetSpentAt: null,
+  unavailable: false,
   goalWithheld: false,
   mayCall: false,
   creatorLeft: false,

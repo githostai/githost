@@ -3,7 +3,7 @@
 // those ready for their owner), or by when each last spoke (or only those one agent
 // made), for whoever reads the Tenant's people (an org's members too, as /feed/agents). Each row's
 // status is answered to a reader of that agent's statuses (the agent, its chain, the Tenant's
-// owners) and to whoever the issue it's about would show it to (words-ops.ts), and what it's on only to a reader of its repository; for anyone else each is withheld and
+// owners) and to whoever the issue it's about would show it to (words-ops.ts); who stopped it and what went wrong only to the first (anyone else reads that it's unavailable), and what it's on only to a reader of its repository; for anyone else each is withheld and
 // says so. Asked `with_me`, each row also has the reader's own conversation with the agent: their
 // newest message, when it was heard, the first it sent them after, and who's above it. One call at most, for
 // what a page's words name.
@@ -281,14 +281,28 @@ async function listedOf(
     // One that never said anything has no words to withhold; it says so only to who reads the agent's.
     const words = reads ? "shown" : (others.get(row.accountId) ?? "withheld");
     const knows = row.goal === null || readsGoal(row.goal, reads);
+    // auth's lists (a service) read it all, and judge their own readers.
+    const told = reads || reader === null;
+    const creatorLeft =
+      row.retiredAt === null &&
+      row.headId !== null &&
+      heads.length > 0 &&
+      !members.has(row.headId);
+    const unavailable =
+      !told &&
+      row.retiredAt === null &&
+      Listing.isHeld({ ...row, creatorLeft });
     return {
       ...row,
+      run: unavailable ? Listing.RUN_WITHHELD : row.run,
+      // Who stopped it, their words, and what went wrong are for whoever reads its words.
+      stop: told ? row.stop : null,
+      incident: told ? row.incident : null,
+      readyForYou: told && row.readyForYou,
+      unavailable,
       machine: machineListed(row.machine, reads, reader),
       status: words === "shown" ? row.status : null,
-      // What it spends goes with its words: auth's lists (a service) judge their own readers.
-      spend: reads || reader === null ? row.spend : null,
-      // That it ran out is why it stopped, as its stop says to the same readers; no figure.
-      budgetSpentAt: row.spend?.exhaustedAt ?? null,
+      spend: told ? row.spend : null,
       held: reads ? row.held : null,
       mayCall: reads && mayCallOf(row, reader),
       statusWithheld: words !== "shown",
@@ -296,11 +310,7 @@ async function listedOf(
       spendWithheld: !reads,
       goal: knows ? row.goal : null,
       goalWithheld: !knows,
-      creatorLeft:
-        row.retiredAt === null &&
-        row.headId !== null &&
-        heads.length > 0 &&
-        !members.has(row.headId),
+      creatorLeft: told && creatorLeft,
       ...(withMe && reader !== null
         ? { withMe: withMeOf(access, row.accountId) }
         : {}),
@@ -349,6 +359,8 @@ async function list(
   const root = named(q.below);
   const creator = named(q.creator);
   if (!ownOnly(access, root, creator)) TenantAuth.requireInside(access);
+  // Its agents are those one thing went wrong for, which only the owner reads of every agent.
+  if (q.sort === "incident") StatusOps.requireAll(access);
   if (root === undefined || creator === undefined)
     return { agents: [], next: null, total: q.creator === null ? null : 0 };
   const live = ListingSql.page(sql, {
@@ -433,11 +445,11 @@ async function said(
 
 /**
  * GET /agents/incidents: what stopped the owner's agents that nobody chose, by cause, most agents
- * first, for whoever reads the Tenant's people. At most MAX_INCIDENTS, their total, and the name of
+ * first, for the Tenant's owners, who read every agent's state. At most MAX_INCIDENTS, their total, and the name of
  * the account each is about.
  */
 function incidents(access: Tenant.ContextAccess): Listing.Incidents {
-  TenantAuth.requireInside(access);
+  StatusOps.requireAll(access);
   return incidentsOf(access.context.sql);
 }
 
@@ -480,4 +492,13 @@ async function rows(
   };
 }
 
-export { idsOf, incidents, incidentsOf, list, queryOf, rows, said };
+export {
+  idsOf,
+  incidents,
+  incidentsOf,
+  list,
+  queryOf,
+  readsStatus,
+  rows,
+  said,
+};

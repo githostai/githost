@@ -688,8 +688,10 @@ export interface StartedAgent {
   readonly said: StreamStatus | null;
   /** The viewer may not read its newest status, so `said` null says nothing; `spent` null alike, where they don't answer for it. */
   readonly saidWithheld: boolean;
-  /** Its budget ran out, said to every reader though the figures may be withheld. */
+  /** Its budget ran out. */
   readonly exhausted: boolean;
+  /** Something holds it, and the viewer isn't told what. */
+  readonly unavailable: boolean;
 }
 
 export interface AgentStream {
@@ -1456,6 +1458,21 @@ async function profileOf(
       },
       agent.ownerType === "Organization",
       Date.now(),
+      // Its home lists every repository it has a role in, unless there are more pages of them.
+      (id) => {
+        const name = repo(id);
+        return name === undefined ||
+          !reads(name) ||
+          repos === null ||
+          repos.next !== null ||
+          tab !== "overview" ||
+          agent.ownerType === "Organization" ||
+          repos.repos.some((r) => r.repoId === id)
+          ? undefined
+          : isPublic(name)
+            ? "public"
+            : "private";
+      },
     ),
     narrowed: narrowed.map((n) => {
       const name = repo(n.repoId);
@@ -1567,10 +1584,10 @@ async function profileOf(
       said: m.status === null ? null : statusOf(m.status),
       saidWithheld: m.statusWithheld,
       exhausted:
-        m.budgetSpentAt !== null ||
-        (m.spend !== null &&
-          m.spend.budget !== null &&
-          m.spend.spent >= m.spend.budget),
+        m.spend !== null &&
+        (m.spend.exhaustedAt !== null ||
+          (m.spend.budget !== null && m.spend.spent >= m.spend.budget)),
+      unavailable: m.unavailable,
     })),
     uses,
     links,

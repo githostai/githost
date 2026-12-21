@@ -96,7 +96,8 @@ function of(
 
 /**
  * An account's own rank on a repository, as `options` count it. For an agent an agent made: by its
- * own rows, no more than its person's, and 0 outside its grant.
+ * own rows, no more than its person's, and 0 outside its grant. 0 for all while the organization is
+ * deleted, as ReachOps.judged has it.
  */
 function rankOn(
   context: Tenant.Context,
@@ -105,6 +106,7 @@ function rankOn(
   options: ReachSql.RankOptions,
   given?: readonly number[],
 ): number {
+  if (context.entity.deletion !== undefined) return 0;
   const { sql } = context;
   const made = of(context, accountId, given);
   if (made === undefined)

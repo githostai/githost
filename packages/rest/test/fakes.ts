@@ -438,7 +438,7 @@ export const LISTED_ROW: Listing.Listed = {
   statusWithheld: false,
   statusElsewhere: false,
   spendWithheld: false,
-  budgetSpentAt: null,
+  unavailable: false,
   goalWithheld: false,
   mayCall: false,
   creatorLeft: false,
@@ -552,6 +552,7 @@ const sources = new Map<number, Views.SourcesAnswer>([
   [
     MONA,
     {
+      deleted: [],
       sources: [
         { sourceId: ACME, sig: "s", epoch: 1, role: "member" },
         { sourceId: ORG, sig: "s", epoch: 1, role: "owner" },
@@ -858,7 +859,7 @@ function tenantHandler(
   if (path === "GET /views/sources")
     return (
       sources.get(id) ??
-      ({ sources: [], total: 0 } satisfies Views.SourcesAnswer)
+      ({ deleted: [], sources: [], total: 0 } satisfies Views.SourcesAnswer)
     );
   throw notFound();
 }
@@ -1624,7 +1625,10 @@ function ci(
   return undefined;
 }
 
-function collabHandler(calls: CollabCall[]): Handler {
+function collabHandler(
+  calls: CollabCall[],
+  headRepoId: number | undefined,
+): Handler {
   return (object, method, url, body) => {
     calls.push({
       object,
@@ -1880,7 +1884,11 @@ function collabHandler(calls: CollabCall[]): Handler {
       ...asked,
     });
     if (ciAnswer !== undefined) return ciAnswer;
-    const pull = COLLAB_FIXTURES.anAgentOpensAPull.answer;
+    const opened = COLLAB_FIXTURES.anAgentOpensAPull.answer;
+    const pull =
+      headRepoId === undefined
+        ? opened
+        : { ...opened, head: { ...opened.head, repoId: headRepoId } };
     // A repository's refs by prefix: every repository's `patch` branch is at f…f; no other branch.
     if (method === "GET" && url.pathname === "/refs") {
       const prefix = url.searchParams.get("prefix") ?? "";
@@ -2024,6 +2032,17 @@ function collabHandler(calls: CollabCall[]): Handler {
       return { base: "refs/heads/main", configuration: null, entries: [entry] };
     const issue = COLLAB_FIXTURES.aPersonOpensAnIssue.answer;
     if (method === "POST" && url.pathname === "/issues") return issue;
+    // One issue here and one in another repository, whichever side is asked; none for #2.
+    if (
+      /^\/issues\/\d+\/dependencies\/(blocked_by|blocking)$/.test(url.pathname)
+    )
+      return url.pathname.startsWith("/issues/2/")
+        ? { items: [], next: null, elsewhere: [] }
+        : {
+            items: [issue],
+            next: null,
+            elsewhere: [{ repoId: WEB, number: 3 }],
+          };
     if (/^\/issues\/\d+$/.test(url.pathname)) {
       if (method === "GET") return issue;
       // A patch's state, assignees and milestone, as Repo would apply them.
@@ -2134,6 +2153,8 @@ export interface WorldOptions {
   readonly insideAgent?: boolean | undefined;
   /** What an owner's Tenant answers GET /agents/listing; a throw is its failure. */
   readonly listing?: ((owner: number, url: URL) => Listing.Page) | undefined;
+  /** The repository every pull's head is in; its own when left out. */
+  readonly headRepoId?: number | undefined;
 }
 
 /** A fresh world for one test, as `viewer` (undefined: anonymous). */
@@ -2206,7 +2227,7 @@ export function world(viewer?: Viewer, options?: WorldOptions): World {
     collab: {
       RepoDomain: {
         getByName: (name) =>
-          stub(name, collabHandler(collabCalls), () => {
+          stub(name, collabHandler(collabCalls, options?.headRepoId), () => {
             counts.repo++;
           }),
       },

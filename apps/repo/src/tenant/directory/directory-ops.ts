@@ -5,6 +5,7 @@ import { HttpError } from "@githost/lib/http-error";
 import { pastCounting } from "@githost/lib/page-skip";
 import * as MadeOps from "../reach/made-ops.ts";
 import * as ReachOps from "../reach/reach-ops.ts";
+import * as TeamRanksOps from "../reach/team-ranks-ops.ts";
 import * as ReachSql from "../reach/reach-sql.ts";
 import * as TenantSql from "../tenant-sql.ts";
 import * as ViewsOps from "../views/views-ops.ts";
@@ -671,11 +672,14 @@ function unlist(
         Date.now(),
         () => DirectorySql.removeRepo(context.sql, repoId) !== undefined,
       );
-      if (removed)
+      if (removed) {
         context.entity = {
           ...context.entity,
           epoch: TenantSql.bumpEpoch(context.sql),
         };
+        // Its team grants went: the rows they gave go too, from the queue.
+        TeamRanksOps.queueIfDue(context, Date.now());
+      }
     },
     cause,
   );

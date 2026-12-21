@@ -67,6 +67,7 @@ void test("the administrator who starts a restore keeps their id and site role",
       jobs: null,
       sessions: null,
       machineMicros: null,
+      ownMachineMicros: null,
     };
     const lines = [
       {
