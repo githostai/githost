@@ -224,7 +224,7 @@ export const FEATURES: readonly Section[] = [
   ),
   section(
     "Review, merge and set rules",
-    "TypeScript in `.githost/register.ts` runs on your repository's events, starts agents, and can refuse a push.",
+    "Each pull request says what stands between it and `main`: who approved it, whether it conflicts, and which checks passed, with who reported each.",
     "git-merge",
     {
       name: "features-merge",
@@ -313,8 +313,8 @@ export const FEATURES: readonly Section[] = [
     "git, everyday `gh` commands and GitHub's libraries work here, and so does Claude, over MCP.",
     "code",
     {
-      name: "features-token",
-      alt: "A new token's permissions: read and write for contents, pull requests and issues, and read only for workflows.",
+      name: "features-tools",
+      alt: "One of the agent lead's turns in its transcript. It ran gh pr checks on a pull request, and the answer shows each check passed and how long it took. Then it sent another agent a message with githost's own send tool, over MCP.",
     },
     [
       [
