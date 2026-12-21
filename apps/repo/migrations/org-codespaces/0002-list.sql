@@ -1,0 +1,115 @@
+-- Org codespaces, version 2: the codespaces people have on the organization's private and internal
+-- repositories, and those given any of its secrets, as its owners see them (githost/program#474). Each
+-- one's own record is at its person's Account, which tells this copy of every change: what an owner may
+-- know, and never its name, its branch or a way in.
+CREATE TABLE org_codespaces (
+  -- What its owners call it, `codespace-<id>`: never given again.
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  account_id INTEGER NOT NULL,
+  -- Its id in its person's Account.
+  codespace_id TEXT NOT NULL,
+  -- The organization's repository it's on; null for one elsewhere that was given a secret of its.
+  repo_id INTEGER,
+  size TEXT NOT NULL,
+  state TEXT NOT NULL CHECK (
+    state IN ('Queued', 'Starting', 'Available', 'ShuttingDown', 'Shutdown', 'Failed')
+  ),
+  made_at INTEGER NOT NULL,
+  used_at INTEGER NOT NULL,
+  -- What git said of its clone when it last looked, at looked_at; null: nobody has.
+  ahead INTEGER,
+  uncommitted INTEGER CHECK (uncommitted IN (0, 1)),
+  looked_at INTEGER,
+  -- The names of the organization's secrets it was given, as JSON.
+  secrets TEXT NOT NULL CHECK (json_type(secrets) = 'array'),
+  -- The Account's count of its changes: an older word never replaces a newer one.
+  seq INTEGER NOT NULL,
+  UNIQUE (account_id, codespace_id),
+  CHECK ((looked_at IS NULL) = (uncommitted IS NULL)),
+  CHECK ((looked_at IS NULL) = (ahead IS NULL))
+) STRICT;
+-- The list, last used first: all of them, and one person's.
+CREATE INDEX org_codespaces_used ON org_codespaces (used_at, id);
+CREATE INDEX org_codespaces_person ON org_codespaces (account_id, used_at, id);
+CREATE INDEX org_codespaces_repo ON org_codespaces (repo_id) WHERE repo_id IS NOT NULL;
+
+-- How many there are, kept as they come and go: the list's total_count.
+CREATE TABLE org_codespaces_count (
+  one INTEGER PRIMARY KEY CHECK (one = 1),
+  n INTEGER NOT NULL
+) STRICT;
+INSERT INTO org_codespaces_count (one, n) VALUES (1, 0);
+CREATE TRIGGER org_codespaces_count_ai AFTER INSERT ON org_codespaces BEGIN
+  UPDATE org_codespaces_count SET n = n + 1;
+END;
+CREATE TRIGGER org_codespaces_count_ad AFTER DELETE ON org_codespaces BEGIN
+  UPDATE org_codespaces_count SET n = n - 1;
+END;
+
+-- Which codespaces' Accounts are to ask the rule again (GET /codespaces/use), since something it rests on
+-- changed: one person's, one repository's, or everyone's (id 0). `after` is the last one told, and `mark`
+-- moves with each change, which starts it again. The change's own transaction queues the telling
+-- (org-codespaces-actor.ts).
+CREATE TABLE org_codespaces_due (
+  what TEXT NOT NULL CHECK (what IN ('person', 'repo', 'all')),
+  id INTEGER NOT NULL,
+  after INTEGER NOT NULL DEFAULT 0,
+  mark INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (what, id)
+) STRICT, WITHOUT ROWID;
+CREATE TRIGGER org_codespaces_due_member AFTER DELETE ON members
+WHEN EXISTS (SELECT 1 FROM org_codespaces WHERE account_id = old.account_id) BEGIN
+  INSERT INTO org_codespaces_due (what, id) VALUES ('person', old.account_id)
+    ON CONFLICT DO UPDATE SET after = 0, mark = mark + 1;
+END;
+CREATE TRIGGER org_codespaces_due_access AFTER DELETE ON access
+WHEN EXISTS (SELECT 1 FROM org_codespaces WHERE account_id = old.account_id) BEGIN
+  INSERT INTO org_codespaces_due (what, id) VALUES ('person', old.account_id)
+    ON CONFLICT DO UPDATE SET after = 0, mark = mark + 1;
+END;
+CREATE TRIGGER org_codespaces_due_team_member AFTER DELETE ON team_members
+WHEN EXISTS (SELECT 1 FROM org_codespaces WHERE account_id = old.account_id) BEGIN
+  INSERT INTO org_codespaces_due (what, id) VALUES ('person', old.account_id)
+    ON CONFLICT DO UPDATE SET after = 0, mark = mark + 1;
+END;
+CREATE TRIGGER org_codespaces_due_chosen AFTER INSERT ON codespaces_users
+WHEN EXISTS (SELECT 1 FROM org_codespaces WHERE account_id = new.account_id) BEGIN
+  INSERT INTO org_codespaces_due (what, id) VALUES ('person', new.account_id)
+    ON CONFLICT DO UPDATE SET after = 0, mark = mark + 1;
+END;
+CREATE TRIGGER org_codespaces_due_unchosen AFTER DELETE ON codespaces_users
+WHEN EXISTS (SELECT 1 FROM org_codespaces WHERE account_id = old.account_id) BEGIN
+  INSERT INTO org_codespaces_due (what, id) VALUES ('person', old.account_id)
+    ON CONFLICT DO UPDATE SET after = 0, mark = mark + 1;
+END;
+CREATE TRIGGER org_codespaces_due_team AFTER DELETE ON team_grants
+WHEN EXISTS (SELECT 1 FROM org_codespaces WHERE repo_id = old.repo_id) BEGIN
+  INSERT INTO org_codespaces_due (what, id) VALUES ('repo', old.repo_id)
+    ON CONFLICT DO UPDATE SET after = 0, mark = mark + 1;
+END;
+CREATE TRIGGER org_codespaces_due_base AFTER UPDATE OF role ON base
+WHEN new.role IS NULL AND EXISTS (SELECT 1 FROM org_codespaces) BEGIN
+  INSERT INTO org_codespaces_due (what, id) VALUES ('all', 0)
+    ON CONFLICT DO UPDATE SET after = 0, mark = mark + 1;
+END;
+CREATE TRIGGER org_codespaces_due_first AFTER INSERT ON codespaces_access
+WHEN EXISTS (SELECT 1 FROM org_codespaces) BEGIN
+  INSERT INTO org_codespaces_due (what, id) VALUES ('all', 0)
+    ON CONFLICT DO UPDATE SET after = 0, mark = mark + 1;
+END;
+CREATE TRIGGER org_codespaces_due_setting AFTER UPDATE ON codespaces_access
+WHEN EXISTS (SELECT 1 FROM org_codespaces) BEGIN
+  INSERT INTO org_codespaces_due (what, id) VALUES ('all', 0)
+    ON CONFLICT DO UPDATE SET after = 0, mark = mark + 1;
+END;
+CREATE TRIGGER org_codespaces_due_repo AFTER DELETE ON repos
+WHEN EXISTS (SELECT 1 FROM org_codespaces WHERE repo_id = old.repo_id) BEGIN
+  INSERT INTO org_codespaces_due (what, id) VALUES ('repo', old.repo_id)
+    ON CONFLICT DO UPDATE SET after = 0, mark = mark + 1;
+END;
+CREATE TRIGGER org_codespaces_due_visibility AFTER UPDATE OF visibility ON repos
+WHEN old.visibility <> new.visibility
+  AND EXISTS (SELECT 1 FROM org_codespaces WHERE repo_id = new.repo_id) BEGIN
+  INSERT INTO org_codespaces_due (what, id) VALUES ('repo', new.repo_id)
+    ON CONFLICT DO UPDATE SET after = 0, mark = mark + 1;
+END;

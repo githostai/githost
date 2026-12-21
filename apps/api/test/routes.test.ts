@@ -49,6 +49,7 @@ import * as Collaborator from "../src/rest/collaborator-ops.ts";
 import * as Reach from "../src/rest/reach-ops.ts";
 import * as OrgPeople from "../src/rest/org-people-ops.ts";
 import * as AdminOwners from "../src/admin/admin-owners.ts";
+import * as OrgCodespacesList from "../src/rest/org-codespaces-list-ops.ts";
 import * as OrgCodespaces from "../src/rest/org-codespaces-ops.ts";
 import * as OrgV3 from "../src/rest/org-v3-ops.ts";
 import * as ProjectsOps from "../src/rest/projects-ops.ts";
@@ -2084,6 +2085,20 @@ const ORG_V3: readonly (readonly [string, string, string, unknown, number])[] =
       "/api/v3/orgs/acceptance/issue-types/1",
       undefined,
       OrgV3.BOUNDS.deleteIssueType,
+    ],
+    [
+      "GET",
+      "/api/v3/orgs/:org/codespaces",
+      "/api/v3/orgs/acceptance/codespaces",
+      undefined,
+      OrgCodespacesList.BOUNDS.list,
+    ],
+    [
+      "GET",
+      "/api/v3/orgs/:org/members/:username/codespaces",
+      "/api/v3/orgs/acceptance/members/mona/codespaces",
+      undefined,
+      OrgCodespacesList.BOUNDS.list,
     ],
     [
       "GET",

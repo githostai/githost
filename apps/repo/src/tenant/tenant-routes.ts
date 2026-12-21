@@ -1354,6 +1354,47 @@ const TENANT_ROUTES: readonly Route[] = [
       "{ids} (an owner; ≤ 100): chosen no more, while the setting is `selected_members` (422 otherwise). 204.",
     rows: { read: 60, written: 10, each: { read: 10, written: 6, most: 100 } },
   },
+  {
+    aspect: "org-codespaces",
+    method: "GET",
+    path: "/codespaces/list",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "The codespaces on the organization's private and internal repositories, and those given its secrets, last used first (an owner): {codespaces, total, next}, everyone's or ?accountId='s (?cursor=&limit=). Each: id, accountId, repoId, size, state, madeAt, usedAt, git (null: nobody has looked), secrets (names), and `access`, whether its person may use codespaces there now.",
+    // Each on the page is judged by the rule; one person's are counted, a row each.
+    rows: { read: 60, written: 0, each: { read: 30, written: 0, most: 100 } },
+  },
+  {
+    aspect: "org-codespaces",
+    method: "PUT",
+    path: "/codespaces/list/:accountId/:codespaceId",
+    accepts: [service(["auth"], "codespace-told")],
+    subrequests: 0,
+    summary:
+      "What a person's codespace is now, told by their Account: {seq, repoId, size, state, madeAt, usedAt, git, secrets}. 204; an older seq changes nothing, and one on a public repository with none of the organization's secrets isn't kept.",
+    rows: { read: 15, written: 10 },
+  },
+  {
+    aspect: "org-codespaces",
+    method: "DELETE",
+    path: "/codespaces/list/:accountId/:codespaceId",
+    accepts: [service(["auth"], "codespace-told")],
+    subrequests: 0,
+    summary:
+      "It's deleted, or on the organization's repository no more, told by its person's Account. 204, again too.",
+    rows: { read: 15, written: 10 },
+  },
+  {
+    aspect: "org-codespaces",
+    method: "POST",
+    path: "/codespaces/list/:id/stop",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "{accountId} (an owner): {accountId, codespaceId, claim, codespace}, the claim being S(repo, codespace-stop/<organization>/<codespace>) at auth, for the owner: it stops that one and does nothing else. In the audit log. 404 for one that isn't that person's, or isn't on a repository here.",
+    rows: { read: 60, written: 12 },
+  },
   // settings: what someone set here, for the instance's backup
   {
     aspect: "settings",

@@ -19,6 +19,7 @@ import type * as Feed from "./feed/feed.ts";
 import type * as Listing from "./listing/listing.ts";
 import type * as Ingest from "./ingest/ingest.ts";
 import type * as IssueTypes from "./issue-types/issue-types.ts";
+import type * as OrgCodespacesList from "./org-codespaces/org-codespaces-list.ts";
 import type * as OrgCodespaces from "./org-codespaces/org-codespaces.ts";
 import type * as SettingsBackup from "./settings/settings-backup.ts";
 import type * as Projects from "../projects/projects.ts";
@@ -2116,6 +2117,74 @@ async function changeCodespacesUsers(
   );
 }
 
+/** `GET /codespaces/list` (an org owner): the codespaces on its repositories, last used first. */
+async function codespacesList(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  ask: {
+    readonly accountId: number | null;
+    readonly cursor: string | null;
+    readonly limit: number;
+  },
+): Promise<OrgCodespacesList.Entries> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/codespaces/list" +
+        query({
+          accountId: ask.accountId,
+          cursor: ask.cursor,
+          limit: ask.limit,
+        }),
+    )
+  ).json<OrgCodespacesList.Entries>();
+}
+
+/** `PUT /codespaces/list/…` (S(auth, codespace-told), for its person): what theirs is now. */
+async function codespaceTold(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  one: { readonly accountId: number; readonly codespaceId: string },
+  is: OrgCodespacesList.Told,
+): Promise<void> {
+  const path =
+    "/codespaces/list/" + seg(one.accountId) + "/" + seg(one.codespaceId);
+  await callTenant(access, ref, "PUT", path, is);
+}
+
+/** `DELETE /codespaces/list/…` (S(auth, codespace-told), for its person): it's gone. */
+async function codespaceGone(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  one: { readonly accountId: number; readonly codespaceId: string },
+): Promise<void> {
+  const path =
+    "/codespaces/list/" + seg(one.accountId) + "/" + seg(one.codespaceId);
+  await callTenant(access, ref, "DELETE", path);
+}
+
+/** `POST /codespaces/list/:id/stop` (an org owner): the claim that stops it at its person's Account. */
+async function codespaceStop(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  id: number,
+  accountId: number,
+): Promise<OrgCodespacesList.Stop> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "POST",
+      "/codespaces/list/" + seg(id) + "/stop",
+      {
+        accountId,
+      },
+    )
+  ).json<OrgCodespacesList.Stop>();
+}
+
 /** An issue type's wire body: GitHub's names. */
 const issueTypeBody = (b: IssueTypes.Save) => ({
   name: b.name,
@@ -2406,6 +2475,10 @@ export {
   codespacesAccess,
   setCodespacesAccess,
   changeCodespacesUsers,
+  codespacesList,
+  codespaceTold,
+  codespaceGone,
+  codespaceStop,
   listTenantGrants as grants,
   listTenantShutOut as shutOut,
   createTenantTeam as createTeam,

@@ -266,4 +266,15 @@ function restore(context: Tenant.Context, to: OrgCodespaces.Kept): void {
   OrgCodespacesSql.putVisibility(context.sql, to.visibility);
 }
 
-export { change, kept, read, restore, set, use, useOriginal };
+export {
+  change,
+  kept,
+  personOf,
+  read,
+  requireOrg,
+  restore,
+  set,
+  use,
+  useHere,
+  useOriginal,
+};

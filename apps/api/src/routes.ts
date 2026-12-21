@@ -1589,6 +1589,24 @@ const REST_ROUTES: readonly Route[] = [
   {
     aspect: "rest",
     method: "GET",
+    path: "/api/v3/orgs/:org/codespaces",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "The codespaces on the organization's private and internal repositories, and those given its secrets (owners): {total_count, codespaces}, last used first, by per_page with Link: org-codespaces-list getOrgCodespaces (≤4: the org from the directory, the Tenant's GET /codespaces/list, the page's people and repositories from the directory).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/orgs/:org/members/:username/codespaces",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "GET /orgs/:org/codespaces, one person's: a member's, or an outside collaborator's (≤4, the org and the person in one batch).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
     path: "/api/v3/orgs/:org/codespaces/access",
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
