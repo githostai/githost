@@ -342,49 +342,9 @@ APP`,
       stopped,
       slept === "Shutdown",
     );
-    await page.goto(at(5173, "/deep?x=1"));
-    const asleep = (await page.locator("h1").textContent()) ?? "";
-    await picture(page, "asleep");
-    const woken = Date.now();
-    await page.getByRole("button", { name: "Wake it" }).click();
-    const waking = (await page.locator("h1").textContent()) ?? "";
-    await picture(page, "waking");
-    // What it says once it has stopped asking, three minutes on: the same page with an older start.
-    const wakingAt = new URL(page.url());
-    const gaveUp = new URL(wakingAt);
-    gaveUp.searchParams.set("since", "1");
-    await page.goto(gaveUp.href);
-    const gaveUpSays = (await page.locator("h1").textContent()) ?? "";
-    await picture(page, "waking-gave-up");
-    wakingAt.searchParams.set("since", String(Date.now()));
-    await page.goto(wakingAt.href);
-    const back = await page
-      .waitForURL(at(5173, "/deep?x=1"), { timeout: 120_000 })
-      .then(
-        () => true,
-        () => false,
-      );
-    says(
-      "asleep, woken from its page, and back at the address first asked for",
-      {
-        asleep,
-        waking,
-        back,
-        seconds: Math.round((Date.now() - woken) / 1000),
-        gaveUpSays,
-        then: await page.locator("h1").textContent(),
-      },
-      asleep.endsWith("is asleep") && !asleep.startsWith("'s") && back,
-    );
-    const restarted = await inside(
-      "cd ~/app && ([ -d node_modules ] || npm install --no-audit --no-fund 2>&1 | tail -1); " +
-        vite +
-        "; sleep 4; tail -3 vite.log",
-    );
-    check("the app started again inside", restarted, restarted.code === 0);
-
-    // A codespace of the person's own, made as `gh codespace create` makes one. Docker here is shared, so its
-    // container is the one that wasn't there before; its app is started there as its person would in its terminal.
+    // A codespace of the person's own, made as `gh codespace create` makes one, while the agent's machine sleeps: on
+    // Linux the walk's containers share the runner's network, so two at once would want one door. Docker here is
+    // shared, so its container is the one that wasn't there before; its app is started there as its person would in its terminal.
     const docker = (...args: string[]): string =>
       execFileSync("docker", args, { encoding: "utf8", stdio: "pipe" }).trim();
     const containers = (): string[] =>
@@ -470,7 +430,14 @@ APP`,
         await page.goto(ownAt(5174), { waitUntil: "networkidle" });
         says(
           `${engineName}: its app, opened by its person`,
-          { at: page.url(), h: await page.locator("#h").textContent() },
+          {
+            at: page.url(),
+            h1: await page
+              .locator("h1")
+              .first()
+              .textContent({ timeout: 10_000 })
+              .catch(() => null),
+          },
           page.url() === ownAt(5174) &&
             (await page.locator("#h").textContent()) === "own",
         );
@@ -512,6 +479,56 @@ APP`,
         await browser.close();
       }
     }
+    const ownStopped = await w.cs("stop", "-c", name);
+    check(
+      "the codespace put to sleep, for the agent's machine to wake",
+      ownStopped,
+      ownStopped.code === 0,
+    );
+    const stoppedAt = Date.now();
+    while (containers().includes(container) && Date.now() - stoppedAt < 120_000)
+      await new Promise((r) => setTimeout(r, 2_000));
+
+    await page.goto(at(5173, "/deep?x=1"));
+    const asleep = (await page.locator("h1").textContent()) ?? "";
+    await picture(page, "asleep");
+    const woken = Date.now();
+    await page.getByRole("button", { name: "Wake it" }).click();
+    const waking = (await page.locator("h1").textContent()) ?? "";
+    await picture(page, "waking");
+    // What it says once it has stopped asking, three minutes on: the same page with an older start.
+    const wakingAt = new URL(page.url());
+    const gaveUp = new URL(wakingAt);
+    gaveUp.searchParams.set("since", "1");
+    await page.goto(gaveUp.href);
+    const gaveUpSays = (await page.locator("h1").textContent()) ?? "";
+    await picture(page, "waking-gave-up");
+    wakingAt.searchParams.set("since", String(Date.now()));
+    await page.goto(wakingAt.href);
+    const back = await page
+      .waitForURL(at(5173, "/deep?x=1"), { timeout: 120_000 })
+      .then(
+        () => true,
+        () => false,
+      );
+    says(
+      "asleep, woken from its page, and back at the address first asked for",
+      {
+        asleep,
+        waking,
+        back,
+        seconds: Math.round((Date.now() - woken) / 1000),
+        gaveUpSays,
+        then: await page.locator("h1").textContent(),
+      },
+      asleep.endsWith("is asleep") && !asleep.startsWith("'s") && back,
+    );
+    const restarted = await inside(
+      "cd ~/app && ([ -d node_modules ] || npm install --no-audit --no-fund 2>&1 | tail -1); " +
+        vite +
+        "; sleep 4; tail -3 vite.log",
+    );
+    check("the app started again inside", restarted, restarted.code === 0);
 
     // Signed out on githost, the pages it opened end within the minute a grant lasts.
     await page.goto(at(5173));
