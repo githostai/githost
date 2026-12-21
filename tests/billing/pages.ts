@@ -110,9 +110,10 @@ export async function viewBilling(
     pays: /\bpays? for (\S+) through Stripe/.exec(words)?.[1] ?? null,
     renews: /<time[^>]*datetime="(\d{4}-\d{2}-\d{2})/.exec(box)?.[1] ?? null,
     ended:
-      /The subscription (ended because its payments failed|has ended), so/.exec(
-        words,
-      )?.[1] ?? null,
+      /plan (ended after a payment failed)\.|subscription (has ended), so/
+        .exec(words)
+        ?.slice(1)
+        .find((w) => w !== undefined) ?? null,
     failing: words.includes("The last payment failed"),
     offers: [...words.matchAll(/Upgrade to (\S+)/g)].map((m) => m[1] ?? ""),
     text: p.text,

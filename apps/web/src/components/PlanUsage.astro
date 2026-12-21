@@ -61,7 +61,17 @@ const hid = `${id ?? "plan"}-h`;
         {storageShare !== null && <span class="plan-bar" aria-hidden="true"><span style={`width: ${(storageShare * 100).toFixed(1)}%`}></span></span>}
       </dd>
     </div>
-    {counted.map(({ name, now, full }) => now.included !== null && (
+    {counted.map(({ name, now, full }) => now.included === null ? (
+      <div class="set-row">
+        <dt class="set-row-h">{name}</dt>
+        <dd class="plan-val"><span>{num(now.count)}, no limit</span></dd>
+      </div>
+    ) : now.included === 0 && now.count === 0 ? (
+      <div class="set-row">
+        <dt class="set-row-h">{name}</dt>
+        <dd class="plan-val"><span class="set-row-d">This plan includes none.{upgrade && <> <a href="#billing">Change plan</a> to make one.</>}</span></dd>
+      </div>
+    ) : (
       <div class="set-row">
         <dt class="set-row-main">
           <span class="set-row-h">{name}</span>

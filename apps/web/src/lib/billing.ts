@@ -32,7 +32,7 @@ export function checkoutNote(
   if (isConfirming(url, b))
     return {
       kind: "ok",
-      text: "Thank you. Your plan changes as soon as Stripe confirms the payment, usually within a few seconds. Reload to see it.",
+      text: "Thank you. Your plan changes as soon as Stripe confirms the payment, usually within a few seconds. This page shows it then; if it hasn't after a minute, reload it.",
     };
   if (c === "done" && b !== null && isPaying(b))
     return { kind: "ok", text: "Thank you. Your new plan is in force." };
@@ -101,11 +101,18 @@ export const isFailing = (b: BillingView): boolean =>
 export const mayChangePlan = (url: URL, b: BillingView): boolean =>
   !isConfirming(url, b) && (isPaying(b) || offersOf(b).length > 0);
 
-/** How a subscription that no longer holds came to that, from Stripe's status for it. */
+/**
+ * Whether the paid plan was lost to a failed payment: Stripe leaves the subscription unpaid or
+ * cancels it, as its owner has set. A payment that goes through clears `paymentFailedAt`.
+ */
+export const isLapsed = (b: BillingView): boolean =>
+  b.subscription !== null &&
+  !isPaying(b) &&
+  (b.subscription.status === "unpaid" || b.paymentFailedAt !== null);
+
+/** How any other subscription that no longer holds came to that, from Stripe's status for it. */
 export function endedWords(status: string): string {
   switch (status) {
-    case "unpaid":
-      return "The subscription ended because its payments failed";
     case "incomplete":
     case "incomplete_expired":
       return "The first payment didn't go through";

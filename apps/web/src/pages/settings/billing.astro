@@ -13,7 +13,7 @@ import MachineTime from "../../components/MachineTime.astro";
 import Flash from "../../components/Flash.astro";
 import { HttpError } from "@githost/lib/http-error";
 import { billingOf, billingRedirect, machineTimeOf, planOf, switches } from "../../lib/account/billing";
-import { checkoutNote, isBillingAction, isConfirming, isFailing, mayChangePlan } from "../../lib/billing";
+import { checkoutNote, isBillingAction, isConfirming, isFailing, isLapsed, mayChangePlan } from "../../lib/billing";
 import { settingsPath } from "../../lib/format";
 import { flash } from "../../lib/page";
 
@@ -45,8 +45,9 @@ const [plan, billing, machines] = await Promise.all([
 ]);
 if (plan === null && machines === null) return Astro.rewrite("/404");
 const note = flash(Astro.url) ?? checkoutNote(Astro.url, billing);
-/** A payment that failed comes first: it's what someone opens this page worried about. */
-const failing = billing !== null && isFailing(billing);
+/** A payment that failed comes first, and so does the plan it cost them: it's what they opened this page about. */
+const confirming = isConfirming(Astro.url, billing);
+const billingFirst = billing !== null && !confirming && (isFailing(billing) || isLapsed(billing));
 const title = on.plans ? "Billing" : "Usage";
 ---
 <SettingsLayout title={title} current="billing">
@@ -56,9 +57,9 @@ const title = on.plans ? "Billing" : "Usage";
   />
   <div class="stack-lg">
     {note && <Flash variant={note.kind === "ok" ? "success" : note.kind === "bad" ? "danger" : "default"} title={note.kind === "ok" ? "Done." : note.kind === "bad" ? "Not done." : "Canceled."} focus>{note.text}</Flash>}
-    {billing && failing && <BillingBox billing={billing} action={here} />}
+    {billing && billingFirst && <BillingBox billing={billing} action={here} />}
     {plan && <PlanUsage plan={plan} upgrade={billing !== null && mayChangePlan(Astro.url, billing)} />}
-    {billing && !failing && <BillingBox billing={billing} action={here} confirming={isConfirming(Astro.url, billing)} />}
+    {billing && !billingFirst && <BillingBox billing={billing} action={here} confirming={confirming} />}
     {machines && <MachineTime time={machines} />}
     {/* Journey 7, "know what it cost": the plan above is githost's; what agents cost is spent elsewhere, and a
         reader who came here asking should be told where, in a line, rather than find nothing. */}

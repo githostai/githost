@@ -1039,14 +1039,14 @@ await check("unpaid lapses to the free plan, deleting nothing", async () => {
   const v = await until(alice, (v) => v.plan === "free", "plan free");
   eq(
     [v.ended, v.hasCustomer],
-    ["ended because its payments failed", true],
+    ["ended after a payment failed", true],
     "the record stays",
   );
   await noticesOf(
     alice,
     (n) =>
       n.some((t) =>
-        /ended because its payments failed, so the account is on Free/.test(
+        /ended after a payment failed, so the account is on Free/.test(
           t.subject.title,
         ),
       ),

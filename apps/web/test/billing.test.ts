@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   checkoutNote,
   isConfirming,
+  isLapsed,
   isPaying,
   mayChangePlan,
   offersOf,
@@ -59,6 +60,15 @@ void test("one that pays, or whose card is being tried again, changes plan in St
 void test("with nothing sold, there's no other plan to point to", () => {
   const b = { ...view("free", null), plans: [plan("free", false)] };
   assert.ok(!mayChangePlan(plain, b));
+});
+
+void test("a plan lost to a failed payment says so, whether Stripe left it unpaid or canceled it", () => {
+  const failed = { paymentFailedAt: 1 };
+  assert.ok(isLapsed(view("free", "unpaid")));
+  assert.ok(isLapsed({ ...view("free", "canceled"), ...failed }));
+  assert.ok(!isLapsed(view("free", "canceled")), "they canceled it");
+  assert.ok(!isLapsed({ ...view("paid", "past_due"), ...failed }), "not yet");
+  assert.ok(!isLapsed(view("free", null)));
 });
 
 void test("back from paying, it waits for Stripe's word and then says the plan is in force", () => {

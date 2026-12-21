@@ -363,8 +363,8 @@ async function applyEvent(
       key,
       "The subscription to " +
         label(before) +
-        (sub.status === "unpaid"
-          ? " ended because its payments failed"
+        (sub.status === "unpaid" || billing.paymentFailedAt !== null
+          ? " ended after a payment failed"
           : " has ended") +
         ", so the account is on " +
         label(plan) +
