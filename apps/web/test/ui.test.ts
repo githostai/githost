@@ -6350,7 +6350,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       everyone,
-      />ada<[\s\S]*?>grace<[\s\S]*?In 1 repository[\s\S]*?>hopper<[\s\S]*?administrator/,
+      />ada<[\s\S]*?>grace<[\s\S]*?In 1 repository[\s\S]*?>hopper<[\s\S]*?Administrator/,
     );
   });
 

@@ -122,17 +122,23 @@ async function wakeOne(
   }
 }
 
-/** One githost-session-moved message: its agent's Account applies it, a move, a disk's mark, its machine's state or a remove's answer; its owner's, a computer's connection. */
+/** One githost-session-moved message: its agent's Account applies it, a move, a disk's mark, its machine's state or a remove's answer; its owner's, a computer's connection and what it says of itself. */
 async function moveOne(env: Env, message: RunnerMessage): Promise<void> {
-  // A computer's socket is its owner's to know; the rest is the agent's.
+  // A computer's socket, and what it says of itself, are its owner's to know; the rest is the agent's.
   const account =
-    message.kind === "runner/link" ? message.ownerId : message.agentId;
+    message.kind === "runner/link" || message.kind === "runner/said"
+      ? message.ownerId
+      : message.agentId;
   const access = {
     AccountDomain: env.AccountDomain,
     token: await sealFor(env, "runner-queue/moved", "auth", account),
   };
   if (message.kind === "runner/link") {
     await RunnerClient.linkRunner(access, { accountId: account }, message);
+    return;
+  }
+  if (message.kind === "runner/said") {
+    await RunnerClient.runnerSaid(access, { accountId: account }, message);
     return;
   }
   const ref = { accountId: message.agentId };
@@ -153,6 +159,7 @@ type RunnerMessage =
   | Inbound.RunnerDiskMessage
   | Inbound.RunnerMachineMessage
   | Inbound.RunnerLinkMessage
+  | Inbound.RunnerSaidMessage
   | Inbound.RunnerRemovedMessage
   | Inbound.RunnerBackMessage;
 
@@ -161,6 +168,7 @@ const isRunnerMessage = (v: unknown): v is RunnerMessage =>
   Inbound.isRunnerDiskMessage(v) ||
   Inbound.isRunnerMachineMessage(v) ||
   Inbound.isRunnerLinkMessage(v) ||
+  Inbound.isRunnerSaidMessage(v) ||
   Inbound.isRunnerRemovedMessage(v) ||
   Inbound.isRunnerBackMessage(v);
 
