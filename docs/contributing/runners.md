@@ -61,6 +61,24 @@ On the computer's side, only an answered ping proves a connection: writes into a
 
 **Removing a computer** ends its sessions and their tokens in the same request. githostd learns of it when its credential is refused, stops its agents, keeps their folders and exits cleanly, so the service manager doesn't start it again. Its confirmation, while the computer is online with sessions on it, offers to stop them first (githost#245): the page calls the queue's `POST /sessions/stop` once, which queues each live session's stop as an agent's own would be, so githostd pushes its work, and tells each agent's Account it's stopping, with `by` on the move naming who asked (the outbox's `by_id`). Each agent's person then sees who stopped it, as for a stop on its own page.
 
+## Workflow jobs
+
+A computer also takes the `self-hosted` workflow jobs of the repositories its person offered it to
+([#463](https://githost.ai/githost/githost/issues/463); [How a workflow runs](ci-runner.md#a-job-on-a-persons-computer)).
+A `workflow` job in its queue carries only the job's id. githostd takes the job itself on its own credential,
+answers the queue at once, and runs it on a thread with `githost-job-runner`'s `one::run` (`workflows.rs`).
+The job's folder is under githostd's home and is deleted when the job ends. Going on as a newer version waits
+for a workflow job, which nothing could adopt. Stopping githostd cancels its jobs before its socket closes. A
+workflow job never waits in line on a computer that's offline: when the computer is lost, its workflow jobs are
+dropped, and githost's pump sends them elsewhere. Windows takes none (`workflows_windows.rs`): the job runner
+is Unix's.
+
+**A job runs as the person, with nothing walling it off.** A wall around githostd's folder and the agents'
+would look like protection and not be it: a job can write to the person's home folder, where builds keep their
+caches, and what it leaves there the person or an agent may run later. Closing the home folder would break the
+builds people offer a computer for. So the offer says what's true, and what protects the person is whose jobs
+come ([How a workflow runs](ci-runner.md#a-job-on-a-persons-computer)).
+
 ## Keeping agents on one computer apart
 
 In a container there's one agent, and the container is the wall. On a person's computer, Claude Code's sandbox holds each session's shell, and `githostd guard`, a hook, decides each call of Claude Code's own tools. `walls.rs` opens with how each way in is closed.
@@ -165,11 +183,23 @@ A terminal there belongs to the machine, not to the page showing it (`terminals.
 - **Someone using it keeps it awake, and an open page doesn't.** The machine keeps two times: when a person last clearly did something (typed, opened a terminal, saved a file, connected over SSH, or pressed for a file, which the page says with `asked=1`), and when there was last any sign of use (something printed, a page's own reads, bytes over SSH). `GET /used` answers both, and what puts the machine to sleep decides from them, so a forgotten `tail -f` can be told from somebody at work. A new size is neither, nor what a program prints to draw itself again. An agent isn't put to sleep while someone has its session open and typed in it lately, and its machine stays up under a person's shell when the agent sleeps. A person's shell doesn't carry the session's mark (`GITHOST_SESSION`), or the sweep at that sleep would end it.
 - **A page says how much it has drawn.** One too far behind is sent nothing more until it catches up, and then the screen as it is. Without that, a flood of output would pile up in the Workers between.
 
+### Following an agent there
+
+A page that follows an agent hears what it does within a moment of its doing it: its words, its commands, and each file as it changes (`follow.rs`, which opens with what the page is told; `GET /follow` on the machine door).
+
+- **What it did comes from Claude Code's own file of the conversation, and what it's doing from githost's plugin.** Claude Code writes a command there only with its result, so by itself that file shows a test run once it's over. The plugin keeps `now.json` in the session's folder (`GITHOST_NOW`): what's running, and whether it's thinking or waiting for its model.
+- **An agent nobody follows pays nothing for it.** The plugin writes that file only while `now.json.wanted` is beside it, which is there while a page follows, and it looks for that only as a request to the model goes out and as a call starts. Somebody who arrives in the middle of a command sees it from Claude Code's own file, about 3 s after it began.
+- **A changed file comes from the kernel (inotify), whatever changed it.** Agents change files with commands more than with the editing tool, and a command doesn't say which. Watches are kept only while a page follows. Running at the same time isn't having done it, so the page is told whose a change is only when an edit names that very file, or one running command has its name. A save through a page is said to be that.
+- **It opens for whoever may open the machine's terminals, and nobody else.** Nothing is masked: keys are in it as they are on a terminal's screen. Before it's ever opened to people who can only read a session, keys have to be taken out first, a whole line at a time.
+- **githost keeps none of it.** It passes from the machine to the page. The transcript is what's kept, with its masking and its person's answer about sharing.
+- **Agents on people's own computers are left out.** The machine door isn't open there, and somebody who said no to sharing should be asked before this becomes another way out.
+
 ## A person's own codespace
 
 A codespace is a person's computer that githost runs (githost/program#474). The same program runs in its container, told which it is by `GITHOST_MACHINE=codespace`. `tests/system/walk-own-codespace.ts` starts one by hand, with Claude Code itself on a made-up sign-in and model.
 
 - **Its record is at its person's Account** (`apps/auth/src/codespace/`), beside a runner of kind `codespace` with the same id and no credential. Every route there asks for that person first and answers anyone else as for one that doesn't exist, an organization's owner and a site administrator included. What they may do in its repository is asked when it's made and when it wants a credential, never when it's opened: losing a repository doesn't take a computer away.
+- **An instance makes them only once its operator opens them** (auth's `PEOPLES_CODESPACES` set to `open`). Anywhere else, making one answers 403 `codespaces-closed`, and with none made there's none to open by its page, the API, `gh` or SSH. githost.ai opens them once agents in a codespace are walled off from its person's credential.
 - **Making one asks everything first, then writes everything at once** (`codespace-make-ops.ts`): the month's machine time, the repository as them, whether its owner allows codespaces there, and the branch. Then the record, the runner, its audit entry and its first start go in one transaction. The number of calls is the same for twenty as for one. A press carries a key, looked for before the calls and again in the write, so sending it twice makes one lot.
 - **What a person presses is written at the Account and asked of the codespace's queue after** (`CodespaceAsk`, `codespace/ask`). The page is right at once, nothing pressed is lost while the queue can't be reached, and a later press replaces an earlier one that wasn't heard. Each codespace has a message of its own and queues its own next try, so one that can't be reached holds up no other.
 - **One left asleep is deleted** when its time is up (`codespace/expire`), by nobody's name in the audit log, and its person is told two days before when it's kept four days or longer. A failed one, or one an organization's owner stopped, is kept seven days at least, since its person didn't choose that moment.
@@ -181,6 +211,8 @@ A codespace is a person's computer that githost runs (githost/program#474). The 
 - **How many agents it runs at once is its person's,** as on their computer: `capacity` in `~/.githost-runner/config.json`, the same place as on their computer, read at each start (`codespace_capacity`). A codespace's home is a person's (`config::home`): only an agent's own container keeps `~/.githostd`, which nobody looks in and its agents' saved work names. The first time, it's written from the codespace's size, 2 GiB of memory each (packages/lib's `AGENT_SIZE_ROOM`, the number the form shows), and the saved disk keeps it. A file without a usable number leaves the size's, and isn't rewritten. Standing by says it in the laptop's words: "Up to N at once (`capacity` in …)." Its reports carry it, and githost follows them (runner-queue's `noteHeard`).
 - **Until it stands by and somebody is signed in, starts and wakes wait in the queue.** They aren't handed, boot nothing and don't fail for having waited; stops and retires always go. `POST /jobs` answers every reason that holds one (`waits`).
 - **It never exits for being idle.** Saving the disk takes a container that's still up, so githost asks it to rest (`POST /machine/rest` on the machine's door): no more jobs, each agent asleep, everything written. Then it's saved and stopped, or told to `rise`.
+- **It sleeps by two clocks** (`apps/engine/src/codespace-awake.ts`). githostd tells apart a clear act (typing, saving a file, opening something) and a sign that may be nobody (a page or an editor talking to itself), and says when each last happened (`GET /used`). With neither for its idle time, it sleeps. Signs alone keep it up for 4 hours after the last clear act, which is a guess. An agent at work and a start by githost are clear acts, so the hours begin as an agent's turn ends. A start that waits for a sign-in isn't work. An agent's container is ended after its longest run, and a codespace never is.
+- **A sign-in is on the saved disk at once.** When Claude Code writes one, or renews it, githostd asks for the whole disk to be saved (`disk_save.rs`), without a time limit and while everything goes on. Otherwise a machine that died before its next save would come back with a sign-in that may no longer work.
 
 ## Building and releasing githost-runner
 

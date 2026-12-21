@@ -37,6 +37,54 @@ A job gets a container that nothing else runs in, before or after. The job may b
 
 Two rules come from what workflows can do to each other. **An action comes from github.com,** never from a githost repository of the same name, or anyone could register `actions` here and run their code in other people's jobs. **An action's own file sees only the contexts GitHub gives it,** not the workflow's.
 
+## A job on a person's computer
+
+`runs-on: self-hosted` sends a job to a computer somebody added to githost (githost#463). githost-runner
+(`crates/githostd`) links this runner's crate, so the job runs the same code as in a Container, and its log
+and result read the same.
+
+- **The offer is kept twice, and the computer decides.** The repository keeps the computers offered to it
+  (`ci_computers`), so the pump routes with no call out. The computer's RunnerQueue keeps the repositories it
+  takes (its `workflows` aspect), and refuses a job for any other. Only whoever added the computer (the page asks auth, `workflowsPost`) and
+  administers the repository offers, as a person on their full credential (`ci-computers-ops.ts`), because the
+  computer runs what the repository's writers write, and the repository's secrets go to whoever holds the
+  computer.
+- **Only work set going by someone who can push reaches it,** because a job runs there as the computer's
+  person. The pump sends no untrusted run (a fork's, or one that needed approval). `takeOnComputer` asks again
+  as the job is handed over: that the offer still stands, and that whoever caused the run, and whoever ran it
+  again, can push now (`setGoingByWriters`). It reads the list once more after its last wait, because a
+  computer taken off until then has no job here to end. That covers what a fork check doesn't, such as an outsider's
+  comment, or their pull request's `pull_request_target`.
+- **Whoever offered a computer has to administer the repository each time a job is handed over**
+  (`administersHere`). Nothing tells the list when they lose their role or the repository is transferred, and
+  their computer would go on being given its code and secrets. If they don't, the computer is taken off and the
+  job goes to another.
+- **Taking a computer off ends the jobs it has taken, from both ends.** The repository ends them
+  (`endJobsOn`), and their runner hears so at its next report. One only sent to it goes to another computer.
+  The computer's own queue stops them too, because its person may have lost their role at the repository, and
+  then the repository refuses to hear them. The queue asks githostd for a report (a `report` frame), githostd
+  says which workflow jobs it's `running`, and the answer's `stop_workflows` names those it no longer takes.
+- **A computer whose queue refuses is taken off the repository's list, and its jobs there end**
+  (`computerGone`). That's how a removed or revoked computer leaves every repository without a call to each.
+- **No places, no minutes, no saved keys.** The places are githost's Containers. A key's stand-in is
+  answered only behind a Container's way out.
+- **Secrets never wait in a queue.** The pump sends the computer's queue only `{repoId, jobId}`, and only
+  while the computer is connected. githostd then calls `POST /api/runner/ci/take` on its own credential.
+  The repository checks the job was sent to that computer (`computer_id`), opens its secrets, mints its
+  `GITHUB_TOKEN` and its report claims, and counts it heard (`takeOnComputer`).
+- **repo signs a computer's job's report claims,** as the engine signs a Container's: whoever hands the job
+  to its machine can say which job is calling. Each job's row says which, and `runningJob` refuses the
+  other's.
+- **A cancel or stop needs nothing new.** The runner stops when a report's answer says `cancel`. githost
+  refuses a job's reports and log once it's over, and the runner takes the first refusal (403) as its end:
+  it stops the steps and sends nothing more (gateway.rs `over`). In a Container the engine stops the
+  machine anyway. On a computer, that refusal is one of the two ways a job whose offer was taken back stops.
+- **It runs with `Kind::Person`** (exec.rs): the person's own `HOME`, and no limits of githost's. An empty
+  `HOME` hid rustup's toolchain from the first job walked here.
+- **A computer that's offline is passed over** and asked again in 30 seconds, with the next computer that
+  matches first. The job's `error` says which computers could take it, and its page shows it. Past 24
+  hours it fails (GitHub's time, so a laptop closed for the night takes the job in the morning).
+
 ## A fork's pull request
 
 When its author can't write here, its run waits until someone who can approves it: never the author, nor an agent of theirs. Those who administer the repository are told, up to 20 and never an agent, and they're kept on the run, so that the approval clears the line for the same people. Closing the pull request clears it too.

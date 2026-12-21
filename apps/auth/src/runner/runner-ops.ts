@@ -36,6 +36,7 @@ import * as AccountSql from "../account/account-sql.ts";
 import * as AgentsOps from "../agents/agents-ops.ts";
 import * as AgentsSql from "../agents/agents-sql.ts";
 import * as CapsOps from "../caps/caps-ops.ts";
+import * as CodespaceSql from "../codespace/codespace-sql.ts";
 import * as Credential from "../credential/credential.ts";
 import * as CredentialOps from "../credential/credential-ops.ts";
 import * as CredentialSql from "../credential/credential-sql.ts";
@@ -1051,13 +1052,13 @@ async function pickRunner(
   const { holds, next: to, ran } = next();
   const contained = isContained();
   const container = credential?.has === true;
-  const loads = RunnerSql.selectLoads(context.sql, accountId);
+  const { every, loads } = startLoads(context);
   const loadOf = (id: string | null): Runner.Load | undefined =>
-    loads.find((load) => load.runner.id === id);
+    every.find((load) => load.runner.id === id);
   // The computer a person chose, while they have it: taken off since, it's any of theirs.
   const chosen = loadOf(holds?.runner ?? null);
   // Named by its id, or by its name.
-  const matches = runner === null ? [] : namedIn(loads, runner);
+  const matches = runner === null ? [] : namedIn(every, runner);
   // A person may name another place for one start; an agent may not.
   if (
     holds !== null &&
@@ -1122,8 +1123,9 @@ async function pickRunner(
     may(load) ? Runner.pickedOf(load, now) : notAllowed(context, load.runner);
   if (runner !== null) {
     const [named, ...more] = matches.filter(may);
-    const [other] = matches;
-    // Only others' by that name: refused as any computer they aren't allowed on.
+    const [other] = matches.filter((load) => load.runner.kind !== "codespace");
+    // Only others' by that name: refused as any computer they aren't allowed on. A codespace has no
+    // list to be put on, and is nobody else's to know of, so one by that name is as none (program#474).
     if (named === undefined && other !== undefined)
       return notAllowed(context, other.runner);
     if (named === undefined)
@@ -1214,9 +1216,31 @@ function nextPlace(
 } {
   const holds = Place.holds(PlaceSql.selectUp(context.sql, agentId));
   const ran = ranOn(context, agentId, last);
-  const computers =
-    RunnerSql.selectLoads(context.sql, context.entity.accountId).length > 0;
+  const computers = startLoads(context).loads.length > 0;
   return { holds, ran, next: Place.nextOf({ holds, ran, computers }) };
+}
+
+/**
+ * The computers a start can go to, with how many agents each has at work. A person's own codespace is a
+ * computer of theirs (program#474): `every` has each, for a start that names one, or the conversation or
+ * choice it holds, which goes there and waits for it to stand by. `loads` leaves out those its person
+ * hasn't offered (not standing by), for a start that names none, so it never waits somewhere they didn't
+ * say agents may work.
+ */
+function startLoads(context: Account.Context): {
+  readonly every: readonly Runner.Load[];
+  readonly loads: readonly Runner.Load[];
+} {
+  const { sql, entity } = context;
+  const codespaces = RunnerSql.selectCodespaceLoads(sql, entity.accountId);
+  const offered = codespaces.filter(
+    (load) => CodespaceSql.selectById(sql, load.runner.id)?.standingBy === true,
+  );
+  const computers = RunnerSql.selectLoads(sql, entity.accountId);
+  return {
+    every: [...computers, ...codespaces],
+    loads: [...computers, ...offered],
+  };
 }
 
 /**

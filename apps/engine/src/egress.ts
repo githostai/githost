@@ -25,7 +25,6 @@
 // object's ETag is its MD5. An upload's is made from its parts' MD5s, so a part's answer carries the
 // MD5 taken of it, and the engine makes the ETag the completion must have from those
 // (`x-githost-etag`). One that differs is deleted, a call more.
-// A PUT is the body alone, unchecked: an engine from before this, until its Container is replaced.
 //
 // A pack's index uses the same routes at its own key, `<repo>/<id>.idx` (packstore.ts validIndexKey).
 // Search index segments use the same five routes at /internal/search/<repo>/<name>.seg; the R2 key
@@ -64,7 +63,7 @@ import {
   validPackKey,
   validReachKey,
 } from "./packstore.ts";
-import { hashedBody, OLD_TAIL, TAIL } from "./hashed-body.ts";
+import { hashedBody, TAIL } from "./hashed-body.ts";
 import { readerMay } from "./reader-egress.ts";
 import { startOwned } from "./uploads.ts";
 
@@ -372,29 +371,21 @@ async function coverPartEgress(
 /** A body to store: its stream, and what tells whether it, and what R2 made of it, is what was sent. */
 interface Arriving {
   readonly stream: ReadableStream<Uint8Array>;
-  /** Its MD5 as it arrived: the ETag R2 must give it as a whole object. Undefined for a PUT's. */
-  readonly etag: Promise<string> | undefined;
+  /** Its MD5 as it arrived: the ETag R2 must give it as a whole object. */
+  readonly etag: Promise<string>;
   /** What arrived, when it isn't what was sent. */
   readonly changed: () => string | undefined;
 }
 
-/** The body `req` stores, of 1 to PART bytes: a POST's, with its SHA-256 after it, or a PUT's alone. */
+/** The body `req` stores, of 1 to PART bytes, with its SHA-256 after it. */
 function arriving(req: Request): Arriving | Response {
-  const hashed = req.method === "POST";
-  const after = !hashed
-    ? 0
-    : req.headers.get("x-githost-tail") === "sha256"
-      ? TAIL
-      : OLD_TAIL;
-  const size = Number(req.headers.get("content-length")) - after;
+  const size = Number(req.headers.get("content-length")) - TAIL;
   if (req.body === null || !(size > 0 && size <= PART))
     return new Response(
       `body of 1..${String(PART)} bytes with a length required\n`,
       { status: 411 },
     );
-  if (!hashed)
-    return { stream: req.body, etag: undefined, changed: () => undefined };
-  const body = hashedBody(req.body, size, after);
+  const body = hashedBody(req.body, size);
   return {
     stream: body.stream,
     etag: body.md5,
@@ -442,16 +433,15 @@ async function putWhole(
   if (body instanceof Response) return body;
   const stored = await storing(body, (s) => packs.put(key, s, options));
   if (stored instanceof Response) return stored;
-  if (body.etag !== undefined && stored.etag !== (await body.etag)) {
+  if (stored.etag !== (await body.etag)) {
     await packs.delete(key);
     return changedBody(`etag ${stored.etag}`);
   }
   return new Response(null, { status: 201 });
 }
 
-/** Whether `req` stores a body: hashed (POST), or alone (PUT). */
-const stores = (req: Request): boolean =>
-  req.method === "POST" || req.method === "PUT";
+/** Whether `req` stores a body. */
+const stores = (req: Request): boolean => req.method === "POST";
 
 /** Where one request lands: its R2 key, and the multipart upload's id and part, if it's one's. */
 interface ObjectAt {
@@ -534,6 +524,10 @@ async function objectCall(
           status: 400,
         });
       const etag = req.headers.get("x-githost-etag");
+      if (etag === null)
+        return new Response("the ETag the parts make is required\n", {
+          status: 400,
+        });
       let stored: R2Object;
       try {
         // Without the MD5s the parts were answered with.
@@ -542,19 +536,12 @@ async function objectCall(
         );
       } catch (e) {
         // A retried completion whose first try stored the object but lost its answer finds the
-        // upload gone. The object at its key is that completion if it's made of the same parts, or
-        // has the length an engine from before the hashes says (x-githost-length): a flight's or
-        // cover's key names its content, so it can't be another.
-        const said = Number(req.headers.get("x-githost-length") ?? "");
-        const obj = etag !== null || said > 0 ? await c.packs.head(key) : null;
-        if (
-          obj === null ||
-          (etag === null ? obj.size !== said : obj.etag !== etag)
-        )
-          throw e;
+        // upload gone. The object at its key is that completion if it's made of the same parts.
+        const obj = await c.packs.head(key);
+        if (obj === null || obj.etag !== etag) throw e;
         stored = obj;
       }
-      const whole = etag === null || stored.etag === etag;
+      const whole = stored.etag === etag;
       if (!whole) await c.packs.delete(key);
       await c.uploads.ended(scope.w, uploadId);
       if (!whole) return changedBody(`etag ${stored.etag}`);

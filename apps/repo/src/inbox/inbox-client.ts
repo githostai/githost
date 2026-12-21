@@ -357,6 +357,14 @@ async function inboxAsleep(
   await callInbox(access, ref, "POST", "/asleep", body);
 }
 
+/** `POST /lost` (repo `wake-lost`): a wake for the agent was lost in the queue (githost#668). */
+async function inboxWakeLost(
+  access: Inbox.DomainAccess,
+  ref: Inbox.Ref,
+): Promise<void> {
+  await callInbox(access, ref, "POST", "/lost");
+}
+
 /** `POST /let-in` (auth `let-in`). */
 async function inboxLetIn(
   access: Inbox.DomainAccess,
@@ -723,6 +731,7 @@ export {
   getInboxThread as thread,
   inboxAsleep as asleep,
   inboxLetIn as letIn,
+  inboxWakeLost as wakeLost,
   inboxStats as stats,
   inboxViewing as viewing,
   listInboxDevices as devices,

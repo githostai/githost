@@ -1,5 +1,6 @@
 // What an agent's container starts as, and a person's codespace's (container-domain.ts).
 import { LOGIN_HOST } from "./agent-login.ts";
+import { startCommand, type MachineTools } from "./machine-tools.ts";
 import type { ContainerStartupOptions } from "@cloudflare/workers-types";
 import {
   AGENT_IMAGE_KEYS,
@@ -64,28 +65,50 @@ function agentStart(
   };
 }
 
+/** What a codespace is started from: its image the first time, and its saved disk ever after, never both. */
+type CodespaceFrom =
+  | { readonly image: string | undefined }
+  | {
+      readonly containerSnapshot: { readonly id: string };
+      /** githost's own programs as this deploy has them; undefined when they couldn't be had. */
+      readonly tools: MachineTools | undefined;
+    };
+
 /**
  * What a person's own codespace starts with (githost/program#474): where githost is, its size, and the door's
  * key. No Claude key, saved key or secret of anyone's: its person signs in to Claude in it themselves.
+ * `missing` is the image it was asked for and couldn't be made on (isMissing).
  */
 function codespaceStart(
-  image: string | undefined,
+  from: CodespaceFrom,
   origin: string,
   size: AgentSize,
   door: string,
+  missing?: AgentImage,
 ): ContainerStartupOptions {
+  const env = {
+    GITHOST_MACHINE: "codespace",
+    GITHOST_URL: origin,
+    GITHOST_GATEWAY: "http://" + GATEWAY_HOST,
+    // githostd sends one with each call, and ContainerEgress drops it.
+    GITHOSTD_TOKEN: "added-outside",
+    GITHOST_SIZE: size,
+    GITHOSTD_DOOR_KEY: door,
+    // githost-runner says it where its person looks, or a setup that fails for it would read as their mistake.
+    ...(missing === undefined ? {} : { GITHOST_IMAGE_MISSING: missing }),
+  };
+  if ("image" in from)
+    return {
+      ...(from.image !== undefined ? { image: from.image } : {}),
+      instance: size,
+      env,
+    };
+  const command = startCommand(from.tools);
   return {
-    ...(image !== undefined ? { image } : {}),
+    containerSnapshot: from.containerSnapshot,
+    entrypoint: command.entrypoint,
     instance: size,
-    env: {
-      GITHOST_MACHINE: "codespace",
-      GITHOST_URL: origin,
-      GITHOST_GATEWAY: "http://" + GATEWAY_HOST,
-      // githostd sends one with each call, and ContainerEgress drops it.
-      GITHOSTD_TOKEN: "added-outside",
-      GITHOST_SIZE: size,
-      GITHOSTD_DOOR_KEY: door,
-    },
+    env: { ...env, ...command.env },
   };
 }
 
@@ -107,4 +130,12 @@ function imageOf(
   return images[AGENT_IMAGE_KEYS[DEFAULT_AGENT_IMAGE]];
 }
 
-export { GATEWAY_HOST, agentStart, codespaceStart, imageOf };
+/** Whether this deploy hasn't the image asked for, so that imageOf starts the standard one in its place. */
+const isMissing = (
+  images: Readonly<Record<string, string | undefined>>,
+  image: AgentImage,
+): boolean =>
+  images[AGENT_IMAGE_KEYS[image]] === undefined &&
+  images[AGENT_IMAGE_KEYS[DEFAULT_AGENT_IMAGE]] !== undefined;
+
+export { GATEWAY_HOST, agentStart, codespaceStart, imageOf, isMissing };
