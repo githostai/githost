@@ -282,7 +282,7 @@ interface SessionView {
    * Not where it would have run first, and why: on githost, though its agent runs on a computer first; or
    * on another computer than the one its conversation was on, which was offline (githost#237). Null otherwise.
    */
-  readonly overflowed: SessionShort | null;
+  readonly overflowed: SessionOverflow | null;
   readonly kept: readonly Inbound.KeptWork[] | null;
   readonly guide: SessionGuide | null;
   /** Where it runs: githost's own container or a person's computer; null where it isn't known. */
@@ -488,6 +488,12 @@ type SessionPending = "guide" | "runner";
 
 /** Why a computer can't run a session now: it's offline, or runs as many as it may. */
 type SessionShort = "offline" | "full";
+
+/**
+ * Why a session is on githost or another computer rather than where it would have gone: its computer
+ * was offline or full, or was removed with none left, and nobody chose where it runs (githost#237).
+ */
+type SessionOverflow = SessionShort | "removed";
 
 /**
  * POST /session's and PUT /session/role's answer: the session, what's still `pending` for it (none
@@ -1056,7 +1062,7 @@ interface SessionDef extends SessionRef {
   /** githost's own door counts its calls to Claude. */
   readonly metered: boolean;
   /** On githost because the computer its agent runs on was offline or full. */
-  readonly overflowed?: SessionShort | undefined;
+  readonly overflowed?: SessionOverflow | undefined;
   /** What was chosen for it; what wasn't is filled in as its start is prepared (fillRunsOn). */
   readonly chosen?: ModelChoice | undefined;
   /** What its starter may start agents on, which every call it makes at githost's door is held to. */
@@ -1353,7 +1359,7 @@ function fromSessionRow(row: SessionRow): SessionVal {
     wokenAt: row.wokenAt,
     wokenFrom: wokenFromOf(row.wokenFrom),
     wokenAlso: wokenAlsoOf(row.wokenAlso),
-    overflowed: shortOf(row.overflowed),
+    overflowed: overflowOf(row.overflowed),
     kept: row.kept === null ? null : decodeKept(row.kept),
     guide: guideOfRow(row),
     lastMoveSeq: row.lastMoveSeq,
@@ -1377,8 +1383,10 @@ function fromSessionRow(row: SessionRow): SessionVal {
   };
 }
 
-function shortOf(text: string | null): SessionShort | null {
-  return text === "offline" || text === "full" ? text : null;
+function overflowOf(text: string | null): SessionOverflow | null {
+  return text === "offline" || text === "full" || text === "removed"
+    ? text
+    : null;
 }
 
 /** What a row says woke it; null for none, or for one that doesn't read. */
@@ -1586,6 +1594,15 @@ function mayHoldToken(
 }
 
 /**
+ * Since when `session` is ending, or null while it isn't: a stopping session (stopped, or left on a
+ * computer it was moved off) still holds its token until endsBy, but that token may only save its work
+ * (credential-ops signPrincipal: a seal `stopped`, `ending`), as the agent goes on in its next session.
+ */
+function endingSince(session: SessionVal | undefined): number | null {
+  return session?.state === "stopping" ? session.since : null;
+}
+
+/**
  * May `session` of `agent` sign a browser in, or a browser it signed in see a page, at `now`? Only
  * while it runs: starting, running or asleep between turns. Not once it's stopping (unlike a token,
  * which pushes the work home then), ended, or its agent revoked or retired (docs/api/runners.md).
@@ -1673,6 +1690,7 @@ export type {
   SessionStartBody as StartBody,
   SessionStarted as Started,
   SessionShort as Short,
+  SessionOverflow as Overflow,
   SessionPending as Pending,
   SessionGoalBody as GoalBody,
   SessionModelBody as ModelBody,
@@ -1759,6 +1777,7 @@ export {
   isRecord,
   parseRepos,
   mayBrowse,
+  endingSince,
   endsBy,
   isOverdue,
   mayHoldToken,
