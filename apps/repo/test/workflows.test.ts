@@ -275,10 +275,10 @@ async function inWorld<T>(
           },
           tenant: {
             ...base.ports.tenant,
-            grant: async (_home, accountId) => ({
+            standing: async (_home, accountId) => ({
               accountId,
               version: 1,
-              grant: null,
+              ended: false,
               stopped: suspended.has(accountId)
                 ? { by: "octo", at: 0, reason: null }
                 : null,
@@ -303,8 +303,8 @@ async function inWorld<T>(
                 paths: [],
                 countsAs: null,
                 cappedBy: null,
-                grantVersion: 0,
-                grant: null,
+                version: 0,
+                ended: false,
                 stopped: null,
                 teams: [],
               };

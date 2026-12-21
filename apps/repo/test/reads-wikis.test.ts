@@ -367,10 +367,7 @@ describe("the search across wikis", () => {
       "private",
       page(9503, "Day.md", "Day", "a quokka budget"),
     );
-    const granted = (
-      version: number,
-      repos: readonly number[],
-    ): Promise<void> =>
+    const stands = (version: number): Promise<void> =>
       tell(
         MONA,
         { kind: "account", id: AGENT },
@@ -387,18 +384,12 @@ describe("the search across wikis", () => {
             ]
           : []),
         {
-          type: "account/grant",
+          type: "account/standing",
           accountId: AGENT,
           version,
-          grant: {
-            scopes: { metadata: "read", contents: "read" },
-            repos,
-            refs: null,
-            paths: null,
-            expiresAt: null,
-            makesRepos: false,
-          },
+          state: "live",
           stopped: null,
+          given: null,
         },
         ...(version === 1
           ? [
@@ -412,11 +403,11 @@ describe("the search across wikis", () => {
       );
     const row = `/reach/access/9503/${String(AGENT)}`;
     const owner = await sealOf(person(MONA));
-    await granted(1, [OPEN]);
+    await stands(1);
     await drain(MONA);
     expect(await found(agent, "q=budget")).toEqual([]);
     expect(await found(agent, "q=eats")).toEqual(["atlas/Quokka"]);
-    await granted(2, [OPEN, 9503]);
+    await stands(2);
     await drain(MONA);
     const now = { ...agent, grantVersion: 2 };
     expect(await found(now, "q=budget")).toEqual([]);

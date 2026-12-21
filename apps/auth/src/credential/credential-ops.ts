@@ -199,7 +199,7 @@ function principalOf(
     owner: entity.ownerId,
     // An agent's chain, creator first (its AgentTree row); a person names none.
     chain,
-    // An agent's version (its AgentGrant row's); null for a person.
+    // An agent's version (its AgentStanding row's); null for a person.
     grantVersion,
     token:
       limits === null
@@ -1575,8 +1575,6 @@ function parseExpiry(value: unknown, now: number): Credential.Expiry {
     'expires: {"kind": "default"}, {"kind": "never"}, or {"kind": "at", "at"} within a year',
   );
 }
-
-/** What a personal token's `permissions` may name: a repository's, and the instance's (lib's TOKEN_SCOPES). */
 
 /** POST /tokens' body, for a token of an account of this `type`: 422 on a bad field. */
 function parseTokenBody(

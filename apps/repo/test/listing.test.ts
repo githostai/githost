@@ -1,5 +1,5 @@
 // The owner's listing row in its Tenant (docs/contributing/agents.md#the-row-every-list-reads): kept from the
-// agent's account stream (created, chain, run, spend, the stop on its grant, retired) and the Tenant's
+// agent's account stream (created, chain, run, spend, its standing, retired) and the Tenant's
 // own statuses; read a page at a time by GET /agents/listing, one index range whose rows read follow
 // the page and stay flat as the team grows, and by id for auth's lists (GET /agents/listing/rows).
 // A spend tick writes the row alone.
@@ -266,18 +266,19 @@ describe("the owner's listing row", () => {
         chain: [AGENT, A.person],
       },
       {
-        type: "account/grant",
+        type: "account/standing",
         seq: 3,
         at: 22,
         accountId: CHILD,
         version: 1,
-        grant: null,
+        state: "live",
         stopped: {
           at: 22,
           by: "mona",
           why: "wait for review",
           top: "mona/mona-bot",
         },
+        given: null,
       },
     ]);
     const seal = await personSeal();
@@ -640,13 +641,14 @@ describe("the owner's listing row", () => {
     // takes the incident with it.
     await deliver(AGENT, [
       {
-        type: "account/grant",
+        type: "account/standing",
         seq: 3,
         at: 3,
         accountId: AGENT,
         version: 1,
-        grant: null,
+        state: "live",
         stopped: { at: 3, by: "mona", why: "" },
+        given: null,
       },
     ]);
     // A stop with no reason is kept as "", and read as none: there's one form for "no reason".
@@ -680,13 +682,14 @@ describe("the owner's listing row", () => {
     // A stop lifted counts it again.
     await deliver(AGENT, [
       {
-        type: "account/grant",
+        type: "account/standing",
         seq: 4,
         at: 4,
         accountId: AGENT,
         version: 2,
-        grant: null,
+        state: "live",
         stopped: null,
+        given: null,
       },
     ]);
     expect(await read()).toMatchObject({
@@ -1238,26 +1241,27 @@ describe("the owner's listing row", () => {
       },
       { type: "account/chain", seq: 2, at, accountId: AGENT, chain },
     ];
-    const grant = (
+    const stands = (
       seq: number,
       version: number,
       stopped: { readonly at: number; readonly by: string } | null,
     ): Ingest.StreamEvent => ({
-      type: "account/grant",
+      type: "account/standing",
       seq,
       at: 20 + seq,
       accountId: AGENT,
       version,
-      grant: null,
+      state: "live",
       stopped,
+      given: null,
     });
     const held = (): Promise<{
-      readonly grant: ReturnType<typeof ReachSql.selectGrant>;
+      readonly standing: ReturnType<typeof ReachSql.selectStanding>;
       readonly row: ReturnType<typeof ListingSql.select>;
       readonly retiredAt: number | null;
     }> =>
       within((sql) => ({
-        grant: ReachSql.selectGrant(sql, AGENT),
+        standing: ReachSql.selectStanding(sql, AGENT),
         row: ListingSql.select(sql, AGENT),
         retiredAt: sql
           .exec<{ retiredAt: number | null }>(
@@ -1266,7 +1270,7 @@ describe("the owner's listing row", () => {
           )
           .one().retiredAt,
       }));
-    await deliver(AGENT, [...base(10), grant(3, 1, null)]);
+    await deliver(AGENT, [...base(10), stands(3, 1, null)]);
     // Since the moment it goes back to: a goal, then stopped, then retired.
     await deliver(AGENT, [
       {
@@ -1282,7 +1286,7 @@ describe("the owner's listing row", () => {
         lastCall: null,
         version: 1,
       },
-      grant(5, 2, { at: 25, by: "mona" }),
+      stands(5, 2, { at: 25, by: "mona" }),
     ]);
     expect((await held()).row).toMatchObject({
       held: { sentence: "Ship it." },
@@ -1290,15 +1294,15 @@ describe("the owner's listing row", () => {
     });
 
     // Back to before the stop and the goal, at a version past the one held.
-    await deliver(AGENT, [...base(10), grant(3, 3, null)], 1_000);
+    await deliver(AGENT, [...base(10), stands(3, 3, null)], 1_000);
     let now = await held();
-    expect(now.grant).toMatchObject({ version: 3, stopped: null });
+    expect(now.standing).toMatchObject({ version: 3, stopped: null });
     // What was under way when it was stopped doesn't come back with it.
-    expect(now.grant?.resumedAt).toEqual(expect.any(Number));
+    expect(now.standing?.resumedAt).toEqual(expect.any(Number));
     expect(now.row).toMatchObject({ held: null, stop: null, created: 0 });
     // A stop after that is heard, and what the old run of the stream still sends is refused.
-    await deliver(AGENT, [grant(4, 4, { at: 30, by: "mona" })], 1_000);
-    expect((await held()).grant).toMatchObject({
+    await deliver(AGENT, [stands(4, 4, { at: 30, by: "mona" })], 1_000);
+    expect((await held()).standing).toMatchObject({
       version: 4,
       stopped: { by: "mona" },
     });
@@ -1306,7 +1310,7 @@ describe("the owner's listing row", () => {
       "POST",
       "/replication/deliver",
       await serviceSeal("replication", null),
-      { stream: { kind: "account", id: AGENT }, events: [grant(9, 9, null)] },
+      { stream: { kind: "account", id: AGENT }, events: [stands(9, 9, null)] },
     );
     await late.text();
     expect(late.status).toBe(410);
@@ -1319,7 +1323,7 @@ describe("the owner's listing row", () => {
     );
     now = await held();
     expect([now.row, now.retiredAt]).toEqual([undefined, 40]);
-    await deliver(AGENT, [...base(10), grant(3, 5, null)], 2_000);
+    await deliver(AGENT, [...base(10), stands(3, 5, null)], 2_000);
     now = await held();
     expect(now.retiredAt).toBeNull();
     expect(now.row).toMatchObject({ accountId: AGENT, stop: null });
@@ -1329,7 +1333,7 @@ describe("the owner's listing row", () => {
       [
         ...base(10),
         { type: "account/retired", seq: 3, at: 50, accountId: AGENT },
-        grant(4, 6, null),
+        stands(4, 6, null),
       ],
       3_000,
     );
@@ -1338,7 +1342,7 @@ describe("the owner's listing row", () => {
       [
         ...base(10),
         { type: "account/retired", seq: 3, at: 50, accountId: AGENT },
-        grant(4, 7, null),
+        stands(4, 7, null),
       ],
       4_000,
     );
@@ -1346,19 +1350,20 @@ describe("the owner's listing row", () => {
     expect([now.row, now.retiredAt]).toEqual([undefined, 50]);
   });
 
-  it("shows an agent revoked since as not revoked once its account starts over from before, with its grant", async () => {
-    const grant = (
+  it("shows an agent revoked since as not revoked once its account starts over from before", async () => {
+    const stands = (
       seq: number,
       version: number,
-      g: Ingest.AccountGrantEvent["grant"],
+      state: "live" | "ended",
     ): Ingest.StreamEvent => ({
-      type: "account/grant",
+      type: "account/standing",
       seq,
       at: 10 + seq,
       accountId: AGENT,
       version,
-      grant: g,
+      state,
       stopped: null,
+      given: null,
     });
     const base: readonly Ingest.StreamEvent[] = [
       {
@@ -1381,10 +1386,10 @@ describe("the owner's listing row", () => {
     ];
     const held = (): Promise<unknown> =>
       within((sql) => {
-        const g = ReachSql.selectGrant(sql, AGENT);
+        const g = ReachSql.selectStanding(sql, AGENT);
         return {
           version: g?.version,
-          limits: g?.limits,
+          state: g?.state,
           listed: ListingSql.select(sql, AGENT)?.revokedAt,
           directory: sql
             .exec<{ revokedAt: number | null }>(
@@ -1394,17 +1399,10 @@ describe("the owner's listing row", () => {
             .one().revokedAt,
         };
       });
-    await deliver(AGENT, [...base, grant(3, 1, null)]);
+    await deliver(AGENT, [...base, stands(3, 1, "live")]);
     await deliver(AGENT, [
       { type: "account/revoked", seq: 4, at: 14, accountId: AGENT },
-      grant(5, 2, {
-        scopes: {},
-        repos: [],
-        refs: null,
-        paths: null,
-        expiresAt: null,
-        makesRepos: false,
-      }),
+      stands(5, 2, "ended"),
     ]);
     const revoked = await held();
     expect(revoked).toMatchObject({
@@ -1420,44 +1418,37 @@ describe("the owner's listing row", () => {
       await serviceSeal("replication", null),
       {
         stream: { kind: "account", id: AGENT, epoch: 1_000 },
-        events: [...base, grant(3, 2, null)],
+        events: [...base, stands(3, 2, "live")],
       },
     );
     expect(raced.status).toBe(409);
     expect(await raced.json()).toMatchObject({ type: "grant-held" });
     expect(await held()).toEqual(revoked);
 
-    await deliver(AGENT, [...base, grant(3, 3, null)], 2_000);
+    await deliver(AGENT, [...base, stands(3, 3, "live")], 2_000);
     expect(await held()).toEqual({
       version: 3,
-      limits: null,
+      state: "live",
       listed: null,
       directory: null,
     });
   });
 
-  it("refuses an end older than the grant held, from an account gone back before it, until it starts over", async () => {
-    const grant = (
+  it("refuses an end older than the standing held, from an account gone back before it, until it starts over", async () => {
+    const stands = (
       seq: number,
       version: number,
-      g: Ingest.AccountGrantEvent["grant"],
+      state: "live" | "ended",
     ): Ingest.StreamEvent => ({
-      type: "account/grant",
+      type: "account/standing",
       seq,
       at: 10 + seq,
       accountId: AGENT,
       version,
-      grant: g,
+      state,
       stopped: null,
+      given: null,
     });
-    const given: Ingest.AccountGrantEvent["grant"] = {
-      scopes: {},
-      repos: [],
-      refs: null,
-      paths: null,
-      expiresAt: null,
-      makesRepos: false,
-    };
     const base: readonly Ingest.StreamEvent[] = [
       {
         type: "account/created",
@@ -1479,15 +1470,15 @@ describe("the owner's listing row", () => {
     ];
     const held = (): Promise<unknown> =>
       within((sql) => {
-        const g = ReachSql.selectGrant(sql, AGENT);
-        return { version: g?.version, limits: g?.limits };
+        const g = ReachSql.selectStanding(sql, AGENT);
+        return { version: g?.version, state: g?.state };
       });
-    await deliver(AGENT, [...base, grant(3, 1, given), grant(4, 3, given)]);
+    await deliver(AGENT, [...base, stands(3, 1, "live"), stands(4, 3, "live")]);
     const before = await held();
     expect(before).toMatchObject({ version: 3 });
 
     // Its account went back to seq 3 (version 1), then ended it: the revoke's seq is one the home has,
-    // and its grant is older than the one held.
+    // and its standing is older than the one held.
     const behind = await call(
       "POST",
       "/replication/deliver",
@@ -1496,7 +1487,7 @@ describe("the owner's listing row", () => {
         stream: { kind: "account", id: AGENT },
         events: [
           { type: "account/revoked", seq: 4, at: 20, accountId: AGENT },
-          grant(5, 2, null),
+          stands(5, 2, "ended"),
         ],
       },
     );
@@ -1504,52 +1495,54 @@ describe("the owner's listing row", () => {
     expect(await behind.json()).toMatchObject({ type: "grant-held" });
     expect(await held()).toEqual(before);
 
-    // It starts over past the held version, saying it's revoked: no grant stands.
+    // It starts over past the held version, saying it's revoked.
     await deliver(
       AGENT,
       [
         ...base,
         { type: "account/revoked", seq: 3, at: 20, accountId: AGENT },
-        grant(4, 4, null),
+        stands(4, 4, "ended"),
       ],
       1_000,
     );
-    expect(await held()).toEqual({ version: 4, limits: null });
+    expect(await held()).toEqual({ version: 4, state: "ended" });
   });
 
-  it("lets an agent denied here have the grant its account says as it starts over, whatever its version", async () => {
-    const grant = (
+  it("lets an agent denied here act as its account says as it starts over, whatever its version", async () => {
+    const stands = (
       seq: number,
       version: number,
-      g: null | "unreadable",
+      state: "live" | "denied",
     ): Ingest.StreamEvent => ({
-      type: "account/grant",
+      type: "account/standing",
       seq,
       at: 1,
       accountId: AGENT,
       version,
-      grant: g,
+      state,
       stopped: null,
+      given: null,
     });
-    await deliver(AGENT, [grant(1, 40, "unreadable")]);
-    await deliver(AGENT, [grant(1, 1, null)], 1_000);
+    await deliver(AGENT, [stands(1, 40, "denied")]);
+    await deliver(AGENT, [stands(1, 1, "live")], 1_000);
     expect(
-      await within((sql) => ReachSql.selectGrant(sql, AGENT)),
-    ).toMatchObject({ version: 1, limits: null });
+      await within((sql) => ReachSql.selectStanding(sql, AGENT)),
+    ).toMatchObject({ version: 1, state: "live" });
   });
 
   it("says since when an agent is revoked, until it's restored", async () => {
-    const grantOf = (
+    const stands = (
       seq: number,
-      grant: Ingest.AccountGrantEvent["grant"],
+      state: "live" | "ended",
     ): Ingest.StreamEvent => ({
-      type: "account/grant",
+      type: "account/standing",
       seq,
       at: seq,
       accountId: AGENT,
       version: seq,
-      grant,
+      state,
       stopped: null,
+      given: null,
     });
     const revokedAt = () =>
       within((sql) => ListingSql.select(sql, AGENT)?.revokedAt);
@@ -1565,17 +1558,10 @@ describe("the owner's listing row", () => {
         name: "Mona's bot",
       },
       { type: "account/revoked", seq: 2, at: 2, accountId: AGENT },
-      grantOf(3, {
-        scopes: {},
-        repos: [],
-        refs: null,
-        paths: null,
-        expiresAt: null,
-        makesRepos: false,
-      }),
+      stands(3, "ended"),
     ]);
     expect(await revokedAt()).toBe(2);
-    await deliver(AGENT, [grantOf(4, null)]);
+    await deliver(AGENT, [stands(4, "live")]);
     expect(await revokedAt()).toBeNull();
   });
 
@@ -1808,13 +1794,14 @@ describe("the owner's listing row", () => {
     for (const [id, name, chain, at] of team) await row(id, name, chain, at);
     await deliver(AGENT, [
       {
-        type: "account/grant",
+        type: "account/standing",
         seq: 3,
         at: 3,
         accountId: AGENT,
         version: 3,
-        grant: null,
+        state: "live",
         stopped: null,
+        given: null,
       },
     ]);
     const page = async (more: string, seal: Promise<string>) => {
@@ -2075,7 +2062,6 @@ describe("the owner's listing row", () => {
                 accountId,
                 anchorId: lead,
                 chain: JSON.stringify([...leads.toReversed(), A.person]),
-                repos: null,
                 seenAt: 1,
               });
               if (i % 2 === 0)
@@ -2921,13 +2907,14 @@ describe("the owner's listing row", () => {
     }
     await deliver(AGENT, [
       {
-        type: "account/grant",
+        type: "account/standing",
         seq: 3,
         at: 3,
         accountId: AGENT,
         version: 3,
-        grant: null,
+        state: "live",
         stopped: null,
+        given: null,
       },
     ]);
     const lead = testSeal({
@@ -3413,7 +3400,7 @@ describe("the owner's listing row", () => {
     }
   });
 
-  it("lists an organization's agent's own agents to it when its grant names only some repositories", async () => {
+  it("lists an organization's agent's own agents to it when its token names only some repositories", async () => {
     const org = env.TenantDomain.getByName("t" + String(A.org));
     const send = async (
       method: string,
@@ -3503,13 +3490,14 @@ describe("the owner's listing row", () => {
           stream: { kind: "account", id: AGENT },
           events: [
             {
-              type: "account/grant",
+              type: "account/standing",
               seq: 3,
               at: 3,
               accountId: AGENT,
               version: 3,
-              grant: null,
+              state: "live",
               stopped: null,
+              given: null,
             },
           ],
         },
@@ -3521,7 +3509,7 @@ describe("the owner's listing row", () => {
       if (!res.ok) return res.status;
       return (await res.json<Listing.Page>()).agents.map((a) => a.accountId);
     };
-    // Those it made, and those below it: its own, whatever its grant names.
+    // Those it made, and those below it: its own, whatever its token names.
     expect(await listed("sort=status&creator=" + String(AGENT))).toEqual([
       CHILD,
     ]);
@@ -3636,13 +3624,14 @@ describe("the owner's listing row", () => {
     // Its lead has its own words with it, not the person's.
     await deliver(AGENT, [
       {
-        type: "account/grant",
+        type: "account/standing",
         seq: 3,
         at: 3,
         accountId: AGENT,
         version: 3,
-        grant: null,
+        state: "live",
         stopped: null,
+        given: null,
       },
     ]);
     const lead = await child(
@@ -3787,13 +3776,14 @@ describe("POST /agents/startable", () => {
       ...made(STOPPED, "mona/stopped", [A.person]),
       spend(STOPPED, 5_000_000, null),
       {
-        type: "account/grant",
+        type: "account/standing",
         seq: 4,
         at: 4,
         accountId: STOPPED,
         version: 1,
-        grant: null,
+        state: "live",
         stopped: { at: 4, by: "mona", why: "" },
+        given: null,
       },
     ]);
     await deliver(BROKE, made(BROKE, "mona/broke", [A.person]));
@@ -3835,25 +3825,7 @@ describe("POST /agents/startable", () => {
         agents: [BELOW, STOPPED],
       }),
     ).toEqual({ states: ["could", "lander"] });
-    // A grant that starts no agents isn't judged here, by any reader: auth decides when a hook runs (#530).
-    await deliver(READY, [
-      {
-        type: "account/grant",
-        seq: 4,
-        at: 4,
-        accountId: READY,
-        version: 1,
-        grant: {
-          scopes: { contents: "write" },
-          repos: "all",
-          refs: null,
-          paths: null,
-          expiresAt: null,
-          makesRepos: false,
-        },
-        stopped: null,
-      },
-    ]);
+    // Whether READY may start agents isn't judged here, by any reader: auth decides when a hook runs (#530).
     for (const reader of [mona, { id: READY, kind: "agent" }])
       expect(
         await ask({

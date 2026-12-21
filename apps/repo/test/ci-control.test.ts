@@ -1342,14 +1342,7 @@ describe("a job and the agent that set its run going", () => {
   it("goes on when the agent retired after it set the run going", async () => {
     const w = await agentPushed();
     w.homes.set(AGENT, {
-      grant: {
-        scopes: {},
-        repos: [],
-        refs: null,
-        paths: null,
-        expiresAt: null,
-        makesRepos: false,
-      },
+      ended: true,
       retiredAt: Date.now() + 60_000,
     });
     await drive(w);

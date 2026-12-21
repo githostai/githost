@@ -101,7 +101,7 @@ async function withRepo<T>(
           tenant: {
             role: () => Promise.reject(new Error("unused")),
             roles: () => Promise.reject(new Error("no roles batch here")),
-            grant: () => Promise.reject(new Error("no grant reads here")),
+            standing: () => Promise.reject(new Error("no standing reads here")),
             reserve: () => Promise.reject(new Error("unused")),
             countImages: () => Promise.resolve(),
             chargeCi: () => Promise.resolve(),

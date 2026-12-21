@@ -773,7 +773,7 @@ describe("the best role someone's teams give them", () => {
       await runInDurableObject(
         stub(),
         (_: TenantDomain, state: DurableObjectState) =>
-          FeedSql.grantedRepos(state.storage.sql, MEMBER, null, 100),
+          FeedSql.grantedRepos(state.storage.sql, MEMBER, 100),
       ),
     ).toBe(1);
   });
