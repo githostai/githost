@@ -303,6 +303,7 @@ function sessions(): Record<
       activitySince: at - 60_000,
       activityAt: at - 60_000,
       waits: null,
+      started: null,
       wakeAt: null,
       models: [
         {

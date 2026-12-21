@@ -1167,6 +1167,9 @@ async function tokenRoutes(
           ...record(record(fixture.created).view),
           name: `renewed ${String(expires.kind)}`,
           tokenId: "t11",
+          // Given in a browser a token opened that ends in five days, so this does too.
+          createdAt: Date.now(),
+          expiresAt: Date.now() + 5 * 86_400_000,
         },
         ended: { tokenId: path.split("/")[2], sessions: 0 },
       }),
