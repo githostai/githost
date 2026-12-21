@@ -475,30 +475,35 @@ try {
         await context(390, "light"),
       ];
       try {
-        // The columns the machine last said, on each socket's page.
+        // The columns each codespace's machine last said, on each window's page.
         for (const c of [wide, narrow])
           await c.addInitScript(() => {
             const Real = window.WebSocket;
+            const said: Record<string, unknown> = {};
+            Object.defineProperty(window, "columns", { value: said });
             window.WebSocket = class extends Real {
               constructor(url: string | URL, protocols?: string | string[]) {
                 super(url, protocols);
+                const on =
+                  new URL(this.url).searchParams.get("codespace") ?? "";
                 this.addEventListener("message", (e: MessageEvent<unknown>) => {
                   if (typeof e.data !== "string") return;
                   const size: unknown = Reflect.get(
                     Object(JSON.parse(e.data)),
                     "size",
                   );
-                  if (Array.isArray(size))
-                    document.documentElement.dataset["cols"] = String(size[0]);
+                  if (Array.isArray(size)) said[on] = size[0];
                 });
               }
             };
           });
         const cols = async (p: Page): Promise<number> =>
           Number(
-            await p.evaluate(
-              () => document.documentElement.dataset["cols"] ?? "0",
-            ),
+            await p.evaluate(() => {
+              const all: unknown = Reflect.get(window, "columns");
+              const first = document.querySelector(".tt-tile")?.id ?? "";
+              return String(Reflect.get(Object(all), first) ?? 0);
+            }),
           );
         const until = async (
           p: Page,
@@ -510,7 +515,6 @@ try {
           }
           return cols(p);
         };
-        // Its own page, where one terminal is as wide as the window lets it be.
         const w = await open(wide, TERMINALS);
         const first = await until(w, (n) => n > 0);
         const n = await open(narrow, TERMINALS);
