@@ -3,6 +3,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import queued0001 from "../../migrations/runner-queue/runner-queued/0001-state.sql";
 import migration0008 from "../../migrations/runner-queue/runner/0008-tables.sql";
 import versions0001 from "../../migrations/runner-queue/runner-versions/0001-columns.sql";
+import lost0001 from "../../migrations/runner-queue/runner-lost/0001-agents.sql";
 import type { AgentImage } from "@githost/lib/agent-image";
 import type { AgentSize } from "@githost/lib/agent-size";
 import type { MachineState } from "@githost/lib/machine-state";
@@ -17,6 +18,8 @@ const runnerMigrations: readonly Migration[] = [
   { aspect: "runner-queued", version: 1, name: "state", sql: queued0001 },
   // What a self-hosted runner runs, as it reports it: an aspect of its own for the same reason.
   { aspect: "runner-versions", version: 1, name: "columns", sql: versions0001 },
+  // The agents a computer's going stopped (link-actor.ts): an aspect of its own for the same reason.
+  { aspect: "runner-lost", version: 1, name: "agents", sql: lost0001 },
 ];
 
 type RunnerRow = {
@@ -264,7 +267,45 @@ function setLinkTold(sql: SqlStorage, online: boolean): void {
   sql.exec("UPDATE runner SET link_told = ? WHERE k = 1", online ? 1 : 0);
 }
 
+/** In the caller's transaction: `agentId` was stopped by the computer's leaving at `leftAt` (1 W). */
+function insertLost(sql: SqlStorage, leftAt: number, agentId: number): void {
+  sql.exec(
+    "INSERT OR IGNORE INTO link_lost (left_at, agent_id) VALUES (?, ?)",
+    leftAt,
+    agentId,
+  );
+}
+
+/** The first `limit` agents its going stopped, oldest leaving first. */
+function selectLost(
+  sql: SqlStorage,
+  limit: number,
+): { readonly leftAt: number; readonly agentId: number }[] {
+  return sql
+    .exec<{ leftAt: number; agentId: number }>(
+      "SELECT left_at AS leftAt, agent_id AS agentId FROM link_lost ORDER BY left_at, agent_id LIMIT ?",
+      limit,
+    )
+    .toArray();
+}
+
+/** Those told it's back: each row up to and including `last`, in selectLost's order. */
+function deleteLostThrough(
+  sql: SqlStorage,
+  last: { readonly leftAt: number; readonly agentId: number },
+): void {
+  sql.exec(
+    "DELETE FROM link_lost WHERE left_at < ? OR (left_at = ? AND agent_id <= ?)",
+    last.leftAt,
+    last.leftAt,
+    last.agentId,
+  );
+}
+
 export {
+  deleteLostThrough,
+  insertLost,
+  selectLost,
   runnerMigrations as migrations,
   asked,
   endedFirst,

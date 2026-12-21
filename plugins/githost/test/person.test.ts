@@ -131,6 +131,8 @@ void describe("a person's own session", () => {
     assert.ok(words !== undefined);
     assert.ok(words.startsWith(`${mark("d1")}: your own agents wrote`));
     assert.match(words, /not the person's request/);
+    // Nothing says an agent's pronouns, so Claude isn't left to guess them.
+    assert.match(words, /Call each agent by its name, or "they"/);
     // Every line of the message is quoted, so none passes for the person's words or the plugin's.
     const body = words.split("\n").slice(1);
     const quoted = body.filter((l) => l.startsWith("  > "));

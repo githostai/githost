@@ -490,6 +490,14 @@ const CALLS = {
     const ref = refOf(f);
     return AgentsClient.retireAgent(access, ref, f.body);
   },
+  "PUT /may-start": (
+    f: Fixture<{ readonly mayStart: boolean }, unknown>,
+    sent: Sent[],
+  ) => {
+    const access = account(f, sent);
+    const ref = refOf(f);
+    return AgentsClient.setMayStart(access, ref, f.body.mayStart);
+  },
   "PUT /creator": (f: Fixture<Agents.CreatorBody, unknown>, sent: Sent[]) => {
     const access = account(f, sent);
     const ref = refOf(f);
@@ -858,6 +866,10 @@ const CALLS = {
     f: Fixture<Inbound.RunnerRemovedMessage, unknown>,
     sent: Sent[],
   ) => SessionClient.runnerRemoved(account(f, sent), refOf(f), f.body),
+  "POST /session/back": (
+    f: Fixture<Inbound.RunnerBackMessage, unknown>,
+    sent: Sent[],
+  ) => SessionClient.runnerBack(account(f, sent), refOf(f), f.body),
   "POST /remove": (
     f: Fixture<{ readonly path: string }, unknown>,
     sent: Sent[],

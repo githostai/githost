@@ -4355,11 +4355,12 @@ void describe("server rendering", () => {
       /<a href="\/settings\/runners\/computers\/laptop-0001"[^>]*>Ada(&#39;|')s laptop<\/a>[\s\S]*Not chosen yet: kept on the computer/,
     );
     const one = await get("/settings/runners/r1");
-    // The queue's view, its agents named through the directory, and who registered it.
+    // The queue's view, its agents named through the directory, and who registered it: ada, reading it, as "you".
     assert.match(one, /acceptance\/scout/);
     assert.match(one, /claude: not logged in on this machine/);
     assert.match(one, /120 GB/);
-    assert.match(one, /by ada/);
+    assert.match(one, /> by you</);
+    assert.doesNotMatch(one, /by ada/);
     assert.match(await get("/orgs/acceptance/settings/runners"), /rack/);
     // Its key was found in a push: that it still works, and how to end it. ada's laptop says nothing of it.
     assert.match(
@@ -5148,10 +5149,11 @@ void describe("server rendering", () => {
       /An agent has only what it's given itself, and never more than the person it acts for\.\s*<a href="\/docs\/using\/access#change-what-an-agent-can-reach"/;
     assert.match(privileges, /Agents get nothing from it, even as members/);
     assert.match(privileges, agentsNote);
-    // The audit log: everyone and every team by name, and only what moved, in words.
+    // The audit log: everyone and every team by name, and only what moved, in words. ada reads it,
+    // so what she did is what "You" did.
     const log = await get("/orgs/acceptance/settings/audit-log");
     for (const said of [
-      "ada took team core's Write on acceptance/atlas away",
+      "You took team core's Write on acceptance/atlas away",
       "hopper got Read on acceptance/atlas by accepting an invitation",
       "hopper accepted an invitation to acceptance/atlas",
       "feature/*",
@@ -7195,8 +7197,15 @@ void describe("server rendering", () => {
     assert.equal(link.status, 200);
     assert.match(link.headers.get("cache-control") ?? "", /no-store/);
     assert.match(await link.text(), /signin\/link\?code=onceonly/);
+    // Refused, the page says why beside the form, with the login as it was typed.
     const nobody = await links({ action: "link", login: "zed", hours: "24" });
-    assert.match(nobody.headers.get("location") ?? "", /failed=.*No\+such/);
+    assert.equal(nobody.status, 200);
+    const refused = await nobody.text();
+    assert.match(
+      refused,
+      /<form[^>]*#links[^>]*class="set-add"[^>]*>\s*<div class="flash[^"]*"[\s\S]*No such/,
+    );
+    assert.match(refused, /id="link-login"[^>]*value="zed"/);
     const ended = await links({ action: "unlink", login: "grace" });
     assert.match(ended.headers.get("location") ?? "", /done=Revoked\+the/);
   });

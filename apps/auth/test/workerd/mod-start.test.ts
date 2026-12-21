@@ -331,6 +331,7 @@ describe("a mod's start", () => {
           type: "Bot",
           name: login.split("/")[1],
           ownerId: ACCOUNTS.person,
+          mayStart: true,
           grant: null,
           creatorId: chain[0],
           chain,

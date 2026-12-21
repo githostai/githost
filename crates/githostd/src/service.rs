@@ -43,13 +43,24 @@ fn run(program: &str, args: &[&str]) -> Result<String, String> {
 }
 
 fn domain() -> String {
-    format!("gui/{}", unsafe { libc::getuid() })
+    format!("gui/{}", uid())
+}
+
+/// This user's id, which launchd's and logind's names carry. Windows has none (nor either of them).
+fn uid() -> u32 {
+    #[cfg(unix)]
+    // SAFETY: getuid has no preconditions.
+    unsafe {
+        libc::getuid()
+    }
+    #[cfg(windows)]
+    0
 }
 
 impl Service {
     /// This account's, whether or not it's set up.
     pub fn here() -> Service {
-        let person = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+        let person = crate::util::person_home();
         if cfg!(target_os = "macos") {
             return Service {
                 mac: true,
@@ -67,6 +78,9 @@ impl Service {
 
     /// Whether this computer can have one at all.
     pub fn possible(&self) -> Result<(), String> {
+        if cfg!(windows) {
+            return Err("githost-runner runs in a terminal you keep open on Windows: no service runs it there".into());
+        }
         if self.mac {
             return Ok(());
         }
@@ -219,7 +233,7 @@ impl Service {
 
     /// Linux ends an account's services when its person signs out, unless it was told not to.
     pub fn ends_at_sign_out(&self) -> bool {
-        let me = unsafe { libc::getuid() }.to_string();
+        let me = uid().to_string();
         !self.mac
             && !run(
                 "loginctl",

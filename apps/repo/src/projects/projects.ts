@@ -760,15 +760,30 @@ interface WorkflowVal {
   readonly name: string;
   readonly enabled: boolean;
   readonly optionId: string | null;
+  /** The items it runs for, in a view's filter language; null for every item. */
+  readonly filter: string | null;
+  /** One of GitHub's nine (numbers 1 to 9), which can't be renamed or deleted; else a duplicate. */
+  readonly builtIn: boolean;
   /** When someone last changed it; null for GitHub's default, unchanged. */
   readonly updatedAt: number | null;
 }
 
-/** PATCH /workflows/:number: turned on or off, and the Status option it sets; null leaves either as it is. */
+/**
+ * PATCH /workflows/:number: turned on or off, the Status option it sets, its filter ("" for none) and
+ * a duplicate's name; null leaves each as it is.
+ */
 interface WorkflowPatch {
   readonly enabled: boolean | null;
   readonly optionId: string | null;
+  readonly filter: string | null;
+  readonly name: string | null;
 }
+
+/** The most workflows a Project keeps, GitHub's nine and their duplicates. */
+const MAX_WORKFLOWS = 50;
+
+/** The longest name a duplicate takes. */
+const MAX_WORKFLOW_NAME = 256;
 
 /** GitHub's auto-archive: items its filter matches are archived, checked every ARCHIVE_EVERY. */
 interface AutoArchiveVal {
@@ -923,14 +938,26 @@ interface FramedStatusUpdates {
 const MAX_STATUS_UPDATE_BODY = 65_536;
 const MAX_STATUS_UPDATES_PAGE = 50;
 
+/** How a chart's Y-axis reads its number field (GitHub's Sum, Average, Minimum and Maximum). */
+type ChartMeasure = "sum" | "average" | "min" | "max";
+
+const CHART_MEASURES: readonly ChartMeasure[] = [
+  "sum",
+  "average",
+  "min",
+  "max",
+];
+
 /** A chart of the items as they stand (GitHub's current charts): a field across X, optionally one it's grouped by. */
 interface FieldChart {
   readonly kind: "field";
   readonly layout: ChartLayout;
   readonly xField: number;
   readonly groupField: number | null;
-  /** The number field summed; null counts items. */
+  /** The number field measured; null counts items. */
   readonly sumField: number | null;
+  /** How the number field is read: summed, averaged, or its least or greatest. Counting ignores it. */
+  readonly measure: ChartMeasure;
   readonly filter: string | null;
 }
 
@@ -976,13 +1003,17 @@ interface InsightsQuery {
   /** `{field: null}` drops the grouping; null leaves the chart's. */
   readonly groupField: { readonly field: number | null } | null;
   readonly sumField: { readonly field: number | null } | null;
+  /** null leaves the chart's. */
+  readonly measure: ChartMeasure | null;
   /** Empty drops the filter; null leaves the chart's. */
   readonly filter: string | null;
 }
 
-/** The most charts a Project keeps, and the most X values or groups a chart draws (the rest are "and more"). */
+/** The most charts a Project keeps, and the most X values a chart draws (the rest are "and more"). */
 const MAX_CHARTS = 20;
 const MAX_CHART_KEYS = 50;
+/** A chart's colors (the categorical palette's slots): past them, the last slot's groups and on fold into Other. */
+const CHART_SLOTS = 8;
 
 /** A chart's read: its X values and groups in order, each cell's count or sum, and the charts' list. */
 type Insights = Framed & {
@@ -993,11 +1024,21 @@ type Insights = Framed & {
   readonly x: readonly Heading[];
   /** One heading for an ungrouped chart: everything. */
   readonly groups: readonly Heading[];
-  /** values[x][group]. */
-  readonly values: readonly (readonly number[])[];
-  /** X values or groups past MAX_CHART_KEYS, left out. */
-  readonly more: { readonly x: number; readonly groups: number };
-  readonly total: number;
+  /**
+   * values[x][group]: a count or sum, 0 where nothing is; an average, minimum or maximum, null
+   * where no item there has a number.
+   */
+  readonly values: readonly (readonly (number | null)[])[];
+  /** Each X value measured over all its items, whatever their group: a table's "in all". */
+  readonly totals: readonly (number | null)[];
+  /** Groups past CHART_SLOTS, measured together, with how many they are; null when they fit. */
+  readonly other: {
+    readonly groups: number;
+    readonly values: readonly (number | null)[];
+  } | null;
+  /** X values past MAX_CHART_KEYS, left out. */
+  readonly more: { readonly x: number };
+  readonly total: number | null;
   /** Items in repositories the caller doesn't read: in no count, and said beside the chart. */
   readonly unread: number;
   readonly filterErrors: readonly FilterError[];
@@ -1190,7 +1231,10 @@ interface ProjectTemplate {
   readonly fields: readonly TemplateField[];
   readonly views: readonly TemplateView[];
   readonly workflows: readonly {
+    readonly number: number;
     readonly kind: WorkflowKind;
+    readonly name: string;
+    readonly filter: string | null;
     readonly enabled: boolean;
     readonly optionId: string | null;
   }[];
@@ -1275,7 +1319,8 @@ interface FieldSums {
   readonly count: boolean;
 }
 
-const SUMS_DEFAULT: FieldSums = { fields: [], count: false };
+/** A new view's headings show their count (GitHub's Field sum › Count, on at first) and sum nothing. */
+const SUMS_DEFAULT: FieldSums = { fields: [], count: true };
 
 /**
  * A board's columns, githost's own (projects-ux; GitHub's advisory limits): a column's limit by
@@ -1559,6 +1604,8 @@ interface Grid {
     readonly sortBy: readonly ViewSort[];
     readonly groupBy: readonly number[];
     readonly verticalGroupBy: readonly number[];
+    /** Count shows each heading's count; the fields are summed beside it. */
+    readonly fieldSums: FieldSums;
   };
   readonly filterErrors: readonly FilterError[];
   /** False when a sort applies: the web keeps drags across columns, not reordering. */
@@ -2039,6 +2086,7 @@ export type {
   Contains,
   DraftAdd,
   ChartLayout,
+  ChartMeasure,
   ChartDrawn,
   ChartNamed,
   ChartPatch,
@@ -2137,12 +2185,16 @@ export {
   BURNUP_DAILY_DAYS,
   tooLarge,
   WORKFLOWS,
+  MAX_WORKFLOWS,
+  MAX_WORKFLOW_NAME,
   ARCHIVE_EVERY,
   ARCHIVE_SOON,
   AUTO_ARCHIVE_DEFAULT,
   MAX_ARCHIVE_PASS,
   MAX_AUTO_ADDS,
   CHART_LAYOUTS,
+  CHART_MEASURES,
+  CHART_SLOTS,
   MAX_CHARTS,
   STATUS_UPDATE_STATUSES,
   MAX_STATUS_UPDATE_BODY,

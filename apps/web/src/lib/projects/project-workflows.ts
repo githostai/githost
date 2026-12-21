@@ -154,6 +154,29 @@ export async function workflowsWrite(
     return back("failed", "Nothing was changed.");
   const option = str("option");
   try {
+    // A workflow duplicated (GitHub's Duplicate workflow) lands on its copy; one deleted, on the list.
+    if ((op === "duplicate" || op === "delete-workflow") && NUMBER.test(n)) {
+      const before = Number(n);
+      const now = await onProject(s, "project workflow", (a) =>
+        op === "duplicate"
+          ? ProjectsClient.duplicateWorkflow(a, found.id, before)
+          : ProjectsClient.deleteWorkflow(a, found.id, before),
+      );
+      if (op === "delete-workflow")
+        return back("done", "Deleted the workflow.");
+      // The copy has the highest number; it's listed beside the one it came from, not last.
+      const made = now.workflows.reduce<
+        (typeof now.workflows)[number] | undefined
+      >((m, w) => (m === undefined || w.number > m.number ? w : m), undefined);
+      const from = now.workflows.find((w) => w.number === before)?.name;
+      return made === undefined || from === undefined
+        ? back("done", "Duplicated.")
+        : back(
+            "done",
+            `${from} duplicated as ${made.name}. The copy is off until you turn it on: give it a filter and a status first.`,
+            `workflow-${String(made.number)}`,
+          );
+    }
     if (op !== "") {
       const did = await automation(s, found.id, op, str);
       return "text" in did
@@ -164,25 +187,29 @@ export async function workflowsWrite(
       ProjectsClient.patchWorkflow(a, found.id, Number(n), {
         enabled,
         optionId: option === "" ? null : option,
+        filter: form.has("filter") ? str("filter") : null,
+        name: form.has("name") ? str("name") : null,
       }),
     );
     const w = now.workflows.find((x) => x.number === Number(n));
-    // What it does now, whichever of the two changed: "Item closed is on and sets Done.", or
-    // "Auto-close issue is on and closes an issue set to Done."
+    // What it does now, whichever changed, named: "Saved Item closed. It's on, and sets the Status
+    // to Done.", or "Saved Auto-close issue. It's on, and closes an issue set to Done."
     const sets = now.fields
       .flatMap((f) => f.options)
       .find((o) => o.id === w?.optionId)?.name;
     const does =
       w?.kind === "issue_auto_close"
         ? `closes ${sets === undefined ? "nothing" : `an issue set to ${sets}`}`
-        : `sets ${sets ?? "nothing"}`;
+        : sets === undefined
+          ? "sets no Status"
+          : `sets the Status to ${sets}`;
     return back(
       "done",
       w === undefined
         ? "Saved."
         : w.kind === "sub_issues_added"
-          ? `${w.name} is ${w.enabled ? "on" : "off"}.`
-          : `${w.name} is ${w.enabled ? "on" : "off"} and ${does}.`,
+          ? `Saved ${w.name}. It's ${w.enabled ? "on" : "off"}.`
+          : `Saved ${w.name}. It's ${w.enabled ? "on" : "off"}, and ${does}.`,
       `workflow-${n}`,
     );
   } catch (e) {
@@ -193,7 +220,7 @@ export async function workflowsWrite(
       e.status === 403
         ? "Only the Project's admins can change its workflows."
         : `That didn't work: ${e.message}.`,
-      op === ""
+      op === "" || op === "duplicate" || op === "delete-workflow"
         ? `workflow-${n}`
         : op === "archive"
           ? "auto-archive"

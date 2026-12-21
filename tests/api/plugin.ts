@@ -10,6 +10,7 @@ import {
   keeper,
   Meter,
   resend,
+  settler,
   type Store,
   type Turn,
   deskPort,
@@ -411,7 +412,12 @@ export async function run(t: Helpers): Promise<void> {
           await other.completed();
         }
         const fresh = new Meter(report, () => started.id);
-        const me = { writer: fresh.writer, runOf: async () => undefined };
+        const me = {
+          writer: fresh.writer,
+          who: undefined,
+          log: () => undefined,
+          runOf: async () => undefined,
+        };
         assert.equal(await resend(store, report, me), 1);
         assert.equal(held.size, 0, "nothing left on disk");
         // And sent again, however late: nothing more.
@@ -465,7 +471,7 @@ export async function run(t: Helpers): Promise<void> {
           type: "no-session",
         });
         assert.equal(
-          await report(gone, [lost]),
+          await settler(own.host)(gone, [lost]),
           undefined,
           "dropped, not kept",
         );
@@ -563,7 +569,7 @@ export async function run(t: Helpers): Promise<void> {
         );
         assert.ok(
           said.includes(
-            `- Message from ${ada.name} via signed in by link (a program, for your person):\n  > And thank you.`,
+            `- Message from ${ada.name} (your person, with the token "signed in by link"):\n  > And thank you.`,
           ),
           said,
         );

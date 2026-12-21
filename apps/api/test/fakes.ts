@@ -1216,6 +1216,7 @@ function fakeAdminAccount(s: Sent): Answer | undefined {
             makesRepos: false,
           },
         },
+        mayStart: true,
       } satisfies Agents.GrantAnswer,
     };
   if (s.method === "GET" && s.path === "/plan/usage")

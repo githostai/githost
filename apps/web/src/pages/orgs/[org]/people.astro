@@ -141,7 +141,7 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
               <span class="op-name"><a href={accountPath(m.login, m.type)}>{m.login}</a>{!outside && m.login === me?.name && <span class="op-you">(you)</span>}{m.type === "Bot" && <Label size="sm">Agent</Label>}{m.revoked && (owner || m.role === "owner") && <Label size="sm">Can't sign in</Label>}</span>
               <span class="op-side">
                 {(m.role !== null || (!outside && m.type === "User")) && (
-                  <span class="op-role">{[m.role === null ? null : m.role === "owner" ? "Owner" : "Member", !outside && m.type === "User" ? (m.public ? "public membership" : "private membership") : null].filter((w) => w !== null).join(" · ")}</span>
+                  <span class="op-role">{m.role !== null && <span>{m.role === "owner" ? "Owner" : "Member"}</span>}{m.role !== null && !outside && m.type === "User" && " · "}{!outside && m.type === "User" && <span>{m.public ? "public membership" : "private membership"}</span>}</span>
                 )}
                 <span class="op-acts">
                 {!outside && m.type === "User" && m.login === me?.name && (

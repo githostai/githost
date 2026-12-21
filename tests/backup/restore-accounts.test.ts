@@ -68,7 +68,7 @@ void test("the administrator who starts a restore keeps their id and site role",
     };
     const lines = [
       {
-        format: 3,
+        format: 4,
         signin: {
           name: "old",
           join: "open",
@@ -89,7 +89,15 @@ void test("the administrator who starts a restore keeps their id and site role",
         limits,
       },
       { login: "bob", type: "User", siteAdmin: true, revoked: true, limits },
-      { login: "bob/scout", type: "Bot", owner: "bob", stopped: null },
+      {
+        login: "bob/scout",
+        type: "Bot",
+        owner: "bob",
+        stopped: null,
+        may_start: false,
+      },
+      // A damaged line, which doesn't say whether it may start agents: not made.
+      { login: "bob/torn", type: "Bot", owner: "bob", stopped: null },
       {
         login: "acme",
         type: "Organization",
@@ -110,8 +118,12 @@ void test("the administrator who starts a restore keeps their id and site role",
     // another person than the backup's of that login; one that lapsed needs no word.
     assert.deepEqual(
       out.failed.map((f) => [f.login, f.step]),
-      [["acme", `invitation to ${STARTER}`]],
+      [
+        ["bob/torn", "may_start"],
+        ["acme", `invitation to ${STARTER}`],
+      ],
     );
+    assert.ok(!calls.some((l) => l.includes("bob%2Ftorn")));
     const again = calls.filter((l) => l.includes("/orgs/acme/invitations"));
     assert.equal(again.length, 1);
     assert.match(again[0] ?? "", /"login":"Bob"/);
@@ -122,6 +134,8 @@ void test("the administrator who starts a restore keeps their id and site role",
     );
     const scout = calls.findIndex((l) => l.includes("bob%2Fscout"));
     assert.ok(set !== -1 && set < scout, calls.join("\n"));
+    // Made with its switch as the backup kept it (githost#530).
+    assert.match(calls[scout] ?? "", /"may_start":false/);
     const aboutStarter = calls.filter(
       (l) => l.includes(STARTER) && !l.includes("/invitations"),
     );
