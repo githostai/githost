@@ -108,7 +108,7 @@ An organization says who may use codespaces on its private repositories: everyon
 
 **A change is a reason to ask again, never the answer.** Triggers on the rows the rule reads mark whose answer may have changed (`org_codespaces_due`), and the Tenant's queue sends those Accounts "look again", 100 a run. The message can arrive twice or late, and an old "no" that came last would stand.
 
-**The owners' list is a copy, told by each Account.** `CodespaceTold` counts the changes its owner hasn't heard, and the Account's queue sends the codespace as it is when it sends. One on a public repository is copied but not shown (`seen`), so it's on the list as soon as the repository is private. The copy holds no name, branch or address. Stop hands the owner a claim that names that one codespace and does nothing else (`packages/lib/src/codespace-stop.ts`).
+**The owners' list is a copy, told by each Account.** `CodespaceTold` counts the changes its owner hasn't heard, and the Account's queue sends the codespace as it is when it sends. One on a public repository is copied but not shown (`seen`), so it's on the list as soon as the repository is private. It says since when the person may not use codespaces there (`accessEndedAt`), so the list can say when it goes. The copy holds no name, branch or address. Stop hands the owner a claim that names that one codespace and does nothing else (`packages/lib/src/codespace-stop.ts`).
 
 ## In a repository
 
