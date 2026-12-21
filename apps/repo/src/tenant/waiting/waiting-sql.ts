@@ -124,6 +124,7 @@ type SpokeRow = {
   readonly otherId: number;
   readonly at: number;
   readonly direction: "sent" | "received";
+  readonly asks: number;
 };
 
 /** The agent's newest `limit` messages since `since`, newest first. */
@@ -135,7 +136,7 @@ function selectSpoken(
 ): SpokeRow[] {
   return sql
     .exec<SpokeRow>(
-      "SELECT other_id AS otherId, at, direction FROM timeline_message " +
+      "SELECT other_id AS otherId, at, direction, asks FROM timeline_message " +
         "WHERE account_id = ? AND at >= ? ORDER BY at DESC, seq DESC LIMIT ?",
       accountId,
       since,
