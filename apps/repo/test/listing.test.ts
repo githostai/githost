@@ -2969,6 +2969,7 @@ describe("the owner's listing row", () => {
       chain: [AGENT, A.person],
       last: null,
       next: null,
+      asked: null,
     });
     await within((sql) => {
       said(

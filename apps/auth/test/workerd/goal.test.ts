@@ -790,11 +790,13 @@ describe("an agent's goal", () => {
       plain: [0, 0],
       rest: [2, 1],
       again: [2, 0],
-      // When to look again, queued, and the one before it taken back.
-      look: [4, 3],
-      relook: [6, 4],
-      // Its state, its rest, the look taken back, its home told, and the word to whoever set the goal.
-      idle: [17, 8],
+      // When to look again, queued, and the one before it taken back; and the rest it had, read so that its
+      // home hears only when whom it asks changes (githost#653).
+      look: [5, 3],
+      relook: [7, 4],
+      // Its state, its rest (the one before it read, as above), the look taken back, its home told, and the
+      // word to whoever set the goal.
+      idle: [18, 8],
     });
   });
 });
