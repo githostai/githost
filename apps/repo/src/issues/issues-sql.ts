@@ -1956,7 +1956,7 @@ function selectDeletedLabels(
   sql: SqlStorage,
   repoId: number,
   limit: number,
-): Issues.Deleted<Issues.LabelVal> {
+): Issues.Restorable<Issues.LabelVal> {
   const rows = sql
     .exec<LabelRow>(
       "SELECT " +
@@ -1979,7 +1979,7 @@ function selectDeletedMilestones(
   sql: SqlStorage,
   repoId: number,
   limit: number,
-): Issues.Deleted<Issues.MilestoneVal> {
+): Issues.Restorable<Issues.MilestoneVal> {
   const rows = sql
     .exec<MilestoneRow>(
       "SELECT " +
