@@ -101,7 +101,10 @@ export function whenRead(a: Spoke, viewer: string | null): string {
   if (a.working) return "It reads this after the step it's on.";
   if (a.waiting)
     return "It's waiting for a place to run in. It reads this once it starts.";
-  if (a.asleep) return "It's done for now. This brings it back.";
+  if (a.asleep)
+    return a.asks !== null
+      ? "It's waiting for an answer. This brings it back."
+      : "It's done for now. This brings it back.";
   return "It isn't running. It reads this when it next starts.";
 }
 

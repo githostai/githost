@@ -132,6 +132,11 @@ void test("the box says when the agent reads it, by what it's doing", () => {
     whenRead({ ...a, asleep: true }, "mara"),
     "It's done for now. This brings it back.",
   );
+  // Asleep because it asked someone (githost#653): never "done".
+  assert.equal(
+    whenRead({ ...a, asleep: true, asks: { id: 101, since: 0 } }, "mara"),
+    "It's waiting for an answer. This brings it back.",
+  );
   assert.match(
     whenRead(
       { ...a, trouble: { kind: "fault", cause: "budget", ...at } },
