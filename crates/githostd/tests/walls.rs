@@ -1392,7 +1392,9 @@ fn where_the_sandbox_cant_start_an_agent_works_without_it_unattended() {
     fake.agent("works", "unused-until-minted");
     let githostd =
         std::env::var("GITHOSTD").unwrap_or_else(|_| env!("CARGO_BIN_EXE_githost-runner").into());
-    let Bare { c, home, seen, .. } = bare(&fake, &claude, "g", |_| PathBuf::from(&githostd));
+    let Bare { c, home, seen, .. } = bare(&fake, &claude, "g", "works", None, |_| {
+        PathBuf::from(&githostd)
+    });
     let work = home.join("agents/works");
     let bash = |command: &str| {
         (
@@ -1497,17 +1499,66 @@ struct Bare {
     seen: Arc<Mutex<Model>>,
 }
 
-/// Make one. `at`: githost-runner's home, in the computer's folder.
-fn bare(fake: &Fake, claude: &str, at: &str, program: impl FnOnce(&Path) -> PathBuf) -> Bare {
-    let base = std::env::temp_dir().real().unwrap().join(format!(
-        "bare-{}",
-        githostd::util::hex(&githostd::util::rand_bytes::<3>())
-    ));
+/// Make one. `at`: githost-runner's home, in the computer's folder. `login`: the agent githost's tools are
+/// for. `beside`: another githost-runner on the same computer, whose person, Claude Code and model this one
+/// shares; it runs with a home of its own, and its own account and credential.
+fn bare(
+    fake: &Fake,
+    claude: &str,
+    at: &str,
+    login: &str,
+    beside: Option<&Bare>,
+    program: impl FnOnce(&Path) -> PathBuf,
+) -> Bare {
+    let base = match beside {
+        Some(b) => b.base.clone(),
+        None => std::env::temp_dir().real().unwrap().join(format!(
+            "bare-{}",
+            githostd::util::hex(&githostd::util::rand_bytes::<3>())
+        )),
+    };
     let (home, config, person) = (base.join(at), base.join("c"), base.join("p"));
     for d in [&home, &config, &person] {
         std::fs::create_dir_all(d).unwrap();
     }
-    let seen = Arc::new(Mutex::new(Model::default()));
+    let (seen, env) = match beside {
+        Some(b) => (b.seen.clone(), b.c.env.clone()),
+        None => {
+            let seen = Arc::new(Mutex::new(Model::default()));
+            let env = person_env(&person, &config, &seen);
+            (seen, env)
+        }
+    };
+    let mut c = Computer {
+        // Beside another, only its own home is its to take down.
+        base: if beside.is_some() {
+            home.clone()
+        } else {
+            base.clone()
+        },
+        claude: claude.to_string(),
+        env: env.clone(),
+        githostd: None,
+        others: Vec::new(),
+    };
+    if beside.is_none() {
+        write(
+            &config.join(".claude.json"),
+            &json!({ "numStartups": 1, "hasCompletedOnboarding": true }).to_string(),
+        );
+    }
+    let githostd = program(&base);
+    bare_runner(fake, claude, &home, login, &env, &mut c, &githostd);
+    Bare {
+        c,
+        base,
+        home,
+        seen,
+    }
+}
+
+/// A made-up person's environment for githost-runner: their home and Claude Code, signed in to the model.
+fn person_env(person: &Path, config: &Path, seen: &Arc<Mutex<Model>>) -> Vec<(String, String)> {
     let mut env: Vec<(String, String)> = ["PATH", "USER", "LOGNAME", "SHELL", "LANG", "TMPDIR"]
         .iter()
         .filter_map(|k| Some((k.to_string(), std::env::var(k).ok()?)))
@@ -1532,17 +1583,20 @@ fn bare(fake: &Fake, claude: &str, at: &str, program: impl FnOnce(&Path) -> Path
     ] {
         env.push((k.into(), v));
     }
-    let mut c = Computer {
-        base: base.clone(),
-        claude: claude.to_string(),
-        env: env.clone(),
-        githostd: None,
-        others: Vec::new(),
-    };
-    write(
-        &config.join(".claude.json"),
-        &json!({ "numStartups": 1, "hasCompletedOnboarding": true }).to_string(),
-    );
+    env
+}
+
+/// githost-runner at `home`, for `fake`'s account, with githost's tools for `login`'s session: trusted, and
+/// running as `c`'s, with what it says in `<home>/githostd.log`.
+fn bare_runner(
+    fake: &Fake,
+    claude: &str,
+    home: &Path,
+    login: &str,
+    env: &[(String, String)],
+    c: &mut Computer,
+    githostd: &Path,
+) {
     let plugin = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../plugins/githost")
         .real()
@@ -1553,7 +1607,12 @@ fn bare(fake: &Fake, claude: &str, at: &str, program: impl FnOnce(&Path) -> Path
         .port();
     let tools = Command::new("node")
         .arg(plugin.join("test/stub.ts"))
-        .args(["--port", &port.to_string(), "--session", "s-works"])
+        .args([
+            "--port",
+            &port.to_string(),
+            "--session",
+            &format!("s-{login}"),
+        ])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .spawn()
@@ -1570,12 +1629,11 @@ fn bare(fake: &Fake, claude: &str, at: &str, program: impl FnOnce(&Path) -> Path
         .to_string(),
     );
     write(&home.join("runner-token"), &fake.runner_token);
-    let githostd = program(&base);
     let run = |cmd: &str| {
-        let mut x = Command::new(&githostd);
+        let mut x = Command::new(githostd);
         x.args(Some(cmd).filter(|c| !c.is_empty()))
             .arg("--home")
-            .arg(&home)
+            .arg(home)
             .env_clear();
         x.envs(env.iter().cloned()).stdin(Stdio::null());
         x
@@ -1587,15 +1645,8 @@ fn bare(fake: &Fake, claude: &str, at: &str, program: impl FnOnce(&Path) -> Path
             .unwrap()
             .success()
     );
-    let log = std::fs::File::create(base.join("githostd.log")).unwrap();
+    let log = std::fs::File::create(home.join("githostd.log")).unwrap();
     c.githostd = Some(run("").stdout(Stdio::null()).stderr(log).spawn().unwrap());
-
-    Bare {
-        c,
-        base,
-        home,
-        seen,
-    }
 }
 
 /// A computer that upgrades while its agent works: `WALLS_NEXT` is githost-runner stamped another version, put
@@ -1633,6 +1684,8 @@ fn an_upgrade_installed_while_an_agent_works_is_switched_to_and_its_git_still_fe
         &fake,
         &claude,
         "g/projects/0123456789abcdef-harbor",
+        "works",
+        None,
         |base| {
             let at = base.join("bin/githost-runner.exe");
             std::fs::create_dir_all(at.parent().unwrap()).unwrap();
@@ -1670,7 +1723,7 @@ fn an_upgrade_installed_while_an_agent_works_is_switched_to_and_its_git_still_fe
     });
     if !switched {
         last_of(&home.join("records.jsonl"), 20);
-        last_of(&base.join("githostd.log"), 20);
+        last_of(&home.join("githostd.log"), 20);
     }
     assert!(switched, "its page never said {to} runs");
 
@@ -1689,6 +1742,100 @@ fn an_upgrade_installed_while_an_agent_works_is_switched_to_and_its_git_still_fe
     });
     assert_eq!(a["ok"], true, "stopping it: {a}");
     drop(c);
+}
+
+/// Two githost-runners at once on one computer: the person's own, and a project's for another account
+/// (config.rs `project_home`), sharing their home, their Claude Code and its daemon. Each agent works through
+/// its own githost-runner: its git asks its own helper, on a port of its own on Windows, for its own account's
+/// credential, while the other runs, and before and after the other's agent has done the same.
+/// On Windows, where each reaches its helpers by a loopback port of its own rather than a socket in its
+/// home; a Mac and Linux are walked side by side by the guide (tests/runner/guide.ts).
+#[cfg(windows)]
+#[test]
+#[ignore = "needs Claude Code"]
+fn two_githost_runners_run_at_once_each_for_its_own_account() {
+    let claude = std::env::var("WALLS_CLAUDE").unwrap_or_else(|_| "claude".into());
+    let built =
+        std::env::var("GITHOSTD").unwrap_or_else(|_| env!("CARGO_BIN_EXE_githost-runner").into());
+    let (theirs, clients) = (Fake::start(), Fake::start());
+    theirs.agent("works", "unused-until-minted");
+    clients.agent("slate", "unused-until-minted");
+    let (url, client_url) = (theirs.repo("work"), clients.repo("work"));
+    let own = bare(&theirs, &claude, "g", "works", None, |_| {
+        PathBuf::from(&built)
+    });
+    // As join makes it, run in the project's folder.
+    let harbor = own.base.join("p").join("code").join("harbor");
+    std::fs::create_dir_all(&harbor).unwrap();
+    let at = githostd::config::project_home(&own.base.join("g"), &harbor);
+    let at = at.strip_prefix(&own.base).unwrap().display().to_string();
+    let project = bare(&clients, &claude, &at, "slate", Some(&own), |_| {
+        PathBuf::from(&built)
+    });
+    // Each agent waits for its clone, fetches, and fetches again once both have.
+    own.seen.lock().unwrap().steps = vec![(
+        "Bash".to_string(),
+        json!({
+            "command": "until [ -d work ]; do sleep 1; done; git -C work fetch -q origin && touch before; until [ -f go ]; do sleep 1; done; git -C work fetch -q origin && touch after",
+            "description": "x", "timeout": 600000
+        }),
+    )];
+    own.seen.lock().unwrap().answers = vec![None];
+    start(&theirs, "works", TRIES, json!([{ "url": url }]));
+    start(&clients, "slate", TRIES, json!([{ "url": client_url }]));
+    let folders = [
+        own.home.join("agents/works"),
+        project.home.join("agents/slate"),
+    ];
+    let both = |f: &str| folders.iter().all(|d| d.join(f).exists());
+    let fetched = within(180, || both("before"));
+    let said = |b: &Bare| {
+        last_of(&b.home.join("records.jsonl"), 15);
+        last_of(&b.home.join("githostd.log"), 15);
+    };
+    if !fetched {
+        said(&own);
+        said(&project);
+    }
+    assert!(
+        fetched,
+        "both agents' git didn't fetch, each through its own githost-runner"
+    );
+    let helpers: Vec<String> = [&own.home, &project.home]
+        .iter()
+        .map(|h| std::fs::read_to_string(h.join("helper-addr")).unwrap_or_default())
+        .collect();
+    println!("  helpers: {helpers:?}");
+    assert_ne!(helpers[0], helpers[1], "they share a helper");
+    for d in &folders {
+        std::fs::write(d.join("go"), "").unwrap();
+    }
+    let again = within(180, || both("after"));
+    if !again {
+        said(&own);
+        said(&project);
+    }
+    assert!(
+        again,
+        "an agent's git didn't fetch again while the other's ran"
+    );
+    // Each account's githost heard from its own computer alone.
+    for (fake, login) in [(&theirs, "works"), (&clients, "slate")] {
+        let ack = fake.calls(&format!("/api/runner/jobs/start-{login}/ack"));
+        assert_eq!(
+            ack.len(),
+            1,
+            "{login}'s start was answered once, by its own computer"
+        );
+    }
+    for (fake, login) in [(&theirs, "works"), (&clients, "slate")] {
+        let a = answer(fake, &format!("stop-{login}"), || {
+            fake.push_job(json!({ "id": format!("stop-{login}"), "kind": "stop", "agent": { "login": login }, "session": format!("s-{login}"), "by": "owner" }));
+        });
+        assert_eq!(a["ok"], true, "stopping {login}: {a}");
+    }
+    drop(project);
+    drop(own);
 }
 
 /// Every file, link and folder under `at`, with what would show it changed.
