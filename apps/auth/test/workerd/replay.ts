@@ -164,7 +164,8 @@ async function principalSeal(
   // `restore`: what auth makes the instance's restore, for the administrator who started it.
   token: "session" | "full" | "fine-grained" | "restore",
   // A connector (an OAuth client) acting as this person.
-  connector = false,
+  // With a list, what they approved it to do by name.
+  connector: boolean | readonly string[] = false,
   // The agent's session the seal is bound to (a runner-held `a` token's), or none.
   session: string | null = null,
   // When and by whom the agent was stopped, as verify states it of a stopped agent's seal.
@@ -174,7 +175,8 @@ async function principalSeal(
 ): Promise<string> {
   const def = WORLD[as];
   const sub: Principal = {
-    kind: connector ? "connector" : def.type === "Bot" ? "agent" : "user",
+    kind:
+      connector !== false ? "connector" : def.type === "Bot" ? "agent" : "user",
     id: def.accountId,
     login: def.login,
     owner: def.type === "Bot" ? def.ownerId : null,
@@ -192,20 +194,25 @@ async function principalSeal(
             agentsOrg: null,
           }
         : null,
-    credential: connector
-      ? { kind: "connector", app: "Example (client.example)" }
-      : session !== null
-        ? { kind: "session" }
-        : token === "session"
-          ? { kind: "signed-in" }
-          : token === "restore"
-            ? { kind: "instance-restore", restore: "run" }
-            : {
-                kind: "token",
-                id: token === "full" ? "t-full" : "t-fine",
-                expiresAt: null,
-                ...(madeSignedIn ? { madeSignedIn: true as const } : {}),
-              },
+    credential:
+      connector !== false
+        ? {
+            kind: "connector",
+            app: "Example (client.example)",
+            ...(connector === true ? {} : { acts: connector }),
+          }
+        : session !== null
+          ? { kind: "session" }
+          : token === "session"
+            ? { kind: "signed-in" }
+            : token === "restore"
+              ? { kind: "instance-restore", restore: "run" }
+              : {
+                  kind: "token",
+                  id: token === "full" ? "t-full" : "t-fine",
+                  expiresAt: null,
+                  ...(madeSignedIn ? { madeSignedIn: true as const } : {}),
+                },
     session,
     ...(stopped === null ? {} : { stopped }),
   };
