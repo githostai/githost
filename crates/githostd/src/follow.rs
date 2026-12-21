@@ -17,6 +17,8 @@
 //!   (docs/using/claude-code-plugin.md): `turn_since`, `waiting_since`, `thinking_since`, each absent when it isn't so.
 //! - `{"writing": id, "more": text}`: what it has written since the last one, of the command or the edit it's
 //!   writing, or all of it with `again`. `now` says its tool, and its file once that's known.
+//! - `{"folder": path}`: the agent's folder on the machine, first and whenever it's another, so a page can show
+//!   a command's paths as somebody's tree has them. Paths elsewhere are relative to it.
 //! - `{"away": why}`: there's no session to follow just now. A step or `now` after it says there is again.
 //!
 //! **What it did is read from Claude Code's own file, and what it's doing from the plugin's.** Claude Code writes the
@@ -527,6 +529,7 @@ pub fn run(
     let mut first = true;
     let mut told = Told::default();
     let mut wanted: Option<(PathBuf, Wanted)> = None;
+    let mut folder: Option<PathBuf> = None;
     while !gone.load(Ordering::SeqCst) {
         if asked.as_ref().is_none_or(|(at, _)| at.elapsed() > AGAIN) {
             let is = following();
@@ -543,6 +546,14 @@ pub fn run(
                 && files.as_ref().is_none_or(|w| w.root() != f.folder)
             {
                 files = files::Files::of(&f.folder);
+            }
+            if let Ok(f) = &is
+                && folder.as_ref() != Some(&f.folder)
+            {
+                folder = Some(f.folder.clone());
+                if !say(json!({ "folder": f.folder })) {
+                    return;
+                }
             }
             let now = is.as_ref().ok().map(|f| f.now.clone());
             if now.as_ref() != wanted.as_ref().map(|(p, _)| p) {
@@ -996,6 +1007,7 @@ mod tests {
             });
             let next = || rx.recv_timeout(Duration::from_secs(10)).unwrap();
 
+            assert_eq!(next()["folder"], json!(d.join("work")));
             let v = next();
             assert_eq!(
                 (&v["text"], &v["past"]),
