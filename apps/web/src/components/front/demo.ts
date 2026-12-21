@@ -100,6 +100,7 @@ export const team = (): Spoke[] =>
     madeAt: ago(30 * DAY),
     creator: "ines",
     working: true,
+    waiting: false,
     asleep: false,
     retired: false,
     trouble: null,
