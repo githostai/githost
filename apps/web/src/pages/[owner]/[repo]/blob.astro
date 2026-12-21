@@ -102,8 +102,10 @@ const image = /\.(png|jpe?g|gif|webp|avif|svg|ico)$/i.test(path);
 const onBranch = current.startsWith("refs/heads/");
 const canEdit = lines !== null && onBranch && viewerCan(repo, "contents:write");
 // Where a version without the path leaves its reader: that version's files, and the default branch's copy.
+// The default branch may be stored as its full ref (refs/heads/main): named as the menu names it.
 const label = shortRef(current);
-const onDefault = repo.defaultBranch !== null && label === repo.defaultBranch;
+const defaultLabel = repo.defaultBranch === null ? null : shortRef(repo.defaultBranch);
+const onDefault = defaultLabel !== null && label === defaultLabel;
 const note = flash(Astro.url);
 ---
 <Layout title={`${parts.at(-1)} · ${name}`} repo={{ name, tab: "code", code: "files", detail: repo, openPulls: found.openPulls }}>
@@ -112,7 +114,7 @@ const note = flash(Astro.url);
     <RefBar create={current.startsWith("refs/heads/") && viewerCan(repo, "contents:write") ? newBranchPath(name, refName(current)) : undefined} repo={name} current={current} ref={at} branches={refs.filter((r) => r.name.startsWith("refs/heads/")).map((r) => refName(r.name))} tags={refs.filter((r) => r.name.startsWith("refs/tags/")).map((r) => shortRef(r.name))} defaultBranch={repo.defaultBranch} href={(r) => blobPath(name, r, path)} all={branchesPath(name)} allTags={tagsPath(name)} capped={capped} path={path} title={!titled} />
     {blob === null ? (
       <Blankslate icon="file" level={2} title={`${label} has no ${path}`}>
-        The repository and the {listed?.name.startsWith("refs/tags/") === true ? "tag" : "branch"} are both here, but this version doesn't have that path. <a href={treePath(name, at)}>Browse {label}'s files</a>{!onDefault && repo.defaultBranch !== null && <>, or <a href={blobPath(name, "", path)}>see it on {repo.defaultBranch}</a></>}.
+        The repository and the {listed?.name.startsWith("refs/tags/") === true ? "tag" : "branch"} are both here, but this version doesn't have that path. <a href={treePath(name, at)}>Browse {label}'s files</a>{!onDefault && defaultLabel !== null && <>, or <a href={blobPath(name, "", path)}>see it on {defaultLabel}</a></>}.
       </Blankslate>
     ) : (
     <div class="with-outline"><div class="outline-grid">
