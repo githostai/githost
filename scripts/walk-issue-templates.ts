@@ -126,17 +126,20 @@ export default async function walk(w: Walk): Promise<void> {
   );
   const title = await page.locator("#title").inputValue();
   check("the title starts as the template's", title === "[light] ", title);
-  const ticked = await page
-    .locator('input[name="label"]:checked')
-    .evaluateAll((xs) => xs.map((x) => x.getAttribute("value") ?? ""));
+  /** The values of the checkboxes `name` has ticked. */
+  const checked = async (name: string): Promise<string[]> =>
+    Promise.all(
+      (await page.locator(`input[name="${name}"]:checked`).all()).map(
+        async (x) => (await x.getAttribute("value")) ?? "",
+      ),
+    );
+  const ticked = await checked("label");
   check(
     "its labels are chosen",
     ticked.join(",") === "bug,dock",
     ticked.join(","),
   );
-  const assigned = await page
-    .locator('input[name="assignee"]:checked')
-    .evaluateAll((xs) => xs.map((x) => x.getAttribute("value") ?? ""));
+  const assigned = await checked("assignee");
   check("its assignee is chosen", assigned.includes(me), assigned.join(","));
   // Opened as it was filled in.
   await page.locator("#title").fill("[light] Pier 4's lamp is out");
