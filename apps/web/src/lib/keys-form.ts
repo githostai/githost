@@ -4,6 +4,7 @@
 import { refusedName } from "@githost/lib/key-names";
 import * as KeyPlace from "@githost/lib/key-place";
 import { formText } from "./form.ts";
+import { momentOn } from "./format.ts";
 
 /** A field of the forms: what a problem is about. `form`: none of them. */
 export type KeyField =
@@ -264,16 +265,14 @@ export function nameProblem(name: string): string | undefined {
     : `${refused.charAt(0).toUpperCase()}${refused.slice(1)}.`;
 }
 
-/** The end of a day someone chose (YYYY-MM-DD, UTC as the pages say dates); null for none chosen. */
+/** The end of a day someone chose (YYYY-MM-DD) in their own zone, as every page says days; null for none chosen. */
 export function readUntil(
   day: string,
   now: number,
 ): { until: number | null } | { problem: string } {
   if (day === "") return { until: null };
-  const until = /^\d{4}-\d{2}-\d{2}$/.test(day)
-    ? Date.parse(`${day}T23:59:59.999Z`)
-    : Number.NaN;
-  if (!Number.isFinite(until)) return { problem: "Choose a day." };
+  const until = momentOn(day, "23:59:59.999");
+  if (until === undefined) return { problem: "Choose a day." };
   return until <= now ? { problem: "That date has passed." } : { until };
 }
 
