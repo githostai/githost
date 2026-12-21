@@ -51,7 +51,6 @@ import { differing, shapes } from "./objects.ts";
 import { makeProject, projectFacts } from "./project.ts";
 import { seed as seedNew } from "./seed.ts";
 import { joinComputer } from "../runner/join.ts";
-import { GRANT_PERMISSIONS } from "../../packages/lib/src/claims.ts";
 import { notRead, seedMore } from "./seed-more.ts";
 import { changedSince } from "./shipped.ts";
 
@@ -241,11 +240,14 @@ async function main(): Promise<void> {
     client,
     project,
     join: joining,
-    grants: (
-      await theirs<{ GRANT_PERMISSIONS: readonly string[] }>(
-        "../../packages/lib/src/claims.ts",
-      )
-    ).GRANT_PERMISSIONS,
+    // A version from before githost#734 gives an agent a grant.
+    grants: existsSync(join(old, "packages/lib/src/grant.ts"))
+      ? (
+          await theirs<{ GRANT_PERMISSIONS: readonly string[] }>(
+            "../../packages/lib/src/claims.ts",
+          )
+        ).GRANT_PERMISSIONS
+      : null,
   });
   check("seed-more.ts makes the rest", more.stopped);
   const people = manifest.principals;
@@ -384,7 +386,7 @@ async function main(): Promise<void> {
       client,
       project: { makeProject, projectFacts },
       join: { joinComputer },
-      grants: GRANT_PERMISSIONS,
+      grants: null,
     });
     check("seed-more.ts makes the rest on a new instance", itsMore.stopped);
   } finally {

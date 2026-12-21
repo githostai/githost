@@ -328,10 +328,8 @@ try {
   for (const name of ["chosen", "unchosen", "unlucky"]) {
     const a = await rest("POST", "/user/agents", {
       name,
-      grant: {
-        permissions: { contents: "write", issues: "write" },
-        repositories: [SHOP],
-      },
+      repositories: [SHOP],
+      role: "write",
     });
     const login = String(field(a, "login"));
     agents.push({ login, id: Number(field(a, "id")) });
