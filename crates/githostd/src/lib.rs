@@ -18,6 +18,7 @@ pub mod config;
 pub mod devcontainer;
 pub mod disk;
 pub mod disk_save;
+pub mod door_bridge;
 pub mod ended;
 mod find;
 pub mod follow;
