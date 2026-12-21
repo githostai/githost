@@ -335,7 +335,8 @@ see:
   sentence are left as they are.
 - **A link and the control that folds it stay two controls,** side by side, never one inside the other.
 - **A long run of like links is one Tab stop,** with the arrow keys moving inside it, as a diff's line numbers do
-  (`collab/FileDiff.astro`). Otherwise what follows it is a hundred presses away.
+  (`collab/FileDiff.astro`), and something in view says so while it has the focus. Otherwise what follows it is a hundred
+  presses away. They stay links in a table, never a `grid`: a screen reader's own keys still read the lines.
 - **After a post, focus lands where the reader is looking:** on the outcome (`Flash` with `focus`), or on what was made
   when the address names it and the outcome is out of view. Layout's script does it.
 - **A control's name starts with the words it shows,** so someone speaking it can say what they see.

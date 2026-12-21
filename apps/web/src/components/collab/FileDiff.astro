@@ -109,6 +109,7 @@ const blocks = (() => { const t = f.additions + f.deletions; if (!t) return Arra
     <Label size="sm">{status}</Label>
     {/* Never "+0 −0": a file with no lines counted (only whitespace, hidden; a pure rename) says why below, and a zero side isn't shown. */}
     {f.additions + f.deletions > 0 && <span class="fd-stat"><LineCounts adds={f.additions} dels={f.deletions} /><span class="fd-bar" aria-hidden="true">{blocks.map((b) => <span class={`fd-b fd-${b}`} />)}</span></span>}
+    {can.can_comment.ok && <p class="fd-keys" id={`f${index}-keys`}><kbd>↑</kbd> <kbd>↓</kbd> move between lines, <kbd>Enter</kbd> comments</p>}
   </header>
   {elsewhere.length > 0 && (
     <div class="elsewhere stack-sm">
@@ -194,7 +195,16 @@ const blocks = (() => { const t = f.additions + f.deletions; if (!t) return Arra
   const lines = (a: Element): HTMLElement[] => [...(a.closest("table")?.querySelectorAll<HTMLElement>(LINE) ?? [])];
   document.addEventListener("focusin", (e) => {
     if (!(e.target instanceof HTMLElement) || !e.target.matches(LINE)) return;
-    for (const a of lines(e.target)) a.tabIndex = a === e.target ? 0 : -1;
+    const all = lines(e.target);
+    for (const a of all) {
+      a.tabIndex = a === e.target ? 0 : -1;
+      a.removeAttribute("aria-describedby");
+    }
+    // The file's head says which keys, while a line has the focus; it's read out once, on the way in.
+    const file = e.target.closest<HTMLElement>(".file");
+    if (file === null) return;
+    file.dataset.keys = "";
+    if (!all.some((a) => a === e.relatedTarget)) e.target.setAttribute("aria-describedby", `${file.id}-keys`);
   });
   document.addEventListener("keydown", (e) => {
     if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
@@ -218,6 +228,10 @@ const blocks = (() => { const t = f.additions + f.deletions; if (!t) return Arra
   td.ln a { display: inline-flex; gap: 2px; align-items: baseline; justify-content: flex-end; min-width: 24px; min-height: 24px; color: inherit; text-decoration: none; } /* spacing: parts of one drawn control */
   td.ln a .plus { visibility: hidden; color: var(--fg-accent); font-weight: var(--fw-semibold); }
   td.ln a:focus-visible .plus { visibility: visible; }
+  /* Focus that moves up to a line stops below the file's head, which sticks. */
+  td.ln a { scroll-margin-block: var(--space-9) var(--space-5); } /* spacing: the head's height, and a line past the edge */
+  .fd-keys { display: none; position: absolute; inset-block: 0; inset-inline-end: var(--pad-inline); align-items: center; gap: var(--space-pair); margin: 0; padding-inline-start: var(--space-inline); background: inherit; color: var(--fg-muted); font-size: var(--text-meta); }
+  .file[data-keys]:has(td.ln > a:focus-visible) .fd-keys { display: flex; }
   /* A tap leaves a row "hovered" on a touch screen: there the line number alone takes the tap. */
   @media (hover: hover) { tr:hover td.ln a .plus { visibility: visible; } }
   tr.note :global(.thread), tr.note :global(.flash) { margin: var(--space-inline); white-space: normal; font-family: var(--font-sans); }
