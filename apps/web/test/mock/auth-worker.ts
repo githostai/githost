@@ -562,6 +562,9 @@ function agents(): {
   };
 }
 
+/** auth's count of strangers' addresses, which the stand-in serves as it is. */
+const ADDRESS_DIR = join(import.meta.dirname, "../../../auth/src/address");
+
 /** The stand-in auth Worker, answering `signIn` for the sign-in info. */
 export function mockAuth(signIn: Service.SignInInfo): WorkerOptions {
   return {
@@ -608,16 +611,36 @@ export function mockAuth(signIn: Service.SignInInfo): WorkerOptions {
           }),
         },
       },
-      exports: { AccountDomain: { type: "durable-object", storage: "sqlite" } },
+      exports: {
+        AccountDomain: { type: "durable-object", storage: "sqlite" },
+        AddressDomain: { type: "durable-object", storage: "sqlite" },
+      },
       manifest: {
-        mainModule: "auth.ts",
+        mainModule: "index.ts",
         modules: {
+          // The stand-in, and auth's own count of strangers' addresses beside it.
+          "index.ts": {
+            type: "esm",
+            contents:
+              'export * from "./auth.ts";\nexport { AddressDomain } from "./address-domain.ts";\n',
+          },
           "auth.ts": {
             type: "esm",
             contents: stripTypeScriptTypes(
               readFileSync(join(import.meta.dirname, "auth.ts"), "utf8"),
             ),
           },
+          ...Object.fromEntries(
+            ["address.ts", "address-domain.ts"].map((f) => [
+              f,
+              {
+                type: "esm" as const,
+                contents: stripTypeScriptTypes(
+                  readFileSync(join(ADDRESS_DIR, f), "utf8"),
+                ),
+              },
+            ]),
+          ),
         },
       },
     },
