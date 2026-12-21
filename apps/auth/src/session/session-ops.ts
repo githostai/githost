@@ -4241,6 +4241,13 @@ async function carryMachine(
   const { context } = access;
   // Running, or asleep with its machine woken for a visit (wakeMachine): the container answers which.
   const live = SessionSql.selectLive(context.sql, agent.accountId);
+  // Starting, or held until it may stand by: not asleep, so a page mustn't offer to wake it.
+  if (live?.state === "starting")
+    throw new HttpError({
+      status: 409,
+      type: "starting",
+      message: "It's starting, and its machine opens once it runs",
+    });
   if (
     live === undefined ||
     (live.state !== "running" && live.state !== "asleep") ||
