@@ -14,6 +14,7 @@ import listingIncident0001 from "../../../migrations/listing-incident/0001-table
 import listingSpend0001 from "../../../migrations/listing-spend/0001-tables.sql";
 import listingRetired0001 from "../../../migrations/listing-retired/0001-tables.sql";
 import listingResting0001 from "../../../migrations/listing-resting/0001-since.sql";
+import listingAsks0001 from "../../../migrations/listing-asks/0001-asks.sql";
 import { isAgentSize } from "@githost/lib/agent-size";
 import { isMachineState } from "@githost/lib/machine-state";
 import * as RetiredSql from "./retired-sql.ts";
@@ -54,6 +55,13 @@ const listingMigrations: readonly Migration[] = [
     name: "since",
     sql: listingResting0001,
   },
+  // Whom its live session asks, since when, and on what: columns of agent_listing, an aspect of its own.
+  {
+    aspect: "listing-asks",
+    version: 1,
+    name: "asks",
+    sql: listingAsks0001,
+  },
 ];
 
 /** An agent's name in its login (`owner/name`): what the listing keeps, and `below=` names. */
@@ -77,7 +85,7 @@ const COLUMNS =
   "account_id AS accountId, login, name, created_at AS createdAt, path, creator_id AS creatorId, " +
   "head_id AS headId, " +
   "created, revoked_at AS revokedAt, run_state AS runState, run_since AS runSince, " +
-  "run_session AS runSession, run_resting AS runResting, goal, stopped_at AS stoppedAt, stopped_by AS stoppedBy, " +
+  "run_session AS runSession, run_resting AS runResting, run_asks AS runAsks, run_asks_at AS runAsksAt, run_asks_on AS runAsksOn, run_asks_repo AS runAsksRepo, run_asks_thing AS runAsksThing, goal, stopped_at AS stoppedAt, stopped_by AS stoppedBy, " +
   "stopped_why AS stoppedWhy, stopped_top AS stoppedTop, spent, budget, allotted, exhausted_at AS exhaustedAt, " +
   "status_id AS statusId, status_text AS statusText, status_repo AS statusRepo, " +
   "status_repo_id AS statusRepoId, status_number AS statusNumber, " +
@@ -106,6 +114,11 @@ type Row = {
   readonly runSince: number | null;
   readonly runSession: string | null;
   readonly runResting: number | null;
+  readonly runAsks: number | null;
+  readonly runAsksAt: number | null;
+  readonly runAsksOn: string | null;
+  readonly runAsksRepo: number | null;
+  readonly runAsksThing: string | null;
   readonly goal: string | null;
   readonly stoppedAt: number | null;
   readonly stoppedBy: string | null;
@@ -233,6 +246,19 @@ function fromRow(r: Row): Listing.Row {
       // Between turns is said of a running session alone.
       resting: state === "running" ? r.runResting : null,
     },
+    // Said between turns or asleep alone: a turn under way has moved past it.
+    asks:
+      r.runAsks === null ||
+      r.runAsksAt === null ||
+      !(state === "asleep" || (state === "running" && r.runResting !== null))
+        ? null
+        : {
+            account: r.runAsks,
+            at: r.runAsksAt,
+            on: r.runAsksOn,
+            repoId: r.runAsksRepo,
+            thing: r.runAsksThing,
+          },
     goal: r.goal,
     held: goalOf(r),
     stop:
@@ -550,6 +576,13 @@ function setRun(
   accountId: number,
   run: Listing.Run,
   goal: string | null,
+  asks: {
+    readonly account: number | null;
+    readonly at: number | null;
+    readonly on: string | null;
+    readonly repoId: number | null;
+    readonly thing: string | null;
+  },
   stopped: Ingest.AgentStopped | null,
   at: number,
 ): void {
@@ -561,6 +594,11 @@ function setRun(
       run_since: run.since,
       run_session: run.session,
       run_resting: run.resting,
+      run_asks: asks.account,
+      run_asks_at: asks.account === null ? null : asks.at,
+      run_asks_on: asks.account === null ? null : asks.on,
+      run_asks_repo: asks.account === null ? null : asks.repoId,
+      run_asks_thing: asks.account === null ? null : asks.thing,
       goal,
       incident_cause: stopped?.cause ?? null,
       incident_about:
