@@ -5,7 +5,11 @@
 import { reads } from "@githost/directory/d1";
 import { deletedOrgByLogin } from "@githost/directory/read";
 import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
-import { env } from "cloudflare:test";
+import {
+  env,
+  runDurableObjectAlarm,
+  runInDurableObject,
+} from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { AGENTS_FIXTURES } from "../fixtures/agents.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
@@ -17,6 +21,10 @@ import {
   setMembers,
 } from "./replay.ts";
 import * as Account from "../../src/account/account.ts";
+import { AccountDomain } from "../../src/account/account-domain.ts";
+import * as DeletionOps from "../../src/deletion/deletion-ops.ts";
+import * as DeletionSql from "../../src/deletion/deletion-sql.ts";
+import { expectWithin, spentBy } from "./rows-spent.ts";
 
 const stubOfId = (id: number) =>
   env.AccountDomain.getByName(Account.objectName({ accountId: id }));
@@ -207,6 +215,131 @@ describe("deleting an organization", () => {
     expect((await call(org, owner, "POST", "/agents", agentBody)).status).toBe(
       404,
     );
+  });
+});
+
+/** Run the queue of an object until nothing is due now, as its alarm would. */
+async function drain(id: number): Promise<void> {
+  for (let i = 0; i < 50; i++)
+    if (!(await runDurableObjectAlarm(stubOfId(id)))) return;
+}
+
+/** What an agent's own object holds of its standing. */
+async function standing(id: number): Promise<{
+  readonly revoked: boolean;
+  readonly stopped: string | null;
+}> {
+  return await runInDurableObject(stubOfId(id), (_instance, state) => ({
+    revoked:
+      state.storage.sql
+        .exec<{ revokedAt: number | null }>("SELECT revokedAt FROM Account")
+        .one().revokedAt !== null,
+    stopped:
+      state.storage.sql
+        .exec<{ why: string; lifted: string | null }>(
+          "SELECT why, lifted FROM StopMark",
+        )
+        .toArray()
+        .filter((m) => m.lifted === null)[0]?.why ?? null,
+  }));
+}
+
+describe("its agents", () => {
+  /** An agent of the organization's: its id and its first token. */
+  async function agent(
+    owner: string,
+    name: string,
+  ): Promise<{ readonly id: number; readonly token: string }> {
+    const made = await call(org, owner, "POST", "/agents", {
+      ...agentBody,
+      name,
+    });
+    expect(made.status).toBe(201);
+    return {
+      id: Number(
+        Reflect.get(
+          Object(Reflect.get(Object(made.body), "agent")),
+          "accountId",
+        ),
+      ),
+      token: text(made.body, "token", "token"),
+    };
+  }
+  const verified = async (a: { id: number; token: string }): Promise<number> =>
+    (
+      await call(a.id, a.token, "POST", "/verify", {
+        aud: ["api"],
+        rid: "test",
+        meter: null,
+      })
+    ).status;
+
+  it("all stop and are revoked, however many pages, and a restore gives back only those it took, stopped, with no old token alive again", async () => {
+    const owner = await signedIn("person");
+    const agents: { id: number; token: string }[] = [];
+    for (let i = 0; i < 10; i++)
+      agents.push(await agent(owner, "worker-" + String(i)));
+    const [first, ...rest] = agents;
+    if (first === undefined) throw new Error("no agents");
+    // One its owner revoked before: the deletion isn't what took it, so a restore leaves it.
+    expect((await call(first.id, owner, "POST", "/revoke")).status).toBe(200);
+    expect((await call(org, owner, "PUT", "/deletion")).status).toBe(200);
+    await drain(org);
+    for (const a of agents) {
+      expect(await standing(a.id)).toEqual({
+        revoked: true,
+        stopped: "its organization was deleted",
+      });
+      expect(await verified(a)).toBe(401);
+    }
+    // A full page of either walk stays within what its message declares, however many agents there are.
+    for (const kind of ["stop", "restore"] as const) {
+      const spent = await runInDurableObject(
+        stubOfId(org),
+        async (instance) => {
+          if (!(instance instanceof AccountDomain))
+            throw new Error("not an Account");
+          const context = instance.initContext(
+            reads(env.directory),
+            reads(env.signin),
+          );
+          if (context === undefined) throw new Error("not constructed");
+          if (kind === "restore") DeletionSql.deleteMark(context.sql, org);
+          DeletionSql.putWalk(context.sql, org, kind, Date.now());
+          return await spentBy(context, (c) => DeletionOps.step(c));
+        },
+      );
+      expectWithin("deletion/agents", spent);
+    }
+    // Back to deleted, all revoked again, for its restore.
+    await runInDurableObject(stubOfId(org), (_instance, state) => {
+      DeletionSql.insertMark(state.storage.sql, org, {
+        at: Date.now(),
+        byId: ACCOUNTS.person,
+        byLogin: "mona",
+        until: Date.now() + RESTORE_WINDOW_MS,
+      });
+      DeletionSql.putWalk(state.storage.sql, org, "stop", Date.now());
+    });
+    await runInDurableObject(stubOfId(org), async (instance) => {
+      if (!(instance instanceof AccountDomain)) return;
+      const context = instance.initContext(
+        reads(env.directory),
+        reads(env.signin),
+      );
+      if (context !== undefined)
+        for (let i = 0; i < 3; i++) await DeletionOps.step(context);
+    });
+    expect((await call(org, owner, "DELETE", "/deletion")).status).toBe(200);
+    await drain(org);
+    expect((await standing(first.id)).revoked).toBe(true);
+    for (const a of rest) {
+      expect(await standing(a.id)).toEqual({
+        revoked: false,
+        stopped: "its organization was deleted",
+      });
+      expect(await verified(a)).toBe(401);
+    }
   });
 });
 

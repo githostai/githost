@@ -22,4 +22,26 @@ interface DeletionView {
   readonly mayRestore: boolean;
 }
 
-export type { DeletionMark as Mark, DeletionView as View };
+/** A walk over the organization's agents: stopping them for a delete, or giving them back for a restore. */
+type DeletionWalkKind = "stop" | "restore";
+
+interface DeletionWalk {
+  readonly kind: DeletionWalkKind;
+  /** The last agent id it's done. */
+  readonly after: number;
+  /** When its act began, which names it. */
+  readonly at: number;
+}
+
+/** What `PUT /org-deleted` answers at an agent: whether this revoked it (false: it was already). */
+interface DeletionAgentAnswer {
+  readonly revoked: boolean;
+}
+
+export type {
+  DeletionAgentAnswer as AgentAnswer,
+  DeletionMark as Mark,
+  DeletionView as View,
+  DeletionWalk as Walk,
+  DeletionWalkKind as WalkKind,
+};

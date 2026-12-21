@@ -56,4 +56,108 @@ function deleteMark(sql: SqlStorage, accountId: number): boolean {
   );
 }
 
-export { deletionMigrations as migrations, selectMark, insertMark, deleteMark };
+/** The walk that runs, or undefined. */
+function selectWalk(
+  sql: SqlStorage,
+  accountId: number,
+): Deletion.Walk | undefined {
+  return sql
+    .exec<{ kind: Deletion.WalkKind; after: number; at: number }>(
+      "SELECT kind, after, at FROM OrgDeletionWalk WHERE accountId = ?",
+      accountId,
+    )
+    .toArray()[0];
+}
+
+/** Start a walk from the first agent, in place of any that runs. */
+function putWalk(
+  sql: SqlStorage,
+  accountId: number,
+  kind: Deletion.WalkKind,
+  at: number,
+): void {
+  sql.exec(
+    "INSERT INTO OrgDeletionWalk (accountId, kind, after, at) VALUES (?, ?, 0, ?) " +
+      "ON CONFLICT (accountId) DO UPDATE SET kind = excluded.kind, after = 0, at = excluded.at",
+    accountId,
+    kind,
+    at,
+  );
+}
+
+/** Move the walk begun at `at` past `after`; nothing when a newer one replaced it. */
+function advanceWalk(
+  sql: SqlStorage,
+  accountId: number,
+  at: number,
+  after: number,
+): void {
+  sql.exec(
+    "UPDATE OrgDeletionWalk SET after = max(after, ?) WHERE accountId = ? AND at = ?",
+    after,
+    accountId,
+    at,
+  );
+}
+
+/** Walk back to just before `agentId`, so a step reaches it: one made while the walk passed by. */
+function rewindWalk(sql: SqlStorage, accountId: number, agentId: number): void {
+  sql.exec(
+    "UPDATE OrgDeletionWalk SET after = min(after, ?) WHERE accountId = ? AND kind = 'stop'",
+    agentId - 1,
+    accountId,
+  );
+}
+
+/** End the walk begun at `at`; nothing when a newer one replaced it. */
+function finishWalk(sql: SqlStorage, accountId: number, at: number): void {
+  sql.exec(
+    "DELETE FROM OrgDeletionWalk WHERE accountId = ? AND at = ?",
+    accountId,
+    at,
+  );
+}
+
+/** An agent the delete revoked. */
+function insertRevoked(sql: SqlStorage, agentId: number): void {
+  sql.exec(
+    "INSERT INTO OrgDeletionRevoked (agentId) VALUES (?) ON CONFLICT DO NOTHING",
+    agentId,
+  );
+}
+
+/** The agents the delete revoked after `after`, in id order, at most `limit`. */
+function revokedAfter(
+  sql: SqlStorage,
+  after: number,
+  limit: number,
+): readonly number[] {
+  return sql
+    .exec<{ agentId: number }>(
+      "SELECT agentId FROM OrgDeletionRevoked WHERE agentId > ? ORDER BY agentId LIMIT ?",
+      after,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.agentId);
+}
+
+/** An agent the restore gave back. */
+function deleteRevoked(sql: SqlStorage, agentId: number): void {
+  sql.exec("DELETE FROM OrgDeletionRevoked WHERE agentId = ?", agentId);
+}
+
+export {
+  deletionMigrations as migrations,
+  selectMark,
+  insertMark,
+  deleteMark,
+  selectWalk,
+  putWalk,
+  advanceWalk,
+  rewindWalk,
+  finishWalk,
+  insertRevoked,
+  revokedAfter,
+  deleteRevoked,
+};

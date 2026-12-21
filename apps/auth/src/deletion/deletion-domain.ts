@@ -2,6 +2,7 @@
 // an owner, and restored (deletion-ops.ts).
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
+import * as TreeOps from "../tree/tree-ops.ts";
 import * as DeletionOps from "./deletion-ops.ts";
 
 /** GET /deletion: the mark, or `{deletion: null}`. */
@@ -21,4 +22,32 @@ async function deleteDeletion(
   return AccountOps.json(await DeletionOps.restore(access));
 }
 
-export { deleteDeletion, getDeletion, putDeletion };
+/** PUT /org-deleted `{org, at}`, at an organization's agent: stopped and revoked by its deletion. */
+async function putOrgDeleted(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  return AccountOps.json(
+    await TreeOps.revokeForOrg(
+      access,
+      DeletionOps.parseAgentDeleted(await AccountOps.readJson(request)),
+      Date.now(),
+    ),
+  );
+}
+
+/** DELETE /org-deleted, at an organization's agent: given back by its restore. 204. */
+async function deleteOrgDeleted(
+  access: Account.ContextAccess,
+): Promise<Response> {
+  await TreeOps.restoreForOrg(access, Date.now());
+  return new Response(null, { status: 204 });
+}
+
+export {
+  deleteDeletion,
+  deleteOrgDeleted,
+  getDeletion,
+  putDeletion,
+  putOrgDeleted,
+};

@@ -1,6 +1,6 @@
 // The deletion aspect's queued work: the directory's copy of an organization's deletion mark, written
 // again until it holds (deletion-ops.ts told).
-import type * as Queue from "@githost/lib/queue";
+import * as Queue from "@githost/lib/queue";
 import type * as Account from "../account/account.ts";
 import * as DeletionOps from "./deletion-ops.ts";
 
@@ -9,7 +9,12 @@ interface DeletionToldMessage {
   readonly type: "deletion/told";
 }
 
-type DeletionMessage = DeletionToldMessage;
+/** One step of the walk over the organization's agents. */
+interface DeletionAgentsMessage {
+  readonly type: "deletion/agents";
+}
+
+type DeletionMessage = DeletionToldMessage | DeletionAgentsMessage;
 
 const deletionPolicies: Queue.Policies<DeletionMessage> = {
   "deletion/told": {
@@ -19,14 +24,29 @@ const deletionPolicies: Queue.Policies<DeletionMessage> = {
     // The mark's one row.
     rows: { read: 4, written: 0 },
   },
+  "deletion/agents": {
+    kind: "must-not-be-lost",
+    why: "Queued with the act: nothing else stops a deleted organization's agents, or gives back a restored one's. OrgDeletionWalk keeps the cursor; the receiver never throws, and queues its own successor while agents are left.",
+    cost: DeletionOps.STEP_COST,
+    // Measured on a full page (deletion.test.ts): 20 read and 9 written at most, a restore's.
+    rows: { read: 30, written: 15 },
+  },
 };
 
 async function receiveDeletionMessage(
   access: Queue.ReceiveAccess<Account.Context>,
-  _message: DeletionMessage,
+  message: DeletionMessage,
 ): Promise<void> {
-  // deletion/told, the aspect's one message.
-  await DeletionOps.told(access.context);
+  switch (message.type) {
+    case "deletion/told":
+      await DeletionOps.told(access.context);
+      return;
+    case "deletion/agents":
+      await DeletionOps.step(access.context);
+      return;
+    default:
+      return Queue.unknownMessage(message);
+  }
 }
 
 export type { DeletionMessage as Message };

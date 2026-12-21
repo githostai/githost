@@ -92,6 +92,7 @@ async function receiveAccountMessage(
     case "credential/ending-notice":
       return await CredentialActor.receive(access, message);
     case "deletion/told":
+    case "deletion/agents":
       return await DeletionActor.receive(access, message);
     case "session/resting":
     case "session/prepare":

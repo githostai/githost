@@ -51,5 +51,32 @@ async function restoreOrg(
   return response.json<Deletion.View>();
 }
 
+/**
+ * `PUT /org-deleted`, at an organization's agent (`S(auth, org-deleted)` acting for the organization):
+ * stopped and revoked; whether the deletion revoked it.
+ */
+async function agentDeleted(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: { readonly org: string; readonly at: number },
+): Promise<Deletion.AgentAnswer> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "PUT",
+    "/org-deleted",
+    { json: body },
+  );
+  return response.json<Deletion.AgentAnswer>();
+}
+
+/** `DELETE /org-deleted`, at an organization's agent: un-revoked, its stop standing. */
+async function agentRestored(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+): Promise<void> {
+  await Client.callAccount(access, ref, "DELETE", "/org-deleted", null);
+}
+
 export type { Deletion };
-export { deleteOrg, getDeletion, restoreOrg };
+export { agentDeleted, agentRestored, deleteOrg, getDeletion, restoreOrg };

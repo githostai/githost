@@ -3,7 +3,8 @@
 // the stream's `account/deletion` for the organization's Tenant. The directory's copy is written on
 // the request and again by `deletion/told` until it holds, so a lost write is never a mark only half
 // set. Nothing is removed here: what stops at once, and the purge when the window ends, follow from
-// the mark.
+// the mark. Its agents are stopped and revoked at once, and given back by a restore, by the walk each
+// act starts (step), a page of them a run of the queue.
 import { clearOrgDeleted, markOrgDeleted } from "@githost/directory/accounts";
 import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
 import * as AuditSql from "@githost/lib/audit-sql";
@@ -13,11 +14,21 @@ import * as QueueSql from "@githost/lib/queue-sql";
 import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
+import * as AgentsSql from "../agents/agents-sql.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
 import { signInRequired } from "../route-guard.ts";
+import { signService } from "../sign.ts";
 import * as StreamOps from "../stream/stream-ops.ts";
 import type * as Deletion from "./deletion.ts";
+import * as DeletionClient from "./deletion-client.ts";
 import * as DeletionSql from "./deletion-sql.ts";
+
+/** Agents a walk's step calls, one each: member-left's page, for the same calls. */
+const DELETION_PAGE = 8;
+/** A step's subrequests at most: its agents. */
+const STEP_COST = DELETION_PAGE;
+/** How long a step that couldn't reach an agent waits before it tries again. */
+const STEP_RETRY_MS = 30_000;
 
 /** What a principal may still ask of a deleted organization's Account: whether it's deleted, its delete again (answered as it stands), and Restore. */
 const OPEN_WHILE_DELETED: ReadonlySet<string> = new Set([
@@ -152,6 +163,8 @@ async function remove(access: Account.ContextAccess): Promise<Deletion.View> {
       now,
     );
     queueTold(context, now);
+    DeletionSql.putWalk(context.sql, entity.accountId, "stop", now);
+    queueStep(context, now);
     return true;
   });
   if (set) await tell(access);
@@ -185,10 +198,127 @@ async function restore(access: Account.ContextAccess): Promise<Deletion.View> {
       now,
     );
     queueTold(context, now);
+    DeletionSql.putWalk(context.sql, entity.accountId, "restore", now);
+    queueStep(context, now);
     return true;
   });
   if (cleared) await tell(access);
   return { deletion: null, mayRestore: false };
+}
+
+function queueStep(context: Account.Context, scheduled: number): void {
+  QueueSql.ensure(
+    context.sql,
+    { type: "deletion/agents" },
+    { priority: Queue.PRIORITY_FOREGROUND, scheduled },
+  );
+}
+
+/**
+ * deletion/agents: one step of the walk the last act started, up to DELETION_PAGE agents (1 each), in id
+ * order. A delete's stops and revokes each of the organization's agents, and keeps which it revoked; a
+ * restore's un-revokes those, and no other. The page is asked together, and the cursor moves past every
+ * agent before the first that didn't answer, to try again from there in STEP_RETRY_MS. A full page
+ * queues the next at once; a short one
+ * ends the walk. A newer act's walk replaces this one, and leaves its cursor alone. Never throws.
+ */
+async function step(context: Account.Context): Promise<void> {
+  const { sql, env, entity } = context;
+  const orgId = entity.accountId;
+  const walk = DeletionSql.selectWalk(sql, orgId);
+  if (walk === undefined) return;
+  const mark = markOf(context);
+  // The mark a stop walks for is gone, or a restore's came back: the act that did it started its own.
+  if ((walk.kind === "stop") !== (mark !== undefined)) {
+    DeletionSql.finishWalk(sql, orgId, walk.at);
+    return;
+  }
+  const ids =
+    walk.kind === "stop"
+      ? AgentsSql.ownedIdsAfter(sql, walk.after, DELETION_PAGE)
+      : DeletionSql.revokedAfter(sql, walk.after, DELETION_PAGE);
+  const agents = {
+    AccountDomain: env.AccountDomain,
+    token: await signService({
+      keys: env.SERVICE_KEYS,
+      purpose: "org-deleted",
+      aud: ["auth"],
+      acting: { for: orgId },
+      rid: crypto.randomUUID(),
+    }),
+  };
+  // Together: each answers for itself alone, and asking one again changes nothing.
+  const answers = await Promise.all(
+    ids.map(async (accountId): Promise<boolean> => {
+      try {
+        if (mark !== undefined) {
+          const { revoked } = await DeletionClient.agentDeleted(
+            agents,
+            { accountId },
+            { org: entity.login, at: mark.at },
+          );
+          if (revoked) DeletionSql.insertRevoked(sql, accountId);
+        } else {
+          await DeletionClient.agentRestored(agents, { accountId });
+          DeletionSql.deleteRevoked(sql, accountId);
+        }
+        return true;
+      } catch (error) {
+        console.error("deletion: an agent didn't answer", accountId, error);
+        return false;
+      }
+    }),
+  );
+  // Past every agent before the first that didn't answer; from there it's asked again.
+  const missed = answers.indexOf(false);
+  const after =
+    missed === -1 ? ids.at(-1) : missed === 0 ? undefined : ids[missed - 1];
+  if (missed !== -1) {
+    if (after !== undefined)
+      DeletionSql.advanceWalk(sql, orgId, walk.at, after);
+    queueStep(context, Date.now() + STEP_RETRY_MS);
+    return;
+  }
+  if (ids.length < DELETION_PAGE) {
+    // Rewound meanwhile by an agent made as this passed it by (made): it goes on from there.
+    if (DeletionSql.selectWalk(sql, orgId)?.after === walk.after) {
+      DeletionSql.finishWalk(sql, orgId, walk.at);
+      return;
+    }
+    queueStep(context, Date.now());
+    return;
+  }
+  if (after !== undefined) DeletionSql.advanceWalk(sql, orgId, walk.at, after);
+  queueStep(context, Date.now());
+}
+
+/**
+ * In the transaction that finishes making `agentId`, begun before the organization was deleted: its
+ * walk may have passed it by, so it goes back to it, or starts again where it had ended.
+ */
+function made(context: Account.Context, agentId: number, now: number): void {
+  if (markOf(context) === undefined) return;
+  const { sql, entity } = context;
+  if (DeletionSql.selectWalk(sql, entity.accountId) === undefined)
+    DeletionSql.putWalk(sql, entity.accountId, "stop", now);
+  else DeletionSql.rewindWalk(sql, entity.accountId, agentId);
+  queueStep(context, now);
+}
+
+/** `PUT /org-deleted`'s body. */
+function parseAgentDeleted(body: unknown): {
+  readonly org: string;
+  readonly at: number;
+} {
+  const org = body instanceof Object ? Reflect.get(body, "org") : undefined;
+  const at = body instanceof Object ? Reflect.get(body, "at") : undefined;
+  if (typeof org !== "string" || org === "" || !Number.isSafeInteger(at))
+    throw new HttpError({
+      status: 400,
+      type: "contract",
+      message: "org-deleted takes {org, at}",
+    });
+  return { org, at: Number(at) };
 }
 
 function queueTold(context: Account.Context, now: number): void {
@@ -234,11 +364,15 @@ async function told(context: Account.Context): Promise<void> {
 
 export {
   OPEN_WHILE_DELETED,
+  STEP_COST,
+  made,
   markOf,
+  parseAgentDeleted,
   refuseMaking,
   refuseWhileDeleted,
   remove,
   restore,
+  step,
   told,
   view,
 };

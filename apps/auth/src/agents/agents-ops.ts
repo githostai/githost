@@ -1838,6 +1838,9 @@ async function makeOwned(
         now,
         Date.now(),
       );
+    // Deleted while this was being made (it began before): the deletion's walk stops it too.
+    if (owner.type === "Organization")
+      DeletionOps.made(context, held.accountId, Date.now());
     return marked;
   });
   return { agent: keyOf(context.entity, made ?? held), chain, token };
