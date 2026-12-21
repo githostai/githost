@@ -16,6 +16,7 @@ import {
 import {
   comment,
   deleteComment,
+  history,
   editComment,
   issue,
   issues,
@@ -98,6 +99,7 @@ const AGENT_TOOLS: readonly Tool[] = [
   comment,
   editComment,
   deleteComment,
+  history,
   repos,
   createRepository,
   readFile,
@@ -243,6 +245,9 @@ const SHARED_PARAMETERS: ReadonlySet<string> = new Set([
   "agent",
 ]);
 
+/** An object's own entries, each value as what it is: unknown. */
+const entriesOf = (value: object): [string, unknown][] => Object.entries(value);
+
 /**
  * A schema with each description cut to its first sentence, all the way down, and none for a
  * shared parameter.
@@ -250,7 +255,7 @@ const SHARED_PARAMETERS: ReadonlySet<string> = new Set([
 function briefSchema(value: unknown, shared = false): unknown {
   if (Array.isArray(value)) return value.map((v) => briefSchema(v));
   if (typeof value !== "object" || value === null) return value;
-  const entries: [string, unknown][] = Object.entries(value);
+  const entries = entriesOf(value);
   return Object.fromEntries(
     entries.flatMap(([k, v]): [string, unknown][] =>
       k === "description" && typeof v === "string"
@@ -262,7 +267,7 @@ function briefSchema(value: unknown, shared = false): unknown {
               [
                 k,
                 Object.fromEntries(
-                  Object.entries(v).map(([name, p]) => [
+                  entriesOf(v).map(([name, p]) => [
                     name,
                     briefSchema(p, SHARED_PARAMETERS.has(name)),
                   ]),
@@ -285,7 +290,7 @@ function briefly(t: Tool): Tool {
     description: firstSentence(t.description, 200),
     inputSchema:
       typeof schema === "object" && schema !== null && !Array.isArray(schema)
-        ? Object.fromEntries(Object.entries(schema))
+        ? Object.fromEntries(entriesOf(schema))
         : t.inputSchema,
   };
 }

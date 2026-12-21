@@ -429,17 +429,19 @@ describe("a computer added with a person's token", () => {
     }
   });
 
-  it("is only its adder's to start agents on: a token names nobody else, as it does or later", async () => {
+  it("names others who may start agents on it only by the person: their full-access token, never a fine-grained one", async () => {
     await world();
+    const fine = await principalSeal("person", "fine-grained");
     const page = await principalSeal("person", "full");
     const { id } = await joinComputer("person", "person", "laptop", "full");
-    const later = await atObject(
-      "person",
-      page,
-      "PUT",
-      "/runners/" + id + "/allowed/" + String(ACCOUNTS.stranger),
-    );
-    expect(later.status).toBe(403);
+    const allow = (seal: string) =>
+      atObject(
+        "person",
+        seal,
+        "PUT",
+        "/runners/" + id + "/allowed/" + String(ACCOUNTS.stranger),
+      );
+    expect((await allow(fine)).status).toBe(403);
     const made = await atObject("person", page, "POST", "/joins");
     const naming = await atObject(
       "person",
@@ -448,8 +450,10 @@ describe("a computer added with a person's token", () => {
       "/joins/" + String(field(made.body, "id")) + "/add",
       { words: "a b c", others: [ACCOUNTS.stranger] },
     );
-    expect(naming.status, JSON.stringify(naming.body)).toBe(403);
-    expect(field(naming.body, "type")).toBe("sign-in-required");
+    expect(field(naming.body, "type"), JSON.stringify(naming.body)).not.toBe(
+      "sign-in-required",
+    );
+    expect((await allow(page)).status).toBeLessThan(300);
   });
 
   it("ends earlier when its token is made to", async () => {
