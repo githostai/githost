@@ -908,6 +908,20 @@ async function putTenantAccess(
   ).json<Reach.GrantPut>();
 }
 
+/**
+ * `POST /reach/named` (auth `named`, on the maker's seal): the repositories here a new agent's grant names,
+ * given to it, or with no agent yet, which couldn't be.
+ */
+async function giveTenantNamed(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  body: Reach.NamedBody,
+): Promise<Reach.NamedAnswer> {
+  return (
+    await callTenant(access, ref, "POST", "/reach/named", body)
+  ).json<Reach.NamedAnswer>();
+}
+
 /** `PUT /reach/restore/base` (S(api, admin)): an organization's base role, no owner asked, and why. */
 async function restoreTenantBase(
   access: Tenant.DomainAccess,
@@ -2599,6 +2613,7 @@ export {
   tenantRoles as roles,
   tenantMentioned as mentioned,
   bulkTenantAccess as bulkAccess,
+  giveTenantNamed as giveNamed,
   tenantReceivedInvitations as receivedInvitations,
   tenantViewSources as viewSources,
   tenantHeld as held,
