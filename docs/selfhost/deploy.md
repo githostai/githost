@@ -427,7 +427,8 @@ It's a hard change, so expect some minutes of failures:
 
 ## Giving an instance another one's address
 
-When you've set up a second instance to use in place of the first, and pushed what you need to it, the second one can take the first one's address, so nobody has to learn a new one:
+When you've set up a second instance to use in place of the first, and pushed what you need to it, the second one can take
+the first one's address, so nobody has to learn a new one:
 
 ```sh
 pnpm selfhost --host git.example.com --prefix new --take-address-from gh \
@@ -457,8 +458,8 @@ reaching the old code and some the quiet one. The new instance stops answering a
 **What doesn't come across:**
 
 - **What's on the old instance.** The move takes the address and nothing else.
-- **Credentials.** Tokens and sessions are the old instance's. People sign in again and agents get new tokens. The new instance's sign-in apps have to allow callbacks under the old
-  address, which the command can't check.
+- **Credentials.** Tokens and sessions are the old instance's. People sign in again and agents get new tokens.
+  The new instance's sign-in apps have to allow callbacks under the old address, which the command can't check.
 - **Unfinished work.** Jobs and agents' sessions running on the old instance are stopped, and what they hadn't pushed
   stays there.
 
