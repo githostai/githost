@@ -12,6 +12,7 @@ import type {
   DurableObjectStub,
 } from "@cloudflare/workers-types";
 import { describe, expect, it } from "vitest";
+import { reads } from "@githost/directory/d1";
 import { AGENT_IDS } from "@githost/directory/read";
 import type { Principal } from "@githost/lib/claims";
 import * as StreamOps from "../src/inbox/stream/stream-ops.ts";
@@ -29,6 +30,7 @@ import type * as Status from "../src/tenant/status/status.ts";
 import { applyDirectory } from "./directory.ts";
 import { expectFixtureAnswer } from "./domain-replay.ts";
 import * as CiRunsSql from "../src/ci/ci-runs-sql.ts";
+import * as CiSecretsOps from "../src/ci/ci-secrets-ops.ts";
 import * as CiSql from "../src/ci/ci-sql.ts";
 import * as Rules from "./fixtures/rules.ts";
 import * as Protection from "../src/protection/protection.ts";
@@ -2502,6 +2504,86 @@ describe("mods' runs over HTTP", () => {
     expect((await call(priv.stub, null, "GET", "/push-hooks")).status).toBe(
       404,
     );
+  });
+});
+
+describe("what a repository's mods may send, over HTTP", () => {
+  it("is an administrator's to grant and to widen; a writer lists it and takes it back", async () => {
+    const ADMIN = OTHER;
+    const { stub } = await repo(
+      "private",
+      fakes(
+        new Map([
+          [MEMBER, "write"],
+          [ADMIN, "admin"],
+        ]),
+      ),
+    );
+    await runInDurableObject(stub, async (instance: RepoDomain) => {
+      const context = instance.initContext(reads(env.directory));
+      if (context === undefined) throw new Error("not constructed");
+      await CiSecretsOps.putSecret(
+        { context, claims: undefined, iss: undefined },
+        "TOKEN",
+        await CiSecretsOps.sealedFor(context, "v"),
+        1,
+      );
+    });
+    const path = "/push-hooks/secrets/TOKEN";
+    const first = { origins: ["https://api.example.com"] };
+    const wider = {
+      origins: ["https://api.example.com", "https://elsewhere.example.com"],
+    };
+    const origins = async (): Promise<unknown> => {
+      const listed = await call(stub, MEMBER, "GET", "/push-hooks/secrets");
+      expect(listed.status).toBe(200);
+      return (listed.body as { secrets: { origins: string[] }[] }).secrets.map(
+        (s) => s.origins,
+      );
+    };
+    const onToken = async (secrets: "read" | "write"): Promise<number> => {
+      const seal = await testSeal({
+        iss: "auth",
+        key: TEST_KEYS.authPrivate,
+        sub: {
+          ...user(ADMIN),
+          token: {
+            id: "t1",
+            scopes: { contents: "write", secrets },
+            repos: "all",
+            refs: null,
+            paths: null,
+            expiresAt: null,
+            agentsOrg: null,
+          },
+        },
+      });
+      const res = await stub.fetch("https://repo" + path, {
+        method: "PUT",
+        headers: {
+          Authorization: "Bearer " + seal,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(wider),
+      });
+      await res.text();
+      return res.status;
+    };
+
+    // A new grant: not a writer's, nor an administrator's on a token that can't write secrets.
+    expect((await call(stub, MEMBER, "PUT", path, first)).status).toBe(403);
+    expect(await onToken("read")).toBe(403);
+    expect(await origins()).toEqual([]);
+    expect((await call(stub, ADMIN, "PUT", path, first)).status).toBe(201);
+    // Nor are new origins for one that's granted.
+    expect((await call(stub, MEMBER, "PUT", path, wider)).status).toBe(403);
+    expect(await onToken("read")).toBe(403);
+    expect(await origins()).toEqual([first.origins]);
+    expect(await onToken("write")).toBe(204);
+    expect(await origins()).toEqual([wider.origins]);
+    // Taking it back only narrows.
+    expect((await call(stub, MEMBER, "DELETE", path)).status).toBe(204);
+    expect(await origins()).toEqual([]);
   });
 });
 
