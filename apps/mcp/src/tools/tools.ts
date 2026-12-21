@@ -250,8 +250,9 @@ const SHARED_PARAMETERS: ReadonlySet<string> = new Set([
 function briefSchema(value: unknown, shared = false): unknown {
   if (Array.isArray(value)) return value.map((v) => briefSchema(v));
   if (typeof value !== "object" || value === null) return value;
+  const entries: [string, unknown][] = Object.entries(value);
   return Object.fromEntries(
-    Object.entries(value).flatMap(([k, v]): [string, unknown][] =>
+    entries.flatMap(([k, v]): [string, unknown][] =>
       k === "description" && typeof v === "string"
         ? shared
           ? []

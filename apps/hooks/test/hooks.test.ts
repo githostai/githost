@@ -41,12 +41,43 @@ const API = {
   },
 };
 
+/** The world outside githost, for the hooks Worker's own fetch: it says back what it was sent. */
+const OUTSIDE = {
+  config: {
+    name: "outside",
+    compatibilityDate: "2026-12-01",
+    manifest: {
+      mainModule: "outside.js",
+      modules: {
+        "outside.js": {
+          type: "esm" as const,
+          contents: `export default { async fetch(req) {
+    const url = new URL(req.url);
+    if (url.pathname === "/hop") return Response.redirect(url.origin + "/echo?hopped", 302);
+    if (url.pathname === "/loop") return Response.redirect(url.origin + "/loop", 302);
+    if (url.pathname === "/away") return Response.redirect("https://elsewhere.example/", 302);
+    return Response.json({ method: req.method, url: req.url, headers: Object.fromEntries(req.headers) });
+  } }`,
+        },
+      },
+    },
+  },
+};
+
 /** The built Worker in Miniflare, as serve runs it. */
 async function worker(): Promise<Miniflare> {
   const built = (await readBuildOutput(DIR)).workers.default;
-  const o = workerOptions(built, {});
+  const base = workerOptions(built, {});
+  // Its own fetch reaches the stand-in for the world outside, never the network.
+  const o = {
+    ...base,
+    dev: {
+      ...base.dev,
+      outboundService: { type: "worker" as const, worker: "outside" },
+    },
+  };
   const mf = new Miniflare({
-    workers: [o, API],
+    workers: [o, API, OUTSIDE],
     cf: false,
     enableDevRegistry: false,
   });
@@ -297,6 +328,7 @@ void describe("with hooks on", () => {
     key: string,
     hook: string,
     matcher = `{ fetch: ["githost"] }`,
+    to: readonly string[] = ["githost"],
   ): Promise<{ text: string; logs: string[]; outcome: string | undefined }> => {
     const { status, answer } = await post(mf, "/call", {
       key,
@@ -311,6 +343,7 @@ void describe("with hooks on", () => {
         hooks: [0],
       },
       seal: SEAL,
+      to,
     });
     strictEqual(status, 200);
     ok(answer.ran, JSON.stringify(answer));
@@ -416,7 +449,7 @@ void describe("with hooks on", () => {
       "{}",
     );
     deepStrictEqual(logs, [
-      '$.fetch: say where in the matcher: on("issues", { fetch: ["githost"] }, …)',
+      '$.fetch: say where in the matcher: on("issues", { fetch: ["githost", "https"] }, …)',
     ]);
   });
 
@@ -451,6 +484,92 @@ void describe("with hooks on", () => {
         "a matcher for pre-receive has",
       ),
     );
+    // An outside address doesn't act as the repository's bot, so it needs no permissions.
+    ok(
+      (await said("issues", `{ fetch: ["https"] }`, "")).includes(
+        '"fetch":["https"]',
+      ),
+    );
+    ok(
+      (
+        await said("issues", `{ fetch: ["githost", "https", "https"] }`)
+      ).includes("any public https address"),
+    );
+  });
+
+  void it("calls a public https address with nothing of githost's, and what the hook gave", async () => {
+    const { logs, text } = await callOut(
+      "c6",
+      `async function out($, e) {
+        const r = await $.fetch("https://api.example.com/echo", {
+          method: "POST",
+          headers: { authorization: "Bearer its-own", "x-other": "dropped", "content-type": "application/json" },
+          body: "{}",
+        });
+        const b = await r.json();
+        $.log(r.status, b.url, b.headers.authorization, b.headers["x-other"] ?? "none", b.headers["user-agent"]);
+      }`,
+      `{ fetch: ["https"] }`,
+      ["https"],
+    );
+    deepStrictEqual(logs, [
+      "200 https://api.example.com/echo Bearer its-own none githost-mods",
+    ]);
+    ok(!text.includes(SEAL), text);
+  });
+
+  void it("refuses what isn't a public https address, and githost's API to a hook that doesn't name it", async () => {
+    const { logs } = await callOut(
+      "c7",
+      `async function out($, e) {
+        for (const url of [
+          "http://api.example.com/",
+          "https://api.example.com:8443/",
+          "https://10.0.0.1/",
+          "https://0x7f.1/",
+          "https://[::1]/",
+          "https://localhost/",
+          "https://printer.local/",
+          "https://metadata.google.internal/",
+          "https://intranet/",
+          e.url,
+        ])
+          try { await $.fetch(url); $.log("reached " + url); } catch (err) { $.log(err.message); }
+      }`,
+      `{ fetch: ["https"] }`,
+      ["https"],
+    );
+    deepStrictEqual(logs, [
+      "$.fetch: an outside address is https",
+      "$.fetch: an outside address is on https's own port",
+      "$.fetch: an outside address is a name, not an IP address",
+      "$.fetch: an outside address is a name, not an IP address",
+      "$.fetch: an outside address is a name, not an IP address",
+      "$.fetch: an outside address is a public name",
+      "$.fetch: an outside address is a public name",
+      "$.fetch: an outside address is a public name",
+      "$.fetch: an outside address is a public name",
+      `$.fetch: this hook calls githost's API only if its matcher says so: { fetch: ["githost"] }`,
+    ]);
+  });
+
+  void it("follows a redirect on the same origin, and hands back one to another or past three", async () => {
+    const { logs } = await callOut(
+      "c8",
+      `async function out($, e) {
+        for (const path of ["/hop", "/away", "/loop"]) {
+          const r = await $.fetch("https://api.example.com" + path);
+          $.log(r.status, r.status === 200 ? (await r.json()).url : r.headers.get("location"));
+        }
+      }`,
+      `{ fetch: ["https"] }`,
+      ["https"],
+    );
+    deepStrictEqual(logs, [
+      "200 https://api.example.com/echo?hopped",
+      "302 https://elsewhere.example/",
+      "302 https://api.example.com/loop",
+    ]);
   });
 
   void it("refuses a request that isn't a bundle, and answers only its own routes", async () => {

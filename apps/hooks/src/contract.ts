@@ -5,7 +5,7 @@
 //
 // Additive only across deploys: a field is added, never
 // renamed or retyped, and a reader ignores what it doesn't know.
-import type { SandboxInput, SandboxEventInput } from "./types.ts";
+import type { FetchTarget, SandboxInput, SandboxEventInput } from "./types.ts";
 
 /** Which repository's register.ts, and its code: the Loader caches by key, bundle and runtime. */
 export interface HooksBundle {
@@ -31,6 +31,8 @@ export interface EventRequest extends HooksBundle {
 export interface CallRequest extends EventRequest {
   /** The run's seal, for api. It never enters the isolate. */
   readonly seal: string;
+  /** Where the door lets it call: the hook's registered `fetch`, as the repository read it. */
+  readonly to: readonly FetchTarget[];
 }
 
 /** Why a call didn't run: the wall clock, or the Loader or runtime failing. */

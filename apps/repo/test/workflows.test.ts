@@ -3601,7 +3601,7 @@ describe("a hook that may call out", () => {
       expect(JSON.stringify(m)).not.toContain("breaks");
 
       const began = ran(await PushHooksRuns.begin(w.access, m));
-      expect(began).toMatchObject({ attempt: 1, calls: true });
+      expect(began).toMatchObject({ attempt: 1, to: ["githost"] });
       expect(began.request.input).toMatchObject({
         event: "issues.labeled",
         hooks: [0],
@@ -3652,6 +3652,37 @@ describe("a hook that may call out", () => {
     });
   });
 
+  it("never goes again when it may call outside, since what it sent there can't be seen", async () => {
+    const outward: Register = (on) => {
+      on(
+        "issues.labeled",
+        { fetch: ["https"] },
+        function out($: Dollar, e: LabeledEvent) {
+          $.comment({ issue: e.issue.number }, "Labeled");
+        },
+      );
+      on("issues.labeled", function here() {});
+    };
+    await inWorld(outward, async (w) => {
+      await land(w, outward, LANDED, MAY);
+      const m = await setOff(w);
+      expect(await PushHooksRuns.begin(w.access, m)).toMatchObject({
+        state: "run",
+        attempt: 1,
+        to: ["https"],
+      });
+      later(w);
+      expect(await PushHooksRuns.begin(w.access, m)).toEqual({ state: "done" });
+      const [stopped] = PushHooksSql.selectStopped(w.access.context.sql, false);
+      expect(stopped).toMatchObject({
+        seq: m.run,
+        hook: "out",
+        outcome: "stopped",
+        wrote: true,
+      });
+    });
+  });
+
   it("runs as register.ts is now: not without its hook, and with no way out once it doesn't say so", async () => {
     await inWorld(outAndIn, async (w) => {
       await land(w, outAndIn, LANDED, MAY);
@@ -3662,7 +3693,7 @@ describe("a hook that may call out", () => {
       await land(w, inOnly, LANDED, MAY);
       expect(await PushHooksRuns.begin(w.access, kept)).toMatchObject({
         state: "run",
-        calls: false,
+        to: [],
       });
       later(w);
       await land(w, onBug, LANDED, MAY);
@@ -3904,7 +3935,7 @@ describe("githost-mod-runs' consumer", () => {
   const BEGAN = {
     state: "run",
     attempt: 2,
-    calls: true,
+    to: ["githost"],
     request: { key: "r7", bundle: "b", code: "", input: {} },
     hook: { name: "out" },
     after: {},
@@ -3922,6 +3953,7 @@ describe("githost-mod-runs' consumer", () => {
     expect(asked[1]?.body).toMatchObject({
       key: "r7",
       seal: expect.any(String) as unknown,
+      to: ["githost"],
     });
     // The seal goes to the hooks Worker, and nowhere else.
     expect(JSON.stringify(asked[2]?.body)).not.toContain("seal");
@@ -3955,7 +3987,7 @@ describe("githost-mod-runs' consumer", () => {
   });
 
   it("makes no seal for a hook that no longer says it may call out", async () => {
-    const { asked } = await deliver(1, { ...BEGAN, calls: false }, answered);
+    const { asked } = await deliver(1, { ...BEGAN, to: [] }, answered);
     expect(asked[1]?.path).toBe("/event");
     expect(asked[1]?.body).not.toHaveProperty("seal");
   });
