@@ -5,6 +5,7 @@
 import { HttpError } from "@githost/lib/http-error";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
+import { actsAsPerson } from "@githost/lib/claims";
 import { signInRequired } from "../route-guard.ts";
 import * as StreamOps from "../stream/stream-ops.ts";
 import * as StreamSql from "../stream/stream-sql.ts";
@@ -98,8 +99,8 @@ function parseSet(body: unknown): Caps.Set {
 }
 
 /**
- * Change caps: a site administrator, in a web session they signed in to themselves, so neither a
- * token (an agent's or their own) nor a service's claim changes one. Each change is kept with who made it. An agent has none of its own: what it makes counts against its owner's (422). A change
+ * Change caps: a site administrator, as themselves (lib's actsAsPerson: signed in, or on their
+ * full-access token), so neither a fine-grained token, an agent's nor a service's claim changes one. Each change is kept with who made it. An agent has none of its own: what it makes counts against its owner's (422). A change
  * to the repository cap reaches the Tenant before this answers; 503 when it hasn't yet, with the
  * change kept and its delivery queued.
  */
@@ -108,13 +109,9 @@ async function setCaps(
   set: Caps.Set,
 ): Promise<Caps.View> {
   const principal = AccountOps.principalOf(access);
-  if (
-    principal === undefined ||
-    principal.kind !== "user" ||
-    principal.credential.kind !== "signed-in"
-  )
+  if (principal === undefined || !actsAsPerson(principal))
     throw signInRequired(
-      "A limit is raised by a site administrator signed in to githost themselves.",
+      "A limit is raised by a site administrator themselves.",
     );
   if (!(await AccountOps.isSiteAdmin(access)))
     throw new HttpError({
