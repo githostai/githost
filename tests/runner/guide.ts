@@ -741,7 +741,7 @@ async function walk(
     joined,
   );
   // The one thing done that the guide doesn't say, because the sign-in is made up: config.json passes it
-  // on to the agents' sessions, and githost-runner reads it as it starts an agent.
+  // on to the agents' sessions. githost-runner reads config.json as it starts, so it's stopped and run again.
   const config = join(runners, "config.json");
   const cfg = JSON.parse(readFileSync(config, "utf8")) as Record<
     string,
@@ -764,6 +764,7 @@ async function walk(
       joined.split("[y/N]").length === 2,
     joined,
   );
+  await running.stop();
   writeFileSync(
     config,
     JSON.stringify({
@@ -771,6 +772,8 @@ async function walk(
       pass_env: ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_BASE_URL"],
     }),
   );
+  says("**Run it.**");
+  running = await runs("run it", says("githost-runner"));
 
   const sessions = async (): Promise<{ id: string; state: string }[]> =>
     (
@@ -797,8 +800,6 @@ async function walk(
     running.said().includes(`${agent} started`),
     running.said(),
   );
-  says("**Run it.**");
-  says("githost-runner");
   const status = says("githost-runner status");
   r = await types("status", status);
   check(
