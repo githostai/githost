@@ -648,7 +648,7 @@ export type StreamEntry =
     }
   | {
       /**
-       * A person in its codespace (program#394): its machine acts as one line, from the first to the
+       * A person on its machine (program#394): its machine acts as one line, from the first to the
        * last, with how many shells they opened and files they took out and put in.
        */
       readonly kind: "visit";
@@ -1040,7 +1040,7 @@ async function profileOf(
             return Tenant.agentTimeline(await tenantAccess(s, on), home, {
               accountId: agent.id,
               with: null,
-              // A person in its codespace: its machine acts, read folded into visits.
+              // A person on its machine: its machine acts, read folded into visits.
               kinds: ["message", "status", "session", "act"],
               what: ["machine"],
               steering: false,
