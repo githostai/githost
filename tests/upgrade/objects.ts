@@ -18,20 +18,26 @@ const RECORDED: Readonly<
   Record<string, Readonly<Record<string, Readonly<Record<string, string>>>>>
 > = recorded;
 
-/** Each object in `state`, by its file: its class and its database. */
+/** A D1 database, or the Durable Object class whose objects a file is one of. */
+function kindOf(file: string): string {
+  // An object's folder is `<Worker>-<class>`; a D1 database's file is named for its id, the same on every instance.
+  return file.includes("/do/")
+    ? (basename(dirname(file)).split("-").at(-1) ?? "")
+    : `D1 ${basename(file, ".sqlite").slice(0, 8)}`;
+}
+
+/** Each object and D1 database in `state`, by its file: its kind and its database. */
 function each<T>(
   state: string,
   read: (db: DatabaseSync, name: string, file: string) => T,
   readOnly = true,
 ): T[] {
   return files(state)
-    .filter((file) => file.includes("/do/"))
+    .filter((file) => file.includes("/do/") || file.includes("/d1/"))
     .map((file) => {
       const db = new DatabaseSync(file, { readOnly, timeout: 10_000 });
       try {
-        // Its folder is `<Worker>-<class>`.
-        const name = basename(dirname(file)).split("-").at(-1) ?? "";
-        return read(db, name, file);
+        return read(db, kindOf(file), file);
       } finally {
         db.close();
       }
@@ -39,12 +45,21 @@ function each<T>(
 }
 
 const RECORDS = "_migrations";
-function namesOf(db: DatabaseSync): Map<string, string> {
-  const has = db
+const D1_RECORDS = "d1_migrations";
+const has = (db: DatabaseSync, table: string): boolean =>
+  db
     .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
-    .get(RECORDS);
+    .get(table) !== undefined;
+function namesOf(db: DatabaseSync): Map<string, string> {
+  if (has(db, D1_RECORDS))
+    return new Map(
+      db
+        .prepare(`SELECT name FROM ${D1_RECORDS}`)
+        .all()
+        .map((r) => [String(r["name"]), String(r["name"])]),
+    );
   return new Map(
-    has === undefined
+    !has(db, RECORDS)
       ? []
       : db
           .prepare(`SELECT aspect, version, name FROM ${RECORDS}`)
@@ -66,15 +81,15 @@ export function age(state: string): number {
     state,
     (db, name) => {
       const older = RECORDED[name];
-      const has = namesOf(db);
-      if (older === undefined || has.size === 0) return 0;
+      const ran = namesOf(db);
+      if (older === undefined || ran.size === 0) return 0;
       const put = db.prepare(
         `INSERT INTO ${RECORDS} (aspect, version, name, at) VALUES (?, ?, ?, 0) ON CONFLICT (aspect, version) DO UPDATE SET name = excluded.name`,
       );
       let changed = 0;
       for (const [aspect, versions] of Object.entries(older))
         for (const [version, was] of Object.entries(versions)) {
-          const now = has.get(`${aspect}/${version}`);
+          const now = ran.get(`${aspect}/${version}`);
           if (now !== undefined && now !== "tables") continue;
           put.run(aspect, Number(version), was);
           changed++;
@@ -85,7 +100,7 @@ export function age(state: string): number {
   ).reduce<number>((a, b) => a + b, 0);
 }
 
-/** An object's tables, each its columns as they're declared, and what migrations it has recorded. */
+/** An object's or a D1 database's tables, each its columns as they're declared, and what migrations it has recorded. */
 interface Shape {
   readonly name: string;
   readonly file: string;
@@ -125,18 +140,23 @@ export function shapes(state: string): Shape[] {
 /**
  * How the objects of an upgraded instance, `now`, differ from new ones of the same class: each difference
  * once, with how many objects have it. One nothing has asked for since the upgrade is as it was, so it's
- * counted in `asleep` instead: it has recorded nothing since `before`.
+ * counted in `asleep` instead, by its kind: it has recorded nothing since `before`. A kind with no object
+ * compared at all is a difference too, since a fault in it would go unseen.
  */
 export function differing(
   before: readonly Shape[],
   now: readonly Shape[],
   fresh: readonly Shape[],
-): { problems: string[]; compared: Map<string, number>; asleep: number } {
+): {
+  problems: string[];
+  compared: Map<string, number>;
+  asleep: Map<string, number>;
+} {
   const model = new Map(fresh.map((s) => [s.name, s]));
   const was = new Map(before.map((s) => [s.file, s]));
   const found = new Map<string, number>();
   const compared = new Map<string, number>();
-  let asleep = 0;
+  const asleep = new Map<string, number>();
   for (const s of now) {
     const say = (what: string): void => {
       const line = `${s.name}: ${what}`;
@@ -150,7 +170,7 @@ export function differing(
     const due = [...like.records].filter((r) => !s.records.has(r));
     const ran = s.records.size > (was.get(s.file)?.records.size ?? 0);
     if (due.length > 0 && !ran) {
-      asleep++;
+      asleep.set(s.name, (asleep.get(s.name) ?? 0) + 1);
       continue;
     }
     compared.set(s.name, (compared.get(s.name) ?? 0) + 1);
@@ -175,9 +195,24 @@ export function differing(
       if (!like.tables.has(table))
         say(`still has a table ${table}, which a new one hasn't`);
   }
+  const unseen = [
+    ...new Set([...before, ...now, ...fresh].map((s) => s.name)),
+  ].filter((name) => !compared.has(name));
   return {
-    problems: [...found].map(([line, n]) => `${line} (${String(n)} objects)`),
+    problems: [
+      ...[...found].map(([line, n]) => `${line} (${String(n)} objects)`),
+      ...unseen.map(
+        (name) =>
+          `${name}: none was compared, so a fault in one would go unseen`,
+      ),
+    ],
     compared,
     asleep,
   };
+}
+
+/** The kinds a long-lived instance has objects of and `shaped` has none of. */
+export function kindsWithout(shaped: readonly Shape[]): string[] {
+  const has = new Set(shaped.map((s) => s.name));
+  return Object.keys(RECORDED).filter((name) => !has.has(name));
 }

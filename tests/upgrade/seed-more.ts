@@ -42,6 +42,7 @@ const PARTS: readonly string[] = [
   "hook",
   "deliveries",
   "pull request",
+  "fork",
   "watches",
   ...STATES.map((s) => `session ${s}`),
   "transcript",
@@ -321,6 +322,45 @@ export async function seedMore({
           : [`the open pull request changes ${names.join()}`]),
         ...(merged === true ? [] : ["the open pull request didn't merge"]),
       ];
+    });
+
+    // ---- A fork: it shares its parent's packs, and an object of its own keeps count of who does ----
+    const made = await asHal.json("POST", `${svc}/forks`, {
+      body: { name: "svc-fork" },
+      ok: [202],
+    });
+    const fork = `/api/v3/repos/${String(field(made, "full_name"))}`;
+    const forkTip = async (): Promise<unknown> =>
+      field(
+        await asHal.json("GET", `${fork}/git/ref/heads/main`),
+        ...["object", "sha"],
+      );
+    for (let i = 0; ; i++) {
+      try {
+        await forkTip();
+        break;
+      } catch (e) {
+        if (i === 60) throw e;
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+    }
+    reads.set("fork", async () => ({
+      repo: await asHal.json("GET", fork),
+      tip: await forkTip(),
+      readme: await asHal.json("GET", `${fork}/contents/README.md`),
+    }));
+    // Its parent has moved since: the pull request above was merged. Taking that in shares more packs.
+    next.push(async () => {
+      await asHal.json("POST", `${fork}/merge-upstream`, {
+        body: { branch: "main" },
+      });
+      const now = field(
+        await asHal.json("GET", `${svc}/git/ref/heads/main`),
+        ...["object", "sha"],
+      );
+      return (await forkTip()) === now
+        ? []
+        : ["the fork isn't at its parent's main after taking it in"];
     });
 
     // ---- Two watches: paths, and one that answers once ----

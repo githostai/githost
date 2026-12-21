@@ -15,8 +15,8 @@
 // 4. This checkout is served on the same folder, at the same address, and the same reader reads
 //    everything again: each thing the older version answered is answered the same, and this one may add to it.
 // 5. The instance goes on being used, since some faults show only on the next write (carry-on.ts).
-// 6. Every object used since the upgrade has the tables and columns of a new instance's (objects.ts), and no
-//    store failed on its SQL.
+// 6. Every object used since the upgrade, and each D1 database, has the tables and columns of a new
+//    instance's (objects.ts), at least one of each kind, and no store failed on its SQL.
 //
 // Before 3, each object is given the migration records of one as old as githost.ai's oldest (objects.ts): an
 // object the seed makes is as new as the version that made it, and most on an instance in use are not.
@@ -48,7 +48,7 @@ import { compare, RULES, snapshot } from "./snapshot.ts";
 import type * as Join from "../runner/join.ts";
 import { carryOn } from "./carry-on.ts";
 import { seedImages } from "./images.ts";
-import { age, differing, shapes } from "./objects.ts";
+import { age, differing, kindsWithout, shapes } from "./objects.ts";
 import { makeProject, projectFacts } from "./project.ts";
 import { seed as seedNew } from "./seed.ts";
 import { joinComputer } from "../runner/join.ts";
@@ -366,13 +366,19 @@ async function main(): Promise<void> {
     shapes(state),
     shapes(fresh),
   );
-  log(
-    `tables compared with a new object's: ${[...compared].map(([name, n]) => `${String(n)} ${name}`).join(", ")}; ${String(asleep)} not used since the upgrade`,
+  const list = (kinds: ReadonlyMap<string, number>): string =>
+    kinds.size === 0
+      ? "none"
+      : [...kinds].map(([name, n]) => `${String(n)} ${name}`).join(", ");
+  log(`tables compared with a new object's: ${list(compared)}`);
+  log(`not used since the upgrade, so not compared: ${list(asleep)}`);
+  const without = kindsWithout(shapes(state));
+  if (without.length > 0)
+    log(`on githost.ai and not in this data: ${without.join(", ")}`);
+  check(
+    "each upgraded object and database has the tables and columns of a new one",
+    [...(compared.size === 0 ? ["no object was compared"] : []), ...problems],
   );
-  check("each upgraded object has the tables and columns of a new one", [
-    ...(compared.size === 0 ? ["no object was compared"] : []),
-    ...problems,
-  ]);
   log(`done in ${since(t0)}`);
 }
 
