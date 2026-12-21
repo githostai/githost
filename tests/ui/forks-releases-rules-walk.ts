@@ -472,6 +472,7 @@ try {
   await look("release-notes-written", "/mara/harbor/releases/new", {
     act: async (p) => {
       await p.fill("#rel-tag", "v1.2.0");
+      await p.fill("#rel-body", "Harbor 1.2 is the booking season's release.");
       await p.getByRole("button", { name: "Generate release notes" }).click();
       await p.waitForFunction(() =>
         document
@@ -480,8 +481,9 @@ try {
       );
       const notes = await p.inputValue("#rel-body");
       check(
-        "the notes list each pull request merged since v1.0.0, newest first, by who opened it",
-        notes.includes("## What's Changed") &&
+        "what she typed stays first, and the notes list each pull request merged since v1.0.0, newest first, by who opened it",
+        notes.startsWith("Harbor 1.2 is the booking season's release.\n") &&
+          notes.includes("## What's Changed") &&
           notes.indexOf("Berth fees") < notes.indexOf("Tugs can be booked") &&
           merged.every(([, title]) =>
             notes.includes(`* ${title} by @mara in `),
