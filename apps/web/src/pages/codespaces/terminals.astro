@@ -199,7 +199,6 @@ const moving = shown.some((c) => MOVING.has(c.standing));
   .tt-parts { display: grid; gap: var(--gap-rows); }
   .tt-grid { list-style: none; margin: 0; padding: 0; display: grid; align-items: start; grid-template-columns: repeat(auto-fill, minmax(min(100%, 34rem), 1fr)); gap: var(--space-parts); }
   .tt-tile { display: flex; flex-direction: column; gap: var(--space-pair); min-width: 0; scroll-margin-top: var(--space-parts); }
-  .tt-tile:has(:global([data-standing="sign_in"])) { border-color: color-mix(in oklab, var(--fg-attention) 45%, var(--border-default)); }
   .tt-tile:target, .tt-q-row:target { outline: var(--focus-width) solid var(--focus-color); outline-offset: var(--focus-offset); }
   .tt-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-pair) var(--space-inline); }
   .tt-q-head form { display: contents; }
@@ -208,7 +207,6 @@ const moving = shown.some((c) => MOVING.has(c.standing));
   .tt-q-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-pair) var(--space-inline); padding: var(--pad-sheet); border-bottom: 1px solid var(--border-default); }
   .tt-q-h { margin: 0; font-size: var(--text-body); font-weight: var(--fw-semibold); min-width: 0; overflow-wrap: anywhere; }
   .tt-q-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-pair) var(--space-inline); padding: var(--space-inline) var(--pad-inline); scroll-margin-top: var(--space-parts); }
-  .tt-q-row :global(.ca[data-said] .ca-said) { display: none; }
   .tt-q-row + .tt-q-row { border-top: 1px solid var(--border-default); }
   @media (max-width: 40rem) {
     /* spacing: Claude's sign-in (about 14 rows) and the foot under it, and no more: Open gives the rest */

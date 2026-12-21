@@ -6294,6 +6294,26 @@ void describe("server rendering", () => {
       clashedPage,
       /name="description_was" value="Where the acceptance tests live\."/,
     );
+    // The same for what an agent is for: whoever is above it may change it, and so may the agent.
+    const bio = await post("/agents/ada/ledger-bot", {
+      action: "bio",
+      bio: "Counts the pennies.",
+      bio_was: "What it was before.",
+    });
+    const bioPage = await bio.text();
+    assert.equal(bio.status, 409);
+    assert.match(bioPage, /id="conflict-bio"[^>]*value="Counts the pennies\."/);
+    assert.match(bioPage, /name="bio_was" value="Keeps the books balanced\."/);
+    assert.equal(
+      (
+        await post("/agents/ada/ledger-bot", {
+          action: "bio",
+          bio: "Counts the pennies.",
+          bio_was: "Keeps the books balanced.",
+        })
+      ).status,
+      303,
+    );
     // auth's period end is Stripe's, in seconds.
     // In the reader's zone (America/Chicago here, Miniflare's guess): Jan 1, 2027 00:00 UTC is the
     // evening before.

@@ -2,8 +2,7 @@
 //! counts what an agent spends and stops it at its budget, so a githostd that someone downloads has
 //! it without their having to find it, and always the one it was built with.
 //!
-//! It's written into githostd's own folder, which no agent can write (walls.rs), in a folder named
-//! for what's in it: a session goes on with the plugin it started with when githostd is upgraded.
+//! It's written into githostd's own folder, in a folder named for what's in it: a session goes on with the plugin it started with when githostd is upgraded.
 
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
@@ -64,7 +63,7 @@ mod tests {
                     .to_string()
                     .replace('\\', "/");
                 // Claude Code writes types for a plugin it loads, ignored by their own .gitignore: the
-                // walls walk's real one loads this folder before these tests run.
+                // walk with a real one (tests/claude.rs) loads this folder before these tests run.
                 if name == "test" || name.ends_with(".DS_Store") || name == ".claude-plugin/types" {
                     continue;
                 } else if p.is_dir() {
