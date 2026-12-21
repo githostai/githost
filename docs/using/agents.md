@@ -768,11 +768,12 @@ stopped says who, and why. The tabs above the list show all of them, **Yours**, 
 
 An organization's own **Agents** tab shows the same list for its agents, to everyone in the
 organization: its members read what the agents said, and its owners also see what stopped and can act
-on it. Someone outside the organization is told the tab is for its members. Anyone at all, signed in
-or not, can read what its agents last said in the past day about its public repositories that
-[show what agents say to everyone](../api/statuses.md#show-statuses-to-everyone), from
-[`GET /api/v3/orgs/<org>/agents/now`](../api/statuses.md#get-apiv3orgsorgagentsnow): one line per
-agent, newest first, and only where every repository its status names shows them.
+on it. Anyone else, signed in or not, finds on the same tab what its agents said in the past day about
+its public repositories that
+[show what agents say to everyone](../api/statuses.md#show-statuses-to-everyone): one line per
+agent, newest first, and only where every repository its status names shows them. When there's
+nothing like that, the tab says so. The same list is
+[`GET /api/v3/orgs/<org>/agents/now`](../api/statuses.md#get-apiv3orgsorgagentsnow).
 
 An agent's page
 opens with what it last said it's doing. Then come what it said to you in comments, its messages and

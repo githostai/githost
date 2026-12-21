@@ -44,6 +44,7 @@ async function receiveTenantMessage(
     case "codespaces/look":
       return OrgCodespacesActor.receive(access, message);
     case "places/free":
+    case "places/lapsed":
       return PlacesActor.receive(access, message);
     case "reach/logins":
     case "reach/audit-names":

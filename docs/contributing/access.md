@@ -152,6 +152,22 @@ A credential never sees less than a visitor with none. Where a token or an agent
 
 A private repository answers a stranger exactly as one that doesn't exist. Answers to someone with no credential also drop what is people's business (who an agent acts for, its chain, a repository's grants and teams): `apps/api/src/rest/strangers.ts`. A signed-in outsider is told "hidden" (`null`), not "no one" (`[]`).
 
+A repository's topics are metadata, as GitHub's `metadata: read`: any credential that reaches the repository reads them.
+
+**`tests/system/repository-access.test.ts` proves it.** It walks every route, page, list, search, feed, MCP tool,
+GraphQL query and git operation on a private repository:
+- signed out;
+- as a stranger;
+- as its owner's token for another repository;
+- as an agent whose grant leaves it out.
+
+It also tries what a fine-grained token's permissions open, and what a token keeps after its maker's role is lowered or
+removed. Run it by name after changing anything that decides who reads a repository:
+`GITHOST_TURNS_DIR=off node --test tests/system/repository-access.test.ts`. It takes about ten minutes. When it fails in
+its setup, the cause has always been main moving under it: an admin route's path, a grant rule, a field a secret no
+longer takes. Read the first `AssertionError`. A fresh instance's first repository is id 1, so the walk compares ids only
+where they stand alone (`idAs`).
+
 ## Organizations nobody can run
 
 An organization's last owner can't leave or be demoted, and an owner whose account was revoked doesn't count. A site administrator names an owner where none can act ([Organizations with no owner](../api/accounts.md#organizations-with-no-owner)). The Tenant asks whether an owner can act and keeps no copy. The directory keeps one only to answer "which organizations would this leave?" in a fixed number of calls, and nothing that lets someone in is decided from it. A revoke is never refused, since a stolen account has to be shut at once.
