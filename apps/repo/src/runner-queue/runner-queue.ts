@@ -455,6 +455,11 @@ interface Report {
   readonly standing_by?:
     | { readonly on: boolean; readonly saw: number }
     | undefined;
+  /**
+   * How many sessions it runs at once, as its own config file says: a person's computer is sized there and
+   * nowhere else. Absent, or out of range: it stays as it is.
+   */
+  readonly capacity?: number | undefined;
 }
 
 /**
@@ -532,10 +537,6 @@ interface ViewAnswer {
   readonly online: boolean;
 }
 
-interface CapacityBody {
-  readonly capacity: number;
-}
-
 /** A frame on `GET /channel`'s WebSocket: there's something to take. */
 /**
  * What the queue says down a socket. `ready`: api's take channel, which then takes over HTTP. `job`: a
@@ -605,7 +606,6 @@ export type {
   Report,
   ReportAnswer,
   ViewAnswer,
-  CapacityBody,
   ChannelFrame,
   LeftHow,
 };

@@ -26,6 +26,7 @@ import { ACCOUNTS } from "../fixtures/fixture.ts";
 import { env, runInDurableObject } from "cloudflare:test";
 import {
   makeWorld,
+  seedSignIn as seedSignInRows,
   matched,
   principalSeal,
   send,
@@ -166,7 +167,6 @@ const PORTED = new Set([
   "POST /service/join",
   "GET /runners",
   "GET /runners/:id",
-  "PUT /runners/:id/capacity",
   "GET /runners/:id/allowed",
   "PUT /runners/:id/allowed/:accountId",
   "DELETE /runners/:id/allowed/:accountId",
@@ -199,10 +199,9 @@ async function seedSignIn(
   sql: string,
   ...values: (string | number)[]
 ): Promise<void> {
-  await env.signin
-    .prepare(sql + " RETURNING 1")
-    .bind(...values)
-    .all();
+  await seedSignInRows([
+    env.signin.prepare(sql + " RETURNING 1").bind(...values),
+  ]);
 }
 
 /** Mona's GitHub identity, linked to the world's person. */

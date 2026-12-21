@@ -340,16 +340,6 @@ class RunnerQueueDomain extends DurableObject<Env> {
         });
         return noContent();
       }
-      case "PUT /capacity": {
-        const capacity = Parse.parseCapacity(await readObject(request));
-        const entity = storage.transactionSync(() =>
-          RunnerSql.setCapacity(context.sql, capacity),
-        );
-        if (entity !== undefined)
-          context.entity = SessionsOps.withHeard(entity, context.heard);
-        LinkOps.offer(context, Date.now());
-        return json(context.entity);
-      }
       case "POST /jobs": {
         if (enqueued === undefined) return notFound();
         // A person is waiting for it to open, so a limit that keeps it shut is said now, not at its boot.
@@ -398,17 +388,13 @@ class RunnerQueueDomain extends DurableObject<Env> {
         return json(answer);
       }
       case "GET /machine/:op":
-      case "PUT /machine/file":
+      case "PUT /machine/:op":
       case "POST /machine/down":
         return await this.machine(
           request,
           context,
           opened,
-          key === "PUT /machine/file"
-            ? "file"
-            : key === "POST /machine/down"
-              ? "down"
-              : (params.op ?? ""),
+          key === "POST /machine/down" ? "down" : (params.op ?? ""),
         );
       case "GET /channel":
         return this.channel(request, context);
@@ -488,13 +474,16 @@ class RunnerQueueDomain extends DurableObject<Env> {
       }
       case "POST /report": {
         const report = Parse.parseReport(await readObject(request));
+        const room = context.entity.capacity;
         const out = storage.transactionSync(() =>
           SessionsOps.reconcile(context, report, now),
         );
         const chose =
           report.standing_by !== undefined &&
           StandingBy.choose(context, report.standing_by);
-        if (out.moved.length > 0) LinkOps.offer(context, Date.now());
+        // A session that moved, or more room (the computer's own number went up), may let a job go.
+        if (out.moved.length > 0 || context.entity.capacity > room)
+          LinkOps.offer(context, Date.now());
         if (RunnerQueue.isCloud(context.entity.kind)) {
           if (await MachineOps.noteReport(context, report, now, chose)) {
             storage.transactionSync(() => CodespaceOps.letGo(context, now));

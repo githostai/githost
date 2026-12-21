@@ -6,6 +6,7 @@
 // and Repo's streams, the base role, and an invitation accepted. Nothing is written behind its back
 // except in the cross-test, which writes the rule's rows directly to reach worlds no route builds
 // in a few calls.
+import checkedMigration from "../migrations/audit-checked/0001-names.sql";
 import * as MachineTimeOps from "../src/tenant/machine-time/machine-time-ops.ts";
 import * as FactsSql from "../src/tenant/facts/facts-sql.ts";
 import * as FeedSql from "../src/tenant/feed/feed-sql.ts";
@@ -30,6 +31,7 @@ import { AGENT_IDS, BLOCK_SIZE, blockOf } from "@githost/directory/read";
 import * as Audit from "@githost/lib/audit";
 import * as AuditActs from "../src/tenant/audit-acts.ts";
 import * as AuditSql from "@githost/lib/audit-sql";
+import * as AuditNames from "../src/tenant/audit-names.ts";
 import * as AuditMoved from "@githost/lib/audit-moved";
 import * as QueueOps from "@githost/lib/queue-ops";
 import * as Queue from "@githost/lib/queue";
@@ -9370,6 +9372,76 @@ describe("the audit log, read (GET /audit)", () => {
     expect(teamOne?.teams.map((n) => n.name)).toEqual(["docs"]);
   });
 
+  it("shows a person how they sign in, with its email, to them alone; the email goes with their account", async () => {
+    const mine = tenantName("person");
+    const entry = (identity: string, at: number): string =>
+      JSON.stringify({
+        ...(JSON.parse(made(1, at)) as object),
+        from: null,
+        what: "sign-in-method",
+        who: { kind: "account", id: A.person },
+        on: { kind: "account", id: A.person },
+        after: { identity, provider: "github", issuer: "https://github.com" },
+      });
+    await ok(
+      mine,
+      "POST",
+      "/audit/copies",
+      { kind: "service", iss: "auth", purpose: "audit", for: "person" },
+      {
+        origin: "a" + String(A.person),
+        copies: [
+          {
+            seq: 1,
+            entry: entry("one", 1_000),
+            names: [{ id: A.person, name: "mona" }],
+            signIn: { id: "one", name: "mona@example.com" },
+          },
+          { seq: 2, entry: entry("two", 2_000), names: [] },
+        ],
+      },
+    );
+    const emails = async (): Promise<(string | null)[]> =>
+      (
+        (await ok(
+          mine,
+          "GET",
+          "/audit?what=sign-in-method",
+          as("person"),
+        )) as Audit.Page
+      ).entries.map((e) => e.signIn);
+    expect(await emails()).toEqual([null, "mona@example.com"]);
+    // Neither their agent nor anybody else reads it.
+    for (const other of ["agent", "stranger"] as const)
+      expect(
+        (await call(mine, "GET", "/audit", as(other))).status,
+      ).toBeGreaterThanOrEqual(403);
+    await env.directory
+      .prepare(
+        "INSERT INTO accounts (id, login, login_lc, type, created_at, retired_at, revoked) VALUES (?, 'mona', 'mona', 'User', 0, 2, 1) " +
+          "ON CONFLICT (id) DO UPDATE SET retired_at = 2, revoked = 1",
+      )
+      .bind(A.person)
+      .run();
+    await runInDurableObject(
+      env.TenantDomain.getByName(mine),
+      async (instance: TenantDomain, state: DurableObjectState) => {
+        // The day's walk of the names, due now: begun a day ago.
+        AuditNames.begin(state.storage.sql, Date.now() - 24 * 3600_000);
+        for (let i = 0; i < 5; i++) await instance.alarm();
+        expect(
+          AuditSql.nameAt(state.storage.sql, "sign-in", "one", Date.now()),
+        ).toBeNull();
+      },
+    );
+    await env.directory
+      .prepare(
+        "UPDATE accounts SET retired_at = NULL, revoked = 0 WHERE id = ?",
+      )
+      .bind(A.person)
+      .run();
+  });
+
   it("keeps an Account's own copies from auth at its home, and refuses any other origin, another home, and an account origin from repo", async () => {
     const fromAuth: Caller = {
       kind: "service",
@@ -15952,11 +16024,11 @@ describe("the feed and reviews, as a reader sees them", () => {
             )
             .toArray().length,
         ).toBe(1);
-        // An agent's own telling (told/agent-role) is another test's subject, and would take this drain.
+        // Only that message: the daily check of the log's names (audit-names) and an agent's own
+        // telling (told/agent-role) are queued here too, and run in the same wake would take the drain.
         state.storage.sql.exec(
-          "DELETE FROM actor_queue WHERE type = 'told/agent-role'",
+          "UPDATE actor_queue SET scheduled = 0 WHERE type = 'views/agent-reach'",
         );
-        state.storage.sql.exec("UPDATE actor_queue SET scheduled = 0");
         await instance.alarm();
         expect(
           state.storage.sql.exec("SELECT * FROM agent_reach_marks").toArray(),
@@ -19880,6 +19952,37 @@ describe("the record of who was given access", () => {
       },
     );
     expect(await step()).toBeNull();
+  });
+
+  it("checks its names daily from the day it's made, and starts on a Tenant made before that", async () => {
+    await runInDurableObject(
+      env.TenantDomain.getByName(t()),
+      async (instance: TenantDomain, state: DurableObjectState) => {
+        const { sql } = state.storage;
+        const waiting = () =>
+          sql
+            .exec<{ scheduled: number; payload: string }>(
+              "SELECT scheduled, payload FROM actor_queue WHERE type = 'reach/audit-names'",
+            )
+            .toArray();
+        expect(waiting()).toHaveLength(1);
+        expect(await state.storage.getAlarm()).not.toBeNull();
+        // One that names nobody yet still queues the next day's.
+        sql.exec("DELETE FROM audit_names WHERE kind = 'account'");
+        sql.exec(
+          "UPDATE actor_queue SET scheduled = 0 WHERE type = 'reach/audit-names'",
+        );
+        await instance.alarm();
+        expect(waiting().map((w) => w.payload)).toEqual([
+          '{"type":"reach/audit-names","after":""}',
+        ]);
+        expect(waiting()[0]?.scheduled).toBeGreaterThan(Date.now() + 3600_000);
+        // A Tenant made before it: the migration gives it its first check now.
+        sql.exec("DELETE FROM actor_queue WHERE type = 'reach/audit-names'");
+        sql.exec(checkedMigration);
+        expect(waiting().map((w) => w.scheduled)).toEqual([0]);
+      },
+    );
   });
 
   it("follows the name of somebody only a copied entry names, until their account is deleted", async () => {

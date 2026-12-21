@@ -45,7 +45,7 @@ const note = flash(Astro.url);
       <div class="set-sheet">
         {first !== undefined && (
           <div class:list={["vr-top", urgent && "urgent"]}>
-            {urgent && <Icon name="alert" size={24} />}
+            {urgent && <span class="vr-mark"><Icon name="alert" size={24} /></span>}
             <div>
               <h2 id="now-h">{urgent ? `githost ${first.version} fixes a security fault in the version you run. Update as soon as you can.` : `githost ${first.version} is out.`}</h2>
               {newer.length === 1 && <p>{first.changes}</p>}
@@ -76,7 +76,7 @@ const note = flash(Astro.url);
             {heard === "waiting" && " It hasn't looked for newer versions yet. It will within about a day."}
           </p>
           {heard === "stale" && (
-            <p><strong>{v.heardAt === null ? "It has never heard of newer versions, so there may be one." : <>githost last heard on <Time at={v.heardAt} format="date" />, so there may be a newer version.</>}</strong> It couldn't read the list from GitHub{v.heardAt !== null && " since"}. <a href={CHANGELOG}>See the changelog</a></p>
+            <p><strong>githost {v.heardAt === null ? "hasn't been able to read the list of releases from GitHub" : <>hasn't been able to read the list of releases from GitHub since <Time at={v.heardAt} format="date" /></>}, so there may be a newer version.</strong> <a href={CHANGELOG}>See the changelog</a></p>
           )}
         </div>
       </div>
@@ -91,7 +91,7 @@ const note = flash(Astro.url);
             <input type="checkbox" name="look" checked={v.reading} aria-describedby="look-hint" />
             <span class="vr-look-label">Look for newer versions</span>
           </label>
-          <p class="vr-hint" id="look-hint">Once a day, githost reads its public list of releases from GitHub. GitHub can see your site's domain, and the people who make githost can't. Without it, this page can't tell you about a security fix.</p>
+          <p class="vr-hint" id="look-hint">Once a day, githost reads its public list of releases from GitHub. GitHub sees which site is asking. The people who make githost don't. Without it, this page can't tell you about a security fix.</p>
         </div>
         <div class="set-foot"><Button type="submit">Save</Button></div>
       </form>
@@ -102,7 +102,7 @@ const note = flash(Astro.url);
   .vr-top { display: flex; align-items: flex-start; gap: var(--space-parts); padding: var(--pad-inline); }
   .vr-top h2 { margin: 0; font-size: var(--text-lg); line-height: 1.5rem; text-wrap: pretty; }
   .vr-top p { margin: var(--space-inline) 0 0; font-size: var(--text-sm); max-width: 42rem; overflow-wrap: anywhere; }
-  .vr-top.urgent > :global(.octicon) { flex: none; color: var(--fg-danger); } /* global: Icon's own svg */
+  .vr-mark { flex: none; display: flex; color: var(--fg-danger); }
   .vr-top .vr-acts { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-parts); margin-top: var(--space-parts); }
   .vr-list { border-top: 1px solid var(--border-muted); }
   .vr-date { color: var(--fg-muted); font-size: var(--text-meta); font-weight: var(--fw-normal); }
