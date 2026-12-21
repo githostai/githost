@@ -406,9 +406,14 @@ fn run(home: PathBuf, in_container: bool) {
     } else {
         let cfg =
             config::Config::in_container(|k| std::env::var(k).ok()).unwrap_or_else(|e| die(e));
-        let memory = runner::remember(&home, &cfg, &token).unwrap_or_else(|e| die(e));
+        let memory = if cfg.codespace() {
+            runner::wake_codespace(&home, &cfg).unwrap_or_else(|e| die(e));
+            None
+        } else {
+            Some(runner::remember(&home, &cfg, &token).unwrap_or_else(|e| die(e)))
+        };
         browsers(&home);
-        (cfg, Some(memory))
+        (cfg, memory)
     };
     let r = runner::Runner::new(home.clone(), cfg, &token, memory);
     r.restore_behind();
@@ -641,7 +646,17 @@ fn main() {
         Asked::Help(text) => println!("{text}"),
         Asked::Version => println!("{}", githostd::util::USER_AGENT.replace('/', " ")),
         Asked::Join { code, host, trust } => join(&home, code, host, trust),
-        Asked::Run => run(home, false),
+        Asked::Run => {
+            // In a codespace one is running already: this one stands by in front of it.
+            #[cfg(unix)]
+            if let Some(stood) = githostd::standing_by::front(
+                &config::home(None, true),
+                &config::Config::default().claude,
+            ) {
+                return stood.unwrap_or_else(|e| die(e));
+            }
+            run(home, false)
+        }
         Asked::Status => status(&home),
         Asked::Leave { saving } => leave(&home, !saving),
         Asked::Trust => {
