@@ -1,0 +1,234 @@
+// A codespace's saved disk (saved-disk.ts), over a stand-in for Cloudflare's snapshots that keeps the rules
+// measured on it (program#474, comment 904): one save at a time, each standing on what its container
+// started from, and none removed while another stands on it.
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import * as ForgottenDisks from "../src/forgotten-disks.ts";
+import { LISTED_AT_ONCE, SavedDisk } from "../src/saved-disk.ts";
+
+const tick = (): Promise<void> => new Promise((ok) => setTimeout(ok, 1));
+
+class Platform {
+  /** Each snapshot: the disk it holds, and the one it stands on. */
+  readonly kept = new Map<string, { disk: string; on: string | null }>();
+  readonly stored = new Map<string, unknown>();
+  /** The running container's disk, and what it started from. */
+  disk = "";
+  from: string | null = null;
+  /** The instance's list of disks to remove. */
+  readonly listed: string[] = [];
+  away = false;
+  busy = false;
+  failNext = false;
+  made = 0;
+
+  /** A new object over the same storage, as after a deploy. */
+  open(): SavedDisk {
+    const { stored } = this;
+    return new SavedDisk({
+      container: { snapshotContainer: () => this.#snapshot() },
+      kv: {
+        get: <T>(key: string) => structuredClone(stored.get(key)) as T,
+        put: (key: string, value: unknown) => {
+          stored.set(key, structuredClone(value));
+        },
+        delete: (key: string) => stored.delete(key),
+      },
+      now: () => 1_000 + this.made,
+      list: (ids) => {
+        if (this.away) return Promise.reject(new Error("not now"));
+        assert.ok(ids.length <= LISTED_AT_ONCE);
+        this.listed.push(...ids);
+        return Promise.resolve();
+      },
+      listSoon: () => undefined,
+    });
+  }
+
+  async #snapshot(): Promise<{ id: string; size: number }> {
+    if (this.busy) throw new Error("A snapshot is already in progress");
+    if (this.failNext) {
+      this.failNext = false;
+      throw new Error("no");
+    }
+    this.busy = true;
+    const { disk, from } = this;
+    await tick();
+    this.busy = false;
+    const id = "s" + String(++this.made);
+    this.kept.set(id, { disk, on: from });
+    return { id, size: disk.length };
+  }
+
+  /** What the operator's command does: only what's on the list, and only what nothing stands on. */
+  removeListed(): void {
+    for (const id of this.listed.toReversed())
+      if (![...this.kept.values()].some((k) => k.on === id))
+        this.kept.delete(id);
+  }
+
+  /** Stop the container and start it again, as ContainerDomain does. */
+  async restart(disk: SavedDisk): Promise<void> {
+    const from = await disk.startFrom();
+    if (from === undefined) {
+      this.disk = "image";
+      this.from = null;
+      return;
+    }
+    const kept = this.kept.get(from.containerSnapshot.id);
+    assert.ok(kept !== undefined, "started from one that's gone");
+    this.disk = kept.disk;
+    this.from = from.containerSnapshot.id;
+  }
+
+  async listAll(disk: SavedDisk): Promise<void> {
+    while (await disk.listNext());
+  }
+}
+
+void describe("a codespace's saved disk", () => {
+  void it("starts from the image until one is saved, then from the newest, across a rebuilt object", async () => {
+    const p = new Platform();
+    const disk = p.open();
+    await p.restart(disk);
+    assert.equal(p.disk, "image");
+    assert.equal(disk.newest(), undefined);
+    p.disk = "signed in";
+    await disk.save();
+    p.disk = "lost when it's killed";
+    await p.restart(p.open());
+    assert.equal(p.disk, "signed in");
+  });
+
+  void it("gives a call made during a save one of its own, shared with those that came with it", async () => {
+    const p = new Platform();
+    const disk = p.open();
+    p.disk = "before";
+    const first = disk.save();
+    p.disk = "after";
+    const [second, third] = [disk.save(), disk.save()];
+    await Promise.all([first, second, third]);
+    assert.equal(p.made, 2);
+    await p.restart(disk);
+    assert.equal(p.disk, "after");
+  });
+
+  void it("keeps the one before when a save fails, and the next call saves", async () => {
+    const p = new Platform();
+    const disk = p.open();
+    p.disk = "one";
+    await disk.save();
+    p.disk = "two";
+    p.failNext = true;
+    const [failed, waiting] = [disk.save(), disk.save()];
+    await assert.rejects(failed);
+    await waiting;
+    await p.restart(disk);
+    assert.equal(p.disk, "two");
+    p.failNext = true;
+    await assert.rejects(disk.save());
+    await p.restart(disk);
+    assert.equal(p.disk, "two");
+  });
+
+  void it("starts from a save that was under way when the start was asked for", async () => {
+    const p = new Platform();
+    const disk = p.open();
+    p.disk = "old";
+    await disk.save();
+    p.disk = "new";
+    const saving = disk.save();
+    await p.restart(disk);
+    assert.equal(p.disk, "new");
+    await saving;
+  });
+
+  void it("keeps one snapshot for each start, however often it saves", async () => {
+    const p = new Platform();
+    const disk = p.open();
+    for (let start = 0; start < 4; start++) {
+      await p.restart(disk);
+      for (let i = 0; i < 3; i++) await disk.save();
+      await p.listAll(disk);
+      p.removeListed();
+      assert.equal(p.kept.size, start + 1);
+    }
+  });
+
+  void it("never lists one that could still be started, or that the running container started from", async () => {
+    const p = new Platform();
+    const disk = p.open();
+    for (let start = 0; start < 3; start++) {
+      await p.restart(disk);
+      await disk.save();
+      await disk.save();
+      await p.listAll(disk);
+      const from = p.from;
+      await p.restart(disk);
+      assert.ok(!p.listed.includes(p.from ?? ""));
+      assert.ok(from === null || !p.listed.includes(from));
+    }
+  });
+
+  void it("a deleted one is started from nothing at once, and all of it goes on the list", async () => {
+    const p = new Platform();
+    const disk = p.open();
+    for (let start = 0; start < 3; start++) {
+      await p.restart(disk);
+      p.disk = "signed in " + String(start);
+      await disk.save();
+    }
+    disk.forget();
+    await assert.rejects(disk.startFrom(), /deleted/);
+    await assert.rejects(p.open().startFrom(), /deleted/);
+    assert.equal(disk.newest(), undefined);
+    assert.equal(p.stored.get("disk"), undefined);
+    await p.listAll(p.open());
+    p.removeListed();
+    assert.equal(p.kept.size, 0);
+  });
+
+  void it("a save that ends after the delete goes on the list, and is never started", async () => {
+    const p = new Platform();
+    const disk = p.open();
+    p.disk = "signed in";
+    const saving = disk.save();
+    disk.forget();
+    await assert.rejects(saving, /deleted/);
+    await assert.rejects(disk.startFrom(), /deleted/);
+    await p.listAll(disk);
+    assert.deepEqual(p.listed, ["s1"]);
+  });
+
+  void it("owes the list what it couldn't be told, a few at a time", async () => {
+    const p = new Platform();
+    const disk = p.open();
+    const starts = LISTED_AT_ONCE * 2 + 1;
+    for (let start = 0; start < starts; start++) {
+      await p.restart(disk);
+      await disk.save();
+    }
+    disk.forget();
+    p.away = true;
+    await assert.rejects(disk.listNext());
+    p.away = false;
+    assert.equal(await p.open().listNext(), true);
+    assert.equal(p.listed.length, LISTED_AT_ONCE);
+    await p.listAll(p.open());
+    assert.deepEqual([...p.listed].sort(), [...p.kept.keys()].sort());
+    assert.equal(await disk.listNext(), false);
+  });
+
+  void it("lists each by its id alone, and nothing that isn't one", async () => {
+    const keys: string[] = [];
+    const folders = {
+      put: (key: string) => {
+        keys.push(key);
+        return Promise.resolve(null);
+      },
+    };
+    const id = "148b8771-3a9a-46b1-a253-46961c0ad477";
+    await ForgottenDisks.add(folders, [id, "../runner-a/manifest", ""]);
+    assert.deepEqual(keys, ["forgotten-disks/" + id]);
+  });
+});

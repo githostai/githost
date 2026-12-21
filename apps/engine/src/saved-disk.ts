@@ -1,0 +1,177 @@
+// A person's codespace's disk, kept while its container sleeps (program#474): a Cloudflare snapshot of the
+// whole filesystem, taken from the running container and started again as it was, their Claude sign-in and
+// the tools they installed included. ContainerDomain holds one of these per container.
+//
+// Who may reach it: the handle is kept in this container's own object and nowhere else. Never in an answer,
+// a log, an export or a page: whoever has it could start the disk. A deleted codespace's is dropped here
+// first (`forget`), so nothing in githost can start it. Its id then goes on the instance's list of disks to
+// remove (forgotten-disks.ts), as a Worker can't remove one: whoever runs the instance does, from that list.
+// Forgetting it and noting that the list is owed it are one write, so none is lost between them.
+//
+// What was measured on Cloudflare (program#474, comment 904), and what follows from it:
+// - A save stores what changed since the container *started*, not since the last save. So a session's saves
+//   stand side by side, each replacing the one before, and each start puts one more under the next.
+// - The disk saved is that of the save's first moment. A call that comes while one is under way is about
+//   something written since, so it gets a save of its own, shared by everyone who asked meanwhile.
+// - A second save at once is refused by the platform, so they take turns.
+// - Starting one again restarts Cloudflare's 30 days for it.
+// - Every 32nd start, the next save is the whole disk again and stands on nothing. With 2 GB it took 22 s,
+//   against 2 to 7 s for the others, so nothing may put a short limit on a save.
+import type { SyncKvStorage } from "@cloudflare/workers-types";
+
+/** A saved disk. `id` is what starts it: it stays in this object. */
+interface Saved {
+  readonly id: string;
+  readonly size: number;
+  /** When its save was asked for, ms: the disk is as it was a moment after. */
+  readonly at: number;
+}
+
+/** What a save tells its caller: never the handle. */
+interface SavedAt {
+  readonly size: number;
+  readonly at: number;
+}
+
+interface DiskRecord {
+  readonly newest: Saved;
+  /** What containers were started from, oldest first: each stands on the one before, and can't go first. */
+  readonly under: readonly string[];
+}
+
+interface DiskPorts {
+  readonly container: {
+    snapshotContainer(options?: {
+      name?: string;
+    }): Promise<{ readonly id: string; readonly size: number }>;
+  };
+  readonly kv: Pick<SyncKvStorage, "get" | "put" | "delete">;
+  readonly now: () => number;
+  /** Put these on the instance's list of disks to remove (LISTED_AT_ONCE at most). */
+  readonly list: (ids: readonly string[]) => Promise<void>;
+  /** The list is owed some: have `listNext` called soon. */
+  readonly listSoon: () => void;
+}
+
+const DISK = "disk";
+/** Disks nothing starts any more, which the list hasn't been told of. */
+const OWED = "disk-owed";
+const FORGOTTEN = "disk-forgotten";
+/** How many ids one step puts on the list: a write each. */
+const LISTED_AT_ONCE = 20;
+
+class SavedDisk {
+  readonly #ports: DiskPorts;
+  #saving: Promise<SavedAt> | null = null;
+  #next: Promise<SavedAt> | null = null;
+
+  constructor(ports: DiskPorts) {
+    this.#ports = ports;
+  }
+
+  /**
+   * Save the running container's disk as it is now, or later. Once this answers, a start brings it back.
+   * Throws when it couldn't be saved, and the one before still stands: a container isn't stopped on that.
+   */
+  save(): Promise<SavedAt> {
+    if (this.#next !== null) return this.#next;
+    if (this.#saving === null) return this.#begin();
+    this.#next = this.#saving
+      .catch(() => undefined)
+      .then(() => {
+        this.#next = null;
+        return this.#begin();
+      });
+    return this.#next;
+  }
+
+  #begin(): Promise<SavedAt> {
+    this.#saving = this.#save().finally(() => {
+      this.#saving = null;
+    });
+    return this.#saving;
+  }
+
+  async #save(): Promise<SavedAt> {
+    const { container, kv, now } = this.#ports;
+    const at = now();
+    const { id, size } = await container.snapshotContainer();
+    if (kv.get(FORGOTTEN) === true) {
+      this.#owe([id]);
+      throw new Error("the codespace was deleted while its disk was saved");
+    }
+    const before = kv.get<DiskRecord>(DISK);
+    const under = before?.under ?? [];
+    kv.put(DISK, { newest: { id, size, at }, under } satisfies DiskRecord);
+    // One nothing was started from has nothing standing on it, and nobody needs it any more.
+    if (before !== undefined && !under.includes(before.newest.id))
+      this.#owe([before.newest.id]);
+    return { size, at };
+  }
+
+  /** The newest saved disk's size and time, or undefined when there's none. */
+  newest(): SavedAt | undefined {
+    const newest = this.#ports.kv.get<DiskRecord>(DISK)?.newest;
+    return newest === undefined
+      ? undefined
+      : { size: newest.size, at: newest.at };
+  }
+
+  /**
+   * What the container's next start is from: its saved disk, or undefined where none was ever saved, and
+   * then it's from its image. Throws for a deleted codespace, which is started from neither. Waits for a
+   * save under way, which is newer. Asked as the container starts: from then on this disk has another
+   * standing on it.
+   */
+  async startFrom(): Promise<
+    { readonly containerSnapshot: { readonly id: string } } | undefined
+  > {
+    await (this.#next ?? this.#saving)?.catch(() => undefined);
+    const { kv } = this.#ports;
+    if (kv.get(FORGOTTEN) === true) throw new Error("the codespace is deleted");
+    const disk = kv.get<DiskRecord>(DISK);
+    if (disk === undefined) return undefined;
+    const { id } = disk.newest;
+    if (!disk.under.includes(id))
+      kv.put(DISK, {
+        ...disk,
+        under: [...disk.under, id],
+      } satisfies DiskRecord);
+    return { containerSnapshot: { id } };
+  }
+
+  /** The codespace is deleted: nothing starts its disk from here on. */
+  forget(): void {
+    const { kv } = this.#ports;
+    const disk = kv.get<DiskRecord>(DISK);
+    kv.put(FORGOTTEN, true);
+    kv.delete(DISK);
+    if (disk === undefined) return;
+    const { newest, under } = disk;
+    this.#owe([...under, ...(under.includes(newest.id) ? [] : [newest.id])]);
+  }
+
+  #owe(ids: readonly string[]): void {
+    const { kv, listSoon } = this.#ports;
+    kv.put(OWED, [...(kv.get<string[]>(OWED) ?? []), ...ids]);
+    listSoon();
+  }
+
+  /** Put the next few on the list, and whether there are more. Throws when it couldn't: they stay owed. */
+  async listNext(): Promise<boolean> {
+    const { kv, list } = this.#ports;
+    const next = (kv.get<string[]>(OWED) ?? []).slice(0, LISTED_AT_ONCE);
+    if (next.length === 0) return false;
+    await list(next);
+    // Read afresh: more may be owed since.
+    const left = (kv.get<string[]>(OWED) ?? []).slice(next.length);
+    if (left.length > 0) {
+      kv.put(OWED, left);
+      return true;
+    }
+    kv.delete(OWED);
+    return false;
+  }
+}
+
+export { LISTED_AT_ONCE, SavedDisk, type SavedAt };

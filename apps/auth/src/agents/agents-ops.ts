@@ -1101,7 +1101,11 @@ async function stoppedOf(
     // The stop its creator's leaving put says so, as the organization's agents list does.
     return StopOps.isCreatorLeft(access.context)
       ? { reason: "creator_left", orgId: ownerId, stop }
-      : { reason: "stopped", ...stop };
+      : {
+          reason: "stopped",
+          ...stop,
+          stops: StopOps.standingStops(access.context),
+        };
   }
   const head = chain.at(-1);
   // A person's agent is headed by its owner; an organization's, by the person who made the first.
