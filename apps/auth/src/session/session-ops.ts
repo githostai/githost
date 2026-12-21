@@ -6859,9 +6859,7 @@ async function wakeCanceled(
   if (budget.spentAt !== null)
     return not("budget", { wake: false, why: "budget" });
   const starter = canceled.startedBy;
-  const login = (await accountsByIds(context.directory, [starter])).get(
-    starter,
-  )?.login;
+  const login = await starterLogin(context, starter);
   if (login === undefined) return not("its starter is gone");
   const agent = isAgentId(starter);
   const [by] = await StopOps.standingsOf(access, [
@@ -6920,6 +6918,19 @@ async function wakeCanceled(
 }
 
 /**
+ * Who started a session, by login: a person's, or an agent's (githost#279). An agent's id is never an
+ * account's, so `accountsByIds` alone reads an agent that started it as gone. One directory read.
+ */
+async function starterLogin(
+  context: Account.Context,
+  starter: number,
+): Promise<string | undefined> {
+  const named = await namedByIds(context.directory, [starter]);
+  return (isAgentId(starter) ? named.agents : named.accounts).get(starter)
+    ?.login;
+}
+
+/**
  * Started again after a stop of everyone under one above it (stop-walk-ops.ts resume): the session
  * that stop ended at work, `stopped`, goes on with its conversation, on the standing of whoever started
  * it as they stand now, as after a cancel (wakeCanceled). `ending`: that session hasn't ended yet. Why
@@ -6970,10 +6981,8 @@ async function goOnAfterStop(
   const budget = await BudgetSpendOps.standing(context, rid);
   if (budget.spentAt !== null) return { refused: "its budget is spent" };
   const starter = last.startedBy;
-  // An agent's id is never an account's: named, as a person's is, in one batch.
-  const named = await namedByIds(context.directory, [starter]);
+  const login = await starterLogin(context, starter);
   const agent = isAgentId(starter);
-  const login = (agent ? named.agents : named.accounts).get(starter)?.login;
   const [by] =
     login === undefined
       ? []
@@ -7043,9 +7052,7 @@ async function startElsewhere(
 ): Promise<Session.WakeCheck | undefined> {
   const { context } = access;
   const starter = live.startedBy;
-  const login = (await accountsByIds(context.directory, [starter])).get(
-    starter,
-  )?.login;
+  const login = await starterLogin(context, starter);
   if (login === undefined) return stays("its starter is gone");
   const agent = isAgentId(starter);
   const [by] = await StopOps.standingsOf(access, [

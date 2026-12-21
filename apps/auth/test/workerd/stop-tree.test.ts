@@ -634,6 +634,73 @@ describe("stopping an agent with everyone under it", () => {
     ).toMatchObject({ state: "starting", resumes: session, startedBy: lead });
   });
 
+  it("goes on after a cancel with a session an agent above it started, asked by its chain (#279)", async () => {
+    const { lead, scout } = await team();
+    await storeRunner("person", false);
+    const started = await as("person", scout, "POST", "/session", {
+      runner: null,
+      goal: null,
+      message: "work",
+      fresh: false,
+      resume: false,
+    });
+    expect(started.status, JSON.stringify(started.body)).toBe(202);
+    const session = String(field(started.body, "id"));
+    await within(scout, (c) => {
+      c.sql
+        .exec(
+          "UPDATE Session SET startedBy = ? WHERE id = ? RETURNING id",
+          lead,
+          session,
+        )
+        .toArray();
+    });
+    await runDurableObjectAlarm(stub(scout));
+    const move = async (seq: number, state: string, why: string | null) => {
+      const moved = await send(
+        scout,
+        await serviceSeal("auth", "runner-queue/moved", { for: scout }),
+        "POST",
+        "/session/moved",
+        {
+          kind: "session/moved",
+          agentId: scout,
+          session,
+          runner: "r1",
+          seq,
+          state,
+          why,
+          nativeId: "n1",
+          workdir: "/w",
+          kept: null,
+        },
+      );
+      expect(moved.status, JSON.stringify(moved.body)).toBe(204);
+    };
+    await move(1, "running", null);
+    const canceled = await as("person", scout, "DELETE", "/session");
+    expect(canceled.status, JSON.stringify(canceled.body)).toBe(204);
+    await move(2, "ended", "stopped");
+    // Its lead writes to it: the cancel is gone on from, as its lead, who may start it.
+    const asked = await send(
+      scout,
+      await serviceSeal("auth", "inbox/wake", { for: scout }),
+      "POST",
+      "/session/wake-check",
+      {
+        authors: [lead],
+        at: Date.now(),
+        asked: { by: lead, at: Date.now() + 1000 },
+      },
+    );
+    expect(asked.status, JSON.stringify(asked.body)).toBe(200);
+    expect(asked.body).toEqual({ wake: false, why: "started" });
+    await runDurableObjectAlarm(stub(scout));
+    expect(
+      await within(scout, (c) => SessionSql.selectOpen(c.sql, scout)),
+    ).toMatchObject({ state: "starting", resumes: session, startedBy: lead });
+  });
+
   it("hears its own session end when it's the top, so the stop is done", async () => {
     const { lead, scout, relay, deep } = await team();
     await storeRunner("person", false);
