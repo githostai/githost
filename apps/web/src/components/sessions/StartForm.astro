@@ -35,6 +35,8 @@ interface Props {
   runners: readonly Runner[];
   /** The viewer's own codespaces, where it's their own agent (program#474). */
   codespaces: readonly WhereCodespace[];
+  /** Where the viewer makes a codespace of their own and comes back here; null where none is offered. */
+  newCodespace: string | null;
   /** Whether it could run in githost's containers now; null where that can't be read here. */
   claude: ClaudeHere | null;
   /** Whether the viewer may set the owner's secrets: the person themselves, or an org's owner, signed in. */
@@ -62,7 +64,7 @@ interface Props {
   action: string;
   cancel: string;
 }
-const { short, owner, runners, codespaces, claude, maySet, left, budget, place, runsOn, runsOnNoRole, roles, had, keepsUnread, first, values, refused, action, cancel } = Astro.props;
+const { short, owner, runners, codespaces, newCodespace, claude, maySet, left, budget, place, runsOn, runsOnNoRole, roles, had, keepsUnread, first, values, refused, action, cancel } = Astro.props;
 const containers = claude?.containers === true;
 const state = claude?.credential?.state ?? null;
 // githost is a choice when a start there would go, or when the viewer can make it go in another tab first: the start
@@ -139,7 +141,7 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
         {place?.next === "no-computer" && <p class="sf-kept">{noComputerWords(place)} Choose where it runs.</p>}
         <WhereFields choices={choices} chosen={chosen} />
         <input type="hidden" name="choose" value="1" />
-        <p class="hint sf-kept">{short} keeps this for its later starts, and the agents it starts run there too.</p>
+        <p class="hint sf-kept">{short} keeps this for its later starts, and the agents it starts run there too.{newCodespace !== null && <> Or <a href={newCodespace}>make a codespace</a> for it to run in.</>}</p>
       </div>
     ) : chosen !== null && (
       <>
@@ -158,7 +160,7 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
       <p class="sf-plain" data-sf-githost>{short} can't run on githost yet: <code>{notFor}</code> isn't for it. {owner.mine ? <><a href={secretPath(notFor)} target="_blank" rel="noopener">Choose it under “Which of your agents”</a> (it opens beside this page), then start {short} here.</> : `${owner.login} can choose it, on that secret in their settings.`}</p>
     )}
     {!canStart && !unset && notFor === null && (
-      <p class="sf-plain">{owner.mine ? <>You have no computer connected yet. <a href={computersPage}>Connect one</a> to run {short}.</> : <>No computer of {owner.login}'s is readable here.</>}</p>
+      <p class="sf-plain">{owner.mine ? <>You have no computer connected yet. <a href={computersPage}>Connect one</a>{newCodespace !== null && <>, or <a href={newCodespace}>make a codespace</a>,</>} to run {short}.</> : <>No computer of {owner.login}'s is readable here.</>}</p>
     )}
 
     {canStart && <RunsOnFields id="start" next={next} base={runsOnNoRole} sent={values} />}
