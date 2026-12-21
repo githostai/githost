@@ -214,7 +214,7 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
     },
     merge_pull_request: { repo: "mona/kiosk", number: 7, sha: "a".repeat(40) },
     cancel_merge: { repo: "mona/kiosk", number: 7 },
-    // Changed and started, so it's read, written, asked about and pressed; the bound's most.
+    // Changed and started, so it's read, written, asked where it runs and pressed; the bound's most.
     propose_program: { proposal: PROPOSAL.id, budget_usd: 5, start: true },
     start_agent: {
       agent: "scout",

@@ -20,6 +20,12 @@ const GO: Record<string, string> = {
   started: "See how it's going",
 };
 
+/** Whose Claude it would use, started from the chat. */
+const CLAUDE: Record<string, string> = {
+  plan: "On your Claude plan",
+  "api-key": "Billed to the API key you keep on githost",
+};
+
 const usd = (v: unknown): string => {
   const n = typeof v === "number" ? v : 0;
   return "$" + (Number.isInteger(n) ? String(n) : n.toFixed(2));
@@ -69,6 +75,8 @@ function show(host: Bridge, r: ToolResult): void {
       "for it and every agent it starts",
     ),
   );
+  const claude = CLAUDE[text(s.claude)];
+  if (claude !== undefined) facts.append(...fact("Claude", claude));
   parts.push(facts);
   const go = GO[state];
   if (go !== undefined) parts.push(link(host, go, text(s.page), "btn pg-go"));

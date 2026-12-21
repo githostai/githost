@@ -1163,6 +1163,8 @@ async function credentialFor(
   agentId: number,
 ): Promise<{
   readonly has: boolean;
+  /** The secret it's kept as. */
+  readonly name?: string | undefined;
   readonly notChosen?: string | undefined;
 }> {
   const { context, rid } = access;
@@ -1190,7 +1192,11 @@ async function credentialFor(
         "githost couldn't check for a Claude credential for this agent, so it didn't start. Try again shortly",
     });
   }
-  return { has: secret.kept, notChosen: secret.notChosen };
+  return {
+    has: secret.kept,
+    name: secret.name,
+    notChosen: secret.notChosen,
+  };
 }
 
 /**

@@ -11,7 +11,10 @@ import { at, callTool, rpc } from "./rpc.ts";
 const WORDS = "I want a site where people can look up old street names.";
 
 /** GET /claude where githost can run a new agent of theirs. */
-const KEPT = { containers: true, credential: { state: "kept" } };
+const KEPT = {
+  containers: true,
+  credential: { state: "kept", secret: "CLAUDE_CODE_OAUTH_TOKEN" },
+};
 
 /** An Account keeping one proposal: `as` to begin with; a write answers what it was asked. */
 function account(
@@ -271,8 +274,33 @@ describe("propose_program", () => {
       ],
     ]);
     expect(at(r.data, "state")).toBe("starting");
-    for (const said of ["mona/field-guide", "at most $20", "runs on githost"])
+    for (const said of [
+      "mona/field-guide",
+      "at most $20",
+      "runs on githost, on their own Claude plan",
+    ])
       expect(r.text).toContain(said);
+  });
+
+  it("says whose Claude it would use before they agree, a billed key as billed", async () => {
+    for (const [secret, claude, words] of [
+      ["CLAUDE_CODE_OAUTH_TOKEN", "plan", "on their own Claude plan"],
+      ["ANTHROPIC_API_KEY", "api-key", "billed by Anthropic to the API key"],
+    ] as const) {
+      const r = await propose({ words: WORDS }, undefined, undefined, {
+        containers: true,
+        credential: { state: "kept", secret },
+      });
+      expect(at(r.data, "claude")).toBe(claude);
+      expect(r.text).toContain(words);
+      expect(r.text).toContain("`start: true`");
+    }
+    const none = await propose({ words: WORDS }, undefined, undefined, {
+      containers: true,
+      credential: { state: "none" },
+    });
+    expect(at(none.data, "claude")).toBeUndefined();
+    expect(none.text).not.toContain("start: true");
   });
 
   it("proposes and starts in one go, once the amount is theirs", async () => {
