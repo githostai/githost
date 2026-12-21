@@ -84,7 +84,7 @@ describe("a person's connection at an Account", () => {
       [chat, "person", "GET", "/tokens"],
       [chat, "person", "GET", "/runners"],
       [chat, "agent", "GET", "/tree"],
-      [chat, "agent", "GET", "/grant"],
+      [chat, "agent", "GET", "/starts"],
       [chat, "agent", "GET", "/page"],
       [chat, "agent", "GET", "/session/list"],
       [chat, "agent", "PUT", "/goal", { goal: { sentence: "Birds" } }],

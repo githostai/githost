@@ -22,7 +22,7 @@ describe("what a person's connection can call", () => {
       [...CONNECTOR_TOOLS, ...VIEW_TOOLS, ...PLUGIN_ONLY].map((t) => t.name),
     );
     for (const name of [
-      "set_grant",
+      "set_access",
       "fund",
       "set_budget",
       "retire_agent",

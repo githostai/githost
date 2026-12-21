@@ -129,14 +129,7 @@ describe("GET /api/v3/users/:agent/reach", () => {
     const nobody = await at("mona/nobody", {});
     expect(nobody.status).toBe(404);
     expect(await at("mona/scout", {})).toEqual(nobody);
-    // Its own grant leaves this repository out: it works nowhere here, whatever it was given.
     const roles = { [MONA]: "admin", [SCOUT_ID]: "write" } as const;
-    expect(
-      await at("mona/scout", {
-        roles,
-        grant: { repos: [999], refs: null, paths: null },
-      }),
-    ).toEqual(nobody);
     // Given a role there, or to someone who reads its sessions, it's told.
     expect((await at("mona/scout", { roles })).status).toBe(200);
     expect((await at("mona/scout", { sees: [HUBOT] })).status).toBe(200);

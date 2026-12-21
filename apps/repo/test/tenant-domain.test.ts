@@ -6854,6 +6854,17 @@ describe("a writer bringing their own agent (githost#648)", () => {
     expect(
       await said(await put("member", BROUGHT + 1, "write", ["release"])),
     ).toEqual([403, "forbidden"]);
+    // Its role set again with no limit named, it keeps the narrower one it has.
+    const seen = async (): Promise<unknown> =>
+      field(Object((await row(BROUGHT)) as readonly unknown[])[0], "refs");
+    await memberAt("write", ["main", "docs/*"]);
+    expect(await seen()).toBe(JSON.stringify(["refs/heads/main"]));
+    const again = await call(org(), "PUT", at(BROUGHT), as("member"), {
+      role: "triage",
+    });
+    expect(again.status).toBe(200);
+    await again.text();
+    expect(await seen()).toBe(JSON.stringify(["refs/heads/main"]));
   });
 
   it("brings at most MAX_BROUGHT, and changing one already brought isn't another", async () => {

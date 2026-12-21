@@ -1,8 +1,8 @@
 // Making an owned agent, beyond its fixtures: where its id comes from, that it's whole when made
-// (its row, its grant at version 0, its name in the directory, a first token that verifies), that a held construction is
+// (its row, how it stands at version 0, its name in the directory, a first token that verifies), that a held construction is
 // finished by a retry, and how the owner's list pages.
+import type { Given } from "@githost/lib/agent-roles";
 import { AGENT_IDS } from "@githost/directory/read";
-import mayStartMigration from "../../migrations/agents/0021-may-start.sql";
 import { getAuthClaims, importIssuerKeys } from "@githost/lib/claims";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { env, runInDurableObject } from "cloudflare:test";
@@ -51,12 +51,12 @@ function field(value: unknown, ...path: string[]): unknown {
   return at;
 }
 
-const create = (name: string, grant: unknown = null) =>
+const create = (name: string, given: Given | null = null) =>
   asPerson("POST", "/agents", {
     name,
     displayName: null,
     budget: null,
-    grant,
+    given,
   });
 
 describe("making an agent", () => {
@@ -74,7 +74,7 @@ describe("making an agent", () => {
           name,
           displayName: null,
           budget: null,
-          grant: null,
+          given: null,
         }),
       });
       const body = await made.json<unknown>();
@@ -101,7 +101,7 @@ describe("making an agent", () => {
       name: "lead",
       displayName: null,
       budget: 20_000_000,
-      grant: null,
+      given: null,
       firstToken: false,
     });
     expect(made.status).toBe(201);
@@ -125,17 +125,9 @@ describe("making an agent", () => {
     );
   });
 
-  it("numbers it from the owner's block and makes it whole: row, grant, a first token that verifies", async () => {
+  it("numbers it from the owner's block and makes it whole: row, what it may start, a first token that verifies", async () => {
     await makeWorld(AGENTS_FIXTURES.create);
-    const grant = {
-      scopes: { contents: "read" },
-      repos: [7],
-      refs: null,
-      paths: null,
-      expiresAt: null,
-      makesRepos: false,
-    };
-    const made = await create("builder", grant);
+    const made = await create("builder", { role: "read", repos: [7] });
     expect(made.status).toBe(201);
     const id = field(made.body, "agent", "accountId");
     if (typeof id !== "number") throw new Error("no id");
@@ -146,9 +138,14 @@ describe("making an agent", () => {
       Account.objectName({ accountId: id }),
     );
     const view = await runInDurableObject(agent, (_instance, state) =>
-      AgentsSql.selectGrant(state.storage.sql, id),
+      AgentsSql.selectStanding(state.storage.sql, id),
     );
-    expect(view).toEqual({ version: 0, grant });
+    expect(view).toEqual({
+      version: 0,
+      mayStart: true,
+      models: null,
+      effort: null,
+    });
 
     // The directory's display index names it, under its owner.
     const named = await env.directory
@@ -170,8 +167,7 @@ describe("making an agent", () => {
       body: JSON.stringify({ aud: ["repo"], rid: "test", meter: null }),
     });
     expect(verified.status).toBe(200);
-    // Beside its seal, what its grant lets it do.
-    expect(field(await verified.json(), "grantScopes")).toEqual(grant.scopes);
+    await verified.body?.cancel();
   });
 
   it("holds a name in any case, and the next agent takes the next id", async () => {
@@ -213,7 +209,7 @@ describe("making an agent", () => {
           name: "fronted",
           displayName: null,
           budget: null,
-          grant: null,
+          given: null,
         }),
       });
       await response.body?.cancel();
@@ -256,22 +252,14 @@ describe("making an agent", () => {
     expect(field(made.body, "agent", "accountId")).toBe(AGENT_IDS + 5_000_000);
   });
 
-  it("refuses to finish one an earlier attempt made with another grant, and hands out no token", async () => {
-    const grant = {
-      scopes: { contents: "read" },
-      repos: [7, 8],
-      refs: null,
-      paths: null,
-      expiresAt: null,
-      makesRepos: false,
-    };
+  it("refuses to finish one an earlier attempt asked for otherwise, and hands out no token", async () => {
+    const reads: Given = { role: "read", repos: [7, 8] };
     for (const [first, asked, same] of [
-      // The first had no grant: finished as asked, it would be unlimited and said to be read-only.
-      [null, grant, null],
-      [grant, null, { ...grant, repos: [8, 7] }],
-      [{ ...grant, refs: ["main"] }, grant, { ...grant, refs: ["main"] }],
-      [grant, { ...grant, repos: [7] }, grant],
-    ]) {
+      [null, reads, null],
+      [reads, null, { ...reads, repos: [8, 7] }],
+      [{ ...reads, role: "write" }, reads, { ...reads, role: "write" }],
+      [reads, { ...reads, repos: [7] }, reads],
+    ] as const) {
       await makeWorld(AGENTS_FIXTURES.create);
       const made = await create("reader", first);
       expect(made.status).toBe(201);
@@ -296,7 +284,9 @@ describe("making an agent", () => {
       const before = await tokens();
       const refused = await create("reader", asked);
       expect(refused.status).toBe(422);
-      expect(field(refused.body, "message")).toContain("different grant");
+      expect(field(refused.body, "message")).toContain(
+        "asked for with other repositories, limits or budget",
+      );
       expect(await tokens()).toBe(before);
       // Asking for what it has finishes it.
       const finished = await create("reader", same);
@@ -366,7 +356,7 @@ describe("making an agent", () => {
     }
   }, 15_000);
 
-  it("seals the agent with its chain, and shows its tree's grant to a site administrator", async () => {
+  it("seals the agent with its chain, and shows its tree to a site administrator", async () => {
     await makeWorld(AGENTS_FIXTURES.treeNear);
     const token = await rawToken("agent", "personal", "agent");
     const verified = await stubOf("agent").fetch("https://auth/verify", {
@@ -396,7 +386,9 @@ describe("making an agent", () => {
         Authorization: "Bearer " + (await principalSeal("admin", "session")),
       },
     });
-    expect(field(await tree.json<unknown>(), "grant", "version")).toBe(0);
+    expect(await tree.json<unknown>()).toMatchObject({
+      chain: [ACCOUNTS.person],
+    });
   });
 });
 
@@ -483,86 +475,5 @@ describe("the acceptance interface's agents", () => {
       caller: { ...acceptanceAgent.caller, iss: "web" },
     });
     expect(asWeb.status).toBe(403);
-  });
-});
-
-describe("agents/0021-may-start, over the grants that were there", () => {
-  // Each shape a stored grant had, and the switch it leaves: on where the grant named agents: write or
-  // nothing limited a person's agent; off for a grant without it, and an organization's agent with none.
-  // `agents` leaves the grant and a person's choice of one.
-  const READS = {
-    scopes: { contents: "read" },
-    repos: "all",
-    refs: null,
-    paths: null,
-    expiresAt: null,
-    makesRepos: false,
-  };
-  const LEADS = { ...READS, scopes: { contents: "read", agents: "write" } };
-  const cases: readonly (readonly [
-    string,
-    typeof READS | null,
-    readonly number[],
-    boolean,
-  ])[] = [
-    ["a grant with agents: write", LEADS, [ACCOUNTS.person], true],
-    ["a grant without it", READS, [ACCOUNTS.person], false],
-    ["a person's agent with no grant", null, [ACCOUNTS.person], true],
-    ["one made by another of the person's", null, [42, ACCOUNTS.person], true],
-    [
-      "an organization's agent with no grant",
-      null,
-      [ACCOUNTS.person, 7],
-      false,
-    ],
-    // No tree row: as isOrgAgent has it, an organization's.
-    ["one with no tree row and no grant", null, [], false],
-  ];
-
-  it("keeps what each could do, as its switch, and takes agents out of grants and choices", async () => {
-    await makeWorld(AGENTS_FIXTURES.create);
-    expect((await construct("agent")).status).toBe(201);
-    for (const [what, limits, chain, on] of cases) {
-      const after = await runInDurableObject(
-        env.AccountDomain.getByName(
-          Account.objectName({ accountId: ACCOUNTS.agent }),
-        ),
-        (_instance, state) => {
-          const sql = state.storage.sql;
-          // As it stood before the migration.
-          sql.exec("ALTER TABLE AgentGrant DROP COLUMN mayStart");
-          sql.exec(
-            "UPDATE AgentGrant SET limits = ?, chosen = ? WHERE accountId = ?",
-            limits === null ? null : JSON.stringify(limits),
-            JSON.stringify({ by: ACCOUNTS.person, at: 1, grant: LEADS }),
-            ACCOUNTS.agent,
-          );
-          sql.exec("DELETE FROM AgentTree WHERE accountId = ?", ACCOUNTS.agent);
-          if (chain.length > 0)
-            sql.exec(
-              "INSERT INTO AgentTree (accountId, creatorId, chain) VALUES (?, ?, ?)",
-              ACCOUNTS.agent,
-              chain[0],
-              JSON.stringify(chain),
-            );
-          sql.exec(mayStartMigration);
-          return {
-            on: AgentsSql.selectMayStart(sql, ACCOUNTS.agent),
-            row: sql
-              .exec<{ limits: string | null; chosen: string }>(
-                "SELECT limits, chosen FROM AgentGrant WHERE accountId = ?",
-                ACCOUNTS.agent,
-              )
-              .one(),
-          };
-        },
-      );
-      expect(after.on, what).toBe(on);
-      expect(after.row.limits?.includes("agents") ?? false, what).toBe(false);
-      expect(after.row.chosen.includes("agents"), what).toBe(false);
-      expect(JSON.parse(after.row.chosen), what).toMatchObject({
-        grant: { scopes: { contents: "read" } },
-      });
-    }
   });
 });

@@ -1799,7 +1799,7 @@ const PRINCIPAL_CALLS: readonly (readonly [string, string, unknown])[] = [
     "/api/v3/user/agents",
     {
       name: "scout",
-      grant: { permissions: {}, repositories: ["acceptance/pin"] },
+      repositories: ["acceptance/pin"],
     },
   ],
   [
@@ -1807,7 +1807,7 @@ const PRINCIPAL_CALLS: readonly (readonly [string, string, unknown])[] = [
     "/api/v3/orgs/acceptance/agents",
     {
       name: "builder",
-      grant: { permissions: {}, repositories: ["acceptance/pin"] },
+      repositories: ["acceptance/pin"],
     },
   ],
   [
@@ -1841,7 +1841,10 @@ const PRINCIPAL_CALLS: readonly (readonly [string, string, unknown])[] = [
 /** Each REST route, and a path that reaches it. */
 const REST_PATHS: readonly (readonly [string, string])[] = [
   ["/api/v3", "/api/v3"],
-  ["/api/v3/agents/:owner/:name/grant", "/api/v3/agents/acceptance/w/grant"],
+  [
+    "/api/v3/agents/:owner/:name/may_start",
+    "/api/v3/agents/acceptance/w/may_start",
+  ],
   ["/api/v3/user", "/api/v3/user"],
   ["/api/v3/user/plan", "/api/v3/user/plan"],
   ["/api/v3/users/:username", "/api/v3/users/mona"],
@@ -2941,31 +2944,13 @@ const CASES: readonly Case[] = [
     },
   },
   {
-    method: "PUT",
-    route: "/api/v3/agents/:owner/:name/grant",
-    name: "an owner's, naming a repository",
-    exact: false,
-    async run() {
-      const w = fakeWorld();
-      const r = await call(w, "PUT", "/api/v3/agents/acceptance/w/grant", {
-        auth: "Bearer " + w.accounts.person.token,
-        body: {
-          version: 3,
-          grant: { permissions: {}, repositories: ["acceptance/pin"] },
-        },
-      });
-      expect(r.status).toBe(200);
-      return w;
-    },
-  },
-  {
     method: "POST",
-    route: "/api/v3/agents/:owner/:name/grant/repositories",
+    route: "/api/v3/agents/:owner/:name/repositories",
     name: "an owner names one owner's repositories for an agent that's made",
     exact: false,
     async run() {
       const w = fakeWorld();
-      await call(w, "POST", "/api/v3/agents/acceptance/w/grant/repositories", {
+      await call(w, "POST", "/api/v3/agents/acceptance/w/repositories", {
         auth: "Bearer " + w.accounts.person.token,
         body: { repositories: ["acceptance/pin"] },
       });
@@ -3128,7 +3113,7 @@ const CASES: readonly Case[] = [
   {
     method: "GET",
     route: "/api/admin/accounts/:name",
-    name: "an agent, with its tree, grant, caps, names and repositories",
+    name: "an agent, with its tree, caps, names and repositories",
     // The caller's worst (a cached seal that no longer opens) isn't this cold one.
     exact: false,
     async run() {

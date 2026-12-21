@@ -461,8 +461,6 @@ interface Scope {
   readonly repos: readonly number[] | null;
   /** The permissions it leaves out, of those a line may ask for. */
   readonly lacks: readonly string[];
-  /** Whether it sees lines with no repository: notices, messages and goals. */
-  readonly own: boolean;
 }
 
 /**

@@ -604,7 +604,7 @@ describe("stopping an agent with everyone under it", () => {
   it("carries on a session an agent above it started, once they're started again", async () => {
     const { lead, scout, relay, deep } = await team();
     // An agent starts its reports only with its switch on, as one that starts them has it.
-    const may = await as("person", lead, "PUT", "/may-start", {
+    const may = await as("person", lead, "PUT", "/starts", {
       mayStart: true,
     });
     expect(may.status, JSON.stringify(may.body)).toBeLessThan(300);
@@ -680,7 +680,7 @@ describe("stopping an agent with everyone under it", () => {
   it("goes on after a cancel with a session an agent above it started, asked by its chain (#279)", async () => {
     const { lead, scout } = await team();
     // An agent starts its reports only with its switch on, as one that starts them has it.
-    const may = await as("person", lead, "PUT", "/may-start", {
+    const may = await as("person", lead, "PUT", "/starts", {
       mayStart: true,
     });
     expect(may.status, JSON.stringify(may.body)).toBeLessThan(300);

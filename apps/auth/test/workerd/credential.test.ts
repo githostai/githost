@@ -176,7 +176,7 @@ describe("rotating a token", () => {
 
 describe("rotating an agent's full-access token", () => {
   it("is the agent's own to do", async () => {
-    await makeWorld(AGENTS_FIXTURES.narrowGrant);
+    await makeWorld(AGENTS_FIXTURES.mayStartOff);
     await rawToken("agent", "personal", "agent");
     const rotated = await stubOf("agent").fetch(
       "https://auth/tokens/t-personal/rotate",
@@ -264,7 +264,7 @@ describe("making a person's full-access token", () => {
   });
 
   it("refuses an agent, its token and a session that token opened", async () => {
-    await makeWorld(AGENTS_FIXTURES.narrowGrant);
+    await makeWorld(AGENTS_FIXTURES.mayStartOff);
     const token = await rawToken("agent", "personal", "agent");
     expect(await statusOf(await makeFull("agent", token))).toBe(403);
     const session = await rawToken("agent", "session", "agent");
@@ -274,7 +274,7 @@ describe("making a person's full-access token", () => {
   });
 
   it("takes no seal, on this route or any other: not a session's, a full token's, an agent's nor a connector's", async () => {
-    await makeWorld(AGENTS_FIXTURES.narrowGrant);
+    await makeWorld(AGENTS_FIXTURES.mayStartOff);
     const body = {
       name: "another",
       full: true,
@@ -470,7 +470,7 @@ describe("verify through the service scope", () => {
     expect((await charge(["repo"])).status).toBe(401);
   });
 
-  // What git does when a grant is set within a minute of an agent's last request (apps/git
+  // What git does when an agent's version moves on within a minute of an agent's last request (apps/git
   // serve.ts identify): the charge says the seal is stale, not that the token is bad, through both
   // of auth's hops; a second verify gives a seal that's good, or refuses a token revoked since.
   it("says an agent's cached seal is stale, not its token bad, and a verify settles which", async () => {
@@ -502,11 +502,9 @@ describe("verify through the service scope", () => {
       });
     const bump = async () =>
       await runInDurableObject(stubOf("agent"), (_instance, state) => {
-        const held = AgentsSql.selectGrant(state.storage.sql, ACCOUNTS.agent);
-        AgentsSql.upsertGrant(state.storage.sql, ACCOUNTS.agent, {
-          version: (held?.version ?? 0) + 1,
-          grant: held?.grant ?? null,
-        });
+        const { sql } = state.storage;
+        const held = AgentsSql.selectStanding(sql, ACCOUNTS.agent);
+        AgentsSql.setVersion(sql, ACCOUNTS.agent, (held?.version ?? 0) + 1);
       });
 
     const before = await sealed();
