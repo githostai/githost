@@ -227,4 +227,27 @@ describe("a person's own codespaces through GitHub's Codespaces API", () => {
       ).status,
     ).toBe(422);
   });
+
+  it("is made only signed in or on a full-access token, never a fine-grained one, by either path", async () => {
+    for (const path of [
+      "/api/v3/user/codespaces",
+      "/api/v3/repos/acceptance/pin/codespaces",
+    ]) {
+      for (const who of ["narrow", "wide"] as const) {
+        const w = world(true);
+        const refused = await call(w, "POST", path, {
+          auth: "Bearer " + w.accounts[who].token,
+          body: { repository_id: 501, ref: "main" },
+        });
+        expect(refused.status, path + " " + who).toBe(403);
+        expect(codespaceCalls(w), path + " " + who).toEqual([]);
+      }
+      const w = world(true);
+      const made = await call(w, "POST", path, {
+        auth: "Bearer " + w.accounts.adminToken.token,
+        body: { repository_id: 501, ref: "main" },
+      });
+      expect(made.status, path + " " + JSON.stringify(made.body)).toBe(201);
+    }
+  });
 });
