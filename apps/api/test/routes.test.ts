@@ -1180,6 +1180,19 @@ const CI_CALLS: readonly (readonly [string, string, string, unknown])[] = [
     PIN_ + "/actions/secrets/TOKEN",
     undefined,
   ],
+  ["GET", R_ + "/mods/secrets", PIN_ + "/mods/secrets", undefined],
+  [
+    "PUT",
+    R_ + "/mods/secrets/:secret_name",
+    PIN_ + "/mods/secrets/TOKEN",
+    { origins: ["https://hooks.example.com"] },
+  ],
+  [
+    "DELETE",
+    R_ + "/mods/secrets/:secret_name",
+    PIN_ + "/mods/secrets/TOKEN",
+    undefined,
+  ],
   ["GET", R_ + "/codespaces/secrets", PIN_ + "/codespaces/secrets", undefined],
   [
     "GET",
@@ -5371,6 +5384,9 @@ describe("each route's subrequest bound", () => {
       "/api/v3/repos/:owner/:repo/images": CALLER + 2,
       // The repository by name, then its object.
       "/api/v3/repos/:owner/:repo/images/:id": CALLER + 2,
+      // The repository by name, then its object (mod-secrets-ops.ts).
+      "/api/v3/repos/:owner/:repo/mods/secrets": CALLER + 2,
+      "/api/v3/repos/:owner/:repo/mods/secrets/:secret_name": CALLER + 2,
       "/api/v3/repos/:owner/:repo/secret-scanning/push-protection-bypasses":
         CALLER + SecretScanning.BOUNDS.createPushProtectionBypass,
       "/api/v3/repos/:owner/:repo/watches": CALLER + Watches.BOUNDS.repoWatches,
