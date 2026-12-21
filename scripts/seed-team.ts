@@ -2183,7 +2183,7 @@ function coming(): void {
       act: (t) =>
         mcp(t, "comment", {
           repo: HOST,
-          number: issue("meter"),
+          number: issue("hosted"),
           markdown: `@${P} Which day does a month's spend close on: the 1st, or the month's last day? The billing doc and the ledger's own notes disagree, and the totals change with it, so I've stopped until you say.`,
           asks: true,
         }),
@@ -2203,17 +2203,18 @@ function coming(): void {
       act: (t) =>
         mcp(t, "comment", {
           repo: HOST,
-          number: issue("schema"),
+          number: issue("floor"),
           markdown: `@${P} Has floor-schema's change been merged yet? I'd like to build the ledger's columns on it.`,
           asks: true,
         }),
     },
   ];
-  const said: Readonly<Record<string, string>> = {
-    "ledger-check": `Adding up the month's spend for the ledger (${HOST}#${String(issue("meter"))}). The billing doc and the ledger's notes disagree on which day a month closes, so I've asked mara.`,
+  // Read when the status is said, once the issues have their numbers.
+  const said = (): Readonly<Record<string, string>> => ({
+    "ledger-check": `Adding up the month's spend for the ledger (${HOST}#${String(issue("hosted"))}). The billing doc and the ledger's notes disagree on which day a month closes, so I've asked mara.`,
     "notes-sweep":
       "Wrote the release notes for this week's changes and opened a pull request; its checks pass.",
-  };
+  });
   three.forEach(({ name, m, act }, i) => {
     at(1086 - i * 2, `make ${name}`, () =>
       makeCrewmate(name, "lead", 6, false),
@@ -2223,11 +2224,10 @@ function coming(): void {
     at(1040 - i * 2, `start ${name}`, () => start(member));
     // Agents here usually say what they're on before they write. schema-follow asks without a word
     // of status, so the list is seen to bring it to the top on its asking alone (githost/githost#681).
-    const text = said[name];
-    if (text !== undefined)
+    if (name !== "schema-follow")
       at(m + 5, `${name} says what it's on`, async () => {
         await call("POST", "/api/v3/user/statuses", await asAgent(name), {
-          text,
+          text: said()[name] ?? "",
         });
       });
     at(m, `${name} writes to mara`, async () => {
@@ -2246,7 +2246,7 @@ function coming(): void {
           {
             turn: `${name}-end`,
             state: "idle",
-            at: new Date().toISOString(),
+            at: ago(m - 1),
             usage: [],
           },
         ],
