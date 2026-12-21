@@ -50,6 +50,8 @@ interface CredentialRunnersEndMessage {
     readonly tokenId: string;
     readonly runnerId: string;
   } | null;
+  /** An owner this pass asked didn't answer, so it starts over once it's through. */
+  readonly missed: boolean;
 }
 
 type CredentialMessage =
@@ -62,7 +64,7 @@ type CredentialMessage =
 const credentialPolicies: Queue.Policies<CredentialMessage> = {
   "credential/runners-end": {
     kind: "must-not-be-lost",
-    why: "Queued with a token's revoke, or the account's end: a computer the token added in an organization is in another object, and only this tells it, so a lost message would leave the computer taking work after its token ended. The receiver never throws, and queues its own successor while there's more, or later when an owner didn't answer.",
+    why: "Queued with a token's revoke, or the account's end: a computer the token added in an organization is in another object, and only this tells it, so a lost message would leave the computer taking work after its token ended. The receiver never throws, and queues its own successor while there's more, or a new pass later when an owner didn't answer.",
     cost: TokenRunnersOps.RUNNERS_END_PAGE,
     // A page of 5 rows read and deleted, and the next page queued; a person's own computer revoked here,
     // with its audit entry and queued close (RunnerOps.applyEnd), as many as the page: 20 R, 17 W for one

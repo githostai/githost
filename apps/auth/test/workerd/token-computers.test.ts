@@ -264,6 +264,50 @@ describe("a computer added with a person's token", () => {
     expect((await runner("org", id))?.revokedBy).toBe("token");
   });
 
+  it("ends for every owner that answers, whichever doesn't, and for that one once it does", async () => {
+    await world();
+    // The first the pass comes to, in the computers' order, is at an object that can't look it up.
+    await runInDurableObject(stubOf("person"), (_i, state) => {
+      state.storage.sql.exec(
+        "INSERT INTO TokenRunner (tokenId, ownerId, runnerId, name, at) VALUES ('t-full', ?, '0', 'first', 1)",
+        ACCOUNTS.stranger,
+      );
+    });
+    const rename = (from: string, to: string) =>
+      runInDurableObject(stubOf("stranger"), (_i, state) => {
+        state.storage.sql.exec(`ALTER TABLE ${from} RENAME TO ${to}`);
+      });
+    const waiting = () =>
+      runInDurableObject(stubOf("person"), (_i, state) =>
+        state.storage.sql
+          .exec<{ runnerId: string }>("SELECT runnerId FROM TokenRunner")
+          .toArray()
+          .map((row) => row.runnerId),
+      );
+    await rename("Runner", "Away");
+    const { id, token } = await joinComputer("org", "person", "office", "full");
+    expect(await waiting()).toEqual(["0", id]);
+
+    await revoke();
+    await settle("person", 3);
+    expect(await verifies("org", token)).toBe(401);
+    expect((await runner("org", id))?.revokedBy).toBe("token");
+    expect(await waiting()).toEqual(["0"]);
+
+    await rename("Away", "Runner");
+    // Its next pass, due in 30 s, now.
+    const due = await runInDurableObject(
+      stubOf("person"),
+      (_i, state) =>
+        state.storage.sql.exec(
+          "UPDATE actor_queue SET scheduled = 1 WHERE type = 'credential/runners-end'",
+        ).rowsWritten,
+    );
+    expect(due).toBeGreaterThan(0);
+    await settle("person", 3);
+    expect(await waiting()).toEqual([]);
+  });
+
   it("ends at the token's end: refused past it, and removed when it comes", async () => {
     const endsAt = await world(2_000);
     const { id, token } = await joinComputer("org", "person", "office", "full");
