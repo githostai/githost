@@ -894,18 +894,18 @@ const REST_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/api/v3/user/codespaces",
     accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 10,
+    subrequests: CALLER_CALLS + 11,
     summary:
-      "GitHub's codespaces, as the caller's agents' machines they may open (program#394): ?repository_id= (the directory, 1), the person's organizations (1), the listing of each owner they belong to, their own first (≤ 4, at once), the owners' names and their goals' repositories as the caller reads them (3). {total_count, codespaces}, Link-paged by cursor; none for an agent. rest listOwnCodespaces (its bound is the same list by a repository's name, which this path doesn't look up).",
+      "GitHub's codespaces: the person's own, last used first, then their agents' machines they may open (program#474, #394), by one cursor. ?repository_id= (the directory, 1), the person's own at their Account (1) and their names (1); on a page with none of their own, the person's organizations (1), the listing of each owner they belong to, their own first (≤ 4, at once), the owners' names and their goals' repositories as the caller reads them (3). {total_count, codespaces}, Link-paged by cursor; none for an agent. rest listOwnCodespaces (its bound is the same list by a repository's name, which this path doesn't look up).",
   },
   {
     aspect: "rest",
     method: "GET",
     path: "/api/v3/repos/:owner/:repo/codespaces",
     accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 10,
+    subrequests: CALLER_CALLS + 11,
     summary:
-      "The caller's agents' machines whose latest goal is in this repository: the repository as the caller reads it (2), the person's organizations (1), each owner's listing for it (≤ 4), names and the repositories the caller reads (3). rest listOwnCodespaces.",
+      "The caller's codespaces on this repository: their own, then their agents' machines whose latest goal is in it. The repository as the caller reads it (2), the person's own on it (1), and their names (1) or the person's organizations (1), each owner's listing for it (≤ 4), names and the repositories the caller reads (3). rest listOwnCodespaces.",
   },
   {
     aspect: "rest",
@@ -6744,6 +6744,15 @@ const RUNNER_ROUTES: readonly Route[] = [
     subrequests: 3,
     summary:
       "What `git` and `gh` use in a codespace's terminal, its person's for its one repository, an hour: verify (1), its person's POST /codespaces/credential (1), and the name of an organization that doesn't allow it (1). Or null and why. 404 for a runner that isn't a codespace; 503 when it can't be asked.",
+  },
+  {
+    aspect: "runner",
+    method: "POST",
+    path: "/api/runner/keep/:id",
+    accepts: [raw],
+    subrequests: 2,
+    summary:
+      "A codespace's answer to its keep, once its person's access to its repository ended (program#474, 1307): {clones: [{path, kept: {ref, sha}} | {path, nothing: true} | {path, elsewhere: true} | {path, failed}], failed?}: verify (1), then its person's POST /codespaces/keep/:id (1). 204; 404 for another runner or keep; 422 for what isn't an answer.",
   },
   {
     aspect: "runner",

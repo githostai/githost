@@ -1204,7 +1204,9 @@ for (const m of TEAM) {
 
 // harbor/host's mods, for its Mods page (githost#574): two on a schedule, two on what happens, one that judges a
 // push. None acts on anything the day does, so the day goes as written with them there.
-const MODS = `export function register(on) {
+const MODS = `export const permissions = { issues: "write", pull_requests: "write" };
+
+export function register(on) {
   // Each morning, the lead looks for work nobody has touched in two days, and asks who has it.
   on("schedule", { every: "day", at: "14:00", start: "harbor/lead" }, function staleWork($, e) {
     $.start({ message: "Find open issues with no word in two days, and ask whoever has each one." });
@@ -1219,6 +1221,14 @@ const MODS = `export function register(on) {
   on("issues.labeled", { start: "harbor/team-pages" }, function fixPage($, e) {
     if (e.label.name === "page-broken")
       $.start({ goal: e.issue.number, message: "Find the cause, and open a pull request." });
+  });
+
+  // A new issue with no label gets "triage", so nothing new goes unseen.
+  on("issues.opened", { from: "anyone", fetch: ["githost"] }, async function triage($, e) {
+    const at = e.repository.url + "/issues/" + e.issue.number;
+    const issue = await (await $.fetch(at)).json();
+    if (issue.labels.length > 0) return;
+    await $.fetch(at + "/labels", { method: "POST", body: JSON.stringify({ labels: ["triage"] }) });
   });
 
   on("push", { ref: "refs/heads/main", paths: ["apps/web/**"] }, function pagesMoved($, e) {
@@ -2246,7 +2256,7 @@ function coming(): void {
           {
             turn: `${name}-end`,
             state: "idle",
-            at: ago(m - 1),
+            at: new Date().toISOString(),
             usage: [],
           },
         ],
