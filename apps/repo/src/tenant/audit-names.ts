@@ -71,9 +71,12 @@ async function step(
         account === undefined
           ? since < now - CHECK_MS
           : account.retiredAt !== undefined
-      )
+      ) {
         AuditSql.removeNames(sql, "account", id, "account-deleted", now);
-      else if (account !== undefined && account.login !== name)
+        // The person's own Tenant also has the emails they signed in with.
+        if (Number(id) === context.entity.tenantId)
+          AuditSql.removeSignInNames(sql, "account-deleted", now);
+      } else if (account !== undefined && account.login !== name)
         AuditSql.noteName(sql, "account", id, account.login, now);
     }
     if (page.length === NAMES_STEP) queue(sql, last.id, now);

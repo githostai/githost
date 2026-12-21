@@ -189,14 +189,15 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["repo", "auth"], "audit")],
     subrequests: 0,
     summary:
-      "Keep copies of an object's audit entries, as they were written (at most 100): {origin, copies: [{seq, entry, names}]}. One that's here already changes nothing. auth sends an Account's own, and its origin must be that account's (`a<id>`, the id it acts for).",
+      "Keep copies of an object's audit entries, as they were written (at most 100): {origin, copies: [{seq, entry, names, signIn?}]}, `signIn` the email of the way to sign in an entry is about. One that's here already changes nothing. auth sends an Account's own, and its origin must be that account's (`a<id>`, the id it acts for).",
     // Its items are the entries (2 read, 6 written: the row, its four indexes and the sequence) and the
-    // accounts they name, each counted once (2 read; 2 written the first time this Tenant hears of it).
+    // accounts they name, each counted once (2 read; 2 written the first time this Tenant hears of it), and
+    // the emails of how a person signs in, the same.
     rows: {
       read: 2,
       // The day's check of the names, queued with the first (audit-names.ts).
       written: 4,
-      each: { read: 3, written: 6, most: 2 * AUDIT_COPIES },
+      each: { read: 3, written: 6, most: 3 * AUDIT_COPIES },
     },
   },
   {

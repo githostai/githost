@@ -500,9 +500,11 @@ const DELETED_CALLS: typeof USER_AGENTS_CALLS = [
     undefined,
   ],
   ["DELETE", "/api/v3/deleted-repos/:id", "/api/v3/deleted-repos/7", undefined],
+  ["POST", R_ + "/restore", PIN_ + "/restore", undefined],
 ];
 
-const deletedRoute = (path: string): boolean => path.includes("deleted-repos");
+const deletedRoute = (path: string): boolean =>
+  path.includes("deleted-repos") || path === R_ + "/restore";
 
 /** A route of the caller's own agents, but creating one (principals-ops.ts). */
 const userAgentsRoute = (key: string): boolean =>
@@ -5409,6 +5411,7 @@ describe("each route's subrequest bound", () => {
       "GET /api/v3/orgs/:org/deleted-repos": CALLER + B.deletedRepos,
       "POST /api/v3/deleted-repos/:id/restore": CALLER + B.restoreDeletedRepo,
       "DELETE /api/v3/deleted-repos/:id": CALLER + B.purgeDeletedRepo,
+      "POST /api/v3/repos/:owner/:repo/restore": CALLER + B.restoreRepoNamed,
     });
   });
 
