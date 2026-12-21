@@ -77,6 +77,10 @@ export async function startStub(
   const sent: Record<string, unknown>[] = [];
   const usage: { session: string; turns: unknown[] }[] = [];
   let live: Record<string, unknown> | null = null;
+  // Every session it has answered with: a report for any other is refused as githost refuses one it
+  // doesn't have, so a turn another githost's session left in the machine's store is never taken
+  // as counted here (#541).
+  const known = new Set<string>();
   let person = false;
   let budget: Record<string, unknown> | null = null;
   let turnEnd: Record<string, unknown> = { goal: null, waiting: [] };
@@ -330,6 +334,18 @@ export async function startStub(
         }
         if (m.params?.name === "report_usage") {
           const turns = Array.isArray(a.turns) ? (a.turns as unknown[]) : [];
+          if (!known.has(String(a.session))) {
+            const no = {
+              status: 404,
+              error: "No such session",
+              type: "no-session",
+            };
+            return {
+              isError: true,
+              structuredContent: no,
+              content: [{ type: "text", text: JSON.stringify(no) }],
+            };
+          }
           usage.push({ session: String(a.session), turns });
           return text({ recorded: turns.length, repeats: 0, budget });
         }
@@ -404,6 +420,7 @@ export async function startStub(
     },
     setSession: (v) => {
       live = v;
+      if (typeof v?.id === "string") known.add(v.id);
     },
     setBudget: (v) => {
       budget = v;

@@ -51,6 +51,7 @@ import {
   down,
   journaler,
   type Uncounted,
+  reporter,
   settler,
   runnersWho,
   resend,
@@ -1434,6 +1435,39 @@ void describe("the goal", () => {
       const again = new Courier(port(host(s, session)));
       assert.equal(await again.begin(), true);
       assert.equal(session.submitted, 2);
+    } finally {
+      await s.close();
+    }
+  });
+
+  void test("the stand-in refuses a session it never had, as githost does: a stranger's leftover isn't taken as counted (#541)", async () => {
+    const s = await startStub();
+    try {
+      s.setSession(sessionAt(started));
+      const store = memoryStore();
+      // Left by a plugin from before kept turns named their githost, by a session on another one.
+      const theirs = {
+        at: new Date().toISOString(),
+        turns: [
+          {
+            turn: "x",
+            state: "idle",
+            at: new Date().toISOString(),
+            usage: [{ model: "m", input_tokens: 1, output_tokens: 1 }],
+          },
+        ],
+      };
+      await store.set("unsent/59b420389289d9d980e1", theirs);
+      const me = {
+        writer: "w",
+        who: undefined,
+        log: () => undefined,
+        runOf: async () => undefined,
+      };
+      const h = host(s, new Session());
+      assert.equal(await resend(store, reporter(h), me, () => new Date()), 0);
+      assert.equal(s.usage.length, 0);
+      assert.deepEqual(store.held.get("unsent/59b420389289d9d980e1"), theirs);
     } finally {
       await s.close();
     }
