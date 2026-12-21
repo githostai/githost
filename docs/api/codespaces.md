@@ -82,8 +82,9 @@ gh api -X PUT orgs/harbor/codespaces/access -f visibility=selected_members -f 's
 | `GET /api/v3/orgs/{org}/members/{username}/codespaces` | The same, for one person, a member or not.                                                                                                                                                          |
 
 For the organization's owners. Each is GitHub's codespace object, with whose it is, its repository, machine,
-state and last use. `git_status` says whether there's work that was never pushed, and is empty when nobody has
-looked yet. githost adds `secrets`, the names of the organization's secrets it was given, and `access`,
+state and last use, which as on GitHub is when it was last started. `git_status` says whether there's work that was never pushed, and is empty when nobody has
+looked yet. githost adds `state_at`, since when it's been in its state, so when one that's asleep went to sleep;
+`secrets`, the names of the organization's secrets it was given; and `access`,
 whether its person may use codespaces on that repository now.
 
 An owner can't open one. Its name here, `codespace-12`, is only for this list: what its person calls it, its

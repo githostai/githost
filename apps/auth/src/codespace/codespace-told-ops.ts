@@ -36,6 +36,7 @@ const toldOf = (c: Codespace.Val, repoId: number) => ({
   repoId,
   size: c.size,
   state: c.state,
+  stateAt: c.stateAt,
   madeAt: c.createdAt,
   usedAt: c.lastUsedAt,
   git:

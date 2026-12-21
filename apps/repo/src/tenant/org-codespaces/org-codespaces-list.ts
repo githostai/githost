@@ -18,7 +18,10 @@ interface CodespaceTold {
   readonly repoId: number | null;
   readonly size: AgentSize;
   readonly state: MachineState;
+  /** Since when: for one asleep, when it went to sleep. */
+  readonly stateAt: number;
   readonly madeAt: number;
+  /** When it last came up. */
   readonly usedAt: number;
   /** Null: nobody has looked, so there may be work that was never pushed. */
   readonly git: CodespaceGit | null;
@@ -73,12 +76,13 @@ const isCount = (v: unknown): v is number => isInt(v) && v >= 0;
 /** Undefined for a body that isn't one. */
 function parseTold(v: unknown): CodespaceTold | undefined {
   if (!isObject(v)) return undefined;
-  const { seq, repoId, size, state, madeAt, usedAt, git, secrets } = v;
+  const { seq, repoId, size, state, stateAt, madeAt, usedAt, git, secrets } = v;
   if (
     !isCount(seq) ||
     !(repoId === null || isCount(repoId)) ||
     !isAgentSize(size) ||
     !isMachineState(state) ||
+    !isCount(stateAt) ||
     !isCount(madeAt) ||
     !isCount(usedAt) ||
     !Array.isArray(secrets) ||
@@ -86,7 +90,7 @@ function parseTold(v: unknown): CodespaceTold | undefined {
     !secrets.every((s): s is string => typeof s === "string" && s.length <= 255)
   )
     return undefined;
-  const base = { seq, repoId, size, state, madeAt, usedAt, secrets };
+  const base = { seq, repoId, size, state, stateAt, madeAt, usedAt, secrets };
   if (git === null) return { ...base, git };
   return isObject(git) &&
     isCount(git.ahead) &&

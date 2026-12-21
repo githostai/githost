@@ -498,6 +498,7 @@ describe("what the owner of its repository is told of it", () => {
           repoId: REPO,
           size: "standard-1",
           state: "Queued",
+          stateAt: 1000,
           madeAt: 1000,
           usedAt: 1000,
           git: null,

@@ -1372,7 +1372,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 1,
     summary:
-      "The codespaces on the organization's private and internal repositories, and those given its secrets, last used first (an owner): {codespaces, total, next}, everyone's or ?accountId='s (?cursor=&limit=). Each: id, accountId, repoId, size, state, madeAt, usedAt, git (null: nobody has looked), secrets (names), and `access`, whether its person may use codespaces there now.",
+      "The codespaces on the organization's private and internal repositories, and those given its secrets, last used first (an owner): {codespaces, total, next}, everyone's or ?accountId='s (?cursor=&limit=). Each: id, accountId, repoId, size, state, stateAt (since when), madeAt, usedAt (when it last came up), git (null: nobody has looked), secrets (names), and `access`, whether its person may use codespaces there now.",
     // Each on the page is judged by the rule; one person's are counted, a row each.
     rows: { read: 60, written: 0, each: { read: 30, written: 0, most: 100 } },
   },
@@ -1383,7 +1383,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "codespace-told")],
     subrequests: 0,
     summary:
-      "What a person's codespace is now, told by their Account: {seq, repoId, size, state, madeAt, usedAt, git, secrets}. 204; an older seq changes nothing, and one on a public repository with none of the organization's secrets isn't kept.",
+      "What a person's codespace is now, told by their Account: {seq, repoId, size, state, stateAt, madeAt, usedAt, git, secrets}. 204; an older seq changes nothing, and one on a public repository with none of the organization's secrets is kept off the owners' list.",
     rows: { read: 15, written: 10 },
   },
   {

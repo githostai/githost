@@ -580,6 +580,7 @@ describe("the codespaces its owners see", () => {
       repoId: SHUT,
       size: "standard-1",
       state: "Available",
+      stateAt: 15,
       madeAt: 10,
       usedAt: 20,
       git: null,
@@ -764,8 +765,8 @@ describe("the codespaces its owners see", () => {
     await put(
       ORG,
       "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 150) " +
-        "INSERT INTO org_codespaces (account_id, codespace_id, repo_id, size, state, made_at, used_at, secrets, seq) " +
-        `SELECT ${String(MEMBER)}, 'n-' || i, ${String(SHUT)}, 'standard-1', 'Shutdown', 1, i, '[]', 1 FROM n`,
+        "INSERT INTO org_codespaces (account_id, codespace_id, repo_id, size, state, state_at, made_at, used_at, secrets, seq, seen) " +
+        `SELECT ${String(MEMBER)}, 'n-' || i, ${String(SHUT)}, 'standard-1', 'Shutdown', 1, 1, i, '[]', 1, 1 FROM n`,
     );
     expect(await set("disabled")).toBe(204);
     expect(await looked()).toHaveLength(150);
@@ -808,8 +809,8 @@ describe("the codespaces its owners see", () => {
     await put(
       ORG,
       "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 150) " +
-        "INSERT INTO org_codespaces (account_id, codespace_id, repo_id, size, state, made_at, used_at, secrets, seq) " +
-        `SELECT ${String(MEMBER)}, 'n-' || i, ${String(SHUT)}, 'standard-1', 'Shutdown', 1, i, '[]', 1 FROM n`,
+        "INSERT INTO org_codespaces (account_id, codespace_id, repo_id, size, state, state_at, made_at, used_at, secrets, seq, seen) " +
+        `SELECT ${String(MEMBER)}, 'n-' || i, ${String(SHUT)}, 'standard-1', 'Shutdown', 1, 1, i, '[]', 1, 1 FROM n`,
     );
     const id = (await list("?limit=1")).codespaces[0]?.id ?? 0;
     for (const [method, path, items, act] of [

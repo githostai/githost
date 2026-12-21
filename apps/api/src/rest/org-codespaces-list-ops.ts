@@ -88,9 +88,10 @@ function shape(
     machine: machineOf(c.size),
     prebuild: null,
     created_at: iso(c.madeAt),
-    updated_at: iso(Math.max(c.madeAt, c.usedAt)),
+    updated_at: iso(Math.max(c.stateAt, c.usedAt)),
     last_used_at: iso(c.usedAt),
     state: c.state,
+    state_at: iso(c.stateAt),
     // Empty until somebody has looked: there may be work that was never pushed.
     git_status:
       c.git === null

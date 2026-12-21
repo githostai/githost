@@ -11,6 +11,7 @@ type StoredRow = {
   readonly repoId: number | null;
   readonly size: string;
   readonly state: string;
+  readonly stateAt: number;
   readonly madeAt: number;
   readonly usedAt: number;
   readonly ahead: number | null;
@@ -22,7 +23,7 @@ type StoredRow = {
 
 const COLUMNS =
   "id, account_id AS accountId, codespace_id AS codespaceId, repo_id AS repoId, size, state, " +
-  "made_at AS madeAt, used_at AS usedAt, ahead, uncommitted, looked_at AS lookedAt, secrets, seq";
+  "state_at AS stateAt, made_at AS madeAt, used_at AS usedAt, ahead, uncommitted, looked_at AS lookedAt, secrets, seq";
 
 function fromRow(row: StoredRow): List.Row {
   const { ahead, uncommitted, lookedAt, size, state, secrets, ...rest } = row;
@@ -100,10 +101,10 @@ function put(
   seen: boolean,
 ): void {
   sql.exec(
-    "INSERT INTO org_codespaces (account_id, codespace_id, repo_id, size, state, made_at, used_at, " +
-      "ahead, uncommitted, looked_at, secrets, seq, seen) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+    "INSERT INTO org_codespaces (account_id, codespace_id, repo_id, size, state, state_at, made_at, used_at, " +
+      "ahead, uncommitted, looked_at, secrets, seq, seen) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
       "ON CONFLICT (account_id, codespace_id) DO UPDATE SET repo_id = excluded.repo_id, " +
-      "size = excluded.size, state = excluded.state, used_at = excluded.used_at, " +
+      "size = excluded.size, state = excluded.state, state_at = excluded.state_at, used_at = excluded.used_at, " +
       "ahead = excluded.ahead, uncommitted = excluded.uncommitted, looked_at = excluded.looked_at, " +
       "secrets = excluded.secrets, seq = excluded.seq, seen = excluded.seen " +
       "WHERE excluded.seq >= seq",
@@ -112,6 +113,7 @@ function put(
     t.repoId,
     t.size,
     t.state,
+    t.stateAt,
     t.madeAt,
     t.usedAt,
     t.git?.ahead ?? null,

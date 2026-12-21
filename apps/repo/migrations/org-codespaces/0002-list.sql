@@ -13,7 +13,10 @@ CREATE TABLE org_codespaces (
   state TEXT NOT NULL CHECK (
     state IN ('Queued', 'Starting', 'Available', 'ShuttingDown', 'Shutdown', 'Failed')
   ),
+  -- Since when it's been in that state: for one asleep, when it went to sleep.
+  state_at INTEGER NOT NULL,
   made_at INTEGER NOT NULL,
+  -- When it last came up, GitHub's last_used_at.
   used_at INTEGER NOT NULL,
   -- What git said of its clone when it last looked, at looked_at; null: nobody has.
   ahead INTEGER,
