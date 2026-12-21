@@ -17,6 +17,7 @@ import type { MachineState } from "@githost/lib/machine-state";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as CodespaceSql from "./codespace/codespace-sql.ts";
+import * as StandingBy from "./codespace/standing-by.ts";
 import type * as Ctx from "./runner-queue-context.ts";
 import type * as RunnerQueue from "./runner-queue.ts";
 import * as RunnerSql from "./runner-queue-sql.ts";
@@ -64,6 +65,7 @@ function messageOf(
       state,
       why: state === "Failed" ? why : null,
       signedIn: CodespaceSql.select(context.sql)?.signedIn ?? null,
+      standing: StandingBy.standing(context) ?? { on: false, choice: 0 },
       at,
     };
   if (kind !== "container" || agentId === null) return undefined;
@@ -145,19 +147,35 @@ const isDown = (state: MachineState | null): boolean =>
  * (Shutdown or Failed), or while the next waits for a place (Queued), no report counts until it's asked up again (noteAsked, the only way a
  * container starts): a gone githostd's last report can reach here after the engine's word that it's
  * gone, and a retried one later still, and neither may bring it back (githostd-edge on #471).
+ * Answers whether a codespace's standing by or its sign-in changed, so what it held may go.
  */
 async function noteReport(
   context: Ctx.Context,
   report: RunnerQueue.Report,
   now: number,
-): Promise<void> {
-  if (isDown(context.entity.machineState)) return;
+  /** Its report changed whether it's standing by, which goes with this. */
+  chose = false,
+): Promise<boolean> {
+  const { machineState } = context.entity;
+  if (machineState !== null && isDown(machineState)) {
+    // Its choice was taken all the same: the number says whether it's old, not when it came.
+    if (chose)
+      await tell(
+        context,
+        machineState,
+        context.entity.machineIdleMinutes,
+        now,
+        null,
+      );
+    return chose;
+  }
   const state = report.machine?.state ?? "Available";
   const idleMinutes = report.machine?.idle_timeout_minutes ?? null;
-  // One message says both: the Account takes the newest by `at`, so a second at the same moment is dropped.
-  if (signedInMoved(context, report.claude_signed_in))
-    await tell(context, state, idleMinutes, now, null);
+  // One message says all of it: the Account takes the newest by `at`, so a second at the same moment is dropped.
+  const moved = signedInMoved(context, report.claude_signed_in) || chose;
+  if (moved) await tell(context, state, idleMinutes, now, null);
   else await noteMachine(context, state, idleMinutes, now);
+  return moved;
 }
 
 /** Whether a codespace's report changed whether Claude Code is signed in there; kept if so (1 R, 1 W). */

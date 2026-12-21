@@ -12,7 +12,10 @@ import * as BootSql from "../boot/boot-sql.ts";
 import * as MachineOps from "../machine-ops.ts";
 import type * as Ctx from "../runner-queue-context.ts";
 import type * as RunnerQueue from "../runner-queue.ts";
+import * as LinkOps from "../link/link-ops.ts";
+import * as JobsSql from "../jobs/jobs-sql.ts";
 import * as CodespaceSql from "./codespace-sql.ts";
+import * as StandingBy from "./standing-by.ts";
 
 /** In the caller's transaction: its person wants it up, so its container is asked for. */
 function want(context: Ctx.Context, now: number): void {
@@ -36,6 +39,32 @@ async function start(context: Ctx.Context): Promise<void> {
   context.storage.transactionSync(() => {
     want(context, Date.now());
   });
+}
+
+/**
+ * Its page's: the choice as its person's record has it, and what they pressed. A githostd that's up hears
+ * at once, and what waited is started. Answers the choice as it stands. No call out.
+ */
+function press(
+  context: Ctx.Context,
+  known: RunnerQueue.StandingBy,
+  pressed: boolean | undefined,
+  now: number,
+): RunnerQueue.StandingBy {
+  const before = StandingBy.standing(context)?.choice;
+  context.storage.transactionSync(() => {
+    StandingBy.press(context, known, pressed);
+    letGo(context, now);
+  });
+  const after = StandingBy.standing(context) ?? known;
+  if (after.choice !== before) LinkOps.callBack(context, now);
+  return after;
+}
+
+/** In the caller's transaction: nothing holds what waits any more, so its container is asked for. */
+function letGo(context: Ctx.Context, now: number): void {
+  if (!StandingBy.isHeld(context) && JobsSql.anyQueued(context.sql, now))
+    BootActor.queueAsk(context, now);
 }
 
 /**
@@ -72,4 +101,4 @@ function isItsPerson(
   );
 }
 
-export { isItsPerson, start, stopping };
+export { isItsPerson, letGo, press, start, stopping };
