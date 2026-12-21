@@ -225,12 +225,27 @@ yours it ran on, and you choose for it alone there, or set it back to follow the
 An agent that runs on githost has a machine of its own there, with its folder on it. On the page of an agent you
 may steer, while it's working or asleep, choose **Open its machine**.
 
-- **Files** is a tree of its folder. **Lately** lists what changed there in the last hour. A file opens in place,
-  Markdown rendered, and a log that's still being written follows its new lines. **Put a file in…** uploads files
-  into the folder, and **Take out** downloads a file, or a folder as a `.tar.gz`. A file that's damaged on the way
-  is sent or read again, never kept half-written.
-- **Changes** lists each file it changed since its branch left the default one, with the lines, and its commits.
-  It says what isn't committed, and which commits aren't pushed.
+- **Files** is a tree of its folder, with the files that changed marked. **Find a file** (<kbd>⌘P</kbd>, or
+  <kbd>Ctrl</kbd>+<kbd>P</kbd>) opens one by a few letters of its name, and **Search** (<kbd>⌘⇧F</kbd>) finds words in
+  all of them, showing what it's found as it goes. The **…** beside a file or folder makes a file or folder in it or
+  beside it, renames or moves it, takes it out (downloads it, a folder as a `.tar.gz`), or deletes it. **Put a file
+  in…** uploads files into the folder. A file that's damaged on the way is sent or read again, never kept
+  half-written.
+- **A file** opens in place: **Read**, Markdown rendered; **Edit**; and **What changed** since its last commit. A log
+  that's still being written follows its new lines.
+- **Saving** happens when you press <kbd>⌘S</kbd> (<kbd>Ctrl</kbd>+<kbd>S</kbd>), or go to Changes or another file.
+  A save never replaces what the agent or a command wrote since you opened the file: their change comes into what
+  you're editing as it happens, and **A change came in at line 3** says where. Where you both changed the same line,
+  it asks which to keep, or both. Their changes aren't in your undo, so undo takes back only what you typed.
+- **Words you've typed and not saved** are kept on the machine as you type, so closing the tab loses nothing. Open
+  the file again, in this window or another, and it offers to **Bring them in** or **Leave them out**.
+- **While the agent works,** its face shows on the file it's in, and its command on a tab of the terminals. The page
+  goes where it goes until you open something yourself; then **Follow** brings you back to it. What it said shows
+  beside the files.
+- **Changes** lists each file changed since its branch left the default one, with the lines, and its commits, and
+  says which commits aren't pushed. Tick the files, say what you changed, and **Commit**: the commit is yours, with
+  your name, not the agent's. An agent's machine commits and doesn't push, since git there is signed in as the
+  agent; the agent pushes it with its own work.
 - **Terminal** runs commands as the agent, with its keys and secrets. Open as many as you like, beside the files or
   filling the page. They go on when you close the page, and are there when you come back, until the machine
   sleeps. The bin above one ends it, with what runs in it. The first tab is the agent's own session: what you type there is its next turn, <kbd>Esc</kbd> interrupts

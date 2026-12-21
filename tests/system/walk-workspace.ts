@@ -260,8 +260,16 @@ try {
       },
     );
 
-  // A file of its own for each look, so that one look's changes and commits don't meet another's.
   const clone = "shop";
+  // The machine answers before the session has cloned its repository; a file written first would make the folder,
+  // and the clone would then find it there and stop.
+  for (;;) {
+    const listed = await call("ls", { path: clone });
+    if (listed.ok && (await listed.text()).includes('".git"')) break;
+    must(Date.now() < until, `${clone} was never cloned`);
+    await sleep(1_000);
+  }
+  // A file of its own for each look, so that one look's changes and commits don't meet another's.
   const looks = [
     { engine: "chrome", width: 1440, scheme: "dark" },
     { engine: "chrome", width: 390, scheme: "light" },
