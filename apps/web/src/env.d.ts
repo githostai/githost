@@ -13,6 +13,18 @@ declare namespace App {
     kept?: import("./lib/kept-words").Kept;
     /** A form's post with words in it: the account they were kept for (`as`), the one that sent it, and whether those differ (middleware.ts). */
     writing?: { as: string | null; account: number | null; another: boolean };
+    /** An issue an admin deleted (githost#551), for pages/-/issue-deleted.astro. */
+    issueDeleted?: {
+      readonly deleted: import("@githost/repo/issues").Deleted;
+      /** Who deleted it, by login. */
+      readonly by: import("./lib/api").User;
+      /** The issue's page, which takes the restore and purge posts. */
+      readonly here: string;
+      /** Whether the reader may restore it (a repository admin), and purge it now (one who's a person). */
+      readonly admin: boolean;
+      readonly person: boolean;
+      readonly repo: import("./components/RepoHeader.astro").Props;
+    };
     /** An edit refused because its text changed since, for pages/-/edit-conflict.astro. */
     editConflict?: import("./lib/edit-conflict").EditConflict & {
       /** The page the form posts to. */

@@ -1,0 +1,34 @@
+---
+/**
+ * The sidebar's Delete issue, for a repository's administrators, as on GitHub (githost#551). A
+ * disclosure says what deleting does before its button: the issue goes from every list and search at
+ * once, and an administrator can restore it until the repository's restore window ends. Posts the
+ * page's own `delete-issue`, which repo's DELETE /issues/:n judges again. Costs no read.
+ *
+ * @example <SideDelete slot="end" number={issue.number} action={here} />
+ */
+import Button from "../Button.astro";
+import Icon from "../Icon.astro";
+
+interface Props {
+  number: number;
+  /** The page that takes the post. */
+  action: string;
+}
+const { number, action } = Astro.props;
+---
+<div class="side-sec" id="side-delete">
+  <details class="del">
+    <summary class="del-s"><Icon name="trash" /><span>Delete issue</span></summary>
+    <form method="post" action={action} class="del-form">
+      <p class="hint del-what">Issue #{number} goes from every list and search now, with its comments. An administrator can restore it for a while; after that it's gone for good.</p>
+      <Button type="submit" size="sm" block variant="danger" name="action" value="delete-issue" icon="trash">Delete this issue</Button>
+    </form>
+  </details>
+</div>
+<style>
+  .del-s { display: inline-flex; align-items: center; gap: var(--space-pair); min-height: 24px; cursor: pointer; color: var(--fg-muted); font-size: var(--text-sm); }
+  .del-s:hover { color: var(--fg-danger); }
+  .del-form { display: flex; flex-direction: column; gap: var(--space-parts); margin-top: var(--space-inline); }
+  .del-what { margin: 0; }
+</style>
