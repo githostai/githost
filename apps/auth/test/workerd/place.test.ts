@@ -197,7 +197,12 @@ describe("choosing where an agent runs", () => {
     await world();
     await runInDurableObject(stubOf("person"), (_i, state) => {
       const { sql } = state.storage;
-      RunnerSql.revoke(sql, { accountId: ACCOUNTS.person, id: "r1" }, 1, "owner");
+      RunnerSql.revoke(
+        sql,
+        { accountId: ACCOUNTS.person, id: "r1" },
+        1,
+        "owner",
+      );
       RunnerSql.insert(sql, {
         accountId: ACCOUNTS.person,
         id: "rharbor",
