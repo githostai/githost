@@ -121,14 +121,23 @@ export default function Machine(props: Props): ReactNode {
     }
   }, [whose]);
 
-  // Arriving: from the agent's page's "Wake its machine" (`?wake`), an asleep machine is woken straight away.
+  // A person's own codespace that isn't running: its page is opened to use it, so opening it starts it, as on
+  // GitHub. auth answers one that's stopped or failed as no machine to open (404), and the page opens only for
+  // its person (pages/codespaces/[name].astro), so that means down, never someone else's.
+  const down = (r: MachineRefusal): boolean =>
+    whose.agent === undefined &&
+    (r.kind === "asleep" || r.kind === "not-yours");
+
+  // Arriving: from the agent's page's "Wake its machine" (`?wake`), an asleep machine is woken straight away, and
+  // a person's own codespace whenever it's down.
   useEffect(() => {
     void (async () => {
       const r = await arrive();
       if (
         !("folder" in r) &&
-        r.kind === "asleep" &&
-        new URLSearchParams(window.location.search).has("wake")
+        (down(r) ||
+          (r.kind === "asleep" &&
+            new URLSearchParams(window.location.search).has("wake")))
       ) {
         await wake();
         return;
@@ -139,6 +148,7 @@ export default function Machine(props: Props): ReactNode {
           : { kind: "refused", refusal: r },
       );
     })();
+    // `down` reads only `whose`, which `arrive` and `wake` follow.
   }, [arrive, wake]);
 
   // Waking: ask again every three seconds until the machine answers, saying the time passing.
@@ -155,7 +165,8 @@ export default function Machine(props: Props): ReactNode {
           !(
             (r.kind === "asleep" ||
               r.kind === "starting" ||
-              r.kind === "unreachable") &&
+              r.kind === "unreachable" ||
+              down(r)) &&
             Date.now() - state.since < 180_000
           )
         )
@@ -209,16 +220,18 @@ export default function Machine(props: Props): ReactNode {
     return (
       <section className="mc-wait" aria-labelledby="mc-wake-h">
         {mark}
-        <h1 id="mc-wake-h">Waking {placeOf(whose, short)}</h1>
+        <h1 id="mc-wake-h">
+          {own ? `Starting ${short}` : `Waking ${placeOf(whose, short)}`}
+        </h1>
         <p>
           {own
-            ? "This takes about a minute."
+            ? "This takes about a minute, and its files are as you left them."
             : `This takes about a minute, and ${short} itself stays asleep: you get its folder and a shell, and ${short} doesn't start working.`}
         </p>
         <div
           className="mc-wbar"
           role="progressbar"
-          aria-label={own ? `Waking ${short}` : "Waking its machine"}
+          aria-label={own ? `Starting ${short}` : "Waking its machine"}
           aria-valuemin={0}
           aria-valuemax={60}
           aria-valuenow={Math.min(secs, 60)}
@@ -268,12 +281,12 @@ export default function Machine(props: Props): ReactNode {
         <>
           <h1 id="mc-refused-h">
             {own
-              ? `${short} is asleep`
+              ? `${short} isn't running`
               : `${short} is asleep, and its machine with it`}
           </h1>
           <p>
             {own
-              ? "Waking it takes about a minute, and its files are as you left them."
+              ? "Starting it takes about a minute, and its files are as you left them."
               : `Waking its machine takes about a minute, and ${short} itself stays asleep: you get its folder and a shell, and ${short} doesn't start working.`}
           </p>
           <div className="mc-acts">
@@ -282,7 +295,7 @@ export default function Machine(props: Props): ReactNode {
               className="btn btn-primary"
               onClick={() => void wake()}
             >
-              {own ? `Wake ${short}` : "Wake its machine"}
+              {own ? `Start ${short}` : "Wake its machine"}
             </button>
             <a className="btn" href={back}>
               Back to {backTo}
@@ -387,14 +400,22 @@ export default function Machine(props: Props): ReactNode {
       {r.kind === "not-yours" && (
         <>
           {own ? (
-            // The page opens only for its person (pages/codespaces/[name].astro), so a refusal here is a codespace
-            // that isn't running: still being made, stopped by a failure, or with no container.
+            // Opening it started it (`down`), and it didn't come up within three minutes, or starting was refused.
             <>
-              <h1 id="mc-refused-h">{short} can't be opened yet</h1>
+              <h1 id="mc-refused-h">{short} isn't running</h1>
               <p>
-                It isn't running. <a href="/codespaces">Your codespaces</a> says
-                how it stands, and can start it again.
+                Starting it takes about a minute.{" "}
+                <a href="/codespaces">Your codespaces</a> says how it stands.
               </p>
+              <div className="mc-acts">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => void wake()}
+                >
+                  Start {short}
+                </button>
+              </div>
             </>
           ) : (
             <>
