@@ -17,6 +17,12 @@ void test("a setup is read in the four states a machine says, and only what each
     log: "/l",
   };
   deepStrictEqual(machineSetupOf(failed), failed);
+  // With any of them, that its image was missing, and never that it wasn't.
+  const missing = { state: "done", imageMissing: true };
+  deepStrictEqual(machineSetupOf(missing), missing);
+  deepStrictEqual(machineSetupOf({ state: "done", imageMissing: false }), {
+    state: "done",
+  });
 });
 
 void test("anything else is none, and a machine's words are one short line", () => {

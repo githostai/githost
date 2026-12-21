@@ -197,17 +197,6 @@ async function promoteItem(
 }
 
 /** `PUT /issues/:n/lock`, or `DELETE` to unlock. */
-/** `DELETE /issues/:n`: an admin deletes the issue; it's restorable until the window ends. */
-async function deleteIssue(
-  access: CollabAccess,
-  repoId: number,
-  number: number,
-): Promise<Issues.Deleted> {
-  return (
-    await callRepo(access, repoId, "DELETE", issuePath(number))
-  ).json<Issues.Deleted>();
-}
-
 /** `GET /issues/:n/deleted`: who deleted it, when, and until when it can come back. */
 async function readDeleted(
   access: CollabAccess,
@@ -385,6 +374,23 @@ async function getFamily(
   return (
     await callRepo(access, repoId, "GET", issuePath(number) + "/family")
   ).json<Issues.Family>();
+}
+
+/** `GET /issues/:n/closing`: what a pull request closes, or what closes an issue; `as` is this repository's `owner/name`. */
+async function getClosing(
+  access: CollabAccess,
+  repoId: number,
+  number: number,
+  as: string,
+): Promise<Issues.Closing> {
+  return (
+    await callRepo(
+      access,
+      repoId,
+      "GET",
+      issuePath(number) + "/closing?as=" + encodeURIComponent(as),
+    )
+  ).json<Issues.Closing>();
 }
 
 /** `POST /issues/:n/sub_issues`: the parent after. */
@@ -1226,7 +1232,6 @@ async function deleteRevision(
 
 export type { CollabAccess, Mentions, Method };
 export {
-  deleteIssue,
   readDeleted,
   restoreIssue,
   purgeIssue,
@@ -1253,6 +1258,7 @@ export {
   listSubIssues,
   getParent,
   getFamily,
+  getClosing,
   addSubIssue,
   removeSubIssue,
   moveSubIssue,

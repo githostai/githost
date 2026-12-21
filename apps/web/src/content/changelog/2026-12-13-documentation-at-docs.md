@@ -2,6 +2,7 @@
 title: "Documentation at /docs"
 date: "2026-12-13"
 order: 8
+added: "2026-12-13T21:08:16Z"
 docs:
   label: "Start here"
   href: "/docs"

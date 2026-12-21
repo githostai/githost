@@ -95,6 +95,55 @@ function closingReferences(text: string | null): ClosingRef[] {
   return [...out.values()];
 }
 
+/** The latest references to an issue looked at for the pulls that close it, at most. */
+const CLOSING_NAMED = 100;
+
+/** The numbers here `text` closes, once each: `#n`, or `owner/name#n` naming this one (`as`). */
+function closesHere(text: string | null, as: string | null): number[] {
+  const own = as?.toLowerCase();
+  const refs = closingReferences(text)
+    .filter((r) => r.repo === null || r.repo.toLowerCase() === own)
+    .map((r) => r.number);
+  return [...new Set(refs)];
+}
+
+/**
+ * GET /issues/:n/closing: what pull `number`'s description closes when it merges, or which pulls'
+ * descriptions close issue `number`. Read from the descriptions as they stand, by the rule a merge
+ * follows; a pull into another branch than the default closes nothing.
+ */
+function closing(
+  access: Repo.ContextAccess,
+  number: number,
+  as: string | null,
+): Issues.Closing {
+  const { sql, entity } = access.context;
+  const { defaultBranch } = entity;
+  const pull = PullsSql.selectRow(sql, number);
+  if (pull !== undefined) {
+    if (pull.baseRef !== defaultBranch) return { issues: [], pulls: [] };
+    const [text] = IssuesSql.selectTexts(sql, [number]);
+    return {
+      issues: IssuesSql.selectHeads(sql, closesHere(text?.body ?? null, as)),
+      pulls: [],
+    };
+  }
+  IssuesOps.mustIssue(access, number);
+  const seen = new Set<number>();
+  const pulls = IssuesSql.selectNamingPulls(
+    sql,
+    entity.repoId,
+    number,
+    defaultBranch,
+    CLOSING_NAMED,
+  ).flatMap(({ body, ...p }) => {
+    if (seen.has(p.number) || !closesHere(body, as).includes(number)) return [];
+    seen.add(p.number);
+    return [p];
+  });
+  return { issues: [], pulls };
+}
+
 /** A step of a range: its first, as the move queued it, or one after, by the row it's kept in. */
 type ClosesMessage = ClosesFirst | ClosesNext;
 
@@ -631,6 +680,7 @@ export {
   CLOSING_RETRY_MAX_MS,
   CLOSING_GIVE_UP_MS,
   armClosing,
+  closing,
   pullClosesStep,
   PULL_COMMITS_MAX,
   closesStep,

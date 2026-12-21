@@ -29,10 +29,15 @@ export interface StoppedRow {
   readonly session: ShownCompact;
   /** Its newest session moment: why it isn't running, with the runner's words. Null: none known. */
   readonly now: SessionNow | null;
-  /** When its last session ended, where it had one; null: it never started. */
+  /** When its last session ended; null where githost has none that ended. */
   readonly endedAt: number | null;
   /** The goal it had, where the viewer may read its repository. */
   readonly on: Goal | null;
+  /**
+   * githost never ran a session for it. It may still have worked: one run elsewhere, with its own token,
+   * has statuses and commits here and no session.
+   */
+  readonly noSession: boolean;
   /** The viewer may start it again (auth's judgment for this page). */
   readonly mayStart: boolean;
   /** Its organization's person left, so it's stopped until someone in the organization takes it. */
@@ -100,6 +105,7 @@ export async function stoppedPage(
       session: compactOf(a),
       now: moments.get(a.key.accountId) ?? null,
       endedAt: a.session.state === "ended" ? a.session.since : null,
+      noSession: a.session.state === "none",
       on: shownGoal(a.goal, reads, a.mayStart),
       mayStart: a.mayStart,
       creatorLeft: a.creatorLeft,
@@ -149,8 +155,8 @@ export function whyWords(now: SessionNow | null, row: StoppedRow): string {
   if (row.session.state === "unavailable") return "Not available";
   if (row.session.state === "exhausted") return "Ran out of budget";
   if (now === null || now.cause === null)
-    return now !== null || row.endedAt !== null
-      ? "Its session ended"
-      : "Never started";
+    return now === null && row.noSession
+      ? "No session on githost"
+      : "Its session ended";
   return Ending.causeWords(now.cause, null);
 }

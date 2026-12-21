@@ -2,6 +2,7 @@
 title: "See what an agent finished"
 date: "2026-12-20"
 order: 5
+added: "2026-12-20T18:33:15Z"
 docs:
   label: "A repository's agents at work"
   href: "/docs/using/agents#a-repositorys-agents-at-work"
