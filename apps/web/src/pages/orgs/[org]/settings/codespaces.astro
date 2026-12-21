@@ -26,8 +26,8 @@ const here = `${orgSettingsPath(o.login)}/codespaces`;
 const CHOICES: readonly { key: Visibility; label: string; what: string; done: string }[] = [
   { key: "all_members_and_outside_collaborators", label: "Everyone who can open the repository", what: "Members, and collaborators from outside.", done: "Everyone who can open a private repository may use codespaces on it." },
   { key: "all_members", label: "Members", what: `People in ${o.login}, not collaborators from outside.`, done: "Members may use codespaces on private repositories." },
-  { key: "selected_members", label: "People you choose", what: "Only the people on the list below, owners included.", done: "Only the people chosen may use codespaces on private repositories." },
-  { key: "disabled", label: "Nobody", what: "Owners included.", done: "Nobody may use codespaces on private repositories." },
+  { key: "selected_members", label: "People you choose", what: "Only people on a list you make. Owners need to be on it too.", done: "Only the people chosen may use codespaces on private repositories." },
+  { key: "disabled", label: "Nobody", what: "Not even owners.", done: "Nobody may use codespaces on private repositories." },
 ];
 
 if (Astro.request.method === "POST") {
@@ -85,7 +85,7 @@ const note = flash(Astro.url);
             {CHOICES.map((c) => (
               <label class="choice">
                 <input type="radio" name="who" value={c.key} checked={c.key === a.visibility} />
-                <span><span class="oc-label">{c.label}</span><span class="hint">{c.what}{c.key === "selected_members" && !choosing && a.total > 0 && ` ${plural(a.total, "person", "people")} would be on it again.`}</span></span>
+                <span><span class="oc-label">{c.label}</span><span class="hint">{c.what}{c.key === "selected_members" && !choosing && (a.total > 0 ? ` ${plural(a.total, "person", "people")} would be on it again.` : " Save this, then add them.")}</span></span>
               </label>
             ))}
           </fieldset>
