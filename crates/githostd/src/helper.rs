@@ -14,7 +14,8 @@ use std::time::Duration;
 
 /// Where helpers reach the runner: a Unix socket path (the default: only this user can open it,
 /// and the peer's uid is checked), or `tcp:127.0.0.1:<port>` where Unix sockets can't be bound
-/// (some sandboxes refuse them). Over TCP the nonce alone identifies the session.
+/// (some sandboxes refuse them). Over TCP the nonce alone identifies the session, so it's never on a
+/// command line, which any account on the computer can read.
 pub fn is_tcp(addr: &str) -> bool {
     addr.starts_with("tcp:")
 }
