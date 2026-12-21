@@ -167,26 +167,21 @@ async function world(): Promise<void> {
     await runInDurableObject(stub, async (_instance, state) => {
       await state.storage.deleteAll();
     });
-  await env.directory
-    .prepare("DELETE FROM repos WHERE name_lc = 'street-names'")
-    .run();
-}
-
-/** A repository by the start's name, in the directory. */
-async function held(createdAt: number): Promise<void> {
-  await env.directory
-    .prepare(
-      "INSERT INTO repos (id, owner_id, name, name_lc, created_at, state, at) VALUES (77, ?, 'street-names', 'street-names', ?, 'ready', 1)",
-    )
-    .bind(ACCOUNTS.person, createdAt)
-    .run();
 }
 
 const TAKEN: Answer = {
   status: 422,
   body: {
-    type: "already_exists",
-    message: "street-names already exists on this account",
+    type: "validation",
+    message: "Repository creation failed.",
+    errors: [
+      {
+        resource: "Repository",
+        field: "name",
+        code: "custom",
+        message: "name already exists on this account",
+      },
+    ],
   },
 };
 
@@ -394,26 +389,48 @@ describe("the press", () => {
     );
   });
 
-  it("makes nothing twice when the repository's answer is lost", async () => {
+  it("asks for its repository on the press that first asked, even after it gave up and was pressed again", async () => {
     await world();
-    await answers(service(), "POST /repos", [DOWN, TAKEN]);
+    await answers(service(), "POST /repos", Array<Answer>(9).fill(DOWN));
     await press();
-    await drain(1);
-    expect(await read()).toMatchObject({ state: "starting", made: {} });
-    // It was made all the same, after it was asked for.
-    await held(Date.now() + 1000);
+    await drain();
+    expect(await read()).toMatchObject({ state: "stopped", made: {} });
+    await press();
+    await drain();
+    expect(await read()).toMatchObject({ state: "started" });
+    // So repo can tell the one it made, and nobody else's (repo-create.test.ts).
+    const acts = (await sent(REPO, "service", "POST /repos")).map((b) =>
+      at(b, "cause", "act"),
+    );
+    expect(acts).toHaveLength(10);
+    expect(new Set(acts).size).toBe(1);
+  });
+
+  it("keeps its lead where the role is refused, and goes on with it", async () => {
+    await world();
+    await runInDurableObject(tenant(), async (_instance, state) => {
+      await state.storage.put("accessRefused", true);
+    });
+    await press();
+    await drain();
+    const [lead] = await agentsNamed(PLAN.lead);
+    expect(await read()).toMatchObject({
+      state: "stopped",
+      made: { agentId: lead },
+      stopped: { at: "form", why: "Not Found." },
+    });
+    await press();
     await drain();
     expect(await read()).toMatchObject({
-      stopped: null,
       state: "started",
-      made: { repoId: 77 },
+      made: { agentId: lead, role: true },
     });
+    expect(await agentsNamed(PLAN.lead)).toEqual([lead]);
   });
 
   it("stops at a name that was taken before, takes another, and goes on", async () => {
     await world();
-    await held(1);
-    await answers(service(), "POST /repos", [DOWN, TAKEN]);
+    await answers(service(), "POST /repos", [TAKEN]);
     await press();
     await drain();
     expect(await read()).toMatchObject({
@@ -421,7 +438,7 @@ describe("the press", () => {
       made: {},
       stopped: {
         at: "name",
-        why: "mona/street-names can't be made: street-names already exists on this account.",
+        why: "There's a repository named mona/street-names already. Give this one another name, or choose \u201cOne you have\u201d to start in it.",
       },
     });
     expect(

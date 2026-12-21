@@ -1,20 +1,21 @@
 // A program's start, step by step (githost/program#191), on the queue of the person who pressed it. Nobody
 // has to stay on the page: the press keeps the plan and queues the first step, and each step queues the next.
-//   repository  made, unless it's one they have (1, and 1 to find one whose answer was lost)
+//   repository  made, unless it's one they have (1)
 //   files       AGENTS.md and the roles, committed where there are none (1)
 //   issue       their words, as they said them (whom they name 1, the issue 1)
-//   lead        the agent, its budget, grant and place, at the repository's owner (1), then its role there (1)
+//   lead        the agent, its budget, grant and place, at the repository's owner (1)
+//   role        the lead's, on the repository (1)
 //   session     its first, at the lead (1)
 //
 // Each is asked on S(auth, "program") acting for the person, at the object that decides it, which judges them
 // as they stand then: a start does nothing its person couldn't do by hand. Its audit entries join the press's act.
 //
 // A step is written down as it's first asked (`trying`) and what it made as it's answered, so one run again
-// makes nothing twice: until it's answered, a thing by the same name made since then can only be its own.
-// - the repository: the owner's, made since;
+// makes nothing twice:
+// - the repository: RepoService answers the one the same press made, by the act in its audit log;
 // - the files: each only where none is, and the same commit again is answered as made;
-// - the issue: the Repo answers the one with the same words by the same person since;
-// - the lead: its owner's object answers the one with the same maker, grant and budget since;
+// - the issue: the Repo answers the one with the same words by the same person since the step was first asked;
+// - the lead: its owner's object answers the one with the same maker, grant and budget since then;
 // - its role and place are puts, and its session is kept at the lead by this start's id.
 //
 // A refusal stops the start, with why, for its person to put right and press again. Anything else is tried
@@ -23,7 +24,6 @@ import {
   accountsByLoginsQuery,
   agentsByLoginsQuery,
   batch,
-  repoByName,
 } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
@@ -62,8 +62,13 @@ const RETRY_BASE_MS = 2_000;
 const RETRY_CAP_MS = 60_000;
 /** Tries of one step before the start stops: about four minutes of them, while somebody may be watching. */
 const ATTEMPTS = 9;
-/** The most subrequests one step makes: each of them, but the session, asks two. */
+/** The most subrequests one step makes: the issue's, which looks up whom it names first. */
 const STEP_COST = 2;
+/**
+ * How much earlier than its step was first asked an issue or a lead may say it was made: another object's clock can
+ * be behind this one's. Whatever else has to match is the person's own either way.
+ */
+const CLOCKS_MS = 60_000;
 
 /** A step that can't go on: words for the person, and what they're about. */
 class Refused extends Error {
@@ -211,6 +216,10 @@ async function next(
     return { issue: await openIssue(context, going, repoId) };
   if (made.agentId === undefined)
     return { agentId: await makeLead(context, going, repoId) };
+  if (made.role === undefined) {
+    await giveRole(context, going, repoId, made.agentId);
+    return { role: true };
+  }
   return {
     sessionId: await startLead(context, going, {
       agentId: made.agentId,
@@ -220,23 +229,23 @@ async function next(
 }
 
 /**
- * When this step was first asked for, written down before it is, and whether it was asked before with no
- * answer kept. `what` names the thing it makes, so a plan changed since begins again.
+ * This step as it was first asked for, written down before it is, and whether it was asked before with no answer
+ * kept. `what` names the thing it makes, so a plan changed since begins again.
  */
 function asking(
   context: Account.Context,
   { id, start }: Going,
   what: readonly (string | number)[],
-): { readonly since: number; readonly again: boolean } {
+): Proposal.Trying & { readonly again: boolean } {
   const key = JSON.stringify(what);
-  if (start.trying?.what === key)
-    return { since: start.trying.at, again: true };
-  const at = Date.now();
-  ProposalSql.setTrying(context.sql, context.entity.accountId, id, {
+  if (start.trying?.what === key) return { ...start.trying, again: true };
+  const trying: Proposal.Trying = {
     what: key,
-    at,
-  });
-  return { since: at, again: false };
+    at: Date.now(),
+    cause: start.cause,
+  };
+  ProposalSql.setTrying(context.sql, context.entity.accountId, id, trying);
+  return { ...trying, again: false };
 }
 
 /** S(auth, "program") for the person, to `aud`. */
@@ -260,9 +269,9 @@ async function makeRepository(
   context: Account.Context,
   going: Going,
 ): Promise<number> {
-  const { plan, start } = going;
-  const { ownerId, owner, name, visibility } = plan.repository;
-  const { since, again } = asking(context, going, [
+  const { plan } = going;
+  const { ownerId, name, visibility } = plan.repository;
+  const { cause } = asking(context, going, [
     "repository",
     ownerId,
     name,
@@ -279,31 +288,18 @@ async function makeRepository(
         name,
         visibility,
         description: titleFrom(plan.words),
-        cause: start.cause,
+        cause,
       },
     );
     return made.repoId;
   } catch (error) {
     if (!(error instanceof HttpError) || passing(error)) throw error;
-    if (again && error.status === 422) {
-      const held = await repoByName(context.directory, owner, name);
-      // The name is held and nobody can read it yet: an earlier try's, still being made.
-      if (held === undefined)
-        throw new HttpError({
-          status: 503,
-          type: "unavailable",
-          message: owner + "/" + name + " is still being made",
-        });
-      if (
-        !held.redirected &&
-        held.ownerId === ownerId &&
-        held.createdAt >= since
-      )
-        return held.id;
-    }
+    const full = fullName(plan);
     throw new Refused(
       "name",
-      `${fullName(plan)} can't be made: ${whyOf(error)}`,
+      error.errors?.[0]?.field === "name"
+        ? `There's a repository named ${full} already. Give this one another name, or choose \u201cOne you have\u201d to start in it`
+        : `${full} can't be made: ${whyOf(error)}`,
     );
   }
 }
@@ -375,7 +371,7 @@ async function openIssue(
   repoId: number,
 ): Promise<number> {
   const { plan } = going;
-  const { since } = asking(context, going, ["issue", repoId]);
+  const { at } = asking(context, going, ["issue", repoId]);
   const { logins, teams } = candidates(plan.words, fullName(plan));
   const ids =
     logins.length === 0
@@ -395,12 +391,12 @@ async function openIssue(
       mentions: [...new Set(ids)],
       mentionedTeams: teams,
     },
-    since,
+    at - CLOCKS_MS,
   );
   return issue.number;
 }
 
-/** The lead, with its budget, its grant and where it runs, and its role on the repository. */
+/** The lead, with its budget, its grant and where it runs. */
 async function makeLead(
   context: Account.Context,
   going: Going,
@@ -408,16 +404,15 @@ async function makeLead(
 ): Promise<number> {
   const { plan, start } = going;
   const { ownerId, owner } = plan.repository;
-  const { since } = asking(context, going, [
+  const { at } = asking(context, going, [
     "lead",
     ownerId,
     plan.lead,
     plan.budget,
     repoId,
   ]);
-  let agentId: number;
   try {
-    ({ agentId } = await ProposalClient.makeLead(
+    const made = await ProposalClient.makeLead(
       {
         AccountDomain: context.env.AccountDomain,
         token: await seal(context, "auth"),
@@ -428,10 +423,11 @@ async function makeLead(
         budget: plan.budget,
         repoId,
         place: plan.place,
-        since,
+        since: at - CLOCKS_MS,
         cause: start.cause,
       },
-    ));
+    );
+    return made.agentId;
   } catch (error) {
     if (!(error instanceof HttpError) || passing(error)) throw error;
     const login = owner + "/" + plan.lead;
@@ -442,17 +438,28 @@ async function makeLead(
         : `${login} can't be made: ${whyOf(error)}`,
     );
   }
+}
+
+/**
+ * The lead's role on the repository. A step of its own, once the lead is written down: where it's refused, as when the
+ * repository was deleted meanwhile, the lead is still this start's.
+ */
+async function giveRole(
+  context: Account.Context,
+  { plan, start }: Going,
+  repoId: number,
+  agentId: number,
+): Promise<void> {
   await TenantClient.putAccessByProgram(
     {
       TenantDomain: context.env.TenantDomain,
       token: await seal(context, "repo"),
     },
-    { tenantId: ownerId },
+    { tenantId: plan.repository.ownerId },
     repoId,
     agentId,
     start.cause,
   );
-  return agentId;
 }
 
 /** Its first session, on their issue. */

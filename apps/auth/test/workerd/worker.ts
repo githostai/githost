@@ -78,6 +78,14 @@ class FakeRepoDomainBase extends DurableObject<Env> {
           { status: 503 },
         );
       }
+      // Or refused, once (`accessRefused`), as where the repository has gone.
+      if ((await this.ctx.storage.get<boolean>("accessRefused")) === true) {
+        await this.ctx.storage.delete("accessRefused");
+        return Response.json(
+          { type: "not-found", message: "Not Found" },
+          { status: 404 },
+        );
+      }
       return Response.json(sent.body);
     }
     if (making !== undefined)

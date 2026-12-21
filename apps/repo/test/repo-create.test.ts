@@ -366,6 +366,30 @@ describe("POST /repos", () => {
       admin: false,
       act: "press-1",
     });
+    // Asked again on the same press, its answer lost: the same one, whatever became of it since.
+    expect(
+      await create(auth, ask(PERSON, "started", pressBy(PERSON)), tenant),
+    ).toEqual({ status: 201, body: own.body });
+    // Another press of theirs never takes it, nor one somebody made by hand, before or since.
+    expect(
+      (
+        await create(
+          auth,
+          ask(PERSON, "started", { ...pressBy(PERSON), act: "press-2" }),
+          tenant,
+        )
+      ).status,
+    ).toBe(422);
+    const byHand = await create(
+      await createClaim(user(PERSON, "maker")),
+      { owner: { id: PERSON }, name: "by-hand", visibility: "public" },
+      tenant,
+    );
+    expect(byHand.status).toBe(201);
+    expect(
+      (await create(auth, ask(PERSON, "by-hand", pressBy(PERSON)), tenant))
+        .status,
+    ).toBe(422);
     // Elsewhere, only where the owner's Tenant lets them, as by hand.
     const theirs = ask(OTHER, "started-there", pressBy(PERSON));
     expect((await create(auth, theirs, tenant)).status).toBe(403);

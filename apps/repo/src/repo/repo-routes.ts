@@ -64,6 +64,16 @@ const REPO_ROUTES: readonly Route[] = [
   },
   {
     aspect: "repo",
+    method: "GET",
+    path: "/made",
+    accepts: [service(["repo"], "construct")],
+    subrequests: 0,
+    summary:
+      "Whether the act ?act= made this repository (RepoService's create, where a program's start asks again for a name that's taken): {made}, from the entry its making left in the audit log.",
+    rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "repo",
     method: "POST",
     path: "/roles/forget",
     accepts: [service(["repo"], "roles")],

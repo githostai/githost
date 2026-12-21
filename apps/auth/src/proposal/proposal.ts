@@ -76,6 +76,8 @@ interface ProposalMade {
   readonly commit?: string | undefined;
   readonly issue?: number | undefined;
   readonly agentId?: number | undefined;
+  /** The lead has its role on the repository. */
+  readonly role?: true | undefined;
   readonly sessionId?: string | undefined;
 }
 
@@ -89,12 +91,13 @@ interface ProposalStopped {
 }
 
 /**
- * A step asked for and not yet answered: what it would make, and when it was first asked. While it stands, a
- * thing by that description made since then is this start's own, its answer lost.
+ * A step asked for and not yet answered: what it would make, when it was first asked, and on which press. The
+ * repository is asked for on that press each time, so the one it made is told by it.
  */
 interface ProposalTrying {
   readonly what: string;
   readonly at: number;
+  readonly cause: Audit.Cause;
 }
 
 /** What the steps need beside the plan: the press they follow from, and the one under way. */

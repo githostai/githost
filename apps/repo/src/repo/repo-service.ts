@@ -6,7 +6,8 @@
 // row is lost if this request dies: the reservation expires, and the sweep finishes the row.
 //
 // Bound: 4 subrequests (D1 claim, Tenant reserve, RepoDomain construct, D1 settle). A refusal makes
-// fewer: a taken name reads what holds it (2); a refused reservation releases the claim (3).
+// fewer: a taken name reads what holds it (2), and a program's start asks that whether its press made it (3); a
+// refused reservation releases the claim (3).
 import {
   getAuthClaims,
   importIssuerKeys,
@@ -169,6 +170,10 @@ async function postRepos(
     ownerId: create.ownerId,
     name: create.name,
     making,
+    act:
+      programPerson(opened) === undefined
+        ? undefined
+        : { id: making.cause.act, env },
   });
   if (claim instanceof Response) return claim;
   const { repoId, tenantId, reservationId, writer: w } = claim;
@@ -211,6 +216,8 @@ interface ClaimRequest {
   readonly ownerId: number;
   readonly name: string;
   readonly making: Making;
+  /** A program's start: the press it follows from, which may have made the repository that has the name. */
+  readonly act?: { readonly id: string; readonly env: Env } | undefined;
 }
 
 /**
@@ -232,7 +239,7 @@ async function claimAndReserve(
     });
   } catch (error) {
     if (!(error instanceof Conflict)) throw error;
-    return await nameTaken(r, create.ownerId, create.name);
+    return await nameTaken(r, create);
   }
   if ("error" in claimed)
     throw claimed.error === "no owner"
@@ -300,16 +307,54 @@ async function constructRepo(
   if (!made.ok) throw await fromHttpErrorResponse(made);
 }
 
+/** Whether act `act` made repository `repoId`, as its own audit log says. 1 subrequest. */
+async function madeByAct(
+  env: Env,
+  repoId: number,
+  act: string,
+): Promise<boolean> {
+  const token = await mintRepoSeal(env.SERVICE_KEYS, {
+    sub: { kind: "service", purpose: "construct", anonymous: true },
+    rid: crypto.randomUUID(),
+  });
+  const answer = await env.RepoDomain.getByName(storageKey(repoId)).fetch(
+    "https://repo/made?" + String(new URLSearchParams({ act })),
+    { headers: { Authorization: "Bearer " + token } },
+  );
+  if (answer.status === 404) return false;
+  if (!answer.ok) throw await fromHttpErrorResponse(answer);
+  return (await answer.json<{ readonly made: boolean }>()).made;
+}
+
 /**
  * The claim found the name taken: 409 with when it can be restored if a deleted repository holds
- * it, else 422 as GitHub answers. One subrequest.
+ * it, else 422 as GitHub answers. One subrequest; another for a program's start, which is answered the one it
+ * made.
  */
 async function nameTaken(
   r: Reads,
-  ownerId: number,
-  name: string,
+  { ownerId, name, act }: ClaimRequest,
 ): Promise<Response> {
   const taken = await takenRepo(r, ownerId, name);
+  if (act !== undefined && taken?.state === "pending")
+    throw new HttpError({
+      status: 503,
+      type: "unavailable",
+      message: "A repository by that name is still being made",
+    });
+  // Asked again, its answer lost: the one that same press made, and never another, whoever made it and when.
+  if (
+    act !== undefined &&
+    taken?.state === "ready" &&
+    (await madeByAct(act.env, taken.id, act.id))
+  ) {
+    const created: Repo.Created = {
+      repoId: taken.id,
+      name,
+      owner: { id: ownerId },
+    };
+    return json(created, 201);
+  }
   if (taken?.state === "deleted")
     return json(
       {
