@@ -7,6 +7,11 @@ import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import { codespaceStopOf } from "@githost/lib/codespace-stop";
 import { HttpError } from "@githost/lib/http-error";
+import {
+  hasWork,
+  machineUnpushedOf,
+  nothingUnpushed,
+} from "@githost/lib/machine-unpushed";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
 import type * as Account from "../account/account.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
@@ -271,6 +276,14 @@ function told(context: Account.Context, said: Codespace.Told): void {
         CodespaceSql.setSignedIn(sql, said.runner, said.signedIn);
       if (said.setup !== null)
         CodespaceSql.setSetup(sql, said.runner, said.setup);
+      if (said.unpushed !== undefined)
+        CodespaceSql.setUnpushed(
+          sql,
+          said.runner,
+          said.unpushed === null
+            ? null
+            : (machineUnpushedOf(said.unpushed) ?? null),
+        );
       CodespaceSql.setSandboxRefused(sql, said.runner, said.sandbox);
     }
     CodespaceSql.setStandingBy(sql, said.runner, {
@@ -412,11 +425,11 @@ const DAY_MS = 24 * 60 * 60_000;
 
 /** What goes with it, as far as its machine last said. */
 function unpushed(c: Codespace.Val): string {
-  if (c.on === null) return "";
-  if (c.git === null) return " It may have work that was never pushed.";
-  return c.git.ahead > 0 || c.git.uncommitted
+  if (c.unpushed === null) return " It may have work that was never pushed.";
+  if (nothingUnpushed(c.unpushed)) return "";
+  return c.unpushed.clones.some(hasWork)
     ? " It has work that was never pushed."
-    : "";
+    : " It may have work that was never pushed.";
 }
 
 /**

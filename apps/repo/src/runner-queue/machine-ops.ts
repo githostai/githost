@@ -15,6 +15,7 @@
 import type * as Inbound from "@githost/lib/inbound";
 import type { MachineSetup } from "@githost/lib/machine-setup";
 import type { MachineState } from "@githost/lib/machine-state";
+import type { MachineUnpushed } from "@githost/lib/machine-unpushed";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as BootSql from "./boot/boot-sql.ts";
@@ -71,6 +72,7 @@ function messageOf(
         isDown(state) && isPast(BootSql.selectLimitedAt(context.sql), at),
       signedIn: row?.signedIn ?? null,
       setup: row?.setup ?? null,
+      unpushed: row?.unpushed ?? null,
       sandbox: row?.sandboxRefused ?? null,
       standing: StandingBy.standing(context) ?? { on: false, choice: 0 },
       at,
@@ -196,7 +198,8 @@ async function noteReport(
   const signedIn = signedInMoved(context, report.claude_signed_in);
   const sandbox = sandboxMoved(context, report.sandbox_refused ?? null);
   const setUp = setupMoved(context, report.setup);
-  const moved = signedIn || sandbox || setUp || chose;
+  const unpushed = unpushedMoved(context, report.unpushed);
+  const moved = signedIn || sandbox || setUp || unpushed || chose;
   if (moved) await tell(context, state, idleMinutes, now, null);
   else await noteMachine(context, state, idleMinutes, now);
   return moved;
@@ -223,6 +226,19 @@ function setupMoved(
   const kept = CodespaceSql.select(context.sql)?.setup ?? null;
   if (JSON.stringify(kept) === JSON.stringify(setup)) return false;
   CodespaceSql.setSetup(context.sql, setup);
+  return true;
+}
+
+/** Whether a codespace's report changed what's known of its unpushed work; kept if so (1 R, 1 W). */
+function unpushedMoved(
+  context: Ctx.Context,
+  unpushed: MachineUnpushed | null | undefined,
+): boolean {
+  if (context.entity.kind !== "codespace" || unpushed === undefined)
+    return false;
+  const kept = CodespaceSql.select(context.sql)?.unpushed ?? null;
+  if (JSON.stringify(kept) === JSON.stringify(unpushed)) return false;
+  CodespaceSql.setUnpushed(context.sql, unpushed);
   return true;
 }
 

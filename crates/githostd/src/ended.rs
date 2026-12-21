@@ -13,8 +13,8 @@
 //!
 //! What lands: a single commit whose tree is the worktree as it was (tracked files, plus untracked
 //! files that aren't ignored). Its first parent is HEAD and its further parents are the tips of
-//! every other local branch that githost doesn't have, so one branch holds everything. When the
-//! worktree is clean and only one tip is unpushed, the branch points at that tip itself.
+//! every other local branch, and every stash, that githost doesn't have, so one branch holds everything.
+//! When the worktree is clean and only one branch's tip is unpushed, with no stash, it points at that tip.
 //!
 //! When githost refuses the push (too big, a write fault, githost away), the same pack goes into a
 //! git bundle in the agent's folder, [`KEPT_DIR`], saved with it and named in the answer and the
@@ -29,7 +29,7 @@ use crate::util::Real;
 use githost_commit::{Obj, encode_tree, pack};
 use gix::ObjectId;
 use gix::objs::Kind;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -118,6 +118,27 @@ pub struct Kept {
     pub remote: Option<String>,
 }
 
+/// Why a folder counts as not kept when a search of it stopped short ([`Found::whole`]).
+pub const TOO_MANY: &str = "there are too many folders to look in all of them for clones";
+
+impl Kept {
+    /// The folder itself, and not one clone in it: what may be there wasn't kept, and `why`.
+    pub fn folder_failed(why: String) -> Kept {
+        Kept {
+            repo: ".".into(),
+            url: None,
+            result: "failed",
+            ref_name: None,
+            sha: None,
+            notes: vec![why],
+            bundle: None,
+            bundle_bytes: None,
+            elsewhere: false,
+            remote: None,
+        }
+    }
+}
+
 /// Where in an agent's folder an end keeps, as git bundles, what githost wouldn't take.
 pub const KEPT_DIR: &str = ".githost-kept";
 
@@ -186,31 +207,82 @@ fn file_name(s: &str) -> String {
     n.trim_matches('-').to_string()
 }
 
+/// How far a search for clones goes.
+#[derive(Clone, Copy)]
+pub struct Reach {
+    /// Folders below the first one looked in.
+    pub depth: usize,
+    /// Inside a clone too, for one cloned in another's folder.
+    pub inside: bool,
+    /// Folders opened, in all.
+    pub folders: usize,
+    pub time: Duration,
+}
+
+impl Reach {
+    /// For a page someone waits on: where clones usually are.
+    const NEAR: Reach = Reach {
+        depth: 3,
+        inside: false,
+        folders: 20_000,
+        time: Duration::from_secs(5),
+    };
+    /// For keeping work that would otherwise go with the disk: everywhere, within what a job may take.
+    pub const FAR: Reach = Reach {
+        depth: usize::MAX,
+        inside: true,
+        folders: 200_000,
+        time: Duration::from_secs(30),
+    };
+}
+
+/// The clones a search found, and whether it looked in every folder its depth allows. One it had no
+/// permission to open doesn't count against that: it's another program's (a database's, say).
+pub struct Found {
+    pub repos: Vec<PathBuf>,
+    pub whole: bool,
+}
+
 /// Every git repository in an agent's folder: the folder itself or directories up to three deep
 /// holding a `.git`, without following symlinks and without looking inside a repository.
 pub fn find_repos(workdir: &Path) -> Vec<PathBuf> {
-    find_repos_except(workdir, &[])
+    search(workdir, &[], Reach::NEAR).repos
 }
 
-/// [`find_repos`], leaving out the folders in `except` and all that's in them.
-pub fn find_repos_except(workdir: &Path, except: &[PathBuf]) -> Vec<PathBuf> {
+/// [`find_repos`] as far as `reach`, nearest folders first, leaving out the folders in `except` and all
+/// that's in them, and `node_modules` and `target`.
+pub fn search(workdir: &Path, except: &[PathBuf], reach: Reach) -> Found {
+    let until = Instant::now() + reach.time;
     let mut out = Vec::new();
-    fn walk(d: &Path, depth: usize, except: &[PathBuf], out: &mut Vec<PathBuf>) {
-        if except.iter().any(|x| x == d) {
-            return;
+    let mut whole = true;
+    let mut opened = 0;
+    let mut next = VecDeque::from([(workdir.to_path_buf(), 0)]);
+    while let Some((d, depth)) = next.pop_front() {
+        if except.contains(&d) {
+            continue;
         }
         if std::fs::symlink_metadata(d.join(".git")).is_ok() {
-            out.push(d.to_path_buf());
-            return;
+            out.push(d.clone());
+            if !reach.inside {
+                continue;
+            }
         }
-        if depth == 0 {
-            return;
+        if depth == reach.depth {
+            continue;
         }
-        let Ok(rd) = std::fs::read_dir(d) else { return };
+        if opened == reach.folders || Instant::now() > until {
+            whole = false;
+            break;
+        }
+        opened += 1;
+        let Ok(rd) = std::fs::read_dir(&d) else {
+            continue;
+        };
         let mut dirs: Vec<PathBuf> = rd
             .filter_map(|x| x.ok())
-            .filter(|x| x.file_type().map(|t| t.is_dir()).unwrap_or(false))
+            .filter(|x| x.file_type().is_ok_and(|t| t.is_dir()))
             .filter(|x| x.file_name() != "node_modules" && x.file_name() != "target")
+            .filter(|x| x.file_name() != ".git")
             // A clone coming back from the saved memory, not whole yet.
             .filter(|x| {
                 !x.file_name()
@@ -219,12 +291,10 @@ pub fn find_repos_except(workdir: &Path, except: &[PathBuf]) -> Vec<PathBuf> {
             })
             .map(|x| x.path())
             .collect();
+        // The disk lists them in any order: where a search stops short is the same each time.
         dirs.sort();
-        for c in dirs {
-            walk(&c, depth - 1, except, out);
-        }
+        next.extend(dirs.into_iter().map(|c| (c, depth + 1)));
     }
-    walk(workdir, 3, except, &mut out);
     // Linked worktrees are found from the repository they share: an agent makes them beside its
     // clone or inside it (where the walk doesn't look). Each names its own folder in
     // `.git/worktrees/<name>/gitdir`; those outside the agent's folder are left alone.
@@ -257,7 +327,21 @@ pub fn find_repos_except(workdir: &Path, except: &[PathBuf]) -> Vec<PathBuf> {
     }
     out.extend(linked);
     out.sort();
-    out
+    Found { repos: out, whole }
+}
+
+/// Every stash, newest first, as `git stash list` names them. Its log is read as the file git keeps, since
+/// `refs/stash` itself is only the newest.
+fn stashes(repo: &gix::Repository) -> Vec<(String, ObjectId)> {
+    let Ok(log) = std::fs::read_to_string(repo.common_dir().join("logs/refs/stash")) else {
+        return Vec::new();
+    };
+    log.lines()
+        .rev()
+        .filter_map(|l| ObjectId::from_hex(l.split(' ').nth(1)?.as_bytes()).ok())
+        .enumerate()
+        .map(|(n, id)| (format!("stash@{{{n}}}"), id))
+        .collect()
 }
 
 /// Keep one repository's unpushed work. Never panics on a hostile folder: every refusal is a
@@ -393,7 +477,7 @@ fn origin_of(url: &gix::Url) -> Option<String> {
     })
 }
 
-fn githost_url(repo: &gix::Repository, host: &str) -> Option<String> {
+pub(crate) fn githost_url(repo: &gix::Repository, host: &str) -> Option<String> {
     let host = host.trim_end_matches('/');
     let mut names: Vec<String> = repo.remote_names().iter().map(|n| n.to_string()).collect();
     names.sort_by_key(|n| (n != "origin", n.clone()));
@@ -525,6 +609,15 @@ fn keep_inner(
             }
         }
     }
+    // Work set aside is work too. A linked worktree shares its repository's stashes, kept with that.
+    let stashed: Vec<(String, ObjectId)> = if repo.git_dir() != repo.common_dir() {
+        Vec::new()
+    } else {
+        stashes(&repo)
+            .into_iter()
+            .filter(|(_, id)| repo.has_object(*id) && !hidden.contains(id))
+            .collect()
+    };
     // The folder's branch behind githost's (work pushed another way, through githost's tools,
     // never fetched): the snapshot is the folder as it was, and says so.
     if let (Some(b), Some(h)) = (&head_name, head)
@@ -551,7 +644,12 @@ fn keep_inner(
 
     // And the commits githost has that what's sent builds on: a bundle's prerequisites.
     let mut prereqs: Vec<ObjectId> = Vec::new();
-    let new_commits = commits_between(&repo, unpushed.iter().map(|(_, t)| *t), &hidden, k);
+    let new_commits = commits_between(
+        &repo,
+        unpushed.iter().chain(&stashed).map(|(_, t)| *t),
+        &hidden,
+        k,
+    );
     for c in &new_commits {
         for p in parents(&repo, c) {
             if hidden.contains(&p)
@@ -601,9 +699,9 @@ fn keep_inner(
     let head_tree = head.and_then(|h| tree_of(&repo, &h));
     let dirty = Some(snap_tree) != head_tree;
 
-    let target = if !dirty && unpushed.len() == 1 {
+    let target = if !dirty && stashed.is_empty() && unpushed.len() == 1 {
         unpushed[0].1
-    } else if !dirty && unpushed.is_empty() {
+    } else if !dirty && stashed.is_empty() && unpushed.is_empty() {
         k.result = "nothing";
         k.notes.push(match refused {
             Some(_) => "nothing was changed since it was last fetched".into(),
@@ -617,7 +715,7 @@ fn keep_inner(
             }
         }
         let mut parent_ids: Vec<ObjectId> = head.into_iter().collect();
-        for (_, t) in &unpushed {
+        for (_, t) in unpushed.iter().chain(&stashed) {
             if !parent_ids.contains(t) {
                 parent_ids.push(*t);
             }
@@ -641,6 +739,9 @@ fn keep_inner(
         );
         for (n, t) in &unpushed {
             msg += &format!("Unpushed: {n} {t}\n");
+        }
+        for (n, t) in &stashed {
+            msg += &format!("Stashed: {n} {t} (`git stash store {t}` puts it back)\n");
         }
         for n in &k.notes {
             msg += &format!("Note: {n}\n");
