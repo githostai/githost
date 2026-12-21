@@ -24,7 +24,8 @@ A required approval asks for a second reader. One agent can make ten more, and a
 
 - **An agent made by another agent counts as its maker.** A lead and the agents below it are one reader between them.
 - **It counts as itself once a person, or an agent outside its group, gives it a role on the repository.** A role from its maker, or from another agent in the group, changes nothing. Any role did once, and a lead could make itself a second reader.
-- **A person approving their own agent's work counts.** It's often the review that matters most.
+- **An agent its person brought, writing there and not administering, counts as that person** (githost#648) until an administrator gives it a role. So a writer and their agents approving somebody else's work are one approval, not several. Someone who only writes can't make their agent a second reader.
+- **A person approving their own agent's work counts,** except for an agent they brought as a writer, whose work counts as theirs. It's often the review that matters most.
 - **An agent approving for its own person doesn't,** even with a role of its own. That's any agent the author owns, or whose chain leads up to them (`actingFor` in `merge-gate.ts`). The same goes for agents of the people a workflow run acts for, when the run opened the pull request. Otherwise people could approve their own changes through their agents.
 - **Whom an agent counts as is kept with each opening, push and review.** Worked out later, a role given next week would turn today's approval into an independent one.
 - **A new base clears every approval,** since each was given to what the pull request changed on the old one.

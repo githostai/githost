@@ -1,0 +1,94 @@
+// The codespace aspect's one row: what a person's own codespace has beside its runner row. Only this
+// module writes it, and only for a runner of kind `codespace`.
+import type { SqlStorage } from "@cloudflare/workers-types";
+import type { Migration } from "@githost/lib/migrate";
+import migration0001 from "../../../migrations/runner-queue/codespace/0001-tables.sql";
+import migration0002 from "../../../migrations/runner-queue/codespace/0002-standing-by.sql";
+import type * as RunnerQueue from "../runner-queue.ts";
+
+const codespaceMigrations: readonly Migration[] = [
+  { aspect: "codespace", version: 1, name: "tables", sql: migration0001 },
+  { aspect: "codespace", version: 2, name: "standing-by", sql: migration0002 },
+];
+
+interface CodespaceVal {
+  readonly idleMinutes: number;
+  /** Since when its person wants it up though no job waits, ms; null: they don't. */
+  readonly wantedAt: number | null;
+  /** Whether Claude Code is signed in there; null: githostd hasn't said. */
+  readonly signedIn: boolean | null;
+  /** Whether it's standing by for its person's agents, as they last chose, and how many times they have. */
+  readonly standingBy: boolean;
+  readonly choice: number;
+}
+
+function selectCodespace(sql: SqlStorage): CodespaceVal | undefined {
+  const row = sql
+    .exec<{
+      readonly idleMinutes: number;
+      readonly wantedAt: number | null;
+      readonly signedIn: number | null;
+      readonly standingBy: number;
+      readonly choice: number;
+    }>(
+      "SELECT idle_minutes AS idleMinutes, wanted_at AS wantedAt, signed_in AS signedIn, standing_by AS standingBy, choice FROM codespace WHERE k = 1",
+    )
+    .toArray()[0];
+  return row === undefined
+    ? undefined
+    : {
+        ...row,
+        signedIn: row.signedIn === null ? null : row.signedIn === 1,
+        standingBy: row.standingBy === 1,
+      };
+}
+
+/** Its setting, as its person has it now; made with the choice their record of it has. */
+function putSettings(
+  sql: SqlStorage,
+  idleMinutes: number,
+  made: RunnerQueue.StandingBy,
+): void {
+  sql.exec(
+    "INSERT INTO codespace (k, idle_minutes, standing_by, choice) VALUES (1, ?, ?, ?) " +
+      "ON CONFLICT (k) DO UPDATE SET idle_minutes = excluded.idle_minutes",
+    idleMinutes,
+    made.on ? 1 : 0,
+    made.choice,
+  );
+}
+
+function setStanding(sql: SqlStorage, to: RunnerQueue.StandingBy): void {
+  sql.exec(
+    "UPDATE codespace SET standing_by = ?, choice = ? WHERE k = 1",
+    to.on ? 1 : 0,
+    to.choice,
+  );
+}
+
+/** Its person wants it up, from `now` unless they already did; null: nobody waits for it any more. */
+function setWanted(sql: SqlStorage, now: number | null): void {
+  if (now === null)
+    sql.exec(
+      "UPDATE codespace SET wanted_at = NULL WHERE k = 1 AND wanted_at IS NOT NULL",
+    );
+  else
+    sql.exec(
+      "UPDATE codespace SET wanted_at = ? WHERE k = 1 AND wanted_at IS NULL",
+      now,
+    );
+}
+
+function setSignedIn(sql: SqlStorage, signedIn: boolean): void {
+  sql.exec("UPDATE codespace SET signed_in = ? WHERE k = 1", signedIn ? 1 : 0);
+}
+
+export type { CodespaceVal as Val };
+export {
+  codespaceMigrations as migrations,
+  putSettings,
+  selectCodespace as select,
+  setSignedIn,
+  setStanding,
+  setWanted,
+};

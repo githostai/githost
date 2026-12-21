@@ -101,7 +101,14 @@ export default async function walk(w: Walk): Promise<void> {
     page.url().includes(`/issues/${String(issue)}`) && (await box.isVisible()),
   );
 
-  // A second image in the same comment, so its menu has to say which is which.
+  const writing = () =>
+    page.evaluate<boolean>(
+      "document.activeElement instanceof HTMLTextAreaElement && document.activeElement.selectionStart === document.activeElement.value.length",
+    );
+  check("writing goes on after the picture", await writing());
+
+  // A second image in the same comment, so its menu has to say which is which. Words stand before it.
+  await box.pressSequentially("And the receipt:");
   const second = page.waitForEvent("filechooser");
   await form.getByRole("button", { name: "Add an image" }).click();
   await (
@@ -112,6 +119,14 @@ export default async function walk(w: Walk): Promise<void> {
     .fill("The receipt the kiosk printed at 9:40");
   await form.getByRole("button", { name: "Add image", exact: true }).click();
   await placed(2);
+  check("Add image gives the text back its focus too", await writing());
+  check(
+    "a picture beside words stands in a paragraph of its own",
+    /And the receipt:\n\n!\[The receipt[^\]]*\]\([^)]+\)\n\n$/.test(
+      await box.inputValue(),
+    ),
+    await box.inputValue(),
+  );
 
   // The comment posted shows the image to its reader.
   await form.getByRole("button", { name: "Comment", exact: true }).click();
