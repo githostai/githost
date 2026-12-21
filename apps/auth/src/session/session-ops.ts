@@ -754,6 +754,9 @@ function recordRun(
       ? SessionSql.selectLive(context.sql, agent.accountId)
       : open;
   const now = Date.now();
+  const rest =
+    live === undefined ? null : GoalSql.selectRest(context.sql, live);
+  const asks = asksOf(rest);
   StreamOps.record(
     context,
     {
@@ -763,6 +766,12 @@ function recordRun(
       since: compact.since,
       session: compact.session,
       resting: compact.state === "running" ? resting : null,
+      asks: asks?.account ?? null,
+      asksAt: asks === null || rest === null ? null : rest.at,
+      // What it asked on: a message, or a mention in a repository's issue or pull request.
+      asksOn: asks?.on ?? null,
+      asksRepo: asks?.repoId ?? null,
+      asksThing: asks?.thing ?? null,
       goal:
         live === undefined || live.goal === null
           ? null
@@ -772,6 +781,46 @@ function recordRun(
     now,
   );
   StreamOps.scheduleRecorded(context, now);
+}
+
+/**
+ * Whom its rest says it can't go on without, and on what: the first thing it waits on that it marked as
+ * asking (`send`'s or `comment`'s asks), with an account. Null for none, or no rest.
+ */
+function asksOf(
+  rest: Session.Rest | null,
+): (Session.RestOn & { readonly account: number }) | null {
+  if (rest === null || rest.as !== "waiting") return null;
+  const w = rest.what.find((w) => w.asks === true && w.account !== null);
+  return w === undefined || w.account === null
+    ? null
+    : { ...w, account: w.account };
+}
+
+/** Whether two asks are the same ask, for whether its home hears again. */
+const sameAsk = (
+  a: ReturnType<typeof asksOf>,
+  b: ReturnType<typeof asksOf>,
+): boolean =>
+  a === null || b === null
+    ? a === b
+    : a.account === b.account &&
+      a.on === b.on &&
+      a.repoId === b.repoId &&
+      a.thing === b.thing;
+
+/**
+ * Keep a session's rest as it's said, with nothing else that keeping it does (keepRest); its home hears
+ * whom it asks where that changed. Call it in a transaction.
+ */
+function setRest(
+  context: Account.Context,
+  live: Session.Ref,
+  rest: Session.Rest,
+): void {
+  const before = asksOf(GoalSql.selectRest(context.sql, live));
+  GoalSql.setRest(context.sql, live, rest);
+  if (!sameAsk(asksOf(rest), before)) recordNow(context);
 }
 
 /**
@@ -4182,6 +4231,23 @@ function runnerMachine(
   });
 }
 
+/** A commit asked for from a page, by the person who asked: whatever the page said of its author is replaced. */
+function committedBy(
+  access: Account.ContextAccess,
+  person: MachineOpener["principal"],
+  request: Request,
+): Request {
+  const { name, email } = gitIdentity(
+    person.login,
+    person.id,
+    access.context.env.PUBLIC_ORIGIN,
+  );
+  const url = new URL(request.url);
+  url.searchParams.set("author_name", name);
+  url.searchParams.set("author_email", email);
+  return new Request(url, request);
+}
+
 /** What a machine call records on the agent's stream: arriving, a shell, a file taken out, put in or changed. */
 function machineActOf(
   op: string,
@@ -4189,6 +4255,7 @@ function machineActOf(
 ): "open" | "shell" | "take" | "put" | "change" | null {
   const url = new URL(request.url);
   if (op === "shell" || op === "tunnel") return "shell";
+  if (op === "commit") return "change";
   // A save of what was opened, and a folder made or something moved or deleted, is work on what's there.
   if (op === "file" && request.method === "PUT")
     return request.headers.has("if-match") || url.searchParams.has("act")
@@ -4223,8 +4290,14 @@ async function openMachine(
   // A tunnel comes only by its own route, on its token (openTunnel).
   if (op === "tunnel") throw notFound();
   const { principal, agent } = await requireMachineOpener(access);
-  return await carryMachine(access, principal.id, agent, op, request, now, () =>
-    requireMachineOpener(access),
+  return await carryMachine(
+    access,
+    principal.id,
+    agent,
+    op,
+    op === "commit" ? committedBy(access, principal, request) : request,
+    now,
+    () => requireMachineOpener(access),
   );
 }
 
@@ -6135,7 +6208,7 @@ function keepRest(
       priority: Queue.PRIORITY_BACKGROUND,
       scheduled: rest.lookAt,
     });
-  GoalSql.setRest(sql, live, rest);
+  setRest(context, live, rest);
 }
 
 /** Wake an asleep session now for what its rest asked (`at`: its wakeAt or lookAt), as session/rested does. */
@@ -7754,6 +7827,7 @@ export {
   sessionToken,
   followGoal,
   keepRest,
+  setRest,
   tellRested,
   tellUnheard,
   isFinalRefusal,

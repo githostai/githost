@@ -122,6 +122,24 @@ impl Drop for Front {
     }
 }
 
+/// The terminal's title says `githost-runner` until this goes, however it goes.
+struct Titled;
+
+impl Titled {
+    fn new() -> Self {
+        print!("\x1b]0;githost-runner\x07");
+        let _ = std::io::stdout().flush();
+        Self
+    }
+}
+
+impl Drop for Titled {
+    fn drop(&mut self) {
+        print!("\x1b]0;\x07");
+        let _ = std::io::stdout().flush();
+    }
+}
+
 static STOP: AtomicBool = AtomicBool::new(false);
 
 extern "C" fn stop(_: libc::c_int) {
@@ -148,6 +166,8 @@ fn stay(mut s: UnixStream, claude: &str) -> Result<(), String> {
     );
     let mut next = || lines.next().transpose().map_err(gone);
     writeln!(s, "{up}").map_err(gone)?;
+    // Its terminal's title while it runs, so its tab and the page's list say which terminal it's in front in.
+    let _titled = Titled::new();
     let mut first = next()?;
     if first.as_deref() == Some(NEEDS_SIGN_IN) {
         // Whether anybody is signed in after it is the codespace's runner's to say, below.

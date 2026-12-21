@@ -42,7 +42,7 @@ function clauseOf(
     case "unseen":
       // Only to whoever put it in place: the same whether the agent exists or not.
       return you
-        ? `you can't start ${agent} by hand, if there's such an agent, and a mod starts only an agent that whoever put it in place could`
+        ? `there's no agent of that name that you can start, and a mod can only start agents that the person who put it in place can`
         : null;
     case "lander":
       return you

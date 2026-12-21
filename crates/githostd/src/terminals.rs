@@ -394,6 +394,17 @@ impl Terminals {
         self.tell(&t.by);
     }
 
+    /// Everyone with a shell of their own here, the machine's and not an agent's, oldest first.
+    pub fn people(&self) -> Vec<String> {
+        let mut people: Vec<String> = Vec::new();
+        for t in hold(&self.all).iter() {
+            if t.agent.is_none() && t.works_as.is_none() && !people.contains(&t.by) {
+                people.push(t.by.clone());
+            }
+        }
+        people
+    }
+
     /// `by`'s terminals, as their windows are told them, oldest first.
     fn list(&self, by: &str) -> serde_json::Value {
         let all: Vec<_> = hold(&self.all)

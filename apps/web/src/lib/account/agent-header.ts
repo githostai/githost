@@ -77,6 +77,8 @@ export interface AgentHead {
   readonly personRevoked: boolean;
   readonly mayRestore: boolean;
   readonly goalAt: string | null;
+  /** When the state stops being so by itself (Waking, Starting), so an open page reads itself again; null for never. */
+  readonly until: number | null;
 }
 
 /** How long a wake nothing has taken still reads as Waking, before Wake is offered again. */
@@ -120,7 +122,10 @@ function waking(
 export function headerOf(
   a: HeaderFacts,
   viewer: { readonly id: number | null; readonly login: string },
-  at: { readonly fundedAt: number | null; readonly now: number },
+  at: {
+    readonly fundedAt: number | null;
+    readonly now: number;
+  },
   /** Its owner's runners, as the page already read them (none where it didn't): whether its computer is off. */
   runners: Parameters<typeof offOf>[1],
 ): AgentHead {
@@ -136,6 +141,19 @@ export function headerOf(
   const newest = sessions?.sessions[0];
   const state = !gone && halt === null ? waking(live, budget, at.now) : null;
   const acts = sessions !== null && !isSelf && !retired;
+  const own = agentState({
+    compact: sessions?.compact ?? {
+      state: "none",
+      since: null,
+      session: null,
+    },
+    newest,
+    budget,
+    gone: retired ? "Retired" : a.revoked ? "Revoked" : null,
+    fundedAt: at.fundedAt,
+    now: at.now,
+    off: offOf(live, runners),
+  });
   const head = {
     login,
     short,
@@ -167,19 +185,7 @@ export function headerOf(
               session: null,
               next: "none",
             }
-          : agentState({
-              compact: sessions?.compact ?? {
-                state: "none",
-                since: null,
-                session: null,
-              },
-              newest,
-              budget,
-              gone: retired ? "Retired" : a.revoked ? "Revoked" : null,
-              fundedAt: at.fundedAt,
-              now: at.now,
-              off: offOf(sessions?.live, runners),
-            })),
+          : own),
     viewer: viewer.login,
     creator: a.creator,
     person: a.chain.at(-1) ?? a.creator,
@@ -218,12 +224,19 @@ export function headerOf(
   const between =
     head.state.state === "done" &&
     (sessions?.compact.state === "asleep" || restingSince(live) !== null);
-  if (!between) return { ...head, resting: null };
+  const until =
+    head.state.at === null
+      ? null
+      : head.state === state
+        ? head.state.at + WAKING_MS
+        : null;
+  if (!between) return { ...head, resting: null, until };
   // It said whose answer it can't go on without: that, never "Done for now".
   const asking = a.resting?.kind === "waiting" ? a.resting.asking : null;
   return {
     ...head,
     resting: a.resting,
+    until,
     state:
       asking === null
         ? head.state
