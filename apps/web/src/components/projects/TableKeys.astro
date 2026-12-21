@@ -493,7 +493,7 @@
   [data-pj-board="table"] table[data-grid] [aria-selected="true"] { background: color-mix(in srgb, var(--fg-accent) 10%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg-accent) 45%, transparent); }
   /* The fill handle: a small square on the chosen cells' corner, its target larger than it looks. */
   [data-pj-board="table"] table[data-grid] td:has(> .pj-fill) { position: relative; }
-  .pj-fill { position: absolute; right: -4px; bottom: -4px; z-index: 1; width: 8px; height: 8px; border: 1px solid var(--bg-default); background: var(--fg-accent); cursor: ns-resize; touch-action: none; }
+  .pj-fill { position: absolute; right: -4px; bottom: -4px; z-index: 1; width: 8px; height: 8px; border: 1px solid var(--bg-canvas); background: var(--fg-accent); cursor: ns-resize; touch-action: none; }
   .pj-fill::before { content: ""; position: absolute; inset: -8px; }
   [data-pj-board="table"] table[data-grid] [data-pj-filling] { position: relative; }
   [data-pj-board="table"] table[data-grid] [data-pj-filling]::after { content: ""; position: absolute; top: var(--pj-fill-top, 0); right: var(--pj-fill-right, 0); bottom: var(--pj-fill-bottom, 0); width: var(--pj-fill-width, 100%); border: 1px dashed var(--fg-accent); border-radius: var(--radius-control); pointer-events: none; }

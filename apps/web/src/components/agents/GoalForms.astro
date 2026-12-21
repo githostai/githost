@@ -41,8 +41,8 @@ interface Props {
   viewer: string;
   /** The reader may change its goal. */
   mayChange: boolean;
-  /** Its session, which says when it reads a goal set now: running, asleep, or none live. */
-  session: "working" | "asleep" | "none";
+  /** Its session, which says when it reads a goal set now: running, waiting for a place, asleep, or none live. */
+  session: "working" | "waiting" | "asleep" | "none";
   /** Where the forms post: the page, as it's open. */
   action: string;
   /** What came of a post on this goal just now; null where there was none. */
@@ -62,7 +62,7 @@ const mine = g.setBy.toLowerCase() === viewer;
 const next = g.state === "done";
 const changing = open === "change" || called === "no-sentence" || called === "too-long" || (called === "refused" && acted?.typed !== undefined);
 const brief = !next && typeof g.body === "string";
-const when = session === "working" ? `${shown} reads this after the step it's on.` : session === "asleep" ? `${shown} wakes to read this.` : `${shown} starts on this when it's next started.`;
+const when = session === "working" ? `${shown} reads this after the step it's on.` : session === "waiting" ? `${shown} is waiting for a place to run in, and reads this once it starts.` : session === "asleep" ? `${shown} wakes to read this.` : `${shown} starts on this when it's next started.`;
 const id = (part: string) => `goal-${part}-${String(agentId)}`;
 ---
 {called === "refused" && !changing && <p class="gf-note" role="status">That answer didn't go through: the goal may have changed, or it isn't yours to answer now.</p>}
