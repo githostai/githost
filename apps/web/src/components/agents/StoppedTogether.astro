@@ -84,8 +84,8 @@ const shown = (a: Agent) => (a.login === null ? "an agent" : agentShown(a.login,
   {silent.length > 0 && (
     <div class="tog-part">
       <h3>{silent.length === 1 ? "Its computer hasn't answered" : "Their computers haven't answered"}</h3>
-      <p class="tog-why">{silent.length === 1 ? "It can't change anything on githost. It may still be running, and spending, until its computer is back. Then it stops." : "They can't change anything on githost. They may still be running, and spending, until their computers are back. Then they stop."}</p>
-      <ul>{silent.map((a) => <li><a href={accountPath(a.login ?? "", "agent")}>{shown(a)}</a> <span class="tog-why">· asked <Time at={at_(a.ending?.since ?? null) ?? 0} format="words" /></span></li>)}</ul>
+      <p class="tog-why">{silent.length === 1 ? "It can't change anything on githost. It may still be running, and spending, until its computer is back. Then it stops." : "They can't change anything on githost. They may still be running, and spending, until their computers are back. Then they stop."} {silent.length === 1 ? "It was" : "They were"} asked <Time at={Math.min(...silent.map((a) => at_(a.ending?.since ?? null) ?? Date.now()))} format="words" />.</p>
+      <ul class="tog-names">{silent.map((a) => <li><a href={accountPath(a.login ?? "", "agent")}>{shown(a)}</a></li>)}</ul>
     </div>
   )}
   {failed.length > 0 && (
@@ -130,7 +130,7 @@ const shown = (a: Agent) => (a.login === null ? "an agent" : agentShown(a.login,
   {(next !== null || !all) && (
     <p class="tog-more">
       {next !== null && <a href={next}>More agents</a>}
-      {!all && <a href={`${here}?all=1`}>All {s(c.agents, "agent")} <Icon name="chevron-right" /></a>}
+      {!all && <a href={`${here}?all=1`}>All {s(c.agents, "agent")}<Icon name="chevron-right" /></a>}
     </p>
   )}
   {stop && (
@@ -153,6 +153,7 @@ const shown = (a: Agent) => (a.login === null ? "an agent" : agentShown(a.login,
   .tog-part .tog-names { flex-direction: row; flex-wrap: wrap; gap: var(--space-pair) var(--space-parts); }
   .tog-why { color: var(--fg-muted); font-size: var(--text-sm); }
   .tog-more { display: flex; flex-wrap: wrap; gap: var(--space-parts); font-size: var(--text-sm); }
+  .tog .tog-more a { display: inline-flex; align-items: center; gap: var(--space-pair); }
   .tog-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline) var(--space-parts); }
   .tog-acts form { margin: 0; }
 </style>
