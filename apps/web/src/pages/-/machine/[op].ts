@@ -88,8 +88,17 @@ const handle: APIRoute = async ({ params, url, request, locals }) => {
         : await codespaceCall(locals.services, codespace, op, request);
     // workerd's Response carries the socket; lib.dom's type doesn't name it.
     const webSocket: unknown = Reflect.get(res, "webSocket");
-    if (res.status === 101 && webSocket !== null && webSocket !== undefined)
-      return new Response(null, { status: 101, webSocket } as ResponseInit);
+    if (res.status === 101 && webSocket !== null && webSocket !== undefined) {
+      // The subprotocol the machine chose, as relay() passes it on: a socket that asked for one needs it back.
+      const protocol = res.headers.get("sec-websocket-protocol");
+      return new Response(null, {
+        status: 101,
+        webSocket,
+        ...(protocol === null
+          ? {}
+          : { headers: { "sec-websocket-protocol": protocol } }),
+      } as ResponseInit);
+    }
     const headers = new Headers(res.headers);
     headers.set("cache-control", "no-store");
     // A file's bytes are never rendered as a page of githost's: shown as text, or downloaded.
