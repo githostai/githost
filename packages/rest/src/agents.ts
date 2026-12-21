@@ -580,17 +580,19 @@ function runOf({
           since: iso(r.since),
         };
   if (r.session === null) return null;
+  // Starting, or asked awake, and waiting for a place to run in: queued, as any start is, with the cause
+  // that tells it from one that's only booting (`no-place`, as its session's machine says).
+  const noPlace = waitsForPlace(r.state, machine?.state ?? null);
   return {
     id: r.session,
-    // Asked awake and waiting for a place to run in, it's queued, as a start is. Between turns, a running
-    // session waits for what comes next, as an asleep one does.
-    status: waitsForPlace(r.state, machine?.state ?? null)
+    // Between turns, a running session waits for what comes next, as an asleep one does.
+    status: noPlace
       ? "queued"
       : r.resting === null
         ? RUN_STATUS[r.state]
         : "waiting",
     conclusion: null,
-    cause: r.state === "asleep" ? r.cause : null,
+    cause: noPlace ? "no-place" : r.state === "asleep" ? r.cause : null,
     until: null,
     message: null,
     since: iso(r.since),
