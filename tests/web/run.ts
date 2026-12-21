@@ -30,6 +30,7 @@ import { fileURLToPath } from "node:url";
 import { type FakeJob, startFakeRunner } from "./fake-runner.ts";
 import { UNTHROTTLED } from "../api/unthrottle.ts";
 import { servePort } from "../port.ts";
+import { sealValue } from "../../apps/repo/src/ci/secret-seal.ts";
 import { joinComputer } from "../runner/join.ts";
 import { budgetRecorder, CEILINGS, HEADER, pageRoutes } from "./budget.ts";
 import { listenPushService } from "../push/service.ts";
@@ -5067,6 +5068,10 @@ jobs:
       );
       const v = await audit(`${M}/mods`, r.html);
       expect(v.length === 0, v.join("\n    "));
+      expect(
+        !seen.includes("Secrets mods may send"),
+        "secrets named where no mod calls outside",
+      );
       const out = await browser().get(`${M}/mods`);
       expect(
         !out.html.includes("lateTables"),
@@ -5087,12 +5092,292 @@ jobs:
         },
       });
       shown((await browser().get(`${P}/mods`)).html, "a stranger");
+      // A mod that calls outside: everyone is told it may, and only who can write there which secrets it may send.
+      const sealed = await api<{ sha: string }>(
+        "GET",
+        `/api/v3/repos${P}/contents/.githost/register.ts`,
+        { auth: asAda },
+      );
+      await api("PUT", `/api/v3/repos${P}/contents/.githost/register.ts`, {
+        auth: asAda,
+        body: {
+          message: "Tell the chat",
+          sha: sealed.sha,
+          content: Buffer.from(
+            mods.replace(
+              "export function register(on) {",
+              `export function register(on) {
+  on("issues.closed", { fetch: ["https"] }, async function tellChat($, e) {
+    await $.fetch("https://chat.example.com/", { headers: { authorization: "Bearer \${{ secrets.CHAT_TOKEN }}" } });
+  });`,
+            ),
+          ).toString("base64"),
+        },
+      });
+      const key = await api<{ key: string; key_id: string }>(
+        "GET",
+        `/api/v3/repos${P}/actions/secrets/public-key`,
+        { auth: asAda },
+      );
+      await api("PUT", `/api/v3/repos${P}/actions/secrets/CHAT_TOKEN`, {
+        auth: asAda,
+        body: {
+          encrypted_value: sealValue("not-for-the-page", key.key),
+          key_id: key.key_id,
+        },
+      });
+      await api("PUT", `/api/v3/repos${P}/mods/secrets/CHAT_TOKEN`, {
+        auth: asAda,
+        body: { origins: ["https://chat.example.com"] },
+      });
+      const passing = (await browser().get(`${P}/mods`)).html;
+      expect(
+        passing.includes("calls addresses outside githost") &&
+          passing.includes("may send what they see to any public https"),
+        "a stranger isn't told a mod calls outside",
+      );
+      expect(
+        !passing.includes("CHAT_TOKEN") && !passing.includes("Secrets mods"),
+        "a stranger is told of the secrets",
+      );
+      const owns = browser();
+      await owns.post("/signin", { name: "ada", token: ada.token });
+      const granted = await owns.get(`${P}/mods`);
+      expect(
+        granted.html.includes("CHAT_TOKEN") &&
+          granted.html.includes("chat.example.com") &&
+          granted.html.includes("register.ts names it on") &&
+          !granted.html.includes("not-for-the-page"),
+        "a writer doesn't see what may go where",
+      );
+      const asking = `${P}/mods?confirm=take-back&name=CHAT_TOKEN`;
+      const w2 = [
+        ...(await audit(`${P}/mods`, granted.html)),
+        ...(await audit(asking, (await owns.get(asking)).html)),
+      ];
+      expect(w2.length === 0, w2.join("\n    "));
+      await browser().post(`${P}/mods`, {
+        action: "take-back",
+        name: "CHAT_TOKEN",
+      });
+      expect(
+        (await owns.get(`${P}/mods`)).html.includes("chat.example.com"),
+        "a stranger took a secret back",
+      );
+      const taken = await owns.post(`${P}/mods`, {
+        action: "take-back",
+        name: "CHAT_TOKEN",
+      });
+      expect(
+        taken.location?.includes("did=taken-back") === true,
+        `taking it back went to ${String(taken.location)}`,
+      );
+      expect(
+        !(await owns.get(`${P}/mods`)).html.includes("chat.example.com"),
+        "it's still listed once taken back",
+      );
       // Signed out no island answers, so the Overview draws the short form itself.
       const home = await browser().get(P);
       expect(
         home.html.includes(`href="${P}/mods"`) &&
           home.html.includes("lateTables"),
         "a stranger's Overview doesn't lead to the mods",
+      );
+    },
+  );
+
+  await check(
+    "webhooks: an admin sees where the repository's events go and how each delivery went, opens one to read what was sent and what came back; anyone else is told it isn't theirs; axe-clean",
+    async () => {
+      const R = "/ada/hooked";
+      const asAda = `Bearer ${ada.token}`;
+      const text = (html: string) =>
+        html
+          .replace(/<[^>]+>/g, " ")
+          .replaceAll("&#39;", "'")
+          .replace(/\s+/g, " ");
+      await api("POST", "/api/v3/user/repos", {
+        auth: asAda,
+        body: { name: "hooked", private: false, auto_init: true },
+      });
+      const list = `${R}/settings/hooks`;
+      const empty = await b.get(list);
+      expect(
+        empty.status === 200 && empty.html.includes("No webhooks yet"),
+        `${list} with none: ${String(empty.status)}`,
+      );
+      // A dead local address: its ping is a delivery that got no answer. Its query stands for a token.
+      const hook = await api<{ id: number }>(
+        "POST",
+        `/api/v3/repos${R}/hooks`,
+        {
+          auth: asAda,
+          body: {
+            name: "web",
+            events: ["push", "issues"],
+            active: true,
+            config: {
+              url: "https://ci.hooked.invalid/in?token=hush-1234",
+              content_type: "json",
+            },
+          },
+        },
+      );
+      const page = `${list}/${String(hook.id)}`;
+      const listed = await b.get(list);
+      expect(
+        listed.status === 200 &&
+          listed.html.includes(`href="${page}"`) &&
+          text(listed.html).includes("ci.hooked.invalid/in") &&
+          text(listed.html).includes("push, issues") &&
+          !listed.html.includes("hush-1234") &&
+          listed.html.includes(`href="${R}/mods"`),
+        `${list}: ${String(listed.status)}`,
+      );
+      let seen = "";
+      for (let i = 0; i < 40 && !seen.includes('id="delivery-'); i++) {
+        if (i > 0) await new Promise((done) => setTimeout(done, 500));
+        seen = (await b.get(page)).html;
+      }
+      const delivery = /id="delivery-(\d+)"/.exec(seen)?.[1] ?? "";
+      expect(
+        delivery !== "" &&
+          text(seen).includes("Recent deliveries") &&
+          text(seen).includes("ping") &&
+          text(seen).includes("No answer"),
+        `${page}: no ping delivery listed`,
+      );
+      const opened = await b.get(`${page}?delivery=${delivery}`);
+      expect(
+        opened.status === 200 &&
+          /X-GitHub-Event/i.test(opened.html) &&
+          text(opened.html).includes("Request") &&
+          text(opened.html).includes("Response") &&
+          opened.html.includes('aria-label="Request body"'),
+        `${page}?delivery=${delivery}: ${String(opened.status)}`,
+      );
+      const again = await b.post(page, {
+        action: "redeliver",
+        delivery,
+      });
+      expect(
+        again.status === 303 &&
+          (again.location ?? "").includes("did=redelivered"),
+        `redeliver: ${String(again.status)} ${again.location ?? ""}`,
+      );
+      let resent = "";
+      for (
+        let i = 0;
+        i < 40 && !/hook-d-tag[^>]*>redelivery</.test(resent);
+        i++
+      ) {
+        if (i > 0) await new Promise((done) => setTimeout(done, 500));
+        resent = (await b.get(page)).html;
+      }
+      expect(
+        /hook-d-tag[^>]*>redelivery</.test(resent),
+        "the redelivery isn't listed",
+      );
+      for (const [at, html] of [
+        [list, listed.html],
+        [`${page}?delivery=${delivery}`, opened.html],
+      ] as const) {
+        const v = await audit(at, html);
+        expect(v.length === 0, v.join("\n    "));
+      }
+      // Added, changed and deleted through the forms, as a person would.
+      const form = await b.get(`${list}/new`);
+      expect(form.status === 200, `${list}/new: ${String(form.status)}`);
+      const unsaid = await b.post(`${list}/new`, { url: "", which: "pick" });
+      expect(
+        unsaid.status === 422 &&
+          text(unsaid.html).includes("Say where to send them") &&
+          text(unsaid.html).includes("Pick at least one event"),
+        `an empty form: ${String(unsaid.status)}`,
+      );
+      const added = await b.post(`${list}/new`, {
+        action: "add",
+        url: "https://two.hooked.invalid/in",
+        content_type: "json",
+        which: "pick",
+        events: "issues",
+        ssl: "on",
+        active: "1",
+      });
+      const second = added.location ?? "";
+      expect(
+        added.status === 303 && second.includes("did=added"),
+        `adding through the form: ${String(added.status)} ${text(added.html).slice(0, 300)}`,
+      );
+      const at = second.split("?")[0] ?? "";
+      const edit = await b.get(`${at}/edit`);
+      expect(
+        edit.status === 200 && edit.html.includes('value="issues" checked'),
+        `${at}/edit: ${String(edit.status)}`,
+      );
+      const changed = await b.post(`${at}/edit`, {
+        action: "change",
+        url: "https://two.hooked.invalid/in",
+        content_type: "form",
+        which: "everything",
+        ssl: "on",
+        active: "1",
+      });
+      expect(
+        changed.status === 303 &&
+          (changed.location ?? "").includes("did=changed"),
+        `changing through the form: ${String(changed.status)}`,
+      );
+      const after = await b.get(at);
+      expect(
+        text(after.html).includes("every event") &&
+          text(after.html).includes("application/x-www-form-urlencoded"),
+        "the change isn't shown",
+      );
+      const confirming = await b.get(`${at}?confirm=delete`);
+      expect(
+        text(confirming.html).includes("Delete the webhook to"),
+        "Delete doesn't ask first",
+      );
+      const deleted = await b.post(at, { action: "delete" });
+      expect(
+        deleted.status === 303 &&
+          (deleted.location ?? "").includes("did=deleted") &&
+          !(await b.get(list)).html.includes("two.hooked.invalid"),
+        `deleting: ${String(deleted.status)}`,
+      );
+      for (const [where, html] of [
+        [`${list}/new (refused)`, unsaid.html],
+        [`${at}/edit`, edit.html],
+        [`${at}?confirm=delete`, confirming.html],
+      ] as const) {
+        const v = await audit(where, html);
+        expect(v.length === 0, v.join("\n    "));
+      }
+      // A reader who isn't an admin is told it isn't theirs, never where it sends; a stranger is asked to sign in.
+      const c = browser();
+      await c.post("/signin", {
+        name: AGENT_LOGIN("critic"),
+        token: critic.token,
+      });
+      for (const [who, r] of [
+        ["a reader", await c.get(list)],
+        ["a reader at the hook", await c.get(page)],
+      ] as const)
+        expect(
+          r.status === 403 && !r.html.includes("hooked.invalid"),
+          `${who}: ${String(r.status)}`,
+        );
+      const stranger = await browser().get(list);
+      expect(
+        stranger.status === 303 &&
+          stranger.location?.startsWith("/signin") === true,
+        `a stranger isn't asked to sign in: ${String(stranger.status)} ${stranger.location ?? ""}`,
+      );
+      const gone = await b.get(`${list}/999999`);
+      expect(
+        gone.status === 303 && (gone.location ?? "").includes("did=gone"),
+        `a hook that isn't there: ${String(gone.status)}`,
       );
     },
   );
@@ -10562,7 +10847,7 @@ jobs:
       const asks = `${page}?confirm=revoke&id=${pageId}`;
       const confirm = await me.get(asks);
       expect(
-        /It made 1 agent/.test(confirm.html) &&
+        /It made, or gave access to, 1 agent/.test(confirm.html) &&
           confirm.html.includes("/docs/using/access#if-a-token-leaks"),
         "revoking it doesn't say what it made, or what to look at",
       );
@@ -13046,6 +13331,54 @@ jobs:
           r.html.includes("Reading the index.") &&
           r.html.includes("ls docs"),
         `${page}: the transcript isn't on the page`,
+      );
+      expect(
+        !r.html.includes('class="not-pushed"'),
+        `${page} says something isn't pushed before its runner has looked`,
+      );
+      // What it changed and hasn't pushed, by name, as its runner last saw it (#709).
+      await runner("PUT", `/sessions/${sid}/changes`, {
+        clones: [
+          {
+            path: "notes",
+            branch: "main",
+            commits: 0,
+            total: 2,
+            unsure: false,
+            files: [
+              {
+                path: "README.md",
+                added: 1,
+                deleted: 0,
+                new: false,
+                gone: false,
+                was: null,
+              },
+              {
+                path: "docs/index.md",
+                added: 3,
+                deleted: 0,
+                new: true,
+                gone: false,
+                was: null,
+              },
+            ],
+          },
+        ],
+      });
+      r = await b.get(page);
+      const unpushed = (
+        /class="not-pushed"[\s\S]*?<\/details>/.exec(r.html)?.[0] ?? ""
+      ).replace(/<[^>]+>/g, "");
+      expect(
+        unpushed.includes("2 files on its computer weren't pushed") ||
+          unpushed.includes("2 files on its computer weren&#39;t pushed"),
+        `${page} doesn't count what it hasn't pushed: ${unpushed}`,
+      );
+      expect(
+        unpushed.includes("notes/README.md") &&
+          unpushed.includes("notes/docs/index.md"),
+        `${page} doesn't name what it hasn't pushed: ${unpushed}`,
       );
       let v = await audit(page, r.html);
       expect(v.length === 0, `${page}: ${v.join("\n    ")}`);
