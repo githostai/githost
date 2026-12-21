@@ -528,7 +528,7 @@ void describe("a commit removed for good", () => {
     strictEqual(field(end, "state"), "gone", JSON.stringify(end));
     deepStrictEqual(refused, []);
 
-    await new Promise((r) => setTimeout(r, (STRANGER_TTL_S + 1) * 1000));
+    // A signed-out page's copy is kept for a minute on Cloudflare (stranger-pages.ts), and never here.
     for (const who of [null, bob, ada]) {
       deepStrictEqual(await served(who, held, file), [], String(who));
       deepStrictEqual(await servedById(who, heldBlob, heldTree), []);
