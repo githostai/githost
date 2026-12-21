@@ -336,8 +336,10 @@ repository is made public, the commits copied from its forks' pull requests are 
 
 The response's `head` has `"label": "<owner>:<branch>"`,
 `"user"` the fork's owner, and `"repo": {"full_name", "fork": true, …}`, and so does the
-`pull_request` event payload (`head.repo`). To a reader who can't open the fork, `"repo"` is
-`null`, with the label and the owner as they are, and GraphQL's `headRepository` is `null`. A push to the fork's branch re-syncs the pull
+`pull_request` event payload (`head.repo`). Whoever reads a private base sees its forks there,
+private, as GitHub's private forks take on their upstream's access. On a public base, a reader who
+can't open the fork gets `"repo": null`, with the label and the owner as they are, and GraphQL's
+`headRepository` is `null`. A push to the fork's branch re-syncs the pull
 request within seconds: the fork's `push` event names the branch's pull requests
 (`outgoing_pulls`, at most 3), platform's events router hands it to collab's queue, the new
 commits are copied here, and the pull request gets a new revision attributed to the pusher

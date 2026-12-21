@@ -422,7 +422,7 @@ class AccountDomain extends DurableObject<Env> {
       case "PUT /tokens/end":
         return await CredentialDomain.putTokensEnd(access, request);
       case "GET /tokens/ending":
-        return CredentialDomain.getTokensEnding(access);
+        return await CredentialDomain.getTokensEnding(access);
       case "DELETE /tokens/ending/:id":
         return CredentialDomain.deleteTokensEnding(access, params["id"] ?? "");
       case "PUT /tokens/ending":
@@ -431,6 +431,8 @@ class AccountDomain extends DurableObject<Env> {
         return await CredentialDomain.postTokensEnding(access, request);
       case "POST /audit/sign-ins":
         return await AuditSignIns.postSignInChanges(access, request);
+      case "POST /tokens/made-with":
+        return await CredentialDomain.postTokensMadeWith(access, request);
       case "POST /credential/leaked":
         return await CredentialDomain.postLeaked(access, request);
       case "POST /tokens/made-by":
@@ -541,6 +543,9 @@ class AccountDomain extends DurableObject<Env> {
       case "PUT /grant":
         AccountOps.refuseTokenOpened(access, OWN_PRESS.access);
         return await AgentsDomain.putGrant(access, request);
+      case "POST /grant/repositories":
+        AccountOps.refuseTokenOpened(access, OWN_PRESS.access);
+        return await AgentsDomain.postGrantRepository(access, request);
       case "PUT /may-start":
         AccountOps.refuseTokenOpened(access, OWN_PRESS.access);
         return await AgentsDomain.putMayStart(access, request);

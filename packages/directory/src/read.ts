@@ -1238,6 +1238,60 @@ export async function namedByIdsAndMentions(
   };
 }
 
+/** What peopleQueries' rows say: whose each id is, and whose each login asked is, lowercased as asked. */
+export interface NamedPeople extends Named {
+  readonly logins: ReadonlyMap<string, number>;
+}
+
+/**
+ * namedByIds' queries for `ids` (at most MAX_NAMED), and whose each of `logins` is (at most
+ * MAX_LOOKUP: an account's, an old login resolving to the account now, or an owned agent's, retired
+ * ones too), for a caller that batches them with its own queries: one subrequest in all. `read` turns
+ * their rows, in order, into names.
+ */
+export function peopleQueries(
+  ids: readonly number[],
+  logins: readonly string[],
+): {
+  readonly queries: readonly [
+    Query<AccountRow[]>,
+    Query<AgentRow[]>,
+    Query<(AccountRow & { asked: string })[]>,
+    Query<(AgentRow & { asked: string })[]>,
+  ];
+  readonly read: (
+    rows: readonly [
+      readonly AccountRow[],
+      readonly AgentRow[],
+      readonly (AccountRow & { asked: string })[],
+      readonly (AgentRow & { asked: string })[],
+    ],
+  ) => NamedPeople;
+} {
+  const unique = [...new Set(ids)];
+  if (unique.length > MAX_NAMED) throw new TooMany(unique.length);
+  const asked = [...new Set(logins.map((l) => l.toLowerCase()))];
+  return {
+    queries: [
+      accountsIn(unique.filter((id) => !isAgentId(id) && !isBuiltinBot(id))),
+      agentsIn(unique.filter(isAgentId)),
+      accountsByLoginsQuery(asked),
+      agentsByLoginsQuery(asked, "retired-too"),
+    ],
+    read: ([a, g, byLogin, agentsByLogin]) => ({
+      accounts: new Map([
+        ...jobIn(unique),
+        ...a.map((x): [number, NamedAccount] => [x.id, account(x)]),
+      ]),
+      agents: new Map(g.map((x) => [x.id, agent(x)])),
+      logins: new Map([
+        ...agentsByLogin.map((x): [string, number] => [x.asked, x.id]),
+        ...byLogin.map((x): [string, number] => [x.asked, x.id]),
+      ]),
+    }),
+  };
+}
+
 /**
  * The furthest standIns climbs: past the longest chain a seal carries, as each step leaves a retired
  * or revoked agent behind.
