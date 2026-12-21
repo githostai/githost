@@ -223,6 +223,8 @@ const by = trouble?.kind === "chosen" ? trouble : null;
   .sr-chosen { margin-top: var(--space-inline) !important; font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
   .sr-fault { display: flex; gap: var(--space-inline); align-items: flex-start; max-width: 40rem; margin-top: var(--space-parts); padding: var(--space-inline) var(--space-parts); border-radius: var(--radius-control); background: var(--bg-danger-subtle); font-size: var(--text-sm); line-height: var(--lh-normal); }
   .sr-fault > :global(.octicon) { flex: none; margin-top: 3px; color: var(--fg-danger); } /* spacing: sets it on the line beside it by eye */
+  /* Its control on the first line's baseline: half what its height passes the line's, above and below. */
+  .sr-fault > .sr-act { margin-block: calc((1lh - 32px) / 2); }
   .sr-wait { background: var(--bg-attention-subtle); }
   .sr-wait > :global(.octicon) { color: var(--fg-attention); }
   .sr-why { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -252,6 +254,7 @@ const by = trouble?.kind === "chosen" ? trouble : null;
     .sr-fault { flex-wrap: wrap; }
     .sr-why { flex-basis: calc(100% - 1.625rem); }
     .sr-act { margin-left: 1.625rem; min-height: 40px; } /* spacing: in line with the words after the mark above */
+    .sr-fault > .sr-act { margin-block: 0; } /* on a line of its own here */
   }
 </style>
 <style is:global>
