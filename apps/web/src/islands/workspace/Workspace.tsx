@@ -49,6 +49,7 @@ import { Ico } from "./Ico.tsx";
 import { Lately } from "./Lately.tsx";
 import { list, reason } from "./machine-calls.ts";
 import { RowMenu, type MenuAt, type RowAct } from "./RowMenu.tsx";
+import { Running } from "./Running.tsx";
 import { Search } from "./Search.tsx";
 import { Tree, treeKeys } from "./Tree.tsx";
 import type { AgentRun } from "../MachineShell.tsx";
@@ -1231,6 +1232,7 @@ export default function Workspace({
                 shown={terminalShows}
                 full={onlyTerminal}
                 run={run}
+                running={<Running whose={whose} />}
                 onFill={() => onOnlyTerminal(true)}
                 onBeside={() => {
                   onOnlyTerminal(false);
