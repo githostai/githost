@@ -182,7 +182,10 @@ function world(base: Repo.ContextAccess): World {
             ...context.ports.tenant,
             reserve: async (_: number, r: { bytes: number }) => {
               reserved.push(r.bytes);
-              return { ok: true as const, reservationId: "res-1" };
+              return {
+                ok: true as const,
+                reservationId: `res-${String(reserved.length)}`,
+              };
             },
           },
         },
@@ -542,7 +545,8 @@ describe("POST /objects", () => {
     // Until then no clone streams their packs; the commit's landing clears its tree's and blob's too.
     expect(out.unreached).toEqual([COMMIT, COMMIT, COMMIT]);
     expect(out.reached).toEqual([]);
-    expect(out.charged).toEqual([100, 100, 100]);
+    // Each make's reservation is settled by the repository's whole total: the pack before and the three.
+    expect(out.charged).toEqual([600, 600, 600]);
     expect(out.at).toEqual({
       ref: "refs/heads/topic",
       oid: COMMIT,
@@ -670,7 +674,8 @@ describe("POST /objects", () => {
         charged: settled(w),
       };
     });
-    expect(out).toEqual({ oid: BLOB, makes: 2, garbage: 1, charged: [100] });
+    // The rewritten pack (300) and the blob made again (100), told once.
+    expect(out).toEqual({ oid: BLOB, makes: 2, garbage: 1, charged: [400] });
   });
 
   it("forgets what nothing pointed at in 7 days, and has reclaim take it", async () => {
@@ -863,8 +868,9 @@ describe("POST /objects/ref", () => {
         why,
         receives: count("seen"),
         garbage: count("pack_garbage"),
-        // What each reserved is given back.
+        // What each reserved is given back, by telling a total nothing was added to.
         released: settled(w).slice(before),
+        total: RepoSql.selectStored(sql).bytes,
         ref: RefsSql.select(sql, "refs/heads/x")?.oid,
       };
     });
@@ -872,7 +878,8 @@ describe("POST /objects/ref", () => {
       why: "422 branch must point to a commit",
       receives: 0,
       garbage: 0,
-      released: [0, 0],
+      released: [out.total, out.total],
+      total: out.total,
       ref: COMMIT,
     });
   });

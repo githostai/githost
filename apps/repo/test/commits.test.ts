@@ -24,6 +24,7 @@ import * as PacksSql from "../src/packs/packs-sql.ts";
 import { planClone } from "../src/packs/plan.ts";
 import * as ProvenanceSql from "../src/provenance/provenance-sql.ts";
 import * as RepoSql from "../src/repo/repo-sql.ts";
+import * as StoredSql from "../src/stored/stored-sql.ts";
 import * as RefsSql from "../src/refs/refs-sql.ts";
 import type { Answer as CanAnswer } from "../src/repo/can.ts";
 import type * as Engine from "../src/repo/engine-port.ts";
@@ -596,6 +597,8 @@ describe("POST /commits", () => {
           .one().n,
         tenant: w.tenant,
         settles: settles(w.access),
+        // Summed again from everything it counts, after the running total was read.
+        all: StoredSql.recount(ctx.sql).bytes,
         size: big.length,
       };
     });
@@ -608,7 +611,9 @@ describe("POST /commits", () => {
       { key: out.staged.key, objects: 1, bytes: out.staged.bytes },
     ]);
     expect(out.receives).toBe(0);
-    expect(out.settles).toEqual({ settling: 1, stored: out.staged.bytes });
+    // The total is everything it keeps: the first commit's pack and the uploaded file's among it.
+    expect(out.all).toBeGreaterThan(out.staged.bytes);
+    expect(out.settles).toEqual({ settling: 1, stored: out.all });
     expect(out.twice).toMatchObject({ status: 409, type: "gone" });
     expect(out.tooBig.status).toBe(422);
   });
