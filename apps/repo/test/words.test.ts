@@ -90,7 +90,7 @@ function shown(context: Repo.Context): Record<string, string> {
     if (e.type === "feed/event") {
       const excerpt: unknown = e.payload.excerpt;
       if (typeof excerpt === "object" && excerpt !== null)
-        out[String(e.subject?.kind) + "/" + String(e.subject?.id)] = String(
+        out[e.subject.kind + "/" + e.subject.id] = String(
           Reflect.get(excerpt, "text"),
         );
       // Nothing else a feed row keeps is anyone's text.

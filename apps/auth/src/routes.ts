@@ -1201,6 +1201,88 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   {
     aspect: "codespace",
     method: "POST",
+    path: "/codespaces",
+    accepts: [principal],
+    subrequests: 4,
+    // Twenty at once, each a runner, a record, its audit entry and its first start; the count reads as many
+    // as the person may have (Caps' ceiling), twice.
+    rows: { read: 2300, written: 900 },
+    summary:
+      "Make codespaces of this person's own: {displayName, count, repoId, ref, devcontainerPath, setup, size, idleMinutes, retentionMinutes, standingBy, key}, the ones made, in order. Asked first: their month of machine time (the Tenant's GET /usage/machines, 1), the repository as them (1), whether they may use codespaces on it (its owner's GET /codespaces/use, 1), and the branch (1). The same `key` again answers what it made. 404 to anyone but the person, and `no-repository` for one they can't read; 403 `machine-limit`, `codespaces-off`, `codespaces-not-chosen`, `codespaces-original`; 422 `no-branch`, `too_many_codespaces`.",
+  },
+  {
+    aspect: "codespace",
+    method: "PATCH",
+    path: "/codespaces/:name",
+    accepts: [principal],
+    subrequests: 0,
+    rows: { read: 25, written: 12 },
+    summary:
+      "Change one's display name, size, idle minutes or how long it's kept asleep, whichever are given; size and idle time from its next start. 409 `deletes-now` when it has been asleep longer than the new time, unless `evenIfDue`. 404 to anyone but the person.",
+  },
+  {
+    aspect: "codespace",
+    method: "POST",
+    path: "/codespaces/start",
+    accepts: [principal],
+    subrequests: 1,
+    rows: { read: 200, written: 260 },
+    summary:
+      "{names}, to 20: start each, by its queue after (codespace/ask). A result each, in order: {name, done} or `not-found`. 403 `machine-limit` for all of them once the month's machine time is used up (the Tenant, 1). 404 to anyone but the person.",
+  },
+  {
+    aspect: "codespace",
+    method: "POST",
+    path: "/codespaces/stop",
+    accepts: [principal],
+    subrequests: 0,
+    rows: { read: 200, written: 260 },
+    summary:
+      "{names}, to 20: each that's up saves its disk and shuts, by its queue after. A result each, as for start. 404 to anyone but the person.",
+  },
+  {
+    aspect: "codespace",
+    method: "POST",
+    path: "/codespaces/standing",
+    accepts: [principal],
+    subrequests: 0,
+    rows: { read: 200, written: 120 },
+    summary:
+      "{names, on}, to 20: whether the person's agents may work in each, by its queue after, which counts each press. A result each, as for start. 404 to anyone but the person.",
+  },
+  {
+    aspect: "codespace",
+    method: "POST",
+    path: "/codespaces/delete",
+    accepts: [principal],
+    subrequests: 0,
+    rows: { read: 400, written: 700 },
+    summary:
+      "{names}, to 20: delete each with everything on its disk; its queue closes after (runner/removed). In the person's audit log. A result each, as for start. 404 to anyone but the person.",
+  },
+  {
+    aspect: "codespace",
+    method: "POST",
+    path: "/codespaces/told",
+    accepts: [service(["auth"], "runner-queue/moved")],
+    subrequests: 0,
+    rows: { read: 25, written: 16 },
+    summary:
+      "One of this person's codespaces changed (githost-session-moved's runner/codespace): its state, sign-in and whether it stands by, each kept unless what's kept is newer. 204, for one that's gone too.",
+  },
+  {
+    aspect: "codespace",
+    method: "POST",
+    path: "/codespaces/machine",
+    accepts: [service(["engine"], "codespace-machine")],
+    subrequests: 0,
+    rows: { read: 10, written: 0 },
+    summary:
+      "{codespace}: the engine's claim for one of this person's own codespaces, signed for this call, to runner claims for its RunnerQueue. The one 401 unless it's theirs and they're live.",
+  },
+  {
+    aspect: "codespace",
+    method: "POST",
     path: "/codespaces/:id/look",
     accepts: [service(["auth"], "codespace-look")],
     subrequests: 2,
@@ -1227,6 +1309,46 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 70, written: 1 },
     summary:
       "Choose where an owned agent runs: {place: computer | githost | computer-or-githost, runner: a computer of the owner's, or null for any}, or null to take the choice back. Who may change a runner (whichMembers, 1). One row, read at each start. Answers as GET (1).",
+  },
+  {
+    aspect: "port",
+    method: "POST",
+    path: "/ports/code",
+    accepts: [principal],
+    subrequests: 0,
+    rows: { read: 120, written: 10 },
+    summary:
+      "{session, agentId, port, state, path}: a one-use code, for a minute, that lets the browser the person signed in with into one port of an agent's machine, at that port's own address (program#474, src/port/port.ts). `session` is that browser's session token, which the pass it becomes ends with; `state` the SHA-256 of what its cookie there holds. A person's own signed-in session only: never a token, a session a token opened, an agent or a connector.",
+  },
+  {
+    aspect: "port",
+    method: "POST",
+    path: "/ports/pass",
+    accepts: [service(["ports"], "port")],
+    subrequests: 0,
+    rows: { read: 230, written: 10 },
+    summary:
+      "{code, state, agentId, port}: the code used up, whether or not it's right, for {pass, path, expiresAt}: a pass to that port, for 12 hours at most and no longer than the session behind it. The one 404 for a code that's used, late, for another port, from another browser, or whose session ended.",
+  },
+  {
+    aspect: "port",
+    method: "POST",
+    path: "/ports/check",
+    accepts: [service(["auth"], "port")],
+    subrequests: 0,
+    rows: { read: 10, written: 0 },
+    summary:
+      "{pass, agentId, port}: 204 while the pass, and the session it came from, still stand; else 404.",
+  },
+  {
+    aspect: "port",
+    method: "POST",
+    path: "/ports/grant",
+    accepts: [service(["ports"], "port")],
+    subrequests: 4,
+    rows: { read: 20, written: 0 },
+    summary:
+      "{pass, port}, at the agent: {grant, exp}, a minute's signed word that the pass's person may see that port (lib's port-grant.ts). The pass checked at their Account (1), then the machine rule asked now for them (their organization standing 1; whose login, only on a refusal, 1). 404 for a pass that doesn't stand or a person who may not open it; 409 `not-running` while the machine isn't up.",
   },
   {
     aspect: "proposal",
