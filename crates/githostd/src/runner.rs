@@ -55,6 +55,12 @@ pub struct Session {
     /// Until a wake tells it.
     #[serde(default)]
     pub crashed: bool,
+    /// A turn ended since it was last launched, so a crash now begins a new row of them (githost#240):
+    /// the transcript's size when it was launched, and whether a turn has ended past it.
+    #[serde(default)]
+    pub launched_size: u64,
+    #[serde(default)]
+    pub turned: bool,
     /// githostd stopped its process itself (asleep when idle, a budget without the plugin, a login
     /// given back, never begun, ended), so its process gone isn't a crash. Until it's launched again.
     #[serde(default)]
@@ -1553,8 +1559,9 @@ fn given_again(text: &str) -> String {
 const CRASHED: &str = "Claude Code crashed in the middle of your last turn, and was started again. \
      You're in the same conversation, with your files as they were when it crashed. Commands \
      that were running are gone, and so is anything you'd started in the background. What you had \
-     already pushed or posted did happen. Check where things stand before you repeat anything, then \
-     carry on. If you had finished, end your turn.";
+     already pushed or posted did happen. The last command you ran may be missing from your \
+     conversation, since Claude Code ended before it was written down: if it may be what crashed \
+     it, don't run it again. Check where things stand before you repeat anything, then carry on. If you had finished, end your turn.";
 
 /// What a woken session is told when its machine stopped under it in the middle of its turn, and how,
 /// when githost said. Resumed without a word, Claude Code waits: nothing tells it that its turn was
@@ -2048,6 +2055,7 @@ impl Runner {
             // limit of such stops in a row, and says why once it gives up.
             if s.crashed && !s.cut && s.walled.is_none() {
                 report = Report::waiting(Some(Cause::HarnessFailed), None);
+                report.after_turn = s.turned;
                 return None;
             }
             // Before how its last turn ended, which was before it was told this. A message or a start
@@ -2998,10 +3006,17 @@ impl Runner {
     }
 
     fn launch(&self, s: &Session, prompt: String) -> Res<Launch> {
-        // Launched again: a stop from before is no longer what its process being gone would mean.
+        // Launched again: a stop from before is no longer what its process being gone would mean,
+        // and no turn of this launch has ended yet.
+        let size = self
+            .transcript_path(s)
+            .and_then(|p| std::fs::metadata(p).ok())
+            .map_or(0, |m| m.len());
         self.with_state(|st| {
             if let Some(x) = st.sessions.get_mut(&s.session) {
                 x.stopped_here = false;
+                x.turned = false;
+                x.launched_size = size;
             }
         });
         if s.agent.remote_control {
@@ -4366,6 +4381,8 @@ impl Runner {
             cut: false,
             crashed: false,
             stopped_here: false,
+            launched_size: 0,
+            turned: false,
             unheard: None,
             started: now(),
             launched_at: Some(now()),
@@ -5266,6 +5283,8 @@ impl Runner {
             cut: false,
             crashed: false,
             stopped_here: false,
+            launched_size: 0,
+            turned: false,
             unheard: None,
             started: now(),
             launched_at: Some(now()),
@@ -5392,7 +5411,11 @@ impl Runner {
             })
             .map(|r| r.alive())
             .unwrap_or(false);
-        if alive {
+        // Claude Code restarted it after a crash before this wake came: stopped, so the wake starts it
+        // with what happened, as for one that stayed gone (githost#240).
+        if alive && s.crashed {
+            self.stop_and_wait(&s, &self.base_env())?;
+        } else if alive {
             return Ok(
                 json!({ "ok": true, "native_id": s.native.session_id, "already": "running" }),
             );
@@ -6174,6 +6197,23 @@ impl Runner {
                         self.look_at_unpushed(&s, false);
                     }
                 }
+                // Back after a crash, and not by githost's wake: Claude Code restarts a session whose
+                // process died by itself, which would carry on past githost giving up after the third
+                // crash, and go round again with the command that crashed it. Stopped: githost wakes
+                // it (the first two times), or its person does (githost#240).
+                if s.state == "asleep" && alive && s.crashed {
+                    record(
+                        &self.home,
+                        json!({ "session": s.session, "agent": s.agent.login, "stopped": "restarted by Claude Code after a crash" }),
+                    );
+                    if let Err(e) = self.stop_here(&s, &env) {
+                        record(
+                            &self.home,
+                            json!({ "warning": format!("stopping {} after a crash: {e}", s.session) }),
+                        );
+                    }
+                    continue;
+                }
                 if s.state == "asleep" && alive {
                     self.untold.lock().unwrap().remove(&s.session);
                     self.with_state(|st| {
@@ -6607,6 +6647,19 @@ impl Runner {
             .copied()
             .unwrap_or((0, u64::MAX));
         let turn_ended = !in_turn && size == last_size;
+        // A turn of this launch ended: past what was written when it was launched, and not while it may
+        // still be taking its first words.
+        if turn_ended
+            && !s.turned
+            && size > s.launched_size
+            && s.launched_at.is_none_or(|at| at + LAUNCH_SECS < now())
+        {
+            self.with_state(|st| {
+                if let Some(x) = st.sessions.get_mut(&s.session) {
+                    x.turned = true;
+                }
+            });
+        }
         // A long turn someone is watching goes up every 30 s while it grows: the run page's live
         // view. An unwatched one waits for its turn's end.
         let watched = self
@@ -6965,6 +7018,8 @@ impl Runner {
                 cut: false,
                 crashed: false,
                 stopped_here: false,
+                launched_size: 0,
+                turned: false,
                 unheard: None,
                 started: now(),
                 launched_at: None,

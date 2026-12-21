@@ -464,10 +464,16 @@ try {
         `round 3: it reads Failed (after ${String(failed?.toFixed(1) ?? "more than " + String(BACK_SECS))} s)`,
         failed !== null,
       );
-      await sleep(5_000);
+      // A minute: Claude Code restarts a session whose process died by itself, within seconds, and
+      // githost's Failed has to hold against that until someone starts it again.
+      await sleep(60_000);
       check(
-        "and isn't started again by itself",
+        `and isn't started again by itself (${String(standIn.answers.length - calls)} calls to the model since)`,
         standIn.answers.length === calls,
+      );
+      check(
+        "and a minute later it still reads Failed",
+        (await word(login)) === "Failed",
       );
       const html = await page(login);
       check(`its page says "${KEPT}"`, html.includes(KEPT));

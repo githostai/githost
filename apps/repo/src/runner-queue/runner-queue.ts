@@ -357,6 +357,8 @@ interface StateBody {
    * carry on, as it does a container's cut off, up to MAX_CUTS in a row (cut-ops.ts).
    */
   readonly cut?: CutCause | undefined;
+  /** With `cut`: a turn ended since it was last started, so this cut begins a new row (cut-ops.ts). */
+  readonly after_turn?: true | undefined;
 }
 
 /** `GET /sessions/:id/agent`: the agent whose session it is (ended ones too, while kept). */

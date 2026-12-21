@@ -912,6 +912,12 @@ async function state(
           (b["cause"] === "machine-stopped" || b["cause"] === "harness-failed")
             ? b["cause"]
             : undefined,
+        after_turn:
+          to === "asleep" &&
+          b["cause"] === "harness-failed" &&
+          b["after_turn"] === true
+            ? true
+            : undefined,
       },
     );
   } catch (error) {

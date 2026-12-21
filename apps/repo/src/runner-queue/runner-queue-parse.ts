@@ -428,6 +428,10 @@ function parseState(body: Json): StateBody {
           (body.cut === "machine-stopped" || body.cut === "harness-failed")
             ? body.cut
             : undefined,
+        after_turn:
+          body.state === "asleep" && body.after_turn === true
+            ? true
+            : undefined,
       }
     : contract("state must be running or asleep");
 }
