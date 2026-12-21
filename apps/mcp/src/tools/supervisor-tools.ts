@@ -2154,7 +2154,12 @@ const renewAgent: Tool = {
       "Renewed " +
         report.login +
         ". " +
-        startingWords(report.login, renewed.runner, renewed.pending),
+        startingWords(
+          report.login,
+          renewed.runner,
+          renewed.pending,
+          renewed.waits,
+        ),
     );
   },
 };
