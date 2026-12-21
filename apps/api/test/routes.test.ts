@@ -3106,6 +3106,19 @@ const CASES: readonly Case[] = [
     },
   },
   {
+    method: "POST",
+    route: "/api/admin/repos/:repo/retell",
+    name: "a site administrator not yet verified",
+    exact: false,
+    async run() {
+      const w = fakeWorld();
+      await call(w, "POST", "/api/admin/repos/pin/retell", {
+        auth: "Bearer " + w.accounts.admin.token,
+      });
+      return w;
+    },
+  },
+  {
     method: "GET",
     route: "/api/admin/repos/:repo/reclaim",
     name: "a site administrator not yet verified",
@@ -5889,6 +5902,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/admin/repos": 6 + FOUND_RETRIES,
       "GET /api/admin/export/accounts": 6 + FOUND_RETRIES,
       "POST /api/admin/repos/:repo/kept/expire": 6 + FOUND_RETRIES,
+      "POST /api/admin/repos/:repo/retell": 6 + FOUND_RETRIES,
       "GET /api/admin/repos/:repo/reclaim": 6 + FOUND_RETRIES,
       "POST /api/admin/repos/:repo/reclaim": 6 + FOUND_RETRIES,
       "GET /api/admin/repos/:repo/check": 6 + FOUND_RETRIES,

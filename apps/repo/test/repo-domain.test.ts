@@ -2105,6 +2105,52 @@ describe("the record of who changed whether a repository can be reached", () => 
     });
   });
 
+  it("tells its owner's search all of itself again for an administrator, through api's seal alone, and changes nothing else", async () => {
+    const f = fakes();
+    const { stub } = await repo("private", f);
+    await runInDurableObject(stub, (_i, state: DurableObjectState) => {
+      const { sql } = state.storage;
+      sql.exec(
+        "INSERT INTO issue_numbers (number, kind, at) VALUES (1, 'issue', 1), (2, 'issue', 1)",
+      );
+      sql.exec(
+        "INSERT INTO issues (number, is_pull, title, author_id, author_relation, state, created_at, updated_at, blocked_by_open, blocked_by_total) " +
+          "VALUES (1, 0, 'one', 11, 'owner', 'open', 1, 7, 1, 1), (2, 0, 'two', 11, 'owner', 'open', 1, 9, 0, 0)",
+      );
+    });
+    await drain(stub);
+    const kept = (): Promise<unknown> =>
+      runInDurableObject(stub, (_i, state: DurableObjectState) => ({
+        issues: state.storage.sql.exec("SELECT * FROM issues").toArray(),
+        repo: state.storage.sql.exec("SELECT * FROM repo").toArray(),
+      }));
+    const ask = async (purpose: string): Promise<number> =>
+      send(stub, "POST", "/retell", {
+        Authorization:
+          "Bearer " +
+          (await testSeal({
+            iss: "api",
+            key: TEST_KEYS.apiPrivate,
+            sub: { kind: "service", purpose, anonymous: true },
+          })),
+      });
+    const before = await kept();
+    const from = f.sent.length;
+    expect(await ask("reclaim-due"), "only its own seal").toBe(403);
+    expect(await ask("retell")).toBe(202);
+    expect(await ask("retell")).toBe(202);
+    await drain(stub);
+    await drain(stub);
+    const told = f.sent.slice(from);
+    // Each once, though it was asked twice, and nothing that a feed, an inbox or a webhook hears.
+    expect(told.map((e) => e.type)).toEqual(["review/upsert", "review/upsert"]);
+    expect(told).toMatchObject([
+      { entry: { number: 1, updatedAt: 7, blocked: true, blocking: false } },
+      { entry: { number: 2, updatedAt: 9, blocked: false, blocking: false } },
+    ]);
+    expect(await kept()).toEqual(before);
+  });
+
   it("gives the new owner its issues, pull requests and labels on a transfer, and the old one again when it's handed back", async () => {
     const f = fakes();
     const { stub, repoId } = await repo("private", f);

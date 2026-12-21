@@ -3400,6 +3400,8 @@ async function fakeRepo(
         created: true,
       } satisfies Wiki.Made,
     };
+  if (s.method === "POST" && s.path === "/retell")
+    return { status: 202, body: { queued: true } };
   // An administrator's expiry: what repo's route answers, the cutoff echoed.
   if (s.method === "POST" && s.path === "/refs/kept/expire") {
     const before = field(s.body, "before");

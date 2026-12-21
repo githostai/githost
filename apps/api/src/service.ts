@@ -462,6 +462,15 @@ async function routeAdmin(routing: ApiRouting): Promise<Response> {
     s.length === 3 &&
     area === "repos" &&
     repo !== undefined &&
+    kept === "retell"
+  )
+    return routing.request.method === "POST"
+      ? await AdminRepos.postRetell(call, repo)
+      : notAllowed();
+  if (
+    s.length === 3 &&
+    area === "repos" &&
+    repo !== undefined &&
     kept === "check"
   )
     // A GET only: it may start a check, which a HEAD mustn't.
