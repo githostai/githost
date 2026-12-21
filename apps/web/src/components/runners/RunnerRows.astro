@@ -1,0 +1,57 @@
+---
+/**
+ * The computers that run an owner's agents, one row each: its name and kind, whether it's standing by, when it was
+ * last heard from and how many sessions it takes at once. On the Runners list (RunnerList.astro).
+ */
+import Icon from "../Icon.astro";
+import Label from "../Label.astro";
+import StateLabel from "../StateLabel.astro";
+import Time from "../Time.astro";
+import { RUNNER_KIND, type Runner } from "../../lib/sessions";
+
+interface Props {
+  runners: Runner[];
+  /** The list's own address, for the rows' links. */
+  here: string;
+  /** Whose: "you" or the organization's login. */
+  whose: string;
+}
+const { runners, here, whose } = Astro.props;
+---
+<section aria-labelledby="runners-h" class="set-sec">
+  <div class="set-head">
+    <h2 id="runners-h">{whose === "you" ? "Computers that run your agents" : `Computers that run ${whose}'s agents`}</h2>
+    <div class="rl-head-end">
+      {runners.some((r) => r.online) && <p class="set-count">{runners.filter((r) => r.online).length} standing by</p>}
+    </div>
+  </div>
+  <div class="set-sheet">
+      <ul class="set-rows" aria-labelledby="runners-h">
+        {runners.map((r) => {
+          const on = r.online;
+          const last = r.seenAt ?? r.lastUsedAt;
+          return (
+            <li>
+              <div class="set-row">
+                <div class="set-who">
+                  <span class="set-icon" aria-hidden="true"><Icon name="device-desktop" /></span>
+                  <div class="set-row-main">
+                    <p class="set-row-h"><a href={`${here}/${encodeURIComponent(r.id)}`} class="rl-name">{r.name}</a>{r.kind !== "local" && <> <Label size="sm">{RUNNER_KIND[r.kind] ?? r.kind}</Label></>}</p>
+                    <dl class="set-facts">
+                      <div><dt>Status</dt><dd><StateLabel kind="runner" state={on ? "online" : "offline"} size="sm" /></dd></div>
+                      {!on && last !== null && <div><dt>Last heard from</dt><dd><Time at={last} /></dd></div>}
+                      <div><dt>Capacity</dt><dd>{r.capacity} {r.capacity === 1 ? "session" : "sessions"} at once</dd></div>
+                    </dl>
+                  </div>
+                </div>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+  </div>
+</section>
+<style>
+  .rl-head-end { display: flex; align-items: center; gap: var(--space-parts); }
+  .rl-name { font-weight: var(--fw-medium); }
+</style>

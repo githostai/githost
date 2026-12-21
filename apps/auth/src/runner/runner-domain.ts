@@ -182,6 +182,25 @@ async function postLink(
   return new Response(null, { status: 204 });
 }
 
+/** POST /runner/said: a runner/said message, as the githost-session-moved consumer passes it on. */
+async function postSaid(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const body = await AccountOps.readJson(request);
+  if (
+    !Inbound.isRunnerSaidMessage(body) ||
+    body.ownerId !== access.context.entity.accountId
+  )
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message: "A runner/said message for this account",
+    });
+  RunnerOps.runnerSaid(access, body);
+  return new Response(null, { status: 204 });
+}
+
 /** POST /runner/container: the engine's claim for an agent's container, to its runner's seal. */
 async function postContainer(access: Account.ContextAccess): Promise<Response> {
   return AccountOps.json(await RunnerOps.verifyContainer(access, Date.now()));
@@ -214,6 +233,7 @@ export {
   postContainer,
   postLeave,
   postLink,
+  postSaid,
   postStartSecrets,
   postPick,
   postVerify,

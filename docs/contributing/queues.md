@@ -73,6 +73,8 @@ An object does one thing at a time only until it waits for something other than 
 - **Pass a value another call could change as an argument,** not in a field of the instance.
 - **Use `blockConcurrencyWhile` only at start-up.** It stops every event, and resets the object after 30 seconds.
 
+**One wait does hold others back.** Removing a commit for good ends by swapping the repository's storage, and the swap is refused if a branch moved meanwhile. So after two refusals, while a person waits for the removal, writes that move a branch wait for one swap, 30 seconds at most. The repository's queue waits too, because its messages can move branches. The wait is kept in memory, so it ends if the object restarts, and a change of visibility, a transfer or a deletion ends it at once. A new route that moves a branch in its own request is marked `movesRoots` in `routes.ts`; missing one costs a swap tried again, never a wrong one. The reasons are in `apps/repo/src/packs/swap-hold.ts`.
+
 Where a file's awaits matter, it opens with an "Interleaving" comment: each await, what can run meanwhile, and what's read again after. Add yours to it. To test one, patch the binding so the competing call runs inside the await, and assert what must hold.
 
 ## The alarm
