@@ -224,17 +224,52 @@ function firstSentence(said: string, most: number): string {
   return one.length <= most ? one : one.slice(0, most - 1).trimEnd() + "…";
 }
 
-/** A schema with each description cut to its first sentence, all the way down. */
-function briefSchema(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(briefSchema);
+/**
+ * Parameters many tools share, said once in the chat's instructions (transport.ts), not in each
+ * tool: their names say what they are.
+ */
+const SHARED_PARAMETERS: ReadonlySet<string> = new Set([
+  "repo",
+  "number",
+  "ref",
+  "path",
+  "limit",
+  "cursor",
+  "after",
+  "before",
+  "page",
+  "per_page",
+  "org",
+  "agent",
+]);
+
+/**
+ * A schema with each description cut to its first sentence, all the way down, and none for a
+ * shared parameter.
+ */
+function briefSchema(value: unknown, shared = false): unknown {
+  if (Array.isArray(value)) return value.map((v) => briefSchema(v));
   if (typeof value !== "object" || value === null) return value;
   return Object.fromEntries(
-    Object.entries(value).map(([k, v]) => [
-      k,
+    Object.entries(value).flatMap(([k, v]): [string, unknown][] =>
       k === "description" && typeof v === "string"
-        ? firstSentence(v, 80)
-        : briefSchema(v),
-    ]),
+        ? shared
+          ? []
+          : [[k, firstSentence(v, 80)]]
+        : k === "properties" && typeof v === "object" && v !== null
+          ? [
+              [
+                k,
+                Object.fromEntries(
+                  Object.entries(v).map(([name, p]) => [
+                    name,
+                    briefSchema(p, SHARED_PARAMETERS.has(name)),
+                  ]),
+                ),
+              ],
+            ]
+          : [[k, briefSchema(v)]],
+    ),
   );
 }
 
