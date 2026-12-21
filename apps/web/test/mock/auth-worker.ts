@@ -348,6 +348,24 @@ function sessions(): Record<
     wakeRefused: null,
     waitsUntil: null,
   });
+  // Couldn't start, set on nothing but its first words; its computer says why, and what to do.
+  const s9 = waiting("s9", {
+    state: "ended",
+    goal: null,
+    message: "Say hello, then wait.\nNothing else.",
+    endedAt: at - 1_700_000,
+    endedWhy: `failed: claude --bg exited 1: Workspace not trusted. Run \`claude\` in /home/ada/${"work/".repeat(30)}scribe once and accept the trust prompt, then start it again.`,
+  });
+  // Another conversation ada started on her machine, after s8's.
+  const s10 = waiting("s10", {
+    state: "asleep",
+    runner: "machine:laptop-0001",
+    goal: null,
+    message: null,
+    renews: "s8",
+    wakeRefused: null,
+    waitsUntil: null,
+  });
   const s4 = waiting("s4", { unheardAt: at - 900_000 });
   // In a role from a repository ada can't read.
   const s5 = waiting("s5", {
@@ -360,7 +378,7 @@ function sessions(): Record<
   const budget = SESSION_FIXTURES.budgetView.answer.state;
   return {
     [`a${String(AGENT + 1)}`]: {
-      byId: { s1, s2, s3, s4, s6, s7, s8 },
+      byId: { s1, s2, s3, s4, s6, s7, s8, s9, s10 },
       budget: SESSION_FIXTURES.budgetView.answer,
     },
     // scout's one session waits for budget: its $5 spent.

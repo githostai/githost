@@ -12,7 +12,7 @@ import Time from "../Time.astro";
 import StartedBy from "./StartedBy.astro";
 import { lookOf } from "../states";
 import { sessionPath } from "../../lib/format";
-import { endedWords, goalWords, ranOn, shownState, type AgentSession, type Budget } from "../../lib/sessions";
+import { endedWords, ranOn, sessionWords, shownState, type AgentSession, type Budget } from "../../lib/sessions";
 import { span } from "../../lib/format";
 import { overflowWords } from "../../lib/where";
 
@@ -33,14 +33,14 @@ const { s, runner, renewedBy = null, budget = null, viewer, resumed = false } = 
 const state = resumed ? "running" : shownState(s, budget);
 const look = lookOf(state, "session");
 const tone = look.v === "default" ? "" : `tone-${look.v}`;
-const title = s.goal !== null ? goalWords(s.goal) : (s.message?.split("\n")[0] ?? "No goal");
+const { words: title, said } = sessionWords(s, s.agent.slice(s.agent.indexOf("/") + 1));
 const ended = s.state === "ended";
 const ran = ended && s.endedAt !== null && state !== "failed" ? span(new Date(s.startedAt).toISOString(), new Date(s.endedAt).toISOString()) : "";
 ---
 <li class:list={["item-row", "session-item", { "session-ended": ended }]}>
   <span class:list={["disc", "lg", tone]} aria-hidden="true"><Icon name={look.icon} /></span>
   <div class="item-main">
-    <p><a class="item-title" href={sessionPath(s.agent, s.id)}>{title}</a>{s.goal === null && s.message !== null && <span class="sr-only"> (no goal)</span>}</p>
+    <p><a class="item-title" href={sessionPath(s.agent, s.id)}>{said ? <q>{title}</q> : title}</a></p>
     <p class="meta-line facts-line ink-links">
       {ended ? (
         <span><span class:list={{ "session-failed": state === "failed" }}>{endedWords(s, renewedBy, viewer)}</span>{s.endedAt !== null && <> <Time at={s.endedAt} /></>}</span>

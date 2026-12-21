@@ -27,7 +27,7 @@ import WokenFrom from "../../../../components/agents/WokenFrom.astro";
 import { overflowWords } from "../../../../lib/where";
 import { agentNamed, agentPath, agentsPath, blobPath, commitPath, orgAgentsPath, loginParam, pageWhere, repoPath, treePath, runnersPath, profilePath, sessionPath, sessionsPath, span } from "../../../../lib/format";
 import { flash } from "../../../../lib/page";
-import { closedThere, endedWords, endedDetail, goalHref, goalWords, keptWords, ranOn, usageWords, shownState } from "../../../../lib/sessions";
+import { closedThere, endedWords, endedDetail, goalHref, goalWords, keptWords, ranOn, sessionWords, usageWords, shownState } from "../../../../lib/sessions";
 import { sessionActs } from "../../../../lib/acts";
 import AgentHeader from "../../../../components/agents/AgentHeader.astro";
 import SpentPanel from "../../../../components/sessions/SpentPanel.astro";
@@ -105,6 +105,8 @@ const head = headerOf(read.about, { id: services.viewerId, login: me?.name ?? ""
 const inHeader = head.state.session === s.id;
 const newer = read.renewedBy ?? undefined;
 const older = read.older;
+// On somebody's own computer nothing renews a session (auth refuses it): its person started another conversation.
+const byHandThere = onMachine(s.runner);
 const resumedFrom = read.resumedFrom;
 const here = sessionPath(name, id);
 const acts = sessionActs([...read.events], { id, start: s.startedAt, end: s.endedAt, url: here });
@@ -126,8 +128,9 @@ const writeTo: WriteTo | null =
 const latest = acts.at(-1);
 // Being woken, it isn't "done for now" any more, whatever the stored state still says.
 const asleep = state === "asleep" && woken !== "waking";
-// Its title is what it was for: its goal, else that it had none (the brief is the conversation's first entry).
-const title = issueTitle ?? (s.goal !== null ? goalWords(s.goal) : "A session with no goal");
+// Its title is what it was for: its goal, else the words it was started with (lib/session-words.ts).
+const was = sessionWords(s, short);
+const title = issueTitle ?? was.words;
 const goalRef = issueTitle !== null && s.goal !== null ? goalWords(s.goal) : null;
 // A goal in words is the title itself, quoted as said; an issue's words, if its setter gave any, go under it.
 const inWords = s.goal !== null && !("repo" in s.goal) ? s.goal.text : null;
@@ -164,7 +167,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
     <header class="ss-head">
       <p class="ss-up"><a href={sessionsPath(name)}>Sessions</a></p>
-      <h1 class="ss-title">{inWords !== null ? <q>{inWords}</q> : goalLink !== null ? <a href={goalLink}>{title}</a> : title}{goalRef !== null && <span class="ss-ref"> {goalRef}</span>}</h1>
+      <h1 class="ss-title">{inWords !== null || was.said ? <q>{inWords ?? title}</q> : goalLink !== null ? <a href={goalLink}>{title}</a> : title}{goalRef !== null && <span class="ss-ref"> {goalRef}</span>}</h1>
       {goalText !== null && goalText !== "" && <p class="ss-goal">{goalText}</p>}
       <p class="facts-line ss-facts ink-links">
         {/* The agent's header says how it stands now; how this session ended is still this page's to say. */}
@@ -238,10 +241,10 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
         {s.remoteControl && <><dt>Remote Control</dt><dd>{s.remoteControlUrl !== null && isLive ? <a href={s.remoteControlUrl} target="_blank" rel="noopener noreferrer">Talk to it in the Claude app</a> : <span>{isLive ? "On, in its person's Claude app" : "It ran under Remote Control"}</span>}</dd></>}
         <dt>{s.place === "codespace" ? "Ran on" : "Computer"}</dt><dd>{s.place === "codespace" ? <>githost{s.overflowed !== null && <>, {overflowWords(s.overflowed)}</>}</> : runner !== null ? <><a href={runnersPath(owner === me?.name ? null : owner, s.runner)}>{runner}</a>{s.overflowed !== null && <>, {overflowWords(s.overflowed, true)}</>}</> : ranOn(s, null)}</dd>
         {s.workdir !== null && <><dt>Folder</dt><dd><span class="mono ss-path">{s.workdir}</span></dd></>}
-        {older && <><dt>Renewed from</dt><dd><a href={sessionPath(name, older.id)}>the session of <Time at={older.startedAt} /></a></dd></>}
+        {older && <><dt>{byHandThere ? "Came after" : "Renewed from"}</dt><dd><a href={sessionPath(name, older.id)}>the session of <Time at={older.startedAt} /></a></dd></>}
         {s.resumes !== null && s.resumed !== false && <><dt>Resumed from</dt><dd>{resumedFrom !== undefined ? <a href={sessionPath(name, resumedFrom.id)}>the session of <Time at={resumedFrom.startedAt} /></a> : <a href={sessionPath(name, s.resumes)}>an earlier session</a>}{s.resumed === null && <span class="muted"> · not yet confirmed</span>}</dd></>}
         {s.resumes !== null && s.resumed === false && <><dt>Started fresh</dt><dd>couldn't resume <a href={sessionPath(name, s.resumes)}>{resumedFrom !== undefined ? <>the session of <Time at={resumedFrom.startedAt} /></> : "its earlier session"}</a>{s.freshWhy !== null ? <>: {s.freshWhy}</> : null}</dd></>}
-        {newer && <><dt>Renewed as</dt><dd><a href={sessionPath(name, newer.id)}>the session of <Time at={newer.startedAt} /></a></dd></>}
+        {newer && <><dt>{byHandThere ? "Followed by" : "Renewed as"}</dt><dd><a href={sessionPath(name, newer.id)}>the session of <Time at={newer.startedAt} /></a></dd></>}
       </dl>
     </details>
 

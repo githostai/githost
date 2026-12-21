@@ -288,7 +288,9 @@ if (Astro.request.method === "POST") {
   if (action === "start") {
     const leftRaw = field("left");
     const left = leftRaw === "" ? null : Number(leftRaw);
-    const r = await startPost(s, { agent: name, left: left !== null && Number.isFinite(left) ? left : null }, form);
+    // A form with no budget in it was filled in before there was one: none is what it saw.
+    const was = Number(field("was"));
+    const r = await startPost(s, { agent: name, left: left !== null && Number.isFinite(left) ? left : null, was: field("was") === "" || !Number.isFinite(was) ? null : was }, form);
     if (r.started) {
       return Astro.redirect(`${sessionPath(name, r.session ?? "")}?${new URLSearchParams({ done: r.said })}`, 303);
     }
@@ -996,7 +998,7 @@ const haltRunner = live === undefined ? null : (() => {
       )}
 
       {sessionForm === "start" && startOwner !== null && (
-        <StartForm short={short} owner={startOwner} runners={runners} claude={startClaude} maySet={maySet} left={startLeft} place={place} runsOn={runsOn} runsOnNoRole={nextWithoutRole(...runsOnOf)} roles={startRoles} had={hadRole?.role ?? null} keepsUnread={hadRole !== null && a?.role === null && a.may.start} values={startShown?.values ?? null} refused={startShown?.refused ?? null} action={sessionsPath(name)} cancel={sessionsPath(name)} />
+        <StartForm short={short} owner={startOwner} runners={runners} claude={startClaude} maySet={maySet} left={startLeft} budget={budget?.budget ?? null} place={place} runsOn={runsOn} runsOnNoRole={nextWithoutRole(...runsOnOf)} roles={startRoles} had={hadRole?.role ?? null} keepsUnread={hadRole !== null && a?.role === null && a.may.start} values={startShown?.values ?? null} refused={startShown?.refused ?? null} action={sessionsPath(name)} cancel={sessionsPath(name)} />
       )}
       {place !== null && sessionForm === null && confirm === null && (
         <p class="pf-where">{place.next === "no-computer" ? noComputerWords(place) : place.holds === null ? `Nobody has chosen where it runs. Its next start is ${placeWords(place.next, runners, whose)}.` : <>Runs {placeWords(place.holds, runners, whose)}.</>}{" "}

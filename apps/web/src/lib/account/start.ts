@@ -96,6 +96,8 @@ export interface StartFor {
   readonly agent: string;
   /** What it may still spend of a budget of its own, in dollars; null with none. */
   readonly left: number | null;
+  /** Its budget whole, as the form showed it, in dollars; null with none. */
+  readonly was: number | null;
 }
 
 export type StartOutcome =
@@ -233,6 +235,9 @@ export async function startPost(
       await agentAct(s, to.agent, {
         kind: "fund",
         dollars: Math.round(more * 100) / 100,
+        // From a form left open, or gone back to, since the budget changed (a start that failed keeps what
+        // it was given), the same dollars would be added twice: auth adds nothing, and this one is asked again.
+        was: to.was,
       });
     // Kept for its next starts, where the form offered a choice. Someone who may start it but not choose for
     // it has it for this one, which can name one place and no more.
@@ -269,6 +274,14 @@ export async function startPost(
     };
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
+    if (e.status === 409 && e.type === "changed")
+      return refuse(
+        {
+          why: `${to.agent}'s budget changed since you opened this, so nothing was added and it didn't start. What it has left is below: check the most it may spend, then start it.`,
+          at: "form",
+        },
+        409,
+      );
     return didnt(e);
   }
 }

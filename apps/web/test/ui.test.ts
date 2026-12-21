@@ -216,7 +216,7 @@ const PAGES: readonly (readonly [
   ["/ada?tab=repositories", "Ada Lovelace"],
   ["/ada?tab=activity", "Ada Lovelace"],
   ["/agents/ada/builder-1/sessions/s2", "atlas#3"],
-  ["/agents/ada/builder-1/sessions/s1", "A session with no goal"],
+  ["/agents/ada/builder-1/sessions/s1", "A conversation with builder-1"],
   ["/agents/ada/builder-1/sessions/s3", "atlas#13"],
   ["/agents/ada/builder-1/sessions/s4", "atlas#14"],
   ["/agents/acceptance/scout/sessions/s5", "atlas#15"],
@@ -904,6 +904,17 @@ void describe("server rendering", () => {
       assert.match(no.text, new RegExp(`<option value="${role}" selected`));
       assert.ok(no.text.includes(`value="${program}"`), program);
     }
+    // Money is added only to the budget the form showed: from a form left open since it changed, nothing is
+    // added and nothing starts, and the form comes back with what's left now (githost#630).
+    assert.match(start, /name="was"[^>]*value="[\d.]+"/);
+    const stale = await startIn({ where: "r1" });
+    assert.equal(stale.status, 409);
+    assert.match(
+      stale.text,
+      /budget changed since you opened this, so nothing was added and it didn(?:'|&#39;)t start/,
+    );
+    assert.match(stale.text, /name="left"[^>]*value="[\d.]+"/);
+    assert.match(stale.text, />Read the new tiles<\/textarea>/);
     // Its tokens and Revoke are under More, not a block on the overview; Revoke asks first.
     assert.doesNotMatch(page, /id="cred-h"/);
     assert.match(page, /href="\/settings\/tokens\?for=ada%2Fbuilder-1"/);
@@ -5561,6 +5572,22 @@ void describe("server rendering", () => {
       /<form method="post" action="\/agents\/ada\/builder-1\/sessions\/s2"/,
     );
     assert.match(live, /Anyone who can see [\w-]+\/atlas can read this\./);
+    // One that couldn't start: named by what it was started with, over, and its computer's words whole (#630).
+    const failed = await (
+      await get("/agents/ada/builder-1/sessions/s9")
+    ).text();
+    assert.match(failed, /<h1[^>]*><q[^>]*>Say hello, then wait\.<\/q>/);
+    assert.match(failed, /accept the trust prompt, then start it again\./);
+    assert.doesNotMatch(failed, /Still going|Nothing here yet|no goal/i);
+    // Another conversation somebody started on their own computer renewed nothing.
+    const another = await (
+      await get("/agents/ada/builder-1/sessions/s10")
+    ).text();
+    assert.match(
+      another,
+      /Came after<\/dt><dd[^>]*><a href="\/agents\/ada\/builder-1\/sessions\/s8"/,
+    );
+    assert.doesNotMatch(another, /Renewed|no goal|Still going/);
     const ended = await (await get("/agents/ada/builder-1/sessions/s1")).text();
     assert.doesNotMatch(ended, /id="write-h"/);
     assert.match(

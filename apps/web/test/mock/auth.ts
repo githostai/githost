@@ -134,6 +134,19 @@ export class AccountDomain {
           }),
         );
     }
+    // A funding made from a budget it no longer has, as auth refuses it.
+    if (request.method === "POST" && path === "/budget/fund") {
+      const { was } = (await request.json()) as { was?: number | null };
+      if (was === null)
+        return new Response(
+          JSON.stringify({
+            type: "changed",
+            message:
+              "Its budget changed since you saw it (it's $5.00 now): nothing was added. Set it again from that",
+          }),
+          { status: 409, headers: { "content-type": "application/json" } },
+        );
+    }
     if (request.method === "PUT" && path === "/goal")
       return new Response(JSON.stringify({ message: "Not yours to set" }), {
         status: 403,

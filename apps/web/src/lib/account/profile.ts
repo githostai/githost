@@ -1674,7 +1674,12 @@ export async function personCutOff(s: Services, login: string): Promise<void> {
 
 /** What the agent's page asks of it, each one call at its Account. */
 export type AgentAct =
-  | { readonly kind: "fund"; readonly dollars: number }
+  | {
+      readonly kind: "fund";
+      readonly dollars: number;
+      /** Its budget as whoever funds it saw it, in dollars, null for none: changed since, nothing moves (409). */
+      readonly was?: number | null | undefined;
+    }
   | {
       readonly kind: "start";
       readonly runner: string | null;
@@ -1896,6 +1901,9 @@ export async function agentAct(
           ref,
           // auth keeps micro-dollars.
           Math.round(act.dollars * 1_000_000),
+          act.was === undefined || act.was === null
+            ? act.was
+            : Math.round(act.was * 1_000_000),
         ),
       );
       return { ...none, resumed: r.resumed };
