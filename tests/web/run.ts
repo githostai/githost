@@ -2575,8 +2575,8 @@ jobs:
             await its.tick();
           expect(
             porter.transcript.length === 1 &&
-              // ada sends with a token, so the message names it (githost#112), and when it was sent.
-              /Message from ada \(your person, with the token "first administrator"\), sent .+ \(.+\):\n {2}> Open the gates\./.test(
+              // ada sends with a token, and is still the agent's person (#631); the line says when it was sent.
+              /Message from ada \(your person\), sent .+ \(.+\):\n {2}> Open the gates\./.test(
                 porter.transcript[0]!,
               ),
             `the organization's agent heard ${JSON.stringify(porter.transcript)}`,
@@ -9501,14 +9501,20 @@ jobs:
         saved.status === 303 && saved.location!.includes("done="),
         `policy: ${saved.status} ${saved.location}`,
       );
-      // A session opened with a token makes no link; one ada signed in to does.
+      // A session opened with a token makes no link, and the form says why, with the login still in
+      // it; one ada signed in to does.
       const ask = { action: "link", login: "ada", hours: "1" };
       const t = browser();
       await t.post("/signin", { name: "ada", token: adaClaimed.token });
       const byToken = await t.post("/settings/instance/sign-in", ask);
+      const refusedForm =
+        byToken.html.split('id="links"')[1]?.split("</section>")[0] ?? "";
       expect(
-        byToken.status === 303 && byToken.location!.includes("failed="),
-        `a sign-in link in a token's session: ${byToken.status} ${byToken.location ?? ""}`,
+        byToken.status === 200 &&
+          refusedForm.includes("Not done.") &&
+          /id="link-login"[^>]*value="ada"/.test(refusedForm) &&
+          !byToken.html.includes("/signin/link?code="),
+        `a sign-in link in a token's session: ${byToken.status} ${byToken.location ?? ""} ${refusedForm.replace(/<[^>]+>/g, " ").slice(0, 300)}`,
       );
       const link = await browser(adaClaimed.session).post(
         "/settings/instance/sign-in",
@@ -9680,7 +9686,7 @@ jobs:
       // No limit until an administrator sets one; the rates are there either way.
       expect(
         shows(usage.html, "Cloud machines") &&
-          shows(usage.html, "$0.00, no limit") &&
+          shows(usage.html, "Nothing yet, no limit") &&
           shows(usage.html, "An hour of standard-1") &&
           shows(usage.html, "Nobody is charged by this.") &&
           !shows(usage.html, "CI minutes"),
@@ -11338,14 +11344,15 @@ jobs:
         row((await b.get(page)).html).includes("Helper"),
         "ada-helper isn't listed",
       );
-      // Added to no repository: no count, which would read as reaching none (what its grant or its maker gives isn't counted). When it was last active is said.
+      // Added to no repository: no count, which would read as reaching none (what its grant or its maker gives isn't counted). Never active, it says when it was made instead.
       expect(
         ((html: string) =>
           !html.includes("0 repositories") &&
-          /Last active<\/dt>\s*<dd[^>]*>Never</.test(html))(
+          !html.includes("Last active") &&
+          /Created<\/dt>\s*<dd[^>]*>/.test(html))(
           row((await b.get(page)).html),
         ),
-        "ada-helper's row counts 0 repositories, or doesn't say it was never active",
+        "ada-helper's row counts 0 repositories, says when it was last active though it never was, or doesn't say when it was made",
       );
       // Granted a repository and pushed to it: "1 repository · active … ago" (the push is its latest activity), linked to its repositories.
       const { url: hurl } = await api<{ url: string }>(
