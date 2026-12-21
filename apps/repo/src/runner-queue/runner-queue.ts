@@ -312,6 +312,8 @@ interface JobAgent {
   readonly effort?: string | undefined;
   /** The model its harness's own small calls go to, where its session's limit leaves out the usual one. */
   readonly small_model?: string | undefined;
+  /** The model its harness goes on with where its own is refused; absent: none, as where somebody chose its model. */
+  readonly fallback_model?: string | undefined;
 }
 
 /** One repository's work at a session's end, as the runner kept it (or couldn't). */
