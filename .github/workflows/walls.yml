@@ -97,6 +97,16 @@ jobs:
             }).listen(7979);'
           echo "$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' relay) githost.test" | sudo tee -a /etc/hosts
           echo "WALLS_GITHOST=http://githost.test:7979" >> "$GITHUB_ENV"
+      # Another version, for the upgrade walked on Windows (WALLS_NEXT): a release's build of the same code
+      # says a plain version, where the one the tests build says -dev after it.
+      - name: A next version (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          v=$(sed -n 's/^version = "\(.*\)"$/\1/p' crates/githostd/Cargo.toml | head -1 | tr -d '\r')
+          GITHOSTD_RELEASE="$v" cargo build --locked -p githostd
+          cp target/debug/githost-runner.exe "$RUNNER_TEMP/next.exe"
+          "$RUNNER_TEMP/next.exe" --version
+          echo "WALLS_NEXT=$(cygpath -m "$RUNNER_TEMP/next.exe")" >> "$GITHUB_ENV"
       - name: Walls
         if: "!cancelled()"
         run: cargo test --locked -p githostd --test walls -- --ignored --nocapture --test-threads=1
