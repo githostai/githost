@@ -4,8 +4,9 @@
 //!
 //! - **Several windows share one.** Each gets what's printed, and any may type. The terminal has the
 //!   size the last `resize` asked for, and every window is told it. Joining changes nothing.
-//! - **A terminal is its opener's.** An agent's machine may be opened by several people. Nobody else
-//!   lists or joins yours, since its screen may hold what you typed.
+//! - **A terminal is its opener's.** An agent's machine may be opened by several people. Through githost,
+//!   nobody else lists or joins yours, since its screen may hold what you typed. A program in the machine
+//!   still could: it runs as the same user (machine_door.rs).
 //! - **Stepping into an agent's session** is a terminal too, which runs what shows that session
 //!   (`claude attach`) in place of a shell. The session is Claude Code's, not the terminal's, so ending
 //!   the terminal only steps out.

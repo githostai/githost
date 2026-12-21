@@ -10,8 +10,10 @@
 //! - no `Origin` header at all: a browser sends one on every cross-origin request and every
 //!   WebSocket; the DO sends none.
 //!
-//! The agent itself reaching the door gets nothing it hasn't: the same files and a shell as the
-//! same user.
+//! **The key keeps out pages, not the machine's own programs.** All of them run as one user, and the key
+//! stays readable to it in `/proc/<githostd>/environ`. So the agent can reach the files and a shell, which
+//! it has anyway, and also a person's terminal, naming them: what's on its screen, and typing in it.
+//! Terminals are kept apart by person through githost, never from a process inside.
 //!
 //! Routes (plain HTTP/1.1, one request a connection):
 //! - `GET /health`: 200.
@@ -64,7 +66,7 @@ pub const KEY_ENV: &str = "GITHOSTD_DOOR_KEY";
 static KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
 /// Read the door's key from the environment and take it out, so no process githostd starts (a
-/// shell, Claude Code, its hooks, git) inherits it. Called first thing in `main`, before any thread
+/// shell, Claude Code, its hooks, git) inherits it, though one that looks can still find it. Called first thing in `main`, before any thread
 /// exists, which is what makes removing a variable sound.
 pub fn take_key() {
     let key = std::env::var(KEY_ENV).unwrap_or_default();
