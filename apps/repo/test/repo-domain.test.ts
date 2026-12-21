@@ -1170,7 +1170,9 @@ describe("Repo shell", () => {
     expect(f.sent.findLast((e) => e.type === "repo/created")).toBeDefined();
     await drain(stub);
     // The queue's repo/restore finds it relisted, and only settles.
-    expect(f.calls.filter((c) => c === `restore ${String(repoId)}`)).toHaveLength(1);
+    expect(
+      f.calls.filter((c) => c === `restore ${String(repoId)}`),
+    ).toHaveLength(1);
     expect(f.calls.slice(-2)).toEqual([
       `restore ${String(repoId)}`,
       "settle res-1",
