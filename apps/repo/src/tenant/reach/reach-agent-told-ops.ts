@@ -396,7 +396,16 @@ function deliveriesOf(
       },
     },
   ];
-  if (person !== undefined && m.by !== person && agent !== undefined)
+  // githost's own giving or raising is part of what someone set up (an agent made with a repository,
+  // an invitation accepted for it): nobody else did it, so its person isn't told (githost#729). Its own
+  // lowering or taking is news to them.
+  const ownSetUp = m.by === null && raised;
+  if (
+    person !== undefined &&
+    m.by !== person &&
+    !ownSetUp &&
+    agent !== undefined
+  )
     out.push({
       to: person,
       delivery: common(sentence(byLogin, agent, where, m)),

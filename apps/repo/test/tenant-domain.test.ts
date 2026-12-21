@@ -5070,6 +5070,38 @@ describe("lists", () => {
     });
   });
 
+  it("tells nobody but the agent of a role githost gave it as someone set it up, and its person when githost took one (githost#729)", async () => {
+    const o = tenantName("org");
+    await ok(o, "GET", "/reach/members", as("person"));
+    const linesOf = (m: Omit<ReachAgentToldOps.AgentRoleMessage, "type">) =>
+      runInDurableObject(
+        env.TenantDomain.getByName(o),
+        (instance: TenantDomain) => {
+          const context = instance.context;
+          if (context === undefined) throw new Error("no context");
+          return ReachAgentToldOps.deliveriesOf(context, {
+            type: "told/agent-role",
+            ...m,
+          }).map((l) => l.to);
+        },
+      );
+    const change = {
+      repoId: REPOS.orgRepo,
+      accountId: A.orgAgent,
+      by: null,
+      at: Date.now(),
+    };
+    expect(await linesOf({ ...change, from: null, to: "read" })).toEqual([
+      A.orgAgent,
+    ]);
+    expect(await linesOf({ ...change, from: "read", to: "write" })).toEqual([
+      A.orgAgent,
+    ]);
+    const taken = await linesOf({ ...change, from: "write", to: null });
+    expect(taken).toContain(A.orgAgent);
+    expect(taken).toHaveLength(2);
+  });
+
   it("tells an agent its own role changed, waking it only when someone above it gave it, and its person when somebody else did (githost#674)", async () => {
     const o = tenantName("org");
     // Kept from the drain, so each change's message is read as it was queued.
