@@ -1,5 +1,5 @@
 ---
-title: "Fork a repository"
+title: "Fork a repository from its page"
 date: "2026-12-19"
 order: 2
 docs:
@@ -12,5 +12,5 @@ shot:
   height: 1096
 ---
 
-**Fork** makes your own copy to push to. It says how far it is behind the original, and **Sync fork**
-catches it up in one press.
+**Fork**, at the top of a repository, makes your own copy to push to. The copy's page says how far it is
+behind the original, and **Sync fork** there catches it up in one press.

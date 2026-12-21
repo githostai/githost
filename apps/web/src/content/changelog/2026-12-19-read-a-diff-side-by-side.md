@@ -12,5 +12,5 @@ shot:
   height: 1720
 ---
 
-**Split** sets the old file beside the new, and **Hide whitespace** stops marking lines that changed only
-in their spacing. githost remembers how you like it.
+A diff reads in one column or two: **Split** sets the old file beside the new. **Hide whitespace** stops
+marking lines that changed only in their spacing. githost remembers how you like it.
