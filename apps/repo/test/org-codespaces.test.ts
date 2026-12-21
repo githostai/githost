@@ -678,10 +678,30 @@ describe("the codespaces its owners see", () => {
     await told(STRANGER, "cc-1", { repoId: OPEN });
     expect((await list()).total).toBe(0);
     await told(MEMBER, "aa-1");
-    await put(
+    // Its repository says so, which is no audited act of the organization's.
+    const heard = await send(
       ORG,
-      `UPDATE repos SET visibility = 'public' WHERE repo_id = ${String(SHUT)}`,
+      await testSeal({
+        iss: "repo",
+        key: TEST_KEYS.repoPrivate,
+        sub: { kind: "service", purpose: "replication", anonymous: true },
+      }),
+      "POST",
+      "/replication/deliver",
+      {
+        stream: { kind: "repo", id: SHUT },
+        events: [
+          {
+            type: "repo/visibility",
+            seq: 1,
+            at: 0,
+            repoId: SHUT,
+            visibility: "public",
+          },
+        ],
+      },
     );
+    expect(await heard.json()).toMatchObject({ acked: 1, refused: [] });
     await looked();
     expect((await list()).total).toBe(0);
   });
@@ -690,7 +710,8 @@ describe("the codespaces its owners see", () => {
     await told(MEMBER, "aa-1");
     await told(OUTSIDE, "bb-1");
     expect(await due()).toEqual([]);
-    await put(ORG, `DELETE FROM access WHERE account_id = ${String(OUTSIDE)}`);
+    const off = "/reach/access/" + String(SHUT) + "/" + String(OUTSIDE);
+    expect(await status(OWNER, "DELETE", off)).toBeLessThan(300);
     expect(await due()).toEqual([{ what: "person", id: OUTSIDE }]);
     expect(await looked()).toEqual([
       { kind: "codespace-look", accountId: OUTSIDE, codespaceId: "bb-1" },
@@ -757,5 +778,51 @@ describe("the codespaces its owners see", () => {
     expect((await stop(OWNER, id + 1, MEMBER)).status).toBe(404);
     expect((await stop(MEMBER, id, MEMBER)).status).toBe(403);
     expect((await stop(STRANGER, id, MEMBER)).status).toBe(404);
+  });
+
+  it("costs in rows what its routes say, with a full page and many of one person's", async () => {
+    await put(
+      ORG,
+      "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 150) " +
+        "INSERT INTO org_codespaces (account_id, codespace_id, repo_id, size, state, made_at, used_at, secrets, seq) " +
+        `SELECT ${String(MEMBER)}, 'n-' || i, ${String(SHUT)}, 'standard-1', 'Shutdown', 1, i, '[]', 1 FROM n`,
+    );
+    const id = (await list("?limit=1")).codespaces[0]?.id ?? 0;
+    for (const [method, path, items, act] of [
+      ["GET", "/codespaces/list", 100, () => list("?limit=100")],
+      [
+        "GET",
+        "/codespaces/list",
+        100,
+        () => list("?limit=100&accountId=" + String(MEMBER)),
+      ],
+      [
+        "PUT",
+        "/codespaces/list/:accountId/:codespaceId",
+        0,
+        () => told(MEMBER, "new-1"),
+      ],
+      [
+        "POST",
+        "/codespaces/list/:id/stop",
+        0,
+        async () => (await stop(OWNER, id, MEMBER)).arrayBuffer(),
+      ],
+    ] as const) {
+      const rows = await ownRowsOf(tenant(ORG), async () => {
+        await act();
+      });
+      const d = TENANT_ROUTES.find(
+        (r) => r.method === method && r.path === path,
+      )?.rows;
+      const each = d?.each ?? { read: 0, written: 0 };
+      console.log("rows", method, path, items, rows);
+      expect(rows.read, method + path).toBeLessThanOrEqual(
+        (d?.read ?? 0) + items * each.read,
+      );
+      expect(rows.written, method + path).toBeLessThanOrEqual(
+        (d?.written ?? 0) + items * each.written,
+      );
+    }
   });
 });

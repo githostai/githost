@@ -53,7 +53,7 @@ describe("the codespaces an organization's owners see", () => {
         },
       ],
     });
-    expect(asked.map((s) => s.path)).toEqual(["/codespaces/list"]);
+    expect(asked.map((s) => s.path)).toEqual(["/codespaces/list?limit=30"]);
     const [one] = (answer.body as { codespaces: Record<string, unknown>[] })
       .codespaces;
     for (const opens of ["url", "web_url", "start_url", "display_name"])
@@ -65,7 +65,9 @@ describe("the codespaces an organization's owners see", () => {
       "/api/v3/orgs/acceptance/members/Mona/codespaces?per_page=1&after=5000.12",
     );
     expect(answer.status).toBe(200);
-    expect(asked[0]?.query).toEqual("accountId=101&cursor=5000.12&limit=1");
+    expect(asked[0]?.path).toBe(
+      "/codespaces/list?accountId=101&cursor=5000.12&limit=1",
+    );
     expect(answer.headers.get("link")).toContain('rel="next"');
   });
 
