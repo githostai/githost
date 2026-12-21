@@ -5,6 +5,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0005 from "../../../migrations/timeline/0005-tables.sql";
 import migration0006 from "../../../migrations/timeline/0006-way.sql";
+import migration0007 from "../../../migrations/timeline/0007-asks.sql";
 import type * as Ingest from "../ingest/ingest.ts";
 import type * as Status from "../status/status.ts";
 import type * as Timeline from "./timeline.ts";
@@ -12,6 +13,7 @@ import type * as Timeline from "./timeline.ts";
 const timelineMigrations: readonly Migration[] = [
   { aspect: "timeline", version: 5, name: "tables", sql: migration0005 },
   { aspect: "timeline", version: 6, name: "way", sql: migration0006 },
+  { aspect: "timeline", version: 7, name: "asks", sql: migration0007 },
 ];
 
 type MessageRow = {
@@ -42,8 +44,8 @@ function insertMessage(sql: SqlStorage, m: Timeline.Recorded): boolean {
     sql
       .exec(
         "INSERT INTO timeline_message (message_id, account_id, direction, other_id, at, from_id, " +
-          "from_kind, to_id, to_kind, text, session, via, steering) " +
-          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+          "from_kind, to_id, to_kind, text, session, via, steering, asks) " +
+          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
           "ON CONFLICT (message_id, account_id, direction) DO NOTHING RETURNING seq",
         m.id,
         m.accountId,
@@ -58,6 +60,7 @@ function insertMessage(sql: SqlStorage, m: Timeline.Recorded): boolean {
         m.session,
         m.via,
         m.direction === "received" && m.steering ? 1 : 0,
+        m.direction === "sent" && m.asks === true ? 1 : 0,
       )
       .toArray().length > 0
   );
