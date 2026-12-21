@@ -40,7 +40,7 @@ import { HttpError } from "@githost/lib/http-error";
 import { outline, splitTitle } from "../../../../lib/doc";
 import { blobPath, commitPath, plural, repoParam, repoPath, subject } from "../../../../lib/format";
 import { proseDiff } from "../../../../lib/prose-diff";
-import { editorOf, fileEdited, isOid, touched, versionsOf, type Editor } from "../../../../lib/wiki-history";
+import { editorOf, fileEdited, isOid, touched, undoMessage, versionsOf, type Editor } from "../../../../lib/wiki-history";
 import { readmeLinks } from "../../../../lib/code/reads";
 import { repoPage } from "../../../../lib/repo/page";
 import { readRepo } from "../../../../lib/repo/read";
@@ -183,7 +183,7 @@ if (writing) {
       // Not there after the edit: it was the one that deleted the page. Any other trouble reading it: back.
       const [was, became] = await Promise.all([parent, undo].map((ref) => code.blob(wiki, { ref, path }).catch((e: unknown) => (notFound(e) ? null : undefined))));
       if (was == null || became === undefined || was.content === null || was.encoding !== "utf-8") return Astro.redirect(back, 303);
-      form = { ...form, action: "save", name: route.name, content: was.content, base: became?.oid ?? "", message: became === null ? `Bring back ${pageTitle(route.name)}` : `Revert "${subject(edit.message)}"` };
+      form = { ...form, action: "save", name: route.name, content: was.content, base: became?.oid ?? "", message: became === null ? `Bring back ${pageTitle(route.name)}` : undoMessage(pageTitle(route.name), subject(edit.message)) };
     }
     const pageName = isNew ? nameOfTitle(form.name) : route.name;
     // A page given another title is renamed. Home stays: it's the page the wiki opens on.
@@ -558,7 +558,7 @@ const merged = Astro.url.searchParams.get("merged") === "1";
             {merged && <Flash variant="success" title="Saved." focus>This page was saved again while you were writing, in other lines; both edits are kept.</Flash>}
             {renamed && <Flash variant="success" title="Renamed." focus>Its old address, and links to it from other pages, lead here.</Flash>}
             {(deleted === SIDEBAR || deleted === FOOTER) && <Flash variant="success" title="Deleted." focus>{deleted === SIDEBAR ? "Without a sidebar of its own, the wiki lists every page." : "The wiki has no footer now."} The <a href={wikiView(name, deleted, "_history")}>history</a> has it, to bring back.</Flash>}
-            {back !== undefined && <Flash variant="success" title={`${back === SIDEBAR ? "The sidebar" : back === FOOTER ? "The footer" : title} is back.`} focus>It says what it did when it was deleted, and its <a href={wikiView(name, back, "_history")}>history</a> is all there.</Flash>}
+            {back !== undefined && <Flash variant="success" title={`${back === SIDEBAR ? "The sidebar" : back === FOOTER ? "The footer" : title} is back,`} focus>as it was when it was deleted. Its <a href={wikiView(name, back, "_history")}>history</a> is all there.</Flash>}
             {undone && <Flash variant="success" title="Reverted." focus>That edit is out of the page. The <a href={wikiView(name, page, "_history")}>history</a> still has it.</Flash>}
             {version !== undefined && (
               <Flash variant="attention" title="An earlier version.">

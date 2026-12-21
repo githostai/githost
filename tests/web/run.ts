@@ -309,7 +309,7 @@ async function api<T = unknown>(
   return (text !== "" ? JSON.parse(text) : null) as T;
 }
 
-/** The agent token a page shows once (AgentsPanel's #agent-token), if it shows one. */
+/** A restored agent's new token, which its page shows once (#agent-token), if it shows one. */
 function shownToken(html: string): string | undefined {
   const m =
     /id="agent-token"[^>]*value="([^"]+)"|value="([^"]+)"[^>]*id="agent-token"/.exec(
@@ -2149,7 +2149,7 @@ jobs:
       expect(
         back.status === 303 &&
           back.location === `${wiki}/Trail-Notes?back=Trail-Notes` &&
-          again.html.includes("Trail Notes is back.") &&
+          again.html.includes("Trail Notes is back,") &&
           again.html.includes("Kept words."),
         `brought back: ${back.status} ${back.location ?? ""}, ${again.status}`,
       );
@@ -4228,8 +4228,8 @@ jobs:
         "no word of a token",
       );
       expect(
-        home.includes("Or have an agent push") &&
-          home.includes("/settings/agents#new"),
+        home.includes("Or have an agent start it") &&
+          home.includes("/settings/agents?new=1"),
         "no agent step",
       );
     },
@@ -4893,11 +4893,7 @@ jobs:
       const wants: [string, boolean][] = [
         ["the steps", first.html.includes('id="start-h"')],
         ["New repository", first.html.includes('href="/new"')],
-        ["New agent", first.html.includes('href="/settings/agents#new"')],
-        [
-          "the clone URL",
-          /\/una\/(?:&lt;|<)repository(?:&gt;|>)\.git/.test(first.html),
-        ],
+        ["New agent", first.html.includes('href="/settings/agents?new=1"')],
         ["no token in it", !/(?:&lt;|<)token(?:&gt;|>)/.test(first.html)],
         ["no agents yet", !first.html.includes('id="agents-h"')],
       ];
@@ -11401,11 +11397,23 @@ jobs:
         name: "Helper",
       });
       expect(
-        made.status === 200 &&
-          made.html.includes("Token for ada/ada-helper") &&
-          shownToken(made.html) !== undefined,
+        made.status === 303 &&
+          made.location!.endsWith(
+            "/agents/ada/ada-helper?tab=sessions&start=1&made=1",
+          ),
         `create: ${made.status} ${made.location}`,
       );
+      // The second step: it's made, and what should it do?
+      const next = await b.get(made.location!);
+      expect(
+        next.status === 200 &&
+          next.html.includes("ada-helper is made") &&
+          next.html.includes("What should it do?") &&
+          next.html.includes("/settings/tokens?for=ada%2Fada-helper&"),
+        `after Create: ${next.status}`,
+      );
+      v = await audit("New agent's second step", next.html);
+      expect(v.length === 0, v.join("\n    "));
       const row = (html: string) =>
         pathsAsText(html)
           .split("<li")
@@ -11424,6 +11432,30 @@ jobs:
         ),
         "ada-helper's row counts 0 repositories, says when it was last active though it never was, or doesn't say when it was made",
       );
+      // A repository nobody has, and one that can't be named at all: nothing is made, what was typed comes back, and
+      // each says why.
+      const refused = await b.post(page, {
+        action: "create",
+        login: "ada-nowhere",
+        name: "Nowhere",
+        repo: "acceptance/no-such-place, nowhere",
+      });
+      expect(
+        refused.status === 200 &&
+          refused.html.includes("ada-nowhere isn't made yet.") &&
+          refused.html.includes(
+            "There's no acceptance/no-such-place that you can see.",
+          ) &&
+          refused.html.includes("Name it by its owner and its name") &&
+          refused.html.includes('value="Nowhere"'),
+        `a repository that can't be given: ${refused.status}`,
+      );
+      v = await audit("New agent, refused", refused.html);
+      expect(v.length === 0, v.join("\n    "));
+      expect(
+        !(await b.get(page)).html.includes("ada-nowhere"),
+        "it was made though its repositories couldn't be given",
+      );
       // Granted a repository and pushed to it: "1 repository · active … ago" (the push is its latest activity), linked to its repositories.
       const { url: hurl } = await api<{ url: string }>(
         "POST",
@@ -11434,7 +11466,7 @@ jobs:
       );
       await grant(
         "helper-reach",
-        { name: "ada/ada-helper", token: shownToken(made.html) ?? "" },
+        { name: "ada/ada-helper", token: "" },
         "push",
         ada,
       );
@@ -11603,9 +11635,8 @@ jobs:
         name: "Triage",
       });
       expect(
-        made.status === 200 &&
-          made.html.includes("Token for guild/guild-triage") &&
-          shownToken(made.html) !== undefined,
+        made.status === 303 &&
+          made.location!.includes("/agents/guild/guild-triage?"),
         `create: ${made.status} ${made.location}`,
       );
       const listed = (
@@ -12389,8 +12420,12 @@ jobs:
       model: "claude-sonnet-5-5",
       effort: "",
     });
-    expect(agent.status === 200, `create ada-runs: ${agent.status}`);
-    return /id="agent-token"[^>]*value="([^"]+)"/.exec(agent.html)?.[1] ?? "";
+    expect(agent.status === 303, `create ada-runs: ${agent.status}`);
+    // A token that signs in as it, as its person gets one: restoring it shows a new one.
+    const login = "ada/ada-runs";
+    await b.post("/settings/agents", { action: "revoke", login });
+    const back = await b.post("/settings/agents", { action: "restore", login });
+    return shownToken(back.html) ?? "";
   });
   await check(
     "runners and sessions: register a runner (credential once), start an agent on it, its Sessions tab and session page (transcript, acts), stop it, the runner's page, remove it; an org's runners; axe-clean",

@@ -3580,6 +3580,29 @@ describe("the issue tools", () => {
     expect(JSON.stringify(sent)).not.toContain("reach");
   });
 
+  it("comment says it asks whom it mentions, and only where it mentions someone", async () => {
+    const w = fakeWorld({ repo: repoAnswer });
+    const comment = (more: object) =>
+      callTool(w, w.accounts.agent.token, "comment", {
+        repo: "mona/kiosk",
+        number: 7,
+        asks: true,
+        ...more,
+      });
+    const r = await comment({ markdown: "@mona, may I have write here?" });
+    expect(at(r.body, "result", "isError")).toBeUndefined();
+    expect(repoWork(w).map((s) => s.body)).toMatchObject([{ asks: true }]);
+    // Asking nobody, or in a line's thread, is refused before anything is written.
+    for (const more of [
+      { markdown: "May I have write here?" },
+      { markdown: "@mona, may I?", in_reply_to: 3 },
+    ]) {
+      const refused = await comment(more);
+      expect(at(refused.body, "result", "isError")).toBe(true);
+    }
+    expect(repoWork(w)).toHaveLength(1);
+  });
+
   it("comment uploads its images first, one call each, and shows them in the text as plain Markdown", async () => {
     const ids = [
       "0b5e5c8e-7f3a-4c1e-9d2b-3a4b5c6d7e81",
@@ -5213,24 +5236,27 @@ describe("the supervisor tools", () => {
     ]);
   });
 
+  const WORKER: Agents.Created = {
+    agent: {
+      accountId: 2 ** 40 + 9,
+      ownerId: 101,
+      name: "worker",
+      login: "mona/worker",
+      revoked: false,
+    },
+    chain: [SCOUT, 101],
+    token: {
+      token: "gha_first",
+      view: CREDENTIAL_FIXTURES.makeAFineGrainedToken.answer.view,
+    },
+    notGiven: [],
+    takesPart: [],
+  };
   /** What auth and repo answer as an agent makes `worker`: `created` is auth's answer. */
   const making = (
     created: Answer = {
       status: 201,
-      body: {
-        agent: {
-          accountId: 2 ** 40 + 9,
-          ownerId: 101,
-          name: "worker",
-          login: "mona/worker",
-          revoked: false,
-        },
-        chain: [SCOUT, 101],
-        token: {
-          token: "gha_first",
-          view: CREDENTIAL_FIXTURES.makeAFineGrainedToken.answer.view,
-        },
-      } satisfies Agents.Created,
+      body: WORKER,
     },
     started?: Answer,
   ) =>
@@ -5341,6 +5367,7 @@ describe("the supervisor tools", () => {
       },
       mayStart: true,
       secrets: ["DEPLOY_TOKEN"],
+      firstToken: false,
     });
     expect(
       await Promise.all(
@@ -5350,6 +5377,18 @@ describe("the supervisor tools", () => {
         ),
       ),
     ).toEqual(["reads", "agents", "session"]);
+  });
+
+  it("start_agent says where the agent it made only takes part, and that it can't push there", async () => {
+    const w = making({ status: 201, body: { ...WORKER, takesPart: [501] } });
+    const r = await callTool(w, w.accounts.agent.token, "start_agent", {
+      agent: "worker",
+      grant: GRANT,
+    });
+    expect(at(r.body, "result", "structuredContent")).toMatchObject({
+      takes_part: ["mona/kiosk"],
+    });
+    expect(JSON.stringify(r.body)).toContain("In mona/kiosk it has no role");
   });
 
   it("start_agent passes on why an agent wasn't made, names the repository, and starts nothing", async () => {
