@@ -537,6 +537,15 @@ void test("an account's own entries say it was made, suspended, restored or remo
     say({ by: self, before: { login: "mona" } }, "mona"),
     "Your account was removed",
   );
+  // Removed by a site administrator, it has no name left to show: it's named by its id, once.
+  strictEqual(
+    say({
+      on: { kind: "account", id: 8 },
+      who: { kind: "account", id: 8 },
+      before: { login: "walk" },
+    }),
+    "Account 8 was removed",
+  );
   strictEqual(
     say({
       on: { kind: "organization", id: 104 },

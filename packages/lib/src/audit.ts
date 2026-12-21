@@ -220,6 +220,13 @@ type AuditWhat =
   | "account"
   | "role"
   | "shut-out"
+  /**
+   * The agents below one whose role was taken or lowered, as one page of its cascade took theirs (githost#686):
+   * `who` the agent above, `on` the repository, or the owner's account for all of its repositories; `before`
+   * `{accounts}`, every agent the page reached; `after` null, or `{role, accounts}` where they were lowered to it.
+   * One entry a page, in place of one for each row it took and each agent it kept out.
+   */
+  | "role-below"
   | "member"
   | "base-role"
   | "team"

@@ -360,7 +360,7 @@ async function outsideRefusal(
     message:
       `Push protection refused ${what}, and none of it was kept: it holds another service's key: ${each.join("; ")}` +
       (scanned.more ? "; and more beyond these, so none can be allowed" : "") +
-      ". Remove it, or allow it and send the same request again. " +
+      ". Remove it, or allow it and try again. " +
       (ends.length === 0
         ? ""
         : `If it's live, end it where it was made, since it has left where it was kept: ${ends.join(", ")}.`),
