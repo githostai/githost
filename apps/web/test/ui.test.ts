@@ -5650,15 +5650,15 @@ void describe("server rendering", () => {
     );
     assert.match(kept, /Nobody has looked for work that was never pushed/);
     assert.match(kept, /Given <code[^>]*>NPM_TOKEN<\/code>/);
-    assert.match(kept, /stop=31/);
+    assert.match(kept, /\?stop=1#stop-codespace/);
     assert.doesNotMatch(kept, /stop=3[23]/);
-    assert.match(await get(`${C}?stop=31`), /Stop ada(?:'|&#39;)s codespace\?/);
+    assert.match(await get(`${C}?stop=1`), /Stop ada(?:'|&#39;)s codespace\?/);
     await done(
-      await post(C, { action: "stop", id: "31", of: "101", who: "ada" }),
+      await post(C, { action: "stop", id: "1", of: "101", who: "ada" }),
       /ada's codespace is stopping/,
     );
     await done(
-      await post(C, { action: "stop", id: "31", of: "102", who: "ada" }),
+      await post(C, { action: "stop", id: "1", of: "102", who: "ada" }),
       /That didn't work/,
     );
     // The audit log: everyone and every team by name, and only what moved, in words. ada reads it,
