@@ -169,29 +169,19 @@ function partway(older: string, newer: string): string {
 }
 
 /**
- * The state's keys, with what this version needs that the older one had none of (a new Worker's signing
- * key, a new secret) made as a deploy makes them. What the older version made is kept: it opens what's stored.
+ * The state's keys, with what this version's serve asks for that the older one's had none of, as a deploy
+ * leaves them: a new secret is filled, and a Worker that isn't deployed gets a signing key that no other
+ * Worker lists, since a deploy keeps each Worker's own list of signers. What the older version made is
+ * kept: it opens what's stored.
  */
 function withNewKeys(file: string): void {
   const kept = JSON.parse(readFileSync(file, "utf8")) as KeySet;
   const fresh = makeKeys();
-  const publics = JSON.parse(kept.servicePublic) as Record<string, unknown>;
-  const freshPublics = JSON.parse(fresh.servicePublic) as Record<
-    string,
-    unknown
-  >;
-  const service = { ...kept.service };
-  for (const [role, ring] of Object.entries(fresh.service))
-    if (!(role in service)) {
-      Object.assign(service, { [role]: ring });
-      publics[role] = freshPublics[role];
-    }
   writeFileSync(
     file,
     JSON.stringify({
       ...kept,
-      service,
-      servicePublic: JSON.stringify(publics),
+      service: { ...fresh.service, ...kept.service },
       shared: { ...fresh.shared, ...kept.shared },
     }),
     { mode: 0o600 },
