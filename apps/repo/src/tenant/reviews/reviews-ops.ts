@@ -302,11 +302,7 @@ function list(
   const match =
     q.q === null
       ? null
-      : ReviewsSql.matchOf(
-          q.q,
-          narrow.prefix === true,
-          narrow.inTitle === true,
-        );
+      : ReviewsSql.matchOf(q.q, narrow.prefix === true, narrow.in ?? []);
   // Waiting is a pull request's, and only while it's open.
   const pulls = waiting || (q.kind === null && ReviewsSql.pullsOnly(narrow));
   const filters: ReviewsSql.ReviewFilters = {

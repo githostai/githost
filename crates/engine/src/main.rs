@@ -7816,6 +7816,47 @@ mod leaked_tests {
         std::fs::remove_dir_all(&root).ok();
     }
 
+    /// A key that entered in an older commit of a push is answered in that commit, as GitHub's push protection
+    /// names it, though the commits after it hold it too and a pack lists them newest first (githost#731).
+    #[test]
+    fn a_push_names_the_commit_that_brought_a_key_in() {
+        let root = std::env::temp_dir().join(format!("bringing-{}", std::process::id()));
+        std::fs::remove_dir_all(&root).ok();
+        let src = root.join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        git(&src, &["init", "-q", "--bare"], "");
+        let key = format!("sk_live_{}", "Hq4Wz8Lp2Nc6Vt3Rb9Xm5Kd7");
+        let commit = |files: &[(&str, &str)], parent: Option<&str>| {
+            let list: String = files
+                .iter()
+                .map(|(name, text)| format!("100644 blob {}\t{name}\n", git(&src, &["hash-object", "-w", "--stdin"], text)))
+                .collect();
+            let tree = git(&src, &["mktree"], &list);
+            let mut args = vec!["commit-tree", &tree, "-m", "work"];
+            args.extend(parent.iter().flat_map(|p| ["-p", p]));
+            git(&src, &args, "")
+        };
+        let env = format!("KEY={key}\n");
+        let base = commit(&[("README", "hello\n")], None);
+        let brought = commit(&[("README", "hello\n"), ("config.env", &env)], Some(&base));
+        let later = commit(&[("README", "hello again\n"), ("config.env", &env)], Some(&brought));
+        let tip = commit(&[("README", "hello at last\n"), ("config.env", &env)], Some(&later));
+        let out = git(&src, &["pack-objects", "-q", "--revs", "pushed"], &format!("{tip}\n^{base}\n"));
+        let at = |ext: &str| src.join(format!("pushed-{out}.{ext}"));
+        let found = references(&at("idx"), &at("pack"), true, true).unwrap();
+        let db = gix::odb::at(src.join("objects"), gix::hash::Kind::Sha1).unwrap();
+        let ids: Vec<ObjectId> = found.commits.iter().map(|c| ObjectId::from_hex(c.as_bytes()).unwrap()).collect();
+        assert_eq!(ids.len(), 3);
+        // As the pack lists them, and the other way round: the same answer either way.
+        for ids in [ids.clone(), ids.iter().rev().copied().collect()] {
+            let keys = found.outside.found(&db, &ids, &db, &[ObjectId::from_hex(base.as_bytes()).unwrap()]).unwrap();
+            assert_eq!(keys.found.len(), 1);
+            let f = &keys.found[0];
+            assert_eq!((f.commit.as_deref(), f.path.as_deref(), f.line), (Some(brought.as_str()), Some("config.env"), 1));
+        }
+        std::fs::remove_dir_all(&root).ok();
+    }
+
     /// A pushed pack's tokens are seen in the one pass that reads its objects: in a file, traced to its
     /// commit and path, and in a commit's message, as that commit. Never their text in what's answered.
     #[test]

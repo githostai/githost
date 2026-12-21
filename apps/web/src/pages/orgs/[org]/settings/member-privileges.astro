@@ -4,7 +4,8 @@
 // access add to; and whether people who can write to its private repositories may bring their own agents there
 // (githost#648). Turning that off asks first (`?confirm=writers-no`), saying how many agents it ends and whose;
 // turning it back on doesn't. Subrequests: the org (with its base role), the setting (with the directory's one
-// batch naming whose agents, on the confirm), and saving either.
+// batch naming whose agents, on the confirm), and saving either (a no reads the setting first, to say whether it
+// ended anyone's role).
 import PageHeader from "../../../../components/PageHeader.astro";
 import AgentAccessNote from "../../../../components/AgentAccessNote.astro";
 import Button from "../../../../components/Button.astro";
@@ -35,10 +36,12 @@ if (Astro.request.method === "POST") {
   try {
     if (action === "writers-no" || action === "writers-yes") {
       const yes = action === "writers-yes";
+      // A no says whether it ended anyone's role, so it reads how many were brought first.
+      const ended = yes ? 0 : (await writersBringOf(services, o, false)).count;
       await setWritersBring(services, o, yes);
       const done = yes
         ? `People who can write to ${o.login}'s private repositories can bring their own agents there again.`
-        : `People can't bring their own agents to ${o.login}'s private repositories now. Those already brought have lost their roles there.`;
+        : `People can't bring their own agents to ${o.login}'s private repositories now.${ended > 0 ? " Those already brought have lost their roles there." : ""}`;
       return Astro.redirect(`${here}?${new URLSearchParams({ done })}#writers-h`, 303);
     }
     const asked = String(form.get("role") ?? "none");
