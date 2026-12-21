@@ -1,0 +1,69 @@
+---
+// An agent stopped with everyone under it (githost#428): how that stands, who is still stopping and why,
+// and Start them again. Its own page, because the agent's is at web's whole budget already, and this one
+// asks for itself every few seconds while it moves. The agent's page confirms the stop and links here.
+//
+// Calls: the agent by login and how it stands (3), plus the shell's 2; a start is one more and a redirect.
+import { HttpError } from "@githost/lib/http-error";
+import Flash from "../../../components/Flash.astro";
+import PageHeader from "../../../components/PageHeader.astro";
+import StoppedTogether from "../../../components/agents/StoppedTogether.astro";
+import Layout from "../../../layouts/Layout.astro";
+import { agentNamed } from "../../../lib/account/sessions";
+import { startTogether, stoppedTogether, stopTogether } from "../../../lib/account/stopped-together";
+import { agentPath, loginParam } from "../../../lib/format";
+import { flash } from "../../../lib/page";
+
+const name = loginParam(Astro.params.name);
+const { services, me } = Astro.locals;
+if (!name.includes("/")) return Astro.rewrite("/404");
+const back = agentPath(name);
+const here = `${back}/stopped`;
+if (me === null || services.viewerId === null) return Astro.redirect(`/signin?${new URLSearchParams({ next: here })}`, 303);
+let agent;
+try {
+  agent = await agentNamed(services, name);
+} catch (e) {
+  if (!(e instanceof HttpError) || e.status !== 404) throw e;
+  return Astro.rewrite("/404");
+}
+const short = agent.login.slice(agent.login.indexOf("/") + 1);
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  const stop = form.get("action") === "stop";
+  if (!stop && form.get("action") !== "start") return Astro.redirect(here, 303);
+  try {
+    if (stop) await stopTogether(services, agent.id, String(form.get("why") ?? "").trim() || null);
+    else await startTogether(services, agent.id);
+  } catch (e) {
+    if (!(e instanceof HttpError) || e.status >= 500) throw e;
+    return Astro.redirect(stop ? `${back}?${new URLSearchParams({ confirm: "stop", failed: `They weren't stopped: ${e.message}.` })}#stop` : `${here}?${new URLSearchParams({ failed: `They weren't started again: ${e.message}.` })}`, 303);
+  }
+  return Astro.redirect(here, 303);
+}
+const q = Astro.url.searchParams;
+const all = q.get("all") === "1";
+const after = /^\d{1,9}$/.test(q.get("after") ?? "") ? Number(q.get("after")) : 0;
+const at = await stoppedTogether(services, agent.id, { all, after });
+// Never stopped this way, or not the viewer's to know: its own page says how it is.
+if (at === null) return Astro.redirect(back, 303);
+const next = at.next === null ? null : `${here}?${new URLSearchParams({ ...(all ? { all: "1" } : {}), after: String(at.next) })}`;
+const note = flash(Astro.url);
+---
+<Layout title={`${short} and everyone under it`} section="agents" narrow>
+  <div class="tg" data-live-page data-live={at.done ? undefined : ""}>
+    <PageHeader title={`${short} and everyone under it`} />
+    <p class="sr-only" role="status" data-live-say></p>
+    {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
+    <StoppedTogether at={at} top={{ short, login: agent.login }} viewer={me.name} here={here} all={all} next={next} />
+    <p><a href={back}>Back to {short}</a></p>
+  </div>
+</Layout>
+<script>
+  import { keepAsking } from "../../../lib/live-ask";
+  keepAsking((state) => `${state}.`);
+</script>
+<style>
+  .tg { display: grid; gap: var(--gap-rows); }
+  .tg > p { margin: 0; }
+</style>

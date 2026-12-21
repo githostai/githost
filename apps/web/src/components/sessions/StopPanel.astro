@@ -52,6 +52,14 @@ const silent = stopping && now - quietSince >= QUIET_MS;
 const heading = hadSession ? "Stopped" : "Stopped on githost";
 const byYou = halt.by === viewer;
 const left = halt.left;
+const self = here.slice("/agents/".length).toLowerCase();
+/** The stops it's under with others (githost#428), its own among them when it's the one they were stopped with. */
+const together = halt.stops.filter((x) => x.top !== null);
+const own = halt.stops.find((x) => x.top === null);
+const led = together.some((x) => x.top?.toLowerCase() === self);
+const withOthers = together.filter((x) => x.top?.toLowerCase() !== self);
+const topHref = (top: string) => (top.includes("/") ? `${agentPath(top)}/stopped` : "/agents/stop-all");
+const topWords = (top: string) => (top.includes("/") ? top.slice(top.indexOf("/") + 1) : top === viewer ? "all of your agents" : `all of ${top}'s agents`);
 const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
 const soFar = left !== null && !left.done;
 const unnamedPulls = left === null ? 0 : left.merging - left.pulls.length;
@@ -60,7 +68,7 @@ const unnamedRuns = left === null ? 0 : left.running - left.runs.length;
 <section class="panel halt" aria-labelledby="halt-h">
   <h2 id="halt-h" class="halt-h">{heading}</h2>
   <p class="halt-p">
-    {byYou ? "You" : halt.by} stopped it <Time at={halt.at} />{halt.why !== "" ? <>: “{halt.why}”{/[.!?…]$/.test(halt.why.trim()) ? "" : "."}</> : "."}{" "}
+    {byYou ? "You" : halt.by} stopped it{led ? " with everyone under it" : withOthers.length > 0 && own === undefined && <> with <a href={topHref(withOthers[0]!.top!)}>{topWords(withOthers[0]!.top!)}</a></>} <Time at={halt.at} />{halt.why !== "" ? <>: “{halt.why}”{/[.!?…]$/.test(halt.why.trim()) ? "" : "."}</> : "."}{" "}
     {silent
       ? `${short} can't change anything on githost. It may still be running on ${computer}, and spending, until that computer is back. Then it stops.`
       : `It does nothing on githost ${stopping ? "now" : "until it's started again"}.`}
@@ -68,6 +76,7 @@ const unnamedRuns = left === null ? 0 : left.running - left.runs.length;
     {!stopping && halt.saved.length > 0 && " What it hadn't pushed is saved."}
     {!stopping && !hadSession && " githost didn't start it, so it can't stop it running where it is."}
   </p>
+  {own !== undefined && withOthers.map((x) => <p class="halt-p">It was also stopped with <a href={topHref(x.top!)}>{topWords(x.top!)}</a>, by {x.by === viewer ? "you" : x.by}, <Time at={x.at} />. Starting those again leaves this one stopped.</p>)}
   {silent && <p class="halt-p">{heard && runner?.lastCall != null && <>{Computer} was last heard from <Time at={runner.lastCall} />. </>}To stop it sooner, stop it on {computer}.</p>}
   {left !== null && left.merging > 0 && (
     <div class="halt-part">
@@ -102,7 +111,8 @@ const unnamedRuns = left === null ? 0 : left.running - left.runs.length;
   {!stopping && (halt.saved.length > 0 || canAct) && (
     <div class="halt-acts">
       {halt.saved.map((k) => <Button size="sm" href={treePath(k.repo, k.ref)}>See what it saved{halt.saved.length > 1 ? ` in ${k.repo}` : ""}</Button>)}
-      {canAct && <form method="post" action={here}><Button size="sm" type="submit" variant="primary" name="action" value="again">Start it again</Button></form>}
+      {canAct && led && <Button size="sm" variant="primary" href={`${here}/stopped`}>See how they all stand</Button>}
+      {canAct && <form method="post" action={here}><Button size="sm" type="submit" variant={led ? "default" : "primary"} name="action" value="again">{together.length > 0 ? "Start only this one" : "Start it again"}</Button></form>}
     </div>
   )}
 </section>

@@ -134,6 +134,8 @@ export type Trouble =
       readonly by: string;
       readonly why: string | null;
       readonly since: number | null;
+      /** The agent, or person, it was stopped with (githost#428); null for a stop of its own. */
+      readonly top: string | null;
     }
   /** It runs, and nothing sent to it is reaching it. */
   | { readonly kind: "unheard"; readonly since: number | null };
