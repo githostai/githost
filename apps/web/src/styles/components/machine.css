@@ -651,6 +651,51 @@
   min-height: 0;
   overflow: hidden;
 }
+.mc-xterm {
+  position: relative;
+}
+.mc-xterm-in {
+  height: 100%;
+}
+/* The address under the pointer, where a browser shows a page's. */
+.mc-link {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline-start: 0;
+  z-index: 10;
+  max-inline-size: 100%;
+  margin: 0;
+  padding: 0.125rem 0.5rem; /* spacing: the machine's dense controls, a scale of their own */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-xs);
+  color: var(--fg-muted);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-muted);
+  border-start-end-radius: var(--radius-control);
+  pointer-events: none;
+}
+/* What the terminal says under itself: copied, or a press it needs. */
+.mc-said {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-inline);
+  padding: var(--space-inline) var(--space-parts);
+  border-top: 1px solid var(--border-muted);
+  font-size: var(--text-sm);
+  color: var(--fg-default);
+  background: var(--bg-canvas);
+}
+.mc-said p {
+  margin: 0;
+}
+.mc-said input {
+  display: block;
+  inline-size: 100%;
+  margin-block-start: var(--space-inline);
+}
 .mc-xterm .xterm-viewport {
   background: transparent !important;
 }
