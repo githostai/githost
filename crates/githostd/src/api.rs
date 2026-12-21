@@ -251,6 +251,37 @@ impl Client {
         Ok(self.me()?.sessions)
     }
 
+    /// What this codespace is opened on (`GET /api/runner/codespace`). None where githost has no codespace for
+    /// this runner.
+    pub fn opened(&self) -> Res<Option<crate::own_codespace::Opened>> {
+        #[derive(Deserialize)]
+        struct Answer {
+            codespace: crate::own_codespace::Opened,
+        }
+        let url = format!("{}/api/runner/codespace", self.host);
+        let mut r = self
+            .http
+            .get(&url)
+            .header("Authorization", format!("Bearer {}", self.token))
+            .call()
+            .map_err(|e| format!("/api/runner/codespace: {e}"))?;
+        let status = r.status().as_u16();
+        let mut s = String::new();
+        r.body_mut()
+            .as_reader()
+            .read_to_string(&mut s)
+            .map_err(|e| e.to_string())?;
+        match status {
+            200 => serde_json::from_str::<Answer>(&s)
+                .map(|a| Some(a.codespace))
+                .map_err(|e| format!("/api/runner/codespace: {e}")),
+            404 => Ok(None),
+            _ => Err(format!(
+                "/api/runner/codespace: githost answered {status}: {s}"
+            )),
+        }
+    }
+
     /// The runner as githost has it (`GET /api/runner`): which runner this token is, and its sessions.
     pub fn me(&self) -> Res<View> {
         let url = format!("{}/api/runner", self.host);
@@ -270,6 +301,20 @@ impl Client {
             return Err(format!("/api/runner: githost answered {status}: {s}"));
         }
         serde_json::from_str(&s).map_err(|e| format!("/api/runner: {e}"))
+    }
+
+    /// A devcontainer.json's text, as githost reads one (`POST /api/runner/devcontainer`).
+    pub fn read_devcontainer(
+        &self,
+        path: &str,
+        text: &str,
+    ) -> Res<crate::devcontainer::Devcontainer> {
+        let v = self.post(
+            "/api/runner/devcontainer",
+            &serde_json::json!({ "path": path, "text": text }),
+        )?;
+        serde_json::from_value(v["devcontainer"].clone())
+            .map_err(|e| format!("/api/runner/devcontainer: {e}"))
     }
 
     /// Whether anything answers HTTP at `url` within `within`: any status, a 401 included. No
@@ -664,7 +709,12 @@ mod tests {
     /// it; a credential it doesn't take was already off; anything else may have left it on.
     #[test]
     fn leaving_reads_a_removed_computer_as_off() {
-        for (status, off) in [(204, Some(true)), (403, Some(true)), (401, Some(false)), (500, None)] {
+        for (status, off) in [
+            (204, Some(true)),
+            (403, Some(true)),
+            (401, Some(false)),
+            (500, None),
+        ] {
             let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
             let host = format!("http://{}", server.server_addr().to_ip().unwrap());
             let answers = std::thread::spawn(move || {
@@ -677,7 +727,10 @@ mod tests {
             });
             let left = Client::new(&host, "t").leave();
             assert_eq!(left.as_ref().ok().copied(), off, "{status}: {left:?}");
-            assert_eq!(answers.join().unwrap(), ("DELETE".to_string(), "/api/runner".to_string()));
+            assert_eq!(
+                answers.join().unwrap(),
+                ("DELETE".to_string(), "/api/runner".to_string())
+            );
         }
     }
 

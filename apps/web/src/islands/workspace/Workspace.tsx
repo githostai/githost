@@ -1159,6 +1159,10 @@ export default function Workspace({
               change={changed.get(t.path)}
               toChanges={t.toChanges}
               onState={(path, s) => {
+                // Saved here: the count of changes says so now, not when Changes is next looked at.
+                const was = states.get(path);
+                if (was?.unsaved === true && !s.unsaved && was.etag !== s.etag)
+                  changedHere();
                 setStates((had) => new Map(had).set(path, s));
                 if (s.unsaved) {
                   setMine((had) =>

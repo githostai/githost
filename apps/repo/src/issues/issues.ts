@@ -1064,8 +1064,52 @@ interface Similar {
   }[];
 }
 
+/** A Markdown issue template (`.github/ISSUE_TEMPLATE/<file>`): what it starts an issue with. */
+interface IssueTemplate {
+  /** Its file's name in the folder, as `?template=` names it. */
+  readonly file: string;
+  readonly name: string;
+  readonly about: string;
+  /** The title it starts with; "" for none. */
+  readonly title: string;
+  readonly labels: readonly string[];
+  readonly assignees: readonly string[];
+  /** The issue type it asks for, by name; null for none. */
+  readonly type: string | null;
+  /** The text it starts with, after its front matter. */
+  readonly body: string;
+}
+
+/** A link the chooser offers in place of an issue (config.yml `contact_links`). */
+interface IssueContactLink {
+  readonly name: string;
+  readonly url: string;
+  readonly about: string;
+}
+
+/**
+ * GET /issues/templates: what the New issue page offers, read at the default branch's tip. `single` is
+ * a lone ISSUE_TEMPLATE.md (the older form), used when the folder offers none. `forms` are the folder's
+ * YAML issue forms, not offered; `wrong` names each file left out and why.
+ */
+interface IssueTemplates {
+  readonly commit: string | null;
+  readonly templates: readonly IssueTemplate[];
+  readonly single: { readonly file: string; readonly body: string } | null;
+  /** config.yml's `blank_issues_enabled`: true unless it says false. */
+  readonly blank: boolean;
+  readonly links: readonly IssueContactLink[];
+  readonly forms: readonly string[];
+  readonly wrong: readonly { readonly file: string; readonly why: string }[];
+  /** The folder held more than was looked through. */
+  readonly more: boolean;
+}
+
 export type {
   IssueTexts as Texts,
+  IssueTemplate as Template,
+  IssueTemplates as Templates,
+  IssueContactLink as ContactLink,
   Finished,
   FinishedItem,
   Similar,
