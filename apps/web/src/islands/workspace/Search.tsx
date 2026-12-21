@@ -113,11 +113,10 @@ export function Search({ whose, focus, shown, onOpen }: Props): ReactNode {
     <button
       type="button"
       aria-pressed={asked[k]}
-      aria-label={name}
       title={name}
       onClick={() => setAsked((a) => ({ ...a, [k]: !a[k] }))}
     >
-      {sign}
+      <span aria-hidden="true">{sign}</span>
     </button>
   );
   const lines = found.reduce((n, f) => n + f.lines.length, 0);

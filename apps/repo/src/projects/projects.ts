@@ -2092,7 +2092,7 @@ const tooLarge = (open: number): string =>
   open.toLocaleString("en-US") +
   " open items. Filtering, sorting by a field, grouping and sums need at most " +
   MAX_COPIED_ITEMS.toLocaleString("en-US") +
-  " for now. Views in the Project's order work.";
+  ": archive some to use them. Views in the Project's order work.";
 /** The most issues one POST /items/batch adds (GitHub's Add item from repository). */
 const MAX_BATCH_ADD = 50;
 /** The most items one POST /items/values sets. */

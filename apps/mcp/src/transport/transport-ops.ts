@@ -120,21 +120,7 @@ interface McpCall {
   readonly req: CallerRequest;
 }
 
-/** What every 2026 result carries: its resultType and the server's info. */
-function modernResult(
-  call: McpCall,
-  result: Readonly<Record<string, unknown>>,
-): Readonly<Record<string, unknown>> {
-  return {
-    resultType: "complete",
-    ...result,
-    _meta: {
-      [SERVER_INFO_META]: serverInfo(publicOrigin(call.env, call.url)),
-    },
-  };
-}
-
-/** A successful answer, in the shape of the request's revision. */
+/** A successful answer: 2026's carries its resultType and the server's info. */
 function ok(
   call: McpCall,
   result: Readonly<Record<string, unknown>>,
@@ -142,7 +128,15 @@ function ok(
   return json(200, {
     jsonrpc: "2.0",
     id: call.rpc.id,
-    result: call.modern ? modernResult(call, result) : result,
+    result: call.modern
+      ? {
+          resultType: "complete",
+          ...result,
+          _meta: {
+            [SERVER_INFO_META]: serverInfo(publicOrigin(call.env, call.url)),
+          },
+        }
+      : result,
   });
 }
 
@@ -568,11 +562,7 @@ async function dispatch(call: McpCall): Promise<Response> {
     case LISTEN_METHOD:
       // 2026's alone: a 2025 client hears of changed tools by its session (listing.ts).
       return call.modern
-        ? listenStream(
-            call.rpc.id,
-            wantsTools(call.rpc.params),
-            modernResult(call, {}),
-          )
+        ? listenStream(call.rpc.id, wantsTools(call.rpc.params))
         : methodNotFound(call);
     case "tools/call":
       return await callTool(call);

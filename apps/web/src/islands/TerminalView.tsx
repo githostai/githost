@@ -423,7 +423,14 @@ export default function TerminalView({
 
   return (
     <div className="mc-shellbox" hidden={!shown}>
-      <div ref={box} className="mc-xterm" tabIndex={-1}>
+      {/* Named, since on a touch screen giving the keyboard back lands here. */}
+      <div
+        ref={box}
+        className="mc-xterm"
+        role="group"
+        aria-label={`Terminal on ${place}`}
+        tabIndex={-1}
+      >
         <div ref={host} className="mc-xterm-in" />
         {state !== "open" && (
           <p className="mc-term-state" role="status">

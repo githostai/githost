@@ -1,7 +1,8 @@
 // REST v3's mod secrets (githost#733), githost's own: …/mods/secrets[/:name], the Repo object's
 // /push-hooks/secrets on the caller's seal. Which of the repository's Actions secrets its mods may send,
-// and to which origins. The Repo decides who may (secrets:write, as for Actions secrets), checks the
-// origins and keeps the audit; a value is never here, since it stays the Actions secret's.
+// and to which origins. The Repo decides who may (secrets:write, as for Actions secrets; an
+// administrator to grant one), checks the origins and keeps the audit; a value is never here, since it
+// stays the Actions secret's.
 //
 // Subrequests: the caller (CALLER_CALLS), the directory's row (1), the Repo (1).
 import { repoByName } from "@githost/directory/read";

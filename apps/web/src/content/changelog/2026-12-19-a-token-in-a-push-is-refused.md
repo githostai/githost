@@ -2,6 +2,7 @@
 title: "A token in a push is refused"
 date: "2026-12-19"
 order: 3
+added: "2026-12-19T09:17:09Z"
 docs:
   label: "When githost finds one of its own tokens"
   href: "/docs/using/access#when-githost-finds-one-of-its-own-tokens"

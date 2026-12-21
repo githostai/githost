@@ -77,8 +77,7 @@ export function Lately(p: {
                     className="mc-take"
                     href={takeHref(p.whose, c.path, false)}
                     download
-                    aria-label={`Take out ${c.path}`}
-                    title="Take out"
+                    title={`Take out ${c.path}`}
                   >
                     <Ico name="download" />
                   </a>

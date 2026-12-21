@@ -1,11 +1,11 @@
-// subscriptions/listen (githost#710): what a stream says as it opens, that githost ends it so the next
-// one reaches a newer deploy, and that a client leaving stops its timers.
+// subscriptions/listen (githost#710): what a stream says as it opens and as it stays open, and that a
+// client leaving stops its timers.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { handleMcpRequest } from "../src/service.ts";
 import {
   KEEPALIVE_MS,
   LISTEN_METHOD,
-  LISTEN_MS,
+  TELL_MS,
 } from "../src/transport/listen.ts";
 import { MODERN, PV_META } from "../src/transport/transport.ts";
 import { fakeWorld } from "./fakes.ts";
@@ -53,46 +53,54 @@ describe("subscriptions/listen", () => {
     vi.useRealTimers();
   });
 
-  it("acknowledges, says the tools changed, and ends itself with the request's answer", async () => {
-    vi.useFakeTimers({
-      toFake: ["setTimeout", "setInterval", "clearTimeout", "clearInterval"],
-    });
+  it("acknowledges, then says the tools changed, as it opens and again every ten minutes, never ending itself", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     const answer = await listen({
       toolsListChanged: true,
       promptsListChanged: true,
     });
     expect(answer.status).toBe(200);
     expect(answer.headers.get("content-type")).toBe("text/event-stream");
-    const read = answer.text();
-    vi.advanceTimersByTime(LISTEN_MS);
-    const text = await read;
-    const said = messages(text);
-    expect(said).toHaveLength(3);
+    const { body } = answer;
+    if (body === null) throw new Error("no stream");
+    const reader = body.pipeThrough(new TextDecoderStream()).getReader();
+    let text = "";
+    const until = async (told: number): Promise<void> => {
+      while (messages(text).length < told + 1) {
+        const next = await reader.read();
+        if (next.done) throw new Error("the stream ended");
+        text += next.value;
+      }
+    };
+    await until(1);
+    // More than the five times Claude Code opens a stream again: one stream says them all.
+    for (let told = 2; told <= 8; told += 1) {
+      vi.advanceTimersByTime(TELL_MS);
+      await until(told);
+    }
+    const [first, ...rest] = messages(text);
     // Only what githost sends is acknowledged, and first.
-    expect(said[0]).toEqual({
+    expect(first).toEqual({
       jsonrpc: "2.0",
       method: "notifications/subscriptions/acknowledged",
       params: { _meta: ABOUT, notifications: { toolsListChanged: true } },
     });
-    expect(said[1]).toEqual({
-      jsonrpc: "2.0",
-      method: "notifications/tools/list_changed",
-      params: { _meta: ABOUT },
-    });
-    expect(at(said[2], "id")).toBe(ID);
-    expect(at(said[2], "result", "resultType")).toBe("complete");
-    expect(at(said[2], "result", "_meta")).toMatchObject(ABOUT);
-    // Kept alive between, and nothing left running after.
+    expect(rest).toEqual(
+      Array.from({ length: 8 }, () => ({
+        jsonrpc: "2.0",
+        method: "notifications/tools/list_changed",
+        params: { _meta: ABOUT },
+      })),
+    );
     expect(
       text.split("\n").filter((l) => l === ":").length,
-    ).toBeGreaterThanOrEqual(LISTEN_MS / KEEPALIVE_MS - 1);
+    ).toBeGreaterThanOrEqual((6 * TELL_MS) / KEEPALIVE_MS);
+    await reader.cancel();
     expect(vi.getTimerCount()).toBe(0);
   });
 
   it("sends nothing a client didn't ask for, and stops when it leaves", async () => {
-    vi.useFakeTimers({
-      toFake: ["setTimeout", "setInterval", "clearTimeout", "clearInterval"],
-    });
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     const answer = await listen({ promptsListChanged: true });
     const { body } = answer;
     if (body === null) throw new Error("no stream");
@@ -105,7 +113,7 @@ describe("subscriptions/listen", () => {
         params: { _meta: ABOUT, notifications: {} },
       },
     ]);
-    expect(vi.getTimerCount()).toBe(2);
+    expect(vi.getTimerCount()).toBe(1);
     await reader.cancel();
     expect(vi.getTimerCount()).toBe(0);
   });

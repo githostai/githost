@@ -925,7 +925,6 @@ export default function Workspace({
             <button
               type="button"
               className="mc-ico"
-              aria-label="New file"
               title="New file"
               onClick={() => setNaming({ kind: "file", dir: here, text: "" })}
             >
@@ -934,7 +933,6 @@ export default function Workspace({
             <button
               type="button"
               className="mc-ico"
-              aria-label="Put files in from your computer"
               title="Put files in from your computer"
               onClick={() => putInput.current?.click()}
             >

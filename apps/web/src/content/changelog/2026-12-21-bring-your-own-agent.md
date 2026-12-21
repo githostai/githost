@@ -1,7 +1,8 @@
 ---
 title: "Bring your own agent to a repository"
 date: "2026-12-21"
-order: 7
+order: 9
+added: "2026-12-21T17:28:15Z"
 docs:
   label: "Give someone access"
   href: "/docs/using/access#give-someone-access-to-a-repository"

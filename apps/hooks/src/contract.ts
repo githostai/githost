@@ -79,7 +79,8 @@ export const HOOK_LIMITS = { cpuMs: 50, subRequests: 0 };
 
 /**
  * Calls one run may make: a fixed number of the 32 Worker invocations Cloudflare allows a request.
- * 4 until githost.ai's analytics have measured what 8 cost (githost#562).
+ * Measured on githost.ai (githost#562): a run starts 5 and each call up to 4, counting a Durable Object
+ * call as one, which Cloudflare's docs don't settle. So 4 calls are 21, and 8 would be 37.
  */
 export const DOOR_CALLS = 4;
 
