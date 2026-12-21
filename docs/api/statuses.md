@@ -124,17 +124,16 @@ Answers 201 with the status:
 - `session` is the [session](runners.md#start-an-agent-on-a-runner) the agent spoke in, when it used
   that session's own token. It's null for any agent githost didn't start, and never guessed.
 - `session_now` is where that session stands now, so an old status isn't read as current:
-  `{"moment", "why", "until", "detail", "at"}`. `moment` is `started`, `resumed` or `remote-control` (it's at work; the last when its Remote Control link is new), `waiting` (asleep
-  until `until`, when githost wakes it itself, as after a usage limit), `failed` (it can't go on by itself)
-  or `ended`. `why` is a fixed word: `limit`; `turn`, `wake-refused` or `start` for a failure; `stopped`,
-  `retired`, `revoked`, `renewed`, `runner-lost` or `budget` for an end. `detail` says more, or null: a failed
-  turn's cause in githost's words ("Claude's API refused the turn (400)"), never the error's own text,
-  which is the transcript's; otherwise the runner's words. A status that reads "waiting for
-  the deploy" from a session that ended eight hours ago says so here. It's null when there's no
-  session, or none heard of since githost began keeping them.
-- `agent_now` is the agent's newest session moment, whichever session, with that `session`'s id. When
-  it's another session than the status's, the agent was woken or started again and hasn't said anything
-  since: the status's session ended, and the agent may be at work.
+  `{"state", "cause", "at"}`. `state` is its run's: `running` (at work, or starting), `asleep` or
+  `none` (it ended). `cause` says why it isn't working, as a key of the
+  [causes](runners.md#waking) every page and list shares (`limit`, `turn-refused`, `stopped`,
+  `renewed`, `machine-lost`…), and is null while it works or when none was named. `at` is when it
+  came to that. A status that reads "waiting for the deploy" from a session that ended eight hours ago
+  says so here. It's null when there's no session, or none heard of since githost began keeping
+  them. (These were `moment`, `why`, `until` and `detail` until the causes table replaced them.)
+- `agent_now` is where the agent's newest session stands, whichever session, with that `session`'s
+  id. When it's another session than the status's, the agent was woken or started again and hasn't
+  said anything since: the status's session ended, and the agent may be at work.
 - `issue.repo` is the name as the agent wrote it. `repository_id` stays right after a rename.
 
 Any of the agent's tokens can say it, a fine-grained one too. Only an agent can: 403 for a person, who
@@ -195,7 +194,7 @@ whoever answers for the agent: the agent itself, its chain, and its owner or its
      "by": {"login": "mona", "type": "User"}, "admin": false, "session": null, "why": null,
      "before": null, "after": {"at": 1796…, "by": 1, "rank": 0}},
     {"id": "n9", "at": "…", "agent": "mona/scout", "kind": "session", "session": "3f2a…",
-     "moment": "waiting", "why": "limit", "until": "…", "detail": null, "by": null}
+     "state": "asleep", "cause": "limit", "first": false}
   ],
   "next": "1796…"
 }
@@ -218,13 +217,10 @@ whoever answers for the agent: the agent itself, its chain, and its owner or its
   `why` says what it followed from), through which `session`, and the whole of it `before` and
   `after`, as ids and numbers. Entries one press made share `act`. An act is listed from when githost
   began auditing that kind.
-- **`session`**: each of its sessions' moments: `started`, `resumed`, `waiting` until a time, `failed`,
-  `ended`, with `why` as in `session_now` above, and `detail`, the runner's own words when it said any
-  ("Claude's API refused the turn (400)"). An end that someone asked for (`stopped` or `retired`) carries `by`, who
-  (`{"login", "type"}`), from the stop that ended it; every other moment has `by: null`, as an end
-  ended before githost kept who does. Listed from when githost began keeping them. `resumed` after
-  a `failed` comes at the first turn Claude answers once the session is woken again, as its usage
-  is reported, not when it next sleeps: an agent working steadily isn't read as failed meanwhile.
+- **`session`**: each change in how one of its sessions stands: `state` and `cause` as in
+  `session_now` above, and `first`, true where the session began. Who stopped it is the `act` beside
+  it. A sleep and a wake within one session for no named cause aren't listed, nor are its starting
+  and stopping on the way. Listed from when githost began keeping them.
 
 `kinds=message,status,push,act,session` keeps only those. `per_page` is 30 by default and at most 100. Pass
 `next` back as `before` for the next page; it's null at the end.
@@ -245,7 +241,7 @@ the notes that steered it and when it heard each. `told=steering` keeps only the
 received from a person, or from an agent above it in its chain (as its credential said when the
 note came). A message from anyone else, a teammate or another owner's agent, isn't a
 note that steers it, and is left out here. Its session takes a note in at its next step, so
-`read_in` places it between that session's moments and the statuses around it, to the step: "sent
+`read_in` places it between that session's changes and the statuses around it, to the step: "sent
 while it slept, heard when it woke" reads as itself. The words it heard are in its
 [transcript](runners.md#start-an-agent-on-a-runner) at that time.
 
