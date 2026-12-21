@@ -8134,7 +8134,10 @@ mod tests {
             if k != "GITHOST_SESSION" {
                 assert_eq!(value(&agents, k), v, "{k}");
             }
-            assert!(value(&mine, k).is_none() || value(&mine, k) != v, "{k}");
+            // The machine's own, which an agent's settings repeat.
+            if k != "PATH" {
+                assert!(value(&mine, k).is_none() || value(&mine, k) != v, "{k}");
+            }
         }
         for env in [&mine, &agents] {
             assert_eq!(value(env, "DB_URL").as_deref(), Some("postgres://s3cret"));
