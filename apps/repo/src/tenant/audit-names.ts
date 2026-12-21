@@ -3,8 +3,8 @@
 // whoever the log names, a member or not: somebody named only in a repository's copied entries is in no
 // other list here. An agent's name stays when it's retired, as the directory keeps it.
 //
-// A page of names a message, each one directory read; the last queues the next day's first. The first name a log
-// hears queues its first walk (the trigger audit_names_checked), whatever it heard it from.
+// A page of names a message, each one directory read; the last queues the next day's first. A Tenant's first walk
+// is queued as it's made (begin), so a log checks its names however it heard them.
 import { accountsByIds, isAgentId } from "@githost/directory/read";
 import * as AuditSql from "@githost/lib/audit-sql";
 import * as Queue from "@githost/lib/queue";
@@ -37,6 +37,11 @@ function queue(sql: SqlStorage, after: string, at: number): void {
   );
 }
 
+/** The first walk, a day after a Tenant is made: from then on each queues the next. */
+function begin(sql: SqlStorage, now: number): void {
+  queue(sql, "", now + CHECK_MS);
+}
+
 /** `reach/audit-names`, one page. A failed directory read throws, and the drain tries it again. */
 async function step(
   context: Tenant.Context,
@@ -48,7 +53,7 @@ async function step(
   const last = page.at(-1);
   countItems(page.length);
   if (last === undefined) {
-    if (after !== "") queue(sql, "", now + CHECK_MS);
+    queue(sql, "", now + CHECK_MS);
     return;
   }
   const named = page.filter(
@@ -77,4 +82,4 @@ async function step(
 }
 
 export type { AuditNamesMessage as Message };
-export { NAMES_STEP, checkedMigrations as migrations, step };
+export { NAMES_STEP, begin, checkedMigrations as migrations, step };

@@ -1176,6 +1176,7 @@ class TenantDomain extends DurableObject<Env> {
           message: "This tenant is already constructed.",
         });
       const entity = TenantSql.insert(storage.sql, def, Date.now());
+      AuditNames.begin(storage.sql, Date.now());
       // A founded organization's members read its repositories until an owner says otherwise,
       // as on GitHub (and main); the built-in ownerless org grants nothing by membership.
       // (Only an organization has a first owner.)
