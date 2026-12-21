@@ -65,6 +65,14 @@ Judging fails closed, so a hook that breaks refuses pushes. Keep these working, 
 
 githost's bots have ids below zero and no account. Code that treats such an id as nobody drops what they did, so ask `isBuiltinBot`.
 
+## Where people see them
+
+The Overview's **Mods** box (`ModsHere.astro`) and the Mods page (`mods.astro`) are the short and the long form of one reading (`apps/web/src/lib/repo/mods-here.ts`), so they can't say different things. A mod acts with nobody at the keyboard, and whoever answers for it can't answer for what they can't see. So what acts alone comes first: schedules, then starts.
+
+- **The sentence is the author's and the facts are githost's.** `saidOf` in `mods-words.ts` finds a mod's comment by reading `register.ts`, not running it. It gives up rather than guess, since one mod with another's words is worse than one with none.
+- **A schedule's day and hour are never written as `register.ts` has them.** They're in UTC, where a Monday is some readers' Sunday. The page says "every week" and gives the next run as a moment.
+- **"Hasn't run yet" is said only when every run the repository keeps was read.** Otherwise the page says nothing of its last run.
+
 ## Starting and waking agents
 
 Both spend an agent's budget with nobody watching, so each has a guard for each way that goes wrong.

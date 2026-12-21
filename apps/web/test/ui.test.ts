@@ -7637,7 +7637,7 @@ void describe("docs", () => {
     assert.equal(out.status, 200);
     // Any other island, signed out, draws nothing: sent to sign in, its fetch put the sign-in page,
     // h1 and all, inside a public repository's.
-    const other = await fetch(`${base}/_server-islands/RulesHere?e=x&p=y&s=z`, {
+    const other = await fetch(`${base}/_server-islands/ModsHere?e=x&p=y&s=z`, {
       redirect: "manual",
     });
     assert.equal(other.status, 200);

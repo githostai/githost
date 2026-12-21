@@ -1,0 +1,257 @@
+// A repository's mods in words (githost#574): each fact is githost's registration's, the sentence is its
+// author's comment, and one mod never gets another's.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import type { Listing } from "@githost/repo/pushhooks";
+import {
+  modsOf,
+  saidOf,
+  scheduledOf,
+  whenOf,
+} from "../src/lib/repo/mods-words.ts";
+
+type Hook = NonNullable<Listing["registration"]>["hooks"][number];
+type Run = Listing["runs"][number];
+
+const hook = (name: string, over: Partial<Hook>): Hook => ({
+  module: "register.ts",
+  name,
+  event: "push",
+  ref: null,
+  paths: null,
+  content: false,
+  partial: false,
+  work: false,
+  catches: false,
+  from: null,
+  ...over,
+});
+const run = (seq: number, name: string, over: Partial<Run> = {}): Run => ({
+  seq,
+  agent: "ana",
+  at: seq * 1000,
+  ref: "",
+  old: "",
+  new: "",
+  hook: name,
+  event: "push",
+  outcome: "pass",
+  message: null,
+  ms: 1,
+  bundle: "b",
+  ...over,
+});
+const listing = (over: Partial<Listing>, hooks: Hook[]): Listing => ({
+  registration: { tree: "t", bundle: "b", hooks, permissions: null },
+  permissions: { issues: "write" },
+  landed: { by: "ana", pull: null, startProblem: null, starts: [] },
+  registering: { count: 0, limit: 100, resets: 0 },
+  schedules: [],
+  runs: [],
+  limit: 100,
+  ...over,
+});
+
+const SOURCE = `// About the whole file.
+
+export function register(on) {
+  // Each morning, the clerk reminds a project
+  // whose status has fallen behind.
+  //
+  // Only the clerk judges what counts as behind.
+  on("schedule", { every: "day", at: "07:00", start: "acme/clerk" }, function staleStatus($, e) {
+    $.start({ message: "function quiet( is only words here" });
+  });
+
+  on("issues.opened", ($, e) => {});
+
+  on(
+    "issues.labeled",
+    { from: "anyone" },
+    function quiet($, e) {},
+  );
+
+  /** Every branch is checked for a home path. */
+  const matcher = { name: "noHomePaths", paths: ["**"] };
+  on("pre-receive", matcher, check);
+  function check($, e) {}
+}
+`;
+
+void test("a mod's words are the comment directly above it, and its line is where it's registered", () => {
+  assert.deepEqual(saidOf(SOURCE, "staleStatus"), {
+    line: 8,
+    says: "Each morning, the clerk reminds a project whose status has fallen behind.",
+  });
+  // Named in a matcher of its own, away from its on(.
+  assert.deepEqual(saidOf(SOURCE, "noHomePaths"), {
+    line: 21,
+    says: "Every branch is checked for a home path.",
+  });
+});
+
+void test("a mod with no comment of its own says nothing, never its neighbor's", () => {
+  assert.deepEqual(saidOf(SOURCE, "quiet"), { line: 14, says: null });
+  assert.deepEqual(saidOf(SOURCE, "issues.opened#2"), {
+    line: null,
+    says: null,
+  });
+  // A name is matched as it's written, not as a pattern.
+  assert.deepEqual(saidOf(SOURCE, "stale.*"), { line: null, says: null });
+});
+
+void test("a long comment ends at a sentence, or says it goes on", () => {
+  const above = (words: string) =>
+    saidOf(`// ${words}\non("push", function long($, e) {});`, "long").says;
+  const first = `${"word ".repeat(20).trim()}.`;
+  assert.equal(above(`${first} ${"more ".repeat(60)}`), first);
+  const cut = above("word ".repeat(100));
+  assert.ok(
+    cut !== null && cut.endsWith("word…") && cut.length <= 221,
+    cut ?? "",
+  );
+});
+
+void test("what sets a mod off, in words", () => {
+  const w = (over: Partial<Hook>) => whenOf(hook("x", over));
+  // No day or hour: register.ts gives them in UTC, where a Monday is some readers' Sunday.
+  assert.equal(
+    w({ event: "schedule", schedule: { every: "week", at: "00:00" } }),
+    "every week",
+  );
+  assert.equal(w({ event: "issues.labeled" }), "when an issue is labeled");
+  assert.equal(w({ event: "issues" }), "when anything happens to an issue");
+  assert.equal(
+    w({ event: "issues.opened", from: "anyone" }),
+    "when an issue is opened, by anyone",
+  );
+  assert.equal(
+    w({ event: "pull_request.review_requested" }),
+    "when a review is requested",
+  );
+  assert.equal(
+    w({ ref: ["refs/heads/main"], paths: ["migrations/**"] }),
+    "after a push to main that changes migrations/**",
+  );
+  // `**` is every path, so it narrows nothing, even beside another.
+  assert.equal(
+    w({ event: "pre-receive", paths: ["**", "docs/**"] }),
+    "before a push lands",
+  );
+  // An event with no words here still says itself.
+  assert.equal(
+    w({ event: "provenance.session_attached" }),
+    "on provenance session attached",
+  );
+});
+
+void test("a schedule carries when it next runs, soonest first, and its last run", () => {
+  const every = { every: "day", at: "07:00" } as const;
+  const { mods } = modsOf(
+    listing(
+      {
+        schedules: [
+          { hook: "late", ...every, next: 900, last: null },
+          {
+            hook: "soon",
+            ...every,
+            next: 500,
+            last: { due: 1, run: 4, at: 4000, outcome: "skipped" },
+          },
+        ],
+        runs: [
+          run(4, "soon", {
+            outcome: "skipped",
+            message: "didn't run: ana is suspended\nmore",
+          }),
+        ],
+      },
+      [
+        hook("late", { event: "schedule", schedule: every }),
+        hook("soon", { event: "schedule", schedule: every }),
+      ],
+    ),
+    [],
+    null,
+  );
+  assert.deepEqual(
+    scheduledOf(mods).map((m) => [m.name, m.next]),
+    [
+      ["soon", 500],
+      ["late", 900],
+    ],
+  );
+  assert.deepEqual(scheduledOf(mods)[0]?.last, {
+    at: 4000,
+    word: "didn't run",
+    trouble: true,
+    why: "didn't run: ana is suspended",
+  });
+});
+
+void test("a run that passed but started nobody says so, and a push's hook never reached has no run", () => {
+  const { mods } = modsOf(
+    listing(
+      {
+        runs: [
+          run(3, "starts", {
+            message: "didn't start acme/fixer: it has no budget; fix: looked",
+          }),
+          run(2, "judges", { outcome: "not-reached" }),
+          run(1, "judges", { outcome: "refuse", message: "not on a Friday" }),
+        ],
+      },
+      [
+        hook("starts", { event: "issues.labeled", start: "acme/fixer" }),
+        hook("judges", { event: "pre-receive" }),
+      ],
+    ),
+    [],
+    null,
+  );
+  assert.deepEqual(mods[0]?.last, {
+    at: 3000,
+    word: "ran",
+    trouble: true,
+    why: "didn't start acme/fixer: it has no budget",
+  });
+  // A refusal is the hook doing its job.
+  assert.deepEqual(mods[1]?.last, {
+    at: 1000,
+    word: "refused a push",
+    trouble: false,
+    why: null,
+  });
+});
+
+void test("a start that would be refused now says why, and only on the mod it's about", () => {
+  const starts = [
+    {
+      hook: "a",
+      agent: "acme/a",
+      checked: true,
+      problem: "acme/a has no budget",
+    },
+    { hook: "b", agent: "acme/b", checked: true, problem: null },
+  ];
+  const hooks = [
+    hook("a", { event: "issues", start: "acme/a" }),
+    hook("b", { event: "issues", start: "acme/b" }),
+    hook("c", { event: "issues" }),
+  ];
+  const of = (startProblem: string | null) =>
+    modsOf(
+      listing(
+        { landed: { by: "ana", pull: null, startProblem, starts } },
+        hooks,
+      ),
+      [],
+      null,
+    ).mods.map((m) => m.wontStart);
+  assert.deepEqual(of(null), ["acme/a has no budget", null, null]);
+  assert.deepEqual(of("landed with a connector"), [
+    "landed with a connector",
+    "landed with a connector",
+    null,
+  ]);
+});

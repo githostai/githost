@@ -1,0 +1,69 @@
+---
+/**
+ * One mod on a repository's Mods page (githost#574): its author's words for what it does, then what githost
+ * knows of it: what sets it off, whom it starts and what that spent, and how its last run went. A mod on a
+ * schedule has when it next runs at the side, in the reader's own zone.
+ *
+ * @example <ModRow mod={m} allRuns={true} file="/acme/web/blob?ref=main&path=…" />
+ */
+import Icon from "../Icon.astro";
+import Time from "../Time.astro";
+import ModStarts from "./ModStarts.astro";
+import { currentZone } from "../../lib/format";
+import type { Mod } from "../../lib/repo/mods-words";
+import { dollars } from "../../lib/spend/spent";
+
+interface Props {
+  mod: Mod;
+  /** Every run the repository keeps was read: one without a run hasn't run yet. */
+  allRuns: boolean;
+  /** register.ts, on the default branch. */
+  file: string;
+}
+const { mod: m, allRuns, file } = Astro.props;
+const now = Date.now();
+const first = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+---
+<li class="mod" id={m.name}>
+  <div class="mod-main">
+    <h3 class="mod-name"><a class="item-title" href={m.line === null ? file : `${file}#L${m.line}`}>{m.name}</a></h3>
+    {m.says !== null && <p class="mod-says">{m.says}</p>}
+    <div class="meta-line facts-line">
+      <span>{first(m.when)}</span>
+      {m.kind === "push" && <span>can refuse it</span>}
+      {m.starts !== null && <span>starts <ModStarts starts={m.starts} /></span>}
+      {m.spent !== null && m.spent.agents > 0 && <span>{dollars(m.spent.weekMicroUsd)} this week{m.spent.withheld && ", of what you can see"}</span>}
+      {m.last !== null ? <span>last {m.last.word} <Time at={m.last.at} /></span> : allRuns && <span>hasn't run yet</span>}
+    </div>
+    {m.last !== null && m.last.trouble && m.last.why !== null && <p class="mod-why"><Icon name="alert" /> <span>Last time: {m.last.why}</span></p>}
+    {m.wontStart !== null && <p class="mod-why"><Icon name="alert" /> <span>It would start nothing now: {m.wontStart}</span></p>}
+  </div>
+  {m.next !== null && (
+    <div class="mod-next">
+      <span class="mod-next-h">Next run</span>
+      {m.next > now ? (
+        <>
+          <span class="mod-at"><Time at={m.next} format="moment" /></span>
+          {currentZone() !== undefined && <span class="mod-in"><Time at={m.next} format="words" /></span>}
+        </>
+      ) : <span class="mod-at">any moment now</span>}
+    </div>
+  )}
+</li>
+<style>
+  .mod { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-inline) var(--gap-columns); padding: var(--gap-rows) var(--pad-inline); scroll-margin-top: var(--space-5); }
+  .mod + :global(.mod) { border-top: 1px solid var(--border-muted); } /* global: the next row is another instance of this component */
+  .mod:target { background: var(--bg-subtle); }
+  .mod-main { display: flex; flex-direction: column; gap: var(--space-line); min-width: 0; }
+  .mod-name { margin: 0; font-size: inherit; line-height: inherit; }
+  .mod-says { margin: 0; max-width: var(--measure); overflow-wrap: anywhere; }
+  .mod-why { display: flex; gap: var(--space-pair); margin: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
+  .mod-why > :global(svg) { flex: none; color: var(--fg-attention); } /* global: Icon's own svg */
+  .mod-next { display: flex; flex-direction: column; align-items: flex-end; font-variant-numeric: tabular-nums; }
+  .mod-next-h, .mod-in { font-size: var(--text-meta); color: var(--fg-muted); }
+  .mod-at { font-weight: var(--fw-medium); }
+  @media (max-width: 40rem) {
+    .mod { grid-template-columns: minmax(0, 1fr); }
+    .mod-next { flex-direction: row; flex-wrap: wrap; align-items: baseline; column-gap: var(--space-inline); }
+  }
+</style>

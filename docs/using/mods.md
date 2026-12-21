@@ -449,7 +449,7 @@ export function register(on) {
   new or changed one is next due from then. Only the default branch's copy counts.
 - **It starts at most one agent a run,** as every hook does, within the 10 an hour. An agent still running from the
   last run isn't started again.
-- **Where to see it:** `GET …/push-hooks` lists every schedule hook under `schedules`, with when it
+- **Where to see it:** the repository's [Mods page](#see-a-repositorys-mods) says when each one next runs, in your own time zone. `GET …/push-hooks` lists every schedule hook under `schedules`, with when it
   runs next and how its last run went; its runs are in `runs`, with `event: "schedule"`.
 
 ```json
@@ -460,6 +460,20 @@ export function register(on) {
                   "outcome": "pass" } }
 ]
 ```
+
+## See a repository's mods
+
+A repository with mods has a **Mods** box beside About on its Overview: what runs on a schedule, with when
+it next runs, and which agents its mods start. It opens the repository's Mods page,
+`/<owner>/<repo>/mods`, for anyone who can read the repository. The page says who put `register.ts` in
+place and answers for it, then lists every mod:
+
+- **What it does, in its author's words:** the comment directly above it in `register.ts`, up to its first
+  empty line. So write one for whoever has to answer for the mod. One without a comment shows only its name.
+- **What sets it off,** and the agent it starts, with what that agent spent this week if you may see its budget.
+- **When a schedule next runs,** in your own time zone.
+- **How its last run went,** among the newest 100. One that failed, or didn't start its agent, says why.
+- **Why its start would be refused now,** if it would and you could start that agent by hand.
 
 ## What hooks judge
 

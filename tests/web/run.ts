@@ -4963,6 +4963,90 @@ jobs:
   );
 
   await check(
+    "mods: a reader sees what runs in a repository, who answers for it and when each schedule next runs; so does a stranger to a public one; the Overview opens the page; axe-clean",
+    async () => {
+      const M = "/acceptance/modded";
+      const V = `/api/v3/repos${M}`;
+      await api("POST", "/acceptance/repos", {
+        body: {
+          name: "modded",
+          admins: ["keeper"],
+          writers: ["builder"],
+          readers: ["critic"],
+        },
+      });
+      const put = (path: string, content: string) =>
+        api("PUT", `${V}/contents/${path}`, {
+          auth: `Bearer ${builder.token}`,
+          body: {
+            message: `Add ${path}`,
+            content: Buffer.from(content).toString("base64"),
+          },
+        });
+      await put("README.md", "# modded\n");
+      const c = browser();
+      await c.post("/signin", {
+        name: AGENT_LOGIN("critic"),
+        token: critic.token,
+      });
+      const none = await c.get(`${M}/mods`);
+      expect(
+        none.status === 200 && none.html.includes("No mods here"),
+        `with no register.ts: ${String(none.status)}`,
+      );
+      await put(
+        ".githost/register.ts",
+        `export function register(on) {
+  // Each day, whoever watches the tables hears what's late.
+  on("schedule", { every: "day", at: "07:00" }, function lateTables($, e) {});
+  on("pre-receive", { paths: ["data/**"] }, function wholeRows($, e, next) { return next(e); });
+}
+`,
+      );
+      const listed = await api<{ schedules: { next_run_at: string }[] }>(
+        "GET",
+        `${V}/push-hooks`,
+        { auth: `Bearer ${critic.token}` },
+      );
+      const next = Date.parse(listed.schedules[0]?.next_run_at ?? "");
+      const shown = (html: string, who: string) => {
+        for (const said of [
+          "lateTables",
+          "whoever watches the tables hears what",
+          "On a schedule",
+          "Before a push lands",
+          "can refuse it",
+          `datetime="${new Date(next).toISOString()}"`,
+          "and answers for what it does",
+        ])
+          expect(html.includes(said), `${who}: missing "${said}"`);
+      };
+      const r = await c.get(`${M}/mods`);
+      shown(r.html, "a reader");
+      expect(r.html.includes(AGENT_LOGIN("builder")), "who landed it");
+      const v = await audit(`${M}/mods`, r.html);
+      expect(v.length === 0, v.join("\n    "));
+      const out = await browser().get(`${M}/mods`);
+      expect(
+        !out.html.includes("lateTables"),
+        "a stranger sees a private repository's mods",
+      );
+      await api("PATCH", V, {
+        auth: `Bearer ${keeper.token}`,
+        body: { visibility: "public" },
+      });
+      shown((await browser().get(`${M}/mods`)).html, "a stranger");
+      // Signed out no island answers, so the Overview draws the short form itself.
+      const home = await browser().get(M);
+      expect(
+        home.html.includes(`href="${M}/mods"`) &&
+          home.html.includes("lateTables"),
+        "a stranger's Overview doesn't lead to the mods",
+      );
+    },
+  );
+
+  await check(
     "people: a reader sees everyone with a role on the repository, grouped Admin / Write / Read, each with its source; the code page links it; axe-clean",
     async () => {
       const c = browser();

@@ -629,7 +629,7 @@ const handle = async (
     (endedPage ||
       (!front && !read && !readerHeader && !tunnel && !scopedSearch))
   ) {
-    // A server island on a page a stranger may read (RulesHere beside a public repository's About)
+    // A server island on a page a stranger may read (ModsHere beside a public repository's About)
     // fetches its HTML and puts it in place: sent to sign in, it put the sign-in page, its h1 and
     // form, inside the repository's. Signed out, an island that isn't public draws nothing.
     if (path.startsWith("/_server-islands/")) {

@@ -1,0 +1,293 @@
+// A repository's mods in words, for its Mods page and the Overview's panel (githost#574): what sets each
+// one off, what it may do, when it next runs and how its last run went, from GET /push-hooks; and what
+// its author says it does, from the comment above it in register.ts. Pure: the reads are ./mods-here.ts.
+//
+// The facts are githost's and the sentence is the author's, so the page keeps them apart: a comment can
+// be wrong, and what githost registered can't.
+
+import type { Listing } from "@githost/repo/pushhooks";
+import type { RuleHook, RuleLine, RuleSpent } from "./rules-shown";
+
+type Hook = NonNullable<Listing["registration"]>["hooks"][number];
+
+/** A mod's last run, as far as the runs read go. */
+export interface LastRun {
+  readonly at: number;
+  /** "ran", "refused a push", "failed", "didn't run". */
+  readonly word: string;
+  /** It didn't do what it was meant to: said in the row, with why. */
+  readonly trouble: boolean;
+  readonly why: string | null;
+}
+
+export interface Mod {
+  readonly name: string;
+  /** Its author's words: the comment above it in register.ts. Null: none was found. */
+  readonly says: string | null;
+  /** Where it is in register.ts, by line; null: not found. */
+  readonly line: number | null;
+  /** What sets it off: "every day", "when an issue is labeled", "before a push to main lands". */
+  readonly when: string;
+  readonly kind: "schedule" | "event" | "push";
+  readonly starts: RuleHook["starts"] | null;
+  /** Why its start would be refused now; null: it wouldn't, or this reader isn't told. */
+  readonly wontStart: string | null;
+  /** When a schedule next runs (ms); null for any other. */
+  readonly next: number | null;
+  /** Null: no run of it is known. */
+  readonly last: LastRun | null;
+  /** What the agents it started have spent, as this reader may see it; null: it starts none. */
+  readonly spent: RuleSpent | null;
+}
+
+export interface Mods {
+  readonly mods: readonly Mod[];
+  /** Every run the repository keeps was read, so a mod without one hasn't run. */
+  readonly allRuns: boolean;
+}
+
+/** GitHub's events as things things happen to. */
+const NOUNS: Readonly<Record<string, string>> = {
+  issues: "an issue",
+  issue_comment: "a comment",
+  pull_request: "a pull request",
+  pull_request_review: "a review",
+  pull_request_review_comment: "a comment on a pull request's changes",
+  pull_request_review_thread: "a thread on a pull request's changes",
+  release: "a release",
+  workflow_run: "a workflow run",
+  workflow_job: "a workflow job",
+  check_suite: "a check suite",
+  check_run: "a check",
+  repository: "the repository",
+  label: "a label",
+  milestone: "a milestone",
+  branch_protection_rule: "a branch protection rule",
+  member: "a collaborator",
+};
+
+/** The events "<noun> is <action>" doesn't say well. */
+const WHENS: Readonly<Record<string, string>> = {
+  create: "when a branch or tag is made",
+  delete: "when a branch or tag is deleted",
+  fork: "when someone forks the repository",
+  status: "when a commit gets a status",
+  "budget.spent": "when an agent's budget is used up on an issue",
+  "pull_request.synchronize": "when a pull request is pushed to",
+  "pull_request.review_requested": "when a review is requested",
+  "pull_request.review_request_removed": "when a review request is withdrawn",
+  "pull_request.auto_merge_enabled": "when auto-merge is turned on",
+  "pull_request.auto_merge_disabled": "when auto-merge is turned off",
+  "pull_request.enqueued": "when a pull request joins the merge queue",
+  "pull_request.dequeued": "when a pull request leaves the merge queue",
+};
+
+/**
+ * A schedule's words. Not the day or the hour: register.ts gives those in UTC, and a Monday there is a
+ * Sunday for some readers. When it next runs says both, in the reader's own zone.
+ */
+const EVERY = {
+  hour: "every hour",
+  day: "every day",
+  week: "every week",
+} as const;
+
+const listed = (xs: readonly string[], most: number): string =>
+  xs.length > most
+    ? `${xs.slice(0, most).join(", ")} and ${String(xs.length - most)} more`
+    : xs.length === 2
+      ? xs.join(" and ")
+      : xs.join(", ");
+
+/** The refs and paths a push's hook covers: " to main that changes docs/**". */
+function pushed(h: Hook): string {
+  const refs =
+    h.ref?.map((r) => r.replace(/^refs\/(?:heads|tags)\//, "")) ?? [];
+  const to = refs.length === 0 ? "" : ` to ${listed(refs, 2)}`;
+  // `**` alone covers every path, which is what leaving it out says.
+  const paths = (h.paths ?? []).filter((p) => p !== "**");
+  const narrow = h.paths !== null && paths.length === h.paths.length;
+  return narrow && paths.length > 0
+    ? `${to} that changes ${listed(paths, 2)}`
+    : to;
+}
+
+/** What sets `h` off. */
+export function whenOf(h: Hook): string {
+  if (h.schedule !== undefined) return EVERY[h.schedule.every];
+  if (h.event === "pre-receive") return `before a push${pushed(h)} lands`;
+  if (h.event === "push") return `after a push${pushed(h)}`;
+  const [base = "", action] = h.event.split(".");
+  const noun = NOUNS[base];
+  const when =
+    WHENS[h.event] ??
+    (noun === undefined
+      ? `on ${h.event.replace(".", " ").replaceAll("_", " ")}`
+      : action === undefined
+        ? `when anything happens to ${noun}`
+        : action.startsWith("sub_issue") || action.startsWith("parent_issue")
+          ? `on ${h.event}`
+          : `when ${noun} is ${action.replaceAll("_", " ")}`);
+  return h.from === "anyone" ? `${when}, by anyone` : when;
+}
+
+/** The most of a comment a row shows; past it, the file has the rest. */
+const SAYS_MAX = 220;
+
+/** A comment's first paragraph, whole sentences as far as they fit. */
+function firstWords(lines: readonly string[]): string | null {
+  const end = lines.indexOf("");
+  const text = (end === -1 ? lines : lines.slice(0, end))
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (text === "") return null;
+  if (text.length <= SAYS_MAX) return text;
+  const cut = text.slice(0, SAYS_MAX);
+  const stop = cut.lastIndexOf(". ");
+  if (stop > 0) return cut.slice(0, stop + 1);
+  return `${cut.slice(0, cut.lastIndexOf(" ")).trimEnd()}…`;
+}
+
+/** Whether position `at` of a line is inside a string that began on it. */
+const inString = (line: string, at: number): boolean => {
+  let open = "";
+  for (let i = 0; i < at; i++) {
+    const c = line.charAt(i);
+    if (c === "\\") i++;
+    else if (open !== "") open = c === open ? "" : open;
+    else if (c === '"' || c === "'" || c === "`") open = c;
+  }
+  return open !== "";
+};
+
+const isComment = (s: string): boolean => /^(?:\/\/|\/\*|\*)/.test(s);
+
+/** The lines above a registration looked at for its `on(`. */
+const LOOK_UP = 8;
+
+/**
+ * Where `name` is registered in register.ts, and the comment directly above it. Found by the name as the
+ * matcher's `name: "x"` or as `function x`, whichever comes first, then up to the `on(` it belongs to.
+ * It would rather say nothing than give one mod another's words, so it stops at the end of a statement.
+ */
+export function saidOf(
+  source: string,
+  name: string,
+): { readonly line: number | null; readonly says: string | null } {
+  const none = { line: null, says: null };
+  const lines = source.split("\n").map((l) => l.trim());
+  const quoted = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const named = new RegExp(
+    `\\bname:\\s*(["'\`])${quoted}\\1|\\bfunction\\s+${quoted}\\s*\\(`,
+  );
+  let at = lines.findIndex((l) => {
+    const m = isComment(l) ? null : named.exec(l);
+    return m !== null && !inString(l, m.index);
+  });
+  if (at === -1) return none;
+  for (let i = at; i >= 0 && i > at - LOOK_UP; i--) {
+    const l = lines[i] ?? "";
+    if (/^on\(/.test(l)) {
+      at = i;
+      break;
+    }
+    if (i < at && (l === "" || isComment(l) || /[;}]$/.test(l))) break;
+  }
+  const above: string[] = [];
+  for (let i = at - 1; i >= 0; i--) {
+    const l = lines[i] ?? "";
+    if (!isComment(l)) break;
+    above.unshift(
+      l
+        .replace(/^(?:\/\/+|\/\*+|\*(?!\/))\s?/, "")
+        .replace(/\s*\*\/$/, "")
+        .trim(),
+    );
+  }
+  while (above[0] === "") above.shift();
+  return { line: at + 1, says: firstWords(above) };
+}
+
+const WORDS: Readonly<Record<string, string>> = {
+  pass: "ran",
+  refuse: "refused a push",
+  skipped: "didn't run",
+};
+
+/** The first thing a run's message says, when it's about something that didn't happen. */
+const undone = (message: string | null): string | null => {
+  const first = message?.split(/;\s|\n/)[0] ?? "";
+  return /^didn't (?:start|wake|run)\b/.test(first) ? first : null;
+};
+
+function lastOf(outcome: string, at: number, message: string | null): LastRun {
+  const well = outcome === "pass" || outcome === "refuse";
+  return {
+    at,
+    word: WORDS[outcome] ?? "failed",
+    trouble: !well || undone(message) !== null,
+    why: well ? undone(message) : (message?.split("\n")[0] ?? null),
+  };
+}
+
+/** The mods a repository's register.ts registered, in its order. */
+export function modsOf(
+  listing: Listing | null,
+  lines: readonly RuleLine[],
+  source: string | null,
+): Mods {
+  const hooks = listing?.registration?.hooks ?? [];
+  if (listing === null || hooks.length === 0)
+    return { mods: [], allRuns: true };
+  const starting = new Map(lines.map((l) => [l.rule, l]));
+  const planned = new Map(listing.schedules.map((s) => [s.hook, s]));
+  const starts = new Map(
+    (listing.landed?.starts ?? []).map((s) => [s.hook, s]),
+  );
+  const mods = hooks.map((h): Mod => {
+    const said =
+      source === null ? { line: null, says: null } : saidOf(source, h.name);
+    const line = starting.get(h.name);
+    const plan = planned.get(h.name);
+    // A push that another hook refused first never reached this one, so that's no run of it.
+    const run = listing.runs.find(
+      (r) => r.hook === h.name && r.outcome !== "not-reached",
+    );
+    const own = plan?.last ?? null;
+    const last =
+      run !== undefined && (own === null || run.seq >= own.run)
+        ? lastOf(run.outcome, run.at, run.message)
+        : own === null
+          ? null
+          : lastOf(own.outcome, own.at, null);
+    return {
+      name: h.name,
+      ...said,
+      when: whenOf(h),
+      kind:
+        h.schedule !== undefined
+          ? "schedule"
+          : h.event === "pre-receive"
+            ? "push"
+            : "event",
+      starts: line?.registered?.starts ?? null,
+      wontStart:
+        h.start === undefined
+          ? null
+          : (listing.landed?.startProblem ??
+            starts.get(h.name)?.problem ??
+            null),
+      next: plan?.next ?? null,
+      last,
+      spent: h.start === undefined ? null : (line?.spent ?? null),
+    };
+  });
+  return { mods, allRuns: listing.runs.length <= listing.limit };
+}
+
+/** The mods on a schedule, soonest first. */
+export const scheduledOf = (mods: readonly Mod[]): Mod[] =>
+  mods
+    .filter((m) => m.kind === "schedule")
+    .toSorted((a, b) => (a.next ?? Infinity) - (b.next ?? Infinity));
