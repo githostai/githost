@@ -139,6 +139,10 @@ pub struct KnownSession {
 
 #[derive(Deserialize, Debug, Default)]
 pub struct View {
+    /// In a person's codespace, whether they last chose to have it standing by (standing_by.rs). Absent
+    /// where githost doesn't know.
+    #[serde(default)]
+    pub standing_by: Option<bool>,
     #[serde(default)]
     pub id: String,
     #[serde(default)]
@@ -226,6 +230,11 @@ impl Client {
             return Err(format!("/api/runner: githost answered {status}: {s}"));
         }
         serde_json::from_str(&s).map_err(|e| format!("/api/runner: {e}"))
+    }
+
+    /// What a codespace's person last chose, as githost has it.
+    pub fn standing_by(&self) -> Res<Option<bool>> {
+        Ok(self.me()?.standing_by)
     }
 
     /// Whether anything answers HTTP at `url` within `within`: any status, a 401 included. No

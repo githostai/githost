@@ -159,7 +159,7 @@ spans by hand.
 
 ### Separators
 
-Put `facts-line` on a line of facts ("Closed 2 h ago · by ines"), with each fact in an element of its own, and write no "·".
+Put `facts-line` on a line of facts ("Closed 2 hours ago · by ines"), with each fact in an element of its own, and write no "·".
 The class draws one before each fact but the first, and clips it where that fact starts a line, so no line starts or ends
 with one. A `ListRow`'s meta line has it already.
 
@@ -173,7 +173,7 @@ its own (`lib/zone.ts`, `lib/local-times.ts`). So a wrong guess corrects itself.
 - **The zone belongs to the request,** never to a module, which requests share.
 - **A calendar day never shifts.** A due date is the same day everywhere. Only moments move.
 - **A commit's date is its committer date,** which follows history's order after a rebase, and it stands beside the author:
-  "Rhea Moon · 21 d ago · pushed by builder-1". The pusher is named only when it isn't the author.
+  "Rhea Moon · 21 days ago · pushed by builder-1". The pusher is named only when it isn't the author.
 
 ## When a page can't do what was asked
 

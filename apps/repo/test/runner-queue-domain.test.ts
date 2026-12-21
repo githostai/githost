@@ -4222,6 +4222,74 @@ describe("a container runner", () => {
     });
   });
 
+  /** Its container ended, and the session sleeps: what's said of it from here on. */
+  async function asleep(): Promise<{ f: Fakes; said: number }> {
+    const f = await atWork();
+    await ok(CN, "POST", "/ended", seal, {});
+    expect(await ok(CN, "GET", "/", seal)).toMatchObject({
+      sessions: [{ id: "c-1", state: "asleep" }],
+    });
+    // What was said of it so far has gone.
+    await later(0);
+    expect(f.sent.at(-1)).toMatchObject({ session: "c-1", state: "asleep" });
+    return { f, said: f.sent.length };
+  }
+
+  const wake = (): Promise<unknown> =>
+    ok(CN, "POST", "/jobs", session("session"), {
+      ...firstJob("c-1"),
+      spec: { kind: "wake", agent: firstJob("c-1").spec.agent, session: "c-1" },
+    });
+
+  it("says why an asleep session's container couldn't start to wake it, once, and it can be woken again", async () => {
+    const { f, said } = await asleep();
+    f.booted = { kind: "refused", error: "no containers run here" };
+    await wake();
+    await later(0);
+    await later(0);
+    expect(f.sent.slice(said)).toMatchObject([
+      {
+        session: "c-1",
+        state: "asleep",
+        why: "failed: githost couldn't run it: no containers run here",
+      },
+    ]);
+    expect(await ok(CN, "GET", "/", seal)).toMatchObject({ openJobs: 0 });
+    // Refused the same again: said again, so its Account hears that this wake is over too.
+    await wake();
+    await later(0);
+    await later(0);
+    expect(f.sent.slice(said + 1)).toMatchObject([
+      { session: "c-1", state: "asleep", why: f.sent[said]?.why },
+    ]);
+    // Once a container comes up, the wake runs it.
+    f.booted = { kind: "up", error: null };
+    await wake();
+    await later(0);
+    expect(await takeAs()).toMatchObject({ kind: "wake", session: "c-1" });
+  });
+
+  it("says why an asleep session wasn't woken when no container asks for its work in ten minutes", async () => {
+    const { f, said } = await asleep();
+    f.booted = {
+      kind: "retry",
+      error: "the container couldn't start (no image)",
+    };
+    await wake();
+    await later(0);
+    await later(9 * 60_000);
+    expect(f.sent).toHaveLength(said);
+    await later(2 * 60_000);
+    await later(0);
+    expect(f.sent.slice(said)).toMatchObject([
+      {
+        session: "c-1",
+        state: "asleep",
+        why: "failed: githost couldn't run it: the container couldn't start (no image)",
+      },
+    ]);
+  });
+
   it("forgets its place and the limit as its container ends, though the Tenant doesn't answer", async () => {
     const f = await atWork();
     f.limitedAt = Date.now() + 3600_000;
