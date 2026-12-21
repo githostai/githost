@@ -36,7 +36,6 @@ import {
   accountsByLogins,
   agentsByLogins,
   namedByIds,
-  reposByIds,
   type Named,
   reposByIds,
 } from "@githost/directory/read";

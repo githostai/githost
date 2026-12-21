@@ -1319,6 +1319,9 @@ function parseAgentCreateBody(body: unknown, now: number): Agents.CreateBody {
       "secrets: names of Codespaces secrets, at most " +
         String(Agents.MAX_NAMED_SECRETS),
     );
+  const firstToken = body["firstToken"] ?? true;
+  if (typeof firstToken !== "boolean")
+    throw invalid("firstToken: whether to make its first token");
   if (typeof name === "string" && reservedAgentName(name))
     throw invalid(`invalid login: "${name}" is reserved`);
   if (typeof name !== "string" || !validAgentName(name))
