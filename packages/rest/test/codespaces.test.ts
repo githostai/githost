@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import type { Listing } from "@githost/repo/tenant";
 import { HttpError } from "@githost/lib/http-error";
 import {
   BOUNDS,
@@ -11,7 +12,18 @@ import {
   listOwnCodespaces,
   stateOf,
 } from "../src/codespaces.ts";
-import { AGENT, ORIGIN, mona, stranger, total, world } from "./fakes.ts";
+import {
+  ACME,
+  AGENT,
+  LISTED_ROW,
+  MONA,
+  ORG,
+  ORIGIN,
+  mona,
+  stranger,
+  total,
+  world,
+} from "./fakes.ts";
 
 const status = (e: unknown): number | undefined =>
   e instanceof HttpError ? e.status : undefined;
@@ -74,6 +86,63 @@ void describe("listOwnCodespaces", () => {
     assert.equal(c.start_url, c.url + "/start");
     assert.equal(c.web_url, ORIGIN + "/agents/mona/helper/codespace");
     assert.ok(total(counts) <= BOUNDS.listOwnCodespaces);
+  });
+
+  void it("lists an organization's agents whose chain the person heads, and only those, in id order", async () => {
+    const machine = {
+      size: "standard-2",
+      repoId: null,
+      state: "Shutdown",
+      since: 1_700_000_150_000,
+      idleMinutes: 10,
+      mayOpen: true,
+    } as const;
+    const row = (accountId: number, login: string, headId: number) =>
+      ({
+        ...LISTED_ROW,
+        accountId,
+        login,
+        headId,
+        machine,
+      }) satisfies Listing.Listed;
+    const asked: number[] = [];
+    const { deps, counts } = world(mona, {
+      listing: (owner) => {
+        asked.push(owner);
+        const agents =
+          owner === MONA
+            ? [row(AGENT + 20, "own", MONA)]
+            : owner === ORG
+              ? [row(AGENT + 10, "hers", MONA), row(AGENT + 11, "theirs", 1)]
+              : [];
+        return { agents, next: null, total: null };
+      },
+    });
+    const page = await listOwnCodespaces(deps, {}, null);
+    assert.deepEqual(
+      page.body.codespaces.map((c) => c.owner.login),
+      ["octo-org/hers", "mona/own"],
+    );
+    assert.equal(page.body.codespaces[0]?.billable_owner.login, "octo-org");
+    // Her own Tenant, and each organization she belongs to; one she only collaborates with isn't asked.
+    assert.deepEqual(asked.sort(), [MONA, ACME, ORG].sort());
+    assert.ok(total(counts) <= BOUNDS.listOwnCodespaces);
+    // An organization that doesn't answer is left out; her own not answering fails the list.
+    const orgDown = world(mona, {
+      listing: (owner) => {
+        if (owner !== MONA)
+          throw new HttpError({ status: 500, type: "x", message: "x" });
+        return {
+          agents: [row(AGENT + 20, "own", MONA)],
+          next: null,
+          total: null,
+        };
+      },
+    });
+    assert.equal(
+      (await listOwnCodespaces(orgDown.deps, {}, null)).body.total_count,
+      1,
+    );
   });
 
   void it("narrows to a repository, and has none for an agent", async () => {
