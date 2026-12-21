@@ -18,6 +18,7 @@ import * as ReachAskersOps from "./reach-askers-ops.ts";
 import * as ReachInvitedOps from "./reach-invited-ops.ts";
 import * as ReachLoginsOps from "./reach-logins-ops.ts";
 import * as ReachOps from "./reach-ops.ts";
+import * as ReachAgentToldOps from "./reach-agent-told-ops.ts";
 import * as ReachToldOps from "./reach-told-ops.ts";
 import * as TeamRanksOps from "./team-ranks-ops.ts";
 
@@ -64,7 +65,8 @@ type ReachMessage =
   | TeamRanksOps.Message
   | ReachOwnersMessage
   | ReachInvitedOps.InvitedMessage
-  | ReachToldOps.ToldMessage;
+  | ReachToldOps.ToldMessage
+  | ReachAgentToldOps.AgentRoleMessage;
 
 const reachPolicies: Queue.Policies<ReachMessage> = {
   "reach/logins": {
@@ -188,6 +190,14 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
     // One call, with what to say in the message: the Tenant's own tables aren't read.
     rows: { read: 5, written: 2 },
   },
+  "told/agent-role": {
+    kind: "must-not-be-lost",
+    why: "Queued in the transaction that changed an agent's own role: the only way the agent, and its person where somebody else changed it, hear of it (githost#674). A failed call throws, and the drain tries it again; the Inbox keeps one per event.",
+    cost: 2,
+    // The owner, the repository, the agent, who did it and the agent's tree, each by its key, and the queue's own.
+    // Worked out from the code, not measured.
+    rows: { read: 12, written: 2 },
+  },
 };
 
 async function receiveReachMessage(
@@ -233,6 +243,9 @@ async function receiveReachMessage(
       return;
     case "told/role":
       await ReachToldOps.tell(access.context, message);
+      return;
+    case "told/agent-role":
+      await ReachAgentToldOps.tell(access.context, message);
       return;
     case "reach/member-left": {
       const { context } = access;
