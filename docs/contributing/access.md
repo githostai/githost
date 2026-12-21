@@ -191,6 +191,14 @@ An organization's last owner can't leave or be demoted, and an owner whose accou
 
 So access is never as old as the seal. Take a repository away from an agent in the middle of its session, and its next write is refused.
 
+### Work that goes on after its person has left
+
+A program's start goes on from its person's own queue after they press (`apps/auth/src/proposal/proposal-steps.ts`), when their seal has expired. auth asks each step on a claim of its own, `S(auth, "program")` for that person, and a route takes it only where its table lists it:
+
+- **The person is judged as they stand then,** as if they asked by hand (`canOrProgram` in `apps/repo/src/repo/program.ts`; `putAccessByProgram` for the lead's role). Someone who lost their access since the press gets no further.
+- **It's narrower than the person:** a role goes only to an agent of the repository's own owner, and only as write.
+- **It carries the press's act,** refused unless the press is that person's own, so every audit entry joins it. It never says administrator.
+
 ## What each check costs
 
 Every Durable Object pays for each row it reads and writes, and writes cost most ([What rows cost](storage.md#what-rows-cost)). Checking access happens on almost every request, so each act declares what it may read and write beside its route or queued message, and `tests/system/rows.test.ts` holds it. None grows with an owner's history, their number of repositories, or how many agents they have. The main ones, in rows read (R) and written (W):
