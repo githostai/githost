@@ -10,6 +10,7 @@
 // agent's timeline at its home).
 
 import { accountByLogin, agentsByLogins } from "@githost/directory/read";
+import { waitWords } from "@githost/lib/causes";
 import { HttpError } from "@githost/lib/http-error";
 import * as InboxClient from "@githost/repo/inbox";
 import * as ReadsClient from "@githost/repo/reads";
@@ -311,12 +312,14 @@ export interface Sender {
 /**
  * Send `text` to `to` as a message to their Inbox. 404 when the directory hasn't the name (an
  * account gone); the Inbox refuses someone the viewer may not message, and passes a retired agent's on.
+ * Why it won't be taken up now, as words after the agent's name, where the viewer's words would start
+ * it and it won't (githost#200); undefined otherwise.
  */
 export async function message(
   s: Services,
   to: Sender,
   text: string,
-): Promise<void> {
+): Promise<string | undefined> {
   const dir = await s.directory();
   s.budget.spend("directory account by login");
   const accountId = to.login.includes("/")
@@ -330,9 +333,10 @@ export async function message(
       type: "not-found",
       message: "Not Found",
     });
-  await onInbox(s, "inbox message", (a) =>
+  const sent = await onInbox(s, "inbox message", (a) =>
     InboxClient.message(a, { accountId }, { text, repoId: null }),
   );
+  return sent.waits === undefined ? undefined : waitWords(sent.waits);
 }
 
 /** A pull request your agent has waiting on you, which no notification says: Notifications' line for it. */
