@@ -136,7 +136,22 @@ export class AccountDomain {
     }
     // A funding made from a budget it no longer has, as auth refuses it.
     if (request.method === "POST" && path === "/budget/fund") {
-      const { was } = (await request.json()) as { was?: number | null };
+      const { was, key, amount } = (await request.json()) as {
+        was?: number | null;
+        key?: string;
+        amount: number;
+      };
+      // A key this page's test has sent before: the same funding again, or another under its name.
+      if (key === "sent-before")
+        return amount === 5_000_000
+          ? json(JSON.stringify({ resumed: false, replayed: true }))
+          : new Response(
+              JSON.stringify({ type: "key-reused", message: "Reused" }),
+              {
+                status: 422,
+                headers: { "content-type": "application/json" },
+              },
+            );
       if (was === null)
         return new Response(
           JSON.stringify({

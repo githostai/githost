@@ -1679,6 +1679,8 @@ export type AgentAct =
       readonly dollars: number;
       /** Its budget as whoever funds it saw it, in dollars, null for none: changed since, nothing moves (409). */
       readonly was?: number | null | undefined;
+      /** Names this funding: sent again under it, nothing more is added (`already`). */
+      readonly key?: string | undefined;
     }
   | {
       readonly kind: "start";
@@ -1729,6 +1731,8 @@ export type AgentAct =
 /** What an act did, for the page's flash: a fund's resume, a start's session. */
 export interface Acted {
   readonly resumed: boolean;
+  /** A funding's, sent before under the same key: that one stands and this one added nothing. */
+  readonly already: boolean;
   readonly session: string | null;
   /** A start's: where it is, why it's on githost rather than on its computer, and what it waits for. */
   readonly place: "computer" | "codespace" | null;
@@ -1878,6 +1882,7 @@ export async function agentAct(
   const ref = { accountId: agent.id };
   const none: Acted = {
     resumed: false,
+    already: false,
     session: null,
     place: null,
     overflowed: null,
@@ -1904,9 +1909,10 @@ export async function agentAct(
           act.was === undefined || act.was === null
             ? act.was
             : Math.round(act.was * 1_000_000),
+          act.key,
         ),
       );
-      return { ...none, resumed: r.resumed };
+      return { ...none, resumed: r.resumed, already: r.replayed === true };
     }
     case "start":
     case "renew": {
@@ -1925,7 +1931,7 @@ export async function agentAct(
         }),
       );
       return {
-        resumed: false,
+        ...none,
         session: started.id,
         place: started.place,
         overflowed: started.overflowed ?? null,

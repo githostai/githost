@@ -3710,7 +3710,9 @@ describe("a funding named by its Idempotency-Key", () => {
       });
     const first = await fund(500_000, "retry-1");
     expect(first.status).toBe(200);
-    expect((await fund(700_000, "retry-1")).status).toBe(422);
+    const reused = await fund(700_000, "retry-1");
+    expect(reused.status).toBe(422);
+    expect(reused.body).toMatchObject({ type: "key-reused" });
     expect(await budgetOf(ACCOUNTS.agent)).toBe(1_500_000);
     // Another key is another funding.
     expect((await fund(500_000, "retry-2")).status).toBe(200);
