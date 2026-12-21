@@ -14,6 +14,11 @@
  * `full` (the /agents/tree page) shows the words whole, when they were said and the issue they
  * name. Where the page doesn't hold those an agent started, "started N" under it leads to them.
  *
+ * There, agents that aren't running and have nobody running below them fold into one line at the end
+ * of their siblings ("18 not running"), where there are at least three: on a real team most have
+ * finished, and listed one by one they push the few at work, or stopped, screens apart. Idle, waiting,
+ * stopped and out-of-budget agents never fold, nor one whose agents the page doesn't hold.
+ *
  * @example <AgentTreeList nodes={nestTeam(team.agents)} owner="ada" top />
  */
 import StatusText from "./StatusText.astro";
@@ -36,8 +41,10 @@ interface Props {
   teams?: boolean;
   /** The outermost list. */
   top?: boolean;
+  /** Fold the agents that aren't running (with `full`); false inside a fold. */
+  fold?: boolean;
 }
-const { nodes, owner, landed = new Map<number, number>(), full = false, teams = false, top = false } = Astro.props;
+const { nodes, owner, landed = new Map<number, number>(), full = false, teams = false, top = false, fold = full } = Astro.props;
 
 type Mark = "working" | "idle" | "unheard" | "stopped" | "chosen" | "revoked";
 /** The mark's shape and the state in words, where it isn't simply working. */
@@ -69,9 +76,19 @@ const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 const underHref = (login: string) => `/agents/tree?${new URLSearchParams({ under: login }).toString()}`;
 /** The part of the tree below one agent. */
 const teamHref = (login: string) => `/agents/tree?${new URLSearchParams({ under: login }).toString()}`;
+/** Not running, nor anyone below it: finished, never started, or revoked. One whose agents aren't on the page might have some at work. */
+const quiet = ({ agent: a, below: b }: TeamNode): boolean =>
+  (a.revoked || (a.condition.state === "none" && a.condition.why === null)) && (b.length > 0 || a.started === 0) && b.every(quiet);
+const count = (ns: readonly TeamNode[]): number => ns.reduce((n, x) => n + 1 + count(x.below), 0);
+/** Fewer than this many, and a fold would hide no more than it says. */
+const FOLD_AT = 3;
+const still = fold ? nodes.filter(quiet) : [];
+const folded = still.length >= FOLD_AT ? still : [];
+const shown = folded.length > 0 ? nodes.filter((x) => !quiet(x)) : nodes;
+const under = count(folded) - folded.length;
 ---
 <ul class:list={["at", { "at-top": top, "at-full": full }]}>
-  {nodes.map(({ agent: a, below }) => {
+  {shown.map(({ agent: a, below }) => {
     const l = look(a);
     const n = landed.get(a.id) ?? 0;
     // Its issue, where its words don't name it already (linked in them).
@@ -119,6 +136,14 @@ const teamHref = (login: string) => `/agents/tree?${new URLSearchParams({ under:
       </li>
     );
   })}
+  {folded.length > 0 && (
+    <li class="at-item at-fold">
+      <details>
+        <summary>{plural(folded.length, "agent")} not running{under > 0 && <>, and the {plural(under, "agent")} they started</>}</summary>
+        <Astro.self nodes={folded} owner={owner} landed={landed} full={full} teams={teams} fold={false} />
+      </details>
+    </li>
+  )}
 </ul>
 <style>
   .at {
@@ -259,6 +284,15 @@ const teamHref = (login: string) => `/agents/tree?${new URLSearchParams({ under:
   /* "started N": where the page doesn't hold the agents one started, a last branch leads to them. */
   .at-more { padding: var(--row-top) 0 var(--space-inline); line-height: var(--line1); font-size: var(--text-meta); } /* spacing: computed from what it's drawn beside */
   .at-more a { color: var(--fg-accent); }
+  /* The folded agents: a last branch that opens in place, its agents siblings of those above it. */
+  .at-fold summary { padding: var(--row-top) 0 var(--space-inline); line-height: var(--line1); font-size: var(--text-meta); color: var(--fg-accent); cursor: pointer; width: fit-content; border-radius: 2px; } /* spacing: computed from what it's drawn beside */
+  .at-fold summary:hover { text-decoration: underline; }
+  .at .at-fold > details > .at { padding-left: 0; }
+  /* Open, its own guide runs past the summary to its first agent, and they draw their own from there. */
+  .at .at > .at-fold:has(> details[open])::before { bottom: auto; height: calc(var(--row-top) + var(--line1) + var(--space-inline)); }
+  /* At the top there's no guide to join. */
+  .at-top > .at-fold > details > .at > .at-item::before,
+  .at-top > .at-fold > details > .at > .at-item::after { display: none; }
   @container (max-width: 18rem) {
     .at-row {
       grid-template-columns: var(--mark) minmax(0, 1fr);
