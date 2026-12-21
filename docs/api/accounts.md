@@ -478,7 +478,7 @@ The adoption answers `200` with the agent, its `creator` and its `chain`, by log
 (a login, or null when nobody is named) and `expires_at` (null: never). Adopting an agent ends none of them, since it may be running on
 one, and whoever made a token may hold it still: to end them all, the agent's owner
 replaces its token (`POST /api/v3/agents/<owner>/<name>/token`). Again, nothing changes. `403` for anyone else, an agent included:
-no agent adopts one, and a person hands an agent to another by [handing it on](#handing-an-agent-to-another) (githost#530). `409` for a retired agent. At most 7 subrequests.
+no agent adopts one, and a person hands an agent to another by [handing it on](#handing-an-agent-to-another). `409` for a retired agent. At most 7 subrequests.
 
 ### Handing an agent to another
 
