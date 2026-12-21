@@ -620,6 +620,52 @@ void describe("server rendering", () => {
     assert.doesNotMatch(await home(), /Couldn't read/);
   });
 
+  void test("a description's history shows what an edit replaced, and a version can be deleted from it (githost#416)", async () => {
+    const as = { cookie: `githost_session=${SESSION}` };
+    const issue = await (
+      await fetch(`${base}/acceptance/atlas/issues/5`, { headers: as })
+    ).text();
+    // The ⋯ menu on the description links its history, for who may edit it.
+    const link =
+      /href="([^"]*\/history\?thing=issue%2F5%2Fbody[^"]*)"[^>]*>History</.exec(
+        issue,
+      );
+    assert.ok(link !== null, "the description's menu has History");
+    const at = `${base}${(link[1] ?? "").replaceAll("&amp;", "&")}`;
+    const page = await (await fetch(at, { headers: as })).text();
+    assert.match(
+      page,
+      /History of #5&#39;s description|History of #5's description/,
+    );
+    assert.match(page, /Rows with quotes break\./);
+    assert.match(page, /Restore this version/);
+    // Deleting asks first, then the replaced text is gone.
+    const asked = await (await fetch(`${at}&delete=1`, { headers: as })).text();
+    assert.match(asked, /Delete version 1 from the history\?/);
+    const done = await fetch(at, {
+      method: "POST",
+      body: new URLSearchParams({ action: "delete-version", version: "1" }),
+      headers: {
+        ...as,
+        origin: base,
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      redirect: "manual",
+    });
+    assert.equal(done.status, 303);
+    // The outcome shows only after githost's own redirect, which stamps it in a cookie.
+    const flashed =
+      /githost_flash=[^;]*/.exec(done.headers.get("set-cookie") ?? "")?.[0] ??
+      "";
+    const after = await (
+      await fetch(new URL(done.headers.get("location") ?? "", base), {
+        headers: { cookie: `${as.cookie}; ${flashed}` },
+      })
+    ).text();
+    assert.match(after, /Version 1 is deleted from the history\./);
+    assert.doesNotMatch(after, /Rows with quotes break\./);
+  });
+
   void test("/issues lists your issues across repositories, by whose they are (githost#359)", async () => {
     const get = async (path: string) =>
       (
@@ -5713,7 +5759,7 @@ void describe("server rendering", () => {
       await post("/orgs/acceptance/settings/member-privileges", {
         action: "writers-no",
       }),
-      /People can't bring their own agents to acceptance's private repositories now/,
+      /People can't bring their own agents to acceptance's private repositories now\. Those already brought have lost their roles there\./,
     );
     await done(
       await post("/orgs/acceptance/settings/member-privileges", {
