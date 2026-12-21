@@ -21,7 +21,8 @@ void describe("machine door", () => {
       isMachineOp("ls") &&
         isMachineOp("shell") &&
         isMachineOp("tunnel") &&
-        isMachineOp("file"),
+        isMachineOp("file") &&
+        isMachineOp("ports"),
     );
     assert.ok(!isMachineOp("rm") && !isMachineOp("../ls"));
     assert.ok(
@@ -85,7 +86,7 @@ void describe("machine door", () => {
 
   void it("counts no visit for what a page left open asks by itself", async () => {
     const visits = new Visits();
-    const ask = async (op: "lately" | "ls"): Promise<void> => {
+    const ask = async (op: "lately" | "ports" | "ls"): Promise<void> => {
       const res = await relay(
         { fetch: async () => new Response("{}") },
         "k",
@@ -98,6 +99,7 @@ void describe("machine door", () => {
       assert.equal(res.status, 200);
     };
     await ask("lately");
+    await ask("ports");
     assert.ok(!visits.under(VISIT_IDLE_MS));
     await ask("ls");
     assert.ok(visits.under(VISIT_IDLE_MS));

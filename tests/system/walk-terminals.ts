@@ -98,13 +98,18 @@ async function startAgent(token: string, args: unknown): Promise<unknown> {
   return field(result, "structuredContent");
 }
 
+const ESC = String.fromCharCode(27);
+const BEL = String.fromCharCode(7);
+const TITLES = new RegExp(
+  `${ESC}\\][^${BEL}${ESC}]*(?:${BEL}|${ESC}\\\\)`,
+  "g",
+);
+const MOVES = new RegExp(`${ESC}\\[[\\d;?>= $]*[A-Za-z]|${ESC}.`, "g");
+const LINKS = new RegExp(`${ESC}\\]8;[^;]*;(https:[^${BEL}${ESC}]+)`, "g");
+
 /** What a screen's bytes say, roughly: moves and colors out, blanks closed up. */
 const plain = (t: string): string =>
-  t
-    .replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, "")
-    .replace(/\u001b\[[\d;?>= $]*[A-Za-z]/g, "")
-    .replace(/\u001b./g, "")
-    .replace(/\s+/g, "");
+  t.replace(TITLES, "").replace(MOVES, "").replace(/\s+/g, "");
 
 /** One window on a terminal, as the page has it. */
 class Win {
@@ -119,17 +124,17 @@ class Win {
   constructor(session: string | undefined, query: Record<string, string>) {
     const url = `${BASE.replace("http", "ws")}/-/machine/shell?${new URLSearchParams(query).toString()}`;
     // Node's WebSocket takes headers, which the standard's type doesn't say.
-    this.#ws = Reflect.construct(WebSocket, [
-      url,
-      {
-        headers: {
-          Origin: BASE,
-          ...(session === undefined
-            ? {}
-            : { Cookie: `githost_session=${session}` }),
-        },
+    const withHeaders: Record<string, unknown> = {
+      headers: {
+        Origin: BASE,
+        ...(session === undefined
+          ? {}
+          : { Cookie: `githost_session=${session}` }),
       },
-    ]) as WebSocket;
+    };
+    const made: unknown = Reflect.construct(WebSocket, [url, withHeaders]);
+    if (!(made instanceof WebSocket)) throw new Error("no socket");
+    this.#ws = made;
     this.#ws.binaryType = "arraybuffer";
     this.#ws.addEventListener("message", (e) => {
       if (e.data instanceof ArrayBuffer) {
@@ -273,16 +278,10 @@ try {
   await step("a sign-in left halfway and come back to", async () => {
     const w = open();
     const id = await w.id();
-    // Claude Code's own sign-in, in a home of its own so the agent's is left alone.
+    // Claude Code's own sign-in, in a home of its own so the agent's is left alone, and in a folder it trusts.
     w.type(
-      "mkdir -p /tmp/s && echo '{\"hasCompletedOnboarding\":true}' > /tmp/s/.claude.json && env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN -u CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CONFIG_DIR=/tmp/s claude /login\r",
+      'mkdir -p /tmp/s/w && echo \'{"hasCompletedOnboarding":true,"projects":{"/tmp/s/w":{"hasTrustDialogAccepted":true}}}\' > /tmp/s/.claude.json && (cd /tmp/s/w && env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN -u CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CONFIG_DIR=/tmp/s claude /login)\r',
     );
-    await sleep(6_000);
-    // A folder it hasn't seen: it asks whether to trust it first.
-    if (plain(w.seen).includes("trust")) {
-      w.type("\r");
-      await sleep(3_000);
-    }
     await w.shows("subscription");
     w.type("\r");
     await w.shows("Paste code here");
@@ -292,11 +291,7 @@ try {
     await sleep(3_000);
     const back = open({ terminal: id, cols: "40" });
     await back.shows("Paste code here");
-    const links = new Set(
-      [...back.seen.matchAll(/\u001b\]8;[^;]*;(https:[^\u0007\u001b]+)/g)].map(
-        (m) => m[1],
-      ),
-    );
+    const links = new Set([...back.seen.matchAll(LINKS)].map((m) => m[1]));
     must(links.size === 1, `one whole link, not ${String(links.size)}`);
     must(back.seen.includes("\u001b[?2004h"), "pasting is still a paste");
     must(
@@ -327,7 +322,10 @@ try {
     const [a, b] = [open(), open({ cols: "40", rows: "12" })];
     must((await a.id()) === (await b.id()), "one terminal");
     b.ask({ resize: [40, 12] });
-    await a.until("the size", () => JSON.stringify(a.last("size")) === "[40,12]");
+    await a.until(
+      "the size",
+      () => JSON.stringify(a.last("size")) === "[40,12]",
+    );
     b.type("echo from-$((1))-b\r");
     const ms = await a.shows("from-1-b");
     a.leave();

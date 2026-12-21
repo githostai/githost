@@ -1077,6 +1077,18 @@ const TENANT_FIXTURES = {
     answer: null,
     match: [],
   } satisfies Fixture<Usage.SettleBody, null>,
+  repoTellsAPayerItsImages: {
+    name: "Repo tells an uploader's payer what its images in a repository come to",
+    method: "POST",
+    route: "/usage/images",
+    path: "/usage/images",
+    object: tenant("person"),
+    caller: { kind: "service", iss: "repo", purpose: "usage", for: null },
+    body: { repoId: REPOS.orgRepo, bytes: 400_000 },
+    status: 204,
+    answer: null,
+    match: [],
+  } satisfies Fixture<Usage.ImagesBody, null>,
   repoTakesPlacesForItsJobs: {
     name: "Repo asks for places for its jobs",
     method: "POST",

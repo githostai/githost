@@ -30,6 +30,19 @@
 //!   `{entries: [{path, type, size, mtime}], truncated}` with `path` relative to the folder.
 //!
 //! Every `mtime` (in `/ls`, `/lately` and `x-mtime`) is milliseconds since the epoch.
+//! - `GET /changes`: what the agent changed in each clone there, and its commits, since it left the default
+//!   branch (`changes.rs`). `GET /diff?path=<clone>&file=<path in it>`: one file's, as
+//!   `{diff, truncated}`, a unified diff.
+//! - `GET /machine`, `POST /machine/rest`, `POST /machine/rise`: in a person's codespace, what githost asks
+//!   before it saves the disk and stops the machine (runner.rs `rest`). None of them counts as a visit.
+//!
+//! `/ls`, `/file`, `/tar`, `/lately`, `/changes` and `/diff` are of the machine's own folder, or with
+//! `as=<session>` of that agent's, as `/shell` has it.
+//!
+//! Every `mtime` (in `/ls`, `/lately` and `x-mtime`) is milliseconds since the epoch.
+//!
+//! - `GET /ports`: what listens in the machine, githost's own left out (ports.rs), as
+//!   `{ports: [{port, program, since}]}`, `since` when the program started.
 //! - `GET /shell?terminal=&as=&cols=&rows=`: a WebSocket that joins one of this person's terminals
 //!   (terminals.rs), a login shell in the machine's folder.
 //!   `as=<session>`, githost's id for it, is a shell that works as that agent: its folder, its name, its
@@ -117,6 +130,17 @@ pub trait Machine: Send + Sync {
     fn first(&self) -> Option<String> {
         None
     }
+    /// Its person ended the terminal `id` on purpose, from a page. Told before anything in it is hung up, and
+    /// for nothing else that ends one: its shell, the machine, a right that was lost. A window that only
+    /// goes ends no terminal. What runs in one knows it as `GITHOST_TERMINAL`.
+    fn ended(&self, id: &str) {
+        let _ = id;
+    }
+    /// What githost asks of a person's codespace itself. None where the machine isn't one.
+    fn asked(&self, ask: OfCodespace) -> Option<Result<serde_json::Value, String>> {
+        let _ = ask;
+        None
+    }
     /// The agent's session a person steps into: `session` as githost names it, or the newest. Err
     /// says why there's none to step into.
     fn agent(&self, session: Option<&str>) -> Result<Agent, String> {
@@ -133,6 +157,14 @@ pub struct Agent {
     pub session: String,
     /// The program that shows it, and its arguments.
     pub show: Vec<String>,
+}
+
+/// What githost asks of a person's codespace itself (`Machine::asked`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum OfCodespace {
+    State,
+    Rest,
+    Rise,
 }
 
 pub struct Door {
@@ -383,6 +415,11 @@ fn guard(door: &Door, h: &Head) -> Result<(), Vec<u8>> {
     }
 }
 
+/// The agent's session a call is for: none for the machine's own.
+fn whose(h: &Head) -> Option<&str> {
+    h.param("as").filter(|s| !s.is_empty())
+}
+
 fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
     s.set_read_timeout(Some(Duration::from_secs(30)))?;
     let mut w = s.try_clone()?;
@@ -393,9 +430,27 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
     if let Err(answer) = guard(door, &h) {
         return w.write_all(&answer);
     }
-    // What a page left open or githost asks by itself is nobody in it: what changed lately (to hear of
-    // the month's limit), a terminal joined again, whether anyone is here.
-    if !matches!(h.path.as_str(), "/lately" | "/shell" | "/used") {
+    // githost's own, about the machine: nobody is in it for that, so it isn't a visit.
+    let ask = match (h.method.as_str(), h.path.as_str()) {
+        ("GET", "/machine") => Some(OfCodespace::State),
+        ("POST", "/machine/rest") => Some(OfCodespace::Rest),
+        ("POST", "/machine/rise") => Some(OfCodespace::Rise),
+        _ => None,
+    };
+    if let Some(ask) = ask {
+        let said = match door.machine.asked(ask) {
+            None => plain(404, "this machine isn't a codespace of someone's own"),
+            Some(Ok(v)) => json_answer(&v),
+            Some(Err(why)) => plain(503, &why),
+        };
+        return w.write_all(&said);
+    }
+    // What a page left open or githost asks by itself is nobody in it: what changed lately (to hear of the
+    // month's limit), the agent's changes, a new port, a terminal joined again, whether anyone is here.
+    if !matches!(
+        h.path.as_str(),
+        "/lately" | "/changes" | "/ports" | "/shell" | "/used"
+    ) {
         door.touch();
     }
     if h.path == "/health" {
@@ -413,12 +468,16 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
         return tunnel(door, &h, r, w);
     }
     #[cfg(unix)]
+    if (h.method.as_str(), h.path.as_str()) == ("GET", "/ports") {
+        return w.write_all(&json_answer(&crate::ports::json()));
+    }
+    #[cfg(unix)]
     if (h.method.as_str(), h.path.as_str()) == ("GET", "/shell") {
         let cols = h.param("cols").and_then(|v| v.parse().ok()).unwrap_or(80);
         let rows = h.param("rows").and_then(|v| v.parse().ok()).unwrap_or(24);
         return shell(door, &h, (cols, rows), r, w);
     }
-    let folder = match door.machine.folder(None) {
+    let folder = match door.machine.folder(whose(&h)) {
         Ok(f) => f,
         Err(e) => return w.write_all(&plain(503, &e)),
     };
@@ -456,6 +515,16 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
                 .and_then(|v| v.parse::<u64>().ok())
                 .unwrap_or(3600);
             w.write_all(&json_answer(&lately(&folder, within)))
+        }
+        ("GET", "/changes") => w.write_all(&json_answer(&crate::changes::changes(&folder))),
+        ("GET", "/diff") => {
+            let file = h.param("file").unwrap_or("");
+            w.write_all(&match crate::changes::diff(&folder, rel, file) {
+                Some((b, cut)) => json_answer(&serde_json::json!({
+                    "diff": String::from_utf8_lossy(&b), "truncated": cut,
+                })),
+                None => plain(404, "no such file in a clone here"),
+            })
         }
         _ => w.write_all(&plain(404, "no such route on the machine door")),
     }
@@ -1342,7 +1411,7 @@ fn shell(
     mut r: BufReader<TcpStream>,
     mut w: TcpStream,
 ) -> std::io::Result<()> {
-    use crate::terminals::{Setup, Which, ask};
+    use crate::terminals::{Ask, Setup, Which, ask};
     let upgrade = h
         .header("upgrade")
         .is_some_and(|u| u.eq_ignore_ascii_case("websocket"));
@@ -1369,7 +1438,7 @@ fn shell(
     // Whose it is: the agent stepped into, the one asked for, or the machine's own.
     let session = match &agent {
         Some(a) => Some(a.session.as_str()),
-        None => h.param("as").filter(|s| !s.is_empty()),
+        None => whose(h),
     };
     let which = match asked {
         _ if agent.is_some() => Which::Agent(agent.as_ref().map_or("", |a| &a.id)),
@@ -1443,6 +1512,9 @@ fn shell(
         match f.opcode {
             1 => {
                 if let Some(a) = ask(&f.payload) {
+                    if a == Ask::End {
+                        door.machine.ended(&t.id);
+                    }
                     terminals.asked(&t, window, a);
                 }
             }
@@ -1506,6 +1578,9 @@ mod tests {
         fn first(&self) -> Option<String> {
             Some("echo first-$((1+1))".into())
         }
+        fn ended(&self, id: &str) {
+            std::fs::write(self.0.join(format!("ended-{id}")), "").unwrap();
+        }
         fn agent(&self, session: Option<&str>) -> Result<Agent, String> {
             if session.is_some_and(|s| s != "s1") {
                 return Err("it's asleep".into());
@@ -1567,6 +1642,41 @@ mod tests {
             .find(|(n, _)| n == k)
             .map(|(_, v)| v.as_str())
             .unwrap_or("")
+    }
+
+    #[test]
+    fn a_codespace_answers_about_itself_and_no_other_machine_does() {
+        /// A codespace with a job under way, so it can't rest yet.
+        struct Busy(PathBuf);
+        impl Machine for Busy {
+            fn folder(&self, _: Option<&str>) -> Result<PathBuf, String> {
+                Ok(self.0.clone())
+            }
+            fn env(&self, _: Option<&str>) -> Result<Vec<(String, String)>, String> {
+                Ok(Vec::new())
+            }
+            fn asked(&self, ask: OfCodespace) -> Option<Result<serde_json::Value, String>> {
+                Some(match ask {
+                    OfCodespace::State => Ok(serde_json::json!({ "resting": false })),
+                    OfCodespace::Rest => Err("a job here is still under way".into()),
+                    OfCodespace::Rise => Ok(serde_json::json!({})),
+                })
+            }
+        }
+        let d = tmp("machine");
+        let (_, agents) = door_on(&d);
+        assert_eq!(get(agents, "/machine").0, 404);
+        let door = Door::new("k3y", Busy(d.clone())).unwrap();
+        let port = serve(door.clone(), 0).unwrap();
+        let before = door.last_activity();
+        let (status, _, body) = get(port, "/machine");
+        assert_eq!((status, &body[..]), (200, &br#"{"resting":false}"#[..]));
+        let rest = "POST /machine/rest HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\nx-githost-door: k3y\r\n\r\n";
+        assert_eq!(ask(port, rest, b"").0, 503);
+        // Only through githost, which has the key.
+        assert_ne!(ask(port, &rest.replace("k3y", "no"), b"").0, 503);
+        assert_eq!(door.last_activity(), before, "githost asking isn't a visit");
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
@@ -2086,6 +2196,10 @@ mod tests {
         no.until("refused", |w| w.closed);
         assert_eq!(no.told, [serde_json::json!({ "ended": true })]);
         assert!(no.seen.is_empty());
+        let ended = |id: &str| d.join(format!("ended-{id}")).exists();
+        let (one, two) = (a.id(), b.id());
+        a.types("echo \"in $GITHOST_TERMINAL\"\r");
+        a.shows(&format!("in {one}"));
         // One ends by its shell, with something left in the background holding its pty.
         b.types("sleep 30 & exit 3\r");
         b.until("ended", |w| w.closed);
@@ -2095,6 +2209,8 @@ mod tests {
         a.ask(r#"{"end":true}"#);
         a.until("ended", |w| w.closed);
         assert_eq!(a.last("ended"), true);
+        // Only that one was ended on purpose.
+        assert!(ended(&one) && !ended(&two));
         // Nobody may keep one past the right to open the machine.
         other
             .s
@@ -2103,6 +2219,7 @@ mod tests {
         std::thread::sleep(Duration::from_millis(500));
         let mut gone = Win::open(port, "8", &format!("terminal={theirs}"));
         gone.until("gone", |w| w.closed);
+        assert!(!ended(&theirs));
         // A call that names nobody opens nothing.
         let (status, _, _) = ask(
             port,
