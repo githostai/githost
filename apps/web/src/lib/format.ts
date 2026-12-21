@@ -705,6 +705,11 @@ export const repoSettingsPath = (
 ) => `${repoPath(repo)}/settings${section !== undefined ? `/${section}` : ""}`;
 /** Target: `/<owner>/<repo>/tree/<ref>/<path>`. */
 /** The branches page: every branch, its tip and protection. */
+/** A repository's mods: what its register.ts runs, and when (pages/[owner]/[repo]/mods.astro). */
+export function modsPath(repo: string): string {
+  return `${repoPath(repo)}/mods`;
+}
+
 /** A repository's People: everyone with a role on it, and from where (`/<owner>/<repo>/people`). */
 export function peoplePath(
   repo: string,
