@@ -9,6 +9,7 @@
 // stands now, its spend and its acts are there, and not said again for its current session.
 // Calls: sessionPage's 16 at most, then its goal's repository 1 and its title 1, plus the shell's
 // two: 20. Words to it are 3 calls, then a redirect.
+import BackLink from "../../../../components/BackLink.astro";
 import { wokenWhen } from "../../../../lib/account/woken-from";
 import Confirm from "../../../../components/Confirm.astro";
 import Flash from "../../../../components/Flash.astro";
@@ -164,10 +165,10 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
 ---
 <ProfileLayout solo login={name} kind="Bot" title={`${title} · ${name}'s session`} tabs={tabs}>
   <AgentHeader slot="header" {...head} tokens={null} reaches={false} level={2} />
+  <BackLink href={sessionsPath(name)} to="Sessions" />
   <div class="ss">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
     <header class="ss-head">
-      <p class="ss-up"><a href={sessionsPath(name)}>Sessions</a></p>
       <h1 class="ss-title">{inWords !== null ? <q>{inWords}</q> : goalLink !== null ? <a href={goalLink}>{title}</a> : title}{goalRef !== null && <span class="ss-ref"> {goalRef}</span>}</h1>
       {goalText !== null && goalText !== "" && <p class="ss-goal">{goalText}</p>}
       <p class="facts-line ss-facts ink-links">
@@ -287,11 +288,8 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
 </ProfileLayout>
 <style>
   .ss { display: flex; flex-direction: column; gap: var(--gap-section); min-width: 0; }
-  /* The session's head: back to its sessions, what it was for, then how it stands in one line. */
+  /* The session's head: what it was for, then how it stands in one line. */
   .ss-head { display: flex; flex-direction: column; gap: var(--space-inline); min-width: 0; }
-  .ss-up { margin: 0; font-size: var(--text-sm); }
-  .ss-up a { color: var(--fg-muted); }
-  .ss-up a::before { content: "‹ "; }
   .ss-title { margin: 0; font-size: var(--text-xl); line-height: var(--lh-tight); overflow-wrap: anywhere; }
   .ss-title a { color: var(--fg-default); }
   .ss-ref { font-weight: var(--fw-normal); color: var(--fg-muted); }
