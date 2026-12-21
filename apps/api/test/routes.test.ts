@@ -3367,6 +3367,64 @@ const CASES: readonly Case[] = [
   },
   {
     method: "GET",
+    route: "/api/v3/users/:username/received_events",
+    name: "what others did, as gh status asks it, and never another's",
+    exact: false,
+    async run() {
+      const event = (seq: number, actorId: number, kind: string) => ({
+        tenantId: 1,
+        seq,
+        at: Date.now(),
+        repoId: 501,
+        actorId,
+        kind,
+        payload: { action: "opened", number: 5 },
+        subject: { kind: "issue", id: "5" },
+        title: "It breaks",
+      });
+      const w = fakeWorld({
+        service: (s) =>
+          s.path.startsWith("/reads/events?")
+            ? {
+                status: 200,
+                body: {
+                  events: [
+                    event(9, 1, "issues.opened"),
+                    event(8, 101, "issues.opened"),
+                  ],
+                  cursor: null,
+                },
+              }
+            : undefined,
+      });
+      const auth = "Bearer " + w.accounts.admin.token;
+
+      const ask = (who: string) =>
+        call(w, "GET", "/api/v3/users/" + who + "/received_events", { auth });
+      expect((await ask("somebody-else")).status).toBe(404);
+      w.sent.length = 0;
+      const r = await ask("mona");
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      // Their own isn't received.
+      expect(r.body).toMatchObject([
+        {
+          id: "1:9",
+          type: "IssuesEvent",
+          // What gh status --org keeps by.
+          org: { id: 1, login: "acceptance" },
+          repo: { name: "acceptance/pin" },
+          payload: {
+            action: "opened",
+            issue: { number: 5, title: "It breaks" },
+          },
+        },
+      ]);
+      expect(r.body).toHaveLength(1);
+      return w;
+    },
+  },
+  {
+    method: "GET",
     route: "/api/events",
     name: "one actor's events in one repository, from a cursor",
     exact: false,
@@ -5732,6 +5790,8 @@ describe("each route's subrequest bound", () => {
         CALLER + Activity.BOUNDS.listActivity,
       "GET /api/v3/repos/:owner/:repo/events":
         CALLER + Events.BOUNDS.listRepoEvents,
+      "GET /api/v3/users/:username/received_events":
+        CALLER + Events.BOUNDS.listReceivedEvents,
       "POST /api/v3/repos/:owner/:repo/forks": CALLER + Forks.BOUNDS.createFork,
       "GET /api/v3/repos/:owner/:repo/forks": CALLER + Forks.BOUNDS.listForks,
       "POST /api/v3/repos/:owner/:repo/merge-upstream":

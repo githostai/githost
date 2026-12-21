@@ -357,6 +357,20 @@ async function getEvents(
   return pageResponse(deps.origin, call.url, page);
 }
 
+/** @route GET /api/v3/users/:username/received_events */
+async function getReceivedEvents(
+  call: RestCall,
+  username: string,
+): Promise<Response> {
+  const deps = await depsOf(call, READ_METER);
+  const page = await Events.listReceivedEvents(
+    deps,
+    username,
+    pageQueryOf(call.url),
+  );
+  return pageResponse(deps.origin, call.url, page);
+}
+
 /** @route GET /api/v3/repos/:owner/:repo/activity */
 async function getActivity(
   call: RestCall,
@@ -527,6 +541,7 @@ export {
   deleteGitRef,
   getActivity,
   getEvents,
+  getReceivedEvents,
   getFeed,
   deleteArchivedRefs,
   getArchivedRefs,

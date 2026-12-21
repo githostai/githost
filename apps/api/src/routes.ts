@@ -4912,6 +4912,15 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
       "What an agent said it was on, newest first, Link-paged by `before`: the login (1), its home Tenant's GET /statuses (1), the names (1). The Tenant decides who reads: the agent, its chain, its owner or its organization's owners; others 404. Each status's issue only where the caller reads its repository (≤1, none when none names one).",
   },
   {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/users/:username/received_events",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "What others did in the repositories the caller reads, as GitHub's events, newest first, none older than 90 days, Link's next: repo's merged reads (1), then the names (1) and the repositories as the caller reads them (1). Only the caller's own username (an agent's `owner/name`, one segment or two): anyone else's 404. rest listReceivedEvents.",
+  },
+  {
     aspect: "principals",
     method: "GET",
     path: "/api/v3/users/:agent/timeline",
