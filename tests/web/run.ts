@@ -7075,8 +7075,8 @@ jobs:
       const page = await hb.get(path);
       const text = page.html.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
       expect(
-        /hale took this on, handed back from [\w/]*porter/.test(text) &&
-          /hale unassigned [\w/]*porter( \(agent\))?, who was retired/.test(
+        /You took this on, handed back from [\w/]*porter/.test(text) &&
+          /You unassigned [\w/]*porter( \(agent\))?, who was retired/.test(
             text,
           ) &&
           !/self-assigned this/.test(text),
