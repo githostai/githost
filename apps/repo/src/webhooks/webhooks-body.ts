@@ -409,8 +409,8 @@ function detail(
 }
 
 /**
- * An edit's old values: its own `changes`, with the body it replaced read from the version it kept
- * (events/words.ts), or the base branch a pull moved from.
+ * An edit's old values: its own `changes`, with the title and the body it replaced read from where
+ * the edit kept them (events/words.ts), or the base branch a pull moved from.
  */
 function changesIn(sql: SqlStorage, ev: Events.Val): unknown {
   const from = ev.type === "pulls.base_changed" && text(ev.payload, "from");
@@ -421,10 +421,15 @@ function changesIn(sql: SqlStorage, ev: Events.Val): unknown {
 
 function editIn(sql: SqlStorage, ev: Events.Val): unknown {
   const changes = changesOf(ev);
-  if (changes?.body === undefined) return changes;
-  const from = Words.replacedBody(sql, ev);
-  const { body: _, ...rest } = changes;
-  return from === undefined ? rest : { ...rest, body: { from } };
+  if (changes === undefined) return undefined;
+  const title = Words.replacedTitle(sql, ev);
+  const body = Words.replacedBody(sql, ev);
+  const { title: _, body: __, ...rest } = changes;
+  return {
+    ...rest,
+    ...(title === undefined ? {} : { title: { from: title } }),
+    ...(body === undefined ? {} : { body: { from: body } }),
+  };
 }
 
 async function issues(
@@ -959,14 +964,17 @@ function provenanceAttached(ev: Events.Val) {
 }
 
 /** Ours: `spent`, the agent whose budget's it is and the issue that was being worked on. Never an amount. */
-function budgetSpent(ev: Events.Val): Shaped {
+function budgetSpent(sql: SqlStorage, ev: Events.Val): Shaped {
+  const number = num(ev.payload, "issue") ?? null;
+  const title =
+    number === null ? undefined : IssuesSql.selectRow(sql, number)?.title;
   return (s) => {
     const { login, id, type } = s.people(Number(ev.subject.id));
     return {
       budget: { login, id, type },
       issue: {
-        number: num(ev.payload, "issue") ?? null,
-        title: text(ev.payload, "title") ?? null,
+        number,
+        title: title ?? null,
       },
     };
   };
@@ -1232,7 +1240,7 @@ async function shapedOf(
     case "provenance":
       return () => provenanceAttached(ev);
     case "budget":
-      return budgetSpent(ev);
+      return budgetSpent(access.context.sql, ev);
     default:
       return () => null;
   }

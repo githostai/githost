@@ -60,6 +60,9 @@ describe("REST v3 agent sessions", () => {
       agent: "mona/scout",
       started_by: "mona",
       reported_usage: { activity: "idle" },
+      // Asleep: it ran under Remote Control, and its link goes nowhere now (#412).
+      remote_control: true,
+      remote_control_url: null,
       event: null,
       triggering_actor: null,
       rule: null,

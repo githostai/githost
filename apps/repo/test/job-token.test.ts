@@ -355,7 +355,7 @@ describe("what a job's token writes", () => {
           type: "issues.opened",
           actor: { accountId: OWNER, ownerId: null },
           subject: { kind: "issue", id: "1" },
-          payload: { title: "Flaky" },
+          payload: {},
         },
         byOf(sql, "stranger"),
         AT,
