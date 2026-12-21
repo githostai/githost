@@ -1,7 +1,7 @@
 // The images aspect's types (backend-types): images people and agents put in what they write on a
 // repository (issues, pull requests, comments, reviews), stored outside git. An image belongs to its
 // repository, not to the body that shows it: its bytes are in R2 at `images/<repoId>/<imageId>`,
-// streamed by RepoService, never through the object, and counted against the owner's storage as a
+// streamed by RepoService, never through the object, and counted against the uploader's storage as a
 // release file is. A body links one as plain Markdown, `![what it shows](…/<owner>/<repo>/images/<id>)`,
 // and every read is checked against the reader's access to the repository at that moment: the id
 // is random so it reveals nothing about how many a repository holds, but it's never a key.

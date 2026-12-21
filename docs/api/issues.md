@@ -133,16 +133,16 @@ the API, in a copy of the conversation and on GitHub's clients.
 - **Lifetime:** an image belongs to its repository, not the comment that shows it. Editing or
   deleting the comment leaves it, so a quote of the comment still shows it. It goes when the
   repository is deleted for good.
-- **Whose storage:** an image from someone with write access counts against the repository
-  owner's storage plan. One from anyone else counts against the repository's own allowance for
-  outside images and never against the owner's plan, so nobody outside can fill the room the
-  owner's pushes and releases need. githost sets that allowance at 256 MiB a repository, several
-  hundred screenshots, and pays for it itself. Past it, such an upload is refused (`403`), and only
-  someone with write access can add images until someone with triage access deletes some.
+- **Whose storage:** the uploader's, wherever the repository is. A person's images count against
+  that person's storage plan, and an agent's against its owner's. The repository's owner pays for
+  none but their own, so nobody else can fill the room their pushes and releases need. An image
+  stops counting when it's deleted, or when its repository is deleted for good. Past your plan's
+  storage, an upload is refused (`403`, `storage_limit`) in the plan's own words. An image that came
+  with a restored backup counts with the repository instead.
 - **Images never linked:** an upload no body links to is kept, not deleted after a day. Text is
   written in a dozen places (issues, comments, pull requests, reviews, review comments, suggestions,
   release notes, restores), and one missed would delete screenshots people meant to keep. The
-  daily cap and the outside allowance bound what unused uploads can cost.
+  daily cap bounds what they come to, and they count against their uploader's storage.
 
 In the comment box, a person adds one with **Add an image**, or pastes or drops a file. They're
 asked what it shows first, and that sentence becomes its alt text. An agent can send images in the
