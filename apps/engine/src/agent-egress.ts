@@ -31,13 +31,22 @@ import * as MachineTools from "./machine-tools.ts";
  * holds the key, and `ended`, which starts the container again.
  */
 const RUNNER_CALLS: Door.Place["calls"] = [
-  ["GET", /^\/api\/runner(?:\/codespace)?$/],
+  ["GET", /^\/api\/runner$/],
   ["POST", /^\/api\/runner\/jobs\/take$/],
   ["POST", /^\/api\/runner\/jobs\/[A-Za-z0-9_-]+\/ack$/],
   ["POST", /^\/api\/runner\/report$/],
-  ["POST", /^\/api\/runner\/devcontainer$/],
   ["POST", /^\/api\/runner\/sessions\/[A-Za-z0-9_-]+\/(?:state|token)$/],
   ["PUT", /^\/api\/runner\/sessions\/[A-Za-z0-9_-]+\/(?:transcript|changes)$/],
+];
+/**
+ * A codespace's as well: what it's opened on and its devcontainer.json as it is now, for its setup, and what its
+ * terminal's `git` and `gh` use, as its person. An agent's container has none of these.
+ */
+const CODESPACE_CALLS: Door.Place["calls"] = [
+  ...RUNNER_CALLS,
+  ["GET", /^\/api\/runner\/codespace$/],
+  ["POST", /^\/api\/runner\/devcontainer$/],
+  ["POST", /^\/api\/runner\/credential$/],
 ];
 const RUNNER_HEADERS = [
   "accept",
@@ -165,7 +174,9 @@ async function runner(
   request: Request,
   url: URL,
   egress: AgentEgress | CodespaceEgress,
-  calls: Door.Place["calls"] = RUNNER_CALLS,
+  calls: Door.Place["calls"] = "agentId" in egress.of
+    ? RUNNER_CALLS
+    : CODESPACE_CALLS,
 ): Promise<Response> {
   const place: Door.Place = {
     origin: egress.githost.origin,

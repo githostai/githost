@@ -41,6 +41,7 @@ import { principalOf } from "../caller/caller-ops.ts";
 import { bearerOf } from "../caller/caller.ts";
 import { serviceClaim } from "../claims/service-claims.ts";
 import type { Bindings } from "../cloudflare.ts";
+import { limitOn } from "@githost/lib/limits";
 
 /** The claim's purpose, naming the run: `instance-restore/<uuid>`. */
 const PURPOSE = new RegExp("^" + INSTANCE_RESTORE + "/([0-9a-f-]{36})$");
@@ -282,7 +283,12 @@ async function writerOf(
     meter: null,
     now: Date.now(),
   };
-  if (!(await chargeCredential(env.CredentialLimiter, LIMIT_KEY)))
+  if (
+    !(await chargeCredential(
+      limitOn(env.LimitDomain, "CredentialLimiter"),
+      LIMIT_KEY,
+    ))
+  )
     throw new HttpError({
       status: 429,
       type: "rate-limited",
