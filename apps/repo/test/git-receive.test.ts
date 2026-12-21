@@ -775,6 +775,68 @@ describe("RepoService POST /git/receive", () => {
     ).toBeUndefined();
   });
 
+  it("refuses a push for another service's key, says where to end it, and lets its pusher through once allowed", async () => {
+    const r = await repository("public");
+    const spy = vi.spyOn(env.CredentialLeakedQueue, "sendBatch");
+    onTestFinished(() => spy.mockRestore());
+    const hash = "c".repeat(64);
+    const refused = fakeEngine((h) => ({
+      ...stored(h, {}),
+      error: "this push holds other services' keys (1 found)",
+      stored: false,
+      outside_found: [
+        {
+          type: "npm_access_token",
+          hash,
+          object: A,
+          commit: A,
+          path: ".npmrc",
+          line: 2,
+        },
+      ],
+    }));
+    const out = await push(
+      await pushClaim(OWNER),
+      r.name,
+      [{ ref: "refs/heads/main", old: ZERO_OID, new: A }],
+      refused.engine,
+    );
+    expect(refused.calls[0]?.head.tokens?.outside).toBe(true);
+    const words = JSON.stringify(out);
+    expect(words).toContain("GH013");
+    expect(words).toContain("—— npm Access Token ——");
+    expect(words).toContain("path: .npmrc:2");
+    expect(words).toContain("https://www.npmjs.com/settings/~/tokens");
+    expect(words).not.toContain("being revoked");
+    expect(spy).not.toHaveBeenCalled();
+    const placeholder = /unblock-secret\/([0-9A-Za-z]{27})/.exec(words)?.[1];
+    const taken = await domain(r.repoId).fetch(
+      "https://repo.local/secret-scanning/push-protection-bypasses",
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${await testSeal({ iss: "auth", key: TEST_KEYS.authPrivate, sub: OWNER })}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          reason: "used_in_tests",
+          placeholder_id: placeholder,
+        }),
+      },
+    );
+    expect(await taken.json()).toMatchObject({
+      token_type: "npm_access_token",
+    });
+    const again = fakeEngine((h) => stored(h, {}));
+    await push(
+      await pushClaim(OWNER),
+      r.name,
+      [{ ref: "refs/heads/again", old: ZERO_OID, new: A }],
+      again.engine,
+    );
+    expect(again.calls[0]?.head.tokens?.allow).toEqual([hash]);
+  });
+
   it("with push protection off (security_and_analysis), lands a push holding a githost token and still has it revoked", async () => {
     const r = await repository("public");
     const sent: unknown[] = [];
@@ -818,7 +880,11 @@ describe("RepoService POST /git/receive", () => {
       [{ ref: "refs/heads/main", old: ZERO_OID, new: A }],
       engine,
     );
-    expect(calls[0]?.head.tokens).toEqual({ allow: [], report: true });
+    expect(calls[0]?.head.tokens).toEqual({
+      allow: [],
+      report: true,
+      outside: true,
+    });
     expect(JSON.stringify(answer)).not.toContain("GH013");
     expect(
       (await sql(r.repoId, (s) => RefsSql.select(s, "refs/heads/main")))?.oid,
@@ -903,7 +969,11 @@ describe("RepoService POST /git/receive", () => {
     ).toBe(200);
     down();
     const bypassed = await pushing({ tokens: [token] });
-    expect(bypassed.rule).toEqual({ allow: [token.hash], report: false });
+    expect(bypassed.rule).toEqual({
+      allow: [token.hash],
+      report: false,
+      outside: true,
+    });
     expect(bypassed.said).toContain("couldn't be sent to be revoked");
     expect(await main()).toBeUndefined();
 
