@@ -72,13 +72,13 @@ const groups = [
       <Blankslate level={2} icon="code" title="No mods here">
         A mod is code in the repository that githost runs when something happens, or on a schedule. <a href="/docs/using/mods">How to write one</a>
       </Blankslate>
-      {shown !== null && <ModSecrets secrets={shown} here={here} confirming={confirming} />}
+      {shown !== null && <ModSecrets secrets={shown} file={file} here={here} confirming={confirming} />}
     </>
   ) : (
     <>
       <PageHeader title="Mods">
         <Fragment slot="description">
-          Code in <a href={file}>register.ts</a> that githost runs here by itself. {by === null ? "githost has no record of who put it in place." : <><Who name={by} kind={by.includes("/") ? "agent" : "user"} /> put it in place{landed !== null && landed.pull !== null && <> in <a href={pullPath(name, landed.pull)}>#{landed.pull}</a></>}, and answers for what it does.</>}{` ${can}`}{outside && " Mods here may send what they see to any public https address."}
+          Code in <a href={file}>register.ts</a> that githost runs here by itself. {by === null ? "githost has no record of who put it in place." : <><Who name={by} kind={by.includes("/") ? "agent" : "user"} /> put it in place{landed !== null && landed.pull !== null && <> in <a href={pullPath(name, landed.pull)}>#{landed.pull}</a></>}, and answers for what it does.</>}{` ${can}`}{outside && <span class="mods-outside">Mods here may send what they see to any public https address.</span>}
         </Fragment>
       </PageHeader>
       <div class="stack-lg">
@@ -88,11 +88,12 @@ const groups = [
             <ul class="sheet">{g.mods.map((m) => <ModRow mod={m} allRuns={allRuns} file={file} />)}</ul>
           </section>
         ))}
-        {shown !== null && <ModSecrets secrets={shown} here={here} confirming={confirming} />}
+        {shown !== null && <ModSecrets secrets={shown} file={file} here={here} confirming={confirming} />}
       </div>
     </>
   )}
 </Layout>
 <style>
+  .mods-outside { display: block; margin-top: var(--space-pair); color: var(--fg-default); font-weight: var(--fw-medium); }
   .mods-sec { display: flex; flex-direction: column; gap: var(--space-parts); }
 </style>

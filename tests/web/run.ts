@@ -5069,7 +5069,7 @@ jobs:
       const v = await audit(`${M}/mods`, r.html);
       expect(v.length === 0, v.join("\n    "));
       expect(
-        !seen.includes("Secrets they may send"),
+        !seen.includes("Secrets mods may send"),
         "secrets named where no mod calls outside",
       );
       const out = await browser().get(`${M}/mods`);
@@ -5107,7 +5107,9 @@ jobs:
             mods.replace(
               "export function register(on) {",
               `export function register(on) {
-  on("issues.closed", { fetch: ["https"] }, async function tellChat($, e) {});`,
+  on("issues.closed", { fetch: ["https"] }, async function tellChat($, e) {
+    await $.fetch("https://chat.example.com/", { headers: { authorization: "Bearer \${{ secrets.CHAT_TOKEN }}" } });
+  });`,
             ),
           ).toString("base64"),
         },
@@ -5135,7 +5137,7 @@ jobs:
         "a stranger isn't told a mod calls outside",
       );
       expect(
-        !passing.includes("CHAT_TOKEN") && !passing.includes("Secrets they"),
+        !passing.includes("CHAT_TOKEN") && !passing.includes("Secrets mods"),
         "a stranger is told of the secrets",
       );
       const owns = browser();
@@ -5144,6 +5146,7 @@ jobs:
       expect(
         granted.html.includes("CHAT_TOKEN") &&
           granted.html.includes("chat.example.com") &&
+          granted.html.includes("register.ts names it on") &&
           !granted.html.includes("not-for-the-page"),
         "a writer doesn't see what may go where",
       );

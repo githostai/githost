@@ -638,7 +638,7 @@ place and answers for it, and what its mods can do here, then lists every mod:
   A run that failed after asking for a change says it may have changed something.
 
 If you can write in the repository, the page also lists [the secrets its mods may send](#send-a-secret), each with
-the addresses it may go to and never its value, and **Take back** stops the mods sending one. The Actions secret
+the addresses it may go to and the lines of `register.ts` that name it, never its value, and **Take back** stops the mods sending one. The Actions secret
 stays, and only an administrator can let the mods send it again.
 
 ## What hooks judge

@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import type { Listing } from "@githost/repo/pushhooks";
 import {
   canOf,
+  linesNaming,
   modsOf,
   saidOf,
   scheduledOf,
@@ -459,4 +460,16 @@ void test("a run waiting or running, one that stopped partway, and one that fail
     writer?.last?.why,
     "githost answered 422. It may have changed something before it failed",
   );
+});
+
+void test("a secret is named where register.ts writes its placeholder, not where a comment says its name", () => {
+  const source = [
+    "// CHAT_TOKEN goes to the chat",
+    'const a = "Bearer ${{ secrets.CHAT_TOKEN }}";',
+    'const b = "${{secrets.CHAT_TOKEN}} ${{ secrets.OTHER }}";',
+    'const c = "${{ secrets.CHAT_TOKEN_OLD }} ${{ secrets.chat_token }}";',
+  ].join("\n");
+  assert.deepEqual(linesNaming(source, "CHAT_TOKEN"), [2, 3]);
+  assert.deepEqual(linesNaming(source, "OTHER"), [3]);
+  assert.deepEqual(linesNaming(source, "GONE"), []);
 });

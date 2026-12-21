@@ -9,7 +9,7 @@ import type { Listing, ModSecretGrant } from "@githost/repo/pushhooks";
 import * as PushHooksClient from "@githost/repo/pushhooks-client";
 import type { Services } from "../services/request";
 import { onRepo } from "./collab";
-import { modsOf, type Mods } from "./mods-words";
+import { linesNaming, modsOf, type Mods } from "./mods-words";
 import { rulesHere, unlessRefused } from "./rules-here";
 
 export const REGISTER_PATH = ".githost/register.ts";
@@ -47,10 +47,15 @@ export async function takeBack(
   }
 }
 
+/** A secret the mods may send, and the lines of register.ts that name it; null: the file couldn't be read. */
+export interface SecretHere extends ModSecretGrant {
+  readonly lines: readonly number[] | null;
+}
+
 /** What the Mods page reads: the mods, and the secrets they may send. */
 export interface ModsPage extends ModsHere {
   /** Null: this reader isn't told of them. */
-  readonly secrets: readonly ModSecretGrant[] | null;
+  readonly secrets: readonly SecretHere[] | null;
 }
 
 /**
@@ -82,7 +87,11 @@ export async function modsHere(
   ]);
   return {
     listing,
-    secrets: granted?.secrets ?? null,
+    secrets:
+      granted?.secrets.map((x) => ({
+        ...x,
+        lines: source === null ? null : linesNaming(source, x.name),
+      })) ?? null,
     ...modsOf(listing, lines, source, may.words),
   };
 }
