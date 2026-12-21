@@ -53,7 +53,7 @@ export default async function walk(w: Walk): Promise<void> {
   const box = page.locator("#add-repo-1");
   check(
     "the box has the focus",
-    await box.evaluate((e) => e === document.activeElement),
+    (await page.evaluate("document.activeElement?.id")) === "add-repo-1",
   );
   await four("form");
   await box.fill("harbor/nowhere");
