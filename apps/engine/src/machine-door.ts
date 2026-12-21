@@ -69,7 +69,11 @@ type MachineOp =
   | "commit"
   | "health";
 
-/** What a page left open asks by itself (what changed, what's listening, the files' names): that's nobody in it. */
+/**
+ * What a page left open asks by itself (what changed lately, to hear of
+ * the month's limit; the agent's changes; what's listening; the files' names), and its terminal joined
+ * again when a connection drops, and hearing when what it has open changes: that's nobody in it.
+ */
 const ASKED_BY_THE_PAGE: ReadonlySet<MachineOp> = new Set([
   "lately",
   "changes",
@@ -227,12 +231,11 @@ async function relay(
   now: () => number,
   pipe: ShellPipe,
 ): Promise<Response> {
-  // What a page left open asks by itself is nobody in it: what changed lately (to hear of the month's limit), the
-  // agent's changes, what's listening, and its terminal joined again when a connection drops.
-  // So is hearing when a file it has open changes, the read that follows, and unsaved words sent only for it (`auto=1`).
   const search = new URL(request.url).searchParams;
   const url = doorUrl(op, search);
   const headers = new Headers({ [DOOR_HEADER]: key });
+  // A read a page makes again because a file it has open changed, and unsaved words sent only because somebody else's
+  // change came into them, say so with `auto=1`.
   const byItself =
     ASKED_BY_THE_PAGE.has(op) ||
     ((request.method === "GET" || op === "draft") &&
@@ -287,7 +290,6 @@ async function relay(
     "x-size",
     "x-mtime",
     "x-truncated",
-    "etag",
   ]) {
     const value = res.headers.get(name);
     if (value !== null) out.set(name, value);

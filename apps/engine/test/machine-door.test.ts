@@ -176,9 +176,9 @@ void describe("machine door", () => {
     };
     await ask("lately");
     await ask("ports");
-    await ask("names");
     await ask("ls", "?auto=1");
     await ask("draft", "?auto=1", "PUT");
+    await ask("names");
     assert.ok(!visits.under(VISIT_IDLE_MS));
     // Words sent after typing are what says somebody is writing there.
     await ask("draft", "", "PUT");

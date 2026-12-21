@@ -36,10 +36,10 @@ interface Props {
   viewer: string;
   /** Where each of its sessions ran, by id, where the page knows; "its machine" otherwise. */
   places?: Readonly<Record<string, "computer" | "codespace" | null>>;
-  /** A note it hasn't heard yet, in the "On" card's words (agent-state.ts notHeard). */
+  /** A note it hasn't read yet, in the "On" card's words (agent-state.ts notHeard). */
   notHeard?: string;
 }
-const { stream, links, login, short, viewer, places = {}, notHeard = "Not heard yet" } = Astro.props;
+const { stream, links, login, short, viewer, places = {}, notHeard = "Not read yet" } = Astro.props;
 type Session = Extract<StreamEntry, { kind: "session" }>;
 type Status = Extract<StreamEntry, { kind: "status" }>;
 type Visit = Extract<StreamEntry, { kind: "visit" }>;
@@ -138,7 +138,7 @@ for (const e of stream.entries) {
 <section aria-labelledby="stream-h" class="sx-sec">
   <div class="sx-head">
     <h2 id="stream-h">Messages and sessions</h2>
-    {stream.unheard > 0 && <span class="sx-unheard"><span class="sx-dot" aria-hidden="true"></span>{stream.unheard === 1 ? "1 note" : `${stream.unheard} notes`} not heard yet</span>}
+    {stream.unheard > 0 && <span class="sx-unheard"><span class="sx-dot" aria-hidden="true"></span>{stream.unheard === 1 ? "1 note" : `${stream.unheard} notes`} not read yet</span>}
   </div>
   <ol class="sx">
     {shownEntries.map(({ e, earlier }) => e.kind === "session" ? ((m) => (
@@ -191,7 +191,7 @@ for (const e of stream.entries) {
             {e.heard === null ? (
               <><span class="sx-dot" aria-hidden="true"></span>{notHeard}</>
             ) : (
-              <><Icon name="check" />Heard {e.heard.session !== null && <><a href={sessionPath(login, e.heard.session)}>in its session</a> </>}<Time at={e.heard.at} /></>
+              <><Icon name="check" />Read {e.heard.session !== null && <><a href={sessionPath(login, e.heard.session)}>in its session</a> </>}<Time at={e.heard.at} /></>
             )}
           </p>
         </article>

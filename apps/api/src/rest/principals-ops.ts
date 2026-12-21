@@ -21,6 +21,7 @@
 // Subrequests: the caller (CALLER_CALLS), then at most 5 (routes.ts has each).
 import {
   createAgent,
+  createAgentWithoutToken,
   getGrant,
   makePlaceholder,
   replaceAgentTokens,
@@ -43,11 +44,17 @@ import {
   accountByLogin,
   agentsByLogins,
   namedByIds,
+  reposByIds,
 } from "@githost/directory/read";
 import { iso } from "@githost/github-shapes/time";
 import { simpleUser } from "@githost/github-shapes/users";
 import { HttpError } from "@githost/lib/http-error";
-import { parseGrant, requireKnown, withGrant } from "@githost/rest/limits";
+import {
+  parseGrant,
+  parseNewGrant,
+  requireKnown,
+  withGrant,
+} from "@githost/rest/limits";
 import { bearerOf } from "../caller/caller.ts";
 import { serviceClaim } from "../claims/service-claims.ts";
 import { readableBy, readableOf } from "./limits.ts";
@@ -297,6 +304,7 @@ const AGENT_FIELDS: readonly string[] = [
   "grant",
   "may_start",
   "secrets",
+  "token",
 ];
 
 /**
@@ -313,7 +321,7 @@ async function postAgent(
   requireKnown(body, AGENT_FIELDS, "");
   const name = requiredText(body, "name");
   const displayName = optionalText(body, "display_name") ?? null;
-  const asked = parseGrant(body["grant"], Date.now());
+  const asked = parseNewGrant(body["grant"], Date.now());
   // Whether it may make and start agents (githost#530): on unless said.
   const mayStart = body["may_start"] ?? true;
   if (typeof mayStart !== "boolean") throw invalid("may_start: true or false");
@@ -321,6 +329,9 @@ async function postAgent(
   const secrets = body["secrets"] ?? [];
   if (!isNames(secrets))
     throw invalid("secrets: names of your Codespaces secrets");
+  // Made with a token, shown in this answer alone, unless said.
+  const firstToken = body["token"] ?? true;
+  if (typeof firstToken !== "boolean") throw invalid("token: true or false");
   const caller = await signedIn(call);
   const principal = caller.principal;
   let ownerId = principal?.id ?? 0;
@@ -336,14 +347,35 @@ async function postAgent(
     if (o?.type !== "Organization") throw notFound();
     ownerId = o.id;
   }
-  const made = await withGrant(asked, readableBy(call, caller), (given) =>
-    createAgent(
-      { AccountDomain: call.env.AccountDomain, token: caller.seal },
-      { accountId: ownerId },
-      { name, displayName, ...given, mayStart, secrets },
-    ),
+  const made = await withGrant(
+    asked,
+    readableBy(call, caller),
+    async (given) => {
+      const at = {
+        AccountDomain: call.env.AccountDomain,
+        token: caller.seal,
+      };
+      const owner = { accountId: ownerId };
+      const making = { name, displayName, ...given, mayStart, secrets };
+      return firstToken
+        ? await createAgent(at, owner, making)
+        : {
+            ...(await createAgentWithoutToken(at, owner, making)),
+            token: undefined,
+          };
+    },
   );
   const named = await namedByIds(call.directory, made.chain);
+  // Named by its person and given no role: the directory once more (1).
+  const left = await reposByIds(call.directory, [
+    ...made.notGiven,
+    ...made.takesPart,
+  ]);
+  const namesOf = (ids: readonly number[]): readonly string[] =>
+    ids.flatMap((id) => {
+      const repo = left.get(id);
+      return repo === undefined ? [] : [repo.owner + "/" + repo.name];
+    });
   const chain = made.chain.flatMap((id) => {
     const agent = named.agents.get(id);
     const login = agent?.login ?? named.accounts.get(id)?.login;
@@ -376,6 +408,8 @@ async function postAgent(
               max_effort: asked.effort,
             },
       budget: budgetOut({ ...NONE, budget: asked?.budget ?? null }),
+      not_given: namesOf(made.notGiven),
+      takes_part: namesOf(made.takesPart),
     },
     201,
   );

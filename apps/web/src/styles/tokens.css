@@ -208,11 +208,6 @@
      their drawn shapes. Nested: inner = outer - inset, never larger. Small and fixed, never scaled. */
   --radius-control: 8px;
   --radius-container: 12px;
-  /* Older names, kept for anything written before the split; new code uses the two above. */
-  --radius-sm: var(--radius-control);
-  --radius-md: var(--radius-control);
-  --radius-lg: var(--radius-container);
-  --radius-card: var(--radius-container);
   /* The sheet inset: where every sheet's content starts (its head row, body, rows and foot), the
      same for every sheet on a page. A head over a sheet (its h2, description and actions) is inset
      by it too, plus the sheet's 1px border, so words line up with words (tests/ui/rule.ts). */

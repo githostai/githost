@@ -5041,15 +5041,6 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
   },
   {
     aspect: "principals",
-    method: "PATCH",
-    path: "/api/v3/user/runners/:runner_id",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 4,
-    summary:
-      "{capacity}: auth's PUT /runners/:id/capacity (1), then the RunnerQueue's (1), so the queue leases no more than this; the creator's name (1).",
-  },
-  {
-    aspect: "principals",
     method: "DELETE",
     path: "/api/v3/user/runners/:runner_id",
     accepts: [raw],
@@ -5092,15 +5083,6 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 4,
     summary:
       "One runner with what it last reported: auth's runner and its RunnerQueue's view together (2), the names (1).",
-  },
-  {
-    aspect: "principals",
-    method: "PATCH",
-    path: "/api/v3/orgs/:org/runners/:runner_id",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 4,
-    summary:
-      "{capacity}: auth's PUT /runners/:id/capacity (1), an org's id from the directory (1), then the RunnerQueue's (1), so the queue leases no more than this; the creator's name (1).",
   },
   {
     aspect: "principals",
@@ -6184,18 +6166,18 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/api/v3/user/agents",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 3,
+    subrequests: CALLER_CALLS + 4,
     summary:
-      "{name, display_name?, grant?, may_start?, secrets?}: an agent of the caller's, or, asked by an agent, one of its owner's that it makes (its grant: anything its owner allows, within what a person chose for the maker, if anything; left out, the maker's own; its budget_usd out of its own; its secrets among those the maker uses): the grant's repositories as the caller reads them (1), the owner's Account POST /agents (1), the chain's names (1). Its token is answered once. Any other field is 422. 201.",
+      "{name, display_name?, grant?, may_start?, secrets?, token?}: an agent of the caller's, or, asked by an agent, one of its owner's that it makes (its grant: anything its owner allows, within what a person chose for the maker, if anything; left out, the maker's own; its budget_usd out of its own; its secrets among those the maker uses): the grant's repositories as the caller reads them (1), the owner's Account POST /agents (1), the chain's names (1), and, when any repository named wasn't given, the names of those (1). Its token is answered once, or none is made with token: false. Any other field is 422. 201.",
   },
   {
     aspect: "principals",
     method: "POST",
     path: "/api/v3/orgs/:org/agents",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 4,
+    subrequests: CALLER_CALLS + 5,
     summary:
-      "{name, display_name?, grant?, may_start?}: an agent of the organization's, by an owner's full credential or their token with agents: write for it (then grant is required, inside the token): the org by login (1), the grant's repositories as the caller reads them (1), its Account POST /agents on the caller's seal (1), the chain's names (1). 403 for an agent, which makes its own on /user/agents. Any other field is 422. 201.",
+      "{name, display_name?, grant?, may_start?, secrets?, token?}: an agent of the organization's, by an owner's full credential or their token with agents: write for it (then grant is required, inside the token): the org by login (1), the grant's repositories as the caller reads them (1), its Account POST /agents on the caller's seal (1), the chain's names (1), and the names of the public repositories it only takes part in, if any (1). 403 for an agent, which makes its own on /user/agents. Any other field is 422. 201.",
   },
   {
     aspect: "principals",

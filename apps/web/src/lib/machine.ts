@@ -18,6 +18,7 @@
 // - `changes`: what the agent changed in each clone there since it left the default branch, and its commits.
 // - `diff?path&file`: one changed file of the clone at `path`, `{diff, truncated}`.
 // - `ports`: what listens in the machine, githost's own left out: `{ports:[{port,program,since}]}`.
+//   The whole file's answer has its `ETag`, its sha-256 as base64 in quotes.
 // - `watch`: a WebSocket that tells a page when what it has open changes (crates/githostd/src/watch.rs).
 // - `names?ignored`: every file's path, sorted: `{files:[path], truncated}`. For a list that was `truncated`, the
 //   header `x-githost-find` gives letters, and only the paths that hold them in order come back. It has an

@@ -248,6 +248,10 @@ const CALLS = {
     const ref = refOf(f);
     return CredentialClient.tellEnding(access, ref, f.body);
   },
+  "POST /tokens/made-with": (
+    f: Fixture<Credential.MadeWithBody, unknown>,
+    sent: Sent[],
+  ) => CredentialClient.madeWith(account(f, sent), refOf(f), f.body),
   "GET /tokens/:tokenId/agents": (f: AnyFixture, sent: Sent[]) => {
     const access = account(f, sent);
     const ref = refOf(f);
@@ -454,6 +458,11 @@ const CALLS = {
     const ref = refOf(f);
     return AgentsClient.setGrant(access, ref, f.body);
   },
+  "POST /grant/repositories": (
+    f: Fixture<{ repoId: number }, unknown>,
+    sent: Sent[],
+  ) =>
+    AgentsClient.addGrantRepository(account(f, sent), refOf(f), f.body.repoId),
   "POST /agents": (f: Fixture<Agents.CreateBody, unknown>, sent: Sent[]) => {
     const access = account(f, sent);
     const ref = refOf(f);
@@ -621,14 +630,6 @@ const CALLS = {
     const access = account(f, sent);
     const ref = refOf(f);
     return RunnerClient.getRunner(access, ref, arg(f, 0));
-  },
-  "PUT /runners/:id/capacity": (
-    f: Fixture<Runner.Capacity, unknown>,
-    sent: Sent[],
-  ) => {
-    const access = account(f, sent);
-    const ref = refOf(f);
-    return RunnerClient.setRunnerCapacity(access, ref, arg(f, 0), f.body);
   },
   "GET /runners/:id/allowed": (f: AnyFixture, sent: Sent[]) =>
     RunnerClient.listAllowed(account(f, sent), refOf(f), arg(f, 0)),
@@ -1320,6 +1321,17 @@ const CALLS = {
   ) => {
     const access = service(f, sent);
     return ServiceClient.setInstanceName(access, f.body);
+  },
+  "GET /service/version": (f: AnyFixture, sent: Sent[]) => {
+    const access = service(f, sent);
+    return ServiceClient.getVersion(access);
+  },
+  "PUT /service/version": (
+    f: Fixture<Service.InstanceVersionChange, unknown>,
+    sent: Sent[],
+  ) => {
+    const access = service(f, sent);
+    return ServiceClient.setVersionReading(access, f.body);
   },
   "POST /service/signin/invites": (
     f: Fixture<Service.InviteBody, unknown>,

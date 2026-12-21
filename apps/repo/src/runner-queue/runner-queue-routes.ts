@@ -50,16 +50,6 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     rows: { read: 15000, written: 3500 },
   },
   {
-    aspect: "runner-queue",
-    method: "PUT",
-    path: "/capacity",
-    accepts: [principal],
-    subrequests: 1,
-    summary: "Set capacity (1 to MAX_CAPACITY).",
-    // Its row, and what a raised capacity lets it hand a socket at once (PUSH_BURST, as an ack).
-    rows: { read: 950, written: 80 },
-  },
-  {
     aspect: "jobs",
     method: "POST",
     path: "/sessions/stop",
