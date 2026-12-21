@@ -11,6 +11,8 @@
 // opens with one press where it sits (window.open is caught, so nothing leaves this machine), and a made-up
 // code pasted back reaches the terminal. Enter is never pressed, so no code is sent anywhere. The containers
 // it made, and only those (Docker is shared), are removed at the end. COUNT=<n> makes fewer than ten.
+// On Linux (away.ts) the image carries its own githostd: docker build -f crates/githostd/Dockerfile
+// -t githost-agent:walk . , then GITHOST_AGENT_IMAGE=githost-agent:walk and no GITHOST_AGENT_GITHOSTD.
 //
 // KEEP=1 keeps the serve up after the walk, until stopped, and writes its address and mara's session to
 // <folder>/serve.json, for looking at the page in another browser. That file signs in as mara: keep it local.
@@ -236,7 +238,7 @@ try {
       const tiles = await p.locator(".tt-tile, .tt-q-row").count();
       check(`all ${String(TEN)} are on it`, tiles === TEN, tiles);
       note(
-        `their states: ${(await p.locator(".tt-tile").evaluateAll((ts) => ts.map((t) => t.getAttribute("data-standing") ?? "?"))).join(", ")}`,
+        `their states: ${(await p.locator(".tt-tile [data-standing]").evaluateAll((ts) => ts.map((t) => t.getAttribute("data-standing") ?? "?"))).join(", ")}`,
       );
     } finally {
       await c.close();
@@ -250,16 +252,17 @@ try {
         const p = await c.newPage();
         const until = Date.now() + 8 * 60_000;
         let states: string[] = [];
+        // Loaded once: what it says of each moves on by itself.
+        await p.goto(BASE + TERMINALS, { waitUntil: "load" });
         while (Date.now() < until) {
-          await p.goto(BASE + TERMINALS, { waitUntil: "load" });
           states = await p
-            .locator(".tt-tile, .tt-q-row")
+            .locator(".tt-tile [data-standing], .tt-q-row [data-standing]")
             .evaluateAll((ts) =>
               ts.map((t) => t.getAttribute("data-standing") ?? "quiet"),
             );
           if (states.length === TEN && states.every((s) => s === "sign_in"))
             break;
-          await p.waitForTimeout(10_000);
+          await p.waitForTimeout(2_000);
         }
         note(`their states: ${states.join(", ")}`);
         check(
