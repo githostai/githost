@@ -4,7 +4,8 @@
  * kind) and time: labeled, assigned, closed (by hand, by a commit, or by a merged pull request
  * that fixes it), reopened, renamed, milestoned, review requested, merged, pushed, mentioned in
  * another issue or pull request (cross-referenced), referenced from a commit, added to or removed
- * from the merge queue (with why), auto-merge turned off; and work handed back from a retired agent.
+ * from the merge queue (with why), auto-merge turned off, a comment deleted (with a link to restore it,
+ * for who may); and work handed back from a retired agent.
  * Every kind githost records is in one table, KINDS: a kind it doesn't list draws a plain "changed
  * this" line, so nothing recorded goes unsaid.
  *
@@ -35,13 +36,17 @@ interface Props {
   passed?: boolean | undefined;
   /** merged: its commits were pushed to this base, and nobody merged it here (#536). */
   pushedTo?: string | undefined;
+  /** comment_deleted: the deleted comment's history, where it can be restored, for who may (its author, or triage). */
+  history?: string | undefined;
 }
-const { repo, e, milestones, pull = false, chunk = false, pushes, passed, pushedTo } = Astro.props;
+const { repo, e, milestones, pull = false, chunk = false, pushes, passed, pushedTo, history } = Astro.props;
 // Every kind of event githost records: its icon, or null for a kind not drawn as a row, with why.
 const KINDS: Record<string, IconName | null> = {
   labeled: "tag", unlabeled: "tag", assigned: "person", unassigned: "person", closed: "issue-closed", reopened: "issue-reopened",
   renamed: "pencil", milestoned: "milestone", demilestoned: "milestone", review_requested: "eye", review_request_removed: "eye",
   merged: "git-merge", referenced: "git-commit", "cross-referenced": "comment", head_ref_pushed: "git-commit", head_ref_force_pushed: "git-commit", locked: "lock", unlocked: "unlock", ready_for_review: "eye", convert_to_draft: "git-pull-request-draft",
+  // A comment deleted: its text is kept in its history for the restore window.
+  comment_deleted: "trash",
   // Moved between a board's columns.
   moved: "table",
   // Sub-issues, on each end: the other issue by number.
@@ -126,6 +131,7 @@ const icon: IconName | undefined = ev === "cross-referenced" ? (src?.pull_reques
       {ev === "cross-referenced" && src && <>{crossed ? "Mentioned" : "mentioned this"} in {src.pull_request ? "pull request" : "issue"} <a href={srcHref}><span class="ev-ref-title">{src.title}</span> <span class="muted">{srcRef}</span></a></>}
       {ev === "referenced" && <>referenced this{e.commit_id && <> in commit <Oid oid={e.commit_id} href={commitPath(repo, e.commit_id)} /></>}</>}
       {ev === "reopened" && <>reopened this</>}
+      {ev === "comment_deleted" && e.comment && (self(e.comment.author) ? <>deleted their comment</> : <>deleted a comment from <Who name={e.comment.author.login} kind={kindOf(e.comment.author)} size={16} /></>)}
       {ev === "sub_issue_added" && e.related && <>added <a href={relHref}>{relRef}</a> as a sub-issue</>}
       {ev === "sub_issue_removed" && e.related && <>removed the sub-issue <a href={relHref}>{relRef}</a></>}
       {ev === "parent_issue_added" && e.related && <>made this a sub-issue of <a href={relHref}>{relRef}</a></>}
@@ -164,7 +170,7 @@ const icon: IconName | undefined = ev === "cross-referenced" ? (src?.pull_reques
       {from !== undefined && (ev === "assigned" || ev === "review_requested" ? <>, handed back from <Who name={from.login} kind={kindOf(from)} size={16} /></> : ev === "unassigned" || ev === "review_request_removed" ? <>, who was retired</> : "")}
       {ev === "auto_merge_refused" && <>'s auto-merge was refused by a push hook{e.reason && <span class="ev-why">{e.reason}</span>}</>}
       {ev === "removed_from_merge_queue" && put === undefined && <>{byHost ? "took this out of" : "removed this from"} the merge queue{e.reason && removedWhy[e.reason] ? <>: {removedWhy[e.reason]}</> : ""}{e.reason === "BRANCH_PROTECTIONS" && e.detail && <span class="ev-why">{e.detail}</span>}</>}
-      {" "}<span class="muted"><Time at={ms(e.created_at)} /></span>{ev === "head_ref_deleted" && <>. Its commits are kept here.</>}
+      {" "}<span class="muted"><Time at={ms(e.created_at)} /></span>{ev === "head_ref_deleted" && <>. Its commits are kept here.</>}{ev === "comment_deleted" && history !== undefined && <>. <a href={history}>Restore it from its history</a></>}
     </p>
   </li>
 )}

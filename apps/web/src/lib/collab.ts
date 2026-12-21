@@ -334,6 +334,8 @@ export interface IssueEvent {
   from?: string | null;
   to?: string | null;
   milestone?: { number: number; title?: string };
+  /** comment_deleted: the comment, and who wrote it (its author may restore it from its history). */
+  comment?: { id: number; author: User };
   /** The other issue: a sub-issue, the parent, one that blocks this, or one this blocks. */
   related?: {
     number: number;
