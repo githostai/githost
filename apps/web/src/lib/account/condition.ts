@@ -39,6 +39,16 @@ export function conditionOf(
   viewer: string | null,
 ): Condition {
   const { since, session } = a.run;
+  // All this viewer is told, whatever holds it.
+  if (a.unavailable)
+    return {
+      state: "unavailable",
+      label: null,
+      why: null,
+      chosen: false,
+      since: null,
+      session: null,
+    };
   if (a.creatorLeft)
     return {
       state: "stopped",
@@ -61,8 +71,7 @@ export function conditionOf(
       since: a.stop.at,
       session,
     };
-  // Said to every reader, without the figures, which go with its words.
-  const exhaustedAt = a.spend?.exhaustedAt ?? a.budgetSpentAt;
+  const exhaustedAt = a.spend?.exhaustedAt ?? null;
   if (exhaustedAt !== null)
     return {
       state: "exhausted",

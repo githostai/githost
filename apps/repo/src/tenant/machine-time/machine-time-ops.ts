@@ -14,7 +14,7 @@ import {
   AGENT_SIZE_VCPU,
   type AgentSize,
 } from "@githost/lib/agent-size";
-import { USAGE_AGENTS, type UsageAgent } from "@githost/lib/inbound";
+import { USAGE_AGENTS, type UsageBy } from "@githost/lib/inbound";
 import { HttpError } from "@githost/lib/http-error";
 import * as MachineTimeSql from "./machine-time-sql.ts";
 import type * as MachineTime from "./machine-time.ts";
@@ -86,6 +86,28 @@ const costOf = (ms: number, hourly: number): number =>
   Math.round((Math.max(0, ms) * hourly) / HOUR_MS);
 
 /**
+ * The two limits, and the one that holds: the lower, so an administrator's is never raised by an
+ * account's own, and an account can hold itself to less.
+ */
+function limitsOf(
+  sql: SqlStorage,
+): Pick<
+  MachineTime.State,
+  "limitMicros" | "siteLimitMicros" | "ownLimitMicros"
+> {
+  const siteLimitMicros = MachineTimeSql.selectLimit(sql, "site");
+  const ownLimitMicros = MachineTimeSql.selectLimit(sql, "own");
+  return {
+    limitMicros:
+      siteLimitMicros === null || ownLimitMicros === null
+        ? (siteLimitMicros ?? ownLimitMicros)
+        : Math.min(siteLimitMicros, ownLimitMicros),
+    siteLimitMicros,
+    ownLimitMicros,
+  };
+}
+
+/**
  * `runnerId`'s machine has a place, asked for with what it is: it counts from now, unless it's
  * counted already. A renewal changes nothing; a new start (`starts`) takes the size it starts at.
  */
@@ -124,24 +146,22 @@ function charge(
   ] as const;
   for (const [from, to] of parts) {
     const micros = costOf(to - from, hourly);
-    if (micros > 0)
-      MachineTimeSql.addSpent(sql, periodOf(from), s.agentId, micros);
+    if (micros > 0) MachineTimeSql.addSpent(sql, periodOf(from), s, micros);
   }
   if (s.end) MachineTimeSql.deleteMachine(sql, s.runnerId);
   else if (running !== undefined)
     MachineTimeSql.putMachine(sql, { ...running, chargedTo: s.to });
 }
 
-/** This month's use and limit. `runners` hold a place now (places-sql.ts). */
-function state(
+/** This month's use and limit, with `machines` running now. */
+function stateOf(
   sql: SqlStorage,
-  runners: readonly string[],
+  machines: readonly MachineTimeSql.Running[],
   rates: MachineTime.Rates,
   now: number,
 ): MachineTime.State {
   const period = periodOf(now);
   const start = monthStart(now);
-  const machines = MachineTimeSql.selectMachines(sql, runners);
   const going = machines.reduce(
     (sum, m) => sum + costOf(now - Math.max(m.chargedTo, start), rates[m.size]),
     0,
@@ -149,12 +169,21 @@ function state(
   return {
     period,
     endsAt: monthEnd(now),
-    limitMicros: MachineTimeSql.selectLimit(sql),
+    ...limitsOf(sql),
     usedMicros: MachineTimeSql.selectSpent(sql, period) + going,
     running: machines.length,
     rates,
   };
 }
+
+/** The same, read. `runners` hold a place now (places-sql.ts). */
+const state = (
+  sql: SqlStorage,
+  runners: readonly string[],
+  rates: MachineTime.Rates,
+  now: number,
+): MachineTime.State =>
+  stateOf(sql, MachineTimeSql.selectMachines(sql, runners), rates, now);
 
 /** Whether the month's limit is reached. */
 const reached = (s: MachineTime.State): boolean =>
@@ -171,7 +200,7 @@ function limitedAt(
   rates: MachineTime.Rates,
   now: number,
 ): number | null {
-  if (MachineTimeSql.selectLimit(sql) === null) return null;
+  if (limitsOf(sql).limitMicros === null) return null;
   const s = state(sql, runners, rates, now);
   const since = MachineTimeSql.selectReachedAt(sql, s.period);
   if (reached(s)) {
@@ -189,18 +218,76 @@ function limitedAt(
   return at < s.endsAt ? at : null;
 }
 
-/** What its people are told, once a limit a level each month: how much was used, and by which agents most. */
+/** The most that `most` lists. */
+const MAX_MOST = 100;
+
+const keyOf = (u: MachineTime.Used | MachineTime.Machine): string =>
+  "agentId" in u ? String(u.agentId) : "codespace " + u.codespace;
+
+/**
+ * Who used the most in the month of `now`, at most `limit`, what runs now included. The most charged
+ * come by index; one that runs now may have passed them since its last charge, so those are read too.
+ */
+function mostOf(
+  sql: SqlStorage,
+  machines: readonly MachineTimeSql.Running[],
+  rates: MachineTime.Rates,
+  limit: number,
+  now: number,
+): { readonly most: readonly MachineTime.Used[]; readonly more: boolean } {
+  const period = periodOf(now);
+  const by = new Map(
+    [
+      ...MachineTimeSql.selectMost(sql, period, limit + 1),
+      ...MachineTimeSql.selectUsed(sql, period, machines),
+    ].map((u) => [keyOf(u), u]),
+  );
+  for (const m of machines) {
+    const micros =
+      (by.get(keyOf(m))?.micros ?? 0) +
+      costOf(now - Math.max(m.chargedTo, monthStart(now)), rates[m.size]);
+    if (micros > 0)
+      by.set(
+        keyOf(m),
+        "agentId" in m
+          ? { agentId: m.agentId, micros }
+          : { codespace: m.codespace, micros },
+      );
+  }
+  return {
+    most: [...by.values()]
+      .toSorted((a, b) => b.micros - a.micros)
+      .slice(0, limit),
+    more: by.size > limit,
+  };
+}
+
+/** The month, with who used the most of it. */
+function most(
+  sql: SqlStorage,
+  runners: readonly string[],
+  rates: MachineTime.Rates,
+  now: number,
+): MachineTime.Most {
+  const machines = MachineTimeSql.selectMachines(sql, runners);
+  return {
+    ...stateOf(sql, machines, rates, now),
+    ...mostOf(sql, machines, rates, MAX_MOST, now),
+  };
+}
+
+/** What its people are told, once a limit a level each month: how much was used, and by whom most. */
 interface Notice {
   readonly period: string;
   readonly level: 80 | 100;
   readonly used: number;
   readonly included: number;
-  readonly agents: readonly UsageAgent[];
+  readonly agents: readonly UsageBy[];
 }
 
 /**
  * The notice due now, if the month's use is past 80% or 100% of its limit and that wasn't told. In the
- * caller's transaction, which queues it. A row for each agent that ran this month is read only then.
+ * caller's transaction, which queues it. Who used the most is read only then.
  */
 function noticeDue(
   sql: SqlStorage,
@@ -208,47 +295,40 @@ function noticeDue(
   rates: MachineTime.Rates,
   now: number,
 ): Notice | null {
-  const limit = MachineTimeSql.selectLimit(sql);
+  const limit = limitsOf(sql).limitMicros;
   // At $0 nothing runs, and there's nothing to come near.
   if (limit === null || limit === 0) return null;
-  const { period, usedMicros } = state(sql, runners, rates, now);
+  const machines = MachineTimeSql.selectMachines(sql, runners);
+  const { period, usedMicros } = stateOf(sql, machines, rates, now);
   const level =
     usedMicros >= limit ? 100 : usedMicros >= limit * 0.8 ? 80 : null;
   if (level === null || !MachineTimeSql.raiseNoticed(sql, period, level))
     return null;
-  const byAgent = new Map(
-    MachineTimeSql.selectSpend(sql, period).map((a) => [a.id, a.micros]),
-  );
-  for (const m of MachineTimeSql.selectMachines(sql, runners))
-    byAgent.set(
-      m.agentId,
-      (byAgent.get(m.agentId) ?? 0) +
-        costOf(now - Math.max(m.chargedTo, monthStart(now)), rates[m.size]),
-    );
   return {
     period,
     level,
     used: usedMicros,
     included: limit,
-    agents: [...byAgent]
-      .map(([id, micros]) => ({ id, micros }))
-      .toSorted((a, b) => b.micros - a.micros)
-      .slice(0, USAGE_AGENTS),
+    agents: mostOf(sql, machines, rates, USAGE_AGENTS, now).most.map((u) =>
+      "agentId" in u
+        ? { id: u.agentId, micros: u.micros }
+        : { codespace: u.codespace, micros: u.micros },
+    ),
   };
 }
 
 const dollars = (micros: number): string => "$" + (micros / 1e6).toFixed(2);
 
-/** Once the month's limit is reached nothing new starts on a cloud machine: the 403 that says so. */
+/** Once the month's limit is reached nothing new starts on a cloud machine: the 403 that says whose it is. */
 function refusal(
   sql: SqlStorage,
   runners: readonly string[],
   rates: MachineTime.Rates,
   now: number,
 ): HttpError | null {
-  if (MachineTimeSql.selectLimit(sql) === null) return null;
+  if (limitsOf(sql).limitMicros === null) return null;
   const s = state(sql, runners, rates, now);
-  const { limitMicros, endsAt } = s;
+  const { limitMicros, siteLimitMicros, endsAt } = s;
   if (limitMicros === null || !reached(s)) return null;
   return new HttpError({
     status: 403,
@@ -256,32 +336,43 @@ function refusal(
     message:
       "this account's cloud machines have reached their limit for the month, " +
       dollars(limitMicros) +
+      (limitMicros === siteLimitMicros
+        ? ""
+        : ", which the account set itself") +
       ", so no agent or codespace starts on one until " +
       new Date(endsAt).toLocaleDateString("en-US", {
         timeZone: "UTC",
         month: "long",
         day: "numeric",
       }) +
-      " (UTC), or until whoever runs this githost raises it. Agents on your own computer aren't counted",
+      " (UTC), or until " +
+      (limitMicros === siteLimitMicros
+        ? "whoever runs this githost raises it"
+        : "it's raised in the account's settings") +
+      ". Agents on your own computer aren't counted",
   });
 }
 
-/** Set the most a month may cost. A new limit is heard of anew, at 80% of it and at it. */
+/** Set the most a month may cost. When that changes what holds, it's heard of anew, at 80% of it and at it. */
 function setLimit(
   sql: SqlStorage,
-  set: MachineTime.LimitSet,
+  whose: MachineTimeSql.Whose,
+  { limitMicros }: MachineTime.LimitSet,
   now: number,
 ): void {
-  if (set.limitMicros === MachineTimeSql.selectLimit(sql)) return;
-  MachineTimeSql.putLimit(sql, set.limitMicros);
-  MachineTimeSql.clearNoticed(sql, periodOf(now));
+  const held = limitsOf(sql).limitMicros;
+  MachineTimeSql.putLimit(sql, whose, limitMicros);
+  if (limitsOf(sql).limitMicros !== held)
+    MachineTimeSql.clearNoticed(sql, periodOf(now));
 }
 
 export {
   MAX_LIMIT,
+  MAX_MOST,
   charge,
   hold,
   limitedAt,
+  most,
   noticeDue,
   ratesOf,
   reached,

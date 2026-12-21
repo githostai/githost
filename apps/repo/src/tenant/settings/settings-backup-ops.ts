@@ -39,7 +39,8 @@ function read({ sql, entity }: Tenant.Context): SettingsBackup.Read {
     limits: {
       jobs: PlacesSql.selectLimit(sql, "job") ?? null,
       sessions: PlacesSql.selectLimit(sql, "session") ?? null,
-      machineMicros: MachineTimeSql.selectLimit(sql),
+      machineMicros: MachineTimeSql.selectLimit(sql, "site"),
+      ownMachineMicros: MachineTimeSql.selectLimit(sql, "own"),
     },
   };
 }
@@ -106,7 +107,7 @@ function limitOf(v: unknown, name: string, most: number): number | null {
 function parse(body: Json): SettingsBackup.Settings {
   const { issueTypes, limits } = body;
   if (!isObject(limits))
-    return invalid("limits: {jobs, sessions, machineMicros}");
+    return invalid("limits: {jobs, sessions, machineMicros, ownMachineMicros}");
   return {
     issueTypes: typesOf(issueTypes),
     limits: {
@@ -115,6 +116,12 @@ function parse(body: Json): SettingsBackup.Settings {
       machineMicros: limitOf(
         limits.machineMicros,
         "machineMicros",
+        MachineTimeOps.MAX_LIMIT,
+      ),
+      // A backup from before an account could set one has none.
+      ownMachineMicros: limitOf(
+        limits.ownMachineMicros ?? null,
+        "ownMachineMicros",
         MachineTimeOps.MAX_LIMIT,
       ),
     },
@@ -173,7 +180,8 @@ function restore(
     }
     PlacesSql.putLimit(sql, { kind: "job", places: limits.jobs });
     PlacesSql.putLimit(sql, { kind: "session", places: limits.sessions });
-    MachineTimeSql.putLimit(sql, limits.machineMicros);
+    MachineTimeSql.putLimit(sql, "site", limits.machineMicros);
+    MachineTimeSql.putLimit(sql, "own", limits.ownMachineMicros);
     return read(context);
   });
 }
