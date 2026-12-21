@@ -217,6 +217,7 @@ type Readable = ReadonlySet<number> & {
   readonly unasked?: ReadonlySet<number>;
   readonly left?: number;
   readonly owners?: number;
+  readonly addresses?: ReadonlyMap<number, Projects.RepoAddress>;
 };
 
 /**
@@ -252,6 +253,7 @@ async function roleOf(
     unasked: new Set(answer.unasked),
     left: answer.left ?? 0,
     owners: answer.owners ?? 0,
+    addresses: answer.addresses ?? new Map<number, Projects.RepoAddress>(),
   });
   const standing = answer.standing;
   const role: Projects.ProjectRole | "none" =
@@ -328,12 +330,18 @@ function reposOfItem(ctx: ProjectContext, itemId: number): number[] {
  * The item as the caller may see it: an issue or pull request in a repository it doesn't read is
  * GitHub's REDACTED item, its content gone and its values with it ("You don't have permission to
  * see this item"): a Project's field on it (a status, a note) can say what the issue is, so a public
- * Project shows none of it to someone who doesn't read the repository (githost#133).
+ * Project shows none of it to someone who doesn't read the repository (githost#133). One it does read
+ * has its repository's address as it is now, which a rename or a transfer changes without the issue.
  */
 function seen(readable: Readable, item: Projects.ItemVal): Projects.ItemVal {
   const c = item.content;
   if (c.type !== "Issue" && c.type !== "PullRequest") return item;
-  if (readable.has(c.facts.repoId)) return item;
+  if (readable.has(c.facts.repoId)) {
+    const address = readable.addresses?.get(c.facts.repoId);
+    return address === undefined
+      ? item
+      : { ...item, content: { ...c, facts: { ...c.facts, ...address } } };
+  }
   return {
     ...item,
     content:
@@ -1484,6 +1492,10 @@ function sameValue(
  * Repo, side by side, to at most MAX_PASTE_REPOS: the items of the repositories past those wait,
  * unwritten, and are named. One that holds its value already is neither written nor told, so the
  * same write again goes on to them.
+ *
+ * An item given a place (`after`) goes there too, in the order given. One to go after an item this
+ * write left alone goes where that one would have, so a stack of cards stays together; one to go after
+ * an item that's gone keeps its place.
  */
 async function setValues(
   ctx: ProjectContext,
@@ -1515,10 +1527,38 @@ async function setValues(
   const items = new Map<number, Projects.ItemVal>();
   const before = new Map<number, Projects.ItemValueWas>();
   const tells = new Map<number, Projects.StatusTell[]>();
+  const here = ProjectsSql.itemsHere(
+    ctx.sql,
+    sets.flatMap((s) => s.after ?? []),
+  );
+  /** Where each item left alone would have gone. */
+  const left = new Map<number, number | null>();
+  const placeOf = (after: number | null): number | null => {
+    let at = after;
+    for (let n = 0; at !== null && left.has(at) && n < sets.length; n += 1)
+      at = left.get(at) ?? null;
+    return at;
+  };
+  const leave = (s: Projects.ItemValueSet): void => {
+    if (s.after !== undefined) left.set(s.itemId, placeOf(s.after));
+  };
+  /** Puts the item where the write says; what it came after, or undefined when it wasn't placed. */
+  const put = (s: Projects.ItemValueSet): number | null | undefined => {
+    if (s.after === undefined) return undefined;
+    const after = placeOf(s.after);
+    if (after === s.itemId || (after !== null && !here.has(after)))
+      return undefined;
+    const came = ProjectsSql.itemBeforeNow(ctx.sql, s.itemId);
+    if (came !== after)
+      ProjectsSql.moveItem(ctx.sql, s.itemId, after ?? undefined);
+    return came;
+  };
   for (const s of sets) {
     const had = byId.get(s.itemId);
-    if (had === undefined || seen(readable, had).content.type === "Redacted")
+    if (had === undefined || seen(readable, had).content.type === "Redacted") {
+      leave(s);
       continue;
+    }
     const v = had.values.find((x) => x.fieldId === p.fieldId);
     const held = v === undefined ? null : valueSetOf(v);
     const was: Projects.ItemValueWas = {
@@ -1527,14 +1567,22 @@ async function setValues(
       autoClose: null,
       closedAt: null,
       reopened: null,
+      after: undefined,
     };
     if (sameValue(held, s.value)) {
-      items.set(had.itemId, had);
-      before.set(had.itemId, was);
+      const after = put(s);
+      if (after !== undefined)
+        ProjectsSql.touchItem(ctx.sql, had.itemId, ctx.now);
+      items.set(
+        had.itemId,
+        after === undefined ? had : itemAfter(ctx, had, []),
+      );
+      before.set(had.itemId, { ...was, after });
       continue;
     }
     if (!sameValue(held, s.was)) {
       changed.push(had.itemId);
+      leave(s);
       continue;
     }
     const facts = isStatus ? Projects.contentFacts(had.content) : undefined;
@@ -1544,13 +1592,15 @@ async function setValues(
       tells.size >= Projects.MAX_PASTE_REPOS
     ) {
       waiting.push(had.itemId);
+      leave(s);
       continue;
     }
     ProjectsSql.setValue(ctx.sql, had.itemId, p.fieldId, s.stored, ctx.now);
+    const after = put(s);
     ProjectsSql.touchItem(ctx.sql, had.itemId, ctx.now);
     const now = itemAfter(ctx, had, [{ fieldId: p.fieldId, stored: s.stored }]);
     items.set(had.itemId, now);
-    before.set(had.itemId, was);
+    before.set(had.itemId, { ...was, after });
     if (facts === undefined) continue;
     const status = statusIn(ctx, now.values);
     const tell: Projects.StatusTell = {
@@ -1607,20 +1657,32 @@ async function item(ctx: ProjectContext, itemId: number): Promise<WithItem> {
   return withItem(ctx, itemId, readable);
 }
 
-/** An issue's or pull request's facts, from its Repo's answer and the directory's logins. */
+/**
+ * An issue's or pull request's facts, from its Repo's answer and the directory's logins: with
+ * `ownerId`, the repository's owner is named in the same read, so a transfer reaches the copy.
+ */
 async function factsOf(
   ctx: ProjectContext,
   add: Projects.ItemAdd,
   issue: Issues.Val,
   extras: Projects.ContentExtras,
+  ownerId?: number,
 ): Promise<Projects.ContentFacts> {
   const ids = [
+    ...(ownerId === undefined ? [] : [ownerId]),
     ...issue.assignees,
     ...(issue.author.accountId > 0 ? [issue.author.accountId] : []),
     ...extras.reviewers.map((r) => r.accountId),
   ];
   const people = ids.length === 0 ? [] : await ctx.ports.people(ids);
-  return factsNamed(add, issue, extras, new Map(people.map((p) => [p.id, p])));
+  const named = new Map(people.map((p) => [p.id, p]));
+  const owner = ownerId === undefined ? undefined : named.get(ownerId)?.login;
+  return factsNamed(
+    owner === undefined ? add : { ...add, owner },
+    issue,
+    extras,
+    named,
+  );
 }
 
 /** The facts an item copies, its people named from `named` (factsOf's, or a batch's one read). */
@@ -1879,6 +1941,7 @@ async function contentChanged(
     },
     told.issue,
     told.extras,
+    told.ownerId,
   );
   // As it is after the read: deleted meanwhile, it's gone.
   const now = find() ?? notFound();
@@ -2065,9 +2128,9 @@ function framedWorkflows(
           " for now."
         : null)(ProjectsSql.countOpenItems(ctx.sql)),
     // A repository's name is its readers' to see.
-    autoAdds: ProjectsSql.selectAutoAdds(ctx.sql).filter((a) =>
-      readable.has(a.repoId),
-    ),
+    autoAdds: ProjectsSql.selectAutoAdds(ctx.sql)
+      .filter((a) => readable.has(a.repoId))
+      .map((a) => ({ ...a, ...readable.addresses?.get(a.repoId) })),
   };
 }
 
@@ -2357,6 +2420,7 @@ async function offered(
     { repoId: told.repoId, owner, repo: told.repo, number },
     told.issue,
     told.extras,
+    told.ownerId,
   );
   // As it is after the read: added by another call, or the workflows changed, meanwhile.
   const raced = ProjectsSql.itemOfContent(ctx.sql, told.repoId, number);

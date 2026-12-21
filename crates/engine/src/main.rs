@@ -77,6 +77,7 @@ mod tail;
 mod flight;
 mod readable;
 mod leaked;
+mod outside;
 mod logzip;
 mod jobs;
 mod evict;
@@ -217,6 +218,10 @@ struct FramedHead {
     /// the Repo to have revoked, and doesn't refuse the push.
     #[serde(default)]
     tokens_report: bool,
+    /// Whether another service's key refuses the push too (outside.rs): a push's. An import, whose history was
+    /// published elsewhere, never asks.
+    #[serde(default)]
+    outside_keys: bool,
 }
 
 /// Most bytes a framed head may take: a repository's whole pack list, with room to spare.
@@ -690,9 +695,9 @@ fn handle(cfg: &Cfg, mut req: tiny_http::Request) {
         } else {
             None
         };
-        let (head_packs, head_bytes, cfg, tokens_allow, tokens_report) = match framed {
-            Some((h, n)) => (Some(h.packs), n, &with_grants(cfg, h.egress_grants), h.tokens_allow, h.tokens_report),
-            None => (None, 0, cfg, Vec::new(), false),
+        let (head_packs, head_bytes, cfg, tokens_allow, tokens_report, outside_keys) = match framed {
+            Some((h, n)) => (Some(h.packs), n, &with_grants(cfg, h.egress_grants), h.tokens_allow, h.tokens_report, h.outside_keys),
+            None => (None, 0, cfg, Vec::new(), false, false),
         };
         if tokens_allow.len() > leaked::MAX_TOKENS {
             drain(&mut req);
@@ -718,6 +723,7 @@ fn handle(cfg: &Cfg, mut req: tiny_http::Request) {
             updates: Vec::new(),
             tokens_allow,
             tokens_report,
+            outside_keys,
             stored: header(&req, "x-githost-stored") == Some("1"),
         };
         // x-githost-hooks: the repository's push-hook matchers (pushhooks.rs), sent only when it has a
@@ -835,6 +841,10 @@ fn handle(cfg: &Cfg, mut req: tiny_http::Request) {
                 // Refused, and nothing stored: Repo has them revoked and words it.
                 let (tokens, more) = e.downcast_ref::<leaked::TokensFound>().map(|t| (t.found.clone(), t.more)).unwrap_or_default();
                 respond_json(req, 200, &ReceiveRes { error: Some(e.to_string()), tokens, tokens_more: more, commands, ..Default::default() })
+            }
+            Err(e) if e.downcast_ref::<outside::KeysFound>().is_some() => {
+                let (outside_found, outside_more) = e.downcast_ref::<outside::KeysFound>().map(|t| (t.found.clone(), t.more)).unwrap_or_default();
+                respond_json(req, 200, &ReceiveRes { error: Some(e.to_string()), outside_found, outside_more, commands, ..Default::default() })
             }
             Err(e) => respond_json(req, 200, &ReceiveRes { error: Some(chain(&*e)), commands, ..Default::default() }),
         }
@@ -2189,8 +2199,8 @@ fn fill_one(cfg: &Cfg, repo: &str, k: &str, until: std::time::Instant, room: &Ro
             let at = std::time::Instant::now();
             let mut tries = 0;
             loop {
-                // The index stored beside the pack, else (a pack stored before indexes were) the
-                // pack indexed here as it arrives.
+                // The index stored beside the pack. A pack that lost its index is indexed here as it
+                // arrives, which is how it gets one back.
                 let o = match fetch_stored(cfg, repo, k, until, room)? {
                     Some(o) => o,
                     None => {
@@ -2270,6 +2280,8 @@ struct ReceiveReq {
     /// FramedHead's `tokens_allow` and `tokens_report`: bypassed tokens, and push protection turned off.
     tokens_allow: Vec<String>,
     tokens_report: bool,
+    /// FramedHead's `outside_keys`: other services' keys refuse it too.
+    outside_keys: bool,
     /// The pack is already in R2 at `key` (`x-githost-stored: 1`): read from
     /// there, never uploaded, never deleted here (the Repo marks a pack no ref took as garbage), and
     /// the same answer however often it's asked, so a call cut short is retried from R2.
@@ -2352,6 +2364,12 @@ struct ReceiveRes {
     tokens: Vec<leaked::Found>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     tokens_more: bool,
+    /// Other services' keys that refused it (outside.rs Found: type, hash, where; never a key), at most
+    /// leaked::MAX_TOKENS, and whether there were more.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    outside_found: Vec<outside::Found>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    outside_more: bool,
     /// The command list, when the engine parsed it (`parse`).
     #[serde(skip_serializing_if = "Option::is_none")]
     commands: Option<githost_wire::Commands>,
@@ -2513,6 +2531,8 @@ struct Found {
     sessions_ignored: usize,
     /// githost's own tokens in any of the pack's objects (leaked.rs): by hash, bounded.
     tokens: leaked::Seen,
+    /// Other services' keys, when they were looked for (outside.rs).
+    outside: outside::Seen,
 }
 
 /// A pack the engine made (a merge's, a suggestion's, the git database API's), looked through whole before any of
@@ -2540,7 +2560,7 @@ fn look_made(
         clean()?;
         return Ok(out);
     };
-    let found = references(&idx_path, &data_path, false)?;
+    let found = references(&idx_path, &data_path, false, false)?;
     let db = gix::odb::at(scratch, gix::hash::Kind::Sha1)?;
     let commits: Vec<ObjectId> = found.commits.iter().filter_map(|c| ObjectId::from_hex(c.as_bytes()).ok()).collect();
     if !found.tokens.is_empty() {
@@ -2565,8 +2585,8 @@ fn look_made(
 /// with objects × chain depth, as looking objects up one by one did.
 /// With `check_names`, a pushed pack's: a tree with an entry no clone can check out (githost_commit::check_name)
 /// refuses it, naming the tree and the entry, in the same one pass. A pack githost made itself has its names
-/// checked as it's made.
-fn references(idx_path: &Path, data_path: &Path, check_names: bool) -> Res<Found> {
+/// checked as it's made. With `outside_keys`, other services' keys are looked for in what it holds as well.
+fn references(idx_path: &Path, data_path: &Path, check_names: bool, outside_keys: bool) -> Res<Found> {
     let idx = gix_pack::index::File::at(idx_path, gix::hash::Kind::Sha1)?;
     let pack = gix_pack::data::File::at(data_path, gix::hash::Kind::Sha1)?;
     let refs = Arc::new(Mutex::new(Vec::<ObjectId>::new()));
@@ -2577,9 +2597,10 @@ fn references(idx_path: &Path, data_path: &Path, check_names: bool) -> Res<Found
     // flat in the number of commits, and which ones are kept doesn't depend on thread order.
     let sessions = Arc::new(Mutex::new((session::Distinct::default(), 0usize)));
     let tokens = Arc::new(Mutex::new(leaked::Seen::default()));
+    let outside = Arc::new(Mutex::new(outside::Seen::default()));
     let processor = {
-        let (refs, links, commits, failed, sessions, tokens) =
-            (refs.clone(), links.clone(), commits.clone(), failed.clone(), sessions.clone(), tokens.clone());
+        let (refs, links, commits, failed, sessions, tokens, outside) =
+            (refs.clone(), links.clone(), commits.clone(), failed.clone(), sessions.clone(), tokens.clone(), outside.clone());
         let mut local = Vec::<ObjectId>::new();
         move |kind: Kind, data: &[u8], entry: &gix_pack::index::Entry, _: &dyn gix::progress::Progress| {
             local.clear();
@@ -2587,6 +2608,9 @@ fn references(idx_path: &Path, data_path: &Path, check_names: bool) -> Res<Found
             // is taken only for a match, which almost no object has.
             if leaked::tokens(data).next().is_some() {
                 tokens.lock().unwrap().look(data, entry.oid);
+            }
+            if outside_keys && outside::keys(data).next().is_some() {
+                outside.lock().unwrap().look(data, entry.oid);
             }
             let decoded = gix::objs::ObjectRef::from_bytes(data, kind, gix::hash::Kind::Sha1);
             match (kind, decoded) {
@@ -2659,7 +2683,8 @@ fn references(idx_path: &Path, data_path: &Path, check_names: bool) -> Res<Found
     let (sessions, sessions_ignored) = std::mem::take(&mut *sessions.lock().unwrap());
     let sessions_truncated = sessions.truncated;
     let tokens = std::mem::take(&mut *tokens.lock().unwrap());
-    Ok(Found { refs, links, commits, sessions: sessions.into_vec(), sessions_truncated, sessions_ignored, tokens })
+    let outside = std::mem::take(&mut *outside.lock().unwrap());
+    Ok(Found { refs, links, commits, sessions: sessions.into_vec(), sessions_truncated, sessions_ignored, tokens, outside })
 }
 
 /// The indexes of every live (accepted) pack of a repository.
@@ -2902,7 +2927,7 @@ fn receive(cfg: &Cfg, repo: &str, mut r: ReceiveReq, body: &mut dyn Read) -> Res
             let idx_path = o.index_path.as_ref().ok_or("no index path")?;
             let data_path = o.data_path.as_ref().ok_or("no pack path")?;
             let tc = std::time::Instant::now();
-            let found = references(idx_path, data_path, true)?;
+            let mut found = references(idx_path, data_path, true, r.outside_keys && !r.tokens_report)?;
             commits = found.commits;
             // githost's own tokens (leaked.rs): one refuses the whole push, and the refusal
             // path below deletes what was staged. The Repo has them revoked and says where they are.
@@ -2914,6 +2939,17 @@ fn receive(cfg: &Cfg, repo: &str, mut r: ReceiveReq, body: &mut dyn Read) -> Res
                     return Err(Box::new(leaked::TokensFound { found: refusing.found(n, &ids)?, more: refusing.more }));
                 }
                 let_through = found.tokens.found(n, &ids)?;
+            }
+            // Another service's key: refused unless its pusher took a bypass for it, or the file it's in had it already.
+            let outside = std::mem::take(&mut found.outside).refusing(&r.tokens_allow);
+            if !outside.is_empty() && let Some(n) = new.as_ref() {
+                let ids: Vec<ObjectId> = commits.iter().filter_map(|c| ObjectId::from_hex(c.as_bytes()).ok()).collect();
+                let mut bases: Vec<ObjectId> = found.links.iter().copied().filter(|id| new_idx.as_ref().is_none_or(|i| i.lookup(id).is_none())).collect();
+                bases.sort_unstable();
+                let refusing = outside.found(n, &ids, live, &bases)?;
+                if !refusing.found.is_empty() || refusing.more {
+                    return Err(Box::new(refusing));
+                }
             }
             (sessions, sessions_truncated) = (found.sessions, found.sessions_truncated);
             sessions_ignored = found.sessions_ignored;
@@ -4208,7 +4244,7 @@ fn import(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<serde_json::Value> {
     let protect = all.iter().filter(|(_, o, n)| !zero(o) && !zero(n)).take(protect::MAX_REFS).cloned().collect();
     let head_ref = head.as_ref().map(|(n, t)| (n.as_str(), *t));
     let grant = grant_spec.map(|spec| (spec, pathgrant::wants(&all, head_ref)));
-    let res = receive(cfg, repo, ReceiveReq { tokens_allow: Vec::new(), tokens_report: false, body_len: None, skip_parsed: 0, key: r.key, skip: 0, packs: r.packs, tips, protect, paths: Vec::new(), objects: 0, max_objects: None, hooks: None, grant, default_update: None, updates: Vec::new(), stored: false }, &mut reader)?;
+    let res = receive(cfg, repo, ReceiveReq { tokens_allow: Vec::new(), tokens_report: false, outside_keys: false, body_len: None, skip_parsed: 0, key: r.key, skip: 0, packs: r.packs, tips, protect, paths: Vec::new(), objects: 0, max_objects: None, hooks: None, grant, default_update: None, updates: Vec::new(), stored: false }, &mut reader)?;
     let mut v = serde_json::to_value(&res)?;
     v["refs"] = serde_json::Value::Array(refs);
     Ok(v)
@@ -7421,7 +7457,7 @@ mod fill_tests {
             std::fs::create_dir_all(&src).unwrap();
             let (pack, tip) = packed(&src, n);
             std::fs::copy(pack.with_extension("pack"), remote.join(format!("r_p{i}.pack"))).unwrap();
-            // p1 was stored before indexes were.
+            // p1's index was lost.
             if i != 1 {
                 std::fs::copy(pack.with_extension("idx"), remote.join(format!("r_p{i}.idx"))).unwrap();
             }
@@ -7693,6 +7729,51 @@ mod leaked_tests {
         format!("ghp_{}.1.{account}", fill.to_string().repeat(43))
     }
 
+    /// Another service's key in a push is answered by its type, hash and place, unless the file it's in had it
+    /// where the push began: an edit beside a fixture's key goes in, and the same key in another file doesn't.
+    #[test]
+    fn a_push_answers_a_new_outside_key_and_not_one_its_file_had() {
+        let root = std::env::temp_dir().join(format!("outside-{}", std::process::id()));
+        std::fs::remove_dir_all(&root).ok();
+        let src = root.join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        git(&src, &["init", "-q", "--bare"], "");
+        let key = format!("sk_live_{}", "aB3dE5fG7hJ9kLmNpQrStUvW");
+        let commit = |files: &[(&str, String)], parent: Option<&str>| {
+            let list: String = files
+                .iter()
+                .map(|(name, text)| format!("100644 blob {}\t{name}\n", git(&src, &["hash-object", "-w", "--stdin"], text)))
+                .collect();
+            let sub = git(&src, &["mktree"], &list);
+            let tree = git(&src, &["mktree"], &format!("040000 tree {sub}\ttest\n"));
+            let mut args = vec!["commit-tree", &tree, "-m", "keys"];
+            args.extend(parent.iter().flat_map(|p| ["-p", p]));
+            git(&src, &args, "")
+        };
+        let base = commit(&[("fixture.txt", format!("{key}\n"))], None);
+        let beside = commit(&[("fixture.txt", format!("{key}\nmore\n"))], Some(&base));
+        let copied = commit(&[("fixture.txt", format!("{key}\n")), ("other.txt", format!("a\nKEY={key}\n"))], Some(&base));
+        let db = gix::odb::at(src.join("objects"), gix::hash::Kind::Sha1).unwrap();
+        let id = |s: &str| ObjectId::from_hex(s.as_bytes()).unwrap();
+        let push = |tip: &str| {
+            let out = git(&src, &["pack-objects", "-q", "--revs", "pushed"], &format!("{tip}\n^{base}\n"));
+            let at = |ext: &str| src.join(format!("pushed-{out}.{ext}"));
+            let found = references(&at("idx"), &at("pack"), true, true).unwrap();
+            assert_eq!(found.outside.by_hash.len(), 1);
+            found.outside.found(&db, &[id(tip)], &db, &[id(&base)]).unwrap()
+        };
+        assert!(push(&beside).found.is_empty());
+        let new = push(&copied);
+        assert_eq!(new.found.len(), 1);
+        let f = &new.found[0];
+        assert_eq!((f.kind, f.path.as_deref(), f.line, f.commit.as_deref()), ("stripe_api_key", Some("test/other.txt"), 2, Some(copied.as_str())));
+        assert!(!serde_json::to_string(&new.found).unwrap().contains(&key[8..]), "never a key's text");
+        // Both at once: the file that had it doesn't vouch for the other, whichever is read first.
+        let both = push(&commit(&[("fixture.txt", format!("{key}\nmore\n")), ("other.txt", format!("x {key}\n"))], Some(&base)));
+        assert_eq!(both.found.iter().map(|f| f.path.as_deref()).collect::<Vec<_>>(), [Some("test/other.txt")]);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
     /// A pushed pack's tokens are seen in the one pass that reads its objects: in a file, traced to its
     /// commit and path, and in a commit's message, as that commit. Never their text in what's answered.
     #[test]
@@ -7710,7 +7791,7 @@ mod leaked_tests {
         let commit = git(&src, &["commit-tree", &tree, "-m", &format!("oops {in_message}")], "");
         let out = git(&src, &["pack-objects", "-q", "--revs", "objects/pack/pack"], &format!("{commit}\n"));
         let pack = src.join("objects/pack");
-        let found = references(&pack.join(format!("pack-{out}.idx")), &pack.join(format!("pack-{out}.pack")), true).unwrap();
+        let found = references(&pack.join(format!("pack-{out}.idx")), &pack.join(format!("pack-{out}.pack")), true, true).unwrap();
         assert!(!found.tokens.more);
         let db = gix::odb::at(src.join("objects"), gix::hash::Kind::Sha1).unwrap();
         let ids: Vec<ObjectId> = found.commits.iter().map(|c| ObjectId::from_hex(c.as_bytes()).unwrap()).collect();
@@ -7743,7 +7824,7 @@ mod leaked_tests {
             let commit = git(&src, &["commit-tree", &tree, "-m", "names"], "");
             let out = git(&src, &["pack-objects", "-q", "--revs", "objects/pack/pack"], &format!("{commit}\n"));
             let pack = src.join("objects/pack");
-            (tree, references(&pack.join(format!("pack-{out}.idx")), &pack.join(format!("pack-{out}.pack")), true))
+            (tree, references(&pack.join(format!("pack-{out}.idx")), &pack.join(format!("pack-{out}.pack")), true, true))
         };
         let long = "x".repeat(256);
         for (entry, words) in [
@@ -7783,7 +7864,7 @@ mod leaked_tests {
         let commit = git(&src, &["commit-tree", &tree, "-m", "two"], "");
         let out = git(&src, &["pack-objects", "-q", "--revs", "objects/pack/pack"], &format!("{commit}\n"));
         let pack = src.join("objects/pack");
-        let found = references(&pack.join(format!("pack-{out}.idx")), &pack.join(format!("pack-{out}.pack")), true).unwrap();
+        let found = references(&pack.join(format!("pack-{out}.idx")), &pack.join(format!("pack-{out}.pack")), true, true).unwrap();
         let db = gix::odb::at(src.join("objects"), gix::hash::Kind::Sha1).unwrap();
         let ids: Vec<ObjectId> = found.commits.iter().map(|c| ObjectId::from_hex(c.as_bytes()).unwrap()).collect();
         let tokens = found.tokens.found(&db, &ids).unwrap();

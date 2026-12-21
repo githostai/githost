@@ -841,6 +841,45 @@ describe("POST /objects/ref", () => {
     });
   });
 
+  it("looks again when a pack is rewritten as it's checked", async () => {
+    await withCollab(async (base) => {
+      const w = world(base);
+      const { context } = w.access;
+      const { engine } = context.ports;
+      let checks = 0;
+      const rewritten: World = {
+        ...w,
+        access: {
+          ...w.access,
+          context: {
+            ...context,
+            ports: {
+              ...context.ports,
+              engine: {
+                ...engine,
+                receiveNothing: (head) => {
+                  checks++;
+                  if (checks === 1) {
+                    PacksSql.replaceInPlace(context.sql, "r1001/0.pack", {
+                      key: "r1001/1.pack",
+                      objects: 3,
+                      bytes: 300,
+                      deduplicated: 0,
+                    });
+                    PacksSql.addRewritten(context.sql, "r1001/0.pack");
+                  }
+                  return engine.receiveNothing(head);
+                },
+              },
+            },
+          },
+        },
+      };
+      expect((await point(rewritten, "refs/heads/new", MAIN)).oid).toBe(MAIN);
+      expect(checks).toBe(2);
+    });
+  });
+
   it("records no receive, and leaves no pack to clear when it's refused, since it stores none", async () => {
     const out = await withCollab(async (base) => {
       const w = world(base);

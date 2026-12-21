@@ -190,7 +190,7 @@ export function headerOf(
     uses: a.uses,
     nextOnYourLogin: sessions?.yourLogin,
     owner: a.agent.owner,
-    labels: a.siteAdmin ? [{ text: "administrator" }] : [],
+    labels: a.siteAdmin ? [{ text: "Administrator" }] : [],
     // Whoever may steer it may do all four today, so one flag.
     canAct: acts && (may.goal || may.start || may.wake || may.stop),
     canFund: acts && (may.fund || may.give),
@@ -218,19 +218,49 @@ export function headerOf(
   const between =
     head.state.state === "done" &&
     (sessions?.compact.state === "asleep" || restingSince(live) !== null);
-  return { ...head, resting: between ? a.resting : null };
+  if (!between) return { ...head, resting: null };
+  // It said whose answer it can't go on without: that, never "Done for now".
+  const asking = a.resting?.kind === "waiting" ? a.resting.asking : null;
+  return {
+    ...head,
+    resting: a.resting,
+    state:
+      asking === null
+        ? head.state
+        : {
+            ...head.state,
+            state: "asking",
+            label: `Waiting for ${asking === viewer.login ? "you" : asking}`,
+            // Since it asked, whatever its session has done meanwhile.
+            at: a.resting?.since ?? head.state.at,
+          },
+  };
 }
 
-/** What's written to it now waits, and until what: said by its box, before anyone expects an answer. */
+/**
+ * When it reads what's written to it now, or what that waits for: said by its box, before anyone expects an
+ * answer, in the words a list's box has (spoke-words.ts whenRead). Null where the page doesn't know, or says
+ * why it isn't working beside it.
+ */
 export function waitsFor(
-  h: Pick<AgentHead, "halted" | "unavailable" | "short" | "state">,
+  h: Pick<
+    AgentHead,
+    "halted" | "unavailable" | "short" | "state" | "stateKnown"
+  >,
 ): string | null {
   if (h.halted) return `${h.short} reads it when it's started again.`;
   if (h.unavailable) return `${h.short} isn't available now, so it waits.`;
   if (h.state.state === "exhausted")
     return `${h.short} reads it once it's funded.`;
-  return h.state.unheard !== undefined
-    ? `${h.short} isn't getting messages now, so it waits.`
+  if (h.state.unheard !== undefined)
+    return `${h.short} isn't getting messages now, so it waits.`;
+  if (!h.stateKnown || h.state.why !== null) return null;
+  if (h.state.state === "running")
+    return `${h.short} reads this after the step it's on.`;
+  if (h.state.state === "starting")
+    return `${h.short} is waking. It reads this as it starts.`;
+  return h.state.state === "done"
+    ? `${h.short} is done for now. This brings it back.`
     : null;
 }
 

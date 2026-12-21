@@ -1821,7 +1821,7 @@ export function parseTurnEnd(x: unknown): TurnEnd | undefined {
 /** Whose or what a pending thing is, as `turn_rest` takes it; undefined where githost didn't say. */
 function whatOf(w: Obj): Obj | undefined {
   const of = Object.fromEntries(
-    ["account", "repo_id", "thing"].flatMap((k) =>
+    ["account", "repo_id", "thing", "asks"].flatMap((k) =>
       w[k] === undefined ? [] : [[k, w[k]]],
     ),
   );
@@ -2981,6 +2981,7 @@ export interface Host {
       options: { as: "bytes"; offset?: number; length?: number },
     ): Promise<string | { base64: string }>;
     stat(path: string): Promise<{ size: number }>;
+    exists(path: string): Promise<boolean>;
   };
   process: {
     run(
@@ -3035,17 +3036,41 @@ export class Refused extends Error {
 const isGone = (e: Refused): boolean =>
   e.status === 410 || (e.status === 404 && e.type === "no-session");
 
+/**
+ * What an error result means: githost's no (Refused), or that it couldn't say now, which may pass. Claude
+ * Code hands a plugin both alike, an outage, a rate limit and a cut connection included, with only the
+ * text to go by: it leaves out an error's structured content. githost's own no ends in a line of JSON
+ * that says what and why (apps/mcp toolResult), or is that this connection has no such tool.
+ */
+export function errorOf(
+  tool: string,
+  text: string,
+  structured: unknown,
+): Error {
+  const said = `${tool}: ${text}`;
+  let no: unknown = structured;
+  if (!isObj(no))
+    try {
+      no = JSON.parse(text.slice(text.lastIndexOf("\n") + 1));
+    } catch {
+      no = undefined;
+    }
+  if (!isObj(no) || typeof no.error !== "string")
+    return /unknown tool/i.test(text) ? new Refused(said) : new Error(said);
+  const status = typeof no.status === "number" ? no.status : undefined;
+  if (status !== undefined && (status === 429 || status >= 500))
+    return new Error(said);
+  return new Refused(
+    said,
+    status,
+    typeof no.type === "string" ? no.type : undefined,
+  );
+}
+
 async function call($: Host, tool: string, args: Obj): Promise<unknown> {
   const r = await $.mcp.call(SERVER, tool, args);
   const text = r.content.find((c) => c.type === "text")?.text ?? "";
-  if (r.isError) {
-    const sc = isObj(r.structuredContent) ? r.structuredContent : {};
-    throw new Refused(
-      `${tool}: ${text}`,
-      typeof sc.status === "number" ? sc.status : undefined,
-      typeof sc.type === "string" ? sc.type : undefined,
-    );
-  }
+  if (r.isError) throw errorOf(tool, text, r.structuredContent);
   // githost's tools answer with structured content, and the same JSON as
   // text, after a lead line when there is one.
   if (isObj(r.structuredContent)) return r.structuredContent;
@@ -3281,28 +3306,96 @@ export interface Writing {
   tool: string;
   /** The file it's for, once that's written whole; models write it first. */
   path?: string;
+  /**
+   * What's been written so far of its command, or of the text an edit puts in: the script being
+   * written. Only while somebody follows, and from its first letter.
+   */
+  text?: string;
   since: number;
 }
 
-/** Follows a call's arguments as they come: the file they name, and when they're whole. */
+/** The arguments whose text is what there is to watch: a command, and what an edit writes. */
+const WATCHED_TEXT = new Set([
+  "command",
+  "new_string",
+  "content",
+  "new_source",
+]);
+
+/** The letter a JSON escape stands for, but \u's. */
+const ESCAPED: Readonly<Record<string, string>> = {
+  n: "\n",
+  t: "\t",
+  r: "\r",
+  b: "\b",
+  f: "\f",
+};
+
+/**
+ * Follows a call's arguments as they come: the file they name, the text of the one worth watching as
+ * it's written, and when they're whole.
+ */
 class Arguments {
   /** What came until the file was named, and nothing after. */
   #head: string | undefined = "";
   #depth = 0;
   #isInString = false;
   #isEscaped = false;
+  /** The hex digits of a \u escape so far, while in one. */
+  #hex: string | undefined;
+  /** At the top level, after a key's colon: the next string is a value. */
+  #isValueNext = false;
+  /** The top-level key being read, while in it. */
+  #key: string | undefined;
+  /** The last top-level key read. */
+  #lastKey = "";
+  #isInText = false;
+  /** What's been written of the watched argument's text. */
+  text: string | undefined;
+
+  #letter(c: string): void {
+    if (this.#key !== undefined) this.#key += c;
+    else if (this.#isInText) this.text += c;
+  }
 
   /** The next piece of their JSON: the file, where this piece ends its name, and whether it's all. */
   add(json: string): { path?: string; isWhole: boolean } {
     let isWhole = false;
     for (const c of json) {
-      if (this.#isEscaped) this.#isEscaped = false;
-      else if (this.#isInString) {
+      if (this.#hex !== undefined) {
+        this.#hex += c;
+        if (this.#hex.length === 4) {
+          this.#letter(String.fromCharCode(Number.parseInt(this.#hex, 16)));
+          this.#hex = undefined;
+        }
+      } else if (this.#isEscaped) {
+        this.#isEscaped = false;
+        if (c === "u") this.#hex = "";
+        else this.#letter(ESCAPED[c] ?? c);
+      } else if (this.#isInString) {
         if (c === "\\") this.#isEscaped = true;
-        else if (c === '"') this.#isInString = false;
-      } else if (c === '"') this.#isInString = true;
-      else if (c === "{" || c === "[") this.#depth++;
-      else if (c === "}" || c === "]") isWhole = --this.#depth === 0;
+        else if (c === '"') {
+          this.#isInString = false;
+          this.#isInText = false;
+          if (this.#key !== undefined) {
+            this.#lastKey = this.#key;
+            this.#key = undefined;
+          }
+        } else this.#letter(c);
+      } else if (c === '"') {
+        this.#isInString = true;
+        if (this.#depth === 1 && !this.#isValueNext) this.#key = "";
+        else if (this.#depth === 1 && WATCHED_TEXT.has(this.#lastKey)) {
+          this.#isInText = true;
+          this.text = "";
+        }
+        this.#isValueNext = false;
+      } else if (c === ":" && this.#depth === 1) this.#isValueNext = true;
+      else if (c === "," && this.#depth === 1) this.#isValueNext = false;
+      else if (c === "{" || c === "[") {
+        this.#depth++;
+        this.#isValueNext = false;
+      } else if (c === "}" || c === "]") isWhole = --this.#depth === 0;
     }
     if (this.#head === undefined) return { isWhole };
     this.#head += json;
@@ -3329,14 +3422,26 @@ export const MAX_INPUT_CHARS = 64 * 1024;
 /** What an argument of a cut input may take: a path fits, a file's text doesn't. */
 const MAX_CUT_ARGUMENT_CHARS = 4096;
 
+/** How often the text being written is said again, at most: about as often as a person can see. */
+export const TEXT_EVERY_MS = 100;
+
 /** The tools whose start and end are told: commands and edits, which take time or change files. */
 export const FOLLOWED_TOOLS = ["Bash", "Edit", "Write", "NotebookEdit"];
 
-/** Keeps what the agent is doing now, saying it whole each time it changes. */
+/**
+ * Keeps what the agent is doing now, saying it whole each time it changes, while somebody follows it.
+ * With nobody following, it says nothing and reads no call's arguments: whether anybody is (`wanted`)
+ * is looked at once as each request goes to the model and once as each call begins, never between.
+ */
 export class Now {
   readonly #say: (doing: Doing) => unknown;
   readonly #clock: () => number;
+  readonly #wanted: (() => Promise<boolean>) | undefined;
+  #isWanted: boolean;
   readonly #running = new Map<string, Running>();
+  /** Calls kept as they came while nobody followed, put in the file's shape when somebody does. */
+  readonly #unshaped = new Set<string>();
+  #textAt = Number.NEGATIVE_INFINITY;
   /** The calls that went on in the background, by the id Claude Code gave each. */
   readonly #background = new Map<string, string>();
   #writing: { call: Writing; index: unknown; input: Arguments } | undefined;
@@ -3344,14 +3449,32 @@ export class Now {
   #waiting: number | undefined;
   #thinking: number | undefined;
 
+  /** With no `wanted`, somebody always follows. */
   constructor(
     say: (doing: Doing) => unknown,
     clock: () => number = () => Date.now(),
+    wanted?: () => Promise<boolean>,
   ) {
     this.#say = say;
     this.#clock = clock;
+    this.#wanted = wanted;
+    this.#isWanted = wanted === undefined;
     // What a process that died here left in the file isn't so any more.
     this.#tell();
+    this.#look();
+  }
+
+  /** Whether somebody follows now; never waited for. Somebody who's just come is told all of it. */
+  #look(): void {
+    if (this.#wanted === undefined) return;
+    void this.#wanted().then(
+      (isWanted) => {
+        if (isWanted === this.#isWanted) return;
+        this.#isWanted = isWanted;
+        if (isWanted) this.#tell();
+      },
+      () => undefined,
+    );
   }
 
   turn(isOn: boolean): void {
@@ -3369,6 +3492,7 @@ export class Now {
 
   /** The main conversation's request is going to the model. */
   asked(): void {
+    this.#look();
     this.#waiting = this.#clock();
     this.#thinking = undefined;
     this.#tell();
@@ -3385,21 +3509,37 @@ export class Now {
     } else if (e.kind === "tool") {
       this.#waiting = undefined;
       this.#thinking = undefined;
-      this.#writing = {
-        call: { id: String(e.id), tool: String(e.name), since: this.#clock() },
-        index: e.index,
-        input: new Arguments(),
-      };
+      // Nobody following: its arguments go unread.
+      this.#writing = this.#isWanted
+        ? {
+            call: {
+              id: String(e.id),
+              tool: String(e.name),
+              since: this.#clock(),
+            },
+            index: e.index,
+            input: new Arguments(),
+          }
+        : undefined;
       this.#tell();
     } else if (e.kind === "input") {
       const w = this.#writing;
       if (w === undefined || w.index !== e.index || typeof e.json !== "string")
         return;
-      const { path, isWhole } = w.input.add(e.json);
+      const { input } = w;
+      const before = input.text;
+      const { path, isWhole } = input.add(e.json);
       if (path !== undefined) w.call.path = path;
+      if (input.text !== undefined) w.call.text = input.text;
       // Written, it waits its turn to run: neither being written nor running.
       if (isWhole) this.#writing = undefined;
+      const isMore = input.text !== before;
+      const at = isMore ? this.#clock() : 0;
       if (isWhole || path !== undefined) this.#tell();
+      else if (isMore && at - this.#textAt >= TEXT_EVERY_MS) {
+        this.#textAt = at;
+        this.#tell();
+      }
     } else if (e.kind === "text" || e.kind === "stop") this.answered();
   }
 
@@ -3420,32 +3560,27 @@ export class Now {
   /** A call (`tool.run`'s event) begins; what it answers is called at its end, with its result. */
   began(e: unknown): (result?: unknown) => void {
     if (!isObj(e) || typeof e.tool_use_id !== "string") return () => undefined;
+    this.#look();
     const { tool, tool_use_id: id, agentId, requestMeta: _, ...input } = e;
-    const isCut = JSON.stringify(input).length > MAX_INPUT_CHARS;
     const call: Running = {
       id,
       tool: String(tool),
-      input: isCut
-        ? Object.fromEntries(
-            Object.entries(input).filter(
-              ([, value]) =>
-                value === undefined ||
-                JSON.stringify(value).length <= MAX_CUT_ARGUMENT_CHARS,
-            ),
-          )
-        : input,
-      ...(isCut ? { cut: true } : {}),
+      input,
       at: this.#clock(),
       ...(typeof agentId === "string" ? { helper: agentId } : {}),
     };
     this.#running.set(id, call);
+    this.#unshaped.add(id);
     this.#tell();
     return (result) => {
       const made = isObj(result) ? result.result : undefined;
       const task = isObj(made) ? made.backgroundTaskId : undefined;
       if (typeof task === "string") {
         // Put back where its turn ended first, as at a stop.
-        this.#running.set(id, { ...call, background: true });
+        this.#running.set(id, {
+          ...(this.#running.get(id) ?? call),
+          background: true,
+        });
         this.#background.set(task, id);
       } else if (this.#running.get(id) === call) this.#running.delete(id);
       else return;
@@ -3486,7 +3621,30 @@ export class Now {
     if (some) this.#tell();
   }
 
+  /** A call's input as the file has it: one over 64 KB without its long arguments. */
+  #shape(): void {
+    for (const id of this.#unshaped) {
+      this.#unshaped.delete(id);
+      const call = this.#running.get(id);
+      if (call === undefined) continue;
+      if (JSON.stringify(call.input).length <= MAX_INPUT_CHARS) continue;
+      this.#running.set(id, {
+        ...call,
+        input: Object.fromEntries(
+          Object.entries(call.input).filter(
+            ([, value]) =>
+              value === undefined ||
+              JSON.stringify(value).length <= MAX_CUT_ARGUMENT_CHARS,
+          ),
+        ),
+        cut: true,
+      });
+    }
+  }
+
   #tell(): void {
+    if (!this.#isWanted) return;
+    this.#shape();
     void this.#say({
       ...(this.#turn === undefined ? {} : { turn_since: this.#turn }),
       ...(this.#waiting === undefined ? {} : { waiting_since: this.#waiting }),
@@ -5903,7 +6061,11 @@ export function register(on: On): void {
         uncounted === "" ? undefined : journaler($, uncounted).journal;
       // Where a runner whose session can be followed live reads what the agent is doing now.
       const doing = (await $.env.get("GITHOST_NOW")) ?? "";
-      if (doing !== "") now = new Now(newestIn<Doing>($, doing).say);
+      // Its runner keeps `.wanted` beside it while somebody follows; until then nothing is written.
+      if (doing !== "")
+        now = new Now(newestIn<Doing>($, doing).say, undefined, () =>
+          $.fs.exists(`${doing}.wanted`),
+        );
       // Whose this session's use is, and on which githost, for what it keeps on disk: its run's, once
       // begun here; a runner's session begins none, and its runner names both.
       const runnerWho = runnersWho(
