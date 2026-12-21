@@ -1232,6 +1232,24 @@ const REST_ROUTES: readonly Route[] = [
   },
   {
     aspect: "rest",
+    method: "DELETE",
+    path: "/api/v3/orgs/:org",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "Delete the organization (an owner in a session they signed in to; 403 sign-in-required for a token): org-v3 deleteOrg (≤2: the org from the directory, auth's PUT /deletion on the caller's seal). 202 `{}`, as GitHub's; its agents stop from auth's queue. Restorable for 90 days.",
+  },
+  {
+    aspect: "rest",
+    method: "POST",
+    path: "/api/v3/orgs/:org/restore",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2 + 4,
+    summary:
+      "Restore a deleted organization within its window (its owners, as DELETE): org-v3 restoreOrg (≤6: the deleted org from the directory's primary, auth's DELETE /deletion on the caller's seal, then rest getOrg's 4 for the answer). 404 for one that isn't deleted, or to anyone outside it.",
+  },
+  {
+    aspect: "rest",
     method: "PATCH",
     path: "/api/v3/orgs/:org",
     accepts: [raw],
@@ -5699,6 +5717,15 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
   {
     aspect: "principals",
     method: "GET",
+    path: "/api/v3/users/:agent/sessions/:session_id/changes",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "What the session's agent had changed and not pushed when its computer last looked: the agent (1), auth's GET /transcripts/:session/changes (1), to whoever may read the transcript.",
+  },
+  {
+    aspect: "principals",
+    method: "GET",
     path: "/api/v3/users/:agent/sessions/:session_id/transcript.jsonl",
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
@@ -6558,6 +6585,15 @@ const RUNNER_ROUTES: readonly Route[] = [
     subrequests: 3,
     summary:
       "An hour-long token for a session on this runner: verify (1), the session's agent from the queue (1), the agent's GET /session/token (1). 409 once it ended.",
+  },
+  {
+    aspect: "runner",
+    method: "PUT",
+    path: "/api/runner/sessions/:id/changes",
+    accepts: [raw],
+    subrequests: 3,
+    summary:
+      "{clones: [{path, branch, commits, total, unsure, files: [{path, was, added, deleted, gone, new}]}]}, ≤ 128 KiB: what a session's agent has changed and not pushed, names and line counts only, replacing what was there: verify (1), the session's agent (1), the agent's PUT /transcripts/:session/changes (1). 409 where its conversation isn't kept.",
   },
   {
     aspect: "runner",

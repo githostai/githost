@@ -116,11 +116,13 @@ function runnerWorld(): FakeWorld {
         ? { status: 200, body: { seal: "seal", runner: "rn-1", ownerId: 9 } }
         : s.path.startsWith("/session/token")
           ? { status: 200, body: { token: "t", expiresAt: 1000 } }
-          : s.path.startsWith("/transcripts/")
-            ? { status: 200, body: { bytes: 1, final: false } }
-            : s.path === "/session/ends"
-              ? { status: 200, body: {} }
-              : undefined,
+          : s.path === "/transcripts/s-1/changes"
+            ? { status: 200, body: { at: 1 } }
+            : s.path.startsWith("/transcripts/")
+              ? { status: 200, body: { bytes: 1, final: false } }
+              : s.path === "/session/ends"
+                ? { status: 200, body: {} }
+                : undefined,
     runnerQueue: (s) =>
       s.path === "/"
         ? {
@@ -217,6 +219,13 @@ const RUNNER_CALLS: readonly (readonly [
     "/api/runner/sessions/:id/transcript",
     "/api/runner/sessions/s-1/transcript?offset=0",
     "x",
+    true,
+  ],
+  [
+    "PUT",
+    "/api/runner/sessions/:id/changes",
+    "/api/runner/sessions/s-1/changes",
+    '{"clones":[]}',
     true,
   ],
 ];
@@ -2068,6 +2077,20 @@ const ORG_V3: readonly (readonly [string, string, string, unknown, number])[] =
       "/api/v3/orgs/acceptance",
       { default_repository_permission: "read" },
       OrgV3.BOUNDS.patchOrg,
+    ],
+    [
+      "DELETE",
+      "/api/v3/orgs/:org",
+      "/api/v3/orgs/acceptance",
+      undefined,
+      OrgV3.BOUNDS.deleteOrg,
+    ],
+    [
+      "POST",
+      "/api/v3/orgs/:org/restore",
+      "/api/v3/orgs/gone/restore",
+      undefined,
+      OrgV3.BOUNDS.restoreOrg,
     ],
     [
       "GET",
@@ -4571,6 +4594,13 @@ const CASES: readonly Case[] = [
       ],
       [
         "GET",
+        "/:session_id/changes",
+        "/" + SESSION + "/changes",
+        undefined,
+        "person",
+      ],
+      [
+        "GET",
         "/:session_id/transcript.jsonl",
         "/" + SESSION + "/transcript.jsonl",
         undefined,
@@ -6139,6 +6169,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/runner/keys/use": 2,
       "POST /api/runner/sessions/:id/token": 3,
       "PUT /api/runner/sessions/:id/transcript": 3,
+      "PUT /api/runner/sessions/:id/changes": 3,
       ...Object.fromEntries(
         [
           "POST ",
