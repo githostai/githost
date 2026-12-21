@@ -109,7 +109,6 @@ function setSetup(sql: SqlStorage, setup: MachineSetup): void {
   sql.exec("UPDATE codespace SET setup = ? WHERE k = 1", JSON.stringify(setup));
 }
 
-
 /** What it's to keep, as its githostd takes it; undefined: nothing (1 R). */
 function selectKeep(sql: SqlStorage): RunnerQueue.KeepJob | undefined {
   const row = sql

@@ -4343,7 +4343,6 @@ describe("a person's own codespace", () => {
     expect(await enqueue("c-1", 903)).toMatchObject({ waits: [] });
   });
 
-
   it("keeps its work as its person's Account asks, booting for it however it stands, and hands that first", async () => {
     const f = await fresh(CS);
     await putOk();
