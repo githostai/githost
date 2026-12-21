@@ -3043,3 +3043,11 @@ export {
   SERVICE_ROUTES,
   maxSubrequests,
 };
+
+/** The site administrators one run of the cron tells of a security fix (src/release/release-ops.ts). */
+export const RELEASES_TOLD_PAGE = 8;
+/**
+ * A run's subrequests at most for releases: the settings, then either the list with a write either side of it, or a
+ * page of administrators, a delivery to each and how far it got.
+ */
+export const RELEASES_COST = 1 + Math.max(3, 2 + RELEASES_TOLD_PAGE);

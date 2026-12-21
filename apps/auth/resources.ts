@@ -12,8 +12,7 @@ import {
   type SecretChoice,
 } from "../../config/resources.ts";
 import { PROVIDERS, PROVIDER_SECRETS } from "./src/signin/providers.ts";
-import { RELEASES_COST } from "./src/release/release-ops.ts";
-import { CONSUMERS, maxSubrequests } from "./src/routes.ts";
+import { CONSUMERS, RELEASES_COST, maxSubrequests } from "./src/routes.ts";
 
 /**
  * Sign-in's providers, each on when its client id and secret, both secrets, are set (lead,

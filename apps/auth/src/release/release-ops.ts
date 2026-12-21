@@ -14,6 +14,7 @@ import { query, type Query, type Reads } from "@githost/directory/d1";
 import { siteAdminsBetween } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as InboxClient from "@githost/repo/inbox";
+import { RELEASES_TOLD_PAGE } from "../routes.ts";
 import { capped } from "../oauth/client-document.ts";
 import type * as Service from "../service/service.ts";
 import { signService } from "../sign.ts";
@@ -38,12 +39,7 @@ const READ_TIMEOUT_MS = 10_000;
 /** The largest list taken. */
 const LIST_MAX = 256 * 1024;
 /** The administrators one run tells. */
-const TOLD_PAGE = 8;
-/**
- * A run's subrequests at most: the settings, then either the list with a write either side of it, or a page of
- * administrators, a delivery to each and how far it got.
- */
-const RELEASES_COST = 1 + Math.max(3, 2 + TOLD_PAGE);
+const TOLD_PAGE = RELEASES_TOLD_PAGE;
 
 /** The settings rows: whether to read the list (absent: yes), and what's known. */
 const READING = "releasesRead";
@@ -322,7 +318,6 @@ async function setReading(
 export {
   LIST_URL,
   READ_EVERY_MS,
-  RELEASES_COST,
   RETRY_MS,
   TOLD_PAGE,
   followReleases,
