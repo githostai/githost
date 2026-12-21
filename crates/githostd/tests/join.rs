@@ -3,7 +3,7 @@
 
 // On Windows, only what needs no terminal and no stand-in for Claude Code (shell scripts here):
 // tests/walls.rs runs it there with the real one.
-#![cfg_attr(windows, allow(dead_code))]
+#![cfg_attr(windows, allow(dead_code, unused_imports))]
 
 use serde_json::{Value, json};
 use std::io::{Read, Write};
