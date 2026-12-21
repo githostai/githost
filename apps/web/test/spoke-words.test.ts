@@ -1,7 +1,7 @@
 // What /agents says beside an agent's words (lib/account/spoke-words.ts).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { causeOfMany } from "../src/lib/account/cause-words.ts";
+import { causeOfMany } from "@githost/auth/cause-words";
 import {
   actOf,
   asksYou,

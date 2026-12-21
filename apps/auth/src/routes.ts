@@ -1332,6 +1332,46 @@ const ACCOUNT_ROUTES: readonly Route[] = [
       "Choose where an owned agent runs: {place: computer | githost | computer-or-githost, runner: a computer of the owner's, or null for any}, or null to take the choice back. Who may change a runner (whichMembers, 1). One row, read at each start. Answers as GET (1).",
   },
   {
+    aspect: "port",
+    method: "POST",
+    path: "/ports/code",
+    accepts: [principal],
+    subrequests: 0,
+    rows: { read: 120, written: 10 },
+    summary:
+      "{session, agentId, port, state, path}: a one-use code, for a minute, that lets the browser the person signed in with into one port of an agent's machine, at that port's own address (program#474, src/port/port.ts). `session` is that browser's session token, which the pass it becomes ends with; `state` the SHA-256 of what its cookie there holds. A person's own signed-in session only: never a token, a session a token opened, an agent or a connector.",
+  },
+  {
+    aspect: "port",
+    method: "POST",
+    path: "/ports/pass",
+    accepts: [service(["ports"], "port")],
+    subrequests: 0,
+    rows: { read: 230, written: 10 },
+    summary:
+      "{code, state, agentId, port}: the code used up, whether or not it's right, for {pass, path, expiresAt}: a pass to that port, for 12 hours at most and no longer than the session behind it. The one 404 for a code that's used, late, for another port, from another browser, or whose session ended.",
+  },
+  {
+    aspect: "port",
+    method: "POST",
+    path: "/ports/check",
+    accepts: [service(["auth"], "port")],
+    subrequests: 0,
+    rows: { read: 10, written: 0 },
+    summary:
+      "{pass, agentId, port}: 204 while the pass, and the session it came from, still stand; else 404.",
+  },
+  {
+    aspect: "port",
+    method: "POST",
+    path: "/ports/grant",
+    accepts: [service(["ports"], "port")],
+    subrequests: 4,
+    rows: { read: 20, written: 0 },
+    summary:
+      "{pass, port}, at the agent: {grant, exp}, a minute's signed word that the pass's person may see that port (lib's port-grant.ts). The pass checked at their Account (1), then the machine rule asked now for them (their organization standing 1; whose login, only on a refusal, 1). 404 for a pass that doesn't stand or a person who may not open it; 409 `not-running` while the machine isn't up.",
+  },
+  {
     aspect: "proposal",
     method: "GET",
     path: "/proposals",

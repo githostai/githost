@@ -3157,16 +3157,21 @@ async function actingAsHere(
     const root = topOf(sql, accountId);
     if (root !== undefined) roots.set(accountId, root);
   }
-  const agentOwners = await ownersOf(
+  const agentOwners = await ownersHere(
     context,
     people
       .map((p) => p.accountId)
       .filter((id) => isAgentId(id) && !roots.has(id)),
   );
   return people.map((p): Person => {
-    const person = roots.get(p.accountId) ?? agentOwners.get(p.accountId);
+    const owner = agentOwners.get(p.accountId);
+    const person = roots.get(p.accountId) ?? owner?.ownerId;
     if (person === undefined) return p;
-    if (person === context.entity.tenantId) return { ...p, person };
+    // An organization holds no role of its own on a repository, and caps nothing: GET /reach/role holds an
+    // agent only by a person in its chain (ReachSql.judgedOn), and an organization's own agent has none
+    // (githost#694). Nor does its own organization, here.
+    if (person === context.entity.tenantId || owner?.org === true)
+      return { ...p, person };
     const rank = ReachSql.rankOn(sql, repoId, person, {
       public: true,
       direct: true,
@@ -3365,6 +3370,38 @@ async function ownersOf(
   if (asked.length === 0) return owners;
   const found = await ownersOfAgents(context.directory, asked);
   for (const [id, owner] of found) owners.set(id, owner);
+  return owners;
+}
+
+/**
+ * The owners of agents this Tenant knows no chain for, each with whether it's an organization: from this
+ * Tenant's rows where it holds the agent and its owner, else one directory read for the rest.
+ */
+async function ownersHere(
+  context: Tenant.Context,
+  agents: readonly number[],
+): Promise<Map<number, AgentOwner>> {
+  const owners = new Map<number, AgentOwner>();
+  const asked: number[] = [];
+  for (const id of agents) {
+    const ownerId =
+      DirectorySql.selectAccount(context.sql, id)?.ownerId ?? null;
+    const kind =
+      ownerId === null
+        ? undefined
+        : ownerId === context.entity.tenantId
+          ? context.entity.kind
+          : DirectorySql.selectAccount(context.sql, ownerId)?.kind;
+    if (ownerId !== null && kind !== undefined)
+      owners.set(id, { ownerId, org: kind === "Organization" });
+    else asked.push(id);
+  }
+  if (asked.length === 0) return owners;
+  for (const [id, agent] of await agentsByIdsNow(context.directory, asked))
+    owners.set(id, {
+      ownerId: agent.ownerId,
+      org: agent.ownerType === "Organization",
+    });
   return owners;
 }
 

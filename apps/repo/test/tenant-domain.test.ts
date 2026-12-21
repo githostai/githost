@@ -50,6 +50,8 @@ import * as CiRunsSql from "../src/ci/ci-runs-sql.ts";
 import type * as Directory from "../src/tenant/directory/directory.ts";
 import * as DirectoryOps from "../src/tenant/directory/directory-ops.ts";
 import * as DirectorySql from "../src/tenant/directory/directory-sql.ts";
+import * as ListingSql from "../src/tenant/listing/listing-sql.ts";
+import type * as Listing from "../src/tenant/listing/listing.ts";
 import { ZERO_OID } from "../src/refs/refs.ts";
 import * as Feed from "../src/tenant/feed/feed.ts";
 import type * as DefaultChecks from "../src/default-checks/default-checks.ts";
@@ -5496,6 +5498,57 @@ describe("lists", () => {
       },
     );
     expect(await agentRow()).toMatchObject({ limitedBy: null });
+  });
+
+  it("caps an organization's agent by no one, as GET /reach/role doesn't: an organization holds no role of its own (githost#694)", async () => {
+    const o = tenantName("org");
+    const repo = String(REPOS.orgRepo);
+    // An agent of another organization, as the directory has it: this Tenant holds no row for it, nor its chain.
+    await addAccount(env.directory, { id: A.stranger, login: "elsewhere" });
+    await env.directory.batch([
+      env.directory
+        .prepare("UPDATE accounts SET type = 'Organization' WHERE id = ?")
+        .bind(A.stranger),
+      env.directory
+        .prepare("INSERT OR REPLACE INTO id_blocks (b, owner_id) VALUES (?, ?)")
+        .bind(blockOf(A.agent), A.stranger),
+      env.directory
+        .prepare(
+          "INSERT OR REPLACE INTO agents (id, owner_id, name, name_lc) VALUES (?, ?, 'scout', 'scout')",
+        )
+        .bind(A.agent, A.stranger),
+    ]);
+    const made = await ok(o, "POST", "/reach/invitations", as("person"), {
+      kind: "repo",
+      repoId: REPOS.orgRepo,
+      inviteeId: A.agent,
+      role: "write",
+    });
+    await ok(
+      o,
+      "POST",
+      "/reach/invitations/" +
+        String(Reflect.get(Object(made), "inviteId")) +
+        "/accept",
+      as("stranger"),
+    );
+    const answer = await ok(
+      o,
+      "GET",
+      "/reach/people?repoId=" + repo,
+      as("person"),
+    );
+    const people: unknown = Reflect.get(Object(answer), "people");
+    // The organization has no role here, and takes nothing away: the agent writes, as its requests do.
+    expect(
+      Array.isArray(people)
+        ? people.find((p) => Reflect.get(Object(p), "accountId") === A.agent)
+        : undefined,
+    ).toMatchObject({
+      role: "write",
+      sources: [{ kind: "direct", role: "write" }],
+      limitedBy: null,
+    });
   });
 
   it("tells an agent its own role changed, waking it only when someone above it gave it, and its person when somebody else did (githost#674)", async () => {
@@ -21305,25 +21358,41 @@ describe("an organization its owner deleted (githost/githost#362)", () => {
       env.TenantDomain.getByName(t()),
       (_: TenantDomain, state: DurableObjectState) => {
         const { sql } = state.storage;
-        sql.exec("DELETE FROM agent_listing");
+        // Through the listing's own writes, which keep the counts the answer reads.
+        for (const { id } of sql
+          .exec<{ id: number }>("SELECT account_id AS id FROM agent_listing")
+          .toArray())
+          ListingSql.remove(sql, id);
         const insert = (
           id: number,
-          run: string,
+          run: Listing.RunState,
           revokedAt: number | null,
           budget: number | null,
           spent: number | null,
         ): void => {
-          sql.exec(
-            "INSERT INTO agent_listing (account_id, login, name, path, changed_at, revoked_at, run_state, budget, spent) " +
-              "VALUES (?, ?, ?, '', 0, ?, ?, ?, ?)",
+          ListingSql.insert(sql, A.org, {
+            accountId: id,
+            login: "octo-org/a" + String(id),
+            name: "a" + String(id),
+            at: 0,
+          });
+          ListingSql.setRun(
+            sql,
             id,
-            "octo-org/a" + String(id),
-            "a" + String(id),
-            revokedAt,
-            run,
-            budget,
-            spent,
+            { state: run, since: 1, session: null, resting: null },
+            null,
+            { account: null, at: null, on: null, repoId: null, thing: null },
+            null,
+            1,
           );
+          if (spent !== null || budget !== null)
+            ListingSql.setSpend(
+              sql,
+              id,
+              { spent: spent ?? 0, budget, allotted: 0, exhaustedAt: null },
+              1,
+            );
+          if (revokedAt !== null) ListingSql.setRevoked(sql, id, revokedAt);
         };
         insert(1, "running", null, 40_000_000, 15_000_000);
         insert(2, "starting", null, null, null);
@@ -21331,6 +21400,38 @@ describe("an organization its owner deleted (githost/githost#362)", () => {
         insert(4, "none", null, 5_000_000, 9_000_000);
         insert(5, "running", 1, 70_000_000, 0);
         insert(6, "unheard", null, null, null);
+        // One that stops and is revoked, and one that goes, leave nothing behind.
+        insert(7, "running", null, 3_000_000, 1_000_000);
+        ListingSql.setRun(
+          sql,
+          7,
+          { state: "ended", since: 2, session: null, resting: null },
+          null,
+          { account: null, at: null, on: null, repoId: null, thing: null },
+          null,
+          2,
+        );
+        ListingSql.setRevoked(sql, 7, 2);
+        insert(8, "asleep", null, 2_000_000, 0);
+        ListingSql.remove(sql, 8);
+        // What the first gave its reports is theirs to spend: each dollar counts once.
+        ListingSql.setSpend(
+          sql,
+          1,
+          {
+            spent: 15_000_000,
+            budget: 40_000_000,
+            allotted: 10_000_000,
+            exhaustedAt: null,
+          },
+          3,
+        );
+        const listed = sql
+          .exec<{ agents: number }>(
+            "SELECT COUNT(*) AS agents FROM agent_listing WHERE revoked_at IS NULL",
+          )
+          .one();
+        expect(ListingSql.deletionCounts(sql).agents).toBe(listed.agents);
       },
     );
     expect(await ok(t(), "GET", "/usage/deletion", as("person"))).toMatchObject(
@@ -21339,7 +21440,7 @@ describe("an organization its owner deleted (githost/githost#362)", () => {
         agents: 5,
         working: 3,
         stopping: 1,
-        budgetLeft: 35_000_000,
+        budgetLeft: 25_000_000,
       },
     );
     for (const who of ["member", "orgAgent", "stranger"] as const)

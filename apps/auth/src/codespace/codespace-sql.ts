@@ -344,7 +344,7 @@ function setAccess(
   now: number,
 ): void {
   sql.exec(
-    "UPDATE Codespace SET seq = seq + (repoOwnerId <> ?1), repoOwnerId = ?1, " +
+    "UPDATE Codespace SET seq = seq + 1, repoOwnerId = ?1, " +
       "accessEndedAt = CASE WHEN ?2 THEN NULL ELSE coalesce(accessEndedAt, ?3) END " +
       "WHERE id = ?4 AND repoId IS NOT NULL AND (repoOwnerId <> ?1 OR (accessEndedAt IS NULL) <> ?2)",
     said.ownerId,

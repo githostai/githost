@@ -49,6 +49,7 @@ import {
   isAgentSize,
   type AgentSize,
 } from "@githost/lib/agent-size";
+import { openPortGrant } from "@githost/lib/port-grant";
 import { HttpError } from "@githost/lib/http-error";
 import { toHttpErrorResponse } from "@githost/lib/http-error-response";
 import { prefixOf } from "./agent-egress.ts";
@@ -361,6 +362,8 @@ class ContainerDomain extends DurableObject<EngineEnv> {
         return await this.standInEgress(request, pathname);
       if (pathname.startsWith("/machine/"))
         return await this.machine(request, pathname.slice("/machine/".length));
+      if (pathname.startsWith(MachineDoor.APP))
+        return await this.app(request).catch(MachineDoor.appRefusal);
       if (pathname !== "/boot" && pathname !== "/forget")
         throw new HttpError({ status: 404, message: "Not found" });
       if (request.method !== "POST")
@@ -529,6 +532,67 @@ class ContainerDomain extends DurableObject<EngineEnv> {
       container.getTcpPort(MachineDoor.DOOR_PORT),
       key,
       op,
+      request,
+      this.visits,
+      Date.now,
+      pipeShell,
+    );
+  }
+
+  /**
+   * A browser's request for an app listening in the machine (program#474), from the ports Worker, whose
+   * only word is auth's grant: this machine, this port, this person, for a minute. The same person-only
+   * rule as a shell's for a machine that holds someone's own secrets.
+   */
+  private async app(request: Request): Promise<Response> {
+    const keys = await importIssuerKeys(
+      this.env.PRINCIPAL_PUBLIC_KEYS,
+      this.env.SERVICE_PUBLIC_KEYS,
+    );
+    const signers = keys.service.get("auth");
+    const grant =
+      signers === undefined
+        ? undefined
+        : await openPortGrant(
+            signers,
+            request.headers.get(MachineDoor.GRANT_HEADER) ?? "",
+            Date.now(),
+          );
+    const { kv } = this.ctx.storage;
+    const of = kv.get<ContainerLife.Record>(RECORD)?.of;
+    if (
+      grant === undefined ||
+      of === undefined ||
+      !("agentId" in of) ||
+      grant.agentId !== of.agentId ||
+      grant.runnerId !== of.runnerId
+    )
+      throw new HttpError({
+        status: 403,
+        type: "service-refused",
+        message: "An app is opened on a grant for this machine",
+      });
+    if (
+      !MachineDoor.mayOpenHolding(kv.get<unknown>(SECRETS_OF), String(grant.by))
+    )
+      throw new HttpError({
+        status: 403,
+        type: "machine-secrets-person-only",
+        message:
+          "It holds someone's own codespace secrets, so only they can open its codespace",
+      });
+    const { container } = this;
+    const key = kv.get<string>(DOOR_KEY);
+    if (container?.running !== true || key === undefined)
+      throw new HttpError({
+        status: 409,
+        type: "not-running",
+        message: "its machine isn't running",
+      });
+    return await MachineDoor.relayApp(
+      container.getTcpPort(MachineDoor.DOOR_PORT),
+      key,
+      grant.port,
       request,
       this.visits,
       Date.now,

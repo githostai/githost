@@ -1140,7 +1140,9 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Hold bytes (and a repository's slot) before a push or an upload, in one transaction. 403 over-limit with the readable refusal.",
-    rows: { read: 40, written: 6 },
+    // What's reserved is a row however many are in flight; up to RELEASE (10) expired ones are
+    // released first, and past them usage/expired is queued for the rest.
+    rows: { read: 40 + 20, written: 6 + 20 },
   },
   {
     aspect: "usage",
@@ -1171,7 +1173,9 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "May a new CI dispatch start: 403 over-limit past the period's minutes. A running one is never stopped.",
-    rows: { read: 10, written: 0 },
+    // The limits and the meters, what's reserved as one row once up to RELEASE (10) expired
+    // reservations are released (usage/expired queued past them).
+    rows: { read: 10 + 20, written: 20 },
   },
   {
     aspect: "usage",
@@ -1184,8 +1188,9 @@ const TENANT_ROUTES: readonly Route[] = [
     // Up to LAPSE places that ran out taken out with their machines (machines/lapsed), then at a limit
     // the month: the limits, what was charged, and what runs now by size. 17 R at a limit beside 1, 20
     // or 60 machines, 14 R with none; a refusal keeps the wait and queues the tell (tenant-domain.test.ts).
-    // What ran out and is taken out is written: 7 R and 7 W a place (machine-time-actor.ts).
-    rows: { read: 25 + 70, written: 5 + 70 },
+    // What ran out and is taken out is written: 7 R and 7 W a place (machine-time-actor.ts). The
+    // meters release up to RELEASE (10) expired reservations, and queue usage/expired past them.
+    rows: { read: 25 + 70 + 20, written: 5 + 70 + 20 },
   },
   {
     aspect: "usage",
@@ -1246,12 +1251,12 @@ const TENANT_ROUTES: readonly Route[] = [
     summary:
       "Charge CI seconds once per key, in their period. The 80% and 100% notices go out through notify, once a period each.",
     // The charge kept once per key, and a page of old ones pruned (100). The 80% and 100% notices,
-    // at most two a period, also sum the payer's live storage reservations: uploads in flight, each
-    // gone when it settles or expires; nothing caps how many are in flight at once, so 1,000 is an
-    // allowance, not a cap. 1 R / 4 W past the floor measured. A cloud
+    // at most two a period, also read the meters: what's reserved is a row however many uploads are
+    // in flight, after up to RELEASE (10) expired ones are released and usage/expired queued past
+    // them. 1 R / 4 W past the floor measured. A cloud
     // machine's stretch writes its month and its user's, each user's twice for the index of who used the
     // most: 11 W measured across a month's turn, and a notice's record and its queueing come on top.
-    rows: { read: 30 + 1000, written: 16 },
+    rows: { read: 30 + 20, written: 16 + 20 },
   },
   {
     aspect: "usage",
@@ -1271,7 +1276,9 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Limits, counters and warnings: for Account's billing, Repo's view (its administrators' plan warnings), or the owner (an org's owners).",
-    rows: { read: 10, written: 0 },
+    // The limits and totals, and what's reserved as one row once up to RELEASE (10) expired
+    // reservations are released (usage/expired queued past them).
+    rows: { read: 10 + 20, written: 20 },
   },
   {
     aspect: "usage",
@@ -1280,9 +1287,10 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 0,
     summary:
-      "What deleting the organization stops, for its owners' confirmation (githost/githost#362): its repositories, its live agents and those working, their budget not yet spent, and a paid plan's name. One pass over its agents' listing rows.",
-    // The listing's rows, one each, at most the agents cap (500 by default, 10,000 raised), and the plan's.
-    rows: { read: 10_100, written: 0 },
+      "What deleting the organization stops, for its owners' confirmation (githost/githost#362): its repositories, its live agents and those working, their budget not yet spent, and a paid plan's name.",
+    // The repositories' count, the agents' counts as one row, and GET /usage's limits and meters
+    // (up to RELEASE (10) expired reservations released, usage/expired queued past them).
+    rows: { read: 40, written: 20 },
   },
   // projects (GitHub's Projects: src/projects)
   {
@@ -1596,7 +1604,8 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "listing",
     method: "GET",
     path: "/agents/listing",
-    accepts: [principal],
+    // mcp's `waiting_for_me`, for the agents that say their goal is done.
+    accepts: [principal, service(["mcp"], "status")],
     subrequests: 2, // The directory once, for the repositories a page's words name (listing/words-ops.ts).
     summary:
       "The owner's listing rows (docs/contributing/agents.md#the-row-every-list-reads), ?sort=tree|changed|status|incident|machine&below=<id or name>&ready=1&creator=<id or name>&cause=&about=&repo=<id>&after=&limit≤100: one index range of at most limit + 1 rows, and below's or creator's own (status: the live agents, the one that spoke last first; with creator, those it made, and their total; machine: those with a machine by id, or one repository's, docs/contributing/runners.md). Whoever reads the Tenant's people; each row's status only for a reader of the agent's statuses, or of the issue it's about (statusWithheld otherwise, and statusElsewhere where another owner's repository decides it); its spend, budget, held goal and who or what stopped it only for the first (spendWithheld otherwise, and unavailable where it can't run); sort=incident is the Tenant's owners'.",
@@ -1875,11 +1884,12 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "status",
     method: "GET",
     path: "/statuses/shown",
-    // Nobody's in particular: it's the same list for a member, a stranger and a copy kept for both.
-    accepts: [service(["api"], "shown")],
+    // Nobody's in particular: it's the same list for a member, a stranger and a copy kept for both, as
+    // REST's agents/now and an organization's Agents tab ask it (api and web, each keeping one copy).
+    accepts: [service(["api", "web"], "shown")],
     subrequests: 0,
     summary:
-      "What an organization's agents are doing, for anyone: {statuses: [{id, at, agentId, text, issue}]}, the newest each said in the last day, newest first, at most 100 agents. Only those whose words name this organization's repositories alone, each public when it was said and public and showing its statuses now, by an agent with a role in its issue's. Nothing says what's left out. It looks at the newest 300 that could be shown.",
+      "What an organization's agents are doing, for anyone (REST's agents/now, and web's Agents tab for those not in the organization): {statuses: [{id, at, agentId, text, issue}]}, the newest each said in the last day, newest first, at most 100 agents. Only those whose words name this organization's repositories alone, each public when it was said and public and showing its statuses now, by an agent with a role in its issue's. Nothing says what's left out. It looks at the newest 300 that could be shown.",
     // 1,215 read at its most, 300 statuses and 100 agents' roles after a day of 1,100 (tenant-domain.test.ts),
     // and a fifth. api keeps one copy for everyone, so it's asked at most every 5 seconds in each place.
     rows: { read: 1500, written: 0 },
