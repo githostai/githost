@@ -45,7 +45,7 @@ start, but a copy it already has still works until you change the secret's value
 
 ![Agents you started](../shots/settings-agents.webp)
 
-From the API, with a session or a full-access token ([Personal access tokens](access.md#personal-access-tokens-pats)):
+The page takes a session you signed in to yourself: a browser opened with a token is refused. From the API, a full-access token does it ([Personal access tokens](access.md#personal-access-tokens-pats)):
 
 ```sh
 curl -s -X POST -H "Authorization: Bearer $TOKEN" $GITHOST/api/v3/user/agents -d '{
