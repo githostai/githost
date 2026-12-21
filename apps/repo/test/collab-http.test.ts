@@ -493,14 +493,8 @@ describe("issues over HTTP", () => {
     ).toBe(204);
     expect(
       (
-        (
-          await call(
-            stub,
-            OWNER,
-            "GET",
-            "/issues/versions?thing=issue/1/body",
-          )
-        ).body as { items: unknown[] }
+        (await call(stub, OWNER, "GET", "/issues/versions?thing=issue/1/body"))
+          .body as { items: unknown[] }
       ).items,
     ).toHaveLength(0);
     expect(

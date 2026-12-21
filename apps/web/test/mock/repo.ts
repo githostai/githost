@@ -1299,6 +1299,9 @@ export default {
       // review-requested: and mentions: (reviews-narrow.ts): the entries that name the account.
       const requestedId = url.searchParams.get("requestedId");
       const mentionedId = url.searchParams.get("mentionedId");
+      // author: and assignee: (involvedId, reviews-narrow.ts), as /issues's tabs narrow.
+      const authorId = url.searchParams.get("authorId");
+      const assigneeId = url.searchParams.get("involvedId");
       const names = (list: unknown, id: string | null) =>
         id === null ||
         (Array.isArray(list) && list.some((x) => String(x) === id));
@@ -1307,6 +1310,8 @@ export default {
           (e) =>
             names("requested" in e ? e.requested : [], requestedId) &&
             names("mentions" in e ? e.mentions : [], mentionedId) &&
+            (authorId === null || String(e.authorId) === authorId) &&
+            names("assignees" in e ? e.assignees : [], assigneeId) &&
             (kind === null || kind === "" || e.kind === kind) &&
             (repoId === null || repoId === "" || String(e.repoId) === repoId) &&
             words.every((w) => e.title.toLowerCase().includes(w)) &&

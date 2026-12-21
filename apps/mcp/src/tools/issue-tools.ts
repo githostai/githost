@@ -1640,7 +1640,11 @@ const history: Tool = {
       );
       return toolResult(
         false,
-        { thing, version: revision.version, [restore !== undefined ? "restored" : "deleted"]: true },
+        {
+          thing,
+          version: revision.version,
+          [restore !== undefined ? "restored" : "deleted"]: true,
+        },
         restore !== undefined ? "restored" : "deleted from its history",
       );
     }
