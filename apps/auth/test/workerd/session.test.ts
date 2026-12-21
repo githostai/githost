@@ -5309,7 +5309,8 @@ describe("what a move writes (#373)", () => {
     // run and what stops it, the stream's cursor and the queue. Before the open session was read once
     // and the run's delivery queued without reading the cursor again: 28, 28 and 27. Before the
     // session was read once for the move and whether its home was told a moment with it: 19 each.
-    expect([asleep.read, running.read, first.read]).toEqual([17, 17, 17]);
+    // A move to asleep reads 1 more, queueing its Inbox's word.
+    expect([asleep.read, running.read, first.read]).toEqual([18, 17, 18]);
   });
 });
 
