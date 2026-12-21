@@ -298,13 +298,17 @@ function requestWith(token: string | undefined): Request {
   });
 }
 
-/** `seal`'s claims as getAuthClaims opens them at `self` at Date.now. */
+/** `seal`'s claims as getAuthClaims opens them at `self` at Date.now, a stopped agent's too. */
 async function open(
   seal: string,
   self: IssuerName = "repo",
 ): Promise<Claims | undefined> {
-  return (await getAuthClaims(requestWith(seal), { keys: await keys(), self }))
-    ?.claims;
+  const opened = await getAuthClaims(requestWith(seal), {
+    keys: await keys(),
+    self,
+    whileStopped: () => true,
+  });
+  return opened?.claims;
 }
 
 /** A seal's payload, decoded. */
@@ -398,7 +402,12 @@ void describe("the claims seal", () => {
       { aud: ["repo"] },
     );
     for (const bearer of [seal, nested]) {
-      const ask = async (method: string, path: string, open = false) =>
+      const ask = async (
+        method: string,
+        path: string,
+        open = false,
+        canDecidesReads = false,
+      ) =>
         await getAuthClaims(
           new Request("https://repo" + path, {
             method,
@@ -407,17 +416,22 @@ void describe("the claims seal", () => {
           {
             keys: await keys(),
             self: "repo",
+            canDecidesReads,
             ...(open
               ? { whileStopped: (m, p) => m === "POST" && p === "/git/fetch" }
               : {}),
           },
         );
-      assert.notEqual(await ask("GET", "/issues"), undefined);
+      assert.notEqual(await ask("GET", "/issues", false, true), undefined);
+      assert.notEqual(await ask("HEAD", "/issues", false, true), undefined);
       assert.notEqual(await ask("POST", "/git/fetch", true), undefined);
       for (const refused of [
         () => ask("POST", "/issues", true),
         () => ask("POST", "/git/fetch"),
         () => ask("DELETE", "/"),
+        () => ask("GET", "/issues"),
+        () => ask("HEAD", "/issues", true),
+        () => ask("POST", "/issues", false, true),
       ])
         await assert.rejects(
           refused,

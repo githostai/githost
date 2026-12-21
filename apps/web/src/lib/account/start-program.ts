@@ -165,6 +165,8 @@ export type StartedAt = "name" | "lead" | "files" | "form";
 /** Where a press got to. */
 export type ProgramOutcome =
   | { readonly kind: "started"; readonly id: string }
+  /** The first part is made, and is let go: the page after Start makes the rest (`part: "lead"`). */
+  | { readonly kind: "more"; readonly id: string }
   /** Another press of theirs is taking the steps now. */
   | { readonly kind: "going"; readonly id: string }
   /** It stopped: why, about what, and what's made already. */
@@ -219,6 +221,11 @@ export async function startProgram(
     readonly roles: Readonly<Record<RoleFile, string>>;
     /** It was pressed before, so something may be made that nothing here recorded. */
     readonly again: boolean;
+    /**
+     * Which request this is. A press is two, so neither comes near a request's limits: "words" makes the repository, its
+     * files and the issue, and lets go; "lead" (the page after Start, sent there at once) makes the lead and starts it.
+     */
+    readonly part: "words" | "lead";
   },
 ): Promise<ProgramOutcome> {
   const { id, me, plan, again } = of;
@@ -260,6 +267,11 @@ export async function startProgram(
   const { repository: repo } = plan;
   const full = `${repo.owner}/${repo.name}`;
   try {
+    if (of.part === "lead" && proposal.made.issue === undefined)
+      throw new Stop(
+        "form",
+        "This start hasn't made its repository and issue yet. Press Start on its page and it goes on from there",
+      );
     let { repoId } = proposal.made;
     if (repoId === undefined) {
       repoId = repo.repoId ?? (await makeRepository(s, plan, again, since));
@@ -282,7 +294,16 @@ export async function startProgram(
         again && had.commit !== undefined,
         since,
       );
+      // The first part's last record lets go too.
+      if (of.part === "words") {
+        await record({ issue }, "stopped");
+        return { kind: "more", id };
+      }
       await record({ issue });
+    }
+    if (of.part === "words") {
+      await letGo(s, person, id, hold);
+      return { kind: "more", id };
     }
     let { agentId } = proposal.made;
     if (agentId === undefined) {
@@ -359,13 +380,7 @@ export async function startProgram(
       return { kind: "going", id };
     const refused = e instanceof HttpError && e.status < 500;
     // Let go, so pressing again goes on at once; when that fails too, the hold ends by itself.
-    await onAccount(s, "auth record start", (a) =>
-      ProposalClient.madeProposal(a, person, id, {
-        hold,
-        made: {},
-        end: "stopped",
-      }),
-    )
+    await letGo(s, person, id, hold)
       .then((p) => {
         proposal = p;
       })
@@ -383,6 +398,21 @@ export async function startProgram(
     };
   }
 }
+
+/** Lets go of the hold without recording anything (1 call). */
+const letGo = (
+  s: Services,
+  person: { readonly accountId: number },
+  id: string,
+  hold: string,
+): Promise<Proposal.View> =>
+  onAccount(s, "auth record start", (a) =>
+    ProposalClient.madeProposal(a, person, id, {
+      hold,
+      made: {},
+      end: "stopped",
+    }),
+  );
 
 /** The repository made, or the one a press whose answer was lost made. */
 async function makeRepository(
@@ -533,6 +563,8 @@ async function makeLead(
         budget: plan.budget,
         grant: leadGrant(repoId),
         mayStart: true,
+        // None chosen here: it has those for all its person's agents, and more are given on its page.
+        secrets: [],
       }),
     );
     return made.agent.accountId;

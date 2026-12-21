@@ -216,7 +216,12 @@ async function standingOf(
     );
   const unique = [...new Set(repos)];
   if (unique.length === 0)
-    return { ...(await ask(ownerId, [])), left: 0, owners: 0 };
+    return {
+      ...(await ask(ownerId, [])),
+      left: 0,
+      owners: 0,
+      addresses: new Map(),
+    };
   const chunks: number[][] = [];
   for (let i = 0; i < unique.length; i += MAX_LOOKUP)
     chunks.push(unique.slice(i, i + MAX_LOOKUP));
@@ -294,6 +299,9 @@ async function standingOf(
     ],
     left: rest.length,
     owners: others.length,
+    addresses: new Map(
+      found.map((x) => [x.id, { owner: x.owner, repo: x.name }]),
+    ),
   };
 }
 
@@ -531,7 +539,10 @@ class ProjectDomain extends DurableObject<Env> {
       this.env.PRINCIPAL_PUBLIC_KEYS,
       this.env.SERVICE_PUBLIC_KEYS,
     );
-    const opened = await getAuthClaims(request, { keys, self: "repo" });
+    const opened = await getAuthClaims(request, {
+      keys,
+      self: "repo",
+    });
     const matched = matchRoute(PROJECTS_ROUTES, request.method, url.pathname);
     requireAccepted(matched.route, opened);
     if (matched.route.path.startsWith("/restore")) {

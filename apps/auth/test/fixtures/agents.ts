@@ -25,6 +25,7 @@ const create = {
     budget: null,
     grant: null,
     mayStart: true,
+    secrets: [],
   },
   status: 201,
   answer: {
@@ -75,6 +76,7 @@ const createTaken = {
     budget: null,
     grant: null,
     mayStart: true,
+    secrets: [],
   },
   status: 422,
   answer: { type: "already_exists", message: "mona/scout already exists" },
@@ -94,6 +96,7 @@ const createElsewhere = {
     budget: null,
     grant: null,
     mayStart: true,
+    secrets: [],
   },
   status: 403,
   answer: { message: "Forbidden" },

@@ -615,6 +615,39 @@ async function appendTranscript(
   return response.json<Session.TranscriptAppended>();
 }
 
+/** `PUT /transcripts/:session/changes`: what its agent has changed and not pushed, the body as its runner sent it. */
+async function putChanges(
+  access: Client.AccountStreamAccess,
+  ref: Account.Ref,
+  session: string,
+  bytes: Uint8Array,
+): Promise<Session.ChangesTaken> {
+  const response = await Client.callAccountBytes(
+    access,
+    ref,
+    "PUT",
+    "/transcripts/" + segment(session) + "/changes",
+    bytes,
+  );
+  return response.json<Session.ChangesTaken>();
+}
+
+/** `GET /transcripts/:session/changes`: the same, for whoever may read the transcript. */
+async function getChanges(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  session: string,
+): Promise<Session.Changes> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "GET",
+    "/transcripts/" + segment(session) + "/changes",
+    null,
+  );
+  return response.json<Session.Changes>();
+}
+
 /**
  * `POST /transcripts/:session` with the part as text (the plugin's, whole JSON lines): the agent
  * itself, for its own session on a machine. `start` counts bytes, as the text's UTF-8 does.
@@ -764,6 +797,8 @@ async function codespaceAct(
 }
 
 export {
+  getChanges,
+  putChanges,
   appendTranscriptText,
   getCodespace,
   codespaceTunnel,
