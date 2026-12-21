@@ -1996,10 +1996,9 @@ async function startAs(
       : {
           session: movedOff.id,
           computer: LOST_WHY.exec(movedOff.wakeRefused ?? "")?.[1],
-          transcript:
-            TranscriptOps.transcriptOf(context, movedOff.id).bytes > 0
-              ? true
-              : undefined,
+          ...(TranscriptOps.transcriptOf(context, movedOff.id).bytes > 0
+            ? { transcript: true as const }
+            : {}),
           message: toldBefore ?? undefined,
         };
   const origin = context.env.PUBLIC_ORIGIN;
