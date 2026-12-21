@@ -60,7 +60,16 @@ export interface Action {
   readonly design?: RowCeiling;
   /** Uses and queued messages priced apart, by key: left out of what the action costs whole. */
   readonly apart?: (key: string) => boolean;
+  /**
+   * Priced on sleeping objects: each run waits IDLE_MS first. For what an agent does after minutes of
+   * its own work, when every object it reaches has slept and reads itself in again. Without it, a run
+   * on a slow machine meets some of them asleep, and one on a fast machine none.
+   */
+  readonly idle?: true;
 }
+
+/** Long enough here that a Durable Object with nothing to do is put out of memory (workerd: 10 s). */
+export const IDLE_MS = 30_000;
 
 export interface World {
   readonly base: string;
@@ -921,8 +930,12 @@ export async function startWorld(): Promise<World> {
       {
         // docs/contributing/agents.md#the-goal: the plugin's check, resting on something new each time. The design's sum
         // of its parts: the goal 4, what waits 33, the watches 12, the rest 10.
+        // A turn ends minutes after the agent last asked githost anything, so its objects have slept: 72
+        // read then, and 42 awake. The 30 between are single rows each object reads once as it wakes, the
+        // credential checked again, and the lease on its owner's rate, which sleep loses: none grows.
         name: "a turn's end, the agent resting with its goal unmet",
-        rows: { read: 60, written: 1 },
+        idle: true,
+        rows: { read: 80, written: 1 },
         act: async () => {
           const end = await tool(lead, "turn_end", {});
           await tool(lead, "turn_rest", {
@@ -936,6 +949,7 @@ export async function startWorld(): Promise<World> {
         // Past a turn's end with nothing waiting, what each repository costs: its asks, and the check
         // that the agent may still read it.
         name: "a turn's end, five asks waiting on the agent in five repositories",
+        idle: true,
         rows: { read: 150, written: 1 },
         act: async () => {
           const end = await askedEnd();
