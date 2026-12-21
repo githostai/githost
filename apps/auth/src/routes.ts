@@ -1787,7 +1787,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "runner-queue/moved")],
     subrequests: 3,
     summary:
-      "A runner moved the session (githost-session-moved): applied if its seq is newer. A move to asleep tells the agent's Inbox (POST /asleep, 1); one asleep on its owner's Claude limit (`until`) also tells whoever made the agent (1), and its wakes wait till then. An end nobody asked for tells its maker (1), one nothing confirmed whoever hears above it (2), and one that left work its runner couldn't push, the agent's person (1).",
+      "A runner moved the session (githost-session-moved): applied if its seq is newer. A move to asleep, or an end with no session open after it, tells the agent's Inbox (POST /asleep, from its queue: session/asleep); one asleep on its owner's Claude limit (`until`) also tells whoever made the agent (1), and its wakes wait till then. An end nobody asked for tells its maker (1), one nothing confirmed whoever hears above it (2), and one that left work its runner couldn't push, the agent's person (1).",
     rows: { read: 70, written: 22 },
   },
   {
@@ -2455,6 +2455,17 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "At the person an agent answers to: the last of its tokens ends at `endsAt`. They hear a week before and the day before, once for all the agents whose tokens end together (credential/ending-notice on its queue). A repeat changes nothing. 204.",
+  },
+  {
+    aspect: "audit",
+    method: "POST",
+    path: "/audit/sign-ins",
+    // Each change's entry with its email's name, its copy, and the look for one that's here already.
+    rows: { read: 15, written: 5, each: { read: 25, written: 20, most: 100 } },
+    accepts: [service(["auth"], "sign-in-changes")],
+    subrequests: 0,
+    summary:
+      "{changes: [≤100 {act, what, made, ...}]}: ways to sign in this person added or removed, and an administrator's sign-in links made, revoked or used, from auth's sweep, each recorded in their audit log once, as it was made. 204.",
   },
   {
     aspect: "credential",

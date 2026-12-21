@@ -36,6 +36,7 @@ import { isInt, isObject, isStr, type Json } from "../tenant-parse.ts";
 import * as ViewsOps from "../views/views-ops.ts";
 import * as ViewsSql from "../views/views-sql.ts";
 import * as Status from "./status.ts";
+import * as StatusShownOps from "./status-shown-ops.ts";
 import * as StatusSql from "./status-sql.ts";
 
 const invalid = (message: string): HttpError =>
@@ -177,11 +178,11 @@ function unlist(
 }
 
 /** `POST /statuses`: the agent acting says what it's on, at its own home. */
-function say(
+async function say(
   access: Tenant.ContextAccess,
   def: Status.Saying,
   now: number,
-): Status.Val {
+): Promise<Status.Val> {
   const p = TenantAuth.principalOf(access);
   if (p.kind !== "agent")
     throw new HttpError({
@@ -193,7 +194,13 @@ function say(
   TenantAuth.reposWithin(access, p);
   if (p.owner !== access.context.entity.tenantId) throw notFound();
   // Its emoji, expiry and scope are GitHub's user status's alone: this never sets them.
-  const { user: _none, ...said } = keep(access.context.sql, p, def, now);
+  const shownRepos = await StatusShownOps.reposOf(access.context, def);
+  const { user: _none, ...said } = keep(
+    access.context.sql,
+    p,
+    { ...def, shownRepos },
+    now,
+  );
   return said;
 }
 
@@ -201,12 +208,16 @@ function say(
 function keep(
   sql: SqlStorage,
   p: Principal,
-  def: Status.Saying & { readonly user?: Status.User },
+  def: Status.Saying & {
+    readonly user?: Status.User;
+    readonly shownRepos?: readonly number[] | null;
+  },
   now: number,
 ): Status.UserVal {
   const agent = p.kind === "agent";
   const said = StatusSql.insert(sql, {
     ...def,
+    shownRepos: def.shownRepos ?? null,
     at: now,
     agentId: p.id,
     creatorId: agent

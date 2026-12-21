@@ -20,6 +20,7 @@ import { sweepJoins } from "./signin/signin-sweep.ts";
 import { reads, write } from "@githost/directory/d1";
 import * as JoinD1 from "./join/join-d1.ts";
 import * as DeviceD1 from "./device/device-d1.ts";
+import { deliverChanges } from "./signin/signin-changes.ts";
 import * as SignInD1 from "./signin/signin-d1.ts";
 
 export { AccountDomain };
@@ -63,8 +64,10 @@ export default {
         batch.retryAll();
     }
   },
-  // resources.ts `crons`: the sweep of abandoned joins, a page each of expired device grants and codes for a computer, and
-  // a newer githost heard of or told, last, so nothing waits on GitHub.
+  // resources.ts `crons`: the sweep of abandoned joins and a page each of expired device grants and codes for a
+  // computer; then, a minute each in turn, a newer githost heard of or told, or the next page of sign-in changes to
+  // the audit log. Either is last, so nothing waits on GitHub or on an Account, and turns keep one run's
+  // subrequests to the larger of the two.
   async scheduled(_controller, env): Promise<void> {
     const now = Date.now();
     // The run is a unit of work: one Reads per database for all of it (packages/directory d1.ts).
@@ -77,16 +80,24 @@ export default {
       DeviceD1.sweepQuery(now),
       JoinD1.sweepQuery(now),
     ]);
-    const told = await followReleases(
-      {
-        signin,
-        directory,
-        InboxDomain: env.InboxDomain,
-        SERVICE_KEYS: env.SERVICE_KEYS,
-      },
-      now,
-    );
-    if (told > 0)
-      console.log("releases: told " + String(told) + " administrators");
+    if (new Date(now).getUTCMinutes() % 2 === 0) {
+      const told = await followReleases(
+        {
+          signin,
+          directory,
+          InboxDomain: env.InboxDomain,
+          SERVICE_KEYS: env.SERVICE_KEYS,
+        },
+        now,
+      );
+      if (told > 0)
+        console.log("releases: told " + String(told) + " administrators");
+    } else {
+      const { delivered, failed } = await deliverChanges(env, signin, now);
+      if (delivered + failed > 0)
+        console.log(
+          `sweep: recorded ${String(delivered)} sign-in changes, ${String(failed)} put off`,
+        );
+    }
   },
 } satisfies ExportedHandler<Env>;

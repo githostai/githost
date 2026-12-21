@@ -144,7 +144,9 @@ export default function Machine(props: Props): ReactNode {
         else if (
           // Past three minutes it isn't coming: still asleep, it offers to wake it again.
           !(
-            (r.kind === "asleep" || r.kind === "unreachable") &&
+            (r.kind === "asleep" ||
+              r.kind === "starting" ||
+              r.kind === "unreachable") &&
             Date.now() - state.since < 180_000
           )
         )
@@ -153,6 +155,24 @@ export default function Machine(props: Props): ReactNode {
     }, 1000);
     return () => window.clearTimeout(t);
   }, [state, tick, arrive]);
+
+  // Starting, or held until it may stand by: asked again now and then, while the page is seen, and opened
+  // once it runs. Nothing to press, and nothing that would start a second machine.
+  const starting =
+    state.kind === "refused" && state.refusal.kind === "starting";
+  useEffect(() => {
+    if (!starting) return;
+    const t = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      void (async () => {
+        const r = await arrive();
+        if ("folder" in r) setState({ kind: "open", opened: r });
+        else if (r.kind !== "starting")
+          setState({ kind: "refused", refusal: r });
+      })();
+    }, 10_000);
+    return () => window.clearInterval(t);
+  }, [starting, arrive]);
 
   if (state.kind === "open") return <Open {...props} {...state.opened} />;
   const mark = (
@@ -204,6 +224,20 @@ export default function Machine(props: Props): ReactNode {
   return (
     <section className="mc-wait" aria-labelledby="mc-refused-h">
       {mark}
+      {r.kind === "starting" && (
+        <>
+          <h1 id="mc-refused-h">{short} is starting</h1>
+          <p>
+            Its machine opens here once {short} is running. This page looks
+            again by itself.
+          </p>
+          <div className="mc-acts">
+            <a className="btn" href={back}>
+              Back to {short}
+            </a>
+          </div>
+        </>
+      )}
       {r.kind === "asleep" && (
         <>
           <h1 id="mc-refused-h">{short} is asleep, and its machine with it</h1>

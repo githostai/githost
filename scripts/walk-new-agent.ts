@@ -149,7 +149,7 @@ export default async function walk({
   await says("an organization's agent is made too", /surveyor is made/);
   await says(
     "a public repository it only takes part in",
-    /Works only in harbor\/host.*In mara\/commons it can read, open issues and comment, as anyone can\. It can't push there\./,
+    /Works everywhere it has a role, and can change code, issues and pull requests there\..*In mara\/commons it can read, open issues and comment, as anyone can\. It can't push there\./,
   );
   await four("takes-part");
 }

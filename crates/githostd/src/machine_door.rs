@@ -1081,11 +1081,14 @@ fn commit(
             "a push from here would be the agent's, not yours",
         ));
     }
-    let mut env = match door.machine.env(whose(h)) {
-        Ok(env) => env,
-        Err(why) => return w.write_all(&plain(503, &why)),
+    // The same environment as a terminal in that folder: the agent's session's with `as=`, else the machine's own.
+    let env = match door.machine.env(whose(h)) {
+        Ok(mut env) => {
+            env.retain(|(k, _)| k != KEY_ENV);
+            env
+        }
+        Err(e) => return w.write_all(&plain(503, &e)),
     };
-    env.retain(|(k, _)| k != KEY_ENV);
     let git = crate::commit::Git {
         clone: &clone,
         env,
