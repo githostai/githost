@@ -152,7 +152,7 @@ under `/api/v3`, with `{"message"}` errors. Changing them needs a session or a f
   - `last_call` is `{"verdict", "by", "at", "reason"}`.
   - `may_call` says whether you may call it done or not yet now: you stand over whoever set it, and
     over a call that still stands, as `GET …/goal`'s `may_call`.
-  - `held_goal` is `null` with `status_withheld`, where you don't read the agent's statuses.
+  - `held_goal` is `null` with `spend_withheld`, where you don't read the agent's statuses.
   - `version` is the goal's version, which a call names so it never settles a goal set since. It's `null`
     for a goal with no version recorded, until the goal next changes.
   - The brief is never in a list: it's `GET …/goal`'s, for the agent's chain.
