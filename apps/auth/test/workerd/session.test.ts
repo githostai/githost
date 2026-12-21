@@ -3207,11 +3207,11 @@ describe("goal and role", () => {
       await world();
       await started();
       expect(await ranOn()).toEqual({
-        model: "claude-opus-5-5",
+        model: "claude-opus-5-6",
         effort: "medium",
         from: ["default", "default"],
       });
-      expect(await jobOn()).toEqual(["claude-opus-5-5", "medium"]);
+      expect(await jobOn()).toEqual(["claude-opus-5-6", "medium"]);
     });
 
     it("chosen at a start, it's kept by a renew, and a wake's job names it", async () => {
@@ -3354,7 +3354,7 @@ describe("goal and role", () => {
       await madeBy(null);
       await started();
       expect(await ranOn()).toEqual({
-        model: "claude-opus-5-5",
+        model: "claude-opus-5-6",
         effort: "medium",
         from: ["default", "default"],
       });
@@ -3383,7 +3383,7 @@ describe("goal and role", () => {
         id: text(asked.body, "id"),
         state: "ended",
         endedWhy: matching(
-          /^failed: .*model: claude-opus-5-5 \(yours: Sonnet 5\.5 \(claude-sonnet-5-5\)\)$/,
+          /^failed: .*model: claude-opus-5-6 \(yours: Sonnet 5\.5 \(claude-sonnet-5-5\)\)$/,
         ),
       });
       expect(await jobs()).toEqual([]);

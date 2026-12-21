@@ -2,6 +2,7 @@
 // container; and the engine's claim, which opens that one agent's runner and no other's, and may call Claude while
 // the agent stands.
 import { reads } from "@githost/directory/d1";
+import { DEFAULT_RUNS_ON, FALLBACK_MODEL } from "@githost/lib/agent-model";
 import { importIssuerKeys, getAuthClaims } from "@githost/lib/claims";
 import { devcontainerStart } from "@githost/lib/devcontainer";
 import {
@@ -843,6 +844,11 @@ describe("the engine's claim for a container", () => {
     const session = (
       id: string,
       limit?: { models: string[]; effort: string },
+      chosen: { model: string; effort: string } | null = {
+        model: "claude-sonnet-5-5",
+        effort: "high",
+      },
+      from: "default" | "creator" | "role" = "default",
     ) =>
       runInDurableObject(stubOf("agent"), (_i, state) => {
         state.storage.sql.exec(
@@ -862,13 +868,20 @@ describe("the engine's claim for a container", () => {
             resumes: null,
             place: "codespace",
             metered: true,
-            chosen: { model: "claude-sonnet-5-5", effort: "high" },
+            ...(chosen === null ? {} : { chosen }),
             ...(limit === undefined ? {} : { limit }),
           },
           Date.now(),
         );
+        if (chosen === null)
+          SessionSql.fillRunsOn(
+            state.storage.sql,
+            { accountId: ACCOUNTS.agent, id },
+            DEFAULT_RUNS_ON,
+            from,
+          );
       });
-    // Where its harness's own small calls go, as its job tells the runner.
+    // The other models its harness may turn to, as its job tells the runner.
     const small = (): Promise<unknown> =>
       runInDurableObject(stubOf("agent"), (instance) => {
         if (!(instance instanceof AccountDomain))
@@ -876,13 +889,35 @@ describe("the engine's claim for a container", () => {
         const context = instance.view(reads(env.directory), reads(env.signin));
         if (context === undefined)
           throw new Error("not an Account that has woken");
-        return SessionOps.smallModelOf(
+        return SessionOps.otherModelsOf(
           context,
           SessionSql.selectLive(context.sql, ACCOUNTS.agent),
         );
       });
     await session("s-unlimited");
     expect(await asks(opus)).toMatchObject({ may: true });
+    expect(await small()).toEqual({});
+    // On githost's default that nobody chose, it's given the model to go on with where Claude refuses that
+    // one: not where its role names it, somebody chose it, or its limit leaves that model out.
+    const falls = { fallback_model: FALLBACK_MODEL };
+    const byDefault = async (
+      id: string,
+      from: "default" | "creator" | "role",
+      limit?: { models: string[]; effort: string },
+    ): Promise<unknown> => {
+      await session(id, limit, null, from);
+      return await small();
+    };
+    expect(await byDefault("s-unchosen", "default")).toEqual(falls);
+    expect(await byDefault("s-makers", "creator")).toEqual(falls);
+    expect(await byDefault("s-roles", "role")).toEqual({});
+    expect(
+      await byDefault("s-only-default", "default", {
+        models: [DEFAULT_RUNS_ON.model, "claude-haiku-5-5"],
+        effort: "high",
+      }),
+    ).toEqual({});
+    await session("s-chosen", undefined, DEFAULT_RUNS_ON);
     expect(await small()).toEqual({});
     // Started by an agent whose grant names two models, up to high effort.
     // Held to models without Claude Code's small one, its small calls go to its own model.
