@@ -228,15 +228,22 @@ impl Workflows {
         std::thread::spawn(move || {
             let Go { req, shared, held } = g;
             // The person at the terminal sees what runs on their computer as it starts and ends
-            // (githost#463): the repository, the workflow, the job, and where its log is.
+            // (githost#463): the repository, the workflow, the job, and where its log is. Timed, as the
+            // lines about agents are (`Runner::tell_person`).
             let what = format!("{} · {} · {}", req.repo, req.workflow.path, req.name);
             let page = page_of(&req);
-            eprintln!("Workflow job started: {what} ({page})");
+            println!(
+                "{} Workflow job started: {what} ({page})",
+                crate::util::clock()
+            );
             let flag = one::take(&shared, &req);
             // `one::run` ends the job, deletes its objects, and the job's workspace goes with it
             // (job.rs `cleanup`). Whatever goes wrong is in the job's log.
             one::run(&shared, req, flag);
-            eprintln!("Workflow job ended: {what} ({page})");
+            println!(
+                "{} Workflow job ended: {what} ({page})",
+                crate::util::clock()
+            );
             drop(held);
         });
     }

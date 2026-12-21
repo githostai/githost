@@ -12,6 +12,7 @@ import { actingOf } from "../repo/acting.ts";
 import { allows, can } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
 import { MAX_PAGE } from "../repo/repo.ts";
+import * as TokenRate from "../repo/token-rate.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
 import type * as Ci from "./ci.ts";
 import * as CiArtifactsOps from "./ci-artifacts-ops.ts";
@@ -1179,7 +1180,7 @@ async function routeCi(
       );
     }
     case "POST /ci/job/rate": {
-      const ask = CiJobRateOps.parse(await readBody(request));
+      const ask = TokenRate.parse(await readBody(request));
       return json(CiJobRateOps.charge(access, access.claims, ask, now));
     }
     case "POST /ci/jobs/:id(\\d+)/rerun": {

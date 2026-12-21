@@ -119,6 +119,12 @@ function accepted(a: Accepts, opened: OpenedClaims | undefined): boolean {
         (opened.iss === "engine" || opened.iss === "repo") &&
         opened.claims.kind === "report"
       );
+    case "mod":
+      return (
+        opened !== undefined &&
+        opened.iss === "repo" &&
+        opened.claims.kind === "mod"
+      );
     case "service":
       return (
         opened !== undefined &&
@@ -141,12 +147,29 @@ function kindOf({ iss, claims }: OpenedClaims): string {
     : `${iss}'s ${claims.kind} claims`;
 }
 
+/** Whether the caller is a mod's run, bare or on a front's claim. */
+function modOf(opened: OpenedClaims | undefined): boolean {
+  const c = opened?.claims;
+  return (
+    c?.kind === "mod" ||
+    (c?.kind === "service" &&
+      c.acting.kind === "on" &&
+      c.acting.claims.kind === "mod")
+  );
+}
+
 /** 401 unless the claims are one the route accepts. */
 function requireAccepted(
   route: Pick<Route, "method" | "path" | "accepts">,
   opened: OpenedClaims | undefined,
 ): void {
-  if (route.accepts.some((a) => accepted(a, opened))) return;
+  // A front's claim on a mod's run is a mod's call first: the route has to name mods as well.
+  const mod = modOf(opened);
+  if (
+    route.accepts.some((a) => accepted(a, opened)) &&
+    (!mod || route.accepts.some((a) => a.kind === "mod"))
+  )
+    return;
   // A caller its row should name shows here, by route.
   if (opened !== undefined)
     console.warn(
@@ -154,6 +177,12 @@ function requireAccepted(
     );
   // A CI job's token is a good credential that this route isn't for: 403, so its client isn't sent
   // for another (a workflow's GITHUB_TOKEN, as GitHub words it).
+  if (mod)
+    throw new HttpError({
+      status: 403,
+      type: "forbidden",
+      message: `a mod can't call this (${route.method} ${route.path})`,
+    });
   if (opened?.claims.kind === "job")
     throw new HttpError({
       status: 403,
@@ -188,4 +217,11 @@ function isService(opened: OpenedClaims | undefined): boolean {
 }
 
 export type { Matched };
-export { actingAgent, isService, matchPath, matchRoute, requireAccepted };
+export {
+  actingAgent,
+  isService,
+  matchPath,
+  matchRoute,
+  modOf as isModCall,
+  requireAccepted,
+};

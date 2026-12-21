@@ -461,7 +461,7 @@ async function walk(): Promise<void> {
     // It says so once the job's folder is gone, a moment after githost has its end.
     await until("githost-runner says it ended", 30, () =>
       said.some(
-        (l) => l.startsWith("Workflow job ended") && l.includes("rust.yml"),
+        (l) => l.includes("Workflow job ended") && l.includes("rust.yml"),
       ),
     );
     check(
@@ -470,7 +470,7 @@ async function walk(): Promise<void> {
         (w) =>
           said.filter(
             (l) =>
-              l.startsWith(`Workflow job ${w}: `) &&
+              l.includes(`Workflow job ${w}: `) &&
               l.includes("rust.yml") &&
               l.includes(rust.job),
           ).length === 1,
@@ -544,9 +544,7 @@ async function walk(): Promise<void> {
     until("the long job starts there", 120, () =>
       said
         .slice(after)
-        .some(
-          (l) => l.startsWith("Workflow job started") && l.includes("long"),
-        ),
+        .some((l) => l.includes("Workflow job started") && l.includes("long")),
     );
   let from = said.length;
   await long();
@@ -589,7 +587,7 @@ async function walk(): Promise<void> {
   await until("taking the repository off stops its job there", 90, () =>
     said
       .slice(from)
-      .some((l) => l.startsWith("Workflow job ended") && l.includes("long")),
+      .some((l) => l.includes("Workflow job ended") && l.includes("long")),
   );
   const off = await ended(app, "Long", 30);
   check(
