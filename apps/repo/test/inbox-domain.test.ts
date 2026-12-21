@@ -2994,7 +2994,9 @@ describe("threads: settling, counts and reads", () => {
     const page = RetentionOps.PRUNE_PAGE;
     const once = await costOf(page + 500);
     expect(await costOf(2 * (page + 500))).toBe(once);
-    expect(once).toBeLessThanOrEqual(page + 150);
+    // Each slot that goes also forgets its last acknowledgment by a session (githost#279): a seek
+    // apiece, here 10.
+    expect(once).toBeLessThanOrEqual(page + 160);
   });
 
   it("marks read up to a time, in one repository only when it names one", async () => {
