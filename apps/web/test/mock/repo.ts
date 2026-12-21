@@ -4533,6 +4533,16 @@ const TENANTS: Record<
           },
           422,
         );
+      // scout works only where its grant says: asked for maintain, this repository isn't there.
+      if (method === "PUT" && Reflect.get(Object(body), "role") === "maintain")
+        return json(
+          {
+            type: "outside-grant",
+            message:
+              "This agent's grant lists the repositories it can use, and this isn't one, so a role here would do nothing. Add this repository to its grant, then set the role again",
+          },
+          422,
+        );
       // A PUT answers the grant as it now stands, with the limits it didn't name as they were.
       if (method === "PUT")
         return json({
