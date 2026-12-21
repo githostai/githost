@@ -183,6 +183,14 @@ describe("a person's own codespaces through GitHub's Codespaces API", () => {
       expect(answer.status, JSON.stringify(body)).toBe(422);
     }
     expect(codespaceCalls(w)).toEqual([]);
+    // Signed out, it's 401 first, whatever the body says, as on GitHub.
+    for (const path of [
+      "/api/v3/user/codespaces",
+      "/api/v3/repos/acceptance/pin/codespaces",
+    ])
+      expect((await call(w, "POST", path, { body: {} })).status, path).toBe(
+        401,
+      );
   });
 
   it("makes none for an agent: it has no codespaces of its own", async () => {

@@ -4247,7 +4247,8 @@ const orgSpaces = () => {
     ...of,
   });
   return [
-    one(31, 101, {
+    // ada's is her first, so its id is 1: the Stop link has to carry ?stop=1 (a page's default, to paging).
+    one(1, 101, {
       git: { ahead: 0, uncommitted: false, at: now - HOUR },
       secrets: ["NPM_TOKEN"],
     }),

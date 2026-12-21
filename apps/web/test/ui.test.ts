@@ -5696,15 +5696,15 @@ void describe("server rendering", () => {
     );
     assert.match(kept, /Nobody has looked for work that was never pushed/);
     assert.match(kept, /Given <code[^>]*>NPM_TOKEN<\/code>/);
-    assert.match(kept, /stop=31/);
+    assert.match(kept, /\?stop=1#stop-codespace/);
     assert.doesNotMatch(kept, /stop=3[23]/);
-    assert.match(await get(`${C}?stop=31`), /Stop ada(?:'|&#39;)s codespace\?/);
+    assert.match(await get(`${C}?stop=1`), /Stop ada(?:'|&#39;)s codespace\?/);
     await done(
-      await post(C, { action: "stop", id: "31", of: "101", who: "ada" }),
+      await post(C, { action: "stop", id: "1", of: "101", who: "ada" }),
       /ada's codespace is stopping/,
     );
     await done(
-      await post(C, { action: "stop", id: "31", of: "102", who: "ada" }),
+      await post(C, { action: "stop", id: "1", of: "102", who: "ada" }),
       /That didn't work/,
     );
     // The audit log: everyone and every team by name, and only what moved, in words. ada reads it,
@@ -8555,7 +8555,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       ledger,
-      /It won(?:'|&#39;)t open, because your access to its repository ended\. Given access again before [\s\S]*, you(?:'|&#39;)ll find it as you left it\./,
+      /It won(?:'|&#39;)t open, because your access to its repository ended\. Given access again before [\s\S]*?, you(?:'|&#39;)ll find it as you left it\.<\/p>\s*<p[^>]*>What you hadn(?:'|&#39;)t pushed is saved there, for its owners, on the branch<\/p>\s*<p[^>]*><code[^>]*>ended\/ada\/ledger-5{16}\/2026-12-19T09-00Z<\/code><\/p>\s*<p[^>]*>What(?:'|&#39;)s in grace\/scratch-notes isn(?:'|&#39;)t saved, because githost can(?:'|&#39;)t push there for you\./,
     );
     assert.doesNotMatch(
       ledger,
