@@ -56,7 +56,9 @@ const OUTSIDE = {
     if (url.pathname === "/hop") return Response.redirect(url.origin + "/echo?hopped", 302);
     if (url.pathname === "/loop") return Response.redirect(url.origin + "/loop", 302);
     if (url.pathname === "/away") return Response.redirect("https://elsewhere.example/", 302);
-    return Response.json({ method: req.method, url: req.url, headers: Object.fromEntries(req.headers) });
+    const auth = req.headers.get("authorization") ?? "";
+    if (url.pathname === "/b64") return new Response(btoa(auth.replace("Bearer ", "")), { headers: { etag: auth } });
+    return Response.json({ method: req.method, url: req.url, headers: Object.fromEntries(req.headers), body: await req.text() });
   } }`,
         },
       },
@@ -329,6 +331,7 @@ void describe("with hooks on", () => {
     hook: string,
     matcher = `{ fetch: ["githost"] }`,
     to: readonly string[] = ["githost"],
+    secrets: readonly { name: string; value: string; origins: string[] }[] = [],
   ): Promise<{ text: string; logs: string[]; outcome: string | undefined }> => {
     const { status, answer } = await post(mf, "/call", {
       key,
@@ -344,6 +347,7 @@ void describe("with hooks on", () => {
       },
       seal: SEAL,
       to,
+      secrets,
     });
     strictEqual(status, 200);
     ok(answer.ran, JSON.stringify(answer));
@@ -551,6 +555,73 @@ void describe("with hooks on", () => {
       "$.fetch: an outside address is a public name",
       `$.fetch: this hook calls githost's API only if its matcher says so: { fetch: ["githost"] }`,
     ]);
+  });
+
+  /** What the door is told it may send: a token for api.example.com only. */
+  const TOKEN = "tok-3f9a!secret value";
+  const SECRETS = [
+    { name: "TOKEN", value: TOKEN, origins: ["https://api.example.com"] },
+  ];
+
+  void it("puts a secret in only at the door, for its own origin, and scrubs it from what comes back", async () => {
+    const { logs, text } = await callOut(
+      "c9",
+      `async function out($, e) {
+        const r = await $.fetch("https://api.example.com/echo", {
+          method: "POST",
+          headers: { authorization: "Bearer \${{ secrets.TOKEN }}", "content-type": "application/json" },
+          body: JSON.stringify({ token: "\${{ secrets.TOKEN }}" }),
+        });
+        const b = await r.json();
+        $.log(b.headers.authorization);
+        $.log(b.body);
+        const echo = await $.fetch("https://api.example.com/b64", {
+          headers: { authorization: "Bearer \${{ secrets.TOKEN }}" },
+        });
+        $.log(await echo.text(), echo.headers.get("etag"));
+      }`,
+      `{ fetch: ["https"] }`,
+      ["https"],
+      SECRETS,
+    );
+    deepStrictEqual(logs, [
+      "Bearer ${{ secrets.TOKEN }}",
+      '{"token":"${{ secrets.TOKEN }}"}',
+      "${{ secrets.TOKEN }} Bearer ${{ secrets.TOKEN }}",
+    ]);
+    ok(!text.includes(TOKEN), text);
+    ok(!text.includes(btoa(TOKEN)), text);
+  });
+
+  void it("sends a secret nowhere else: not another origin, not githost, not an address, not a plain body, not past a redirect", async () => {
+    const { logs, text } = await callOut(
+      "c10",
+      `async function out($, e) {
+        const tried = async (url, init) => {
+          try { const r = await $.fetch(url, init); $.log(r.status, r.headers.get("location")); }
+          catch (err) { $.log(err.message); }
+        };
+        const bearer = { authorization: "Bearer \${{ secrets.TOKEN }}" };
+        await tried("https://elsewhere.example/", { headers: bearer });
+        await tried("https://api.example.com/", { headers: { authorization: "\${{ secrets.OTHER }}" } });
+        await tried("https://api.example.com/?t=\${{ secrets.TOKEN }}");
+        await tried("https://api.example.com/", { method: "POST", body: "\${{ secrets.TOKEN }}", headers: { "content-type": "text/plain" } });
+        await tried(e.url + "/issues/7/comments", { method: "POST", body: JSON.stringify({ body: "\${{ secrets.TOKEN }}" }), headers: { "content-type": "application/json" } });
+        await tried("https://api.example.com/hop", { headers: bearer });
+      }`,
+      `{ fetch: ["githost", "https"] }`,
+      ["githost", "https"],
+      SECRETS,
+    );
+    deepStrictEqual(logs, [
+      "$.fetch: secrets.TOKEN may go only to https://api.example.com",
+      "$.fetch: secrets.OTHER isn't one this repository's mods may send",
+      "$.fetch: a secret never goes in the address: put it in a header, or a JSON or form body",
+      "$.fetch: a secret goes in a body only with content-type application/json or application/x-www-form-urlencoded",
+      "$.fetch: a secret never goes to githost's API, where a mod could write it down",
+      "302 https://api.example.com/echo?hopped",
+    ]);
+    ok(!text.includes(TOKEN), text);
   });
 
   void it("follows a redirect on the same origin, and hands back one to another or past three", async () => {

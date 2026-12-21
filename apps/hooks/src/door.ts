@@ -10,7 +10,7 @@
 //
 // Every refusal is an answer (`{error}`), never a throw: a rejection that crosses the sandbox is
 // reported as unhandled even when it's awaited.
-import { DOOR_CALLS } from "./contract.ts";
+import { DOOR_CALLS, type ModSecret } from "./contract.ts";
 import type { DoorAnswer, FetchTarget } from "./types.ts";
 
 /** How long githost gets to answer one. */
@@ -57,6 +57,63 @@ export interface DoorAccess {
   readonly seal: string;
   /** Where the hook's matcher lets it call. */
   readonly to: readonly FetchTarget[];
+  /** The secrets it may send, each only to its own origins. Never handed to the hook. */
+  readonly secrets: readonly ModSecret[];
+}
+
+/** How a hook names a secret: `${{ secrets.NAME }}`, put in by the door. */
+const PLACEHOLDER = /\$\{\{\s*secrets\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g;
+/** Bodies a secret may go in: ones whose shape is plain to read. */
+const SECRET_BODIES = ["application/json", "application/x-www-form-urlencoded"];
+
+/** A secret a request carries: its name, and each form of its value an answer might echo. */
+interface Sent {
+  readonly name: string;
+  readonly forms: readonly string[];
+}
+
+/** `v`'s UTF-8 bytes in base64, as Basic auth and many echoes carry it. */
+function base64(v: string): string {
+  let bin = "";
+  for (const b of new TextEncoder().encode(v)) bin += String.fromCharCode(b);
+  return btoa(bin);
+}
+
+/** `text` with its placeholders put in, for a request to `origin`, or why not. */
+function withSecrets(
+  text: string,
+  origin: string,
+  secrets: readonly ModSecret[],
+  sent: Map<string, Sent>,
+): string | { readonly refused: string } {
+  let refused: string | undefined;
+  const out = text.replace(PLACEHOLDER, (whole, name: string) => {
+    const secret = secrets.find((x) => x.name === name);
+    if (secret === undefined) {
+      refused ??= `secrets.${name} isn't one this repository's mods may send`;
+      return whole;
+    }
+    if (!secret.origins.includes(origin)) {
+      refused ??= `secrets.${name} may go only to ${secret.origins.join(", ")}`;
+      return whole;
+    }
+    const v = secret.value;
+    sent.set(name, {
+      name,
+      forms: [...new Set([v, encodeURIComponent(v), base64(v)])],
+    });
+    return v;
+  });
+  return refused === undefined ? out : { refused };
+}
+
+/** `text` with every form of each value sent replaced by its placeholder. */
+function scrubbed(text: string, sent: readonly Sent[]): string {
+  let out = text;
+  for (const { name, forms } of sent)
+    for (const form of forms)
+      if (form !== "") out = out.split(form).join(`\${{ secrets.${name} }}`);
+  return out;
 }
 
 /** Why `url` isn't a public https address a hook may call, or null when it is. */
@@ -108,6 +165,8 @@ async function textOf(res: Response): Promise<string | null> {
 interface Built {
   readonly to: "githost" | "outside";
   readonly request: Request;
+  /** The secrets it carries: none for githost, and its redirects aren't followed when it carries one. */
+  readonly sent: readonly Sent[];
 }
 
 /** The request `ask` is, checked and built afresh, or why it isn't one. */
@@ -145,6 +204,12 @@ function requestOf(
   }
   url.username = "";
   url.password = "";
+  // Never in an address, which lands in logs at both ends.
+  if (
+    decodeURIComponent(url.href).match(PLACEHOLDER) !== null ||
+    ask.url.match(PLACEHOLDER) !== null
+  )
+    return "a secret never goes in the address: put it in a header, or a JSON or form body";
   if (body !== undefined && typeof body !== "string")
     return "the body is a string";
   const reads = method === "GET" || method === "HEAD";
@@ -157,21 +222,46 @@ function requestOf(
   const headers = new Headers();
   const given = isObject(ask.headers) ? ask.headers : {};
   const passed = to === "githost" ? ASKED : ASKED_OUTSIDE;
+  // githost's API is never sent a secret: a mod could write it into a comment.
+  if (
+    to === "githost" &&
+    [...Object.values(given), body].some(
+      (v) => typeof v === "string" && v.match(PLACEHOLDER) !== null,
+    )
+  )
+    return "a secret never goes to githost's API, where a mod could write it down";
+  const secrets = to === "githost" ? [] : access.secrets;
+  const sent = new Map<string, Sent>();
   try {
     for (const [name, value] of Object.entries(given))
-      if (passed.includes(name.toLowerCase()) && typeof value === "string")
-        headers.set(name, value);
+      if (passed.includes(name.toLowerCase()) && typeof value === "string") {
+        const put = withSecrets(value, url.origin, secrets, sent);
+        if (typeof put !== "string") return put.refused;
+        headers.set(name, put);
+      }
   } catch {
     return "a header isn't one HTTP allows";
+  }
+  let sending = body;
+  if (body !== undefined && body.match(PLACEHOLDER) !== null) {
+    const type =
+      (headers.get("content-type") ?? "").split(";")[0]?.trim().toLowerCase() ??
+      "";
+    if (!SECRET_BODIES.includes(type))
+      return "a secret goes in a body only with content-type application/json or application/x-www-form-urlencoded";
+    const put = withSecrets(body, url.origin, secrets, sent);
+    if (typeof put !== "string") return put.refused;
+    sending = put;
   }
   if (to === "githost") headers.set("authorization", `Bearer ${access.seal}`);
   headers.set("user-agent", "githost-mods");
   return {
     to,
+    sent: [...sent.values()],
     request: new Request(url, {
       method,
       headers,
-      ...(body === undefined ? {} : { body }),
+      ...(sending === undefined ? {} : { body: sending }),
       // Handed back to the hook, or followed here to the same origin: never on to a second address.
       redirect: "manual",
       signal,
@@ -186,9 +276,11 @@ function requestOf(
 async function outsideAnswer(
   access: DoorAccess,
   first: Request,
+  carriesSecret: boolean,
 ): Promise<Response> {
   let req = first;
-  for (let hop = 0; ; hop++) {
+  // A request with a secret in it goes to the one address it was checked for, and no further.
+  for (let hop = carriesSecret ? HOPS : 0; ; hop++) {
     const res = await access.outside.fetch(req.clone());
     const location = res.headers.get("location");
     if (![301, 302, 303, 307, 308].includes(res.status) || location === null)
@@ -243,18 +335,23 @@ export function openDoor(access: DoorAccess): Door {
         const res =
           built.to === "githost"
             ? await access.api.fetch(built.request)
-            : await outsideAnswer(access, built.request);
+            : await outsideAnswer(access, built.request, built.sent.length > 0);
         const body = await textOf(res);
         if (body === null)
           return {
             error: `the answer is over ${String(ANSWER_BYTES / 1024 / 1024)} MiB: ask for less, as with per_page`,
           };
+        // What came back has no secret in it, however the address echoed what it was sent.
         const headers: Record<string, string> = {};
         for (const name of ANSWERED) {
           const value = res.headers.get(name);
-          if (value !== null) headers[name] = value;
+          if (value !== null) headers[name] = scrubbed(value, built.sent);
         }
-        return { status: res.status, headers, body };
+        return {
+          status: res.status,
+          headers,
+          body: scrubbed(body, built.sent),
+        };
       } catch (error) {
         // Logged for us; the hook hears nothing of what's inside githost.
         const slow = late.aborted;

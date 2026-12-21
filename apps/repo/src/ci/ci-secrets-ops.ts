@@ -255,9 +255,21 @@ async function secretsFor(
   names: readonly string[] | "all",
 ): Promise<Readonly<Record<string, string>>> {
   // The owner's organization secrets first, so the repository's own of the same name wins, as on GitHub.
-  const out: Record<string, string> = {
+  return {
     ...(await orgSecretsFor(context, names)),
+    ...(await ownSecretsFor(context, names)),
   };
+}
+
+/**
+ * The repository's own secrets among `names`, opened, with no call out: what a mod may be given
+ * (pushhooks-secrets.ts). One that doesn't open is logged and left out.
+ */
+async function ownSecretsFor(
+  context: Repo.Context,
+  names: readonly string[] | "all",
+): Promise<Readonly<Record<string, string>>> {
+  const out: Record<string, string> = {};
   for (const { name, value } of CiSecretsSql.selectSealed(
     context.sql,
     MAX_SECRETS,
@@ -489,6 +501,7 @@ export {
   listVariables,
   namesVars,
   orgVarsFor,
+  ownSecretsFor,
   parseSecretPut,
   parseVariableWrite,
   publicKey,

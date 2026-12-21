@@ -2859,6 +2859,33 @@ const REST_ROUTES: readonly Route[] = [
   {
     aspect: "rest",
     method: "GET",
+    path: "/api/v3/repos/:owner/:repo/mods/secrets",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "githost's own: which of the repository's Actions secrets its mods may send, each {name, origins, updated_at}, never a value (secrets:write): directory repoByName (1), the Repo (1).",
+  },
+  {
+    aspect: "rest",
+    method: "PUT",
+    path: "/api/v3/repos/:owner/:repo/mods/secrets/:secret_name",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "githost's own: let the mods send Actions secret :secret_name, only to {origins: [...]}, 1 to 5 public https origins (secrets:write). 201 new, 204 changed; 404 without such an Actions secret; 422 for an origin a hook couldn't call, or past 20: directory repoByName (1), the Repo (1).",
+  },
+  {
+    aspect: "rest",
+    method: "DELETE",
+    path: "/api/v3/repos/:owner/:repo/mods/secrets/:secret_name",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "githost's own: the mods may no longer send :secret_name (secrets:write). 204; 404 when they couldn't: directory repoByName (1), the Repo (1).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
     path: "/api/v3/repos/:owner/:repo/actions/variables",
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,

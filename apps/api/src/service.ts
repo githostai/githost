@@ -72,6 +72,7 @@ import * as GoalOps from "./rest/goal-ops.ts";
 import * as SessionsOps from "./rest/sessions-ops.ts";
 import * as RepoAgentsOps from "./rest/repo-agents-ops.ts";
 import * as StatusesOps from "./rest/statuses-ops.ts";
+import * as ModSecretsOps from "./rest/mod-secrets-ops.ts";
 import * as TimelineOps from "./rest/timeline-ops.ts";
 import * as TokensOps from "./rest/tokens-ops.ts";
 import * as AppsOps from "./rest/apps-ops.ts";
@@ -1732,6 +1733,9 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       (tail.length === 2 || tail.length === 3)
     )
       return await routeCaches(call, routing.request.method, b, c, tail);
+    // Mod secrets: …/mods/secrets[/:name] (mod-secrets-ops.ts).
+    if (tail[0] === "mods" && tail[1] === "secrets")
+      return await ModSecretsOps.repoRoute(call, b, c, tail.slice(2));
     // Codespaces secrets: …/codespaces/secrets[/public-key|/:name] (codespaces-secrets-ops.ts).
     if (tail[0] === "codespaces" && tail[1] === "secrets")
       return await CodespacesSecretsOps.repoRoute(call, b, c, tail.slice(2));
