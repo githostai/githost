@@ -1,0 +1,178 @@
+---
+// A program a minute old (githost/program#191), after design-head's drawing of its first minute: what its person said, what
+// the lead understood, and what it's doing first. It moves by itself while the lead has something to answer. There are no empty
+// boards here, and nothing to set up: it can be closed.
+import Button from "../../../components/Button.astro";
+import Flash from "../../../components/Flash.astro";
+import PageHeader from "../../../components/PageHeader.astro";
+import Time from "../../../components/Time.astro";
+import Body from "../../../components/collab/Body.astro";
+import Layout from "../../../layouts/Layout.astro";
+import { startedPage, tellLead } from "../../../lib/account/program-started";
+import { amountWords } from "../../../lib/amounts";
+import { agentPath, issuePath, repoPath, sessionPath, settingsPath } from "../../../lib/format";
+import { flash, load } from "../../../lib/page";
+import { startedPath, startProgramPath, titleFrom } from "../../../lib/start-program";
+import { HttpError } from "@githost/lib/http-error";
+
+const { services, me } = Astro.locals;
+const id = Astro.params.id ?? "";
+const here = startedPath(id);
+if (!me) return Astro.redirect(`/signin?${new URLSearchParams({ next: here })}`, 303);
+if (me.kind !== "user" || services.viewerId === null) return Astro.rewrite("/404");
+const viewer = { id: services.viewerId, login: me.name };
+const read = await load(Astro, () => startedPage(services, viewer, id));
+if (read instanceof Response) return read;
+if (read === null) return Astro.rewrite("/404");
+const { proposal, now } = read;
+const plan = proposal.plan!;
+
+let unsent: { readonly text: string; readonly why: string } | null = null;
+if (Astro.request.method === "POST" && now !== null) {
+  const text = String((await Astro.request.formData()).get("body") ?? "").trim();
+  if (text === "") return Astro.redirect(here, 303);
+  try {
+    await tellLead(services, now, proposal.made.repoId!, text);
+    return Astro.redirect(`${here}?${new URLSearchParams({ done: "Your lead has it." })}`, 303);
+  } catch (e) {
+    if (!(e instanceof HttpError) || e.status >= 500) throw e;
+    unsent = { text, why: `${e.message.replace(/\.$/, "")}.` };
+    Astro.response.status = 422;
+  }
+}
+
+const said = flash(Astro.url);
+const title = titleFrom(plan.words);
+const whole = plan.words.trim();
+const lead = plan.lead;
+const full = `${plan.repository.owner}/${plan.repository.name}`;
+const understood = now?.remarks[0]?.by === "lead" ? now.remarks[0] : undefined;
+const after = now === null ? [] : understood === undefined ? now.remarks : now.remarks.slice(1);
+const lastIsLead = now !== null && now.remarks.at(-1)?.by === "lead";
+const stands = now !== null && (now.is === "failed" || now.is === "ended" || now.is === "spent" || now.is === "unread");
+// It asks for itself until the lead has said something back, and no longer.
+const moving = now === null || (!stands && !lastIsLead);
+const again = now === null ? "" : `${agentPath(now.lead)}?tab=sessions`;
+---
+<Layout title={title}>
+  <div class="fm" data-live-page data-live={moving ? "" : undefined}>
+    <PageHeader title={title}>
+      <Fragment slot="description"><a href={repoPath(full)}>{full}</a></Fragment>
+    </PageHeader>
+    {said !== null && <Flash variant={said.kind === "ok" ? "success" : "danger"} focus>{said.text}</Flash>}
+
+    <div class="fm-cols">
+    <div class="fm-main">
+    <div data-live-part="lead" class="fm-parts" aria-live="polite">
+      {now === null ? (
+        <section class="set-sheet"><div class="set-body">
+          <h2>Setting it up</h2>
+          <p>{proposal.made.agentId !== undefined ? "Your lead is made, and is being started." : proposal.made.repoId !== undefined ? `${full} is made. Your lead is next.` : `${full} is being made.`}</p>
+          <p class="hint">If this doesn't move in a minute or two, <a href={startProgramPath(id)}>press Start again</a>. It goes on from here and makes nothing twice.</p>
+        </div></section>
+      ) : (
+        <>
+          {(now.is === "failed" || now.is === "ended") && (
+            <Flash variant="attention" title={understood === undefined ? "Your lead hasn't started on it." : "Your lead has stopped."}>
+              {now.ended}. What you asked for is kept. <a href={again}>Start it again</a>, or <a href={sessionPath(now.lead, now.session)}>see what happened</a>.
+            </Flash>
+          )}
+          {now.is === "spent" && <Flash variant="attention" title={`Your lead has spent its ${amountWords(plan.budget / 1_000_000)}.`}>Its work is saved. <a href={agentPath(now.lead)}>Give it more</a>, and it goes on from there.</Flash>}
+          {understood !== undefined ? (
+            <section class="set-sheet"><div class="set-body fm-said">
+              <p class="fm-by"><a href={agentPath(now.lead)}>{lead}</a> <Time at={understood.at} /></p>
+              <Body text={understood.text} html={understood.html} />
+            </div></section>
+          ) : !stands ? (
+            <section class="set-sheet"><div class="set-body">
+              <h2>{now.is === "starting" ? "Your lead is starting" : now.is === "waiting" ? "Your lead is next" : "Your lead is reading what you said"}</h2>
+              <p>{now.is === "starting" ? "That takes a minute or so." : now.is === "waiting" ? "As many of your agents are running as can at once. It starts when one finishes." : "It writes here what it understood, and what it's doing first."}</p>
+            </div></section>
+          ) : now.is === "unread" ? (
+            <p><a href={agentPath(now.lead)}>Your lead</a> can't be read here now.</p>
+          ) : null}
+          {after.map((r) => (
+            <section class:list={["set-sheet", r.by === "you" && "fm-you"]}><div class="set-body fm-said">
+              <p class="fm-by">{r.by === "you" ? "You" : <a href={agentPath(now.lead)}>{lead}</a>} <Time at={r.at} /></p>
+              <Body text={r.text} html={r.html} />
+              {r.by === "you" && r.toLead && <p class="fm-by">{r.heardAt !== null ? <>Your lead read this <Time at={r.heardAt} />.</> : "Your lead hasn't read this yet."}</p>}
+            </div></section>
+          ))}
+        </>
+      )}
+    </div>
+
+    {now !== null && now.is !== "unread" && (
+      <form method="post" action={here} class="set-sheet fm-tell"><div class="set-body">
+        {unsent !== null && <p class="fm-why" id="fm-why" role="status">Your lead didn't get this: {unsent.why}</p>}
+        <div class="field">
+          <label for="fm-body">{understood === undefined ? "Anything to add?" : after.some((r) => r.by === "you") ? "Anything else?" : "Is any of it wrong?"}</label>
+          <textarea id="fm-body" name="body" rows="2" maxlength="10000" required data-keep={`tell:${id}`} aria-describedby={unsent === null ? undefined : "fm-why"}>{unsent?.text ?? ""}</textarea>
+        </div>
+        <div><Button type="submit" variant="primary">Tell your lead</Button></div>
+      </div></form>
+    )}
+
+    </div>
+    <div class="fm-side">
+      {whole !== title && <section class="set-sheet"><div class="set-body"><h2>What you asked for</h2><p class="fm-asked">{whole}</p></div></section>}
+    {now !== null && (
+      <div class="fm-end">
+        <p><strong>You can close this.</strong> Your lead keeps going. What it says and what you answer stay on <a href={issuePath(full, now.issue)}>your issue</a>, so come back there any time. <a href={settingsPath("notifications")}>Be told on this device</a></p>
+        <p class="hint">It's <a href={agentPath(now.lead)}>{now.lead}</a>. It can change only {full}, and stops when {amountWords(plan.budget / 1_000_000)} is spent.</p>
+      </div>
+    )}
+    </div>
+    </div>
+  </div>
+</Layout>
+
+<script>
+  import { LIVE_MS, REFUSED_MS, update } from "../../../lib/live-page";
+  const page = document.querySelector<HTMLElement>("[data-live-page]");
+  if (page?.hasAttribute("data-live") === true) {
+    let timer = 0;
+    const ask = async (): Promise<void> => {
+      window.clearTimeout(timer);
+      if (document.hidden) return;
+      let wait = LIVE_MS;
+      try {
+        const res = await fetch(location.pathname, { credentials: "same-origin", headers: { accept: "text/html" } });
+        const read = res.ok ? new DOMParser().parseFromString(await res.text(), "text/html") : null;
+        // The start's steps finished while this was open: the page has more than its parts to show.
+        if (read?.querySelector(".fm-tell") !== null && read !== null && page.querySelector(".fm-tell") === null) {
+          location.reload();
+          return;
+        }
+        const moving = read === null ? null : update(document, read);
+        if (moving === false) return;
+        if (moving === null) wait = REFUSED_MS;
+      } catch {
+        // Offline for a moment: the next ask catches up.
+        wait = REFUSED_MS;
+      }
+      timer = window.setTimeout(() => void ask(), wait);
+    };
+    timer = window.setTimeout(() => void ask(), LIVE_MS);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) void ask();
+    });
+  }
+</script>
+
+<style>
+  .fm, .fm-main, .fm-side { display: flex; flex-direction: column; gap: var(--gap-rows); min-width: 0; }
+  .fm-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 20rem); gap: var(--gap-section); align-items: start; }
+  @media (max-width: 63.24rem) { .fm-cols { grid-template-columns: minmax(0, 1fr); gap: var(--gap-rows); } }
+  .fm h2 { margin: 0; font-size: var(--text-md); }
+  .fm p { margin: 0; }
+  .fm-asked { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .fm-parts { display: flex; flex-direction: column; gap: var(--gap-rows); }
+  .fm .set-sheet { margin: 0; }
+  .fm-said { display: grid; gap: var(--space-inline); }
+  .fm-by { color: var(--fg-muted); font-size: var(--text-sm); }
+  .fm-you { background: var(--bg-subtle); }
+  .fm textarea { width: 100%; field-sizing: content; min-height: 3.5rem; }
+  .fm-why { color: var(--fg-danger); font-size: var(--text-sm); }
+  .fm-end { display: grid; gap: var(--space-inline); }
+</style>
