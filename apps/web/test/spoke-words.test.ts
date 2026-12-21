@@ -140,7 +140,13 @@ void test("the box says when the agent reads it, by what it's doing", () => {
     whenRead(
       {
         ...a,
-        trouble: { kind: "chosen", by: "ines", why: null, since: null },
+        trouble: {
+          kind: "chosen",
+          by: "ines",
+          why: null,
+          since: null,
+          top: null,
+        },
       },
       "mara",
     ),
@@ -149,7 +155,16 @@ void test("the box says when the agent reads it, by what it's doing", () => {
   // To whoever stopped it, it was them.
   assert.match(
     whenRead(
-      { ...a, trouble: { kind: "chosen", by: "Ines", why: null, since: null } },
+      {
+        ...a,
+        trouble: {
+          kind: "chosen",
+          by: "Ines",
+          why: null,
+          since: null,
+          top: null,
+        },
+      },
       "ines",
     ),
     /^Stopped by you\. /,
