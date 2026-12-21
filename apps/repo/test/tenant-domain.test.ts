@@ -9231,6 +9231,8 @@ describe("the feed and reviews, as a reader sees them", () => {
       title: "PR " + String(number),
       authorId: A.person,
       authorRelation: "none",
+      blocked: false,
+      blocking: false,
       involved: [],
       assignees: [],
       requested: [],
@@ -9504,6 +9506,73 @@ describe("the feed and reviews, as a reader sees them", () => {
       [3, "owner"],
       [2, "member"],
     ]);
+  });
+
+  it("finds the issues that are blocked or block one as their Repo last said, and only the issues a search is held to", async () => {
+    const t = await fill();
+    const issue = (
+      seq: number,
+      number: number,
+      blocked: boolean | null,
+      blocking: boolean | null,
+    ): Ingest.StreamEvent =>
+      review(seq, number, {
+        kind: "issue",
+        title: "Issue " + String(number),
+        blocked,
+        blocking,
+      });
+    await deliver(t, orgStream, [
+      issue(8, 41, true, false),
+      issue(9, 42, false, true),
+      issue(10, 43, true, true),
+      issue(11, 44, null, null),
+    ]);
+    const numbers = async (query: string): Promise<number[]> =>
+      reviewsOf(
+        await ok(t, "GET", "/reviews?state=all" + query, as("person")),
+      ).reviews.map((r) => r.number);
+    expect(await numbers("&blocked=true")).toEqual([43, 41]);
+    expect(await numbers("&blocking=true")).toEqual([43, 42]);
+    expect(
+      await numbers(
+        "&blocked=true&blocking=true&repoId=" + String(REPOS.orgRepo),
+      ),
+    ).toEqual([43]);
+    // Another issue closed: those it moved, in one event, and none this doesn't hold.
+    await deliver(t, orgStream, [
+      {
+        type: "review/blocks",
+        seq: 12,
+        at: T0 + 12,
+        repoId: REPOS.orgRepo,
+        issues: [
+          { number: 41, blocked: false, blocking: false },
+          { number: 44, blocked: true, blocking: false },
+          { number: 77, blocked: true, blocking: true },
+        ],
+      },
+    ]);
+    expect(await numbers("&blocked=true")).toEqual([44, 43]);
+    const among = (...keys: readonly (readonly [number, number])[]): string =>
+      "&among=" + encodeURIComponent(JSON.stringify(keys));
+    const named = among(
+      [REPOS.orgRepo, 42],
+      [REPOS.orgRepo, 41],
+      [REPOS.orgRepo, 999],
+      [REPOS.personRepo, 43],
+    );
+    expect(await numbers(named)).toEqual([42, 41]);
+    expect(await numbers(named + "&q=42")).toEqual([42]);
+    expect(await numbers(named + "&blocking=true")).toEqual([42]);
+    expect(await numbers(among())).toEqual([]);
+    const refused = await call(
+      t,
+      "GET",
+      "/reviews?among=" + encodeURIComponent("[[1]]"),
+      as("person"),
+    );
+    expect(refused.status).toBe(400);
   });
 
   it("adds the people a restored repository says an entry has had, and none to one it doesn't hold", async () => {
@@ -10776,6 +10845,8 @@ describe("the feed and reviews, as a reader sees them", () => {
           title: "Carriers",
           authorId: A.agent,
           authorRelation: "none",
+          blocked: false,
+          blocking: false,
           involved: [],
           assignees: [],
           requested: [],
@@ -15795,6 +15866,8 @@ describe("retention", () => {
           title: "old and closed",
           authorId: A.person,
           authorRelation: "none",
+          blocked: false,
+          blocking: false,
           involved: [A.person],
           assignees: [A.person],
           requested: [],
@@ -15825,6 +15898,8 @@ describe("retention", () => {
           title: "old and open",
           authorId: A.person,
           authorRelation: "none",
+          blocked: false,
+          blocking: false,
           involved: [],
           assignees: [],
           requested: [],
