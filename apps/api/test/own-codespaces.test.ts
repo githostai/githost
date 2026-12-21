@@ -31,9 +31,37 @@ const VAL = {
   git: { ref: "main", ahead: 1, behind: 0, uncommitted: true, at: 4000 },
 };
 
+/** The Account's two pages of mona's own: VAL, then another, last used earlier. */
+function listed(later: boolean) {
+  const none = { count: 0, more: false };
+  return {
+    codespaces: later
+      ? [
+          {
+            ...VAL,
+            id: "r-quay",
+            number: 17,
+            name: "quay-abcdefgh23456789",
+            lastUsedAt: 3000,
+          },
+        ]
+      : [VAL],
+    next: later ? null : "5000.4242",
+    all: { count: 2, more: false },
+    waiting: none,
+    up: none,
+  };
+}
+
 /** The Account's answers to codespace calls, and the Repo's view with `inside` as given. */
 function world(inside: boolean, acted: { done: boolean } = { done: true }) {
   const account = (s: Sent): Answer | undefined => {
+    if (s.method === "GET" && s.path.startsWith("/codespaces?")) {
+      const later = new URLSearchParams(
+        s.path.slice("/codespaces?".length),
+      ).has("after");
+      return { status: 200, body: listed(later) };
+    }
     if (s.method === "POST" && s.path === "/codespaces")
       return { status: 200, body: [VAL] };
     if (s.method === "GET" && s.path === "/codespaces/" + NAME)
@@ -196,6 +224,79 @@ describe("a person's own codespaces through GitHub's Codespaces API", () => {
     expect(new Set(codespaceCalls(w).map((s) => s.name))).toEqual(
       new Set(["a101"]),
     );
+  });
+
+  it("lists its person's own first, last used first, then their agents' machines, by one cursor", async () => {
+    const w = world(true);
+    const auth = "Bearer " + w.accounts.admin.token;
+    const first = await call(w, "GET", "/api/v3/user/codespaces?per_page=1", {
+      auth,
+    });
+    expect(first.status).toBe(200);
+    expect(first.body).toMatchObject({
+      codespaces: [
+        {
+          name: NAME,
+          owner: { login: "mona" },
+          repository: { full_name: "acceptance/pin" },
+        },
+      ],
+    });
+    const next = /<([^>]+)>; rel="next"/.exec(
+      first.headers.get("link") ?? "",
+    )?.[1];
+    expect(next).toBeDefined();
+    const second = await call(
+      w,
+      "GET",
+      new URL(next ?? "").pathname + new URL(next ?? "").search,
+      { auth },
+    );
+    expect(second.body).toMatchObject({
+      codespaces: [{ name: "quay-abcdefgh23456789" }],
+    });
+    const after = /<([^>]+)>; rel="next"/.exec(
+      second.headers.get("link") ?? "",
+    )?.[1];
+    expect(after).toBeDefined();
+    // Past their own, their agents' machines, from their owners' listings.
+    const third = await call(
+      w,
+      "GET",
+      new URL(after ?? "").pathname + new URL(after ?? "").search,
+      { auth },
+    );
+    expect(third.status).toBe(200);
+    const asked = codespaceCalls(w).map((s) => s.method + " " + s.path);
+    expect(asked).toEqual([
+      "GET /codespaces?limit=1",
+      "GET /codespaces?limit=1&after=5000.4242",
+    ]);
+    expect(new Set(codespaceCalls(w).map((s) => s.name))).toEqual(
+      new Set(["a101"]),
+    );
+    expect(w.sent.some((s) => s.to === "tenant")).toBe(true);
+  });
+
+  it("lists one repository's by its path, and none for an agent, which isn't asked", async () => {
+    const w = world(true);
+    const repo = await call(
+      w,
+      "GET",
+      "/api/v3/repos/acceptance/pin/codespaces",
+      {
+        auth: "Bearer " + w.accounts.admin.token,
+      },
+    );
+    expect(repo.status).toBe(200);
+    expect(codespaceCalls(w).map((s) => s.path)).toEqual([
+      "/codespaces?limit=30&repo=501",
+    ]);
+    const agent = await call(w, "GET", "/api/v3/user/codespaces", {
+      auth: "Bearer " + w.accounts.agent.token,
+    });
+    expect(agent.body).toEqual({ total_count: 0, codespaces: [] });
+    expect(codespaceCalls(w)).toHaveLength(1);
   });
 
   it("answers 404 for one that isn't the caller's, and 422 for deleting an agent's machine", async () => {
