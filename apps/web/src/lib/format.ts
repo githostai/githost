@@ -538,6 +538,10 @@ export const repoIssuesPath = (repo: string, f: ListFilter = {}) =>
   `${repoPath(repo)}/issues${query({ ...f })}`;
 /** Target: `/<owner>/<repo>/issues/new`. */
 export const newIssuePath = (repo: string) => `${repoPath(repo)}/issues/new`;
+/** Target: `/<owner>/<repo>/labels`: its labels, to make, change and delete. */
+export const labelsPath = (repo: string) => `${repoPath(repo)}/labels`;
+/** Target: `/<owner>/<repo>/milestones`: its milestones, to make, change, close and delete. */
+export const milestonesPath = (repo: string) => `${repoPath(repo)}/milestones`;
 /** Target: `/<owner>/<repo>/issues/<n>`. */
 export const issuePath = (repo: string, n: string | number) =>
   `${repoPath(repo)}/issues/${seg(String(n))}`;

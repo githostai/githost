@@ -1,0 +1,213 @@
+---
+// A repository's labels, as GitHub's Labels page has them: each with its color, description and a link to
+// the issues it's on, 50 to a page by name, or those whose name has what was typed (`q`, its first 100).
+// Someone with triage makes one (`?new=1`), changes one in place (`?edit=<name>`), and deletes one after
+// a question (`?confirm=delete&name=<name>`); everyone else reads. Reached from the Issues and Pull
+// requests lists. Subrequests: the repository (2), then one page of labels, or the one being changed (1),
+// and a write (1). The same for any number of labels.
+import { HttpError } from "@githost/lib/http-error";
+import * as IssuesClient from "@githost/repo/issues-client";
+import Blankslate from "../../../components/Blankslate.astro";
+import Button from "../../../components/Button.astro";
+import Confirm from "../../../components/Confirm.astro";
+import Flash from "../../../components/Flash.astro";
+import PageHeader from "../../../components/PageHeader.astro";
+import Pagination from "../../../components/Pagination.astro";
+import IssueLabel from "../../../components/collab/IssueLabel.astro";
+import Layout from "../../../layouts/Layout.astro";
+import { viewerCan } from "../../../lib/can";
+import { cursorAt, cursorLinks, withCursor } from "../../../lib/cursor-trail";
+import { labelsPath, milestonesPath, repoIssuesPath, repoParam, repoPullsPath } from "../../../lib/format";
+import { flash, loadFound } from "../../../lib/page";
+import { onRepo } from "../../../lib/repo/collab";
+import { repoPage } from "../../../lib/repo/page";
+
+const found = await repoPage(Astro, repoParam(Astro.params));
+if (found instanceof Response) return found;
+const s = Astro.locals.services;
+const repo = found.detail;
+const name = repo.name;
+const here = labelsPath(name);
+const may = Astro.locals.me !== null && viewerCan(repo, "issues:triage");
+const sp = Astro.url.searchParams;
+const PER = 50;
+
+/** A color as repo keeps it: six lowercase hex digits, from what was typed with or without its `#`. */
+const hexOf = (v: string): string | undefined => {
+  const t = v.trim().replace(/^#/, "").toLowerCase();
+  return /^[0-9a-f]{6}$/.test(t) ? t : undefined;
+};
+/** A new label's first color: one of GitHub's, picked by its name so a refused form keeps it. */
+const SUGGESTED = ["0e8a16", "1d76db", "5319e7", "b60205", "d93f0b", "fbca04", "006b75", "c5def5", "bfd4f2", "f9d0c4"] as const;
+const suggest = (seed: string): string => SUGGESTED[[...seed].reduce((n, c) => n + c.charCodeAt(0), 0) % SUGGESTED.length] ?? "1d76db";
+
+/** The form that's open: a new label (`was` undefined) or a change to one, as typed when a save was refused. */
+let form: { was: string | undefined; name: string; color: string; description: string; error?: string } | undefined;
+if (Astro.request.method === "POST") {
+  if (!may) return Astro.rewrite("/404");
+  const posted = await Astro.request.formData();
+  const action = String(posted.get("action") ?? "");
+  const was = String(posted.get("was") ?? "") || undefined;
+  const typed = String(posted.get("name") ?? "").trim();
+  const colorTyped = String(posted.get("color") ?? "");
+  const description = String(posted.get("description") ?? "").trim();
+  try {
+    if (action === "delete" && was !== undefined) {
+      await onRepo(s, "repo label delete", (a) => IssuesClient.deleteLabel(a, found.repoId, was));
+      return Astro.redirect(`${here}?${new URLSearchParams({ done: `${was} is deleted, and it's off every issue and pull request it was on.` })}`, 303);
+    }
+    const color = hexOf(colorTyped);
+    if (typed === "") throw new HttpError({ status: 422, type: "validation", message: "a label needs a name" });
+    if (color === undefined) throw new HttpError({ status: 422, type: "validation", message: "a color is six hex digits, such as #1d76db" });
+    // An existing label is saved by its old name, with `newName` when it's renamed; a new one by its own.
+    await onRepo(s, "repo label save", (a) =>
+      IssuesClient.saveLabel(a, found.repoId, {
+        name: was ?? typed,
+        ...(was !== undefined && was !== typed ? { newName: typed } : {}),
+        color,
+        description: description === "" ? null : description,
+      }),
+    );
+    return Astro.redirect(`${here}?${new URLSearchParams({ done: was === undefined ? `${typed} is made.` : `${typed} is saved.` })}`, 303);
+  } catch (e) {
+    if (!(e instanceof HttpError) || e.status >= 500) throw e;
+    const error = `${e.message.charAt(0).toUpperCase()}${e.message.slice(1)}${/[.!?]$/.test(e.message) ? "" : "."}`;
+    if (action === "delete") return Astro.redirect(`${here}?${new URLSearchParams({ failed: error })}`, 303);
+    form = { was, name: typed, color: colorTyped.trim(), description, error };
+    Astro.response.status = e.status;
+  }
+}
+
+const q = (sp.get("q") ?? "").trim().slice(0, 100);
+const editing = may && form === undefined ? (sp.get("edit") ?? undefined) : undefined;
+const confirming = may ? (sp.get("confirm") === "delete" ? (sp.get("name") ?? undefined) : undefined) : undefined;
+if (form === undefined && may && sp.get("new") === "1") {
+  const seed = sp.get("name") ?? "";
+  form = { was: undefined, name: seed, color: suggest(seed + name), description: "" };
+}
+
+// One page of them: by name from the cursor, or those whose name has what was typed.
+const pageAt = cursorAt(Astro.url);
+const data = await loadFound(Astro, "This repository's labels", () =>
+  q !== ""
+    ? onRepo(s, "repo labels", (a) => IssuesClient.pickLabels(a, found.repoId, q, 100)).then((p) => ({ items: p.items, next: null, total: p.total }))
+    : onRepo(s, "repo labels", (a) => IssuesClient.listLabels(a, found.repoId, { cursor: pageAt.cursor, limit: PER })).then((p) => ({ items: p.items, next: p.next, total: undefined })),
+);
+if (data instanceof Response) return data;
+const paging = cursorLinks(pageAt, data.next, (c, t) => withCursor(here, c, t));
+// The label being changed, when it's on this page: its row becomes the form. Otherwise the form opens above.
+const editRow = editing !== undefined ? data.items.find((l) => l.name === editing) : undefined;
+if (form === undefined && editRow !== undefined) form = { was: editRow.name, name: editRow.name, color: editRow.color, description: editRow.description ?? "" };
+const note = flash(Astro.url);
+const shown = q !== "" ? (data.total === undefined ? `${data.items.length}+` : String(data.total)) : undefined;
+const preview = form === undefined ? undefined : { name: form.name === "" ? "Label preview" : form.name, color: hexOf(form.color) ?? null };
+---
+<Layout title={`Labels · ${name}`} repo={{ name, tab: "issues", detail: repo, openPulls: found.openPulls }}>
+  <div class="stack-lg lb">
+    <PageHeader title="Labels">
+      <Fragment slot="description">Labels sort <a href={repoIssuesPath(name)}>issues</a> and <a href={repoPullsPath(name)}>pull requests</a>. Pick one to see what it's on. <a href={milestonesPath(name)}>Milestones</a> are their own page.</Fragment>
+      {may && form?.was === undefined && <Button slot="actions" variant="primary" href={`${here}?new=1#label-form`}>New label</Button>}
+    </PageHeader>
+    {note !== null && form === undefined && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
+
+    {form !== undefined && (form.was === undefined || editRow === undefined) && (
+      <form id="label-form" method="post" action={here} class="lb-form set-sheet" aria-labelledby="label-form-h">
+        <h2 id="label-form-h" class="sr-only">{form.was === undefined ? "New label" : `Change ${form.was}`}</h2>
+        {form.error !== undefined && <Flash variant="danger" title="Not saved." focus>{form.error}</Flash>}
+        <p class="lb-preview">{preview !== undefined && <IssueLabel label={preview} />}</p>
+        {form.was !== undefined && <input type="hidden" name="was" value={form.was} />}
+        <div class="lb-fields">
+          <div class="field"><label for="lb-name">Name</label><input id="lb-name" name="name" required maxlength="50" value={form.name} autocomplete="off" /></div>
+          <div class="field lb-grow"><label for="lb-desc">Description <span class="hint">(optional)</span></label><input id="lb-desc" name="description" maxlength="100" value={form.description} autocomplete="off" /></div>
+          <div class="field"><label for="lb-color">Color</label><input id="lb-color" name="color" required value={form.color.startsWith("#") || form.color === "" ? form.color : `#${form.color}`} pattern="#?[0-9a-fA-F]{6}" maxlength="7" class="mono lb-color" autocomplete="off" aria-describedby="lb-color-hint" /><span class="hint" id="lb-color-hint">Six hex digits, such as #1d76db.</span></div>
+        </div>
+        <div class="set-foot">
+          <Button href={here}>Cancel</Button>
+          <Button type="submit" variant="primary" name="action" value="save">{form.was === undefined ? "Create label" : "Save changes"}</Button>
+        </div>
+      </form>
+    )}
+
+    <section aria-labelledby="labels-h" class="stack">
+      <div class="lb-tools">
+        <h2 id="labels-h">{shown !== undefined ? `${shown} ${shown === "1" ? "label" : "labels"} with "${q}"` : "Labels"}</h2>
+        <form method="get" action={here} role="search" aria-label="Labels" class="lb-search">
+          <input type="search" name="q" value={q} aria-label="Search labels" placeholder="Search all labels" maxlength="100" autocomplete="off" />
+          <button type="submit" class="btn btn-sm">Search</button>
+        </form>
+      </div>
+      <Pagination label="Label pages" newest={paging.newest} newer={paging.newer} older={paging.older}>
+        {data.items.length === 0 ? (
+          <Blankslate icon="tag" title={q !== "" ? `No label has "${q}" in its name` : "No labels yet"} level={3}>
+            {q !== "" ? <a href={here}>See them all</a> : may ? "Make one to sort issues and pull requests." : "Nobody has made one here."}
+            {may && q === "" && <Button slot="action" variant="primary" href={`${here}?new=1#label-form`}>New label</Button>}
+          </Blankslate>
+        ) : (
+          <ul class="set-sheet lb-rows" aria-labelledby="labels-h">
+            {data.items.map((l) => (
+              <li class="lb-row">
+                {form !== undefined && editRow !== undefined && form.was === l.name ? (
+                  <form id="label-form" method="post" action={here} class="lb-form" aria-label={`Change ${l.name}`}>
+                    {form.error !== undefined && <Flash variant="danger" title="Not saved." focus>{form.error}</Flash>}
+                    <p class="lb-preview">{preview !== undefined && <IssueLabel label={preview} />}</p>
+                    <input type="hidden" name="was" value={l.name} />
+                    <div class="lb-fields">
+                      <div class="field"><label for="lb-name">Name</label><input id="lb-name" name="name" required maxlength="50" value={form.name} autocomplete="off" /></div>
+                      <div class="field lb-grow"><label for="lb-desc">Description <span class="hint">(optional)</span></label><input id="lb-desc" name="description" maxlength="100" value={form.description} autocomplete="off" /></div>
+                      <div class="field"><label for="lb-color">Color</label><input id="lb-color" name="color" required value={`#${form.color.replace(/^#/, "")}`} pattern="#?[0-9a-fA-F]{6}" maxlength="7" class="mono lb-color" autocomplete="off" /></div>
+                    </div>
+                    <div class="lb-actions">
+                      <Button href={here} size="sm">Cancel</Button>
+                      <Button type="submit" size="sm" variant="primary" name="action" value="save">Save changes</Button>
+                    </div>
+                  </form>
+                ) : (
+                  <>
+                    <div class="lb-main">
+                      <IssueLabel label={l} href={repoIssuesPath(name, { label: l.name, state: "all" })} />
+                      {l.description !== null && l.description !== "" && <p class="lb-desc">{l.description}</p>}
+                    </div>
+                    <p class="lb-on"><a href={repoIssuesPath(name, { label: l.name, state: "all" })}>Issues</a> · <a href={repoPullsPath(name, { label: l.name, state: "all" })}>Pull requests</a></p>
+                    {may && confirming !== l.name && (
+                      <div class="lb-actions">
+                        <Button size="sm" href={`${here}?${new URLSearchParams({ edit: l.name })}#label-form`} aria-label={`Edit ${l.name}`}>Edit</Button>
+                        <Button size="sm" href={`${here}?${new URLSearchParams({ confirm: "delete", name: l.name })}#delete`} aria-label={`Delete ${l.name}`}>Delete…</Button>
+                      </div>
+                    )}
+                  </>
+                )}
+                {confirming === l.name && (
+                  <Confirm id="delete" title={`Delete ${l.name}?`} action={here} value="delete" confirm={`Delete ${l.name}`} cancel={here}>
+                    It comes off every issue and pull request it's on. Someone with triage can bring it back, with what it was on, for 90 days.
+                    <Fragment slot="fields"><input type="hidden" name="was" value={l.name} /></Fragment>
+                  </Confirm>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Pagination>
+    </section>
+  </div>
+</Layout>
+<style>
+  .lb-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-parts); }
+  .lb-tools h2 { margin: 0; font-size: var(--text-md); }
+  .lb-search { display: flex; gap: var(--space-inline); flex: 1 1 16rem; max-width: 24rem; }
+  .lb-search input { flex: 1; min-width: 0; }
+  .lb-rows { list-style: none; margin: 0; padding: 0; }
+  .lb-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-line) var(--gap-columns); padding: var(--pad-row) var(--pad-sheet); }
+  .lb-row + .lb-row { border-top: 1px solid var(--border-muted); }
+  .lb-main { flex: 1 1 18rem; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-line) var(--space-parts); }
+  .lb-desc { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
+  .lb-on { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
+  .lb-actions { display: flex; gap: var(--space-inline); margin-inline-start: auto; }
+  .lb-row :global(.confirm) { flex-basis: 100%; } /* global: Confirm's own box, which takes the row's whole width */
+  .lb-form { display: flex; flex-direction: column; gap: var(--space-parts); flex-basis: 100%; }
+  form.lb-form.set-sheet { padding: var(--pad-sheet); }
+  .lb-preview { margin: 0; }
+  .lb-fields { display: flex; flex-wrap: wrap; gap: var(--space-parts) var(--gap-columns); align-items: flex-start; }
+  .lb-fields .field { flex: 0 1 14rem; }
+  .lb-fields .lb-grow { flex: 1 1 18rem; }
+  .lb-color { width: 9ch; }
+</style>
