@@ -33,6 +33,7 @@ import {
   readable as readReadable,
   reviews as readReviews,
   type ReadableAnswer,
+  type ReviewsAnswer,
 } from "@githost/repo/reads";
 import * as RestCollaborators from "@githost/rest/collaborators";
 import * as RestCommits from "@githost/rest/commits";
@@ -99,12 +100,14 @@ interface GraphqlLink {
   readonly fail: (error: unknown) => void;
 }
 
-/** One `search` in a request: what it asks, and which of its repository's lists its results are in. */
+/**
+ * One `search` in a request: what it asks, and which of its repository's lists its results are in.
+ * With no repository, it's across all the caller reads, and its results are what the search has.
+ */
 interface GraphqlSearchAsk {
   readonly query: string;
   readonly q: IssueQuery;
-  readonly owner: string;
-  readonly name: string;
+  readonly repo: { readonly owner: string; readonly name: string } | null;
   readonly first: number;
   readonly after: string | null;
   readonly pulls: boolean;
@@ -119,7 +122,12 @@ const searchKey = (
 /** An issue or a pull request a search found, as its repository's lists give it. */
 type GraphqlFound =
   | { readonly kind: "pull"; readonly pull: Pulls.Listed }
-  | { readonly kind: "issue"; readonly issue: Issues.Val };
+  | { readonly kind: "issue"; readonly issue: Issues.Val }
+  | {
+      readonly kind: "across";
+      readonly entry: ReviewsAnswer["reviews"][number];
+      readonly scope: GraphqlOtherRepo;
+    };
 
 /** One search's page, newest update first. */
 interface GraphqlSearchPage {
@@ -318,7 +326,7 @@ class GraphqlData {
    * repository's Repo `GET /` on the caller's seal (1 each), in parallel. A repository the Repo
    * refuses (not found: it doesn't exist for the caller) is left out, so it answers NOT_FOUND as one
    * that doesn't exist. `logins`, the searches' and the issue filters', resolve in the same batch. 0
-   * calls when no repository is asked (a search and a list each have one).
+   * calls when neither is asked.
    */
   async open(
     asked: readonly GraphqlRepoAsk[],
@@ -326,7 +334,7 @@ class GraphqlData {
   ): Promise<GraphqlScopes> {
     const names = asked.flatMap((a) => (a.kind === "name" ? [a] : []));
     const ids = asked.flatMap((a) => (a.kind === "id" ? [a.id] : []));
-    if (names.length + ids.length === 0)
+    if (names.length + ids.length + logins.length === 0)
       return { byName: new Map(), byId: new Map() };
     if (names.length + ids.length > MAX_OPEN)
       throw new Error("graphql: the plan let through too many repositories");
@@ -1140,7 +1148,9 @@ class GraphqlData {
    * The request's searches, run together on the first one asked: each is one read of repo's merged
    * reviews (`search`), then each repository's pulls and issues they found are one read each by number
    * (`searchPulls`, with each pull's status when `status`; `searchIssues`), and one names batch
-   * (`searchNames`). A login nobody has matches nothing; a repository the caller can't read has nothing.
+   * (`searchNames`). A search across repositories lists what the reviews say, each in its repository
+   * (`searchRepos`, one read of them all). A login nobody has matches nothing; a repository the
+   * caller can't read has nothing.
    */
   searches(
     asks: readonly GraphqlSearchAsk[],
@@ -1150,6 +1160,19 @@ class GraphqlData {
     return this.searchReads.once("searches", async () => {
       const read = await Promise.all(
         asks.map(async (ask) => await this.searchOne(ask, scopes)),
+      );
+      const across = new Map<number, GraphqlOtherRepo>();
+      await Promise.all(
+        [
+          ...new Set(
+            read.flatMap((r) =>
+              r.ask.repo === null ? r.entries.map((e) => e.repoId) : [],
+            ),
+          ),
+        ].map(async (id) => {
+          const o = await this.otherRepo(id);
+          if (o !== null) across.set(id, o);
+        }),
       );
       const byRepo = new Map<
         GraphqlRepo,
@@ -1212,7 +1235,12 @@ class GraphqlData {
           read.map((r) => [
             searchKey(r.ask),
             {
-              items: r.entries.flatMap((e) => {
+              items: r.entries.flatMap((e): GraphqlFound[] => {
+                const scope = across.get(e.repoId);
+                if (r.ask.repo === null)
+                  return scope === undefined
+                    ? []
+                    : [{ kind: "across", entry: e, scope }];
                 const at = found.get(key(r.repo?.dir.id ?? 0, e.number));
                 return at === undefined ? [] : [at];
               }),
@@ -1232,21 +1260,22 @@ class GraphqlData {
   ): Promise<{
     readonly ask: GraphqlSearchAsk;
     readonly repo: GraphqlRepo | undefined;
-    readonly entries: readonly {
-      readonly kind: "issue" | "pull";
-      readonly number: number;
-    }[];
+    readonly entries: ReviewsAnswer["reviews"];
     readonly next: string | null;
     readonly total: number;
   }> {
     const none = { ask, repo: undefined, entries: [], next: null, total: 0 };
-    const repo = scopes.byName.get(nameKey(ask.owner, ask.name));
+    const repo =
+      ask.repo === null
+        ? undefined
+        : scopes.byName.get(nameKey(ask.repo.owner, ask.repo.name));
     const narrow = narrowOf(
       ask.q,
       this.deps.viewer?.accountId,
       (login) => this.searched.get(login.toLowerCase()) ?? null,
     );
-    if (repo === undefined || narrow === undefined) return none;
+    if (narrow === undefined || (repo === undefined && ask.repo !== null))
+      return none;
     // One the caller can't read, or that isn't there, matches nothing, as a repository does.
     let among: Awaited<ReturnType<typeof linkedIssues>>;
     try {
@@ -1282,11 +1311,11 @@ class GraphqlData {
       state: ask.q.state,
       kind: ask.pulls && ask.issues ? null : ask.pulls ? "pull" : "issue",
       q: ask.q.words,
-      repoId: repo.dir.id,
+      repoId: repo?.dir.id ?? null,
       narrow: {
         ...narrow,
         among,
-        order: readOrder(ask.q.sort, true) ?? undefined,
+        order: readOrder(ask.q.sort, repo !== undefined) ?? undefined,
       },
       cursor: at.from,
       limit: Math.max(1, ask.first),

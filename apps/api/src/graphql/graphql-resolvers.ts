@@ -34,6 +34,7 @@ import type * as Pulls from "@githost/repo/pulls";
 import type * as Releases from "@githost/repo/releases";
 import type * as Repo from "@githost/repo/repo";
 import type * as Refs from "@githost/repo/refs";
+import type { ReviewsAnswer } from "@githost/repo/reads";
 import type { Directory } from "@githost/repo/tenant";
 import type { Names } from "@githost/rest/names";
 import type { RepoCreate } from "@githost/rest/repos";
@@ -2579,6 +2580,58 @@ class ClosingPullNode extends PullRequestNode {
   }
 }
 
+type Found = ReviewsAnswer["reviews"][number];
+
+/** An issue a search across repositories found: what the search has of it (graphql-sources FOUND_FIELDS). */
+class FoundIssueNode extends IssueNode {
+  private readonly entry: Found;
+  constructor(ctx: GraphqlContext, scope: GraphqlRepo, entry: Found) {
+    super(ctx, scope, entry.number, undefined, {
+      number: entry.number,
+      title: entry.title,
+      state: entry.state === "open" ? "open" : "closed",
+      stateReason: null,
+    });
+    this.entry = entry;
+  }
+  override createdAt(): Promise<string | null> {
+    return Promise.resolve(iso(this.entry.createdAt));
+  }
+  override updatedAt(): Promise<string | null> {
+    return Promise.resolve(iso(this.entry.updatedAt));
+  }
+  override closedAt(): Promise<string | null> {
+    return Promise.resolve(iso(this.entry.closedAt));
+  }
+}
+
+/** A pull request a search across repositories found, the same way. */
+class FoundPullNode extends ClosingPullNode {
+  private readonly entry: Found;
+  constructor(ctx: GraphqlContext, scope: GraphqlRepo, entry: Found) {
+    super(ctx, scope, {
+      number: entry.number,
+      title: entry.title,
+      state: entry.state === "open" ? "open" : "closed",
+      merged: entry.state === "merged",
+      draft: entry.pull?.draft ?? false,
+    });
+    this.entry = entry;
+  }
+  override createdAt(): Promise<string | null> {
+    return Promise.resolve(iso(this.entry.createdAt));
+  }
+  override updatedAt(): Promise<string | null> {
+    return Promise.resolve(iso(this.entry.updatedAt));
+  }
+  override closedAt(): Promise<string | null> {
+    return Promise.resolve(iso(this.entry.closedAt));
+  }
+  override mergedAt(): Promise<string | null> {
+    return Promise.resolve(iso(this.entry.mergedAt));
+  }
+}
+
 /** Whether a field's selection asks any of `names`, through inline fragments and fragment spreads. */
 function selectsAny(
   info: GraphQLResolveInfo,
@@ -3750,21 +3803,27 @@ const rootValue = {
     const page = pages.get(searchKey(asked));
     if (ask === undefined || page === undefined)
       throw new Error("graphql: a search the plan didn't hold");
-    const scope = ctx.scopes.byName.get(nameKey(ask.owner, ask.name));
-    const nodes =
-      scope === undefined
-        ? []
-        : page.items.map((f) =>
-            f.kind === "issue"
-              ? new IssueNode(ctx, scope, f.issue.number, {
-                  value: f.issue,
-                  names,
-                })
-              : new PullRequestNode(ctx, scope, f.pull.issue.number, {
-                  base: { value: f.pull, names },
-                  status: ask.first > 1 ? f.pull.status : undefined,
-                }),
-          );
+    const scope =
+      ask.repo === null
+        ? undefined
+        : ctx.scopes.byName.get(nameKey(ask.repo.owner, ask.repo.name));
+    const nodes = page.items.flatMap((f): (IssueNode | PullRequestNode)[] => {
+      if (f.kind === "across")
+        return [
+          f.entry.kind === "issue"
+            ? new FoundIssueNode(ctx, f.scope, f.entry)
+            : new FoundPullNode(ctx, f.scope, f.entry),
+        ];
+      if (scope === undefined) return [];
+      return [
+        f.kind === "issue"
+          ? new IssueNode(ctx, scope, f.issue.number, { value: f.issue, names })
+          : new PullRequestNode(ctx, scope, f.pull.issue.number, {
+              base: { value: f.pull, names },
+              status: ask.first > 1 ? f.pull.status : undefined,
+            }),
+      ];
+    });
     const end =
       page.next === null ? null : "S" + String(page.total) + ":" + page.next;
     return {

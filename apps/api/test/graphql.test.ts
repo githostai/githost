@@ -4075,6 +4075,74 @@ describe("search, and gh pr status", () => {
     expect(asked.get("among")).toMatch(/^\[\[\d+,\d+\]/);
   });
 
+  it("gh status: what's assigned and to review across an organization, with no repository opened", async () => {
+    const when = { createdAt: 1000, updatedAt: 2000, closedAt: null };
+    const w = finding({
+      reviews: [
+        { ...entry("issue", 1), ...when, title: "Broken", state: "open" },
+        {
+          ...entry("pull", n),
+          ...when,
+          title: "Fix it",
+          state: "merged",
+          mergedAt: 2000,
+          pull: { draft: false },
+        },
+      ],
+    });
+    const r = await gql(
+      w,
+      `fragment issue on Issue { __typename updatedAt title number repository { nameWithOwner } }
+       fragment pr on PullRequest { __typename updatedAt title number repository { nameWithOwner } }
+       query AssignedSearch($searchAssigns: String!, $searchReviews: String!, $limit: Int = 25) {
+         assignments: search(first: $limit, type: ISSUE, query: $searchAssigns) { nodes { ...issue ...pr } }
+         reviewRequested: search(first: $limit, type: ISSUE, query: $searchReviews) { nodes { ...pr ... on PullRequest { state merged url } } }
+       }`,
+      {
+        searchAssigns: "assignee:@me state:open archived:false org:acceptance",
+        searchReviews:
+          "review-requested:@me state:open archived:false org:acceptance",
+      },
+    );
+    bounded(r);
+    const { data, errors } = answerOf(r);
+    expect(errors).toEqual([]);
+    const repository = { nameWithOwner: "acceptance/pin" };
+    const updatedAt = "1970-01-01T00:00:02Z";
+    expect(data).toMatchObject({
+      assignments: {
+        nodes: [
+          {
+            __typename: "Issue",
+            updatedAt,
+            title: "Broken",
+            number: 1,
+            repository,
+          },
+          {
+            __typename: "PullRequest",
+            updatedAt,
+            title: "Fix it",
+            number: n,
+            repository,
+          },
+        ],
+      },
+      reviewRequested: {
+        nodes: [{}, { state: "MERGED", merged: true, repository }],
+      },
+    });
+    const asked = reads(w, "/reads/reviews").map(
+      (p) => new URL(p, "http://x").searchParams,
+    );
+    expect(asked.map((p) => p.get("repo"))).toEqual([null, null]);
+    // The owner's name is an id by then, or the search would be of everything the caller reads.
+    for (const p of asked) expect(p.get("ownerId")).toMatch(/^\d+$/);
+    // Every repository found is named by one read, and none is opened.
+    expect(reads(w, "/reads/readable")).toHaveLength(1);
+    expect(w.sent.filter((s) => s.to === "repo")).toEqual([]);
+  });
+
   it("finds nothing for a login nobody has, with no search made", async () => {
     const w = finding();
     const r = await gql(
@@ -4100,9 +4168,14 @@ describe("search, and gh pr status", () => {
 
   it.each([
     [
-      "no repository",
-      '{ search(query: "x", type: ISSUE, first: 5){ issueCount } }',
-      "one repository",
+      "more than a search across repositories has in hand",
+      '{ search(query: "x", type: ISSUE, first: 5){ nodes{ ... on Issue{ title body } } } }',
+      "`body`",
+    ],
+    [
+      "an order across repositories it can't read in",
+      '{ search(query: "org:a sort:created", type: ISSUE, first: 5){ issueCount } }',
+      "sort:created",
     ],
     [
       "two repositories",
@@ -4319,7 +4392,9 @@ describe("closing references (#204: gh's --json closingIssuesReferences and clos
             nodes: [
               {
                 number: 8,
-                url: expect.stringMatching(/\/acceptance\/pin\/issues\/8$/),
+                url: expect.stringMatching(
+                  /\/acceptance\/pin\/issues\/8$/,
+                ) as unknown,
                 repository: { name: "pin", owner: { login: "acceptance" } },
               },
             ],

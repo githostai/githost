@@ -52,6 +52,7 @@ import {
   CALLS_LAST,
   FREE_WITH,
   ITEM_REPO_FIELDS,
+  FOUND_FIELDS,
   ITEM_REPO_PARENTS,
   LEVEL_IMPLIES,
   LEVEL_WITHIN,
@@ -129,6 +130,11 @@ const filterLoginsOf = (filter: unknown): readonly string[] => {
       : [],
   );
 };
+
+/** Whether a search names no repository, so it's across all the caller reads (addSearch refuses a malformed one). */
+const acrossRepos = (text: unknown): boolean =>
+  typeof text === "string" &&
+  issueQuery(text, { filter: "all", kind: null, state: "all" }).repo === null;
 
 /** Opening `n` repositories: one directory batch for them all, and each one's Repo GET /. */
 const openCost = (n: number): number => (n === 0 ? 0 : 1 + n);
@@ -320,7 +326,10 @@ function planOf(
     sources.push(name);
   };
 
-  /** A `search`: parsed, held to one repository and to qualifiers it can apply, and charged. */
+  /**
+   * A `search`: parsed, held to one repository or across all the caller reads, and to qualifiers it
+   * can apply, and charged.
+   */
   const addSearch = (
     a: Record<string, unknown>,
     f: FieldNode,
@@ -335,18 +344,20 @@ function planOf(
       return refuse("`search` pages forward here: use `after`, not `before`.");
     const q = issueQuery(text, { filter: "all", kind: null, state: "all" });
     const [owner, name] = (q.repo ?? "").split("/");
-    if (owner === undefined || name === undefined || reposNamed(text) > 1)
+    const repo =
+      owner === undefined || name === undefined ? null : { owner, name };
+    if (reposNamed(text) > (repo === null ? 0 : 1))
       return refuse(
-        "A search here reads one repository: name it with one repo:owner/name.",
+        "A search here reads one repository, named with one repo:owner/name, or all you can read.",
       );
-    const left = leftOut(q, true);
+    const left = leftOut(q, repo !== null);
     if (left.length > 0)
       return refuse(
         "This search can't apply " +
           left.join(", ") +
           ': leave it out, or put it in "quotes" to search for the words',
       );
-    addName(owner, name);
+    if (repo !== null) addName(repo.owner, repo.name);
     // Only a pull request has a review requested.
     const kind = q.kind ?? (q.requested === null ? null : "pull");
     // `last` is a page's size too: gh issue list --search asks `last` and pages with `after`.
@@ -355,8 +366,7 @@ function planOf(
     const ask: GraphqlSearchAsk = {
       query: text,
       q,
-      owner,
-      name,
+      repo,
       first:
         typeof first === "number" ? Math.min(MAX_PAGE, Math.max(0, first)) : 0,
       after: isCursor(after) ? after : null,
@@ -366,16 +376,19 @@ function planOf(
     const key = searchKey(ask);
     searches.set(key, ask);
     chargeOnce("search", key);
-    const repo = (owner + "/" + name).toLowerCase();
-    if (ask.pulls) chargeOnce("searchPulls", repo);
-    if (ask.issues) chargeOnce("searchIssues", repo);
+    if (repo === null) chargeOnce("searchRepos", "");
+    else {
+      const of = (repo.owner + "/" + repo.name).toLowerCase();
+      if (ask.pulls) chargeOnce("searchPulls", of);
+      if (ask.issues) chargeOnce("searchIssues", of);
+      chargeOnce("searchNames", "");
+    }
     // The issues blocked-by: and blocking: name are read in their own repositories.
     for (const [i, link] of linksNamed(q).entries()) {
       const [of = "", its = ""] = link.repo.split("/");
       addName(of, its);
       chargeOnce("searchLinked", key + "#" + String(i));
     }
-    chargeOnce("searchNames", "");
   };
 
   /**
@@ -649,7 +662,8 @@ function planOf(
         listed ||
         counted ||
         statusKept ||
-        (unless !== undefined && w.have.has(unless))
+        (unless !== undefined && w.have.has(unless)) ||
+        (w.have.has("found") && FOUND_FIELDS.has(key))
           ? undefined
           : NEEDS.get(key);
       const within = need === undefined ? undefined : LEVEL_WITHIN.get(need);
@@ -661,6 +675,18 @@ function planOf(
             "A pull request linked to an issue answers its id, number, title, url and state here; ask for `" +
               name +
               "` with `node(id:)`.",
+            f,
+            fieldPath,
+          ),
+        );
+      // So is what a search across repositories found.
+      else if (need !== undefined && w.have.has("found"))
+        errors.push(
+          err(
+            "UNPROCESSABLE",
+            "A search across repositories answers each result's number, title, url, state, dates and repository: ask for `" +
+              name +
+              "` with `node(id:)`, or name one repo:owner/name in the search.",
             f,
             fieldPath,
           ),
@@ -686,7 +712,9 @@ function planOf(
       const provides =
         key === "ProjectV2Item.project" && w.have.has("projectMembership")
           ? ["projectCounts"]
-          : PROVIDES.get(key);
+          : key === "Query.search" && acrossRepos(a["query"])
+            ? ["found"]
+            : PROVIDES.get(key);
       const childHave =
         provides !== undefined
           ? new Set(provides)
@@ -698,7 +726,8 @@ function planOf(
         ITEM_REPO_PARENTS.has(key) &&
         (owner === "ProjectV2ItemFieldRepositoryValue" ||
           w.have.has("itemContent") ||
-          w.have.has("linkedPull"))
+          w.have.has("linkedPull") ||
+          w.have.has("found"))
       )
         childHave.add("itemRepo");
       if (listed && key === "PullRequest.commits") childHave.add("countsOnly");
@@ -916,7 +945,17 @@ function planOf(
         { extensions: { type: "RESOURCE_LIMITS_EXCEEDED" } },
       ),
     );
-  const subrequests = baseCost(repos.length) + routeCost;
+  // Names a search or a filter gives, resolved with the repositories (openCost), or alone (1).
+  const logins = [
+    ...new Set(
+      [
+        ...[...searches.values()].flatMap((s) => loginsIn(s.q)),
+        ...filterLogins,
+      ].map((l) => l.toLowerCase()),
+    ),
+  ];
+  const alone = repos.length === 0 && logins.length > 0 ? 1 : 0;
+  const subrequests = baseCost(repos.length) + alone + routeCost;
   if (subrequests > MAX_PLAN)
     errors.push(
       new GraphQLError(
@@ -937,14 +976,7 @@ function planOf(
     sources,
     contextsAfter: contexts.after ?? null,
     searches: [...searches.values()],
-    logins: [
-      ...new Set(
-        [
-          ...[...searches.values()].flatMap((s) => loginsIn(s.q)),
-          ...filterLogins,
-        ].map((l) => l.toLowerCase()),
-      ),
-    ],
+    logins,
     pullStatus: status.asked,
     headOne: head.one,
     errors,

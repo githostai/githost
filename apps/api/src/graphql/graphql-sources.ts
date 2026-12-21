@@ -120,6 +120,11 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
     1,
     "the directory's names for what the request's searches found",
   ),
+  S(
+    "searchRepos",
+    2,
+    "the repositories a search across them found: repo's merged readable by id on the caller's seal, the directory's names",
+  ),
   S("forkRepo", 1, "a fork head's Repo GET / on the caller's seal"),
   S(
     "forkHeads",
@@ -699,6 +704,16 @@ const NEEDED_UNLESS: ReadonlyMap<string, string> = new Map([
   ...fields("PullRequest", "title state closed merged isDraft", "linkedPull"),
 ]);
 
+/** What a search across repositories has of each it finds (`found`): anything more is its own read. */
+const FOUND_FIELDS: ReadonlySet<string> = new Set([
+  ..."title state closed closedAt createdAt updatedAt"
+    .split(" ")
+    .flatMap((f) => ["Issue." + f, "PullRequest." + f]),
+  "PullRequest.merged",
+  "PullRequest.mergedAt",
+  "PullRequest.isDraft",
+]);
+
 /**
  * What `gh pr status` asks of each pull in a list: the list's own read answers them all at once
  * (`status=true`), where one pull reads its view (`pull`). Only on a list of more than one that
@@ -775,6 +790,7 @@ export {
   CALLS_LAST,
   FORK_VIEW_FIELDS,
   ITEM_REPO_FIELDS,
+  FOUND_FIELDS,
   ITEM_REPO_PARENTS,
   FREE_WITH,
   LEVEL_IMPLIES,
