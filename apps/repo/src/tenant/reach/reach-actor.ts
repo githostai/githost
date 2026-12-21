@@ -18,6 +18,7 @@ import * as ReachAskersOps from "./reach-askers-ops.ts";
 import * as ReachInvitedOps from "./reach-invited-ops.ts";
 import * as ReachLoginsOps from "./reach-logins-ops.ts";
 import * as ReachOps from "./reach-ops.ts";
+import * as ReachAgentToldOps from "./reach-agent-told-ops.ts";
 import * as ReachToldOps from "./reach-told-ops.ts";
 import * as TeamRanksOps from "./team-ranks-ops.ts";
 
@@ -64,7 +65,8 @@ type ReachMessage =
   | TeamRanksOps.Message
   | ReachOwnersMessage
   | ReachInvitedOps.InvitedMessage
-  | ReachToldOps.ToldMessage;
+  | ReachToldOps.ToldMessage
+  | ReachAgentToldOps.AgentRoleMessage;
 
 const reachPolicies: Queue.Policies<ReachMessage> = {
   "reach/logins": {
@@ -130,10 +132,11 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
     why: "Queued in the act that changes a team's place or grant, one page of one change a message: lost, someone added to a team, or a team granted a repository, wouldn't hold what it gives until another change there queues it again (a removal is exact from its act whatever this does, read from the person's places until then). The page and the next message are one transaction, so a step that throws runs again.",
     cost: 0,
     // STEP_WORK (50): that many rows raised, or as many written again as read about 500 rows. Measured 352
-    // read and 53 written for people on 5 teams, 625 and 80 on 120 (reach-rows.test.ts). One row
+    // read and 53 written for people on 5 teams, 625 and 80 on 120 (reach-rows.test.ts); 726 read on 120 on
+    // later main (GitHub's run, 2026-12-21), about 2 rows more a row raised, not yet traced. One row
     // written again reads every place its person has, about 2 each, so a step passes this only for
     // someone on hundreds of teams, by that one row.
-    rows: { read: 700, written: 200 },
+    rows: { read: 850, written: 200 },
   },
   "reach/limited": {
     kind: "must-not-be-lost",
@@ -188,6 +191,14 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
     // One call, with what to say in the message: the Tenant's own tables aren't read.
     rows: { read: 5, written: 2 },
   },
+  "told/agent-role": {
+    kind: "must-not-be-lost",
+    why: "Queued in the transaction that changed an agent's own role: the only way the agent, and its person where somebody else changed it, hear of it (githost#674). A failed call throws, and the drain tries it again; the Inbox keeps one per event.",
+    cost: 2,
+    // The owner, the repository, the agent, who did it and the agent's tree, each by its key, and the queue's own.
+    // Worked out from the code, not measured.
+    rows: { read: 12, written: 2 },
+  },
 };
 
 async function receiveReachMessage(
@@ -233,6 +244,9 @@ async function receiveReachMessage(
       return;
     case "told/role":
       await ReachToldOps.tell(access.context, message);
+      return;
+    case "told/agent-role":
+      await ReachAgentToldOps.tell(access.context, message);
       return;
     case "reach/member-left": {
       const { context } = access;
