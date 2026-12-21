@@ -259,8 +259,11 @@ function grantedRepos(
   return sql
     .exec<{ readonly n: number }>(
       "SELECT COUNT(*) AS n FROM (SELECT repo_id FROM access WHERE account_id = ? " +
-        "UNION SELECT g.repo_id FROM team_members AS m " +
-        "JOIN team_grants AS g ON g.team_id = m.team_id WHERE m.account_id = ? AND " +
+        // Through teams: the stored rows (team_ranks), each while the place and grant it names stand.
+        "UNION SELECT tr.repo_id FROM team_ranks AS tr " +
+        "JOIN team_members AS m ON m.team_id = tr.team_id AND m.account_id = tr.account_id " +
+        "JOIN team_grants AS g ON g.repo_id = tr.repo_id AND g.team_id = tr.team_id " +
+        "WHERE tr.account_id = ? AND " +
         ReachSql.placeStands("m") +
         (only === null ? "" : " INTERSECT SELECT value FROM json_each(?)") +
         " LIMIT ?)",

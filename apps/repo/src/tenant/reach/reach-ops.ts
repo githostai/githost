@@ -39,6 +39,7 @@ import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as MadeOps from "./made-ops.ts";
 import * as ReachAskersOps from "./reach-askers-ops.ts";
+import * as TeamRanksOps from "./team-ranks-ops.ts";
 import * as ReachInvitedOps from "./reach-invited-ops.ts";
 import * as ReachLoginsOps from "./reach-logins-ops.ts";
 import * as MadeRepos from "./made-repos.ts";
@@ -1594,6 +1595,7 @@ function teamGone(context: Tenant.Context, now: number): void {
     },
     gone.cause,
   );
+  TeamRanksOps.queueIfDue(context, now);
   if (ReachSql.teamsGoing(sql))
     QueueSql.enqueue(
       sql,

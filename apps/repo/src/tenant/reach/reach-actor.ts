@@ -2,7 +2,7 @@
 // one bounded step at a time behind member_logins_state's mark; and telling auth a member left, so
 // the credentials they made for the organization's agents end; and an invitation's
 // notice to the Inbox of whoever answers it (reach-invited-ops.ts); and deleting what a removed team
-// left, a page a step (ReachOps.teamGone).
+// left, a page a step (ReachOps.teamGone); and keeping team_ranks caught up (TeamRanksOps.step).
 import { MAX_LOOKUP } from "@githost/directory/read";
 import type {
   MemberLeftMessage,
@@ -19,6 +19,7 @@ import * as ReachInvitedOps from "./reach-invited-ops.ts";
 import * as ReachLoginsOps from "./reach-logins-ops.ts";
 import * as ReachOps from "./reach-ops.ts";
 import * as ReachToldOps from "./reach-told-ops.ts";
+import * as TeamRanksOps from "./team-ranks-ops.ts";
 
 interface ReachLoginsMessage {
   readonly type: "reach/logins";
@@ -60,6 +61,7 @@ type ReachMessage =
   | AccessSetOps.MovedMessage
   | AccessSetOps.RetiredMessage
   | ReachOps.TeamGoneMessage
+  | TeamRanksOps.Message
   | ReachOwnersMessage
   | ReachInvitedOps.InvitedMessage
   | ReachToldOps.ToldMessage;
@@ -122,6 +124,15 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
     // 307 written for a full page of a team's 120 members and 120 grants, 228 and 68 for the whole of one
     // with 5 of each (reach-rows.test.ts), the message's own dispatch included.
     rows: { read: 700, written: 400 },
+  },
+  "reach/team-ranks": {
+    kind: "must-not-be-lost",
+    why: "Queued in the act that changes a team's place or grant, one page of one change a message: lost, someone added to a team, or a team granted a repository, wouldn't hold what it gives until another change there queues it again (a removal narrows from its act whatever this does). The page and the next message are one transaction, so a step that throws runs again.",
+    cost: 0,
+    // RAISE_PAGE (50) rows raised, each a write of its key; or REFRESH_PAGE (10) written again from
+    // their person's places, each reading every place that person has: that grows with the person's
+    // teams, and only here (reach-rows.test.ts).
+    rows: { read: 700, written: 200 },
   },
   "reach/limited": {
     kind: "must-not-be-lost",
@@ -209,6 +220,9 @@ async function receiveReachMessage(
       return;
     case "reach/team-gone":
       ReachOps.teamGone(access.context, Date.now());
+      return;
+    case "reach/team-ranks":
+      TeamRanksOps.step(access.context, Date.now());
       return;
     case "reach/owners":
       await OwnersOps.tellQueued(access.context, Date.now());

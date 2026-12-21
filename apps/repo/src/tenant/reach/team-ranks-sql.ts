@@ -1,0 +1,273 @@
+// team_ranks (reach 0031, githost/githost#629): the best role each person's teams give them on each
+// repository, and a team that gives it, so a rank through teams reads one row however many teams the
+// person is on. ReachSql's `member` term reads a row only while its team's place and grant stand, at
+// most the grant's role now, so it never gives more than the teams do; a change the queue hasn't
+// reached yet can only show less. Triggers note each change of a place or a grant in team_ranks_due,
+// in its act; reach/team-ranks (TeamRanksOps.step) walks one a page at a time.
+import type { SqlStorage } from "@cloudflare/workers-types";
+import { AGENT_IDS } from "@githost/directory/read";
+import { placeStands, roleRank } from "./reach-sql.ts";
+
+/** A change of a place (`repoId` 0) or of a grant (`accountId` 0) that team_ranks hasn't caught up with. */
+type Due = {
+  readonly teamId: number;
+  readonly accountId: number;
+  readonly repoId: number;
+  /** Where its walk goes on from: a repository for a place, a person for a grant. */
+  readonly after: number;
+};
+
+/** The first change noted, if any (the due table's key, one read). */
+function firstDue(sql: SqlStorage): Due | undefined {
+  return sql
+    .exec<Due>(
+      "SELECT team_id AS teamId, account_id AS accountId, repo_id AS repoId, after " +
+        "FROM team_ranks_due ORDER BY team_id, account_id, repo_id LIMIT 1",
+    )
+    .toArray()[0];
+}
+
+/** Whether any change waits. */
+function anyDue(sql: SqlStorage): boolean {
+  return sql.exec("SELECT 1 FROM team_ranks_due LIMIT 1").toArray().length > 0;
+}
+
+/** A change's walk goes on from `after`. */
+function setDueAfter(sql: SqlStorage, due: Due, after: number): void {
+  sql.exec(
+    "UPDATE team_ranks_due SET after = ? WHERE team_id = ? AND account_id = ? AND repo_id = ?",
+    after,
+    due.teamId,
+    due.accountId,
+    due.repoId,
+  );
+}
+
+/** A change is caught up with. */
+function deleteDue(sql: SqlStorage, due: Due): void {
+  sql.exec(
+    "DELETE FROM team_ranks_due WHERE team_id = ? AND account_id = ? AND repo_id = ?",
+    due.teamId,
+    due.accountId,
+    due.repoId,
+  );
+}
+
+/** Whether a person's place on a team gives anything now (its team exists; no leaving mark took it). */
+function placeStandsNow(
+  sql: SqlStorage,
+  teamId: number,
+  accountId: number,
+): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM team_members tm WHERE tm.team_id = ? AND tm.account_id = ? AND " +
+          placeStands("tm"),
+        teamId,
+        accountId,
+      )
+      .toArray().length > 0
+  );
+}
+
+/** A team's grant's rank on a repository now; 0 where it has none, or the team is gone. */
+function grantRankNow(sql: SqlStorage, teamId: number, repoId: number): number {
+  return (
+    sql
+      .exec<{ readonly rank: number }>(
+        "SELECT " +
+          roleRank("g.role") +
+          " AS rank FROM team_grants g JOIN teams t ON t.team_id = g.team_id " +
+          "WHERE g.team_id = ? AND g.repo_id = ?",
+        teamId,
+        repoId,
+      )
+      .toArray()[0]?.rank ?? 0
+  );
+}
+
+/** Rows as (account, repository, rank, team), raised where `rank` is more than a row holds. */
+type Raise = {
+  readonly accountId: number;
+  readonly repoId: number;
+  readonly rank: number;
+};
+
+/** Each of `raises` through `teamId`, written where it's more than the row there holds (or there's none). */
+function raise(
+  sql: SqlStorage,
+  teamId: number,
+  raises: readonly Raise[],
+): void {
+  if (raises.length === 0) return;
+  sql.exec(
+    "INSERT INTO team_ranks (account_id, repo_id, rank, team_id) " +
+      "SELECT json_extract(value, '$.accountId'), json_extract(value, '$.repoId'), " +
+      "json_extract(value, '$.rank'), ? FROM json_each(?) WHERE json_extract(value, '$.rank') > 0 " +
+      "ON CONFLICT (account_id, repo_id) DO UPDATE SET rank = excluded.rank, team_id = excluded.team_id " +
+      "WHERE excluded.rank > team_ranks.rank",
+    teamId,
+    JSON.stringify(raises),
+  );
+}
+
+/** A page of a team's grants past `after`, by repository, with their ranks. */
+function grantsOf(
+  sql: SqlStorage,
+  teamId: number,
+  after: number,
+  limit: number,
+): { readonly repoId: number; readonly rank: number }[] {
+  return sql
+    .exec<{ readonly repoId: number; readonly rank: number }>(
+      "SELECT g.repo_id AS repoId, " +
+        roleRank("g.role") +
+        " AS rank FROM team_grants g INDEXED BY team_grants_team " +
+        "WHERE g.team_id = ? AND g.repo_id > ? ORDER BY g.repo_id LIMIT ?",
+      teamId,
+      after,
+      limit,
+    )
+    .toArray();
+}
+
+/** A page of a team's people (never an agent) past `after`, whose places stand. */
+function peopleOf(
+  sql: SqlStorage,
+  teamId: number,
+  after: number,
+  limit: number,
+): number[] {
+  return sql
+    .exec<{ readonly accountId: number }>(
+      "SELECT tm.account_id AS accountId FROM team_members tm WHERE tm.team_id = ? AND tm.account_id > ? " +
+        "AND tm.account_id < " +
+        String(AGENT_IDS) +
+        " AND " +
+        placeStands("tm") +
+        " ORDER BY tm.account_id LIMIT ?",
+      teamId,
+      after,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.accountId);
+}
+
+/** A page of the repositories, past `after`, where a person's row names a team. */
+function rowsOfPlace(
+  sql: SqlStorage,
+  teamId: number,
+  accountId: number,
+  after: number,
+  limit: number,
+): number[] {
+  return sql
+    .exec<{ readonly repoId: number }>(
+      "SELECT repo_id AS repoId FROM team_ranks INDEXED BY team_ranks_team " +
+        "WHERE team_id = ? AND account_id = ? AND repo_id > ? ORDER BY repo_id LIMIT ?",
+      teamId,
+      accountId,
+      after,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.repoId);
+}
+
+/** A page of the people, past `after`, whose row on a repository names a team. */
+function rowsOfGrant(
+  sql: SqlStorage,
+  teamId: number,
+  repoId: number,
+  after: number,
+  limit: number,
+): number[] {
+  return sql
+    .exec<{ readonly accountId: number }>(
+      "SELECT account_id AS accountId FROM team_ranks INDEXED BY team_ranks_repo " +
+        "WHERE repo_id = ? AND team_id = ? AND account_id > ? ORDER BY account_id LIMIT ?",
+      repoId,
+      teamId,
+      after,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.accountId);
+}
+
+/** Of `accountIds`, those whose row on a repository names a team (each a read of the row's key). */
+function naming(
+  sql: SqlStorage,
+  teamId: number,
+  repoId: number,
+  accountIds: readonly number[],
+): Set<number> {
+  if (accountIds.length === 0) return new Set();
+  return new Set(
+    sql
+      .exec<{ readonly accountId: number }>(
+        "SELECT tr.account_id AS accountId FROM json_each(?) j " +
+          "JOIN team_ranks tr ON tr.account_id = j.value AND tr.repo_id = ? WHERE tr.team_id = ?",
+        JSON.stringify(accountIds),
+        repoId,
+        teamId,
+      )
+      .toArray()
+      .map((r) => r.accountId),
+  );
+}
+
+/**
+ * A person's row on a repository written again from their places now: the best grant through a place
+ * that stands, or no row. Reads each of the person's places (a seek of each one's grant there), so it
+ * costs what a rank did before team_ranks: it's the queue's, a page at a time, never a request's.
+ */
+function refresh(sql: SqlStorage, accountId: number, repoId: number): void {
+  const best = sql
+    .exec<{ readonly rank: number; readonly teamId: number }>(
+      "SELECT " +
+        roleRank("g.role") +
+        " AS rank, g.team_id AS teamId FROM team_members tm " +
+        "JOIN team_grants g ON g.team_id = tm.team_id AND g.repo_id = ? " +
+        "WHERE tm.account_id = ? AND " +
+        placeStands("tm") +
+        " ORDER BY rank DESC LIMIT 1",
+      repoId,
+      accountId,
+    )
+    .toArray()[0];
+  if (best === undefined || best.rank <= 0)
+    sql.exec(
+      "DELETE FROM team_ranks WHERE account_id = ? AND repo_id = ?",
+      accountId,
+      repoId,
+    );
+  else
+    sql.exec(
+      "INSERT INTO team_ranks (account_id, repo_id, rank, team_id) VALUES (?, ?, ?, ?) " +
+        "ON CONFLICT (account_id, repo_id) DO UPDATE SET rank = excluded.rank, team_id = excluded.team_id",
+      accountId,
+      repoId,
+      best.rank,
+      best.teamId,
+    );
+}
+
+export type { Due, Raise };
+export {
+  anyDue,
+  deleteDue,
+  firstDue,
+  grantRankNow,
+  grantsOf,
+  naming,
+  peopleOf,
+  placeStandsNow,
+  raise,
+  refresh,
+  rowsOfGrant,
+  rowsOfPlace,
+  setDueAfter,
+};
