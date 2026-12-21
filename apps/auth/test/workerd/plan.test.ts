@@ -181,7 +181,7 @@ describe("usage against the plan", () => {
       period,
       ciMinutes: { used: 2, included: 2000, refusedAt: 2200 },
       storage: { bytes: 9e8, included: 1e9, refusedAt: 1.1e9 },
-      repositories: { included: null },
+      repositories: { count: 3, included: null },
       agents: { count: 1, included: 10 },
       engineMinutes: null,
       assignment: null,
