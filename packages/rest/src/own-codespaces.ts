@@ -25,17 +25,17 @@ import { repoNamedShape } from "@githost/github-shapes/repos";
 import { iso } from "@githost/github-shapes/time";
 import { simpleUser, type Account } from "@githost/github-shapes/users";
 import type { Deps } from "./deps.ts";
-import { cloneUrl, namesOf, notFound, signedIn } from "./names.ts";
+import { cloneUrl, namesOf, notFound, reposWith, signedIn } from "./names.ts";
 import { repoByName } from "@githost/directory/read";
 
 /** Each function's subrequests at most: directory queries and Domain calls together. */
 export const OWN_BOUNDS = {
   // The repository (1) and its view as the caller (1), the Account's make (1), the person's name (1).
   createOwnCodespace: 4,
-  // The Account (1), the person's name and the repository's (2).
-  getOwnCodespace: 3,
-  // The act (1), the read after it (1), names (2).
-  actOnOwnCodespace: 4,
+  // The Account (1), the person's name (1) and the repository as they read it (2).
+  getOwnCodespace: 4,
+  // The act (1), the read after it (1), the person's name (1) and the repository as they read it (2).
+  actOnOwnCodespace: 5,
   deleteOwnCodespace: 1,
 } as const;
 
@@ -196,22 +196,26 @@ export function ownCodespaceShape(
 
 export type OwnCodespaceShape = ReturnType<typeof ownCodespaceShape>;
 
-/** `c` shaped, with its person's name and its repository's, which the caller reads as its person (2 calls). */
+/**
+ * `c` shaped, with its person's name and its repository as the caller reads it: null where they don't (any
+ * more), as the agents' machines show one (#394): 3 calls. A fine-grained token (`narrowed`) gets 404 for one on a repository it
+ * doesn't read: its name, ref and state are beyond the token's grant as the repository's are.
+ */
 async function shaped(
   deps: Deps,
   person: number,
   c: Codespace.Val,
-  known?: DirectoryRepo,
+  narrowed: boolean,
 ): Promise<OwnCodespaceShape> {
   const repoId = c.on?.repoId ?? null;
-  const names = await namesOf(
-    deps,
-    known === undefined && repoId !== null ? [repoId] : [],
-    [person],
-  );
+  const [names, repos] = await Promise.all([
+    namesOf(deps, [], [person]),
+    reposWith(deps, [repoId]),
+  ]);
   const account = names.accounts.get(person);
   if (account === undefined) throw notFound();
-  const repo = known ?? (repoId === null ? undefined : names.repos.get(repoId));
+  const repo = repoId === null ? undefined : repos.get(repoId);
+  if (narrowed && repo === undefined) throw notFound();
   return ownCodespaceShape(deps.origin, c, account, repo);
 }
 
@@ -268,14 +272,18 @@ export async function createOwnCodespace(
   return ownCodespaceShape(deps.origin, made, account, found);
 }
 
-/** `GET /user/codespaces/{name}`: one of the caller's own (3 calls); 404 for any other. */
+/**
+ * `GET /user/codespaces/{name}`: one of the caller's own (4 calls); 404 for any other, and for a fine-grained
+ * token (`narrowed`) one on a repository it doesn't read.
+ */
 export async function getOwnCodespaceOf(
   deps: Deps,
   name: string,
+  narrowed: boolean,
 ): Promise<OwnCodespaceShape> {
   const person = personOf(deps);
   const c = await CodespaceClient.get(deps.auth, { accountId: person }, name);
-  return await shaped(deps, person, c);
+  return await shaped(deps, person, c, narrowed);
 }
 
 /** One act on `name` at the person's Account, refused 404 when it found none of theirs. */
@@ -299,10 +307,11 @@ export async function actOnOwnCodespace(
   deps: Deps,
   name: string,
   what: "start" | "stop",
+  narrowed: boolean,
 ): Promise<OwnCodespaceShape> {
   const person = personOf(deps);
   await act(deps, person, name, what);
-  return await getOwnCodespaceOf(deps, name);
+  return await getOwnCodespaceOf(deps, name, narrowed);
 }
 
 /** `DELETE /user/codespaces/{name}`: deleted, with everything on its disk (1 call). 202, as GitHub answers. */

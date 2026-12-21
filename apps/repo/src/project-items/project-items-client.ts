@@ -126,37 +126,6 @@ async function statuses(
   return res.json<Projects.StatusesTold>();
 }
 
-/** `PUT /project-items/restored/:projectId`: a restored Project's items in the repository, on S(repo, project-restored). */
-async function restored(
-  access: ProjectItemsAccess,
-  repoId: number,
-  projectId: number,
-  told: {
-    readonly items: readonly {
-      readonly number: number;
-      readonly itemId: number;
-      readonly status: ItemStatus;
-    }[];
-    /** Whether one of its auto-adds that's on takes from this repository. */
-    readonly autoAdd: boolean;
-  },
-): Promise<void> {
-  const res = await fetchDomain(
-    access.RepoDomain.getByName("r" + String(repoId)),
-    "https://repo.local/project-items/restored/" + String(projectId),
-    {
-      method: "PUT",
-      headers: {
-        ...formatAuthorization(access.token),
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(told),
-    },
-  );
-  if (!res.ok) throw await fromHttpErrorResponse(res);
-  await res.text();
-}
-
 /** `GET /project-items/:n`: a page of the Projects it's an item of, as the caller may read it. */
 async function list(
   access: {
@@ -251,7 +220,6 @@ export {
   leave,
   list,
   projectsOf,
-  restored,
   status,
   statuses,
 };

@@ -461,7 +461,7 @@ const merged = Astro.url.searchParams.get("merged") === "1";
             {others.length > 0 && (
               <section class="wk-day">
                 <h2>{plural(others.length, "file")} not shown as {others.length === 1 ? "a page" : "pages"}</h2>
-                <p class="wk-lede">githost shows a wiki's Markdown files, named .md. These are in other formats: they're kept, and you can read them as files.</p>
+                <p class="wk-lede">githost shows a wiki's Markdown files as its pages. These are in other formats: they're kept, and you can read them as files.</p>
                 <ul class="wk-edits">
                   {others.slice(0, 100).map((p) => <li class="wk-edit"><Icon name="file" size={16} /><div class="grow"><a class="wk-msg" href={blobPath(wiki, "", p)}>{p}</a></div></li>)}
                 </ul>

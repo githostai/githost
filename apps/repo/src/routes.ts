@@ -41,10 +41,7 @@ import { KEYS_ROUTES, REPO_KEYS_ROUTES } from "./keys/keys-routes.ts";
 import { MIRROR_ROUTES } from "./mirror/mirror-routes.ts";
 import { SEARCH_ROUTES } from "./search/search-routes.ts";
 import { NETWORK_ROUTES } from "./network/network-routes.ts";
-import {
-  PROJECTS_ROUTES,
-  PROJECTS_SERVICE_ROUTES,
-} from "./projects/projects-routes.ts";
+import { PROJECTS_ROUTES } from "./projects/projects-routes.ts";
 import { DEAD_CONSUMERS } from "./dead/dead-table.ts";
 import { PACKS_CONSUMERS, PACKS_OBJECT_ROUTES } from "./packs/jobs-table.ts";
 import { MERGE_QUEUE_ROUTES } from "./merge-queue/merge-queue-routes.ts";
@@ -129,7 +126,6 @@ const SERVICE_ROUTES: readonly Route[] = [
   ...READS_ROUTES,
   ...RANK_ROUTES,
   ...REPO_SERVICE_ROUTES,
-  ...PROJECTS_SERVICE_ROUTES,
   ...RELEASES_SERVICE_ROUTES,
   ...IMAGES_SERVICE_ROUTES,
   ...COMMITS_SERVICE_ROUTES,
@@ -172,11 +168,10 @@ const ALARM_BUDGETS = {
   InboxDomain: 10 * (1 + FOUND_RETRIES),
   /**
    * A page of its audit log's copies to the owner's Tenant (projects-audit.ts) 1, auto-archive's
-   * accounts for the people its filter names 1 and its counts 1, and a restore given up
-   * (projects-restore.ts) 1, and the found() retry of the alarm's one Reads (it has no queue: the
-   * whole alarm is one unit).
+   * counts 1, and the found() retry of the alarm's one Reads (it has no queue: the whole alarm is one
+   * unit).
    */
-  ProjectDomain: 4 + FOUND_RETRIES,
+  ProjectDomain: 2 + FOUND_RETRIES,
 } as const satisfies Readonly<Record<string, number>>;
 
 /** The Beacon entrypoint's own invocation, on a miss: the directory's name lookup and RepoDomain's read. */

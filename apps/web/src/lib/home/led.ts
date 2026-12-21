@@ -1,6 +1,6 @@
 // The agents the viewer leads directly, as Home shows them, with no reads (./agents.ts reads): each with
 // its newest words, the goal it was set, and why it isn't working where it has stopped.
-import type { Listing } from "@githost/repo/tenant";
+import { Listing } from "@githost/repo/tenant";
 import { conditionOf } from "../account/condition.ts";
 import type { AgentSaid } from "./agents.ts";
 
@@ -41,6 +41,8 @@ export interface LedAgent extends AgentSaid {
   readonly goal: LedGoal | null;
   /** Since when it has said it can't go on without the viewer's answer (`send`'s asks); null where it hasn't. */
   readonly asksYou: number | null;
+  /** Its session is live: starting, at work, or between turns. */
+  readonly working: boolean;
   /** It isn't working, and why: shown in place of its last words, which aren't current. */
   readonly stopped: {
     readonly why: string;
@@ -78,6 +80,8 @@ export function ledOf(
 ): {
   readonly agents: readonly LedAgent[];
   readonly more: boolean;
+  /** Stopped or done and still a day or more: counted, not shown (the Agents page has them). */
+  readonly quiet: number;
 } {
   const all = pages
     .flatMap((p) => p.agents)
@@ -94,18 +98,24 @@ export function ledOf(
         asksYou:
           viewerId !== null && a.asks?.account === viewerId ? a.asks.at : null,
         stopped: stoppedOf(a, viewer),
+        working: Listing.isLiveRun(a.run.state),
       };
     })
-    // Those waiting for the viewer's answer first, the longest waiting first: that's what needs them.
+    // Those waiting for the viewer's answer first, the longest waiting first: that's what needs them. Then
+    // those at work, then the rest: agents here seldom say what they're on, so when they last spoke alone
+    // would put one stopped days ago before those working now (githost#157).
     .sort((a, b) =>
       a.asksYou !== null || b.asksYou !== null
         ? (a.asksYou ?? Infinity) - (b.asksYou ?? Infinity)
-        : a.saidAt === b.saidAt
-          ? b.agentId - a.agentId
-          : b.saidAt - a.saidAt,
+        : a.working !== b.working
+          ? Number(b.working) - Number(a.working)
+          : a.saidAt === b.saidAt
+            ? b.agentId - a.agentId
+            : b.saidAt - a.saidAt,
     );
   return {
     agents: all.slice(0, LED_SHOWN),
     more: all.length > LED_SHOWN || pages.some((p) => p.more),
+    quiet: pages.reduce((n, p) => n + p.quiet, 0),
   };
 }

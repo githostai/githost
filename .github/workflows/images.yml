@@ -1,4 +1,4 @@
-# The engine, CI runner, agent and backup Container images, built for linux/amd64 on every push to main that
+# The engine, CI runner and agent Container images, built for linux/amd64 on every push to main that
 # changes them, and pushed to the Cloudflare account's own registry:
 #
 #   registry.cloudflare.com/<account>/githost-{engine,runner,agent,agent-web}:src-<hash>
@@ -32,13 +32,6 @@ on:
       - ".dockerignore"
       - ".github/workflows/images.yml"
       - "scripts/selfhost/images.ts"
-      - "scripts/backup.Dockerfile"
-      - "scripts/backup*.ts"
-      - "scripts/restore-run.ts"
-      - "packages/lib/src/backup-run.ts"
-      - "packages/lib/src/restore-run.ts"
-      - "packages/lib/src/content-digest.ts"
-      - "scripts/env.ts"
   # The devcontainer images, daily: one whose base or githost layer moved since it was built is built
   # again, under a tag naming both (the Tag step). Nothing else is built by the schedule.
   schedule:
@@ -86,9 +79,6 @@ jobs:
           - key: agent-web
             dockerfile: crates/githostd/Dockerfile
             target: web
-          # The scheduled backup's Container (the engine Worker's BackupDomain): Node and the scripts that back up and restore.
-          - key: backup
-            dockerfile: scripts/backup.Dockerfile
           # githost's layer on Microsoft's devcontainer bases (the Dockerfile's `devcontainer` stage), for
           # a codespace whose devcontainer.json names one (docs/using/devcontainer.md, `image`). Each is
           # built on its base's current amd64 digest, and the tag names it.

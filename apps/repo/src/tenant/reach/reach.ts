@@ -200,11 +200,6 @@ interface GrantAnswer {
   readonly retiredAt: number | null;
 }
 
-/** `GET /reach/grants/:accountId/backup`: when the agent's access last ended at its home; null: never. */
-interface EndAnswer {
-  readonly endedAt: number | null;
-}
-
 /** `GET /reach/key-standing`: may an agent use a repository's keys now (reach-keys-ops.ts). */
 interface KeyQuery {
   readonly repoId: number;
@@ -562,14 +557,6 @@ interface BasePut {
   readonly base: Role | null;
 }
 
-/**
- * `PUT /reach/restore/base`: the base role set with no owner asked, and why, as the audit log says
- * it: `restored` from a backup, or `organization-made` on one a site administrator made with no owner.
- */
-interface BaseRestore extends BasePut {
-  readonly why: "restored" | "organization-made";
-}
-
 interface TeamPut {
   readonly slug: string;
   readonly name: string;
@@ -769,7 +756,7 @@ interface PageQuery {
   readonly skip?: number | undefined;
 }
 
-/** A page of who has access to a repository: of one the directory says is deleted, for a backup. */
+/** A page of who has access to a repository: of one the directory says is deleted, for a site administrator's export. */
 interface AccessPageQuery extends PageQuery {
   readonly deleted?: boolean | undefined;
 }
@@ -989,33 +976,6 @@ interface ShutOutAnswer {
   readonly next: number | null;
 }
 
-/** `GET /reach/agents/all`: the agents given "all of" this owner's repositories, as each holds it now. */
-interface AgentsAllAnswer {
-  readonly agents: readonly {
-    readonly accountId: number;
-    readonly role: Role;
-    /** As GrantsAnswer's: the first agent of the giving tree, where an agent gave it. */
-    readonly giverRoot: number | null;
-  }[];
-  /** The last account's id when another page may follow (`after`), else null. */
-  readonly next: number | null;
-}
-
-/** `PUT /reach/restore/agents/:accountId/all`: "all of" as a backup had it. */
-interface AgentAllRestore {
-  readonly role: Role;
-  /** As GrantsAnswer's: the first agent of the giving tree, where an agent gave it. */
-  readonly giverRoot?: number | null;
-}
-
-/** `PUT /reach/restore/:repoId/:accountId`: a grant as it was, or a null role for an agent shut out. */
-type RestorePut =
-  | (GrantPut & {
-      /** As GrantsAnswer's: the first agent of the giving tree, where an agent gave it. */
-      readonly giverRoot?: number | null;
-    })
-  | { readonly role: null };
-
 /** `GET /reach/repos/:repoId/teams`: the teams granted a repository, and their roles. */
 interface RepoTeamsAnswer {
   readonly teams: readonly (Team & { readonly role: Role })[];
@@ -1108,7 +1068,6 @@ export type {
   GrantScope,
   AgentGrant,
   AgentStop,
-  EndAnswer,
   GrantAnswer,
   RoleGrant,
   ServedGrant,
@@ -1134,14 +1093,10 @@ export type {
   PublicPut,
   PublicAnswer,
   BasePut,
-  BaseRestore,
   TeamPut,
   Team,
   GrantPut,
   GrantsAnswer,
-  AgentsAllAnswer,
-  AgentAllRestore,
-  RestorePut,
   ShutOutAnswer,
   GrantChange,
   InvitationKind,

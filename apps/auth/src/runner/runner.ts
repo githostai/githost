@@ -396,6 +396,11 @@ interface RunnerPickBody {
   readonly resumes?: string | null;
   /** Where the agent last ran, as its own record says; null: never, or only in somebody's own Claude Code. */
   readonly ran?: LastRan | null;
+  /**
+   * The start is `by`'s own act just now, not githost starting it again in their name: only such a start by
+   * a codespace's person brings it up (program#474). Absent: not.
+   */
+  readonly asked?: boolean;
 }
 
 /** The runner an agent's last session ran on, and what kind (null: from before sessions kept it). */

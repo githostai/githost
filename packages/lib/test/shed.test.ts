@@ -1,5 +1,5 @@
-// The shed: an address's bucket for what hasn't verified, a credential's own once it has, and a
-// limiter that fails lets the request through.
+// The shed: an address's bucket for what hasn't verified, a credential's own where it has one, and
+// a key whose limiter fails refused, that key alone.
 import { deepStrictEqual, strictEqual } from "node:assert/strict";
 import { describe, it } from "node:test";
 import { addressKey } from "../src/client-ip.ts";
@@ -42,8 +42,9 @@ void describe("the shed", () => {
     strictEqual(await chargeAddress(limiter(false), null), false);
   });
 
-  void it("lets a request through when the limiter fails", async () => {
-    strictEqual(await chargeCredential(limiter("throws"), "abc"), true);
+  void it("refuses the key whose limiter fails", async () => {
+    strictEqual(await chargeCredential(limiter("throws"), "abc"), false);
+    strictEqual(await chargeAddress(limiter("throws"), "203.0.113.9"), false);
   });
 
   void it("refuses everything when the deploy left the binding out", async () => {

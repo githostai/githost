@@ -14,6 +14,7 @@ import {
   isAgentId,
   repoAndLogins,
   repoByName,
+  reposByIds,
   reposByIdsQuery,
   type DirectoryAccount,
   type DirectoryRepo,
@@ -394,4 +395,24 @@ export async function mentionsOf(
   if (logins.length === 0) return () => ({});
   const found = await repoAndLogins(deps.directory, owner, name, logins);
   return (text) => mentionsAmong(found, text, full);
+}
+
+/**
+ * The repositories of some codespaces (or anything else) that the caller reads, by id: the directory's batch and repo's
+ * readable read, side by side (2), none for none. One someone else started in a repository the caller
+ * can't read shows no repository (#394): its name, owner and clone URL are not theirs to
+ * learn here.
+ */
+export async function reposWith(
+  deps: Deps,
+  asked: readonly (number | null)[],
+): Promise<Map<number, DirectoryRepo>> {
+  const ids = [...new Set(asked.flatMap((id) => (id === null ? [] : [id])))];
+  if (ids.length === 0) return new Map();
+  const [found, reads] = await Promise.all([
+    reposByIds(deps.directory, ids),
+    readReadable(deps.reads, { names: [], ids }),
+  ]);
+  const read = new Set(reads.found.map((f) => f.repo.repoId));
+  return new Map([...found].filter(([id]) => read.has(id)));
 }

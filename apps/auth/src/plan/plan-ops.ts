@@ -245,8 +245,7 @@ async function requireReader(access: Account.ContextAccess): Promise<boolean> {
   const { entity } = context;
   if (AccountOps.isSelf(access)) return entity.siteAdmin;
   if (agentOf(access) !== undefined) return false;
-  // A person's credential, or S(api, instance-export) for one (isSiteAdminReading): usage only reads.
-  if (await AccountOps.isSiteAdminReading(access)) return true;
+  if (await AccountOps.isSiteAdmin(access)) return true;
   const principal = AccountOps.principalOf(access);
   if (
     entity.type === "Organization" &&

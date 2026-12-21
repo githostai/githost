@@ -29,10 +29,6 @@ const WRITES_COMPUTED =
 export const NEVER_PACKS: Readonly<Record<string, string>> = {
   "apps/repo/src/export/export-sql.ts":
     "it writes only an export's snapshot tables (saved(t)), never a live table",
-  "apps/repo/src/projects/projects-export-sql.ts":
-    "it writes only the project export's own link tables",
-  "apps/repo/src/projects/projects-restore-sql.ts":
-    "it runs in a Project's object, which has no packs, and drops only its own staging tables",
 };
 
 /** How far before a write its writePacks call may start: a statement's text and its arguments. */

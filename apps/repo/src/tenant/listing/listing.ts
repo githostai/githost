@@ -57,6 +57,16 @@ const MAX_INCIDENTS = 20;
 /** Most agents one answer names as the caller's own to lead: the rest are on the Agents page. */
 const MAX_LED = 6;
 
+/** How many of the agents a caller leads Home's read looks at to pick MAX_LED: one point read each. */
+const LED_SCAN = 20;
+
+/** How long an agent not at work and asking nobody has been still before Home folds it into a count. */
+const QUIET_MS = 24 * 3_600_000;
+
+/** Whether a run is live: starting, at work or between turns, asleep. */
+const isLiveRun = (state: ListingRunState): boolean =>
+  state === "starting" || state === "running" || state === "asleep";
+
 /**
  * What stopped an agent that nobody chose: auth's cause (session/ending.ts), the one thing that would
  * put it right (`account:<id>` or `runner:<id>`), since when, and when it ends by itself if that's known.
@@ -120,6 +130,8 @@ interface ListingLed {
   readonly agents: readonly ListingListed[];
   /** It leads more than these. */
   readonly more: boolean;
+  /** Of those looked at, how many are stopped or done and have been still a day or more: not shown. */
+  readonly quiet: number;
 }
 
 /** Its spend, in micro-dollars: budget null is unlimited. */
@@ -455,7 +467,8 @@ function isHeld(
   );
 }
 
-export { isHeld, isHeldOn, RUN_WITHHELD };
+export { isHeld, isHeldOn, isLiveRun, RUN_WITHHELD };
+export { LED_SCAN, QUIET_MS };
 export { MAX_INCIDENTS, MAX_LED, MAX_PAGE, MAX_SAID, MAX_STARTABLE };
 export type {
   ListingAsks as Asks,
