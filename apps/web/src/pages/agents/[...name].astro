@@ -20,7 +20,6 @@ import AgentStatus from "../../components/agents/AgentStatus.astro";
 import AgentHeader from "../../components/agents/AgentHeader.astro";
 import IdentityMark from "../../components/IdentityMark.astro";
 import StateLabel from "../../components/StateLabel.astro";
-import { codespacesAvailable } from "../../lib/account/codespaces";
 import { headerOf, waitsFor } from "../../lib/account/agent-header";
 import { fundedRecently, notHeard, stateWords, type AgentState } from "../../lib/account/agent-state";
 import { asksOf, workOf } from "../../lib/account/work";
@@ -262,7 +261,7 @@ if (Astro.request.method === "POST") {
   if (action === "stop") {
     try {
       await agentAct(s, name, { kind: "end" });
-      return Astro.redirect(`${here}?${new URLSearchParams({ done: `Its session is ending, its work pushed first. ${name.slice(name.indexOf("/") + 1)} isn't stopped: Start it again… goes on with its conversation.` })}`, 303);
+      return Astro.redirect(`${here}?${new URLSearchParams({ done: `Its session is ending, its work pushed first. ${name.slice(name.indexOf("/") + 1)} isn't stopped: write to it once it's ended and it starts again, going on with its conversation.` })}`, 303);
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       return Astro.redirect(`${here}?${new URLSearchParams({ failed: `Its session didn't end: ${e.message}.` })}`, 303);
@@ -496,10 +495,10 @@ const sessionForm = tab === "sessions" && canAct && a?.revoked !== true ? (start
 // The start form (StartForm): whether its owner keeps a Claude credential for it, read only when it's open (1), and for
 // an organization's agent it has none for, whether the viewer is an owner who may set one.
 const startOwner = a === null ? null : { id: a.agent.ownerId, login: a.agent.owner, org: a.agent.ownerType === "Organization", mine: a.agent.ownerType !== "Organization" && a.agent.owner === me.name };
-// A person's own agent, on a githost that makes codespaces, with none of theirs yet: the start form offers to make one,
+// A person's own agent, with no codespace of theirs yet: the start form offers to make one,
 // and comes back to this page after (program#474).
 const newCodespace =
-  startOwner?.mine === true && startOwner.org !== true && codespaces.length === 0 && (await codespacesAvailable(s))
+  startOwner?.mine === true && startOwner.org !== true && codespaces.length === 0
     ? `/codespaces/new?next=${encodeURIComponent(Astro.url.pathname + Astro.url.search)}`
     : null;
 const startClaude = (sessionForm === "start" || sessionForm === "where") && startOwner !== null ? await claudeHere(s, startOwner.id, a!.agent.id) : null;
@@ -644,6 +643,8 @@ const waits = head === null ? null : waitsFor(head);
 const pulls = a?.pulls === null || a?.pulls === undefined ? null : pullsShown(a.pulls);
 /** Where its work is now: on the default branch, in a pull request, or on a branch of its own. */
 const where = a === null ? null : whereOf(a.pulls ?? [], events);
+// Its open pull requests that ask for the viewer's review: the header says they wait on them.
+const reviewsAsked = (pulls?.open ?? []).filter((p) => !p.draft && p.move === "reviewers" && p.forViewer).map((p) => ({ href: pullPath(p.repo, p.number), title: p.title }));
 const pullHrefs = new Set((a?.pulls ?? []).map((p) => pullPath(p.repo, p.number)));
 // What its comments said to the viewer, from the same events: whole in Said to you, not in What it did.
 const asks = a !== null && me.kind === "user" ? asksOf(events, me.name) : [];
@@ -685,7 +686,7 @@ const haltRunner = live === undefined ? null : (() => {
     {a && a.chain.some((l) => l !== agentPerson) && <><dt>Limited to</dt><dd>what {a.chain.map((l, i) => <>{i > 0 && ", "}<a href={profilePath(l)}>{l}</a></>)} can do</dd></>}
   </Fragment>
   {a !== null && head !== null && !imported && (
-    <AgentHeader slot="header" {...head} wrote={tab === "overview" ? wrote : null} answerAt={tab === "overview" && mayWrite ? "#write-text" : null} goalWaits={a?.goal?.state === "says_done" && a.goal.mayCall ? { at: a.goal.claimedAt } : null} noRole={a?.mayDo?.noRole ?? []} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
+    <AgentHeader slot="header" {...head} wrote={tab === "overview" ? wrote : null} answerAt={tab === "overview" && mayWrite ? "#write-text" : null} goalWaits={a?.goal?.state === "says_done" && a.goal.mayCall ? { at: a.goal.claimedAt } : null} reviews={tab === "overview" ? reviewsAsked : []} noRole={a?.mayDo?.noRole ?? []} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
       {codespace && <Button slot="acts" href={codespacePath(login)} icon="terminal">Open its machine</Button>}
     </AgentHeader>
   )}

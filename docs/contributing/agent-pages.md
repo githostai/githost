@@ -118,10 +118,27 @@ all.
   Colleagues see none of this but that it says it's done, and nothing once it is; a stranger sees no goal at all.
 - **What it needs from you is the header's second line.** A goal that says it's done, to someone who may answer it,
   puts **Waiting for you** in the badge in place of Working, timed from when it said so, and "It says it's done, and
-  waits for your Done or Not yet." under it, adding "It's still working meanwhile." if it is. The goal's words stay
-  in the goal row, not the header. While it's in a turn with nothing asked of them, the line is "It needs nothing from
+  waits for your Done or Not yet on its goal." under it, adding "It's still working meanwhile." if it is. The goal's
+  words stay in the goal row, not the header, where a line before Done… and Not yet… says what each does. An open pull
+  request of its that asks for their review waits on them too, from the pulls the page already reads: beside the goal,
+  the one line names both ("waits for your review of … and your Done or Not yet on its goal"), so they read as two
+  answers and not one asked twice; alone, it takes the badge while the agent is live and says "Its pull request …
+  waits for your review." While it's in a turn with nothing asked of them, the line is "It needs nothing from
   you." Never between turns or once it's gone quiet, since an agent that's stuck without saying so looks the same as
   one getting on. Only the goal's own words are underlined in its row; where it stands follows them.
+- **A start held on its computer says so in place of Working** (`agent-header.ts` heldOf, from the runners the page
+  already reads): queued on its person's own computer that's off, the amber **Waiting for you**, and settings-pages'
+  line under it ("Waiting for you to start laptop: turn it on and run githost-runner there…", `lib/where.ts`
+  heldWords); on anyone else's, or one that's full, a plain **Waiting** with its line. A start no computer took within
+  repo's 15 minutes reads **Didn't start**, with what to do. A start held on its person's codespace (githost-runner
+  not standing by, or not signed in to Claude), or their computer where the page has no runners, comes from the hold
+  its sessions' list carries (auth's `held`, chosen as its home's row is), so the two agree (`agent-header.ts`
+  askedOf). To that person it's **Waiting for you** with settings-pages' words; to anyone else above it, a plain
+  **Waiting** on them, never the machine or why, which auth tells that person alone.
+- **A session that ended, with nothing else holding the agent,** says under its state, to whoever may write to it:
+  "_name_ isn't running. Write to it and it starts again, going on with its conversation." A message from its person
+  or its chain does that (githost#279), and Start it again beside it does the same. Stopped, out of budget or failed
+  say their own.
 - **Buttons stay one line at every width,** the same height as the header's: none takes a phone's 44px minimum on
   its own, which made them taller than everything beside them.
 - **Where its work is** comes right under its goal, as "Its work" (`WorkWhere.astro`, from `lib/account/work-where.ts`). The
