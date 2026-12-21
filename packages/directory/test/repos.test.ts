@@ -12,6 +12,7 @@ import { Conflict, Refused, query, reads, type Writer } from "../src/d1.ts";
 import {
   accountByLogin,
   accountsByIds,
+  agentsByIdsQuery,
   agentsByLogins,
   deletedOrgByLogin,
   deletedRepos,
@@ -548,6 +549,10 @@ void describe("a deleted organization (githost/githost#362)", () => {
     );
     assert.equal(await markOrgDeleted(w, harbor, mark), true);
     assert.equal((await agentsByLogins(r, ["harbor/mate"])).size, 0);
+    // By its id it's still named, and says its organization is deleted.
+    const mate = async () =>
+      (await query(r, agentsByIdsQuery([block.first])))[0]?.owner_deleted_at;
+    assert.equal(await mate(), 1_000);
     assert.equal(await accountByLogin(r, "Harbor"), undefined);
     assert.equal(await repoByName(r, "harbor", "dock"), undefined);
     assert.equal(
@@ -590,6 +595,7 @@ void describe("a deleted organization (githost/githost#362)", () => {
     assert.equal(await clearOrgDeleted(w, harbor), true);
     assert.equal(await clearOrgDeleted(w, harbor), false);
     assert.equal((await accountByLogin(r, "harbor"))?.id, harbor);
+    assert.equal(await mate(), null);
     assert.equal((await repoByName(r, "harbor", "dock"))?.id, dock);
     assert.equal(await deletedOrgByLogin(r, "harbor"), undefined);
     assert.equal(await listed(), 3);

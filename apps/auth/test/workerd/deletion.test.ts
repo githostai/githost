@@ -210,6 +210,42 @@ describe("deleting an organization", () => {
     expect((await call(org, owner, "GET", "/agents")).status).toBe(404);
   });
 
+  it("writes the directory's copy again when a newer act came while it was written", async () => {
+    const owner = await signedIn("person");
+    expect((await call(org, owner, "PUT", "/deletion")).status).toBe(200);
+    const again = await runInDurableObject(
+      stubOfId(org),
+      async (instance, state) => {
+        if (!(instance instanceof AccountDomain))
+          throw new Error("not an Account");
+        const context = instance.initContext(
+          reads(env.directory),
+          reads(env.signin),
+        );
+        if (context === undefined) throw new Error("not constructed");
+        const { sql } = state.storage;
+        const queued = (): number =>
+          sql
+            .exec("SELECT 1 FROM actor_queue WHERE type = 'deletion/told'")
+            .toArray().length;
+        sql.exec("DELETE FROM actor_queue WHERE type = 'deletion/told'");
+        await DeletionOps.told(context);
+        const still = queued();
+        // Restored as the mark is on its way to the directory.
+        const writing = DeletionOps.told(context);
+        DeletionSql.deleteMark(sql, org);
+        await writing;
+        const changed = queued();
+        await DeletionOps.told(context);
+        return { still, changed };
+      },
+    );
+    expect(again).toEqual({ still: 0, changed: 1 });
+    expect(
+      await deletedOrgByLogin(reads(env.directory), "octo-org"),
+    ).toBeUndefined();
+  });
+
   it("makes no agent of it, even one githost itself asks for", async () => {
     const owner = await signedIn("person");
     expect((await call(org, owner, "PUT", "/deletion")).status).toBe(200);
@@ -355,6 +391,18 @@ describe("its agents", () => {
       status: 409,
       body: { type: "restoring" },
     });
+  });
+
+  it("say the deletion took them however often they're asked, though their own clock is behind its", async () => {
+    const owner = await signedIn("person");
+    const { id } = await agent(owner, "behind");
+    const seal = await serviceSeal("auth", "org-deleted", { for: org });
+    const body = { org: "octo-org", at: Date.now() + 60_000 };
+    for (let i = 0; i < 2; i++)
+      expect(await call(id, seal, "PUT", "/org-deleted", body)).toMatchObject({
+        status: 200,
+        body: { revoked: true },
+      });
   });
 
   it("stop past one that doesn't answer, which the walk comes back to until it does", async () => {

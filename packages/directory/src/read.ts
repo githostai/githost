@@ -965,6 +965,8 @@ interface AgentRow {
   created_at: number | null;
   placeholder: number;
   former_ids: string | null;
+  /** When its owner, an organization, was deleted; null while it stands (agentsIn alone reads it). */
+  owner_deleted_at?: number | null;
   /** How many repositories it reaches, as its home last counted (null until counted). */
   repos?: number | null;
 }
@@ -1036,7 +1038,7 @@ export async function agentsByIdsNow(
 function agentsIn(ids: readonly number[]): Query<AgentRow[]> {
   return {
     sql:
-      "SELECT g.id, g.owner_id, a.login AS owner, a.type AS owner_type, g.name, g.retired_at, g.revoked, g.created_at, g.placeholder, g.former_ids " +
+      "SELECT g.id, g.owner_id, a.login AS owner, a.type AS owner_type, g.name, g.retired_at, g.revoked, g.created_at, g.placeholder, g.former_ids, a.deleted_at AS owner_deleted_at " +
       "FROM agents g JOIN accounts a ON a.id = g.owner_id " +
       "WHERE g.id IN (SELECT value FROM json_each(?))",
     params: [JSON.stringify(ids)],

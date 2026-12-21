@@ -131,9 +131,9 @@ const repoPage: Paged<AccountRepo> | null =
 <ProfileLayout login={o.login} name={o.name} kind="Organization" bio={o.description} tabs={tabs}>
   <OrgFacts slot="facts" org={o} />
   {o.viewerRole === "owner" && !o.description && <p slot="aside" class="org-describe ink-links"><a href={`${orgSettingsPath(o.login)}#org-description`}>Say what {o.login} is</a></p>}
+  <div class="stack-lg">
   {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
   {madeBaseRead && <Flash variant="success" title={`${o.name ?? o.login} is made.`} focus>Its base permissions are still Read; change them in <a href={`${orgSettingsPath(o.login)}/member-privileges`}>Member privileges</a>.</Flash>}
-  <div class="stack-lg">
   {team !== null && (
     <section aria-labelledby="org-team-h" class="stack-sm">
       <div class="sec-head"><h2 id="org-team-h">Team</h2></div>

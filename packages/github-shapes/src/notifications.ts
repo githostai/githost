@@ -170,6 +170,8 @@ export interface ThreadShaping<R> {
   readonly repoName?: ((repoId: number) => string | undefined) | undefined;
   /** Whether an id names a retired agent (the directory batch knows); absent: none is. */
   readonly retired?: ((id: number) => boolean) | undefined;
+  /** Whether an id names an agent whose organization is deleted (the same batch); absent: none is. */
+  readonly ownerDeleted?: ((id: number) => boolean) | undefined;
 }
 
 /** Who caused a thread's latest update: an agent with its owner's login. */
@@ -179,6 +181,8 @@ export interface ThreadActor {
   readonly owner?: string | undefined;
   /** Ours, present only as true: an agent since retired. A person's Notifications leaves it out. */
   readonly retired?: true | undefined;
+  /** Ours, present only as true: an agent whose organization is deleted, until it's restored. Left out the same way. */
+  readonly owner_deleted?: true | undefined;
   /** Ours: the program a person did it through, their token's name (githost#112). */
   readonly via?: string | undefined;
 }
@@ -251,9 +255,12 @@ function actorOf<R>(t: ThreadFacts, s: ThreadShaping<R>): ThreadActor | null {
     owner === undefined || owner === null
       ? { login: a.login, type: t.actor.kind, ...via }
       : { login: a.login, type: t.actor.kind, owner: owner.login, ...via };
-  return s.retired?.(t.actor.accountId) === true
-    ? { ...named, retired: true }
-    : named;
+  const id = t.actor.accountId;
+  return {
+    ...named,
+    ...(s.retired?.(id) === true ? { retired: true } : {}),
+    ...(s.ownerDeleted?.(id) === true ? { owner_deleted: true } : {}),
+  };
 }
 
 /** GitHub's notification thread, with our `actor`, `summary`, `message`, `watch` and `retired_mention`. */
