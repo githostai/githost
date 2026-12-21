@@ -193,10 +193,11 @@ With `--delete` it deletes them, which can't be undone. It keeps every image tha
 - a Worker in the account serves, or that one of its last 10 versions names;
 - a container is running now;
 - a saved container disk was made from, since the disk can't start without it;
-- was made in the last two days.
+- was made in the last seven days.
 
 It reads all of that across the whole account, so it's safe with several instances in it, and if any of it can't be read
-it deletes nothing. It touches only githost's own tags. Don't run it with `--delete` while a deploy is running. A
+it deletes nothing. It also deletes nothing while something in use has no tag in the registry, and says what. It touches
+only githost's own tags. Run one at a time, and never with `--delete` while a deploy is running. A
 [restore](backup.md#restoring) that deploys an older githost builds its images again, as a first deploy does.
 
 ## A trial instance
