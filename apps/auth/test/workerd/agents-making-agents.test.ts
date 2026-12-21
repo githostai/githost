@@ -1358,6 +1358,21 @@ describe("handing an agent on", () => {
       chain: [second.id, lead.id, ACCOUNTS.person],
     });
     expect(await childrenOf(lead.id)).toEqual([second.id]);
+    // Its owner still holds it as its own, made and not revoked, so its grant reads for its person and a
+    // container start finds its secrets at the owner (start-secrets-ops.ts selectOwned; githost#712).
+    expect(
+      await within(ACCOUNTS.person, (c) => {
+        const owned = AgentsSql.selectOwned(c.sql, worker.id);
+        return { made: owned?.made, revokedAt: owned?.revokedAt };
+      }),
+    ).toEqual({ made: true, revokedAt: null });
+    const grant = await send(
+      worker.id,
+      await principalSeal("person", "session"),
+      "GET",
+      "/grant",
+    );
+    expect(grant.status, JSON.stringify(grant.body)).toBe(200);
     expect(await childrenOf(second.id)).toEqual([worker.id]);
     expect(await budgetOf(worker.id)).toEqual({
       budget: 1_000_000,

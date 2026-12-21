@@ -36,11 +36,17 @@ import {
   checkReactions,
   checkRegistered,
 } from "../src/pushhooks/pushhooks-check.ts";
+import * as CiRunsSql from "../src/ci/ci-runs-sql.ts";
+import * as CiSql from "../src/ci/ci-sql.ts";
 import * as PushHooksEffects from "../src/pushhooks/pushhooks-effects.ts";
 import * as PushHooksEvents from "../src/pushhooks/pushhooks-events.ts";
 import * as PushHooksLanded from "../src/pushhooks/pushhooks-landed.ts";
 import * as PushHooksOps from "../src/pushhooks/pushhooks-ops.ts";
 import { hearsRuns, routePushHooks } from "../src/pushhooks/pushhooks-http.ts";
+import * as CallsSql from "../src/pushhooks/pushhooks-calls-sql.ts";
+import * as PushHooksQueue from "../src/pushhooks/pushhooks-queue.ts";
+import * as PushHooksRuns from "../src/pushhooks/pushhooks-runs.ts";
+import * as PushHooksSchedule from "../src/pushhooks/pushhooks-schedule.ts";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as PushHooksSql from "../src/pushhooks/pushhooks-sql.ts";
 import * as PushHooksStart from "../src/pushhooks/pushhooks-start.ts";
@@ -135,6 +141,10 @@ interface World {
   readonly sent: Inbound.ModStartMessage[];
   /** The assignments' starts put there (program#393 J4). */
   readonly assigned: Inbound.AssignStartMessage[];
+  /** The runs put on githost-mod-runs. */
+  readonly going: PushHooksRuns.RunMessage[];
+  /** Whose homes say they're suspended. */
+  readonly suspended: Set<number>;
 }
 
 let nextRepo = 8_100;
@@ -186,6 +196,8 @@ async function inWorld<T>(
       const changed: World["changed"] = { refs: [] };
       const sent: Inbound.ModStartMessage[] = [];
       const assigned: Inbound.AssignStartMessage[] = [];
+      const going: PushHooksRuns.RunMessage[] = [];
+      const suspended = new Set<number>();
       const hooks: HooksService = {
         fetch: async (url, init) => {
           log.push("leaf");
@@ -203,7 +215,7 @@ async function inWorld<T>(
             readonly input: SandboxEventInput;
           };
           const result = await sandboxRuntime(EVENTS).event(
-            { register },
+            { register, permissions: {} },
             input,
           );
           return {
@@ -218,6 +230,11 @@ async function inWorld<T>(
         ports: {
           ...base.ports,
           hooks,
+          modRuns: {
+            send: async (runs) => {
+              going.push(...runs);
+            },
+          },
           starts: {
             send: async (message) => {
               if (message.kind === "assign-start") {
@@ -256,6 +273,17 @@ async function inWorld<T>(
           },
           tenant: {
             ...base.ports.tenant,
+            grant: async (_home, accountId) => ({
+              accountId,
+              version: 1,
+              grant: null,
+              stopped: suspended.has(accountId)
+                ? { by: "octo", at: 0, reason: null }
+                : null,
+              stoppedBy: null,
+              resumedAt: null,
+              retiredAt: null,
+            }),
             roles: async (_t, q) => ({
               roles: q.accounts.flatMap((accountId) => {
                 const role = roles.get(accountId) ?? null;
@@ -328,6 +356,8 @@ async function inWorld<T>(
         changed,
         sent,
         assigned,
+        going,
+        suspended,
       });
     },
   );
@@ -1240,7 +1270,7 @@ describe("an event's name", () => {
       }),
     ).toEqual({
       error:
-        'matcher key "paths": a matcher for issues.labeled has from, start, name',
+        'matcher key "paths": a matcher for issues.labeled has from, start, fetch, name',
     });
     expect(
       await said((on) => {
@@ -2691,6 +2721,66 @@ describe("who reads what a mod's run said", () => {
   const quiet: Register = (on) => {
     on("issues.labeled", { start: "octo/fixer" }, function fix() {});
   };
+  const job = {
+    kind: "job",
+    repoId: 1,
+    run: 1,
+    job: 1,
+    attempt: 1,
+    perms: { contents: "write" },
+  } as const satisfies Repo.ContextAccess["claims"];
+  /** A job that's running here: its token is refused once it isn't. */
+  const jobIn = (w: World): Repo.ContextAccess["claims"] => {
+    const { sql, entity } = w.access.context;
+    const { repoId } = entity;
+    const by = { accountId: WRITER, ownerId: null };
+    const headOid = NEW;
+    const { workflowId } = CiRunsSql.registerWorkflow(
+      sql,
+      repoId,
+      { path: ".githost/workflows/ci.yml", name: "CI" },
+      1,
+    );
+    const { runId, suiteId } = CiRunsSql.insertRun(
+      sql,
+      repoId,
+      {
+        workflowId,
+        title: null,
+        event: "push",
+        headOid,
+        headBranch: "main",
+        actor: by,
+        triggeringActor: by,
+        status: "in_progress",
+        pulls: [],
+        act: Acts.NOBODY,
+        noSecrets: null,
+      },
+      1,
+    );
+    const { checkId } = CiSql.insertCheck(
+      sql,
+      repoId,
+      {
+        kind: "job",
+        headOid,
+        headBranch: "main",
+        name: "build",
+        creator: by,
+        status: "in_progress",
+        conclusion: null,
+        detailsUrl: null,
+        externalId: null,
+        startedAt: 1,
+        completedAt: null,
+        output: null,
+        job: { runId, suiteId, attempt: 1, key: "build", needs: [] },
+      },
+      1,
+    );
+    return { ...job, repoId, run: runId, job: checkId };
+  };
   /**
    * What each of `readers` is answered, on a public repository. `fixer`: how octo/fixer's home
    * answers whether the reader could start it by hand, with each ask kept in `asked`.
@@ -2763,6 +2853,14 @@ describe("who reads what a mod's run said", () => {
           "octo/fixer",
           "octo/fixer has no budget, and a mod starts only an agent with one",
         );
+        // One that stopped partway, which is listed twice: here, and in `stopped`.
+        PushHooksSql.insertRuns(
+          sql,
+          "wren",
+          [{ ...run, hook: "out", outcome: "stopped", message: `out: ${KEY}` }],
+          0,
+        );
+        sql.exec("UPDATE push_hook_runs SET wrote = 1 WHERE hook = 'out'");
         const response = await routePushHooks(
           {
             ...w.access,
@@ -2783,8 +2881,13 @@ describe("who reads what a mod's run said", () => {
                 },
               },
             },
-            iss: claims === undefined ? undefined : "auth",
-            claims,
+            iss:
+              claims === undefined
+                ? undefined
+                : claims.kind === "job"
+                  ? "repo"
+                  : "auth",
+            claims: claims?.kind === "job" ? jobIn(w) : claims,
           },
           {
             env,
@@ -2810,31 +2913,41 @@ describe("who reads what a mod's run said", () => {
     session: null,
   });
 
+  const NOTHING = { agent: "", ref: "", old: "", new: "", message: null };
+
   it("tells someone signed out, or with less than write, how each came out and nothing it said", async () => {
     const readers = [
       [undefined, undefined],
       [person(STRANGER), undefined],
       [person(STRANGER), "read"],
       [person(STRANGER), "triage"],
+      [job, undefined],
     ] as const;
     for (const [claims, role] of readers) {
       const got = await listed(claims, role);
       expect(got.runs.map((r) => [r.hook, r.outcome, r.message])).toEqual([
+        ["out", "stopped", null],
         ["noKeys", "pass", null],
         ["noKeys", "threw", null],
         ["noKeys", "refuse", null],
       ]);
-      for (const r of got.runs)
-        expect(r).toMatchObject({
-          agent: "",
-          ref: "",
-          old: "",
-          new: "",
-          refusal: null,
-        });
+      expect(got.stopped).toEqual([
+        expect.objectContaining({
+          hook: "out",
+          outcome: "stopped",
+          wrote: true,
+        }),
+      ]);
+      for (const r of [...got.runs, ...got.stopped])
+        expect(r).toMatchObject({ ...NOTHING, refusal: null });
       // That a start was refused, and nothing of which agent's or why.
-      expect(got.runs.map((r) => r.startRefused)).toEqual([true, false, false]);
-      expect(JSON.stringify(got.runs)).not.toMatch(
+      expect(got.runs.map((r) => r.startRefused)).toEqual([
+        false,
+        true,
+        false,
+        false,
+      ]);
+      expect(JSON.stringify([got.runs, got.stopped])).not.toMatch(
         /secret-plan|wren|cause|fixer/,
       );
       expect(JSON.stringify(got)).not.toContain(KEY);
@@ -2847,14 +2960,6 @@ describe("who reads what a mod's run said", () => {
   });
 
   it("tells a CI job or a mod nothing it said, even one whose token writes", () => {
-    const job: Repo.ContextAccess["claims"] = {
-      kind: "job",
-      repoId: 1,
-      run: 1,
-      job: 1,
-      attempt: 1,
-      perms: { contents: "write" },
-    };
     const mod: Repo.ContextAccess["claims"] = {
       kind: "mod",
       repoId: 1,
@@ -2871,12 +2976,17 @@ describe("who reads what a mod's run said", () => {
   it("tells whoever can write here all of it, but why a start was refused only if they could start that agent by hand", async () => {
     const asked: TenantListing.StartableBody[] = [];
     const got = await listed(person(WRITER), undefined, "unseen", asked);
+    expect(got.stopped.map((r) => [r.ref, r.message, r.wrote])).toEqual([
+      ["refs/heads/secret-plan", `out: ${KEY}`, true],
+    ]);
     expect(got.runs.map((r) => [r.ref, r.message])).toEqual([
+      ["refs/heads/secret-plan", `out: ${KEY}`],
       ["refs/heads/main", `didn't start octo/fixer; fix: ${KEY}`],
       ["refs/heads/main", `Error: ${KEY}`],
       ["refs/heads/secret-plan", `config.ts:3 has a key: ${KEY}`],
     ]);
     expect(got.runs.map((r) => [r.startRefused, r.refusal])).toEqual([
+      [false, null],
       [true, null],
       [false, null],
       [false, null],
@@ -2894,7 +3004,7 @@ describe("who reads what a mod's run said", () => {
     // Someone who could start octo/fixer by hand is told why, whatever state it's in.
     for (const state of ["stopped", "could"] as const) {
       const could = await listed(person(WRITER), undefined, state);
-      expect(could.runs[0]?.refusal).toEqual({
+      expect(could.runs[1]?.refusal).toEqual({
         agent: "octo/fixer",
         why: "octo/fixer has no budget, and a mod starts only an agent with one",
       });
@@ -3393,5 +3503,476 @@ describe("whether a mod's named starts would be refused (githost#476)", () => {
         { hook: "haunt", agent: "octo/ghost", checked: false, problem: null },
       ]);
     });
+  });
+});
+
+/** Two hooks on a label: one that may call out, which also comments, and one that may not. */
+const outAndIn: Register = (on) => {
+  on(
+    "issues.labeled",
+    { fetch: ["githost"] },
+    function out($: Dollar, e: LabeledEvent) {
+      $.comment({ issue: e.issue.number }, "Labeled");
+    },
+  );
+  on("issues.labeled", function here() {});
+};
+const MAY = { issues: "write" };
+
+/** What `begin` answered, which has to be a run. */
+function ran(
+  b: PushHooksRuns.Began,
+): Extract<PushHooksRuns.Began, { state: "run" }> {
+  if (b.state !== "run") throw new Error("it didn't begin: " + b.state);
+  return b;
+}
+
+/** End `began` with what its hook does in the real runtime. */
+async function endWith(
+  w: World,
+  register: Register,
+  run: number,
+  began: Extract<PushHooksRuns.Began, { state: "run" }>,
+): Promise<void> {
+  const result = await sandboxRuntime(EVENTS).event(
+    { register, permissions: MAY },
+    began.request.input,
+  );
+  PushHooksRuns.end(w.access.context, {
+    run,
+    attempt: began.attempt,
+    hook: began.hook,
+    after: began.after,
+    answer: { ran: true, ms: 5, result },
+  });
+}
+
+/** Set off `outAndIn`, and send its run: the message, as the queue would bring it. */
+async function setOff(w: World): Promise<PushHooksRuns.RunMessage> {
+  bug(w, WRITER);
+  await react(w);
+  for (const m of take<PushHooksRuns.RunsMessage>(w, "pushhooks/runs"))
+    await PushHooksRuns.receiveRuns(w.access, m);
+  const m = w.going.at(-1);
+  if (m === undefined) throw new Error("no run was sent");
+  return m;
+}
+
+/** As if the last try began longer ago than one can live. */
+const later = (w: World): void => {
+  w.access.context.sql.exec("UPDATE push_hook_calls SET at = at - 3600000");
+};
+
+/** Run `seq` as it's stored. */
+const runAt = (w: World, seq: number) =>
+  PushHooksSql.selectRuns(w.access.context.sql, 100, null, true).find(
+    (r) => r.seq === seq,
+  );
+
+const outcomes = (w: World): string[] =>
+  runs(w)
+    .map((r) => `${r.hook} ${r.outcome}`)
+    .toSorted();
+
+describe("a hook that may call out", () => {
+  it("runs by itself from a queue, whose message holds ids alone, and what it asks for is done once", async () => {
+    await inWorld(outAndIn, async (w) => {
+      await land(w, outAndIn, LANDED, MAY);
+      const m = await setOff(w);
+      expect(outcomes(w)).toEqual(["here pass", "out running"]);
+      expect(w.going).toEqual([
+        {
+          kind: "mod-run",
+          repoId: w.access.context.entity.repoId,
+          run: m.run,
+          hook: "out",
+          of: {
+            kind: "event",
+            seq: expect.any(Number) as unknown,
+            event: "issues",
+            action: "labeled",
+            act: expect.any(Number) as unknown,
+            foreign: false,
+          },
+        },
+      ]);
+      expect(PushHooksRuns.isRunMessage(m)).toBe(true);
+      // Nothing in it is the event's own words.
+      expect(JSON.stringify(m)).not.toContain("breaks");
+
+      const began = ran(await PushHooksRuns.begin(w.access, m));
+      expect(began).toMatchObject({ attempt: 1, calls: true });
+      expect(began.request.input).toMatchObject({
+        event: "issues.labeled",
+        hooks: [0],
+        payload: { issue: { title: "It breaks" }, label: { name: "bug" } },
+      });
+      await endWith(w, outAndIn, m.run, began);
+      // Again, as a queue may: nothing more is done, and the run isn't begun again.
+      await endWith(w, outAndIn, m.run, began);
+      expect(await PushHooksRuns.begin(w.access, m)).toEqual({ state: "done" });
+      expect(outcomes(w)).toEqual(["here pass", "out pass"]);
+      await react(w);
+      expect(comments(w).map((c) => c.body)).toEqual([
+        modLine("out", "issues.labeled", "wren", "ada") + "\n\nLabeled",
+      ]);
+    });
+  });
+
+  it("goes again when it never ended, and only while it had asked for no change", async () => {
+    await inWorld(outAndIn, async (w) => {
+      const { sql } = w.access.context;
+      await land(w, outAndIn, LANDED, MAY);
+      const m = await setOff(w);
+      const first = ran(await PushHooksRuns.begin(w.access, m));
+      // Delivered twice: the first may still be going.
+      expect(await PushHooksRuns.begin(w.access, m)).toEqual({
+        state: "later",
+      });
+      later(w);
+      const second = ran(await PushHooksRuns.begin(w.access, m));
+      expect(second.attempt).toBe(2);
+      // The try it took the place of changes nothing.
+      await endWith(w, outAndIn, m.run, first);
+      expect(outcomes(w)).toContain("out running");
+
+      CallsSql.markWrote(sql, m.run);
+      later(w);
+      expect(await PushHooksRuns.begin(w.access, m)).toEqual({ state: "done" });
+      const [stopped] = PushHooksSql.selectStopped(sql, false);
+      expect(stopped).toMatchObject({
+        seq: m.run,
+        hook: "out",
+        outcome: "stopped",
+        wrote: true,
+        message: expect.stringContaining("isn't run again") as unknown,
+      });
+      await endWith(w, outAndIn, m.run, second);
+      expect(outcomes(w)).toContain("out stopped");
+    });
+  });
+
+  it("runs as register.ts is now: not without its hook, and with no way out once it doesn't say so", async () => {
+    await inWorld(outAndIn, async (w) => {
+      await land(w, outAndIn, LANDED, MAY);
+      const kept = await setOff(w);
+      const inOnly: Register = (on) => {
+        on("issues.labeled", function out() {});
+      };
+      await land(w, inOnly, LANDED, MAY);
+      expect(await PushHooksRuns.begin(w.access, kept)).toMatchObject({
+        state: "run",
+        calls: false,
+      });
+      later(w);
+      await land(w, onBug, LANDED, MAY);
+      expect(await PushHooksRuns.begin(w.access, kept)).toEqual({
+        state: "done",
+      });
+      expect(runs(w).find((r) => r.hook === "out")).toMatchObject({
+        outcome: "skipped",
+        message: expect.stringContaining("has no such hook now") as unknown,
+      });
+    });
+  });
+
+  it("ends a run nothing else ended a day on: stopped if it asked for a change, threw if not", async () => {
+    await inWorld(outAndIn, async (w) => {
+      const { sql } = w.access.context;
+      await land(w, outAndIn, LANDED, MAY);
+      const asked = await setOff(w);
+      const quiet = await setOff(w);
+      const done = await setOff(w);
+      const lost = take<PushHooksRuns.LostMessage>(w, "pushhooks/lost");
+      expect(lost.map((m) => m.runs)).toEqual([
+        [asked.run],
+        [quiet.run],
+        [done.run],
+      ]);
+      ran(await PushHooksRuns.begin(w.access, asked));
+      CallsSql.markWrote(sql, asked.run);
+      // Its message never came: it's running, and has no try.
+      const doneBegan = ran(await PushHooksRuns.begin(w.access, done));
+      await endWith(w, outAndIn, done.run, doneBegan);
+      for (const m of lost) PushHooksRuns.receiveLost(w.access.context, m);
+      const of = (run: number) => runAt(w, run);
+      expect(of(asked.run)).toMatchObject({ outcome: "stopped", wrote: true });
+      expect(of(quiet.run)).toMatchObject({
+        outcome: "threw",
+        wrote: false,
+        message: expect.stringContaining("lost track") as unknown,
+      });
+      expect(of(done.run)?.outcome).toBe("pass");
+      // Its try is gone with it: a seal from it calls nothing.
+      expect(CallsSql.selectTry(sql, asked.run)).toBeUndefined();
+      expect(PushHooksSql.selectStopped(sql, false).map((r) => r.seq)).toEqual([
+        asked.run,
+      ]);
+    });
+  });
+
+  it("isn't given up while a try may still be going, whose own end then counts", async () => {
+    await inWorld(outAndIn, async (w) => {
+      await land(w, outAndIn, LANDED, MAY);
+      const m = await setOff(w);
+      const began = ran(await PushHooksRuns.begin(w.access, m));
+      PushHooksRuns.end(w.access.context, { run: m.run, gaveUp: "gave up" });
+      expect(outcomes(w)).toContain("out running");
+      await endWith(w, outAndIn, m.run, began);
+      expect(outcomes(w)).toContain("out pass");
+
+      const next = await setOff(w);
+      ran(await PushHooksRuns.begin(w.access, next));
+      later(w);
+      PushHooksRuns.end(w.access.context, { run: next.run, gaveUp: "gave up" });
+      expect(runAt(w, next.run)).toMatchObject({
+        outcome: "threw",
+        message: "gave up",
+      });
+    });
+  });
+
+  it("keeps a running run's row however old, so a late try still knows whether it asked for a change", async () => {
+    await inWorld(outAndIn, async (w) => {
+      const { sql } = w.access.context;
+      await land(w, outAndIn, LANDED, MAY);
+      const m = await setOff(w);
+      ran(await PushHooksRuns.begin(w.access, m));
+      CallsSql.markWrote(sql, m.run);
+      sql.exec("UPDATE push_hook_calls SET at = at - 2 * 86400000");
+      ran(await PushHooksRuns.begin(w.access, await setOff(w)));
+      expect(CallsSql.selectTry(sql, m.run)?.wrote).toBe(true);
+      expect(await PushHooksRuns.begin(w.access, m)).toEqual({ state: "done" });
+      expect(runAt(w, m.run)?.outcome).toBe("stopped");
+    });
+  });
+
+  it("doesn't run once the agent who put the file in place is suspended", async () => {
+    await inWorld(outAndIn, async (w) => {
+      await land(w, outAndIn, landedBy(MATE, { ownerId: ADMIN }), MAY);
+      const m = await setOff(w);
+      w.suspended.add(MATE);
+      expect(await PushHooksRuns.begin(w.access, m)).toEqual({ state: "done" });
+      expect(runs(w).find((r) => r.hook === "out")).toMatchObject({
+        outcome: "skipped",
+        message: expect.stringMatching(
+          /octo\/mate, who put register.ts in place, was suspended by octo/,
+        ) as unknown,
+      });
+    });
+  });
+
+  it("waits while ten of the repository's are going", async () => {
+    await inWorld(outAndIn, async (w) => {
+      const { sql } = w.access.context;
+      await land(w, outAndIn, LANDED, MAY);
+      const m = await setOff(w);
+      const landing = ActsSql.put(sql, LANDED.act);
+      for (let i = 1; i <= PushHooksRuns.GOING_MAX; i++)
+        CallsSql.begin(
+          sql,
+          { run: 1000 + i, hook: "out", landing, cause: null, line: "" },
+          Date.now(),
+        );
+      expect(await PushHooksRuns.begin(w.access, m)).toEqual({
+        state: "later",
+      });
+      CallsSql.end(sql, 1001);
+      ran(await PushHooksRuns.begin(w.access, m));
+    });
+  });
+
+  it("runs by itself on its schedule too, whose row says how it went", async () => {
+    const daily: Register = (on) => {
+      on(
+        "schedule",
+        { every: "day", fetch: ["githost"] },
+        function out($: Dollar) {
+          $.log("a day on");
+        },
+      );
+      on("schedule", { every: "day" }, function here() {});
+    };
+    await inWorld(daily, async (w) => {
+      const { sql } = w.access.context;
+      await land(w, daily, LANDED, MAY);
+      const now = Date.now();
+      PushHooksSchedule.plan(sql, PushHooksSql.selectRegistration(sql), now);
+      const at = now - 60_000;
+      await PushHooksSchedule.receiveSchedule(w.access, {
+        type: "pushhooks/schedule",
+        bundle: BUNDLE,
+        due: [
+          { hook: "out", at },
+          { hook: "here", at },
+        ],
+        attempt: 1,
+      });
+      const last = (): (string | undefined)[] =>
+        ["out", "here"].map(
+          (hook) =>
+            PushHooksSchedule.scheduled(sql).find((s) => s.hook === hook)?.last
+              ?.outcome,
+        );
+      expect(last()).toEqual(["running", "pass"]);
+      for (const m of take<PushHooksRuns.RunsMessage>(w, "pushhooks/runs"))
+        await PushHooksRuns.receiveRuns(w.access, m);
+      const [m] = w.going;
+      if (m === undefined) throw new Error("no run was sent");
+      const began = ran(await PushHooksRuns.begin(w.access, m));
+      expect(began.request.input).toMatchObject({
+        event: "schedule",
+        each: { "0": { due_at: new Date(at).toISOString() } },
+      });
+      await endWith(w, daily, m.run, began);
+      expect(last()).toEqual(["pass", "pass"]);
+      expect(runs(w).find((r) => r.hook === "out")?.message).toBe(
+        "out: a day on",
+      );
+    });
+  });
+});
+
+describe("githost-mod-runs' consumer", () => {
+  const MESSAGE: PushHooksRuns.RunMessage = {
+    kind: "mod-run",
+    repoId: 7,
+    run: 3,
+    hook: "out",
+    of: { kind: "schedule", at: 0 },
+  };
+  /** One delivery, its `attempts`th: what the repository and the hooks Worker were asked, and what came of it. */
+  async function deliver(
+    attempts: number,
+    began: unknown,
+    leaf: () => Response,
+    body: unknown = MESSAGE,
+    /** What the repository answers an `end`: 204, or 500 to a run's own (not a give-up's). */
+    endsFail = false,
+  ) {
+    const asked: { path: string; body: unknown }[] = [];
+    const came: string[] = [];
+    const message = {
+      id: "m",
+      timestamp: new Date(0),
+      body,
+      attempts,
+      metadata: undefined,
+      ack: () => came.push("ack"),
+      retry: (o?: { delaySeconds?: number }) =>
+        came.push(`retry ${String(o?.delaySeconds)}`),
+    };
+    await PushHooksQueue.processBatch(
+      env,
+      {
+        queue: "githost-mod-runs",
+        messages: [message],
+        ackAll: () => {},
+        retryAll: () => {},
+        metadata: { metrics: { backlogCount: 1, backlogBytes: 1 } },
+      },
+      {
+        domain: () => ({
+          fetch: async (url, init) => {
+            const { pathname } = new URL(url);
+            const sent = JSON.parse(
+              typeof init.body === "string" ? init.body : "null",
+            ) as unknown;
+            asked.push({ path: pathname, body: sent });
+            const giveUp =
+              typeof sent === "object" && sent !== null && "gaveUp" in sent;
+            return pathname.endsWith("/begin")
+              ? Response.json(began)
+              : new Response(null, {
+                  status: endsFail && !giveUp ? 500 : 204,
+                });
+          },
+        }),
+        hooks: {
+          fetch: async (url, init) => {
+            asked.push({
+              path: new URL(url).pathname,
+              body: JSON.parse(init.body) as unknown,
+            });
+            return leaf();
+          },
+        },
+      },
+    );
+    return { asked, came };
+  }
+  const BEGAN = {
+    state: "run",
+    attempt: 2,
+    calls: true,
+    request: { key: "r7", bundle: "b", code: "", input: {} },
+    hook: { name: "out" },
+    after: {},
+  };
+  const answered = () =>
+    Response.json({ ran: true, ms: 1, result: { runs: [], logs: [] } });
+
+  it("begins the run, runs it under a seal of its own, and says how it went", async () => {
+    const { asked, came } = await deliver(1, BEGAN, answered);
+    expect(asked.map((a) => a.path)).toEqual([
+      "/push-hooks/calls/begin",
+      "/call",
+      "/push-hooks/calls/end",
+    ]);
+    expect(asked[1]?.body).toMatchObject({
+      key: "r7",
+      seal: expect.any(String) as unknown,
+    });
+    // The seal goes to the hooks Worker, and nowhere else.
+    expect(JSON.stringify(asked[2]?.body)).not.toContain("seal");
+    expect(came).toEqual(["ack"]);
+  });
+
+  it("makes no seal for a hook that no longer says it may call out", async () => {
+    const { asked } = await deliver(1, { ...BEGAN, calls: false }, answered);
+    expect(asked[1]?.path).toBe("/event");
+    expect(asked[1]?.body).not.toHaveProperty("seal");
+  });
+
+  it("says on the run, after the last try, that it ran when only its end couldn't be recorded", async () => {
+    const last = await deliver(
+      PushHooksQueue.BACKOFF.length + 1,
+      BEGAN,
+      answered,
+      MESSAGE,
+      true,
+    );
+    expect(last.asked.at(-1)?.body).toEqual({
+      run: 3,
+      gaveUp:
+        "didn't finish, after 10 tries: it ran, and githost couldn't record how it went",
+    });
+  });
+
+  it("comes again when githost couldn't run it, and says so on the run after the last try", async () => {
+    const down = () => new Response("down", { status: 503 });
+    expect((await deliver(1, BEGAN, down)).came).toEqual(["retry 70"]);
+    expect((await deliver(1, { state: "later" }, down)).came).toEqual([
+      "retry 70",
+    ]);
+    const last = await deliver(PushHooksQueue.BACKOFF.length + 1, BEGAN, down);
+    expect(last.asked.at(-1)?.body).toEqual({
+      run: 3,
+      gaveUp: "didn't finish, after 10 tries: githost couldn't run it",
+    });
+    expect(last.came).toEqual(["ack"]);
+    expect((await deliver(1, { state: "done" }, down)).came).toEqual(["ack"]);
+    // It ran, and its end couldn't be recorded: asked twice, then the message comes again.
+    const unrecorded = await deliver(1, BEGAN, answered, MESSAGE, true);
+    expect(unrecorded.asked.map((a) => a.path)).toEqual([
+      "/push-hooks/calls/begin",
+      "/call",
+      "/push-hooks/calls/end",
+      "/push-hooks/calls/end",
+    ]);
+    expect(unrecorded.came).toEqual(["retry 70"]);
+    expect((await deliver(1, BEGAN, down, { kind: "other" })).came).toEqual([
+      "ack",
+    ]);
   });
 });

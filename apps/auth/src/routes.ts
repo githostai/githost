@@ -1225,6 +1225,26 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "codespace",
+    method: "GET",
+    path: "/codespaces/:name/machine/:op",
+    accepts: [principal, service(FRONTS, "machine")],
+    subrequests: 1,
+    rows: { read: 10, written: 0 },
+    summary:
+      "Its person in one of their own codespaces' machine, from its page: the door's op carried through its queue (1), which is told them by their own seal and name, and the answer returned as it is. A shell is a WebSocket relayed here, which ends once the codespace is deleted or their account ends. `down` and `tunnel` aren't a page's. 404 to anyone but the person, whatever their role elsewhere, as for one that doesn't exist.",
+  },
+  {
+    aspect: "codespace",
+    method: "PUT",
+    path: "/codespaces/:name/machine/:op",
+    accepts: [principal, service(FRONTS, "machine")],
+    subrequests: 1,
+    rows: { read: 10, written: 0 },
+    summary:
+      "What its person writes in one of their own codespaces (a file, a draft, a commit): as GET /codespaces/:name/machine/:op, its body passed through and the answer streamed back. 404 to anyone but the person.",
+  },
+  {
+    aspect: "codespace",
     method: "PATCH",
     path: "/codespaces/:name",
     accepts: [principal],
@@ -1292,6 +1312,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 10, written: 0 },
     summary:
       "{codespace}: the engine's claim for one of this person's own codespaces, signed for this call, to runner claims for its RunnerQueue. The one 401 unless it's theirs and they're live.",
+  },
+  {
+    aspect: "codespace",
+    method: "GET",
+    path: "/codespaces/held/:id",
+    accepts: [service(["auth"], "codespace-held")],
+    subrequests: 0,
+    rows: { read: 10, written: 0 },
+    summary:
+      "{name, displayName, held, why}: which of this person's codespaces an agent's start waits in, and why (sandbox, sign-in, not-standing-by, or null when nothing holds it), for that agent's page. Asked only by the agent's own object, for its own live session's runner (carryMachine). 404 for any id that isn't one of theirs.",
   },
   {
     aspect: "codespace",
@@ -1451,8 +1481,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Choose a runner for an owned agent's session, at the owner: the one named, resumed or renewed, else where the agent's next start goes (GET /places/:agentId `next`): its container, when the owner's keys object, 1, keeps a Claude credential for it, or a computer, only for whoever registered it or its list (`not-allowed` with whose it is). What a person chose binds an agent that names a runner, and where nobody chose an agent can't name githost for one that goes to a computer (`not-there`).",
-    // The agent's makers are walked up to its owner, a few rows each.
-    rows: { read: 40, written: 0 },
+    // The agent's makers are walked up to its owner, a few rows each. A person naming their own codespace
+    // asks it to come up and stand by: its state, its ask and the queue's message.
+    rows: { read: 40, written: 6 },
   },
   {
     aspect: "session",

@@ -92,6 +92,7 @@ const endedSession: AgentSession = {
   workdir: null,
   endedAt: 1_000,
   endedWhy: "stopped",
+  stopCause: null,
   endedBy: "ada",
   unheardSince: null,
   asleepWhy: null,

@@ -68,7 +68,8 @@ opened don't: a leaked token shouldn't also open what runs in somebody's machine
 (`crates/githostd/src/ports.rs`): each port, the program as a person would name it (`node vite`, `python3 app.py`), and
 when it started. It adds each port's own address where this githost serves apps, and otherwise null, and the name
 `gh codespace ports forward -c` knows the machine by. A page links a port's address, or gives the `gh codespace ports
-forward` line to copy where there's none. The workspace (#489) shows them.
+forward` line to copy where there's none. A person's own codespace (`?codespace=`) gets the same answer, with its own
+name and no address yet. The workspace (#489) shows them.
 
 ## What a page there can't do
 

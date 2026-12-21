@@ -985,7 +985,44 @@ describe("jobs", () => {
       session: "s-1",
       state: "ended",
       why: "stopped, not confirmed: claude stop failed",
+      cause: "stop-unconfirmed",
     });
+  });
+
+  it("tells the cause its runner names with a failed start, and its kind's own for one this table doesn't have (#209)", async () => {
+    const f = await fresh(RN1);
+    await register(RN1, 2);
+    await ok(
+      RN1,
+      "POST",
+      "/jobs",
+      session("session"),
+      start("a-1", 901, "ann"),
+    );
+    await ok(
+      RN1,
+      "POST",
+      "/jobs",
+      session("session"),
+      start("a-2", 902, "bob"),
+    );
+    const first = await take();
+    await ok(RN1, "POST", "/jobs/" + (first?.id ?? "") + "/ack", runnerSeal, {
+      ok: false,
+      error: "no space left on device",
+      cause: "disk-full",
+    });
+    const second = await take();
+    await ok(RN1, "POST", "/jobs/" + (second?.id ?? "") + "/ack", runnerSeal, {
+      ok: false,
+      error: "it broke",
+      cause: "a-cause-from-a-newer-runner",
+    });
+    await drain();
+    expect(f.sent).toMatchObject([
+      { session: first?.session, state: "ended", cause: "disk-full" },
+      { session: second?.session, state: "ended", cause: "start-failed" },
+    ]);
   });
 
   it("fails a job whose lease lapsed MAX_TRIES times, and ends its session", async () => {
@@ -1119,8 +1156,13 @@ describe("jobs", () => {
     await drain();
     expect(f.sent).toMatchObject([
       { session: "a-1", state: "running" },
-      { session: "a-1", state: "ended", why: "renewed" },
-      { session: "a-2", state: "ended", why: "failed: claude didn't start" },
+      { session: "a-1", state: "ended", why: "renewed", cause: "renewed" },
+      {
+        session: "a-2",
+        state: "ended",
+        why: "failed: claude didn't start",
+        cause: "start-failed",
+      },
     ]);
   });
 
@@ -1451,6 +1493,7 @@ describe("the outbox", () => {
             agentId: 901,
             state: "ended",
             why: null,
+            cause: null,
             nativeId: null,
             workdir: null,
             remoteControlUrl: null,
@@ -3641,7 +3684,7 @@ describe("a start no runner takes", () => {
     const ended = f.sent.filter((m) => m.session === "b-1");
     expect(ended.map((m) => m.state)).toEqual(["ended"]);
     expect(ended[0]?.why).toMatch(
-      /^failed: never started: no runner took it, and studio hasn't been in touch with githost since \d{4}-\d\d-\d\d \d\d:\d\d UTC$/,
+      /^failed: never started: no runner took it, and studio was offline$/,
     );
   });
 
@@ -5036,6 +5079,26 @@ describe("a container runner", () => {
       ...firstJob("c-1"),
       spec: { kind: "wake", agent: firstJob("c-1").spec.agent, session: "c-1" },
     });
+
+  it("tells the cause the engine named for a container it couldn't start (githost#712)", async () => {
+    const { f, said } = await asleep();
+    f.booted = {
+      kind: "refused",
+      error: "its secrets couldn't be read: githost answered 404",
+      cause: "secrets-unread",
+    };
+    await wake();
+    await later(0);
+    await later(0);
+    expect(f.sent.slice(said)).toMatchObject([
+      {
+        session: "c-1",
+        state: "asleep",
+        why: "failed: githost couldn't run it: its secrets couldn't be read: githost answered 404",
+        cause: "secrets-unread",
+      },
+    ]);
+  });
 
   it("says why an asleep session's container couldn't start to wake it, once, and it can be woken again", async () => {
     const { f, said } = await asleep();

@@ -1050,6 +1050,15 @@ const feedEvent = (
 });
 // Newest first, as a page answers.
 const feedEvents = [
+  // The merge closes #2 too, as GitHub's one `closed` with `merged`: the merge's row says it.
+  feedEvent(
+    9,
+    101,
+    "pulls.closed",
+    { merged: true, commitOid: "d".repeat(40) },
+    { kind: "pull", id: "2" },
+    "Trim trailing spaces",
+  ),
   // The merge of #2 moves main to its squash: one row with the merge, not a push beside it.
   feedEvent(
     8,
@@ -1434,7 +1443,14 @@ const started = (
   created: 0,
   revokedAt: null,
   retiredAt: null,
-  run: { state: "none", since: null, session: null, resting: null },
+  run: {
+    state: "none",
+    since: null,
+    session: null,
+    resting: null,
+    cause: null,
+    last: null,
+  },
   asks: null,
   goal: null,
   held: null,
@@ -1631,7 +1647,14 @@ function builderMade(): Listing.Listed[] {
   const at = Date.now() - 3_600_000;
   return [
     started(BUILDER + 4, "ledger-bot", at, {
-      run: { state: "running", since: at, session: "s9", resting: null },
+      run: {
+        state: "running",
+        since: at,
+        session: "s9",
+        resting: null,
+        cause: null,
+        last: null,
+      },
       asks: null,
       spend: {
         spent: 4_500_000,
@@ -3904,7 +3927,14 @@ const teamRow = (
   unavailable: false,
   goalWithheld: false,
   mayCall: false,
-  run: { state: "none", since: null, session: null, resting: null },
+  run: {
+    state: "none",
+    since: null,
+    session: null,
+    resting: null,
+    cause: null,
+    last: null,
+  },
   asks: null,
   goal: null,
   held: null,
@@ -3931,7 +3961,14 @@ const teamRow = (
 const TEAM: readonly Listing.Listed[] = [
   teamRow(BUILDER, "builder-1", 0, {
     created: 2,
-    run: { state: "running", since: now - 3 * H, session: "s1", resting: null },
+    run: {
+      state: "running",
+      since: now - 3 * H,
+      session: "s1",
+      resting: null,
+      cause: null,
+      last: null,
+    },
     asks: null,
     status: {
       id: 41,
@@ -4003,7 +4040,14 @@ const SPOKEN: readonly Listing.Listed[] = [
       lastCall: null,
       version: 3,
     },
-    run: { state: "running", since: now - 3 * H, session: "s1", resting: null },
+    run: {
+      state: "running",
+      since: now - 3 * H,
+      session: "s1",
+      resting: null,
+      cause: null,
+      last: null,
+    },
     asks: null,
     status: {
       id: 41,
@@ -4071,7 +4115,14 @@ const SPOKEN: readonly Listing.Listed[] = [
   teamRow(2 ** 40 + 7, "new-hand", 0, {
     saidAt: now - 90 * H,
     creatorId: BUILDER,
-    run: { state: "asleep", since: now - H, session: "s2", resting: null },
+    run: {
+      state: "asleep",
+      since: now - H,
+      session: "s2",
+      resting: null,
+      cause: null,
+      last: null,
+    },
     asks: {
       account: 101,
       at: now - H,
@@ -4095,7 +4146,14 @@ const SPOKEN: readonly Listing.Listed[] = [
   teamRow(2 ** 40 + 9, "scribe", 0, {
     saidAt: now - 95 * H,
     creatorId: BUILDER,
-    run: { state: "asleep", since: now - 3 * H, session: "s5", resting: null },
+    run: {
+      state: "asleep",
+      since: now - 3 * H,
+      session: "s5",
+      resting: null,
+      cause: null,
+      last: null,
+    },
     asks: {
       account: 101,
       at: now - 3 * H,
@@ -4141,6 +4199,26 @@ const TENANTS: Record<
     return json({ accountId, role: "owner", state: "active" });
   },
   t1: (method, url, body, agent) => {
+    // Its yes to people bringing their own agents to its private repositories (githost#648): grace brought two,
+    // hopper one. A PUT answers what it was set to, with the same three still counted.
+    if (
+      url.pathname === "/reach/writers-bring" &&
+      (method === "GET" || method === "PUT")
+    )
+      return json({
+        allowed:
+          method === "PUT"
+            ? (body as { readonly allowed: boolean }).allowed
+            : true,
+        brought: {
+          count: 3,
+          more: false,
+          people: [
+            { accountId: 102, agents: 2 },
+            { accountId: 103, agents: 1 },
+          ],
+        },
+      });
     // For a stranger, where scout's newest words named a repository: hopper's diary, which refuses them,
     // then atlas; legacy, which refuses them too, before both.
     if (method === "GET" && url.pathname === "/statuses/newest") {
@@ -4541,6 +4619,17 @@ const TENANTS: Record<
             refs: null,
             paths: null,
           },
+          // Brought by its person, who writes here and doesn't administer it (githost#648).
+          {
+            accountId: LEDGER,
+            role: "write",
+            sources: [{ kind: "direct", role: "write" }],
+            maker: 101,
+            person: 101,
+            broughtBy: 101,
+            refs: null,
+            paths: null,
+          },
         ]
           .map((p) => ({ limitedBy: null, ...p }))
           .filter(
@@ -4612,6 +4701,16 @@ const TENANTS: Record<
             type: "outside-grant",
             message:
               "This agent's grant lists the repositories it can use, and this isn't one, so a role here would do nothing. Add this repository to its grant, then set the role again",
+          },
+          422,
+        );
+      // Asked for triage, the agent is another owner's with nothing here yet: it's to be invited.
+      if (method === "PUT" && Reflect.get(Object(body), "role") === "triage")
+        return json(
+          {
+            type: "invite-them",
+            message:
+              "Another owner's agent gains access by its owner accepting an invitation: invite it",
           },
           422,
         );
@@ -6004,6 +6103,34 @@ export class RunnerQueueDomain {
     // Its person stops every session on it (githost#245): the rack's two.
     if (own !== null && key === "POST /sessions/stop")
       return json({ stopped: this.name === "rr2" ? 2 : 1 });
+    // What it does with workflow jobs (githost#463): the laptop takes them for atlas; the rack is
+    // Windows, so it takes none.
+    if (own !== null && key === "GET /workflows")
+      return json({
+        name: this.name === "rr2" ? "rack" : "laptop",
+        os: this.name === "rr2" ? null : "macos",
+        arch: this.name === "rr2" ? null : "arm64",
+        refused:
+          this.name === "rr2"
+            ? "githost-runner runs workflow jobs on Linux and macOS. On Windows, run it in WSL for them"
+            : null,
+        repos:
+          this.name === "rr2"
+            ? []
+            : [
+                {
+                  repoId: 7,
+                  fullName: "acceptance/atlas",
+                  offeredBy: 101,
+                  offeredAt: now - 3 * H,
+                },
+              ],
+      });
+    if (own !== null && url.pathname.startsWith("/workflows/")) {
+      if (request.method === "DELETE")
+        return new Response(null, { status: 204 });
+      return json({});
+    }
     if (own === null || key !== "GET /")
       return json({ type: "not-found", message: "Not Found" }, 404);
     return json({

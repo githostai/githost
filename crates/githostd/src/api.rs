@@ -52,9 +52,9 @@ pub struct Repo {
 pub struct Job {
     pub id: String,
     /// start, resume, wake, fresh, stop, retire, remove, open (a person visiting the machine), keep
-    /// (a closed codespace's work, which is no agent's).
+    /// (a closed codespace's work), workflow (a CI job for this computer, workflows.rs).
     pub kind: String,
-    /// Every job's but a keep's.
+    /// Absent from a `keep` or a `workflow` job, which is no agent's.
     #[serde(default)]
     pub agent: Agent,
     /// For `keep`: the whole ref its work goes to, `refs/heads/ended/<login>/<codespace>/<time>`.
@@ -111,6 +111,9 @@ pub struct Job {
     /// hear, so nothing could start it again). The latest job's value holds until the next.
     #[serde(default)]
     pub idle_timeout_minutes: Option<u64>,
+    /// For `workflow`: which CI job, and what this computer's person lets jobs read.
+    #[serde(default)]
+    pub workflow: Option<crate::workflows::Workflow>,
 }
 
 /// A credential that never prints: `{:?}` of a job shows only that one is there.
@@ -152,6 +155,10 @@ pub struct ReportAnswer {
     /// Sessions githost has no record of on this runner.
     #[serde(default)]
     pub unknown: Vec<String>,
+    /// Workflow jobs it said it's running, `<repoId>/<jobId>`, for repositories its person has taken it
+    /// back from.
+    #[serde(default)]
+    pub stop_workflows: Vec<String>,
     /// Sessions someone has open now (the run page's viewers): only these upload a running turn's
     /// transcript as it grows. Absent from a githost that doesn't say, and then every session does.
     #[serde(default)]
@@ -185,6 +192,9 @@ pub struct View {
     pub mcp_url: String,
     #[serde(default)]
     pub sessions: Vec<KnownSession>,
+    /// The repositories whose `self-hosted` workflow jobs this computer takes, as `owner/name`.
+    #[serde(default)]
+    pub workflow_repos: Vec<String>,
 }
 
 pub struct Client {
@@ -241,6 +251,37 @@ impl Client {
         Ok(self.me()?.sessions)
     }
 
+    /// What this codespace is opened on (`GET /api/runner/codespace`). None where githost has no codespace for
+    /// this runner.
+    pub fn opened(&self) -> Res<Option<crate::own_codespace::Opened>> {
+        #[derive(Deserialize)]
+        struct Answer {
+            codespace: crate::own_codespace::Opened,
+        }
+        let url = format!("{}/api/runner/codespace", self.host);
+        let mut r = self
+            .http
+            .get(&url)
+            .header("Authorization", format!("Bearer {}", self.token))
+            .call()
+            .map_err(|e| format!("/api/runner/codespace: {e}"))?;
+        let status = r.status().as_u16();
+        let mut s = String::new();
+        r.body_mut()
+            .as_reader()
+            .read_to_string(&mut s)
+            .map_err(|e| e.to_string())?;
+        match status {
+            200 => serde_json::from_str::<Answer>(&s)
+                .map(|a| Some(a.codespace))
+                .map_err(|e| format!("/api/runner/codespace: {e}")),
+            404 => Ok(None),
+            _ => Err(format!(
+                "/api/runner/codespace: githost answered {status}: {s}"
+            )),
+        }
+    }
+
     /// The runner as githost has it (`GET /api/runner`): which runner this token is, and its sessions.
     pub fn me(&self) -> Res<View> {
         let url = format!("{}/api/runner", self.host);
@@ -260,6 +301,20 @@ impl Client {
             return Err(format!("/api/runner: githost answered {status}: {s}"));
         }
         serde_json::from_str(&s).map_err(|e| format!("/api/runner: {e}"))
+    }
+
+    /// A devcontainer.json's text, as githost reads one (`POST /api/runner/devcontainer`).
+    pub fn read_devcontainer(
+        &self,
+        path: &str,
+        text: &str,
+    ) -> Res<crate::devcontainer::Devcontainer> {
+        let v = self.post(
+            "/api/runner/devcontainer",
+            &serde_json::json!({ "path": path, "text": text }),
+        )?;
+        serde_json::from_value(v["devcontainer"].clone())
+            .map_err(|e| format!("/api/runner/devcontainer: {e}"))
     }
 
     /// Whether anything answers HTTP at `url` within `within`: any status, a 401 included. No
@@ -338,6 +393,46 @@ impl Client {
     pub fn ack(&self, job: &str, result: &serde_json::Value) -> Res<()> {
         self.post(&format!("/api/runner/jobs/{job}/ack"), result)
             .map(|_| ())
+    }
+
+    /// Take a CI job githost has for this computer (`POST /api/runner/ci/take`): its whole request,
+    /// as crates/runner's `one::JobReq` reads it, with the credential its reports carry.
+    pub fn ci_take(&self, repo_id: &str, job_id: u64) -> CiTake {
+        let path = "/api/runner/ci/take";
+        let sent = self
+            .http
+            .post(format!("{}{path}", self.host))
+            .header("Authorization", format!("Bearer {}", self.token))
+            .send_json(serde_json::json!({ "repoId": repo_id, "jobId": job_id }));
+        let mut r = match sent {
+            Ok(r) => r,
+            Err(e) => return CiTake::Later(format!("{path}: {e}")),
+        };
+        let status = r.status().as_u16();
+        let mut s = String::new();
+        if let Err(e) = r.body_mut().as_reader().read_to_string(&mut s) {
+            return CiTake::Later(format!("{path}: {e}"));
+        }
+        if status == 200 {
+            return CiTake::Job(s);
+        }
+        // githost's own words where it gave them, else what it sent.
+        let said: serde_json::Value = serde_json::from_str(&s).unwrap_or_default();
+        let why = said["message"]
+            .as_str()
+            .or_else(|| said["error"].as_str())
+            .map(str::to_string)
+            .unwrap_or_else(|| {
+                format!(
+                    "githost answered {status}: {}",
+                    s.chars().take(300).collect::<String>()
+                )
+            });
+        match status {
+            // Asking again won't change a refusal; it will a 408 or 429, which ask for exactly that.
+            400..500 if status != 408 && status != 429 => CiTake::Refused(why),
+            _ => CiTake::Later(why),
+        }
     }
 
     /// Whether an error from a call here is githost's refusal (a 4xx), which asking again won't change;
@@ -575,6 +670,17 @@ pub struct Offer {
     pub expires_in: u64,
 }
 
+/// What githost said to `ci_take`.
+#[derive(Debug)]
+pub enum CiTake {
+    /// The job's request (JSON).
+    Job(String),
+    /// A refusal (a 4xx), and why: final.
+    Refused(String),
+    /// Not now (5xx, 408, 429, or no answer), and why: worth asking again.
+    Later(String),
+}
+
 pub enum Collected {
     Waiting,
     Refused,
@@ -603,7 +709,12 @@ mod tests {
     /// it; a credential it doesn't take was already off; anything else may have left it on.
     #[test]
     fn leaving_reads_a_removed_computer_as_off() {
-        for (status, off) in [(204, Some(true)), (403, Some(true)), (401, Some(false)), (500, None)] {
+        for (status, off) in [
+            (204, Some(true)),
+            (403, Some(true)),
+            (401, Some(false)),
+            (500, None),
+        ] {
             let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
             let host = format!("http://{}", server.server_addr().to_ip().unwrap());
             let answers = std::thread::spawn(move || {
@@ -616,7 +727,10 @@ mod tests {
             });
             let left = Client::new(&host, "t").leave();
             assert_eq!(left.as_ref().ok().copied(), off, "{status}: {left:?}");
-            assert_eq!(answers.join().unwrap(), ("DELETE".to_string(), "/api/runner".to_string()));
+            assert_eq!(
+                answers.join().unwrap(),
+                ("DELETE".to_string(), "/api/runner".to_string())
+            );
         }
     }
 

@@ -104,6 +104,12 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
             <p>Give it access under Collaborators ({first.shutOut.length === 1 ? "the link opens" : "each link opens"} beside this page), then carry on here. If you start it first, give it work that doesn't need {first.shutOut.length === 1 ? "that repository" : "those repositories"}.</p>
           </div>
         )}
+        {first.notNamed.length > 0 && (
+          <div class="sf-out">
+            <p>{first.notNamed.length === 1 ? "This one wasn't added:" : "These weren't added:"}</p>
+            <ul class="sf-not-named">{first.notNamed.map((r) => <li><strong>{r.name}</strong>: {r.why}</li>)}</ul>
+          </div>
+        )}
         {first.modelUnset && <p class="sf-plain">The model and effort you chose weren't saved. Choose them again below.</p>}
       </div>
     )}
@@ -212,6 +218,7 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
   .sf-made:focus { outline: none; box-shadow: none; }
   .sf-out { display: grid; gap: var(--space-inline); padding: var(--space-parts); border-radius: var(--radius-container); background: var(--bg-attention-subtle); }
   .sf-out > p { margin: 0; }
+  .sf-not-named { margin: 0; padding-inline-start: var(--space-parts); display: grid; gap: var(--space-pair); }
   .sf-self { margin: var(--space-inline) 0 0; padding-inline: var(--head-inset); color: var(--fg-muted); font-size: var(--text-sm); }
   .sf-kept { margin-top: var(--space-inline); }
   .sf-goal > summary { cursor: pointer; color: var(--fg-muted); font-size: var(--text-sm); }

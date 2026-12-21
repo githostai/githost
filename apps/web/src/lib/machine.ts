@@ -53,9 +53,10 @@
 // reached, or will be this month as it's going: the machine stops ten minutes after.
 //
 // Refusals come as JSON `{message, type}`: 403 `machine-login-person-only` (it runs on someone's Claude
-// login), 403 `over-limit` (the month's machine time is used up), 409 `not-running` (asleep: no machine to open yet), 409 `starting` (starting or held: it opens once it runs), 404 (no such agent, or not yours to open).
+// login), 403 `over-limit` (the month's machine time is used up), 409 `not-running` (asleep: no machine to open yet), 409 `starting` (starting or held: it opens once it runs; `codespace` says which of the person's codespaces holds it, and why), 404 (no such agent, or not yours to open).
 //
 // Bounds, in subrequests: 2 (the directory's login, then the agent's Account), plus the middleware's.
+import * as CodespaceClient from "@githost/auth/codespace-client";
 import * as SessionClient from "@githost/auth/session-client";
 import type { Services } from "./services/request";
 import { agentNamed } from "./account/sessions";
@@ -131,24 +132,50 @@ export async function portsCall(
   request: Request,
 ): Promise<Response> {
   const agent = await agentNamed(s, login);
-  const res = await carry(s, agent, "ports", request);
+  const env = await s.env();
+  const apps = appsApart(env.APPS_DOMAIN, env.PUBLIC_ORIGIN);
+  return await withAddresses(
+    await carry(s, agent, "ports", request),
+    codespaceName(agent),
+    (port) =>
+      apps === "" ? null : appOrigin({ agentId: agent.id, port }, apps),
+  );
+}
+
+/**
+ * The viewer's own codespace's `ports`, in the same shape. No address yet: a person's own codespace's ports
+ * open in the browser later (program#474), and until then `gh` forwards them.
+ */
+export async function codespacePortsCall(
+  s: Services,
+  name: string,
+  request: Request,
+): Promise<Response> {
+  return await withAddresses(
+    await codespaceCall(s, name, "ports", request),
+    name,
+    () => null,
+  );
+}
+
+/** The door's answer as `MachinePorts`, or a refusal as it came. */
+async function withAddresses(
+  res: Response,
+  codespace: string,
+  address: (port: number) => string | null,
+): Promise<Response> {
   if (!res.ok) return res;
   const door = (await res.json()) as {
     readonly ports: readonly Omit<MachinePort, "address">[];
   };
-  const env = await s.env();
-  const apps = appsApart(env.APPS_DOMAIN, env.PUBLIC_ORIGIN);
   const answer: MachinePorts = {
     ports: door.ports.map((p) => ({
       port: p.port,
       program: p.program,
       since: p.since,
-      address:
-        apps === ""
-          ? null
-          : appOrigin({ agentId: agent.id, port: p.port }, apps),
+      address: address(p.port),
     })),
-    codespace: codespaceName(agent),
+    codespace,
   };
   return Response.json(answer);
 }
@@ -170,6 +197,35 @@ async function carry(
     return await SessionClient.machine(
       { AccountDomain: env.AccountDomain, token: on },
       { accountId: agent.id },
+      op,
+      withoutAuthor(request),
+    );
+  });
+}
+
+/**
+ * Carry one call to the viewer's own codespace `name`, its answer as it comes. auth answers 404 to anyone but its
+ * person, whoever else asks, admins and the organization's owners included (codespace-open-ops.ts).
+ */
+export async function codespaceCall(
+  s: Services,
+  name: string,
+  op: string,
+  request: Request,
+): Promise<Response> {
+  const person = s.viewerId;
+  return await s.withSeal(async (on) => {
+    if (on === null || person === null)
+      return new Response(JSON.stringify({ message: "Sign in first" }), {
+        status: 401,
+        headers: { "content-type": "application/json; charset=utf-8" },
+      });
+    s.budget.spend("auth codespace machine");
+    const env = await s.env();
+    return await CodespaceClient.machine(
+      { AccountDomain: env.AccountDomain, token: on },
+      { accountId: person },
+      name,
       op,
       withoutAuthor(request),
     );

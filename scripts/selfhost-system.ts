@@ -1305,10 +1305,8 @@ const NS: Record<string, number> = {
   CredentialLimiter: 1,
   GitLimiter: 2,
   GitStartLimiter: 3,
-  RawLimiter: 4,
   VerifyLimiter: 5,
   NowLimiter: 6,
-  PageLimiter: 7,
 };
 /** What a deploy would leave a Worker without, or pointing at this machine; all said at once. */
 const problems: string[] = [];
@@ -1568,7 +1566,7 @@ const buildFor = async (role: Role, env: Record<string, string> = {}) => {
   });
   if (r.code !== 0) fail(`cf build (${role}) failed:\n${said(r)}`);
 };
-// A fresh instance: a Worker whose edge against the order binds one that isn't live yet (engine → api) goes up
+// A fresh instance: a Worker whose edge against the order binds one that isn't live yet (engine → api, hooks → api) goes up
 // once without that edge, so its target can bind it, and again with it after its target (scripts/selfhost/order.ts).
 const firsts = upFirst(order, (role) => live.has(role));
 for (const role of firsts) {

@@ -110,6 +110,8 @@ export default function CodeEditor({
   const saving = useRef<Promise<void> | undefined>(undefined);
   const keeping = useRef<number | undefined>(undefined);
   const [unsaved, setUnsaved] = useState(false);
+  /** Saved just now, and not typed in since: said, as the dot going from the tab is easy to miss. */
+  const [justSaved, setJustSaved] = useState(false);
   const [choose, setChoose] = useState(0);
   const [came, setCame] = useState(0);
   const [firstCame, setFirstCame] = useState(0);
@@ -170,7 +172,9 @@ export default function CodeEditor({
     const v = view.current;
     if (v === undefined) return;
     tell.current?.(v.state.doc.toString());
-    setUnsaved(v.state.doc.toString() !== file.current.inFile);
+    const differs = v.state.doc.toString() !== file.current.inFile;
+    setUnsaved(differs);
+    if (differs) setJustSaved(false);
     setChoose(openClashes(v.state));
     const places = unseen(v.state);
     setCame(places.length);
@@ -226,6 +230,7 @@ export default function CodeEditor({
           setTrouble(undefined);
           keepNow();
           look();
+          setJustSaved(true);
         } else setTrouble(r);
         return;
       }
@@ -514,7 +519,9 @@ export default function CodeEditor({
             ? "Not in the file yet: choose between the two versions above."
             : unsaved
               ? "Not in the file yet. Saving puts it there, and so does going to something else."
-              : ""}
+              : justSaved
+                ? "Saved. It's in the file."
+                : ""}
         </span>
         {came > 0 && (
           <span className="ws-came">
