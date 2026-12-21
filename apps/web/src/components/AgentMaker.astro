@@ -1,0 +1,23 @@
+---
+/**
+ * Who answers for an agent, inline: "Made by acme/lead for carol", or "Made by carol" where the
+ * person it acts for made it. The sentence's end is the caller's.
+ *
+ * @example <p class="set-row-d"><AgentMaker maker={c.maker} person={c.person} /></p>
+ */
+import { accountPath } from "../lib/format";
+
+interface Named {
+  readonly login: string;
+  readonly type: "User" | "Bot";
+}
+interface Props {
+  /** The person or agent that made it; null where that isn't known. */
+  maker: Named | null;
+  /** The person it acts for, at the top of its chain; null where that isn't known. */
+  person: Named | null;
+}
+const { maker, person } = Astro.props;
+const other = person !== null && person.login !== maker?.login ? person : null;
+---
+{maker !== null && <>Made by <a href={accountPath(maker.login, maker.type)}>{maker.login}</a></>}{other !== null && <>{maker === null ? "Acts for" : " for"} <a href={accountPath(other.login, other.type)}>{other.login}</a></>}
