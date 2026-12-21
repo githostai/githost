@@ -284,7 +284,6 @@ pub struct Door {
     tunnels: AtomicUsize,
     open: AtomicUsize,
     /// Requests to apps' ports being carried.
-    #[cfg_attr(not(unix), expect(dead_code, reason = "no app's port on Windows"))]
     apps: AtomicUsize,
     #[cfg(unix)]
     terminals: Arc<crate::terminals::Terminals>,
@@ -898,6 +897,7 @@ fn plain(status: u16, text: &str) -> Vec<u8> {
 }
 
 /// `plain`, with these headers beside its own.
+#[cfg(unix)]
 pub(crate) fn plain_with(status: u16, text: &str, more: &[(&str, &str)]) -> Vec<u8> {
     typed_with(status, refusal_type(status), text, more)
 }

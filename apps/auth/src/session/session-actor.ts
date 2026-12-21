@@ -124,6 +124,17 @@ interface SessionUnheardMessage {
 }
 
 /**
+ * Look at a session that nothing took for while it was still coming up, once it's had COMING_UP_MS
+ * (SessionOps.lookUnheard). `wake`: when what waits for it was said to, or null for a turn its plugin
+ * never reported.
+ */
+interface SessionComingUpMessage {
+  readonly type: "session/coming-up";
+  readonly session: string;
+  readonly wake: number | null;
+}
+
+/**
  * Tell its home a session is between turns once that has lasted, so lists say it's done for now
  * (SessionOps.tellResting). One waits for a session at most: when it's due is read from the session.
  */
@@ -136,6 +147,7 @@ type SessionMessage =
   | SessionRestingMessage
   | SessionPrepareMessage
   | SessionUnheardMessage
+  | SessionComingUpMessage
   | SessionListedMessage
   | SessionToldMessage
   | SessionLineMessage
@@ -160,6 +172,13 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
     why: "An agent that runs but takes none of its messages looks at work on every page, and only this tells anyone otherwise: lost, it can sit so for good. Scheduled for a while after the mark, so a session that was only slow to listen says nothing. The receiver never throws: a send that may pass later queues its own successor with backoff; one refused for good is logged and let go. Its event is the mark's own time, so a repeat lands once.",
     cost: 2,
     rows: { read: 6, written: 4 },
+  },
+  "session/coming-up": {
+    kind: "must-not-be-lost",
+    why: "Nothing took what was sent to a session that had only just come up, and it's looked at once it has had a minute. For a turn its plugin never reported, or the last message sent to it, nothing else may look again: lost, an agent whose plugin never reaches githost looks at work on every page. It reads the session as it stands and marks it only if nothing has taken for it since, so a repeat changes nothing.",
+    cost: 0,
+    // The open session and the agent's state read; the mark, its home's record and session/unheard written.
+    rows: { read: 26, written: 10 },
   },
   "session/prepare": {
     kind: "must-not-be-lost",
@@ -257,6 +276,9 @@ async function receiveSessionMessage(
       return await SessionOps.tellPrepare(access.context, message);
     case "session/unheard":
       return await SessionOps.tellUnheard(access.context, message);
+    case "session/coming-up":
+      SessionOps.lookUnheard(access.context, message, Date.now());
+      return;
     case "session/listed":
       return await SessionOps.tellListed(access.context, message.attempt ?? 0);
     case "session/told":
@@ -298,6 +320,7 @@ export type {
   SessionWaitsMessage as WaitsMessage,
   SessionStopMessage as StopMessage,
   SessionUnheardMessage as UnheardMessage,
+  SessionComingUpMessage as ComingUpMessage,
   SessionWaitedMessage as WaitedMessage,
   SessionCutMessage as CutMessage,
   SessionRestedMessage as RestedMessage,
