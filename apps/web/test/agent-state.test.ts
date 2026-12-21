@@ -120,7 +120,6 @@ void test("asleep after a refused turn has failed, says why, and can be started 
   const s = asleep({
     cause: "turn-refused",
     why: "Claude refused its last turn",
-    detail: null,
     until: null,
     next: "restart",
     detail: null,
@@ -136,7 +135,6 @@ void test("Claude Code that kept crashing has failed, says so, and is started by
   const s = asleep({
     cause: "harness-failed",
     why: "Claude Code kept crashing in the middle of its turn",
-    detail: null,
     until: null,
     next: "restart",
     detail: null,
@@ -151,7 +149,6 @@ void test("Claude Code that kept crashing has failed, says so, and is started by
     asleep({
       cause: "turn-refused",
       why: "Claude refused its last turn",
-      detail: null,
       until: null,
       next: "restart",
       detail: null,
@@ -164,7 +161,6 @@ void test("asleep on its owner's Claude limit says so, and when it starts again 
   const s = asleep({
     cause: "limit",
     why: "out of Claude usage",
-    detail: null,
     until: RESET,
     next: "wait",
     detail: null,
@@ -178,7 +174,6 @@ void test("asleep for want of funds, it's out of budget", () => {
   const s = asleep({
     cause: "budget",
     why: "ran out of budget",
-    detail: null,
     until: null,
     next: "fund",
     detail: null,
@@ -194,7 +189,6 @@ void test("what's against another session of its isn't said of this one", () => 
     newest: session({
       cause: "turn-refused",
       why: "Claude refused its last turn",
-      detail: null,
       until: null,
       next: "restart",
       detail: null,
