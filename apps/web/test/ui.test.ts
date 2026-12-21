@@ -642,6 +642,12 @@ void describe("server rendering", () => {
     // Deleting asks first, then the replaced text is gone.
     const asked = await (await fetch(`${at}&delete=1`, { headers: as })).text();
     assert.match(asked, /Delete version 1 from the history\?/);
+    // A deleted comment is a line in the timeline, with a way back to it for who may restore it.
+    assert.match(issue, /deleted their comment/);
+    assert.match(
+      issue,
+      /href="[^"]*\/history\?thing=comment%2F77[^"]*"[^>]*>Restore it from its history</,
+    );
     const done = await fetch(at, {
       method: "POST",
       body: new URLSearchParams({ action: "delete-version", version: "1" }),

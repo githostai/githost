@@ -83,14 +83,28 @@ function parseModelTokens(value: unknown): Session.TurnTokens {
 
 function parseTurn(value: unknown): Session.Turn {
   if (!AccountOps.isRecord(value)) throw invalid("turns: objects");
-  const { turn, state, at, usage } = value;
+  const { turn, state, at, usage, waits, wakeAt } = value;
   if (!isName(turn)) throw invalid("turn: the plugin's id for it");
   if (state !== "working" && state !== "idle")
     throw invalid("state: working or idle");
   if (typeof at !== "number" || !Number.isSafeInteger(at) || at < 0)
     throw invalid("at: a time");
   if (!Array.isArray(usage)) throw invalid("usage: a list");
-  return { turn, state, at, usage: usage.map(parseModelTokens) };
+  if (waits !== undefined && waits !== "started")
+    throw invalid("waits: started, or absent");
+  if (
+    wakeAt !== undefined &&
+    (typeof wakeAt !== "number" || !Number.isSafeInteger(wakeAt) || wakeAt < 0)
+  )
+    throw invalid("wakeAt: a time");
+  return {
+    turn,
+    state,
+    at,
+    usage: usage.map(parseModelTokens),
+    ...(waits === undefined ? {} : { waits }),
+    ...(wakeAt === undefined ? {} : { wakeAt }),
+  };
 }
 
 /** POST /session/usage's body: within MAX_TURNS turns and MAX_MODELS models. */
@@ -240,7 +254,7 @@ const heard = new WeakMap<
 function noteTurn(
   context: Account.Context,
   ref: Session.Ref,
-  turn: Pick<Session.Turn, "state" | "at"> & {
+  turn: Pick<Session.Turn, "state" | "at" | "waits" | "wakeAt"> & {
     readonly answered: boolean;
     readonly call: boolean;
   },
@@ -369,13 +383,18 @@ async function reportHeld(
     context.storage.transactionSync(() =>
       SessionOps.pluginHeard(context, session, now),
     );
-  for (const { state, at, usage, turn } of body.turns.toSorted(
-    (a, b) => a.at - b.at,
-  ))
+  for (const t of body.turns.toSorted((a, b) => a.at - b.at))
     noteTurn(
       context,
       session,
-      { state, at, answered: used({ state, at, usage, turn }), call: false },
+      {
+        state: t.state,
+        at: t.at,
+        waits: t.waits,
+        wakeAt: t.wakeAt,
+        answered: used(t),
+        call: false,
+      },
       now,
     );
   return recordedOf(standing);

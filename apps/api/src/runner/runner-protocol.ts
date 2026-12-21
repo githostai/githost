@@ -8,6 +8,7 @@
 //   GET  /api/runner/codespace               → {codespace}: what a person's codespace is opened on, for its githostd as it comes up
 //   DELETE /api/runner                       → 204: the computer removes itself (githostd's `leave`); then its credential is the one 401
 //   GET  /api/runner/channel (WebSocket)     → a computer's jobs pushed down it, {"kind":"job","job"}; "ping" → "pong"
+//   GET  /api/runner/door/:id (WebSocket)    → a computer's answer to one call into its machine door, dialed back
 //   POST /api/runner/jobs/take {wait}        → {job} or {job: null} after waiting ≤ 50 s; leased (a container's)
 //                                                 a codespace's has standing_by {on, choice} too, and comes back when that changes
 //   POST /api/runner/jobs/:id/ack {ok, …}    → {job}
@@ -942,6 +943,32 @@ async function channel(call: ProtocolCall, who: Verified): Promise<Response> {
   );
 }
 
+/**
+ * GET /api/runner/door/:id: a computer dialing back for one call into its machine door (door_bridge.rs), which its
+ * queue asked for down its socket. Passed through to that same queue's `GET /door/:id`, which pairs it with the
+ * page's call, so only the runner the call was asked of can answer it (404 for any other, and once taken).
+ */
+async function door(
+  call: ProtocolCall,
+  who: Verified,
+  id: string,
+): Promise<Response> {
+  if (call.request.headers.get("Upgrade")?.toLowerCase() !== "websocket")
+    throw refuse(
+      426,
+      "a door's answer is a WebSocket: send Upgrade: websocket",
+    );
+  if (!/^[0-9a-f]{64}$/.test(id)) throw refuse(404, "Not Found");
+  const stub = call.env.RunnerQueueDomain.getByName(
+    RunnerQueueClient.objectName({ runnerId: who.runnerId }),
+  );
+  const r = await stub.fetch("https://runner-queue.local/door/" + id, {
+    headers: { ...formatAuthorization(who.seal), Upgrade: "websocket" },
+  });
+  if (r.status === 101 && r.webSocket !== null) return r;
+  throw refuse(r.status === 101 ? 502 : r.status, "Not Found");
+}
+
 /** POST /api/runner/jobs/:id/ack. */
 async function ack(
   call: ProtocolCall,
@@ -1452,6 +1479,8 @@ async function dispatch(
     return await codespace(call, who);
   if (parts.length === 1 && p0 === "channel" && m === "GET")
     return await channel(call, who);
+  if (parts.length === 2 && p0 === "door" && p1 !== undefined && m === "GET")
+    return await door(call, who, p1);
   if (parts.length === 3 && p0 === "sessions" && p1 !== undefined) {
     if (p2 === "transcript" && m === "PUT")
       return await transcript(call, who, p1);
