@@ -164,7 +164,8 @@ function charge(
   else if (running !== undefined)
     MachineTimeSql.putMachine(
       sql,
-      { ...running, chargedTo: s.to },
+      // Never past now, so a row written this month holds no time after it (machine-time-sql.ts).
+      { ...running, chargedTo: Math.min(s.to, now) },
       monthStart(now),
     );
 }

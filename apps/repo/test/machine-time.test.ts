@@ -365,6 +365,67 @@ describe("machine time", () => {
     });
   });
 
+  it("builds what runs now from the machines whose places hold, on a Tenant from before it, and takes out the rest", async () => {
+    next += 1;
+    const stub = env.RepoDomain.getByName(
+      "machine-time-" + String(next),
+    ) as DurableObjectStub<RepoDomain>;
+    await runInDurableObject(
+      stub,
+      (_instance: RepoDomain, state: DurableObjectState) => {
+        const before = MachineTimeSql.migrations.filter((m) => m.version < 4);
+        applyAspectMigrations(state.storage, [
+          ...PlacesSql.migrations,
+          ...before,
+        ]);
+        const { sql } = state.storage;
+        const now = Date.now();
+        // A session's place is named for its runner, the string its machine is kept under.
+        for (const [runnerId, until] of [
+          ["held", now + 600_000],
+          ["ran-out", now - 1],
+        ] as const)
+          sql.exec(
+            "INSERT INTO places (kind, holder, name, until) VALUES ('session', ?, ?, ?)",
+            runnerId,
+            runnerId,
+            until,
+          );
+        for (const runnerId of ["held", "ran-out", "no-place"])
+          sql.exec(
+            "INSERT INTO machines (runner_id, agent_id, size, charged_to) VALUES (?, 7, 'standard-1', ?)",
+            runnerId,
+            now - 60_000,
+          );
+        applyAspectMigrations(state.storage, [
+          ...PlacesSql.migrations,
+          ...MachineTimeSql.migrations,
+        ]);
+        expect(
+          sql.exec("SELECT runner_id AS id FROM machines").toArray(),
+        ).toEqual([{ id: "held" }]);
+        const start = Date.UTC(
+          new Date(now).getUTCFullYear(),
+          new Date(now).getUTCMonth(),
+          1,
+        );
+        expect(
+          sql
+            .exec(
+              "SELECT size, machines, charged_sum AS chargedSum FROM machine_running",
+            )
+            .toArray(),
+        ).toEqual([
+          {
+            size: "standard-1",
+            machines: 1,
+            chargedSum: Math.max(now - 60_000, start),
+          },
+        ]);
+      },
+    );
+  });
+
   it("keeps one waiting that was refused again while it was being told", async () => {
     await withMachines((sql) => {
       MachineTimeSql.putWait(sql, "a");

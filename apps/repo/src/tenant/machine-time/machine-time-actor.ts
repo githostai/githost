@@ -35,8 +35,8 @@ const machineTimePolicies: Queue.Policies<MachineTimeMessage> = {
     rows: { read: 160, written: 90 },
   },
   "machines/lapsed": {
-    kind: "may-be-dropped",
-    why: "Each ask for a place, and each read of the month, takes out up to LAPSE that ran out before it counts, so this only makes the month's total right sooner when nobody asks. Queued so one call never takes out more than LAPSE.",
+    kind: "must-not-be-lost",
+    why: "Until they're taken out, machines whose places ran out count as running, and past LAPSE of them can make an admit refuse at the limit. Each ask for a place and each read of the month takes out LAPSE first; this takes out the rest when nobody asks. Queued so one call never takes out more than LAPSE.",
     cost: 0,
     // LAPSE places, each with its machine and its size's totals.
     rows: { read: 80, written: 80 },
