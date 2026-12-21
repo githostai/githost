@@ -259,12 +259,16 @@ function agentAnswer(
   };
 }
 
+const isNames = (v: unknown): v is readonly string[] =>
+  Array.isArray(v) && v.every((n) => typeof n === "string");
+
 /** What an agent's creation takes: anything else is refused, so nothing asked for is dropped. */
 const AGENT_FIELDS: readonly string[] = [
   "name",
   "display_name",
   "grant",
   "may_start",
+  "secrets",
 ];
 
 /**
@@ -285,6 +289,10 @@ async function postAgent(
   // Whether it may make and start agents (githost#530): on unless said.
   const mayStart = body["may_start"] ?? true;
   if (typeof mayStart !== "boolean") throw invalid("may_start: true or false");
+  // Which of its person's Codespaces secrets it's given (githost#159).
+  const secrets = body["secrets"] ?? [];
+  if (!isNames(secrets))
+    throw invalid("secrets: names of your Codespaces secrets");
   const caller = await signedIn(call);
   const principal = caller.principal;
   let ownerId = principal?.id ?? 0;
@@ -304,7 +312,7 @@ async function postAgent(
     createAgent(
       { AccountDomain: call.env.AccountDomain, token: caller.seal },
       { accountId: ownerId },
-      { name, displayName, ...given, mayStart },
+      { name, displayName, ...given, mayStart, secrets },
     ),
   );
   const named = await namedByIds(call.directory, made.chain);

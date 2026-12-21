@@ -120,6 +120,12 @@ interface AgentsCreateBody {
    * maker is always on, since it couldn't make otherwise, so this never gives more than it has.
    */
   readonly mayStart: boolean;
+  /**
+   * Which of its person's Codespaces secrets it's given, by name, beside those for all their agents
+   * (githost#159); an agent gives only what it uses itself. None for an organization's agent, whose secrets
+   * follow its repositories.
+   */
+  readonly secrets: readonly string[];
 }
 
 /** POST /agents' answer: the agent, and its first token, shown once. */
@@ -369,6 +375,9 @@ interface TreeRetired {
 
 /** Most narrowings one tree answer lists; `narrowedMore` says there are more. */
 const MAX_NARROWED_SHOWN = 50;
+
+/** Most secrets named as an agent is made: all an account keeps (apps/repo codespaces.ts MAX_SECRETS). */
+const MAX_NAMED_SECRETS = 100;
 
 /**
  * GET /tree, at the agent's object: its place in its tree, by id (a front resolves logins and
@@ -820,6 +829,7 @@ export {
   EMPTY_GRANT,
   ORG_NO_GRANT,
   isEmptyGrant,
+  MAX_NAMED_SECRETS,
   MAX_NARROWED_SHOWN,
   decodeGrant,
   decodeChosen,

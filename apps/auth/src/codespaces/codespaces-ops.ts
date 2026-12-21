@@ -127,8 +127,14 @@ async function claim(
         message: SecretNames.siteAdminOnly(body.name),
       });
   }
+  return { token: await keysToken(access), by };
+}
+
+/** auth's claim for this account's keys object, for whoever was found to have the standing. */
+function keysToken(access: Account.ContextAccess): Promise<string> {
+  const { context } = access;
   RunnerOps.requireLiveOwner(context);
-  const token = await signService({
+  return signService({
     keys: context.env.SERVICE_KEYS,
     // A person's own account says so: the keys object holds every secret there "selected", as GitHub does.
     purpose: context.entity.type === "User" ? "codespaces-user" : "codespaces",
@@ -136,7 +142,26 @@ async function claim(
     acting: { for: context.entity.accountId },
     rid: access.rid,
   });
-  return { token, by };
 }
 
-export { LOGIN_NAME, SUBSCRIPTION_NAMES, claim, parseClaim };
+/**
+ * The claim to give this person's secrets to an agent as it's made (githost#159). A person needs what managing
+ * their secrets needs. An agent (`byAgent`) was found to make agents for them, and the keys object holds it to
+ * the secrets it uses itself. 422 at an organization, whose agents have none to choose.
+ */
+async function givingToken(
+  access: Account.ContextAccess,
+  byAgent: boolean,
+): Promise<string> {
+  if (access.context.entity.type !== "User")
+    throw new HttpError({
+      status: 422,
+      type: "validation",
+      message:
+        "secrets: an organization's agent uses the secrets of the organization and of the repositories it works in, so there are none to choose",
+    });
+  if (byAgent) return await keysToken(access);
+  return (await claim(access, { for: "codespaces", write: true })).token;
+}
+
+export { LOGIN_NAME, SUBSCRIPTION_NAMES, claim, givingToken, parseClaim };
