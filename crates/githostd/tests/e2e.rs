@@ -3592,6 +3592,10 @@ fn a_closed_codespace_keeps_its_work_to_the_ref_it_is_given_and_takes_nothing_el
     git(&person.join("off"), &["commit", "-qm", "never pushed"]);
     // The keep's credential doesn't reach `theirs`.
     fake.only_repos("mara", &["work", "other", "clean"]);
+    // Opened on `work`; refused, so its setup clones nothing here.
+    fake.state.0.lock().unwrap().opened = Some(
+        json!({ "name": "cs1", "repository": { "name": "work", "ref": "main" }, "refused": "not in a test", "devcontainer": null }),
+    );
     let _c = Contained::start_as(&fake, &person, &[("GITHOST_MACHINE", "codespace")]);
     let whole = "refs/heads/ended/mara/cs1/20261221T000000Z";
     fake.push_job(json!({ "id": "k1", "kind": "keep", "ref": whole, "token": "keep-once", "author": { "name": "mara", "email": "1+mara@noreply.githost.test" } }));
@@ -3631,6 +3635,14 @@ fn a_closed_codespace_keeps_its_work_to_the_ref_it_is_given_and_takes_nothing_el
     );
     assert_eq!(of("/clean")["nothing"], true, "{answer}");
     assert_eq!(shop["repository"], "work", "{answer}");
+    // The codespace's own repository's clones say so, and only they.
+    assert_eq!(shop["own"], true, "{answer}");
+    assert_eq!(shop2["own"], true, "{answer}");
+    for c in clones {
+        if c["repository"] != "work" {
+            assert!(c.get("own").is_none(), "{answer}");
+        }
+    }
     assert_eq!(of("/other")["repository"], "other", "{answer}");
     // githost won't take it, and nothing will change that: unkept, named by its repository.
     let theirs = of("/theirs");

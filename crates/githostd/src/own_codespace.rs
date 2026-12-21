@@ -186,6 +186,11 @@ impl OwnCodespace {
         hold(&self.kept).as_ref().map(|k| k.setup.clone())
     }
 
+    /// Its repository, `owner/name`, as githost last said.
+    pub fn repository(&self) -> Option<String> {
+        hold(&self.kept).as_ref().and_then(|k| k.repository.clone())
+    }
+
     /// Its repository's folder, once it's there.
     pub fn workspace(&self) -> Option<PathBuf> {
         hold(&self.kept)

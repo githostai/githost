@@ -107,6 +107,8 @@ pub struct State {
     /// Whether a codespace stands by for its person's agents, as githost's record has it (choice.rs
     /// `Stands`): said with each take and report, when set.
     pub standing_by: Option<serde_json::Value>,
+    /// What a codespace is opened on (`GET /api/runner/codespace`), when it's one; else 404.
+    pub opened: Option<serde_json::Value>,
 }
 
 pub struct Fake {
@@ -557,6 +559,17 @@ fn handle(
                     g = cv.wait(g).unwrap_or_else(PoisonError::into_inner);
                 }
             });
+        }
+        if rest == "codespace" && method == "GET" {
+            let opened = m
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .opened
+                .clone();
+            return match opened {
+                Some(o) => json(rq, 200, serde_json::json!({ "codespace": o })),
+                None => json(rq, 404, serde_json::json!({ "error": "no codespace" })),
+            };
         }
         if rest == "jobs/take" {
             let wait = v["wait"].as_u64().unwrap_or(0).min(5);
