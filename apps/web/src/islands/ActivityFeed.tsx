@@ -12,7 +12,7 @@ import { critter } from "../lib/critters";
 import type { EventPage, GitEvent } from "../lib/api";
 import {
   accountPath,
-  agentShown,
+  agentNamed,
   commitPath,
   describeUpdate,
   isZero,
@@ -20,7 +20,6 @@ import {
   middleRef,
   moment,
   orgPath,
-  ownerObvious,
   pullPath,
   relative,
   repoPath,
@@ -50,7 +49,7 @@ interface Props {
   label?: string | undefined;
   /** What an empty feed says. */
   empty?: string | undefined;
-  /** Who's reading: whom their own agents act for goes unsaid (lib/format.ts ownerObvious). */
+  /** Who's reading: whom their own agents act for goes unsaid (lib/format.ts agentNamed). */
   viewer?: { readonly name: string; readonly kind: string } | null | undefined;
 }
 
@@ -240,6 +239,12 @@ function Row({
   owner,
   viewer,
 }: RowProps) {
+  const named = agentNamed(
+    e.agent,
+    owner === "" ? undefined : owner,
+    undefined,
+    viewer,
+  );
   // Words that run into an element are written as strings ({"opened "}): a formatter that wraps
   // the line keeps them one text node, so the server's markup stays as it was.
   const inRepo = showRepo ? (
@@ -466,25 +471,21 @@ function Row({
         <p className="fe-line">
           {showWho && (
             <>
-              {/* An agent by its bare name where "for <owner>" follows or goes without saying (program#392), its login in the title. */}
+              {/* Named the same on every row (format.ts agentNamed): the page's reader decides, never the row. */}
               <a
                 className="fe-name"
                 href={accountPath(e.agent, e.kind)}
-                title={
-                  agentShown(e.agent, owner) !== e.agent ? e.agent : undefined
-                }
+                title={named.shown !== e.agent ? e.agent : undefined}
               >
-                {agentShown(e.agent, owner)}
+                {named.shown}
               </a>
               {e.kind === "agent" && <span className="sr-only"> (agent)</span>}
-              {owner !== undefined &&
-                owner !== "" &&
-                !ownerObvious(owner, e.repo, viewer) && (
-                  <span className="fe-for">
-                    {" for "}
-                    <a href={orgPath(owner)}>{owner}</a>
-                  </span>
-                )}{" "}
+              {named.forWhom !== undefined && (
+                <span className="fe-for">
+                  {" for "}
+                  <a href={orgPath(named.forWhom)}>{named.forWhom}</a>
+                </span>
+              )}{" "}
             </>
           )}
           {what}
