@@ -206,7 +206,7 @@ async function postTokens(
     AccountOps.refuseOpenedMaking(access);
     if (access.context.entity.type === "User")
       AccountOps.requireSignedIn(access);
-    await AccountOps.requireSelfOwnerOrAdmin(access);
+    await AccountOps.requireTokenMaker(access);
   }
   const now = Date.now();
   if (issued !== undefined) {
@@ -669,7 +669,7 @@ async function patchToken(
     AccountOps.refuseOpenedMaking(access);
     if (access.context.entity.type === "User")
       AccountOps.requireSignedIn(access);
-    await AccountOps.requireSelfOwnerOrAdmin(access);
+    await AccountOps.requireTokenMaker(access);
   }
   const now = Date.now();
   const body = CredentialOps.parseTokenChange(
@@ -704,7 +704,7 @@ async function postTokenRotate(
   if (access.context.entity.type === "User") AccountOps.requireSignedIn(access);
   else AccountOps.requireFullCredential(access);
   AccountOps.refuseOpenedMaking(access);
-  await AccountOps.requireSelfOwnerOrAdmin(access);
+  await AccountOps.requireTokenMaker(access);
   const now = Date.now();
   const { expires } = CredentialOps.parseRotateBody(
     request.headers.get("content-length") === "0" || request.body === null
