@@ -326,9 +326,9 @@ const ADMIN_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/api/admin/accounts/:login/settings",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 4,
+    subrequests: CALLER_CALLS + 3,
     summary:
-      "{limits: {caps, jobs, sessions, machineMicros}, issueTypes, codespaces}: what GET /api/admin/accounts/:name says someone set for a person or an organization, put back by the instance's restore alone (403 for anyone else, a site administrator's token included). The account on the directory's primary (1), the people an organization chose for codespaces there too (≤1), its Account's PUT /caps on the restore's seal when a cap was set (≤1), its Tenant's POST /settings/backup on S(api, instance-restore) (1). {notChosen}: those of them nobody here goes by; the same again changes nothing; 404 no such account; 409 other issue types than its own for an organization with a repository; 422 malformed, or an agent.",
+      "{limits: {caps, jobs, sessions, machineMicros}, issueTypes}: what GET /api/admin/accounts/:name says someone set for a person or an organization, put back by the instance's restore alone (403 for anyone else, a site administrator's token included). The account on the directory's primary (1), its Account's PUT /caps on the restore's seal when a cap was set (≤1), its Tenant's POST /settings/backup on S(api, instance-restore) (1). 204; the same again changes nothing; 404 no such account; 409 other issue types than its own for an organization with a repository; 422 malformed, or an agent.",
   },
   {
     aspect: "admin",
@@ -663,9 +663,9 @@ const ADMIN_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/api/admin/accounts/:name",
     accepts: [raw, INSTANCE_EXPORT],
-    subrequests: CALLER_CALLS + 9,
+    subrequests: CALLER_CALLS + 8,
     summary:
-      "An account as a backup carries it (`owner%2Fname` for an agent): the caller, auth's site-admin check (1), the directory (1), the Account object on the caller's seal (1); a person's rate caps (1) and sign-in identities (auth, 1), and theirs or an organization's `limits` and `issueTypes`, what someone set for it, with an organization's `baseRole` (its Account's GET /caps, 1; its Tenant's GET /settings/backup, 1) and `codespaces`, who may use them on its private repositories, by login (the directory, ≤1); an agent's tree (with any stop that stands on it: who, when, as what, why), grant and caps (3), one directory batch for its owner's, creator's and repositories' names (1), and when its access last ended, `endedAt`, from its home's GET /reach/grants/:accountId/backup (1; left out where the home holds no grant). 403 for anyone not a site administrator; 404 no such account.",
+      "An account as a backup carries it (`owner%2Fname` for an agent): the caller, auth's site-admin check (1), the directory (1), the Account object on the caller's seal (1); a person's rate caps (1) and sign-in identities (auth, 1), and theirs or an organization's `limits` and `issueTypes`, what someone set for it, with an organization's `baseRole` (its Account's GET /caps, 1; its Tenant's GET /settings/backup, 1); an agent's tree (with any stop that stands on it: who, when, as what, why), grant and caps (3), one directory batch for its owner's, creator's and repositories' names (1), and when its access last ended, `endedAt`, from its home's GET /reach/grants/:accountId/backup (1; left out where the home holds no grant). 403 for anyone not a site administrator; 404 no such account.",
   },
   {
     aspect: "admin",

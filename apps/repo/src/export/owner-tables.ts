@@ -65,10 +65,6 @@ const TENANT_TABLES: OwnerTables = {
       "_audit/tables/<owner>.names.jsonl: every name the log kept, with when",
     issue_types:
       "accounts.jsonl: the organization's issue types, under the numbers its issues carry them by",
-    codespaces_access:
-      "accounts.jsonl: who the organization lets use codespaces on its private repositories, put back before anyone has a role there",
-    codespaces_users:
-      "accounts.jsonl: the people it chose for that, by login. One who isn't back isn't chosen, and the restore says so",
     usage_caps:
       "accounts.jsonl: how many repositories a site administrator let the account own, with its other caps, from its Account",
     place_limits:
@@ -105,6 +101,9 @@ const TENANT_TABLES: OwnerTables = {
       "work in flight: deleted teams whose members and grants the queue is still deleting. A backup reads teams through the API, which lists neither a deleted team nor what it left",
     agent_keys_above:
       "derived from agent_keys and each agent's chain by triggers, so it's made again as those are restored",
+    codespaces_access:
+      "who the organization lets use codespaces on its private repositories: its owners' to set again",
+    codespaces_users: "the people it chose for that",
     tenant:
       "which account this object is: the target's is made with the account",
 

@@ -1374,7 +1374,7 @@ const TENANT_ROUTES: readonly Route[] = [
     summary:
       "The codespaces on the organization's private and internal repositories, and those given its secrets, last used first (an owner): {codespaces, total, next}, everyone's or ?accountId='s (?cursor=&limit=). Each: id, accountId, repoId, size, state, stateAt (since when), madeAt, usedAt (when it last came up), git (null: nobody has looked), secrets (names), and `access`, whether its person may use codespaces there now.",
     // Each on the page is judged by the rule; one person's are counted, a row each.
-    rows: { read: 60, written: 0, each: { read: 30, written: 0, most: 100 } },
+    rows: { read: 60, written: 0, each: { read: 20, written: 0, most: 100 } },
   },
   {
     aspect: "org-codespaces",
@@ -1404,7 +1404,7 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "{accountId} (an owner): {accountId, codespaceId, claim, codespace}, the claim being S(repo, codespace-stop/<organization>/<codespace>) at auth, for the owner: it stops that one and does nothing else. In the audit log. 404 for one that isn't that person's, or isn't on a repository here.",
-    rows: { read: 60, written: 12 },
+    rows: { read: 40, written: 12 },
   },
   // settings: what someone set here, for the instance's backup
   {
@@ -1414,9 +1414,8 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["api"], "admin")],
     subrequests: 0,
     summary:
-      "The instance's backup: {base, issueTypes: {last, types} | null, limits: {jobs, sessions, machineMicros}}: an organization's base role (null for none, and for a person), its issue types (at most 25) with their numbers and the last one given, null for a person; and the limits a site administrator set, each null while it's the default; and codespaces: {visibility, chosen}, who may use them on an organization's private repositories, null for a person.",
-    // And each person chosen for codespaces.
-    rows: { read: 40, written: 0, each: { read: 1, written: 0, most: 1_000 } },
+      "The instance's backup: {base, issueTypes: {last, types} | null, limits: {jobs, sessions, machineMicros}}: an organization's base role (null for none, and for a person), its issue types (at most 25) with their numbers and the last one given, null for a person; and the limits a site administrator set, each null while it's the default.",
+    rows: { read: 40, written: 0 },
   },
   {
     aspect: "settings",
@@ -1425,13 +1424,8 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["api"], "instance-restore")],
     subrequests: 0,
     summary:
-      "The same put back, by the instance's restore alone: the issue types in place of the ones here, under their own numbers, each limit, and who may use codespaces. Answers as GET; the same again changes nothing. 409 for other issue types than the ones here once the organization has a repository; 422 malformed.",
-    // And each person chosen for codespaces, before and after.
-    rows: {
-      read: 150,
-      written: 150,
-      each: { read: 10, written: 6, most: 2_000 },
-    },
+      "The same put back, by the instance's restore alone: the issue types in place of the ones here, under their own numbers, and each limit. Answers as GET; the same again changes nothing. 409 for other issue types than the ones here once the organization has a repository; 422 malformed.",
+    rows: { read: 150, written: 150 },
   },
   // places
   {
