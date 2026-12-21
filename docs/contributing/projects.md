@@ -129,6 +129,11 @@ reads the Project instead of whoever reads the repository. When text is needed, 
 read is null in REST and an error on the field in GraphQL, never an empty string. A draft's text lives nowhere but its
 Project.
 
+What it does keep follows the issue. The Repo queues each change to the Projects holding it (`project-items/facts`).
+Renaming, recoloring, closing, deleting or restoring a label or milestone changes every issue that carries it, so the
+edit queues one message (`project-items/carried`), which goes through those issues `CARRIED_PAGE` at a time and queues
+each as a change of its own. The edit costs the same however many carry it, and no view reads anything more.
+
 A team's role on an organization's Project lives in the Project (`team_collaborators`, ≤ `MAX_TEAM_COLLABORATORS`),
 where its admin is checked. Membership is the Tenant's: the standing call the Project makes on every request already
 carries the Project's team ids, and the Tenant answers which of them the caller is in (`ReachSql.teamsAmong`, joined

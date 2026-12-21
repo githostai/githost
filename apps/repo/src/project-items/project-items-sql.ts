@@ -111,6 +111,31 @@ function markChanged(sql: SqlStorage, number: number): number[] {
     .map((r) => r.project_id);
 }
 
+/** Whether any issue or pull request here is a Project's item. */
+const anyMember = (sql: SqlStorage): boolean =>
+  sql.exec("SELECT 1 FROM project_items WHERE number > 0 LIMIT 1").toArray()
+    .length > 0;
+
+/** The issues and pull requests that carry a label, or are in a milestone, after `after`: `limit` at most. */
+function carrying(
+  sql: SqlStorage,
+  of: { readonly kind: "label" | "milestone"; readonly id: number },
+  after: number,
+  limit: number,
+): number[] {
+  return sql
+    .exec<{ number: number }>(
+      of.kind === "label"
+        ? "SELECT number FROM issue_labels INDEXED BY issue_labels_label WHERE label_id = ? AND number > ? ORDER BY number LIMIT ?"
+        : "SELECT number FROM issues INDEXED BY issues_milestone WHERE milestone = ? AND number > ? ORDER BY number LIMIT ?",
+      of.id,
+      after,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.number);
+}
+
 /** A message for it runs: no longer waiting. False when the row is gone (the item left). */
 function take(sql: SqlStorage, number: number, projectId: number): boolean {
   return (
@@ -353,6 +378,8 @@ function takeOffer(
 
 export type { ItemStatus, Listed, ListedPage, Membership };
 export {
+  anyMember,
+  carrying,
   markSubOffered,
   projectsOf,
   issuesNamedBy,

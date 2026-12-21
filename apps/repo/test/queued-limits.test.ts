@@ -13,6 +13,7 @@ import * as ImportsSql from "../src/imports/imports-sql.ts";
 import * as IssuesActor from "../src/issues/issues-actor.ts";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
+import * as ProjectItemsOps from "../src/project-items/project-items-ops.ts";
 import * as PullsActor from "../src/pulls/pulls-actor.ts";
 import * as PullsSql from "../src/pulls/pulls-sql.ts";
 import * as ReleasesActor from "../src/releases/releases-actor.ts";
@@ -139,6 +140,76 @@ it("issues/sweep: a full page of everything, each with as much attached as one s
     return spent;
   });
   holds("issues/sweep", cost, IssuesActor.policies["issues/sweep"]);
+});
+
+it("project-items/carried: a full page of a label's issues, however many carry it, and every page in turn", async () => {
+  /** The first page's cost beside `n` issues with the label, each in 2 Projects, and how many pages reach how many items. */
+  const walked = (n: number) =>
+    withCollab(async (access) => {
+      const { sql } = access.context;
+      openIssues(access, n);
+      sql.exec("UPDATE issues SET milestone = 1");
+      sql.exec(
+        numbers(1, n) +
+          "INSERT INTO issue_labels (number, label_id) SELECT i, 1 FROM n",
+      );
+      for (const project of [1, 2])
+        sql.exec(
+          numbers(1, n) +
+            "INSERT INTO project_items (number, project_id, item_id, joined_at) SELECT i, ?, i, 1 FROM n",
+          project,
+        );
+      const next = () =>
+        sql
+          .exec<{ payload: string }>(
+            "SELECT payload FROM actor_queue WHERE type = 'project-items/carried'",
+          )
+          .toArray()
+          .map((r) => JSON.parse(r.payload) as ProjectItemsOps.CarriedMessage);
+      const costs: RowCeiling[] = [];
+      const reached: number[] = [];
+      for (const kind of ["label", "milestone"] as const) {
+        sql.exec("UPDATE project_items SET pending = 0");
+        let message: ProjectItemsOps.CarriedMessage | undefined = {
+          type: "project-items/carried",
+          kind,
+          id: 1,
+          after: 0,
+        };
+        let pages = 0;
+        while (message !== undefined) {
+          const now: ProjectItemsOps.CarriedMessage = message;
+          sql.exec("DELETE FROM actor_queue");
+          const cost = await costOf(access, (context) =>
+            ProjectItemsOps.receive({ context }, now),
+          );
+          if (pages === 0) costs.push(cost);
+          pages += 1;
+          [message] = next();
+        }
+        reached.push(
+          pages,
+          sql
+            .exec<{ n: number }>(
+              "SELECT COUNT(*) AS n FROM project_items WHERE pending = 1",
+            )
+            .one().n,
+        );
+      }
+      return { costs, reached };
+    });
+  const few = await walked(60);
+  const many = await walked(230);
+  // Label, then milestone: the pages, and the items marked for telling.
+  expect(few.reached).toEqual([2, 120, 2, 120]);
+  expect(many.reached).toEqual([5, 460, 5, 460]);
+  expect(many.costs).toEqual(few.costs);
+  for (const cost of many.costs)
+    holds(
+      "project-items/carried",
+      cost,
+      ProjectItemsOps.policies["project-items/carried"],
+    );
 });
 
 it("pulls/sweep: a full page of review comments, with as many reactions as one step clears", async () => {

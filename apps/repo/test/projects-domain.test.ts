@@ -3667,6 +3667,63 @@ describe("its items follow their issues", () => {
     expect(await statusNow(c.itemId)).toBe(option("In Progress"));
   });
 
+  it("shows a label's and a milestone's new name on the cards that carry it, and drops a deleted one (githost/program#459)", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Renames");
+    const repo = await makeRepo(OWNER);
+    const R = repoOf(repo.id);
+    await ok(call(R, owner, "PUT", "/labels/urgnt", { color: "ff0000" }));
+    const milestone = await ok(
+      call<{ number: number }>(R, owner, "POST", "/milestones", {
+        title: "Beta",
+      }),
+    );
+    const opened = await ok(
+      call<{ number: number }>(R, owner, "POST", "/issues", {
+        title: "Ship it",
+        body: "",
+        labels: ["urgnt"],
+        milestone: milestone.number,
+      }),
+    );
+    const { item } = await ok(
+      call<Projects.FramedItem>(projectOf(p.id), owner, "POST", "/items", {
+        repoId: repo.id,
+        owner: "p4801",
+        repo: repo.name,
+        number: opened.number,
+      }),
+    );
+    /** What the card says, once the repository's queue has run. */
+    const card = async () => {
+      while (await runDurableObjectAlarm(R));
+      const { item: now } = await ok(
+        call<Projects.FramedItem>(
+          projectOf(p.id),
+          owner,
+          "GET",
+          "/items/" + String(item.itemId),
+        ),
+      );
+      if (now.content.type !== "Issue") throw new Error("not an issue");
+      const { labels, milestone: m } = now.content.facts;
+      return { labels: labels.map((l) => l.name), milestone: m?.title ?? null };
+    };
+    expect(await card()).toEqual({ labels: ["urgnt"], milestone: "Beta" });
+    await ok(call(R, owner, "PUT", "/labels/urgnt", { name: "urgent" }));
+    await ok(
+      call(R, owner, "PATCH", "/milestones/" + String(milestone.number), {
+        title: "1.0",
+      }),
+    );
+    expect(await card()).toEqual({ labels: ["urgent"], milestone: "1.0" });
+    await ok(call(R, owner, "DELETE", "/labels/urgent"));
+    await ok(
+      call(R, owner, "DELETE", "/milestones/" + String(milestone.number)),
+    );
+    expect(await card()).toEqual({ labels: [], milestone: null });
+  });
+
   it("records the membership at the add, and a change reaches the item through the Repo's queue, closed → Done", async () => {
     const owner = await sealOf(OWNER);
     const p = await makeProject(OWNER, "p4801", OWNER, "Follow");
