@@ -81,6 +81,7 @@ const READER: CanAnswer = {
   pushes: false,
   withheld: [],
   bypass: null,
+  bypasser: false,
   skipped: [],
   act: actOf(1),
   teams: [],
