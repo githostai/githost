@@ -114,6 +114,13 @@ async function inbox(client: Client): Promise<Message[]> {
 // ---- Claude Code ----
 
 /** One Claude Code session, kept open and prompted as the Agent SDK does. */
+interface Call {
+  readonly id: string;
+  readonly name: string;
+  readonly input: Record<string, unknown>;
+  isError: boolean;
+}
+
 interface Window {
   /** Says it, and answers with what the model said by the end of that turn. */
   readonly say: (text: string) => Promise<string>;
@@ -123,6 +130,8 @@ interface Window {
   readonly turns: () => number;
   /** Everything it printed and logged. */
   readonly record: () => string;
+  /** The calls the model made, in order, and whether each was answered with an error. */
+  readonly calls: () => readonly Call[];
   /** Its input ends, so it ends as a session does. */
   readonly end: () => Promise<void>;
   /** Killed where it stands, with no chance to report. */
@@ -201,6 +210,7 @@ function open(
   );
   windows.add(child);
   const answers: string[] = [];
+  const calls: Call[] = [];
   traces.set(name, () => [
     ...answers,
     ...(existsSync(debug) ? readFileSync(debug, "utf8").split("\n") : [])
@@ -233,12 +243,23 @@ function open(
       const content = obj(e["message"])["content"];
       if (Array.isArray(content))
         for (const c of content.map((x) => obj(x)))
-          if (c["type"] === "tool_result")
+          if (c["type"] === "tool_result") {
             answers.push(`a call was answered ${JSON.stringify(c["content"])}`);
+            const call = calls.find((k) => k.id === c["tool_use_id"]);
+            if (call !== undefined) call.isError = c["is_error"] === true;
+          }
     }
     if (e["type"] !== "assistant") return;
-    for (const c of arr(obj(e["message"])["content"]).map((x) => obj(x)))
+    for (const c of arr(obj(e["message"])["content"]).map((x) => obj(x))) {
       if (typeof c["text"] === "string") said.push(c["text"]);
+      if (c["type"] === "tool_use")
+        calls.push({
+          id: str(c["id"], "a call's id"),
+          name: str(c["name"], "a call's name"),
+          input: obj(c["input"]),
+          isError: false,
+        });
+    }
   });
   const start = (text: string) => {
     said = [];
@@ -258,6 +279,7 @@ function open(
       return said.join("\n");
     },
     turns: () => turns,
+    calls: () => calls,
     record: () =>
       printed + (existsSync(debug) ? readFileSync(debug, "utf8") : ""),
     async end() {
@@ -391,12 +413,20 @@ function tokensOf(turns: ReadonlyMap<string, unknown>): number {
 
 // ---- the checks ----
 
-const system = await startSystem({
-  tmp: out,
-  port: await servePort(),
-  token: randomUUID(),
-  // An inbox settles in a hundredth of the time it waits to gather a burst.
-  env: { GITHOST_NOTIFY_SETTLE: "0.01" },
+// Under load, miniflare has been seen to fail an assertion while migrating D1 (1 run in 3 on a busy
+// Mac), where the same SQL applies cleanly to plain SQLite: one more try rides over it.
+const serve = async (tmp: string) =>
+  startSystem({
+    tmp,
+    port: await servePort(),
+    token: randomUUID(),
+    // An inbox settles in a hundredth of the time it waits to gather a burst.
+    env: { GITHOST_NOTIFY_SETTLE: "0.01" },
+  });
+const system = await serve(join(out, "serve")).catch(async (error: unknown) => {
+  if (!/migrating/i.test(String(error))) throw error;
+  console.log(`serve failed, trying once more: ${String(error).slice(0, 200)}`);
+  return await serve(join(out, "serve-again"));
 });
 const pia = await system.person("pia");
 const sam = await system.person("sam");
@@ -426,6 +456,14 @@ async function countedFor(agent: Account): Promise<number> {
 const orCall = (text: string, name: string, args: object): string =>
   madeUp ? `${text}\nCALL ${name} ${JSON.stringify(args)}` : text;
 
+/** Calls that look for whom a name means: a session told who the person's agents are needs none. */
+const FINDING_AGENTS = new Set([
+  "mcp__githost__agents",
+  "mcp__githost__whoami",
+  "ListAgents",
+  "SendMessage",
+]);
+
 const checks: Record<string, () => Promise<Wrong>> = {
   // A person says "tell walker", and walker has never written to them (githost/githost#636).
   async tell() {
@@ -445,6 +483,27 @@ const checks: Record<string, () => Promise<Wrong>> = {
         }),
       );
       await w.end();
+      // What a person sees, as well as where it lands: the session knew whom "walker" meant, so it sent
+      // to the full name first, without looking anybody up or being told it had the wrong one. Looking up
+      // a tool's schema (ToolSearch) isn't a guess at names.
+      const calls = w.calls();
+      const first = calls.findIndex((c) => c.name === "mcp__githost__send");
+      const looked = calls
+        .slice(0, first === -1 ? calls.length : first)
+        .filter((c) => FINDING_AGENTS.has(c.name))
+        .map((c) => c.name);
+      const sent = calls[first];
+      if (looked.length > 0)
+        wrong.push(
+          `try ${String(i + 1)}: it looked for walker first (${looked.join(", ")})`,
+        );
+      if (
+        sent !== undefined &&
+        (sent.input["to"] !== walker.login || sent.isError)
+      )
+        wrong.push(
+          `try ${String(i + 1)}: its first send went to ${JSON.stringify(sent.input["to"])}${sent.isError ? ", and was refused" : ""}`,
+        );
       const got = await inbox(reads);
       if (got.length !== 1 || got[0]?.text.includes(word) !== true)
         wrong.push(
