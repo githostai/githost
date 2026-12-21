@@ -3211,26 +3211,28 @@ jobs:
     },
   );
 
-  // critic's fork of atlas, which this Actions check and the code search checks use: made by the
-  // first of them that runs. An owned agent forks into its owner's account: read where it landed
-  // from the answer.
-  const forked = { name: "" };
-  const atlasFork = once(async () => {
-    forked.name = (
-      await api<{ full_name: string }>("POST", `${V3}/forks`, {
-        auth: `Bearer ${critic.token}`,
-        body: { name: "atlas-fork" },
-      })
-    ).full_name;
+  // fern's fork of atlas, which this Actions check and the code search checks use: made by the first
+  // of them that runs. fern is a person who only reads atlas.
+  const atlasFork = once(async (): Promise<Principal> => {
+    const fern = await principal(adaClaimed.session, {
+      kind: "user",
+      name: "fern",
+    });
+    await grant("atlas", fern, "pull");
+    await api("POST", `${V3}/forks`, {
+      auth: `Bearer ${fern.token}`,
+      body: { name: "atlas-fork" },
+    });
+    return fern;
   });
   await check(
     "Actions: a fork's run waits for approval; the PR and the run page offer Approve to writers only, and it's axe-clean",
     async () => {
-      // critic reads atlas: her fork and her pull request from it are an outside contribution.
-      await atlasFork();
-      const fork = forked.name;
-      const forkOwner = fork.split("/")[0] ?? "";
-      const fremote = `${BASE.replace("://", `://critic:${encodeURIComponent(critic.token)}@`)}/${fork}.git`;
+      // fern reads atlas: their fork and their pull request from it are an outside contribution.
+      const fern = await atlasFork();
+      const fork = `${fern.name}/atlas-fork`;
+      const forkOwner = fern.name;
+      const fremote = `${BASE.replace("://", `://${fern.name}:${encodeURIComponent(fern.token)}@`)}/${fork}.git`;
       const fw = join(tmp, "web-fork");
       await git(tmp, "clone", "-q", fremote, fw);
       await git(fw, "switch", "-q", "-c", "outside");
@@ -3248,7 +3250,7 @@ jobs:
       const head = await git(fw, "rev-parse", "HEAD");
       const before = runner.jobs.length;
       const pr = await api<Pull>("POST", `${V3}/pulls`, {
-        auth: `Bearer ${critic.token}`,
+        auth: `Bearer ${fern.token}`,
         body: {
           title: "An outside change",
           head: `${forkOwner}:outside`,
@@ -3316,8 +3318,8 @@ jobs:
       }
       const c = browser();
       await c.post("/signin", {
-        name: AGENT_LOGIN("critic"),
-        token: critic.token,
+        name: fern.name,
+        token: fern.token,
       });
       for (const path of [prPath, runPage])
         expect(
@@ -3517,7 +3519,7 @@ jobs:
   // atlas and critic's fork both indexed, and ada invited to read the fork: what the code search
   // checks search. Made by the first of them that runs.
   const searchable = once(async () => {
-    await atlasFork();
+    const fern = await atlasFork();
     const atlas = await api<{ default_branch: string }>(
       "GET",
       "/api/v3/repos/acceptance/atlas",
@@ -3540,27 +3542,24 @@ jobs:
         break;
       expect(Date.now() - t < 60_000, "atlas never indexed");
     }
-    // The fork is critic's home's, private as atlas is: ada reads it once invited.
-    await grant("acceptance-agents/atlas-fork", ada, "pull", critic);
+    // The fork is fern's, private as atlas is: ada reads it once invited.
+    await grant("fern/atlas-fork", ada, "pull", fern);
     // It holds the same README.md. Nothing has moved its branch since it was forked, so the first
     // search of it is what asks for its index: ask, then wait. Named by repo:,
     // a fork is searched (each result labeled by its repository; landmark-unique); fork:only keeps
     // just the forks. Without repo:, code search answers with the hint to add one.
-    await b.get("/acceptance-agents/atlas-fork/search?q=toolkit&type=code");
+    await b.get("/fern/atlas-fork/search?q=toolkit&type=code");
     for (let t = Date.now(); ; await new Promise((r) => setTimeout(r, 250))) {
       if (
         (
           await api<{ indexed: string | null }>(
             "GET",
-            "/api/v3/search/index/acceptance-agents/atlas-fork",
+            "/api/v3/search/index/fern/atlas-fork",
           )
         ).indexed !== null
       )
         break;
-      expect(
-        Date.now() - t < 60_000,
-        "acceptance-agents/atlas-fork never indexed",
-      );
+      expect(Date.now() - t < 60_000, "fern/atlas-fork never indexed");
     }
   });
   await check(
@@ -3735,12 +3734,10 @@ jobs:
     async () => {
       // The fork (an earlier check), with ada invited to read it.
       await searchable();
+      const fern = await atlasFork();
       // It says what it was forked from, the parent lists it, and someone who may only read it is
       // offered no sync.
-      for (const path of [
-        "/acceptance-agents/atlas-fork",
-        "/acceptance-agents/atlas-fork/tree",
-      ]) {
+      for (const path of ["/fern/atlas-fork", "/fern/atlas-fork/tree"]) {
         const r = await b.get(path);
         expect(
           /forked from <a[^>]*href="\/acceptance\/atlas"/.test(r.html),
@@ -3749,7 +3746,7 @@ jobs:
         expect(!r.html.includes("Sync fork"), `${path}: a reader syncs`);
       }
       // A private fork is listed to its owner and maker only (forks-sql's selectForks), so ada, who
-      // reads it by invitation, gets the parent's page without it; critic, who made it, is listed it
+      // reads it by invitation, gets the parent's page without it; fern, who made it, is listed it
       // by the read the page makes (rest's listForks).
       const page = await b.get("/acceptance/atlas/forks");
       expect(
@@ -3767,15 +3764,15 @@ jobs:
       const made = await api<{ full_name: string }[]>(
         "GET",
         "/api/v3/repos/acceptance/atlas/forks",
-        { auth: `Bearer ${critic.token}` },
+        { auth: `Bearer ${fern.token}` },
       );
       expect(
-        made.some((x) => x.full_name === "acceptance-agents/atlas-fork"),
+        made.some((x) => x.full_name === "fern/atlas-fork"),
         `the parent lists its fork to its maker: ${JSON.stringify(made.map((x) => x.full_name))}`,
       );
-      const sync = await b.post("/acceptance-agents/atlas-fork/sync", {
+      const sync = await b.post("/fern/atlas-fork/sync", {
         branch: "main",
-        back: "/acceptance-agents/atlas-fork",
+        back: "/fern/atlas-fork",
       });
       expect(
         sync.status === 303 && (sync.location ?? "").includes("failed="),
@@ -3837,9 +3834,9 @@ jobs:
     async () => {
       await searchable();
       const both =
-        "/acceptance/atlas/search?q=toolkit+repo%3Aacceptance-agents%2Fatlas-fork&type=code";
+        "/acceptance/atlas/search?q=toolkit+repo%3Afern%2Fatlas-fork&type=code";
       const forks =
-        "/acceptance/atlas/search?q=toolkit+repo%3Aacceptance-agents%2Fatlas-fork+fork%3Aonly&type=code";
+        "/acceptance/atlas/search?q=toolkit+repo%3Afern%2Fatlas-fork+fork%3Aonly&type=code";
       for (const path of [both, forks]) {
         const r = await b.get(path);
         expect(r.status === 200, `${path}: status ${r.status}`);
@@ -3849,7 +3846,7 @@ jobs:
               'aria-label="Matches in acceptance/atlas/README.md"',
             ) &&
               r.html.includes(
-                'aria-label="Matches in acceptance-agents/atlas-fork/README.md"',
+                'aria-label="Matches in fern/atlas-fork/README.md"',
               ),
             `${path}: both README.md results, labeled by repository`,
           );
@@ -3859,7 +3856,7 @@ jobs:
               'aria-label="Matches in acceptance/atlas/README.md"',
             ) &&
               r.html.includes(
-                'aria-label="Matches in acceptance-agents/atlas-fork/README.md"',
+                'aria-label="Matches in fern/atlas-fork/README.md"',
               ),
             `${path}: only the fork`,
           );
