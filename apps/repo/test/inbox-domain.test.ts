@@ -7965,7 +7965,7 @@ describe("an agent whose other acts are refused, messaging whoever answers for i
 
   it("holds nothing for any other call, nor for a seal the front refreshes", async () => {
     const suspended = await agentSeal("suspended");
-    // Its own Inbox's writes stay refused while it's suspended; its reads don't.
+    // Its own Inbox stays refused while it's suspended, reads too: they quote what it could read.
     const mark = await stubOf(inboxName("agent")).fetch(
       "https://inbox.local/marks/feed",
       {
@@ -7983,8 +7983,8 @@ describe("an agent whose other acts are refused, messaging whoever answers for i
       "https://inbox.local/threads/count",
       { headers: { Authorization: "Bearer " + suspended } },
     );
-    expect(read.status).toBe(200);
-    await read.text();
+    expect(read.status).toBe(403);
+    expect(await read.json()).toMatchObject({ type: "agent-stopped" });
     // An older seal than the home's grant is refused for the front to fetch a fresh one.
     fake.grantVersion = AGENT_GRANT + 1;
     const stale = await send("i" + String(A.person), await agentSeal("well"));
@@ -8421,15 +8421,36 @@ describe("what's ready (GET /ready)", () => {
     await deliver(name, turn(12, "0"));
     expect(kinds(await ready(name))).toEqual([]);
     await settle(name);
-    expect(await threadsOf(name, "person", "?all=true")).toEqual(before);
+    // Its thread changes only in saying so, and isn't listed as ready.
+    expect(await threadsOf(name, "person", "?all=true")).toEqual({
+      ...before,
+      threads: before.threads.map((t) => ({ ...t, waits: true })),
+    });
+    expect((await threadsOf(name, "person", "?ready=true")).threads).toEqual(
+      [],
+    );
     // Asked again, whose move it was for the last request says nothing of this one.
     await deliver(name, ask(20));
     expect(kinds(await ready(name))).toEqual(["review:1"]);
     await deliver(name, turn(20, "0"));
     expect(kinds(await ready(name))).toEqual([]);
+    // Asked on a draft: they hear of it, and it isn't theirs to do until it's ready.
+    await settle(name);
+    expect(
+      (await threadsOf(name, "person", "")).threads.map((t) => [
+        t.reason,
+        t.unread,
+        t.waits,
+      ]),
+    ).toEqual([["review_requested", true, true]]);
     // Put away, the author's answer doesn't bring it back: only asking again does.
     await deliver(name, turn(21, "1"));
     expect(kinds(await ready(name))).toEqual(["review:1"]);
+    expect(
+      (await threadsOf(name, "person", "?ready=true")).threads.map(
+        (t) => t.waits,
+      ),
+    ).toEqual([undefined]);
     const id = (await threadsOf(name, "person", "?all=true")).threads[0]
       ?.threadId;
     await ok(name, "POST", "/threads/" + String(id) + "/done", as("person"));

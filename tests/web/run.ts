@@ -2134,7 +2134,10 @@ jobs:
             `${wiki}/Trail-Notes/_compare/${gone}?file=Trail-Notes.md` &&
           away.html.includes(
             `${wiki}/Trail-Notes/_history?file=Trail-Notes.md"`,
-          ),
+          ) &&
+          // Brought back from there too, by the edit that deleted it.
+          away.html.includes("Bring this page back") &&
+          away.html.includes(`value="${gone}"`),
         `a deletion found later: ${opened.status} ${opened.location ?? ""}, ${away.status}`,
       );
       const back = await b.post(`${wiki}/Trail-Notes/_edit`, {
@@ -2142,10 +2145,13 @@ jobs:
         edit: gone,
         file: "Trail-Notes.md",
       });
-      const again = await b.get(`${wiki}/Trail-Notes`);
+      const again = await b.get(back.location ?? wiki);
       expect(
-        back.status === 303 && again.html.includes("Kept words."),
-        `brought back: ${back.status}, ${again.status}`,
+        back.status === 303 &&
+          back.location === `${wiki}/Trail-Notes?back=Trail-Notes` &&
+          again.html.includes("Trail Notes is back.") &&
+          again.html.includes("Kept words."),
+        `brought back: ${back.status} ${back.location ?? ""}, ${again.status}`,
       );
     },
   );
@@ -4767,8 +4773,15 @@ jobs:
             "Can read and change contents, workflows and administration.",
             "Can make repositories.",
             "Can make agents, and start, steer, fund and retire",
+            // No pull_requests in its grant (githost#653).
+            "Can't open pull requests.",
           ],
-          not: ["Works only in", "Pushes and merges only to", "Can't"],
+          not: [
+            "Works only in",
+            "Pushes and merges only to",
+            "Can't change",
+            "Can't make",
+          ],
         },
         {
           set: {
@@ -8183,7 +8196,10 @@ jobs:
       );
       await until(
         () => b.get("/activity"),
-        (p) => /bypassing its rule[\s\S]{0,80}pending check ci/.test(p.html),
+        (p) =>
+          /bypassing the branch(?:'|&#x27;|&#39;)s rule[\s\S]{0,80}pending check <code>ci<\/code>/.test(
+            p.html,
+          ),
         "Activity to say the rule was bypassed",
       );
     },
@@ -9706,10 +9722,33 @@ jobs:
       expect(
         shows(usage.html, "Cloud machines") &&
           shows(usage.html, "Nothing yet, no limit") &&
-          shows(usage.html, "An hour of standard-1") &&
+          shows(usage.html, "What an hour costs") &&
+          shows(usage.html, "standard-1") &&
           shows(usage.html, "Nobody is charged by this.") &&
           !shows(usage.html, "CI minutes"),
         "/settings/billing without plans: the month's cloud machines, and no plan",
+      );
+      // The person's own limit: set, shown, refused in words when it isn't money, and removed.
+      const limited = async (limit: string) => {
+        const to = (
+          await b.post("/settings/billing", { action: "machine-limit", limit })
+        ).location;
+        expect(to !== null, `a limit of "${limit}" doesn't redirect`);
+        return (await b.get(to)).html;
+      };
+      expect(
+        shows(await limited("12.50"), "Nothing yet, of $12.50"),
+        "/settings/billing doesn't take a limit of $12.50",
+      );
+      const wrong = await limited("lots");
+      expect(
+        shows(wrong, "Nothing changed.") &&
+          shows(wrong, "Nothing yet, of $12.50"),
+        "/settings/billing doesn't say what a limit is, or changed it",
+      );
+      expect(
+        shows(await limited(""), "Nothing yet, no limit"),
+        "/settings/billing doesn't remove the limit",
       );
       const unclear = await audit("/settings/billing", usage.html);
       expect(

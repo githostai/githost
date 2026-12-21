@@ -37,6 +37,7 @@ async function receiveTenantMessage(
       ListingActor.receive(access, message);
       return;
     case "machines/lifted":
+    case "machines/lapsed":
       return MachineTimeActor.receive(access, message);
     case "places/free":
       return PlacesActor.receive(access, message);
@@ -51,6 +52,7 @@ async function receiveTenantMessage(
     case "reach/moved":
     case "reach/retired":
     case "reach/team-gone":
+    case "reach/team-ranks":
     case "reach/owners":
     case "told/invited":
     case "told/role":

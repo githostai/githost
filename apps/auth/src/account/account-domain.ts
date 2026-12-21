@@ -538,6 +538,9 @@ class AccountDomain extends DurableObject<Env> {
       case "PUT /grant":
         AccountOps.refuseTokenOpened(access, OWN_PRESS.access);
         return await AgentsDomain.putGrant(access, request);
+      case "POST /grant/repositories":
+        AccountOps.refuseTokenOpened(access, OWN_PRESS.access);
+        return await AgentsDomain.postGrantRepository(access, request);
       case "PUT /may-start":
         AccountOps.refuseTokenOpened(access, OWN_PRESS.access);
         return await AgentsDomain.putMayStart(access, request);
@@ -655,6 +658,8 @@ class AccountDomain extends DurableObject<Env> {
         return await RunnerDomain.postLeave(access);
       case "POST /runner/link":
         return await RunnerDomain.postLink(access, request);
+      case "POST /runner/said":
+        return await RunnerDomain.postSaid(access, request);
       case "POST /runner/container":
         return await RunnerDomain.postContainer(access);
       case "POST /codespaces/claim":

@@ -165,6 +165,15 @@ async function linkRunner(
   await Client.callAccount(access, ref, "POST", "/runner/link", { json: body });
 }
 
+/** `POST /runner/said`: what a computer says of itself changed (auth `runner-queue/moved`). */
+async function runnerSaid(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Inbound.RunnerSaidMessage,
+): Promise<void> {
+  await Client.callAccount(access, ref, "POST", "/runner/said", { json: body });
+}
+
 /** `POST /runner/container`: the engine's claim for a container (`access.token`) to runner claims. */
 async function verifyContainer(
   access: Client.AccountAccess,
@@ -221,6 +230,7 @@ export {
   setRunnerCapacity,
   removeRunner,
   linkRunner,
+  runnerSaid,
   verifyRunner,
   leaveRunner,
   verifyContainer,

@@ -330,6 +330,7 @@ interface FakeAccount {
 
 type AccountName =
   | "admin"
+  | "adminToken"
   | "person"
   | "agent"
   | "connector"
@@ -343,6 +344,15 @@ type AccountName =
 function newAccounts(): Readonly<Record<AccountName, FakeAccount>> {
   return {
     admin: { token: newToken("p", 101), principal: ADMIN, kind: "p" },
+    // The same administrator on a full token of theirs, rather than signed in.
+    adminToken: {
+      token: newToken("p", 101) + "t",
+      principal: {
+        ...ADMIN,
+        credential: { kind: "token", id: "t-full", expiresAt: null },
+      },
+      kind: "p",
+    },
     person: { token: newToken("p", 102), principal: PERSON, kind: "p" },
     agent: { token: newToken("a", AGENT.id), principal: AGENT, kind: "a" },
     connector: {
@@ -853,7 +863,11 @@ async function fakeIdentityRestore(s: Sent): Promise<Answer> {
   const opened = await claimsOr(s, "auth", { iss: ["api"], purpose: "admin" });
   if (isAnswer(opened)) return opened;
   const acting = opened.claims.kind === "service" ? opened.claims.acting : null;
-  if (acting?.kind !== "for" || !SITE_ADMINS.has(acting.id))
+  if (
+    acting?.kind !== "on" ||
+    acting.claims.kind !== "user" ||
+    !SITE_ADMINS.has(acting.claims.id)
+  )
     return { status: 403, body: { message: "Must be a site administrator" } };
   if (s.path === "/service/signin/accounts/nobody/identities")
     return {
@@ -1257,7 +1271,7 @@ function fakeAdminAccount(s: Sent): Answer | undefined {
         periodEnd: Date.UTC(2027, 0, 1),
         ciMinutes: { used: 12, included: 3000, refusedAt: null },
         storage: { bytes: 1024, included: null, refusedAt: null },
-        repositories: { included: null },
+        repositories: { count: 4, included: null },
         agents: { count: 1, included: 10 },
         warnings: [],
         engineMinutes: null,
@@ -1354,8 +1368,10 @@ function fakeAccount(s: Sent): Answer {
       body: {
         agent: agentKey("owner", 0, String(field(s.body, "name"))),
         chain: [101],
-        token,
-      } satisfies Agents.Created,
+        ...(field(s.body, "firstToken") === false ? {} : { token }),
+        notGiven: [],
+        takesPart: [],
+      } satisfies Agents.CreatedWithoutToken & Partial<Agents.Created>,
     };
   // The owner's agents, a page by name: scout, made by its owner (an agent asks by creator).
   if (s.method === "GET" && s.path.startsWith("/agents?"))
@@ -1377,7 +1393,7 @@ function fakeAccount(s: Sent): Answer {
             changedAt: 0,
             readyForYou: false,
             spendWithheld: false,
-            budgetSpentAt: null,
+            unavailable: false,
             path: "",
             depth: 0,
             created: 0,
@@ -2616,7 +2632,7 @@ async function fakeTenant(
             saidAt: 0,
             readyForYou: false,
             statusWithheld: true,
-            budgetSpentAt: null,
+            unavailable: false,
             goalWithheld: false,
             mayCall: false,
             creatorLeft: false,
@@ -3233,13 +3249,20 @@ const PLACES_STATE: Places.State = {
 export const SETTINGS = {
   base: null,
   issueTypes: null,
-  limits: { jobs: 40, sessions: null, machineMicros: null },
+  limits: {
+    jobs: 40,
+    sessions: null,
+    machineMicros: null,
+    ownMachineMicros: null,
+  },
 };
 /** What a payer's cloud machines cost, as its Tenant answers it. */
 const MACHINES_STATE: MachineTime.State = {
   period: "2026-12",
   endsAt: Date.UTC(2027, 0, 1),
-  limitMicros: 50_000_000,
+  limitMicros: 20_000_000,
+  siteLimitMicros: 50_000_000,
+  ownLimitMicros: 20_000_000,
   usedMicros: 12_340_000,
   running: 2,
   rates: {
@@ -3248,6 +3271,16 @@ const MACHINES_STATE: MachineTime.State = {
     "standard-3": 300_000,
     "standard-4": 400_000,
   },
+};
+/** scout's, a codespace's, and one of an agent the directory doesn't name. */
+const MACHINES_MOST: MachineTime.Most = {
+  ...MACHINES_STATE,
+  most: [
+    { agentId: AGENT.id, micros: 9_000_000 },
+    { codespace: "harbor-3-x7", micros: 3_000_000 },
+    { agentId: AGENT.id + 999, micros: 340_000 },
+  ],
+  more: false,
 };
 const RECLAIM_STATE: ReclaimState = {
   packs: [
@@ -3283,7 +3316,9 @@ async function fakeRepo(
   const pitr = fakeRepoPitr(s);
   if (pitr !== undefined) return pitr;
   if (s.method === "GET" && s.path === "/")
-    return hidden ? NOT_FOUND : { status: 200, body: REPO_VIEW };
+    return hidden
+      ? { status: 404, body: { type: "not-found", message: "Not Found" } }
+      : { status: 200, body: REPO_VIEW };
   // The repository edited (the row as edited) or deleted, as the Repo answers them.
   if (s.method === "PATCH" && s.path === "/")
     return { status: 200, body: editedRepo(s.body) };
@@ -3431,6 +3466,10 @@ async function fakeRepo(
         created: true,
       } satisfies Wiki.Made,
     };
+  if (s.path === "/retell")
+    return s.method === "POST"
+      ? { status: 202, body: { telling: true } }
+      : { status: 200, body: { telling: false } };
   // An administrator's expiry: what repo's route answers, the cutoff echoed.
   if (s.method === "POST" && s.path === "/refs/kept/expire") {
     const before = field(s.body, "before");
@@ -5816,24 +5855,27 @@ function fakeWorld(options: FakeOptions = {}): FakeWorld {
                       ? { status: 200, body: PLACES_STATE }
                       : s.path === "/usage/machines"
                         ? { status: 200, body: MACHINES_STATE }
-                        : s.path === "/reach/roles"
-                          ? await fakeTenantRoles(
-                              s,
-                              options.reach ?? REACH_DEFAULT,
-                            )
-                          : s.path.startsWith("/reach/mentioned?")
-                            ? await fakeTenantMentioned(
+                        : s.path === "/usage/machines/most" ||
+                            s.path === "/usage/machines/own"
+                          ? { status: 200, body: MACHINES_MOST }
+                          : s.path === "/reach/roles"
+                            ? await fakeTenantRoles(
                                 s,
                                 options.reach ?? REACH_DEFAULT,
                               )
-                            : ((options.orgReads === true
-                                ? await fakeOrgReach(s, shown)
-                                : undefined) ??
-                              (await fakeTenant(
-                                s,
-                                grantFailures,
-                                options.granted,
-                              )))),
+                            : s.path.startsWith("/reach/mentioned?")
+                              ? await fakeTenantMentioned(
+                                  s,
+                                  options.reach ?? REACH_DEFAULT,
+                                )
+                              : ((options.orgReads === true
+                                  ? await fakeOrgReach(s, shown)
+                                  : undefined) ??
+                                (await fakeTenant(
+                                  s,
+                                  grantFailures,
+                                  options.granted,
+                                )))),
           ),
       },
       RepoDomain: {

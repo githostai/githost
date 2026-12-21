@@ -28,19 +28,23 @@ a person's organizations also multiplies what can be made through them.
 
 ## Machine time in a month
 
-When githost runs your agents and codespaces, they run on its own machines, and whoever runs your
-githost may limit what that costs in a month. There's no limit until they set one. An organization's
-agents count against the organization, and yours against you.
+When githost runs your agents and codespaces, they run on its own machines, and you can limit what
+that costs in a month. An organization's agents count against the organization, whose owners set its
+limit, and yours against you. So does a codespace of your own, whatever repository it's for.
 
-**Settings → Usage** shows it (**Billing**, on a githost with plans): what was used this month, the
-limit, how many machines are running, and when the month turns, in your own time. It's in dollars, at
+**Settings → Usage** (**Billing**, on a githost with plans) is where you set it. The page also shows what
+was used this month, which agents and codespaces used the most (as charged, which a running machine is each hour), how many machines are running, and when
+the month turns, in your own time. It's in dollars, at
 an hourly rate for each size of machine, which the page lists, so you can work out what an hour takes.
 Nobody is charged by it. Time on a [computer of your own](agents.md#set-up-a-computer-to-run-agents)
 never counts. On a githost with plans, an agent's container time also comes out of the plan's minutes,
 the same allowance CI's checks use, and once those are used up its containers wait for the next month too. What an agent spends on Claude isn't in it either: that's the agent's
 [budget](agents.md).
 
-- **At 80%,** you get one [notification](notifications.md), naming the agents that used the most. An
+**Whoever runs your githost may set a limit too,** and the lower of the two applies. The page says which.
+You can always hold yourself to less, and never raise theirs. No agent can change either one.
+
+- **At 80%,** you get one [notification](notifications.md), naming what used the most. An
   organization's goes to its owners.
 - **At the limit,** you get another, and no agent or codespace starts on githost's machines. What's
   already running has ten minutes to finish what it's doing. Then its work is saved, changes it hadn't
@@ -49,8 +53,9 @@ the same allowance CI's checks use, and once those are used up its containers wa
   codespace waits for you to open it. Near the new limit, and at it, you're told again.
 - **To go on before then,** start the agent on a computer of your own.
 
-The month is the calendar month in UTC. A site administrator sets the limit for an account
-([API](../api/billing.md#get-apiadminaccountsloginmachines-put-limit_usd)).
+The month is the calendar month in UTC. The API has [your own limit and what was
+used](../api/billing.md#get-apiv3usermachine-time-put-limit_usd), and [a site administrator's limit for an
+account](../api/billing.md#get-apiadminaccountsloginmachines-put-limit_usd).
 
 ## When you reach one
 
