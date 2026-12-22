@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   answerOf,
+  troubleOf,
   troublesOf,
   usualOf,
   type Incident,
@@ -366,5 +367,44 @@ void test("a refused key says what's true of the agents it stopped, and where a 
   assert.equal(
     said(2, null, "mara")[1],
     "Save a new one. Those that were working go on by themselves; those that couldn't start need starting again.",
+  );
+});
+
+void test("one that waits for the reader leads, and none is said to be free of it (githost#388)", () => {
+  const says = (names: string[], others: boolean, wrong: Incident[] = []) => {
+    const a = answerOf({
+      stops: stops(wrong),
+      spend: null,
+      troubles: troublesOf(stops(wrong), "ada"),
+      anyAgents: true,
+      waiting: { names, others },
+    });
+    return [a.lead, a.rest];
+  };
+  assert.deepEqual(says(["scout"], true), [
+    "scout is waiting for you.",
+    "None of the others is stuck.",
+  ]);
+  assert.deepEqual(says(["scout"], false), ["scout is waiting for you.", ""]);
+  assert.deepEqual(says(["scout", "lead"], false), [
+    "2 of your agents are waiting for you.",
+    "",
+  ]);
+  // What went wrong still comes first.
+  assert.equal(
+    says(["scout"], true, [incident("budget", 2)])[1],
+    "scout is waiting for you.",
+  );
+});
+
+void test("the one agent a cause stopped is named, whatever the cause (githost#470)", () => {
+  const one = {
+    ...incident("limit", 1),
+    agent: { login: "ada/scout" },
+  } as Incident;
+  assert.equal(troubleOf(one, "ada").title, "scout is out of Claude usage");
+  assert.equal(
+    troubleOf(incident("limit", 2), "ada").title,
+    "2 agents are out of Claude usage",
   );
 });

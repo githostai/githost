@@ -140,6 +140,37 @@ fn a_codespaces_command_on_a_computer_says_how_to_set_the_computer_up() {
     assert!(!String::from_utf8_lossy(&help.stdout).contains("retry-setup"));
 }
 
+/// What's typed in a codespace's shell finds the githost-runner running there, though nothing in that shell's
+/// environment says it's a codespace's (githost/githost#738).
+#[cfg(unix)]
+#[test]
+fn what_is_typed_in_a_codespace_finds_its_githost_runner() {
+    use std::io::{BufRead, BufReader, Write};
+    let p = Person::new("own");
+    let home = p.0.join(".githost-runner");
+    std::fs::create_dir_all(&home).unwrap();
+    let l = std::os::unix::net::UnixListener::bind(home.join("standing-by.sock")).unwrap();
+    std::thread::spawn(move || {
+        for s in l.incoming().flatten() {
+            let mut asked = String::new();
+            let _ = BufReader::new(&s).read_line(&mut asked);
+            let _ = match asked.trim() {
+                "held" => writeln!(&s, "Two agents wait."),
+                "setup" => writeln!(&s, "Setting up\nset up"),
+                _ => Ok(()),
+            };
+        }
+    });
+    let said = |args: &[&str]| {
+        let o = p.types(args);
+        assert!(o.status.success(), "{args:?}: {o:?}");
+        String::from_utf8_lossy(&o.stdout).into_owned()
+    };
+    assert_eq!(said(&["held"]), "Two agents wait.\n");
+    assert!(said(&["retry-setup"]).contains("Setting up"));
+    assert!(said(&["--help"]).contains("retry-setup"));
+}
+
 #[test]
 fn before_joining_it_says_how_to() {
     let p = Person::new("before");

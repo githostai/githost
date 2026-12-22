@@ -20,6 +20,7 @@
 // - await the owner check (a Tenant read): after it, initContext re-reads the row.
 // - await the alarm's drain: one message at a time; requests interleave at its send.
 // - Every write runs in one transactionSync.
+import { deletedWhyOf } from "@githost/lib/codespace-deleted";
 import { DurableObject } from "cloudflare:workers";
 import type {
   AlarmInvocationInfo,
@@ -44,7 +45,7 @@ import * as QueueSql from "@githost/lib/queue-sql";
 import type { WebSocket } from "@cloudflare/workers-types";
 import { isAgentSize, type AgentSize } from "@githost/lib/agent-size";
 import { isService, matchRoute, requireAccepted } from "../route-guard.ts";
-import { readObject } from "../tenant/tenant-parse.ts";
+import { readObject, readOptionalObject } from "../tenant/tenant-parse.ts";
 import * as BootActor from "./boot/boot-actor.ts";
 import * as Minutes from "./boot/minutes.ts";
 import * as CutOps from "./boot/cut-ops.ts";
@@ -341,6 +342,13 @@ class RunnerQueueDomain extends DurableObject<Env> {
     if (body !== undefined && dispatch !== (workflow !== undefined))
       return notFound();
     if (enqueued !== undefined) this.constructContainer(opened, enqueued);
+    // Why a codespace is deleted is auth's to say, as it took the row: nobody else's word removes a disk.
+    const why =
+      key === "POST /revoke" && opened?.iss === "auth" && isService(opened)
+        ? deletedWhyOf(
+            Reflect.get(await readOptionalObject(request), "deleted"),
+          )
+        : undefined;
     if (key === "PUT /codespace")
       return await this.codespace(opened, await readObject(request));
     const first = this.initContext();
@@ -396,10 +404,10 @@ class RunnerQueueDomain extends DurableObject<Env> {
         storage.transactionSync(() => {
           RemovedOps.endAll(context, now);
           RunnerSql.deleteFolders(context.sql);
-          // Its person deleted it: its container ends and its disk goes, now.
+          // It's deleted: its container ends and its disk goes, now.
           if (context.entity.kind === "codespace") {
             unwant(context);
-            ForgetActor.queueForget(context, true, now);
+            ForgetActor.queueForget(context, true, now, why);
           }
         });
         return noContent();

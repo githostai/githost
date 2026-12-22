@@ -686,6 +686,15 @@ interface SessionListHeld {
   readonly since: number;
 }
 
+/** What holds a start, as its machine's `starting` answer says it to whoever opened the page. */
+interface SessionMachineHeld extends Pick<
+  SessionListHeld,
+  "on" | "reason" | "machine"
+> {
+  /** It waits on them: their codespace, or their computer. */
+  readonly mine: boolean;
+}
+
 /** A session asleep because its computer went offline (githost#237), as a list of its sessions says it. */
 interface SessionLost {
   /** The computer, by name. */
@@ -1843,7 +1852,7 @@ const COMING_UP_MS = 60_000;
 
 /**
  * How long a running session is between turns before its home is told (session/resting), so lists say
- * it's done for now: the short gaps of a conversation tell nobody, and the turn after one told is told
+ * it's resting: the short gaps of a conversation tell nobody, and the turn after one told is told
  * at once. Its own page says it as the turn ends, from the session itself.
  */
 const RESTING_TOLD_MS = 45_000;
@@ -1969,6 +1978,7 @@ export type {
   SessionRest as Rest,
   SessionRestOn as RestOn,
   SessionListHeld as ListHeld,
+  SessionMachineHeld as MachineHeld,
   SessionMachineAsk as MachineAsk,
   SessionMachineAskBody as MachineAskBody,
   MachineAskReason,

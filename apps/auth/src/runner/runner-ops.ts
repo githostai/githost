@@ -18,6 +18,7 @@
 // Interleaving: the awaits are the Tenant's answer, a credential's hash and the seal's signing. After
 // them the account row and the runner rows are read afresh, and the writes run in the synchronous
 // stretch that follows.
+import type { DeletedWhy } from "@githost/lib/codespace-deleted";
 import { HttpError } from "@githost/lib/http-error";
 import type * as Inbound from "@githost/lib/inbound";
 import * as Queue from "@githost/lib/queue";
@@ -551,20 +552,21 @@ async function removeRunner(
  * Revoke a live runner's row, and queue its RunnerQueue's revoke (runner/removed) in the same
  * transaction: every path that removes a runner comes through here, so its queue always hears of it,
  * whatever becomes of the caller that revokes the queue itself after. Undefined, and nothing queued,
- * when there's no such live runner.
+ * when there's no such live runner. `deleted`: a codespace's, and why, which its disk is removed by.
  */
 function revokeRow(
   context: Account.Context,
   ref: Runner.Ref,
   now: number,
   by: Runner.RevokedBy,
+  deleted?: DeletedWhy,
 ): Runner.Val | undefined {
   return context.storage.transactionSync(() => {
     const runner = RunnerSql.revoke(context.sql, ref, now, by);
     if (runner !== undefined) {
       RunnerSql.dropKeyFound(context.sql, ref);
       PlaceSql.endRunner(context.sql, runner.id);
-      queueRemoved(context, { runnerId: runner.id });
+      queueRemoved(context, { runnerId: runner.id, deleted });
       // In its owner's audit log, as its adding is (join-ops.ts collect): the caller's act says who. With
       // none in force this throws, so no path removes a computer unrecorded.
       AuditSql.entry(context.sql, {
@@ -735,13 +737,14 @@ function endAddedByStep(
 /** Queue a removed runner's queue revoke, now or after `scheduled`. */
 function queueRemoved(
   context: Account.Context,
-  ref: { readonly runnerId: string },
+  ref: Pick<RunnerActor.RemovedMessage, "runnerId" | "deleted">,
   attempt?: number,
   scheduled?: number,
 ): void {
   const message: RunnerActor.RemovedMessage = {
     type: "runner/removed",
     runnerId: ref.runnerId,
+    ...(ref.deleted === undefined ? {} : { deleted: ref.deleted }),
     ...(attempt === undefined ? {} : { attempt }),
   };
   QueueSql.enqueue(context.sql, message, {
@@ -761,7 +764,8 @@ async function closeQueue(
   context: Account.Context,
   message: RunnerActor.RemovedMessage,
 ): Promise<void> {
-  const ref = { runnerId: message.runnerId };
+  const { runnerId, deleted } = message;
+  const ref = { runnerId };
   try {
     const token = await signService({
       keys: context.env.SERVICE_KEYS,
@@ -773,6 +777,7 @@ async function closeQueue(
     await RunnerQueueClient.revoke(
       { RunnerQueueDomain: context.env.RunnerQueueDomain, token },
       ref,
+      deleted === undefined ? undefined : { deleted },
     );
     return;
   } catch (error) {
@@ -786,7 +791,7 @@ async function closeQueue(
   context.storage.transactionSync(() =>
     queueRemoved(
       context,
-      ref,
+      { runnerId, deleted },
       attempt + 1,
       Date.now() + Runner.removedRetryMs(attempt),
     ),
