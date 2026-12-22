@@ -199,6 +199,12 @@ newest 500 that failed are kept, for up to 30 days, so a busy day can't push a f
 `GET /api/v3/repos/<owner>/<repo>/hooks/<id>/deliveries`, with `?status=failure` for the failed ones. [Mods](mods.md) hear the same events, and
 their runs are on the repository's Mods page.
 
+**When the repository is deleted,** its webhooks that hear `repository` events are told, with the action `deleted`,
+and with `restored` if it comes back, which it can for 90 days. So whoever mirrors it can stop, and start again. Don't
+count on either on GitHub: it tells only an organization's webhooks of a deletion, and nobody of a restore. Nothing
+else that was still waiting is sent once it's deleted, and a `deleted` that hasn't got through by the time it's
+restored isn't sent either.
+
 ### One webhook for a whole organization
 
 An organization's webhook hears every repository the organization owns, including ones it creates later,
