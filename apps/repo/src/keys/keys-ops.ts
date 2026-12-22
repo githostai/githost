@@ -63,6 +63,7 @@ const userView =
     mayPassOn: user.mayPassOn,
     lastUsedAt: lastSent.get(user.agentId) ?? null,
     usedIn: usedIn(user.agentId),
+    there: user.there,
   });
 
 const repoView = (row: Keys.RepoView): Keys.RepoView => ({
@@ -612,7 +613,7 @@ async function save(
         givenAt: now,
         until: null,
       });
-    for (const { agentId, ownerId, until } of body.agents)
+    for (const { agentId, ownerId, until } of body.agents) {
       KeysSql.upsertUser(sql, {
         number,
         agentId,
@@ -623,6 +624,8 @@ async function save(
         until,
         mayPassOn: true,
       });
+      givenAsk(sql, { number, agentId }, body.name, by, now);
+    }
     for (const repoId of body.repoIds)
       KeysSql.putRepo(sql, {
         number,
@@ -1079,6 +1082,7 @@ async function give(
       until: body.until,
       mayPassOn: body.mayPassOn,
     });
+    givenAsk(sql, at, key.name, givenBy, now);
     // Given again for less than before: so is what it passed on.
     KeysSql.settlePassed(sql, ref.number, agentId);
     return viewOf(context, key, KeysSql.selectUsers(sql, ref));
@@ -1177,6 +1181,9 @@ async function pass(
           until: body.until ?? use.until,
           mayPassOn: true,
         });
+        const passed = KeysSql.selectKey(sql, ref);
+        if (passed !== undefined)
+          givenAsk(sql, { ...ref, agentId }, passed.name, passer, now);
         KeysSql.settlePassed(sql, ref.number, agentId);
       },
     );
@@ -1937,7 +1944,7 @@ function ask(
         undefined
     )
       throw refusal(409, "has-it", "It may use " + body.name + " here already");
-    const again = KeysSql.hasAsk(sql, agentId, body.name);
+    const again = KeysSql.selectAskBy(sql, agentId, body.name) !== undefined;
     if (!again && KeysSql.countAsksBy(sql, agentId) >= Keys.MAX_AGENT_ASKS)
       throw refusal(
         422,
@@ -1950,9 +1957,9 @@ function ask(
       throw refusal(
         422,
         "asks-full",
-        "This repository has " +
+        "There are " +
           String(Keys.MAX_ASKS) +
-          " asks waiting already: ask again once one is answered",
+          " asks waiting here already: ask again once one is answered",
       );
     const asked = KeysSql.putAsk(sql, {
       agentId,
@@ -1961,6 +1968,7 @@ function ask(
       place: body.where,
       why: body.why,
       askedAt: now,
+      workRepoId: body.workRepoId,
     });
     return {
       ask: asked,
@@ -1972,16 +1980,21 @@ function ask(
   });
 }
 
-/** PUT /asks/:id/told: who Repo told of the ask, kept so its answer settles their lines. */
+/** PUT /asks/:id/told: who was told of the ask, and where, kept so its answer settles their lines. */
 function told(
   access: Keys.ContextAccess,
   id: number,
-  people: readonly Keys.Told[],
+  body: Keys.ToldBody,
 ): void {
   const { sql, storage } = access.context;
   storage.transactionSync(() => {
     if (KeysSql.selectAsk(sql, id) === undefined) throw notFound();
-    KeysSql.setTold(sql, id, people.slice(0, Keys.MAX_TOLD));
+    KeysSql.setTold(
+      sql,
+      id,
+      body.told.slice(0, Keys.MAX_TOLD),
+      body.line,
+    );
   });
 }
 
@@ -2005,28 +2018,89 @@ function asks(access: Keys.ContextAccess): Keys.AsksAnswer {
   return { asks: KeysSql.selectAsks(access.context.sql).map(askView) };
 }
 
-/** DELETE /asks/:id: declined; the agent's next ask for it is a new one. The ask as it stood, for Repo to tell. */
-function decline(access: Keys.ContextAccess, id: number): Keys.Ask {
+/**
+ * GET /asks/:id: one, waiting or over, and the key of its name there is now: whether the agent has it, and what became
+ * of it in its machine, are in that key's `users`.
+ */
+function askAnswer(access: Keys.ContextAccess, id: number): Keys.AskAnswer {
   const { context } = access;
-  const gone = context.storage.transactionSync(() =>
-    KeysSql.deleteAsk(context.sql, id),
-  );
-  if (gone === undefined) throw notFound();
-  return gone;
+  const { sql } = context;
+  const open = KeysSql.selectAsk(sql, id);
+  const ended = open === undefined ? KeysSql.selectAskOver(sql, id) : undefined;
+  const asked = open ?? ended?.ask;
+  if (asked === undefined) throw notFound();
+  const key = KeysSql.selectKeys(sql).find((k) => k.name === asked.name);
+  return {
+    ask: askView(asked),
+    over: ended?.over ?? null,
+    key:
+      key === undefined
+        ? null
+        : viewOf(context, key, KeysSql.selectUsers(sql, { number: key.number })),
+  };
+}
+
+/**
+ * DELETE /asks/:id: declined, by the person the claim is for, who may say why. The agent hears of it, and those told
+ * have it settled, from this object's alarm (keys-asks-tell.ts). The agent's next ask for it is a new one.
+ */
+function decline(
+  access: Keys.ContextAccess,
+  id: number,
+  { because }: Keys.DeclineBody,
+  now: number,
+): void {
+  const { sql, storage } = access.context;
+  const by = actingFor(access);
+  const over = { at: now, by, given: false, because };
+  if (!storage.transactionSync(() => KeysSql.endAsk(sql, id, over)))
+    throw notFound();
+}
+
+/**
+ * In the write that gives an agent a key called `name`, however it's given: its ask for one is over, and its home is
+ * told it asked, so the agent hears once it has the key.
+ */
+function givenAsk(
+  sql: SqlStorage,
+  user: { readonly number: number; readonly agentId: number },
+  name: string,
+  by: number,
+  now: number,
+): void {
+  const asked = KeysSql.selectAskBy(sql, user.agentId, name);
+  if (asked === undefined) return;
+  KeysSql.sayAsked(sql, user, asked.ownerId);
+  KeysSql.endAsk(sql, asked.id, { at: now, by, given: true, because: null });
+}
+
+/** PUT /keys/:number/users/:agentId/there: what became of the key in the machine of the agent the claim is for. */
+function there(
+  access: Keys.ContextAccess,
+  ref: Keys.Ref,
+  agentId: number,
+  notSet: Keys.There["notSet"],
+  now: number,
+): void {
+  if (actingFor(access) !== agentId) throw notFound();
+  const { sql, storage } = access.context;
+  storage.transactionSync(() => {
+    KeysSql.setThere(sql, { ...ref, agentId }, { at: now, notSet });
+  });
 }
 
 /**
  * PUT /asks/:id: a person answers an ask by giving the agent the key. A key of that name saved already is
  * given as it is, and `value` is refused (its own page changes it). Otherwise `value` saves it, at `where`,
  * which the person says (never the ask's alone), and the agent's use comes with it in the same write, so neither is ever there without the
- * other. Either way the ask goes.
+ * other. Either way the ask is over (givenAsk).
  */
 async function answer(
   access: Keys.ContextAccess,
   id: number,
   body: Keys.AnswerBody,
   now: number,
-): Promise<Keys.Answered> {
+): Promise<Keys.View> {
   const { context } = access;
   const { sql, storage } = context;
   const by = actingFor(access);
@@ -2047,22 +2121,13 @@ async function answer(
           asked.name +
           " here: give that one, or change it on its page",
       );
-    const view = await give(
+    return await give(
       access,
       { number: held.number },
       asked.agentId,
       { ...body, ownerId: asked.ownerId, mayPassOn: true },
       now,
     );
-    storage.transactionSync(() => {
-      KeysSql.deleteAsk(sql, id);
-      KeysSql.sayAsked(
-        sql,
-        { number: held.number, agentId: asked.agentId },
-        asked.ownerId,
-      );
-    });
-    return { key: view, ask: asked };
   }
   if (body.value === null)
     throw refusal(
@@ -2119,16 +2184,13 @@ async function answer(
       until: body.until,
       mayPassOn: true,
     });
-    KeysSql.sayAsked(sql, { number, agentId: asked.agentId }, asked.ownerId);
-    KeysSql.deleteAsk(sql, id);
-    return {
-      key: viewOf(context, key, KeysSql.selectUsers(sql, { number })),
-      ask: asked,
-    };
+    givenAsk(sql, { number, agentId: asked.agentId }, asked.name, by, now);
+    return viewOf(context, key, KeysSql.selectUsers(sql, { number }));
   });
 }
 
 export {
+  askAnswer,
   by,
   settle,
   actingFor,
@@ -2162,6 +2224,7 @@ export {
   takeUses,
   takeWorkflows,
   toItself,
+  there,
   told,
   use,
   used,

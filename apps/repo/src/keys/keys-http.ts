@@ -25,11 +25,11 @@ import type { Env } from "../cloudflare.ts";
 import * as CiRunsSql from "../ci/ci-runs-sql.ts";
 import * as CiSecretsOps from "../ci/ci-secrets-ops.ts";
 import { json, openedOf } from "../issues/issues-http.ts";
-import { can } from "../repo/can.ts";
+import { can, canNow } from "../repo/can.ts";
 import { mintRepoSeal } from "../repo/mint.ts";
 import type * as Repo from "../repo/repo.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
-import { readObject, type Json } from "../tenant/tenant-parse.ts";
+import { readObject, readOptionalObject, type Json } from "../tenant/tenant-parse.ts";
 import * as Keys from "./keys.ts";
 import * as AsksTell from "./keys-asks-tell.ts";
 import * as KeysClient from "./keys-client.ts";
@@ -204,31 +204,21 @@ async function routeKeys(
         ...body,
         value: (await plainValue(access.context, body)) ?? null,
       });
-      const done = await KeysClient.answer(keys, home, Number(params["id"]), {
-        ...answered,
-        ...by,
-        admin,
-      });
-      await AsksTell.tellAnswered(
-        access,
-        await askAt(access),
-        done.ask,
-        answererOf(subject.accountId, subject.login),
-        true,
-        Date.now(),
+      return json(
+        await KeysClient.answer(keys, home, Number(params["id"]), {
+          ...answered,
+          ...by,
+          admin,
+        }),
       );
-      return json(done.key);
     }
-    case "DELETE /keys/asks/:id(\\d+)": {
-      const gone = await KeysClient.decline(keys, home, Number(params["id"]));
-      await AsksTell.tellAnswered(
-        access,
-        await askAt(access),
-        gone,
-        answererOf(subject.accountId, subject.login),
-        false,
-        Date.now(),
+    case "GET /keys/asks/:id(\\d+)":
+      return json(
+        await KeysClient.askAnswer(keys, home, Number(params["id"])),
       );
+    case "DELETE /keys/asks/:id(\\d+)": {
+      const body = KeysParse.readDecline(await readOptionalObject(request));
+      await KeysClient.decline(keys, home, Number(params["id"]), body);
       return new Response(null, { status: 204 });
     }
     case "GET /keys/:number(\\d+)/uses":
@@ -339,6 +329,7 @@ async function askFor(
   const home = { repoId: entity.repoId };
   const asked = await KeysClient.ask(keys, home, {
     ...body,
+    workRepoId: null,
     ownerId: subject.ownerId,
     tenantId: entity.tenantId,
     generation: entity.generation,
@@ -363,9 +354,21 @@ async function askFor(
     Keys.MAX_TOLD,
     asked.saver,
   );
-  const told = await AsksTell.tellAsk(
-    access,
-    atOf(access, hearers.owner),
+  const scope = Keys.keysName(home);
+  const fullName =
+    (hearers.owner ?? String(entity.ownerId)) + "/" + entity.name;
+  const sent = await AsksTell.tellAsk(
+    env,
+    {
+      repo: {
+        repoId: entity.repoId,
+        tenantId: entity.tenantId,
+        visibility: entity.visibility,
+      },
+      scope,
+      page: "/" + fullName + "/settings/keys",
+      what: asked.ask.name + " in " + fullName,
+    },
     asked.ask,
     subject.login ?? "An agent",
     [
@@ -380,43 +383,34 @@ async function askFor(
           ]),
       ...hearers.people.map((p) => ({ ...p, chain: true })),
     ],
-    Date.now(),
+    (personId) => mayGive(access, personId),
   );
-  if (told.length > 0) await KeysClient.told(keys, home, asked.ask.id, told);
-  return answer(told);
+  if (sent.told.length > 0)
+    await KeysClient.told(keys, home, asked.ask.id, sent);
+  return answer(sent.told);
 }
 
-/** Where an ask's lines point: the repository, by its owner's login (`owner`; its id when not found). */
-function atOf(
+/** Whether `personId` may give a key here now: secrets:write, as an answer needs. A refusal is false. */
+async function mayGive(
   access: Repo.ContextAccess,
-  owner: string | null,
-): AsksTell.AskAt {
-  const { entity } = access.context;
-  return {
-    repo: {
-      repoId: entity.repoId,
-      tenantId: entity.tenantId,
-      visibility: entity.visibility,
-    },
-    fullName: (owner ?? String(entity.ownerId)) + "/" + entity.name,
-  };
+  personId: number,
+): Promise<boolean> {
+  try {
+    await canNow(
+      access,
+      { accountId: personId, ownerId: null },
+      "secrets:write",
+    );
+    return true;
+  } catch (error) {
+    if (
+      error instanceof HttpError &&
+      (error.status === 401 || error.status === 403 || error.status === 404)
+    )
+      return false;
+    throw error;
+  }
 }
-
-/** atOf, the owner's login read (one D1 read). */
-async function askAt(access: Repo.ContextAccess): Promise<AsksTell.AskAt> {
-  const { entity, ports } = access.context;
-  const logins = await ports.directory.logins([entity.ownerId]);
-  return atOf(access, logins.get(entity.ownerId) ?? null);
-}
-
-/** Who answered, as the agent hears it: a person, by their login. */
-const answererOf = (
-  accountId: number,
-  login: string | null,
-): { readonly accountId: number; readonly login: string } => ({
-  accountId,
-  login: login ?? "a person",
-});
 
 const notFound = (): HttpError =>
   new HttpError({ status: 404, type: "not-found", message: "Not Found" });

@@ -513,6 +513,19 @@ interface InboundKeyGivenMessage {
   readonly asked: boolean;
 }
 
+/** An agent's ask for a key was answered with a no (repo's keys-asks-tell.ts): it hears, and goes on without. */
+interface InboundKeyDeclinedMessage {
+  readonly kind: "key/declined";
+  readonly agentId: number;
+  /** The ask's own id (`r12.3`, `a5.3`): a message told twice is one answer. */
+  readonly ask: string;
+  readonly name: string;
+  /** Who said no, by login; null when the directory no longer knows them. */
+  readonly by: string | null;
+  /** Why, in their words; null when they didn't say. */
+  readonly because: string | null;
+}
+
 /** Why a key given to an agent at work isn't set in its machine; "next-start": its next start sets it. */
 const KEY_NOT_SET = [
   "next-start",
@@ -1155,6 +1168,19 @@ function isKeyGivenMessage(v: unknown): v is InboundKeyGivenMessage {
   );
 }
 
+/** Is `v` a no to an agent's ask for a key, which auth's `githost-session-moved` consumer accepts too? */
+function isKeyDeclinedMessage(v: unknown): v is InboundKeyDeclinedMessage {
+  return (
+    isRecord(v) &&
+    v["kind"] === "key/declined" &&
+    isId(v["agentId"]) &&
+    typeof v["ask"] === "string" &&
+    typeof v["name"] === "string" &&
+    (v["by"] === null || typeof v["by"] === "string") &&
+    (v["because"] === null || typeof v["because"] === "string")
+  );
+}
+
 /** Is `v` what became of a key given to an agent at work, which auth's `githost-session-moved` consumer accepts too? */
 function isRunnerKeyMessage(v: unknown): v is InboundRunnerKeyMessage {
   return (
@@ -1347,6 +1373,7 @@ export type {
   InboundClaudeSavedMessage as ClaudeSavedMessage,
   InboundRepoStandsMessage as RepoStandsMessage,
   InboundKeyGivenMessage as KeyGivenMessage,
+  InboundKeyDeclinedMessage as KeyDeclinedMessage,
   InboundKeyNotSet as KeyNotSet,
   InboundRunnerKeyMessage as RunnerKeyMessage,
   InboundRunnerHeldMessage as RunnerHeldMessage,
@@ -1402,6 +1429,7 @@ export {
   isRunnerBackMessage,
   isClaudeSavedMessage,
   isKeyGivenMessage,
+  isKeyDeclinedMessage,
   isRunnerKeyMessage,
   keyHostsOf,
   keyNotSetOf,

@@ -9,8 +9,10 @@ import type {
 import type * as KeyPlace from "@githost/lib/key-place";
 import type * as KnownKeys from "@githost/lib/known-keys";
 import type * as Audit from "@githost/lib/audit";
+import type * as Inbound from "@githost/lib/inbound";
 import type { OpenedClaims } from "@githost/lib/claims";
 import type { Env } from "../cloudflare.ts";
+import type * as Inbox from "../inbox/inbox.ts";
 import type * as Reach from "../tenant/reach/reach.ts";
 import type { Shared } from "./shared.ts";
 
@@ -109,6 +111,8 @@ interface UserVal extends UserRef {
   /** When the use ends; null: when it's taken away. */
   readonly until: number | null;
   readonly mayPassOn: boolean;
+  /** As its view's. */
+  readonly there: KeyThere | null;
 }
 
 /** An agent that may use a key, as its page shows it. */
@@ -516,10 +520,10 @@ interface AskMade extends Omit<Ask, "told"> {
   readonly reached: readonly string[];
 }
 
-/** PUT /asks/:id's answer: the key as given, and the ask it answered, gone now. */
-interface Answered {
-  readonly key: KeyView;
-  readonly ask: Ask;
+/** PUT /asks/:id/told: who an ask was told, and where its line stands with them. */
+interface ToldBody {
+  readonly told: readonly Told[];
+  readonly line: AskLine;
 }
 
 /** POST /asks, from Repo for the agent its claim is for. */
@@ -573,6 +577,8 @@ interface AsksAnswer {
 const MAX_ASKS = 20;
 /** Most one agent may have open in a repository, so one can't crowd out the rest. */
 const MAX_AGENT_ASKS = 3;
+/** Most a no says of why, in characters. */
+const MAX_BECAUSE = 200;
 /** Most asks that are over an object keeps, the latest. */
 const MAX_ASKS_OVER = 50;
 /** Most people an ask's line goes to: a fixed number of calls, whatever the chain (key-asks.md). */
@@ -802,7 +808,6 @@ export type {
   MirrorUseBody,
   MirrorView,
   AnswerBody,
-  Answered,
   Ask,
   AskAnswer,
   AskLine,
@@ -814,6 +819,7 @@ export type {
   AsksAnswer,
   AskView,
   Told,
+  ToldBody,
   ChangeBody,
   DeclineBody,
   GiveBody,
@@ -862,6 +868,7 @@ export {
   MAX_AGENT_ASKS,
   MAX_ASKS,
   MAX_ASKS_OVER,
+  MAX_BECAUSE,
   MAX_TOLD,
   KEEP_USED_MS,
   USED_IN,
