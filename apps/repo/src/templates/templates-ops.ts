@@ -589,7 +589,7 @@ function land(
       now,
     );
   }
-  for (const c of commands)
+  for (const c of commands) {
     ProvenanceSql.recordCommits(
       sql,
       [c.new],
@@ -599,6 +599,9 @@ function land(
       "push",
       c.name,
     );
+    // Its files are the template's, whoever wrote those.
+    ProvenanceSql.markSquashed(sql, c.new);
+  }
   // One push, the default branch's: a run, a delivery and a line in the feed for each of the
   // others would be for work nobody did.
   if (main !== undefined)
