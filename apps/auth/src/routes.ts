@@ -2075,6 +2075,18 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   {
     aspect: "session",
     method: "POST",
+    path: "/session/claude-saved",
+    accepts: [service(["auth"], "runner-queue/moved")],
+    // The budget it spends from (≤ 7), the owner's pick for its own container (1, and what it can use, 1 there),
+    // and the wake (1).
+    subrequests: 9,
+    rows: { read: 30, written: 4 },
+    summary:
+      "A person saved a Claude secret, or gave this agent one (githost-session-moved's claude/saved, githost#744): an agent asleep since before that for want of one, in a container of its own, is woken where it stopped, by them, if its budget has something left and there's a secret it may use. 204 either way: anything else about it stays as it is.",
+  },
+  {
+    aspect: "session",
+    method: "POST",
     path: "/session/removed",
     accepts: [service(["auth"], "runner-queue/moved")],
     subrequests: 2,
