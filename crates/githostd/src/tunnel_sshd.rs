@@ -243,6 +243,48 @@ pub struct Sshd {
     pub port: u16,
 }
 
+impl Sshd {
+    /// What runs in it now: each command's process, or login shell's. sshd has a process for each connection, which
+    /// starts them as sessions of their own.
+    pub fn running(&self) -> Vec<u32> {
+        let of = |pid| crate::ports::started_by(pid);
+        self.child
+            .id()
+            .map(of)
+            .unwrap_or_default()
+            .into_iter()
+            .flat_map(of)
+            .collect()
+    }
+}
+
+/// Say `why` where the command `pid` shows what it says: its terminal, or the pipe sshd reads its errors from. Not a
+/// file it was told to write to.
+pub fn say(pid: u32, why: &str) {
+    let shows = PathBuf::from(format!("/proc/{pid}/fd/2"));
+    let to = std::fs::read_link(&shows).unwrap_or_default();
+    let to = to.to_string_lossy();
+    let end = match () {
+        () if to.starts_with("/dev/pts/") => "\r\n",
+        () if to.starts_with("pipe:") => "\n",
+        () => return,
+    };
+    // Never waits, as a full pipe nobody reads would have it.
+    let _ = std::fs::OpenOptions::new()
+        .write(true)
+        .custom_flags(libc::O_NOCTTY | libc::O_NONBLOCK)
+        .open(&shows)
+        .and_then(|mut f| f.write_all(format!("{end}{why}{end}").as_bytes()));
+}
+
+/// Send `signal` to the command `pid` and what's in its process group, as a terminal that goes does.
+pub fn signal(pid: u32, signal: i32) {
+    if let Ok(group) = i32::try_from(pid) {
+        // SAFETY: plain numbers; a process that's gone is an error nobody reads.
+        unsafe { libc::kill(-group, signal) };
+    }
+}
+
 impl Drop for Sshd {
     fn drop(&mut self) {
         let _ = self.child.start_kill();

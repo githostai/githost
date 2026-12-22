@@ -143,6 +143,16 @@ fn stat(pid: u32) -> Option<Stat> {
     stat_of(&std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
 }
 
+/// The processes `pid` started that haven't ended.
+pub fn started_by(pid: u32) -> Vec<u32> {
+    std::fs::read_dir("/proc")
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e.ok()?.file_name().to_str()?.parse().ok())
+        .filter(|p| stat(*p).is_some_and(|s| s.parent == pid && !s.dead))
+        .collect()
+}
+
 /// Runtimes that run a script, which is what a person knows the program by.
 const RUNTIMES: &[&str] = &[
     "node", "nodejs", "bun", "deno", "python", "python3", "ruby", "php", "perl", "bash", "sh",
