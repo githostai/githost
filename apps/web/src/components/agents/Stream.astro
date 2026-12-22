@@ -66,7 +66,8 @@ const whyOf = (e: Session): string | undefined =>
 /**
  * A change of one of its sessions as a sentence about the agent, with its mark. A stop someone chose
  * is a plain fact, as quiet as a start; attention for what nobody chose (its budget, a start or wake
- * that didn't happen, a lost computer), red only for a fault in its work.
+ * that didn't happen, a lost computer), red only for a fault in its work. It says what happened, never what
+ * would wake it: that's its header's, from how it stands now.
  */
 const line = (e: Session): Line => {
   if (e.state !== "none" && e.state !== "asleep")
@@ -82,7 +83,7 @@ const line = (e: Session): Line => {
       case "turn-refused":
         return { icon: "alert", words: "A turn failed, so its session can't go on", tone: "danger" };
       default:
-        return { icon: "alert", words: "Asleep, and not woken by itself", tone: "attention", why: whyOf(e) };
+        return { icon: "alert", words: "Went to sleep", tone: "attention", why: whyOf(e) };
     }
   // Its session ended, which isn't stopping the agent: the header says "Session ended" too.
   switch (e.cause) {

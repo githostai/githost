@@ -167,10 +167,14 @@ RUN apt-get update \
  && if ! id vscode > /dev/null 2>&1; then \
       old="$(id -nu 1000)" && usermod -l vscode "$old" && groupmod -n vscode "$old"; \
     fi \
- && usermod -d /home/agent -m vscode && ln -s /home/agent /home/vscode \
+ && usermod -d /home/agent -m vscode \
  && echo 'vscode ALL=(root) NOPASSWD:ALL' > /etc/sudoers.d/githost-vscode && chmod 0440 /etc/sudoers.d/githost-vscode \
  && test "$(id -u vscode)" = 1000 \
  && usermod -p '*' vscode && rm -f /etc/ssh/ssh_host_*
+# In a layer of its own. Where the base has /home/vscode as a folder, one layer that swaps it for a link is an
+# image Cloudflare can't prepare ("runtime image build failed", githost/githost#724): the folder has to be gone
+# in the layer before.
+RUN ln -s /home/agent /home/vscode
 # As the agent stage: sshd takes keys only, and a gh ssh session's environment comes from githostd.
 COPY crates/githostd/ssh-env.sh /etc/profile.d/githost-ssh-env.sh
 RUN cat /etc/profile.d/githost-ssh-env.sh /etc/bash.bashrc > /tmp/bashrc && mv /tmp/bashrc /etc/bash.bashrc
