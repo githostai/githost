@@ -16,6 +16,7 @@ import migration0010 from "../../../migrations/runner-queue/codespace/0010-locke
 import migration0011 from "../../../migrations/runner-queue/codespace/0011-ending.sql";
 import migration0012 from "../../../migrations/runner-queue/codespace/0012-up.sql";
 import migration0013 from "../../../migrations/runner-queue/codespace/0013-folders.sql";
+import migration0014 from "../../../migrations/runner-queue/codespace/0014-unused.sql";
 import { machineSetupOf, type MachineSetup } from "@githost/lib/machine-setup";
 import {
   machineUnpushedOf,
@@ -37,6 +38,7 @@ const codespaceMigrations: readonly Migration[] = [
   { aspect: "codespace", version: 11, name: "ending", sql: migration0011 },
   { aspect: "codespace", version: 12, name: "up", sql: migration0012 },
   { aspect: "codespace", version: 13, name: "folders", sql: migration0013 },
+  { aspect: "codespace", version: 14, name: "unused", sql: migration0014 },
 ];
 
 interface CodespaceVal {

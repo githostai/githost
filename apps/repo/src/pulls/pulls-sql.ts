@@ -1020,6 +1020,45 @@ function selectCommitPulls(
     .map((r) => r.number);
 }
 
+/**
+ * The pull request each of `oids` came by, with the act that opened it: one that merged as it, had it as a head or
+ * brought it in. Where there are several, one from another repository, then the oldest.
+ */
+function selectBroughtBy(
+  sql: SqlStorage,
+  oids: readonly Repo.Oid[],
+  repoId: number,
+): ReadonlyMap<Repo.Oid, { number: number; headRepoId: number; act: number }> {
+  const out = new Map<
+    Repo.Oid,
+    { number: number; headRepoId: number; act: number }
+  >();
+  if (oids.length === 0) return out;
+  const rows = sql.exec<{
+    oid: string;
+    number: number;
+    headRepoId: number;
+    act: number;
+  }>(
+    "WITH o AS (SELECT value AS oid FROM json_each(?)), n AS (" +
+      "SELECT o.oid, r.number FROM o JOIN pull_revisions r ON r.head_oid = o.oid " +
+      "UNION SELECT o.oid, m.number FROM o JOIN pulls m ON m.merged_oid = o.oid " +
+      "UNION SELECT o.oid, c.number FROM o JOIN pull_commits c ON c.oid = o.oid) " +
+      "SELECT n.oid, n.number, p.head_repo_id AS headRepoId, p.act FROM n JOIN pulls p ON p.number = n.number " +
+      "ORDER BY n.number",
+    JSON.stringify(oids),
+  );
+  for (const { oid, ...pull } of rows) {
+    const held = out.get(oid);
+    if (
+      held === undefined ||
+      (held.headRepoId === repoId && pull.headRepoId !== repoId)
+    )
+      out.set(oid, pull);
+  }
+  return out;
+}
+
 /** Merged pull `number` brought these commits in (pulls-commits.ts). */
 function insertPullCommits(
   sql: SqlStorage,
@@ -2987,6 +3026,7 @@ export {
   selectOpenPullsForHeads,
   selectProposedAt,
   selectCommitPulls,
+  selectBroughtBy,
   insertPullCommits as insertCommits,
   selectUnkeptPull as selectUnkept,
   markCommitsKept,
