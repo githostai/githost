@@ -76,11 +76,9 @@ export async function readFile(
     { credentials: "same-origin" },
   ).catch(() => null);
   if (res === null || !res.ok) {
-    const { why: w, type } = await why(res);
-    // A 404 is also an agent that isn't there, or isn't yours: those carry a type.
-    if (res?.status === 410 || (res?.status === 404 && type === ""))
-      return { kind: "gone" };
-    return { kind: "failed", why: w };
+    // An agent that isn't there, or isn't yours, is a 404 too: the page hears that by itself, and closes over it.
+    if (res?.status === 410 || res?.status === 404) return { kind: "gone" };
+    return { kind: "failed", why: (await why(res)).why };
   }
   const bytes = await res.arrayBuffer();
   const size = Number(res.headers.get("x-size") ?? bytes.byteLength);
@@ -157,7 +155,11 @@ export interface Watched {
     | string
     | { readonly path: string; readonly etag: string }
   )[];
-  readonly folders: readonly string[];
+  /** With `names`, the listing it holds: one it has none of, or that was cut short, is a path by itself. */
+  readonly folders: readonly (
+    | string
+    | { readonly path: string; readonly names: string }
+  )[];
 }
 
 /**

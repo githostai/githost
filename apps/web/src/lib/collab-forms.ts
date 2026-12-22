@@ -1,7 +1,7 @@
 // The form posts that issue and pull request pages share: comment, react, close / reopen, edit
 // the title and text, labels, assignees, milestone. Each page posts back to itself, then
 // redirects (303) with `done=` or `failed=` so a reload never repeats an action.
-import { refusedByRule } from "./rule-words";
+import { notAllowed, refusedByRule } from "./rule-words";
 import { HttpError } from "@githost/lib/http-error";
 import { ApiError } from "./api";
 import { titleAndBody, untouched, wasOf } from "./edit-conflict";
@@ -739,7 +739,7 @@ export function failure(e: unknown): string {
   if (e.status === 403) {
     const byRule = refusedByRule(e.message);
     if (byRule !== undefined) return byRule;
-    return `You aren't allowed to do that here (${e.message}).`;
+    return notAllowed(e.message);
   }
   if (e.status === 404) return "It isn't there any more, or you can't see it.";
   return e.message.endsWith(".") ? e.message : `${e.message}.`;

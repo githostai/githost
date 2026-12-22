@@ -89,7 +89,52 @@ async function listRoles(
   ).json<Starts.Roles>();
 }
 
+/** `POST /starts/pull`: a program's files as a pull request, in its person's name (auth's). */
+async function openPull(
+  access: CollabAccess,
+  repoId: number,
+  of: {
+    readonly branch: string;
+    readonly title: string;
+    readonly body: string;
+    readonly message: string;
+    /** Only where no file is, checked as it's committed. */
+    readonly files: readonly { readonly path: string; readonly text: string }[];
+  },
+): Promise<Starts.PullMade> {
+  const { files, ...rest } = of;
+  return (
+    await callRepo(access, repoId, "POST", "/starts/pull", {
+      ...rest,
+      edits: files.map(({ path, text }) => ({
+        path,
+        content: text,
+        base: null,
+      })),
+    })
+  ).json<Starts.PullMade>();
+}
+
+/** `GET /starts/pull/:number`: how that pull request stands, and whether what was merged has `role` (auth's). */
+async function readPull(
+  access: CollabAccess,
+  repoId: number,
+  number: number,
+  role: string,
+): Promise<Starts.PullStands> {
+  return (
+    await callRepo(
+      access,
+      repoId,
+      "GET",
+      "/starts/pull/" + String(number) + query({ role }),
+    )
+  ).json<Starts.PullStands>();
+}
+
 export {
+  openPull,
+  readPull,
   readTranscripts,
   readGuide,
   readDevcontainer,

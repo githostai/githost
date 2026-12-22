@@ -45,6 +45,8 @@ pub mod session_env;
 pub mod sign_in;
 pub mod socket;
 #[cfg(unix)]
+pub mod ssh_shell;
+#[cfg(unix)]
 pub mod standing_by;
 pub mod sweep;
 pub mod sys;

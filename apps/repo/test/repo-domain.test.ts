@@ -1951,6 +1951,27 @@ describe("Repo shell", () => {
         .one(),
     );
   const was = { epoch: 0, version: 40 };
+  /** The last number its audit log gave, and those of the entries that say it was restored. */
+  const numbered = (
+    stub: DurableObjectStub<RepoDomain>,
+  ): Promise<readonly [number, readonly number[]]> =>
+    runInDurableObject(
+      stub,
+      (_i: RepoDomain, { storage: { sql } }: DurableObjectState) =>
+        [
+          sql
+            .exec<{ seq: number }>(
+              "SELECT seq FROM sqlite_sequence WHERE name = 'audit_log'",
+            )
+            .one().seq,
+          sql
+            .exec<{ seq: number }>(
+              "SELECT seq FROM audit_log WHERE json_extract(entry, '$.from.why') = 'restored'",
+            )
+            .toArray()
+            .map((r) => r.seq),
+        ] as const,
+    );
   const queued = (
     stub: DurableObjectStub<RepoDomain>,
     type: string,
@@ -2045,6 +2066,11 @@ describe("Repo shell", () => {
       const left = then === "public" && now !== "public";
       expect(await queued(stub, "issues/deps-private")).toBe(left ? 1 : 0);
       const after = await standing(stub);
+      // What the audit log says from here on is numbered above all its owner's Tenant has of it.
+      const [next, restored] = await numbered(stub);
+      expect(next).toBeGreaterThanOrEqual(at);
+      expect(restored.length > 0).toBe(then !== now);
+      for (const seq of restored) expect(seq).toBeGreaterThan(at);
       const visibility = now;
       expect(after).toMatchObject({ name: "web-now", visibility });
       // Past every version it had, which its wiki and whoever kept an answer go by.
@@ -2588,6 +2614,13 @@ describe("point-in-time recovery (S(api, admin))", () => {
     expect((await pitr(await as(OWNER), { at: Date.now() })).status).toBe(401);
     for (const bad of [{}, { at: "yesterday" }, { bookmark: "" }, []])
       expect([bad, (await pitr(admin, bad)).status]).toEqual([bad, 400]);
+    // Its making is still on its way to its owner's audit log, and going back would lose it.
+    const early = await pitr(admin, { at: Date.now() - 60_000 });
+    expect([early.status, await early.json()]).toEqual([
+      503,
+      expect.objectContaining({ type: "pitr-waiting" }),
+    ]);
+    await drain(stub);
     // workerd keeps no history: the moment is refused with the storage's reason, not a 500.
     for (const to of [{ at: Date.now() - 60_000 }, { bookmark: "nonsense" }]) {
       const refused = await pitr(admin, to);

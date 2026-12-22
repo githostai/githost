@@ -42,11 +42,11 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/pitr",
     accepts: [service(["api"], "admin")],
     subrequests: 0,
-    // Served before the account's own state is read: the storage's bookmarks, no rows (spend.test.ts,
-    // "a point-in-time recovery's request").
-    rows: { read: 0, written: 0 },
+    // Served before the account's own state is read: the storage's bookmarks, and the oldest entry of the
+    // audit log still on its way (its row in audit_out and in the log).
+    rows: { read: 4, written: 0 },
     summary:
-      "{at} | {bookmark}: point-in-time recovery (a site administrator, through api): the next session starts at that moment. 200 {bookmark, undo}; 422 when the storage refuses the moment (no history, past 30 days). Served before the account's own state is read.",
+      "{at} | {bookmark}: point-in-time recovery (a site administrator, through api): the next session starts at that moment. 200 {bookmark, undo}; 422 when the storage refuses the moment (no history, past 30 days); 503 pitr-waiting for a time asked while the audit log's last entries are on their way to its home, for at most 5 minutes. Served before the account's own state is read.",
   },
   {
     aspect: "account",
@@ -67,7 +67,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["api"], "admin")],
     subrequests: 2,
     summary:
-      "{at}: after /pitr/restart, on the recovered account: nothing more is added to the running totals it sends the budgets above it, so what it spends next isn't taken for what they have already; and its stream starts over, telling its home what it is now (2: the grant version held there, the delivery). 204; again for the same recovery, it changes nothing; 503 while its home can't be reached, which it retries.",
+      "{at}: after /pitr/restart, on the recovered account: nothing more is added to the running totals it sends the budgets above it, so what it spends next isn't taken for what they have already; and its stream starts over, telling its home what it is now (2: the grant version held there, the delivery), with its audit log's next entries numbered above all it had sent. 204; again for the same recovery, it changes nothing; 503 while its home can't be reached, which it retries.",
     rows: { read: 130, written: 100 },
   },
   {
@@ -1408,6 +1408,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   {
     aspect: "codespace",
     method: "POST",
+    path: "/codespaces/agent-secrets",
+    accepts: [service(["engine"], "codespace-machine")],
+    subrequests: 3,
+    rows: { read: 50, written: 14 },
+    summary:
+      "{codespace, agentId, session}: what the Codespaces secrets of one agent's session in one of this person's own codespaces are chosen by, as /runner/start-secrets answers for its own container, with who owns the codespace's repository. The person's access is asked first, as /codespaces/start-secrets does (2), then the agent whether that's its live session there (GET /session/start-of, 1). null once they may not be in it, or for any other agent or session. The one 401 unless it's theirs and they're live.",
+  },
+  {
+    aspect: "codespace",
+    method: "POST",
     path: "/codespaces/org-secrets",
     accepts: [service(["engine"], "codespace-machine")],
     subrequests: 0,
@@ -1554,6 +1564,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 10, written: 4 },
     summary:
       "{ask, version}: change what's asked. 409 `proposal-changed` when it isn't at that version, 409 `proposal-pressed` once started.",
+  },
+  {
+    aspect: "proposal",
+    method: "DELETE",
+    path: "/proposals/:id",
+    accepts: [principal],
+    subrequests: 0,
+    rows: { read: 10, written: 4 },
+    summary:
+      "Given up: whoever may press it, themselves. What its start made stays theirs. 409 `proposal-pressed` while its steps are going, unless it waits for its pull request, and once it's started.",
   },
   {
     aspect: "proposal",
@@ -2027,7 +2047,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "start-secrets")],
     subrequests: 0,
     summary:
-      "For its owner's POST /runner/start-secrets alone: the person the agent answers to, its open session's goal repository and Remote Control (Session.StartOf). 404 when revoked, retired, stopped or with no session open.",
+      "For its owner's POST /runner/start-secrets and /codespaces/agent-secrets alone: the person the agent answers to, its open session's goal repository and Remote Control (Session.StartOf). With ?session=&runner=, only while that's its live session, on that runner of its owner's. 404 when revoked, retired, stopped or with no session open.",
     rows: { read: 10, written: 0 },
   },
   {
