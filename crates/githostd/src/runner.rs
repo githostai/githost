@@ -60,6 +60,11 @@ pub struct Session {
     /// Until a wake tells it.
     #[serde(default)]
     pub crashed: bool,
+    /// What it had listening when it last stopped (`stop_here`, or its process gone): each stopped with it. One
+    /// it starts again after a wake is listed as running, and the next stop writes the list anew, so an app it
+    /// chose not to start again is left out from then on (program#474, 1621).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub apps_stopped: Vec<crate::ports::Stopped>,
     /// A turn ended since it was last launched, so a crash now begins a new row of them (githost#240):
     /// the transcript's size when it was launched, and whether a turn has ended past it.
     #[serde(default)]
@@ -1313,6 +1318,9 @@ impl crate::machine_door::Machine for OnDoor {
             name: self.0.cfg.name.clone().unwrap_or_default(),
             nonce: owner.map(|s| s.nonce).unwrap_or_default(),
         })
+    }
+    fn stopped(&self, session: Option<&str>) -> Vec<(String, crate::ports::Stopped)> {
+        self.0.apps_stopped(session)
     }
     fn before(&self, shell: &str, first: bool) -> Option<Vec<String>> {
         if !self.0.own.as_ref()?.cloning() {
@@ -2715,6 +2723,27 @@ impl Runner {
             None if self.cfg.codespace() => Ok(None),
             None => Ok(self.door_session()),
         }
+    }
+
+    /// The apps that stopped with their agents, each with the agent's login: on a person's own computer those of
+    /// the session the door was opened for, and in a machine of githost's everybody's there, as its ports are.
+    fn apps_stopped(&self, asked: Option<&str>) -> Vec<(String, crate::ports::Stopped)> {
+        let one = if self.cfg.container.is_none() {
+            match self.door_owner(asked) {
+                Ok(Some(s)) => Some(s.session),
+                _ => return Vec::new(),
+            }
+        } else {
+            None
+        };
+        self.sessions()
+            .into_iter()
+            .filter(|s| one.as_ref().is_none_or(|o| *o == s.session))
+            .flat_map(|s| {
+                let login = s.agent.login;
+                s.apps_stopped.into_iter().map(move |a| (login.clone(), a))
+            })
+            .collect()
     }
 
     /// The folder the machine door shows (`door_owner`): a session's, in a person's codespace its
@@ -4473,8 +4502,14 @@ impl Runner {
     /// Stop a session's process as githostd's own act: noted on the session first, so the tick doesn't
     /// take its process gone for a crash (githost#240).
     fn stop_here(&self, s: &Session, env: &[(String, String)]) -> Res<()> {
+        // Before the stop: Claude Code may end what it started, and the sweep ends the rest.
+        let apps = crate::ports::of_session(&s.nonce, &s.workdir);
         self.with_state(|st| {
             if let Some(x) = st.sessions.get_mut(&s.session) {
+                // Asked to stop a second time, its apps may be gone already.
+                if !x.stopped_here || !apps.is_empty() {
+                    x.apps_stopped = crate::ports::stopped(apps, false);
+                }
                 x.stopped_here = true;
             }
         });
@@ -4788,6 +4823,15 @@ impl Runner {
     /// Called with the agent's lock held.
     fn fell_asleep(&self, s: &Session, crashed: bool) {
         self.tell_person(&format!("{} is asleep", s.agent.login));
+        // Its process went by itself: nothing noted its apps (`stop_here`).
+        if self.session(&s.session).is_some_and(|x| !x.stopped_here) {
+            let apps = crate::ports::of_session(&s.nonce, &s.workdir);
+            self.with_state(|st| {
+                if let Some(x) = st.sessions.get_mut(&s.session) {
+                    x.apps_stopped = crate::ports::stopped(apps, crashed);
+                }
+            });
+        }
         let swept = sweep::sweep(&s.nonce, &s.workdir, &[], Duration::from_secs(5));
         if let Ok(t) = self.token_for(&s.session) {
             self.settle_uncounted(s, &t.token);
@@ -5090,6 +5134,7 @@ impl Runner {
             state: "running".into(),
             cut: false,
             crashed: false,
+            apps_stopped: Vec::new(),
             stopped_here: false,
             launched_size: 0,
             turned: false,
@@ -5993,6 +6038,7 @@ impl Runner {
             state: "running".into(),
             cut: false,
             crashed: false,
+            apps_stopped: Vec::new(),
             stopped_here: false,
             launched_size: 0,
             turned: false,
@@ -8142,6 +8188,7 @@ impl Runner {
                 },
                 cut: false,
                 crashed: false,
+                apps_stopped: Vec::new(),
                 stopped_here: false,
                 launched_size: 0,
                 turned: false,

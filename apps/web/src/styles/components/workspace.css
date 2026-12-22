@@ -1045,6 +1045,10 @@
 .ws-app[aria-expanded="true"] {
   background: var(--bg-subtle);
 }
+.ws-app-gone {
+  border-style: dashed;
+  color: var(--fg-muted);
+}
 .ws-app-what {
   color: var(--fg-muted);
 }

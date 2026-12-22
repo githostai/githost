@@ -38,6 +38,30 @@ pub struct Listening {
     pub since: Option<u64>,
 }
 
+/// An app that stopped with the agent that had it running.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Stopped {
+    pub port: u16,
+    /// The program, as a person would name it.
+    pub program: String,
+    /// Its agent's Claude Code died, where otherwise it went to sleep.
+    #[serde(default)]
+    pub crashed: bool,
+}
+
+/// `apps`, as stopped: those a person was shown, which are the ones with a name.
+pub fn stopped(apps: Vec<Listening>, crashed: bool) -> Vec<Stopped> {
+    apps.into_iter()
+        .filter_map(|l| {
+            Some(Stopped {
+                port: l.port,
+                program: l.program?,
+                crashed,
+            })
+        })
+        .collect()
+}
+
 /// The ports the tunnels' sshds listen on.
 static SSHDS: Mutex<BTreeSet<u16>> = Mutex::new(BTreeSet::new());
 
@@ -424,13 +448,23 @@ pub fn is_githosts(port: u16) -> bool {
     matches!(holders(&only).get(&port), Some(Holder::Githost))
 }
 
-/// The ports as the door says them: `{ports: [{port, program, since}]}`.
-pub fn json(ports: Vec<Listening>) -> serde_json::Value {
+/// The ports as the door says them: `{ports: [{port, program, since}], stopped: [{port, program, crashed,
+/// agent}]}`. What stopped is left out once anything listens on its port again.
+pub fn json(ports: Vec<Listening>, stopped: Vec<(String, Stopped)>) -> serde_json::Value {
+    let stopped: Vec<serde_json::Value> = stopped
+        .into_iter()
+        .filter(|(_, s)| !ports.iter().any(|l| l.port == s.port))
+        .map(|(agent, s)| {
+            serde_json::json!({
+                "port": s.port, "program": s.program, "crashed": s.crashed, "agent": agent
+            })
+        })
+        .collect();
     let ports: Vec<serde_json::Value> = ports
         .into_iter()
         .map(|l| serde_json::json!({ "port": l.port, "program": l.program, "since": l.since }))
         .collect();
-    serde_json::json!({ "ports": ports })
+    serde_json::json!({ "ports": ports, "stopped": stopped })
 }
 
 #[cfg(test)]
@@ -504,6 +538,27 @@ mod tests {
         }
         let _ = std::fs::remove_dir_all(&d);
         assert_eq!(listed, vec![port], "and not {elsewhere}");
+    }
+
+    #[test]
+    fn an_app_that_stopped_is_said_until_its_port_is_open_again() {
+        let app = |port: u16, program: Option<&str>| Listening {
+            port,
+            program: program.map(String::from),
+            since: None,
+        };
+        let gone = stopped(vec![app(5173, Some("node vite")), app(9, None)], false);
+        assert_eq!(gone.len(), 1, "one nobody could name was never shown");
+        let whose = |g: &[Stopped]| -> Vec<(String, Stopped)> {
+            g.iter().map(|s| ("ada/scout".into(), s.clone())).collect()
+        };
+        let said = json(vec![app(8080, Some("node"))], whose(&gone));
+        assert_eq!(
+            said["stopped"],
+            serde_json::json!([{ "port": 5173, "program": "node vite", "crashed": false, "agent": "ada/scout" }])
+        );
+        let said = json(vec![app(5173, Some("node vite"))], whose(&gone));
+        assert_eq!(said["stopped"], serde_json::json!([]));
     }
 
     #[test]
