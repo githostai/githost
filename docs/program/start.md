@@ -11,9 +11,10 @@ person. Who it's for and what must not go wrong help most. Everything else on th
 of it.
 
 You can also say it to Claude, once you've [connected it](../using/connect.md). Claude writes it down, and tells you what it would
-make, the most it can cost, and whether that's on your Claude plan or billed to an API key. Say "go ahead" and it starts, on githost.
+make, the most it can cost, and whether that's on your Claude plan or billed to an API key. Say "go ahead" and it starts: on githost, or
+in one of your codespaces if githost has no Claude credential of yours and agents may work there.
 Or open the link it gives you: this page, with everything filled in, where you can change any of it and press **Start**. Nothing is
-made until you do one or the other. In a repository you have, or before githost has a Claude credential of yours, it starts here.
+made until you do one or the other. In a repository you have, or with nowhere ready for it to run, it starts here.
 
 Before you press **Start**, the page lists what it will make:
 

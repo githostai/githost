@@ -20,9 +20,15 @@ const KEPT = {
 function account(
   as: Proposal.View = PROPOSAL,
   claude: unknown = KEPT,
+  inCodespaces: unknown = null,
 ): (s: Sent) => Answer {
   return (s) => {
     if (s.path.startsWith("/claude")) return { status: 200, body: claude };
+    if (s.path === "/runners")
+      return {
+        status: 200,
+        body: { runners: [], removed: [], codespaces: [], inCodespaces },
+      };
     if (s.path.endsWith("/plan"))
       return {
         status: 200,
@@ -63,8 +69,12 @@ async function propose(
   as?: Proposal.View,
   found?: readonly { archived: boolean }[],
   claude?: unknown,
+  inCodespaces?: unknown,
 ) {
-  const w = fakeWorld({ account: account(as, claude), reads: reads(found) });
+  const w = fakeWorld({
+    account: account(as, claude, inCodespaces),
+    reads: reads(found),
+  });
   const r = await callTool(
     w,
     w.accounts.connector.token,
@@ -357,6 +367,40 @@ describe("propose_program", () => {
       expect(r.text).toMatch(why);
       expect(r.text).toContain("/new/program?proposal=" + PROPOSAL.id);
     }
+  });
+
+  it("starts it in their codespaces where githost has no Claude credential, and only in one that's ready", async () => {
+    const none = { containers: true, credential: { state: "none" } };
+    const at1 = { name: "wren-1", displayName: "wren" };
+    const start = (standing: unknown, claude: unknown = none) =>
+      propose(
+        { proposal: PROPOSAL.id, start: true },
+        undefined,
+        undefined,
+        claude,
+        standing,
+      );
+    const ready = { state: "ready", wakes: false, at: at1 };
+    const there = await start(ready);
+    expect(at(there.writes[0]?.body, "plan", "place")).toEqual({
+      place: "codespaces",
+      runner: null,
+    });
+    expect(there.text).toContain(
+      "runs in their codespaces, as the Claude they're signed in to there",
+    );
+    for (const [state, why] of [
+      ["sign-in", "nobody is signed in to Claude in wren"],
+      ["full", "all of them are full"],
+      ["not-standing-by", "change on wren's page"],
+    ] as const) {
+      const r = await start({ state, at: at1 });
+      expect(r.writes, state).toEqual([]);
+      expect(r.text).toContain(why);
+    }
+    // One kept on githost goes first, as on the page.
+    const kept = await start(ready, KEPT);
+    expect(at(kept.writes[0]?.body, "plan", "place", "place")).toBe("githost");
   });
 
   it("goes on with one that stopped partway, and presses nothing that's going or done", async () => {
