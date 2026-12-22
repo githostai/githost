@@ -1151,6 +1151,13 @@ pub struct Runner {
     /// sets itself: by its session in a codespace, and on its own machine under no session (`given_as`), where
     /// until the first launch they're those the machine started with (secrets.rs).
     given: Mutex<BTreeMap<String, Vec<(String, String)>>>,
+    /// The time zone each agent's sessions keep, as githost said at the last launch (clock.rs): by the same key as
+    /// `given`.
+    zones: Mutex<BTreeMap<String, String>>,
+    /// The one a codespace's person is in, as their last call on the machine door said.
+    persons_zone: Mutex<Option<String>>,
+    /// Where the machine's own clock and its time zones are: `/`.
+    root: PathBuf,
     /// The names of every secret any agent has had here since githostd started. A shell opened in the machine has
     /// them, and a daemon that a `claude` run there started would give them to each session after, so a session
     /// has those it isn't given set to what the machine has for them itself, or else empty (`write_secrets`).
@@ -1666,6 +1673,9 @@ impl crate::machine_door::Machine for OnDoor {
     }
     fn env(&self, session: Option<&str>) -> Res<Vec<(String, String)>> {
         self.0.door_env(session)
+    }
+    fn in_zone(&self, zone: &str) {
+        *self.0.persons_zone.lock().unwrap() = Some(zone.to_string());
     }
     fn computer(&self, session: Option<&str>) -> Option<crate::machine_door::Computer> {
         if self.0.cfg.container.is_some() {
@@ -2775,6 +2785,9 @@ impl Runner {
             persons_secrets,
             given,
             had,
+            zones: Mutex::default(),
+            persons_zone: Mutex::default(),
+            root: PathBuf::from("/"),
             sandbox_helper: Mutex::default(),
             mcp: Mutex::default(),
             unresumable: Mutex::default(),
@@ -3558,6 +3571,12 @@ impl Runner {
             if tries < 3 && all.get(&whose).is_some_and(|now| *now != before) {
                 continue;
             }
+            let mut zones = self.zones.lock().unwrap_or_else(PoisonError::into_inner);
+            match answer.zone {
+                Some(zone) => zones.insert(whose.clone(), zone),
+                None => zones.remove(&whose),
+            };
+            drop(zones);
             let given = answer.secrets.into_iter().collect();
             let given = crate::secrets::usable(&given, &self.cfg.pass_env);
             all.insert(whose, given);
@@ -3593,6 +3612,28 @@ impl Runner {
         }
     }
 
+    /// `prompt`, and in a new conversation that the machine's clock is UTC, where its session doesn't keep the clock of
+    /// whoever the agent works for: an organization's agent answers to several people, each on their own.
+    fn telling_clock(&self, s: &Session, prompt: String) -> String {
+        if prompt.is_empty()
+            || self.agents_zone(&s.session).is_some()
+            || self.cfg.container.is_none()
+            || self.transcript_path(s).is_some()
+            || !crate::clock::is_utc(&self.root)
+            || self.has_tz(
+                s,
+                &self
+                    .codespace_env(&s.agent.login)
+                    .into_iter()
+                    .map(|(k, v)| (k, v.into()))
+                    .collect(),
+            )
+        {
+            return prompt;
+        }
+        format!("{prompt}\n\n{}", crate::clock::UTC_WORDS)
+    }
+
     /// `prompt`, with what it isn't given of its secrets when its conversation hasn't been told. Told
     /// only with something else to say: a launch with no words of its own leaves it for the next.
     fn telling_secrets(&self, s: &Session, prompt: String, told: &crate::secrets::Told) -> String {
@@ -3614,10 +3655,51 @@ impl Runner {
         }
     }
 
+    /// The time zone the agent whose session it is keeps, where this machine can keep it (clock.rs).
+    fn agents_zone(&self, session: &str) -> Option<String> {
+        let zones = self.zones.lock().unwrap_or_else(PoisonError::into_inner);
+        crate::clock::tz(&self.root, zones.get(self.given_as(session))?)
+    }
+
+    /// Whether its session's `TZ` is set already, on purpose: in the `env` its settings have so far, its secrets, the
+    /// machine's image, or the settings its program, its person or its repository gives Claude Code.
+    fn has_tz(&self, s: &Session, env: &serde_json::Map<String, serde_json::Value>) -> bool {
+        use crate::clock::{TZ, set_in};
+        let named = |vars: &[(String, String)]| vars.iter().any(|(k, _)| k == TZ);
+        let file = |p: PathBuf| std::fs::read(p).is_ok_and(|b| set_in(&b));
+        let work = s.workdir.join(".claude");
+        env.get(TZ).is_some_and(|set| set != "")
+            || named(&self.given_to(&s.session))
+            || named(&self.base_env())
+            || s.kit
+                .settings
+                .as_ref()
+                .is_some_and(|k| k.get("env").is_some_and(|e| e[TZ].is_string()))
+            || [
+                claude_dir().join("settings.json"),
+                work.join("settings.json"),
+                work.join("settings.local.json"),
+            ]
+            .into_iter()
+            .any(file)
+    }
+
+    /// `door_env`, with a codespace's person's own time zone in their terminals, and in what else runs as them.
+    fn door_env(&self, asked: Option<&str>) -> Res<Vec<(String, String)>> {
+        let mut env = self.door_env_on_its_clock(asked)?;
+        let agents = left_by(asked).is_none() && asked.is_some();
+        if self.cfg.codespace() && !agents && !env.iter().any(|(k, _)| k == crate::clock::TZ) {
+            let zone = self.persons_zone.lock().unwrap().clone();
+            let zone = zone.and_then(|z| crate::clock::tz(&self.root, &z));
+            env.extend(zone.map(|z| (crate::clock::TZ.to_string(), z)));
+        }
+        Ok(env)
+    }
+
     /// What a shell from the machine door runs with: what Claude Code's session runs with (its
     /// settings' `env` over the runner's plain environment) when it works as one (`door_owner`), or the
     /// plain one.
-    fn door_env(&self, asked: Option<&str>) -> Res<Vec<(String, String)>> {
+    fn door_env_on_its_clock(&self, asked: Option<&str>) -> Res<Vec<(String, String)>> {
         // In a folder an agent left nobody works but its codespace's person, so it's as in their own.
         let asked = match left_by(asked) {
             Some(login) => self.left_folder(login).map(|_| None)?,
@@ -3994,6 +4076,12 @@ impl Runner {
                 env.insert(k, v.into());
             }
         }
+        if self.cfg.container.is_some()
+            && !self.has_tz(s, &env)
+            && let Some(zone) = self.agents_zone(&s.session)
+        {
+            env.insert(crate::clock::TZ.into(), zone.into());
+        }
         // A GitHub sign-in given on purpose stands: the agent's own secret (set below), or the person's in
         // their Claude Code settings.
         let given = self.given_to(&s.session);
@@ -4335,6 +4423,7 @@ impl Runner {
         // Last, once nothing above can fail: what's marked as told has been.
         let prompt = self.telling_history(s, prompt);
         let prompt = self.telling_secrets(s, prompt, told);
+        let prompt = self.telling_clock(s, prompt);
         Ok(Launch {
             workdir: s.workdir.clone(),
             prompt,
@@ -4983,7 +5072,10 @@ impl Runner {
                 workspace.as_os_str().as_encoded_bytes(),
             ))[..32]
                 .to_string(),
-            base_env: self.door_env(session).unwrap_or_else(|_| self.base_env()),
+            // The machine's own clock: a `TZ` the setup's file gives is told from the person's.
+            base_env: self
+                .door_env_on_its_clock(session)
+                .unwrap_or_else(|_| self.base_env()),
             pass_env: self.cfg.pass_env.clone(),
         }
     }
@@ -11527,6 +11619,13 @@ fn plain(text: &str, most: usize) -> String {
 /// What an agent that moved here is told of where it was (githost#237): this conversation knows nothing of the
 /// last one, and what it left unpushed there isn't in its folder here.
 fn moved_line(from: &crate::api::MovedFrom, login: &str) -> String {
+    if let Some(deleted) = &from.deleted {
+        return format!(
+            "\nYou're in a new conversation, in a new folder, because the codespace you worked in was deleted. {}{}",
+            deleted_line(deleted),
+            left_there(from, login)
+        );
+    }
     let (why, work) = from.computer.as_deref().map_or_else(
         || {
             (
@@ -11567,20 +11666,70 @@ fn taken_line(taken: &crate::api::TakenOver) -> String {
 /// What a stopped agent that's started again on another machine is told: nothing it said or did there
 /// came with it.
 fn stopped_line(from: &crate::api::MovedFrom, login: &str) -> String {
-    let work = saves_line(from).map_or_else(
-        || {
-            format!(
-                "What you hadn't pushed was pushed to a branch named `ended/{login}/<time>` in each repository, \
-                 unless that failed: look for it, and for what else is pushed, before you do anything again."
-            )
-        },
-        |saves| format!("{saves} See what's already pushed before you do anything again."),
-    );
+    let work = if let Some(deleted) = &from.deleted {
+        format!(
+            "The codespace you worked in has been deleted. What was saved as you were stopped is on a branch named \
+             `ended/{login}/<time>` in each repository. {}",
+            deleted_line(deleted)
+        )
+    } else if let Some(saves) = saves_line(from) {
+        format!("{saves} See what's already pushed before you do anything again.")
+    } else {
+        format!(
+            "What you hadn't pushed was pushed to a branch named `ended/{login}/<time>` in each repository, \
+             unless that failed: look for it, and for what else is pushed, before you do anything again."
+        )
+    };
     format!(
         "\nYou were stopped, and you're started again on another machine: this is a new conversation \
          in a new folder. {work}{}",
         left_there(from, login)
     )
+}
+
+/// What an agent is told of its folder in a codespace that was deleted (githost#860): it may remember a commit that
+/// nobody has any more, and say so to its person.
+fn deleted_line(deleted: &crate::api::DeletedWith) -> String {
+    let counted = |n: u64, one: &str, many: &str| match n {
+        0 => None,
+        1 => Some(format!("1 {one}")),
+        n => Some(format!("{n} {many}")),
+    };
+    let lost = deleted.found.as_ref().map(|f| {
+        [
+            counted(f.commits, "commit", "commits"),
+            counted(f.files, "changed file", "changed files"),
+            counted(f.stashes, "stash", "stashes"),
+            counted(
+                f.loose.unwrap_or(0),
+                "file in no repository",
+                "files in no repository",
+            ),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+    });
+    let gone = "Anything you hadn't pushed there is gone for good";
+    let check = "See what's pushed before you count on something you remember making.";
+    match lost {
+        None => format!("{gone}, and githost couldn't look at what that was. {check}"),
+        Some(l) if !l.is_empty() => {
+            let (last, rest) = l.split_last().expect("not empty");
+            let l = if rest.is_empty() {
+                last.clone()
+            } else {
+                format!("{} and {last}", rest.join(", "))
+            };
+            format!("{gone}. When githost last looked, that was {l}. {check}")
+        }
+        Some(_) if deleted.found.as_ref().is_some_and(|f| f.whole) => {
+            format!("{gone}, though githost found nothing unpushed when it last looked. {check}")
+        }
+        Some(_) => format!(
+            "{gone}. githost found nothing unpushed when it last looked, but couldn't look everywhere. {check}"
+        ),
+    }
 }
 
 /// What githost is to do about what an agent may have left unpushed on the machine it was on, where that's one of
@@ -12057,6 +12206,53 @@ mod tests {
             stopped.ends_with("\nWhat you were started with there:\n> Read the logs."),
             "{stopped}"
         );
+    }
+
+    #[test]
+    fn an_agent_whose_codespace_was_deleted_is_told_what_went_with_it() {
+        let from = |found: serde_json::Value| -> crate::api::MovedFrom {
+            serde_json::from_value(json!({
+                "session": "s1",
+                "deleted": { "why": "person", "at": 5, "found": found },
+            }))
+            .unwrap()
+        };
+        let found = |commits: u64, loose: Option<u64>, whole: bool| {
+            json!({
+                "lookedAt": 1, "commits": commits, "files": commits * 2, "stashes": 0,
+                "loose": loose, "whole": whole,
+            })
+        };
+        for (found, says) in [
+            (
+                found(1, Some(1), true),
+                "When githost last looked, that was 1 commit, 2 changed files and 1 file in no repository.",
+            ),
+            (
+                found(0, Some(3), true),
+                "that was 3 files in no repository.",
+            ),
+            (
+                found(0, Some(0), true),
+                "though githost found nothing unpushed when it last looked.",
+            ),
+            (found(0, None, false), "but couldn't look everywhere."),
+            (json!(null), "and githost couldn't look at what that was."),
+        ] {
+            let from = from(found);
+            for told in [
+                moved_line(&from, "ada/wren"),
+                stopped_line(&from, "ada/wren"),
+            ] {
+                assert!(
+                    told.contains("Anything you hadn't pushed there is gone for good"),
+                    "{told}"
+                );
+                assert!(told.contains(says), "{told}");
+                assert!(!told.contains("stayed there"), "{told}");
+                assert!(!told.contains("computer"), "{told}");
+            }
+        }
     }
 
     #[test]
@@ -12702,6 +12898,88 @@ mod tests {
         assert_eq!(shm_root(Path::new("/h")), shm_root(Path::new("/h")));
         assert_ne!(shm_root(Path::new("/h")), shm_root(Path::new("/g")));
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_session_and_its_persons_terminals_keep_the_persons_clock_and_a_tz_set_on_purpose_stands() {
+        let d = crate::util::TestDir::new("githostd-clock");
+        let zones = d.join("usr/share/zoneinfo");
+        std::fs::create_dir_all(zones.join("Asia")).unwrap();
+        std::fs::create_dir_all(d.join("work/.claude")).unwrap();
+        for zone in ["Asia/Kathmandu", "Asia/Tokyo"] {
+            std::fs::write(zones.join(zone), zone).unwrap();
+        }
+        let mut r = Runner::new(
+            d.join("githostd"),
+            Config {
+                container: Some(crate::config::Container {
+                    codespace: true,
+                    gateway: "http://127.0.0.1:9".into(),
+                    save_secs: 60,
+                    claude_token: false,
+                    login_door: String::new(),
+                }),
+                ..Config::default()
+            },
+            "t",
+            None,
+        );
+        Arc::get_mut(&mut r).unwrap().root = d.to_path_buf();
+        *r.mcp.lock().unwrap() = Some("http://127.0.0.1:9/mcp".into());
+        let s: Session = serde_json::from_value(json!({
+            "session": "s1", "agent": { "login": "o/a" },
+            "native": { "id": "", "session_id": "n1" }, "nonce": "n",
+            "workdir": d.join("work"), "state": "running", "started": 0, "plugin": true
+        }))
+        .unwrap();
+        let tz = || {
+            let (settings, _) = r.files(&s).unwrap();
+            let settings: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(settings).unwrap()).unwrap();
+            settings["env"]["TZ"].as_str().map(String::from)
+        };
+        let is = |zone: &str| Some(zone.to_string());
+        let told = || r.telling_clock(&s, "Go".into()) != "Go";
+        // Nothing known of its person's: the machine's, and it's told so.
+        assert_eq!(tz(), None);
+        assert!(told());
+        r.zones
+            .lock()
+            .unwrap()
+            .insert("s1".into(), "Asia/Kathmandu".into());
+        assert_eq!(tz(), is("Asia/Kathmandu"));
+        assert!(!told());
+        // Claude Code's daemon keeps what it's started with, for every session after.
+        assert!(!r.base_env().iter().any(|(k, _)| k == "TZ"));
+        // A secret, then the repository's own settings.
+        let given = vec![("TZ".to_string(), "Asia/Tokyo".to_string())];
+        r.given.lock().unwrap().insert("s1".into(), given);
+        assert_eq!(tz(), is("Asia/Tokyo"));
+        r.given.lock().unwrap().clear();
+        assert_eq!(tz(), is("Asia/Kathmandu"));
+        // A secret taken away is set empty from then on where nothing else sets it, which isn't what's asked here.
+        r.had.lock().unwrap().clear();
+        let own = d.join("work/.claude/settings.json");
+        std::fs::write(&own, r#"{"env":{"TZ":"Asia/Tokyo"}}"#).unwrap();
+        assert_ne!(tz(), is("Asia/Kathmandu"));
+        std::fs::remove_file(&own).unwrap();
+        // The person's terminals keep the zone their last call said, wherever their agent's is from.
+        let mine = || {
+            let env = r.door_env(None).unwrap();
+            env.into_iter().find(|(k, _)| k == "TZ").map(|(_, v)| v)
+        };
+        assert_eq!(mine(), None);
+        let door = OnDoor(r.clone());
+        crate::machine_door::Machine::in_zone(&door, "Asia/Tokyo");
+        assert_eq!(mine(), is("Asia/Tokyo"));
+        crate::machine_door::Machine::in_zone(&door, "Asia/Nowhere");
+        assert_eq!(mine(), None);
+        crate::machine_door::Machine::in_zone(&door, "Asia/Tokyo");
+        // An image with a clock of its own keeps it, for both.
+        std::fs::create_dir_all(d.join("etc")).unwrap();
+        std::fs::write(d.join("etc/localtime"), "Europe/Kyiv").unwrap();
+        assert_eq!(mine(), None);
+        assert_eq!(tz(), None);
     }
 
     #[cfg(unix)]

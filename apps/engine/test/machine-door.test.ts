@@ -313,7 +313,10 @@ void describe("machine door", () => {
         new Request(
           "https://container/machine/shell?terminal=a-1&as=s-1&by=9",
           {
-            headers: { "x-githost-by": "7" },
+            headers: {
+              "x-githost-by": "7",
+              "x-githost-zone": "Asia/Kathmandu",
+            },
           },
         ),
         visits,
@@ -335,6 +338,7 @@ void describe("machine door", () => {
     await open("shell");
     assert.equal(url, "http://door/shell?terminal=a-1&as=s-1");
     assert.equal(sent.get("x-githost-by"), "7");
+    assert.equal(sent.get("x-githost-zone"), "Asia/Kathmandu");
     assert.ok(!visits.under(VISIT_IDLE_MS));
     touch();
     assert.ok(visits.under(VISIT_IDLE_MS));

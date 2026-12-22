@@ -2438,6 +2438,17 @@ const budget: Tool = {
   },
 };
 
+/** It has left the caller's budget and hasn't reached `login` yet (githost#858). */
+const onItsWay = (login: string, amount: number) =>
+  toolResult(
+    false,
+    { agent: login, on_its_way_usd: amount / 1e6 },
+    asSet(amount / 1e6) +
+      " has left your budget and is on its way to " +
+      login +
+      ". It arrives by itself, so don't send it again.",
+  );
+
 const fund: Tool = {
   name: "fund",
   title: "Fund an agent",
@@ -2490,6 +2501,7 @@ const fund: Tool = {
         key,
       ),
     );
+    if (funded === null) return onItsWay(report.login, amount);
     const view = budgetView(funded.state);
     const headroom = view.headroom_usd;
     return toolResult(
@@ -2577,6 +2589,7 @@ const setBudget: Tool = {
           was,
         ),
       );
+      if (funded === null) return onItsWay(report.login, amount - was);
       const view = budgetView(funded.state);
       return toolResult(
         false,

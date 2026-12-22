@@ -108,6 +108,31 @@ export function timeAsked(raw: string | null, key: string): number | undefined {
   return ms;
 }
 
+/** How GitHub's comment lists are asked to be put, as the query has it. */
+export interface CommentsAsked {
+  /** ISO 8601: only comments changed at or after it. */
+  readonly since: string | null;
+  readonly sort: string | null;
+  readonly direction: string | null;
+}
+
+/**
+ * GitHub's `sort` (`created` or `updated`) and `direction` of a comment list; 422 for another. Direction
+ * alone does nothing, as GitHub says of it.
+ */
+export function commentOrder(q: CommentsAsked): {
+  readonly sort?: "created" | "updated";
+  readonly direction?: "asc" | "desc";
+} {
+  const { sort, direction } = q;
+  if (sort !== null && sort !== "created" && sort !== "updated")
+    throw invalid("sort must be created or updated");
+  if (direction !== null && direction !== "asc" && direction !== "desc")
+    throw invalid("direction must be asc or desc");
+  if (sort === null) return {};
+  return { sort, ...(direction === null ? {} : { direction }) };
+}
+
 export function time(b: Body, key: string): number | undefined {
   const v = text(b, key);
   if (v === undefined) return undefined;

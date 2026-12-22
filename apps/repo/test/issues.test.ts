@@ -4,6 +4,7 @@ import * as Acts from "../src/acts/acts.ts";
 import { actOf } from "./fixtures/acts.ts";
 import { RESTORE_WINDOW_MS, listVersions } from "@githost/lib/versions";
 import { describe, expect, it } from "vitest";
+import { OLDEST_FIRST } from "../src/issues/comment-order.ts";
 import * as IssuesDelete from "../src/issues/issues-delete.ts";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
 import { HttpError } from "@githost/lib/http-error";
@@ -506,11 +507,18 @@ describe("issues: the repository's comments", () => {
       say(b, "four", T0 + 5);
       IssuesOps.deleteComment(access, owner, gone, T0 + 6);
       const sql = access.context.sql;
-      const first = IssuesSql.selectRepoComments(sql, 1001, 0, 2);
+      const first = IssuesSql.selectRepoComments(
+        sql,
+        1001,
+        OLDEST_FIRST,
+        null,
+        2,
+      );
       const rest = IssuesSql.selectRepoComments(
         sql,
         1001,
-        Number(first.next),
+        OLDEST_FIRST,
+        { at: 0, commentId: Number(first.next) },
         2,
       );
       return {

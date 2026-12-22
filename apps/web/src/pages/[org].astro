@@ -94,7 +94,7 @@ const repos = found.repoPage;
 // An organization's profile is public, as on GitHub and as GET /api/v3/orgs/<org> answers anyone:
 // someone outside it who reads none of its repositories still sees its name, description and age.
 // A stranger (signed out) sees the org's public face: Overview, and its public Projects.
-// Just made on /organizations/new, the base role asked for refused: success, one thing left to do.
+// Just made on /organizations/new, the base role asked for refused or not answered: success, one thing left to do.
 const madeBaseRead = Astro.url.searchParams.get("made") === "base-read" && o.viewerRole === "owner";
 // Just restored from its deleted page (pages/-/deleted-org): what's left to do is there.
 const restored = Astro.url.searchParams.has("restored") && o.viewerRole === "owner";
@@ -136,7 +136,7 @@ const repoPage: Paged<AccountRepo> | null =
   <div class="stack-lg">
   {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
   {restored && <Flash variant="success" title="Done." focus>{o.login} is restored. Its agents come back stopped, a few at a time. Nothing they were doing goes on until someone starts each one, from its page under <a href={orgAgentsPath(o.login)}>Agents</a>. It then goes on with its conversation.</Flash>}
-  {madeBaseRead && <Flash variant="success" title={`${o.name ?? o.login} is made.`} focus>Its base permissions are still Read; change them in <a href={`${orgSettingsPath(o.login)}/member-privileges`}>Member privileges</a>.</Flash>}
+  {madeBaseRead && <Flash variant="success" title={`${o.name ?? o.login} is made.`} focus>The base permissions you chose may not be set, and may still be Read. Look in <a href={`${orgSettingsPath(o.login)}/member-privileges`}>Member privileges</a>.</Flash>}
   {team !== null && (
     <section aria-labelledby="org-team-h" class="stack-sm">
       <div class="sec-head"><h2 id="org-team-h">Team</h2></div>

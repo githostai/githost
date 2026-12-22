@@ -121,7 +121,7 @@ if (Astro.request.method === "POST") {
 
 const code = await s.code();
 const data = await load(Astro, async () => {
-  const page = await onRepo(s, "repo pull page", (a) => PullsClient.page(a, found.repoId, num));
+  const page = await onRepo(s, "repo pull page", (a) => PullsClient.page(a, found.repoId, num, { placed: true }));
   // The pull is there: a read that fails from here on is an error to try again, never "Not found".
   return alreadyFound(me !== null, "This pull request's files", async () => {
     const later = at.cursor;
@@ -129,7 +129,7 @@ const data = await load(Astro, async () => {
     const head = p.head.oid;
     // The threads shown: the page read's, or the later page asked for (read first, so its people are named).
     const [ts, changes, notes, pending] = await Promise.all([
-      later === undefined && !replies ? page.threads : onRepo(s, "repo pull threads", (a) => PullsClient.listThreads(a, found.repoId, num, { cursor: later, limit: 100 })),
+      later === undefined && !replies ? page.threads : onRepo(s, "repo pull threads", (a) => PullsClient.listThreads(a, found.repoId, num, { cursor: later, limit: 100, placedAt: head })),
       pullChanges(
         { number: num, open: p.issue.state === "open" && p.merged === null, base: p.base },
         me !== null,

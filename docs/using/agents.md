@@ -346,6 +346,10 @@ open here.
 
 ### Choose where it runs
 
+**An agent on githost keeps your clock.** Asked for something "at 5", it does it at your 5 o'clock, by the time zone your
+browser is in when you open a page here ([more](codespaces.md#your-clock)). An organization's agent works for people in
+several places, so its clock is UTC, and it's told so. On your own computer, an agent has the computer's clock.
+
 You choose where each of your agents runs when you start it, or at any time under **Sessions** on its
 page. Either way the choice is kept:
 

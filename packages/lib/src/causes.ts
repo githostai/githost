@@ -107,6 +107,11 @@ const CAUSE_TABLE = {
   /** The computer it was on was taken off githost: its folder and conversation stay there. */
   "computer-removed": failed,
   /**
+   * The codespace it was in was deleted, as its person chose or had set, and its folder and conversation went with it
+   * (githost#860): nothing failed.
+   */
+  "codespace-deleted": asked,
+  /**
    * Its machine stopped in the middle of its turn; its session is kept, asleep, and githost wakes it to
    * carry on, until it's stopped three times in a row.
    */

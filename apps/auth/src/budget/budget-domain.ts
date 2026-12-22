@@ -82,7 +82,7 @@ async function postAbove(
   request: Request,
 ): Promise<Response> {
   const body = BudgetMessages.parseAbove(await AccountOps.readJson(request));
-  await BudgetSpendOps.raised(access, body, Date.now());
+  await BudgetSpendOps.raised(access, body);
   return new Response(null, { status: 204 });
 }
 
