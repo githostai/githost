@@ -7545,7 +7545,7 @@ void describe("server rendering", () => {
       if (path.endsWith("/s4"))
         assert.match(
           waiting,
-          /Restarting it ends this session, its work kept, and starts a fresh one from its record\./,
+          /Renewing ends this session, with its work kept, and starts a fresh one on the same goal\./,
         );
       // s3's page was cut mid-line: its whole first line shows, and the cut one waits for the tail.
       if (path.endsWith("/s3")) {
