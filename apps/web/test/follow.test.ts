@@ -154,9 +154,21 @@ void test("what somebody wrote to it shows as they wrote it, and githost's own r
     "Run the tests,\nplease.",
   );
   assert.equal(
-    told("githost: you've done work and haven't said what you're on."),
+    told(
+      "githost: there's work under your name on githost, and no status says what you're on.",
+    ),
     undefined,
   );
+});
+
+void test("a file outside its folder isn't gone to, since the files here can't open it", () => {
+  for (const path of ["/home/agent/tmp/phone.png", "C:\\tmp\\phone.png"]) {
+    const f = new Follower();
+    const writing = { id: "e", tool: "Write", path, since: 2 };
+    assert.deepEqual(f.hear({ now: { writing } }).sights, []);
+    assert.deepEqual(f.hear(edit("e", path)).sights, []);
+    assert.deepEqual(f.hear(edit("e", path, true)).sights, []);
+  }
 });
 
 void test("a picture it looked at comes with the words that follow, by the session it's kept with", () => {

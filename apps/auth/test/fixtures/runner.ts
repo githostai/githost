@@ -180,6 +180,19 @@ const allowedList = {
   match: ["createdBy", "allowed"],
 } satisfies Fixture<null, Runner.AllowedList>;
 
+const takes = {
+  name: "auth asks whether a person may start agents on a computer, for an agent they're taking over",
+  method: "GET",
+  route: "/runners/:id/takes/:accountId",
+  path: "/runners/r1/takes/" + String(ACCOUNTS.stranger),
+  account: "person",
+  caller: { kind: "service", iss: "auth", purpose: "session", for: "agent" },
+  body: null,
+  status: 200,
+  answer: { takes: false, name: "laptop" },
+  match: ["takes", "name"],
+} satisfies Fixture<null, Runner.Takes>;
+
 const disallow = {
   name: "a person takes someone off their computer's list",
   method: "DELETE",
@@ -466,6 +479,7 @@ const RUNNER_FIXTURES = {
   getMissing,
   allowAgent,
   allowedList,
+  takes,
   disallow,
   remove,
   link,

@@ -573,9 +573,26 @@ export const askersOf = (needs: Needs): string[] =>
   );
 
 /**
- * The failing default branches as one clause: "main is failing in harbor/host and harbor/program",
- * "main is failing in 4 repositories"; branches of other names each say theirs.
+ * Where "is waiting for you" leads: the Agents list, whose top has each agent whose session or goal waits for the
+ * reader. The list can't mark an agent that asked without a session, as one that has only a token does; its question
+ * is on Home under Ready for you, so with one of those among them, and all of theirs there, it leads to that.
  */
+export function waitsHref(i: {
+  /** Everyone who waits for the reader. */
+  readonly waiting: readonly string[];
+  /** The ones the Agents list has under Waiting for you. */
+  readonly listed: readonly string[];
+  /** The ones whose question is in the reader's Inbox. */
+  readonly asking: readonly string[];
+  /** Ready for you has more than Home shows. */
+  readonly more: boolean;
+}): string {
+  const all = (of: readonly string[]) => i.waiting.every((l) => of.includes(l));
+  if (all(i.listed) || !all(i.asking)) return "/agents#day-asking";
+  return i.more ? "/notifications#g-ready" : "#ready-h";
+}
+
+/** The failing default branches, where nothing else went wrong: "3 main branches are failing". */
 function branchesWords(failing: readonly Failing[]): string {
   const [first] = failing;
   if (first === undefined) return "";
@@ -641,12 +658,6 @@ export interface Answer {
 }
 
 /**
- * As many things wrong as the opening line names. With more, it names the worst and counts the others: each has an entry
- * right under the line, and on a phone the line and the entries are one screen.
- */
-const NAMED = 2;
-
-/**
  * The opening line. What's the reader's to put right is the answer, its cause first; then who waits for the reader;
  * then what goes on by itself, with when. Spend joins it when it's far past usual. It says that none is stuck only
  * where every agent of theirs was counted, in every organization, and each was heard from (githost#157).
@@ -703,20 +714,15 @@ export function answerOf(i: {
   const failing = i.failing ?? [];
   const stuck = troubles.filter(isWrong);
   if (stuck.length > 0 || failing.length > 0) {
-    // A failing branch first: it holds up everyone's work in that repository, as GitHub's red ✗ does.
-    // One clause for them all, so what stopped agents still has its place in the line.
-    const branches = failing.length === 0 ? [] : [branchesWords(failing)];
-    const all = [...branches, ...stuck.map((t) => t.title)];
-    const shown = all.length > NAMED ? all.slice(0, 1) : all;
-    const rest = all.length - shown.length;
-    const named = [
-      ...shown,
-      ...(rest === 0 ? [] : [`${String(rest)} more things are wrong`]),
-    ];
-    // A title that says why, or has two clauses of its own, is a sentence by itself.
-    const lead = named.some((t) => /[:,]/.test(t))
-      ? `${named.join(". ")}.`
-      : `${clauses(named.map((t, k) => (k === 0 ? t : low(elide(t, named.slice(0, k))))))}.`;
+    // One thing is said whole. Several are counted, and each has its entry right under the line, a failing branch's
+    // first: named up here too, they'd be the same words twice, and most of a phone's screen (githost#157).
+    const [only] = stuck;
+    const lead =
+      only === undefined
+        ? `${branchesWords(failing)}.`
+        : failing.length + stuck.length === 1
+          ? `${only.title}.`
+          : `${String(failing.length + stuck.length)} things have gone wrong.`;
     return {
       lead: costly === null ? lead : `${lead} Spend is ${costly}.`,
       // Those that wait for a limit, or aren't getting messages, have entries under this: said here too, it's a paragraph.
@@ -758,20 +764,3 @@ export function answerOf(i: {
     bad: costly !== null || unheard !== "",
   };
 }
-
-/**
- * A clause after one that has said "agents" counts without the word again, so the line stays short on a
- * phone: "…, 2 agents can't use their Claude login, and 2 are out of budget".
- */
-const elide = (t: string, before: readonly string[]): string =>
-  before.some((b) => /\bagents?\b/.test(b))
-    ? t.replace(/^(\d+) agents /, "$1 ").replace(/^An agent /, "one ")
-    : t;
-/** Clauses as one sentence: "a, and b"; "a, b, and c". */
-const clauses = (xs: readonly string[]): string =>
-  xs.length < 3
-    ? xs.join(", and ")
-    : `${xs.slice(0, -1).join(", ")}, and ${xs.at(-1) ?? ""}`;
-/** A title as a clause: only "An agent" loses its capital; a name or a number keeps its own. */
-const low = (s: string): string =>
-  s.startsWith("An agent") ? `an${s.slice(2)}` : s;

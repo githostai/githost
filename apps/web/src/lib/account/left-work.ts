@@ -91,6 +91,22 @@ export function leftByRevoked(
   return gone || (left.saved && !left.failed) ? null : left;
 }
 
+/**
+ * What retiring a revoked agent does with what it hadn't pushed, for the question before it: it has no access left to
+ * push with. On githost's own machine its person gets it to download (githost/githost#846); anywhere else it stays in
+ * its folder, `on` that computer or codespace where the reader may know it. `left` null: there's nothing left there.
+ */
+export function retiringRevokedWords(
+  short: string,
+  left: LeftWork | null,
+  on: string | null,
+): string {
+  if (left === null) return `Nothing ${short} did is waiting to be saved.`;
+  return left.githosts
+    ? `${short} was revoked and can't push, so githost puts its unpushed files on this page for you to download.`
+    : `${short} was revoked and can't push, so its unpushed files stay in its folder ${on === null ? "where it ran" : `on ${on}`}.`;
+}
+
 export interface LeftWorkSaid {
   readonly line: string;
   /** What the link to its session says there is to read; null for none. */

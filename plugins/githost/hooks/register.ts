@@ -429,8 +429,10 @@ function subjectRef(s: Subject): string {
   const repo = flat(s.repo, 80);
   const title = flat(s.title, 72);
   const quoted = title === "" ? "" : ` "${title}"`;
-  // A subject outside any repository (the agent's session): its title names it.
-  if (repo === "") return title === "" ? flat(s.type, 30) : `"${title}"`;
+  // A subject outside any repository (the agent's session): its title is the whole of what githost says, and may end
+  // in somebody's words, such as why they said no (githost#757).
+  if (repo === "")
+    return title === "" ? flat(s.type, 30) : `"${flat(s.title, MAX_NOTICE)}"`;
   if (s.number !== undefined) return `${repo}#${s.number}${quoted}`;
   const kind =
     s.type === "pull_request"
@@ -1752,7 +1754,8 @@ export type AskWhy = "goal" | "work";
 
 /**
  * The question, in one line, with the status it's about word for word, and the ask to say what's
- * unchecked. It says why it's asked: a new goal has no work behind it yet.
+ * unchecked. It says why it's asked: a new goal has no work behind it yet. The work may be from another
+ * of the agent's windows, so it never says that this one did it.
  */
 export function renderAsk(s: Since, why: AskWhy = "work"): string {
   const say =
@@ -1760,7 +1763,7 @@ export function renderAsk(s: Since, why: AskWhy = "work"): string {
   if (s.status === null)
     return why === "goal"
       ? `githost: your goal changed, and you haven't said what you're on. ${say}`
-      : `githost: you've done work and haven't said what you're on. ${say}`;
+      : `githost: there's work under your name on githost, and no status says what you're on. ${say}`;
   const quoted = `"${unbroken(s.status.text)}"`;
   return why === "goal"
     ? `githost: your goal changed. Still on this? ${quoted} If not, ${say.charAt(0).toLowerCase()}${say.slice(1)}`
@@ -5070,6 +5073,11 @@ export interface Sent {
    * where it's sent another message later.
    */
   subagents: number | undefined;
+  /**
+   * When its yes was taken, in ms, where the file wasn't written yet: until what it then holds has been
+   * looked at (Shipper.startsAt), since something may have been typed before.
+   */
+  unwritten: number | undefined;
   /** How long the file of each subagent sent was, by the call that started it: a longer one goes again. */
   told: Readonly<Record<string, number>>;
   /** Where in githost's copy each skip's KEPT_BEFORE is, by skip: a Late block names it. */
@@ -5442,6 +5450,8 @@ export function clearedFrom(
 }
 /** A first prompt can be stamped a little before the session's start reaches the plugin. */
 const START_SLACK_MS = 60_000;
+/** How long before the plugin hears of a prompt Claude Code may have stamped it. */
+const STAMP_SLACK_MS = 1_000;
 
 /** A line's type, to say why a transcript is held. */
 const typeOf = (line: unknown): string =>
@@ -5776,6 +5786,8 @@ export interface Dock {
     path: string,
   ): Promise<readonly { name: string; size: number; mtimeMs: number }[]>;
   size(path: string): Promise<number>;
+  /** The same, and 0 for one not written yet, as a conversation's is until its first prompt; rejects where it's there and can't be read. */
+  written(path: string): Promise<number>;
   read(path: string, offset: number, length: number): Promise<Uint8Array>;
   redact(text: string): Promise<string>;
   /** The person's home folder; empty where it isn't known. */
@@ -5843,10 +5855,10 @@ const shut = (s: Sent): [number, number | null][] =>
   );
 const isOpen = (s: Sent): boolean => s.pictures.at(-1)?.[1] === null;
 /** What the window says as its conversation starts going to githost, and as it stops. */
-const GOES =
+export const GOES =
   "githost: this conversation goes to githost now, as you said yes to sharing it: change that on the agent's page there";
-const STOPPED =
-  "githost: this conversation isn't going to githost now, as your answer about sharing it changed. What was sent stays there until it's deleted";
+export const STOPPED =
+  "githost: this conversation isn't going to githost now, as your yes to sharing it no longer stands. What was sent stays there until it's deleted";
 /** That it stays, as nobody has said yes: said once (Shipper.once). */
 const NOT_CHOSEN = "not-chosen";
 /** What a no changes: the next yes skips again, and no more pictures go, nor what subagents did. */
@@ -5854,6 +5866,7 @@ const taken = (s: Sent): Partial<Sent> => ({
   yes: undefined,
   pictures: shut(s),
   subagents: undefined,
+  unwritten: undefined,
 });
 
 /** A subagent's conversation here: its file, the call that started it, and whether it has its last lines. */
@@ -6009,7 +6022,8 @@ function wholeLines(bytes: Uint8Array): number {
  */
 export class Shipper {
   private running: Promise<void> = Promise.resolve();
-  private told = new Set<string>();
+  /** What its window has been told, by kind: each once. */
+  private readonly told: Set<string>;
   /** The session running now, the only one whose data rules can be read, and its record. */
   private own: string | undefined;
   private native: string | undefined;
@@ -6024,8 +6038,9 @@ export class Shipper {
 
   private readonly dock: Dock;
 
-  constructor(dock: Dock) {
+  constructor(dock: Dock, told = new Set<string>()) {
     this.dock = dock;
+    this.told = told;
   }
 
   /** Whether a picture looked at now would go. */
@@ -6107,6 +6122,7 @@ export class Shipper {
               )
             : [],
           subagents: typeof v.subagents === "number" ? v.subagents : undefined,
+          unwritten: typeof v.unwritten === "number" ? v.unwritten : undefined,
           told: isObj(v.told)
             ? Object.fromEntries(
                 Object.entries(v.told).flatMap(([call, size]) =>
@@ -6130,6 +6146,7 @@ export class Shipper {
           skips: [],
           pictures: [],
           subagents: undefined,
+          unwritten: undefined,
           told: {},
           marks: [],
           late: [],
@@ -6154,7 +6171,10 @@ export class Shipper {
       ...now,
       at: new Date(this.dock.now()).toISOString(),
     });
-    if (begins || id !== this.own) return;
+    if (id !== this.own) return;
+    // Under a yes, that it stays is news again, whether a no is heard here or while the agent is away.
+    if (now.yes !== undefined) this.told.delete(NOT_CHOSEN);
+    if (begins) return;
     if (was.yes === undefined && now.yes !== undefined) this.dock.log(GOES);
     if (was.yes !== undefined && now.yes === undefined) {
       this.dock.log(STOPPED);
@@ -6229,6 +6249,7 @@ export class Shipper {
             skips: [],
             pictures: [],
             subagents: undefined,
+            unwritten: undefined,
             told: {},
             marks: [],
             late: [],
@@ -6348,6 +6369,36 @@ export class Shipper {
         ? [...s.skips.slice(0, -1), [s.local, to]]
         : [...s.skips, [s.local, to]];
     return { yes, skips };
+  }
+
+  /**
+   * Where a yes taken at `taken`, before the file was written, begins: at its start, unless something there was
+   * typed earlier, as a `!` command still running then was. Claude Code 2.1.356 writes no file while one runs.
+   * Then all of it up to `to` stays, as what answers that may be in it, and what comes after goes.
+   */
+  private async startsAt(
+    path: string,
+    s: Sent,
+    to: number,
+    taken: number,
+  ): Promise<Partial<Sent>> {
+    for await (const read of this.wholeFrom(path, s.local, to))
+      for (const l of read.lines) {
+        const line = parsedLine(l);
+        // Its own prompt may be stamped a moment before the plugin heard of it.
+        if (!leaves(line) || writtenAt(line) >= taken - STAMP_SLACK_MS)
+          continue;
+        return {
+          unwritten: undefined,
+          skips: [...s.skips, [s.local, to]],
+          pictures: s.pictures.map(([from, end]) => [
+            end === null ? to : from,
+            end,
+          ]),
+          subagents: s.subagents === undefined ? undefined : to,
+        };
+      }
+    return { unwritten: undefined };
   }
 
   /** Where the whole lines among the file's first `size` bytes end: 0 for none. */
@@ -6559,6 +6610,7 @@ export class Shipper {
     until: Promise<unknown>,
     settled: Promise<unknown> = Promise.resolve(),
   ): Promise<void> {
+    const asking = this.dock.now();
     let late = false;
     const over = until.then(() => {
       late = true;
@@ -6580,7 +6632,7 @@ export class Shipper {
     // The prompt doesn't wait for githost where there's been a yes, so what the file holds is read first.
     const before =
       yes !== undefined && starts && settledNow()
-        ? await this.dock.size(own.path).catch(() => undefined)
+        ? await this.dock.written(own.path).catch(() => undefined)
         : undefined;
     const asked = this.running.then(async () => {
       if (yes === undefined && tooLate()) return;
@@ -6616,7 +6668,7 @@ export class Shipper {
       if (yes === undefined) {
         await Promise.race([settled, over]);
         if (tooLate()) return;
-        size = await this.dock.size(own.path);
+        size = await this.dock.written(own.path);
       }
       // Read once the prompt had gone on, the size may take in some of it, or of what answers it. And a
       // yes heard that late may have come after the prompt.
@@ -6624,11 +6676,9 @@ export class Shipper {
         await no();
         return;
       }
-      await this.keepSent(
-        id,
-        s,
-        await this.heard(own.path, s, answered(r), size),
-      );
+      const change = await this.heard(own.path, s, answered(r), size);
+      const unwritten = size === 0 && !r.earlier ? asking : undefined;
+      await this.keepSent(id, s, { ...change, unwritten });
     });
     this.running = asked.catch(() => undefined);
     if (yes === undefined) await Promise.race([this.running, over]);
@@ -6739,6 +6789,14 @@ export class Shipper {
       }
       const upTo = Math.min(size, own.clear);
       if (upTo <= s.local && !own.ended && !owed) return;
+      if (s.unwritten !== undefined && upTo > s.local) {
+        await this.keepSent(
+          id,
+          s,
+          await this.startsAt(own.path, s, upTo, s.unwritten),
+        );
+        continue;
+      }
       let r: Appended | undefined;
       let read = 0;
       let late = false;
@@ -7529,6 +7587,15 @@ export function dock($: Host): Dock {
       }
     },
     size: async (path) => (await $.fs.stat(path)).size,
+    written: (path) =>
+      $.fs.stat(path).then(
+        (f) => f.size,
+        async (e: unknown) => {
+          // One that's there and can't be read isn't empty: its size may be of what was said under a no.
+          if (await $.fs.exists(path)) throw e;
+          return 0;
+        },
+      ),
     read: async (path, offset, length) =>
       bytesOf(await $.fs.read(path, { as: "bytes", offset, length })),
     redact: (t) => $.session.redact(t),
@@ -7638,6 +7705,12 @@ export async function startHere($: Host): Promise<Start | undefined> {
 }
 
 /**
+ * What this window has been told of the open conversation's transcript, as one agent's: kept while the agent
+ * leaves the window and comes back, so nothing is said again each time (githost#818).
+ */
+let toldHere: { readonly of: string; readonly told: Set<string> } | undefined;
+
+/**
  * At a session's start with no runner: its run begun on githost, and its transcript tracked. The
  * shipper comes back with whose run it is, for what that agent's earlier sessions here left.
  * Undefined where nothing is to go from here: githostd's session (GITHOST_SESSION), or githost said
@@ -7651,7 +7724,6 @@ export async function beginHere(
 ): Promise<Shipping | undefined> {
   if (start === undefined) return undefined;
   const { nativeId } = start;
-  const shipper = new Shipper(dock($));
   let begun: Begun | undefined;
   try {
     begun = parseBegun(
@@ -7666,6 +7738,9 @@ export async function beginHere(
     throw error;
   }
   if (begun === undefined) return undefined;
+  const of = `${nativeId} ${begun.who}`;
+  if (toldHere?.of !== of) toldHere = { of, told: new Set() };
+  const shipper = new Shipper(dock($), toldHere.told);
   const id = await shipper.begun(start, begun, begun.heard, again);
   return {
     shipper,

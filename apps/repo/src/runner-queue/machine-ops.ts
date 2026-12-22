@@ -197,6 +197,14 @@ const isOff = ({ entity }: Ctx.Context): boolean =>
   entity.machineState === "Queued";
 
 /**
+ * Whether its githostd is up and stays up, so what's asked of it is done there (1 R). A codespace its person
+ * stopped is on its way down, whatever a report of its own says meanwhile.
+ */
+const isUp = (context: Ctx.Context): boolean =>
+  context.entity.machineState === "Available" &&
+  (CodespaceSql.select(context.sql)?.stoppedAt ?? null) === null;
+
+/**
  * Whether it's a codespace that's asleep, going to sleep, or didn't come up. A retire waits there for its next
  * start, however long that is: nobody's machine is brought up, or paid for, because they retired an agent.
  */
@@ -408,6 +416,7 @@ export {
   noteLimited,
   noteQueued,
   noteStopping,
+  isUp,
   noteReport,
   noteStays,
   noteStillUp,

@@ -3,7 +3,9 @@
 // an administrator takes their agents with them through the cascade, and the directory says so; a
 // retirement frees the name, moves the children up and hands the repositories to the owner.
 import type { SqlStorage } from "@cloudflare/workers-types";
+import { NOBODY } from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
+import * as Inbound from "@githost/lib/inbound";
 import {
   env,
   runDurableObjectAlarm,
@@ -12,6 +14,7 @@ import {
 import { describe, expect, it } from "vitest";
 import * as Account from "../../src/account/account.ts";
 import * as LeftSql from "../../src/left/left-sql.ts";
+import * as RunnerSql from "../../src/runner/runner-sql.ts";
 import * as SessionSql from "../../src/session/session-sql.ts";
 import * as TreeSql from "../../src/tree/tree-sql.ts";
 import { AGENTS_FIXTURES } from "../fixtures/agents.ts";
@@ -552,7 +555,7 @@ describe("revoking and restoring an agent", () => {
         subject: {
           type: "AccountNotice",
           title:
-            "mona adopted octo-org/deployer: it answers to them now, and you can't read its transcripts anymore. Your own messages with it are still yours to read",
+            "mona adopted octo-org/deployer: it answers to them now, and you can't read its transcripts anymore. Your own messages with it are still yours to read. octo-org/deployer was at work on a computer, so githost stopped octo-org/deployer there. octo-org/deployer's folder is still on that computer",
           url: "/agents/octo-org/deployer",
         },
       }),
@@ -1988,7 +1991,7 @@ describe("an adopted agent's Remote Control", () => {
     expect(await now(running)).toEqual([ACCOUNTS.stranger, "running"]);
     await adopt(running, "person");
     expect(await now(running)).toEqual([undefined, "stopping"]);
-    // Asleep, no sign-in is in use. On a computer, it's the one signed in there, not theirs saved here.
+    // Asleep, no sign-in is in use.
     const asleep = await make("asleep");
     await under(asleep, "githost", "asleep");
     await adopt(asleep, "person");
@@ -1996,7 +1999,7 @@ describe("an adopted agent's Remote Control", () => {
     const elsewhere = await make("elsewhere");
     await under(elsewhere, "computer", "running");
     await adopt(elsewhere, "person");
-    expect(await now(elsewhere)).toEqual([undefined, "running"]);
+    expect(await now(elsewhere)).toEqual([undefined, "stopping"]);
 
     // One below an adopted one hears by its new chain (tree/rechain).
     const below = await make("below");
@@ -2024,5 +2027,275 @@ describe("an adopted agent's Remote Control", () => {
         (_i, st) => SessionSql.selectOpen(st.storage.sql, below)?.endedBy,
       ),
     ).toBe(ACCOUNTS.person);
+  });
+});
+
+describe("an agent at work on somebody's computer, as another person takes it over", () => {
+  /** An organization's agent the stranger made, at work on `runner`, a computer the stranger added there. */
+  const world = async () => {
+    await makeWorld(AGENTS_FIXTURES.create);
+    for (const account of ["org", "stranger"] as const)
+      expect((await construct(account)).status).toBe(201);
+    await setMembers("org", ["person", "stranger"], []);
+    await runInDurableObject(stubOf("org"), (_i, state) => {
+      const { sql } = state.storage;
+      AuditSql.act(state.storage, { actor: NOBODY, now: Date.now() }, () => {
+        for (const id of ["theirs", "shared"]) {
+          RunnerSql.insert(sql, {
+            accountId: ACCOUNTS.org,
+            id,
+            name: id + " laptop",
+            kind: "local",
+            capacity: 4,
+            hash: crypto.randomUUID(),
+            agentId: null,
+            createdBy: ACCOUNTS.stranger,
+            createdAt: Date.now(),
+            revokedAt: null,
+            revokedBy: null,
+          });
+        }
+        RunnerSql.changeAllowed(
+          sql,
+          { accountId: ACCOUNTS.org, id: "shared" },
+          {
+            allowedId: ACCOUNTS.person,
+            change: "added",
+            changedBy: ACCOUNTS.stranger,
+            through: "test",
+            at: Date.now(),
+          },
+        );
+      });
+    });
+  };
+  const make = async (
+    name: string,
+    runner: string,
+    state: "running" | "asleep" = "running",
+  ): Promise<number> => {
+    const made = await call(stubOf("org"), "stranger", "POST", "/agents", {
+      name,
+      displayName: null,
+      budget: null,
+      given: null,
+    });
+    const id = field(made.body, "agent", "accountId");
+    if (typeof id !== "number") throw new Error("no agent");
+    await runInDurableObject(agentStub(id), (_i, s) => {
+      const { sql } = s.storage;
+      const now = Date.now();
+      SessionSql.insert(
+        sql,
+        {
+          accountId: id,
+          id: "s-1",
+          runner,
+          runnerOwnerId: ACCOUNTS.org,
+          startedBy: ACCOUNTS.stranger,
+          goal: null,
+          message: null,
+          renews: null,
+          resumes: null,
+          metered: false,
+          place: "computer",
+        },
+        now,
+      );
+      SessionSql.move(sql, { accountId: id, id: "s-1" }, state, now, {});
+    });
+    return id;
+  };
+  const open = async (id: number) =>
+    await runInDurableObject(agentStub(id), (_i, s) => {
+      const session = SessionSql.selectOpen(s.storage.sql, id);
+      return [session?.state, session?.endedBy ?? null];
+    });
+  const adopt = async (id: number, as: "person" | "stranger") => {
+    const adopted = await call(agentStub(id), as, "PUT", "/creator", {
+      creatorId: ACCOUNTS[as],
+    });
+    expect(adopted.status, JSON.stringify(adopted.body)).toBe(200);
+  };
+  const noticed = async (id: number): Promise<unknown[]> => {
+    await settle(id, 16);
+    return (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.stranger)))
+      .map((s) => s.body)
+      .filter((b) => field(b, "subject", "type") === "AccountNotice")
+      .map((b) => field(b, "subject", "title"));
+  };
+
+  it("stops where the computer doesn't take them, and whose it was hears which", async () => {
+    await world();
+    const id = await make("deployer", "theirs");
+    // The same person again: nothing changes hands.
+    await adopt(id, "stranger");
+    expect(await open(id)).toEqual(["running", null]);
+    await adopt(id, "person");
+    // By the new person, so a message starts it again (goesOnAfter).
+    expect(await open(id)).toEqual(["stopping", ACCOUNTS.person]);
+    expect(await noticed(id)).toEqual([
+      expect.stringMatching(
+        /octo-org\/deployer was at work on theirs laptop, which mona can't start agents on, so githost stopped octo-org\/deployer there\. octo-org\/deployer's folder is still on that computer$/,
+      ),
+    ]);
+  });
+
+  it("goes on where the computer takes them", async () => {
+    await world();
+    const id = await make("deployer", "shared");
+    await adopt(id, "person");
+    expect(await open(id)).toEqual(["running", null]);
+    expect(await noticed(id)).toEqual([
+      expect.not.stringContaining("computer"),
+    ]);
+  });
+
+  it("stops where nobody says whether the computer takes them", async () => {
+    await world();
+    const id = await make("deployer", "gone");
+    await adopt(id, "person");
+    expect(await open(id)).toEqual(["stopping", ACCOUNTS.person]);
+    expect(await noticed(id)).toEqual([
+      expect.stringContaining("was at work on a computer, so githost stopped"),
+    ]);
+  });
+
+  it("stops where the login it ran on was the old person's, whether or not the computer takes them", async () => {
+    await world();
+    const id = await make("deployer", "shared");
+    await runInDurableObject(agentStub(id), (_i, s) => {
+      SessionSql.setRemoteControl(s.storage.sql, id, {
+        by: ACCOUNTS.stranger,
+        at: Date.now(),
+      });
+    });
+    await adopt(id, "person");
+    expect(await open(id)).toEqual(["stopping", ACCOUNTS.person]);
+    expect(await noticed(id)).toEqual([
+      expect.stringContaining("was at work on shared laptop, so githost"),
+    ]);
+  });
+
+  it("stops one asleep there that a wake asked before is on its way to", async () => {
+    await world();
+    const id = await make("deployer", "theirs", "asleep");
+    await runInDurableObject(agentStub(id), (_i, s) => {
+      SessionSql.markWoken(
+        s.storage.sql,
+        { accountId: id, id: "s-1" },
+        ACCOUNTS.stranger,
+        Date.now() + 1,
+      );
+    });
+    await adopt(id, "person");
+    expect(await open(id)).toEqual(["stopping", ACCOUNTS.person]);
+  });
+
+  it("isn't put back to work there by a renewal that failed", async () => {
+    await world();
+    const id = await make("deployer", "theirs");
+    // A renewal under way: the one it renews is stopping, and the new one starting.
+    await runInDurableObject(agentStub(id), (_i, s) => {
+      const { sql } = s.storage;
+      const now = Date.now();
+      SessionSql.move(sql, { accountId: id, id: "s-1" }, "stopping", now, {});
+      SessionSql.insert(
+        sql,
+        {
+          accountId: id,
+          id: "s-2",
+          runner: "theirs",
+          runnerOwnerId: ACCOUNTS.org,
+          startedBy: ACCOUNTS.stranger,
+          goal: null,
+          message: null,
+          renews: "s-1",
+          resumes: null,
+          metered: false,
+          place: "computer",
+        },
+        now + 1,
+      );
+    });
+    await adopt(id, "person");
+    const moved = async (
+      session: string,
+      state: Inbound.SessionState,
+      why: string,
+    ) => {
+      const answer = await agentStub(id).fetch("https://auth/session/moved", {
+        method: "POST",
+        headers: {
+          Authorization:
+            "Bearer " +
+            (await serviceSeal("auth", "runner-queue/moved", { for: id })),
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          kind: "session/moved",
+          agentId: id,
+          session,
+          runner: "theirs",
+          seq: 1,
+          state,
+          why,
+          nativeId: "n-" + session,
+          workdir: "/work/deployer",
+          kept: null,
+        } satisfies Inbound.SessionMovedMessage),
+      });
+      expect(answer.status, await answer.text()).toBeLessThan(300);
+    };
+    await moved(
+      "s-2",
+      "ended",
+      "failed: its runner took it and never answered",
+    );
+    await moved("s-1", "running", Inbound.NOT_RENEWED);
+    const [state, stops] = await runInDurableObject(agentStub(id), (_i, s) => [
+      SessionSql.select(s.storage.sql, { accountId: id, id: "s-1" })?.state,
+      s.storage.sql
+        .exec<{ payload: string }>(
+          "SELECT payload FROM actor_queue WHERE type = 'session/stop'",
+        )
+        .toArray()
+        .map((r) => r.payload),
+    ]);
+    expect(state).toBe("stopping");
+    expect(stops).toContainEqual(expect.stringContaining('"s-1"'));
+  });
+
+  it("asleep there, is left asleep: its next start is the new person's", async () => {
+    await world();
+    const id = await make("deployer", "theirs", "asleep");
+    await adopt(id, "person");
+    expect((await open(id))[0]).toBe("asleep");
+  });
+
+  it("stops one below the agent taken over too, and leaves one the computer takes them for", async () => {
+    await world();
+    for (const [name, runner, state] of [
+      ["below", "theirs", "stopping"],
+      ["beside", "shared", "running"],
+    ] as const) {
+      const id = await make(name, runner);
+      const moved = await agentStub(id).fetch("https://auth/tree/rechain", {
+        method: "POST",
+        headers: {
+          Authorization:
+            "Bearer " +
+            (await serviceSeal("auth", "tree", { for: ACCOUNTS.stranger })),
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          to: ACCOUNTS.person,
+          chain: [ACCOUNTS.person],
+        }),
+      });
+      await moved.body?.cancel();
+      expect(moved.status).toBeLessThan(300);
+      expect((await open(id))[0]).toBe(state);
+    }
   });
 });

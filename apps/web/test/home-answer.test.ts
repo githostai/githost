@@ -8,6 +8,7 @@ import {
   moreWords,
   troublesOf,
   usualOf,
+  waitsHref,
 } from "../src/lib/home/answer.ts";
 import type { Needs, Spend } from "@githost/rest/home";
 import {
@@ -191,7 +192,7 @@ void test("a lead that stopped with its goal not done is said to whoever set the
   );
 });
 
-void test("the cause leads, spend far past usual joins it, and the rest is one clause", () => {
+void test("the cause leads, spend far past usual joins it, and several causes are counted", () => {
   assert.equal(
     say(one("jun/fixer", "turn-refused"), spend(WEEK, 14.1)),
     "fixer stopped: Claude refused its last turn. Spend is three times the usual.|",
@@ -209,7 +210,7 @@ void test("the cause leads, spend far past usual joins it, and the rest is one c
         group("unanswered", 1),
       ]),
     ),
-    "5 agents are out of budget, and 3 more things are wrong.|",
+    "4 things have gone wrong.|",
   );
   // A cause this version doesn't know is said without one, never left out.
   assert.equal(say(needs([group(null, 2)])), "2 agents stopped.|");
@@ -404,7 +405,7 @@ const failing = (
   checking: false,
 });
 
-void test("a failing default branch leads, before what stopped agents, and the rest is counted", () => {
+void test("one failing branch is said whole, several are counted, and beside anything else all of it is counted", () => {
   const branches = [
     failing("harbor/host", 1),
     failing("harbor/program", 2),
@@ -412,18 +413,16 @@ void test("a failing default branch leads, before what stopped agents, and the r
   ];
   assert.equal(
     say(needs([group("budget", 21)]), null, { failing: branches }),
-    "3 main branches are failing, and 21 agents are out of budget.|",
+    "4 things have gone wrong.|",
   );
   assert.equal(
     say(needs([]), null, { failing: branches.slice(0, 1) }),
     "harbor/host's main branch is failing.|",
   );
-  // A later count of agents doesn't say the word again.
+  // Only branches: their number says what's wrong, and each entry which.
   assert.equal(
-    say(needs([group("credential", 2), group("budget", 1)]), null, {
-      failing: branches.slice(0, 2),
-    }),
-    "2 main branches are failing, and 2 more things are wrong.|",
+    say(needs([]), null, { failing: branches.slice(0, 2) }),
+    "2 main branches are failing.|",
   );
 });
 
@@ -622,4 +621,24 @@ void test("what a press would show is said: the kinds of entry, and how many age
     moreWords(more.filter((t) => t.kind === "waits")),
     "Also: 2 agents waiting for a limit",
   );
+});
+
+void test("who waits is a press away, on the list or where they asked", () => {
+  const at = (listed: string[], asking: string[], more = false): string =>
+    waitsHref({
+      waiting: [...new Set([...listed, ...asking])],
+      listed,
+      asking,
+      more,
+    });
+  // Each has a session that waits, so the list's top has them all.
+  assert.equal(at(["ada/scout"], ["ada/scout"]), "/agents#day-asking");
+  assert.equal(at(["ada/scout"], []), "/agents#day-asking");
+  // One asked with only a token: the list can't mark it, and its question is on this page.
+  assert.equal(at([], ["ada/bell"]), "#ready-h");
+  assert.equal(at(["ada/scout"], ["ada/scout", "ada/bell"]), "#ready-h");
+  // Its question may be past the few Home shows.
+  assert.equal(at([], ["ada/bell"], true), "/notifications#g-ready");
+  // Neither place has both: the list has the one that can't be reached from here.
+  assert.equal(at(["ada/scout"], ["ada/bell"]), "/agents#day-asking");
 });

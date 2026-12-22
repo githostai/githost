@@ -17,7 +17,7 @@ export type LeadIs =
 /**
  * `asks`: it rests until its person answers. `says-done`: it says it's finished, and that's theirs to answer.
  * `told`: its person has said something since, and it hasn't taken a turn on it yet: the next move is its own.
- * `finished`: somebody who may say so did, and nothing is under way since. `waits`: it rests until something else
+ * `finished`: somebody who may say so did, and nothing is under way since but the turn it said so in, which it's ending. `waits`: it rests until something else
  * happens, and goes on by itself then. Otherwise as its session is; `asleep` is with nothing to wait for.
  */
 export type Stands =
@@ -38,8 +38,10 @@ export function standsOf(of: {
   readonly question: boolean;
   /** Its person spoke last, and it has had no turn since it heard (toldSince). */
   readonly told: boolean;
+  /** Its turn under way is the one it was called done in (wrapsUp). */
+  readonly wraps: boolean;
 }): Stands {
-  const { is, goal, viewerId, started, question, told } = of;
+  const { is, goal, viewerId, started, question, told, wraps } = of;
   if (question && (is === "working" || is === "reading" || is === "asleep"))
     return "asks";
   // Saying it's done waits for Done or Not yet, whatever else is said to it.
@@ -49,8 +51,10 @@ export function standsOf(of: {
   if (goal === null || (is !== "asleep" && is !== "working" && is !== "ended"))
     return is;
   if (goal.goal?.state === "says_done") return "says-done";
-  // A turn under way: what it said as an earlier one ended isn't so now.
-  if (is === "working") return is;
+  // A turn under way: what it said as an earlier one ended isn't so now. Being finished is its person's to say, so
+  // that doesn't wait for the turn they said it in to end.
+  if (is === "working" && !(wraps && goal.goal === null && goal.met !== null))
+    return is;
   if (goal.goal === null && goal.met !== null) return "finished";
   if (is !== "asleep") return is;
   if (asksOf(goal.rest, viewerId)) return "asks";
@@ -118,6 +122,24 @@ export function toldSince(
   if (last?.by !== "you" || !last.toLead) return false;
   return last.heardAt === null || restedAt === null || last.heardAt > restedAt;
 }
+
+/**
+ * Whether the turn under way (`workingSince`, null where there's none or it isn't known) began before the lead was called
+ * done (`doneAt`), with nothing said to it since: it's only ending that turn.
+ */
+export const wrapsUp = (
+  workingSince: number | null,
+  doneAt: number | null,
+  remarks: readonly {
+    readonly by: "lead" | "you";
+    readonly toLead: boolean;
+    readonly at: number;
+  }[],
+): boolean =>
+  workingSince !== null &&
+  doneAt !== null &&
+  workingSince <= doneAt &&
+  !remarks.some((r) => r.by === "you" && r.toLead && r.at > doneAt);
 
 /** Whether nothing more happens until its person does something: an open page needn't ask. */
 export const restsWithPerson = (is: LeadIs, stands: Stands): boolean =>

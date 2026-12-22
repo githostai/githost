@@ -144,7 +144,7 @@ function nameRefused(p: Place, name: string): string | undefined {
 export function notYours(p: Place): string {
   const l = p.level;
   return l.kind === "user"
-    ? "Only you can change your secrets, signed in yourself."
+    ? "Only you can change your secrets."
     : l.kind === "organization"
       ? `Only ${l.login}'s owners can change its secrets.`
       : p.kind === "codespaces"
