@@ -92,7 +92,7 @@ const q = Astro.url.searchParams;
 const letIn = note?.kind === "ok" ? q.get("let") : null;
 const wentOn = (c: OwnCodespace): string | undefined =>
   c.name === letIn && (c.state === "Available" || c.state === "Queued" || c.state === "Starting")
-    ? // Named as the line above names them, once they aren't held any more.
+    ? // Named as the line above names them, once they aren't held anymore.
       whoWentOn(note?.text ?? "")
     : undefined;
 const rows = page.rows.map((c) => (wentOn(c) !== undefined ? { ...c, held: NOBODY_HELD } : c));
