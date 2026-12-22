@@ -5578,6 +5578,14 @@ export class Shipper {
   }
 
   /** A session's own record as it stands in the store now, which may be another process's doing. */
+  /** Whether a picture looked at now would go. */
+  async picturesGo(id: string): Promise<boolean> {
+    const own = await this.kept(id);
+    if (own === undefined || own.rules === "held") return false;
+    const s = await this.sent(id, own);
+    return !s.done && isOpen(s);
+  }
+
   async kept(id: string): Promise<Own | undefined> {
     const v: unknown = await this.dock.store.get(SHIP + id);
     const mine = id === this.own ? this.mine : undefined;
@@ -7071,6 +7079,23 @@ async function hearAnswer(
     .catch(() => undefined);
 }
 
+/** Beside a prompt, once: how the agent shows its person something, where they've agreed to pictures (githost#764). */
+export const PICTURES_GO =
+  "githost: a picture you open with Read shows in your conversation on githost, where your person sees it. That's how to show them one.";
+export const PICTURES_STAY =
+  "githost: pictures you open with Read no longer show in your conversation on githost.";
+/** The conversation the agent was last told that in. */
+let toldPictures: string | undefined;
+/** What it isn't told yet, or was told and is so no longer. */
+async function picturesLine(): Promise<string | undefined> {
+  const s = shipping;
+  if (s === undefined) return undefined;
+  const go = await s.shipper.picturesGo(s.id).catch(() => undefined);
+  if (go === undefined || go === (toldPictures === s.id)) return undefined;
+  toldPictures = go ? s.id : undefined;
+  return go ? PICTURES_GO : PICTURES_STAY;
+}
+
 /**
  * A prompt of the plugin's own: what githost has for the agent. It asks here, as its own prompt.submit
  * hook may not see one it sends itself; where it does, asking again changes nothing.
@@ -7584,7 +7609,12 @@ export function register(on: On): void {
     });
     const go = async (x: unknown): Promise<unknown> => {
       await heard;
-      return await next(x);
+      const line = await picturesLine();
+      if (line === undefined || !isObj(x)) return await next(x);
+      const context: readonly unknown[] = Array.isArray(x.context)
+        ? x.context
+        : [];
+      return await next({ ...x, context: [...context, line] });
     };
     // A person's own prompt, in their own session: their agents' words go beside it.
     if (courier?.forPerson === true && isObj(e) && byThePerson(e)) {

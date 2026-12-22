@@ -215,6 +215,11 @@ export default async function walk(w: Walk): Promise<void> {
     asked.includes("What's said from your yes on."),
   );
   check(
+    "and that pictures go too, with nothing hidden in them",
+    asked.includes("From your yes on, the pictures it looks at too") &&
+      asked.includes("Nothing is hidden in a picture"),
+  );
+  check(
     "with earlier conversations a choice of their own, off at first",
     (await page
       .getByLabel("Also send earlier conversations still on this computer")
@@ -331,9 +336,7 @@ export default async function walk(w: Walk): Promise<void> {
 
   await page.goto(`${base}/agents/mara/tidewater/sessions/${b.s.session}`);
   await page.getByText("B: said after the yes").waitFor();
-  await page
-    .getByText("This conversation began earlier.")
-    .waitFor();
+  await page.getByText("This conversation began earlier.").waitFor();
   await four("session-sent");
 
   // 4. Its own choice, on its page: only on the computer for tidewater alone, while the computer

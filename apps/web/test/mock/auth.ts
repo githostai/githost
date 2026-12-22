@@ -1034,8 +1034,18 @@ async function runnerRoutes(
     askedAt: 1,
     answeredAt: null,
   };
+  // And one she said yes for before the question named pictures (githost#764).
+  const desktop = {
+    machineId: "desktop-0001",
+    name: "Ada's desktop",
+    answer: "githost",
+    earlier: true,
+    pictures: false,
+    askedAt: 1,
+    answeredAt: 2,
+  };
   if (at.name === "a101" && method === "GET" && path === "/machines")
-    return json(JSON.stringify({ machines: [laptop] }));
+    return json(JSON.stringify({ machines: [laptop, desktop] }));
   if (
     at.name === "a101" &&
     method === "PUT" &&
