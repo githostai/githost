@@ -675,7 +675,8 @@ function auditMove(context: Account.Context, from: number, to: number): void {
  * the child's own saga. A `move` is written to its audit log in the same transaction, as part of the
  * act that moved it (the reassign's, begun at its creator, which sent it). Moving up
  * to a person, it first asks whether the budget it spends from has a limit (1 call, and 1 for each
- * it's passed on to), since it never goes on without one for having moved.
+ * it's passed on to), since it never goes on without one for having moved. Under another person, at work on
+ * somebody's computer, it first asks whether that computer takes them (1 call, SessionOps.takesPerson).
  */
 async function rechain(
   access: Account.ContextAccess,
@@ -704,7 +705,8 @@ async function rechain(
     from !== body.to && !isAgentId(body.to)
       ? await BudgetMoneyOps.limitedNow(context, access.rid)
       : false;
-  // After the await: as its tree stands now.
+  const there = await SessionOps.takesPerson(access, body.chain);
+  // After the awaits: as its tree stands now.
   if (!moves() || from === undefined) return;
   const { move } = body;
   const before = AgentsSql.selectTree(
@@ -720,8 +722,12 @@ async function rechain(
       now,
     );
     OwedOps.makerMoved(context);
-    // One above it was adopted by another person: whose Claude sign-in it may use changed with that.
-    SessionOps.endOthersLogin(context, undefined, now);
+    // One above it was adopted by another person: whose Claude sign-in and computer it may use changed with that.
+    SessionOps.handOver(
+      context,
+      { was: before?.at(-1), by: undefined, there },
+      now,
+    );
     if (from === body.to)
       BudgetMoneyOps.followChain(context, body.to, body.chain, now);
     else
@@ -900,6 +906,7 @@ async function adopt(
   const limited = byAgent
     ? false
     : await BudgetMoneyOps.limitedNow(context, rid);
+  const there = await SessionOps.takesPerson(access, chain);
   AuditActs.byCaller(access, now, () => {
     AgentsSql.rechain(
       context.sql,
@@ -914,9 +921,9 @@ async function adopt(
       AgentsOps.bumpVersion(context, now);
       SessionOps.restop(context);
     }
-    const loginOf = SessionOps.endOthersLogin(
+    const handed = SessionOps.handOver(
       context,
-      enderOf(access).login,
+      { was: tree.chain.at(-1), by: enderOf(access).login, there },
       now,
     );
     if (was !== principal.id) {
@@ -926,7 +933,7 @@ async function adopt(
         AuditActs.actorOf(access).login ?? "Someone",
         tree.chain,
         chain,
-        loginOf,
+        handed,
         now,
       ))
         enqueueNotice(context, notice);
@@ -1889,8 +1896,8 @@ function adoptedNotices(
   by: string,
   was: readonly number[],
   chain: readonly number[],
-  /** Whose Claude sign-in it ran on under Remote Control, turned off with this (SessionOps.endOthersLogin). */
-  loginOf: number | undefined,
+  /** What came of the session it had (SessionOps.handOver). */
+  { loginOf, stoppedOn }: SessionOps.HandedOver,
   now: number,
 ): TreeNotice[] {
   const told = new Set(
@@ -1907,7 +1914,10 @@ function adoptedNotices(
         : `${by} adopted ${agent.login}: it answers to them now, and you can't read its transcripts anymore. Your own messages with it are still yours to read`) +
       (to === loginOf
         ? `. Remote Control is off for ${agent.login}, so ${agent.login} doesn't run on your Claude sign-in anymore`
-        : ""),
+        : "") +
+      (stoppedOn === undefined
+        ? ""
+        : `. ${agent.login} was at work on ${stoppedOn.name ?? "a computer"}${stoppedOn.notTheirs ? `, which ${by} can't start agents on` : ""}, so githost stopped ${agent.login} there. ${agent.login}'s folder is still on that computer`),
     at: now,
   }));
 }
