@@ -43,6 +43,14 @@ export const notLive = (until: number | undefined): string =>
     ? "This page isn't live just now: githost didn't answer it. It tries again by itself."
     : `This page isn't live just now: your open pages have asked githost for as much as they may in an hour. It goes on by itself at ${new Date(until).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}.`;
 
+/**
+ * Whether its reader has been signed out since `shown` was read, in another tab or for good, by what the page answers
+ * now. What it answers a stranger isn't written into theirs. One they may not read anymore answers them as themselves.
+ */
+export const signedOutSince = (shown: Document, read: Document): boolean =>
+  !shown.body.hasAttribute("data-stranger") &&
+  read.body.hasAttribute("data-stranger");
+
 /** What a page says of how things stand, by which one that has moved is told from one that hasn't: never its times. */
 export const standing = (page: Element): string =>
   [

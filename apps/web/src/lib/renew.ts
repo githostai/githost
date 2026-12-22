@@ -8,6 +8,7 @@ import {
   stampOf,
   written,
 } from "./newer";
+import { signedOutSince } from "./live-page";
 
 /** The version this tab was last read again for: never twice for the same one, whatever answers then. */
 const READ_FOR = "githost:renewed";
@@ -128,7 +129,8 @@ const look = async (): Promise<void> => {
   reading = false;
   // Not answered: it's looked at again the next time the tab is left.
   const stamp = now === undefined ? undefined : stampOf(now);
-  if (now === undefined || stamp === undefined) return;
+  if (now === undefined || stamp === undefined || signedOutSince(document, now))
+    return;
   if (stamp.version !== heard.version) {
     heard.hear(stamp.version, Date.now());
     return look();

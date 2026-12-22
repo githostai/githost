@@ -167,4 +167,39 @@ export default async function walk(w: Walk): Promise<void> {
     "Reload brings the new version, and it's quiet",
     !(await same()) && (await said.count()) === 0,
   );
+
+  // Signed out in another tab: the page says so, with the way back to where they were, and goes on once they're in.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open();
+  const signedIn = await context.cookies();
+  await context.clearCookies();
+  await pass(1);
+  const out = page.getByText(/^You're signed out, so this page isn't kept/);
+  check("signed out elsewhere, the page says so", (await out.count()) === 1);
+  const back = page.locator(".live-off a");
+  check(
+    "with the way back in to this page",
+    (await back.getAttribute("href")) ===
+      `/signin?next=${encodeURIComponent(pull)}`,
+    await back.getAttribute("href"),
+  );
+  await back.focus();
+  await pass(2);
+  check(
+    "said once, and the link keeps the focus",
+    (await out.count()) === 1 &&
+      (await page.evaluate<boolean>(
+        `document.activeElement?.matches(".live-off a") === true`,
+      )),
+  );
+  for (const width of [1440, 390])
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+      await page.emulateMedia({ colorScheme });
+      await page.evaluate("scrollTo(0, 0)");
+      await shot(`out-${String(width)}-${colorScheme}`, false, page);
+    }
+  await context.addCookies(signedIn);
+  await pass(2);
+  check("signed in again elsewhere, it goes on", (await out.count()) === 0);
 }

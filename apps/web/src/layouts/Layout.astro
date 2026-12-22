@@ -99,7 +99,7 @@ const version = Astro.isPrerendered ? undefined : webVersion(await Astro.locals.
     {version !== undefined && <meta name="githost-version" content={version} data-fixes={FIXES} />}
     <LocalTimes />
   </head>
-  <body data-answered={Astro.request.method === "POST" ? "" : undefined}>
+  <body data-answered={Astro.request.method === "POST" ? "" : undefined} data-stranger={!Astro.isPrerendered && Astro.locals.me === null ? "" : undefined}>
     <a class="skip" href="#main">Skip to content</a>
     {readerHeader !== undefined ? (
       <DocsHeader server:defer path={Astro.url.pathname.replace(/\.html$/, "")} label={readerHeader}>
