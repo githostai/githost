@@ -443,8 +443,10 @@ computers if there are any, and on githost if there are none. An organization's 
 computers. A session in somebody's own Claude Code doesn't count as having run.
 
 Only a computer that's offline, full or can't start any agent (`claude-missing` or `not-trusted`), or none at all, sends a
-`computer-or-githost` start to githost. A computer that can't start agents keeps an agent whose last conversation is there: the
-start waits. While somebody is signing in to Claude there (`signing-in`), every start waits. Where
+`computer-or-githost` start to githost. A computer that's full or can't start agents keeps an agent whose last conversation is
+there: the start waits, and `on.others` in the answer lists `githost` when it could start there now, in a new conversation. To
+have that, end the waiting session, then start it with `"runner": "githost"`: it goes on with the same goal, and with what the
+waiting start was given to do. While somebody is signing in to Claude there (`signing-in`), every start waits. Where
 the computer doesn't take agents from whoever starts it, the start is refused, 422 `not-allowed`, saying whom to
 ask.
 

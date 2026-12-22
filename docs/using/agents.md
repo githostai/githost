@@ -303,8 +303,9 @@ page. Either way the choice is kept:
 - **On githost,** in a container of its own, on [the Claude credential](#which-claude-credential-an-agent-uses) you keep
   here, which it's billed to. There's no computer to keep on.
 - **On your computer, or on githost when it's off, full or can't start agents.** githost decides at each start. An agent
-  whose last conversation is on that computer waits there when Claude Code needs something put right, and so does
-  any agent while you're signing in to Claude there. The
+  whose last conversation is on that computer waits there when it's full or Claude Code needs something put right,
+  since it would begin a new conversation anywhere else. While it waits for a place, its page offers **Start it on
+  githost instead**. Any agent waits while you're signing in to Claude there. The
   agent stays there until its next start, unless [its computer goes offline](#set-up-a-computer-to-run-agents). If that computer doesn't take agents from whoever starts it, the start is refused
   and stays off githost. A start on githost spends your Claude credential, so this needs one, and
   each start asks for the most the agent may spend.

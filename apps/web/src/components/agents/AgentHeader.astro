@@ -231,6 +231,7 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
       {state.limited === true && stateKnown && (limitSaid !== null ? <p class="ah-need ink-links"><LimitLine words={limitSaid} until={limit!.until} />{limitSaid.link !== null && <>{" "}<a href={limitSaid.link.href}>{limitSaid.link.text}</a></>}</p>
         : <p class="ah-need">{state.why}.{state.until != null && <> It carries on by itself <Time at={state.until} />.</>}</p>)}
       {heldHere !== null && <p class="ah-need">{heldPlace === null ? heldHere.words.line : <>{heldPlace.before}<a href={heldPlace.href}>{heldPlace.name}</a>{heldPlace.after}</>}</p>}
+      {steer && !halted && heldHere?.elsewhere !== undefined && <p class="ah-need">You can start it on githost instead. It begins a new conversation there.</p>}
       {steer && !halted && state.label === NOT_STARTED && <p class="ah-need">Its goal is set. {short} works on it once you start it.</p>}
       {/* Beside the press that moves it, on every page under its tabs; the card under them leaves it out. */}
       {heldHere === null && state.lost !== undefined && <p class="ah-need"><LostComputer {...state.lost} />{steer && !halted && state.lost.movesAt === null && <> {goesAlong(state.lost.computer)}</>}</p>}
@@ -293,6 +294,11 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
             : state.stoppedOn !== undefined
             ? <Button type="submit" name="action" value="move" icon="play">Start it elsewhere</Button>
             : <Button type="submit" name="action" value="wake" icon="play">{state.keptFailing === true ? "Start it again" : "Wake"}</Button>}
+        </form>
+      )}
+          {steer && !halted && heldHere?.elsewhere !== undefined && (
+        <form method="post" action={sessionsPath(login)} class="ah-wake" data-live-key="on-githost">
+          <Button type="submit" name="action" value="on-githost" icon="play">Start it on githost instead</Button>
         </form>
       )}
           {mayRestore && <Button data-live-key="restore" href={`${here}?confirm=restore#restore`} icon="history">Restore…</Button>}

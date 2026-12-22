@@ -1484,6 +1484,9 @@ const startAgent: Tool = {
                 : started.waits,
             )
           : "Started " + report.login + " on runner " + started.runner + ".") +
+        (started.on?.others.some((o) => o.kind === "githost") === true
+          ? ' To have it start on githost now instead, in a new conversation: `cancel_session`, then `start_agent` with `runner` "githost" and the same goal and message.'
+          : "") +
         without,
     );
   },
