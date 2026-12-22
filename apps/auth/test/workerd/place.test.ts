@@ -493,6 +493,34 @@ describe("a start in its person's codespaces (program#474)", () => {
     ).toMatchObject({ picked: true, id: "harbor" });
   });
 
+  it("goes on where it sleeps whoever starts it, a lead on another machine too, while what's chosen allows that (githost#821)", async () => {
+    await world();
+    await keep(true);
+    await codespaces({ harbor: ready });
+    const back = { runner: "harbor", renews: true, stays: true, by: CHILD };
+    const there = { picked: true, id: "harbor" };
+    expect(await pick(back)).toMatchObject(there);
+    await choose(on("codespaces"));
+    expect(await pick(back)).toMatchObject(there);
+    await choose(on("computer", "harbor"));
+    expect(await pick(back)).toMatchObject(there);
+    // Another place chosen since rules it out, but for a start that named where it is.
+    const live = { picked: false, why: "live" };
+    for (const chosen of [on("githost"), on("computer", "r1")]) {
+      await choose(chosen);
+      expect(await pick(back)).toEqual(live);
+      expect(await pick({ ...back, stays: false })).toMatchObject(there);
+    }
+    // Shut, it's nowhere to go on in.
+    await choose(on("codespaces"));
+    await runInDurableObject(stubOf("person"), (_i, state) => {
+      state.storage.sql.exec(
+        "UPDATE Codespace SET accessEndedAt = 5 WHERE id = 'harbor'",
+      );
+    });
+    expect(await pick(back)).toEqual(live);
+  });
+
   it("is refused with none where agents may work, naming one to its person alone, and brings none up", async () => {
     await world();
     await keep(true);
@@ -770,6 +798,21 @@ describe("a start that names somewhere else, its agent asleep in a codespace (pr
         asked: { by: ACCOUNTS.person },
       },
     ]);
+  });
+
+  it("something stopped, is woken there by a start that names codespaces, or nowhere (githost#821)", async () => {
+    for (const runner of ["codespaces", null]) {
+      const id = await asleepIn(false);
+      await runInDurableObject(stubOf("agent"), (_i, state) => {
+        state.storage.sql.exec(
+          "UPDATE Session SET stopCause = 'turn-refused', wakeRefused = 'failed: x' WHERE id = ?",
+          id,
+        );
+      });
+      const { status, body } = await start(runner);
+      expect(status, JSON.stringify(body)).toBe(202);
+      expect(body).toMatchObject({ id });
+    }
   });
 
   it("stays when the start names nowhere", async () => {

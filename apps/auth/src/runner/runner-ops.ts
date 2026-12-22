@@ -1612,22 +1612,23 @@ function decide(
   );
 }
 
-/** Whether the place chosen for the agent, if any, allows `runner`, where its session is. */
+/**
+ * Whether the place chosen for the agent, if any, allows `runner`, where its session is. One that's no place now, as a
+ * codespace that's shut, isn't: it goes on nowhere there, and is to be stopped first.
+ */
 function stillAllowed(
   context: Account.Context,
   body: Runner.PickBody,
 ): boolean {
   const { holds } = nextPlace(context, body.agentId, body.ran ?? null);
+  if (isContained(context, body))
+    return holds === null || Place.onGithost(holds.place);
+  const at = startLoads(context).every.find(
+    (load) => load.runner.id === body.runner,
+  );
+  if (at === undefined) return false;
   if (holds === null) return true;
-  if (isContained(context, body)) return Place.onGithost(holds.place);
-  if (holds.place === "codespaces")
-    return (
-      body.runner !== null &&
-      RunnerSql.select(context.sql, {
-        accountId: context.entity.accountId,
-        id: body.runner,
-      })?.kind === "codespace"
-    );
+  if (holds.place === "codespaces") return at.runner.kind === "codespace";
   return (
     Place.onComputer(holds.place) &&
     (holds.runner === null || holds.runner === body.runner)

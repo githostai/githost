@@ -2171,6 +2171,8 @@ async function startAs(
   onBehalf?: { readonly owner: number | null },
 ): Promise<Session.Started> {
   const { context } = access;
+  // Its caller's own start, not githost's for somebody, nor what a mod or an assignment set off.
+  const pressed = onBehalf === undefined && cause === null;
   requireStartWithin(context, by, was.limit, body);
   // Words alone name no repository: nothing says its transcripts are off.
   const goalRepo = body.goal === null ? undefined : Session.goalRepo(body.goal);
@@ -2215,20 +2217,13 @@ async function startAs(
   } else if (live === undefined || !asleepOnMachine(live)) {
     // Asleep only for want of budget, and funded since (requireRunnable refused it otherwise): it's
     // woken where it stopped, with its memory, rather than refused as busy (githost#126).
-    if (live !== undefined && Session.waitsOnBudget(live))
-      return await goOn(access, live, by, body, was, now);
     // Asleep only for want of a Claude secret or sign-in that works: the same, once its owner keeps one
-    // it can use. Until then the pick refuses, saying which to choose (1 call).
-    if (live !== undefined && Session.waitsOnKey(live)) {
-      await pickRunner(access, agent, by, {
-        runner: live.runner,
-        renews: true,
-        resumes: null,
-        asked: false,
-      });
-      requireAsleepStill(context, live);
-      return await goOn(access, live, by, body, was, now);
-    }
+    // it can use. Until then the pick refuses, saying which to choose.
+    if (
+      live !== undefined &&
+      (Session.waitsOnBudget(live) || Session.waitsOnKey(live))
+    )
+      return await goOnThere(access, agent, live, by, body, was, now, pressed);
     // Stopped by anything else, such as a turn Claude refused or a Claude Code that kept crashing: the same, as its
     // page's Wake does (githost#240, #821). Its computer gone, or its codespace and the start names somewhere else,
     // what's below decides where it goes.
@@ -2238,19 +2233,9 @@ async function startAs(
       goneAsleep(live) === undefined &&
       (live.place !== "codespace" || startsHere(live, body.runner))
     ) {
-      if (!startsHere(live, body.runner)) throw startsWhereItIs(agent.login);
-      if (asksAnother(live, body)) throw goesOnAsItWas(agent.login);
-      // Its place may have been chosen again since, as the Start form does before it starts it: never passed over
-      // (1 call). While what's chosen still allows where it is, it goes on there, and waits for a computer that's off.
-      await pickRunner(access, agent, by, {
-        runner: live.runner,
-        renews: false,
-        resumes: live.runner,
-        asked: was.asked,
-        stays: body.runner === null,
-      });
-      requireAsleepStill(context, live);
-      return await goOn(access, live, by, body, was, now);
+      if (startsHere(live, body.runner) && asksAnother(live, body))
+        throw goesOnAsItWas(agent.login);
+      return await goOnThere(access, agent, live, by, body, was, now, pressed);
     }
     if (
       live !== undefined &&
@@ -2308,8 +2293,7 @@ async function startAs(
     leaves: inCodespace !== undefined,
     // Begun afresh for whoever pressed Start: a place chosen for it isn't passed over either. A wake that begins it
     // afresh has no choice of theirs to go by, and goes on where it is.
-    stays:
-      was.asleep === true && onBehalf === undefined && body.runner === null,
+    stays: was.asleep === true && pressed && body.runner === null,
   });
   if (renewed !== undefined && runner !== renewed.runner) {
     // It can wait there for hours, as for a laptop that's shut, so what's said is how to have it elsewhere.
@@ -4016,6 +4000,33 @@ const startsWhereItIs = (login: string): HttpError =>
       login +
       " is asleep, and starts again where it is. To run it somewhere else, stop its session first, then start it there",
   });
+
+/**
+ * A start on a session something stopped, where that session is: its owner is asked whether it may still run there
+ * (1 call). A place somebody named, or chose for it since, as the Start form does before it starts it, is never
+ * passed over when they press Start. While what's chosen allows where it is, it waits there for a computer that's off.
+ */
+async function goOnThere(
+  access: Account.ContextAccess,
+  agent: Account.BotDef,
+  live: Session.Val,
+  by: Pick<Principal, "id" | "login">,
+  body: Session.StartBody,
+  was: { readonly asked: boolean },
+  now: number,
+  pressed: boolean,
+): Promise<Session.Started> {
+  if (!startsHere(live, body.runner)) throw startsWhereItIs(agent.login);
+  await pickRunner(access, agent, by, {
+    runner: live.runner,
+    renews: true,
+    resumes: null,
+    asked: was.asked,
+    stays: pressed && body.runner === null,
+  });
+  requireAsleepStill(access.context, live);
+  return await goOn(access, live, by, body, was, now);
+}
 
 /**
  * A start on a session something stopped: what the start says goes to it, as a goal set anew does, and it's

@@ -5271,16 +5271,30 @@ describe("an agent something stopped, started again by hand (githost#821)", () =
     expect(await newest()).toMatchObject({ model: "claude-haiku-5-5" });
   });
 
-  it("isn't woken where it is once another place is chosen for it, as the Start form chooses it", async () => {
-    const id = await stoppedOn("turn-refused");
-    await chosenGithost();
-    const queued = (await jobs()).length;
-    const again = await start(AGAIN);
-    expect(again.status, JSON.stringify(again.body)).toBe(409);
-    expect(JSON.stringify(again.body)).toContain("stop its session first");
-    expect(await newest()).toMatchObject({ id, wokenBy: null });
-    expect((await jobs()).length).toBe(queued);
-  });
+  it.each(["turn-refused", "budget", "credential"])(
+    "on %s, isn't woken where it is by a start that names another place, nor once one is chosen for it, as the Start form chooses it",
+    async (cause) => {
+      const id = await stoppedOn("turn-refused");
+      await inAccount(AGENT, (c) => {
+        c.sql.exec("UPDATE Session SET stopCause = ? WHERE id = ?", cause, id);
+      });
+      const queued = (await jobs()).length;
+      const refused = async (runner: string | null): Promise<void> => {
+        const again = await start({ ...AGAIN, runner });
+        expect(again.status, JSON.stringify(again.body)).toBe(409);
+        expect(JSON.stringify(again.body)).toContain("stop its session first");
+      };
+      await refused("githost");
+      await chosenGithost();
+      await refused(null);
+      expect(await newest()).toMatchObject({ id, wokenBy: null });
+      expect((await jobs()).length).toBe(queued);
+      // Named, where it is goes for this one start.
+      const there = await start({ ...AGAIN, runner: "r1" });
+      expect(there.status, JSON.stringify(there.body)).toBe(202);
+      expect(there.body).toMatchObject({ id, wokenBy: 101 });
+    },
+  );
 
   /** Its owner chose githost's machine for it, and keeps a secret it can use there. */
   const chosenGithost = (): Promise<void> =>
@@ -5334,14 +5348,6 @@ describe("an agent something stopped, started again by hand (githost#821)", () =
     expect(again.status, JSON.stringify(again.body)).toBe(409);
     expect(JSON.stringify(again.body)).toContain("stop its session first");
     expect(await newest()).toMatchObject({ id, wokenBy: null });
-  });
-
-  it("is woken where it is by a start that names that place, whatever is chosen for it", async () => {
-    const id = await stoppedOn("turn-refused");
-    await chosenGithost();
-    const again = await start({ ...AGAIN, runner: "r1" });
-    expect(again.status, JSON.stringify(again.body)).toBe(202);
-    expect(again.body).toMatchObject({ id, wokenBy: 101 });
   });
 
   it("its computer offline since and another on, waits for its own", async () => {
