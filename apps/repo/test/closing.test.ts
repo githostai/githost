@@ -976,6 +976,7 @@ describe("what a pull request closes, and what closes an issue (GET /issues/:n/c
         [last, false],
         [first, true],
       ]);
+      expect(pulls[0]?.author).toEqual({ accountId: OWNER, ownerId: null });
       expect(Object.keys(pulls[0] ?? {})).not.toContain("body");
     });
   });

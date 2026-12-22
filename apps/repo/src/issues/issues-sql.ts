@@ -975,9 +975,11 @@ function selectNamingPulls(
       readonly state: string;
       readonly mergedAt: number | null;
       readonly draft: number;
+      readonly authorId: number;
+      readonly authorOwnerId: number | null;
       readonly body: string;
     }>(
-      "SELECT p.number, p.title, p.state, p.merged_at AS mergedAt, d.draft, p.body " +
+      "SELECT p.number, p.title, p.state, p.merged_at AS mergedAt, d.draft, p.author_id AS authorId, p.author_owner_id AS authorOwnerId, p.body " +
         "FROM (SELECT event_id, json_extract(data, '$.sourceNumber') AS source FROM issue_events " +
         "WHERE event = 'cross-referenced' AND number = ? AND json_extract(data, '$.sourceRepoId') = ? " +
         "ORDER BY event_id DESC LIMIT ?) e " +
@@ -995,6 +997,7 @@ function selectNamingPulls(
       state: oneOf(STATES, r.state, "open"),
       merged: r.mergedAt !== null,
       draft: r.draft !== 0,
+      author: actorOf(r.authorId, r.authorOwnerId),
       body: r.body,
     }));
 }

@@ -45,7 +45,7 @@ import {
   type GraphqlRepoAsk,
   type GraphqlSearchAsk,
 } from "./graphql-data.ts";
-import { resourceOf, statesAsked } from "./graphql-resolvers.ts";
+import { fromIdsAlone, resourceOf, statesAsked } from "./graphql-resolvers.ts";
 import {
   CALLS,
   CALLS_AFTER,
@@ -258,6 +258,9 @@ function commitList(
     ) ?? false;
   return nodes && !headOnly;
 }
+
+/** What a conversation's count of comments answers. */
+const COUNT_FIELDS: ReadonlySet<string> = new Set(["totalCount", "__typename"]);
 
 /** Where a walk stands: the objects' multiplier and depth, and what they carry. */
 interface Walk {
@@ -478,7 +481,27 @@ function planOf(
       // caller's seal, not ours to open.
       const fork =
         key === "Mutation.createPullRequest" && isForkPull(a["input"]);
-      for (const [k, v] of Object.entries(a))
+      // `nodes(ids:)` asked for nothing past the ids opens no repository, however many they name.
+      const byIds = key === "Query.nodes" && Array.isArray(a["ids"]);
+      const nodeIds: readonly string[] = byIds
+        ? (a["ids"] as readonly unknown[]).filter((x) => typeof x === "string")
+        : [];
+      const unread =
+        byIds &&
+        fromIdsAlone(
+          nodeIds,
+          below(f.selectionSet).map((n) => n.name.value),
+        );
+      if (nodeIds.length > MAX_PAGE)
+        errors.push(
+          err(
+            "EXCESSIVE_PAGINATION",
+            "`nodes` takes at most " + String(MAX_PAGE) + " ids.",
+            f,
+            fieldPath,
+          ),
+        );
+      for (const [k, v] of unread ? [] : Object.entries(a))
         scanIds(
           fork && k === "input" && typeof v === "object" && v !== null
             ? Object.fromEntries(
@@ -540,10 +563,26 @@ function planOf(
       // level carries (CALLS_AFTER), and loading a level its object lacks (NEEDS).
       // A Project's id (or one of its parts') names its object: `node(id:)` reads it once.
       const idArg = a["id"];
+      const [oneId = "", ...moreIds] = nodeIds;
       const call =
         key === "Query.node" && typeof idArg === "string"
           ? nodeSource(idArg)
-          : CALLS.get(key);
+          : byIds && moreIds.length === 0
+            ? nodeSource(oneId)
+            : CALLS.get(key);
+      // Several ids: only what's answered without a read of each.
+      if (
+        moreIds.length > 0 &&
+        nodeIds.some((id) => nodeSource(id) !== undefined)
+      )
+        errors.push(
+          err(
+            "RESOURCE_LIMITS_EXCEEDED",
+            "`nodes` reads a Project's part, a review, a thread or a review comment one at a time: ask for each with `node(id:)`.",
+            f,
+            fieldPath,
+          ),
+        );
       const freeWith = FREE_WITH.get(key);
       // A count alone (`first: 0`) of a connection its object has counted: no read.
       const zeroWith = ZERO_FREE.get(key);
@@ -552,7 +591,14 @@ function planOf(
         w.have.has(zeroWith) &&
         a["first"] === 0 &&
         !isCursor(a["after"]);
-      const free = (freeWith !== undefined && w.have.has(freeWith)) || counted;
+      // A conversation keeps its own count of comments.
+      const countAlone =
+        (key === "Issue.comments" || key === "PullRequest.comments") &&
+        below(f.selectionSet).every((n) => COUNT_FIELDS.has(n.name.value));
+      const free =
+        (freeWith !== undefined && w.have.has(freeWith)) ||
+        counted ||
+        countAlone;
       const cursor = isCursor(a["after"]) || isCursor(a["before"]);
       const lastOnly =
         typeof a["last"] === "number" &&
@@ -565,6 +611,12 @@ function planOf(
           ),
           argsKey,
         );
+      // A new issue made a sub-issue: the link is a write of its own.
+      if (
+        key === "Mutation.createIssue" &&
+        typeof fieldOf(a["input"], "parentIssueId") === "string"
+      )
+        charge(sourceOf("changeSubIssues"), argsKey);
       // A fork's head is named only to a reader of the fork: a page's forks are read together.
       if (key === "PullRequest.headRepository")
         chargeOnce(sourceOf("forkHeads"), "");
@@ -657,6 +709,7 @@ function planOf(
         charge(sourceOf("pendingReview"), argsKey);
       else if (
         after !== undefined &&
+        !countAlone &&
         (call === undefined || free) &&
         (cursor ||
           reviews !== undefined ||
@@ -909,9 +962,13 @@ function planOf(
         )
       ) {
         // A plain list (not a connection): treat as up to a page of items.
-        childList = true;
+        childList = !byIds || nodeIds.length > 1;
         nested = true;
         childScope += "[]";
+        if (byIds) {
+          childMult = w.mult * Math.min(MAX_PAGE, nodeIds.length);
+          nodes += childMult;
+        }
       }
       walk(f.selectionSet, named, {
         mult: childMult,
