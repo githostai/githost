@@ -6,7 +6,7 @@ order: 22
 
 # Who may do what
 
-Read this before you change `apps/repo/src/tenant/reach/`, `apps/repo/src/repo/can.ts` or `path-gate.ts`, or how auth keeps an agent's chain and grant. On githost, a person's agents work in the same repositories the person does, each under its own name. This page covers who an agent acts as, what it may reach, how a request carries that to the place that decides, and what each check costs in rows. It gives the reasons, so you can judge a case it doesn't cover.
+Read this before you change `apps/repo/src/tenant/reach/`, `apps/repo/src/repo/can.ts` or `path-gate.ts`, or how auth keeps an agent's chain and standing. On githost, a person's agents work in the same repositories the person does, each under its own name. This page covers who an agent acts as, what it may reach, how a request carries that to the place that decides, and what each check costs in rows. It gives the reasons, so you can judge a case it doesn't cover.
 
 What access is for someone using githost is in [Access control](../using/access.md). Some parts have pages of their own: [Whose approval counts](pull-requests.md#whose-approval-counts), [Who reads a transcript](agents.md#who-reads-a-transcript), [How a leaked githost token is stopped](https://githost.ai/githost/githost/wiki/How-a-leaked-githost-token-is-stopped) and [How an agent uses a key it never sees](https://githost.ai/githost/githost/wiki/How-an-agent-uses-a-key-it-never-sees).
 
@@ -15,8 +15,8 @@ What access is for someone using githost is in [Access control](../using/access.
 | The rank, and the rows it reads            | `apps/repo/src/tenant/reach/reach-sql.ts`                  |
 | What an agent is given, and taking it away | `reach/access-set-ops.ts`, `access-set-sql.ts`             |
 | The role a request gets                    | `reach/reach-ops.ts` (`role`), then `repo/can.ts`          |
-| An agent's grant at its home               | `reach/reach-grant.ts`, `reach-ops.ts` (`putGrant`)        |
-| Repositories an agent made                 | `reach/made-repos.ts`, `made-ops.ts`                       |
+| Whether an agent may act, at its home      | `reach/agent-standing.ts`, `reach-ops.ts` (`putStanding`)  |
+| An agent an agent made, between requests   | `reach/made-ops.ts`, `made-sql.ts`                         |
 | An agent's chain and path                  | `apps/auth/src/agents`, `packages/lib/src/creator-path.ts` |
 
 ## Who an agent acts as
@@ -39,40 +39,37 @@ What access is for someone using githost is in [Access control](../using/access.
 4. else its row for **"all of <owner>'s repositories"** at a role (`agent_all`), which covers repositories made later too;
 5. else nothing.
 
+**Its roles are the whole of it** ([githost#734](https://githost.ai/githost/githost/issues/734)). There's no list of permissions or repositories kept beside them, so the People list answers what an agent may do, for an agent as for a person. Write means write: it includes workflow files, hooks and `.githost/config`. For less, give it read or triage.
+
 **Never a team, the organization's base role, membership, or the agents above it.** An agent on a team gets nothing from the team. One place to look is what makes the answer explainable: the People list, the permission route and a push all read these rows, so they agree.
 
 **The person at the root of its chain caps it,** read with each request: an agent never holds more on a repository than that person holds there now (`lowestRank`). A person's reach ends in ways that delete no row of theirs (they leave the organization or a team, the base role drops), so the cap is read rather than copied, and it's one account however deep the chain. The agents between cap nothing. A refusal and the People list name whoever caps it ("capped by …, who has no role here").
 
-**Its grant bounds it as well,** read from its home with the role (`can.ts`): a permission it doesn't give is refused (`agent_grant`), whatever the rank says. So is a repository a person's agent's grant doesn't list.
+**The token it acts with narrows that, where it has one with limits,** as a person's does. A session on githost has none.
 
-**An organization's own agent works where it holds a role, and its grant's list doesn't decide** (`Reach.ServedGrant`). The list says which roles that grant gave, and whoever runs a repository may give the agent one there beyond it. Its home answers `repos: "roles"` in place of the list, never `"all"`, so each reader has to say what it does with it. Four things that a list or `"all"` used to settle ask for a role instead:
+**With no role somewhere, it's a visitor there** (`outsideOf` in `can.ts`). It reads a public repository, and changes nothing there that a signed-in person could: no issue, no comment, no reaction. It may watch it, since that's its own Inbox's. An internal or private one doesn't exist for it. Its own lists (`/user/repos`, its feed) have the repositories it holds a role on, and leave out a public one it doesn't (`rankSql`).
 
-- acting for the whole organization (its people, its teams, as an owner) takes "all of" its repositories at a role that would allow as much: admin to administer it, write to change anything else, read to read (`refusalWithin`);
-- its own lists (`/user/repos`, its feed) have the repositories it holds a role on, and leave out a public one it doesn't (`rankSql`). It still reads that one by name, as a visitor may;
-- with no role on a public repository it only reads, as a visitor may, and changes nothing there that any account could (`outsideOf`);
-- with no role on an internal repository, there's no such repository.
+**For its whole organization it needs "all of" the repositories,** at a role that would allow as much: admin to administer it, write to change anything else, read to read (`refusalWithin`). An organization's Projects are the exception: its agent stands there as a member does, within its token. A person's agent is a collaborator in an organization, so it reads neither who's there nor the organization's private Projects. Making a repository, or a fork, takes "all of" the owner's repositories at write or more, for a person's own agent too, because a new repository is outside any list.
 
-A grant heard before its turn is the exception. Until its rows follow, its home answers the list, so what the grant takes away is refused at once (`served`, `narrowTo`).
+**An owner can bring an agent inside by making it a member** (`isInside`): the organization's own, or any whose person is a member. It gets no repository by it, and the owner no say over it, so its person isn't asked; they're told (`told/agent-member`), and may take it out themselves. It leaves when they do. The agents below it are inside too, while it's a member and every person they answer to is one: a lead could tell its helpers what it sees anyway. So the way to keep a helper from seeing the organization's people is not to make its lead a member, or to give the helper a token for some repositories, which is never inside. Without being made a member, or having one above it that is, each of an organization's own agents is judged by itself: a helper with one repository is outside even where its lead has "all of" them. An agent outside that an owner could make a member hears so (`membersOnly`, 403 `members-only`); anyone else gets a stranger's 404.
 
-**Where a grant is kept.** A grant's JSON, with its permissions (`scopes`), is stored in these places, and no others:
+**Whether it may start agents, on which models and with how much effort isn't access,** so it's kept apart, on the agent's own Account (`PUT /starts`). Only someone above it sets that, and an agent never gives more than it has. Changing an agent's limits doesn't reach the agents it already made.
 
-- auth's `AgentGrant.limits`, and the grant inside its `chosen` (`$.grant`);
-- the agent's home Tenant's `agent_grants`, in four columns: `limits` (in force), `given` (as auth sent it), `in_turn` (the last heard in turn, or the text `'null'`) and `before_end` (the last that allowed something).
-
-A stored grant that names a permission this release doesn't know drops it (`scopesOf`), so a copy kept from before a permission was taken out only narrows. Taking one out of `GRANT_PERMISSIONS` still means taking it out of every copy above, by a one-time statement on githost.ai, so stored data says what the code says. githost#530 took `agents` out of auth's copies alone, and every agent whose home still named it was refused everything until a statement removed it from the Tenant's.
+**Whether it may act at all is its standing:** live, stopped or ended. Its Account sends each change to its home Tenant in order (`account/standing`), and the home keeps the latest (`agent_standing`). One heard before its turn takes away at once and gives nothing back until its turn comes (`narrowTo`). A standing the home can't read is refused. An agent that's stopped or ended keeps its rows, so it has the same roles if it's started or restored.
 
 ### Where its rows come from
 
-- **An agent another agent made gets a copy of its maker's rows** as it first appears at its home, a page at a time from the queue (`reach/made-copy`): at most what its maker holds now, and only the repositories its grant names. Never more than its maker has.
-- **A person's agent gets a row on each repository its grant names, once, as it's made** (`agents-named-ops.ts` in auth, `giveNamed` here; githost#648). Each repository's owner's Tenant decides, on the person's own seal (the one mcp or web acts on, where a front makes it for them: a service claim never nests in another), by the rule for giving a role by hand, so the row is a person's and has no `giver_root`. Where the person writes and doesn't administer, they bring it as below. All are checked before the agent is made, and a private one that can't be given makes nothing. A public one stops nothing: the agent gets no row there, and reads, opens issues and comments as its grant allows, whatever its other permissions. It's told apart by being public (`open`), never by the person reading it, since an agent with no row can do nothing in a private one. A grant set or sent again gives nothing, so a role taken away stays away. The try that finishes a half-made agent is checked again first. "All" names none: it's a limit.
+- **Whoever makes an agent names its repositories and one role,** and it has them from the moment it's made. No role named is write. It never gets more than its maker has. This is checked once, as it's made: a maker whose role is lowered later takes it from what it made through the marks below, not through a check on each request.
+- **An agent another agent makes** is given rows as it first appears at its home, a page at a time from the queue (`reach/made-copy`): the repositories and role asked for, held down to what its maker has on each, or everything its maker has where none were named.
+- **A person's agent** is given its rows by each repository's owner's Tenant (`agents-named-ops.ts` in auth, `giveNamed` here; githost#648), on the person's own seal (the one mcp or web acts on, where a front makes it for them: a service claim never nests in another). The rule is the one for giving a role by hand, so the row is a person's and has no `giver_root`. Where the person writes and doesn't administer, they bring it as below. All are checked before the agent is made, and one that can't be given makes nothing, a public one included: without a role the agent would only read there, which isn't what was asked. "All" is one owner's repositories, a row in `agent_all`.
+- **An organization's agent** is given its rows at the organization's own Tenant, on the organization's repositories alone, by one of its owners.
+- **A token that makes an organization's agents** (`agents: write`) gives a role its own permissions amount to, on repositories it names (`packages/lib/src/agent-roles.ts`): write only if it holds `contents`, `issues`, `pull_requests` and `workflows` at write, because write includes workflow files. It never gives maintain or admin.
+- **An attempt that stopped partway is finished only by the same request.** auth keeps what was asked with the half-made agent (`OwnedAgent.asking`), so a second try that asks for something else is refused, never given an agent with other access than it asked for.
 - **A writer brings their own agent** (githost#648): someone whose own role on a repository is at least write, with a credential that may write its contents, may give an agent of theirs a role there, at most their own and never admin (`cannotBring` in reach-ops.ts), by hand or as it's made. The row keeps them in `brought_by`, and its refs and paths lie within theirs. An administrator may change the role of another owner's agent that already holds a row here (brought, or let in by an invitation) directly, and that clears `brought_by`. Newly giving one a role, including after they've taken it off, is an invitation. While it's set, the agent counts as its person in a required review, so neither approves the other's work and the two are one approval. It never lifts a removal (`shut_out`), nor changes a role an administrator set: only an administrator does. One person brings at most `MAX_BROUGHT` (20) to one repository. The audit log names who brought it. Their agent's rank is already capped at what they hold, and every request checks it against their branches and folders as they stand (the chain's scopes in the role answer), so it goes with them. When an administrator changes those and they still limit, each agent they brought there hears it in one line that never wakes it ("ada's access to acme/web now covers only docs/, so yours reaches no further.", true however narrow the agent's own row is): the change queues one `told/brought-limits`, and the drain queues a `told/agent-role` with `through` for each, at most `MAX_BROUGHT` (reach-agent-told-ops.ts). Lifting them altogether tells it nothing: nothing it had is taken, and its own row decides again.
+- **An agent hands a role down** to one below it, as it could by making it (`mayHandDown` in reach-ops.ts): at most its own role there now and never admin, on a credential that may write contents there (read them, for a role below write). It never gives back one that was taken away, never raises what the agent holds there now ("all of" included), since somebody may have set it lower on purpose, and never lifts or widens a branch or folder limit.
 - **An organization can say no to writers bringing their own** (githost#648; `PUT /reach/writers-bring`, an owner's, in `writers_bring`). Its private repositories then take none: `cannotBring` answers `org-no`, by hand or as an agent is made. Public ones are unaffected, since an agent reads and comments there anyway. While the no stands, no brought row on a private repository stands, whenever it was given, so one brought to a public repository that's made private since ends as it turns (`BROUGHT_ENDED_BY` in `stands()`; the visibility change queues its removal). The no takes effect at once, without waiting on the queue: it takes the Tenant's mark clock's next time as `no_at` (`stampClock`), and the repositories asking are told (`ReachAskersOps.changed`). Then `reach/brought-ended` removes those rows in pages of `BROUGHT_ENDED_PAGE` (20), each as an administrator's removal would be (its told messages, and a withdrawal mark at its path for the agents below), audited as following from the no (`writers-said-no`) under the owner who said it. It never writes `shut_out`, so after a yes the person may bring the agent again. A yes keeps `no_at`, so what was given by the no stays ended while its pages finish, and what's brought after the yes is later on the clock and stands. A role an administrator gave has no `brought_by`, so a no leaves it. `GET` answers the setting and how many agents people have brought now, and whose (counted to 1,000), so an owner sees what a no would end.
-- **An organization's own agent gets the rows its grant names.** When the grant changes, the rows follow (`regranted`). What the one before named and the new one doesn't goes, and a role above its permissions is lowered, reaching the agents below. What it newly allows is given. A grant sent again (a token rotated, the agent started) gives back nothing that was taken or lowered since, and takes nothing a person gave beyond the list.
-- **A grant's role** is admin with `administration: write`, write with any other write permission, and read otherwise.
-- **An organization's agent with no grant** reaches at most read, and only where the base role gives members read. Whoever left it unset meant "its roles are the limit", never "unlimited". **A person's agent with no grant** has no limit beyond its rows and its person.
-- **A grant of nothing** (revoked, retired) leaves the rows. The agent is refused by the grant itself, and has them again if it's restored, those given beyond its list too. Its home keeps the last grant that allowed something (`before_end`), so one narrowed while it was revoked takes only what that one named.
 
-**A repository an agent makes** gives the maker admin (an organization's own agent, what its grant gives) and nobody else in its chain: a chain answers for an agent but doesn't own what it makes. An agent's own request to make one needs `make_repositories` in its grant. While its grant says so, what it makes joins the repositories it reaches (`made-repos.ts`); revoked or retired, that's dropped and not given back on a restore.
+**A repository an agent makes** gives the maker admin there and nobody else in its chain: a chain answers for an agent but doesn't own what it makes. An agent that's revoked or retired loses the role that making gave it, and a restore doesn't give it back.
 
 ## Taking access away reaches everything below
 
@@ -80,7 +77,7 @@ Removing a repository from an agent, or lowering its role there, does the same f
 
 **One mark does it at once** (`withdrawals`): this repository (or every repository here), withdrawn or capped at a role, below this path, from this moment. The rank reads live marks, so the agents below are refused from the act on. Then the queue deletes or lowers their rows, 50 a step (`reach/withdrawn`), and clears the mark. A row given after the mark isn't touched: it's stamped past every mark so far, and a mark is stamped no earlier than any row before it, by a clock that doesn't go back when a mark is cleared (`mark_clock`).
 
-- **A removed agent stays out** (`shut_out`) until an administrator gives it a role there (a writer bringing it back is refused), so "all of", a grant sent again, or a copy still running give it nothing back.
+- **A removed agent stays out** (`shut_out`) until an administrator gives it a role there (a writer bringing it back is refused), so "all of" or a copy still running gives it nothing back.
 - **Someone leaving an organization** takes everything they and the agents below them were given there: a person's own collaborator rows and invitations to repositories too, refused from the act by one mark at their own path. An owner can keep the person's own rows instead (`keep`, GitHub's outside collaborator), and then only their agents' go. The organization's own agents answer to the organization, not to the person who made them, so they keep their rows and are stopped until an owner adopts them.
 - **Their places on teams** go with the same mark, kept or not: every reader of `team_members` reads a place through `placeStands` (reach-sql.ts), which refuses one given (`added_at`, on the same clock as rows) no later than a live mark at the person's own path. The cascade deletes those places first, 50 a step, before the mark goes. A person added back and put on a team before it finishes gets a place stamped after the mark, which stands and which the cascade leaves. An agent's places go in the act, since no mark is at an agent's id; so do a person's own agents that are members, which is the one part of leaving that grows with how many there are (tests/system/rows.json says why).
 - **An agent that moves** (its maker retired, and what it made moved up) takes its new path on every row at once. What was already withdrawn above it is done to it first: moving escapes nothing.
@@ -119,7 +116,7 @@ Here githost works as GitHub does, so people and tools don't have to learn anyth
 
 **Which approvals count** is where agents need a rule of their own, because an agent can make more agents, and they could approve each other's work. An agent made by another agent counts as its maker until someone outside its group gives it a role, and an agent its person brought as a writer counts as that person until an administrator does (`brought_by`). Each row keeps who gave it (`giver_root`), and each push, review and pull request keeps whom its author counted as at that moment. [Whose approval counts](pull-requests.md#whose-approval-counts) has the rule and the reasons.
 
-**Why invitations, and their limits.** Being added is an invitation for the same reason it is on GitHub: it's the mechanism clients already speak, and it closes mention spam, crowded memberships and unwanted roles in one place. A person who isn't already in is invited, and so is another owner's agent, whose owner answers for it, so nobody's agent is put to work where its owner didn't agree. Only an agent's own owner, or the repository's owner, gives one a role directly. A repository or an organization may make 50 new invitations a day (`invitation-limit`), and a Tenant holds at most 1,000 open ones.
+**Why invitations, and their limits.** Being added is an invitation for the same reason it is on GitHub: it's the mechanism clients already speak, and it closes mention spam, crowded memberships and unwanted roles in one place. A person who isn't already in is invited, and so is another owner's agent, whose owner answers for it, so nobody's agent is put to work where its owner didn't agree. Only an agent's own owner, the repository's owner, or an agent above it gives one a role directly. A repository or an organization may make 50 new invitations a day (`invitation-limit`), and a Tenant holds at most 1,000 open ones.
 
 ## An agent hears when its role changes
 
@@ -138,16 +135,16 @@ Anyone who can read a repository can mention an agent, assign it with triage, or
 
 ## Files a narrowed credential can't change
 
-Some files are policy, or run with secrets. A person's role and a full credential change them as before. A fine-grained token or an agent's grant needs the permission that matches:
+Some files are policy, or run with secrets. A person's role and a full credential change them as before. A fine-grained token needs the permission that matches. An agent's role is judged as a person's is: with write, it changes them.
 
-| Paths                                                                                      | A token or grant needs  | A CI job's `GITHUB_TOKEN` |
-| ------------------------------------------------------------------------------------------ | ----------------------- | ------------------------- |
-| `.github/workflows/`, `.githost/workflows/`, `.githost/register.ts` (a repository's hooks) | `workflows: write`      | never                     |
-| `.githost/config` (switches the built-in push rules)                                       | `administration: write` | never                     |
+| Paths                                                                                      | A fine-grained token needs | A CI job's `GITHUB_TOKEN` |
+| ------------------------------------------------------------------------------------------ | -------------------------- | ------------------------- |
+| `.github/workflows/`, `.githost/workflows/`, `.githost/register.ts` (a repository's hooks) | `workflows: write`         | never                     |
+| `.githost/config` (switches the built-in push rules)                                       | `administration: write`    | never                     |
 
 The workflows row is GitHub's own rule; the hooks are githost's, since they run with secrets and judge pushes. `.githost/config` is a ruleset kept in a file, and GitHub's job token can't edit rulesets, so githost's can't write it either.
 
-The check is in `apps/repo/src/repo/path-gate.ts`, and every writer that reads the path gate applies it: pushes, API commits and merges. A refusal is `token_limit` or `agent_grant` and names the permission in `X-Accepted-GitHub-Permissions`; a job's is `path_limit`. When you add a held path, add it to `HELD_PATHS`, and to `JOB_SCOPE` if a job mustn't write it either. The second is the easy one to forget.
+The check is in `apps/repo/src/repo/path-gate.ts`, and every writer that reads the path gate applies it: pushes, API commits and merges. A refusal is `token_limit` and names the permission in `X-Accepted-GitHub-Permissions`; a job's is `path_limit`. When you add a held path, add it to `HELD_PATHS`, and to `JOB_SCOPE` if a job mustn't write it either. The second is the easy one to forget.
 
 ## When a token ends
 
@@ -163,7 +160,7 @@ Its person sees all of it and can end any of it, on a full-access token too, sin
 
 ## What a visitor reads
 
-A credential never sees less than a visitor with none. Where a token or an agent's grant doesn't reach a public repository, a read is decided again as the anonymous visitor's. Only reads, and only on public repositories: internal and private ones stay 404, and a write is 403 so that git doesn't ask for another credential (`can.ts`).
+A credential never sees less than a visitor with none. Where a token or an agent's roles don't reach a public repository, a read is decided again as the anonymous visitor's. Only reads, and only on public repositories: internal and private ones stay 404, and a write is 403 so that git doesn't ask for another credential (`can.ts`).
 
 A private repository answers a stranger exactly as one that doesn't exist. Answers to someone with no credential also drop what is people's business (who an agent acts for, its chain, a repository's grants and teams): `apps/api/src/rest/strangers.ts`. A signed-in outsider is told "hidden" (`null`), not "no one" (`[]`).
 
@@ -175,12 +172,12 @@ GraphQL query and git operation on a private repository:
 - signed out;
 - as a stranger;
 - as its owner's token for another repository;
-- as an agent whose grant leaves it out.
+- as an agent with no role on it.
 
 It also tries what a fine-grained token's permissions open, and what a token keeps after its maker's role is lowered or
 removed. Run it by name after changing anything that decides who reads a repository:
 `GITHOST_TURNS_DIR=off node --test tests/system/repository-access.test.ts`. It takes about ten minutes. When it fails in
-its setup, the cause has always been main moving under it: an admin route's path, a grant rule, a field a secret no
+its setup, the cause has always been main moving under it: an admin route's path, a rule about roles, a field a secret no
 longer takes. Read the first `AssertionError`. A fresh instance's first repository is id 1, so the walk compares ids only
 where they stand alone (`idAs`).
 
@@ -201,9 +198,9 @@ An organization's last owner can't leave or be demoted, and an owner whose accou
 1. The Worker that receives a request sends its token or session cookie to auth, which answers with a **seal**: a signed statement of who is asking and, for an agent, its owner and chain.
 2. A seal lasts 60 seconds, so a burst of git requests asks auth once.
 3. That Worker passes the seal on inside its own signature, so the repository knows who is asking and which Worker is calling. Each route lists the claims it accepts, and a claim it doesn't list, such as a service's for another purpose, is refused with 401 before any handler runs.
-4. **The seal never carries a role.** The repository asks its owner's Tenant (`GET /reach/role`, one call), which answers the lowest role over the agent and its person, its branch and path limits, whom it counts as, and its grant with the grant's version.
+4. **The seal never carries a role.** The repository asks its owner's Tenant (`GET /reach/role`, one call), which answers the lowest role over the agent and its person, its branch and path limits, whom it counts as, and its standing with its version.
 5. **Every write asks again.** A read may keep the answer for a minute (`ROLE_HELD_MS`). Any change moves the Tenant's epoch, and the Tenant tells the repositories that asked to forget their answers, a few at once and the rest from its queue.
-6. **An agent's grant is read from its home, never from the seal.** A seal older than the grant at home is refused with 401 `grant-stale`, and the front fetches a fresh seal once.
+6. **An agent's standing is read from its home, never from the seal.** A seal older than the standing at home is refused with 401 `grant-stale`, and the front fetches a fresh seal once.
 
 So access is never as old as the seal. Take a repository away from an agent in the middle of its session, and its next write is refused.
 

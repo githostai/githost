@@ -15,11 +15,6 @@
       "written": 32,
       "why": "measured 90 R / 25 W past its class's floor, over its design figure of 30 / 15 (2026-12-19): fix the use, or raise its ceiling with the case"
     },
-    "AccountDomain PUT /grant": {
-      "read": 52,
-      "written": 30,
-      "why": "measured 36 R / 25 W whole (2026-12-19), narrowing a grant by hand, with its audit entry and the names in it; 45 R / 25 W in public-reads (2026-12-21), set through its owner's v3 PUT. Over its design figure of 18 / 10. It goes with today's grant machinery, which MECHANISMS.md §2's access set removes (#530), rather than being made smaller first"
-    },
     "EngineDomain alarm, outside its messages": {
       "read": 15,
       "written": 6,

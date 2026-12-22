@@ -16,7 +16,7 @@ function documented(): Record<string, string[]> {
     // An argument named twice (watch's `issue`, alone or with `why`) is still one argument.
     rows[name] = [
       ...new Set(
-        [...(args.split(";")[0] ?? "").matchAll(/`([a-z_]+)`/g)].map(
+        [...(args.split(";")[0] ?? "").matchAll(/`([a-z0-9_]+)`/g)].map(
           ([, arg = ""]) => arg,
         ),
       ),

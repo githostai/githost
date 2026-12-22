@@ -78,6 +78,8 @@ export interface Secret {
 export interface ListedSecret extends Secret {
   /** Whether it's selected for no agent, one or several: those `agents` "selected" gives it to, named on its own page. */
   readonly selectedAgents: Codespaces.SecretListed["selectedAgents"];
+  /** It's for the repositories chosen, and none is: nobody gets it. */
+  readonly forNoRepo: boolean;
 }
 
 /** The most a level keeps (GitHub's 100), so one page lists them all. */
@@ -196,18 +198,27 @@ export async function listSecrets(
     ).secrets.map((v) => ({
       ...secretOf(l, v),
       selectedAgents: v.selectedAgents,
+      forNoRepo: v.forNoRepo,
     }));
   if (p.kind === "actions")
     return (
       await onRepo(s, "repo ci secrets", (a) =>
         CiClient.listSecrets(a, l.id, SECRETS_LISTED, 0),
       )
-    ).secrets.map((v) => ({ ...ciSecretOf(v), selectedAgents: 0 as const }));
+    ).secrets.map((v) => ({
+      ...ciSecretOf(v),
+      selectedAgents: 0 as const,
+      forNoRepo: false,
+    }));
   return (
     await onRepo(s, "repo codespaces secrets", (a) =>
       CodespacesRepo.list(a, l.id, SECRETS_LISTED, 0),
     )
-  ).secrets.map((v) => ({ ...secretOf(l, v), selectedAgents: 0 as const }));
+  ).secrets.map((v) => ({
+    ...secretOf(l, v),
+    selectedAgents: 0 as const,
+    forNoRepo: false,
+  }));
 }
 
 /** A person's Codespaces secrets as making an agent offers them (2 calls). */

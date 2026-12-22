@@ -49,7 +49,7 @@ interface ActCredential {
   /** The token's id, or the connected app's name. */
   readonly id: string | null;
   /**
-   * Whether the token had limits of its own (a fine-grained token's), apart from its agent's grant's,
+   * Whether the token had limits of its own (a fine-grained token's), apart from its account's,
    * which are in what follows too. Absent: nobody's credential, as for a mod's own act or githost's.
    */
   readonly limited?: boolean;
@@ -169,7 +169,7 @@ function pathScopesOf(a: ActDef): PathScope[] {
   if (kind === "job") return [...paths, JOB_SCOPE];
   if (kind === "mod") return [...paths, MODS_SCOPE];
   const held = HELD.filter((p) => scopes !== null && scopes[p] !== "write").map(
-    (p) => heldScope(p, "the credential this was set up with", "token"),
+    (p) => heldScope(p, "the credential this was set up with"),
   );
   return [...paths, ...held];
 }

@@ -29,3 +29,16 @@ export const localOf = (url: string): string =>
   url.startsWith("http")
     ? new URL(url).pathname + new URL(url).search + new URL(url).hash
     : url;
+
+/**
+ * Whether an account's notice is news of an organization's people, such as an agent of the reader's made a member: the
+ * page it opens says so. Nothing went wrong and nothing is asked, unlike the rest, so it isn't marked as a warning.
+ */
+export const isPeopleNews = (subject: {
+  readonly type: string;
+  readonly html_url: string;
+}): boolean =>
+  subject.type === "AccountNotice" &&
+  /^\/orgs\/[^/]+\/people$/.test(
+    new URL(subject.html_url, "https://githost.invalid").pathname,
+  );

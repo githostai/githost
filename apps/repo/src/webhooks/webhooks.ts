@@ -54,6 +54,8 @@ interface WebhookVal extends WebhookRef, Repo.Versioned {
   readonly events: readonly WebhookEventName[];
   readonly config: WebhookConfigVal;
   readonly lastResponse: WebhookLastResponse;
+  /** When a delivery last failed, though one after it went well; null: none has. */
+  readonly lastFailedAt: Repo.Millis | null;
   readonly createdAt: Repo.Millis;
   readonly updatedAt: Repo.Millis;
 }
@@ -83,6 +85,9 @@ interface DeliveryHalf {
 interface DeliveryRef {
   readonly deliveryId: number;
 }
+
+/** How a delivery went, as GitHub's `status` filter names it: a `failure` is anything but a 2xx, no answer included. */
+type DeliveryKind = "success" | "failure";
 
 /** A delivery in a hook's log, as a list shows it. */
 interface DeliverySummary extends DeliveryRef {
@@ -180,6 +185,7 @@ export type {
   WebhookVal as Val,
   WebhookWrite as Write,
   DeliveryHalf,
+  DeliveryKind,
   DeliveryRef,
   DeliverySummary,
   DeliveryVal,

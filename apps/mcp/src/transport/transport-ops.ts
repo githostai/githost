@@ -279,7 +279,7 @@ function refusalOf(error: unknown): HttpError | undefined {
     : undefined;
 }
 
-/** A Domain's 401 that says the seal's grant version is older than the agent's grant. */
+/** A Domain's 401 that says the seal's grant version is older than the agent's. */
 function isGrantStale(error: unknown): boolean {
   const refusal = refusalOf(error);
   return refusal?.status === 401 && refusal.type === "grant-stale";
@@ -301,7 +301,7 @@ function isExpired(error: unknown): boolean {
  */
 const FRESH_MS = 30_000;
 
-/** A Domain's 503 that says the agent's newer grant hasn't reached its home yet: wait, don't re-verify. */
+/** A Domain's 503 that says the agent's newer version hasn't reached its home yet: wait, don't re-verify. */
 function grantPendingOf(error: unknown): HttpError | undefined {
   const refusal = refusalOf(error);
   return refusal?.status === 503 && refusal.type === "grant-pending"
@@ -464,7 +464,10 @@ async function unreadable(ctx: ToolContext): Promise<ToolResult | undefined> {
     return (await readsRepo(ctx, repo.id))
       ? undefined
       : noRepository(repo.full);
-  } catch {
+  } catch (error) {
+    // A no that trying again won't change, as an agent whose person has no role there gets: its own words.
+    if (error instanceof HttpError && error.status === 403)
+      return failed(error.status, error.type, error.message, repo.full);
     // Not "no repository": someone who reads it would believe it gone.
     return failed(
       503,

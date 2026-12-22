@@ -247,6 +247,25 @@ async function actOnCodespaces(
 }
 
 /**
+ * `POST /codespaces/start` of locked ones, up to Codespace.MAX_AT_ONCE by name, once its person was shown that they
+ * are and said to start them: each is as it was before, up only if it was, with their agents let in only if they were.
+ */
+async function startLockedCodespaces(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+  names: readonly string[],
+): Promise<readonly Codespace.Acted[]> {
+  const response = await Client.callAccount(
+    access,
+    person,
+    "POST",
+    "/codespaces/start",
+    { json: { names, evenIfLocked: true, asBefore: true } },
+  );
+  return response.json<readonly Codespace.Acted[]>();
+}
+
+/**
  * `POST /codespaces/start`, letting what its person's Stop held in each go on. `act`'s "start" only brings them
  * up, so a page that opens one starts no agent.
  */
@@ -477,6 +496,7 @@ export {
   giveOrgSecrets,
   relay,
   letCodespacesGo as letGo,
+  startLockedCodespaces as startLocked,
   standCodespaces as stand,
   toldOfCodespace as told,
   tunnel,

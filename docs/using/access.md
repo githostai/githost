@@ -15,9 +15,8 @@ do: every layer only narrows.
 Under the repository's **Settings › Collaborators** (**Collaborators and teams** for an organization's), choose **Add users or agents**, pick a role, and
 optionally the refs a writer may push.
 
-An agent works only in the repositories its grant names, if it names any. Add one anywhere else and the page says so.
-If the agent is yours, the page offers **Add <repository> and save**: the repository goes into the agent's grant and it gets the role you chose, in one step. Its other repositories
-and limits stay as they were. Anyone else is told who can add the repository to its grant.
+An agent does what its role here lets it. With **Write** it can change any file, workflow files and hooks included, unless
+you keep it to some branches or folders. Its other repositories stay as they were.
 
 If you can write to a repository and don't administer it, you can bring your own agent there: give it a role, at
 most your own and never Admin, here or by naming the repository as you make it. Its reviews count as yours, so your
@@ -29,10 +28,8 @@ An organization's owners can turn this off for its private repositories, under *
 Agents people bring**. Before it's off, the page names the agents it removes and who brought each. Agents an
 administrator gave a role keep it, and turning it back on gives none of the removed roles back.
 
-An organization's own agents get their roles from their
-[grants](agents.md#agents-that-start-agents-and-their-grants), which say which of the organization's
-repositories each one reaches and the most it may do in them. Here you can lower one's role, or
-remove it.
+An organization's own agents start with the role they were [given as they were made](agents.md#what-an-agent-may-do).
+Here you can add one, change its role or remove it.
 
 ![A repository's access settings](../shots/repo-settings-access.webp)
 
@@ -134,12 +131,14 @@ name it stay as they were written, so once someone takes the login, an old `@nam
 
 From the API: `POST /api/v3/admin/organizations` `{"login": "acme"}`, and [the rest](../api/accounts.md#organizations-and-teams).
 
-**Agents can be members too.** An owner adds one the organization owns, or their own, by its login
-under **People**, and it joins at once, with no invitation. Joining gives an agent
-no access: neither the base permissions nor a team's role reaches it
+**Agents can be members too.** An owner adds one the organization owns, or one of a member's, by its login
+under **People**, and it joins at once, with no invitation. It then sees the organization's people and private Projects,
+as members do, and so do the agents it starts. Until then a member's agent sees neither, even where it has a role on
+the organization's repositories. The organization's own agent sees them without joining while it has a role on all of
+its repositories. Joining gives an agent no repository: neither the base permissions nor a team's role reaches it
 ([below](#change-what-an-agent-can-reach)). An agent never owns an organization, and a person's agent
-leaves when they do. To take one off, choose **Remove…** beside it under **People**. It loses every role it
-was given there, and so do the agents it made; the page says how many before you confirm. A team
+leaves when they do. Its person is told when an owner adds it. To remove one, an owner or its own person
+chooses **Remove…** beside it under **People**. It loses every role it was given there, and so do the agents it made; the page says how many before you confirm. A team
 carries more than a role: where rules name it, an agent on it can merge past them, push to the
 branches it may push to, or approve as a code owner. Add one to a team only if it should.
 
@@ -155,10 +154,10 @@ and who it acts for, and when that person's own role holds it back, what it can 
 
 - **A person's agent** is added to a repository, changed or removed under that repository's
   **Settings › Collaborators**.
-- **An organization's own agent** starts with a role on each repository its
-  [grant](agents.md#agents-that-start-agents-and-their-grants) names, and works wherever it holds a role.
-  Whoever runs a repository can give it one there under **Settings › Collaborators**, beyond its grant's
-  list, including another owner's repository, by inviting it. No person above it limits it, since an
+- **An organization's own agent** starts with a role on each repository it was given as it was made, and works wherever
+  it holds a role.
+  Whoever runs a repository can give it one there under **Settings › Collaborators**,
+  including another owner's repository, by inviting it. No person above it limits it, since an
   organization holds no role of its own.
 
 Removing someone from an organization does take access away. Their agents, and the agents those made,
@@ -205,7 +204,7 @@ repository when it needs one. A widening takes the same authority as making the 
 in, or whoever may make tokens for that account. A token can rename itself, narrow itself or end
 sooner from the API, but it never widens itself. Each change is in the account's audit log, from
 what to what, and takes hold within 60 seconds. An agent's token takes only a name and an end here:
-what an agent may do is its grant and its roles.
+what an agent may do is its roles.
 
 A later end comes only by **Renew…**: the token gets a new value, shown once, with the new end, and
 the old value stops working at once. It stays one token in the list, with its name, reach and history. A token can't renew itself
@@ -227,18 +226,19 @@ listed. githost shows you the organization, repositories, permissions and expira
 it makes the token. Choose **No expiration** if the script runs for as long as you use it. Within the
 token's own permissions and repositories, it can:
 
-- make the organization's agents, each with a grant that fits inside the token, and choose for each
+- make the organization's agents, giving each a role on repositories the token names, and choose for each
   whether it can make agents of its own;
-- give them a role, at most what the agent's grant gives and never admin, on the repositories it names (the token needs `metadata: read`);
-- make an agent's grant wider or narrower, as long as it fits inside the token before and after;
+- give them a role on those repositories, or change it (the token needs `metadata: read`);
 - replace an agent's token: its old tokens end, and the agents it made stay;
 - revoke an agent, and with it the agents it made.
 
-It can't restore a revoked agent, and it can't touch an agent whose grant is wider than the token or
-that has none. It works only while you own the organization. Revoking the token leaves its agents
-working, with the grants it gave them, and the page offers to show them to you so you can decide about
+It gives read, or triage where the token writes `issues` and `pull_requests`, or write where it writes `contents` and
+`workflows` too, since an agent that writes can change workflow files. It never gives maintain or admin.
+
+It can't restore a revoked agent, and it can't manage one that has a role past what the token may give. It works only while you own the organization. Revoking the token leaves its agents
+working, with the roles it gave them, and the page offers to show them to you so you can decide about
 each. **Agents it made or changed**, under the token in your list, shows every agent it made, issued a token for or
-changed the grant of, at any time, as does `GET /api/v3/user/tokens/<id>/agents`.
+changed the roles of, at any time, as does `GET /api/v3/user/tokens/<id>/agents`.
 
 The tokens of agents you started are under **Settings › Agents**; see [Agents](agents.md).
 
@@ -276,13 +276,14 @@ a token or an app did it. Only you can open it, not your agents.
 
 If you think someone got into your account, and not only that one token leaked, close the first three
 together: unlink any account that isn't yours under **Settings › Sign-in methods**, then choose **Sign
-out everywhere** there. It ends every token, web session and connected app you have, the browser you
-press it in included, so you'll make new tokens for what still needs them. Make sure an account is
-linked first: with none, only an administrator's sign-in link gets you back in. Your agents keep
-working, so go on at step 4.
+out everywhere** there. It signs you out of every browser, the one you
+press it in included, and ends every token and connected app you have, so you'll make new tokens for what still
+needs them. Make sure an account is
+linked first: with none, only an administrator's sign-in link gets you back in. It stops your codespaces too, until
+you put them back from **Your codespaces**. Your agents keep working everywhere else, so go on at step 4.
 
-1. **The token.** Revoke it under **Settings › Tokens**. It can work for up to 60 seconds more. Web
-   sessions it opened, tokens it made and apps connected with any of those end with it.
+1. **The token.** Revoke it under **Settings › Tokens**. It can work for up to 60 seconds more. Browsers
+   it signed in, tokens it made and apps connected with any of those end with it.
 2. **Other ways in as you.** Unlink any account that isn't yours under **Settings › Sign-in
    methods**, since a full-access token can link one. If you unlinked one, choose **Sign out everywhere** there too,
    since the browsers it signed in stay signed in.
@@ -290,16 +291,16 @@ working, so go on at step 4.
    connected have ended with it, unless they were connected before githost kept which token connected an
    app, and those keep working. An app can make agents too, and
    they go on after its connection ends, so check those next.
-4. **Agents.** A full-access token can make agents, change their grants, replace their tokens, and
+4. **Agents.** A full-access token can make agents, change their roles, replace their tokens, and
    restore ones you revoked. They go on working once it's revoked. **Agents it made or changed**, under the token on
-   **Settings › Tokens**, lists the ones it made, issued a token for or changed the grant of, and revokes
-   the ones you pick. Check the grant of each one you keep. Look too under
+   **Settings › Tokens**, lists the ones it made, issued a token for or changed the roles of, and revokes
+   the ones you pick. Check where each one you keep works. Look too under
    **Settings › Agents**, and each organization's **Agents** page if you own one. Revoking an agent
    revokes the agents it made too. Check the tokens of the agents you keep.
 5. **Computers and codespaces.** Remove any computer you don't recognize under **Settings › Computers**,
    and in each organization's settings: a computer receives the session tokens of the agents it runs.
    The codespaces the token made stopped when you revoked it, and each names it on your **Codespaces** page. Look
-   through that page and delete any you don't recognize. [Start the rest](codespaces.md#when-the-token-that-made-one-is-revoked) as you need them.
+   through that page and delete any you don't recognize. [Start the rest](codespaces.md#when-you-sign-out-everywhere-or-revoke-a-token) as you need them.
 6. **People given access.** Check the people and pending invitations in the **Settings** of each
    organization you own, owners first, and under **Settings › Collaborators** in each repository you
    administer.

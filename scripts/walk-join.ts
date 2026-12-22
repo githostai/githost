@@ -172,7 +172,10 @@ export default async function walk(w: Walk): Promise<void> {
     },
     body: JSON.stringify({
       sessions: [],
-      folders: [],
+      folders: [
+        { agent: "mara/scout", bytes: 160e3 },
+        { agent: "harbor/a-name-long-enough-to-wrap", bytes: 2.4e9 },
+      ],
       disk_free: 120e9,
       budgets: true,
       claude_signed_in: false,
@@ -187,6 +190,10 @@ export default async function walk(w: Walk): Promise<void> {
   check(
     "what to run reads as code",
     (await page.locator(".rv-says code").innerText()) === "claude auth login",
+  );
+  await says(
+    "its folders, biggest first",
+    /a-name-long-enough-to-wrap[\s\S]*GB[\s\S]*scout[\s\S]*KB/i,
   );
   await four("runner-signed-out");
   const its = page.url();

@@ -54,6 +54,7 @@ import { useFollowing } from "./Following.tsx";
 import StandingIn from "./workspace/Starting.tsx";
 import { CrashLine } from "./workspace/CrashLine.tsx";
 import { HeldLine } from "./workspace/HeldLine.tsx";
+import { useLimit } from "./workspace/useLimit.ts";
 import { useWhoIsHere, WhoIsHere } from "./workspace/WhoIsHere.tsx";
 import { ImageLine } from "./workspace/ImageLine.tsx";
 import { useSeen } from "./workspace/useSeen.ts";
@@ -78,8 +79,11 @@ interface Props {
   standIn?: StandIn | undefined;
   /** One's own codespace whose person's access to its repository ended: it says so, and nothing is asked of it. */
   ended?: boolean | undefined;
-  /** One's own codespace that's stopped until they start it: since when, and the name of the token that made it. */
-  locked?: { readonly at: number; readonly token: string } | undefined;
+  /** One's own codespace that's stopped until they start it: since when, and what did that. */
+  locked?:
+    | { readonly at: number; readonly why: "signed-out" }
+    | { readonly at: number; readonly why: "token"; readonly token: string }
+    | undefined;
   /** What one's own codespace was asked to run on and isn't (islands/workspace/ImageLine.tsx). */
   imageMissing?: ImageAsked | undefined;
   /** One's own codespace: the limit its account had reached as the page was read. */
@@ -724,13 +728,19 @@ export default function Machine(props: Props): ReactNode {
         <>
           <h1 id="mc-refused-h">{props.codespaceName ?? short} is stopped</h1>
           <p>
-            The token that made it
-            {locked !== undefined && locked.token !== "" && (
+            {locked?.why === "signed-out" ? (
+              "You were signed out everywhere"
+            ) : (
               <>
-                , <strong>{locked.token}</strong>,
+                The token that made it
+                {locked !== undefined && locked.token !== "" && (
+                  <>
+                    , <strong>{locked.token}</strong>,
+                  </>
+                )}{" "}
+                was revoked
               </>
-            )}{" "}
-            was revoked
+            )}
             {locked !== undefined && (
               <>
                 {" "}
@@ -738,7 +748,8 @@ export default function Machine(props: Props): ReactNode {
               </>
             )}
             , so it was stopped with everything running in it. Its files are as
-            they were, and nothing runs there until you start it.
+            they were, and nothing runs there until you start it. Your agents
+            there stay stopped until you let them work again.
           </p>
           <div className="mc-acts">
             <button
@@ -934,6 +945,9 @@ function useStanding(
   const [missed, setMissed] = useState(0);
   useEffect(() => {
     let over = false;
+    // One that's up is never refused for a month's limit, so that means it's asleep too.
+    const went = (r: MachineRefusal): boolean =>
+      r.kind === "limit" || isDown(whose, r);
     const look = async (): Promise<void> => {
       const res = await fetch(machineUrl(whose, "lately", { within: "60" }), {
         credentials: "same-origin",
@@ -948,7 +962,7 @@ function useStanding(
       // One that says the machine is down or its computer offline is an answer too.
       if (
         res?.ok === true ||
-        (r !== undefined && (r.kind === "offline" || isDown(whose, r)))
+        (r !== undefined && (r.kind === "offline" || went(r)))
       )
         setMissed(0);
       else setMissed((n) => n + 1);
@@ -972,7 +986,7 @@ function useStanding(
               ? had
               : { kind: "offline", computer: r.computer, since: Date.now() },
           );
-        else if (isDown(whose, r))
+        else if (went(r))
           setUp((had) =>
             had.kind === "down" ||
             (had.kind === "starting" && Date.now() - had.since < START_MS)
@@ -1176,7 +1190,7 @@ function Open({
   now,
   pushes,
   imageMissing,
-  limited,
+  limited: limitedFirst,
   crashes = [],
   agents = [],
   codespaceName,
@@ -1191,6 +1205,7 @@ function Open({
     arrivedOn,
     onShut,
   );
+  const limited = useLimit(whose.codespace, limitedFirst, limit !== null);
   /** What a cost limit does to this codespace: it has stopped it, or will. */
   const limitedAs: Limited =
     limit === null || limit.stopped
@@ -1331,7 +1346,7 @@ function Open({
             It can open again when the month turns, or when the limit is raised.
           </p>
         )}
-        {limit === null && up.kind === "up" && limited?.kind === "minutes" && (
+        {limit === null && up.kind === "up" && limited !== undefined && (
           <LimitNote
             words={limitWords(limited, { as: "running", sleepsAt: null })}
           />

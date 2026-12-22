@@ -627,6 +627,59 @@ describe("pulls: reviews", () => {
     expect(out.answered).toEqual({ kind: "reviewers", accounts: [OWNER] });
   });
 
+  it("tells a person what they have to do next on their own pull request, and an agent nothing more (githost#388)", async () => {
+    const told = async (byAgent: boolean): Promise<unknown> =>
+      withCollab((access) => {
+        const { sql } = access.context;
+        const n = open(access).number;
+        sql.exec(
+          "UPDATE issues SET author_id = ?, author_relation = 'collaborator' WHERE number = ?",
+          byAgent ? AGENT_IDS + 8 : PERSON,
+          n,
+        );
+        const sent = (act: () => void): unknown[] => {
+          const from = ReplicationOps.pending(access.context).length;
+          act();
+          return ReplicationOps.pending(access.context)
+            .slice(from)
+            .flatMap((r) => {
+              const sends: unknown = JSON.parse(r.event);
+              return [sends].flat().flatMap((e) => {
+                const at = (v: unknown, k: string): unknown =>
+                  Reflect.get(Object(v), k);
+                const d = at(at(e, "item") ?? e, "delivery");
+                const yours = at(at(at(d, "state"), "now"), "yours");
+                return yours === undefined
+                  ? []
+                  : [[at(r, "dest"), yours, at(d, "quiet")]];
+              });
+            });
+        };
+        const review =
+          (event: "REQUEST_CHANGES" | "APPROVE", at: number) => () => {
+            PullsOps.submitReview(
+              access,
+              owner,
+              n,
+              { event, body: "Add a test." },
+              at,
+            );
+          };
+        return {
+          asked: sent(review("REQUEST_CHANGES", T0 + 1)),
+          approved: sent(review("APPROVE", T0 + 2)),
+          again: sent(() => PullsOps.refreshWaiting(access, n)),
+        };
+      });
+    const to = (move: string) => [["inbox:" + String(PERSON), move, true]];
+    expect(await told(false)).toEqual({
+      asked: to("changes"),
+      approved: to("approved"),
+      again: [],
+    });
+    expect(await told(true)).toEqual({ asked: [], approved: [], again: [] });
+  });
+
   it("tells whoever is asked for a review whose move it is, and takes asking again as the author's answer", async () => {
     const out = await withCollab((access) => {
       const { sql } = access.context;

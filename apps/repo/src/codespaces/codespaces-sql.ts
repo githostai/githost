@@ -108,6 +108,10 @@ type Row = {
  */
 const SELECTED_AGENTS = `(SELECT COUNT(*) FROM (SELECT DISTINCT a.agent_id FROM codespaces_agent_givings a WHERE a.name = s.name LIMIT ${String(2)})) AS selected_agents`;
 
+/** Whether any repository is selected for it: with none, a "selected" secret goes nowhere. */
+const HAS_REPOS =
+  "EXISTS (SELECT 1 FROM codespaces_selected c WHERE c.name = s.name) AS has_repos";
+
 /** A stored place was checked when it was written, so one that doesn't read is a damaged row. */
 function placeOf(text: string | null): KeyPlace.Place | null {
   if (text === null) return null;
@@ -157,8 +161,10 @@ function selectSecrets(
   offset: number,
 ): Codespaces.SecretListed[] {
   return sql
-    .exec<Row & { readonly selected_agents: 0 | 1 | 2 }>(
-      `SELECT s.*, ${SELECTED_AGENTS} FROM codespaces_secrets s ORDER BY s.name LIMIT ? OFFSET ?`,
+    .exec<
+      Row & { readonly selected_agents: 0 | 1 | 2; readonly has_repos: 0 | 1 }
+    >(
+      `SELECT s.*, ${SELECTED_AGENTS}, ${HAS_REPOS} FROM codespaces_secrets s ORDER BY s.name LIMIT ? OFFSET ?`,
       limit,
       offset,
     )
@@ -166,6 +172,7 @@ function selectSecrets(
     .map((r) => ({
       ...secretOf(r),
       selectedAgents: r.selected_agents === 2 ? "several" : r.selected_agents,
+      forNoRepo: r.visibility === "selected" && r.has_repos === 0,
     }));
 }
 

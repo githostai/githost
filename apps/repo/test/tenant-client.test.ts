@@ -271,9 +271,9 @@ const CASES: Readonly<Record<keyof typeof F, Case>> = {
     f: F.aWorkingAgentLeftNothing,
     call: (a) => TenantClient.stopLeft(a, person, ACCOUNTS.agent),
   },
-  repoReadsAnAgentsGrant: {
-    f: F.repoReadsAnAgentsGrant,
-    call: (a) => TenantClient.grant(a, person, ACCOUNTS.agent),
+  repoReadsWhetherAnAgentMay: {
+    f: F.repoReadsWhetherAnAgentMay,
+    call: (a) => TenantClient.agentStanding(a, person, ACCOUNTS.agent),
   },
   accountAsksWhichAccountsAreThe: {
     f: F.accountAsksWhichAccountsAreThe,

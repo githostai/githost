@@ -4,13 +4,10 @@
 // with nothing drained or waited for between.
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { reads } from "@githost/directory/d1";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Principal } from "@githost/lib/claims";
 import type * as Ingest from "../src/tenant/ingest/ingest.ts";
 import type * as Reach from "../src/tenant/reach/reach.ts";
-import * as MadeRepos from "../src/tenant/reach/made-repos.ts";
-import { grantOf } from "../src/tenant/reach/reach-grant.ts";
 import type { TenantDomain } from "../src/tenant/tenant-domain.ts";
 import { handleRepoService } from "../src/service.ts";
 import { addAccount, applyDirectory } from "./directory.ts";
@@ -28,15 +25,6 @@ const LISTED = 2 ** 40 + 4405;
 const LISTED_CHILD = 2 ** 40 + 4406;
 const ORG_LEAD = 2 ** 40 + 4407;
 const ORG_WORKER = 2 ** 40 + 4408;
-
-const WHOLE: Reach.AgentGrant = {
-  scopes: { contents: "write", administration: "write" },
-  repos: "all",
-  refs: null,
-  paths: null,
-  expiresAt: null,
-  makesRepos: true,
-};
 
 function agent(
   id: number,
@@ -146,12 +134,31 @@ async function joinOrg(id: number): Promise<void> {
   );
 }
 
-/** An agent as auth's Account stream delivers it at its construction: the account, then its grant. */
-function addAgent(
+/** What auth's Account stream says of whether an agent may act, at `version`. */
+const standing = (
+  accountId: number,
+  seq: number,
+  version: number,
+  state: "live" | "ended",
+): Ingest.StreamEvent => ({
+  type: "account/standing",
+  seq,
+  at: 0,
+  accountId,
+  version,
+  state,
+  stopped: null,
+  given: null,
+});
+
+/**
+ * An agent as auth's Account stream delivers it at its construction, then given `role` on all of its owner's
+ * repositories, as its owner gives it; null: given nothing.
+ */
+async function addAgent(
   id: number,
   ownerId: number,
-  grant: Reach.AgentGrant | null,
-  version = 0,
+  role: Reach.Role | null,
 ): Promise<void> {
   const events: Ingest.StreamEvent[] = [
     {
@@ -164,20 +171,21 @@ function addAgent(
       ownerId,
       name: "",
     },
+    standing(id, 2, 0, "live"),
     {
-      type: "account/grant",
-      seq: 2,
+      type: "account/chain",
+      seq: 3,
       at: 0,
       accountId: id,
-      version,
-      grant,
-      stopped: null,
+      chain: [PERSON],
     },
   ];
-  return fromAuth(ownerId, "/replication/deliver", "replication", {
+  await fromAuth(ownerId, "/replication/deliver", "replication", {
     stream: { kind: "account", id },
     events,
   });
+  if (role !== null)
+    await asOwner(ownerId, `/reach/agents/${String(id)}/all`, { role });
 }
 
 /** RepoService's `path` on `who`'s create claim, with the Worker's own ports: the real Tenant. */
@@ -271,9 +279,10 @@ describe("an agent that makes a repository", () => {
         },
       ],
     });
-    await addAgent(AGENT, PERSON, null);
-    await addAgent(CHILD, PERSON, WHOLE);
-    await addAgent(ORG_AGENT, ORG, WHOLE);
+    await addAgent(AGENT, PERSON, "write");
+    await addAgent(CHILD, PERSON, "write");
+    await addAgent(NARROW, PERSON, null);
+    await addAgent(ORG_AGENT, ORG, "admin");
   });
 
   it.each(["private", "public"])(
@@ -287,14 +296,17 @@ describe("an agent that makes a repository", () => {
       expect(made.status).toBe(201);
       expect(await roleOn(made.repoId, scout)).toBe("admin");
       expect(await roleOn(made.repoId, person)).toBe("admin");
-      // Another of the owner's agents holds nothing it wasn't given.
+      // Another of the owner's agents has its own role there, as on all of them, and one with none has none.
       expect(await roleOn(made.repoId, agent(CHILD, PERSON, [PERSON]))).toBe(
+        "write",
+      );
+      expect(await roleOn(made.repoId, agent(NARROW, PERSON, [PERSON]))).toBe(
         visibility === "public" ? "read" : 404,
       );
     },
   );
 
-  it("is its admin when another agent started it; the agent above it is neutral there and reaches it only by its own role", async () => {
+  it("is its admin when another agent started it; the agent above it has only its own role there", async () => {
     const child = agent(CHILD, PERSON, [AGENT, PERSON]);
     const made = await make(child, "/repos", {
       owner: { id: PERSON },
@@ -303,7 +315,7 @@ describe("an agent that makes a repository", () => {
     });
     expect(made.status).toBe(201);
     expect(await roleOn(made.repoId, child)).toBe("admin");
-    expect(await roleOn(made.repoId, scout)).toBe(404);
+    expect(await roleOn(made.repoId, scout)).toBe("write");
   });
 
   it.each(["private", "public"])(
@@ -380,55 +392,29 @@ describe("an agent that makes a repository", () => {
     expect(await roleOn(fork.repoId, scout)).toBe("admin");
   });
 
-  it("is refused, and the name left free, where its grant wouldn't let it use what it made", async () => {
-    const create = (grantVersion: number) =>
+  it("is refused, and the name left free, unless it writes in all of its owner's repositories", async () => {
+    const create = (grantVersion = 0) =>
       make(agent(NARROW, PERSON, [PERSON], grantVersion), "/repos", {
         owner: { id: PERSON },
         name: "narrow",
         visibility: "private",
       });
-    const grants: [Reach.AgentGrant, number, string][] = [
-      // Every repository and administration: write, but not told it may make them.
-      [{ ...WHOLE, makesRepos: false }, 403, "forbidden"],
-      [{ ...WHOLE, expiresAt: 1 }, 401, "grant-expired"],
-    ];
-    await addAgent(NARROW, PERSON, WHOLE);
-    for (const [i, [grant, status, type]] of grants.entries()) {
-      await fromAuth(PERSON, "/replication/deliver", "replication", {
-        stream: { kind: "account", id: NARROW },
-        events: [
-          {
-            type: "account/grant",
-            seq: 3 + i,
-            at: 0,
-            accountId: NARROW,
-            version: 1 + i,
-            grant,
-            stopped: null,
-          },
-        ],
-      });
-      expect(await create(1 + i)).toMatchObject({ status, type });
-    }
-    // Told in words who to ask: its person, who started it.
+    // Told in words who to ask.
+    expect(await create()).toMatchObject({
+      status: 403,
+      type: "forbidden",
+      message:
+        "An agent makes repositories for maker once it works in all of its repositories, at write or more, and this one doesn't. maker can give it that",
+    });
+    await asOwner(PERSON, `/reach/agents/${String(NARROW)}/all`, {
+      role: "triage",
+    });
+    expect(await create()).toMatchObject({ status: 403, type: "forbidden" });
+    // A seal from before something was taken from it.
     await fromAuth(PERSON, "/replication/deliver", "replication", {
       stream: { kind: "account", id: NARROW },
-      events: [
-        {
-          type: "account/grant",
-          seq: 3 + grants.length,
-          at: 0,
-          accountId: NARROW,
-          version: 1 + grants.length,
-          grant: { ...WHOLE, makesRepos: false },
-          stopped: null,
-        },
-      ],
+      events: [standing(NARROW, 4, 1, "live")],
     });
-    expect((await create(1 + grants.length)).message).toBe(
-      "This agent may not make repositories. Ask maker to let it make repositories (its grant's makesRepos)",
-    );
-    // A seal from before the grant changed.
     expect(await create(0)).toMatchObject({ status: 401, type: "grant-stale" });
     // Nothing holds the name: its owner takes it.
     const theirs = await make(person, "/repos", {
@@ -439,17 +425,9 @@ describe("an agent that makes a repository", () => {
     expect(theirs.status).toBe(201);
   });
 
-  it("named repositories, it reaches what it makes, and the agent that started it doesn't", async () => {
-    const LIST: Reach.AgentGrant = {
-      scopes: { contents: "write" },
-      repos: [999_998],
-      refs: null,
-      paths: null,
-      expiresAt: null,
-      makesRepos: true,
-    };
-    await addAgent(LISTED, PERSON, LIST);
-    await addAgent(LISTED_CHILD, PERSON, LIST);
+  it("holds nothing of what it made once it's revoked, though it's restored; what an agent below it made stays that one's", async () => {
+    await addAgent(LISTED, PERSON, "write");
+    await addAgent(LISTED_CHILD, PERSON, "write");
     const listed = agent(LISTED, PERSON, [PERSON]);
     const child = agent(LISTED_CHILD, PERSON, [LISTED, PERSON]);
     const own = await make(listed, "/repos", {
@@ -457,56 +435,12 @@ describe("an agent that makes a repository", () => {
       name: "listed-own",
       visibility: "private",
     });
-    expect(own.status).toBe(201);
-    expect(await roleOn(own.repoId, listed)).toBe("admin");
     const made = await make(child, "/repos", {
       owner: { id: PERSON },
       name: "listed-child",
       visibility: "private",
     });
-    expect(made.status).toBe(201);
-    expect(await roleOn(made.repoId, child)).toBe("admin");
-    expect(await roleOn(made.repoId, listed)).toBe(404);
-    // auth sends the grant again, naming only what it gave: what they made stays theirs.
-    const resend = (seq: number, version: number, grant: Reach.AgentGrant) =>
-      fromAuth(PERSON, "/replication/deliver", "replication", {
-        stream: { kind: "account", id: LISTED },
-        events: [
-          {
-            type: "account/grant",
-            seq,
-            at: 0,
-            accountId: LISTED,
-            version,
-            grant,
-            stopped: null,
-          },
-        ],
-      });
-    await resend(3, 0, LIST);
-    expect(await roleOn(own.repoId, listed)).toBe("admin");
-    expect(await roleOn(made.repoId, listed)).toBe(404);
-    // Told it may no longer make them (a narrowing: auth bumps the version), it reaches only what
-    // it was given, on a seal of the new version.
-    await resend(4, 1, { ...LIST, makesRepos: false });
-    expect(await roleOn(own.repoId, agent(LISTED, PERSON, [PERSON], 1))).toBe(
-      404,
-    );
-    // Let make them again, it reaches them again: they were its all along.
-    await resend(5, 2, LIST);
-    expect(await roleOn(own.repoId, agent(LISTED, PERSON, [PERSON], 2))).toBe(
-      "admin",
-    );
-    // An older revocation in turn (its account went back before the newer grant) is refused, so the
-    // account starts over past it; it changes nothing here: what it made stays its.
-    await expect(
-      resend(6, 1, { ...LIST, scopes: {}, repos: [], makesRepos: false }),
-    ).rejects.toThrow(/grant-held/);
-    expect(await roleOn(own.repoId, agent(LISTED, PERSON, [PERSON], 2))).toBe(
-      "admin",
-    );
-    // Revoked, then restored with a grant that makes repositories: what it made before isn't its,
-    // and nor is the admin role making it gave it there (#105).
+    expect([own.status, made.status]).toEqual([201, 201]);
     const rolesOf = (id: number) =>
       runInDurableObject(
         env.TenantDomain.getByName("t" + String(PERSON)),
@@ -521,50 +455,25 @@ describe("an agent that makes a repository", () => {
     expect(await rolesOf(LISTED)).toEqual([
       { repoId: own.repoId, role: "admin" },
     ]);
-    await resend(7, 3, { ...LIST, scopes: {}, repos: [], makesRepos: false });
-    await resend(8, 4, { ...LIST, repos: [999_999] });
-    expect(await roleOn(own.repoId, agent(LISTED, PERSON, [PERSON], 4))).toBe(
-      404,
-    );
+    await fromAuth(PERSON, "/replication/deliver", "replication", {
+      stream: { kind: "account", id: LISTED },
+      events: [standing(LISTED, 4, 1, "ended"), standing(LISTED, 5, 2, "live")],
+    });
+    // The admin role making it gave it is gone (#105): what's left is its role on all of them.
     expect(await rolesOf(LISTED)).toEqual([]);
+    expect(await roleOn(own.repoId, agent(LISTED, PERSON, [PERSON], 2))).toBe(
+      "write",
+    );
     expect(await rolesOf(LISTED_CHILD)).toEqual([
       { repoId: made.repoId, role: "admin" },
     ]);
-    // A repository that leaves this home (purged, or moved to another account) leaves its makers'
-    // lists; what auth gave them stays.
     expect(await roleOn(made.repoId, child)).toBe("admin");
-    const lists = await runInDurableObject(
-      env.TenantDomain.getByName("t" + String(PERSON)),
-      (instance: TenantDomain) => {
-        const context = instance.initContext(reads(env.directory));
-        if (context === undefined) throw new Error("no Tenant");
-        context.storage.transactionSync(() =>
-          MadeRepos.left(context, made.repoId),
-        );
-        return context.sql
-          .exec<{ limits: string }>(
-            "SELECT limits FROM agent_grants WHERE account_id = ?",
-            LISTED_CHILD,
-          )
-          .one().limits;
-      },
-    );
-    expect(JSON.parse(lists)).toMatchObject({ repos: [999_998] });
   });
 
-  it("in its organization, holds what its grant gives on what it makes; the agent above it holds nothing there", async () => {
-    // pd-tryall's case: an organization's agent another agent started, whose grants write. Its
-    // grant is its role there (no collaborator role, no base): write, theirs alike.
-    const WRITES: Reach.AgentGrant = {
-      scopes: { contents: "write" },
-      repos: [],
-      refs: null,
-      paths: null,
-      expiresAt: null,
-      makesRepos: true,
-    };
-    await addAgent(ORG_LEAD, ORG, WRITES);
-    await addAgent(ORG_WORKER, ORG, WRITES);
+  it("in its organization, has its role on all of them on what it makes, and so has the agent above it", async () => {
+    // pd-tryall's case: an organization's agent another agent started, both writing.
+    await addAgent(ORG_LEAD, ORG, "write");
+    await addAgent(ORG_WORKER, ORG, "write");
     const lead = agent(ORG_LEAD, ORG, [PERSON]);
     const worker = agent(ORG_WORKER, ORG, [ORG_LEAD, PERSON]);
     const made = await make(worker, "/repos", {
@@ -574,23 +483,6 @@ describe("an agent that makes a repository", () => {
     });
     expect(made.status).toBe(201);
     expect(await roleOn(made.repoId, worker)).toBe("write");
-    expect(await roleOn(made.repoId, lead)).toBe(404);
-  });
-
-  it("reads no grant that doesn't say whether it makes repositories", () => {
-    const { makesRepos: _, ...unsaid } = WHOLE;
-    expect(grantOf(WHOLE)).toEqual(WHOLE);
-    expect(grantOf(unsaid)).toBeUndefined();
-    expect(grantOf({ ...WHOLE, makesRepos: "yes" })).toBeUndefined();
-  });
-
-  it("drops from a stored grant a permission it doesn't know, and refuses one off the stream", () => {
-    const named = { ...WHOLE, scopes: { ...WHOLE.scopes, agents: "write" } };
-    // A home's copy from before githost#530 took `agents` out keeps what it gives, and gives nothing for it.
-    expect(grantOf(named, true)).toEqual(WHOLE);
-    expect(grantOf(named)).toBeUndefined();
-    // A level that isn't one is refused either way.
-    const odd = { ...WHOLE, scopes: { ...WHOLE.scopes, agents: "all" } };
-    expect(grantOf(odd, true)).toBeUndefined();
+    expect(await roleOn(made.repoId, lead)).toBe("write");
   });
 });

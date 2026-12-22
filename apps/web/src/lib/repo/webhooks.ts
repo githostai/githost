@@ -89,13 +89,14 @@ export interface HookPage {
   readonly repos: ReadonlyMap<number, string>;
 }
 
-/** One hook with a page of its deliveries, newest first; undefined when there's no such hook. */
+/** One hook with a page of its deliveries, newest first, all or one kind; undefined when there's no such hook. */
 export async function hookPage(
   of: HooksOf,
   webhookId: number,
   page: {
     readonly cursor: string | undefined;
     readonly open: number | undefined;
+    readonly status: Webhooks.DeliveryKind | undefined;
   },
 ): Promise<HookPage | undefined> {
   const hook = await hookOne(of, webhookId);
@@ -106,6 +107,7 @@ export async function hookPage(
       WebhooksClient.listDeliveries(k, webhookId, {
         limit: DELIVERIES_SHOWN,
         cursor: page.cursor ?? null,
+        status: page.status,
       }),
     ),
     open === undefined

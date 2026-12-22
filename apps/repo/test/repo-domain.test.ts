@@ -133,13 +133,13 @@ function fakes(
             paths: [],
             countsAs: null,
             cappedBy: null,
-            grantVersion: null,
-            grant: null,
+            version: null,
+            ended: false,
             stopped: null,
             teams: [],
           };
         },
-        grant: () => Promise.reject(new Error("no grant reads here")),
+        standing: () => Promise.reject(new Error("no standing reads here")),
         reserve: async (_t, r) => {
           calls.push(`reserve ${String(r.repoId)}`);
           return tenant.full
@@ -2801,10 +2801,10 @@ describe("what an agent spent on an issue here (POST /spend/goal, program #389)"
         ...f.ports,
         tenant: {
           ...f.ports.tenant,
-          grant: async (_homeId, accountId) => ({
+          standing: async (_homeId, accountId) => ({
             accountId,
             version: 0,
-            grant: null,
+            ended: false,
             stopped: null,
             stoppedBy: null,
             resumedAt: null,

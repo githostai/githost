@@ -1,15 +1,13 @@
 // An agent an agent made, between its requests. can() ranks one from the chain its request carries;
 // a list, an inbox's settle turn or a collaborators page has only its id, so this keeps its chain
-// (made_agents) and ranks it by the same rule: its own rows, at most its person's role, within its grant.
+// (made_agents) and ranks it by the same rule: its own rows, at most its person's role.
 import { isAgentId } from "@githost/directory/read";
 import type * as Tenant from "../tenant.ts";
 import * as AuditActs from "../audit-acts.ts";
 import * as MadeSql from "./made-sql.ts";
-import { served, storedGrant } from "./reach-grant.ts";
 import * as ReachAskersOps from "./reach-askers-ops.ts";
 import * as ReachLoginsOps from "./reach-logins-ops.ts";
 import * as ReachSql from "./reach-sql.ts";
-import type { HomeGrant } from "../tenant-auth.ts";
 
 /** How stale another home's agent may be here before its next request says it again. */
 const SEEN_MS = 86_400_000;
@@ -26,8 +24,6 @@ interface Made {
   readonly anchorId: number;
   /** It, and each agent above it as far as the anchor. */
   readonly links: readonly number[];
-  /** Its grant's repositories; null where the grant names none, so its rows alone decide. */
-  readonly repos: readonly number[] | null;
 }
 
 const ids = (stored: string): readonly number[] => {
@@ -41,28 +37,6 @@ const ids = (stored: string): readonly number[] => {
 function agentsAbove(chain: readonly number[]): readonly number[] {
   const person = chain.findIndex((id) => !isAgentId(id));
   return person < 0 ? chain : chain.slice(0, person);
-}
-
-/**
- * What its grant at this home lets an agent reach: none when the grant is missing or lapsed, and null (any
- * its rows give it) for an organization's own.
- */
-function grantedHere(
-  context: Tenant.Context,
-  accountId: number,
-): readonly number[] | null {
-  const row = ReachSql.selectGrant(context.sql, accountId);
-  const grant = row === undefined ? undefined : storedGrant(row.limits);
-  if (grant === null) return null;
-  if (
-    grant === undefined ||
-    (grant.expiresAt !== null && grant.expiresAt <= Date.now())
-  )
-    return [];
-  const { repos } = served(context.entity.kind, grant, row?.early ?? false) ?? {
-    repos: "all",
-  };
-  return repos === "all" || repos === "roles" ? null : repos;
 }
 
 /**
@@ -81,22 +55,12 @@ function of(
   const above = agentsAbove(chain);
   const anchorId = above.at(-1);
   if (anchorId === undefined) return undefined;
-  return {
-    chain,
-    anchorId,
-    links: [accountId, ...above],
-    repos:
-      row !== undefined && row.seenAt === null
-        ? grantedHere(context, accountId)
-        : row === undefined || row.repos === null
-          ? null
-          : ids(row.repos),
-  };
+  return { chain, anchorId, links: [accountId, ...above] };
 }
 
 /**
  * An account's own rank on a repository, as `options` count it. For an agent an agent made: by its
- * own rows, no more than its person's, and 0 outside its grant. 0 for all while the organization is
+ * own rows, no more than its person's. 0 for all while the organization is
  * deleted, as ReachOps.judged has it.
  */
 function rankOn(
@@ -111,7 +75,6 @@ function rankOn(
   const made = of(context, accountId, given);
   if (made === undefined)
     return ReachSql.rankOn(sql, repoId, accountId, options);
-  if (made.repos !== null && !made.repos.includes(repoId)) return 0;
   return Math.min(
     ReachSql.rankOn(sql, repoId, accountId, options),
     ReachSql.chainRankOn(sql, repoId, [accountId, ...made.chain], {
@@ -152,7 +115,6 @@ function chained(
     accountId,
     anchorId,
     chain: JSON.stringify(chain),
-    repos: null,
     seenAt: null,
   });
 }
@@ -172,34 +134,23 @@ function visited(
   repoId: number,
   accountId: number,
   chain: readonly number[],
-  grant: HomeGrant,
   now: number,
 ): void {
   const { sql } = context;
   const above = agentsAbove(chain);
   const anchorId = above.at(-1);
   if (!isAgentId(accountId) || anchorId === undefined) return;
-  const repos =
-    grant.grant === null ||
-    grant.grant.repos === "all" ||
-    grant.grant.repos === "roles"
-      ? null
-      : grant.grant.repos;
-  if (repos !== null && !repos.includes(repoId)) return;
   const next: MadeSql.MadeRow = {
     accountId,
     anchorId,
     chain: JSON.stringify(chain),
-    repos: repos === null ? null : JSON.stringify(repos),
     seenAt: now,
   };
   const kept = MadeSql.select(sql, accountId);
   if (
     kept !== undefined &&
     (kept.seenAt === null ||
-      (kept.chain === next.chain &&
-        kept.repos === next.repos &&
-        kept.seenAt > now - SEEN_MS))
+      (kept.chain === next.chain && kept.seenAt > now - SEEN_MS))
   )
     return;
   if (
