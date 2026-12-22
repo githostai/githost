@@ -535,10 +535,17 @@ async function hear(context: Account.Context, id: string): Promise<boolean> {
   const c = CodespaceSql.selectById(sql, id);
   if (asked === undefined || c === undefined) return true;
   try {
-    // A stop too: whether it's shut to its person reaches the queue only so.
-    await putOrSleep(context, c, asked);
+    // A stop too: whether it's shut to its person reaches the queue only so. It never waits for that, though.
+    let unheard: { readonly error: unknown } | undefined;
+    try {
+      await putOrSleep(context, c, asked);
+    } catch (error) {
+      if (asked.up !== false) throw error;
+      unheard = { error };
+    }
     if (asked.up === false && !(await down(context, c)))
       settle(context, id, asked, stateNow("Shutdown", Date.now()));
+    if (unheard !== undefined) throw unheard.error;
   } catch (error) {
     // Deleted while it was asked: nothing is left to ask.
     if (error instanceof HttpError && error.type === "revoked") return true;

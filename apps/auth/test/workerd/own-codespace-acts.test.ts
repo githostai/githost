@@ -1224,6 +1224,28 @@ describe("starting and stopping", () => {
     expect((await read(c.id))?.state).toBe("Shutdown");
   });
 
+  it("asks its machine to stop though its queue didn't take what else it was told, and tells it again", async () => {
+    await world();
+    const c = await makeOne();
+    await settle();
+    await machineSays(c.id, { state: "Available" });
+    const before = (await heard(c.id)).length;
+    await set(queueOf(c.id), { queueDown: 1 });
+    await send("POST", "/codespaces/stop", { names: [c.name] });
+    await settle();
+    const both = ["PUT /codespace", "POST /machine/down"];
+    expect((await heard(c.id)).slice(before)).toEqual(both);
+    expect(await sql((s) => CodespaceSql.selectAsk(s, c.id))).toMatchObject({
+      up: false,
+    });
+    await sql((s) => {
+      s.exec("UPDATE actor_queue SET scheduled = 1");
+    });
+    await settle();
+    expect((await heard(c.id)).slice(before)).toEqual([...both, ...both]);
+    expect(await sql((s) => CodespaceSql.selectAsk(s, c.id))).toBeUndefined();
+  });
+
   it("is asked again until its queue answers, and holds up no other", async () => {
     await world();
     const [one, two] = await make({ ...PLAIN, count: 2 });
