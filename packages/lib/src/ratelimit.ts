@@ -68,9 +68,12 @@ interface RateLateCharge {
   readonly cost: number;
 }
 
-/** PUT /rate: set the caps, or null to return to the defaults. */
+/**
+ * PUT /rate: the caps it names, each to a number or (null) its default; one left out stays as it is.
+ * Null puts back every cap its sender may set.
+ */
 interface RateCapsChange {
-  readonly caps: RateCaps | null;
+  readonly caps: Partial<RateCaps> | null;
 }
 
 /** GET /rate and PUT /rate's answer. */

@@ -2,7 +2,7 @@
 // the clock given: the primary window is fixed, from its first counted request to its reset, and the
 // secondary limit slides. tests/api/limits.ts holds the rest end to end, where no window ends.
 import { env, runInDurableObject } from "cloudflare:test";
-import type { Meter } from "@githost/lib/ratelimit";
+import type { Caps, Meter } from "@githost/lib/ratelimit";
 import { beforeEach, describe, expect, it } from "vitest";
 import * as RateLimitMemory from "../../src/ratelimit/ratelimit-memory.ts";
 import * as RateLimitOps from "../../src/ratelimit/ratelimit-ops.ts";
@@ -57,29 +57,8 @@ async function onAccount(
   );
 }
 
-const capped = (
-  store: RateLimitMemory.Store,
-  caps: {
-    core?: number;
-    web?: number;
-    writesPerMinute?: number;
-    writesPerHour?: number;
-  },
-) =>
-  RateLimitOps.setCaps(
-    store,
-    ACCOUNT,
-    {
-      caps: {
-        core: caps.core ?? null,
-        graphql: null,
-        web: caps.web ?? null,
-        writesPerMinute: caps.writesPerMinute ?? null,
-        writesPerHour: caps.writesPerHour ?? null,
-      },
-    },
-    T0,
-  );
+const capped = (store: RateLimitMemory.Store, caps: Partial<Caps> | null) =>
+  RateLimitOps.setCaps(store, ACCOUNT, { caps }, T0);
 
 describe("rate limits as time passes", () => {
   beforeEach(async () => {
@@ -194,6 +173,50 @@ describe("rate limits as time passes", () => {
       // An administrator's raise lifts both.
       capped(store, { web: web * 2 });
       expect(charge(0, asks, true).web.limit).toBe(web * 2 * byPage);
+    });
+  });
+
+  it("changes the caps it's told and leaves the rest as they are", async () => {
+    await onAccount((_charge, store) => {
+      capped(store, { web: 9000, writesPerHour: 700 });
+      // An owner's change, and their null, never undo what an administrator set.
+      const owner = (caps: unknown) =>
+        RateLimitOps.setCaps(
+          store,
+          ACCOUNT,
+          RateLimitOps.parseCapsChange({ caps }, false),
+          T0,
+        ).caps;
+      const set = { core: 100, graphql: null, web: 9000 };
+      const writes = { writesPerMinute: null, writesPerHour: 700 };
+      expect(owner({ core: 100 })).toEqual({ ...set, ...writes });
+      expect(owner(null)).toEqual({ ...set, core: null, ...writes });
+      expect(capped(store, { web: null }).caps?.writesPerHour).toBe(700);
+      // The last one put back leaves no row.
+      expect(capped(store, { writesPerHour: null }).caps).toBeNull();
+      expect(
+        RateLimitOps.capsOf(
+          { sql: store.sql, rate: RateLimitMemory.empty() },
+          ACCOUNT,
+        ),
+      ).toBeNull();
+    });
+  });
+
+  it("opens the page that answers what a person just sent, past the limit, once", async () => {
+    await onAccount((charge) => {
+      const page = { resource: "web" } as const;
+      charge(0, { ...page, cost: RateLimitOps.LIMITS.web }, true);
+      charge(0, { ...page, cost: RateLimitOps.LIMITS.web });
+      expect(charge(0, page, true).refused).toBe("primary");
+      charge(1000, { write: true }, true);
+      // Not for what an open page asks, nor for a token's browser.
+      expect(charge(1500, page).refused).toBe("primary");
+      expect(charge(2000, page, true).refused).toBeNull();
+      expect(charge(2500, page, true).refused).toBe("primary");
+      // Nor long after.
+      charge(3000, { write: true }, true);
+      expect(charge(60_000, page, true).refused).toBe("primary");
     });
   });
 

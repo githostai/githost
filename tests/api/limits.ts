@@ -674,6 +674,8 @@ async function main() {
       eq(await kim.open("cors"), 200, "an open page keeps up");
       for (let i = 1; i <= CAPS.writes_per_minute; i++)
         eq((await kim.comment(String(i))).status, 303, `comment ${i}`);
+      eq(await kim.open(), 200, "the page that answers their comment");
+      eq(await kim.open(), 429, "and no other");
       const over = await kim.comment("over");
       eq(over.status, 429, "past the comments they may send");
       expect(

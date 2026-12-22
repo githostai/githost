@@ -39,6 +39,8 @@ const LIMITS: {
 };
 
 const MINUTE_MS = 60_000;
+/** How long after a write its answering page may come: a slow save and a slow connection. */
+const ANSWER_MS = 30_000;
 const HOUR_MS = 3_600_000;
 
 const seconds = (ms: number): number => Math.floor(ms / 1000);
@@ -194,8 +196,20 @@ function charge(
     meter.conditional
       ? bucket.remaining <= 0
       : bucket.used + meter.cost > bucket.limit
-  )
+  ) {
+    // The page that answers what they just sent opens past the limit, once: refused, it would leave
+    // them not knowing whether it went, and sending it again (githost#749). The writes' limit bounds it.
+    if (
+      of.signedIn &&
+      meter.resource === "web" &&
+      !of.byPage &&
+      memory.unanswered > now - ANSWER_MS
+    ) {
+      memory.unanswered = 0;
+      return state(null, 0);
+    }
     return state("primary", Math.max(1, bucket.reset - seconds(now)));
+  }
   const leased = params.shared === true && meter.resource !== "web";
   const lease = leased ? memory.leases.get(meter.resource) : undefined;
   if (leased) {
@@ -232,6 +246,7 @@ function charge(
     if (over !== null)
       return state("secondary", Math.max(1, Math.ceil((over - now) / 1000)));
     RateLimitMemory.addWrite(writes, now);
+    if (of.signedIn) memory.unanswered = now;
   }
   if (meter.cost === 0) return state(null, 0);
   if (lease !== undefined && meter.resource !== "web")
@@ -436,6 +451,17 @@ function isCap(value: unknown): value is number | null {
   );
 }
 
+const CAP_NAMES = [
+  "core",
+  "graphql",
+  "web",
+  "writesPerMinute",
+  "writesPerHour",
+] as const satisfies readonly (keyof Rate.Caps)[];
+
+/** What an agent's owner puts back with null: what they may set. The rest is an administrator's. */
+const OWNERS: Partial<Rate.Caps> = { core: null, graphql: null };
+
 /**
  * A caps change, checked for who sets it: a site administrator any field, at any value; an agent's
  * person owner core and graphql, up to the defaults. 422 past that, and on a malformed value.
@@ -444,29 +470,24 @@ function parseCapsChange(body: unknown, admin: boolean): Rate.CapsChange {
   if (typeof body !== "object" || body === null || !("caps" in body))
     throw invalid("Expected {caps}");
   const { caps } = body;
-  if (caps === null) return { caps: null };
+  if (caps === null) return { caps: admin ? null : OWNERS };
   if (typeof caps !== "object")
     throw invalid("caps: an object, or null for the defaults");
-  const field = (name: keyof Rate.Caps): number | null => {
-    const value: unknown = Reflect.get(caps, name) ?? null;
+  const parsed: { -readonly [K in keyof Rate.Caps]?: Rate.Caps[K] } = {};
+  for (const name of CAP_NAMES) {
+    if (!(name in caps)) continue;
+    const value: unknown = Reflect.get(caps, name);
     if (!isCap(value)) throw invalid("caps." + name + ": a positive integer");
-    return value;
-  };
-  const parsed: Rate.Caps = {
-    core: field("core"),
-    graphql: field("graphql"),
-    web: field("web"),
-    writesPerMinute: field("writesPerMinute"),
-    writesPerHour: field("writesPerHour"),
-  };
+    parsed[name] = value;
+  }
   if (!admin) {
-    if (parsed.writesPerMinute !== null || parsed.writesPerHour !== null)
+    if ("writesPerMinute" in parsed || "writesPerHour" in parsed)
       throw new HttpError({
         status: 403,
         type: "forbidden",
         message: "Only a site administrator sets the secondary limit",
       });
-    if (parsed.web !== null)
+    if ("web" in parsed)
       throw new HttpError({
         status: 403,
         type: "forbidden",
@@ -483,16 +504,30 @@ function parseCapsChange(body: unknown, admin: boolean): Rate.CapsChange {
   return { caps: parsed };
 }
 
-/** Set the caps, or clear them for the defaults. */
+/** No cap at all: every limit its default. */
+const NO_CAPS: Rate.Caps = {
+  core: null,
+  graphql: null,
+  web: null,
+  writesPerMinute: null,
+  writesPerHour: null,
+};
+
+/** Set the caps the change names, or clear them all; one it leaves out stays as it is. */
 function setCaps(
   store: RateLimitMemory.Store,
   accountId: number,
   change: Rate.CapsChange,
   now: number,
 ): Rate.View {
-  if (change.caps === null) RateLimitSql.deleteCap(store.sql, accountId);
-  else RateLimitSql.upsertCap(store.sql, { accountId, ...change.caps });
-  store.rate.caps = change.caps;
+  const caps: Rate.Caps =
+    change.caps === null
+      ? NO_CAPS
+      : { ...(capsOf(store, accountId) ?? NO_CAPS), ...change.caps };
+  const none = CAP_NAMES.every((name) => caps[name] === null);
+  if (none) RateLimitSql.deleteCap(store.sql, accountId);
+  else RateLimitSql.upsertCap(store.sql, { accountId, ...caps });
+  store.rate.caps = none ? null : caps;
   return view(store, accountId, now);
 }
 

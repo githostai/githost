@@ -299,37 +299,32 @@ const invalidCaps = (message: string) =>
 
 /**
  * The caps an owner sets on an agent, from a body's `rate_limit`: core and graphql only, each a
- * positive whole number or null (absent) for the default; null clears them. Any other field is
- * refused by name, so a cap misspelled, or one only an administrator sets, is never silently the
- * default. The org's form takes the same.
+ * positive whole number or null for the default, one left out staying as it is; null puts both back.
+ * Any other field is refused by name, so a cap misspelled, or one only an administrator sets, never
+ * seems to be set. The org's form takes the same.
  */
-export function ownerCapsOf(rateLimit: unknown): Caps | null {
+export function ownerCapsOf(rateLimit: unknown): Partial<Caps> | null {
   if (rateLimit === undefined)
     throw invalidCaps("rate_limit is required: {core, graphql} or null");
   if (rateLimit === null) return null;
   if (typeof rateLimit !== "object" || Array.isArray(rateLimit))
     throw invalidCaps("rate_limit must be {core, graphql} or null");
-  const given = new Map<string, unknown>(Object.entries(rateLimit));
-  for (const name of given.keys())
+  const caps: { core?: number | null; graphql?: number | null } = {};
+  for (const [name, v] of Object.entries(rateLimit) as [string, unknown][]) {
     if (name !== "core" && name !== "graphql")
       throw invalidCaps(
         "rate_limit has no field " + name + "; use core and graphql",
       );
-  const cap = (name: string): number | null => {
-    const v = given.get(name) ?? null;
-    if (v === null) return null;
-    if (typeof v === "number" && Number.isSafeInteger(v) && v > 0) return v;
-    throw invalidCaps(
-      "rate_limit." + name + " must be a positive whole number",
-    );
-  };
-  return {
-    core: cap("core"),
-    graphql: cap("graphql"),
-    web: null,
-    writesPerMinute: null,
-    writesPerHour: null,
-  };
+    if (
+      v !== null &&
+      !(typeof v === "number" && Number.isSafeInteger(v) && v > 0)
+    )
+      throw invalidCaps(
+        "rate_limit." + name + " must be a positive whole number",
+      );
+    caps[name] = v;
+  }
+  return caps;
 }
 
 /** The caps as an owner reads them back: null for the defaults, as a field is. */

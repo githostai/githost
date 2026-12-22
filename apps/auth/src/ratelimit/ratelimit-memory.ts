@@ -38,6 +38,8 @@ interface RateMemory {
   readonly leases: Map<"core" | "graphql", RateLeaseHeld>;
   /** Content-creating writes' times, ms, oldest first: at most the hour's limit of them, of each set. */
   readonly writes: { readonly signedIn: number[]; readonly others: number[] };
+  /** When a person last wrote signed in, ms, until a page past the limit has answered it; 0: none waits. */
+  unanswered: number;
   /** The caps (null: the defaults), read from RateCap once a wake; undefined until then. */
   caps: Rate.Caps | null | undefined;
 }
@@ -56,6 +58,7 @@ function emptyRateMemory(): RateMemory {
     buckets: new Map(),
     leases: new Map(),
     writes: { signedIn: [], others: [] },
+    unanswered: 0,
     caps: undefined,
   };
 }

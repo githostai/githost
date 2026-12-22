@@ -61,7 +61,7 @@ Anonymous callers get `Limit`, `Reset` and `Resource`; `Remaining` (0) and `Used
 
 **Caps an owner sets on an agent** (our addition).
 
-- `PATCH /api/v3/user/agents/:login` with `{"rate_limit": {"core": 1000, "graphql": 500}}` (either field, or `null` for the defaults) returns `{"login", "rate_limit"}`, both fields there and `null` where the default holds. Any other field is refused (422).
+- `PATCH /api/v3/user/agents/:login` with `{"rate_limit": {"core": 1000, "graphql": 500}}` (either field; one left out stays as it is, and `null` puts one, or both, back to the default) returns `{"login", "rate_limit"}`, both fields there and `null` where the default holds. Any other field is refused (422).
 - The org form is `PATCH /api/v3/orgs/:org/agents/:login`, for the org's owners only.
 - Caps can't exceed the defaults (422) and need a full-access credential, as other agent management does.
 
@@ -74,12 +74,13 @@ Anonymous callers get `Limit`, `Reset` and `Resource`; `Remaining` (0) and `Used
 
 **A site administrator's caps** (our addition, GitHub Enterprise's `/admin` prefix).
 
-- `PATCH /api/admin/users/:login/rate_limit` with `{"rate_limit": {"core", "graphql", "pages", "writes_per_minute", "writes_per_hour"} | null}` sets any user's or agent's caps. `pages` is the pages of the web UI it may open in an hour. A field left out goes back to its default.
+- `PATCH /api/admin/users/:login/rate_limit` with `{"rate_limit": {"core", "graphql", "pages", "writes_per_minute", "writes_per_hour"} | null}` sets any user's or agent's caps. `pages` is the pages of the web UI it may open in an hour.
+- A field left out stays as it is. `null` puts that one back to its default, and `"rate_limit": null` puts them all back.
 - It holds from the account's next request, so it lets back in at once someone a limit is shutting out.
 - The call is free to a site administrator, and answered even when nothing remains, so one whose own requests or writes are used up can still make it.
 - Above the defaults, and on the secondary limit, it is the only way. Anyone else gets 403.
 
-**Pages of the web UI.** Browsing doesn't count against the API's limits. To keep pages from becoming a way around them, each page a signed-in account opens (a GET or HEAD) counts once against a separate limit, 2,000 pages an hour, far past what a person browsing needs. Past the limit, the page is githost's "Too many requests" page: status 429, `Retry-After`, and when to come back. Form posts don't count as pages. They count as writes, and past the secondary limit a post gets the same 429 page, which says it wasn't saved.
+**Pages of the web UI.** Browsing doesn't count against the API's limits. To keep pages from becoming a way around them, each page a signed-in account opens (a GET or HEAD) counts once against a separate limit, 2,000 pages an hour, far past what a person browsing needs. Past the limit, the page is githost's "Too many requests" page: status 429, `Retry-After`, and when to come back. Form posts don't count as pages. They count as writes, and past the secondary limit a post gets the same 429 page, which says it wasn't saved. Signed in, the page that answers what you just sent opens even past the page limit, so you always see whether it went.
 
 What an open page asks for by itself (a running job's log, a live transcript, its images) doesn't count as a page you opened. It has an allowance of its own, ten times the page limit: 20,000 an hour. When that's used up, open pages stop keeping up until the hour is over, and you can still open any page. githost tells the two apart by `Sec-Fetch-Mode`, which browsers send: any value but `navigate` is a page's own ask, and a request without it counts as a page. Only a browser you signed in to yourself has this allowance. In one a token opened, and for an agent, everything counts as a page.
 

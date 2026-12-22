@@ -196,15 +196,7 @@ const RATELIMIT_FIXTURES = {
     path: "/rate",
     account: "agent",
     caller: { kind: "seal", as: "person", token: "session" },
-    body: {
-      caps: {
-        core: 1000,
-        graphql: null,
-        web: null,
-        writesPerMinute: null,
-        writesPerHour: null,
-      },
-    },
+    body: { caps: { core: 1000 } },
     status: 200,
     answer: {
       caps: {
@@ -226,13 +218,7 @@ const RATELIMIT_FIXTURES = {
     account: "agent",
     caller: { kind: "seal", as: "person", token: "session" },
     body: {
-      caps: {
-        core: null,
-        graphql: null,
-        web: null,
-        writesPerMinute: 10,
-        writesPerHour: null,
-      },
+      caps: { writesPerMinute: 10 },
     },
     status: 403,
     answer: { type: "forbidden", message: "Not allowed" },
@@ -246,13 +232,7 @@ const RATELIMIT_FIXTURES = {
     account: "agent",
     caller: { kind: "seal", as: "person", token: "session" },
     body: {
-      caps: {
-        core: null,
-        graphql: null,
-        web: 10,
-        writesPerMinute: null,
-        writesPerHour: null,
-      },
+      caps: { web: 10 },
     },
     status: 403,
     answer: { type: "forbidden", message: "Not allowed" },
