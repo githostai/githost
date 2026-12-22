@@ -67,8 +67,17 @@ const WHOLE_PART = 5 << 20;
 const WHOLE_GETS = 2 * Math.ceil(WHOLE_PART / SMALL) + 1 + MERGE_AT;
 /** One assembly step's R2 calls: its range gets, the upload's create, the part's put, and complete. */
 const WHOLE_COST = WHOLE_GETS + 3;
-/** A live session's whole transcript is served this long after it's assembled, though it has grown. */
+/**
+ * A live session's whole transcript waits this long, once assembled, for whoever asked for it, though the
+ * transcript has grown: they'd never get one if its appends could put them off.
+ */
 const WHOLE_FRESH_MS = 5 * 60_000;
+/**
+ * And once given, for this long: a HEAD before the GET, or a download asked for again after it broke off, gets
+ * the same one. Then the next to ask gets what came since, so a script that polls has one put together no
+ * more often than this.
+ */
+const WHOLE_GIVEN_MS = 30_000;
 
 /** Row shapes are types, not interfaces, so DO SQL can read them. A transcript's address: its agent and its session. */
 type TranscriptRef = {
@@ -131,6 +140,8 @@ type TranscriptWhole = TranscriptRef & {
   readonly etags: string;
   readonly askedAt: number;
   readonly readyAt: number | null;
+  /** When it was first given to a reader; null until then. */
+  readonly givenAt: number | null;
   readonly failed: string | null;
 };
 
@@ -212,6 +223,7 @@ export {
   wholeKey,
   WHOLE_COST,
   WHOLE_FRESH_MS,
+  WHOLE_GIVEN_MS,
   WHOLE_GETS,
   WHOLE_PART,
   emptyOf,

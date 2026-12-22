@@ -62,6 +62,8 @@ interface MachineBegun {
   readonly transcripts: MachineAnswer;
   /** With `githost`: what the conversation held before the yes may go too (MachineVal's). */
   readonly earlier: boolean;
+  /** With `githost`: which yes it is (MachineAsked's), for the plugin to name with what it sends. */
+  readonly yes: string | undefined;
   /** The live run for this conversation was found, or its own run taken back, not started. */
   readonly again: boolean;
   /**
@@ -86,6 +88,11 @@ interface MachineAsked {
   readonly answer: MachineAnswer;
   /** MachineVal's. */
   readonly earlier: boolean;
+  /**
+   * With `githost`: which yes this is. It stays the same for as long as that yes stands, and any other
+   * answer in between makes the next yes another (githost/githost#657). Undefined with another answer.
+   */
+  readonly yes: string | undefined;
 }
 
 /** PUT /machines/:id: the person's answer. */
