@@ -39,8 +39,8 @@ a:is(:hover, :focus-visible) {
 }
 /* Links that stand on their own (navigation, tables, lists, names, headings, controls) aren't
    underlined until hovered; links inside running text keep the underline, since there color
-   alone would be the only cue (WCAG 1.4.1). */
-:where(nav, table, aside, .list, .timeline, .who, .section-head, .menu-panel, h1, h2, h3, h4, .box, .panel, .repo-header, .app-header, .filelist, .event) a:not(:hover):not(:focus-visible) {
+   alone would be the only cue (WCAG 1.4.1). A message (Flash) is running text wherever it stands. */
+:where(nav, table, aside, .list, .timeline, .who, .section-head, .menu-panel, h1, h2, h3, h4, .box, .panel, .repo-header, .app-header, .filelist, .event) a:not(:hover):not(:focus-visible):not(:where(.flash-body *)) {
   text-decoration: none;
 }
 /* Clay stays rare so it means something: a title or name that stands as a list's or table's item

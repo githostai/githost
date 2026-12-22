@@ -11,6 +11,57 @@ const owner = acting(OWNER, "admin");
 const AGENT = AGENT_IDS + 7;
 const OTHER = AGENT_IDS + 8;
 
+describe("an assignment read (githost#756)", () => {
+  it("isn't, until the agent's Inbox says so; assigned again, it's the newest that counts", async () => {
+    await withCollab(async (access) => {
+      const { sql } = access.context;
+      const { number } = IssuesOps.openIssue(
+        access,
+        owner,
+        { create: { title: "T" }, mentions: [] },
+        T0,
+      );
+      const give = (mode: "add" | "remove") =>
+        IssuesOps.assignIssue(access, owner, number, [AGENT], mode, T0);
+      const heard = () =>
+        IssuesSql.selectHandedHeard(sql, "assigned", number, AGENT);
+      const newest = () =>
+        sql
+          .exec<{ readonly seq: number }>(
+            "SELECT max(seq) AS seq FROM repo_events WHERE type = 'issues.assigned'",
+          )
+          .one().seq;
+      expect(heard()).toBeUndefined();
+      // A person's isn't kept.
+      IssuesOps.assignIssue(access, owner, number, [OWNER], "add", T0);
+      give("add");
+      expect(heard()).toEqual({ accountId: AGENT, heard: null });
+      expect(
+        IssuesSql.selectHandedHeard(sql, "assigned", number, OWNER),
+      ).toBeUndefined();
+      const first = sql
+        .exec<{ readonly seq: number }>(
+          "SELECT told_seq AS seq FROM mention_heard WHERE account_id = ?",
+          AGENT,
+        )
+        .one().seq;
+      const told = { seq: first, accountId: AGENT, at: T0 + 5_000 };
+      expect(
+        IssuesSql.insertMentionsHeard(sql, [{ ...told, session: "s-1" }]),
+      ).toBe(1);
+      expect(heard()?.heard).toEqual({ at: T0 + 5_000, session: "s-1" });
+      // Taken off and given it again: it hasn't read that one, and the first's word is too late.
+      give("remove");
+      give("add");
+      expect(newest()).toBeGreaterThan(first);
+      expect(heard()).toEqual({ accountId: AGENT, heard: null });
+      expect(
+        IssuesSql.insertMentionsHeard(sql, [{ ...told, session: "s-1" }]),
+      ).toBe(0);
+    });
+  });
+});
+
 describe("a comment's mentions heard", () => {
   it("lists the agents it mentions, not heard, until each agent's Inbox says it heard it", async () => {
     await withCollab(async (access) => {

@@ -1,7 +1,5 @@
 // One open file's page (program#489): an editor for text, and a look at what isn't: an image, a log that follows itself.
 // Markdown is read first, as it's meant to be, with Edit beside it.
-import DOMPurify from "dompurify";
-import { marked } from "marked";
 import {
   lazy,
   Suspense,
@@ -15,8 +13,10 @@ import {
   type Ref,
 } from "react";
 import { bytes, relative } from "../../lib/format";
+import { safeMarkdown } from "../../lib/workspace/safe-markdown";
 import {
   live,
+  LIVE_FOR_MS,
   lookOf,
   machineUrl,
   readChecked,
@@ -105,7 +105,7 @@ export function FileView(p: Props): ReactNode {
   return typedIn(p.path) ? (
     <TextFile {...p} />
   ) : (
-    <Viewed whose={p.whose} path={p.path} shown={p.shown} />
+    <Viewed ref={p.ref} whose={p.whose} path={p.path} shown={p.shown} />
   );
 }
 
@@ -216,10 +216,7 @@ function TextFile({
     ...(change === undefined ? [] : (["changes"] as const)),
   ];
   const html = useMemo(
-    () =>
-      reading && read?.kind === "text"
-        ? sanitized(marked.parse(text, { async: false, gfm: true }))
-        : "",
+    () => (reading && read?.kind === "text" ? safeMarkdown(text) : ""),
     [reading, read, text],
   );
   return (
@@ -345,35 +342,21 @@ function TextFile({
   );
 }
 
-/**
- * Markdown made safe to show: DOMPurify after marked, and only images carried in the file itself
- * (`data:`). One pointing anywhere else would load from the viewer's browser, telling that host who
- * is reading; it shows as its alt text instead.
- */
-function sanitized(html: string): string {
-  const keep = (node: Element): void => {
-    if (node.tagName !== "IMG") return;
-    const src = node.getAttribute("src") ?? "";
-    if (src.startsWith("data:image/")) return;
-    node.replaceWith(document.createTextNode(node.getAttribute("alt") ?? ""));
-  };
-  DOMPurify.addHook("afterSanitizeAttributes", keep);
-  try {
-    return DOMPurify.sanitize(html);
-  } finally {
-    DOMPurify.removeHook("afterSanitizeAttributes", keep);
-  }
-}
+/** Between two reads of a log that never stops, and after one that failed. */
+const LOG_GAP_MS = 5_000;
+const LOG_AGAIN_MS = 30_000;
 
 /** A file that's looked at and not typed in: an image, a log that follows itself, or one that isn't text. */
 export function Viewed({
   whose,
   path,
   shown,
+  ref,
 }: {
   whose: Whose;
   path: string;
   shown: boolean;
+  ref: Ref<FileHandle>;
 }): ReactNode {
   const look = lookOf(path);
   const { name } = splitPath(path);
@@ -451,35 +434,85 @@ export function Viewed({
     };
   }, [whose, path, look]);
 
-  // A log follows itself: what was written since, every two seconds, while following.
+  /** Counts the times the machine has said the log changed, and the last of them that was read for. */
+  const [news, setNews] = useState(0);
+  const readFor = useRef(0);
+  const readAt = useRef(0);
+  const reading = useRef(false);
+  const [failed, setFailed] = useState(false);
+  useImperativeHandle(
+    ref,
+    () => ({
+      save: () => Promise.resolve(),
+      changed: (etag) => {
+        if (etag !== null) setNews((n) => n + 1);
+      },
+      there: () => undefined,
+      goTo: () => undefined,
+      focus: () => undefined,
+    }),
+    [],
+  );
+  const [seen, setSeen] = useState(true);
   useEffect(() => {
-    if (look !== "log" || state.kind !== "text" || !following) return;
-    const t = window.setTimeout(() => {
-      void (async () => {
-        const read = await readChecked(
-          machineUrl(whose, "file", {
-            path,
-            offset: String(state.size),
-            length: String(SHOW_BYTES),
-          }),
-        );
-        // Not there, or damaged twice: the next turn asks again from the same place.
-        if (!read.ok) return setState({ ...state });
-        const { res, bytes } = read;
-        const size = Number(res.headers.get("x-size") ?? state.size);
-        const more = new TextDecoder().decode(bytes);
-        if (more === "" && size === state.size) return setState({ ...state });
-        setFresh(more.split("\n").filter((l) => l !== "").length);
-        setState({
-          ...state,
-          text: state.text + more,
-          size,
-          mtime: Number(res.headers.get("x-mtime") ?? state.mtime),
-        });
-      })();
-    }, 2000);
+    const look = (): void => setSeen(document.visibilityState === "visible");
+    document.addEventListener("visibilitychange", look);
+    return () => document.removeEventListener("visibilitychange", look);
+  }, []);
+
+  // A log follows itself: what was written since, read when the machine says there's more. A quiet one asks nothing,
+  // its next line shows at once, and one that never stops is read every few seconds.
+  useEffect(() => {
+    if (look !== "log" || state.kind !== "text") return;
+    if (!following || !shown || !seen) return;
+    if (reading.current || readFor.current === news) return;
+    const after = readAt.current + (failed ? LOG_AGAIN_MS : LOG_GAP_MS);
+    const t = window.setTimeout(
+      () => {
+        reading.current = true;
+        readAt.current = Date.now();
+        void (async () => {
+          const read = await readChecked(
+            machineUrl(whose, "file", {
+              path,
+              offset: String(state.size),
+              length: String(SHOW_BYTES),
+            }),
+          );
+          reading.current = false;
+          setFailed(!read.ok);
+          // Not there, or damaged twice: asked again from the same place.
+          if (!read.ok) return setState({ ...state });
+          const { res, bytes } = read;
+          const size = Number(res.headers.get("x-size") ?? state.size);
+          const more = new TextDecoder().decode(bytes);
+          readFor.current = news;
+          if (more !== "")
+            setFresh(more.split("\n").filter((l) => l !== "").length);
+          setState({
+            ...state,
+            text: state.text + more,
+            size,
+            mtime: Number(res.headers.get("x-mtime") ?? state.mtime),
+          });
+        })();
+      },
+      Math.max(0, after - Date.now()),
+    );
     return () => window.clearTimeout(t);
-  }, [whose, path, look, state, following]);
+  }, [whose, path, look, state, following, shown, seen, news, failed]);
+
+  // "Being written" goes when it stops being: nothing else draws a quiet log again.
+  const [, setQuiet] = useState(0);
+  const mtime = state.kind === "text" ? state.mtime : 0;
+  useEffect(() => {
+    if (look !== "log" || !live(mtime, Date.now())) return;
+    const t = window.setTimeout(
+      () => setQuiet((n) => n + 1),
+      Math.max(0, mtime + LIVE_FOR_MS - Date.now()) + 100,
+    );
+    return () => window.clearTimeout(t);
+  }, [look, mtime]);
 
   // Following keeps the newest line in view; scrolling up pauses it.
   useEffect(() => {
