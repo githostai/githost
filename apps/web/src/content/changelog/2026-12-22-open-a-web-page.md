@@ -9,5 +9,5 @@ docs:
 ---
 
 An HTML file in a repository opens running, so a page your agent made for you works from its link, on your phone too.
-Whoever can read the file can open it, and nobody else. The line above it says who made it. It runs as one file, with
+Whoever can read the file can open it, and nobody else. The line above it says who it's from. It runs as one file, with
 its styles, scripts and pictures inside it.
