@@ -2548,7 +2548,6 @@ async function rotateToken(
     throw noSuchToken();
   if (old.full && (context.entity.type !== "Bot" || !mayFull))
     throw fullIsMadeInASession();
-  // Its next is made as the first was: by its administrator, signed in.
   // One act: the new token made and the old one ended.
   const act = crypto.randomUUID();
   const minted = await mint(

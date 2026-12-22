@@ -382,19 +382,20 @@ describe("another account's agent's token, to a site administrator", () => {
       }),
     );
 
-  it("is made, rotated and restored by the administrator themselves, never on a fine-grained token", async () => {
+  it("is ended and restored, with no token, by an administrator themselves, who makes and rotates none", async () => {
     const fine = await principalSeal("admin", "fine-grained");
-    const owner = await principalSeal("person", "full");
-    const rotate = (answer: Answer) =>
-      "/tokens/" +
-      String(field(field(answer.body, "view"), "tokenId")) +
-      "/rotate";
+    const owner = await principalSeal("person", "session");
+    const made = await post(owner, "/tokens", FINE);
+    expect(made.status).toBe(201);
+    const token =
+      "/tokens/" + String(field(field(made.body, "view"), "tokenId"));
     expect((await post(fine, "/tokens", FINE)).status).toBe(403);
     const admins = await personSeals("admin");
     for (const [what, seal] of admins) {
-      const made = await post(seal, "/tokens", FINE);
-      expect(made.status, what).toBe(201);
-      expect((await post(seal, rotate(made), null)).status, what).toBe(201);
+      expect((await post(seal, "/tokens", FINE)).status, what).toBe(403);
+      expect((await post(seal, token + "/rotate", null)).status, what).toBe(
+        403,
+      );
     }
 
     // Revoked by an administrator: only one undoes it, as themselves.
@@ -405,7 +406,9 @@ describe("another account's agent's token, to a site administrator", () => {
         field((await post(owner, "/restore", null)).body, "type"),
         what,
       ).toBe("outranked");
-      expect((await post(seal, "/restore", null)).status, what).toBe(200);
+      const restored = await post(seal, "/restore", null);
+      expect(restored.status, what).toBe(200);
+      expect(field(restored.body, "token"), what).toBeNull();
     }
   });
 });
