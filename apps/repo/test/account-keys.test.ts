@@ -665,6 +665,41 @@ describe("what a page says of a nearer key", () => {
     expect(await instead()).toEqual([]);
   });
 
+  it("names the one its last start chose, its repository's organization's say, and only while the agent has this one", async () => {
+    const agent = await makeAgent(await makeRepo());
+    const other = await makeAgent(await makeRepo());
+    const { body: key } = await save(OWNER, { agents: [agent] });
+    const chose = async (of: Agent, nearer: string | null) => {
+      const token = await testSeal({
+        iss: "api",
+        key: TEST_KEYS.apiPrivate,
+        sub: { kind: "service", purpose: "key", for: of.id },
+      });
+      const keys = [{ number: key.number, nearer }];
+      await ok(call(keysAt(OWNER), token, "PUT", "/nearer", { keys }));
+    };
+    const seen = async () =>
+      (
+        await ok(at<AccountKeys.View>(OWNER, "GET", "/" + String(key.number)))
+      ).users.map((user) => user.instead);
+    const hears = async () =>
+      (await held(OWNER, agent)).keys.map((k) => k.nearer);
+    expect(await hears()).toEqual([null]);
+    const theirs = "a" + String(ORG) + ".7";
+    await chose(agent, theirs);
+    await chose(other, theirs);
+    expect(await seen()).toEqual([[{ scope: "a" + String(ORG), number: 7 }]]);
+    expect(await hears()).toEqual([theirs]);
+    await chose(agent, null);
+    expect(await seen()).toEqual([[]]);
+    // Taken away and given again, it says nothing until the agent starts.
+    await chose(agent, theirs);
+    const user = usersPath(key, agent);
+    await ok(at(OWNER, "DELETE", user));
+    await ok(at(OWNER, "PUT", user, { ownerId: agent.ownerId }));
+    expect(await seen()).toEqual([[]]);
+  });
+
   it("tells an agent's account of a key given to it, once, and of one taken back and given again", async () => {
     const sent: unknown[] = [];
     const queue = vi
