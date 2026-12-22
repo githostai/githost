@@ -959,6 +959,7 @@ export default function Workspace({
         />
         <Changes
           whose={whose}
+          short={short}
           mine={mine}
           pushes={pushes}
           before={async (paths) => {

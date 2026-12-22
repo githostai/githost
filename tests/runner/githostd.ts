@@ -610,7 +610,9 @@ async function main(): Promise<void> {
       must(a.status < 500, `GET ${at} → ${a.status}: ${a.text.slice(0, 300)}`);
       text += a.text;
       const next = /<([^>]+)>; rel="next"/.exec(a.headers.get("link") ?? "");
-      if (next?.[1] === undefined) return { ...a, text };
+      // What the stand-in did is JSON inside a message.
+      if (next?.[1] === undefined)
+        return { ...a, text: text.replaceAll('\\"', '"') };
       const to = new URL(next[1], BASE);
       at = to.pathname + to.search;
     }
@@ -815,15 +817,17 @@ async function main(): Promise<void> {
     "what it hasn't pushed: githost names the file, and not what it says",
     async () => {
       const said = await until("what it hasn't pushed", 30, async () => {
-        const r = await call<{ seen_at: string | null }>(
+        const r = await call(
           "GET",
           `${sessionsPath}/${session}/changes`,
           person.token,
         );
-        return r.status === 200 && r.json.seen_at !== null ? r.text : undefined;
+        // A slow machine's first look can come between two of the turn's commands.
+        return r.status === 200 && r.text.includes('"scratch.txt"')
+          ? r.text
+          : undefined;
       });
       console.log(`  ${said}`);
-      must(said.includes('"scratch.txt"'), "scratch.txt isn't in it");
       must(!said.includes("not committed"), "it says what the file holds");
     },
   );
