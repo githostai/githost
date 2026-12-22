@@ -123,6 +123,7 @@ import * as MachineLimitOps from "../plan/machine-limit-ops.ts";
 import * as MachineOps from "../machine/machine-ops.ts";
 import * as MachineSql from "../machine/machine-sql.ts";
 import { failedWhy } from "@githost/lib/failed-turn";
+import * as OwedOps from "./owed-ops.ts";
 import * as Session from "./session.ts";
 import * as SessionClient from "./session-client.ts";
 import * as SessionSql from "./session-sql.ts";
@@ -681,6 +682,7 @@ function recompact(
     (open === undefined || !SessionSql.selectRemoteControl(sql, accountId))
   )
     lookAtLink(context, null, Date.now());
+  if (row.owed !== null) OwedOps.look(context, row.owed, open);
   const moved =
     before.state !== next.state ||
     before.since !== next.since ||
@@ -2634,13 +2636,18 @@ async function tellPrepare(
     context.storage.transactionSync(() => SessionSql.deletePrepare(sql, ref));
     // Back on githost, its computer removed: whoever answers for it hears, once (githost#237).
     if (ready.overflowed === "removed" && context.entity.type === "Bot")
-      await tellAbout(
-        access,
-        context.entity,
-        personOf(context, context.entity),
-        context.entity.login +
-          " runs on githost now, since the computer it ran on was removed. Choose a computer for it on its page to keep it on one.",
-        "removed-moved",
+      OwedOps.owe(
+        context,
+        {
+          to: personOf(context, context.entity),
+          as: "person",
+          kind: "removed-moved",
+          session: ready.id,
+          title:
+            context.entity.login +
+            " runs on githost now, since the computer it ran on was removed. Choose a computer for it on its page to keep it on one.",
+          url: agentPage(context.entity.login),
+        },
         Date.now(),
       );
     return;
@@ -3053,9 +3060,10 @@ async function failPrepare(
     now,
   );
   if (agent.type === "Bot")
-    await tellMaker(
-      access,
+    oweMaker(
+      context,
       agent,
+      ref.id,
       failure(
         context,
         agent,
@@ -4650,7 +4658,7 @@ async function tellStop(
           now,
         );
       else if (!savesThere(context, session))
-        await tellStopUnconfirmed(access, context.entity, now);
+        await tellStopUnconfirmed(access, context.entity, session.id, now);
     }
     return;
   }
@@ -4858,7 +4866,8 @@ async function tellRetire(
 
 /**
  * PUT /session/goal: its live session's goal (and words) set anew, an act recorded as when and by
- * whom. An asleep session is woken to hear it (1); a running one reads it at its next turn.
+ * whom. An asleep session is woken to hear it (1), unless its goal was only taken away; a running one
+ * reads it at its next turn.
  */
 async function setGoal(
   access: Account.ContextAccess,
@@ -4905,9 +4914,13 @@ async function setGoal(
     return set;
   });
   if (after === undefined) throw noSession();
-  await wakeIfAsleep(access, after, by);
+  if (!leavesNothing(body)) await wakeIfAsleep(access, after, by);
   return viewFor(access, after);
 }
+
+/** Whether a goal's change gives its agent nothing to do: it has none now, and nobody said anything with it. */
+const leavesNothing = (to: Session.GoalBody): boolean =>
+  to.goal === null && (to.message ?? "").trim() === "";
 
 /** What the live session is told of its agent's goal. */
 interface GoalFollowed extends Session.GoalBody {
@@ -4946,6 +4959,7 @@ function followGoal(
       version: set.goalVersion,
       now: to.said ?? Session.goalKey(set.goal),
       was: Session.goalKey(live.goal),
+      ...(leavesNothing(to) ? { over: true as const } : {}),
       by: to.by,
       at: to.now,
     });
@@ -5084,11 +5098,18 @@ function lineDelivery(
   if (line.kind === "goal")
     return {
       ...common,
+      // `goal` is ready for the agent, and wakes it; a change of state waits for its next turn.
+      reason: line.over === true ? "state_change" : "goal",
       event: "goal:" + line.session + ":" + String(line.version),
       subject: {
         type: "Session",
         id: line.session,
-        title: line.now === "" ? "Goal cleared" : "Goal: " + line.now,
+        title:
+          line.now === ""
+            ? "Goal cleared"
+            : line.over === true
+              ? "Goal " + line.now
+              : "Goal: " + line.now,
         url: page,
       },
       state: {
@@ -6658,19 +6679,21 @@ function remoteControlOf(
 }
 
 /**
- * Whoever made the agent hears that it stays asleep, and why (1): what it's waiting for is on its
- * runner, which only they can put right. A courtesy: the session keeps why, so a failure is logged.
+ * Whoever made the agent is to hear that it stays asleep, and why: what it's waiting for is on its
+ * runner, which only they can put right.
  */
-async function tellWakeRefused(
-  access: Account.ContextAccess,
+function oweWakeRefused(
+  context: Account.Context,
   agent: Account.BotDef,
+  session: string,
   ending: Stopped,
   now: number,
-): Promise<void> {
-  await tellMaker(
-    access,
+): void {
+  oweMaker(
+    context,
     agent,
-    failure(access.context, agent, "wake", ending),
+    session,
+    failure(context, agent, "wake", ending),
     "wake-refused",
     now,
   );
@@ -6811,6 +6834,147 @@ async function claudeSaved(
   if (live?.id === asleep.id)
     await enqueueWake(access, live, body.by, { asked: false });
 }
+
+/**
+ * POST /session/key-given: the agent was given a saved key (repo's key-given-actor.ts, githost#757). In a machine
+ * that's running, a job sets it (1), and runnerKey tells how that went. One that isn't sets it as it next starts:
+ * telling an agent that asked (1) wakes it, so it has the key then. On a computer no saved key is ever set.
+ */
+async function keyGiven(
+  access: Account.ContextAccess,
+  body: Inbound.KeyGivenMessage,
+  now: number,
+): Promise<void> {
+  const { context } = access;
+  requireActingFor(access, context.entity.accountId);
+  if (body.agentId !== context.entity.accountId)
+    throw invalid("agentId: this agent's");
+  const agent = refreshAgent(context);
+  if (agent.retiredAt !== null) return;
+  const { key: id, name, asked } = body;
+  const live = SessionSql.selectLive(context.sql, agent.accountId);
+  let refused: string | undefined = "not-up";
+  if (live !== undefined)
+    try {
+      await RunnerQueueClient.enqueue(
+        await runnerQueueAccess(access, "session"),
+        { runnerId: live.runner },
+        {
+          spec: {
+            kind: "key",
+            agent: jobAgentOf(context, agent),
+            session: live.id,
+            key: { id, name, asked },
+          },
+          agentId: agent.accountId,
+          ownerId: agent.ownerId,
+        },
+      );
+      return;
+    } catch (error) {
+      if (!isFinalRefusal(error)) throw error;
+      refused = error instanceof HttpError ? error.type : undefined;
+    }
+  if (refused === "no-keys-here")
+    await tellKey(
+      access,
+      agent,
+      name +
+        " was given to you, but it can't be used on this computer: a saved key is set only in githost's own machines and in codespaces",
+      asked,
+      "given:" + id,
+      now,
+    );
+  else if (asked)
+    await tellKey(
+      access,
+      agent,
+      "You've been given " +
+        name +
+        ", which you asked for: $" +
+        name +
+        " is set in your machine from its next start",
+      asked,
+      "given:" + id,
+      now,
+    );
+}
+
+/** Up to three by name, and how many more. */
+const listed = (hosts: readonly string[]): string => {
+  const named = hosts.slice(0, 3);
+  const more = hosts.length - named.length;
+  return new Intl.ListFormat("en").format(
+    more === 0 ? named : [...named, String(more) + " more"],
+  );
+};
+
+/** Why a key given to an agent at work isn't in its machine, after "was given to you, but isn't set here". */
+const KEY_NOT_SET: Readonly<Record<Inbound.KeyNotSet, string>> = {
+  "next-start": " yet: your machine sets it when it next starts",
+  "name-taken":
+    ": another key or secret of that name is. Your machine's next start sets the nearer of the two",
+  "no-room":
+    ": your machine has no room for more hosts. Its next start may have, once a key you don't need is taken away",
+  "no-host":
+    ": it's only for githost's own hosts or Claude's, which no saved key is sent to",
+  "not-given":
+    ": it isn't for you where you're working now, or was taken back since",
+};
+
+/** POST /session/runner-key: what became of a key given while its machine ran (repo's answer-actor.ts): told (1). */
+async function runnerKey(
+  access: Account.ContextAccess,
+  body: Inbound.RunnerKeyMessage,
+  now: number,
+): Promise<void> {
+  const { context } = access;
+  requireActingFor(access, context.entity.accountId);
+  if (body.agentId !== context.entity.accountId)
+    throw invalid("agentId: this agent's");
+  const agent = context.entity;
+  if (agent.type !== "Bot") return;
+  const { name, notSet, asked, hosts } = body;
+  await tellKey(
+    access,
+    agent,
+    notSet === null
+      ? "You have " +
+          name +
+          ": $" +
+          name +
+          " is set in each command you run from now on. It's a stand-in, not the key: use it as you would the key, and githost puts the real one in on the way to " +
+          (hosts.length === 0 ? "the hosts it's for" : listed(hosts)) +
+          ", and nowhere else. What you started before doesn't have it"
+      : name + " was given to you, but isn't set here" + KEY_NOT_SET[notSet],
+    asked,
+    body.job,
+    now,
+  );
+}
+
+/**
+ * One line to the agent about a key it was given (1). One that asked is woken by it. Said again for the same `event`,
+ * it's the same line. Must arrive: a failure throws, so the message is tried again.
+ */
+const tellKey = (
+  access: Account.ContextAccess,
+  agent: Account.BotDef,
+  said: string,
+  asked: boolean,
+  event: string,
+  now: number,
+): Promise<void> =>
+  deliverAbout(
+    access,
+    agent,
+    agent.accountId,
+    said,
+    asked ? "key-asked" : "key",
+    now,
+    undefined,
+    event,
+  );
 
 /**
  * POST /session/back: a computer whose going offline stopped the agent is back (repo's link-actor.ts
@@ -6957,9 +7121,12 @@ async function runnerDisk(
     "disk",
     now,
   );
-  await tellMaker(
-    access,
+  const live = SessionSql.selectLive(context.sql, agent.accountId);
+  if (live === undefined) return;
+  oweMaker(
+    context,
     agent,
+    live.id,
     agent.login +
       (full ? "'s disk is nearly full: " : "'s disk is filling: ") +
       left +
@@ -7007,13 +7174,7 @@ async function machineLimited(
  * (`{n}`): a person's Inbox folds them into one thread (threads-sql.ts foldNotice), so thirty agents a
  * lost machine stopped are one line, not thirty (program#393 journey 6). An agent hears each its own.
  */
-interface Fold {
-  readonly incident: string;
-  /** Absent, it's one agent's own line: said again in place, and marked done when it's over. */
-  readonly many?: string;
-  /** The same without how many, for a phone, where the number can't go on counting. */
-  readonly uncounted?: string;
-}
+type Fold = Session.Fold;
 
 /** The line an end shares with the others of its incident, or undefined: it's told on its own. */
 function foldOf(
@@ -7080,6 +7241,33 @@ function makerOwns(context: Account.Context, runnerOwnerId: number): boolean {
 
 /** The page a folded line opens: the person's agents, where each one's state is. */
 const AGENTS_PAGE = "/agents";
+
+function makerHasLine(context: Account.Context): boolean {
+  const maker = AgentsSql.selectTree(
+    context.sql,
+    context.entity.accountId,
+  )?.creatorId;
+  return maker !== undefined && OwedOps.hasLine(context, maker);
+}
+
+/** Whoever made the agent has something to put right about it (OwedOps.owe). Nothing awaited since it was written. */
+function oweMaker(
+  context: Account.Context,
+  agent: Account.BotDef,
+  session: string,
+  said: string | Line,
+  kind: Session.Owed["kind"],
+  now: number,
+  fold?: Fold,
+): void {
+  const to = AgentsSql.selectTree(context.sql, agent.accountId)?.creatorId;
+  if (to === undefined) return;
+  const line =
+    typeof said === "string"
+      ? { title: said, url: agentPage(agent.login) }
+      : said;
+  OwedOps.owe(context, { to, as: "maker", kind, session, ...line, fold }, now);
+}
 
 /** One delivery to whoever made the agent, about where it stands (1); a failure is logged. */
 async function tellMaker(
@@ -7182,7 +7370,7 @@ function lostLeftLine(agent: Account.BotDef, session: Session.Val): string {
   );
 }
 
-/** What tellAbout says that asks nothing of a person: it reaches them as information. */
+/** What tellAbout says that asks nothing of a person: it arrives read already. */
 const INFORMATION: ReadonlySet<string> = new Set(["resumed", "waiting"]);
 
 /** A line about an agent, and the page its one act is on, when that isn't the agent's page. */
@@ -7279,6 +7467,7 @@ const ACT_NEEDED: ReadonlySet<string> = new Set([
   "unheard",
   "machine-limit",
   "repo-deleted",
+  "key-asked",
 ]);
 
 /** One delivery to `to` about the agent (1), its event `kind` at `now`; throws when it fails. */
@@ -7291,7 +7480,7 @@ async function deliverAbout(
   now: number,
   fold?: Fold,
   /** What tells this event from another of its kind: when it's said again, the same one. */
-  key: number = now,
+  key: number | string = now,
   /** What its line said is over: the line is marked done, and none is made where there was none. */
   settled: boolean = false,
 ): Promise<void> {
@@ -7366,6 +7555,8 @@ async function deliverAbout(
           : null,
         look: false,
         settled,
+        // Nothing for a person to do, so it's there for whoever looks back and asks for no look (githost#821).
+        ...(INFORMATION.has(kind) && !toAgent ? { quiet: true } : {}),
         admin: false,
         at: now,
       },
@@ -7378,8 +7569,7 @@ async function deliverAbout(
  * failure: it's back at work, so the failure is cleared. The runner says a failure as the session
  * sleeps, and a return only at its next plain sleep, which an agent working steadily may not reach for
  * an hour, read meanwhile as failed. Only a turn since the session last woke counts: one before it is
- * the failed turn's own report. Its home has its run as running already, and its maker isn't told, as
- * a plain sleep would: that's a call.
+ * the failed turn's own report. Its home has its run as running already.
  */
 function turnRan(context: Account.Context, ref: Session.Ref, at: number): void {
   const session = SessionSql.select(context.sql, ref);
@@ -7391,6 +7581,8 @@ function turnRan(context: Account.Context, ref: Session.Ref, at: number): void {
   )
     return;
   SessionSql.setWakeRefused(context.sql, ref, null, null);
+  // Whoever has a line that it failed reads there that it's back.
+  OwedOps.lookNow(context);
 }
 
 /** Why an agent isn't working, as its maker is told it: the cause, and the runner's words. */
@@ -7935,10 +8127,12 @@ async function sessionMoved(
   });
   // Back at work after a wait or a refused wake: whoever made it hears (1). Told its renewal didn't
   // start, they hear this one goes on, unless it was put back to sleep, which did no work.
+  // Where they have a line that says it isn't, that one says so (owed-ops.ts).
   if (
-    caught.notRenewed
+    (caught.notRenewed
       ? body.state === "running"
-      : moved !== undefined && isBack(session, body, until)
+      : moved !== undefined && isBack(session, body, until)) &&
+    !makerHasLine(context)
   )
     await tellMaker(
       access,
@@ -7954,11 +8148,12 @@ async function sessionMoved(
   if (moved?.state === "ended" && cause !== null) {
     const starting = session.state === "starting";
     if (cause === "stop-unconfirmed")
-      await tellStopUnconfirmed(access, context.entity, now);
+      await tellStopUnconfirmed(access, context.entity, session.id, now);
     else if (!causeRow(cause).asked)
-      await tellMaker(
-        access,
+      oweMaker(
+        context,
         context.entity,
+        ref.id,
         failure(context, context.entity, starting ? "start" : "stopped", {
           cause,
           detail: body.why,
@@ -7999,9 +8194,10 @@ async function sessionMoved(
     const lost = lostFold(body.why, body.incident);
     // A maker whose own computer it was hears its person's line instead (runner-ops.ts tellComputersPerson).
     if (lost !== undefined && !makerOwns(context, session.runnerOwnerId))
-      await tellMaker(
-        access,
+      oweMaker(
+        context,
         context.entity,
+        ref.id,
         lost.computer +
           " went offline: " +
           context.entity.login +
@@ -8010,14 +8206,12 @@ async function sessionMoved(
         now,
         lost.fold,
       );
-    else if (
-      lost === undefined &&
-      session.wakeRefused === null &&
-      cause !== null
-    )
-      await tellWakeRefused(
-        access,
+    // Refused again for the same reason, it's told already (OwedOps.owe).
+    else if (lost === undefined && cause !== null)
+      oweWakeRefused(
+        context,
         context.entity,
+        ref.id,
         { cause, detail: body.why },
         now,
       );
@@ -8880,17 +9074,17 @@ async function covered(
  * its own, which was said already, nor while a wake for it is still on its way.
  * `at`: when its Inbox gave up.
  */
-async function neverTook(
+function neverTook(
   access: Account.ContextAccess,
   at: number,
   now: number,
-): Promise<void> {
+): void {
   const { context } = access;
   requireActingFor(access, context.entity.accountId);
   const agent = context.entity;
   if (agent.type !== "Bot") return;
   const cause = "unanswered";
-  const marked = context.storage.transactionSync(() => {
+  context.storage.transactionSync(() => {
     const live = SessionSql.selectLive(context.sql, agent.accountId);
     const state = SessionSql.selectState(context.sql, agent.accountId);
     if (
@@ -8907,13 +9101,11 @@ async function neverTook(
       heldAskOf(context, live) !== null ||
       (state?.heldAt ?? null) !== null
     )
-      return false;
+      return;
     SessionSql.setWakeRefused(context.sql, live, NEVER_TOOK, cause);
     recompact(context);
-    return true;
+    oweWakeRefused(context, agent, live.id, { cause, detail: NEVER_TOOK }, now);
   });
-  if (marked)
-    await tellWakeRefused(access, agent, { cause, detail: NEVER_TOOK }, now);
 }
 
 /** Why its sleep goes on, as its runner says it of one that never began (githostd's cause.rs). */
@@ -9260,20 +9452,24 @@ async function tellLink(
 async function tellStopUnconfirmed(
   access: RunnerAccess,
   agent: Account.BotDef,
+  session: string,
   now: number,
 ): Promise<void> {
   try {
     const to = await hearingAbove(access, agent);
     if (to !== undefined)
-      await deliverAbout(
-        access,
-        agent,
-        to,
-        failure(access.context, agent, "stopped", {
-          cause: "stop-unconfirmed",
-          detail: null,
-        }),
-        "ended",
+      OwedOps.owe(
+        access.context,
+        {
+          to,
+          as: "above",
+          kind: "unconfirmed",
+          session,
+          ...failure(access.context, agent, "stopped", {
+            cause: "stop-unconfirmed",
+            detail: null,
+          }),
+        },
         now,
       );
   } catch (error) {
@@ -10016,6 +10212,7 @@ function endOnMachine(
 }
 
 export {
+  personOf,
   deliverAbout,
   lostFold,
   goOnAfterStop,
@@ -10070,6 +10267,8 @@ export {
   runnerMachine,
   runnerRemoved,
   claudeSaved,
+  keyGiven,
+  runnerKey,
   runnerBack,
   machineLimited,
   sessionMoved,

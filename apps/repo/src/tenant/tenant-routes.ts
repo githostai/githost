@@ -2159,6 +2159,17 @@ const TENANT_ROUTES: readonly Route[] = [
   {
     aspect: "views",
     method: "GET",
+    path: "/views/needs",
+    accepts: [principal],
+    subrequests: 0,
+    summary:
+      "How the reader's agents stand wherever they are (githost#157): the last word of each Tenant that lists some that need somebody, {standings: [{sourceId, agents, counts, more}]}. None for a Tenant with nothing to say.",
+    // One row a Tenant that has something to say, by its key's range.
+    rows: { read: 40, written: 0 },
+  },
+  {
+    aspect: "views",
+    method: "GET",
     path: "/views/sources",
     accepts: [principal, service(["repo"], "reads")],
     subrequests: 1,

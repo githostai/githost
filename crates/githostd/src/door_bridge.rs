@@ -9,7 +9,8 @@
 //!   message both ways as it came. A door that refuses it closes the dial-back with `4000 + its status`.
 //!
 //! The door's key is the runner's own (machine_door.rs own_key), added here and never sent to githost. A
-//! dial-back is made once: one that's late finds githost has stopped waiting (the queue's 10 s), with no retry.
+//! dial-back is made once: one that's late finds githost has stopped waiting (the queue's 10 s), with no retry
+//! and nothing said: a computer that slept with a page open has one for each call the page made meanwhile.
 use std::io::{ErrorKind, Read, Write};
 use std::net::TcpStream;
 use std::sync::OnceLock;
@@ -23,7 +24,7 @@ use tungstenite::protocol::frame::coding::CloseCode;
 use tungstenite::stream::MaybeTlsStream;
 use tungstenite::{Message, WebSocket};
 
-use crate::socket::Socket;
+use crate::socket::{NotConnected, Socket};
 
 /// What a page asked of the door, as githost's queue passes it on: the door's own path and query, from its
 /// allow-list, and the headers it lets through.
@@ -92,7 +93,11 @@ fn bridge(url: &str, token: &str, asked: &Asked) -> Result<(), String> {
     if asked.method.is_empty() || !asked.method.bytes().all(|b| b.is_ascii_uppercase()) {
         return Err("a method the door doesn't take".into());
     }
-    let mut back = crate::socket::connect(url, token)?;
+    let mut back = match crate::socket::connect(url, token) {
+        Ok(back) => back,
+        Err(e) if came_late(&e) => return Ok(()),
+        Err(e) => return Err(e.said),
+    };
     set_tick(&back, Some(TICK))?;
     let key = crate::machine_door::own_key();
     if asked.upgrade {
@@ -100,6 +105,11 @@ fn bridge(url: &str, token: &str, asked: &Asked) -> Result<(), String> {
     } else {
         answered(&mut back, asked, key)
     }
+}
+
+/// githost has no such call any more: it stopped waiting, and has answered the page.
+fn came_late(e: &NotConnected) -> bool {
+    e.status == Some(404)
 }
 
 fn set_tick(ws: &Socket, tick: Option<Duration>) -> Result<(), String> {
@@ -331,6 +341,42 @@ fn live(back: &mut Socket, asked: &Asked, key: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_dial_back_that_comes_late_is_nothing_to_say_and_any_other_refusal_is() {
+        let dialed = |status: &'static str| {
+            let at = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = format!("ws://{}/api/runner/door/d1", at.local_addr().unwrap());
+            let githost = std::thread::spawn(move || {
+                let (mut s, _) = at.accept().unwrap();
+                let mut asked = Vec::new();
+                while !asked.ends_with(b"\r\n\r\n") {
+                    let mut b = [0];
+                    s.read_exact(&mut b).unwrap();
+                    asked.push(b[0]);
+                }
+                let head = format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\n\r\n");
+                s.write_all(head.as_bytes()).unwrap();
+            });
+            let asked = Asked {
+                method: "GET".into(),
+                path: "/ls?path=".into(),
+                headers: vec![],
+                upgrade: false,
+                body: false,
+            };
+            let said = bridge(&url, "ghn_x", &asked);
+            githost.join().unwrap();
+            said
+        };
+        assert_eq!(dialed("404 Not Found"), Ok(()));
+        for status in ["401 Unauthorized", "503 Service Unavailable"] {
+            assert_eq!(
+                dialed(status),
+                Err(format!("githost answered {status} to the channel"))
+            );
+        }
+    }
 
     #[test]
     fn the_key_is_its_own_and_nothing_framing_passes() {

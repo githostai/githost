@@ -125,7 +125,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "?limit (≤500)&after (a login): every person and organization, by login, from the directory's primary (1), after the caller and auth's site-admin (1). 200 [{name, id, type, revoked, createdAt}], a full page linking the next.",
+      "?limit (≤500)&after (a login): every account, live agents among them (type Bot, named owner/name), by login, from the directory's primary (1), after the caller and auth's site-admin (1). 200 [{name, id, type, revoked, createdAt}], a full page linking the next.",
   },
   {
     aspect: "admin",
@@ -794,6 +794,15 @@ const REST_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 3,
     summary:
       "Restore one of a person's revoked agents: the directory's name, auth's resolveAgent and POST /restore (≤3); answers it with its new token, shown once.",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/user/home/needs",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "The person's agents that can't go on without somebody or wait for them, in every organization they have some in: how many are stuck, ask, wait until a time or haven't been heard from, and the first 20, stuck first, each with why, since when and the agent that would have acted if it could. What each owner's Tenant last told the person's own (1), then the names (1): rest homeNeeds (≤2). An agent is 403.",
   },
   {
     aspect: "rest",
@@ -2167,7 +2176,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "?limit=&kinds=&since=: githost's own, what's ready for the caller, a person or an agent, in groups of one kind in one repository: gone wrong first, then what asks them by name, the longest waiting first; a repository they no longer read drops out, and an archived one keeps only an invitation or a key: rest listReady (Inbox ready 1, reads readable 1, names 1).",
+      "?limit=&kinds=&since=: githost's own, what's ready for the caller, a person or an agent, in groups of one kind in one repository, the newest asked first; a repository they no longer read drops out, and an archived one keeps only an invitation or a key: rest listReady (Inbox ready 1, reads readable 1, names 1).",
   },
   {
     aspect: "rest",
@@ -2419,7 +2428,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "The direct grant withdrawn at once (204) by the owner's Tenant on the caller's seal, a repository admin's: rest deleteCollaborator (≤2).",
+      "The direct grant withdrawn at once (204) by the owner's Tenant on the caller's seal, a repository admin's or, to leave, the person's own: rest deleteCollaborator (≤2).",
   },
   {
     aspect: "rest",
@@ -6783,6 +6792,15 @@ const RUNNER_ROUTES: readonly Route[] = [
     subrequests: 50,
     summary:
       "The codespace secrets an agent's container start gets, on the engine's claim for that container alone (codespace-secrets.md): auth's POST /runner/start-secrets at the owner (1; the agent, the person it answers to, its goal's repository, Remote Control), the directory for that repository (1), the repository's Repo (1; it counts only if the agent may write it as it stands), and the keys objects of the person, of the repository's organization and of the repository (1 each), the nearer level's name winning. For an agent, what its goal's repository doesn't settle (secrets-reach.ts, at most 26): its person's secrets chosen for it, where its home says it may write, up to 13 of those repositories asked, and with several and no goal the names of up to 5's secrets. An agent's saved keys come with them (start-keys.ts, at most 17): its home for where it was given one, and up to 8 repositories' and 8 accounts' keys objects, as `keys`, with `repoId`, where it works; the directory (1) for whose each repository's is, in a codespace. For a person's own codespace, POST /codespaces/start-secrets at the person in its place, and the organization's it's given kept there first (POST /codespaces/org-secrets, 1). {session} there asks for those of the agent whose session it is: verify (1), its RunnerQueue for the agent (1), and POST /codespaces/agent-secrets in /start-secrets's place, with what it isn't given in left: [{name, why: other-owner | no-write | no-repository | not-asked} | {name, why: goal, repo}]; 409 when that isn't its live session there or the codespace gives nobody any. {secrets: [{name, level, scope, box | null, standIn | null}], left, more}. A badly signed claim charges the limiter instead of the keys objects.",
+  },
+  {
+    aspect: "runner",
+    method: "POST",
+    path: "/api/runner/secrets/key",
+    accepts: [raw],
+    subrequests: 6,
+    summary:
+      "May an agent at work have a saved key it was just given (githost#757), by the rules its next start would go by: {key, repoId, instead, session?}, on the engine's claim for that container alone. `repoId` is where it works, as /api/runner/secrets said; `instead`, the key its machine has under that name already, or null. auth's POST /runner/start-secrets (1), or in a person's own codespace, for {session}: verify (1), the codespace's RunnerQueue for the agent (1), auth's POST /codespaces/agent-secrets (1), and the directory for whose the key is, a repository's (1). Then the key's object (1) and the other key's, when that's another (1), on api's claim for the agent. {key: a key as /api/runner/secrets lists one, or null, kept: whether `instead` is still the agent's}.",
   },
   {
     aspect: "runner",

@@ -2,6 +2,8 @@
 // real container. The codespace starts holding none. Then its person saves two, one for each of two agents and both
 // for the same service, and starts the agents there. Each has a stand-in, the service gets each one's value, taking
 // one away stops that one alone, and a finished session's stand-in stops working though the agent still has the secret.
+// Then a saved key given to an agent at work (githost/githost#757), there and in a machine of the agent's own: it asks,
+// its person answers, and it's told and uses the key with nobody starting it again.
 // Every value is made up, and nothing leaves this machine.
 //
 //   docker build --target agent -f crates/githostd/Dockerfile -t githost-agent:walk . &&
@@ -35,9 +37,13 @@ const SIGN_IN = "/home/agent/.claude/.credentials.json"; // paths-ok: the image'
 const VALUES = {
   fern: "walk-fern-" + randomBytes(16).toString("hex"),
   moss: "walk-moss-" + randomBytes(16).toString("hex"),
+  // Given while they work: iris in the codespace, and wren in a machine of its own.
+  iris: "walk-iris-" + randomBytes(16).toString("hex"),
+  wren: "walk-wren-" + randomBytes(16).toString("hex"),
 };
 type Name = keyof typeof VALUES;
-const NAMES: readonly Name[] = ["fern", "moss"];
+const NAMES = ["fern", "moss"] as const;
+const ASKING = ["iris", "wren"] as const;
 const secretOf = (name: Name): string => name.toUpperCase() + "_TOKEN";
 const named = (text: string): string =>
   Object.entries(VALUES).reduce(
@@ -125,6 +131,12 @@ const used = (name: Name): number =>
   arrived.filter((a) => a.auth === "Bearer " + VALUES[name]).length;
 
 const model = createHttp((req, res) => {
+  // As githost asks about a Claude key when it's saved.
+  if (req.url?.startsWith("/v1/models") === true) {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end('{"data":[],"has_more":false}');
+    return;
+  }
   void standIn.handle(req, res, (req.url ?? "/").split("?")[0] ?? "/");
 });
 await new Promise<void>((ok) => model.listen(0, "127.0.0.1", ok));
@@ -143,6 +155,8 @@ const serve = spawn(process.execPath, ["scripts/serve-system.ts"], {
     ADMIN_CLAIM: code,
     GITHOST_AGENT_CONTAINERS: "1",
     GITHOST_AGENT_HTTPS: "1",
+    GITHOST_AGENT_ENV: "GITHOSTD_IDLE_SECS=900",
+    GITHOST_CLAUDE_API: `http://127.0.0.1:${String((model.address() as AddressInfo).port)}`,
     // What the engine's own calls out trust: the service above.
     NODE_EXTRA_CA_CERTS: at("ca.crt"),
   },
@@ -236,7 +250,7 @@ try {
     auto_init: true,
   });
   const agents: Record<string, { login: string; id: number }> = {};
-  for (const name of NAMES) {
+  for (const name of [...NAMES, ...ASKING]) {
     const a = await api("POST", "/api/v3/user/agents", {
       name,
       repositories: [REPO],
@@ -279,16 +293,14 @@ try {
       ANTHROPIC_BASE_URL: `http://127.0.0.1:${String((model.address() as AddressInfo).port)}`,
     },
     // Auto mode's check can't answer here, and auto mode ignores a rule that allows every command.
-    permissions: { allow: ["Bash(walk-held:*)"] },
+    permissions: { allow: ["Bash(walk-held:*)", "mcp__githost__ask_for_key"] },
   });
   inside(
     `mkdir -p /etc/claude-code && printf %s '${settings}' > /etc/claude-code/managed-settings.json`,
     "root",
   );
-  inside(
-    `echo ${Buffer.from(PROGRAM).toString("base64")} | base64 -d > /usr/local/bin/walk-held && chmod 755 /usr/local/bin/walk-held`,
-    "root",
-  );
+  const program = `echo ${Buffer.from(PROGRAM).toString("base64")} | base64 -d > /usr/local/bin/walk-held && chmod 755 /usr/local/bin/walk-held`;
+  inside(program, "root");
   const signIn = JSON.stringify({
     claudeAiOauth: {
       accessToken: "made-up-access",
@@ -407,6 +419,111 @@ try {
     after.includes("[403]") && after.includes(secretOf("fern")),
     after,
   );
+
+  // ---- a saved key, given to an agent at work ----
+  await api("PUT", `${secrets}/ANTHROPIC_API_KEY`, {
+    // The engine sends a stand-in for Claude only a key that says it's made up.
+    encrypted_value: sealValue(
+      "sk-ant-stand-in-" + randomBytes(30).toString("hex"),
+      String(field(key, "key")),
+    ),
+    key_id: field(key, "key_id"),
+    agents: "selected",
+    selected_agent_ids: [agents.wren?.id],
+    selected_repository_ids: [field(repo, "id")],
+  });
+  const where = {
+    hosts: [NAMED],
+    headers: [{ header: "authorization", how: "bearer" }],
+    calls: null,
+  };
+  const machines = (): string[] =>
+    docker("ps", "-q", "--filter", "name=githost-ac-").split("\n");
+  const keys = `/api/repos/${REPO}/keys`;
+  for (const name of ASKING) {
+    const login = agents[name]?.login;
+    const ask = JSON.stringify({
+      repo: REPO,
+      name: secretOf(name),
+      why: "To read the garden's readings",
+      hosts: [NAMED],
+      calls: [{ name: "read", method: "GET", path: "/" }],
+    });
+    const before = machines();
+    await tool("start_agent", {
+      agent: login,
+      message: `CALL mcp__githost__ask_for_key ${ask}`,
+      runner: name === "iris" ? codespace : "githost",
+    });
+    const asked = await until(
+      `${name}'s ask`,
+      async () => {
+        const list = field(await api("GET", `${keys}/asks`), "asks");
+        return field(list, 0, "name") === secretOf(name)
+          ? field(list, 0, "id")
+          : undefined;
+      },
+      360,
+    );
+    if (name === "wren") {
+      container = machines().find((id) => !before.includes(id)) ?? "";
+      inside(program, "root");
+      check(
+        "a machine of its own trusts the key door with no key to its name; adding the certificate takes",
+        inside(
+          "openssl verify -CAfile /etc/ssl/certs/ca-certificates.crt /etc/cloudflare/certs/cloudflare-containers-ca.crt",
+        ).endsWith("OK"),
+        inside("{ time update-ca-certificates; } 2>&1 | grep real", "root"),
+      );
+    }
+    // Its turn over, so what it hears is what wakes it.
+    await sleep(5000);
+    const given = Date.now();
+    await api("PUT", `${keys}/asks/${String(asked)}`, {
+      value: VALUES[name],
+      where,
+    });
+    const told = await until(`${name} told it has the key`, () =>
+      standIn.answers.find((a) =>
+        a.said.includes(`$${secretOf(name)} is set in each command`),
+      ),
+    );
+    check(
+      `${name} is told, and works again, ${String(Date.now() - given)} ms after its person answered`,
+      told.said !== "",
+      told.said,
+    );
+    await tool("send", {
+      to: login,
+      text: `RUN walk-held ${name} ${secretOf(name)}`,
+    });
+    await until(`${name}'s value at the service`, () =>
+      used(name) > 0 ? true : undefined,
+    );
+    const there = inside(`cat /tmp/${name}.standin`);
+    check(
+      `${name} has a stand-in in the session it had, and the service gets the value`,
+      there.length > 20 && !there.includes(VALUES[name]),
+      there,
+    );
+    check(
+      `${name}'s value isn't in the machine's files or its processes' environments`,
+      inside(
+        `grep -rlE '${VALUES[name]}' /tmp /home /dev/shm /proc/[0-9]*/environ 2>/dev/null || true`, // paths-ok: in the container
+        "root",
+      ) === "",
+    );
+    await api("DELETE", `${keys}/${secretOf(name)}`);
+    const taken = Date.now();
+    await sleep(5000);
+    const lastUse =
+      arrived.findLast((a) => a.auth === "Bearer " + VALUES[name])?.at ?? 0;
+    check(
+      `${name}'s stops at the next request: the last came ${String(lastUse - taken)} ms after it was removed`,
+      !(await goesOn(name)),
+      lastOf(name),
+    );
+  }
 } catch (e) {
   failed = true;
   console.log(`FAILED ${named(String(e))}`);

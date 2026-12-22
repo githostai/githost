@@ -18,6 +18,7 @@ import migration0030 from "../../migrations/issues/0030-hidden.sql";
 import migration0031 from "../../migrations/issues/0031-no-source-titles.sql";
 import migration0032 from "../../migrations/issues/0032-asks.sql";
 import migration0033 from "../../migrations/issues/0033-reactors.sql";
+import migration0034 from "../../migrations/issues/0034-acts.sql";
 import issueDependencies0002 from "../../migrations/issue-dependencies/0002-tables.sql";
 import eventTitles0001 from "../../migrations/event-titles/0001-out-of-the-log.sql";
 import issueLinks0002 from "../../migrations/issue-links/0002-tables.sql";
@@ -50,6 +51,7 @@ const issuesMigrations: readonly Migration[] = [
   },
   { aspect: "issues", version: 32, name: "asks", sql: migration0032 },
   { aspect: "issues", version: 33, name: "reactors", sql: migration0033 },
+  { aspect: "issues", version: 34, name: "acts", sql: migration0034 },
   {
     aspect: "issue-dependencies",
     version: 2,
@@ -485,6 +487,8 @@ function allocateNumber(
 type IssueInsert = Issues.Def & {
   readonly isPull: boolean;
   readonly authorRelation: Issues.AuthorRelation;
+  /** Who opened it, as they stood; null for a pull request, whose own row keeps it (pulls.act). */
+  readonly act: Acts.Def | null;
   readonly milestone: number | null;
   readonly createdAt: Repo.Millis;
 };
@@ -493,7 +497,7 @@ function insertIssue(sql: SqlStorage, issue: IssueInsert): void {
   sql
     .exec(
       "INSERT INTO issues (number, is_pull, title, body, author_id, author_owner_id, author_via, " +
-        "author_via_app, author_relation, milestone, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING number",
+        "author_via_app, author_relation, act, milestone, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING number",
       issue.number,
       issue.isPull ? 1 : 0,
       issue.title,
@@ -503,6 +507,7 @@ function insertIssue(sql: SqlStorage, issue: IssueInsert): void {
       issue.author.via ?? null,
       issue.author.viaApp ?? null,
       issue.authorRelation,
+      issue.act === null ? null : ActsSql.put(sql, issue.act),
       issue.milestone,
       issue.createdAt,
       issue.createdAt,
@@ -2675,6 +2680,8 @@ function selectCommentBodies(
 
 type CommentInsert = Issues.CommentDef & {
   readonly authorRelation: Issues.AuthorRelation;
+  /** Who wrote it, as they stood: it names the session an agent wrote it in. */
+  readonly act: Acts.Def;
   readonly createdAt: Repo.Millis;
   /** The judged reach choices (issues-reach.ts); none when absent. */
   readonly reach?: Issues.ReachChoices;
@@ -2688,7 +2695,7 @@ function insertComment(
   const row = sql
     .exec<CommentRow>(
       "INSERT INTO issue_comments (number, author_id, author_owner_id, author_via, author_via_app, author_relation, " +
-        "body, created_at, reach) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING " +
+        "act, body, created_at, reach) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING " +
         COMMENT_COLUMNS,
       comment.issue,
       comment.author.accountId,
@@ -2696,6 +2703,7 @@ function insertComment(
       comment.author.via ?? null,
       comment.author.viaApp ?? null,
       comment.authorRelation,
+      ActsSql.put(sql, comment.act),
       comment.body,
       comment.createdAt,
       IssuesReach.storedReach(comment.reach ?? new Map()),
