@@ -8,6 +8,7 @@ import {
   service,
   type Route,
 } from "@githost/lib/route-table";
+import { REBASE_COMMITS } from "../merge/merge-routes.ts";
 import { MAX_TRACKING } from "../pulls/pulls-routes.ts";
 
 /** Most refs a snapshot or a copy step carries; `forks/copy-refs` pages the rest. */
@@ -124,6 +125,27 @@ const FORKS_ROUTES: readonly Route[] = [
     },
     summary:
       "In a fork ({branch} → {mergeType, branch, parentId}), GitHub's merge-upstream: bring the branch up to its parent's. can(contents:write on the branch) ≤2, the parent's loan of its keys and tip 1 (only while the caller reads the parent), the ledger's borrow of packs not listed yet 1, a path-limited writer's dry run of the change's paths ≤1 (and for a branch it creates, where that leaves the default branch 1), the payer's reserve 1, the engine's merge 1, the push hooks' ≤3. A branch that requires linear history takes no merge commit (409). \"none\" when it has them, \"fast-forward\" when it moved or was created there (the fork had no such branch), \"merge\" when it had diverged and a merge commit joins them; 409 on conflicts (nothing changes) or a branch that moved meanwhile, 422 not a fork or no such branch upstream.",
+  },
+  {
+    aspect: "forks",
+    method: "POST",
+    path: "/forks/update-branch",
+    movesRoots: true,
+    accepts: [principal, COLLAB],
+    subrequests: 30,
+    // merge-upstream's reads of the fork's pack list, and update-branch's landing. `each`: a pack the base
+    // lends that the fork doesn't list yet (merge-upstream's), or a commit a rebase replays (3 / 3).
+    rows: {
+      read: 800,
+      written: 100,
+      each: {
+        read: 7,
+        written: 6,
+        most: MAX_LENT_PACKS + REBASE_COMMITS,
+      },
+    },
+    summary:
+      "In a pull's head repository, a fork ({branch, base: {repoId, branch}, method?: merge|rebase, expected?} → {oid, method}): what the base's PUT /pulls/:n/update-branch answers a front to ask for here, as the same caller. The base's branch brought into this one, judged as the caller's push of it, as update-branch is; nothing the base said is taken as fact. can(contents:write on the branch, a rebase's as a force push) ≤2, the base's loan of its keys and its branch's tip 1 (only in the network, while the caller reads the base, and never to a repository more widely read), the ledger's borrow of packs not listed yet ≤1, a path-limited writer's second dry run ≤1 (what the base brings is held to their paths too), then update-branch's own ≤25. 403 someone who can't push here or can't read the base; 422 a head that isn't `expected`, nothing new on the base, a conflict, a base outside the network; 409 the branch moved, or this repository's visibility changed, meanwhile.",
   },
   {
     aspect: "forks",
