@@ -528,10 +528,10 @@ const MAX = 200;
 /** Failed polls in a row before the feed pauses (with backoff, about five minutes of trying). */
 const MAX_FAILURES = 12;
 /**
- * The least time between one answer and the next ask. Each ask is a page view on the viewer's
- * `web` limit (2,000 an hour, docs/api/rate-limits.md), and a busy program answers a long poll at
- * once, so asking again at once would spend the limit in minutes on one open page. At this gap an
- * open, visible feed costs at most 360 an hour, and its events still arrive within ten seconds.
+ * The least time between one answer and the next ask. Each ask comes out of what the viewer's open
+ * pages may ask for by themselves (20,000 an hour, docs/api/rate-limits.md), and a busy program
+ * answers a long poll at once, so asking again at once could spend that on one open page. At this gap
+ * an open, visible feed costs at most 360 an hour, and its events still arrive within ten seconds.
  */
 const MIN_GAP_MS = 10_000;
 
