@@ -966,6 +966,8 @@ interface ReadyAsk {
   readonly reason: string;
   /** Since when it has been ready, with `times` only: a page shows no age. */
   readonly at?: number | undefined;
+  /** Whose act asked it: who asked for the review, invited them, asked for changes. Null where it isn't known. */
+  readonly by: number | null;
   /**
    * What was written there that @mentions someone, unheard by the owner, newest first: who wrote it and
    * the paragraphs that do. The front, which knows the owner's login, quotes the one naming them.

@@ -338,6 +338,8 @@ function recordYours(
   context: Pick<Repo.Context, "sql" | "entity">,
   number: number,
   move: Pulls.AuthorsMove | null,
+  /** Whose review made it theirs. */
+  by: number | null,
   outbox: Notify.Outbox,
   at: number,
 ): void {
@@ -346,13 +348,16 @@ function recordYours(
   outbox.put(Notify.inboxDest(row.authorId), {
     type: "inbox/delivery",
     at,
-    delivery: quietly(
-      context,
-      row,
-      ".y",
-      { now: { yours: move ?? "" }, was: {} },
-      at,
-    ),
+    delivery: {
+      ...quietly(
+        context,
+        row,
+        ".y",
+        { now: { yours: move ?? "" }, was: {} },
+        at,
+      ),
+      actor: by === null ? null : ActorRef.actorRef(by, null),
+    },
   });
 }
 
