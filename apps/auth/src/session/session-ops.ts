@@ -4866,7 +4866,8 @@ async function tellRetire(
 
 /**
  * PUT /session/goal: its live session's goal (and words) set anew, an act recorded as when and by
- * whom. An asleep session is woken to hear it (1); a running one reads it at its next turn.
+ * whom. An asleep session is woken to hear it (1), unless its goal was only taken away; a running one
+ * reads it at its next turn.
  */
 async function setGoal(
   access: Account.ContextAccess,
@@ -4913,9 +4914,13 @@ async function setGoal(
     return set;
   });
   if (after === undefined) throw noSession();
-  await wakeIfAsleep(access, after, by);
+  if (!leavesNothing(body)) await wakeIfAsleep(access, after, by);
   return viewFor(access, after);
 }
+
+/** Whether a goal's change gives its agent nothing to do: it has none now, and nobody said anything with it. */
+const leavesNothing = (to: Session.GoalBody): boolean =>
+  to.goal === null && (to.message ?? "").trim() === "";
 
 /** What the live session is told of its agent's goal. */
 interface GoalFollowed extends Session.GoalBody {
@@ -4954,6 +4959,7 @@ function followGoal(
       version: set.goalVersion,
       now: to.said ?? Session.goalKey(set.goal),
       was: Session.goalKey(live.goal),
+      ...(leavesNothing(to) ? { over: true as const } : {}),
       by: to.by,
       at: to.now,
     });
@@ -5092,11 +5098,18 @@ function lineDelivery(
   if (line.kind === "goal")
     return {
       ...common,
+      // `goal` is ready for the agent, and wakes it; a change of state waits for its next turn.
+      reason: line.over === true ? "state_change" : "goal",
       event: "goal:" + line.session + ":" + String(line.version),
       subject: {
         type: "Session",
         id: line.session,
-        title: line.now === "" ? "Goal cleared" : "Goal: " + line.now,
+        title:
+          line.now === ""
+            ? "Goal cleared"
+            : line.over === true
+              ? "Goal " + line.now
+              : "Goal: " + line.now,
         url: page,
       },
       state: {
