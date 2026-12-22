@@ -5,6 +5,7 @@
 //   node scripts/look.ts --walk scripts/walk-subagents.ts
 import { joinComputer } from "../tests/runner/join.ts";
 import type { Walk } from "./look.ts";
+import { stated } from "../tests/runner/stated.ts";
 
 const plain = (t: string): string =>
   t.replace(/\s+/g, " ").replaceAll("’", "'").trim();
@@ -68,7 +69,9 @@ export default async function walk(w: Walk): Promise<void> {
         authorization: `Bearer ${token}`,
         ...(typeof body === "object"
           ? { "content-type": "application/json" }
-          : {}),
+          : typeof body === "string"
+            ? stated(body)
+            : {}),
       },
       ...(body === undefined
         ? {}
