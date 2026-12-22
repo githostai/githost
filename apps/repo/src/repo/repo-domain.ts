@@ -616,7 +616,10 @@ class RepoDomain extends DurableObject<Env> {
       !(
         context.entity.state === "deleted" &&
         ((segment === "export" && isBackup(opened)) ||
-          routing.path === "/webhooks/body")
+          routing.path === "/webhooks/body" ||
+          // Its parent's word reaches a deleted fork, and its owner asks which forks go with it.
+          routing.path === "/forks/parent-told" ||
+          routing.path === "/forks/going")
       )
     )
       return notFound();

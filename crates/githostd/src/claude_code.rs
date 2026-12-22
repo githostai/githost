@@ -127,25 +127,30 @@ pub fn project(workdir: &Path) -> String {
 /// doesn't use where `auto` is turned off. None, to leave the conversation in the mode it has:
 /// - where the repository sets one, which wins over the person's. A flag could give it more than Claude Code
 ///   lets a repository ask for, so it isn't passed on.
-/// - for `bypassPermissions`, which a person has to accept first, and any mode not known here, which would keep
-///   the session from starting.
+/// - for `bypassPermissions` where they haven't accepted Claude Code's warning about it (it keeps that they did in
+///   their settings), and any mode not known here: with either, the session would end as it starts.
 pub fn mode_now(claude: &Path, workdir: &Path) -> Option<String> {
-    let set = |file: PathBuf| -> Option<String> {
-        let settings =
-            serde_json::from_slice::<serde_json::Value>(&std::fs::read(file).ok()?).ok()?;
+    let read = |file: PathBuf| -> Option<serde_json::Value> {
+        serde_json::from_slice(&std::fs::read(file).ok()?).ok()
+    };
+    let set = |settings: &serde_json::Value| -> Option<String> {
         Some(settings["permissions"]["defaultMode"].as_str()?.to_string())
     };
     let theirs = workdir.join(".claude");
     if ["settings.local.json", "settings.json"]
         .iter()
-        .any(|f| set(theirs.join(f)).is_some())
+        .any(|f| read(theirs.join(f)).is_some_and(|s| set(&s).is_some()))
     {
         return None;
     }
-    let mode = set(claude.join("settings.json")).unwrap_or_else(|| "auto".into());
-    ["default", "acceptEdits", "plan", "auto", "dontAsk"]
-        .contains(&mode.as_str())
-        .then_some(mode)
+    let settings = read(claude.join("settings.json")).unwrap_or_default();
+    let mode = set(&settings).unwrap_or_else(|| "auto".into());
+    let goes = match mode.as_str() {
+        "default" | "acceptEdits" | "plan" | "auto" | "dontAsk" => true,
+        "bypassPermissions" => settings["skipDangerousModePermissionPrompt"] == true,
+        _ => false,
+    };
+    goes.then_some(mode)
 }
 
 #[cfg(test)]
@@ -207,6 +212,10 @@ mod tests {
             sets(claude.join("settings.json"), left);
             assert_eq!(now(), None);
         }
+        // Once they've accepted Claude Code's warning, it's theirs like any other.
+        let accepted = r#"{"permissions":{"defaultMode":"bypassPermissions"},"skipDangerousModePermissionPrompt":true}"#;
+        std::fs::write(claude.join("settings.json"), accepted).unwrap();
+        assert_eq!(now().as_deref(), Some("bypassPermissions"));
         // The repository's is over theirs, and is Claude Code's to weigh.
         sets(claude.join("settings.json"), "auto");
         sets(work.join(".claude/settings.json"), "plan");

@@ -6,7 +6,7 @@
 // (lib/repo/access.ts). `?add=1&login=<login>` opens the form with them in it, or theirs to change if they're here:
 // an agent's start form sends its person here when it can't work in the repository. The repository's teams are its admins' to read:
 // a maintainer sees the rest.
-import { accountPath, orgSettingsPath, peoplePath, repoParam, repoSettingsPath, settingsPath, teamPath } from "../../../../lib/format";
+import { accountPath, orgSettingsPath, peoplePath, repoParam, repoSettingsPath, teamPath } from "../../../../lib/format";
 import AgentAccessNote from "../../../../components/AgentAccessNote.astro";
 import AgentMaker from "../../../../components/AgentMaker.astro";
 import Button from "../../../../components/Button.astro";
@@ -100,7 +100,7 @@ if (Astro.request.method === "POST" && manage) {
       await takeUses(services, unticked(form));
       await removeAccess(services, found, login);
       // An agent is off altogether; a person may still have a team's access, or the organization's.
-      return Astro.redirect(withQ({ done: !login.includes("/") ? `${login} no longer has direct access.` : `${login} can't work here any more.${form.get("brought") === "1" ? " It stays off until an administrator gives it a role here again." : ""}` }), 303);
+      return Astro.redirect(withQ({ done: !login.includes("/") ? `${login} no longer has direct access.` : `${login} can't work here anymore.${form.get("brought") === "1" ? " It stays off until an administrator gives it a role here again." : ""}` }), 303);
     } else if (action === "add-team") {
       const team = String(form.get("team") ?? "");
       await grantTeam(services, found, team, permission);
@@ -228,6 +228,10 @@ const writes = (p: Permission) => order[p] <= order.push;
                 </label>
               ))}
             </fieldset>
+            {/* For an agent mostly: somebody adding a colleague needn't read past them. */}
+            <details class="ac-limits" open={values.patterns !== "" || values.paths !== ""}>
+            <summary>Limit what they can push</summary>
+            <div class="ac-limits-in">
             <div class="field">
               <label for="grant-patterns">Limit pushes to refs</label>
               <textarea id="grant-patterns" name="patterns" class="mono" rows="2" placeholder="refs/heads/agent/*" aria-describedby="grant-patterns-hint">{values.patterns}</textarea>
@@ -238,6 +242,8 @@ const writes = (p: Permission) => order[p] <= order.push;
               <textarea id="grant-paths" name="paths" class="mono" rows="2" placeholder="docs/" aria-describedby="grant-paths-hint">{values.paths}</textarea>
               <span class="hint" id="grant-paths-hint">One per line, for Write and above: a folder ends with a slash (<code>docs/</code>), a file doesn't (<code>AGENTS.md</code>). A push that changes anything else is refused. Empty: everything.</span>
             </div>
+            </div>
+            </details>
           </div>
           <div class="set-foot">
             <Button href={here}>Cancel</Button>
@@ -256,7 +262,7 @@ const writes = (p: Permission) => order[p] <= order.push;
       <Pagination label="Pages of users and agents" previous={links.previous} following={links.next}>
         <div class="set-sheet">
           {collaborators.length === 0 ? (
-            <p class="set-empty">Nobody has been given access here{org !== null ? `: it's reached through ${org}` : ": only its administrators reach it"}.</p>
+            <p class="set-empty">Nobody has been given access here{org !== null ? `: it's reached through ${org}` : ` yet: only ${owner} reaches it`}.</p>
           ) : (
             <ul class="set-rows" aria-labelledby="direct-h">
               {collaborators.map((c) => {
@@ -431,6 +437,10 @@ const writes = (p: Permission) => order[p] <= order.push;
     color: var(--fg-default);
     font-weight: var(--fw-medium);
   }
+  .ac-limits > summary { display: flex; align-items: center; gap: var(--space-pair); min-height: 2.75rem; font-size: var(--text-sm); font-weight: var(--fw-medium); cursor: pointer; }
+  .ac-limits > summary::before { content: "▸"; color: var(--fg-muted); }
+  .ac-limits[open] > summary::before { content: "▾"; }
+  .ac-limits-in { display: flex; flex-direction: column; gap: var(--gap-rows); }
   .ac-roles {
     border: 0;
     margin: 0;
