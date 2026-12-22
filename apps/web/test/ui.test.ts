@@ -1525,6 +1525,15 @@ void describe("server rendering", () => {
       await (await get("/grace?confirm=cut-off")).text(),
       /Every token, web session and connected app of grace(?:'|&#39;)s ends[\s\S]*?href="\/agents\?everyone=1&(?:amp;|#38;)by=grace"/,
     );
+    // Where auth won't list the tokens, the card says so and both ways to act stay (githost#457).
+    const hopper = await (await get("/hopper")).text();
+    const unread = hopper.slice(hopper.indexOf('id="cred-h"'));
+    assert.match(
+      unread,
+      /Couldn(?:'|&#39;)t read hopper(?:'|&#39;)s tokens just now/,
+    );
+    assert.match(unread, /href="\/hopper\?confirm=cut-off#credentials"/);
+    assert.match(unread, /href="\/hopper\?confirm=revoke-person#credentials"/);
     /** The cookie a form's answer stamps its outcome with, which the page after needs to say it. */
     const stampOf = (answer: Response): string =>
       /githost_flash=[^;]*/.exec(answer.headers.get("set-cookie") ?? "")?.[0] ??
