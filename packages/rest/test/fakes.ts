@@ -1310,7 +1310,6 @@ const readyAsk = (
   title: string,
   at: number,
   mentions: readonly Inbox.ReadyMention[] = [],
-  heard: readonly Inbox.ReadyMention[] = [],
 ): Inbox.ReadyAsk => ({
   kind,
   key: kind + "|" + String(repoId) + "|" + path,
@@ -1324,7 +1323,6 @@ const readyAsk = (
   reason: kind === "review" ? "review_requested" : kind,
   at: Date.UTC(2026, 0, at),
   mentions,
-  heard,
 });
 
 /**

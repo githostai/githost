@@ -15,7 +15,7 @@ import {
 import { HttpError, fromHttpErrorResponse } from "@githost/lib/http-error";
 import type * as Stream from "./stream/stream.ts";
 import type * as Inbox from "./inbox.ts";
-import { objectName } from "./inbox.ts";
+import { MAX_ASKED, objectName } from "./inbox.ts";
 
 type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
@@ -235,30 +235,30 @@ async function readyInbox(
   if (q.times === true) p.set("times", "1");
   if (q.kinds !== undefined) p.set("kinds", q.kinds.join(","));
   const query = p.size === 0 ? "" : "?" + p.toString();
-  const answer = await (
+  return (
     await callInbox(access, ref, "GET", "/ready" + query)
-  ).json<ReadyWire>();
-  return {
-    ...answer,
-    groups: answer.groups.map((g) => ({
-      ...g,
-      asks: g.asks.map((a) => ({ ...a, heard: a.heard ?? [] })),
-    })),
-  };
+  ).json<Inbox.ReadyAnswer>();
 }
 
 /**
- * GET /ready as an Inbox running the code before `heard` answers it: a busy object keeps its old code for
- * minutes after a deploy, while its callers change within seconds. Absent reads as none. This can go once
- * no Inbox runs that code, a deploy after `heard` came (githost#681).
+ * `GET /asked` (the owner): what was written on these issues and pull requests that @mentions someone, read or
+ * not; the first MAX_ASKED of them.
  */
-type ReadyWire = Omit<Inbox.ReadyAnswer, "groups"> & {
-  readonly groups: readonly (Omit<Inbox.ReadyGroup, "asks"> & {
-    readonly asks: readonly (Omit<Inbox.ReadyAsk, "heard"> & {
-      readonly heard?: readonly Inbox.ReadyMention[] | undefined;
-    })[];
-  })[];
-};
+async function askedInbox(
+  access: Inbox.DomainAccess,
+  ref: Inbox.Ref,
+  on: readonly Inbox.AskedOn[],
+): Promise<Inbox.AskedAnswer> {
+  const p = new URLSearchParams({
+    on: on
+      .slice(0, MAX_ASKED)
+      .map((o) => `${String(o.repoId)}.${o.type}.${String(o.number)}`)
+      .join(","),
+  });
+  return (
+    await callInbox(access, ref, "GET", "/asked?" + p.toString())
+  ).json<Inbox.AskedAnswer>();
+}
 
 /** The client's end of the channel, as far as it's used: Workers' WebSocket has it. */
 interface ChannelSocket {
@@ -743,6 +743,7 @@ export {
   takeInboxDeliveries as take,
   waitingInboxDeliveries as waiting,
   readyInbox as ready,
+  askedInbox as asked,
   waitForInboxDelivery as waitForDelivery,
   markInbox as mark,
   visitInbox as visit,

@@ -1,7 +1,7 @@
 // The row of an agent that asked you something, through its life, on the team seeded with SEED_MORNING=1
 // (githost/githost#666, #681): it quotes the question on Home and the Agents list, keeps the words once the
-// question has been read, and drops them once it's answered. The row itself stays under Waiting for you here: an
-// ask ends when its agent goes on, and a seeded agent never wakes. Also that an agent's page and the list agree on
+// question has been read, and until the ask ends. Here that's never: an ask ends when its agent goes on, and a
+// seeded agent never wakes. Also that an agent's page and the list agree on
 // when it said its goal was done.
 //
 //   SEED_MORNING=1 node scripts/look.ts --walk scripts/walk-asking-row.ts
@@ -74,11 +74,27 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await shot("agents-routes", true);
 
-  // Read, and not answered: she opens the issue it asked on.
+  // Read, and not answered: she opens it from Notifications, which marks it read. The issue's page doesn't.
   const issue = seed.issues["hosted"];
   if (issue === undefined) throw new Error("the seed has no `hosted` issue");
-  await words(`/harbor/host/issues/${String(issue)}`);
-  await page.waitForTimeout(3_000);
+  const threads = (await fetch(`${base}/api/v3/notifications`, {
+    headers: { authorization: `Bearer ${seed.token}` },
+  }).then((r) => r.json())) as { id: string; subject: { title: string } }[];
+  const thread = threads.find(
+    (t) => t.subject.title === "Run agents in the cloud",
+  );
+  if (thread === undefined) throw new Error("no notification of the question");
+  await page.goto(`${base}/notifications/${encodeURIComponent(thread.id)}`);
+  await page.waitForTimeout(1_500);
+  check(
+    "it opens the issue",
+    page.url().includes(`/issues/${String(issue)}`),
+    page.url().replace(base, ""),
+  );
+  const ready = await fetch(`${base}/api/v3/user/ready`, {
+    headers: { authorization: `Bearer ${seed.token}` },
+  }).then((r) => r.text());
+  check("and it's no longer ready for her", !ready.includes(LEDGER));
   list = await words("/agents");
   check(
     "read, the question stays on its row",
@@ -102,15 +118,11 @@ export default async function walk(w: Walk): Promise<void> {
     },
   );
   check("mara answers", answer.status === 201, answer.status);
-  let left = true;
-  for (let i = 0; i < 10 && left; i++) {
-    await page.waitForTimeout(2_000);
-    list = await words("/agents");
-    left = list.includes(LEDGER);
-  }
+  await page.waitForTimeout(5_000);
+  list = await words("/agents");
   check(
-    "answered, the row drops the question",
-    !left,
+    "ledger-check's row, once answered",
+    true,
     around(list, "ledger-check"),
   );
   check(

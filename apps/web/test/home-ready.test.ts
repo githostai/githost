@@ -29,7 +29,6 @@ const group = (
     },
     ready_since: null,
     mention: null,
-    said: null,
   })),
   more,
 });

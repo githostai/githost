@@ -894,12 +894,6 @@ interface ReadyAsk {
    * the paragraphs that do. The front, which knows the owner's login, quotes the one naming them.
    */
   readonly mentions: readonly ReadyMention[];
-  /**
-   * What was written there that @mentions someone and the owner has read, newest first, as `mentions`. Kept
-   * in the row until its next delivery, so a page can still say what was asked of the owner after they've
-   * read it and before they've answered (githost#681).
-   */
-  readonly heard: readonly ReadyMention[];
 }
 
 interface ReadyMention {
@@ -926,7 +920,30 @@ interface ReadyAnswer {
   readonly more: boolean;
 }
 
+/** An issue or pull request someone asked the owner on, as `GET /asked` takes it. */
+interface AskedOn {
+  readonly repoId: number;
+  readonly type: "Issue" | "PullRequest";
+  readonly number: number;
+}
+
+/** What was written on one of them that @mentions someone, newest first, whether or not the owner has read it. */
+interface AskedThere extends AskedOn {
+  readonly mentions: readonly ReadyMention[];
+}
+
+/** `GET /asked`: those of the asked that hold any such words. */
+interface AskedAnswer {
+  readonly asked: readonly AskedThere[];
+}
+
+/** The most `GET /asked` takes. */
+const MAX_ASKED = 50;
+
 export type {
+  AskedOn,
+  AskedThere,
+  AskedAnswer,
   AskKind,
   ReadyAsk,
   ReadyMention,
@@ -1009,6 +1026,7 @@ export type {
   WakeMessage,
 };
 export {
+  MAX_ASKED,
   ASK_KIND_NAMES,
   DEVICES_FULL_MESSAGE,
   isAskKind,

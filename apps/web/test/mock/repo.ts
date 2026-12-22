@@ -6107,6 +6107,27 @@ export class InboxDomain {
       });
     // What's ready for ada (GET /ready, lib/home/ready.ts): her laptop asks where its agents' transcripts go
     // (githost#481), and builder-1's pull request mentions her, in the Inbox's order of kinds.
+    // What her agents asked her in a comment, which she has read (GET /asked, lib/account/asked-in.ts).
+    if (request.method === "GET" && path === "/asked")
+      return json({
+        asked: (url.searchParams.get("on") ?? "")
+          .split(",")
+          .includes("7.Issue.3")
+          ? [
+              {
+                repoId: 7,
+                type: "Issue",
+                number: 3,
+                mentions: [
+                  {
+                    by: 2 ** 40 + 9,
+                    passages: ["@ada Which format should the export use?"],
+                  },
+                ],
+              },
+            ]
+          : [],
+      });
     if (request.method === "GET" && path === "/ready")
       return json({
         groups: [
@@ -6126,7 +6147,6 @@ export class InboxDomain {
                 },
                 reason: "transcript_ask",
                 mentions: [],
-                heard: [],
               },
             ],
             more: false,
@@ -6152,7 +6172,6 @@ export class InboxDomain {
                     passages: ["@ada I kept **one** format. Say if not."],
                   },
                 ],
-                heard: [],
               },
             ],
             more: false,
