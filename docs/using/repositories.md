@@ -103,6 +103,8 @@ the screen. On a computer it runs under **Preview**, and **Open it** fills the w
 - **Whoever can read the file can open it,** and nobody else. There's nothing to publish.
 - **The line above it says who made it,** as githost recorded the push. The page can look like anything, so check that
   line before you type anything private into it.
+- **A pull request's page isn't the repository's yet.** Opened from a pull request or by a commit's id, the line says so,
+  since anybody who can open a pull request could have written it.
 - **It can't act as you:** it can't read your githost, or do anything there.
 - **It runs as one file.** Styles, scripts and pictures have to be inside it: nothing is loaded from beside it or from
   another site, and githost says so when a page asks.

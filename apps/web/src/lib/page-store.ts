@@ -15,8 +15,11 @@ export function keptBeside(store: Storage, key: string): number {
   return size;
 }
 
+/** When somebody last signed out in this browser: a page still open in another tab saves nothing after it. */
+export const LEFT = "pages-left";
+
 /** Somebody signed out: what pages remembered for people signed in here goes. Nobody's (`page:0:`) stays. */
-export function forgetPages(store: Storage): void {
+export function forgetPages(store: Storage, now: number = Date.now()): void {
   const theirs: string[] = [];
   for (let i = 0; i < store.length; i++) {
     const k = store.key(i);
@@ -24,4 +27,5 @@ export function forgetPages(store: Storage): void {
       theirs.push(k);
   }
   for (const k of theirs) store.removeItem(k);
+  store.setItem(LEFT, String(now));
 }

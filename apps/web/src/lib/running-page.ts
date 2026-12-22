@@ -2,7 +2,7 @@
 // remembers, and says what the page can't. Whatever the frame sends is a stranger's: it's taken from that frame alone,
 // and as text and nothing else.
 import { KEEPS_MAX } from "./code/page-frame.ts";
-import { PAGES, keptBeside } from "./page-store.ts";
+import { LEFT, PAGES, keptBeside } from "./page-store.ts";
 
 /** What this browser keeps for these pages, all of them together. A browser's own limit is about 5 million. */
 const KEEPS_ALL_MAX = 3_000_000;
@@ -42,6 +42,14 @@ const KINDS: Readonly<Record<string, string>> = {
   "frame-src": "another page",
 };
 
+/** The most of a page's own text said in githost's line above it: more could fill the space with the page's words. */
+const SAID_MAX = 60;
+/** A name cut at its end, and a host at its start, since who a host belongs to is at its end. */
+const nameSaid = (s: string): string =>
+  s.length > SAID_MAX ? `${s.slice(0, SAID_MAX - 1)}…` : s;
+const hostSaid = (s: string): string =>
+  s.length > SAID_MAX ? `…${s.slice(1 - SAID_MAX)}` : s;
+
 /** What the policy kept from loading, in words; undefined for what nobody needs to hear of. */
 export function blockedWords(
   said: unknown,
@@ -54,8 +62,8 @@ export function blockedWords(
   const what = KINDS[as] ?? "something";
   // Its own files are asked for beside it, at githost's address.
   if (url.origin === githost)
-    return `This page asks for another file, ${url.pathname.split("/").at(-1) ?? ""}, which isn't loaded here. A page made as one file works.`;
-  return `This page asks for ${what} from ${url.host}, which isn't loaded here.`;
+    return `This page asks for another file, ${nameSaid(url.pathname.split("/").at(-1) ?? "")}, which isn't loaded here. A page made as one file works.`;
+  return `This page asks for ${what} from ${hostSaid(url.host)}, which isn't loaded here.`;
 }
 
 /** Where a link pressed in the page goes; undefined when that's nowhere a browser should be sent. */
@@ -68,6 +76,22 @@ export function linkIn(said: unknown): URL | undefined {
     : undefined;
 }
 
+/** What's said of a link pressed in the page, and on the one that opens it. */
+export function linkWords(
+  to: URL,
+  githost: string,
+): { readonly says: string; readonly open: string } {
+  return to.origin === githost
+    ? {
+        says: `This link goes to githost, at ${nameSaid(to.pathname)}. `,
+        open: "Open it",
+      }
+    : {
+        says: "This link leaves githost. ",
+        open: `Open ${hostSaid(to.host)}`,
+      };
+}
+
 function run(section: HTMLElement): void {
   const { running: src, remembers, title } = section.dataset;
   const place = section.querySelector<HTMLElement>("[data-page]");
@@ -77,9 +101,13 @@ function run(section: HTMLElement): void {
   const key = PAGES + remembers;
   // This browser may keep nothing at all; the page still runs, and remembers until it's closed.
   let held: string | null = null;
+  let left: string | null = null;
   try {
     held = localStorage.getItem(key);
+    left = localStorage.getItem(LEFT);
   } catch {}
+  // Kept for somebody signed in: once they've signed out, in this tab or another, nothing more is.
+  const theirs = !remembers.startsWith("0:");
 
   const say = (...words: (string | Node)[]): void => {
     if (says === null) return;
@@ -94,6 +122,12 @@ function run(section: HTMLElement): void {
     held = Object.keys(kept).length === 0 ? null : JSON.stringify(kept);
     shown();
     try {
+      if (theirs && localStorage.getItem(LEFT) !== left) {
+        say(
+          "Somebody signed out in this browser, so nothing more you do here is saved. Reload the page to go on.",
+        );
+        return;
+      }
       if (held === null) localStorage.removeItem(key);
       else if (keptBeside(localStorage, key) + held.length > KEEPS_ALL_MAX)
         throw new Error("full");
@@ -142,8 +176,9 @@ function run(section: HTMLElement): void {
       a.href = to.href;
       a.target = "_blank";
       a.rel = "noopener noreferrer";
-      a.textContent = `Open ${to.host}`;
-      say("This link leaves githost. ", a);
+      const words = linkWords(to, location.origin);
+      a.textContent = words.open;
+      say(words.says, a);
     };
     addEventListener("message", heard);
     stop = () => {

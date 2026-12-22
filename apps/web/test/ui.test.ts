@@ -65,6 +65,7 @@ interface AxeResult {
 }
 declare const document: {
   activeElement: { id: string } | null;
+  elementFromPoint(x: number, y: number): Node | null;
   querySelectorAll(selector: string): {
     forEach(cb: (el: PageElement) => void): void;
   };
@@ -3303,6 +3304,20 @@ void describe("server rendering", () => {
     const text = await ran.text();
     assert.ok(text.startsWith("<!doctype html><script>"));
     assert.ok(text.includes("<h1>Tally</h1>") && !text.includes("\uFEFF"));
+    // A pull request's version, which may be a fork's, isn't said to be the repository's.
+    const theirs = await fetch(
+      `${base}/acceptance/atlas/open?ref=${encodeURIComponent("refs/pull/9/head")}&path=tally.html`,
+      { headers: { cookie } },
+    );
+    const line = /class="rp-who"[^]*?<\/p>/
+      .exec(await theirs.text())?.[0]
+      .replace(/<[^>]*>/g, " ")
+      .replace(/\s+/g, " ");
+    assert.ok(line !== undefined, String(theirs.status));
+    assert.match(
+      line,
+      /From pull request #9, not part of atlas\. Not a githost page\./,
+    );
     // Opened by itself, or framed by another site, it's the file's page.
     for (const other of [
       {},
@@ -10090,9 +10105,33 @@ void describe("in a browser", () => {
       await page.reload();
       assert.equal(await count(), "2");
 
+      // The page can scroll what's around it, and the line that says whose it is stays in sight all the same.
+      const scrolledTo = async (): Promise<number> => {
+        await shown.locator("body").evaluate((body) => {
+          body.insertAdjacentHTML(
+            "beforeend",
+            '<p style="margin-top: 3000px"></p>',
+          );
+          body.lastElementChild?.scrollIntoView({ block: "end" });
+        });
+        await new Promise((r) => setTimeout(r, 500));
+        // On top of whatever else is there, not only inside the window.
+        return page.locator(".rp-who").evaluate((who) => {
+          const r = who.getBoundingClientRect();
+          const top = document.elementFromPoint(r.left + 20, r.top + 5);
+          return top !== null && who.contains(top) ? r.top : -1;
+        });
+      };
+      const line = await scrolledTo();
+      assert.ok(line >= 0 && line < 720, String(line));
+      if (width > 767)
+        assert.ok((await page.evaluate(() => scrollY)) > 0, "it did scroll");
+
       // Filling the window, it's the same page with the same count.
       await page.goto(`${base}/acceptance/atlas/open?path=tally.html`);
       assert.equal(await count(), "2");
+      assert.ok((await scrolledTo()) < 100);
+      assert.ok((await scrolledTo()) >= 0);
       // A link goes nowhere by itself: the page around it offers it.
       await shown.getByRole("link", { name: "Soup" }).click();
       const leave = says.getByRole("link", {
@@ -10112,6 +10151,22 @@ void describe("in a browser", () => {
       await page.getByRole("button", { name: "Start afresh…" }).click();
       await page.getByRole("button", { name: "Forget it all" }).click();
       await shown.locator("#n", { hasText: "0" }).waitFor();
+
+      // Signed out in another tab, this one keeps nothing more of theirs.
+      const other = await ctx.newPage();
+      await other.goto(`${base}/acceptance/atlas/blob?path=README.md`);
+      await other.evaluate(() => {
+        localStorage.setItem("pages-left", "1");
+      });
+      await page.bringToFront();
+      await shown.getByRole("button", { name: "Add one" }).click();
+      await says.filter({ hasText: "Somebody signed out" }).waitFor();
+      assert.deepEqual(
+        await page.evaluate(() =>
+          Object.keys(localStorage).filter((k) => k.startsWith("page:")),
+        ),
+        [],
+      );
       await ctx.close();
     });
 
