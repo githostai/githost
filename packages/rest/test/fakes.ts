@@ -943,11 +943,29 @@ function tenantHandler(
     if (viewer?.accountId !== MONA) throw notFound();
     return machinesListed(url);
   }
-  if (path === "GET /views/sources")
-    return (
-      sources.get(id) ??
-      ({ deleted: [], sources: [], total: 0 } satisfies Views.SourcesAnswer)
-    );
+  if (path === "GET /agents/incidents" && options?.incidents !== undefined)
+    return options.incidents(id);
+  if (path === "GET /views/sources") {
+    const heard: Views.SourcesAnswer = sources.get(id) ?? {
+      deleted: [],
+      sources: [],
+      total: 0,
+    };
+    const owns = options?.owns ?? [];
+    return {
+      ...heard,
+      sources: [
+        ...heard.sources,
+        ...owns.map((sourceId) => ({
+          sourceId,
+          sig: "s",
+          epoch: 1,
+          role: "owner" as const,
+        })),
+      ],
+      total: heard.total + owns.length,
+    } satisfies Views.SourcesAnswer;
+  }
   throw notFound();
 }
 
@@ -2250,6 +2268,10 @@ export interface WorldOptions {
   readonly insideAgent?: boolean | undefined;
   /** What an owner's Tenant answers GET /agents/listing; a throw is its failure. */
   readonly listing?: ((owner: number, url: URL) => Listing.Page) | undefined;
+  /** What stopped an owner's agents, as its Tenant answers GET /agents/incidents. */
+  readonly incidents?: ((owner: number) => Listing.Incidents) | undefined;
+  /** Organizations the viewer owns besides ORG. */
+  readonly owns?: readonly number[] | undefined;
   /** The repository every pull's head is in; its own when left out. */
   readonly headRepoId?: number | undefined;
   /** `readable` answers mona/kiosk, every pull's base, as private: its reader holds a role on it. */
