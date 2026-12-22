@@ -590,6 +590,7 @@ describe("replication: recording", () => {
     ]);
     // Every entry comes before anyone of it: the Tenant adds nobody to one it hasn't.
     expect(out.events.map((e) => e.type)).toEqual([
+      "repo/facts",
       "repo/label",
       "repo/milestone",
       ...entries.map((e) => e.type),
