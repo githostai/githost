@@ -6051,7 +6051,10 @@ function endedOf(
  * /runner/start-secrets), what a container start's codespace secrets are chosen by. 404 for an agent
  * revoked, retired or stopped, or with no session open, so a start that's over gets nothing.
  */
-function startOf(access: Account.ContextAccess): Session.StartOf {
+function startOf(
+  access: Account.ContextAccess,
+  on: Session.StartOn | undefined,
+): Session.StartOf {
   const { caller, context } = access;
   const agent = context.entity;
   if (agent.type !== "Bot" || caller.kind !== "claims") throw notFound();
@@ -6070,8 +6073,19 @@ function startOf(access: Account.ContextAccess): Session.StartOf {
     StopSql.selectMark(context.sql, agent.accountId) !== undefined
   )
     throw notFound();
-  const open = SessionSql.selectOpen(context.sql, agent.accountId);
-  if (open === undefined) throw notFound();
+  // One that's stopping may still push its work there, but is given nothing new.
+  const open =
+    on === undefined
+      ? SessionSql.selectOpen(context.sql, agent.accountId)
+      : SessionSql.selectLive(context.sql, agent.accountId);
+  if (
+    open === undefined ||
+    (on !== undefined &&
+      (open.id !== on.session ||
+        open.runner !== on.runner ||
+        open.runnerOwnerId !== claims.acting.id))
+  )
+    throw notFound();
   return {
     personId: EndingOps.personOf(context, agent),
     // Who caps its role, nearest first, as its seals carry them: R's secrets only if it may write R as it stands.

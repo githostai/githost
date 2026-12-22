@@ -59,7 +59,7 @@ const isId = (v: unknown): v is number =>
 async function mayWrite(
   access: Repo.ContextAccess,
   body: Record<string, unknown>,
-): Promise<{ readonly may: boolean }> {
+): Promise<Codespaces.MayWrite> {
   const { claims } = access;
   if (claims?.kind !== "service" || claims.acting.kind !== "for")
     throw new HttpError({
@@ -88,7 +88,11 @@ async function mayWrite(
       {},
       chain,
     );
-    return { may: true };
+    // Read after the answer, which can bring the repository up to date.
+    return {
+      may: true,
+      private: access.context.entity.visibility !== "public",
+    };
   } catch (error) {
     if (
       error instanceof HttpError &&
