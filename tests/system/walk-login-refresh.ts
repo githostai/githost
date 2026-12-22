@@ -12,6 +12,8 @@
 //            written; then its agent is stopped.
 //   third    starts from that next login.
 //   fourth   starts from a login Claude turns away: it sleeps, its person is told, and saving another wakes it.
+//   fifth    an organization's, which another owner adopts while it runs: its machine stops without ever opening
+//            to them, and the next one has no login.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -21,12 +23,19 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 import { servePort } from "../port.ts";
-import { claimFirstAdminSession, claimIdp } from "../signin/claim.ts";
+import {
+  claimFirstAdminSession,
+  claimIdp,
+  signInByLink,
+} from "../signin/claim.ts";
 import { keepModelSecret } from "./model-secret.ts";
 
 const ROOT = join(import.meta.dirname, "../..");
 const PERSON = "rhea";
 const SHOP = `${PERSON}/shop`;
+/** Another owner of the organization, who adopts its agent. */
+const NEXT = "theo";
+const ORG = "crew";
 /** githostd's own idle timeout here, where a job says none. */
 const IDLE_SECS = 10;
 /** The longest a container may take to go once nothing keeps it. */
@@ -75,7 +84,7 @@ exec node "$f" "$@"
 );
 
 const BASE = `http://127.0.0.1:${String(await servePort(""))}`;
-const idp = await claimIdp(BASE, [PERSON]);
+const idp = await claimIdp(BASE, [PERSON, NEXT]);
 const code = randomBytes(24).toString("base64url");
 const serve = spawn(process.execPath, ["scripts/serve-system.ts"], {
   cwd: ROOT,
@@ -247,19 +256,27 @@ function refresh(id: string, to: string): void {
   if (r.status !== 0) throw new Error(`couldn't write the login: ${r.stderr}`);
 }
 
-/** Make an agent under Remote Control and start it: its container, once its turn is over (or at once, where it won't end well). */
+/**
+ * Make an agent under Remote Control, a person's or the organization `org`'s, and start it: its container, once its
+ * turn is over (or at once, where it won't end well).
+ */
 async function up(
   name: string,
-  { turnEnds = true }: { readonly turnEnds?: boolean } = {},
+  {
+    turnEnds = true,
+    org,
+  }: { readonly turnEnds?: boolean; readonly org?: string } = {},
 ): Promise<{ login: string; id: string }> {
   console.log(`\n## ${name}`);
   const login = String(
     field(
-      await rest("POST", "/user/agents", {
-        name,
-        repositories: [SHOP],
-        role: "write",
-      }),
+      await (org === undefined
+        ? rest("POST", "/user/agents", {
+            name,
+            repositories: [SHOP],
+            role: "write",
+          })
+        : rest("POST", `/orgs/${org}/agents`, { name })),
       "login",
     ),
   );
@@ -428,6 +445,117 @@ try {
     );
     await down(fourth.login);
   }
+
+  // ---- an organization's agent, adopted by another owner while it runs ----
+  await rest("POST", "/admin/users", { login: NEXT });
+  const link = await fetch(BASE + "/api/admin/signin/links", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + claimed.session,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ login: NEXT }),
+  });
+  const next = await signInByLink(
+    BASE,
+    String(field(await link.json(), "url")),
+    NEXT,
+    NEXT,
+  );
+  /** What `work` asks, asked by the other owner. */
+  const asNext = async <T>(work: () => Promise<T>): Promise<T> => {
+    token = next.token;
+    try {
+      return await work();
+    } finally {
+      ({ token } = claimed);
+    }
+  };
+  await rest("POST", "/admin/organizations", { login: ORG });
+  // Whoever makes it owns it already.
+  await rest("PUT", `/orgs/${ORG}/memberships/${NEXT}`, { role: "admin" });
+  await asNext(() =>
+    rest("PATCH", `/user/memberships/orgs/${ORG}`, { state: "active" }),
+  );
+  const secrets = `/orgs/${ORG}/codespaces/secrets`;
+  const key = await rest("GET", `${secrets}/public-key`);
+  await rest("PUT", `${secrets}/ANTHROPIC_API_KEY`, {
+    key_id: field(key, "key_id"),
+    encrypted_value: await seal(
+      "sk-ant-stand-in-" + "w".repeat(40),
+      String(field(key, "key")),
+    ),
+    visibility: "all",
+  });
+  const fifth = await up("fifth", { org: ORG });
+  const had = loginIn(fifth.id);
+  check(
+    "an organization's agent under Remote Control has its person's login",
+    had.startsWith("ann-"),
+    had,
+  );
+  /** Whether the other owner may open its machine: the page's own request. */
+  const opens = async (): Promise<number> => {
+    const res = await fetch(
+      `${BASE}/-/machine/ls?${new URLSearchParams({ agent: fifth.login }).toString()}`,
+      { headers: { Cookie: `githost_session=${next.session}`, Origin: BASE } },
+    );
+    await res.body?.cancel();
+    return res.status;
+  };
+  const path = encodeURIComponent(fifth.login);
+  await asNext(() => rest("POST", `/users/${path}/adopt`));
+  const adopted = Date.now();
+  const answers = new Set<number>();
+  while (
+    containers(false).includes(fifth.id) &&
+    Date.now() - adopted < GONE_SECS * 1000
+  ) {
+    answers.add(await opens());
+    await sleep(500);
+  }
+  check(
+    "adopted by another owner, its machine stops",
+    !containers(false).includes(fifth.id),
+    `after ${String(Math.round((Date.now() - adopted) / 1000))} s`,
+  );
+  check(
+    "and never opened to them",
+    answers.size > 0 && !answers.has(200),
+    [...answers].join(", "),
+  );
+  const over = await asNext(() => newest(fifth.login));
+  check(
+    "its session ended, with Remote Control off",
+    field(over, "state") === "ended",
+    JSON.stringify({
+      state: field(over, "state"),
+      ended_by: field(over, "ended_by"),
+      ended_why: field(over, "ended_why"),
+    }),
+  );
+  const told = JSON.stringify(await rest("GET", "/user/notices?all=true"));
+  check(
+    "its first person is told that it runs on their sign-in no more",
+    told.includes(`Remote Control is off for ${fifth.login}`),
+    /[^"]*Remote Control is off for[^"]*/.exec(told)?.[0] ?? "no such notice",
+  );
+  await asNext(() =>
+    rest("POST", `/users/${path}/sessions`, { message: "walk on" }),
+  );
+  await until(UP_SECS, () => containers(false).length > 0);
+  let open = 0;
+  for (let i = 0; i < UP_SECS / 2 && open !== 200; i++) {
+    open = await opens();
+    await sleep(2_000);
+  }
+  const after = loginIn(containers(false)[0] ?? "");
+  check(
+    "started again by them, its machine opens to them and has no login",
+    open === 200 && after === "none",
+    `${String(open)}, ${after}`,
+  );
+  await asNext(() => down(fifth.login));
 } catch (e) {
   failures.push("the walk itself");
   console.error(e);
