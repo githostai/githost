@@ -4,7 +4,8 @@
 // the repository, which records it on the hook's run (POST /push-hooks/start-answer). Acked once the
 // answer has gone; a repeat is answered as the first was, so a retry starts nothing twice. Retried
 // and dead-lettered as session-queue.ts's consumers are. An assign-start (program#393 J4) is 1: the
-// agent's Account starts it or tells the assigner why not (POST /session/assign), answering no one.
+// agent's Account starts it or tells the assigner why not (POST /session/assign), answering no one. A
+// message-start (githost#813) is 1 too (POST /session/first).
 import type { MessageBatch } from "@cloudflare/workers-types";
 import * as Inbound from "@githost/lib/inbound";
 import * as PushHooksClient from "@githost/repo/pushhooks-client";
@@ -64,6 +65,41 @@ async function assignStartOne(
   );
 }
 
+/** One message-start: started at the agent if it has never been at work, else left as it is (githost#813). */
+async function messageStartOne(
+  env: Env,
+  message: Inbound.MessageStartMessage,
+): Promise<void> {
+  const asked = await signService({
+    keys: env.SERVICE_KEYS,
+    purpose: "message-start",
+    aud: ["auth"],
+    acting: { for: message.agentId },
+    rid: crypto.randomUUID(),
+  });
+  await SessionClient.startByMessage(
+    { AccountDomain: env.AccountDomain, token: asked },
+    { accountId: message.agentId },
+    message,
+  );
+}
+
+type StartMessage =
+  | Inbound.ModStartMessage
+  | Inbound.AssignStartMessage
+  | Inbound.MessageStartMessage;
+
+function startOne(env: Env, m: StartMessage): Promise<void> {
+  switch (m.kind) {
+    case "mod-start":
+      return modStartOne(env, m);
+    case "assign-start":
+      return assignStartOne(env, m);
+    case "message-start":
+      return messageStartOne(env, m);
+  }
+}
+
 /** githost-mod-start's batch. */
 async function consumeModStarts(
   env: Env,
@@ -72,11 +108,12 @@ async function consumeModStarts(
   await consume(
     env,
     batch,
-    (v): v is Inbound.ModStartMessage | Inbound.AssignStartMessage =>
-      Inbound.isModStartMessage(v) || Inbound.isAssignStartMessage(v),
-    (e, m) =>
-      m.kind === "assign-start" ? assignStartOne(e, m) : modStartOne(e, m),
+    (v): v is StartMessage =>
+      Inbound.isModStartMessage(v) ||
+      Inbound.isAssignStartMessage(v) ||
+      Inbound.isMessageStartMessage(v),
+    startOne,
   );
 }
 
-export { assignStartOne, consumeModStarts, modStartOne };
+export { assignStartOne, consumeModStarts, messageStartOne, modStartOne };

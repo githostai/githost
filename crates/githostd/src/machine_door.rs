@@ -210,6 +210,14 @@ pub trait Machine: Send + Sync {
         let _ = session;
         Vec::new()
     }
+    /// The commands stopped at their limit as an agent went to sleep, until it's woken: whose, as `stopped`.
+    fn commands_stopped(
+        &self,
+        session: Option<&str>,
+    ) -> Vec<(String, crate::runner::CommandStopped)> {
+        let _ = session;
+        Vec::new()
+    }
     /// Where what people typed and haven't saved is kept (unsaved.rs), outside `folder`.
     fn keeps(&self) -> Option<PathBuf> {
         None
@@ -276,6 +284,8 @@ pub struct Following {
     pub now: PathBuf,
     /// The question Claude Code has open in it, as githost hears it (`runner::Asking`).
     pub asking: Option<serde_json::Value>,
+    /// The session as githost names it.
+    pub session: String,
 }
 
 /// An agent's session at work here, as a terminal shows it.
@@ -800,7 +810,11 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
     #[cfg(unix)]
     if (h.method.as_str(), h.path.as_str()) == ("GET", "/ports") {
         let (ports, computer) = door.ports(whose(&h));
-        let mut said = crate::ports::json(ports, door.machine.stopped(whose(&h)));
+        let mut said = crate::ports::json(
+            ports,
+            door.machine.stopped(whose(&h)),
+            door.machine.commands_stopped(whose(&h)),
+        );
         if let Some(name) = computer {
             said["computer"] = serde_json::json!(name);
         }

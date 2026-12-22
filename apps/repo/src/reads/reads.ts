@@ -223,7 +223,10 @@ interface WikisAnswer {
   readonly withheld?: readonly string[];
   /** Owners past the 16 a read asks, whose wikis that aren't public weren't searched. */
   readonly omitted?: number;
-  /** A store or an owner's Tenant didn't answer, so pages may be missing. */
+  /**
+   * A store or an owner's Tenant didn't answer, or a Tenant's search stopped before the last of the
+   * pages the reader reads: more may match.
+   */
   readonly incomplete?: true;
 }
 

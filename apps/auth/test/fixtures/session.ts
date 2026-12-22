@@ -480,6 +480,37 @@ const assign = {
   match: ["key", "session", "why"],
 } satisfies Fixture<Inbound.AssignStartMessage, Session.ModStart>;
 
+/** Someone who couldn't start the agent by hand writes to it: nothing starts. */
+const first = {
+  name: "a message from someone who couldn't start the agent by hand starts nothing",
+  method: "POST",
+  route: "/session/first",
+  path: "/session/first",
+  account: "agent",
+  caller: {
+    kind: "service",
+    iss: "auth",
+    purpose: "message-start",
+    for: "agent",
+  },
+  body: {
+    kind: "message-start",
+    key: "m00ff",
+    agentId: ACCOUNTS.agent,
+    message: "00ff",
+    by: { id: ACCOUNTS.stranger, kind: "user", login: "octo" },
+    byOwner: null,
+    at: 0,
+  },
+  status: 200,
+  answer: {
+    key: "m00ff",
+    session: null,
+    why: "the writer can't start it",
+  },
+  match: ["key", "session", "why"],
+} satisfies Fixture<Inbound.MessageStartMessage, Session.ModStart>;
+
 /** The agent tells its person owner it's asleep on r1 (fixtures.test.ts places r1 first). */
 const listed = {
   name: "an agent tells its owner its compact state and the runner it's on",
@@ -1161,6 +1192,7 @@ const SESSION_FIXTURES = {
   wakeCheck,
   mod,
   assign,
+  first,
   listed,
   sessionToken,
   ends,

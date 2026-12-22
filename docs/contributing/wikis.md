@@ -106,14 +106,16 @@ public pages, and the reader's own Tenants for the rest.
   in one order and nobody's results are shaped by a page they can't read.
 - **Leaving the store** (`writeWiki` in `tenant/facts/facts-ops.ts`) happens in steps when a repository stops being public, or its wiki is
   turned off or deleted. The check above hides its pages until then.
-- **A search looks at the newest 5,000 matching pages** in each store and each Tenant (`WIKI_WALK`), so its cost stops
-  growing there. A Tenant reads about a row for each match it ranks and 700 besides: 5,698 at 5,000 matches, and the
-  same at 6,000 (`reads-wikis.test.ts`). Wikis that don't match cost nothing. It's a route of its own, `GET /feed/wikis`,
-  so it's held to that figure, apart from the other lists' `/feed/pull`. An older match past them isn't found. The answer doesn't say so, since that would tell someone that pages they
-  can't read matched. Who may read is part of the Tenant's query, so those pages never use up the reader's 100.
+- **A search stops somewhere, and what it stops at is the reader's own.** Each store looks at its newest 5,000 matching
+  pages (`WIKI_WALK`), and so does a Tenant for whoever reads every repository in it. For anyone else, a Tenant takes the
+  100 repositories they read that were pushed to last, and weighs the newest 250 of those repositories' matching pages
+  among themselves (`wiki-text-ops.ts`). Each page's repository is a word in the index, so finding them costs no more for what
+  the other wikis hold. When a Tenant's search stops early the answer says `incomplete`, and only the reader's own pages can cause it.
+- **`GET /feed/wikis` is a route of its own,** so it's held to its own rows, apart from the other lists' `/feed/pull`.
+  `reads-wikis.test.ts` measures them for both kinds of reader.
 - **A page's first 64,000 characters are searched** (`WIKI_PAGE_TEXT`), where a wiki's own search reads the whole page, or only its title
-  past 256 KiB. Pages travel five at a time, so a step stays under D1's 2 MB a value in any script. A reader's 100 best private
-  pages are weighed from their text in the Tenant: about 0.4 seconds of its time if all 100 were that long, measured on a laptop.
+  past 256 KiB. Pages travel five at a time, so a step stays under D1's 2 MB a value in any script. Private
+  pages are weighed from their text in the Tenant: about 0.4 seconds of its time for 100 of that length, measured on a laptop.
 - **`has_wiki` starts at 0,** so a repository whose Tenant hasn't been told has no pages to show.
 - **Words match as typed here,** as in a search for repositories, and in any form in one wiki's own search.
 

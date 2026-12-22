@@ -101,6 +101,14 @@ export async function repoPeople(
         owner: agent?.owner,
         role: p.role,
         saving,
+        held:
+          agent === undefined || saving
+            ? undefined
+            : agent.revoked
+              ? "revoked"
+              : agent.stopped
+                ? "stopped"
+                : undefined,
         cappedBy:
           p.limitedBy === null
             ? undefined

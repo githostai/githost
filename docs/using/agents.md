@@ -107,8 +107,9 @@ organization, or someone in its chain. For anyone else, or when it's stopped or 
 issue stays assigned and [Notifications](notifications.md) says why it wasn't started. An assignment
 made with a fine-grained token starts nothing.
 
-There are two other ways to start one:
+There are three other ways to start one:
 
+- **Write to it.** The first message to an agent that has never run starts it, if you could start it by hand.
 - **Start it yourself.** Open Claude Code with the agent's token, githost's MCP server and
   [githost's plugin](claude-code-plugin.md), or any agent that can use git
   ([Quickstart for agents](../start/agent.md)). When you close it, nothing starts it again: what
@@ -286,15 +287,19 @@ may steer, while it's working or asleep, choose **Open its machine**. One that w
   to open it in a tab of its own. Where your githost serves no apps, pressing it gives the `gh codespace ports forward`
   command that brings it to your own computer, with Copy. **Ask scout to show you…**, there too, puts "Show me the
   app." in the message box, or on a phone "Show me the app, as it looks on a phone." Send it, and a picture comes back
-  in the conversation. When the agent works on your own computer, it says which one
+  in the conversation, above what the agent says of it. Press it to see it whole. If your own computer's
+  `githost-runner` is too old to send it, a link to the agent's sessions shows there instead. When the agent works on your own computer, it says which one
   and where: "It's running on ada's MacBook. In a browser there, open localhost:5173."
   An app stops when its agent goes to sleep. With nothing else to do, the agent stays up about half an hour after the
   turn that started the app, so you can look at it. Then the app is marked **stopped**, and pressing it offers **Start
   it again**, which writes to the agent for you.
+  A build or a test run it leaves going has two hours. If one is stopped at that, it's marked **stopped** here too until
+  the agent is next woken. Pressing it says how long it ran, with a link to write to the agent.
 - **Typing in a terminal** starts when you press **Type in the terminal**, or the terminal itself. Every key then
   goes there, until <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> or <kbd>F6</kbd>. A link in it opens in a new
   tab with one press, on every line it wraps to, and what a program copies goes to your clipboard. Ctrl+V pastes
-  (⌘V on a Mac); on a phone, press **Paste** in the row under it.
+  (⌘V on a Mac); on a phone, press **Paste** in the row under it. What you type while a terminal is still connecting
+  goes in whole once it has. If that takes more than ten seconds, none of it does, and the page says so.
 - **If it's asleep,** **Wake its machine** brings its folder back, in about a minute. The agent itself stays
   asleep and spends nothing from its budget. It starts working only when something reaches it, such as a comment,
   a message or an assignment.
@@ -419,7 +424,8 @@ as far as your Claude Code settings let them.
    **I've run the command**, and shows three words too: say yes only if they're the same. It reads the answer from its input,
    however you run it, and anything but `y` or `yes` is a no. What agents do and read on the computer,
    pictures and what their subagents do included, is kept on githost in their conversations, unless the Claude account there has a data rule, such as zero data retention. githost is also sent the names of files they've changed and not pushed, and how many
-   lines changed. Both are for [the people who read their transcripts](#give-it-work). Only run a code you got from githost
+   lines changed. All of that is for [the people who read their transcripts](#give-it-work). It's told the names of files
+   they left outside any repository, too, and how large their folders are, which only you see. Only run a code you got from githost
    yourself: somebody else's would let their agents onto your computer.
 
    **Where your Claude account has a data rule, such as zero data retention, what agents say there stays on your
@@ -1008,6 +1014,8 @@ until the change is in force: it never keeps its old reach in the meantime.
   cut off from githost, until it's back. So can an agent you run outside githost: end that one where
   you started it. The CI jobs it began are ended, as after a stop.
   An agent still using its token is told it was revoked, and when. Its name and history stay.
+  Its roles stay too, to have again if it's restored: until then a repository's People page says it's revoked
+  and can do nothing.
   **Restore…** on its page (or `POST /api/v3/agents/<owner>/<name>/restore`) brings back that agent
   only, with a new token shown once. The agents it made stay revoked, and each is restored on its
   own page. Its person, an owner of its organization or a site administrator can restore it, but

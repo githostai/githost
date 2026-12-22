@@ -3,9 +3,11 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { reads } from "@githost/directory/d1";
 import type { DurableObjectState } from "@cloudflare/workers-types";
+import { AGENT_IDS } from "@githost/directory/read";
 import { importIssuerKeys, openClaims } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
 import { describe, expect, it } from "vitest";
+import type * as Ci from "../src/ci/ci.ts";
 import * as CiChargeOps from "../src/ci/ci-charge-ops.ts";
 import * as CiJobsOps from "../src/ci/ci-jobs-ops.ts";
 import * as CiPlansSql from "../src/ci/ci-plans-sql.ts";
@@ -25,6 +27,7 @@ import {
   reportSeal,
   runNow,
   says,
+  sendCaused,
   sendCharges,
   withAccess,
   world,
@@ -64,6 +67,47 @@ describe("a job's reports", () => {
     expect(
       CiJobsOps.rollup([done("failure"), done("action_required")]),
     ).toEqual(done("action_required"));
+  });
+
+  it("tells an agent's home of the CI it set going: a push's or a re-run's, and no schedule's own", async () => {
+    const w = await world();
+    const r = await registered(w);
+    for (const job of [r.build, r.test]) {
+      await says(w, job, { status: "in_progress" });
+      await says(w, job, { status: "completed", conclusion: "success" });
+    }
+    const key = CiChargeOps.chargeKey(w.repoId, r.runId, 1);
+    // Set going by a person: their home has nothing to count.
+    await sendCaused(w);
+    expect(w.caused).toEqual([]);
+    const agent = { accountId: AGENT_IDS + 5, ownerId: 77 };
+    const told = async (over: Partial<Ci.RunVal>) => {
+      await withAccess(w, ({ context }) => {
+        const run = CiRunsSql.selectRun(context.sql, w.repoId, r.runId);
+        if (run === undefined) throw new Error("no run");
+        CiChargeOps.queueCharge(
+          context,
+          { ...run, triggeringActor: agent, ...over },
+          Date.now(),
+        );
+      });
+      await sendCaused(w);
+      return w.caused.splice(0);
+    };
+    expect(await told({})).toEqual([
+      { ownerId: 77, agentId: agent.accountId, chargeKey: key, seconds: 120 },
+    ]);
+    expect(await told({ event: "schedule" })).toEqual([]);
+    // A schedule's run that an agent ran again is that agent's.
+    await withAccess(w, ({ context }) =>
+      context.sql.exec(
+        "UPDATE ci_checks SET attempt = 2 WHERE run_id = ?",
+        r.runId,
+      ),
+    );
+    expect(await told({ event: "schedule", attempt: 2 })).toMatchObject([
+      { agentId: agent.accountId, seconds: 120 },
+    ]);
   });
 
   it("starts a job with its own token, completes it, and settles the run, with its events", async () => {
