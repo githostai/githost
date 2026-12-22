@@ -9283,6 +9283,35 @@ describe("what's ready (GET /ready)", () => {
     expect((await ready(name, "?limit=1")).more).toBe(true);
   });
 
+  it("marks an invitation read once it's answered or runs out, looked at or not, and leaves one made again since (githost#388)", async () => {
+    const name = await fresh("person");
+    const invited = (v: number, ask: "0" | "1"): Inbox.Delivery => ({
+      ...delivery(0, { event: "invitation-1-" + ask + ":" + String(v) }),
+      repo: null,
+      subject: {
+        type: "OrganizationInvitation",
+        title: ask === "1" ? "Invitation to join harbor" : "",
+        url: "https://githost.test/api/v3/user/memberships/orgs/harbor",
+      },
+      reason: ask === "1" ? "invitation" : null,
+      actor: null,
+      state: { v, now: { ask }, was: ask === "1" ? { ask: "0" } : {} },
+      ...(ask === "1" ? {} : { quiet: true }),
+    });
+    await deliver(name, invited(10, "1"));
+    await settle(name);
+    expect(await unread(name, "person")).toBe(1);
+    await deliver(name, invited(20, "0"));
+    expect(kinds(await ready(name))).toEqual([]);
+    expect(await unread(name, "person")).toBe(0);
+    // Invited again, it's told again, and the first one's end arriving late takes nothing from it.
+    await deliver(name, invited(30, "1"));
+    await settle(name);
+    await deliver(name, invited(25, "0"));
+    expect(kinds(await ready(name))).toEqual(["invitation:-"]);
+    expect(await unread(name, "person")).toBe(1);
+  });
+
   it("holds a computer's question about its transcripts until it's answered, read or not (githost#481)", async () => {
     const name = await fresh("person");
     const asked = (v: number, ask: string, quiet: boolean): Inbox.Delivery => ({
@@ -9364,14 +9393,9 @@ describe("what's ready (GET /ready)", () => {
       await settle(name);
       expect(kinds(await ready(name))).toEqual(there);
       expect(await unread(name, "person")).toBe(1);
+      // Over before they looked: nothing is left to read.
       await deliver(name, said(org, 40, "0"));
-      const again = (await threadsOf(name, "person")).threads[0]?.threadId;
-      await ok(
-        name,
-        "POST",
-        "/threads/" + String(again) + "/read",
-        as("person"),
-      );
+      expect(await unread(name, "person")).toBe(0);
     }
   });
 
