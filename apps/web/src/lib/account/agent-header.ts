@@ -427,7 +427,7 @@ export function waitsFor(
     return `${h.short} reads this when ${h.state.lost.computer} is back, or when it starts somewhere else.`;
   // What's sent has githost try sooner than it was going to.
   if (h.state.trying === true)
-    return `Sending this has githost try to start ${h.short} again within a minute or so.`;
+    return `Once you send this, githost tries to start ${h.short} again, within a minute or so.`;
   if (!h.stateKnown || h.state.why !== null) return null;
   // Answered, and not yet read: this goes with it.
   if (h.state.state === "waiting" && h.wroteBack !== null)
