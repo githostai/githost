@@ -102,7 +102,7 @@ export default async function walk(w: Walk): Promise<void> {
     /wren has no role in harbor\/books now\. Add it again/,
   );
   check(
-    "harbor/books isn't offered any more",
+    "harbor/books isn't offered anymore",
     (await page
       .getByRole("link", { name: "Take away… harbor/books from wren" })
       .count()) === 0,
