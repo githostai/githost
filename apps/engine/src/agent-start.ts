@@ -30,7 +30,6 @@ function agentStart(
   secrets: Readonly<Record<string, string>> = {},
   door?: string,
 ): ContainerStartupOptions {
-  const names = Object.keys(keys);
   return {
     ...(image !== undefined ? { image } : {}),
     instance: size,
@@ -41,8 +40,8 @@ function agentStart(
       ...keys,
       GITHOST_URL: origin,
       GITHOST_GATEWAY: "http://" + GATEWAY_HOST,
-      // The owner's sign-in, for a session under Remote Control (agent-login.ts): a host of its own, which the RC
-      // sandbox denies to the agent's tools; githostd, outside it, asks there. Answered only for opted-in agents.
+      // The owner's sign-in, for a session under Remote Control (agent-login.ts): a host of its own,
+      // where githostd asks. Answered only for opted-in agents.
       GITHOST_LOGIN_DOOR: "http://" + LOGIN_HOST,
       // What Claude Code is to think it runs on, so it sends what goes with that. It gets a stand-in.
       GITHOST_CLAUDE: claude,
@@ -53,16 +52,24 @@ function agentStart(
       GITHOST_SIZE: size,
       // The machine door's key, fresh at each start (machine-door.ts); githostd keeps it from sessions.
       ...(door === undefined ? {} : { GITHOSTD_DOOR_KEY: door }),
-      ...(names.length === 0
-        ? {}
-        : {
-            // trust-intercept.sh adds the intercept's certificate to the system's list as it starts.
-            GITHOST_INTERCEPT: "1",
-            // githostd clears its sessions' environment: these it passes on (config.rs in_container).
-            GITHOST_PASS_ENV: names.join(" "),
-          }),
+      ...passing(keys),
     },
   };
+}
+
+/** What has githostd pass `keys` on, and the machine trust the intercept their hosts are on; nothing without any. */
+function passing(
+  keys: Readonly<Record<string, string>>,
+): Readonly<Record<string, string>> {
+  const names = Object.keys(keys);
+  return names.length === 0
+    ? {}
+    : {
+        // trust-intercept.sh adds the intercept's certificate to the system's list as it starts.
+        GITHOST_INTERCEPT: "1",
+        // githostd clears its sessions' environment: these it passes on (config.rs in_container).
+        GITHOST_PASS_ENV: names.join(" "),
+      };
 }
 
 /** What a codespace is started from: its image the first time, and its saved disk ever after, never both. */
@@ -76,7 +83,9 @@ type CodespaceFrom =
 
 /**
  * What a person's own codespace starts with (githost/program#474): where githost is, its size, and the door's
- * key. No Claude key, saved key or secret of anyone's: its person signs in to Claude in it themselves.
+ * key. No Claude key or saved key: its person signs in to Claude in it themselves. `secrets` are its
+ * person's Codespaces secrets, with a stand-in for each held back, and `trust` what makes programs trust the key
+ * door (codespace-secrets.ts ofPerson).
  * `missing` is the image it was asked for and couldn't be made on (isMissing).
  */
 function codespaceStart(
@@ -85,8 +94,13 @@ function codespaceStart(
   size: AgentSize,
   door: string,
   missing?: AgentImage,
+  secrets: Readonly<Record<string, string>> = {},
+  trust: Readonly<Record<string, string>> = {},
 ): ContainerStartupOptions {
   const env = {
+    // First, as in agentStart: nothing of githost's own can be named over.
+    ...secrets,
+    ...trust,
     GITHOST_MACHINE: "codespace",
     GITHOST_URL: origin,
     GITHOST_GATEWAY: "http://" + GATEWAY_HOST,
@@ -96,6 +110,7 @@ function codespaceStart(
     GITHOSTD_DOOR_KEY: door,
     // githost-runner says it where its person looks, or a setup that fails for it would read as their mistake.
     ...(missing === undefined ? {} : { GITHOST_IMAGE_MISSING: missing }),
+    ...passing(trust),
   };
   if ("image" in from)
     return {

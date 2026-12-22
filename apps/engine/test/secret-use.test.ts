@@ -79,6 +79,11 @@ void describe("secret-use", () => {
       t + 2_000,
     );
     assert.equal(asked, 2);
+    // A codespace of its person's too, and its answer is no other machine's.
+    const own = { runnerId: "runner-c", ownerId: OF.ownerId, codespace: "c-1" };
+    await SecretUse.askSecretUse(own, question(), call, t + 2_000);
+    await SecretUse.askSecretUse(own, question(), call, t + 2_001);
+    assert.equal(asked, 3);
     // Past 10 s: asked again.
     await SecretUse.askSecretUse(
       OF,
@@ -86,7 +91,7 @@ void describe("secret-use", () => {
       call,
       t + SecretUse.CACHE_MS + 1,
     );
-    assert.equal(asked, 3);
+    assert.equal(asked, 4);
   });
 
   void it("opens a restored secret's box as the repository it was sealed in, and takes no other form", async () => {

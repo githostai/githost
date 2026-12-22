@@ -97,6 +97,18 @@
   min-block-size: 1.75rem;
   color: var(--fg-default);
 }
+/* The name alone is the link's; how it is, is said beside it. */
+.mc-who a {
+  text-decoration: none;
+}
+.mc-who a > .mc-who-n,
+.mc-back:has(+ .mc-slash + .mc-whose) .mc-name {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.mc-who-s {
+  color: var(--fg-muted);
+}
 .mc-who a.asleep {
   color: var(--fg-muted);
 }
@@ -1199,6 +1211,10 @@ tr.ch-del {
   /* What it's doing gets a row of its own under the name, and wraps there: cut off mid-word, it read as broken. */
   .mc-strip {
     flex-wrap: wrap;
+  }
+  /* The way back lists the others too, and here they'd take a third row from the files. */
+  .mc-others {
+    display: none;
   }
   .mc-strip > .fl:not(:has(.fl-w:empty)) {
     order: 3;

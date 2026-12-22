@@ -1,33 +1,47 @@
 ---
 // An organization's Blocked users (GitHub's /organizations/<org>/settings/blocked_users), for its owners:
 // the people and agents it blocks, kept at its Tenant (lib/account/blocks.ts), with a form to block someone
-// by login. Someone blocked still reads what they could, and changes nothing in its repositories
+// by login. A repository's administrator who isn't an owner is led here from a comment's menu, and is told
+// whom to ask. Someone blocked still reads what they could, and changes nothing in its repositories
 // (githost/githost#363). Subrequests: the org, the list and its names (3); a block or unblock, the login and
 // the Tenant (2, after the org).
 import BlockedPeople from "../../../../components/BlockedPeople.astro";
 import Flash from "../../../../components/Flash.astro";
 import PageHeader from "../../../../components/PageHeader.astro";
+import Layout from "../../../../layouts/Layout.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
 import { blockPost, blockedOf } from "../../../../lib/account/blocks";
 import { readOrg } from "../../../../lib/account/orgs";
-import { orgSettingsPath } from "../../../../lib/format";
+import { orgPeoplePath, orgSettingsPath } from "../../../../lib/format";
 import { flash } from "../../../../lib/page";
 
 const { services } = Astro.locals;
 const o = await readOrg(services, Astro.params.org!);
-if (o === null || o.viewerRole !== "owner") return Astro.rewrite("/404");
+if (o === null) return Astro.rewrite("/404");
+const owner = o.viewerRole === "owner";
 const here = `${orgSettingsPath(o.login)}/blocked_users`;
-if (Astro.request.method === "POST") return Astro.redirect(await blockPost(services, o.id, here, await Astro.request.formData()), 303);
-const rows = await blockedOf(services, o.id);
+const outcome = owner && Astro.request.method === "POST" ? await blockPost(services, { tenantId: o.id, here, login: o.login, org: true }, await Astro.request.formData()) : null;
+if (outcome !== null && "to" in outcome) return Astro.redirect(outcome.to, 303);
+if (!owner) Astro.response.status = 403;
+else if (outcome !== null) Astro.response.status = 422;
+const rows = owner ? await blockedOf(services, o.id) : [];
 const note = flash(Astro.url);
-const typed = note?.kind === "bad" ? (Astro.url.searchParams.get("login") ?? "") : "";
+const typed = outcome?.typed ?? Astro.url.searchParams.get("login") ?? "";
 ---
-<SettingsLayout org={{ login: o.login, name: o.name }} title="Blocked users" current="blocked_users">
-  <PageHeader title="Blocked users">
-    <Fragment slot="description">Someone {o.login} blocks can still read what they could, but can't change anything in its repositories.</Fragment>
-  </PageHeader>
-  <div class="stack-lg">
-    {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
-    <BlockedPeople rows={rows} here={here} whose={o.login} typed={typed} />
-  </div>
-</SettingsLayout>
+{!owner ? (
+  <Layout title={`Blocked users · ${o.login}`}>
+    <PageHeader title="Blocked users" />
+    <p>Only {o.login}'s owners can block someone from its repositories. Ask one of <a href={orgPeoplePath(o.login)}>its people</a> who's an owner.</p>
+  </Layout>
+) : (
+  <SettingsLayout org={{ login: o.login, name: o.name }} title="Blocked users" current="blocked_users">
+    <PageHeader title="Blocked users">
+      <Fragment slot="description">Someone {o.login} blocks can still read what they could, but can't change anything in its repositories.</Fragment>
+    </PageHeader>
+    <div class="stack-lg">
+      {outcome !== null && <Flash variant="danger" title="Not done." focus>{outcome.refused}{outcome.fix !== null && <> <a href={outcome.fix.href}>{outcome.fix.label}</a></>}</Flash>}
+      {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
+      <BlockedPeople rows={rows} here={here} whose={o.login} typed={typed} />
+    </div>
+  </SettingsLayout>
+)}

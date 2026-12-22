@@ -3,7 +3,8 @@
 // Every way of changing an agent's own role comes through here: a direct grant (reach-told-ops.ts queue, which
 // every collaborator change already calls) and "all of" an owner's repositories (reach-ops.ts putAgentAll,
 // removeAgentAll). A team's grant and an organization's base role tell nothing: an agent never works through
-// them. The same role again is no change, and tells nobody.
+// them. The same role again is no change, and tells nobody. Nor does a role an agent is made with (`making`):
+// it's what the agent starts from, and told as news it would wake one whose first session never began.
 //
 // - The agent hears it in one line. It's asked to look now (`reach: "now"`) only when given or raised by
 //   someone above it: its person, or an agent between them. From anyone else, and whenever it's lowered or

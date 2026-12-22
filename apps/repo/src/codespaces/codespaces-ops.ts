@@ -555,6 +555,7 @@ function forStart(
       query.repoId,
       query.private,
       query.agentId ?? null,
+      query.person === true,
       Codespaces.MAX_SECRETS,
     ),
   };
@@ -577,6 +578,7 @@ function useFor(
     query.repoId,
     query.private,
     query.agentId ?? null,
+    query.person === true,
   );
   if (found === undefined)
     return {

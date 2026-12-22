@@ -181,6 +181,7 @@ export async function readRepo(s: Services, handle: string): Promise<RepoRead> {
     name: full,
     full_name: full,
     owner: d.owner,
+    ownerIsOrg: d.ownerType === "Organization",
     id: d.id,
     description: view.repo.description,
     topics: view.repo.topics,
