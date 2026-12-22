@@ -370,6 +370,8 @@ export function Viewed({
   const [following, setFollowing] = useState(true);
   const [fresh, setFresh] = useState(0);
   const logRef = useRef<HTMLPreElement>(null);
+  /** Where the log was scrolled to: only going back up is somebody reading. */
+  const logTop = useRef(0);
 
   // The first read: the whole file up to 1 MiB, or a log's last 64 KiB.
   useEffect(() => {
@@ -504,11 +506,19 @@ export function Viewed({
     return () => window.clearTimeout(t);
   }, [look, mtime]);
 
-  // Following keeps the newest line in view; scrolling up pauses it.
+  // Following keeps the newest line in view, as the log grows and as its box changes size (a phone's keyboard, a
+  // header that takes another line). Scrolling up pauses it.
   useEffect(() => {
     const el = logRef.current;
-    if (look === "log" && following && el !== null)
+    if (look !== "log" || !following || el === null) return;
+    const toFoot = (): void => {
       el.scrollTop = el.scrollHeight;
+      logTop.current = el.scrollTop;
+    };
+    toFoot();
+    const sized = new ResizeObserver(toFoot);
+    sized.observe(el);
+    return () => sized.disconnect();
   }, [look, following, state]);
 
   const lines =
@@ -584,7 +594,9 @@ export function Viewed({
                 const el = e.currentTarget;
                 const atFoot =
                   el.scrollHeight - el.scrollTop - el.clientHeight < 24;
-                if (!atFoot && following) setFollowing(false);
+                const up = el.scrollTop < logTop.current;
+                logTop.current = el.scrollTop;
+                if (up && !atFoot && following) setFollowing(false);
               }}
             >
               {lines.map((l, i) => (
