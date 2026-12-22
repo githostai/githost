@@ -4737,12 +4737,12 @@ describe("a person's own codespace", () => {
     expect(f.boots).toEqual([]);
   });
 
-  it("stays stopped through what its agent had under way, and starts for its person or for something new (program#474)", async () => {
-    const wake = (askedAt?: number): Promise<unknown> =>
+  it("stays stopped through what its agent had under way, and starts for its person alone (program#474)", async () => {
+    const wake = (asked?: RunnerQueue.EnqueueBody["asked"]): Promise<unknown> =>
       ok(CS, "POST", "/jobs", session("wake"), {
         ...job("a-1", 901),
         spec: { ...job("a-1", 901).spec, kind: "wake" },
-        ...(askedAt === undefined ? {} : { askedAt }),
+        ...(asked === undefined ? {} : { asked }),
       });
     /** Up, with its agent asleep in the middle of what it was asked, and its person's Stop pressed. */
     const stopped = async (): Promise<{ f: Fakes; at: number }> => {
@@ -4759,9 +4759,10 @@ describe("a person's own codespace", () => {
       await report();
       const at = Date.now();
       f.boots.length = 0;
-      // Its cut turn, and what it had been sent before the Stop.
+      // Its cut turn, what they had sent it before the Stop, and another agent's message since.
       await wake();
-      await wake(at - 60_000);
+      await wake({ by: A.person, at: at - 60_000 });
+      await wake({ by: 902, at: at + 1000 });
       await later(24 * 60 * 60_000);
       expect(f.boots).toEqual([]);
       expect(await takeOne()).toBeNull();
@@ -4775,7 +4776,7 @@ describe("a person's own codespace", () => {
     expect(await takeOne()).toMatchObject({ kind: "wake", session: "a-1" });
 
     const asked = await stopped();
-    await wake(asked.at + 1000);
+    await wake({ by: A.person, at: asked.at + 1000 });
     await later(0);
     expect(asked.f.boots).toHaveLength(1);
     expect(await takeOne()).toMatchObject({ kind: "wake", session: "a-1" });

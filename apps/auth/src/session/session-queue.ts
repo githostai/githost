@@ -122,7 +122,7 @@ async function wakeOne(
         spec: { kind: "wake", agent: check.agent, session: check.session },
         agentId: message.agentId,
         ownerId: check.ownerId,
-        ...(message.asked === undefined ? {} : { askedAt: message.asked.at }),
+        ...(message.asked === undefined ? {} : { asked: message.asked }),
       },
     );
     return { woke: check.session, job: queued.jobId };

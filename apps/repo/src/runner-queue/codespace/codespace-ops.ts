@@ -93,19 +93,22 @@ function notStopped(context: Ctx.Context): void {
 /**
  * In an enqueue's transaction, before its container is asked for: whether what's queued undoes its person's
  * Stop. An agent stopped in the middle of its turn is woken for that, and for what it had been sent and
- * hadn't finished; either would start the codespace again seconds after they stopped it. Those wait, with
- * nothing lost, until it's up again: its person starts it, or somebody the agent answers to asks it for
- * something new. An end is never held, and undoes nothing.
+ * hadn't finished; either would start the codespace again seconds after they stopped it. So a wake undoes
+ * it only when they have written to the agent since. Any other waits, with nothing lost, until the codespace
+ * is up again, another agent's message too: it's the person's machine, and stopping it was their act. An end
+ * is never held, and undoes nothing.
  */
 function asked(context: Ctx.Context, body: RunnerQueue.EnqueueBody): void {
   const { kind } = body.spec;
-  if (context.entity.kind !== "codespace") return;
+  const { entity, sql } = context;
+  if (entity.kind !== "codespace") return;
   if (kind === "stop" || kind === "retire" || kind === "remove") return;
   if (kind === "wake") {
-    const stoppedAt = CodespaceSql.select(context.sql)?.stoppedAt ?? null;
-    if (stoppedAt === null || (body.askedAt ?? 0) <= stoppedAt) return;
+    const stoppedAt = CodespaceSql.select(sql)?.stoppedAt ?? null;
+    if (stoppedAt === null) return;
+    if (body.asked?.by !== entity.ownerId || body.asked.at <= stoppedAt) return;
   }
-  CodespaceSql.setStopped(context.sql, null);
+  CodespaceSql.setStopped(sql, null);
 }
 
 /**

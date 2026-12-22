@@ -1432,7 +1432,9 @@ async function enqueueWake(
       },
       agentId: agent.accountId,
       ownerId: agent.ownerId,
-      ...(by.id === agent.accountId ? {} : { askedAt: Date.now() }),
+      ...(by.id === agent.accountId
+        ? {}
+        : { asked: { by: by.id, at: Date.now() } }),
     },
   );
   // Queued: the session says who woke it ("Woken by …"). Unless it was refused already, which can come
