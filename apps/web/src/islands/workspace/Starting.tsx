@@ -40,6 +40,8 @@ interface Props {
   onStart: () => void;
 }
 
+const narrow = (): boolean => window.matchMedia("(max-width: 40rem)").matches;
+
 /** What a file shows while the machine starts. */
 type Text =
   | { readonly kind: "reading" }
@@ -171,9 +173,11 @@ export default function Starting(props: Props): ReactNode {
     });
   };
   /** The terminal, over the whole page or beside the files. On a phone the files come first, and it's one press away. */
-  const [terminal, setTerminal] = useState<"beside" | "full" | "away">(() =>
-    window.matchMedia("(max-width: 40rem)").matches ? "away" : "beside",
-  );
+  const [terminal, setTerminal] = useState<"beside" | "full" | "away">("away");
+  // Decided in the browser, which alone knows its width: the page is drawn on the server first.
+  useEffect(() => {
+    if (cloning && !narrow()) setTerminal("beside");
+  }, [cloning]);
   const ready = cloning ? `${standIn.repo} is there` : `${short} is up`;
 
   const shown = on === undefined ? undefined : texts.get(on);
@@ -299,13 +303,7 @@ export default function Starting(props: Props): ReactNode {
                 shown
                 full={terminal === "full"}
                 onFill={() => setTerminal("full")}
-                onBeside={() =>
-                  setTerminal(
-                    window.matchMedia("(max-width: 40rem)").matches
-                      ? "away"
-                      : "beside",
-                  )
-                }
+                onBeside={() => setTerminal(narrow() ? "away" : "beside")}
               />
             </Suspense>
           </div>

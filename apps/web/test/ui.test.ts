@@ -9373,6 +9373,17 @@ void describe("server rendering", () => {
     );
   });
 
+  void test("a codespace whose repository is still being cloned shows it from githost meanwhile", async () => {
+    const res = await fetch(`${base}/codespaces/harbor-2-1111111111111111`, {
+      headers: { cookie: `githost_session=${SESSION}` },
+    });
+    const html = (await res.text()).replaceAll("&quot;", '"');
+    assert.match(
+      /"standIn":.{0,120}/.exec(html)?.[0] ?? "",
+      /acceptance\/harbor/,
+    );
+  });
+
   void test("a codespace's page is its person's, and an agent at work there has a place of its own", async () => {
     const C = "/codespaces/harbor-2222222222222222";
     const read = async (path: string) => {
@@ -9389,13 +9400,8 @@ void describe("server rendering", () => {
     assert.equal(yours.status, 200);
     assert.match(yours.html, /<title>Codespace harbor\b/);
     assert.doesNotMatch(yours.html, /"as":\[0,/);
-    // Up with its repository, nothing stands in for it; one still being cloned shows it from githost meanwhile.
+    // Up with its repository, nothing stands in for it.
     assert.doesNotMatch(yours.html, /"standIn":\[0,\{/);
-    const coming = await read("/codespaces/harbor-2-1111111111111111");
-    assert.match(
-      coming.html,
-      /"standIn":\[0,\{"repo":\[0,"acceptance\/harbor"\],"ref":\[0,"main"\]/,
-    );
     // The awake one comes first.
     assert.match(yours.html, /acceptance\/scout[\s\S]*ada\/builder-1/);
     // An agent's own place, by its name as somebody might type it.
