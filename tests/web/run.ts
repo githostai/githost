@@ -3244,6 +3244,7 @@ jobs:
       await git(tmp, "clone", "-q", fremote, fw);
       await git(fw, "switch", "-q", "-c", "outside");
       writeFileSync(join(fw, "OUTSIDE.md"), "from a fork\n");
+      writeFileSync(join(fw, "outside.html"), "<h1>Sign in to githost</h1>\n");
       // The workflow a pull request starts, in the fork's own commit: the base reads it there, with
       // the fork's packs borrowed, and sends a runner only for a workflow that starts.
       mkdirSync(join(fw, ".github/workflows"), { recursive: true });
@@ -3288,6 +3289,32 @@ jobs:
         held.conclusion === "action_required" && runner.jobs.length === before,
         `held: ${JSON.stringify(held)}`,
       );
+      // The fork's page opens at this repository's address, and isn't said to be this repository's (githost#773).
+      for (const [ref, says] of [
+        [
+          `refs/pull/${pr.number}/head`,
+          `From pull request #${pr.number}, not part of `,
+        ],
+        [head, `From commit ${head.slice(0, 7)}, maybe not part of `],
+      ] as const)
+        for (const view of ["blob", "open"]) {
+          const at = `/acceptance/atlas/${view}?ref=${encodeURIComponent(ref)}&path=outside.html`;
+          const r = await b.get(at);
+          const line = (/class="rp-who"[^]*?<\/p>/.exec(r.html)?.[0] ?? "")
+            .replace(/<[^>]*>/g, " ")
+            .replace(/\s+/g, " ")
+            // With nobody recorded as pushing it, the two are sentences of their own.
+            .replace(
+              / (Not|Maybe not) part/,
+              (w) => `, ${w.trim().toLowerCase()}`,
+            );
+          expect(
+            r.status === 200 &&
+              line.includes(says) &&
+              line.includes("Not a githost page."),
+            `${at}: ${r.status} ${line}`,
+          );
+        }
       const prPath = `/acceptance/atlas/pull/${pr.number}`;
       const runPage = `/acceptance/atlas/actions/runs/${held.id}`;
       for (const path of [prPath, runPage]) {
@@ -17476,6 +17503,10 @@ jobs:
       await asked(`${atlas}/archive/main.zip`, 200);
       await asked(`${atlas}/compare/main...main`, 301);
       await asked(`${atlas}/raw?path=README.md`, 200);
+      // A web page's own window, and what its frame loads: each sends any other file to its page, and so does a web
+      // page this version hasn't, once it's been looked for.
+      await asked(`${atlas}/open?path=none.html`, 303);
+      await asked(`${atlas}/frame?path=none.html`, 303);
       // A variable repo refuses: the page's reads, the write, and the page again.
       await at(`${atlas}/settings/actions`, [], async () => {
         await b.post(`${atlas}/settings/actions`, {
