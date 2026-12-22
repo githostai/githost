@@ -493,7 +493,7 @@ void describe("server rendering", () => {
     // Each agent she leads, with its goal; one that stopped says why, and not its last words.
     assert.match(
       section("agents-h"),
-      /What your agents are working toward<[\s\S]*?>builder-1<[\s\S]*?Anyone can stream a large file without it failing[\s\S]*?hasn(?:'|&#39;)t said anything yet[\s\S]*?>ledger-bot<[\s\S]*?Stopped: its budget is spent/,
+      /What your agents are working toward<[\s\S]*?>builder-1<[\s\S]*?Waiting for you<[\s\S]*?Anyone can stream a large file without it failing[\s\S]*?Asked you on <a href="\/acceptance\/atlas\/pull\/4"[^>]*>Stream large files<[\s\S]*?>Answer there<[\s\S]*?>ledger-bot<[\s\S]*?Stopped: its budget is spent/,
     );
     assert.doesNotMatch(section("agents-h"), /Still counting the ledger/);
     // One she has answered says so until it goes on (githost#666).
