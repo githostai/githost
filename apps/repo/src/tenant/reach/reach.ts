@@ -646,6 +646,11 @@ interface Person {
    */
   readonly limitedBy: LimitedBy | null;
   /**
+   * For an agent of this owner's: it has retired, and its last session is still ending and saving what it
+   * hadn't pushed, for which it keeps the role until then (githost#780). Absent otherwise, and on a trimmed page.
+   */
+  readonly saving?: true;
+  /**
    * For an organization's agent: the team it's in with the highest role here, where that's above
    * the agent's own. A team's role doesn't reach an agent, so the page can say why it has less.
    */

@@ -5018,6 +5018,15 @@ const TENANTS: Record<
             refs: null,
             paths: null,
           },
+          // old-scribe, retired: its last session is still saving its work.
+          {
+            accountId: 1_099_511_627_816,
+            role: "write",
+            sources: [{ kind: "direct", role: "write" }],
+            refs: null,
+            paths: null,
+            saving: true,
+          },
           {
             accountId: SCOUT,
             role: "write",
