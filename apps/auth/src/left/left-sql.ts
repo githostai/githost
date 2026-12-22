@@ -59,14 +59,17 @@ function fromRow(row: LeftRow): Left.Val {
   };
 }
 
-/** What's left, repositories first. A retire names at most lib's MAX_KEPT. */
+/** What's left, repositories first: at most 50 rows, what a retire's answer may name (MAX_KEPT, the runner's queue). */
 function selectAll(sql: SqlStorage): readonly Left.Val[] {
   return sql
-    .exec<LeftRow>(
-      `SELECT ${COLUMNS} FROM LeftWork ORDER BY repository IS NULL, folder`,
-    )
+    .exec<LeftRow>(`SELECT ${COLUMNS} FROM LeftWork`)
     .toArray()
-    .map(fromRow);
+    .map(fromRow)
+    .sort((a, b) => {
+      const none = a.repository === null;
+      if (none !== (b.repository === null)) return none ? 1 : -1;
+      return a.folder < b.folder ? -1 : 1;
+    });
 }
 
 function select(sql: SqlStorage, folder: string): Left.Val | undefined {
