@@ -15,7 +15,7 @@ import Time from "./Time.astro";
 import Who from "./Who.astro";
 import * as Inbox from "../lib/inbox/read";
 import { notificationsPath } from "../lib/format";
-import { askOf } from "../lib/inbox/subject";
+import { askOf, isPeopleNews } from "../lib/inbox/subject";
 import { READY_WORDS, readyAct, readyKindOf } from "../lib/ready";
 
 interface Props {
@@ -63,7 +63,7 @@ const ICON: Record<string, IconName | undefined> = {
   InstanceNotice: "alert",
   Incident: "alert",
 };
-const icon: IconName = ICON[t.subject.type] ?? "bell";
+const icon: IconName = isPeopleNews(t.subject) ? "person" : (ICON[t.subject.type] ?? "bell");
 
 /**
  * What the line asks, or what happened, in a person's words. Ready-for-you lines say what's asked

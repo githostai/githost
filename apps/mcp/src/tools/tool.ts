@@ -7,7 +7,6 @@
 //
 // Tools return data, not HTML: the Domain's values as JSON text for the model and the same as
 // structured content.
-import type { AccountAccess } from "@githost/auth/client";
 import type { Reads } from "@githost/directory/read";
 import type { IssuerName, Principal } from "@githost/lib/claims";
 import type { DomainAccess as InboxAccess } from "@githost/repo/inbox";
@@ -19,7 +18,8 @@ import type { DomainAccess as SessionDomainAccess } from "../session/session.ts"
 
 /** The bindings the registered tools' clients use: auth's Account namespace, repo's Repo and Inbox namespaces and its service. */
 interface ToolBindings {
-  readonly AccountDomain: AccountAccess["AccountDomain"];
+  /** Its calls' bodies are bytes too: a picture (machine-tools.ts). */
+  readonly AccountDomain: { getByName(name: string): DomainStreamStub };
   readonly RepoDomain: CollabAccess["RepoDomain"];
   /** An owner's hub: what its agents say they're on (status-tools.ts). */
   readonly TenantDomain: TenantAccess["TenantDomain"];

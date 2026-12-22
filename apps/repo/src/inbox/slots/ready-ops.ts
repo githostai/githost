@@ -101,43 +101,31 @@ function ready(
   const groups: (Inbox.ReadyGroup & { readonly oldest: number })[] = [];
   let taken = 0;
   let more = false;
-  // The account's own unread threads, the longest waiting first: its notices (an agent stopped, a budget
-  // spent: Notifications' failures), and invitations to an organization, which are asked by name.
-  const asksFor = (kind: Inbox.AskKind): boolean =>
-    q.kinds === null || q.kinds.has(kind);
-  const account =
-    asksFor("failed") || asksFor("invitation")
+  // The account's own notices first (an agent stopped, a budget spent: Notifications' failures), the
+  // longest waiting first.
+  const notices =
+    q.kinds === null || q.kinds.has("failed")
       ? ThreadsSql.unreadNotices(
           sql,
           { since: q.since, limit: NOTICES + 1 },
           scope,
         )
       : [];
-  const own = account
+  const failed = notices
     .slice(0, NOTICES)
     .flatMap((r) => {
       const subject = subjectOf(parseText(r.subject));
       return subject === undefined ? [] : [{ ...r, subject }];
     })
     .sort((a, b) => a.at - b.at);
-  for (const kind of ["failed", "invitation"] as const) {
-    if (!asksFor(kind)) continue;
-    const waiting = own.filter(
-      (r) =>
-        (r.subject.type === "OrganizationInvitation") ===
-        (kind === "invitation"),
-    );
-    const shown = waiting.slice(0, Math.min(GROUP, limit - taken));
-    if (shown.length === 0) {
-      more ||= waiting.length > 0;
-      continue;
-    }
+  const shown = failed.slice(0, Math.min(GROUP, limit));
+  if (shown.length > 0) {
     taken += shown.length;
     groups.push({
-      kind,
+      kind: "failed",
       repoId: null,
       asks: shown.map((r) => ({
-        kind,
+        kind: "failed",
         key: r.key,
         repo: null,
         subject: r.subject,
@@ -145,7 +133,7 @@ function ready(
         mentions: [],
         ...(q.times ? { at: r.at } : {}),
       })),
-      more: waiting.length > shown.length || account.length > NOTICES,
+      more: notices.length > shown.length,
       oldest: shown[0]?.at ?? 0,
     });
   }

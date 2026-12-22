@@ -41,8 +41,8 @@ export default async function walk(w: Walk): Promise<void> {
   await page.waitForLoadState("load");
   await page.goto(`${base}/agents/harbor/wren`);
   await says(
-    "only the most it can do is the API's",
-    /The most it can do is changed through the API/,
+    "what write lets it do is said",
+    /Works in the repositories below\. Can change any file, workflow files and hooks included\./,
   );
   const open = page.getByRole("link", {
     name: "Add a repository… to where wren works",
@@ -84,10 +84,6 @@ export default async function walk(w: Walk): Promise<void> {
 
   // 4. Taken away again, after a confirmation that says what it loses.
   await page.goto(`${base}/agents/harbor/wren`);
-  await says(
-    "only the most it can do is left to the API",
-    /The most it can do is changed through the API/,
-  );
   const away = page.getByRole("link", {
     name: "Take away… harbor/books from wren",
   });
@@ -103,7 +99,7 @@ export default async function walk(w: Walk): Promise<void> {
   await page.waitForLoadState("load");
   await says(
     "it's taken away",
-    /wren can't work in harbor\/books now\. Add it again/,
+    /wren has no role in harbor\/books now\. Add it again/,
   );
   check(
     "harbor/books isn't offered any more",
@@ -196,7 +192,7 @@ export default async function walk(w: Walk): Promise<void> {
     await page.waitForLoadState("load");
     await says(
       "its own person, not an administrator there, takes it away",
-      /kit can't work in harbor\/trials now\. Add it again/,
+      /kit has no role in harbor\/trials now\. Add it again/,
     );
   }
 }

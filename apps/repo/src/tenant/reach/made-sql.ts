@@ -7,14 +7,12 @@ type MadeRow = {
   readonly anchorId: number;
   /** A JSON list of ids: its maker first, up to its person. */
   readonly chain: string;
-  /** Away from home, its grant's repositories as last seen: a JSON list, null for every one. */
-  readonly repos: string | null;
   /** When its request last said so; null at its home. */
   readonly seenAt: number | null;
 };
 
 const MADE_COLUMNS =
-  "account_id AS accountId, anchor_id AS anchorId, chain, repos, seen_at AS seenAt";
+  "account_id AS accountId, anchor_id AS anchorId, chain, seen_at AS seenAt";
 
 function select(sql: SqlStorage, accountId: number): MadeRow | undefined {
   return sql
@@ -28,13 +26,12 @@ function select(sql: SqlStorage, accountId: number): MadeRow | undefined {
 function put(sql: SqlStorage, row: MadeRow): void {
   sql
     .exec(
-      "INSERT INTO made_agents (account_id, anchor_id, chain, repos, seen_at) VALUES (?, ?, ?, ?, ?) " +
+      "INSERT INTO made_agents (account_id, anchor_id, chain, seen_at) VALUES (?, ?, ?, ?) " +
         "ON CONFLICT (account_id) DO UPDATE SET anchor_id = excluded.anchor_id, chain = excluded.chain, " +
-        "repos = excluded.repos, seen_at = excluded.seen_at RETURNING account_id",
+        "seen_at = excluded.seen_at RETURNING account_id",
       row.accountId,
       row.anchorId,
       row.chain,
-      row.repos,
       row.seenAt,
     )
     .toArray();

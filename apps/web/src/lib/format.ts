@@ -922,6 +922,15 @@ export function rawPath(repo: string, ref: string, path: string): string {
   return `${repoPath(repo)}/raw?${fileQuery(ref, path)}`;
 }
 
+/** An HTML file filling the window, running (pages/[owner]/[repo]/open.astro). */
+export function openPath(repo: string, ref: string, path: string): string {
+  return `${repoPath(repo)}/open?${fileQuery(ref, path)}`;
+}
+/** What the frame on an HTML file's page loads (pages/[owner]/[repo]/frame.ts): nothing links it. */
+export function framePath(repo: string, ref: string, path: string): string {
+  return `${repoPath(repo)}/frame?${fileQuery(ref, path)}`;
+}
+
 /** A branch's merge queue page (GitHub's /<owner>/<repo>/queue/<branch>). */
 export const queuePath = (repo: string, branch: string) =>
   `${repoPath(repo)}/queue/${branch

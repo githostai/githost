@@ -43,7 +43,7 @@ const owner: Principal = {
 const tenant: Tenant.Port = {
   role: () => Promise.reject(new Error("an owner's writes ask no role")),
   roles: () => Promise.reject(new Error("no roles batch here")),
-  grant: () => Promise.reject(new Error("no grant reads here")),
+  standing: () => Promise.reject(new Error("no standing reads here")),
   reserve: async (_t, body) => ({
     ok: true,
     reservationId: "res-" + String(body.repoId),

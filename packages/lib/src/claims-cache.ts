@@ -21,8 +21,6 @@ const CACHE_MARGIN_MS = 10_000;
 interface ClaimsCacheEntry {
   readonly token: string;
   readonly exp: number;
-  /** What auth said beside an agent's seal, for telling the agent (auth's Credential.Verified). Never decided by. */
-  readonly grantScopes?: Readonly<Record<string, "read" | "write">> | undefined;
 }
 
 /** A bounded cache of claims by key, oldest use first. */

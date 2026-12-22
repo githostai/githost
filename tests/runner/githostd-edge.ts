@@ -314,8 +314,8 @@ async function main(): Promise<void> {
   const repo = await ok<Repo>("POST", "/api/v3/user/repos", person.token, {
     name: `work-${R}`,
   });
-  // The person's agent, made as the owner makes one, with a grant that reaches one repository
-  // and one branch: its ended work goes outside that, under the ended/ rule.
+  // The person's agent, made as the owner makes one, then given write in one repository,
+  // on one branch: its ended work goes outside that, under the ended/ rule.
   const made = await ok<{ login: string }>(
     "POST",
     "/api/v3/user/agents",
@@ -323,11 +323,6 @@ async function main(): Promise<void> {
     {
       name: `pilot-${R}`,
       display_name: "Pilot",
-      grant: {
-        permissions: { contents: "write", issues: "write", metadata: "read" },
-        repositories: [repo.full_name],
-        refs: ["refs/heads/topic"],
-      },
     },
   );
   await ok(
@@ -336,6 +331,7 @@ async function main(): Promise<void> {
     person.token,
     {
       permission: "push",
+      refs: ["refs/heads/topic"],
     },
   );
   // A token of the agent's own for this test's checks (the session never sees it).

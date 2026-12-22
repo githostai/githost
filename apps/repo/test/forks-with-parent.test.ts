@@ -68,8 +68,8 @@ const tenantOf = (w: World): Tenant.Port => ({
       paths: [],
       countsAs: null,
       cappedBy: null,
-      grantVersion: null,
-      grant: null,
+      version: null,
+      ended: false,
       stopped: null,
       teams: [],
     }),
@@ -84,7 +84,7 @@ const tenantOf = (w: World): Tenant.Port => ({
         })),
       ),
     }),
-  grant: unused,
+  standing: unused,
   reserve: (t, body) =>
     Promise.resolve(
       w.full.has(t)

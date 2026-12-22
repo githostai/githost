@@ -436,19 +436,11 @@ describe("the default branch's events", () => {
 
   it("goes on running a retired agent's schedule, and stops a revoked one's", async () => {
     const agent = { accountId: AGENT_IDS + 9, ownerId: OWNER };
-    const none = {
-      scopes: {},
-      repos: [],
-      refs: null,
-      paths: null,
-      expiresAt: null,
-      makesRepos: false,
-    };
     const t0 = at("2031-03-01T00:00:00Z");
     const fired = at("2031-03-01T02:30:10Z");
     for (const [home, runs] of [
-      [{ grant: none, retiredAt: t0 + 1 }, 1],
-      [{ grant: none }, 0],
+      [{ ended: true, retiredAt: t0 + 1 }, 1],
+      [{ ended: true }, 0],
     ] as const) {
       const w = await withFiles([]);
       await drain(w, t0);

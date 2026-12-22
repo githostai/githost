@@ -20,6 +20,7 @@ import * as IssuesReach from "../issues/issues-reach.ts";
 import * as IssuesRefs from "../issues/issues-refs.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
+import type * as Pulls from "../pulls/pulls.ts";
 import * as ReleasesSql from "../releases/releases-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as SubscriptionsSql from "../subscriptions/subscriptions-sql.ts";
@@ -319,26 +320,68 @@ function recordTurn(
   outbox: Notify.Outbox,
   at: number,
 ): void {
-  const { sql, entity } = context;
-  const row = IssuesSql.selectRow(sql, number);
+  const row = IssuesSql.selectRow(context.sql, number);
   if (row === undefined) return;
+  const delivery = quietly(
+    context,
+    row,
+    ".t",
+    NotifyState.flag("turn", onAuthor, !onAuthor),
+    at,
+  );
+  for (const id of accounts)
+    outbox.put(Notify.inboxDest(id), { type: "inbox/delivery", at, delivery });
+}
+
+/**
+ * What the author of pull request `number` has to do next, for the author: it's ready for them while
+ * they do (inbox slots/asks.ts, githost#388). Quiet, as recordTurn is: the review told them.
+ */
+function recordYours(
+  context: Pick<Repo.Context, "sql" | "entity">,
+  number: number,
+  move: Pulls.AuthorsMove | null,
+  outbox: Notify.Outbox,
+  at: number,
+): void {
+  const row = IssuesSql.selectRow(context.sql, number);
+  if (row === undefined) return;
+  outbox.put(Notify.inboxDest(row.authorId), {
+    type: "inbox/delivery",
+    at,
+    delivery: quietly(
+      context,
+      row,
+      ".y",
+      { now: { yours: move ?? "" }, was: {} },
+      at,
+    ),
+  });
+}
+
+/** A facet of an issue or pull request that's so and is no news, its version this log's newest. */
+function quietly(
+  context: Pick<Repo.Context, "sql" | "entity">,
+  row: IssuesSql.IssueRow,
+  tag: string,
+  change: NotifyState.Change,
+  at: number,
+): Inbox.Delivery {
+  const { sql, entity } = context;
   const v = EventsSql.lastSeq(sql);
-  const { now, was } = NotifyState.flag("turn", onAuthor, !onAuthor);
-  const delivery: Inbox.Delivery = {
+  return {
     ...subjectBase(
       entity,
       row,
-      "r" + String(entity.repoId) + ".t" + String(v) + "." + String(number),
+      "r" + String(entity.repoId) + tag + String(v) + "." + String(row.number),
       null,
       at,
     ),
     reason: null,
     involved: null,
     quiet: true,
-    state: { v, now, was },
+    state: { v, now: change.now, was: change.was },
   };
-  for (const id of accounts)
-    outbox.put(Notify.inboxDest(id), { type: "inbox/delivery", at, delivery });
 }
 
 /** The reference's facet as its text stands: what notify-state.ts wrote at first, or "" when it names `number` no more. */
@@ -1194,6 +1237,7 @@ export {
   recordParticipantPage,
   recordTeamPage,
   recordTurn,
+  recordYours,
   recordWatcherPage,
   rewriteTeamPage,
 };
