@@ -1342,13 +1342,17 @@ async function askWhole(
           final: final && w.upTo === t.bytes,
         };
       }
-      if (w.readyAt === null)
+      if (w.readyAt === null) {
+        // Its message was dropped after its tries, or it's queued already and this writes nothing: whoever asks
+        // sets it going again, rather than wait for good (githost#858).
+        scheduleWhole(context);
         return {
           ready: false,
           done: w.done,
           of: w.upTo - w.keptFrom,
           failed: null,
         };
+      }
     }
     TranscriptSql.startWhole(
       context.sql,
@@ -1491,9 +1495,17 @@ async function stepWholes(
     const parts: R2UploadedPart[] = Array.isArray(put)
       ? put.filter(isUploaded)
       : [];
-    const part = await upload.uploadPart(parts.length + 1, read.bytes);
-    parts.push({ partNumber: part.partNumber, etag: part.etag });
-    if (last) await upload.complete(parts);
+    try {
+      const part = await upload.uploadPart(parts.length + 1, read.bytes);
+      parts.push({ partNumber: part.partNumber, etag: part.etag });
+      if (last) await upload.complete(parts);
+    } catch (error) {
+      // The last step run again after its complete: R2 has the whole, and takes nothing more for it (githost#858).
+      const there = last
+        ? await bucket.head(w.objectKey).catch(() => null)
+        : null;
+      if (there?.size !== w.upTo - w.keptFrom) throw error;
+    }
     etags = JSON.stringify(parts);
   }
   context.storage.transactionSync(() => {

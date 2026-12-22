@@ -3668,11 +3668,11 @@ const SERVICE_ROUTES: readonly Route[] = [
  */
 const ALARM_BUDGETS = {
   /**
-   * Its costliest message, a step of a whole transcript's assembly (transcript.ts WHOLE_COST, 40), and the one
+   * Its costliest message, a step of a whole transcript's assembly (transcript.ts WHOLE_COST, 41), and the one
    * found() retry each message is also charged. The tests hold it to every message's cost: one that costs more
    * would never run.
    */
-  AccountDomain: 40 + FOUND_RETRIES,
+  AccountDomain: 41 + FOUND_RETRIES,
   /** It only deletes its own storage. */
   LimitDomain: 0,
 } as const satisfies Readonly<Record<string, number>>;

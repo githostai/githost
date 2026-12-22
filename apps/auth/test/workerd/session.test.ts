@@ -6879,6 +6879,35 @@ describe("a computer that went offline with agents on it, to its person", () => 
     });
   });
 
+  it("tells its person on a second try, when the first couldn't reach them (githost#858)", async () => {
+    await world();
+    const token = await serviceSeal("auth", "runner-queue/moved", {
+      for: ACCOUNTS.person,
+    });
+    const link = async () =>
+      await call(ACCOUNTS.person, token, "POST", "/runner/link", {
+        kind: "runner/link",
+        ownerId: ACCOUNTS.person,
+        runner: "r1",
+        online: false,
+        at: 10,
+        stopped: { leftAt: 10, count: 1, agents: [AGENT] },
+      });
+    // Kept by a first try whose telling failed: the queue sends the same word again.
+    await inAccount(ACCOUNTS.person, (context) => {
+      RunnerSql.link(
+        context.sql,
+        { accountId: ACCOUNTS.person, id: "r1" },
+        { online: false, at: 10 },
+      );
+    });
+    expect((await link()).status).toBe(204);
+    const told = (
+      await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person))
+    ).filter((m) => JSON.stringify(m.body).includes("computer-offline:r1:10"));
+    expect(told).toHaveLength(1);
+  });
+
   it("tells a person their own codespace went offline with their agent on it, where their maker's line is skipped", async () => {
     await world();
     await inAccount(ACCOUNTS.person, (context) => {

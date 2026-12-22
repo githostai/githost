@@ -1836,6 +1836,21 @@ describe("the whole transcript (program#390)", () => {
     expect(got.headers.get("x-githost-transcript-complete")).toBe("true");
   });
 
+  it("is set going again by whoever asks, when its message was dropped (githost#858)", async () => {
+    await world();
+    await emptyBucket();
+    await append(0, LINE1, true);
+    expect((await whole()).status).toBe(202);
+    // As the queue leaves it after its last try: the mark cleared, the message gone.
+    await inAgent((c) => {
+      c.sql.exec("DELETE FROM TranscriptWholeMark");
+      c.sql.exec("DELETE FROM actor_queue WHERE type = 'transcript/whole'");
+    });
+    expect((await whole()).status).toBe(202);
+    await drainWholes();
+    expect((await whole()).status).toBe(200);
+  });
+
   it("past one window is an R2 multipart upload, a uniform part a step, each step within WHOLE_COST", async () => {
     await world();
     await emptyBucket();
