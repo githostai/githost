@@ -14,6 +14,8 @@ function load(
   seenAgo: number | null,
   capacity: number,
   live: number,
+  /** All its agents, asleep ones included. */
+  placed = live,
 ): Runner.Load {
   return {
     runner: {
@@ -36,6 +38,7 @@ function load(
       conditions: [],
     },
     live,
+    placed,
   };
 }
 
@@ -98,6 +101,14 @@ void describe("choose", () => {
       online: false,
       container: null,
     });
+  });
+
+  void it("takes the one with fewer agents asleep there, of two with the same room", () => {
+    const loads = [load("a", 1000, 4, 1, 4), load("b", 5000, 4, 1)];
+    assert.equal(idOf(Runner.choose(loads, NOW)), "b");
+    // But those asleep take no room, so more of it goes first.
+    const roomier = [load("a", 1000, 4, 0, 4), load("b", 5000, 4, 1)];
+    assert.equal(idOf(Runner.choose(roomier, NOW)), "a");
   });
 
   void it("breaks a tie by the lower id, whatever the order given", () => {

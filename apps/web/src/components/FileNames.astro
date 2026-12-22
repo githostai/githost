@@ -1,0 +1,12 @@
+---
+/**
+ * Files named in a sentence: "AGENTS.md, roles/worker.md and roles/lead.md", each as code.
+ *
+ * @example <p>They're <FileNames files={plan.files} />: what its agents read first.</p>
+ */
+interface Props {
+  files: readonly string[];
+}
+const { files } = Astro.props;
+---
+{files.map((f, i) => <>{i === 0 ? "" : i === files.length - 1 ? " and " : ", "}<code>{f}</code></>)}

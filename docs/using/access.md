@@ -246,6 +246,22 @@ To let an app such as Claude act as you, don't give it a token: connect it, and 
 githost. Its credential works only at the MCP server, and you end it under
 **Settings › Connections** ([Connect Claude](connect.md)).
 
+## Where you're signed in
+
+**Settings › Sign-in methods** lists the browsers signed in as you, with the one you're using first. For
+each it shows the browser and its system, roughly where it signed in from, when, how, and when it was last
+used. The place comes from its network, so a VPN or a phone can show a city you weren't in. Only you see
+the list.
+
+If you left githost open somewhere, choose **Sign out** beside that browser. It ends within a minute, and
+nothing else does: your tokens, apps, agents and codespaces go on.
+
+If you don't recognize one, someone else may be signed in as you. Signing it out leaves whatever it made
+working, a token for example, so follow the steps in [If a token leaks](#if-a-token-leaks) instead.
+
+Browsers opened with your full-access tokens have a list of their own below, each with the token's name.
+Signing one out leaves its token working, which can open another, so revoke a token you don't trust.
+
 ## If a token leaks
 
 Revoking a token stops the token, the browsers it opened, the tokens it made, and the apps connected and

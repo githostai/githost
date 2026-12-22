@@ -106,7 +106,7 @@ const line = (e: Session): Line => {
     case "revoked":
       return { icon: "x-circle", words: "Revoked", tone: "quiet" };
     case "moved":
-      return { icon: "history", words: "Went on in another window", tone: "quiet" };
+      return { icon: "history", words: "Went on somewhere else", tone: "quiet" };
     default:
       return e.first
         ? { icon: "alert", words: "Its session couldn't start", tone: "attention", why: whyOf(e) }
