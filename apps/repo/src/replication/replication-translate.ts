@@ -19,8 +19,8 @@ import * as Reviews from "../tenant/reviews/reviews.ts";
 import { MAX_FEED_PAYLOAD, type Outgoing } from "./replication.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
 
-/** The repository's own facts as the Tenant's directory keeps them. */
-function created(repo: Repo.Val): Outgoing {
+/** The repository's own facts as the Tenant's directory keeps them; `restored`, back after a deletion, or perhaps so. */
+function created(repo: Repo.Val, restored?: true): Outgoing {
   return {
     type: "repo/created",
     repoId: repo.repoId,
@@ -28,6 +28,7 @@ function created(repo: Repo.Val): Outgoing {
     ownerId: repo.ownerId,
     visibility: repo.visibility,
     createdAt: repo.createdAt,
+    ...(restored === undefined ? {} : { restored }),
   };
 }
 
@@ -367,7 +368,7 @@ function translate(
     case "repo.deleted":
       return [{ type: "repo/deleted", repoId }];
     case "repo.restored":
-      return [created(repo), facts(sql, repo), ...checks(sql, repo)];
+      return [created(repo, true), facts(sql, repo), ...checks(sql, repo)];
     // Its removal is put when it's recorded, with the cause then (replication-ops.ts recorded).
     case "repo.purged":
       return [];

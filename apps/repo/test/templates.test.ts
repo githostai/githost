@@ -592,6 +592,6 @@ describe("a repository started from a template", () => {
     });
     expect(after.asks[0]?.fresh?.without).toContain(".github/workflows/");
     expect(after.branches).toEqual({});
-    expect(after.row?.why).toContain("workflows: write");
+    expect(after.row?.why).toContain("may not change .github/workflows/");
   });
 });

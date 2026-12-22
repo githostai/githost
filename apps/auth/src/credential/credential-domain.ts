@@ -545,6 +545,21 @@ function getTokenLine(
   } satisfies Credential.TokenLine);
 }
 
+/**
+ * POST /tokens/link-stands: auth, as somebody opens or uses a sign-in link this administrator made
+ * (`S(auth, sign-in)`): whether it still works (CredentialOps.linkStands).
+ */
+async function postLinkStands(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  requireForThis(access);
+  const body = CredentialOps.parseLinkMade(await AccountOps.readJson(request));
+  return AccountOps.json({
+    stands: CredentialOps.linkStands(access.context, body),
+  } satisfies Credential.LinkStands);
+}
+
 /** auth's own claim acting for this account, which records what its token makes: 403 otherwise. */
 function requireForThis({ caller, context }: Account.ContextAccess): void {
   if (
@@ -888,6 +903,7 @@ export {
   getApp,
   getTokenAgents,
   getTokenLine,
+  postLinkStands,
   getTokens,
   getTokensEnding,
   postBrowserCode,

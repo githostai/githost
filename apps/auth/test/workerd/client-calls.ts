@@ -42,6 +42,7 @@ import * as ServiceClient from "../../src/service/service-client.ts";
 import type * as Session from "../../src/session/session.ts";
 import type * as Goal from "../../src/goal/goal.ts";
 import * as GoalClient from "../../src/goal/goal-client.ts";
+import * as RepoStandsClient from "../../src/repo-stands/repo-stands-client.ts";
 import * as SessionClient from "../../src/session/session-client.ts";
 import type * as Removal from "../../src/removal/removal.ts";
 import * as RemovalClient from "../../src/removal/removal-client.ts";
@@ -315,6 +316,10 @@ const CALLS = {
   },
   "GET /tokens/:tokenId/line": (f: AnyFixture, sent: Sent[]) =>
     CredentialClient.readTokenLine(account(f, sent), refOf(f), arg(f, 0)),
+  "POST /tokens/link-stands": (
+    f: Fixture<Credential.LinkMadeBody, unknown>,
+    sent: Sent[],
+  ) => CredentialClient.linkStands(account(f, sent), refOf(f), f.body),
   "POST /tokens/:tokenId/agents": (
     f: Fixture<Credential.TokenAgentBody, unknown>,
     sent: Sent[],
@@ -1153,6 +1158,10 @@ const CALLS = {
     f: Fixture<Inbound.RunnerBackMessage, unknown>,
     sent: Sent[],
   ) => SessionClient.runnerBack(account(f, sent), refOf(f), f.body),
+  "POST /session/repo-stands": (
+    f: Fixture<Inbound.RepoStandsMessage, unknown>,
+    sent: Sent[],
+  ) => RepoStandsClient.tell(account(f, sent), refOf(f), f.body),
   "POST /session/claude-saved": (
     f: Fixture<Inbound.ClaudeSavedMessage, unknown>,
     sent: Sent[],

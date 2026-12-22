@@ -1,0 +1,74 @@
+---
+/**
+ * The folders that retired agents left in a codespace, on its settings page, each with Delete (githost/githost#778).
+ * githost deletes none of them by itself. Delete asks first, saying what's known to be only there, and sends back when
+ * it was looked at, so what goes is what its person saw. Only a running codespace can delete one; asleep, one Start
+ * stands for them all, and it leaves stopped agents stopped. Nothing at all where no retired agent left a folder.
+ *
+ * @example <RetiredFolders c={codespace} here={here} asking="ada/scout" />
+ */
+import type { AgentFolder } from "@githost/lib/agent-folders";
+import Button from "../Button.astro";
+import Confirm from "../Confirm.astro";
+import Follow from "../Follow.astro";
+import FolderRow from "../FolderRow.astro";
+import Time from "../Time.astro";
+import type { OwnCodespace } from "../../lib/account/codespaces";
+import { folderLines, moreFolders, notLooked, shortAgent } from "../../lib/folder-words";
+import { bytesWords } from "../../lib/sessions";
+
+interface Props {
+  c: OwnCodespace;
+  /** The page's own address, where the forms post. */
+  here: string;
+  /** The agent whose folder's question is open; "" for none. */
+  asking: string;
+  /** Deleted just now, as it was looked at then: hidden until the codespace says how it stands since. */
+  gone: { readonly agent: string; readonly looked: number } | null;
+  /** Something in it changed as they pressed Delete, so this question is a second one. */
+  again: boolean;
+}
+const { c, here, asking, gone, again } = Astro.props;
+const folders = (c.folders?.folders ?? []).filter((f) => f.retired && !(gone !== null && f.agent === gone.agent && f.looked_at <= gone.looked));
+const more = moreFolders(c.folders?.more ?? 0);
+const up = c.state === "Available";
+const still = up || c.state === "Shutdown" || c.state === "Failed";
+const ask = up ? folders.find((f) => f.agent === asking && !f.session) : undefined;
+const on = { codespace: c.displayName, up };
+const askAt = (f: AgentFolder) => `${here}?${new URLSearchParams({ folder: f.agent }).toString()}#delete-folder`;
+---
+{folders.length > 0 && (
+  <Follow on={!still} now={up ? `${c.displayName} is running` : still ? `${c.displayName} is asleep` : `${c.displayName} is starting`}>
+    <section class="set-sec" aria-labelledby="rf-h" data-live-part="folders">
+      <h2 id="rf-h">Folders of retired agents</h2>
+      {ask !== undefined && (
+        <Confirm id="delete-folder" title={`Delete ${shortAgent(ask.agent)}'s folder?`} action={here} value="clear" confirm={`Delete ${shortAgent(ask.agent)}'s folder`} cancel={here}>
+          {again && <>Something in it changed, so nothing was deleted. Here is what githost found since.{" "}</>}It can't be brought back. Everything {shortAgent(ask.agent)} pushed stays where it is, and so do its conversations.
+          <Fragment slot="fields">
+            <input type="hidden" name="agent" value={ask.agent} />
+            <input type="hidden" name="looked" value={String(ask.looked_at)} />
+          </Fragment>
+          <Fragment slot="facts">
+            {folderLines(ask, on).map((line) => <li>{line}</li>)}
+            <li>{bytesWords(ask.bytes)} in all, files git ignores included{ask.path !== null && <>, in <code>{ask.path}</code></>}.</li>
+            {!notLooked(ask) && <li>githost looked <Time at={ask.looked_at} />.</li>}
+          </Fragment>
+        </Confirm>
+      )}
+      <div class="set-sheet">
+        <div class="set-row">
+          <div class="set-row-main"><p class="set-row-d">What each left on this disk stays until you delete it.{!up && <>{" "}{still ? `${c.displayName} has to be running for that.` : `${c.displayName} is starting.`}</>}</p></div>
+          {!up && still && c.locked === null && <form method="post" action={here}><Button type="submit" name="action" value="start">Start {c.displayName}</Button></form>}
+        </div>
+        <ul class="set-rows" aria-labelledby="rf-h">
+          {folders.map((f) => (
+            <FolderRow agent={f.agent} bytes={f.bytes} at={f.last_used_at} retired only={folderLines(f, on)}>
+              {up && !f.session && f.agent !== ask?.agent && <Button size="sm" variant="outline-danger" href={askAt(f)} aria-label={`Delete ${f.agent}'s folder…`}>Delete…</Button>}
+            </FolderRow>
+          ))}
+        </ul>
+        {more !== null && <p class="set-row set-row-d">{more}</p>}
+      </div>
+    </section>
+  </Follow>
+)}

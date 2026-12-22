@@ -1098,7 +1098,12 @@ async function state(
             // A codespace's wakes again once its person has signed in; anywhere else its queue goes by `why`.
             b["cause"] === "credential")
             ? b["cause"]
-            : undefined,
+            : to === "asleep" &&
+                b["goal_unasked"] === true &&
+                b["cause"] === undefined &&
+                b["why"] === undefined
+              ? "goal-unasked"
+              : undefined,
         after_turn:
           to === "asleep" &&
           b["cause"] === "harness-failed" &&

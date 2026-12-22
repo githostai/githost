@@ -62,6 +62,8 @@ import * as RateLimitMemory from "../ratelimit/ratelimit-memory.ts";
 import * as RateLimitSql from "../ratelimit/ratelimit-sql.ts";
 import * as RunnerDomain from "../runner/runner-domain.ts";
 import * as RunnerSql from "../runner/runner-sql.ts";
+import * as RepoStandsDomain from "../repo-stands/repo-stands-domain.ts";
+import * as RepoStandsSql from "../repo-stands/repo-stands-sql.ts";
 import * as SessionDomain from "../session/session-domain.ts";
 import * as StopOps from "../stop/stop-ops.ts";
 import * as SessionOps from "../session/session-ops.ts";
@@ -125,6 +127,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...SessionSql.migrations,
   ...SessionSql.fromMigrations,
   ...StopSql.migrations,
+  ...RepoStandsSql.migrations,
   ...GoalSql.migrations,
   ...TranscriptSql.migrations,
   ...MachineSql.migrations,
@@ -466,6 +469,8 @@ class AccountDomain extends DurableObject<Env> {
         return await CredentialDomain.postTokensEnding(access, request);
       case "POST /audit/sign-ins":
         return await AuditSignIns.postSignInChanges(access, request);
+      case "POST /tokens/link-stands":
+        return await CredentialDomain.postLinkStands(access, request);
       case "POST /tokens/stands":
         return await CredentialDomain.postTokensStands(access, request);
       case "POST /tokens/made-with":
@@ -876,6 +881,8 @@ class AccountDomain extends DurableObject<Env> {
         return await SessionDomain.postBack(access, request);
       case "POST /session/claude-saved":
         return await SessionDomain.postClaudeSaved(access, request);
+      case "POST /session/repo-stands":
+        return await RepoStandsDomain.postStands(access, request);
       case "POST /remove":
         return await SessionDomain.postRemove(access, request);
       case "POST /session/wake-check":

@@ -1159,13 +1159,14 @@ if (newImages.size > 0 && !keepImages)
       );
     say("  ready");
   }
-  // A new image restarts its Containers, the engine's emptying its cache: said, so it's no surprise.
+  // A running Container keeps the image it started on (ARCHITECTURE.md); the next one starts on the new image, the
+  // engine's with an empty cache: said, so it's no surprise.
   for (const w of DEPLOYED)
     for (const c of prod[w.role].containers) {
       const was = liveNow.get(w.role)?.images[c.key];
       if (was !== undefined && was !== images[c.key])
         say(
-          `  !! ${c.key}: a new image (live: @${was.split("@")[1]?.slice(0, 19) ?? was}…); its Containers restart on it`,
+          `  !! ${c.key}: a new image (live: @${was.split("@")[1]?.slice(0, 19) ?? was}…); Containers that start from now on use it, and running ones keep theirs`,
         );
     }
 }

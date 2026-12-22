@@ -8756,6 +8756,15 @@ void describe("server rendering", () => {
     assert.doesNotMatch(asAgent, /Change goal…/);
   });
 
+  void test("a sign-in link that couldn't be checked says to open it again, and offers nothing that would fail", async () => {
+    const page = await fetch(`${base}/join/link?error=later`);
+    assert.equal(page.status, 503);
+    const html = await page.text();
+    assert.match(html, /Not signed in yet\./);
+    assert.match(html, /open it again in a minute/);
+    assert.doesNotMatch(html, /name="intent" value="account"/);
+  });
+
   void test("the sign-in settings read auth: linked identities, and the instance's settings for an administrator", async () => {
     const cookie = `githost_session=${SESSION}`;
     const methods = await (
@@ -9186,10 +9195,10 @@ void describe("server rendering", () => {
       list,
       /name="letGo" value="1"[^>]*>\s*<button[^>]*value="start"[^>]*>\s*Start, and scout goes on\s*</,
     );
-    // Where she stopped agents too, it's letting them work there that sets them going, and Start is a plain one.
+    // Where she stopped agents too, one press lets them work there and starts it, and says it starts.
     assert.match(
       list,
-      /name="letGo" value="1"[^>]*>\s*<button[^>]*value="stand-by"[^>]*>\s*Let agents work here, and 2 agents go on\s*</,
+      /name="letGo" value="1"[^>]*>\s*<button[^>]*value="stand-by"[^>]*>\s*Start, and let 2 agents go on\s*</,
     );
     assert.match(list, /2 agents wait, since you stopped agents here\./);
     // Its settings say who waits too, so they have the same press.
@@ -9601,6 +9610,86 @@ void describe("server rendering", () => {
       await to(send(S, [["action", "delete"]])),
       /^\/codespaces\?done=week-numbers is deleted\./,
     );
+  });
+
+  void test("a codespace's settings list the folders its retired agents left, and delete one as it was seen (githost#778)", async () => {
+    const at = "/codespaces/harbor-2222222222222222/settings";
+    // What a press answered is shown only with the cookie its redirect sets (lib/flash.ts).
+    const get = async (path: string, stamp = "") =>
+      (
+        await (
+          await fetch(base + path, {
+            headers: { cookie: `githost_session=${SESSION}; ${stamp}` },
+          })
+        ).text()
+      ).replaceAll("&#39;", "'");
+    const page = await get(at);
+    assert.match(page, /Folders of retired agents/);
+    assert.match(
+      page,
+      /4 files found that aren't saved anywhere else: notes\.md, plan\.md, totals\.csv and 1 more\./,
+    );
+    assert.match(
+      page,
+      /Never pushed: acceptance\/harbor: 2 commits and 1 changed file\./,
+    );
+    assert.match(page, /githost couldn't look in it/);
+    assert.match(page, /githost is about to look in it\./);
+    // One that was only stopped can come back to its folder, so it isn't here; and one nobody looked in since it was
+    // retired has nothing to say yes to.
+    assert.doesNotMatch(page, /ada\/builder's folder/);
+    assert.equal(
+      [...page.matchAll(/aria-label="Delete ada\/\w+'s folder/g)].length,
+      3,
+    );
+    const ask = await get(`${at}?folder=ada/indexer`);
+    assert.match(ask, /Delete indexer's folder\?/);
+    assert.match(ask, /1\.8 GB in all[\s\S]*?\/workspaces\/agents\/indexer/);
+    const looked = /name="looked" value="(\d+)"/.exec(ask)?.[1] ?? "";
+    const press = (agent: string) =>
+      fetch(base + at, {
+        method: "POST",
+        redirect: "manual",
+        headers: { cookie: `githost_session=${SESSION}`, origin: base },
+        body: new URLSearchParams({ action: "clear", agent, looked }),
+      });
+    const did = await press("ada/indexer");
+    assert.equal(did.status, 303, (await did.text()).slice(0, 2000));
+    const gone = did.headers.get("location") ?? "";
+    // Until the codespace says how it stands since, the row stays hidden. The stand-in looks again at every read, so
+    // that's asked with a look later than its.
+    const later = new URL(gone, base);
+    later.searchParams.set("looked", String(Date.now()));
+    const after = await get(later.pathname + later.search);
+    const stamp = did.headers
+      .getSetCookie()
+      .map((c) => c.split(";")[0] ?? "")
+      .join("; ");
+    assert.match(
+      await get(gone, stamp),
+      /indexer's folder is deleted, which freed 1\.8 GB\./,
+    );
+    assert.doesNotMatch(after, /Delete ada\/indexer's folder/);
+    const changed = (await press("ada/drafter")).headers.get("location") ?? "";
+    assert.match(changed, /folder=ada%2Fdrafter&was=\d+/);
+    assert.match(
+      await get(changed),
+      /Something in it changed, so nothing was deleted\. Here is what githost found since\./,
+    );
+    assert.match(
+      await get(`${at}?folder=ada/drafter&was=${String(Date.now())}`),
+      /githost is looking at it again/,
+    );
+    // Asleep, nothing there can be deleted: one press starts it, for them all.
+    const asleep = await get(
+      "/codespaces/week-numbers-3333333333333333/settings",
+    );
+    assert.match(asleep, /value="start"[^>]*>\s*Start week-numbers\s*</);
+    assert.match(
+      asleep,
+      /id="folder-ada\/scribe"[\s\S]*?githost saves what scribe hadn't pushed, and looks in its folder, the next time week-numbers starts\./,
+    );
+    assert.doesNotMatch(asleep, /Delete ada\/\w+'s folder/);
   });
 
   void test("a codespace whose repository is still being cloned shows it from githost meanwhile", async () => {

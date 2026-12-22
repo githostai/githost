@@ -15,6 +15,7 @@ import * as CredentialActor from "../credential/credential-actor.ts";
 import * as DeletionActor from "../deletion/deletion-actor.ts";
 import * as ProposalActor from "../proposal/proposal-actor.ts";
 import * as RemovalActor from "../removal/removal-actor.ts";
+import * as RepoStandsActor from "../repo-stands/repo-stands-actor.ts";
 import * as SessionActor from "../session/session-actor.ts";
 import * as StopActor from "../stop/stop-actor.ts";
 import * as StreamActor from "../stream/stream-actor.ts";
@@ -38,6 +39,7 @@ type AccountMessage =
   | DeletionActor.Message
   | ProposalActor.Message
   | RemovalActor.Message
+  | RepoStandsActor.Message
   | SessionActor.Message
   | StopActor.Message
   | StreamActor.Message
@@ -60,6 +62,7 @@ const accountPolicies: Queue.Policies<AccountMessage> = {
   ...DeletionActor.policies,
   ...ProposalActor.policies,
   ...RemovalActor.policies,
+  ...RepoStandsActor.policies,
   ...SessionActor.policies,
   ...StopActor.policies,
   ...StreamActor.policies,
@@ -149,6 +152,8 @@ async function receiveAccountMessage(
     case "stop/told":
     case "stop/resume":
       return await StopActor.receive(access, message);
+    case "repo-stands/resume":
+      return await RepoStandsActor.receive(access, message);
     case "stream/deliver":
     case "stream/start-over":
       return await StreamActor.receive(access, message);
