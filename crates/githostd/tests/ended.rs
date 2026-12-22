@@ -35,7 +35,7 @@ fn ctx<'a>(fake: &'a Fake, token: &'a str, branch: &'a str) -> Ctx<'a> {
         bundle: true,
         agents_own: false,
         taken: Box::leak(Box::default()),
-        looked_at_again: true,
+        digests_until: Some(Instant::now() + Duration::from_secs(20)),
     }
 }
 

@@ -87,8 +87,9 @@ pub struct Ctx<'a> {
     /// The branches already pushed to in each repository, one for all of it: a second clone of the
     /// same repository gets a branch of its own, named for its folder, and doesn't replace the first.
     pub taken: &'a std::sync::Mutex<HashSet<String>>,
-    /// The folder stays, and githost says later whether what's saved still is all of it (agent_folders.rs).
-    pub looked_at_again: bool,
+    /// Where the folder stays and is looked at again (agent_folders.rs): when to stop noting what its clones hold.
+    /// One time for all of them, since what it takes comes out of the time to push.
+    pub digests_until: Option<Instant>,
 }
 
 /// What happened to one repository.
@@ -621,13 +622,8 @@ pub fn keep(workdir: &Path, repo_dir: &Path, ctx: &Ctx, http: &ureq::Agent) -> K
         remote: None,
         // Before anything is read to save: what changes meanwhile then differs from it.
         holds: ctx
-            .looked_at_again
-            .then(|| {
-                // Pushing comes first: past this, the save goes ahead without it.
-                let soon = Instant::now() + crate::left_here::LOOK;
-                crate::clone_state::digest(workdir, repo_dir, soon.min(ctx.until))
-            })
-            .flatten(),
+            .digests_until
+            .and_then(|until| crate::clone_state::digest(workdir, repo_dir, until)),
     };
     match keep_inner(workdir, repo_dir, ctx, http, &mut k) {
         Ok(()) => {}

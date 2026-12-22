@@ -128,18 +128,19 @@ fn of(workdir: &Path, clone: &Path, until: Instant, most: Most) -> Option<String
             if only_tracked && !tracked.contains(&rel) {
                 continue;
             }
+            // A socket or a pipe holds nothing, and may not come back with the disk.
+            if !md.is_symlink() && !md.is_file() {
+                continue;
+            }
             left.files = left.files.checked_sub(1)?;
             let inside = path.strip_prefix(clone).ok()?;
             put(&mut all, b"path", inside.as_os_str().as_encoded_bytes());
             if md.is_symlink() {
                 let to = std::fs::read_link(&path).ok()?;
                 put(&mut all, b"link", to.as_os_str().as_encoded_bytes());
-            } else if md.is_file() {
+            } else {
                 let kind: &[u8] = if runs(&md) { b"runs" } else { b"file" };
                 put(&mut all, kind, &contents(&path, &mut left.bytes)?);
-            } else {
-                // A socket or a pipe holds nothing to read.
-                put(&mut all, b"other", b"");
             }
         }
     }

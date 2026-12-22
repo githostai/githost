@@ -8077,7 +8077,7 @@ impl Runner {
             bundle: false,
             agents_own: false,
             taken: &taken,
-            looked_at_again: false,
+            digests_until: None,
         };
         // The codespace's own repository, as githost says now, else as it said when the codespace opened.
         let own = self
@@ -8162,7 +8162,11 @@ impl Runner {
             bundle,
             agents_own: self.cfg.agents_machine().is_some(),
             taken: &taken,
-            looked_at_again: self.cfg.agents_machine().is_none(),
+            digests_until: self
+                .cfg
+                .agents_machine()
+                .is_none()
+                .then(|| Instant::now() + left_here::LOOK),
         };
         let found = ended::search(workdir, &[], ended::Reach::FAR);
         let mut kept = Vec::new();
