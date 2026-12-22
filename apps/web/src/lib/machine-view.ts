@@ -2,6 +2,8 @@
 // shows: shared by the page (pages/agents/[...name]/codespace.astro) and its island (islands/Machine.tsx),
 // so nothing here touches the server. lib/machine.ts says what each call answers.
 
+import type * as Codespace from "@githost/auth/codespace";
+
 /**
  * Why githost closed a WebSocket into the machine for good, in the words it closed it with; undefined for any
  * other close, which is joined again: a connection that dropped, a deploy, one to be asked for afresh. 4401: the
@@ -52,17 +54,21 @@ export interface MachineChange {
 
 /**
  * The person's codespace an agent's start waits in, and why (auth's Codespace.Held): nobody is signed in to
- * Claude there, or its person hasn't let agents work there. `held` null: nothing holds it, so it's only
+ * Claude there, its person hasn't let agents work there, or it's full. `held` null: nothing holds it, so it's only
  * starting.
  */
 export interface HeldIn {
   /** Its address, for a link to its page. */
   readonly name: string;
   readonly displayName: string;
-  readonly held: "sign-in" | "not-standing-by" | null;
+  readonly held: Codespace.HeldWhy | null;
 }
 
-const HELD_WHYS: readonly unknown[] = ["sign-in", "not-standing-by"];
+const HELD_WHYS: readonly Codespace.HeldWhy[] = [
+  "sign-in",
+  "not-standing-by",
+  "full",
+];
 
 /** The `codespace` a 409 `starting` carries, checked; undefined when it carries none, or not as auth writes it. */
 export function heldInOf(body: unknown): HeldIn | undefined {
@@ -78,11 +84,12 @@ export function heldInOf(body: unknown): HeldIn | undefined {
     typeof displayName !== "string"
   )
     return undefined;
-  if (held !== null && !HELD_WHYS.includes(held)) return undefined;
+  const why = HELD_WHYS.find((w) => w === held);
+  if (held !== null && why === undefined) return undefined;
   return {
     name,
     displayName: displayName === "" ? name : displayName,
-    held: held === "sign-in" || held === "not-standing-by" ? held : null,
+    held: why ?? null,
   };
 }
 
@@ -209,6 +216,8 @@ export interface MachinePort {
 export interface MachinePorts {
   readonly ports: readonly MachinePort[];
   readonly codespace: string;
+  /** On a person's own computer, what it's called (empty where it has no name); null in a machine of githost's. */
+  readonly computer: string | null;
 }
 
 /**

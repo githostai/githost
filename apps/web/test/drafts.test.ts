@@ -53,6 +53,23 @@ void test("another window's copy goes only once these words are there", async ()
   assert.deepEqual(calls.slice(1), ["put mine with base", "remove old"]);
 });
 
+void test("the machine has the words it took, until they change or are let go", async () => {
+  let status = 404;
+  machine(() => status);
+  const s = new DraftSender({ agent: "a/b" }, "f");
+  await s.send("1", words, true);
+  assert.equal(s.has(words.text), false, "it keeps none");
+  status = 200;
+  await s.send("1", words, true);
+  assert.equal(s.has(words.text), true);
+  assert.equal(s.has(`${words.text}!`), false, "typed since");
+  s.forget();
+  await s.send("2", words, true);
+  status = 502;
+  await s.send("2", words, true);
+  assert.equal(s.has(words.text), false, "it can't say it has");
+});
+
 void test("saving with nothing sent asks for nothing, and typing after it is still kept", async () => {
   const calls = machine(() => 200);
   const s = new DraftSender({ agent: "a/b" }, "f");

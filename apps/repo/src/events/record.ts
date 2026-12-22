@@ -112,16 +112,28 @@ function recordEvent(
       event.mentions.filter(isAgentId),
       seq,
     );
-  // An agent given an issue or a pull request hasn't read that yet either (githost#756), unless it
-  // took it itself. A numbered one alone: an issue file's assignees come with a push.
-  if (event.type === "issues.assigned" || event.type === "pulls.assigned") {
-    const { assignee } = event.payload;
+  // An agent handed an issue, a pull request or a review of one hasn't read that yet either (githost#756),
+  // unless it took it itself.
+  const review = event.type === "pulls.review_requested";
+  if (
+    review ||
+    event.type === "issues.assigned" ||
+    event.type === "pulls.assigned"
+  ) {
+    const { assignee, reviewer } = event.payload;
+    const to = review ? reviewer : assignee;
     if (
-      typeof assignee === "number" &&
-      isAgentId(assignee) &&
-      assignee !== event.actor?.accountId
+      typeof to === "number" &&
+      isAgentId(to) &&
+      to !== event.actor?.accountId
     )
-      IssuesSql.upsertAssigned(context.sql, event.subject.id, assignee, seq);
+      IssuesSql.upsertHanded(
+        context.sql,
+        review ? "review" : "assigned",
+        event.subject.id,
+        to,
+        seq,
+      );
   }
   if (repo === undefined) return seq;
   // The Tenant's copy and each recipient's notification: the fan-out reads them from the log.
