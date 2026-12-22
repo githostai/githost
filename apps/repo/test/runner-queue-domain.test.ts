@@ -81,6 +81,8 @@ interface Fakes {
   downSays: (() => Response) | undefined;
   /** Whether the engine takes the next forgets. */
   forgot: boolean;
+  /** The end of its run the engine says then, when nobody has. */
+  forgotRan: RunnerQueue.Ran | undefined;
   /** What the next boots answer. */
   booted: Ctx.Booted;
   failSends: boolean;
@@ -124,6 +126,7 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
     downSays: undefined,
     booted: { kind: "up", error: null },
     forgot: true,
+    forgotRan: undefined,
     failSends: false,
     orgOwners: new Map(),
     charges: [],
@@ -150,6 +153,12 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
     },
     set forgot(v: boolean) {
       f.forgot = v;
+    },
+    get forgotRan() {
+      return f.forgotRan;
+    },
+    set forgotRan(v: RunnerQueue.Ran | undefined) {
+      f.forgotRan = v;
     },
     get idleTaken() {
       return f.idleTaken;
@@ -212,7 +221,7 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
       },
       async forget(runner) {
         f.forgets.push(runner);
-        return f.forgot;
+        return f.forgot ? { ran: f.forgotRan } : undefined;
       },
       async idle(runner) {
         f.idles.push(runner);
@@ -6047,15 +6056,6 @@ describe("a person's own codespace", () => {
       ]);
     });
 
-    it("stays as it was when a settings change doesn't say", async () => {
-      const f = await lockedAndDown();
-      const boots = f.boots.length;
-      await putOk({ locked: undefined, start: true });
-      await ask(wake("a-1", 901));
-      await later(0);
-      expect(f.boots).toHaveLength(boots);
-    });
-
     it("ends before it comes up again, when it's started as it goes down", async () => {
       const f = await running();
       await putOk({ locked: true, press: false });
@@ -6076,6 +6076,29 @@ describe("a person's own codespace", () => {
       expect(f.boots).toHaveLength(before + 1);
       expect(f.boots.at(-1)).toMatchObject({ pressed: true });
       expect(await takeOne()).not.toBeNull();
+    });
+
+    it("has given its place back before it asks for the next, when it's started as it goes down", async () => {
+      const f = await running();
+      await putOk({ locked: true, press: false });
+      await enter("down", A.person, A.person);
+      await putOk({ locked: false, press: true, letGo: true, start: true });
+      await later(0);
+      const boots = f.boots.length;
+      let meanwhile: number | undefined;
+      f.asksPlace = async () => {
+        f.asksPlace = undefined;
+        await later(0);
+        meanwhile = f.boots.length;
+      };
+      await gone();
+      expect(meanwhile).toBe(boots);
+      await later(0);
+      expect(f.boots).toHaveLength(boots + 1);
+      expect(f.placeAsks.slice(-2)).toEqual([
+        { holds: false, wants: false },
+        { holds: false, wants: true },
+      ]);
     });
 
     /** Unlocked and started, its next machine takes what waits there. */
@@ -6270,6 +6293,45 @@ describe("a person's own codespace", () => {
         { why: "retired; its codespace was deleted" },
       ]);
     });
+  });
+
+  it("deleted while it's up, is charged to its end and gives its place back, though its machine can't say so", async () => {
+    const f = await fresh(CS);
+    await ready();
+    await putOk({ start: true });
+    await later(0);
+    const at = Date.now();
+    f.forgotRan = {
+      start: at - 90 * 60_000,
+      from: at - 30 * 60_000,
+      to: at - 1_000,
+    };
+    await ok(CS, "POST", "/revoke", person);
+    // Its account's ledger doesn't answer the first time: asked again, and said once.
+    f.failSends = true;
+    await later(0);
+    expect(f.charges).toEqual([]);
+    f.failSends = false;
+    await later(ForgetActor.AGAIN_MS);
+    expect(f.charges).toMatchObject([
+      {
+        tenantId: A.person,
+        body: {
+          seconds: 30 * 60,
+          machine: {
+            runnerId: "cs-1",
+            codespace: "harbor-3",
+            from: f.forgotRan.from,
+            to: f.forgotRan.to,
+            end: true,
+          },
+        },
+      },
+    ]);
+    expect(f.placeAsks.at(-1)).toEqual({ holds: false, wants: false });
+    await later(ForgetActor.AGAIN_MS);
+    expect(f.charges).toHaveLength(1);
+    expect(f.forgets).toHaveLength(2);
   });
 
   it("asks its forget again until the engine takes it", async () => {
@@ -7678,6 +7740,8 @@ describe("a container runner", () => {
   it("has a retired agent's folder deleted, asking until the engine takes it", async () => {
     const f = await retired(true);
     f.forgot = false;
+    // The first turn has the calls of what was queued before it.
+    await later(0);
     await later(0);
     expect(f.forgets).toEqual([
       { runnerId: "c0ffee", ownerId: A.person, agentId: 901 },

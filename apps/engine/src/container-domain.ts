@@ -679,6 +679,7 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     return new Response(null, { status: 204 });
   }
 
+  /** Its container ends now, and its folder goes after: 202 {ran}, the end of its run githost hasn't heard of. */
   private async forget(request: Request): Promise<Response> {
     const { of, body } = await this.sealed(request, FORGET);
     if (!("agentId" in of) && Reflect.get(Object(body), "deleted") !== true)
@@ -692,7 +693,7 @@ class ContainerDomain extends DurableObject<EngineEnv> {
       kv.put(FORGOTTEN, "due");
       await this.ctx.storage.setAlarm(Date.now());
     }
-    return new Response(null, { status: 202 });
+    return Response.json({ ran: await this.life?.end() }, { status: 202 });
   }
 
   /**

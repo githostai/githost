@@ -1106,4 +1106,27 @@ void describe("an agent's container", () => {
       await silent.tick();
     assert.deepEqual(silent.slept, ["save", "end"]);
   });
+
+  void it("says when a deleted codespace's run ended, whose own word githost no longer takes, and says the same again", async () => {
+    const w = await ownUp();
+    const from = w.now;
+    w.closed = true;
+    w.now += 90_000;
+    const ran = { start: from, from, to: w.now };
+    assert.deepEqual(await w.life.end(), ran);
+    await settle();
+    assert.equal(w.running, false);
+    assert.deepEqual(w.reports, []);
+    w.now += 60_000;
+    assert.deepEqual(await w.restart().end(), ran);
+  });
+
+  void it("says nothing of a run githost has heard the end of", async () => {
+    const w = await ownUp();
+    w.exit();
+    await settle();
+    assert.equal(w.reports.length, 1);
+    assert.equal(await w.life.end(), undefined);
+    assert.equal(await new World().life.end(), undefined);
+  });
 });

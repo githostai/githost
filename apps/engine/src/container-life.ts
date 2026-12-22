@@ -122,6 +122,13 @@ interface LifeRecord {
   readonly limitTold?: number | undefined;
 }
 
+/** When a container ran, ms: its start, and the stretch that's still to be charged. */
+interface LifeRan {
+  readonly start: number;
+  readonly from: number;
+  readonly to: number;
+}
+
 /** What's started: an agent's container, with what pays for Claude; or a codespace, whose person signs in there. */
 type LifeStart =
   | {
@@ -433,6 +440,25 @@ class ContainerLife {
         ended("its container stopped (" + textOf(error) + ")");
       },
     );
+  }
+
+  /**
+   * End it for good, and when its last run was: for whoever has it forgotten to charge, since githost takes no
+   * more calls from a deleted codespace's machine. Undefined once githost has heard of that end, or if it never ran;
+   * asked again, the same.
+   */
+  async end(): Promise<LifeRan | undefined> {
+    const ports = this.#ports;
+    if (ports.container.running) await ports.container.destroy();
+    const record = ports.read();
+    if (record?.up !== true) return undefined;
+    const endedAt = record.endedAt ?? ports.now();
+    if (record.endedAt === undefined) ports.write({ ...record, endedAt });
+    return {
+      start: record.at,
+      from: record.chargedTo ?? record.at,
+      to: endedAt,
+    };
   }
 
   /** Container `start` is gone, and how. */
@@ -991,6 +1017,7 @@ class ContainerLife {
 export type {
   LifeBooted as Booted,
   LifePorts as Ports,
+  LifeRan as Ran,
   LifeRecord as Record,
   LifeStart as Start,
 };

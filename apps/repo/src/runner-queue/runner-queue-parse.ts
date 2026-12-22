@@ -137,6 +137,7 @@ function parseCodespace(body: Json): CodespaceBody {
   if (!isIdleMinutes(body.idleMinutes) || body.idleMinutes === 0)
     return contract("idleMinutes must be whole minutes, 1 or more");
   if (typeof body.start !== "boolean") return contract("start must be said");
+  if (typeof body.locked !== "boolean") return contract("locked must be said");
   return {
     runnerId: body.runnerId,
     ownerId: body.ownerId,
@@ -148,7 +149,7 @@ function parseCodespace(body: Json): CodespaceBody {
     idleMinutes: body.idleMinutes,
     start: body.start,
     letGo: optBool(body.letGo, "letGo"),
-    locked: optBool(body.locked, "locked"),
+    locked: body.locked,
     standing: standingOf(body.standing),
     press: optBool(body.press, "press"),
   };
