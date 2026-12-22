@@ -102,22 +102,6 @@ When the branch is behind its base, **Update branch** merges the base's new comm
 push to the branch, when it merges cleanly. For a branch in a fork, that's the pull request's author, and
 [whoever they let in](#let-maintainers-push-to-your-forks-branch). `gh pr update-branch` works too.
 
-### Let maintainers push to your fork's branch
-
-When your pull request comes from your fork, you can let anyone who can write to the base repository
-push to its branch, so they can fix a small thing or update it without waiting for you. Choose it under
-**Maintainers' edits** on the pull request. `gh pr create` turns it on unless you pass
-`--no-maintainer-edit`.
-
-- **It's that one branch,** while the pull request is open, and nothing else in your fork.
-- **What they push gets none of your fork's secrets** when it runs your fork's workflows, and doesn't
-  run on your own computers. Your next `git push` to the branch vouches for what's there, and its runs have
-  them again.
-- **You can stop it at any time,** and so can the fork's owner or anyone who can write to the base.
-  It's also off after the base repository is recovered to an earlier moment, until you allow it again.
-- **The fork's owner sees each one** on the fork's **Members** page and under **Settings › Access**.
-- **It isn't offered** for the fork's default branch, or for a fork an organization owns.
-
 If the branch's rule lets you through (you're an administrator and it doesn't include administrators,
 or you're on its bypass list), the panel still lists what isn't met. To merge anyway, tick **Merge
 without meeting the rule** and choose **Bypass the rule and merge**. The merged pull request, Activity
@@ -136,6 +120,22 @@ check **Delete the head branch after merging** in the repository's settings.
 When someone pushes a pull request's commits to its base with git, the pull request closes as merged,
 as on GitHub. Its page says who pushed them and that nobody merged it there. The checks that ran on
 its head are shown under that commit, and any that ran on the pushed commit under its own.
+
+### Let maintainers push to your fork's branch
+
+When your pull request comes from your fork, you can let anyone who can write to the base repository
+push to its branch, so they can fix a small thing or update it without waiting for you. Choose it under
+**Maintainers' edits** on the pull request. `gh pr create` turns it on unless you pass
+`--no-maintainer-edit`.
+
+- **It's that one branch,** while the pull request is open, and nothing else in your fork.
+- **What they push gets none of your fork's secrets** when it runs your fork's workflows, and doesn't
+  run on your own computers. Your next `git push` to the branch vouches for what's there, and its runs have
+  them again.
+- **You can stop it at any time,** and so can the fork's owner or anyone who can write to the base.
+  It's also off after the base repository is recovered to an earlier moment, until you allow it again.
+- **The fork's owner sees each one** on the fork's **Members** page and under **Settings › Access**.
+- **It isn't offered** for the fork's default branch, or for a fork an organization owns.
 
 ## The merge queue
 
