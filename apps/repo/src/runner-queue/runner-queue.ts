@@ -49,7 +49,7 @@ interface CodespaceBody extends RunnerQueueRef {
   readonly image?: AgentImage | undefined;
   readonly idleMinutes: number;
   readonly start: boolean;
-  /** With `start`: what their Stop held goes on too. Left out, they only opened it, and it stays held. */
+  /** With `start` or `press`: what their Stop held goes on too. Left out, it stays held. */
   readonly letGo?: boolean | undefined;
   /** Whether it stands by for their agents, as their record of it has it: taken when it's the newer. */
   readonly standing: StandingBy;

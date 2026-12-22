@@ -27,13 +27,12 @@ function letGoAll(context: Ctx.Context): void {
 
 /**
  * In the caller's transaction: its person wants it up, so its container is asked for. What their Stop held
- * stays held unless they asked for that too (`letGo`): opening it isn't starting its agents, and a way in that
+ * stays held unless they asked for that too (`press`): opening it isn't starting its agents, and a way in that
  * says nothing only opens it. The Stop then stands until the machine is up (`isUp`), since what was cut off by
  * it may still be on its way here.
  */
-function want(context: Ctx.Context, now: number, letGo: boolean): void {
+function want(context: Ctx.Context, now: number): void {
   CodespaceSql.setWanted(context.sql, now);
-  if (letGo) letGoAll(context);
   BootActor.queueAsk(context, now);
 }
 
@@ -41,7 +40,7 @@ function want(context: Ctx.Context, now: number, letGo: boolean): void {
  * Its person's start: 403 `over-limit` when their account may start no machine now, said while they
  * wait for it rather than at its boot (1 call). One that's up already says so again (1 send).
  */
-async function start(context: Ctx.Context, letGo: boolean): Promise<void> {
+async function start(context: Ctx.Context): Promise<void> {
   const { ownerId, runnerId } = context.entity;
   const refused = await context.ports.admitMinutes(ownerId, runnerId);
   if (refused !== null)
@@ -52,7 +51,7 @@ async function start(context: Ctx.Context, letGo: boolean): Promise<void> {
     });
   const now = Date.now();
   context.storage.transactionSync(() => {
-    want(context, now, letGo);
+    want(context, now);
   });
   // Up already, it takes what goes on now.
   LinkOps.offer(context, now);
@@ -61,19 +60,19 @@ async function start(context: Ctx.Context, letGo: boolean): Promise<void> {
 
 /**
  * Its page's: the choice as its person's record has it, and what they pressed. A githostd that's up hears
- * at once, and what waited is started. Answers the choice as it stands. No call out.
+ * at once, and what waited is started. `letGo`: what their Stop held goes on too. Answers the choice as it stands. No call out.
  */
 function press(
   context: Ctx.Context,
   known: RunnerQueue.StandingBy,
   pressed: boolean | undefined,
+  letGo: boolean,
   now: number,
 ): RunnerQueue.StandingBy {
   const before = StandingBy.standing(context)?.choice;
   context.storage.transactionSync(() => {
     StandingBy.press(context, known, pressed);
-    // Letting agents work there lets the ones they stopped work too.
-    if (pressed === true) letGoAll(context);
+    if (letGo) letGoAll(context);
     ready(context, now);
   });
   const after = StandingBy.standing(context) ?? known;
@@ -134,7 +133,7 @@ const RUNS: ReadonlySet<RunnerQueue.JobKind> = new Set([
  * stopping it was their act. Nothing is lost, and opening the codespace leaves it held.
  *
  * What they ask of an agent themselves, after the Stop, lets that agent go on, and it alone; their Start
- * lets them all, if it says so (`want`). An end is never held.
+ * lets them all, if it says so (`press`). An end is never held.
  */
 function asked(
   context: Ctx.Context,
@@ -209,7 +208,6 @@ export {
   idleTold,
   isItsPerson,
   isUp,
-  letGoAll,
   notStopped,
   press,
   ready,

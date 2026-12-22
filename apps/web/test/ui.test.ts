@@ -957,7 +957,7 @@ void describe("server rendering", () => {
     // One sent through a program of theirs says so, quietly after them (githost#112).
     assert.match(
       on,
-      /You<\/strong> <span class="on-via"[^>]*>via agent-programs<\/span>, <time[^>]*>[^<]*<\/time>: Is the index still slow to load\?[\s\S]*?Read(?:<\/a>)? <time/,
+      /You<\/strong> <span class="via"[^>]*>via “agent-programs”<\/span>, <time[^>]*>[^<]*<\/time>: Is the index still slow to load\?[\s\S]*?Read(?:<\/a>)? <time/,
     );
     assert.match(
       on,

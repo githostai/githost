@@ -426,7 +426,7 @@ interface CodespaceOpened {
 interface CodespaceAsk {
   readonly up: boolean | null;
   readonly standing: boolean | null;
-  /** With `up`: what their Stop held goes on too; false, they only opened it. */
+  /** What their Stop held there goes on too; false, it stays held. */
   readonly letGo: boolean;
   readonly asks: number;
 }

@@ -262,19 +262,20 @@ async function letCodespacesGo(
   return response.json<readonly Codespace.Acted[]>();
 }
 
-/** `POST /codespaces/standing`: whether the person's agents may work in each. */
+/** `POST /codespaces/standing`: whether the person's agents may work in each. `letGo`: what their Stop held goes on too. */
 async function standCodespaces(
   access: Client.AccountAccess,
   person: Account.Ref,
   names: readonly string[],
   on: boolean,
+  letGo = false,
 ): Promise<readonly Codespace.Acted[]> {
   const response = await Client.callAccount(
     access,
     person,
     "POST",
     "/codespaces/standing",
-    { json: { names, on } },
+    { json: { names, on, letGo } },
   );
   return response.json<readonly Codespace.Acted[]>();
 }
