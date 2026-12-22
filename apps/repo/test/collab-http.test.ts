@@ -15,6 +15,7 @@ import { describe, expect, it } from "vitest";
 import { reads } from "@githost/directory/d1";
 import { AGENT_IDS } from "@githost/directory/read";
 import type { Principal } from "@githost/lib/claims";
+import type * as Inbox from "../src/inbox/inbox.ts";
 import * as StreamOps from "../src/inbox/stream/stream-ops.ts";
 import * as Issues from "../src/issues/issues.ts";
 import type * as Merge from "../src/merge/merge.ts";
@@ -867,6 +868,99 @@ describe("deleting an issue (githost#551)", () => {
         purged: true,
       }),
     );
+  });
+
+  it("tells every Inbox it ever wrote to that the issue is gone, back, or gone for good, and takes back what it said of others", async () => {
+    const base = fakes(new Map([[MEMBER, "write"]]));
+    const sent: { readonly to: number; readonly d: Inbox.Delivery }[] = [];
+    const f: Fakes = {
+      ...base,
+      ports: {
+        ...base.ports,
+        inbox: {
+          deliver: async (to, batch) => {
+            for (const { applied } of StreamOps.parse(batch).events)
+              if (applied?.kind === "delivery")
+                sent.push({ to, d: applied.delivery });
+            return { acked: batch.events.at(-1)?.seq ?? 0, refused: [] };
+          },
+        },
+      },
+    };
+    const { stub } = await repo("public", f);
+    const open = (body: object) => call(stub, OWNER, "POST", "/issues", body);
+    // MEMBER follows #1 alone, and OTHER only #2: what #1's words said of #2 is on OTHER's line.
+    await open({
+      title: "A secret title",
+      body: "For @u33",
+      mentions: [MEMBER],
+    });
+    await open({ title: "Another", body: "", mentions: [] });
+    await call(stub, OTHER, "POST", "/issues/2/comments", { body: "Mine." });
+    await call(stub, OWNER, "PATCH", "/issues/1", {
+      body: "The secret breaks #2",
+    });
+    // More than a page of comments that name it.
+    for (let i = 0; i < 30; i++)
+      await call(stub, OWNER, "POST", "/issues/1/comments", {
+        body: "And a secret again in #2, " + String(i),
+      });
+    await drained(stub);
+    const quoted = (): string[] =>
+      sent
+        .filter((x) => x.to === OTHER)
+        .flatMap((x) =>
+          Object.entries(x.d.state?.now ?? {}).flatMap(([k, v]) =>
+            k.startsWith("referenced:") ? [k + (v === "" ? " gone" : "")] : [],
+          ),
+        );
+    const said = quoted();
+    expect(said.length).toBeGreaterThan(0);
+    // An Inbox told once of something no row here remembers, among more than a page of them.
+    await runInDurableObject(stub, (_i, state) => {
+      state.storage.sql.exec(
+        "WITH RECURSIVE n (id) AS (SELECT 5000 UNION ALL SELECT id + 1 FROM n WHERE id < 5149) " +
+          "INSERT INTO inboxes_told (account_id) SELECT id FROM n",
+      );
+    });
+
+    /** What each Inbox was told #1 stands as, then a check that nothing sent has its words. */
+    const told = (): Map<string, number[]> => {
+      const by = new Map<string, number[]>();
+      for (const { to, d } of sent)
+        if (d.stands !== undefined) {
+          expect(d).toMatchObject({
+            subject: { type: "Issue", number: 1, title: "" },
+            reason: null,
+          });
+          by.set(d.stands, [...(by.get(d.stands) ?? []), to]);
+        }
+      return by;
+    };
+    const everyone = [
+      OWNER,
+      OTHER,
+      MEMBER,
+      ...Array.from({ length: 150 }, (_, i) => 5000 + i),
+    ];
+    sent.length = 0;
+    await call(stub, OWNER, "DELETE", "/issues/1");
+    await drained(stub);
+    expect(told()).toEqual(new Map([["deleted", everyone]]));
+    expect(quoted()).toEqual([...new Set(said)].map((k) => k + " gone"));
+    expect(JSON.stringify(sent)).not.toContain("secret");
+
+    sent.length = 0;
+    await call(stub, OWNER, "POST", "/issues/1/restore");
+    await drained(stub);
+    expect(told()).toEqual(new Map([["restored", everyone]]));
+
+    await call(stub, OWNER, "DELETE", "/issues/1");
+    await drained(stub);
+    sent.length = 0;
+    await call(stub, OWNER, "POST", "/issues/1/purge");
+    for (let i = 0; i < 10; i++) await drained(stub);
+    expect(told()).toEqual(new Map([["purged", everyone]]));
   });
 
   it("hides it from an admin's delete, restores it as it was, and purges it for good, its number kept", async () => {
@@ -2043,6 +2137,7 @@ describe("a program's start, for the person who pressed it", () => {
       path: string,
       body: unknown,
       purpose = "program",
+      method: "POST" | "GET" = "POST",
     ): Promise<{ status: number; body: unknown }> => {
       const seal = await testSeal({
         iss: "auth",
@@ -2050,12 +2145,12 @@ describe("a program's start, for the person who pressed it", () => {
         sub: { kind: "service", purpose, for: person },
       });
       const res = await stub.fetch("https://repo" + path, {
-        method: "POST",
+        method,
         headers: {
           Authorization: "Bearer " + seal,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify(body),
+        ...(method === "GET" ? {} : { body: JSON.stringify(body) }),
       });
       return { status: res.status, body: await res.json() };
     };
@@ -2106,6 +2201,61 @@ describe("a program's start, for the person who pressed it", () => {
     }
     const { body } = await call(stub, OWNER, "GET", "/issues");
     expect((body as { items: unknown[] }).items).toEqual([]);
+  });
+
+  it("opens one pull request from the start's branch however often it's asked, and says how it stands (program#493)", async () => {
+    const { stub } = await repo("private", fakes(new Map([[OTHER, null]])));
+    const start = starts(stub);
+    const branch = "githost/start-" + "0123456789abcdef".repeat(2);
+    // The start's branch as an earlier try left it, its answer lost: nothing is committed again.
+    await runInDurableObject(stub, (_instance, state) => {
+      for (const [name, oid] of [
+        ["refs/heads/main", A],
+        ["refs/heads/" + branch, B],
+      ] as const)
+        state.storage.sql.exec(
+          "INSERT INTO refs (name, oid, peeled) VALUES (?, ?, NULL)",
+          name,
+          oid,
+        );
+    });
+    const asked = {
+      branch,
+      title: "Start a program: A bird guide",
+      body: "Why",
+      message: "Start a program",
+      edits: [{ path: "AGENTS.md", content: "x", base: null }],
+    };
+    for (let i = 0; i < 2; i++)
+      expect(await start(OWNER, "/starts/pull", asked)).toEqual({
+        status: 201,
+        body: { number: 1 },
+      });
+    const stands = (person: number, purpose = "program") =>
+      start(person, "/starts/pull/1?role=program-lead", null, purpose, "GET");
+    expect(await stands(OWNER)).toEqual({
+      status: 200,
+      body: { state: "open" },
+    });
+    // Nobody who couldn't by hand, nor on another claim, nor onto a branch that isn't a start's own.
+    expect((await stands(OTHER)).status).toBe(404);
+    expect((await start(OTHER, "/starts/pull", asked)).status).toBe(404);
+    expect((await stands(OWNER, "session")).status).toBeGreaterThanOrEqual(401);
+    expect(
+      (await start(OWNER, "/starts/pull", { ...asked, branch: "main" })).status,
+    ).toBe(422);
+    expect(
+      (await call(stub, OWNER, "PATCH", "/pulls/1", { state: "closed" }))
+        .status,
+    ).toBe(200);
+    expect(await stands(OWNER)).toMatchObject({
+      status: 200,
+      body: { state: "closed" },
+    });
+    // Closed, it's still the start's: asked again, no second one is opened over its person's head.
+    expect((await start(OWNER, "/starts/pull", asked)).body).toEqual({
+      number: 1,
+    });
   });
 });
 

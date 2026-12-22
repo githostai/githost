@@ -425,7 +425,6 @@ void describe("the summary", () => {
           {
             kind: "unblocked" as const,
             number: 718,
-            title: "Blocker",
             how: "closed" as const,
           },
         ],
@@ -433,11 +432,11 @@ void describe("the summary", () => {
     };
     assert.equal(
       changeWords(facts, undefined, 1),
-      "Nothing blocks this now: #718 “Blocker” closed from ana",
+      "Nothing blocks this now: #718 closed from ana",
     );
     assert.equal(
       changeWords(facts),
-      "Nothing blocks this now: #718 “Blocker” closed, mentioned in #718 “Blocker” from ana",
+      "Nothing blocks this now: #718 closed, mentioned in #718 “Blocker” from ana",
     );
   });
   void it("names where a reference was written by its number and title, and the other repository by name", () => {

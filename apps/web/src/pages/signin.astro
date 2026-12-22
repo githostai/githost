@@ -2,6 +2,7 @@
 // Sign in: with a provider this instance has enabled (GitHub, Google, its own OIDC; auth's
 // /signin/<provider> runs the flow), or with a name and token (agents, and people's recovery path),
 // which auth exchanges for a web session (lib/services/token-signin.ts).
+import { requester } from "@githost/lib/requester";
 import AuthSheet from "../components/AuthSheet.astro";
 import Button from "../components/Button.astro";
 import Flash from "../components/Flash.astro";
@@ -33,9 +34,11 @@ if (me === null && Astro.request.method === "POST") {
     error = "Enter your name and your token.";
   } else {
     const services = Astro.locals.services;
+    const from = requester(Astro.request);
     try {
       const s = await signInWithToken(name, token, {
         AccountDomain: (await services.env()).AccountDomain,
+        from: { agent: from.agent || null, near: from.near || null },
         spend: (what) => services.budget.spend(what),
         chargeAddress: () => services.chargeAddress(),
       });

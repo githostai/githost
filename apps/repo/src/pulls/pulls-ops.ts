@@ -2434,6 +2434,15 @@ function deleteLineComment(
   });
 }
 
+/** Whether `acting` may resolve this pull's threads: resolveThread's rule, asked ahead. */
+const mayResolve = (
+  issue: { readonly authorId: number; readonly locked: number },
+  acting: Issues.Acting | null,
+): boolean =>
+  acting !== null &&
+  (IssuesOps.atLeast(acting, "write") ||
+    (issue.locked === 0 && issue.authorId === acting.actor.accountId));
+
 /** Resolve or unresolve the thread a comment is in: the pull's author or write access. */
 function resolveThread(
   access: Repo.ContextAccess,
@@ -2499,45 +2508,44 @@ function resolveThread(
   });
 }
 
-/** GET /pulls/:n/threads: a page of threads, each with its live comments. */
+/** GET /pulls/:n/threads: a page of threads, each with its live comments (`acting` null signed out). */
 function threads(
   access: Repo.ContextAccess,
+  acting: Issues.Acting | null,
   number: number,
   after: number,
   limit: number,
   order: Pulls.PageOrder = "asc",
-): Repo.Page<Pulls.ReviewThreadVal> {
+): Pulls.ReviewThreadsPage {
   mustPullRow(access, number);
-  return PullsSql.selectThreads(
-    access.context.sql,
-    access.context.entity.repoId,
-    number,
-    after,
-    limit,
-    THREAD_COMMENTS,
-    Pulls.MAX_THREAD_BYTES,
-    order,
-  );
+  return {
+    ...PullsSql.selectThreads(
+      access.context.sql,
+      access.context.entity.repoId,
+      number,
+      after,
+      limit,
+      THREAD_COMMENTS,
+      Pulls.MAX_THREAD_BYTES,
+      order,
+    ),
+    canResolve: mayResolve(mustIssueRow(access, number), acting),
+  };
 }
 
 /** GET /pulls/:n/threads/:id: one thread with its live comments (at most 100), or undefined. */
 function thread(
   access: Repo.ContextAccess,
+  acting: Issues.Acting | null,
   number: number,
   threadId: number,
-): Pulls.ReviewThreadVal | undefined {
-  mustPullRow(access, number);
+): Pulls.ReviewThreadRead | undefined {
   // The page from just before it: the thread itself when it's this pull's and has live comments.
-  const [t] = PullsSql.selectThreads(
-    access.context.sql,
-    access.context.entity.repoId,
-    number,
-    threadId - 1,
-    1,
-    THREAD_COMMENTS,
-    Pulls.MAX_THREAD_BYTES,
-  ).items;
-  return t?.threadId === threadId ? t : undefined;
+  const page = threads(access, acting, number, threadId - 1, 1);
+  const [t] = page.items;
+  return t?.threadId === threadId
+    ? { ...t, canResolve: page.canResolve }
+    : undefined;
 }
 
 /**
