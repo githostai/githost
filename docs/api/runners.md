@@ -1014,7 +1014,7 @@ lines, to whoever may read the transcript.
 - One past 4 MiB has its start and its end, with `{"type": "githost", "left_out": <bytes>}` between them.
 - 404 with `type` `subagent-not-yet` while its session runs and it may still come, and a plain 404 for one that isn't kept. Agents that a workflow starts have no call of
   their own, and aren't kept.
-- A session keeps 200. Deleting its transcript deletes them.
+- A session keeps 200. They go when its transcript does, deleted or past its days.
 
 Its runner sends each with `PUT /api/runner/sessions/<id>/transcript/subagents/<call>?state=<state>`, at most
 4 MiB, with a `Content-Digest` as [an append](#transcripts) has. Sending one again replaces it. 413 past that, and 409 where

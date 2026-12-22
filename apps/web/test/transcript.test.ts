@@ -699,6 +699,19 @@ void test("what a subagent did reads as a conversation, and says what was left o
         type: "assistant",
         message: { content: [{ type: "text", text: "Found." }] },
       },
+      {
+        type: "assistant",
+        message: {
+          content: [
+            {
+              type: "tool_use",
+              id: "toolu_1",
+              name: "SubagentHandback",
+              input: { message: "They're in **src/tides**." },
+            },
+          ],
+        },
+      },
     ]
       .map((o) => `${line(o)}\n`)
       .join(""),
@@ -709,6 +722,8 @@ void test("what a subagent did reads as a conversation, and says what was left o
       ["told", "Look for the tables."],
       ["note", "This is too long to keep whole: 3.0 MB is left out here."],
       ["said", "Found."],
+      // Its answer to whoever started it, which it gives with a call.
+      ["said", "They're in **src/tides**."],
     ],
   );
 });

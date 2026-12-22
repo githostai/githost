@@ -74,7 +74,9 @@ async function scanAppend(
 
 /**
  * The same for a subagent's conversation, sent whole each time (githost/githost#612): nothing in it is told by
- * its offset, so the lines with nothing kept go, and the spaces.
+ * its offset, so the lines with nothing kept go, and the spaces. So do the lines its file begins with that repeat
+ * what was typed in the session that started it: they're no part of what it did, and may be older than its
+ * person's yes. Only here, since nobody has made sure that a session's own file never marks a person's words so.
  */
 async function scanSubagent(
   access: Account.ContextAccess,
@@ -84,7 +86,7 @@ async function scanSubagent(
   const stored = await scan(
     access,
     { session: ref.session, offset: 0 },
-    bytes,
+    withoutForwarded(bytes),
     false,
   );
   const lines = new TextDecoder().decode(stored).split("\n");
@@ -94,6 +96,31 @@ async function scanSubagent(
       .filter((l) => l !== "")
       .map((l) => l + "\n")
       .join(""),
+  );
+}
+
+/** Whether Claude Code put this line in a subagent's file for what was typed in the session that started it. */
+function isForwarded(line: string): boolean {
+  if (!line.includes('"forwardedIntent"')) return false;
+  try {
+    const of: unknown = JSON.parse(line);
+    if (typeof of !== "object" || of === null || !("attachment" in of))
+      return false;
+    const { attachment } = of;
+    return (
+      typeof attachment === "object" &&
+      attachment !== null &&
+      "forwardedIntent" in attachment
+    );
+  } catch {
+    return false;
+  }
+}
+
+function withoutForwarded(bytes: Uint8Array): Uint8Array {
+  const lines = new TextDecoder().decode(bytes).split("\n");
+  return new TextEncoder().encode(
+    lines.filter((l) => !isForwarded(l)).join("\n"),
   );
 }
 

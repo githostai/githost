@@ -702,8 +702,11 @@ function SubagentView({ said }: { said: ReturnType<typeof useSubagent> }) {
   flush();
   return (
     <Within.Provider value={true}>
-      <p className="tx-label">What it did</p>
-      {out.length > 0 && <ol className="tx-sub">{out}</ol>}
+      {out.length > 0 && (
+        <ol className="tx-sub" aria-label="What it did">
+          {out}
+        </ol>
+      )}
       {said.cutOff && (
         <p className="tx-sub-end">Its session stopped before it finished.</p>
       )}

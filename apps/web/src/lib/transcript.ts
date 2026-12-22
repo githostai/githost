@@ -678,6 +678,11 @@ export function parse(
             typeof b.input === "object" && b.input !== null ? b.input : {}
           ) as Json;
           const name = s(b.name);
+          // A subagent's answer to whoever started it, which it gives with a call: its last words.
+          if (name === "SubagentHandback" && s(input.message).trim() !== "") {
+            rows.push({ kind: "said", n: here, at, text: s(input.message) });
+            continue;
+          }
           const row: Extract<Row, { kind: "tool" }> = {
             kind: "tool",
             n: here,
