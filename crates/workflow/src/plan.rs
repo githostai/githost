@@ -7,6 +7,7 @@
 //! the run may have. The files may be hostile, so Repo checks what's answered all the same.
 
 use crate::expr::{self, Expr, Part, Scope, Status};
+use crate::action::Uses;
 use crate::{CallSecrets, Job, StepKind, Workflow, filter, matrix};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -28,7 +29,11 @@ const ZERO: &str = "0000000000000000000000000000000000000000";
 #[derive(Debug, Clone, Deserialize)]
 pub struct File {
     pub path: String,
+    #[serde(default)]
     pub content: String,
+    /// It couldn't be had, and why: a called workflow's in another repository.
+    #[serde(default)]
+    pub why: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -410,20 +415,26 @@ fn job_of(wf: &Workflow, j: &Job, key: String, name: String) -> NewJob {
     NewJob { id: j.id.clone(), key, name, needs: j.needs.clone(), permissions: crate::job_permissions(wf, j), matrix: Map::new(), strategy: json!({}), late: false, call: None }
 }
 
-/// Where the reusable workflow a job calls is: only `./.github/workflows/*`, for now, the commit's
-/// own. Err says why it can't be called.
+/// Where the reusable workflow a job calls is, as the run's `calls` names it: a file of the commit's
+/// own by its path, or one in another repository as `uses` has it, whole. Err says why it can't be called.
 fn call_path<'a>(wf: &Workflow, j: &Job, uses: &'a str) -> Result<&'a str, String> {
     let at = |why: String| format!("{}: jobs.{}.uses: {why}", wf.path, j.id);
-    let Some(path) = uses.strip_prefix("./") else {
-        return Err(at(format!("{uses:?} is in another repository or at another ref, and githost calls only a reusable workflow of this commit's own, as ./.github/workflows/<file>")));
-    };
-    if !path.starts_with(".github/workflows/") || path.contains("..") || path.contains('@') {
-        return Err(at(format!("{uses:?} isn't a workflow file of this repository's (./.github/workflows/<file>.yml)")));
-    }
     if j.concurrency.is_some() {
         return Err(at("githost doesn't hold a concurrency group for a call yet; put concurrency on the called workflow's jobs".into()));
     }
-    Ok(path)
+    let file = |path: &str| path.strip_prefix(".github/workflows/").is_some_and(|f| !f.contains('/') && (f.ends_with(".yml") || f.ends_with(".yaml")));
+    if let Some(path) = uses.strip_prefix("./") {
+        return if file(path) { Ok(path) } else { Err(at(format!("{uses:?} isn't a workflow file of this repository's (./.github/workflows/<file>.yml)"))) };
+    }
+    match Uses::parse(uses) {
+        Ok(Uses::Remote(r)) if file(&r.path) => Ok(uses),
+        _ => Err(at(format!("{uses:?} isn't a reusable workflow: write ./.github/workflows/<file>.yml, or <owner>/<repository>/.github/workflows/<file>.yml@<ref>"))),
+    }
+}
+
+/// Whether a call's workflow is in a repository of another owner than the run's own.
+fn is_others(uses: &str, github: &Value) -> bool {
+    !uses.starts_with("./") && uses.split('/').next().is_some_and(|owner| !github["repository_owner"].as_str().unwrap_or_default().eq_ignore_ascii_case(owner))
 }
 
 /// The workflow a job calls, if it can be called: one of the run's `calls`, reusable, and making no calls of its own.
@@ -431,6 +442,7 @@ fn called_workflow<'a>(files: &'a Files, j: &Job, uses: &str) -> Result<&'a Work
     let path = call_path(files.run, j, uses)?;
     let at = |why: String| format!("{}: jobs.{}.uses: {why}", files.run.path, j.id);
     let called = match files.called.get(path) {
+        None if path == uses => return Err(at(format!("{uses:?} wasn't read"))),
         None => return Err(at(format!("{uses:?} isn't a workflow file in this commit"))),
         Some(Err(e)) => return Err(at(format!("{path} can't be read: {e}"))),
         Some(Ok(w)) => w,
@@ -516,6 +528,8 @@ impl JobNow {
 /// The run's file and the reusable workflows it calls, parsed.
 struct Files<'a> {
     run: &'a Workflow,
+    /// The run's `github`.
+    github: &'a Value,
     /// Each by its path; one that doesn't parse, why, for the call that names it to say.
     called: &'a HashMap<String, Result<Workflow, String>>,
 }
@@ -548,9 +562,13 @@ pub fn step(i: &StepIn) -> Result<StepOut, String> {
     let wf = crate::parse(&i.path, &i.source).map_err(|e| e.to_string())?;
     let mut called = HashMap::new();
     for f in &i.calls {
-        called.insert(f.path.clone(), crate::parse(&f.path, &f.content).map_err(|e| e.to_string()));
+        let read = match &f.why {
+            Some(why) => Err(why.clone()),
+            None => crate::parse(&f.path, &f.content).map_err(|e| e.to_string()),
+        };
+        called.insert(f.path.clone(), read);
     }
-    let files = Files { run: &wf, called: &called };
+    let files = Files { run: &wf, github: &i.github, called: &called };
     let base = base_scope(&i.github, &i.inputs, &i.vars);
     let mut jobs = i.jobs.clone();
     let mut out = StepOut::default();
@@ -805,6 +823,9 @@ fn expand_call(files: &Files, base: &Scope, job: &Job, scope: &Scope) -> Result<
     let Some(c) = &job.call else { return Ok(Vec::new()) };
     let called = called_workflow(files, job, &c.uses)?;
     let path = called.path.as_str();
+    if matches!(c.secrets, CallSecrets::Inherit) && is_others(&c.uses, files.github) {
+        return Err(format!("jobs.{}.secrets: inherit passes every secret, so it's only for a workflow of the same owner's; pass {path} each secret it needs by name", job.id));
+    }
     let wc = called.on.workflow_call.clone().unwrap_or_default();
     let (inherit, secrets) = call_secrets(job, &wc, called)?;
     let perms = crate::job_permissions(files.run, job);

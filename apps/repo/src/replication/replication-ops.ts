@@ -435,11 +435,12 @@ function recordBlocks(
 }
 
 /**
- * In the caller's transaction: tell the payer's Tenant every label, milestone, issue and pull as they stand, from
- * the queue: for a restored repository, whose log says them but never sends them, and for a
- * transferred one, whose new owner has none of them. It tells only the
- * lists and search that the Tenant keeps: no event is recorded, so nobody is notified, and no hook,
- * webhook or run hears of it. A wiki's Tenant keeps none of them.
+ * In the caller's transaction: tell the payer's Tenant the repository's facts, then every label,
+ * milestone, issue and pull, as they stand, from the queue: for a restored repository, whose log says
+ * them but never sends them, for a transferred one, whose new owner has none of them, and when an
+ * administrator asks (`/retell`). It tells only the lists and search that the Tenant keeps: no event
+ * is recorded, so nobody is notified, and no hook, webhook or run hears of it. A wiki's Tenant keeps
+ * none of them.
  */
 function retell(context: Recording): void {
   const repo = RepoSql.select(context.sql);
@@ -576,6 +577,9 @@ function retellQueued(context: Repo.Context, message: RetellMessage): void {
     const page = retellPage(sql, repo.repoId, message);
     countItems(page.read);
     const now = Date.now();
+    // What its owner's lists say of the repository itself goes first.
+    if (message.part === "labels" && message.after.every((n) => n === 0))
+      put(context, { to: "tenant", item: facts(sql, repo) }, now);
     for (const row of page.rows) put(context, row, now);
     const part =
       page.read === RETELL_PAGE ? message.part : RETELL_NEXT[message.part];
@@ -592,7 +596,7 @@ function retellQueued(context: Repo.Context, message: RetellMessage): void {
 /**
  * Pages of the repository's wiki as its wiki handed them over (program#442): each as it stands, or
  * gone, after whatever the repository recorded before. A put a page, so each log row holds one page's
- * text (at most Ingest.SEARCH_TEXT characters). At most Wiki.MAX_SHARED a call.
+ * text (at most WikiPages.WIKI_PAGE_TEXT characters). At most Wiki.MAX_SHARED a call.
  */
 function recordWikiPages(
   context: Recording,

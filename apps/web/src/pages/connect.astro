@@ -19,6 +19,7 @@ import Button from "../components/Button.astro";
 import Flash from "../components/Flash.astro";
 import Label from "../components/Label.astro";
 import { settingsPath } from "../lib/format";
+import { hostOf, onThisComputer } from "../lib/app-return";
 
 const { services, me } = Astro.locals;
 const q = Astro.url.searchParams;
@@ -73,14 +74,6 @@ if (refused === "invalid_client" || refused === "invalid_request") {
   } catch (e) {
     error ??= said(e);
   }
-/** A URL's host, or the text itself when it isn't one. */
-const hostOf = (u: string): string => {
-  try {
-    return new URL(u).host;
-  } catch {
-    return u;
-  }
-};
 const returnOrigin = request !== undefined ? new URL(request.redirectUri).origin : undefined;
 // The form may go to githost and the client alone: a directive in the page's own policy (Astro's
 // security.csp, astro.config.ts), which a header set here would be replaced by.
@@ -105,9 +98,10 @@ const mayConnect = me?.signedIn === true;
   {request !== undefined && (
     <form method="post" class="consent">
       <p class="consent-app">
-        <strong>{request.clientName}</strong> <Label size="sm" variant="attention" title="Its name comes from its own metadata document; githost hasn't checked who runs it.">Unverified</Label>
+        <strong>{request.clientName}</strong> <Label size="sm" variant="attention">Unverified</Label>
       </p>
-      <p class="consent-from">From <code>{hostOf(request.clientId)}</code>. When you answer, you go back to <code>{hostOf(request.redirectUri)}</code>.</p>
+      <p class="consent-from">From <code>{hostOf(request.clientId)}</code>. The app gave this name itself, and githost hasn't checked who runs it.</p>
+      <p>When you answer, you go back to {onThisComputer(request.redirectUri) ? "the app on this computer" : <code>{hostOf(request.redirectUri)}</code>}.</p>
       {/* A connection is its person (githost#583): one yes, for everything they can do. */}
       <p>It will act as <strong>{login}</strong> through githost's MCP server, and can do anything you can do on githost, including starting your agents and spending their budgets. Everything it does is labeled as done through it. You can end it any time in <a href={settingsPath("connections")}>Settings → Connections</a>.</p>
       {!mayConnect && <Flash variant="attention" title="You signed in with a token.">A token can't connect an app: the app would keep its access after the token is revoked. Sign out, sign in with a provider, then start connecting again from the app.</Flash>}
