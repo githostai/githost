@@ -4879,13 +4879,19 @@ describe("a person's own codespace", () => {
     await later(1000);
     expect(one.helds.at(-1)).toMatchObject({ agentId: 901, ask: null });
 
-    // All of them, on their Start, or on letting agents work there.
-    for (const go of [{ start: true, letGo: true }, { press: true }]) {
+    // All of them, on their Start or on letting agents work there, where that says so.
+    for (const go of [
+      { start: true, letGo: true },
+      { press: true, letGo: true },
+    ]) {
       const all = await opened();
       await later(1000);
       expect(all.holds.at(-1)).toMatchObject({
         held: { count: 2 },
       });
+      await putOk({ start: true });
+      await putOk({ press: true });
+      expect(await takeOne()).toBeNull();
       await putOk(go);
       expect(await takeOne()).toMatchObject({ kind: "wake" });
       expect(await takeOne()).toMatchObject({ kind: "wake" });
