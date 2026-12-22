@@ -316,6 +316,35 @@ export default async function walk(w: Walk): Promise<void> {
     (await transcript(seed.token, b.s.session)).text === "",
   );
 
+  // A yes to the words alone, as every one given before the question named pictures (githost/githost#764):
+  // the page's old form didn't send `pictures`. The page offers them, and the offer adds them.
+  const wordsOnly = await page.request.post(computerPage, {
+    form: { answer: "githost" },
+    headers: { origin: base },
+  });
+  check("a yes to the words alone is taken", wordsOnly.ok());
+  await page.goto(computerPage);
+  check(
+    "it says pictures stay on the computer",
+    (await main()).includes(
+      "The pictures your agents look at stay on the computer.",
+    ),
+  );
+  await four("computer-words-only");
+  await page.getByRole("button", { name: "Send pictures too" }).click();
+  await page.waitForLoadState();
+  check(
+    "one press adds them, and the offer goes",
+    (await main()).includes(
+      `The pictures your agents look at on ${COMPUTER} from your next message on go to githost too.`,
+    ) &&
+      (await page
+        .getByRole("button", { name: "Send pictures too" })
+        .count()) === 0,
+  );
+  await page.getByRole("button", { name: `Only on ${COMPUTER}` }).click();
+  await page.waitForLoadState();
+
   // 3. Yes: what's said from then on goes; what was said under the no, and the earlier session's, stay.
   await page.goto(computerPage);
   await page.getByRole("button", { name: "Keep them on githost" }).click();
