@@ -484,6 +484,11 @@ const RATELIMIT_CASES: Readonly<Record<keyof typeof RatelimitF, Case>> = {
     call: (sent) =>
       CALLS["PUT /rate"](RatelimitF.anOwnerCanTSetTheSecondaryLimit, sent),
   },
+  anOwnerCanTSetTheLimitOnPages: {
+    f: RatelimitF.anOwnerCanTSetTheLimitOnPages,
+    call: (sent) =>
+      CALLS["PUT /rate"](RatelimitF.anOwnerCanTSetTheLimitOnPages, sent),
+  },
   anAgentLeasesFromItsOwnerSSharedBucket: {
     f: RatelimitF.anAgentLeasesFromItsOwnerSSharedBucket,
     call: (sent) =>
