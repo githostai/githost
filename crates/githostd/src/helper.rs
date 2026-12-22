@@ -71,7 +71,7 @@ pub fn serve(
 ) -> std::io::Result<String> {
     let lookup: std::sync::Arc<Lookup> = std::sync::Arc::new(lookup);
     if let Some(a) = addr.strip_prefix("tcp:") {
-        let l = std::net::TcpListener::bind(a)?;
+        let l = listen(a)?;
         let local = l.local_addr()?;
         let bound = format!("tcp:{local}");
         let closing = Closing::default();
@@ -94,6 +94,24 @@ pub fn serve(
         return Ok(bound);
     }
     serve_unix(addr, lookup)
+}
+
+/// Listen at `at`. A port of ours from before a restart can be taken for a moment, by any program's connection
+/// that was given it meanwhile, and the sessions at work know no other: so it's waited for, within what they
+/// wait for us (`alive`).
+fn listen(at: &str) -> std::io::Result<std::net::TcpListener> {
+    let until = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        match std::net::TcpListener::bind(at) {
+            Err(e)
+                if e.kind() == std::io::ErrorKind::AddrInUse
+                    && std::time::Instant::now() < until =>
+            {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            bound => return bound,
+        }
+    }
 }
 
 #[cfg(windows)]
@@ -396,6 +414,17 @@ fn headers(token: &str) -> serde_json::Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_port_taken_for_a_moment_is_waited_for() {
+        let other = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = other.local_addr().unwrap().to_string();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(500));
+            drop(other);
+        });
+        assert_eq!(listen(&at).unwrap().local_addr().unwrap().to_string(), at);
+    }
 
     #[test]
     fn the_mcp_helper_gives_a_header_when_the_runner_cant_answer() {

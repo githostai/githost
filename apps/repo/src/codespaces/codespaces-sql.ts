@@ -337,6 +337,7 @@ function selectForStart(
   repoId: number | null,
   isPrivate: boolean,
   agentId: number | null,
+  person: boolean,
   max: number,
 ): Codespaces.StartSecret[] {
   return sql
@@ -347,12 +348,13 @@ function selectForStart(
           OR (s.visibility = 'private' AND ?)
           OR (s.visibility = 'selected' AND EXISTS (
                 SELECT 1 FROM codespaces_selected c WHERE c.name = s.name AND c.repo_id = ?)))
-         AND (s.agents = 'all' OR EXISTS (
+         AND (? OR s.agents = 'all' OR EXISTS (
                 SELECT 1 FROM codespaces_agent_givings a WHERE a.name = s.name AND a.agent_id = ?))
        ORDER BY s.name LIMIT ?`,
       Codespaces.LOGIN_NAME,
       repoId !== null && isPrivate ? 1 : 0,
       repoId ?? 0,
+      person ? 1 : 0,
       agentId ?? 0,
       max,
     )
@@ -383,6 +385,7 @@ function selectApplying(
   repoId: number | null,
   isPrivate: boolean,
   agentId: number | null,
+  person: boolean,
 ):
   | {
       readonly box: string;
@@ -398,12 +401,13 @@ function selectApplying(
           OR (s.visibility = 'private' AND ?)
           OR (s.visibility = 'selected' AND EXISTS (
                 SELECT 1 FROM codespaces_selected c WHERE c.name = s.name AND c.repo_id = ?)))
-         AND (s.agents = 'all' OR EXISTS (
+         AND (? OR s.agents = 'all' OR EXISTS (
                 SELECT 1 FROM codespaces_agent_givings a WHERE a.name = s.name AND a.agent_id = ?))`,
       name,
       Codespaces.LOGIN_NAME,
       repoId !== null && isPrivate ? 1 : 0,
       repoId ?? 0,
+      person ? 1 : 0,
       agentId ?? 0,
     )
     .toArray();

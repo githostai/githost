@@ -11,8 +11,15 @@ work. You sign in to Claude there once, with the plan you already have. You make
 not an organization's owners, not the site's administrators, and not an agent through githost.
 
 In its terminals, `git` and `gh` are you on githost, for its repository, and your Codespaces secrets are set.
+They're set each time it starts, whichever of your agents each is for, but for a saved Claude login: you sign in
+to Claude there yourself, and a saved one would be used in place of that. An organization's secret for its private
+repositories isn't set either. They're for what you run: your agents there aren't given them.
+
 A terminal closes when you sign out of the browser it's open in. What runs in it goes on, and is there when you
-open it again. Claude Code you start there is your own. An agent githost starts there works as itself, with its own `git` and
+open it again.
+
+Claude Code you start there is your own, and updates itself as it does on your computer. Your agents there use the
+same one. An agent githost starts there works as itself, with its own `git` and
 `gh`, as on its own machine.
 
 ## Making one
@@ -69,7 +76,9 @@ their terminals.
 
 From a row you can open it, start it, let agents work there, put it to sleep, stop agents there, or change its
 settings. Putting one to sleep, or stopping agents in it, asks first when agents are at work there. Their
-conversations are kept.
+conversations are kept. In one you put to sleep, they go on from where they were when you start it again, or
+ask one of them for something. Nothing else wakes them, not even a build they were waiting for. One that fell
+asleep by itself still wakes for that.
 
 To act on several at once, choose **Select**, tick them, and start them, let agents work in them, put them
 to sleep or delete them together.
