@@ -260,7 +260,8 @@ const failure = (message: string | null): string | null => {
   if (message === null) return null;
   const after = /(?:^|; )((?:did nothing|couldn't comment|didn't start)\b.*)$/m;
   const said = after.exec(message)?.[1] ?? message.split("\n")[0] ?? "";
-  return said === "" ? null : said.replace(/^threw: /, "");
+  // Its own full stop goes: a sentence follows it, or the row ends it.
+  return said === "" ? null : said.replace(/^threw: /, "").replace(/\.$/, "");
 };
 
 /**

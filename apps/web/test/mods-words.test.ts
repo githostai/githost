@@ -447,7 +447,7 @@ void test("a run waiting or running, one that stopped partway, and one that fail
           run(4, "a", {
             outcome: "threw",
             wrote: true,
-            message: "threw: githost answered 422",
+            message: "threw: githost answered 422.",
           }),
         ],
       },
