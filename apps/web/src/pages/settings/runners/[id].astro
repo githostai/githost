@@ -33,8 +33,8 @@ try {
 }
 const note = flash(Astro.url);
 ---
-<SettingsLayout title={`${runner.name} · Runners`} current="runners">
-  <BackLink href={runnersPath()} to="Runners" />
+<SettingsLayout title={`${runner.name} · Computers`} current="runners">
+  <BackLink href={runnersPath()} to="Computers" />
   <PageHeader title={runner.name} />
   <div class="stack-lg">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}

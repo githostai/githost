@@ -10,6 +10,7 @@ import { goalsRead } from "./tree";
 import { namedByIds } from "@githost/directory/read";
 import { readableRepos } from "../home/read";
 import { askedHref } from "./asked-in";
+import { heldAsk, machineOf } from "./spoke-words";
 import { conditionOf, type Condition } from "./condition.ts";
 
 /** Agents the page reads of the tree: auth's most. */
@@ -31,6 +32,8 @@ export interface TeamWait {
   readonly who: string | null;
   /** It waits on the viewer. */
   readonly you: boolean;
+  /** A start held on a codespace or computer, in every page's words; null where it waits for an answer. */
+  readonly held: string | null;
   /** A message to them, not something in a repository. */
   readonly message: boolean;
   /** Where: `owner/name#12` and its page; null for a message or a repository the viewer can't read. */
@@ -215,8 +218,22 @@ export async function readMembers(
   ): TeamWait => {
     const repo = x.repoId === null ? undefined : places.get(x.repoId);
     const href = repo === undefined ? null : askedHref(repo, x.thing);
+    const who = people.get(x.account) ?? null;
     return {
-      who: people.get(x.account) ?? null,
+      who,
+      held:
+        heldAsk(
+          {
+            id: x.account,
+            since: x.at,
+            on: x.on,
+            repoId: x.repoId,
+            thing: x.thing,
+            machine: machineOf(x),
+          },
+          s.viewerId,
+          who,
+        )?.line ?? null,
       you: s.viewerId !== null && x.account === s.viewerId,
       message: x.on === null || x.on === "message",
       on:

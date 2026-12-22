@@ -453,7 +453,7 @@ const read = await load(Astro, async () => {
     tab === "overview" || tab === "activity" ? actorActivity(s, person.id, tab === "activity" ? at : null) : null,
     personRepoRows(s, person, null),
     tab === "repositories" && at !== null ? personRepoRows(s, person, at) : null,
-    tab === "overview" ? accountTokens(s, person.id) : null,
+    tab === "overview" ? accountTokens(s, person.id, Astro.locals.me?.admin === true || Astro.locals.me?.name === person.login) : null,
   ]));
   return { agent: null, person: { ...person, feed, first, repos: tab === "repositories" ? (later ?? first) : null, tokens } };
 });
@@ -1037,7 +1037,7 @@ const haltRunner = live === undefined ? null : (() => {
                 <div>
                   <p class="pf-cred-h">Tokens</p>
                   <p class="pf-cred-d">{retired !== null ? <>Retired: nothing {who} held works any more.</> : revoked ? <>Revoked: nothing {who} holds works.</> : isSelf ? "You authenticate to git and the API with tokens." : `${who} authenticates to git and the API with tokens.`}</p>
-                  {!gone && (tokens.length === 0 ? (
+                  {!gone && (tokens === "unread" ? <CouldntRead what={isSelf ? "your tokens" : `${login}'s tokens`} /> : tokens.length === 0 ? (
                     <p class="pf-cred-d">No live tokens.</p>
                   ) : (
                     <ul class="pf-tokens">

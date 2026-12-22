@@ -527,12 +527,14 @@ async function signedInAs(who: Person): Promise<string> {
 
 const checks: Record<string, () => Promise<Wrong>> = {
   // A person who signed in, rather than making a token: their agent's words come beside their next
-  // prompt as they do for anyone, and nothing says githost is out of reach (githost/githost#287).
+  // prompt as they do for anyone, nothing says githost is out of reach, and what they answer reaches the
+  // agent as its person's (githost/githost#287).
   async signedIn() {
     const wrong: Wrong = [];
     const words = "sandpiper-4418";
     const asker = await system.agentOf(pia, "signed-asker");
-    await tool(await as(asker), "send", { to: pia.login, text: words });
+    const agent = await as(asker);
+    await tool(agent, "send", { to: pia.login, text: words });
     const person = await as(pia);
     const settled = async () =>
       ((await tool(person, "waiting_delivery"))["delivery"] ?? null) !== null;
@@ -546,10 +548,24 @@ const checks: Record<string, () => Promise<Wrong>> = {
     // Long enough for the plugin to find out whose session it is, and to try again if it can't.
     await sleep(30_000);
     const second = await w.say("Reply with the one word EGRET.");
-    await w.end();
     const heard = model === undefined ? second : model.asked.join("\n");
     if (!heard.includes(words))
       wrong.push("the person never heard their agent");
+    const text = "Kittiwake, please.";
+    const third = await w.say(
+      orCall(`Tell signed-asker: ${text}`, "mcp__githost__send", {
+        to: asker.login,
+        text,
+      }),
+    );
+    await w.end();
+    const got = await inbox(agent);
+    if (got.length !== 1 || !/kittiwake/i.test(got[0]?.text ?? ""))
+      wrong.push(
+        `signed-asker has ${JSON.stringify(got.map((m) => m.text))}, not the one answer; the session said: ${third.slice(0, 300)}`,
+      );
+    if (got.some((m) => !m.yourPerson || m.from !== pia.login))
+      wrong.push("the answer isn't marked as signed-asker's person's");
     if (/can't be reached|can't deliver messages/.test(w.record()))
       wrong.push("the session says githost is out of reach");
     return wrong;
