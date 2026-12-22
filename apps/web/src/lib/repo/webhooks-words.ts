@@ -75,6 +75,22 @@ export function lastDelivery(
   };
 }
 
+/** How long a failure is still news on a hook whose last delivery went well. */
+const FAILED_LATELY_MS = 7 * 86_400_000;
+
+/** When a delivery failed lately though the last one went well, for the hook's row; else undefined. */
+export function failedLately(
+  hook: Pick<Webhooks.Val, "lastResponse" | "lastFailedAt">,
+  now: number,
+): number | undefined {
+  const at = hook.lastFailedAt;
+  return at !== null &&
+    hook.lastResponse.status === "active" &&
+    now - at < FAILED_LATELY_MS
+    ? at
+    : undefined;
+}
+
 /** A delivery's event as GitHub names it: `issues.opened`, `push`, `ping`. */
 export function eventOf(
   d: Pick<Webhooks.DeliverySummary, "event" | "action">,
@@ -100,14 +116,17 @@ export function deliveryParam(v: string | null): number | undefined {
   return Number(v);
 }
 
-/** What a hook's page is asked for: a page of its deliveries, and one of them opened. */
+/** What a hook's page is asked for: a page of its deliveries, only those that failed or went well, and one of them opened. */
 export function hookAsked(url: URL): {
   readonly cursor: string | undefined;
   readonly open: number | undefined;
+  readonly status: Webhooks.DeliveryKind | undefined;
 } {
   const cursor = url.searchParams.get("cursor") ?? "";
+  const status = url.searchParams.get("status");
   return {
     cursor: cursor === "" ? undefined : cursor,
     open: deliveryParam(url.searchParams.get("delivery")),
+    status: status === "failure" || status === "success" ? status : undefined,
   };
 }

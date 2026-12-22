@@ -580,29 +580,13 @@ void describe("what a credential reaches of a private repository", () => {
       `/api/admin/accounts/${encodeURIComponent(agent)}`,
       {},
     );
-    // A role on both while its grant has both (a role outside a grant is refused), then its owner
-    // narrows the grant to the other alone: its grant is what keeps it out of the den.
-    const itsGrant = `/api/v3/agents/${agent}/grant`;
-    const first = await did(adaSession, "GET", itsGrant);
-    await did(adaSession, "PUT", itsGrant, {
-      version: field(first, "version"),
-      grant: {
-        permissions: EVERYTHING,
-        repositories: [`${OWNER}/${DEN}`, ...other],
-      },
-    });
-    for (const name of [DEN, LISTED])
-      await did(
-        ada,
-        "PUT",
-        `/api/v3/repos/${OWNER}/${name}/collaborators/${encodeURIComponent(agent)}`,
-        { permission: "admin" },
-      );
-    const had = await did(adaSession, "GET", itsGrant);
-    await did(adaSession, "PUT", itsGrant, {
-      version: field(had, "version"),
-      grant: { permissions: EVERYTHING, repositories: other },
-    });
+    // An administrator of the other alone: nobody gave it the den.
+    await did(
+      ada,
+      "PUT",
+      `/api/v3/repos/${OWNER}/${LISTED}/collaborators/${encodeURIComponent(agent)}`,
+      { permission: "admin" },
+    );
     await did(
       ada,
       "PATCH",
@@ -610,7 +594,7 @@ void describe("what a credential reaches of a private repository", () => {
       { rate_limit: UNTHROTTLED },
     );
     outsiders.push({
-      name: "an agent whose grant is for another repository",
+      name: "an agent with a role on another repository",
       token: String(field(bot, "token")),
     });
     // Each works where it's meant to, so what it's told here isn't the answer to a bad credential.
@@ -1298,7 +1282,7 @@ function asNone(r: Answer): Answer {
   return {
     ...r,
     text: r.text.replace(
-      / \((?:this token is not granted this repository|this agent's grant doesn't include this repository)\)","code":"(?:token_limit|agent_grant)"/,
+      / \(this token is not granted this repository\)","code":"token_limit"/,
       '"',
     ),
   };

@@ -38,12 +38,22 @@ export interface StandIn {
   readonly unpushed: boolean;
 }
 
+/** The README people wrote to be read first, among a folder's entries. */
+export const readmeOf = (
+  entries: readonly MachineEntry[] | undefined,
+): string | undefined =>
+  entries?.find(
+    (e) => e.type === "file" && /^readme(\.(md|markdown|txt))?$/i.test(e.name),
+  )?.name;
+
 /** A folder's listing: its entries, and whether it was cut short. */
 export interface MachineListing {
   readonly entries: readonly MachineEntry[];
   readonly truncated: boolean;
   /** Tells its names from another listing's, for the watch; not on one cut short. */
   readonly names?: string | undefined;
+  /** One's own codespace while its repository is on its way: this is one's home, until it's there. */
+  readonly cloning?: boolean | undefined;
 }
 
 /** One file that changed lately, by its path in the agent's folder. */
@@ -310,6 +320,7 @@ export function machineUrl(
     | "commit"
     | "tar"
     | "lately"
+    | "limit"
     | "ports"
     | "changes"
     | "crashes"

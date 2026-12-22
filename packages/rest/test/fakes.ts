@@ -339,7 +339,7 @@ function authHandler(viewer: Viewer | undefined, near: Tree | undefined) {
     if (method === "GET" && url.pathname === "/whoami") {
       const account = profiles.get(id);
       if (account === undefined || viewer?.accountId !== id) throw notFound();
-      return { account, session: null, budget: null, grant: null };
+      return { account, session: null, budget: null, starts: null };
     }
     // auth's /tree takes an account's seal: a stranger's call is refused.
     if (method === "GET" && url.pathname === "/tree" && viewer === undefined)
