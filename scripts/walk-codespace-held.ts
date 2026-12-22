@@ -64,12 +64,34 @@ export default async function walk(w: Walk): Promise<void> {
   // Where the start form sends her: the codespace's own words, and nothing of a computer that's off (seen on githost.ai).
   const session = /"id":"?([0-9a-f]{20})/.exec(taken)?.[1] ?? "";
   await page.goto(`${base}/agents/mara/tern/sessions/${session}?held=offline`);
+  const first = await main();
+  check(
+    "its session says nothing of a computer that's off",
+    !/its computer/.test(first),
+    first.slice(0, 700),
+  );
+  // What it waits for reaches the page she's already on, a moment after the start.
+  await page
+    .waitForFunction(
+      "/Waiting/.test(document.querySelector('main').innerText)",
+      undefined,
+      { timeout: 30_000 },
+    )
+    .catch(() => undefined);
+  const live = await main();
+  check(
+    "the open page comes to say what it waits for",
+    /Waiting/.test(live),
+    live.slice(0, 700),
+  );
+  await page.reload();
   const said = await main();
   check(
-    "its session says one thing it waits for",
+    "loaded again, it says one thing it waits for",
     /Waiting/.test(said) && !/its computer/.test(said),
     said.slice(0, 700),
   );
+  await shot("session");
 
   // Held once the codespace's queue has said why it waits, a moment after the start.
   for (let i = 0; i < 20; i++) {
