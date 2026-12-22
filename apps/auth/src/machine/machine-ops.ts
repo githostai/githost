@@ -274,7 +274,7 @@ async function answerOf(
   const chosenAt = before?.answer === "githost" ? before.at : undefined;
   const asked = await askAt(access, agent, askedId, { machine, chosenAt });
   // Unless they chose again meanwhile, one that's over goes as if they'd taken it back.
-  if (asked.over === true && choice()?.at === chosenAt)
+  if (asked.over === true && choice()?.mark === before?.mark)
     MachineSql.setChoice(
       access.context.sql,
       agent.accountId,
