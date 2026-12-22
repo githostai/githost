@@ -138,7 +138,7 @@ function toldOf(event: Events.Val): Told[] {
 
 interface TeamPageMessage {
   readonly type: "notify/team-page";
-  /** The event that mentions the teams, by its seq in the log. */
+  /** The event that mentions the teams, by its seq in the log; 0 for a `turn`, which is of none. */
   readonly seq: number;
   /** The organization whose teams they are: the repository's owner when it was written. */
   readonly orgId: number;
@@ -151,6 +151,25 @@ interface TeamPageMessage {
   readonly ids?: readonly number[] | undefined;
   /** The teams a text mentioned before an edit or a delete: their members hold what it says now. */
   readonly words?: true | undefined;
+  /** In place of an event's news: whose move this pull request is, as it stands when the page is read (recordTurn). */
+  readonly turn?: number | undefined;
+}
+
+/** A page each for `ids`' teams, as many at a time as the Tenant expands at once. */
+function enqueueTeams(
+  context: Pick<Repo.Context, "sql" | "entity">,
+  ids: readonly number[],
+  about: Pick<TeamPageMessage, "seq" | "turn">,
+): void {
+  for (let i = 0; i < ids.length; i += MAX_MENTION_TEAMS)
+    enqueueTeamPage(context.sql, {
+      ...about,
+      orgId: context.entity.ownerId,
+      slugs: [],
+      ids: ids.slice(i, i + MAX_MENTION_TEAMS),
+      after: 0,
+      tries: 0,
+    });
 }
 
 function enqueueTeamPage(
@@ -322,7 +341,7 @@ function recordNamedPage(
  * Whose move pull request `number` is, for `accounts` asked to review it: the review is ready for them
  * while it isn't its author's (inbox slots/asks.ts). Quiet: the pull request's own events say what
  * happened, and this only moves what's ready. Its version is this log's newest, the event that moved it
- * or one before. A team's members aren't told: their asks stand until the request does.
+ * or one before. A team's members are told a page at a time (`turn`), and as they're asked.
  */
 function recordTurn(
   context: Pick<Repo.Context, "sql" | "entity">,
@@ -621,16 +640,7 @@ function hear(
       ...rest,
       tries: 0,
     });
-  const teams = teamsByIdOf(event);
-  if (teams.length > 0)
-    enqueueTeamPage(context.sql, {
-      seq: event.seq,
-      orgId: context.entity.ownerId,
-      slugs: [],
-      ids: teams,
-      after: 0,
-      tries: 0,
-    });
+  enqueueTeams(context, teamsByIdOf(event), { seq: event.seq });
   if (event.subject.kind === "run") {
     recordRun(context, event, outbox, told);
     return;
@@ -1039,6 +1049,34 @@ function recordAskedTeam(
       at: event.at,
       delivery,
     });
+  if (asks && onAuthor(sql, number))
+    recordTurn(context, number, others, true, outbox, event.at);
+}
+
+/** Whether pull request `number` waits on its author, as stored. */
+function onAuthor(sql: Repo.Context["sql"], number: number): boolean {
+  const row = PullsSql.selectRow(sql, number);
+  return (
+    row !== undefined && PullsSql.waitingOnOf(row.waitingOn).kind === "author"
+  );
+}
+
+/** A page of the teams asked to review pull request `number`: whose move it is now, for each member. */
+function recordTeamTurn(
+  context: Pick<Repo.Context, "sql" | "entity">,
+  number: number,
+  outbox: Notify.Outbox,
+  members: readonly number[],
+  at: number,
+): void {
+  recordTurn(
+    context,
+    number,
+    members,
+    onAuthor(context.sql, number),
+    outbox,
+    at,
+  );
 }
 
 /**
@@ -1329,6 +1367,8 @@ export type {
   WatcherPageMessage,
 };
 export {
+  enqueueTeams,
+  recordTeamTurn,
   enqueueNamedPage,
   enqueueTeamPage,
   record,
