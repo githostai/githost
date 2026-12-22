@@ -6,6 +6,8 @@ import type * as Budget from "@githost/auth/budget";
 export interface TimeUsed {
   readonly machine: string | null;
   readonly ci: string | null;
+  /** Machines of agents below it are in those hours, so they're looked for in its team, not its own sessions. */
+  readonly several: boolean;
   /** Some of it is of agents below it, which spend from its budget: its own machine may never have been up. */
   readonly below: boolean;
   /** When counting began, where the spend beside it goes back further; null: it covers the same. */
@@ -32,13 +34,14 @@ export function timeUsedOf(time: Budget.Time | undefined): TimeUsed | null {
   // A plan counts each job up to a whole minute, so this divides evenly.
   const minutes = Math.ceil(time.ciSeconds / 60);
   if (!machine && minutes === 0) return null;
-  // Counted by the machine: several at once pass the hours a day has.
+  // Added up over several machines, the hours can be more than have gone by, so the line says it's a sum.
   const several = time.machineMs - time.own.machineMs >= MINUTE / 2;
   return {
     machine: machine
-      ? `${several ? "Machines" : "Machine"} up ${lasted(time.machineMs)}`
+      ? `${several ? "Machines" : "Machine"} up ${lasted(time.machineMs)}${several ? " in all" : ""}`
       : null,
     ci: minutes === 0 ? null : count(minutes, "CI minute"),
+    several,
     below: several || time.ciSeconds > time.own.ciSeconds,
     since: time.since,
   };

@@ -18,6 +18,7 @@ void test("an agent's machine and CI are each said where it used some", () => {
   assert.deepEqual(timeUsedOf(alone(9.2 * HOUR, 42 * 60)), {
     machine: "Machine up 9 hours",
     ci: "42 CI minutes",
+    several: false,
     below: false,
     since: null,
   });
@@ -44,8 +45,9 @@ void test("a lead's says that agents below it are in it, and from when it's coun
     since: 5,
   });
   assert.deepEqual(line, {
-    machine: "Machines up 1,240 hours",
+    machine: "Machines up 1,240 hours in all",
     ci: null,
+    several: true,
     below: true,
     since: 5,
   });

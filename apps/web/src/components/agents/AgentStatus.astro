@@ -134,7 +134,7 @@ const by = trouble?.kind === "chosen" ? trouble : null;
     {a.withheld ? (
       <p class="sr-none">{a.elsewhere ? <>What it last said names another owner's repository. <a href={accountPath(a.login, "agent")}>Its page</a> shows it if you can read that.</> : <>You can't read what it last said.</>}</p>
     ) : said === null ? (
-      !asksMe && !heldOther && <p class="sr-none">{a.creator !== null && a.creator.includes("/") ? <>Started by <a href={accountPath(a.creator, "agent")}>{agentShown(a.creator, owner)}</a>. </> : null}{a.retired ? <>It never said anything.</> : <>It hasn't said anything yet.</>}</p>
+      !asksMe && !heldOther && <p class="sr-none">{a.creator !== null && a.creator.includes("/") ? <>Started by <a href={accountPath(a.creator, "agent")}>{agentShown(a.creator, owner)}</a>. </> : null}{a.retired ? <>It never said anything.</> : /* It said that much, right below. */ goals !== undefined && a.goal?.state === "says_done" ? null : <>It hasn't said anything yet.</>}</p>
     ) : (
       <div class:list={["sr-words", { "sr-past": a.retired }]}>
         {lead !== "" && <p class="sr-lead markdown status-md" set:html={lead} />}
