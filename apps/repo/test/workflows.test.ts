@@ -2600,6 +2600,7 @@ describe("a push hook that hears the other work on its paths (program #360)", ()
       author: { accountId: WRITER, ownerId: null },
       isPull: true,
       authorRelation: "none",
+      act: null,
       milestone: null,
       createdAt: 1,
     });

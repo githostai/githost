@@ -7,9 +7,10 @@
 //! its subfolders, so trusting the agents' root once covers every agent's folder.
 //!
 //! The file is the person's, so githostd changes only that one key, says what it changed and
-//! where, and keeps a copy of the file as it was while the computer is joined, against a merge gone
-//! wrong. `leave` takes back what the agents' folders brought into the file (the trust, and what
-//! Claude Code kept there about each agent's sessions), then deletes the copy.
+//! where, and puts the changed file in place only once it reads back as what was meant. It keeps no copy:
+//! one would hold the person's settings where they never look, and two computers joined on one login would
+//! share it. `leave` takes back what the agents' folders brought into the file (the trust, and what Claude
+//! Code kept there about each agent's sessions).
 
 use crate::say;
 use crate::util::Real;
@@ -54,10 +55,8 @@ pub fn trusted(file: &Path, root: &Path) -> bool {
 
 pub enum Outcome {
     Already,
-    /// Trusted, with the file as it was kept at `backup`; none where there was no file yet.
-    Trusted {
-        backup: Option<PathBuf>,
-    },
+    /// The file was changed, or made.
+    Trusted,
 }
 
 /// Trust `root` (made if missing) in `file`. Where the file doesn't exist yet (Claude Code hasn't run
@@ -190,7 +189,7 @@ pub fn forget_for_good(
             return Ok(Forgotten::PutBack);
         }
         std::thread::sleep(LOOK_EVERY.min(quiet));
-        if matches!(forget(file, root, ours)?, Outcome::Trusted { .. }) {
+        if matches!(forget(file, root, ours)?, Outcome::Trusted) {
             gone_since = Instant::now();
         }
     }
@@ -246,7 +245,7 @@ fn merge_with(
                 out.push(b'\n');
                 // Made only if it's still missing: Claude Code may be making it now.
                 match crate::util::create_private(file, &out) {
-                    Ok(()) => return Ok(Outcome::Trusted { backup: None }),
+                    Ok(()) => return Ok(Outcome::Trusted),
                     Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
                     Err(e) => return Err(format!("{}: {e}", file.display())),
                 }
@@ -261,7 +260,24 @@ fn merge_with(
         let mut out = serde_json::to_vec_pretty(&v).map_err(|e| e.to_string())?;
         out.push(b'\n');
         let tmp = file.with_extension(format!("githostd{}", std::process::id()));
-        std::fs::write(&tmp, &out).map_err(|e| format!("{}: {e}", tmp.display()))?;
+        // Read back before it takes the file's place: a write cut short (a full disk) never does.
+        let wrote = std::fs::write(&tmp, &out)
+            .and_then(|()| std::fs::read(&tmp))
+            .map_err(|e| e.to_string())
+            .and_then(|b| serde_json::from_slice::<Value>(&b).map_err(|e| e.to_string()))
+            .and_then(|read| {
+                (read == v)
+                    .then_some(())
+                    .ok_or_else(|| "it doesn't read back as it was written".to_string())
+            });
+        if let Err(e) = wrote {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(format!(
+                "{}: {e}; {} is as it was",
+                tmp.display(),
+                file.display()
+            ));
+        }
         // The file's own mode, kept. (On Windows the new file has its folder's permissions, as it did.)
         #[cfg(unix)]
         {
@@ -277,13 +293,8 @@ fn merge_with(
             std::thread::sleep(std::time::Duration::from_millis(50));
             continue;
         }
-        let backup = backup_of(file);
-        crate::util::write_private(&backup, &raw)
-            .map_err(|e| format!("{}: {e}", backup.display()))?;
         std::fs::rename(&tmp, file).map_err(|e| format!("{}: {e}", file.display()))?;
-        return Ok(Outcome::Trusted {
-            backup: Some(backup),
-        });
+        return Ok(Outcome::Trusted);
     }
     Err(format!(
         "{} kept changing while githost-runner merged its change in ({TRIES} tries); not changing it. Try `githost-runner trust` again when fewer sessions are running",
@@ -291,31 +302,10 @@ fn merge_with(
     ))
 }
 
-/// Where `trust` keeps the file as it was before its last change.
-pub fn backup_of(file: &Path) -> PathBuf {
+/// The copy of `file` that githost-runner kept up to 0.4.0. `leave` still deletes one it finds, since it holds
+/// the person's settings and they never asked for it.
+pub fn old_copy(file: &Path) -> PathBuf {
     file.with_file_name(".claude.json.githostd-backup")
-}
-
-/// For `leave`, once the trust is taken back: delete githostd's copy of `file`, which the person never
-/// asked for and which grows stale with each trust, but only while `file` still reads as JSON, since
-/// otherwise it may be what puts it right. Whether there was a copy to delete.
-pub fn drop_backup(file: &Path) -> Result<bool, String> {
-    let backup = backup_of(file);
-    if !backup.exists() {
-        return Ok(false);
-    }
-    let reads = std::fs::read(file)
-        .ok()
-        .is_some_and(|b| serde_json::from_slice::<Value>(&b).is_ok());
-    if !reads {
-        return Err(format!(
-            "{} doesn't read as JSON, so its copy from before githost-runner's last change is kept in {}",
-            file.display(),
-            backup.display()
-        ));
-    }
-    std::fs::remove_file(&backup).map_err(|e| format!("{}: {e}", backup.display()))?;
-    Ok(true)
 }
 
 /// `trust` for the runner's agents' root, told to the person on stdout.
@@ -329,12 +319,10 @@ pub fn trust_root(root: &Path) -> Result<(), String> {
             root.display(),
             file.display()
         ),
-        Outcome::Trusted { backup } => say!(
-            "Claude Code now trusts the agents' folder, {}, which it needs before a session can start there.{}",
+        Outcome::Trusted => say!(
+            "Claude Code now trusts the agents' folder, {}, which it needs before a session can start there (in {})",
             root.display(),
-            backup
-                .map(|b| format!(" (Its settings as they were: {})", b.display()))
-                .unwrap_or_default()
+            file.display()
         ),
     }
     Ok(())
@@ -363,10 +351,7 @@ mod tests {
         let f = d.join(".claude.json");
         let root = d.join("agents");
         // No file yet (Claude Code never ran here): made, with the one entry.
-        assert!(matches!(
-            trust(&f, &root).unwrap(),
-            Outcome::Trusted { backup: None }
-        ));
+        assert!(matches!(trust(&f, &root).unwrap(), Outcome::Trusted));
         assert!(trusted(&f, &root));
         std::fs::remove_file(&f).unwrap();
         std::fs::write(
@@ -375,35 +360,21 @@ mod tests {
         )
         .unwrap();
         assert!(!trusted(&f, &root));
-        assert!(matches!(trust(&f, &root).unwrap(), Outcome::Trusted { .. }));
+        assert!(matches!(trust(&f, &root).unwrap(), Outcome::Trusted));
         assert!(trusted(&f, &root));
         let v: Value = serde_json::from_slice(&std::fs::read(&f).unwrap()).unwrap();
         assert_eq!(v["numStartups"], 3);
         assert_eq!(v["projects"]["/x"]["allowedTools"], json!([]));
-        assert!(d.join(".claude.json.githostd-backup").exists());
+        // Nothing is left beside it: no copy of the person's settings, nor the file it was written in.
+        let beside: Vec<_> = std::fs::read_dir(&d)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(beside, [".claude.json"]);
         assert!(matches!(trust(&f, &root).unwrap(), Outcome::Already));
         std::fs::write(&f, "not json").unwrap();
         assert!(trust(&f, &d.join("other")).is_err());
         assert_eq!(std::fs::read_to_string(&f).unwrap(), "not json");
-        let _ = std::fs::remove_dir_all(&d);
-    }
-
-    #[test]
-    fn the_copy_goes_only_while_the_file_reads() {
-        let d = std::env::temp_dir().join(format!("githostd-copy-{}", std::process::id()));
-        std::fs::create_dir_all(&d).unwrap();
-        let f = d.join(".claude.json");
-        let copy = backup_of(&f);
-        std::fs::write(&f, r#"{"numStartups": 3}"#).unwrap();
-        assert!(!drop_backup(&f).unwrap(), "no copy: nothing to do");
-        trust(&f, &d.join("agents")).unwrap();
-        assert!(copy.exists());
-        std::fs::write(&f, "not json").unwrap();
-        assert!(drop_backup(&f).is_err());
-        assert!(copy.exists(), "kept, since the file doesn't read");
-        std::fs::write(&f, r#"{"numStartups": 3}"#).unwrap();
-        assert!(drop_backup(&f).unwrap());
-        assert!(!copy.exists());
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -436,10 +407,7 @@ mod tests {
         v["projects"][theirs.display().to_string()] =
             json!({"hasTrustDialogAccepted": true, "allowedTools": ["Bash"]});
         std::fs::write(&f, serde_json::to_vec(&v).unwrap()).unwrap();
-        assert!(matches!(
-            forget(&f, &root, true).unwrap(),
-            Outcome::Trusted { .. }
-        ));
+        assert!(matches!(forget(&f, &root, true).unwrap(), Outcome::Trusted));
         let v: Value = serde_json::from_slice(&std::fs::read(&f).unwrap()).unwrap();
         let keys: Vec<&str> = v["projects"]
             .as_object()
@@ -537,7 +505,7 @@ mod tests {
         std::fs::write(&f, serde_json::to_vec(&v).unwrap()).unwrap();
         assert!(matches!(
             forget(&f, &root, false).unwrap(),
-            Outcome::Trusted { .. }
+            Outcome::Trusted
         ));
         let v: Value = serde_json::from_slice(&std::fs::read(&f).unwrap()).unwrap();
         let mut kept = theirs;
@@ -577,7 +545,7 @@ mod tests {
             }
         })
         .unwrap();
-        assert!(matches!(out, Outcome::Trusted { .. }));
+        assert!(matches!(out, Outcome::Trusted));
         assert_eq!(n, 2, "merged again after the session's write");
         let v: Value = serde_json::from_slice(&std::fs::read(&f).unwrap()).unwrap();
         assert_eq!(v["numStartups"], 4);
@@ -610,7 +578,7 @@ mod tests {
         std::fs::write(&f, r#"{"numStartups": 3, "projects": {"/x": {"a": 1}}}"#).unwrap();
         assert!(matches!(
             consent_to_remote_control(&f).unwrap(),
-            Outcome::Trusted { .. }
+            Outcome::Trusted
         ));
         let v: Value = serde_json::from_slice(&std::fs::read(&f).unwrap()).unwrap();
         assert_eq!(v[REMOTE_DIALOG_SEEN], true);
