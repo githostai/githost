@@ -1568,7 +1568,7 @@ void describe("delivery, against githost's wire", () => {
     down = true;
     for (let i = 0; i < 40; i++) await c.tick();
     assert.equal(logs.length, 2);
-    assert.equal(logs[1], logs[0]);
+    assert.match(logs[1] ?? "", /githost can't be reached/);
   });
 
   void test("Claude Code gave up on githost's server: the person hears how to reconnect, and none of its error (githost#775)", async () => {
