@@ -396,7 +396,10 @@ function requireElsewhere(context: Keys.Context, place: KeyPlace.Place): void {
 }
 
 /** Whether a place names a host of this githost's own, where no key or held-back secret is ever sent. */
-function toItself(env: Keys.Context["env"], place: KeyPlace.Place): boolean {
+function toItself(
+  env: Pick<Keys.Context["env"], "OWN_HOSTS" | "PUBLIC_ORIGIN">,
+  place: KeyPlace.Place,
+): boolean {
   // Every host this instance answers on (its own, api., mcp., www., each public Worker's: OWN_HOSTS, from
   // config), and no other: a sibling under its domain (try.githost.ai beside githost.ai, staging.example.com
   // beside example.com) is another instance, with accounts of its own, kept like any service's key (#378).
@@ -405,7 +408,9 @@ function toItself(env: Keys.Context["env"], place: KeyPlace.Place): boolean {
 }
 
 /** The hosts this instance answers on: PUBLIC_ORIGIN's, and every one config names in OWN_HOSTS. */
-function ownHosts(env: Keys.Context["env"]): ReadonlySet<string> {
+function ownHosts(
+  env: Pick<Keys.Context["env"], "OWN_HOSTS" | "PUBLIC_ORIGIN">,
+): ReadonlySet<string> {
   return new Set([
     new URL(env.PUBLIC_ORIGIN).hostname,
     ...(env.OWN_HOSTS ?? "")

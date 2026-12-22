@@ -35,7 +35,14 @@ import * as CodespacesClaudeOps from "./codespaces-claude-ops.ts";
 import * as CodespacesSql from "./codespaces-sql.ts";
 
 interface Context {
-  readonly env: Pick<Env, "CLAUDE_API" | "DATA_KEYS" | "KEYS_PUBLIC_KEYS">;
+  readonly env: Pick<
+    Env,
+    | "CLAUDE_API"
+    | "DATA_KEYS"
+    | "KEYS_PUBLIC_KEYS"
+    | "OWN_HOSTS"
+    | "PUBLIC_ORIGIN"
+  >;
   readonly storage: DurableObjectStorage;
   readonly sql: SqlStorage;
   readonly scope: Codespaces.Scope;
