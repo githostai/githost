@@ -1554,7 +1554,7 @@ describe("starting", () => {
     expect(
       (await call(AGENT, await seal("person"), "DELETE", "/session", null))
         .status,
-    ).toBeGreaterThanOrEqual(500);
+    ).toBeLessThan(300);
     expect(await stateOf(id)).toBe("stopping");
     const told = (await jobs()).length;
     await inAccount(AGENT, (c) =>
@@ -1566,6 +1566,43 @@ describe("starting", () => {
     expect((await jobs()).slice(told)).toMatchObject([
       { spec: { kind: "stop", session: id } },
     ]);
+  });
+
+  it("says an agent is stopped though its runner didn't get the word, which is sent again (githost#858)", async () => {
+    await world();
+    const id = await started({ runner: "r1" });
+    await move(moveOf(id, 1, "running"));
+    await nextEnqueue({ status: 500 });
+    const stopped = await call(AGENT, await seal("person"), "PUT", "/stop", {
+      why: "",
+    });
+    expect(stopped.status, JSON.stringify(stopped.body)).toBe(200);
+    expect(stopped.body).toMatchObject({ session: { id, state: "stopping" } });
+    expect(
+      await inAccount(AGENT, (c) => QueueSql.pending(c.sql, "session/stop")),
+    ).toBe(true);
+  });
+
+  it("a goal or a cleared role is set though the wake it asks for fails, and its line wakes it (githost#858)", async () => {
+    await world();
+    const id = await started({ runner: "r1" });
+    await move(moveOf(id, 1, "asleep"));
+    for (const [path, body] of [
+      [
+        "/session/goal",
+        { goal: { repo: "mona/site", number: 8 }, message: "this next" },
+      ],
+      ["/session/role", { role: null }],
+    ] as const) {
+      await nextEnqueue({ status: 500 });
+      const set = await call(AGENT, await seal("person"), "PUT", path, body);
+      expect(set.status, path + JSON.stringify(set.body)).toBe(200);
+      expect(
+        await inAccount(AGENT, (c) => QueueSql.pending(c.sql, "session/line")),
+        path,
+      ).toBe(true);
+      await runDurableObjectAlarm(stubOf("agent"));
+    }
   });
 
   it("stops the renewed session too when its renewal is ended before its runner heard of it", async () => {

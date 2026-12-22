@@ -888,12 +888,26 @@ async function adopt(
     chain,
     tokens: CredentialOps.workingTokens(context, Date.now()),
   });
+  // Its creator records that it has arrived, so a stop or an end there that ran meanwhile reaches it (1).
+  const arrive = async (): Promise<void> => {
+    await AgentsClient.addChild(
+      {
+        AccountDomain: context.env.AccountDomain,
+        token: await claimFor(context, "tree", "auth", principal.id, rid),
+      },
+      { accountId: principal.id },
+      { childId: agent.accountId, tokenId: null, arrived: true },
+    );
+  };
   if (
     tree.creatorId === principal.id &&
     tree.chain.length === chain.length &&
     tree.chain.every((id, i) => id === chain[i])
-  )
+  ) {
+    // Asked again: the last try may have stopped before this, its last step (githost#858).
+    if (byAgent) await arrive();
     return adopted();
+  }
   await AgentsClient.addChild(
     {
       AccountDomain: context.env.AccountDomain,
@@ -972,16 +986,7 @@ async function adopt(
     } catch (error) {
       console.error("adopt: the old creator kept its child record", was, error);
     }
-  // Its new creator records that it has arrived.
-  if (byAgent)
-    await AgentsClient.addChild(
-      {
-        AccountDomain: context.env.AccountDomain,
-        token: await claimFor(context, "tree", "auth", principal.id, rid),
-      },
-      { accountId: principal.id },
-      { childId: agent.accountId, tokenId: null, arrived: true },
-    );
+  if (byAgent) await arrive();
   return adopted();
 }
 
