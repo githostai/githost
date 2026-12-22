@@ -335,11 +335,12 @@ function lookAfter(
   session: string,
   now: number,
 ): void {
+  const timers = TimerSql.selectAll(context.sql);
+  if (timers.length === 0) return;
   const live = SessionSql.selectLive(context.sql, context.entity.accountId);
   if (live !== undefined && live.id !== session) return;
   TimerSql.letGo(context.sql);
-  if (TimerSql.selectAll(context.sql).some((t) => !t.said && t.dueAt <= now))
-    schedule(context, now);
+  if (timers.some((t) => !t.said && t.dueAt <= now)) schedule(context, now);
 }
 
 /** The most of a timer's words a page is given. */
