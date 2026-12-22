@@ -152,8 +152,8 @@ function TreeItem(p: TreeProps & { entry: MachineEntry }): ReactNode {
             )}
           {entry.branch !== undefined && (
             <span className="mc-tbranch mono">
-              <span className="sr-only">, on branch </span>
-              {entry.branch}
+              <span className="sr-only"> on branch {entry.branch}</span>
+              <span aria-hidden="true">{entry.branch}</span>
             </span>
           )}
           {isNew !== undefined && (

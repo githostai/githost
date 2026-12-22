@@ -30,6 +30,7 @@ import {
 } from "./pushhooks/pushhooks-routes.ts";
 import { STARTS_ROUTES } from "./starts/starts-routes.ts";
 import { FORKS_ROUTES, FORKS_SERVICE_ROUTES } from "./forks/forks-routes.ts";
+import { TEMPLATES_ROUTES } from "./templates/templates-routes.ts";
 import { WIKI_ROUTES } from "./wiki/wiki-routes.ts";
 import { MERGE_ROUTES } from "./merge/merge-routes.ts";
 import {
@@ -103,6 +104,7 @@ const OBJECT_ROUTES: Readonly<Record<string, readonly Route[]>> = {
     ...SUBSCRIPTIONS_ROUTES,
     ...OVERLAPS_ROUTES,
     ...FORKS_ROUTES,
+    ...TEMPLATES_ROUTES,
     ...WIKI_ROUTES,
     ...WEBHOOKS_ROUTES,
     ...REPO_KEYS_ROUTES,

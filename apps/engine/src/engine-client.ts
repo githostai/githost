@@ -627,6 +627,8 @@ export const engineDomain: Pick<
       // Silent, it's counted as some, as `received` does.
       duplicates: v.duplicates === undefined ? 1 : n(v.duplicates),
       commits: isStrings(v.commits) ? v.commits : [],
+      fresh: isStrings(v.fresh) ? v.fresh : [],
+      held: typeof v.held === "string" ? v.held : null,
       fastForward: v.fastForward === true,
       tooLarge: v.tooLarge === true,
       headMissing: v.headMissing === true,
