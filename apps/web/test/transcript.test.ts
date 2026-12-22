@@ -345,6 +345,24 @@ void test("the conversation: the brief without the runner's instructions, delive
   ]);
 });
 
+void test("where its machine went back, the line that was cut goes unsaid and what came after it shows", () => {
+  const said = (text: string) =>
+    JSON.stringify({
+      type: "assistant",
+      message: { content: [{ type: "text", text }] },
+    });
+  const back = (at: string) => JSON.stringify({ type: "githost", back: at });
+  const { rows } = parse(
+    `${said("one")}\n${said("two").slice(0, 30)}\n${back("2026-12-21T22:55:00.000Z")}\n${said("three")}\n${back("")}\n`,
+  );
+  assert.deepEqual(
+    rows.map((r) =>
+      r.kind === "back" ? r.to : r.kind === "said" ? r.text : r.kind,
+    ),
+    ["one", Date.parse("2026-12-21T22:55:00.000Z"), "three", null],
+  );
+});
+
 void test("githost's word through a Stop hook shows as githost's, at its time; other hook output and meta stay hidden", () => {
   const hook = (content: string, at: number) =>
     line({

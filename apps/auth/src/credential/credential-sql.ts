@@ -365,15 +365,18 @@ function revokeTokensMadeBy(
     .map((r) => r.tokenId);
 }
 
-/** The tokens that came from one, itself first: the account, the root, and when it was revoked. */
-const BELOW =
+/**
+ * `below`: the token ?2 of the account ?1, revoked at ?3, and every one that came from it. How it walks is
+ * revokeTokensMadeWith's note.
+ */
+const MADE_WITH_BELOW =
   "WITH RECURSIVE below(tokenId) AS (SELECT ?2 UNION " +
   "SELECT t.tokenId FROM below CROSS JOIN Token t INDEXED BY TokenMadeWithId ON t.accountId = ?1 AND t.madeWithId = below.tokenId " +
   "WHERE t.kind = 'p' AND (t.revokedAt = ?3 OR t.revokedAt IS NULL)) ";
 
-/** revokeTokensMadeWith's statement: BELOW's, now, and the page. */
+/** revokeTokensMadeWith's statement: the account, the root, when it was revoked, now, and the page. */
 const REVOKE_MADE_WITH =
-  BELOW +
+  MADE_WITH_BELOW +
   "UPDATE Token SET revokedAt = ?3 WHERE accountId = ?1 AND tokenId IN (" +
   "SELECT b.tokenId FROM below b CROSS JOIN Token x ON x.accountId = ?1 AND x.tokenId = b.tokenId " +
   "WHERE x.revokedAt IS NULL AND (x.expiresAt IS NULL OR x.expiresAt > ?4) LIMIT ?5) RETURNING tokenId";
@@ -423,7 +426,7 @@ function selectBelow(
 ): readonly string[] {
   return sql
     .exec<{ tokenId: string }>(
-      BELOW + "SELECT tokenId FROM below",
+      MADE_WITH_BELOW + "SELECT tokenId FROM below",
       accountId,
       root,
       at,
@@ -945,6 +948,7 @@ export {
   selectToken as select,
   insertToken as insert,
   revokeTokensMadeBy,
+  MADE_WITH_BELOW,
   revokeTokensMadeWith,
   selectBelow,
   REVOKE_MADE_WITH,

@@ -146,7 +146,7 @@ function subjectChange(
               from: p.from,
               number: typeof p.sourceNumber === "number" ? p.sourceNumber : 0,
               title: Words.mentionedBy(sql, event),
-              words: event.sentence ?? sentenceNow(sql, p, row.number),
+              words: event.said?.sentence ?? sentenceNow(sql, p, row.number),
               ...(p.from === "public" && typeof p.sourceRepoId === "number"
                 ? { repoId: p.sourceRepoId }
                 : {}),
@@ -284,7 +284,7 @@ function stoppedBy(v: unknown): string {
 
 /**
  * For a cross-reference told after its event was recorded (a later page of subscribers), whose log
- * keeps no words: what its source here says now. A source elsewhere is named by its title alone.
+ * keeps no words: what its source here says now. A source elsewhere is named by its number alone.
  */
 function sentenceNow(
   sql: SqlStorage,
