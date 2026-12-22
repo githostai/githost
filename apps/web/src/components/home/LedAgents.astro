@@ -31,8 +31,12 @@ interface Props {
   asked: readonly AskedThere[];
   /** The agents that can't go on without the reader's answer, by their Inbox: the only word of one that has no session. */
   questions: readonly Question[];
+  /** Everyone the heading counts as waiting for the reader, by login: those this list doesn't have are named in it. */
+  waiting: readonly string[];
+  /** Where all of them are. */
+  waitsAt: string;
 }
-const { agents, goals, me, who, askedIn, asked: there, questions } = Astro.props;
+const { agents, goals, me, who, askedIn, asked: there, questions, waiting, waitsAt } = Astro.props;
 const self = Astro.locals.services.viewerId;
 
 type Issue = NonNullable<NonNullable<LedAgent["said"]>["issue"]>;
@@ -61,10 +65,18 @@ const rows = agents.flatMap((a) => {
   const question = waitsSince(a) === null && asked === null ? questions.find((q) => q.login === u.login) : undefined;
   return [{ ...a, login: u.login, owner, asked, question, shown: agentShown(u.login, owner), for: ownerObvious(owner, a.said?.issue?.repo, me) ? undefined : owner }];
   // Those that wait for the reader come first already (lib/home/led.ts), but for one whose question only the Inbox has.
-}).sort((x, y) => Number(waitsSince(y) !== null || y.question !== undefined) - Number(waitsSince(x) !== null || x.question !== undefined));
+}).map((r) => ({ ...r, waitsHere: waitsSince(r) !== null || r.question !== undefined }))
+  .sort((x, y) => Number(y.waitsHere) - Number(x.waitsHere));
+// An agent that another agent started may ask the reader too. The heading counts it, so it's named after those here that wait.
+const here = rows.filter((r) => r.waitsHere);
+const others = waiting.filter((l) => !here.some((r) => r.login === l));
+/** As many as are named; the rest are counted. */
+const NAMED = 3;
+const named = others.slice(0, others.length > NAMED + 1 ? NAMED : NAMED + 1);
+const groups = [here, rows.filter((r) => !r.waitsHere)];
 ---
 <ul class="sheet">
-  {rows.map((r) => (
+  {groups.map((group, k) => <>{group.map((r) => (
     <li class="item-row roomy hl-agent" data-live-key={r.login}>
       <span class="hl-mark"><IdentityMark name={r.login} kind="agent" size={32} /></span>
       <div class="item-main">
@@ -111,10 +123,17 @@ const rows = agents.flatMap((a) => {
       </div>
     </li>
   ))}
+  {k === 0 && others.length > 0 && (
+    <li class="item-row hl-others" data-live-key="others">
+      <p class="ink-links">{here.length > 0 ? "Also waiting for you: " : "Waiting for you: "}{named.map((l, n) => <>{n > 0 && (n === named.length - 1 && named.length === others.length ? (n > 1 ? ", and " : " and ") : ", ")}<a href={accountPath(l, "agent")}>{agentShown(l, l.split("/").at(0) ?? l)}</a></>)}{named.length < others.length && <> and <a href={waitsAt}>{others.length - named.length} more</a></>}.</p>
+    </li>
+  )}</>)}
 </ul>
 <style>
   /* Each agent: its mark, its name, then what it says, in ink at reading size: the line a person comes for. */
   .hl-agent.item-row { grid-template-columns: 2rem minmax(0, 1fr); }
+  .hl-others.item-row { grid-template-columns: minmax(0, 1fr); }
+  .hl-others p { margin: 0; font-size: var(--text-body); line-height: 1.5; overflow-wrap: anywhere; }
   .hl-mark { display: flex; padding-top: 0.1rem; } /* spacing: sets it on the line beside it by eye */
   .hl-agent p { margin: 0; }
   .hl-who { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 var(--space-inline); font-size: var(--text-sm); }

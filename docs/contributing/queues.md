@@ -81,4 +81,6 @@ Where a file's awaits matter, it opens with an "Interleaving" comment: each awai
 
 Every fetch and every alarm ends in `scheduleNextAlarm`, which sets the alarm for the first message due. Don't call `setAlarm` yourself. Moving an alarm that's already due cancels a delivery on its way, and Cloudflare retries a failed alarm only if nobody has moved it since.
 
+**A few objects have no queue and set their alarm themselves:** the keys objects, Projects, the sign-in limits, an agent's MCP session, and the engine's own objects. Each has only a few kinds of later work, and what's left of it is already in rows of its own, so an alarm reads those rows and does a page of each. That's enough while no kind needs another done first. Once one does, or a kind needs a payload, give the object a queue. Where several kinds share an alarm, each one only ever brings it forward (`apps/repo/src/keys/keys-alarm.ts`). A kind that leaves an alarm where it is, or sets it later, waits out another's retries, which can be an hour.
+
 The queue remembers in memory what's due and which alarm is set, so a request with nothing to queue costs no rows (`apps/repo/test/queue-rows.test.ts` holds what each step costs). A test that imitates a wake, or deletes the alarm, calls `QueueSql.forget(sql)` afterward, or the queue goes on believing in an alarm that's gone.
