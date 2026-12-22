@@ -208,5 +208,6 @@ const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page
   .cs-acts { display: flex; align-items: center; gap: var(--space-inline); }
   @media (max-width: 40rem) {
     .cs-row { flex-direction: column; align-items: stretch; }
+    .cs-acts { flex-wrap: wrap; }
   }
 </style>
