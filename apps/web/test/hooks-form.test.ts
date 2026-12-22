@@ -109,7 +109,6 @@ void test("a change keeps the secret when it's left empty, replaces it when type
 
 void test("a hook's settings fill the form as GitHub's three choices", () => {
   const hook = (events: readonly string[]): Webhooks.Val => ({
-    repoId: 1,
     webhookId: 2,
     version: "1",
     name: "web",

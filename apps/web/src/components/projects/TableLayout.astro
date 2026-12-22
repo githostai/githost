@@ -218,7 +218,7 @@ const valueOf = (r: GridRow, f: FieldVal) => r.values.find((v) => v.fieldId === 
                               <form method="post" action={moves.action} class="pj-set" data-pj-op="set" data-pj-set={`${r.itemId}:${f.fieldId}`}>
                                 <input type="hidden" name="op" value="set" />
                                 <input type="hidden" name="item" value={r.itemId} />
-                                <input type="hidden" name="expect" value={r.itemUpdatedAt} />
+                                <input type="hidden" name={`was:${f.fieldId}`} value={now === "none" ? "" : now} />
                                 <span class="pj-set-dot" hidden={now === "none"} data-pj-dot><OptionDot color={f.options.find((o) => o.id === now)?.color ?? "GRAY"} /></span>
                                 <select name={`value:${f.fieldId}`} class="pj-set-s" aria-label={`${f.name} of “${r.title}”`}>
                                   <option value="" selected={now === "none"}>No {f.name}</option>
@@ -241,7 +241,7 @@ const valueOf = (r: GridRow, f: FieldVal) => r.values.find((v) => v.fieldId === 
                               <form method="post" action={moves.action} class="pj-set" data-pj-op="set" data-pj-set={`${r.itemId}:${f.fieldId}`}>
                                 <input type="hidden" name="op" value="set" />
                                 <input type="hidden" name="item" value={r.itemId} />
-                                <input type="hidden" name="expect" value={r.itemUpdatedAt} />
+                                <input type="hidden" name={`was:${f.fieldId}`} value={raw} />
                                 {f.dataType === "ITERATION" ? (
                                   <select name={`value:${f.fieldId}`} class="pj-set-s" aria-label={label}>
                                     <option value="" selected={raw === ""}>No {f.name}</option>
@@ -254,6 +254,7 @@ const valueOf = (r: GridRow, f: FieldVal) => r.values.find((v) => v.fieldId === 
                                     type={f.dataType === "DATE" ? "date" : f.dataType === "NUMBER" ? "number" : "text"}
                                     step={f.dataType === "NUMBER" ? "any" : undefined}
                                     value={raw}
+                                    maxlength={f.dataType === "TEXT" ? "1024" : undefined}
                                     title={f.dataType === "TEXT" && raw !== "" ? raw : undefined}
                                     data-empty={f.dataType === "DATE" && raw === "" ? "" : undefined}
                                     aria-label={label}

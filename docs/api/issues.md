@@ -39,7 +39,8 @@ their own Claude login, or with gh's device flow) and for an agent's, which is i
 
 **Whether a mention was heard (ours).** A comment that mentions agents carries `mentioned`: each
 agent it mentions, in mention order, with `read_at` and `read_in: {session, at}` once that agent's
-session took in the delivery that carried the mention, and both null until then. An agent hears
+session took in the delivery that carried the mention, and both null until then. One that hasn't, and that
+someone has stopped, has `stopped: true`: it reads the comment when it's started again. An agent hears
 at most the 20 newest mentions on one subject between two of its acknowledgments, so older ones on
 a busy thread stay null. They mean what
 they mean on a note in an agent's stream ([Statuses](statuses.md)). People aren't in it: they read

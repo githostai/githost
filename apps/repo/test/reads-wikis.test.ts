@@ -671,6 +671,30 @@ describe("the search across wikis", () => {
     expect(await stored(OPEN)).toHaveLength(3);
   });
 
+  it("finds a word deep in a long page, public or not, and none past what's kept", async () => {
+    const long = (word: string): string =>
+      "filler ".repeat(8_000) + word + " filler".repeat(2_000) + " toolate";
+    await repo(
+      MONA,
+      9506,
+      "deep",
+      "public",
+      page(9506, "L.md", "L", long("axolotl")),
+    );
+    await repo(
+      MONA,
+      9507,
+      "deeper",
+      "private",
+      page(9507, "L.md", "L", long("capybara")),
+    );
+    await drain(MONA);
+    expect(await found(null, "q=axolotl")).toHaveLength(1);
+    expect(await found(null, "q=capybara")).toEqual([]);
+    expect(await found(person(MONA), "q=capybara")).toHaveLength(1);
+    expect(await found(person(MONA), "q=toolate")).toEqual([]);
+  });
+
   it("says nothing different when pages among the best were withheld", async () => {
     await repo(
       LISA,

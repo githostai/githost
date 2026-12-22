@@ -698,6 +698,7 @@ export type OrgSettingsKey =
   | "runners"
   | "audit-log"
   | "repositories"
+  | "hooks"
   | "blocked_users"
   | "secrets-actions"
   | "secrets-codespaces"
@@ -775,6 +776,14 @@ export function orgSettingsNav(
       label: "Deleted repositories",
       icon: "trash",
       href: at("/repositories"),
+      enabled: true,
+      group: "Repository",
+    },
+    {
+      key: "hooks",
+      label: "Webhooks",
+      icon: "webhook",
+      href: at("/hooks"),
       enabled: true,
       group: "Repository",
     },
