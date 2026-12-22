@@ -463,7 +463,7 @@ interface Told {
 
 /**
  * An agent's ask for a key it lacks: the name, where it would go, and why, in its words. `told`: the people its
- * Notifications line went to, at most MAX_TOLD.
+ * Notifications line went to, the latest first, at most MAX_LINES.
  */
 interface Ask {
   readonly id: number;
@@ -590,6 +590,8 @@ const MAX_ASKS_OVER = 50;
 const MAX_NEAR = 2;
 /** Most people told of an ask: those, and whoever saved a key of the name. */
 const MAX_TOLD = MAX_NEAR + 1;
+/** Most people an ask's end is told to: those told, and those told when it was asked before. */
+const MAX_LINES = 2 * MAX_TOLD;
 
 /** Who asked to use a key: an agent, a CI job by its id, or the repository's mirror by the repository's. */
 interface UsedBy {
@@ -877,6 +879,7 @@ export {
   MAX_ASKS_OVER,
   MAX_BECAUSE,
   MAX_NEAR,
+  MAX_LINES,
   MAX_TOLD,
   KEEP_USED_MS,
   USED_IN,

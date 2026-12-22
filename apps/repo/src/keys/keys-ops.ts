@@ -1993,7 +1993,10 @@ function ask(
   });
 }
 
-/** PUT /asks/:id/told: who was told of the ask, and where, kept so its answer settles their lines. */
+/**
+ * PUT /asks/:id/told: who was told of the ask, and where, kept so its answer settles their lines. Those told an
+ * earlier time stay, though nobody told them now: the ask still waits among theirs.
+ */
 function told(
   access: Keys.ContextAccess,
   id: number,
@@ -2001,8 +2004,16 @@ function told(
 ): void {
   const { sql, storage } = access.context;
   storage.transactionSync(() => {
-    if (KeysSql.selectAsk(sql, id) === undefined) throw notFound();
-    KeysSql.setTold(sql, id, body.told.slice(0, Keys.MAX_TOLD), body.line);
+    const asked = KeysSql.selectAsk(sql, id);
+    if (asked === undefined) throw notFound();
+    const now = body.told.slice(0, Keys.MAX_TOLD);
+    const before = asked.told.filter((t) => !now.some((n) => n.id === t.id));
+    KeysSql.setTold(
+      sql,
+      id,
+      [...now, ...before].slice(0, Keys.MAX_LINES),
+      body.line,
+    );
   });
 }
 

@@ -2132,6 +2132,12 @@ describe("an agent asks for a key it lacks", () => {
         .toArray();
     });
     expect(await ask()).toMatchObject({ id, reached: ["p" + String(OWNER)] });
+    // That saver, who isn't told this time, still hears when it's over: the ask waits among theirs till then.
+    const [kept] = await asksOf(own);
+    expect(kept?.told).toEqual([
+      { id: OWNER, login: "p" + String(OWNER), chain: true },
+      { id: WRITER, login: "p2", chain: false },
+    ]);
   });
 
   it("a person answers with the key: saved, and the agent given it, in one write; the ask goes", async () => {

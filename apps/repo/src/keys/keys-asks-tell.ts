@@ -17,7 +17,7 @@
 // The agent's home hears that it waits for them, and when it no longer does, so its page can say so.
 //
 // Subrequests: an ask, `mayGive` for at most MAX_TOLD people, a delivery to each told (1 each) and its home (1). An
-// alarm's: one ask's end, a delivery to each told (1 each), its home (1), and for a no the decliner's login (1) and a message to the agent (1).
+// alarm's: one ask's end, a delivery to each told, at most MAX_LINES (1 each), its home (1), and for a no the decliner's login (1) and a message to the agent (1).
 import type { DurableObjectStorage } from "@cloudflare/workers-types";
 import { reads } from "@githost/directory/d1";
 import * as DirectoryRead from "@githost/directory/read";
