@@ -1,6 +1,7 @@
 // The directory aspect's ops: the Tenant's repositories as a principal reaches them (by the one
 // rule, a public repository counting as read), or all of them for Account and Repo; and the
 // accounts it holds, for display.
+import { isAgentId } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import { pastCounting } from "@githost/lib/page-skip";
 import * as MadeOps from "../reach/made-ops.ts";
@@ -25,9 +26,8 @@ const MAX_SCAN = 2000;
 
 /**
  * The reader's rank as SQL per `repos` row: every repository for `all`, public ones signed out.
- * `visits` is a read a visitor could make too (seesPublic). On its own merged lists an organization's
- * agent has only the repositories it has a role on, as a list in its grant would leave it: a public one
- * without a role isn't among them (githost#609).
+ * `visits` is a read a visitor could make too. On its own merged lists an agent has only the repositories
+ * it has a role on: a public one without a role isn't among them (githost#609).
  */
 function rankSql(reader: Directory.Reader, visits: boolean): ReachSql.RankSql {
   switch (reader.kind) {
@@ -37,62 +37,29 @@ function rankSql(reader: Directory.Reader, visits: boolean): ReachSql.RankSql {
       return ReachSql.PUBLIC_RANK;
     case "account":
       return ReachSql.lowestRank(reader.accounts, {
-        public: visits || reader.grant?.repos !== "roles",
+        public: visits || !reader.accounts.slice(0, 1).some(isAgentId),
         direct: true,
       });
   }
 }
 
-/**
- * The repositories an agent's grant and the token leave the reader: null for any, else the ids
- * both allow (an expired grant leaves none: expired reads as no reach, never as no limit).
- */
-function grantedIds(
-  reader: Directory.Reader,
-  now: number,
-): readonly number[] | null {
-  if (reader.kind !== "account") return null;
-  const grant = reader.grant;
-  if (grant !== null && grant.expiresAt !== null && grant.expiresAt <= now)
-    return [];
-  // An organization's own agent's list is its roles: each read ranks it.
-  const byGrant =
-    grant === null || grant.repos === "all" || grant.repos === "roles"
-      ? null
-      : grant.repos;
-  const byToken = reader.tokenRepos;
-  if (byGrant === null) return byToken;
-  if (byToken === null) return byGrant;
-  return byGrant.filter((id) => byToken.includes(id));
-}
-
-/**
- * Whether the reader also sees the public repositories its token and grant leave out, as a visitor
- * does: on a read a visitor could make too, which names an owner, a repository or names (an owner's
- * list, one repository's reviews), never on the reader's own merged lists, which are what it was
- * given. Not under an expired grant, which reaches nothing.
- */
-function seesPublic(reader: Directory.Reader, now: number): boolean {
-  const expires =
-    reader.kind === "account" ? (reader.grant?.expiresAt ?? null) : null;
-  return expires === null || expires > now;
-}
+/** The repositories a fine-grained token leaves the reader: null for any. */
+const grantedIds = (reader: Directory.Reader): readonly number[] | null =>
+  reader.kind === "account" ? reader.tokenRepos : null;
 
 /**
  * The reader of one named repository's rows: a visitor (public) where the repository is public and
- * the reader's token or grant leaves it out, else the reader itself. At most one row read.
+ * the reader's token leaves it out, else the reader itself. At most one row read.
  */
 function readerOn(
   context: Tenant.Context,
   reader: Directory.Reader,
   repoId: number | null,
-  now: number,
 ): Directory.Reader {
-  const granted = grantedIds(reader, now);
+  const granted = grantedIds(reader);
   if (repoId === null || granted === null || granted.includes(repoId))
     return reader;
-  return seesPublic(reader, now) &&
-    DirectorySql.selectRepo(context.sql, repoId)?.visibility === "public"
+  return DirectorySql.selectRepo(context.sql, repoId)?.visibility === "public"
     ? { kind: "public" }
     : reader;
 }
@@ -128,7 +95,7 @@ function entry(
   };
 }
 
-/** A listed repository as the reader's entry: a visitor's (no role) where its token or grant leaves it out. */
+/** A listed repository as the reader's entry: a visitor's (no role) where its token leaves it out. */
 function entryWithin(
   reader: Directory.Reader,
   r: DirectorySql.ListedRow,
@@ -142,7 +109,6 @@ function entryWithin(
   );
 }
 
-/** `visible`, or a public repository where `open` (seesPublic). */
 /** Whether a row passes the list's own filters: its privacy and whether it's a fork. */
 function kept(q: Directory.ListReposQuery, r: DirectorySql.ListedRow): boolean {
   if (q.privacy === "public" && r.visibility !== "public") return false;
@@ -151,6 +117,10 @@ function kept(q: Directory.ListReposQuery, r: DirectorySql.ListedRow): boolean {
   return true;
 }
 
+/**
+ * `visible`, or a public repository where `open`: a read a visitor could make too, which names an owner or
+ * names, and never the reader's own merged lists, which are what it was given.
+ */
 function listable(
   r: DirectorySql.ListedRow,
   granted: readonly number[] | null,
@@ -159,7 +129,7 @@ function listable(
   return visible(r, granted) || (open && r.visibility === "public");
 }
 
-/** Whether a row on a repository is the reader's: reached by every link, and within an agent's grant. */
+/** Whether a row on a repository is the reader's: reached by every link, and within a token's. */
 function visible(
   r: { readonly rank: number; readonly repoId: number },
   granted: readonly number[] | null,
@@ -243,7 +213,6 @@ async function listRepos(
   context: Tenant.Context,
   reader: Directory.Reader,
   q: Directory.ListReposQuery,
-  now: number,
 ): Promise<Directory.ListReposAnswer> {
   const count =
     q.ownerId === null ? null : repoCount(context, reader, q.ownerId);
@@ -254,9 +223,9 @@ async function listRepos(
   const direction = q.direction ?? DEFAULT_DIRECTION[q.sort];
   const binding = bindingOf(context, reader, q, direction);
   const keys = context.env.DATA_KEYS;
-  const granted = grantedIds(reader, now);
+  const granted = grantedIds(reader);
   // An owner's list is one a visitor opens; without an owner it's the reader's own.
-  const open = q.ownerId !== null && seesPublic(reader, now);
+  const open = q.ownerId !== null;
   const rank = rankSql(reader, q.ownerId !== null);
   const repos: Directory.OwnedEntry[] = [];
   let after =
@@ -343,7 +312,6 @@ function repoCount(
   const all =
     reader.kind === "all" ||
     (reader.kind === "account" &&
-      reader.grant === null &&
       reader.tokenRepos === null &&
       reader.accounts.every((a) => seesAll(context, a)));
   return all
@@ -387,7 +355,6 @@ function byName(
   context: Tenant.Context,
   reader: Directory.Reader,
   names: readonly string[],
-  now: number,
 ): Directory.ByNameAnswer {
   if (names.length > MAX_LIST_REPOS)
     throw new HttpError({
@@ -396,7 +363,7 @@ function byName(
       message: "At most " + String(MAX_LIST_REPOS) + " names",
     });
   if (names.length === 0) return { repos: [] };
-  const granted = grantedIds(reader, now);
+  const granted = grantedIds(reader);
   const rows = rankedWhere(
     context,
     reader,
@@ -405,12 +372,11 @@ function byName(
     [JSON.stringify(names)],
     MAX_SCAN,
   );
-  const open = seesPublic(reader, now);
   const left = missing(reader);
   const seesChecks = !CHECKS_NEED.some((p) => left.has(p));
   return {
     repos: rows
-      .filter((r) => listable(r, granted, open))
+      .filter((r) => listable(r, granted, true))
       .map((r) => ({
         ...entryWithin(reader, r, granted),
         // Its check, and the issue or pull request that's on it, title and all.
@@ -436,10 +402,9 @@ function standing(
   context: Tenant.Context,
   reader: Extract<Directory.Reader, { readonly kind: "account" }>,
   ids: readonly number[],
-  now: number,
 ): ReadonlyMap<number, { readonly reads: boolean; readonly role: boolean }> {
   if (ids.length === 0) return new Map();
-  const granted = grantedIds(reader, now);
+  const granted = grantedIds(reader);
   const reads = rankSql(reader, true);
   const role = ReachSql.lowestRank(reader.accounts, {
     public: false,
@@ -546,7 +511,6 @@ function search(
   narrow: Directory.SearchNarrow,
   cursor: string | null,
   limit: number,
-  now: number,
 ): Directory.SearchAnswer {
   const at = cursor === null ? null : DirectoryNarrow.searchKeyOf(cursor);
   if (at === undefined) return contract("Bad cursor");
@@ -554,7 +518,7 @@ function search(
   const words = DirectoryNarrow.searchWords(q);
   const phrase = esc(words.join(" "));
   const rank = rankSql(reader, false);
-  const granted = grantedIds(reader, now);
+  const granted = grantedIds(reader);
   // The matches the reader may see: every page's and the count's. Each word matches somewhere,
   // in any order: one parameter however many words.
   const where: string[] = ["(" + rank.sql + ") > 0"];

@@ -66,7 +66,7 @@ export type NotGiven =
   | "bad-name"
   | "not-found"
   | "not-found-here"
-  | "not-public"
+  | "not-theirs"
   | "with-others"
   | "refused";
 
@@ -74,7 +74,7 @@ const NOT_GIVEN: ReadonlySet<string> = new Set<NotGiven>([
   "bad-name",
   "not-found",
   "not-found-here",
-  "not-public",
+  "not-theirs",
   "with-others",
   "refused",
 ]);
@@ -93,9 +93,9 @@ export function notGivenWords(key: string, org: string | null): string {
       return "No repository by that name that you can see. Check the name, or ask whoever runs it.";
     case "not-found-here":
       return `${org ?? "Its organization"} has no repository by that name that you can see.`;
-    case "not-public":
-      // Another owner's: auth doesn't say whether it's there, only that it isn't public (checkNamed).
-      return `No public repository by that name that you can see. In another owner's repositories, ${org ?? "an organization"}'s agents are named only where they're public. An administrator of a private one can add it under Collaborators.`;
+    case "not-theirs":
+      // Another owner's: auth doesn't say whether it's there (requireOrgs).
+      return `Only ${org ?? "its organization"}'s own repositories can be given here. Whoever administers another owner's can add it under that repository's Collaborators.`;
     case "with-others":
       return "It wasn't added, because another of the same owner's couldn't be. Name it again on its own.";
     default:
@@ -127,7 +127,7 @@ export function whyNotGiven(
             ? "not-found"
             : repoParts(name)?.owner.toLowerCase() === org.toLowerCase()
               ? "not-found-here"
-              : "not-public";
+              : "not-theirs";
     return {
       typed: name,
       key,

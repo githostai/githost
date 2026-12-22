@@ -528,34 +528,17 @@ export async function startWorld(): Promise<World> {
     const started = async (
       name: string,
       repositories: readonly string[] = [shop],
-      permissions: Readonly<Record<string, string>> = {},
     ): Promise<Running> => {
       const login = String(
         field(
           await rest("POST", "/api/v3/user/agents", person, {
             name,
-            grant: {
-              permissions: {
-                contents: "write",
-                issues: "write",
-                ...permissions,
-              },
-              repositories,
-              budget_usd: 10,
-            },
+            repositories,
+            budget_usd: 10,
           }),
           "login",
         ),
       );
-      for (const of of repositories)
-        await rest(
-          "PUT",
-          `/api/v3/repos/${of}/collaborators/${encodeURIComponent(login)}`,
-          person,
-          {
-            permission: "push",
-          },
-        );
       await tool({ name: PERSON, token: person }, "start_agent", {
         agent: login,
         message: "work",
@@ -581,7 +564,7 @@ export async function startWorld(): Promise<World> {
         auto_init: true,
       });
     // Its Inbox shows it a private repository's pull request only with the permission to read one.
-    const reviewer = await started("asked", asking, { pull_requests: "write" });
+    const reviewer = await started("asked", asking);
     const me: Agent = { name: PERSON, token: person };
     await tool(me, "set_goal", {
       agent: reviewer.name,

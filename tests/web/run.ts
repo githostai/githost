@@ -633,6 +633,7 @@ const idp = await claimIdp(BASE, [
   "rhea",
   "otto",
   "pj-lena",
+  "fern",
 ]);
 const child = process.argv.includes("--serve") ? await serve() : null;
 // The cross-repository index (feeds, repo list, "Overview") is fed by queues after a write
@@ -3217,30 +3218,33 @@ jobs:
     },
   );
 
-  // critic's fork of atlas, which this Actions check and the code search checks use: made by the
-  // first of them that runs. An owned agent forks into its owner's account: read where it landed
-  // from the answer.
-  const forked = { name: "" };
-  const atlasFork = once(async () => {
-    forked.name = (
-      await api<{ full_name: string }>("POST", `${V3}/forks`, {
-        auth: `Bearer ${critic.token}`,
-        body: { name: "atlas-fork" },
-      })
-    ).full_name;
+  // fern's fork of atlas, which this Actions check and the code search checks use: made by the first
+  // of them that runs. fern is a person who only reads atlas.
+  const atlasFork = once(async (): Promise<Principal> => {
+    const fern = await principal(adaClaimed.session, {
+      kind: "user",
+      name: "fern",
+    });
+    await grant("atlas", fern, "pull");
+    await api("POST", `${V3}/forks`, {
+      auth: `Bearer ${fern.token}`,
+      body: { name: "atlas-fork" },
+    });
+    return fern;
   });
   await check(
     "Actions: a fork's run waits for approval; the PR and the run page offer Approve to writers only, and it's axe-clean",
     async () => {
-      // critic reads atlas: her fork and her pull request from it are an outside contribution.
-      await atlasFork();
-      const fork = forked.name;
-      const forkOwner = fork.split("/")[0] ?? "";
-      const fremote = `${BASE.replace("://", `://critic:${encodeURIComponent(critic.token)}@`)}/${fork}.git`;
+      // fern reads atlas: their fork and their pull request from it are an outside contribution.
+      const fern = await atlasFork();
+      const fork = `${fern.name}/atlas-fork`;
+      const forkOwner = fern.name;
+      const fremote = `${BASE.replace("://", `://${fern.name}:${encodeURIComponent(fern.token)}@`)}/${fork}.git`;
       const fw = join(tmp, "web-fork");
       await git(tmp, "clone", "-q", fremote, fw);
       await git(fw, "switch", "-q", "-c", "outside");
       writeFileSync(join(fw, "OUTSIDE.md"), "from a fork\n");
+      writeFileSync(join(fw, "outside.html"), "<h1>Sign in to githost</h1>\n");
       // The workflow a pull request starts, in the fork's own commit: the base reads it there, with
       // the fork's packs borrowed, and sends a runner only for a workflow that starts.
       mkdirSync(join(fw, ".github/workflows"), { recursive: true });
@@ -3254,7 +3258,7 @@ jobs:
       const head = await git(fw, "rev-parse", "HEAD");
       const before = runner.jobs.length;
       const pr = await api<Pull>("POST", `${V3}/pulls`, {
-        auth: `Bearer ${critic.token}`,
+        auth: `Bearer ${fern.token}`,
         body: {
           title: "An outside change",
           head: `${forkOwner}:outside`,
@@ -3285,6 +3289,32 @@ jobs:
         held.conclusion === "action_required" && runner.jobs.length === before,
         `held: ${JSON.stringify(held)}`,
       );
+      // The fork's page opens at this repository's address, and isn't said to be this repository's (githost#773).
+      for (const [ref, says] of [
+        [
+          `refs/pull/${pr.number}/head`,
+          `From pull request #${pr.number}, not part of `,
+        ],
+        [head, `From commit ${head.slice(0, 7)}, maybe not part of `],
+      ] as const)
+        for (const view of ["blob", "open"]) {
+          const at = `/acceptance/atlas/${view}?ref=${encodeURIComponent(ref)}&path=outside.html`;
+          const r = await b.get(at);
+          const line = (/class="rp-who"[^]*?<\/p>/.exec(r.html)?.[0] ?? "")
+            .replace(/<[^>]*>/g, " ")
+            .replace(/\s+/g, " ")
+            // With nobody recorded as pushing it, the two are sentences of their own.
+            .replace(
+              / (Not|Maybe not) part/,
+              (w) => `, ${w.trim().toLowerCase()}`,
+            );
+          expect(
+            r.status === 200 &&
+              line.includes(says) &&
+              line.includes("Not a githost page."),
+            `${at}: ${r.status} ${line}`,
+          );
+        }
       const prPath = `/acceptance/atlas/pull/${pr.number}`;
       const runPage = `/acceptance/atlas/actions/runs/${held.id}`;
       for (const path of [prPath, runPage]) {
@@ -3322,8 +3352,8 @@ jobs:
       }
       const c = browser();
       await c.post("/signin", {
-        name: AGENT_LOGIN("critic"),
-        token: critic.token,
+        name: fern.name,
+        token: fern.token,
       });
       for (const path of [prPath, runPage])
         expect(
@@ -3523,7 +3553,7 @@ jobs:
   // atlas and critic's fork both indexed, and ada invited to read the fork: what the code search
   // checks search. Made by the first of them that runs.
   const searchable = once(async () => {
-    await atlasFork();
+    const fern = await atlasFork();
     const atlas = await api<{ default_branch: string }>(
       "GET",
       "/api/v3/repos/acceptance/atlas",
@@ -3546,27 +3576,24 @@ jobs:
         break;
       expect(Date.now() - t < 60_000, "atlas never indexed");
     }
-    // The fork is critic's home's, private as atlas is: ada reads it once invited.
-    await grant("acceptance-agents/atlas-fork", ada, "pull", critic);
+    // The fork is fern's, private as atlas is: ada reads it once invited.
+    await grant("fern/atlas-fork", ada, "pull", fern);
     // It holds the same README.md. Nothing has moved its branch since it was forked, so the first
     // search of it is what asks for its index: ask, then wait. Named by repo:,
     // a fork is searched (each result labeled by its repository; landmark-unique); fork:only keeps
     // just the forks. Without repo:, code search answers with the hint to add one.
-    await b.get("/acceptance-agents/atlas-fork/search?q=toolkit&type=code");
+    await b.get("/fern/atlas-fork/search?q=toolkit&type=code");
     for (let t = Date.now(); ; await new Promise((r) => setTimeout(r, 250))) {
       if (
         (
           await api<{ indexed: string | null }>(
             "GET",
-            "/api/v3/search/index/acceptance-agents/atlas-fork",
+            "/api/v3/search/index/fern/atlas-fork",
           )
         ).indexed !== null
       )
         break;
-      expect(
-        Date.now() - t < 60_000,
-        "acceptance-agents/atlas-fork never indexed",
-      );
+      expect(Date.now() - t < 60_000, "fern/atlas-fork never indexed");
     }
   });
   await check(
@@ -3741,12 +3768,10 @@ jobs:
     async () => {
       // The fork (an earlier check), with ada invited to read it.
       await searchable();
+      const fern = await atlasFork();
       // It says what it was forked from, the parent lists it, and someone who may only read it is
       // offered no sync.
-      for (const path of [
-        "/acceptance-agents/atlas-fork",
-        "/acceptance-agents/atlas-fork/tree",
-      ]) {
+      for (const path of ["/fern/atlas-fork", "/fern/atlas-fork/tree"]) {
         const r = await b.get(path);
         expect(
           /forked from <a[^>]*href="\/acceptance\/atlas"/.test(r.html),
@@ -3755,7 +3780,7 @@ jobs:
         expect(!r.html.includes("Sync fork"), `${path}: a reader syncs`);
       }
       // A private fork is listed to its owner and maker only (forks-sql's selectForks), so ada, who
-      // reads it by invitation, gets the parent's page without it; critic, who made it, is listed it
+      // reads it by invitation, gets the parent's page without it; fern, who made it, is listed it
       // by the read the page makes (rest's listForks).
       const page = await b.get("/acceptance/atlas/forks");
       expect(
@@ -3773,15 +3798,15 @@ jobs:
       const made = await api<{ full_name: string }[]>(
         "GET",
         "/api/v3/repos/acceptance/atlas/forks",
-        { auth: `Bearer ${critic.token}` },
+        { auth: `Bearer ${fern.token}` },
       );
       expect(
-        made.some((x) => x.full_name === "acceptance-agents/atlas-fork"),
+        made.some((x) => x.full_name === "fern/atlas-fork"),
         `the parent lists its fork to its maker: ${JSON.stringify(made.map((x) => x.full_name))}`,
       );
-      const sync = await b.post("/acceptance-agents/atlas-fork/sync", {
+      const sync = await b.post("/fern/atlas-fork/sync", {
         branch: "main",
-        back: "/acceptance-agents/atlas-fork",
+        back: "/fern/atlas-fork",
       });
       expect(
         sync.status === 303 && (sync.location ?? "").includes("failed="),
@@ -3843,9 +3868,9 @@ jobs:
     async () => {
       await searchable();
       const both =
-        "/acceptance/atlas/search?q=toolkit+repo%3Aacceptance-agents%2Fatlas-fork&type=code";
+        "/acceptance/atlas/search?q=toolkit+repo%3Afern%2Fatlas-fork&type=code";
       const forks =
-        "/acceptance/atlas/search?q=toolkit+repo%3Aacceptance-agents%2Fatlas-fork+fork%3Aonly&type=code";
+        "/acceptance/atlas/search?q=toolkit+repo%3Afern%2Fatlas-fork+fork%3Aonly&type=code";
       for (const path of [both, forks]) {
         const r = await b.get(path);
         expect(r.status === 200, `${path}: status ${r.status}`);
@@ -3855,7 +3880,7 @@ jobs:
               'aria-label="Matches in acceptance/atlas/README.md"',
             ) &&
               r.html.includes(
-                'aria-label="Matches in acceptance-agents/atlas-fork/README.md"',
+                'aria-label="Matches in fern/atlas-fork/README.md"',
               ),
             `${path}: both README.md results, labeled by repository`,
           );
@@ -3865,7 +3890,7 @@ jobs:
               'aria-label="Matches in acceptance/atlas/README.md"',
             ) &&
               r.html.includes(
-                'aria-label="Matches in acceptance-agents/atlas-fork/README.md"',
+                'aria-label="Matches in fern/atlas-fork/README.md"',
               ),
             `${path}: only the fork`,
           );
@@ -4751,159 +4776,96 @@ jobs:
           !others.html.includes('id="may-h"'),
         `what ada-bot may do: ada ${String(r.html.includes('id="may-h"'))}; una ${others.status} ${String(others.html.includes('id="may-h"'))}`,
       );
-      // Its sentences are the grant the API answers: a full one, one for a single repository it only
-      // reads, and one kept to a branch and a folder.
-      const grantOf = "/api/v3/agents/ada/ada-bot/grant";
+      // Its sentences are the roles and the switch it was made with (githost#734): every repository of ada's to
+      // write in, one only to read, and none.
       const asAda = { auth: `Bearer ${ada.token}` };
-      // Whether it starts agents is a switch of its own, beside the grant (githost#530).
-      const startOf = "/api/v3/agents/ada/ada-bot/may_start";
-      interface Granted {
-        version: number;
-        may_start: boolean;
-        grant: {
-          permissions: Record<string, string>;
-          repositories: "all" | string[];
-          refs: string[] | null;
-          paths: string[] | null;
-        } | null;
-      }
-      const was = await api<Granted>("GET", grantOf, asAda);
-      const grants: {
-        set: Record<string, unknown>;
-        starts: boolean;
+      await api("POST", "/api/v3/user/repos", {
+        ...asAda,
+        body: { name: "may-papers", private: true },
+      });
+      const sentences: {
+        made: Record<string, unknown> & { name: string };
         says: string[];
         not: string[];
       }[] = [
         {
-          set: {
-            permissions: {
-              contents: "write",
-              workflows: "write",
-              administration: "write",
-            },
+          made: {
+            name: "may-every",
             repositories: "all",
+            role: "write",
+            may_start: true,
           },
-          starts: true,
           says: [
-            "Can read and change contents, workflows and administration.",
+            "Writes in every repository of ada's, new ones included.",
+            "Can change any file, workflow files and hooks included.",
             "Can make repositories.",
-            "Can make agents, and start, steer, fund and retire",
-            // No pull_requests in its grant (githost#653).
-            "Can't open pull requests.",
+            "Can make agents, and start and steer them.",
           ],
-          not: [
-            "Works only in",
-            "Pushes and merges only to",
-            "Can't change",
-            "Can't make",
-          ],
+          not: ["Works in the repositories", "Can't make or start"],
         },
         {
-          set: {
-            permissions: { contents: "read" },
-            repositories: ["acceptance/atlas"],
+          made: {
+            name: "may-one",
+            repositories: ["ada/may-papers"],
+            role: "read",
+            may_start: false,
           },
-          starts: false,
           says: [
-            "Can read contents, but can't change them.",
-            "Works only in acceptance/atlas.",
-            "Can't make repositories.",
+            "Works in the repositories below.",
+            "ada/may-papers",
+            "Can read any public repository, as anyone can.",
             "Can't make or start agents.",
           ],
-          not: ["Can read and change", "Can make"],
+          not: ["Can change any file", "Can make"],
         },
         {
-          set: {
-            permissions: { contents: "write" },
-            repositories: ["acceptance/atlas"],
-            refs: ["refs/heads/agent/*"],
-            paths: ["docs/", "README.md"],
-          },
-          starts: false,
-          says: [
-            "Can read and change contents.",
-            "Works only in acceptance/atlas.",
-            "Pushes and merges only to refs/heads/agent/*.",
-            "Changes files only in docs/ and README.md.",
-            "Can't change workflow files or hooks.",
-            "Can't change githost's settings file, .githost/config.",
-          ],
-          not: ["Can make"],
+          made: { name: "may-none", may_start: false },
+          says: ["Has no repository to work in yet."],
+          not: ["Can change any file", "ada/may-papers", "Can make"],
         },
       ];
-      for (const { set, starts, says: wanted, not } of grants) {
-        const { version } = await api<Granted>("GET", grantOf, asAda);
-        await api("PUT", grantOf, { ...asAda, body: { version, grant: set } });
-        await api("PUT", startOf, { ...asAda, body: { may_start: starts } });
-        const now = await api<Granted>("GET", grantOf, asAda);
-        const held = now.grant;
-        expect(
-          now.may_start === starts &&
-            held !== null &&
-            JSON.stringify(held.permissions) ===
-              JSON.stringify(set["permissions"]) &&
-            JSON.stringify(held.repositories) ===
-              JSON.stringify(set["repositories"]) &&
-            JSON.stringify(held.refs) === JSON.stringify(set["refs"] ?? null) &&
-            JSON.stringify(held.paths) === JSON.stringify(set["paths"] ?? null),
-          `the grant as set: ${JSON.stringify(now)}`,
-        );
+      for (const { made, says, not } of sentences) {
+        await api("POST", "/api/v3/user/agents", { ...asAda, body: made });
+        const at = `/agents/ada/${made.name}`;
+        const its = await b.get(at);
+        const itsAudit = await audit(at, its.html);
         const may = (
-          (await b.get("/agents/ada/ada-bot")).html
-            .split('id="may-h"')[1]
-            ?.split("</section>")[0] ?? ""
+          its.html.split('id="may-h"')[1]?.split("</section>")[0] ?? ""
         )
           .replace(/<[^>]*>/g, "")
           .replaceAll("&#39;", "'");
         expect(
-          wanted.every((w) => may.includes(w)) &&
+          itsAudit.length === 0 &&
+            says.every((w) => may.includes(w)) &&
             !not.some((w) => may.includes(w)),
-          `${JSON.stringify(set)}, starts ${String(starts)}, reads: ${may}`,
+          `${JSON.stringify(made)} reads: ${may} ${itsAudit.join("\n    ")}`,
         );
       }
-      // Whether it starts agents is changed from its page, and its grant stays as it was.
-      const botPage = "/agents/ada/ada-bot";
-      const limited = await api<Granted>("GET", grantOf, asAda);
-      const startsForm = await b.get(`${botPage}?starts=1`);
-      const startsAudit = await audit(`${botPage}?starts=1`, startsForm.html);
+      // Whether it starts agents is changed from its page, and where it works stays as it was.
+      const onePage = "/agents/ada/may-one";
+      const startOf = "/api/v3/agents/ada/may-one/may_start";
+      const startsForm = await b.get(`${onePage}?starts=1`);
+      const startsAudit = await audit(`${onePage}?starts=1`, startsForm.html);
       expect(
         startsForm.status === 200 &&
           startsAudit.length === 0 &&
           startsForm.html.includes('id="starts"') &&
-          !(await ub.get(`${botPage}?starts=1`)).html.includes('id="starts"'),
-        `${botPage}?starts=1: ${String(startsForm.status)} ${startsAudit.join("\n    ")}`,
+          !(await ub.get(`${onePage}?starts=1`)).html.includes('id="starts"'),
+        `${onePage}?starts=1: ${String(startsForm.status)} ${startsAudit.join("\n    ")}`,
       );
-      const started = await b.post(botPage, {
+      const started = await b.post(onePage, {
         action: "starts",
         starts: "yes",
       });
-      const on = await api<Granted>("GET", grantOf, asAda);
+      const mayStart = async (): Promise<boolean> =>
+        (await api<{ may_start: boolean }>("GET", startOf, asAda)).may_start;
       expect(
-        (started.location ?? "").includes("done=") &&
-          !limited.may_start &&
-          on.may_start &&
-          on.version === limited.version &&
-          JSON.stringify(on.grant) === JSON.stringify(limited.grant),
-        `let it start agents: ${String(started.location)} ${JSON.stringify(on)}`,
+        (started.location ?? "").includes("done=") && (await mayStart()),
+        `let it start agents: ${String(started.location)}`,
       );
       // Someone it doesn't answer to changes nothing, whatever they send.
-      await ub.post(botPage, { action: "starts", starts: "no" });
-      expect(
-        (await api<Granted>("GET", grantOf, asAda)).may_start,
-        "una changed whether ada-bot starts agents",
-      );
-      // As it was: the checks after this one use ada-bot.
-      await api("PUT", grantOf, {
-        ...asAda,
-        body: {
-          version: (await api<Granted>("GET", grantOf, asAda)).version,
-          grant: was.grant,
-        },
-      });
-      await api("PUT", startOf, {
-        ...asAda,
-        body: { may_start: was.may_start },
-      });
+      await ub.post(onePage, { action: "starts", starts: "no" });
+      expect(await mayStart(), "una changed whether may-one starts agents");
       const first = await ub.get("/");
       const wants: [string, boolean][] = [
         ["the steps", first.html.includes('id="start-h"')],
@@ -10720,7 +10682,7 @@ jobs:
   );
 
   await check(
-    "agents: write: a fine-grained token from a signed-in session makes an org's agent inside itself, gives it a role, sets its grant, replaces its token and revokes it; nothing wider, no person, no restore; revoking the token leaves its agent working and listed",
+    "agents: write: a fine-grained token from a signed-in session makes an org's agent inside itself, gives it a role, says whether it may start agents, replaces its token and revokes it; nothing wider, no person, no restore; revoking the token leaves its agent working and listed",
     async () => {
       const as = async (
         token: string,
@@ -10776,6 +10738,7 @@ jobs:
           contents: "write",
           issues: "write",
           pull_requests: "write",
+          workflows: "write",
           metadata: "read",
           checks: "read",
           actions: "read",
@@ -10805,26 +10768,32 @@ jobs:
       expect(made.body["expires_at"] === null, "it ends");
 
       const agents = `/api/v3/orgs/${org}/agents`;
-      is("no grant", await as(enroll, "POST", agents, { name: "worker" }), 422);
+      const works = { repositories: [`${org}/plans`] };
+      const wider = await as(enroll, "POST", agents, {
+        name: "worker",
+        repositories: [`${org}/plans`, `${org}/other`],
+      });
+      is("more than the token has", wider, 422);
       is(
-        "a wider grant",
+        "a role above the token's",
         await as(enroll, "POST", agents, {
           name: "worker",
-          grant: { ...limits, repositories: [`${org}/plans`, `${org}/other`] },
+          ...works,
+          role: "admin",
         }),
         422,
       );
       const worker = await as(enroll, "POST", agents, {
         name: "worker",
-        grant: limits,
+        ...works,
       });
       is("the agent", worker, 201);
       const first = String(worker.body["token"]);
 
       const plans = `/api/v3/repos/${org}/plans`;
       const seat = `${plans}/collaborators/${org}%2Fworker`;
-      // An org's agent holds its grant as its role in the org's repositories: it reads plans at once.
-      is("by its grant", await as(first, "GET", plans), 200);
+      // It was given plans as it was made: it reads it at once.
+      is("by its role", await as(first, "GET", plans), 200);
       is("admin", await as(enroll, "PUT", seat, { permission: "admin" }), 403);
       is(
         "a role for a person",
@@ -10833,13 +10802,16 @@ jobs:
         }),
         403,
       );
-      const above = await as(enroll, "PUT", seat, { permission: "maintain" });
-      is("a role above its grant", above, 422);
+      is(
+        "a role above the token's",
+        await as(enroll, "PUT", seat, { permission: "maintain" }),
+        403,
+      );
       const role = await as(enroll, "PUT", seat, { permission: "push" });
       expect(role.status < 300, `the role: ${role.status}`);
       is("with it", await as(first, "GET", plans), 200);
       is(
-        "outside its grant",
+        "where it has no role",
         await as(first, "GET", `/api/v3/repos/${org}/other`),
         404,
       );
@@ -10851,51 +10823,38 @@ jobs:
       is("the old token", await as(first, "GET", plans), 401);
       is("the new token", await as(second, "GET", plans), 200);
 
-      // Its grant, narrower and wider, on the version read; the agent's next request meets it.
+      // Its role, lower and higher: the agent's next request meets it.
+      const regive = async (what: string, permission: string) => {
+        const set = await as(enroll, "PUT", seat, { permission });
+        expect(set.status < 300, `${what}: ${set.status}`);
+      };
       const issue = (title: string) =>
         as(second, "POST", `${plans}/issues`, { title });
-      const grantAt = `${at}/grant`;
-      is("within its grant", await issue("before"), 201);
-      const read = await as(enroll, "GET", grantAt);
-      is("its grant", read, 200);
-      const reads = {
-        permissions: { contents: "read", metadata: "read" },
-        repositories: [`${org}/plans`],
-      };
-      const narrower = { version: read.body["version"], grant: reads };
-      const narrowed = await as(enroll, "PUT", grantAt, narrower);
-      is("narrowed", narrowed, 200);
-      is("narrowed, it opens no issue", await issue("narrowed"), 403);
+      const label = (name: string) =>
+        as(second, "POST", `${plans}/labels`, { name, color: "ededed" });
+      is("a label, as Write", await label("before"), 201);
+      await regive("lowered", "pull");
+      is("lowered, it makes no label", await label("lowered"), 403);
       is("and reads", await as(second, "GET", plans), 200);
-      is("on an old version", await as(enroll, "PUT", grantAt, narrower), 409);
-      const { version } = narrowed.body;
-      is(
-        "wider than the token",
-        await as(enroll, "PUT", grantAt, {
-          version,
-          grant: { ...reads, repositories: [`${org}/plans`, `${org}/other`] },
-        }),
-        422,
-      );
-      is(
-        "no limit, on a token",
-        await as(enroll, "PUT", grantAt, { version, grant: null }),
-        422,
-      );
+      is("and opens an issue, as any reader does", await issue("read"), 201);
+      await regive("raised", "push");
+      is("raised, it makes one", await label("raised"), 201);
+      // Whether it may start agents, and that the agent can't say so itself.
+      const starts = `${at}/may_start`;
+      is("its starts", await as(enroll, "GET", starts), 200);
       is(
         "set by the agent",
-        await as(second, "PUT", grantAt, { version, grant: limits }),
+        await as(second, "PUT", starts, { may_start: true }),
         403,
       );
       is(
-        "widened",
-        await as(enroll, "PUT", grantAt, { version, grant: limits }),
+        "set by the token",
+        await as(enroll, "PUT", starts, { may_start: false }),
         200,
       );
-      is("widened, it opens one", await issue("widened"), 201);
 
       // And git: the agent pushes with its token in a credential helper, which git empties when a
-      // server answers 401. A grant changed since its last push never costs it the token.
+      // server answers 401. A role changed since its last push never costs it the token.
       const wt = join(tmp, "enroll");
       const held = join(tmp, "enroll-credentials");
       const stored = new URL(BASE);
@@ -10929,17 +10888,6 @@ jobs:
         );
         return refused;
       };
-      const regrant = async (what: string, grant: unknown): Promise<void> => {
-        const now = await as(enroll, "GET", grantAt);
-        is(
-          what,
-          await as(enroll, "PUT", grantAt, {
-            version: now.body["version"],
-            grant,
-          }),
-          200,
-        );
-      };
       const pushes = async (title: string): Promise<void> => {
         const refused = await push(title);
         expect(refused === "", `${title}: ${refused}`);
@@ -10948,37 +10896,30 @@ jobs:
         expect(tip.body["sha"] === head, `${title}: main isn't at ${head}`);
       };
       await pushes("first push");
-      await regrant("a grant that still writes", {
-        ...reads,
-        permissions: { ...reads.permissions, contents: "write" },
-      });
-      await pushes("pushed after its grant changed");
-      await regrant("a grant that only reads", reads);
-      const refused = await push("pushed with a grant that only reads");
+      await regive("read", "pull");
+      const refused = await push("pushed with a role that only reads");
       expect(
         refused.includes("403"),
-        `with a grant that only reads: ${refused === "" ? "it pushed" : refused}`,
+        `with a role that only reads: ${refused === "" ? "it pushed" : refused}`,
       );
-      await regrant("its grant again", limits);
+      await regive("write again", "push");
       await pushes("pushed once it writes again");
 
-      // An agent with no grant is out of its reach, whoever made it.
+      // An agent with a role past the token's is out of its reach, whoever made it.
       is(
         "made by the owner",
-        await as(full, "POST", agents, { name: "unlimited" }),
+        await as(full, "POST", agents, {
+          name: "unlimited",
+          repositories: "all",
+        }),
         201,
       );
       const unlimited = `/api/v3/agents/${org}/unlimited`;
       is("not its token", await as(enroll, "POST", `${unlimited}/token`), 403);
       is("nor its end", await as(enroll, "POST", `${unlimited}/revoke`), 403);
-      const none = await as(enroll, "GET", `${unlimited}/grant`);
-      expect(none.body["grant"] === null, JSON.stringify(none.body));
       is(
-        "nor its grant",
-        await as(enroll, "PUT", `${unlimited}/grant`, {
-          version: none.body["version"],
-          grant: limits,
-        }),
+        "nor what it starts",
+        await as(enroll, "PUT", `${unlimited}/may_start`, { may_start: false }),
         403,
       );
 
@@ -10998,7 +10939,7 @@ jobs:
       is("no restore", await as(enroll, "POST", `${at}/restore`), 403);
       const kept = await as(enroll, "POST", agents, {
         name: "kept",
-        grant: limits,
+        ...works,
       });
       is("another", kept, 201);
 
@@ -11049,7 +10990,7 @@ jobs:
       expect(byPage.startsWith("ghp_"), `no token: ${shown.status}`);
       const paged = await as(byPage, "POST", agents, {
         name: "paged",
-        grant: limits,
+        ...works,
       });
       is("made with the page's token", paged, 201);
       const row = (await me.get(page)).html.split(">enroll-page<")[1] ?? "";
@@ -13710,11 +13651,7 @@ jobs:
         auth: `Bearer ${agentToken}`,
         body: {
           name: "runs-helper",
-          grant: {
-            permissions: { issues: "write" },
-            repositories: "all",
-            budget_usd: 4,
-          },
+          budget_usd: 4,
         },
       });
       const maker = browser();
@@ -17566,6 +17503,10 @@ jobs:
       await asked(`${atlas}/archive/main.zip`, 200);
       await asked(`${atlas}/compare/main...main`, 301);
       await asked(`${atlas}/raw?path=README.md`, 200);
+      // A web page's own window, and what its frame loads: each sends any other file to its page, and so does a web
+      // page this version hasn't, once it's been looked for.
+      await asked(`${atlas}/open?path=none.html`, 303);
+      await asked(`${atlas}/frame?path=none.html`, 303);
       // A variable repo refuses: the page's reads, the write, and the page again.
       await at(`${atlas}/settings/actions`, [], async () => {
         await b.post(`${atlas}/settings/actions`, {
@@ -17629,6 +17570,7 @@ jobs:
       // A person's own codespaces: the list, the form (filled in from a repository's Code button), the menu's read,
       // and one made here, whose settings read it. Making one asks auth, which asks the repository and its owner.
       await asked("/codespaces", 200);
+      await asked("/settings/sign-in?confirm=sign-out-everywhere", 200);
       await asked("/codespaces/new", 200);
       await asked(
         `/codespaces/new?repo=${encodeURIComponent("acceptance/atlas")}`,

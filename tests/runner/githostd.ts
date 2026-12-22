@@ -377,8 +377,8 @@ async function main(): Promise<void> {
     name: `read-${R}`,
     auto_init: true,
   });
-  // The person's agent, made as the owner makes one, with a grant that reaches these repositories
-  // and one branch: its ended work goes outside that, under the ended/ rule.
+  // The person's agent, made as the owner makes one, then given write in these repositories,
+  // on one branch: its ended work goes outside that, under the ended/ rule.
   const made = await ok<{ login: string }>(
     "POST",
     "/api/v3/user/agents",
@@ -386,11 +386,6 @@ async function main(): Promise<void> {
     {
       name: `pilot-${R}`,
       display_name: "Pilot",
-      grant: {
-        permissions: { contents: "write", issues: "write", metadata: "read" },
-        repositories: [repo.full_name, readOnly.full_name],
-        refs: ["refs/heads/topic"],
-      },
     },
   );
   await ok(
@@ -399,6 +394,7 @@ async function main(): Promise<void> {
     person.token,
     {
       permission: "push",
+      refs: ["refs/heads/topic"],
     },
   );
   await ok(
@@ -990,10 +986,8 @@ async function main(): Promise<void> {
           person.token,
           {
             name: `mover-${R}`,
-            grant: {
-              permissions: { metadata: "read" },
-              repositories: [repo.full_name],
-            },
+            repositories: [repo.full_name],
+            role: "read",
           },
         );
         const moverPath = `/api/v3/users/${mover}/sessions`;
@@ -1312,7 +1306,7 @@ async function main(): Promise<void> {
         ),
         "the ended branch moved",
       );
-      // Its grant still holds outside ended/: another branch is refused.
+      // What it's kept to still holds outside ended/: another branch is refused.
       let outside = false;
       try {
         git(
@@ -1325,7 +1319,7 @@ async function main(): Promise<void> {
       } catch {
         outside = true;
       }
-      must(outside, "a push outside the agent's grant wasn't refused");
+      must(outside, "a push outside the agent's branch wasn't refused");
     },
   );
 
@@ -1370,7 +1364,6 @@ async function main(): Promise<void> {
         person.token,
         {
           name: `remote-${R}`,
-          grant: { permissions: { metadata: "read" }, repositories: [] },
         },
       );
       const at = join(home, "agents", other.login);
@@ -1568,11 +1561,9 @@ async function main(): Promise<void> {
           person.token,
           {
             name: `${name}-${R}`,
-            grant: {
-              permissions: { metadata: "read" },
-              repositories: [repo.full_name],
-              ...budget,
-            },
+            repositories: [repo.full_name],
+            role: "read",
+            ...budget,
           },
         );
         made.push(login);
@@ -1824,18 +1815,13 @@ async function main(): Promise<void> {
     {
       name: `second-${R}`,
       display_name: "Second",
-      grant: {
-        permissions: { contents: "write", metadata: "read" },
-        repositories: [repo.full_name],
-        refs: ["refs/heads/second"],
-      },
     },
   );
   await ok(
     "PUT",
     `/api/v3/repos/${repo.full_name}/collaborators/${encodeURIComponent(made2.login)}`,
     person.token,
-    { permission: "push" },
+    { permission: "push", refs: ["refs/heads/second"] },
   );
   const second: Agent = { login: made2.login };
   // The first agent is retired by now, and its token with it: the person reads the repository.

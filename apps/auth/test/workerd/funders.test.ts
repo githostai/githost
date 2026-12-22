@@ -1,6 +1,7 @@
 // An agent handed from one maker to the next, each funding it out of its own budget (an agent funds only
 // the agents it made, githost#530): each funder's part is kept apart, a person's lowering takes from the
 // end of the order spend draws on, and a retire sends what's left to its maker then. No dollar is counted twice or lost.
+import type { Given } from "@githost/lib/agent-roles";
 import { reads } from "@githost/directory/d1";
 import {
   env,
@@ -10,7 +11,6 @@ import {
 import { beforeEach, describe, expect, it } from "vitest";
 import * as Account from "../../src/account/account.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
-import type * as Agents from "../../src/agents/agents.ts";
 import * as AccountSql from "../../src/account/account-sql.ts";
 import * as BudgetMoneyOps from "../../src/budget/budget-money-ops.ts";
 import * as Money from "./money.ts";
@@ -26,17 +26,8 @@ import {
   setMembers,
 } from "./replay.ts";
 
-const FUNDER: Agents.Grant = {
-  scopes: { contents: "write" },
-  // An organization's agent names only its organization's repositories as it's made (githost#648), and these
-  // tests' are a person's: no list, since its roles decide where it works (githost#609).
-  repos: "all",
-  refs: null,
-  paths: null,
-  expiresAt: null,
-  makesRepos: false,
-};
-const PLAIN: Agents.Grant = { ...FUNDER, scopes: { contents: "write" } };
+/** What its organization's person gives each. */
+const GIVEN: Given = { role: "write", repos: "all" };
 
 interface Answer {
   readonly status: number;
@@ -84,16 +75,12 @@ const person = async (): Promise<string> =>
   await principalSeal("person", "session");
 
 /** The organization's person makes an agent of it, with a budget of `dollars`. */
-async function ofOrg(
-  name: string,
-  grant: Agents.Grant,
-  dollars: number,
-): Promise<Agent> {
+async function ofOrg(name: string, dollars: number): Promise<Agent> {
   const made = await send(ACCOUNTS.org, await person(), "POST", "/agents", {
     name,
     displayName: null,
     budget: dollars * 1e6,
-    grant,
+    given: GIVEN,
   });
   expect([made.status, field(made.body, "message")]).toEqual([201, undefined]);
   const id = field(made.body, "agent", "accountId");
@@ -239,11 +226,11 @@ beforeEach(async () => {
 
 describe("funding by an organization's agents", () => {
   it("keeps each funder's part, handed from one maker to the next, and closes each as it retires", async () => {
-    const target = await ofOrg("target", PLAIN, 2);
+    const target = await ofOrg("target", 2);
     const funders = [
-      await ofOrg("f1", FUNDER, 10),
-      await ofOrg("f2", FUNDER, 10),
-      await ofOrg("f3", FUNDER, 10),
+      await ofOrg("f1", 10),
+      await ofOrg("f2", 10),
+      await ofOrg("f3", 10),
     ];
     for (const f of funders)
       expect((await fund(f, target, 1)).status, String(f.id)).toBe(200);
@@ -287,9 +274,9 @@ describe("funding by an organization's agents", () => {
   });
 
   it("a person's lowering takes what people gave, then the funders' parts, newest first", async () => {
-    const target = await ofOrg("target", PLAIN, 1);
-    const f1 = await ofOrg("f1", FUNDER, 10);
-    const f2 = await ofOrg("f2", FUNDER, 10);
+    const target = await ofOrg("target", 1);
+    const f1 = await ofOrg("f1", 10);
+    const f2 = await ofOrg("f2", 10);
     expect((await fund(f1, target, 1)).status).toBe(200);
     expect((await fund(f2, target, 1)).status).toBe(200);
     // The person adds $1: $4 in all.
@@ -307,11 +294,11 @@ describe("funding by an organization's agents", () => {
   });
 
   it("taken away by a person, sends each of three funders its part, within the route's declared rows", async () => {
-    const target = await ofOrg("target", PLAIN, 2);
+    const target = await ofOrg("target", 2);
     const funders = [
-      await ofOrg("f1", FUNDER, 10),
-      await ofOrg("f2", FUNDER, 10),
-      await ofOrg("f3", FUNDER, 10),
+      await ofOrg("f1", 10),
+      await ofOrg("f2", 10),
+      await ofOrg("f3", 10),
     ];
     for (const f of funders)
       expect((await fund(f, target, 1)).status).toBe(200);
@@ -348,8 +335,8 @@ describe("funding by an organization's agents", () => {
   });
 
   it("refuses an agent that didn't make it, and takes none of its money", async () => {
-    const target = await ofOrg("target", PLAIN, 1);
-    const plain = await ofOrg("plain", PLAIN, 10);
+    const target = await ofOrg("target", 1);
+    const plain = await ofOrg("plain", 10);
     const refused = await send(
       plain.id,
       plain.seal,
@@ -388,7 +375,7 @@ describe("the audit log's record of an agent's money (githost#732)", () => {
     );
 
   it("a person's funding, setting and lowering each write one, as them, with the budget before and after", async () => {
-    const agent = await ofOrg("kept", PLAIN, 10);
+    const agent = await ofOrg("kept", 10);
     const made = await funds(agent.id);
     const seal = await person();
     const funded = await send(agent.id, seal, "POST", "/budget/fund", {
@@ -424,7 +411,7 @@ describe("the audit log's record of an agent's money (githost#732)", () => {
   });
 
   it("names the person when the web funds on their seal, as Notifications' ask does", async () => {
-    const agent = await ofOrg("asked", PLAIN, 10);
+    const agent = await ofOrg("asked", 10);
     const made = (await funds(agent.id)).length;
     const web = await serviceSeal("web", "budget", { on: await person() });
     const funded = await send(agent.id, web, "POST", "/budget/fund", {
@@ -444,8 +431,8 @@ describe("the audit log's record of an agent's money (githost#732)", () => {
   });
 
   it("an agent handing on its budget writes one at the agent it funds, by it, and none for its own share", async () => {
-    const funder = await ofOrg("funder", FUNDER, 10);
-    const target = await ofOrg("target", PLAIN, 1);
+    const funder = await ofOrg("funder", 10);
+    const target = await ofOrg("target", 1);
     const before = (await funds(target.id)).length;
     const own = (await funds(funder.id)).length;
     expect((await fund(funder, target, 2)).status).toBe(200);

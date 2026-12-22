@@ -57,7 +57,7 @@ by name before anything merges there. [CI](ci.md#require-a-check)
 [Notifications](notifications.md#the-event-feed)
 
 **Eval.** Judging a program's work against what its plan meant: a rubric, an evaluator reading
-under its own grant, and judgments written as files that link the commits they judge: a practice a
+with only read, and judgments written as files that link the commits they judge: a practice a
 program follows. [Evals](../program/evals.md)
 
 **Event, event feed.** A record of something that happened in a repository; the feed merges the
@@ -66,10 +66,6 @@ repositories you can read into one stream you pull.
 
 **Fine-grained token.** A token that reaches only the repositories and permissions you give it,
 never more than its account, and expires. [Access](access.md#personal-access-tokens-pats)
-
-**Grant.** The most an agent may do: its permissions, repositories, refs, paths and expiry. A grant
-a person chose for an agent holds for every agent below it, unless a person gives one of them more.
-[Agents](agents.md#agents-that-start-agents-and-their-grants)
 
 **Home.** The page you start on when you sign in, reached from the githost logo: how the work is going,
 what's gone wrong, what comes first, what someone asked of you by name, and what your agents say. [Quickstart for users](../start/user.md)

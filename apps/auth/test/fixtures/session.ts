@@ -226,19 +226,6 @@ const moved = {
   match: [],
 } satisfies Fixture<Session.MovedBody, null>;
 
-const retell = {
-  name: "a site administrator has an agent's standing told again (githost#200)",
-  method: "POST",
-  route: "/session/retell",
-  path: "/session/retell",
-  account: "agent",
-  caller: { kind: "service", iss: "api", purpose: "standing", for: "person" },
-  body: {},
-  status: 204,
-  answer: null,
-  match: [],
-} satisfies Fixture<Record<string, never>, null>;
-
 const disk = {
   name: "the session-moved consumer tells of a disk filling",
   method: "POST",
@@ -1065,7 +1052,6 @@ const reach = {
     exhausted: false,
     manage: true,
     sees: true,
-    grant: null,
   },
   match: ["ownerId", "session", "exhausted", "manage", "sees"],
 } satisfies Fixture<null, Session.Reach>;
@@ -1095,7 +1081,6 @@ const reachStranger = {
     exhausted: false,
     manage: false,
     sees: false,
-    grant: null,
   },
   match: ["ownerId", "manage", "sees"],
 } satisfies Fixture<null, Session.Reach>;
@@ -1138,7 +1123,6 @@ const SESSION_FIXTURES = {
   stopStranger,
   liftStop,
   moved,
-  retell,
   disk,
   machine,
   removed,

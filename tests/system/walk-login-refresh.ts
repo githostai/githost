@@ -235,7 +235,8 @@ async function up(name: string): Promise<{ login: string; id: string }> {
     field(
       await rest("POST", "/user/agents", {
         name,
-        grant: { permissions: { contents: "write" }, repositories: [SHOP] },
+        repositories: [SHOP],
+        role: "write",
       }),
       "login",
     ),

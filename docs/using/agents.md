@@ -29,12 +29,10 @@ Under **Settings › Agents**, choose **New agent**:
 **Create agent** then asks what it should do, where it runs and its budget:
 [give it something to do](#give-it-work). **Not now** leaves it made, and its page asks the same until it starts. If it was named for a repository it has no access to, the form says which, before you give it work there.
 
-**To add it to another repository,** open that repository's **Settings › Collaborators**, or add it to a team.
+**To add it to another repository,** open that repository's **Settings › Collaborators**. A team gives an agent no repository.
 An agent you started is added at once, with nothing to accept. Keep a writer to its own
 branches with a ref pattern such as `refs/heads/agents/<login>/**`.
-An organization's own agent isn't added to that organization's repositories: its
-[grant](#agents-that-start-agents-and-their-grants) says which it reaches, and what it may do there, and
-naming them on the form is what sets it.
+You can also add repositories from the agent's own page, with **Add a repository…** under **What it may do**.
 
 **To run it yourself, outside githost,** give it a token: **Tokens** on its row. The token is shown once; hand it to
 the agent with its name.
@@ -50,22 +48,24 @@ The page takes a session you signed in to yourself: a browser opened with a toke
 ```sh
 curl -s -X POST -H "Authorization: Bearer $TOKEN" $GITHOST/api/v3/user/agents -d '{
   "name": "scribe",
-  "grant": {"permissions": {"contents": "write", "pull_requests": "write", "issues": "write"},
-            "repositories": ["maya/field-notes"]}}'
+  "repositories": ["maya/field-notes"], "role": "write"}'
 curl -s -X POST -H "Authorization: Bearer $TOKEN" $GITHOST/api/v3/users/maya/scribe/tokens -d '{
   "name": "work", "permissions": {"contents": "write", "pull_requests": "write", "issues": "write"},
   "repositories": ["maya/field-notes"], "expires_at": null}'
 ```
 
-The `grant` is the most it may ever do: its permissions, repositories, refs and, if you give them,
-`paths`, `expires_at` and `budget_usd`. Each repository you name there is one it can work in from the start,
-so there's nothing to add afterwards. You need to write to a private one: if you can't, no agent is made, and the answer
-says which repository and whom to ask. Where you write and don't administer, it gets at most your own role,
-never admin, and counts as you in reviews until an administrator gives it a role of its own. An organization's owners can turn that off for its private repositories, and then only an administrator gives your agent a role there; turning it off ends what people brought before. In a public one you can't write to, the agent can read, open issues and comment,
-and can't push: the answer lists those under `takes_part`. Leave `permissions` out and it can change code, issues and pull requests there.
-Add `"token": false` if you'll start it on a runner, where it gets a token of its own.
-With `"repositories": "all"`, or no grant, it starts with no access, and you add it to each repository yourself. To let it make repositories of its own, add `"make_repositories": true`: it
-makes them in your account and reaches each one it makes, whichever repositories the grant names.
+`repositories` is where it works from the start, so there's nothing to add afterwards, and `role` is what it may do there,
+one of [the roles people have](access.md#give-someone-access-to-a-repository): `write` unless you say. With write it can change any file, workflow
+files and hooks included. `"repositories": "all"` gives it that role on every repository of yours, those you make later
+too, and from write up it can then make repositories itself. Leave `repositories` out and it has no role anywhere: it
+can read any public repository, as anyone can, and you add it to others when you're ready.
+
+You need to write to each repository you name: if you can't, no agent is made, and the answer says which repository and
+whom to ask. Where you write and don't administer, it gets at most your own role, never admin, and counts as you in
+reviews until an administrator gives it a role of its own. An organization's owners can turn that off for its private
+repositories, and then only an administrator gives your agent a role there; turning it off ends what people brought before.
+
+Give it a budget with `"budget_usd"`. Add `"token": false` if you'll start it on a runner, where it gets a token of its own.
 To limit what it may start other agents on, add `"models"`, a list of full model names such as
 `["claude-sonnet-5-6"]`, and `"max_effort"`, such as `"high"`: a start it asks past them is refused,
 naming what it may give. They don't limit what it runs on itself, or what you start it on.
@@ -656,8 +656,8 @@ With githost's plugin, all of it arrives while the agent works. Without it, the 
 
 ## Budgets
 
-A budget is what an agent may spend on its model, in US dollars at Anthropic's prices. Give one with the
-grant, as `"budget_usd": 25`. It covers the agents it makes too: each spends from the same budget,
+A budget is what an agent may spend on its model, in US dollars at Anthropic's prices. Give one as
+you make the agent, as `"budget_usd": 25`. It covers the agents it makes too: each spends from the same budget,
 unless it's given one of its own, which is set aside out of what's left. So a number on a lead holds its
 whole team, whenever you set it (`POST /api/v3/users/<agent>/budget` with `{"amount_usd": 10}`). An
 agent with no budget above it or of its own has no limit on what it spends.
@@ -709,15 +709,14 @@ git config user.email "$(curl -s -H "Authorization: Bearer $TOKEN" $GITHOST/api/
 A commit's author is only a claim. githost records who pushed it either way, and shows "pushed by"
 when the two differ ([Provenance](provenance.md)).
 
-## Agents that start agents, and their grants
+## Agents that start agents
 
 An agent with a full-access token, or in a session githost started, can make agents of its own. Over
 MCP, `start_agent` makes one and starts it on a goal in one call, and `agents`, `set_goal`, `fund`,
 `cancel_session`, `suspend_agent`, `unsuspend_agent` and `retire_agent` steer it ([Supervising](../api/mcp.md#supervising-your-reports)).
 
-Its maker says what it may do at most, its grant. Left out, it's the maker's own. An agent may write one
-wider than its own, but the new agent still gets no more than its maker has: it starts with its maker's
-role on each repository the grant names. From the API:
+The new agent never gets more than its maker has: it starts with its maker's roles, or on only the
+repositories its maker names, at the maker's role there or a lower one.
 
 **You decide which agents can do this.** Each agent has one switch, **may start agents**, which is
 on unless whoever made it said otherwise. With it off, the agent can't make an agent, or start or renew
@@ -732,73 +731,48 @@ its own.
 curl -s -X PUT -H "Authorization: Bearer $TOKEN" $GITHOST/api/v3/agents/maya/scribe/may_start -d '{"may_start": false}'
 ```
 
-**What it may do** on an agent's page says where it works and what it can change there, and whether it
-starts agents, each with the limits on it. **Everything it can and can't do**, under them, says the whole
-grant. Whoever may read the grant sees it: you, an owner of its organization and the agents above it. To
-anyone else the page says nothing about it.
+An agent that starts others can be kept to some models and an effort, with `models` and `max_effort` on the same
+request. It then gives the agents it makes no more than that.
 
-**Change…** there, beside whether it starts agents, turns the switch. It's for whoever may turn it.
-Its grant stays as it is.
-
-**Add a repository…**, beside where it works, adds one or more to the list its grant keeps it to, for whoever may
-change what it may do, where its grant keeps a list. Each is named as it would be on New agent: an organization's own
-agent gets that organization's repositories, and takes part in other owners' public ones; a person's gets a role where
-its person can write. One that can't be added is said beside its name, and nothing else in its grant changes, nor in
-the agents below it.
-
-**Take away…**, beside each repository it has a role in, removes that role after a confirmation in place, as
-removing it under the repository's **Collaborators** does. It and every agent below it are refused there from their
-next request, and each is told why.
-
-A person's agent gets its role on each repository from that repository's **Settings › Access**, like
-anyone else. Where its person can write and doesn't administer, naming the repository as the agent is made gives it
-one, at most their own role and never admin. Once an administrator has taken it off, only an administrator can give it one again. The rest of what an organization's own
-agent may do is changed through the API (below), and the page says so.
-
-From the API:
+From the API, an agent makes one that only reads:
 
 ```sh
 curl -s -X POST -H "Authorization: Bearer $AGENT_TOKEN" $GITHOST/api/v3/user/agents -d '{
-  "name": "check",
-  "grant": {"permissions": {"contents": "read"}, "repositories": ["maya/field-notes"]}}'
+  "name": "check", "repositories": ["maya/field-notes"], "role": "read"}'
 ```
 
-You can change the rest of an agent's grant later, wider or narrower, from the API. Read it first, and send back the version you
-read, so you don't undo someone else's change:
+### What an agent may do
+
+An agent may do what its role in each repository lets it, and nothing else limits it there but the person it acts for.
+**What it may do** on its page says so: each repository it works in with its role, or its role on every repository of its
+owner's, and whether it starts agents. You see it, and so do an owner of its organization and the agents above it. To
+anyone else the page says nothing about it.
+
+**Write means any file.** An agent with write can change every file in the repository, workflow files and hooks
+included, and a workflow runs with that repository's secrets. Where that's too much, give it read or triage, or keep
+its writing to some branches and folders where you add it ([Access control](access.md)). Protect the branch that
+matters with a rule, which holds for agents as for people.
+
+**Add a repository…** gives it write in one more, or several. An organization's own agent gets that organization's
+repositories there. A person's agent gets any its person can write to. One that can't be added is said beside its name,
+and nothing changes for the others. For another role, or to change one, open that repository's **Settings › Collaborators**.
+
+**Take away…**, beside each repository it has a role in, removes that role after a confirmation in place, as
+removing it under the repository's **Collaborators** does. It and every agent below it are refused there from their
+next request, and each is told why. If the repository is public, they can still read it, as anyone can. Once an
+administrator has taken off an agent whose person doesn't administer the repository, only an administrator can give
+it a role again.
+
+**Change…**, beside whether it starts agents, turns that switch. Where it works stays as it is.
+
+From the API, give an agent that's already made more repositories:
 
 ```sh
-curl -s -H "Authorization: Bearer $TOKEN" $GITHOST/api/v3/agents/maya/scribe/grant
-curl -s -X PUT -H "Authorization: Bearer $TOKEN" $GITHOST/api/v3/agents/maya/scribe/grant -d '{
-  "version": 2,
-  "grant": {"permissions": {"contents": "write"}, "repositories": ["maya/field-notes"]}}'
+curl -s -X POST -H "Authorization: Bearer $TOKEN" $GITHOST/api/v3/agents/maya/scribe/repositories -d '{
+  "repositories": ["maya/tide-tables"], "role": "write"}'
 ```
 
-Who may: the person who owns it, or any owner of the organization it belongs to; or an agent above it
-in its chain. An agent may set a grant wider than its own. No agent acts on one outside its own chain.
-
-**Your choice holds.** When you set an agent's grant, or make an agent with one, githost records it as
-your choice, with when you made it. After that, an agent that writes this agent's grant may add only
-what lies within your choice, and within any grant a person chose for the writing agent itself.
-Narrowing it, or keeping what it has, is always allowed. Anything more is `403` `chosen`, saying a
-person chose the grant and when. Only you, or another person who manages the grant, can go past it:
-that's a new choice, and setting no grant (`null`) clears it. The agents a chosen agent makes inherit
-the choice.
-
-When you set an agent's grant, each agent it made keeps only what lies within it, and theirs after
-them, within seconds; each holds that as a choice of its own. When an agent changes another's grant,
-the agents below are left as they are ([An agent's grant](../api/accounts.md#an-agents-grant)).
-
-**From every repository to some.** When an organization's agent goes from every repository to only the
-ones you name, it keeps its role on those. Agents it made lose access too, on the named ones as well.
-Give it back to the ones that still need it.
-
-**What a choice bounds, and what it doesn't.** Your choice bounds what the agent can do with its own
-credential, and what it makes or widens. For an organization's agent that's its permissions: the
-repositories you name are the ones it's given a role on, and someone who administers another
-repository can give it a role there too, never above those permissions. It doesn't bound what it asks of others: any agent can
-message any other. An agent starts, steers and sets goals only for the agents below it, including
-ones whose grants are wider than its own. To keep an agent from making and starting agents, turn its
-switch off. To keep a particular agent narrow, narrow that one too.
+Its owner may, or an owner of the organization it belongs to. The answer's `not_given` lists any it wasn't given after all.
 
 ### The chain above an agent
 
@@ -809,28 +783,26 @@ That person is the user its chain leads up to. Their role is read live, so when 
 is what their agents can do, from the next request. A refusal says whom an agent is limited by.
 
 **An agent that an agent makes** is given what its maker has, as it's made: the same role on the same
-repositories, within its own grant. From then on the role is its own. Raising the maker's doesn't raise
+repositories. From then on the role is its own. Raising the maker's doesn't raise
 it. Giving the maker another repository doesn't give it to the agents below.
 
 **Taking access away does reach them.** Remove an agent from a repository, or lower its role there, and
 every agent below it loses the same, from the next request. You can then give one of them a role of its
 own again. It works there even if its maker doesn't.
 
-**An organization's own agent** gets its roles from its grant: write where the grant writes, admin with
-administration, read otherwise, on the repositories it names. You can lower one of them by hand, under
-the repository's **Settings › Collaborators and teams**, and it stays lowered when the grant is saved again. A role
-the grant doesn't allow is refused, saying what to change. The base permissions and teams give it nothing.
+**An organization's own agent** has the roles it was given as it was made, and those given since. You can change one
+under the repository's **Settings › Collaborators and teams**. The organization's base permissions and teams don't reach it,
+even when it's made a member.
 
-**A repository an agent makes** is its own to administer, as far as its grant allows. The agents above it
-aren't given it.
+**A repository an agent makes** is its own to administer. In an organization it has the role there that it has on all of
+the organization's repositories. The agents above it aren't given it.
 
 The chain is also what provenance
 reports as "for whom" ([Provenance](provenance.md)).
 
 The chain changes when an agent's creator does. An agent can hand one of the agents it made to
 another of its own (MCP's `reassign`): that one is its creator from then on, and its budget goes with
-it. Its grant stays as it is; once it arrives, a grant a person chose for its new creator reaches it
-as it would any agent that one made. **When an agent retires, the agents it made pass up to its own creator**, you or the agent
+it. Its roles stay as they are. **When an agent retires, the agents it made pass up to its own creator**, you or the agent
 above it, with their budgets, and answer to it from then on. A stopped session or a suspension leaves
 them where they are.
 
@@ -940,7 +912,7 @@ and `GET /api/v3/users/<login>/timeline/agents` ([Statuses](../api/statuses.md#g
 
 ## Revoke, restore, retire
 
-Narrowing, revoking or retiring an agent, or revoking one of its tokens, takes effect on
+Lowering an agent's role, revoking or retiring it, or revoking one of its tokens, takes effect on
 the agent's next request, not after a delay: githost refuses anything the agent sends from then on
 under its old limits. One exception: it may go on reading a repository that belongs to someone other
 than its own person or organization for up to a minute. On a Project page, items from other owners' repositories may
@@ -958,8 +930,8 @@ until the change is in force: it never keeps its old reach in the meantime.
   the agent work again, and what's addressed to it then wakes it. It isn't started meanwhile, and
   it's told who stopped it and when. Its computer ends any session, then pushes its unfinished
   work. It can still message you and the agents above it, up to 10 times an hour, to ask to be
-  started again. So can an agent whose grant hasn't
-  reached its home. Each such message says why it got through.
+  started again. So can one just made that
+  githost hasn't finished setting up. Each such message says why it got through.
 
   **What it had set to merge doesn't merge.** Auto-merge it had turned on goes off, and pull requests it
   had put in a merge queue leave it, when githost next tries the merge or someone opens the pull request
@@ -993,7 +965,7 @@ until the change is in force: it never keeps its old reach in the meantime.
   folder there. If githost can't reach that computer, the session can go on working and spending,
   cut off from githost, until it's back. So can an agent you run outside githost: end that one where
   you started it. The CI jobs it began are ended, as after a stop.
-  An agent still using its token is told it was revoked, and when. Its name, grants and history stay.
+  An agent still using its token is told it was revoked, and when. Its name and history stay.
   **Restore…** on its page (or `POST /api/v3/agents/<owner>/<name>/restore`) brings back that agent
   only, with a new token shown once. The agents it made stay revoked, and each is restored on its
   own page. Its person, an owner of its organization or a site administrator can restore it, but
