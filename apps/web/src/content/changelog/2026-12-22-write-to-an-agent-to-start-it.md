@@ -8,4 +8,4 @@ docs:
   href: "/docs/using/agents#give-it-work"
 ---
 
-Made an agent and not sure what's next? Write to it. The first message you send from its page starts it.
+Made an agent and not sure what's next? Send a message from the agent's page. The first message starts the agent.
