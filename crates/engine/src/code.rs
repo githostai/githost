@@ -1789,7 +1789,7 @@ pub(crate) fn readme(g: &gix::Repository, o: &Value) -> Res<Out> {
     let path = if dir.is_empty() { name.clone() } else { format!("{dir}/{name}") };
     let template = |k: &str| o.get("links").and_then(|l| l.get(k)).and_then(Value::as_str).map(str::to_owned);
     let (blob_t, tree_t, raw_t) = (template("blob"), template("tree"), template("raw"));
-    let root = g.find_commit(commit)?.tree()?;
+    let root = g.find_commit(commit)?.tree_id()?.detach();
     let resolve = |url: &str, kind: markdown::Target| -> Option<String> {
         let target = markdown::join(&dir, url);
         let t = match kind {
@@ -1797,7 +1797,7 @@ pub(crate) fn readme(g: &gix::Repository, o: &Value) -> Res<Out> {
             markdown::Target::Link => {
                 let is_dir = target.is_empty()
                     || url.ends_with('/')
-                    || or_missed(&format!("readme link {target}"), root.clone().lookup_entry_by_path(&target)).flatten().is_some_and(|e| e.mode().is_tree());
+                    || or_missed(&format!("readme link {target}"), is_folder(g, root, &target)) == Some(true);
                 if is_dir { tree_t.as_ref()? } else { blob_t.as_ref()? }
             }
         };
@@ -1806,6 +1806,19 @@ pub(crate) fn readme(g: &gix::Repository, o: &Value) -> Res<Out> {
     let (markup, html) = if rank == 1 { ("markdown", markdown::render(&src, &resolve)) } else { ("text", markdown::plain(&src)) };
     Ok(Out::Json(200, json!({"path": path, "name": name, "oid": id.to_string(), "size": size,
         "markup": markup, "html": html, "truncated": truncated})))
+}
+
+/// Whether `path` under the tree `root` names a folder, said by the trees on the way alone: nothing is under a file, so
+/// one in the middle of a path isn't read (by_range.rs `readme` holds only the trees).
+fn is_folder(g: &gix::Repository, root: ObjectId, path: &str) -> Res<bool> {
+    let mut at = root;
+    for name in path.split('/').filter(|n| !n.is_empty()) {
+        match g.find_tree(at)?.lookup_entry_by_path(name)? {
+            Some(e) if e.mode().is_tree() => at = e.object_id(),
+            _ => return Ok(false),
+        }
+    }
+    Ok(true)
 }
 
 /// FNV-1a, for cache file names (the file records what it's for, and is checked on read).
