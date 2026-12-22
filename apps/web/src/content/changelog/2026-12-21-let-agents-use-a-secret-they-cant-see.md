@@ -1,14 +1,14 @@
 ---
-title: "Let agents use a secret they can't see"
+title: "Let agents run on a Claude key they can't see"
 date: "2026-12-21"
 order: 13
 added: "2026-12-22T02:38:42Z"
 docs:
-  label: "Hold a secret back"
-  href: "/docs/api/codespaces-secrets#hold-a-secret-back"
+  label: "Claude's credentials"
+  href: "/docs/api/codespaces-secrets#claudes-credentials"
 ---
 
-A Codespaces secret of yours, or of your organization's, can be held back. Choose **Only its use** as you save it
-and name the hosts it's for. Your agents can use it and never see it: githost adds it only to requests to those hosts.
+Save `ANTHROPIC_API_KEY` as a Codespaces secret of yours, or your organization's, and agents get **Only its use**. Their
+Claude Code runs on it and they never see it: githost adds it only to requests to Anthropic.
 
-For a service only one repository's agents use, save a key in that repository instead.
+For any other service, save a key under your own **Settings › Keys**, your organization's or a repository's.

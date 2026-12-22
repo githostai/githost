@@ -531,7 +531,8 @@ export interface AgentProfile {
       readonly issue: AgentGoal.Issue | null;
     } | null;
   } | null;
-  readonly stopped: { readonly org: string } | null;
+  /** The person at the top of its chain is no longer in its organization: which one, and whether the viewer may take it over. */
+  readonly stopped: { readonly org: string; readonly mayTake: boolean } | null;
   /** Someone stopped it (its Stop): on the overview, what that did; null when nobody has. */
   readonly halt: AgentHalt | null;
   /** It's stopped, and the viewer isn't told by whom or why: only that it isn't available. */
@@ -546,6 +547,8 @@ export interface AgentProfile {
   readonly neverRan: boolean;
   /** Nothing shows it was ever at work, here or anywhere else (auth's `begun`). */
   readonly unbegun: boolean;
+  /** Its next start begins a new conversation: somebody took it over since its last began (auth's `afresh`). */
+  readonly afresh: boolean;
   /** It was retired: its page reads as it was left, and nothing on it acts. Null while it works. */
   readonly retired: AgentRetired | null;
   /**
@@ -1432,7 +1435,10 @@ async function profileOf(
             reason: call.reason,
             met,
           },
-    stopped: creatorLeft === null ? null : { org: loginOf(creatorLeft.orgId) },
+    stopped:
+      creatorLeft === null
+        ? null
+        : { org: loginOf(creatorLeft.orgId), mayTake: page.may.adopt },
     imported: account.placeholder,
     retired:
       tree.retired === null
@@ -1459,6 +1465,7 @@ async function profileOf(
     lost: list?.lost ?? null,
     neverRan: list !== null && list.sessions.length === 0,
     unbegun: list !== null && !list.begun,
+    afresh: list?.afresh === true,
     unavailable: tree.stopped?.reason === "unavailable",
     leftElsewhere: tree.retired !== null ? [] : leftElsewhere(sessions),
     halt:
@@ -1796,7 +1803,9 @@ export type AgentAct =
   | { readonly kind: "wake" }
   | { readonly kind: "revoke"; readonly reason: string | undefined }
   /** For good: its work goes back to its owner, the agents it made to its creator; why, when given. */
-  | { readonly kind: "retire"; readonly reason: string | null };
+  | { readonly kind: "retire"; readonly reason: string | null }
+  /** Answer for it from now on, in place of whoever did: they left its organization (githost#835). */
+  | { readonly kind: "take"; readonly by: number };
 
 /** What an act did, for the page's flash: a fund's resume, a start's session. */
 export interface Acted {
@@ -2013,7 +2022,7 @@ export async function agentAct(
             : {}),
           // A renew ends its live session and starts afresh in its folder, on its runner.
           fresh: act.kind === "renew",
-          // Starting a stopped agent goes on from where it was.
+          // Starting a stopped agent goes on from where it was, unless it's somebody else's since (auth's to say).
           resume: act.kind === "start",
         }),
       );
@@ -2082,6 +2091,11 @@ export async function agentAct(
     case "retire":
       await onAccount(s, "auth retire agent", (a) =>
         AgentsClient.retireAgent(a, ref, { reason: act.reason }),
+      );
+      return none;
+    case "take":
+      await onAccount(s, "auth take agent over", (a) =>
+        AgentsClient.setCreator(a, ref, { creatorId: act.by }),
       );
       return none;
   }

@@ -12,15 +12,13 @@ Read this before you change anything that stores, hands over or looks for a cred
 
 ## The kinds
 
-| Kind                | Who gets it                                                                                           | Does the machine hold the value?                     |
-| ------------------- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| An Actions secret   | The jobs of a repository's or an organization's workflows                                             | Yes, as on GitHub                                    |
-| A Codespaces secret | Every machine it applies to, an agent's included                                                      | Yes, unless it's _held back_, which is githost's own |
-| A saved key         | Whoever it's given to: an agent, an organization's repository, a repository's workflows or its mirror | Never                                                |
+| Kind                | Who gets it                                                                                           | Does the machine hold the value?                        |
+| ------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| An Actions secret   | The jobs of a repository's or an organization's workflows                                             | Yes, as on GitHub                                       |
+| A Codespaces secret | Every machine it applies to, an agent's included                                                      | Yes, except Claude's credentials, which are _held back_ |
+| A saved key         | Whoever it's given to: an agent, an organization's repository, a repository's workflows or its mirror | Never                                                   |
 
-Saved keys and held-back secrets look alike, and merging them has come up more than once. A secret belongs to a level, so it reaches every agent working there and can't be given to just one, have an end date or serve a workflow. If you want to merge them, start from who uses each and what they'd do instead.
-
-**An Actions secret can't be held back.** A job reads its value, so a setting that said otherwise would be untrue.
+**A saved key is the one way to let an agent use something without seeing it** (githost#757). Any Codespaces secret could once be held back too, so which to use depended on where the secret had to live. Keys can now belong to a person or an organization, and they do more: they're given to chosen agents, until a date, with a record of each use. So only Claude's credentials are still held back (`notHeldBack` in `packages/lib/src/secret-names.ts`). They're what an agent runs on, and not something it's given for its work.
 
 ## How a value is stored
 
@@ -73,7 +71,7 @@ It swaps only a whole credential in a header: a bearer token, a basic sign-in's 
 - **The engine keeps where an agent works, and says it at each use.** An organization's key given to a repository is for work there, and the machine would say whatever got it the key. So the repository is settled by api as the agent starts and kept beside the stand-in (`KeySwap.StandIn`).
 - **In a person's codespace a key's id also names the session** (`r12.7@<session>`), so a use ends with it. Each use asks again that it's that agent's live session, and that the key is of the codespace's person or its repository's owner (`useKeyThere`): anyone else's setup could run beside their key.
 - **An agent passes a key on only below itself, and for no longer than it has it.** Taking it from one agent takes it from everyone it reached from there, unless they were given it another way.
-- **A held-back secret stops within 10 seconds,** because the engine keeps each answer that long (`CACHE_MS` in `secret-use.ts`). Each call is still checked against the hosts and calls that answer named. Asking on every call would read the database at every model call an agent makes.
+- **A held-back Claude credential stops within 10 seconds,** because the engine keeps each answer that long (`CACHE_MS` in `secret-use.ts`). Each call is still checked against the hosts and calls that answer named. Asking on every call would read the database at every model call an agent makes.
 - **Stopping an agent stops its keys, and starting it again brings them back.** Retiring it ends its uses for good. The agents below a stopped one carry on, but one whose maker's access has ended can't use a key.
 - **When the person who gave a key leaves, the uses they gave go on,** for agents that answer to somebody else. Quietly breaking an agent's work is worse than a use that someone can still see and take back. The agents that the person headed in that organization are stopped, so their keys stop too.
 

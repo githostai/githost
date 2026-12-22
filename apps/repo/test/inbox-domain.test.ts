@@ -2357,12 +2357,13 @@ describe("the Inbox's edge", () => {
       .bind(A.orgAgent, A.org)
       .run();
     const bot = await fresh("orgAgent");
+    let said = "";
     const send = async (name: string, from: Account): Promise<number> => {
       const res = await call(name, "POST", "/messages", as(from), {
         text: "hi",
         repoId: null,
       });
-      await res.text();
+      said = await res.text();
       return res.status;
     };
     fake.calls = [];
@@ -2377,12 +2378,14 @@ describe("the Inbox's edge", () => {
     const org = await fresh("org");
     expect(await send(org, "person")).toBe(404);
     expect(await send(org, "orgAgent")).toBe(404);
+    expect(said).toContain("Write to one of its people");
     // Nor does an agent once it's revoked.
     await env.directory
       .prepare("UPDATE agents SET revoked = 1 WHERE id = ?")
       .bind(A.orgAgent)
       .run();
     expect(await send(bot, "person")).toBe(404);
+    expect(said).toContain("That agent has been revoked");
     await env.directory
       .prepare("UPDATE agents SET revoked = 0 WHERE id = ?")
       .bind(A.orgAgent)
