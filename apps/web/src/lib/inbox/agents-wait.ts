@@ -6,7 +6,7 @@
 // Bounds, in subrequests: 5 (whose agents 1, their words HOME_OWNERS at most, the names 1).
 
 import type { Services } from "../services/request";
-import { accountPath } from "../format";
+import { accountPath, sessionsPath } from "../format";
 import { agentsSaid, readsOf } from "../home/agents";
 import { waitOf, type Wait } from "../home/led";
 import { people } from "../repo/collab";
@@ -19,8 +19,8 @@ export interface AgentWait extends Wait {
   readonly login: string;
   readonly owner: string | undefined;
   readonly href: string;
-  /** Its button. */
-  readonly act: string;
+  /** Its button's words. */
+  readonly button: string;
 }
 
 export interface AgentWaits {
@@ -31,11 +31,26 @@ export interface AgentWaits {
   readonly unread: boolean;
 }
 
-const ACTS = {
-  question: { act: "Answer", at: "#write-text" },
-  done: { act: "Answer", at: "#goal" },
-  stopped: { act: "Open", at: "" },
-} as const;
+/** Its button, in the words a notice of the same thing uses (./subject.ts askOf), and where it goes. */
+function buttonOf(w: Wait, login: string): { button: string; href: string } {
+  const page = accountPath(login, "agent");
+  switch (w.act) {
+    case "answer":
+      return {
+        button: "Answer",
+        href: `${page}${w.kind === "done" ? "#goal" : "#write-text"}`,
+      };
+    case "fund":
+      return { button: "Fund", href: sessionsPath(login, { fund: "1" }) };
+    case "start":
+      return {
+        button: "Start it again",
+        href: sessionsPath(login, { start: "1" }),
+      };
+    case "open":
+      return { button: "Open", href: page };
+  }
+}
 
 /** The agents that answer to the viewer and wait on them now. */
 export async function agentsWaiting(
@@ -54,15 +69,13 @@ export async function agentsWaiting(
   return {
     items: waiting.flatMap(({ agentId, ...w }): AgentWait[] => {
       const u = who(agentId);
-      const { act, at } = ACTS[w.kind];
       return u.type === "Bot"
         ? [
             {
               ...w,
               login: u.login,
               owner: u.agent_owner?.login,
-              act,
-              href: `${accountPath(u.login, "agent")}${at}`,
+              ...buttonOf(w, u.login),
             },
           ]
         : [];
