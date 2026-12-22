@@ -4,6 +4,7 @@ import type * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import { HttpError } from "@githost/lib/http-error";
 import { countItems } from "@githost/lib/row-meter-part";
+import * as ClaudeSavedOps from "./claude-saved/claude-saved-ops.ts";
 import * as DirectorySql from "./directory/directory-sql.ts";
 import type * as Tenant from "./tenant.ts";
 import { contract, isInt, isObject, isStr, type Json } from "./tenant-parse.ts";
@@ -91,6 +92,8 @@ function keep(access: Tenant.ContextAccess, body: Json, now: number): void {
   // An email of how somebody signs in is looked up and named as an account is.
   countItems(parsed.filter((c) => c.signIn !== undefined).length);
   context.storage.transactionSync(() => {
+    // An agent's wake hangs on these: a saved Claude secret starts those asleep for want of one (githost#744).
+    ClaudeSavedOps.hear(context, origin, parsed);
     countItems(AuditSql.insertCopies(context.sql, origin, parsed, now));
   });
 }

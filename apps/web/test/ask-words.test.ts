@@ -1,59 +1,55 @@
-// What an agent asked the reader in a comment, in its words (lib/account/asked-in.ts): the reader's Inbox
-// quote there, by that agent, and nobody else's or anywhere else's.
+// What an agent asked the reader in a comment, in its words (lib/account/ask-words.ts): what the reader's Inbox
+// holds there by that agent, and nobody else's or anywhere else's.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   askShown,
   askWords,
-  type Quoted,
+  onOf,
+  type AskedThere,
 } from "../src/lib/account/ask-words.ts";
 
-const line = (
-  repoId: number,
-  href: string,
-  author: string | null,
-  quote: string,
-): Quoted => ({
-  repoId,
-  href,
-  said: { author, quote },
-});
+const BUILDER = 5;
+const SCOUT = 6;
 
-void test("an agent's question is its own words that mention the reader on that issue or pull request, in that repository (githost#681)", () => {
-  const lines = [
-    line(
-      7,
-      "https://githost.ai/acme/atlas/issues/3",
-      "acme/builder-1",
-      "Which format should the export use?",
-    ),
-    line(
-      7,
-      "https://githost.ai/acme/atlas/issues/31",
-      "acme/scout",
-      "Not this one",
-    ),
-    line(8, "https://githost.ai/acme/other/issues/3", "acme/scout", "Nor this"),
-    line(
-      7,
-      "https://githost.ai/acme/atlas/pull/4/files",
-      "acme/scout",
-      "Is the new parser fine?",
-    ),
-    line(7, "https://githost.ai/acme/atlas/issues/5", null, "Someone gone"),
+void test("an agent's question is its own newest words that mention the reader there, without the mention they open with (githost#681)", () => {
+  const asked: AskedThere[] = [
+    {
+      repoId: 7,
+      type: "Issue",
+      number: 3,
+      mentions: [
+        { by: BUILDER, passages: ["@adam see above"] },
+        { by: BUILDER, passages: ["@bo hi", "@Ada: which format, @ada?"] },
+        { by: BUILDER, passages: ["@ada an older one"] },
+      ],
+    },
+    {
+      repoId: 7,
+      type: "PullRequest",
+      number: 4,
+      mentions: [{ by: SCOUT, passages: ["Is the parser fine, @ada?"] }],
+    },
   ];
+  const on = (repoId: number | null, thing: string | null) => {
+    const o = onOf(repoId, thing);
+    assert.ok(o !== null);
+    return o;
+  };
   assert.equal(
-    askWords(lines, "acme/Builder-1", 7, "issue/3"),
-    "Which format should the export use?",
+    askWords(asked, BUILDER, on(7, "issue/3"), "ada"),
+    "Which format, @ada?",
   );
-  assert.equal(askWords(lines, "acme/scout", 7, "issue/3"), null);
   assert.equal(
-    askWords(lines, "acme/scout", 7, "pull/4"),
-    "Is the new parser fine?",
+    askWords(asked, SCOUT, on(7, "pull/4"), "ada"),
+    "Is the parser fine, @ada?",
   );
-  assert.equal(askWords(lines, "acme/scout", 7, "issue/5"), null);
-  assert.equal(askWords(lines, "acme/scout", null, "issue/31"), null);
-  assert.equal(askWords(lines, "acme/scout", 7, "commit/abc1234"), null);
+  // Another agent's, another repository's, and the issue of a pull request's number.
+  assert.equal(askWords(asked, SCOUT, on(7, "issue/3"), "ada"), null);
+  assert.equal(askWords(asked, BUILDER, on(8, "issue/3"), "ada"), null);
+  assert.equal(askWords(asked, SCOUT, on(7, "issue/4"), "ada"), null);
+  assert.equal(onOf(null, "issue/3"), null);
+  assert.equal(onOf(7, "commit/abc1234"), null);
 });
 
 void test("a long question is cut after its last sentence that fits, and mid-sentence only where the first is too long (githost#681)", () => {
