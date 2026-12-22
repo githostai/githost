@@ -47,6 +47,7 @@
     "./queue": "./src/queue.ts",
     "./queue-name": "./src/queue-name.ts",
     "./queue-sql": "./src/queue-sql.ts",
+    "./r2-complete": "./src/r2-complete.ts",
     "./queue-ops": "./src/queue-ops.ts",
     "./row-meter": "./src/row-meter.ts",
     "./row-meter-part": "./src/row-meter-part.ts",
