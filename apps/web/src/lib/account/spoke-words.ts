@@ -96,6 +96,7 @@ export interface WithMe {
  */
 export function asksYou(a: Spoke, selfId: number | null): boolean {
   if (a.asks === null || selfId === null || a.asks.id !== selfId) return false;
+  if (isForRoom(a.asks)) return false;
   const inMessage = a.asks.on === null || a.asks.on === "message";
   return !inMessage || (a.withMe?.asked ?? null) !== null;
 }
@@ -103,6 +104,12 @@ export function asksYou(a: Spoke, selfId: number | null): boolean {
 /** Whether what it waits for is its machine, and no answer: a start held on a codespace or computer. */
 export const isHeldStart = (asks: { readonly on: string | null }): boolean =>
   asks.on === "codespace" || asks.on === "computer";
+
+/** Whether that's for room on a machine that runs as many as it may, which nobody is asked to do anything about. */
+export const isForRoom = (asks: {
+  readonly on: string | null;
+  readonly thing: string | null;
+}): boolean => isHeldStart(asks) && asks.thing === "full";
 
 /** Whether it waits on a question Claude Code has open in its session, answered there and nowhere else (githost#760). */
 export const isQuestion = (asks: { readonly on: string | null }): boolean =>
@@ -129,6 +136,7 @@ const HELD_FOR = [
   "sign-in",
   "offline",
   "stopped",
+  "full",
   ...CANNOT_START,
 ] as const;
 
@@ -167,7 +175,7 @@ export function heldAsk(
     head: words.head,
     line: words.line,
     at:
-      mine && asks.machine !== null && reason !== undefined
+      mine && asks.machine !== null && reason !== undefined && reason !== "full"
         ? {
             href:
               asks.on === "codespace"
@@ -246,7 +254,7 @@ export function whenRead(a: Spoke, viewer: string | null): string {
   if (a.asleep)
     return a.asks !== null
       ? "It's waiting for an answer. This brings it back."
-      : "It's done for now. This brings it back.";
+      : "It's resting. This brings it back.";
   return "It isn't running. It reads this when it next starts.";
 }
 

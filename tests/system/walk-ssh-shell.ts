@@ -1,6 +1,7 @@
 // A walk, not a test: a person's shell over the real `gh codespace ssh`, whose connection is cut while something
 // runs in it (githost/githost#738). What ran goes on, and the next `gh codespace ssh` offers it back. What isn't a
-// person's shell (a command, a login shell inside one) is as it was.
+// person's shell (a command, a login shell inside one) is as it was. Tried in an agent's machine, and then in a
+// codespace of one's own, whose githost-runner has its home elsewhere.
 //
 //   docker build --target agent -f crates/githostd/Dockerfile -t githost-agent:walk . &&
 //     GITHOST_AGENT_IMAGE=githost-agent:walk node tests/system/walk-ssh-shell.ts                (Linux, away.ts)
@@ -8,7 +9,7 @@
 // Runs in walk-machine.ts's serve. Prints what each step answered.
 import { spawn, spawnSync } from "node:child_process";
 import { ghPath } from "../gh/fetch-gh.ts";
-import { machineWalk } from "./walk-machine.ts";
+import { field, machineWalk, type MachineWalk } from "./walk-machine.ts";
 
 /** A person's terminal with `gh codespace ssh` in it. */
 interface Terminal {
@@ -21,7 +22,63 @@ interface Terminal {
   readonly ended: Promise<number | null>;
 }
 
-await machineWalk(async ({ codespace, env, inside, ran, step, fail }) => {
+await machineWalk(async (w) => {
+  await walkIn(w, w.codespace);
+  // Here the machines share this computer's ports, so one is up at a time.
+  const stopped = await w.cs("stop", "-c", w.codespace);
+  let state = "";
+  for (let i = 0; i < 60 && state !== "Shutdown"; i++) {
+    await new Promise((r) => setTimeout(r, 2000));
+    const now: unknown = JSON.parse(
+      (await w.cs("list", "--json", "state")).out,
+    );
+    state = String(field(Array.isArray(now) ? now[0] : null, "state"));
+  }
+  w.check("the agent's machine stops", stopped, state === "Shutdown");
+  await walkIn(w, await ownCodespace(w));
+});
+
+/** A codespace of the person's own, once it's up. */
+async function ownCodespace({ base, token }: MachineWalk): Promise<string> {
+  const api = async (method: string, path: string, body?: unknown) => {
+    const r = await fetch(`${base}/api/v3${path}`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    const v: unknown = await r.json();
+    if (!r.ok)
+      throw new Error(
+        `${method} ${path}: ${String(r.status)} ${JSON.stringify(v)}`,
+      );
+    return v;
+  };
+  const me = await api("GET", "/user");
+  const repo = await api("GET", `/repos/${String(field(me, "login"))}/shop`);
+  const made = await api("POST", "/user/codespaces", {
+    repository_id: field(repo, "id"),
+    ref: "main",
+  });
+  const name = String(field(made, "name"));
+  const until = Date.now() + 10 * 60_000;
+  while (Date.now() < until) {
+    const now = await api("GET", `/user/codespaces/${name}`);
+    if (field(now, "state") === "Available") return name;
+    await new Promise((r) => setTimeout(r, 3000));
+  }
+  throw new Error("the codespace never came up");
+}
+
+async function walkIn(
+  { cs, env, ran, step, fail }: MachineWalk,
+  codespace: string,
+): Promise<void> {
+  step("In", codespace);
+  const inside = (script: string): ReturnType<typeof cs> =>
+    cs("ssh", "-c", codespace, "--", script);
   const gh = `${ghPath()} codespace ssh -c ${codespace}`;
   const open = (): Terminal => {
     // util-linux's script gives it a terminal, 80 by 24 as none is said.
@@ -58,9 +115,9 @@ await machineWalk(async ({ codespace, env, inside, ran, step, fail }) => {
   const first = open();
   first.types("echo up-$((40+2)) $GITHOST_TERMINAL\r");
   check("a shell opens", await first.shows("up-42"), first.text());
-  first.types('tty; echo "$TERM"; stty size; type cargo; echo as-$?\r');
+  first.types('tty; echo "$TERM"; stty size; cargo -V; echo as-$?\r');
   await first.shows("as-0");
-  check("with its PATH", first.text().includes("as-0"), first.text());
+  check("its Rust runs", first.text().includes("as-0"), first.text());
   first.types("bash -lc 'echo in-$((1+1))'\r");
   check("a login shell inside", await first.shows("in-2"), first.text());
   first.types(
@@ -119,4 +176,4 @@ await machineWalk(async ({ codespace, env, inside, ran, step, fail }) => {
   );
   third.types("exit\r");
   check("and it ends", (await third.ended) === 0, third.text());
-});
+}

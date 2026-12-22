@@ -86,9 +86,9 @@ export const BY_KIND: Record<StateKind, Record<string, Look>> = {
     // decision (fund it), not a fault, so attention, as an open question is.
     exhausted: { v: "attention", icon: "stop", word: "Out of budget" },
     asleep: { v: "default", icon: "moon", word: "Asleep" },
-    // The agent's line (githost#145): between turns it's done for now, whatever its machine is
+    // The agent's line (githost#145): between turns it's resting, whatever its machine is
     // doing; reaching it brings it back, so no machine state shows.
-    done: { v: "default", icon: "check", word: "Done for now" },
+    done: { v: "default", icon: "moon", word: "Resting" },
     // Between turns, and it goes on by itself: something it started is still running, or its computer is offline.
     waiting: { v: "default", icon: "clock", word: "Waiting" },
     // Between turns, and it said it can't go on without someone's answer: theirs to act on, so attention.

@@ -60,7 +60,7 @@ export interface HeaderFacts extends Pick<
 
 /** The header's props, and what its page weighs its own acts by. */
 export interface AgentHead {
-  /** Why it's resting, said beside "Done for now" only: a turn under way has moved past it. */
+  /** Why it's resting, said beside "Resting" only: a turn under way has moved past it. */
   readonly resting: RestShown | null;
   /** Whoever it asked wrote back, and it hasn't gone on: who, by login, and when. Said whatever holds it now. */
   readonly wroteBack: { readonly login: string; readonly at: number } | null;
@@ -151,7 +151,7 @@ function waking(
   // On a person's own machine with no runner, nothing githost does wakes it: what's sent waits there.
   if (onMachine(live.runner)) return null;
   // A message sent to it since it fell asleep wakes it, whether or not the wake is recorded yet: right
-  // after you've written to it, it never reads as done for now.
+  // after you've written to it, it never reads as resting.
   const wokenAt =
     live.wokenAt ?? (sentAt !== null && sentAt >= live.since ? sentAt : null);
   if (
@@ -300,7 +300,7 @@ export function headerOf(
         ? `${agentPath(login)}?goal=1#goal`
         : null,
   };
-  // Said only between turns, asleep or still up, and the header saying so ("Done for now", never
+  // Said only between turns, asleep or still up, and the header saying so ("Resting", never
   // Waking or a stop): a turn under way has moved past the rest it last said.
   const rested =
     sessions?.compact.state === "asleep" || restingSince(live) !== null;
@@ -318,7 +318,7 @@ export function headerOf(
       ? a.resting.wroteBack
       : null;
   if (!between) return { ...head, resting: null, wroteBack, until };
-  // It said whose answer it can't go on without: that, never "Done for now".
+  // It said whose answer it can't go on without: that, never "Resting".
   const asking = a.resting?.kind === "waiting" ? a.resting.asking : null;
   return {
     ...head,
@@ -327,7 +327,7 @@ export function headerOf(
     until,
     state:
       asking === null
-        ? // Their words wait for it, so it isn't done for now, and nothing says it's at work on them.
+        ? // Their words wait for it, so it isn't resting, and nothing says it's at work on them.
           wroteBack === null
           ? head.state
           : { ...head.state, state: "waiting", label: undefined, at: null }
@@ -385,7 +385,7 @@ export function waitsFor(
   if (h.state.state === "starting")
     return `${h.short} is waking. It reads this as it starts.`;
   return h.state.state === "done"
-    ? `${h.short} is done for now. This brings it back.`
+    ? `${h.short} is resting. This brings it back.`
     : null;
 }
 
@@ -521,7 +521,7 @@ export function heldOf(
  * not ready for it, or their computer off where the page has no runners to read. To that person, settings-pages'
  * words, with what to do; auth names the machine to them alone. To anyone else above it, only that it waits on
  * them: the machine and why are theirs. An organization's computer auth names to them all, and it's nobody's in
- * particular (githost#763).
+ * particular (githost#763). One that's full waits for room, which is nobody's to give.
  */
 export function askedOf(
   live: AgentSession | undefined,
@@ -543,9 +543,10 @@ export function askedOf(
   const name = machine.displayName;
   return {
     words,
-    yours: mine,
+    // Room is nobody's to give.
+    yours: mine && held.reason !== "full",
     didnt: false,
-    ...(held.on === "codespace"
+    ...(held.on === "codespace" && held.reason !== "full"
       ? {
           place: {
             name,

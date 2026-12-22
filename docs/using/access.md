@@ -346,8 +346,8 @@ it ([Revoke, restore, retire](agents.md#revoke-restore-retire)).
 
 ### When githost finds one of its own tokens
 
-githost looks for its own tokens (they start `ghp_`, `gho_`, `ghu_`, `ghr_`, `ghc_`, `gha_`, `ghn_`,
-`ghw_` or `ghb_`, and end with a version and an account number) where they shouldn't be. It refuses or hides
+githost looks for its own tokens (they start `ghp_`, `github_pat_`, `gho_`, `ghu_`, `ghr_`, `ghc_`, `gha_`, `ghn_`,
+`ghw_`, `ghb_` or `ghm_`, and end with a version and an account number) where they shouldn't be. It refuses or hides
 every one, and ends the live ones itself, except these:
 
 - **A computer's key** (`ghn_`) goes on working, because ending it would cut off every agent on that
@@ -418,6 +418,10 @@ Anyone who can read a repository can be sent every commit githost keeps for it, 
 force push or a deletion replaced, which it keeps for 90 days ([Kept tips](../api/archived-refs.md)).
 A clone can contain them, and any of them can be fetched by SHA. Nothing goes to a reader that they
 couldn't already read.
+
+The exception is what githost saved for an agent when it stopped, on an `ended/…` branch. In a public
+repository, only people who can write there see that branch or are sent its commits in a clone. The
+commits aren't secret: anybody who has one's full SHA can still read it.
 
 **So a force push removes nothing, and neither does deleting a branch.** If you pushed a secret, change
 it first, where it was issued. Then force it off every branch and tag that has it, and have an
