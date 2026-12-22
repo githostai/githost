@@ -23,11 +23,12 @@ const KEY =
   "It committed a live-looking key to a test fixture. Stopped until I've looked at the branch.";
 
 // It says when it goes on, since that's what a person whose agents all stopped at once wants to know.
-const USAGE = /out of Claude usage.*It goes on by itself in \d+ hours/i;
+const USAGE =
+  /out of Claude usage.*It goes on by itself where it left off, in \d+ hours/i;
 const USAGE_PAGE =
-  /out of Claude usage\. It starts again by itself in \d+ hours/i;
+  /out of Claude usage\. It goes on by itself where it left off, in \d+ hours/i;
 const LAPTOP =
-  /Waiting for you to start laptop: turn it on and run githost-runner there/;
+  /Waiting for you to start mara-laptop: turn it on and run githost-runner there/;
 
 const REASONS: readonly Reason[] = [
   {
@@ -83,7 +84,7 @@ const REASONS: readonly Reason[] = [
     row: USAGE,
   },
   {
-    login: "harbor/night-build",
+    login: "mara/night-build",
     what: "started on her laptop, which is off",
     // The header says it, with the way there.
     page: { at: ".ah", says: LAPTOP },
@@ -189,6 +190,15 @@ export default async function walk(w: Walk): Promise<void> {
       (words) => words.trim() === "",
     ).length;
     check(`${short}: and no reason is an empty line`, empty === 0, empty);
+    // Out of usage, what's written to it waits for that, not for money.
+    if (r.row === USAGE) {
+      const box = await seen("main form");
+      check(
+        `${short}: its box says when it reads what's written`,
+        box.some((t) => t.includes("reads it once its Claude usage is back")),
+        box,
+      );
+    }
     await shot(short, false);
   }
 }

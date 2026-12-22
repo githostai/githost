@@ -2289,7 +2289,7 @@ if (MORNING) morning();
 
 // ---- What stops agents that nobody stopped (githost/githost#470): the Claude plan two of them run on has no usage
 // left for three hours, so both sleep until it's back, as githostd reports it (crates/githostd/src/cause.rs); and
-// one of mara's was started on her laptop, which is off.
+// one of mara's was started on her own laptop, which is off.
 const USAGE_BACK_MS = 3 * 3_600_000;
 function held(): void {
   const usage: readonly (readonly [string, string, string])[] = [
@@ -2323,14 +2323,27 @@ function held(): void {
       });
     });
   });
-  at(14, "make night-build", () => makeCrewmate("night-build", P, 6, false));
-  at(13, "start night-build on the laptop", async () => {
-    await call(
-      "POST",
-      `/api/v3/users/${login("night-build")}/sessions`,
-      maraToken,
-      { runner: out.laptop },
-    );
+  // Her own computer and her own agent: an organization's computer that's off is nobody's to turn on.
+  let hers = "";
+  at(14, "join mara's own laptop and make night-build", async () => {
+    const laptop = await joinComputer(BASE, {
+      session: maraSession,
+      name: "mara-laptop",
+      capacity: 2,
+    });
+    hers = laptop.id;
+    const made = await call("POST", "/api/v3/user/agents", maraToken, {
+      name: "night-build",
+    });
+    who.set("night-build", {
+      login: `${P}/night-build`,
+      token: String(made.token),
+    });
+  });
+  at(13, "start night-build on it, turned off", async () => {
+    await call("POST", `/api/v3/users/${P}/night-build/sessions`, maraToken, {
+      runner: hers,
+    });
   });
 }
 if (MORNING) held();
@@ -2340,20 +2353,29 @@ if (MORNING) held();
 // session asks: `send` with `asks`, then `turn_end` until what it waits on is kept (tests/system/walk-asks.ts).
 /** A tool's answer: its structured content. */
 async function mcpTool(token: string, name: string, args: J): Promise<J> {
-  const r = await fetch(BASE + "/mcp", {
-    method: "POST",
-    headers: {
-      authorization: `Bearer ${token}`,
-      "content-type": "application/json",
-      accept: "application/json, text/event-stream",
-    },
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "tools/call",
-      params: { name, arguments: args },
-    }),
-  });
+  const ask = (): Promise<Response> =>
+    fetch(BASE + "/mcp", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name, arguments: args },
+      }),
+    });
+  let r = await ask();
+  // Too soon: again when githost says, as `call` does.
+  for (let n = 0; r.status === 429 && n < 5; n++) {
+    await r.body?.cancel();
+    const wait = Math.min(Number(r.headers.get("retry-after") ?? "10"), 60);
+    await new Promise((done) => setTimeout(done, wait * 1000));
+    r = await ask();
+  }
   const t = await r.text();
   if (!r.ok || t.includes('"isError":true') || t.includes('"error":'))
     throw new Error(`${name} -> ${String(r.status)} ${t.slice(0, 300)}`);

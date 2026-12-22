@@ -6665,7 +6665,7 @@ void describe("server rendering", () => {
     ).text();
     assert.match(
       limited,
-      /Out of Claude usage\. It starts again by itself <time/,
+      /Out of Claude usage\. It goes on by itself where it left off, <time/,
     );
     // On a computer that's off nothing wakes it until githost-runner runs there again.
     for (const id of ["s10", "s11"]) {
