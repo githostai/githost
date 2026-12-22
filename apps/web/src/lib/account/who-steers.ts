@@ -44,26 +44,31 @@ export interface Directors {
   readonly viewer: boolean;
 }
 
+/** The agent `login`'s id (1 call); undefined when there's no such agent. */
+export async function agentId(
+  s: Services,
+  login: string,
+): Promise<number | undefined> {
+  s.budget.spend("directory agents by login");
+  return (await agentsByLogins(await s.directory(), [login])).get(
+    login.toLowerCase(),
+  )?.id;
+}
+
 /**
- * Who's above the agent `login`, without their tokens (3 calls). Null when it can't be read, since what it's for can
+ * Who's above the agent `id`, without their tokens (2 calls). Null when it can't be read, since what it's for can
  * be said without names.
  */
 export async function whoDirects(
   s: Services,
-  login: string,
+  id: number,
 ): Promise<Directors | null> {
   try {
-    const dir = await s.directory();
-    s.budget.spend("directory agents by login");
-    const id = (await agentsByLogins(dir, [login])).get(
-      login.toLowerCase(),
-    )?.id;
-    if (id === undefined) return null;
     const { chain } = await onAccount(s, "auth tree", (a) =>
       AgentsClient.getTree(a, { accountId: id }),
     );
     s.budget.spend("directory names by id");
-    const names = await namedByIds(dir, [...chain]);
+    const names = await namedByIds(await s.directory(), [...chain]);
     const rest = chain.filter((x) => x !== s.viewerId);
     return {
       others: [

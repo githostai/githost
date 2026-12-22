@@ -2,12 +2,12 @@
 // organization's alike: what the ask is, the POST that gives the key or says no, and, once it's over, how it was
 // answered and whether the agent has the key now. The route files say whose keys these are (AskAt).
 //
-// Calls: the ask and its names (AskAt.read), while the ask waits, who can direct the agent (3) and what it's working on (3), and one more for an
+// Calls: the ask and its names (AskAt.read), while the ask waits, the agent (1), who can direct it (2) and what it's working on (2), and one more for an
 // answer or a no.
 import type { AstroGlobal } from "astro";
 import { HttpError } from "@githost/lib/http-error";
 import type * as KeyPlace from "@githost/lib/key-place";
-import { whoDirects } from "./account/who-steers";
+import { agentId, whoDirects } from "./account/who-steers";
 import { workingOn, type WorkingOn } from "./account/working-on";
 import { formText } from "./form";
 import { directedToo, type AskedKey } from "./keys-asked";
@@ -109,9 +109,12 @@ export async function askPage(
     if (asked.over !== null || ask.agent === undefined)
       return { directed: undefined, working: null };
     const { services } = Astro.locals;
+    const id = await agentId(services, ask.agent);
+    if (id === undefined)
+      return { directed: directedToo(agent, null), working: null };
     const [by, working] = await Promise.all([
-      whoDirects(services, ask.agent),
-      workingOn(services, ask.agent),
+      whoDirects(services, id),
+      workingOn(services, id),
     ]);
     return { directed: directedToo(agent, by), working };
   };

@@ -1,8 +1,7 @@
 // What an agent is working on, in a line for somebody it asks for a key: its goal's words, or its issue's title.
 //
-// Bounds, in subrequests: 3 (the agent by login, its goal, and what its issue is to the viewer).
+// Bounds, in subrequests: 2 (its goal, and what its issue is to the viewer).
 import * as GoalClient from "@githost/auth/goal-client";
-import { agentsByLogins } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import { issuePath } from "../format";
 import type { Services } from "../services/request";
@@ -20,19 +19,14 @@ export interface WorkingOn {
 const CUT = 120;
 
 /**
- * The goal of the agent `login` as the viewer may read it. Null where it has none, the viewer isn't told it, or it
+ * The goal of the agent `id` as the viewer may read it. Null where it has none, the viewer isn't told it, or it
  * can't be read now: the page says nothing then. An issue the viewer can't read isn't named, nor said to exist.
  */
 export async function workingOn(
   s: Services,
-  login: string,
+  id: number,
 ): Promise<WorkingOn | null> {
   try {
-    s.budget.spend("directory agents by login");
-    const id = (await agentsByLogins(await s.directory(), [login])).get(
-      login.toLowerCase(),
-    )?.id;
-    if (id === undefined) return null;
     const { goal } = await onAccount(s, "auth goal", (a) =>
       GoalClient.getGoal(a, { accountId: id }),
     );
