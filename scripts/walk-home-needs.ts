@@ -5,8 +5,9 @@
 //   SEED_MORNING=1 node scripts/look.ts --walk scripts/walk-home-needs.ts
 import type { Walk } from "./look.ts";
 
-/** An agent the lead made, which only the lead is told of while it can act. */
-const UNDER = "buoy-names";
+/** An agent out of budget, and the lead that funds it, which alone is told of it while it can act. */
+const UNDER = "runner-pool";
+const LEAD = "runner-cloud";
 
 export default async function walk(w: Walk): Promise<void> {
   const { page, base, seed, shot, check } = w;
@@ -72,7 +73,12 @@ export default async function walk(w: Walk): Promise<void> {
       runner,
       body,
     );
-  const refused = { state: "asleep", status: "waiting", cause: "turn-refused" };
+  // As githost-runner says a turn the model refused for good (crates/githostd/src/cause.rs).
+  const refused = {
+    state: "asleep",
+    status: "failed: its last turn failed: refused",
+    cause: "turn-refused",
+  };
 
   const first = await heading();
   check("Home says how her agents are doing", !first.includes("couldn't"), {
@@ -81,9 +87,7 @@ export default async function walk(w: Walk): Promise<void> {
   });
   await views("needs-start");
 
-  // Claude refuses a turn of an agent under the lead: the lead is told, and she isn't.
-  await report(UNDER, refused);
-  await page.waitForTimeout(6_000);
+  // Out of budget, it's the lead's to fund: the lead is told, and she isn't.
   check(
     "what the lead can put right is the lead's",
     !(await told()).includes(UNDER),
@@ -101,7 +105,8 @@ export default async function walk(w: Walk): Promise<void> {
     .replaceAll("’", "'");
   check(
     "the Agents list says it stopped, and why",
-    list.includes(UNDER) && /Claude refused/.test(list),
+    /Ran out of budget: harbor\/runner-pool/.test(list) &&
+      /ran out of budget.{0,400}Add to its budget/.test(list),
     list
       .split(UNDER)
       .slice(1)
@@ -111,13 +116,14 @@ export default async function walk(w: Walk): Promise<void> {
   await page.setViewportSize({ width: 390, height: 844 });
   await shot("agents-under-lead-390", true);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto(`${base}/agents/mara/${UNDER}`);
+  await page.goto(`${base}/agents/harbor/${UNDER}`);
   await page.waitForTimeout(800);
   await shot("agent-under-lead", true);
 
-  // The same happens to the lead, so nobody else can: one line, with who waits for it.
-  await report("lead", refused);
-  const waits = /lead stopped: Claude refused its last turn, and .* for it/;
+  // Claude refuses the lead's turn, so nobody else can: one line, with who waits for it.
+  await report(LEAD, refused);
+  const waits =
+    /runner-cloud stopped: Claude refused its last turn, and runner-pool waits for it/;
   const ill = await until((h) => waits.test(h));
   check("a lead that can't act brings those under it to her", waits.test(ill), {
     ill,
@@ -126,10 +132,10 @@ export default async function walk(w: Walk): Promise<void> {
   await views("needs-lead-refused");
 
   // She stops the lead herself: that's no news to her, and those under it still wait.
-  await call("PUT", "/api/v3/users/mara%2Flead/suspended", seed.token, {
+  await call("PUT", `/api/v3/users/harbor%2F${LEAD}/suspended`, seed.token, {
     reason: "Looking at its plan first.",
   });
-  const stopped = /lead is stopped, and .* for it/;
+  const stopped = /runner-cloud is stopped, and runner-pool waits for it/;
   const byHer = await until((h) => stopped.test(h));
   check("so does one she stopped", stopped.test(byHer), {
     byHer,
@@ -138,8 +144,8 @@ export default async function walk(w: Walk): Promise<void> {
   await views("needs-lead-stopped");
 
   // Started again, it's the lead's move, and leaves her Home.
-  await call("DELETE", "/api/v3/users/mara%2Flead/suspended", seed.token);
-  await report("lead", { state: "running" });
+  await call("DELETE", `/api/v3/users/harbor%2F${LEAD}/suspended`, seed.token);
+  await report(LEAD, { state: "running" });
   const after = await until((h) => !/for it/.test(h));
   check("and it's the lead's again once it can act", !/for it/.test(after), {
     after,
