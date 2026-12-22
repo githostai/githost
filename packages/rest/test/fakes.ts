@@ -1438,6 +1438,22 @@ export const READY: Inbox.ReadyAnswer = {
       ],
       more: false,
     },
+    // Its repository was deleted since.
+    {
+      kind: "invitation",
+      repoId: DELETED.orgOld,
+      asks: [
+        readyAsk(
+          "invitation",
+          DELETED.orgOld,
+          "RepositoryInvitation",
+          "/invitations",
+          "Join what's gone",
+          5,
+        ),
+      ],
+      more: false,
+    },
     {
       kind: "mention",
       repoId: UNASKED,

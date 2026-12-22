@@ -9,7 +9,8 @@
 // only what archiving leaves open still asks (an invitation, a key). An owner whose repositories
 // couldn't be read just now keeps its asks, but says nothing of them beyond their kind and when, as a
 // thread does (repo's threads-named.ts): the caller may have lost the repository since. An invitation
-// to a repository always says what it is: it's how someone who can't read it yet is told of it.
+// to a repository always says what it is, for as long as the repository is there: it's how someone who can't
+// read it yet is told of it.
 //
 // Each ask says who asked it (`by`), as the Inbox keeps it.
 //
@@ -271,6 +272,8 @@ export async function readyThrough(
       if (!invited && !unread.has(g.repoId)) return [];
       // The caller can't read it yet, so it isn't given as a repository; its name is only for the page that asks.
       const to = invited ? names?.repos.get(g.repoId) : undefined;
+      // The repository was deleted since: there's nothing to accept. Restored, it asks again (githost#388).
+      if (invited && names !== undefined && to === undefined) return [];
       const invitedName = to === undefined ? null : to.owner + "/" + to.name;
       return [
         {
