@@ -341,6 +341,8 @@ interface RunnerVerified {
   readonly seal: string;
   readonly runner: string;
   readonly ownerId: number;
+  /** The person who added the computer, or whose codespace it is: an organization's is a person's too. */
+  readonly createdBy: number;
 }
 
 /** One account on a computer's list: who may start agents there besides whoever registered it. */

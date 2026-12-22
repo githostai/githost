@@ -1129,7 +1129,12 @@ async function sealLive(
     rid: access.rid,
     now,
   });
-  return { seal, runner: runner.id, ownerId: entity.accountId };
+  return {
+    seal,
+    runner: runner.id,
+    ownerId: entity.accountId,
+    createdBy: runner.createdBy,
+  };
 }
 
 /**
