@@ -36,7 +36,7 @@ const VALUES = {
   // The engine sends a stand-in for Claude only a key that says it's made up.
   ANTHROPIC_API_KEY: "sk-ant-stand-in-" + randomBytes(30).toString("hex"),
 };
-/** A saved Claude key that Claude refuses, so the start it was chosen for fails. */
+/** A saved Claude key its owner revokes once it's saved, so the start it was chosen for fails. */
 const REVOKED = "sk-ant-stand-in-revoked-" + randomBytes(16).toString("hex");
 const named = (text: string): string =>
   Object.entries(VALUES).reduce(
@@ -109,6 +109,8 @@ const services = createHttps(
 );
 await new Promise<void>((ok) => services.listen(443, "127.0.0.3", ok));
 
+/** Whether REVOKED has been: githost asks Claude about a key as it's saved, and refuses one that doesn't work. */
+let revoked = false;
 /** Each call to Claude's API, by the credential it carried. */
 const model: { at: number; path: string; key: string }[] = [];
 const claudeApi = createHttp((req, res) => {
@@ -121,7 +123,7 @@ const claudeApi = createHttp((req, res) => {
     ),
   });
   // A key its owner has since revoked: what Claude says to every call on it.
-  if (model.at(-1)?.key.includes(REVOKED) === true) {
+  if (revoked && model.at(-1)?.key.includes(REVOKED) === true) {
     res.writeHead(401, { "content-type": "application/json" });
     res.end(
       '{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}',
@@ -554,6 +556,7 @@ try {
       { ...mine, selected_agent_ids: [unlucky.id] },
       REVOKED,
     );
+    revoked = true;
     step(
       "start_agent, on a key Claude refuses",
       await tool("start_agent", {
