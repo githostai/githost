@@ -5844,9 +5844,9 @@ const shut = (s: Sent): [number, number | null][] =>
   );
 const isOpen = (s: Sent): boolean => s.pictures.at(-1)?.[1] === null;
 /** What the window says as its conversation starts going to githost, and as it stops. */
-const GOES =
+export const GOES =
   "githost: this conversation goes to githost now, as you said yes to sharing it: change that on the agent's page there";
-const STOPPED =
+export const STOPPED =
   "githost: this conversation isn't going to githost now, as your answer about sharing it changed. What was sent stays there until it's deleted";
 /** That it stays, as nobody has said yes: said once (Shipper.once). */
 const NOT_CHOSEN = "not-chosen";
@@ -6157,7 +6157,10 @@ export class Shipper {
       ...now,
       at: new Date(this.dock.now()).toISOString(),
     });
-    if (begins || id !== this.own) return;
+    if (id !== this.own) return;
+    // Under a yes, that it stays is news again, whether a no is heard here or while the agent is away.
+    if (now.yes !== undefined) this.told.delete(NOT_CHOSEN);
+    if (begins) return;
     if (was.yes === undefined && now.yes !== undefined) this.dock.log(GOES);
     if (was.yes !== undefined && now.yes === undefined) {
       this.dock.log(STOPPED);

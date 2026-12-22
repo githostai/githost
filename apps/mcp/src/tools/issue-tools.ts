@@ -71,6 +71,7 @@ import {
   resolve,
   strings,
   viaField,
+  type Resolved,
 } from "./collab-kit.ts";
 import {
   READ,
@@ -1592,7 +1593,7 @@ async function answerLine(
   a: ToolArgs,
   full: string,
   ctx: ToolContext,
-  repoId: number,
+  names: Resolved,
   number: number,
   answer: {
     readonly inReplyTo: number;
@@ -1602,6 +1603,7 @@ async function answerLine(
   } & ReturnType<typeof mentionsAmong>,
 ): Promise<ToolResult> {
   const { resolve: settle, body, pictured, ...said } = answer;
+  const repoId = names.repo.id;
   const settled = () =>
     ctx.call("repo", (token) =>
       PullsClient.resolveThread(
@@ -1655,6 +1657,7 @@ async function answerLine(
       path: made.path,
       line: made.line,
       created_at: iso(made.createdAt),
+      url: `${pageOf(ctx, names, number, true)}#discussion_r${String(made.commentId)}`,
       ...again.fields,
       ...(settle ? { resolved: refused === undefined } : {}),
       ...(refused === undefined ? {} : { not_resolved: refused }),
@@ -1744,7 +1747,7 @@ const comment: Tool = {
         ? said
         : await withImages(ctx, repoId, full, said ?? "", images);
     if (inReplyTo !== undefined)
-      return await answerLine(a, full, ctx, repoId, number, {
+      return await answerLine(a, full, ctx, names, number, {
         inReplyTo,
         resolve: a["resolve"] === true,
         body,
@@ -1777,6 +1780,8 @@ const comment: Tool = {
         id: made.commentId,
         number,
         created_at: iso(made.createdAt),
+        // Under /issues for a pull request too, as REST's html_url: the page sends its reader on.
+        url: `${pageOf(ctx, names, number, false)}#issuecomment-${String(made.commentId)}`,
         ...again.fields,
         ...gone.fields,
         ...waiting.fields,

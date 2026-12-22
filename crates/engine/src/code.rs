@@ -1092,6 +1092,8 @@ impl HlLine {
     fn work(&self) {
         #[cfg(target_os = "linux")]
         super::search::nice_thread(HL_NICE);
+        // A file's two sides, and what a page's files share, are worked out once.
+        let mut seen = highlight::Seen::default();
         loop {
             let mut s = self.state();
             let Some(j) = s.jobs.pop_front() else {
@@ -1103,7 +1105,8 @@ impl HlLine {
             drop(s);
             // One that panics on odd input stays plain. Not caught, it would take its thread's place for
             // the process's life; not kept, each view of its page would try it again.
-            if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| hl_store(&j.file, &j.path, &j.data))).is_err() {
+            if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| hl_store(&mut seen, &j.file, &j.path, &j.data))).is_err() {
+                seen = highlight::Seen::default();
                 hl_keep(&j.file, &Value::Null);
             }
             self.state().doing.remove(&j.file);
@@ -1160,7 +1163,7 @@ fn first_lines(data: &[u8], lines: usize) -> usize {
 
 /// The last line of each side whose colors a patch shows, (old, new), as `patch_hl` takes them: a removed line's from
 /// the old side, any other's from the new. 0: none, as the old side of a change that only adds.
-fn shown_lines(patch: &str) -> (usize, usize) {
+pub(crate) fn shown_lines(patch: &str) -> (usize, usize) {
     let (mut o, mut n, mut shown) = (0, 0, (0, 0));
     for l in patch.lines() {
         if l.starts_with("@@ -") {
@@ -1190,8 +1193,8 @@ fn hunk_starts(header: &str) -> (usize, usize) {
 }
 
 /// Highlight `data` (a blob at `path`) and cache its tokens in `file` (null: not highlighted).
-fn hl_store(file: &std::path::Path, path: &str, data: &[u8]) {
-    let v = match highlight::tokens(path, data) {
+fn hl_store(seen: &mut highlight::Seen, file: &std::path::Path, path: &str, data: &[u8]) {
+    let v = match highlight::tokens(seen, path, data) {
         Some((_, lines)) => Value::Array(
             lines
                 .into_iter()
@@ -2734,7 +2737,7 @@ mod tests {
         let kept = |c: ObjectId| hl_cached(&hl_file(&cache, "a.rs", &blob(c))).map(|v| v.as_array().unwrap().len());
         let whole = |c: ObjectId| {
             let at = cache.join("whole").join(c.to_string());
-            hl_store(&at, "a.rs", &g.find_blob(blob(c)).unwrap().data);
+            hl_store(&mut highlight::Seen::default(), &at, "a.rs", &g.find_blob(blob(c)).unwrap().data);
             hl_cached(&at).unwrap().as_array().unwrap().clone()
         };
         let same = |v: &Value, a: ObjectId, b: ObjectId| assert_eq!(v["hl"], patch_hl(v["patch"].as_str().unwrap(), Some(&whole(a)), Some(&whole(b))));
