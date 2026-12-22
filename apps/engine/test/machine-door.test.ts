@@ -35,6 +35,8 @@ void describe("machine door", () => {
       allowed("file", "PUT") &&
         allowed("commit", "PUT") &&
         !allowed("commit", "GET") &&
+        allowed("clear", "PUT") &&
+        !allowed("clear", "GET") &&
         !allowed("ls", "PUT") &&
         !allowed("file", "DELETE"),
     );
@@ -48,6 +50,10 @@ void describe("machine door", () => {
     assert.equal(
       doorUrl("lately", new URLSearchParams("")),
       "http://door/lately",
+    );
+    assert.equal(
+      doorUrl("clear", new URLSearchParams("retired=o/n&looked=5&codespace=c")),
+      "http://door/clear?retired=o%2Fn&looked=5",
     );
     // Whose work is followed, where agents share a machine.
     assert.equal(
