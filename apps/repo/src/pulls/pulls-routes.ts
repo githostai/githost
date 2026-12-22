@@ -303,7 +303,8 @@ const PULLS_ROUTES: readonly Route[] = [
     path: "/pulls/:number(\\d+)/comments",
     accepts: read,
     subrequests: 1,
-    summary: "A page of the pull's review comments, oldest first.",
+    summary:
+      "A page of the pull's review comments, oldest first (`since`: changed at or after, epoch ms).",
     rows: { read: 20, written: 0 },
   },
   {
@@ -345,7 +346,7 @@ const PULLS_ROUTES: readonly Route[] = [
     accepts: read,
     subrequests: 1,
     summary:
-      "A page of the repository's live review comments, every pull's, oldest first.",
+      "A page of the repository's live review comments, every pull's, oldest first (`since`: changed at or after, epoch ms).",
     rows: { read: 10, written: 0 },
   },
   {
