@@ -8,16 +8,19 @@ import type {
   DurableObjectStub,
 } from "@cloudflare/workers-types";
 import type { Principal } from "@githost/lib/claims";
+import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
 import { beforeAll, describe, expect, it } from "vitest";
 import * as AuditActs from "../src/audit/audit-acts.ts";
 import type * as Forks from "../src/forks/forks.ts";
 import * as ForksSql from "../src/forks/forks-sql.ts";
+import * as IssuesSql from "../src/issues/issues-sql.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import * as RepoSql from "../src/repo/repo-sql.ts";
 import type * as Tenant from "../src/repo/tenant-port.ts";
 import { handleRepoService } from "../src/service.ts";
 import { addAccount, applyDirectory } from "./directory.ts";
 import { TEST_KEYS } from "./keys.ts";
+import { rowsIn } from "./rows-of.ts";
 import { testSeal } from "./seal.ts";
 
 const DAY = 24 * 3600_000;
@@ -25,12 +28,18 @@ let nextAccount = 62_800;
 
 /** What a test sets of its world, and what it saw. */
 interface World {
+  /** Forks that can't be reached. */
+  readonly unreached: Set<number>;
   /** Payers with no room for another repository. */
   readonly full: Set<number>;
   readonly told: { to: number; title: string }[];
 }
 
-const world = (): World => ({ full: new Set(), told: [] });
+const world = (): World => ({
+  unreached: new Set(),
+  full: new Set(),
+  told: [],
+});
 
 function user(id: number, login: string): Principal {
   return {
@@ -123,6 +132,13 @@ const within = <T>(
       instance.ports = {
         ...real,
         tenant: tenantOf(w),
+        forks: {
+          ...real.forks,
+          parentTold: (id, told) =>
+            w.unreached.has(id)
+              ? Promise.reject(new Error("can't be reached"))
+              : real.forks.parentTold(id, told),
+        },
         inbox: {
           deliver: (to, body) => {
             for (const e of body.events)
@@ -371,6 +387,124 @@ describe("a private repository's forks", () => {
     }
   });
 
+  it("hear of the deletion before the purge that follows it at once, and one that never heard of a deletion stays", async () => {
+    const w = world();
+    const { host, ines, parent, fork } = await forked(w, "private", "private");
+    await send(w, parent, "DELETE", "/", host);
+    expect((await send(w, parent, "POST", "/purge", host)).status).toBe(202);
+    await settle(w, parent, fork);
+    expect(["deleting", "none"]).toContain(await stateOf(w, fork));
+    expect(heardBy(w, ines).at(-1)).toContain("is gone for good");
+
+    // Its parent was deleted before githost told forks: nothing here goes for good unwarned.
+    const old = await forked(w, "private", "private");
+    await send(w, old.parent, "DELETE", "/", old.host);
+    await within(w, old.parent, (_i, state) => {
+      state.storage.sql.exec(
+        "DELETE FROM actor_queue WHERE type = 'forks/tell-forks'",
+      );
+    });
+    await send(w, old.parent, "POST", "/purge", old.host);
+    await settle(w, old.parent, old.fork);
+    expect(await stateOf(w, old.fork)).toBe("live");
+    expect(heardBy(w, old.ines)).toEqual([]);
+  });
+
+  it("keep their own window when their owner deleted them, and they first hear of their parent as it's purged", async () => {
+    const w = world();
+    const { host, ines, parent, fork } = await forked(w, "private", "private");
+    await send(w, fork, "DELETE", "/", ines);
+    await settle(w, fork);
+    await send(w, parent, "DELETE", "/", host);
+    await within(w, parent, (_i, state) => {
+      state.storage.sql.exec(
+        "DELETE FROM actor_queue WHERE type = 'forks/tell-forks'",
+      );
+    });
+    await send(w, parent, "POST", "/purge", host);
+    await settle(w, parent, fork);
+    expect(await stateOf(w, fork)).toBe("deleted");
+    expect((await send(w, fork, "POST", "/restore", ines)).status).toBe(200);
+  });
+
+  it("hear that it was restored though it's public and deleted again by then", async () => {
+    const w = world();
+    const { host, parent, fork } = await forked(w, "private", "private");
+    await send(w, parent, "DELETE", "/", host);
+    await settle(w, parent, fork);
+    w.unreached.add(fork);
+    expect((await send(w, parent, "POST", "/restore", host)).status).toBe(200);
+    await settle(w, parent);
+    await reveal(w, parent, "public");
+    expect((await send(w, parent, "DELETE", "/", host)).status).toBe(204);
+    await settle(w, parent);
+    expect(await stateOf(w, fork)).toBe("deleted");
+    w.unreached.clear();
+    await settle(w, parent, fork);
+    expect(await stateOf(w, fork)).toBe("live");
+  });
+
+  it("don't wait for one that can't be reached, and its parent's packs do", async () => {
+    const w = world();
+    const { host, parent, fork } = await forked(w, "private", "private");
+    await reveal(w, parent, "public");
+    const omar = await person("omar");
+    const second = await make(w, "/forks", omar, {
+      parent: { id: parent },
+      owner: { id: omar.id },
+      name: "harbor",
+    });
+    await settle(w, second);
+    await reveal(w, parent, "private");
+    await reveal(w, second, "private");
+    w.unreached.add(fork);
+    await send(w, parent, "DELETE", "/", host);
+    await send(w, parent, "POST", "/purge", host);
+    await settle(w, parent, fork, second);
+    expect(await stateOf(w, fork)).toBe("live");
+    expect(["deleting", "none"]).toContain(await stateOf(w, second));
+    expect(await stateOf(w, parent)).toBe("deleting");
+    // Reached at last, it hears of the deletion, then of the purge.
+    w.unreached.clear();
+    await settle(w, parent, fork);
+    await settle(w, parent, fork);
+    expect(["deleting", "none"]).toContain(await stateOf(w, fork));
+  });
+
+  it("find whose open work they hold without reading every closed issue's", async () => {
+    const w = world();
+    const { fork } = await forked(w, "private", "private");
+    const read = await within(w, fork, async (_i, state) => {
+      const { sql } = state.storage;
+      state.storage.transactionSync(() => {
+        for (let n = 1; n <= 600; n++) {
+          sql.exec(
+            "INSERT INTO issue_numbers (number, kind, at) VALUES (?, 'issue', 1)",
+            n,
+          );
+          sql.exec(
+            "INSERT INTO issues (number, title, author_id, author_relation, state, created_at, updated_at) VALUES (?, 't', 7, 'none', ?, 1, 1)",
+            n,
+            n > 595 ? "open" : "closed",
+          );
+          sql.exec(
+            "INSERT INTO issue_assignees (number, account_id, act) VALUES (?, ?, 0)",
+            n,
+            1000 + n,
+          );
+        }
+      });
+      let ids: number[] = [];
+      const used = await rowsIn(sql, () => {
+        ids = IssuesSql.selectWithOpenWork(sql, 50);
+        return Promise.resolve();
+      });
+      return { ids, read: used.read };
+    });
+    expect(read.ids).toEqual([7, 1596, 1597, 1598, 1599, 1600]);
+    expect(read.read).toBeLessThan(60);
+  });
+
   it("stay deleted when their own owner deleted them first, and go for good if it does", async () => {
     const w = world();
     const { host, ines, parent, fork } = await forked(w, "private", "private");
@@ -406,6 +540,10 @@ describe("a private repository's forks", () => {
           soon,
         );
       });
+    await env.directory
+      .prepare("UPDATE repos SET at = ? WHERE id IN (?, ?)")
+      .bind(soon - RESTORE_WINDOW_MS, parent, fork)
+      .run();
     w.full.add(ines.id);
     await send(w, parent, "POST", "/restore", host);
     await settle(w, parent, fork);
@@ -418,6 +556,12 @@ describe("a private repository's forks", () => {
         RepoSql.selectDeletion(state.storage.sql)?.restorableUntil ?? 0,
     );
     expect(until).toBeGreaterThan(Date.now() + 6 * DAY);
+    // Its owner's list of deleted repositories says the same day.
+    const listed = await env.directory
+      .prepare("SELECT at FROM repos WHERE id = ?")
+      .bind(fork)
+      .first<{ at: number }>();
+    expect((listed?.at ?? 0) + RESTORE_WINDOW_MS).toBe(until);
     w.full.clear();
     expect((await send(w, fork, "POST", "/restore", ines)).status).toBe(200);
   });

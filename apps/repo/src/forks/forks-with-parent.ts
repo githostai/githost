@@ -54,9 +54,11 @@ async function hear(
       message: "not a fork of that repository",
     });
   const people =
-    told.stands === "restored" || !goesNow(context, told)
-      ? []
-      : await peopleOf(context);
+    told.stands === "deleted" &&
+    context.entity.state === "live" &&
+    context.entity.visibility !== "public"
+      ? await peopleOf(context)
+      : [];
   return AuditActs.byNobody(context, { now, from: FROM }, () => {
     const current = RepoSql.select(context.sql);
     if (current === undefined || current.state === "deleting")
@@ -65,11 +67,18 @@ async function hear(
     const last = ForksSql.selectParentTold(context.sql);
     if (last !== undefined && last.seq >= told.seq)
       return { goes: last.stands !== "restored" && last.fate !== "stays" };
+    // Back with its parent any moment, and no word that its parent was deleted since: nothing goes for good.
+    if (
+      told.stands === "purged" &&
+      last?.stands === "restored" &&
+      last.fate === "with"
+    )
+      return { goes: false };
     const fate = fateOf(current, last, told);
-    if (told.stands !== "restored" && fate === "with")
+    if (told.stands === "deleted" && fate === "with")
       if (current.state === "live")
         RepoOps.goWithParent(context, told.until, now);
-      else if (told.stands === "deleted") waitUntil(context, told.until);
+      else waitUntil(context, told.until);
     ForksSql.putParentTold(context.sql, {
       seq: told.seq,
       stands: told.stands,
@@ -78,10 +87,7 @@ async function hear(
     });
     // Nothing follows for one that stays, nor from its parent's restore for one its own people deleted.
     const goes = told.stands !== "restored" && fate !== "stays";
-    if (
-      fate === "with" ||
-      (told.stands === "purged" && fate === "own" && goes)
-    )
+    if (fate === "with" || (told.stands === "purged" && fate === "own" && goes))
       QueueSql.enqueue<ForksWithParentMessage>(
         context.sql,
         { type: "forks/with-parent", told },
@@ -91,32 +97,19 @@ async function hear(
   });
 }
 
-/** Whether this telling deletes a live fork here. */
-function goesNow(context: Repo.Context, told: Forks.ParentTold): boolean {
-  const current = RepoSql.select(context.sql);
-  return (
-    current?.state === "live" &&
-    fateOf(current, ForksSql.selectParentTold(context.sql), told) === "with"
-  );
-}
-
 /**
- * What becomes of this fork. Decided as its parent is deleted: one that was public then stays, though it's
- * made private since. A purge heard first, its deletion's telling still on its way, decides it the same.
+ * What becomes of this fork, decided as its parent is deleted: one that was public then stays, though it's
+ * made private since. A purge counts only where the last word was that its parent was deleted: nothing here
+ * goes for good that wasn't deleted first, with its people told.
  */
 function fateOf(
   current: Repo.Val,
   last: Forks.ParentHeard | undefined,
   told: Forks.ParentTold,
 ): Forks.Fate {
-  if (
-    last !== undefined &&
-    (told.stands === "restored" ||
-      (told.stands === "purged" && last.stands === "deleted"))
-  )
-    return last.fate;
-  // Its deletion never reached here: there's nothing to bring back.
-  if (told.stands === "restored") return "stays";
+  if (told.stands === "purged")
+    return last?.stands === "deleted" ? last.fate : "stays";
+  if (told.stands === "restored") return last?.fate ?? "stays";
   if (current.visibility === "public") return "stays";
   if (current.state === "live") return "with";
   // Deleted with its parent before, and not back yet when its parent was deleted again.
@@ -255,7 +248,8 @@ async function step(
   });
 }
 
-const FORKS_DOC = "/docs/using/repositories#deleting-a-repository-that-has-forks";
+const FORKS_DOC =
+  "/docs/using/repositories#deleting-a-repository-that-has-forks";
 
 /** A day in a notice, which has no reader's zone to put it in: UTC's, and says so. */
 const day = (at: number): string =>

@@ -333,14 +333,14 @@ function directoryPort(env: Env, r: Reads): Directory.Port {
     async wikiOf(parentId) {
       return (await wikiOf(writer().reads, parentId))?.id ?? null;
     },
-    // packages/directory's markDeleted and restoreRepo, statement for statement: its wiki's row goes
-    // and comes back with it.
+    // packages/directory's markDeleted and restoreRepo: its wiki's row goes and comes back with it. One
+    // deleted already takes a later time, as a fork's window that now ends later (RepoOps.moveWindow).
     async markDeleted(repoId, deletedBy, at) {
       await env.directory
         .prepare(
-          "UPDATE repos SET state = 'deleted', at = ?, deleted_by = ? WHERE (id = ? OR wiki_of = ?) AND state = 'ready'",
+          "UPDATE repos SET state = 'deleted', at = ?, deleted_by = ? WHERE (id = ? OR wiki_of = ?) AND (state = 'ready' OR (state = 'deleted' AND at < ?))",
         )
-        .bind(at, deletedBy, repoId, repoId)
+        .bind(at, deletedBy, repoId, repoId, at)
         .run();
     },
     async restore(repoId) {
