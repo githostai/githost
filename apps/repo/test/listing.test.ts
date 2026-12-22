@@ -3830,9 +3830,12 @@ describe("the owner's listing row", () => {
           ).toBe(10);
           TimelineSql.selectFirstTo(m.sql, id, A.person, [10, 0], 1_200);
           // What it asked, where it waits for the reader (githost#653): its newest, however many.
-          expect(TimelineSql.selectLastTo(m.sql, id, A.person, 1_200)?.at).toBe(
-            10 + since,
-          );
+          expect(
+            TimelineSql.selectLastTo(m.sql, id, A.person, 1_200),
+          ).toMatchObject({
+            id: String(id) + "." + String(since),
+            at: 10 + since,
+          });
         }
         return m.rows().read;
       });

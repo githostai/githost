@@ -102,6 +102,7 @@ function ownCodespaces(
       savedAs: null,
       save: null,
       git: null,
+      setup: { state: "done" },
       unpushed: null,
       crashes: [],
       held: null,
@@ -143,6 +144,7 @@ function ownCodespaces(
           used: 0.1,
           signedIn: false,
           everSignedIn: false,
+          setup: { state: "cloning" },
         }),
         one(2, "harbor", {
           state: "Available",

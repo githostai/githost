@@ -170,7 +170,7 @@ type Said =
 function endedWords(why: string | undefined): string {
   if (why === undefined) return "This terminal has ended.";
   if (why.includes("asleep"))
-    return "The agent is asleep, so there's no session to step into. Write to it and it wakes.";
+    return "The agent isn't running, so there's no session to step into. Write to it and it goes on.";
   return "The agent has no session running here to step into.";
 }
 

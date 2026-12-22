@@ -75,7 +75,8 @@
 //! Every `mtime` (in `/ls`, `/lately` and `x-mtime`) is milliseconds since the epoch.
 //!
 //! - `GET /ports`: what listens in the machine, githost's own left out (ports.rs), as
-//!   `{ports: [{port, program, since}]}`, `since` when the program started. On a person's own computer,
+//!   `{ports: [{port, program, since}], stopped: [{port, program, crashed, agent}]}`, `since` when the program
+//!   started, and `stopped` the apps that ended as their `agent` last went to sleep. On a person's own computer,
 //!   only what the agent's session has listening, `since` null, and `computer`, what it's called.
 //! - any method, `/port`: a browser's request for an app in the machine, on the port `x-githost-port` names
 //!   and for the path `x-githost-target` gives (app_port.rs). The app's answer goes back as it came, a
@@ -194,6 +195,12 @@ pub trait Machine: Send + Sync {
     /// A person's codespace whose repository isn't there yet and may still come: until then `folder` is their home.
     fn cloning(&self) -> bool {
         false
+    }
+    /// The apps that stopped with an agent, each with the agent's login: `session`'s on a person's own computer,
+    /// everybody's in a machine of githost's.
+    fn stopped(&self, session: Option<&str>) -> Vec<(String, crate::sweep::Stopped)> {
+        let _ = session;
+        Vec::new()
     }
     /// Where what people typed and haven't saved is kept (unsaved.rs), outside `folder`.
     fn keeps(&self) -> Option<PathBuf> {
@@ -746,7 +753,7 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
     #[cfg(unix)]
     if (h.method.as_str(), h.path.as_str()) == ("GET", "/ports") {
         let (ports, computer) = door.ports(whose(&h));
-        let mut said = crate::ports::json(ports);
+        let mut said = crate::ports::json(ports, door.machine.stopped(whose(&h)));
         if let Some(name) = computer {
             said["computer"] = serde_json::json!(name);
         }
@@ -3175,6 +3182,35 @@ mod tests {
         fn keeps(&self) -> Option<PathBuf> {
             Some(self.0.join("unsaved"))
         }
+    }
+
+    /// Its repository comes once `work` holds something.
+    struct Coming(PathBuf);
+    impl Machine for Coming {
+        fn folder(&self, _: Option<&str>) -> Result<PathBuf, String> {
+            Ok(self.0.clone())
+        }
+        fn env(&self, _: Option<&str>) -> Result<Vec<(String, String)>, String> {
+            Ok(Vec::new())
+        }
+        fn cloning(&self) -> bool {
+            !self.0.join("a.txt").exists()
+        }
+    }
+
+    #[test]
+    fn a_listing_says_while_the_repository_is_on_its_way() {
+        let d = tmp("coming");
+        let door = Door::new("k3y", Coming(d.to_path_buf())).unwrap();
+        let port = serve(door, address(false), 0).unwrap();
+        let ls = |target: &str| -> serde_json::Value {
+            serde_json::from_slice(&get(port, target).2).unwrap()
+        };
+        assert_eq!(ls("/ls")["cloning"], true);
+        // An agent's place there is its own folder, which waits for nothing.
+        assert!(ls("/ls?as=s1")["cloning"].is_null());
+        std::fs::write(d.join("a.txt"), "one").unwrap();
+        assert!(ls("/ls")["cloning"].is_null());
     }
 
     #[test]

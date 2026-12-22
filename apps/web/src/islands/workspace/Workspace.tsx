@@ -117,6 +117,8 @@ interface Props {
   pushes?: boolean | undefined;
   /** Whether the machine can be reached. While it's "unheard", the page doesn't say that nothing is there. */
   reach: Reach;
+  /** The agents here, by login, that wait since their person stopped them. */
+  held: readonly string[];
   /** The agent has a question open for its person. */
   asking: boolean;
   /** Whether the agent's session is what's in front. */
@@ -206,6 +208,7 @@ export default function Workspace({
   beside,
   pushes = false,
   reach,
+  held,
   asking,
   onSession,
   starts,
@@ -1310,7 +1313,7 @@ export default function Workspace({
                 asking={asking}
                 toSession={toSession}
                 onSession={onSession}
-                running={<Running whose={whose} />}
+                running={<Running whose={whose} held={held} />}
                 onFill={() => onOnlyTerminal(true)}
                 onBeside={() => {
                   onOnlyTerminal(false);

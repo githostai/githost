@@ -715,6 +715,7 @@ void describe("server rendering", () => {
       })
     ).text();
     assert.match(page, /Quotes and escapes/);
+    assert.match(page, /before version 2 was restored/);
     assert.match(page, />\s*quoting\s*</);
     assert.doesNotMatch(page, /(?:"|&quot;|&#34;)color(?:"|&quot;|&#34;):/);
   });
@@ -6897,6 +6898,20 @@ void describe("server rendering", () => {
       /Wrote to you<\/a>[\s\S]*?<q[^>]*>I can(?:'|&#39;)t push to acceptance\/atlas: I have no role there\. Could you give me one that can write\?<\/q>/,
     );
     assert.match(asking, /class="sr-act"[^>]*>Answer/);
+    // Its box says which question it answers, so that one is read and a newer one isn't (githost#730);
+    // the box of one that asked nothing in a message doesn't.
+    const boxOf = async (agent: string): Promise<string> =>
+      rowOf(
+        await getAs(`/agents?write=${encodeURIComponent(agent)}`, SESSION),
+        `/agents/${agent}`,
+      );
+    assert.match(
+      await boxOf("ada/new-hand"),
+      /name="answers" value="a5ced00000000001"/,
+    );
+    const plain = await boxOf("ada/scribe");
+    assert.match(plain, /data-write-box/);
+    assert.doesNotMatch(plain, /name="answers"/);
     assert.doesNotMatch(asking, /hasn(?:'|&#39;)t said anything/);
     // One that asked in a comment, as agents mostly do: where, linked, with Answer there; the longest waiting first.
     const inComment = rowOf(mine, "/agents/ada/scribe");
@@ -9374,6 +9389,13 @@ void describe("server rendering", () => {
     assert.equal(yours.status, 200);
     assert.match(yours.html, /<title>Codespace harbor\b/);
     assert.doesNotMatch(yours.html, /"as":\[0,/);
+    // Up with its repository, nothing stands in for it; one still being cloned shows it from githost meanwhile.
+    assert.doesNotMatch(yours.html, /"standIn":\[0,\{/);
+    const coming = await read("/codespaces/harbor-2-1111111111111111");
+    assert.match(
+      coming.html,
+      /"standIn":\[0,\{"repo":\[0,"acceptance\/harbor"\],"ref":\[0,"main"\]/,
+    );
     // The awake one comes first.
     assert.match(yours.html, /acceptance\/scout[\s\S]*ada\/builder-1/);
     // An agent's own place, by its name as somebody might type it.

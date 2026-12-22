@@ -15,7 +15,12 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { ownCodespacePath, runnersPath, sessionsPath } from "../lib/format";
+import {
+  agentPath,
+  ownCodespacePath,
+  runnersPath,
+  sessionsPath,
+} from "../lib/format";
 import {
   type LimitSeen,
   type LimitWords,
@@ -1189,7 +1194,13 @@ function Open({
     whose.as,
   );
   const itself = here.agents.find((a) => a.session === whose.as);
-  const trouble = itself?.trouble ?? null;
+  /** In an agent's place, its session was there as this page was opened and has ended since. */
+  const over =
+    itself === undefined
+      ? agents.find((a) => a.session === whose.as)
+      : undefined;
+  const trouble =
+    over !== undefined ? "session ended" : (itself?.trouble ?? null);
   const held = here.agents.filter(
     (a) => a.held && (whose.as === undefined || a.session === whose.as),
   );
@@ -1351,6 +1362,15 @@ function Open({
           onDone={here.look}
         />
       )}
+      {over !== undefined && (
+        <p className="mc-note" role="status">
+          <b>{short}'s session here has ended.</b> Its folder stays as it left
+          it, with what it hadn't committed. Start it in{" "}
+          {codespaceName ?? "this codespace"} again from{" "}
+          <a href={agentPath(over.login)}>its page</a>, and it goes on from
+          there.
+        </p>
+      )}
       {whose.agent === undefined &&
         isOwn(whose) &&
         imageMissing !== undefined && (
@@ -1378,6 +1398,7 @@ function Open({
                 ? up.kind
                 : "stopped"
           }
+          held={held.map((a) => a.login)}
           asking={following.asking}
           onSession={setAtSession}
           starts={starts}

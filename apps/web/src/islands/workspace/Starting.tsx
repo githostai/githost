@@ -295,11 +295,9 @@ export default function Starting(props: Props): ReactNode {
               <MachineShell
                 whose={whose}
                 short={short}
-                stopped={false}
+                reach="up"
                 shown
                 full={terminal === "full"}
-                run={undefined}
-                running={null}
                 onFill={() => setTerminal("full")}
                 onBeside={() =>
                   setTerminal(
