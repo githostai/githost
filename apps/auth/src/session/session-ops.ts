@@ -2178,9 +2178,14 @@ async function startAs(
     on,
     stoppedIn,
   } = await pickRunner(access, agent, by, {
-    runner: body.runner ?? renewed?.runner ?? null,
-    renews: renewed !== undefined,
-    resumes: resumes?.runner ?? null,
+    // One in place of the start a message made is picked as any start, so a place chosen since is never passed over;
+    // with none, it stays where that one is.
+    runner:
+      body.runner ??
+      (was.first === undefined ? (renewed?.runner ?? null) : null),
+    renews: renewed !== undefined && was.first === undefined,
+    resumes:
+      (was.first === undefined ? resumes?.runner : renewed?.runner) ?? null,
     asked: was.asked,
     leaves: inCodespace !== undefined,
   });
