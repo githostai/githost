@@ -92,6 +92,7 @@ import * as RetentionSql from "../retention/retention-sql.ts";
 import * as StoredSql from "../stored/stored-sql.ts";
 import * as ProtectionSql from "../protection/protection-sql.ts";
 import * as ActsSql from "../acts/acts-sql.ts";
+import * as SendsSql from "../sends/sends-sql.ts";
 import * as PushHooksSql from "../pushhooks/pushhooks-sql.ts";
 import {
   isModCall,
@@ -164,6 +165,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...MergeSql.migrations,
   ...MergeQueueSql.migrations,
   ...SaidSql.migrations,
+  ...SendsSql.migrations,
   ...StartsSql.migrations,
   ...CiSql.migrations,
   ...ReplicationSql.migrations,
@@ -210,6 +212,8 @@ const ASPECT_ROUTES: Readonly<Record<string, AspectRouter>> = {
   // An agent's Inbox telling it heard the comments that mentioned it (issues-routes.ts).
   mentions: routeIssues,
   subscriptions: routeIssues,
+  // What a box sent, by its id (sends/).
+  sends: routeIssues,
   labels: routeIssues,
   milestones: routeIssues,
   "project-items": routeProjectItems,

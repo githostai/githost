@@ -53,7 +53,11 @@ export interface Mod {
   readonly kind: "schedule" | "event" | "push";
   readonly starts: RuleHook["starts"] | null;
   /** Why its start would be refused now; null: it wouldn't, or this reader isn't told. */
-  readonly wontStart: string | null;
+  readonly wontStart: {
+    readonly why: string;
+    /** Its last run's start was refused too: said with this, so the row gives one reason and not two. */
+    readonly lastToo: boolean;
+  } | null;
   /** When a schedule next runs (ms); null for any other. */
   readonly next: number | null;
   /** Null: no run of it is known. */
@@ -370,6 +374,14 @@ export function linesNaming(source: string, name: string): readonly number[] {
     );
 }
 
+/** `why` with `agent`, which the row has just named, not said again. */
+const ofAgent = (why: string, agent: string | undefined): string =>
+  agent === undefined || !why.startsWith(agent)
+    ? why
+    : /^(?:'s| (?:is|has)) /.test(why.slice(agent.length))
+      ? `the agent${why.slice(agent.length)}`
+      : why;
+
 /** The mods a repository's register.ts registered, in its order; `words` as lastOf has it. */
 export function modsOf(
   listing: Listing | null,
@@ -399,12 +411,24 @@ export function modsOf(
       (r) => r.hook === h.name && r.outcome !== "not-reached",
     );
     const own = plan?.last ?? null;
-    const last =
+    const ran =
       run !== undefined && (own === null || run.seq >= own.run)
         ? lastOf(run.outcome, run.at, run.message, words, run)
         : own === null
           ? null
           : lastOf(own.outcome, own.at, null, words);
+    const problem =
+      h.start === undefined
+        ? null
+        : (listing.landed?.startProblem ?? starts.get(h.name)?.problem ?? null);
+    // A run that went well but for its start: why it couldn't then is why it can't now, or no longer matters.
+    const lastToo =
+      problem !== null &&
+      ran !== null &&
+      ran.at === run?.at &&
+      run.startRefused &&
+      (run.outcome === "pass" || run.outcome === "refuse");
+    const last = lastToo ? { ...ran, why: null } : ran;
     return {
       name: h.name,
       ...said,
@@ -417,11 +441,9 @@ export function modsOf(
             : "event",
       starts: line?.registered?.starts ?? null,
       wontStart:
-        h.start === undefined
+        problem === null
           ? null
-          : (listing.landed?.startProblem ??
-            starts.get(h.name)?.problem ??
-            null),
+          : { why: ofAgent(problem, starts.get(h.name)?.agent), lastToo },
       next: plan?.next ?? null,
       last,
       calls: h.fetch?.includes("githost") === true,

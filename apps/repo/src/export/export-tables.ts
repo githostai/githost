@@ -409,6 +409,10 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   reaction_counts:
     "derived: kept by triggers on reactions as the rows are restored",
 
+  // Sends.
+  sends:
+    "what each send with an id made, so one sent again posts once: whoever would send again sends to the source, not to a repository made from it",
+
   // Pulls: marks and derived.
   pulls_sweep:
     "the retention sweep's mark: restore arms it for the versions and tombstones it restores",

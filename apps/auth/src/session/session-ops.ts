@@ -3402,7 +3402,7 @@ async function modStart(
   if (mark !== undefined)
     throw refusedByMod(
       entity.login +
-        " is stopped, and a mod doesn't lift a stop: whoever could start it by hand can",
+        " is stopped, and a mod can't start it until someone starts it again",
     );
   const budget = await BudgetSpendOps.standing(context, access.rid, 2);
   if (budget.state.budget === null)
@@ -5384,22 +5384,30 @@ async function theirCodespace(
 }
 
 /**
- * The 409 `starting` for a machine that's starting, with `codespace` when it waits in a codespace of
- * `by`'s own (theirCodespace, 1). A response rather than a thrown error, since a thrown one's body carries
- * only its type and message to the page.
+ * The 409 `starting` for a machine that's starting, with `held` when something holds the start, as `by` may read
+ * it (heldOf). A response rather than a thrown error, since a thrown one's body carries only its type and message
+ * to the page.
  */
-async function startingIn(
-  access: Account.ContextAccess,
+function startingFor(
+  context: Account.Context,
   by: number,
-  agent: ReturnType<typeof refreshAgent>,
   live: Session.Val,
-): Promise<Response> {
-  const held = await theirCodespace(access, by, agent, live);
+): Response {
+  const held = heldOf(context, live, by);
   return Response.json(
     {
       type: "starting",
       message: "It's starting, and its machine opens once it runs",
-      ...(held === undefined ? {} : { codespace: held }),
+      ...(held === null
+        ? {}
+        : {
+            held: {
+              on: held.on,
+              reason: held.reason,
+              mine: held.person === by,
+              machine: held.machine,
+            } satisfies Session.MachineHeld,
+          }),
     },
     { status: 409 },
   );
@@ -5483,8 +5491,7 @@ async function carryMachine(
   // Running, or asleep with its machine woken for a visit (wakeMachine): the container answers which.
   const live = SessionSql.selectLive(context.sql, agent.accountId);
   // Starting, or held until it may stand by: not asleep, so a page mustn't offer to wake it.
-  if (live?.state === "starting")
-    return await startingIn(access, by, agent, live);
+  if (live?.state === "starting") return startingFor(context, by, live);
   // No session at all, or one ending: there's no machine to wake, and a page that offered Wake would wake
   // nothing (program#474, 1452). Its machine comes with a session.
   if (
@@ -5526,7 +5533,6 @@ async function carryMachine(
           codespace: {
             name: theirs.name,
             displayName: theirs.displayName,
-            held: null,
           },
         },
         { status: 409 },
@@ -6113,7 +6119,7 @@ async function reachOf(access: Account.ContextAccess): Promise<Session.Reach> {
             machine: Machine.onMachine(live.runner),
           },
     halted: StopOps.markOf(context) !== undefined,
-    held: sees ? heldOf(access, live) : null,
+    held: sees ? heldOf(context, live, personAsking(access)) : null,
     exhausted:
       (await BudgetSpendOps.standing(context, access.rid)).spentAt !== null,
     manage: AccountOps.isPersonOwner(access) || chain.includes(viewer.id),
@@ -6188,28 +6194,34 @@ async function listSessions(
     }),
     chosen: SessionSql.selectModelChoice(context.sql, context.entity.accountId),
     yourLogin: nextOnTheirLogin(access),
-    held: heldOf(access, open),
+    held: heldOf(context, open, personAsking(access)),
     lost: lostOf(context, open),
     next,
   };
 }
 
+/** The person asking, by account id; undefined for an agent, or nobody. */
+const personAsking = (access: Account.ContextAccess): number | undefined => {
+  const principal = AccountOps.principalOf(access);
+  return principal?.kind === "user" ? principal.id : undefined;
+};
+
 /**
- * What its starting or asleep session waits on its person for (program#474), as a reader of its sessions may see
- * it: which codespace or computer only to that person, whose machine it is to anyone else (1 R). Its
- * organization's computer is nobody's in particular, so it's named to them all (githost#763; 1 R more).
+ * What its starting or asleep session waits on its person for (program#474), as `viewer`, who may read its
+ * sessions or open its machine, may see it: which codespace or computer only to that person, whose machine
+ * it is to anyone else (1 R). Its organization's computer is nobody's in particular, so it's named to them
+ * all (githost#763; 1 R more).
  */
 function heldOf(
-  access: Account.ContextAccess,
+  context: Account.Context,
   open: Session.Val | undefined,
+  viewer: number | undefined,
 ): Session.ListHeld | null {
-  const { context } = access;
   const agent = context.entity;
   if (agent.type !== "Bot") return null;
   const ask = heldAskOf(context, open);
   if (ask === null) return null;
-  const principal = AccountOps.principalOf(access);
-  const theirs = principal?.kind === "user" && principal.id === ask.account;
+  const theirs = viewer === ask.account;
   // Its owner's, and its owner isn't the person it answers to: an organization's.
   const shared =
     ask.on === "computer" &&

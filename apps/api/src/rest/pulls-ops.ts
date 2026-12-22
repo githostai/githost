@@ -16,6 +16,7 @@ import {
   pageQueryOf,
   pageResponse,
   tellingLeftOut,
+  sentIdOf,
   bodyMediaOf,
 } from "./rest-http.ts";
 import {
@@ -180,7 +181,14 @@ async function postReview(
   const n = numberOf(number);
   const { deps, body } = await writing(call);
   // GitHub answers a review 200, submitted or pending.
-  const review = await Pulls.createReview(deps, owner, name, n, body);
+  const review = await Pulls.createReview(
+    deps,
+    owner,
+    name,
+    n,
+    body,
+    sentIdOf(call.request),
+  );
   const comments: readonly unknown[] = Array.isArray(body["comments"])
     ? body["comments"]
     : [];
@@ -415,7 +423,14 @@ async function postComment(
 ): Promise<Response> {
   const n = numberOf(number);
   const { deps, body } = await writing(call);
-  const c = await Pulls.createReviewComment(deps, owner, name, n, body);
+  const c = await Pulls.createReviewComment(
+    deps,
+    owner,
+    name,
+    n,
+    body,
+    sentIdOf(call.request),
+  );
   return tellingLeftOut(json(c, 201, { Location: c.url }), owner + "/" + name, [
     body["body"],
   ]);
@@ -432,7 +447,15 @@ async function postReply(
   const n = numberOf(number);
   const id = numberOf(commentId);
   const { deps, body } = await writing(call);
-  const c = await Pulls.createReply(deps, owner, name, n, id, body);
+  const c = await Pulls.createReply(
+    deps,
+    owner,
+    name,
+    n,
+    id,
+    body,
+    sentIdOf(call.request),
+  );
   return tellingLeftOut(json(c, 201, { Location: c.url }), owner + "/" + name, [
     body["body"],
   ]);

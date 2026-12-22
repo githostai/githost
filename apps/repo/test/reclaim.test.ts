@@ -3368,6 +3368,17 @@ describe("reclaimPick (the rewrite's trigger)", () => {
     const packs = [l("a", 100, 10), l("b", 3 * GiB, GiB), l("c", GiB, GiB)];
     expect(pick(packs)).toBe("b");
   });
+  it("leaves a pack with no duplicates alone, however little of it is its objects: its rewrite would be the same pack (githost#802)", () => {
+    // One object of 11 bytes, in git's 32 of header and checksum.
+    const tiny = l("t", 43, 11, 0, 0, 11, true);
+    const packs = [l("a", GiB + 32, GiB, 0, 0), tiny];
+    expect(pick(packs)).toBe(undefined);
+    expect(reclaimPick(packs, 4 * GiB).why).toMatch(
+      /^under threshold: 0 duplicated bytes /,
+    );
+    // The same object in an older pack too: its rewrite keeps nothing, and that ends it.
+    expect(pick([l("a", GiB, GiB), l("t", 43, 0, 0, 1)])).toBe("t");
+  });
   it("then the most duplicated pack once duplication passes an eighth of the live bytes", () => {
     const packs = [
       l("a", 2 * GiB, 1.5 * GiB),
