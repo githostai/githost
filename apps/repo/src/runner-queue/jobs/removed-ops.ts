@@ -6,11 +6,7 @@
 //
 // Bounded: a queue keeps at most SessionsSql.MAX_LIVE_SESSIONS sessions and JobsSql.MAX_OPEN_JOBS jobs.
 // No subrequest: each agent's Account hears from the outbox, as of any other move.
-import {
-  type DeletedWhy,
-  foundThere,
-  lostThere,
-} from "@githost/lib/codespace-deleted";
+import { type DeletedWhy, foundThere } from "@githost/lib/codespace-deleted";
 import type * as Ctx from "../runner-queue-context.ts";
 import * as CodespaceSql from "../codespace/codespace-sql.ts";
 import * as SessionsOps from "../sessions/sessions-ops.ts";
@@ -26,25 +22,32 @@ const REMOVED_WHY = "its computer was removed";
 const DELETED_WHY = "its codespace was deleted";
 
 /**
- * What went with a deleted codespace: a move's `deleted` for `s`, from the last look at that agent's folder. One that
- * never ran there, and has no folder, had nothing.
+ * What went with a deleted codespace: a move's `deleted` for a session, from the last look at its agent's folder.
+ * `live`: it hadn't ended, so a folder no look names may be newer than the look.
  */
 function wentWith(
   context: Ctx.Context,
   why: DeletedWhy | undefined,
   now: number,
-): (s: SessionsSql.SessionRow) => SessionsOps.MoveOptions["deleted"] {
-  const folders = CodespaceSql.selectFolders(context.sql);
-  const unpushed = CodespaceSql.select(context.sql)?.unpushed ?? null;
-  return (s) => {
-    const login = s.agentLogin.toLowerCase();
-    const never =
-      s.nativeId === null &&
-      folders?.folders.some((f) => f.agent.toLowerCase() === login) !== true;
+): (
+  s: SessionsSql.SessionRow,
+  live: boolean,
+) => SessionsOps.MoveOptions["deleted"] {
+  const { sql } = context;
+  const folders = CodespaceSql.selectFolders(sql);
+  const unpushed = CodespaceSql.select(sql)?.unpushed ?? null;
+  const listed = new Set(folders?.folders.map((f) => f.agent.toLowerCase()));
+  const ran = new Set(SessionsSql.selectLastRan(sql).map((s) => s.agentId));
+  return (s, live) => {
+    // The look named every folder there was, and none of this agent's: it never had one, or that was saved and let go.
+    const none =
+      folders?.more === 0 &&
+      !listed.has(s.agentLogin.toLowerCase()) &&
+      (!live || (s.nativeId === null && !ran.has(s.agentId)));
     return {
       why: why ?? null,
       at: now,
-      found: never
+      found: none
         ? {
             lookedAt: now,
             commits: 0,
@@ -59,35 +62,17 @@ function wentWith(
 }
 
 /**
- * An agent that had gone from here, and whose folder still held something saved nowhere, is told that's gone. 20
- * folders at most, a read or two each. In the caller's transaction, before anything here ends.
+ * In the caller's transaction, once: as it's removed. `why`: a codespace's, as auth said it. Nothing for a computer not
+ * removed, or for an agent's container.
  */
-function tellLeft(
-  context: Ctx.Context,
-  went: ReturnType<typeof wentWith>,
-  now: number,
-): void {
-  const { sql } = context;
-  const live = new Set(
-    SessionsSql.selectLive(sql).map((s) => s.agentLogin.toLowerCase()),
-  );
-  for (const { agent } of CodespaceSql.selectFolders(sql)?.folders ?? []) {
-    if (live.has(agent.toLowerCase())) continue;
-    const last = SessionsSql.selectLastEndedOf(sql, agent);
-    const deleted = last === undefined ? undefined : went(last);
-    if (last !== undefined && lostThere(deleted?.found ?? null))
-      SessionsOps.tellSaved(context, last.id, { deleted }, now);
-  }
-}
-
-/** In the caller's transaction. `why`: a codespace's, as auth said it. Nothing for a computer not removed, or for an agent's container. */
 function endAll(context: Ctx.Context, now: number, why?: DeletedWhy): void {
   const { sql, entity } = context;
   if (entity.revokedAt === null || entity.kind === "container") return;
   const went =
     entity.kind === "codespace" ? wentWith(context, why, now) : undefined;
   const said = went === undefined ? REMOVED_WHY : DELETED_WHY;
-  if (went !== undefined) tellLeft(context, went, now);
+  const live = SessionsSql.selectLive(sql);
+  const left = went === undefined ? [] : SessionsSql.selectLastRan(sql);
   const open = JobsSql.selectOpen(sql);
   for (const job of open)
     if (job.kind === "stop" || job.kind === "retire" || job.kind === "save")
@@ -104,7 +89,10 @@ function endAll(context: Ctx.Context, now: number, why?: DeletedWhy): void {
           cause: "renewed",
         });
     }
-  for (const s of SessionsSql.selectLive(sql))
+  // Said by the move that ends it, or, once a job above or its agent had, after that.
+  const told = new Set<string>();
+  for (const s of SessionsSql.selectLive(sql)) {
+    told.add(s.id);
     SessionsOps.moveSession(context, s.id, "ended", now, {
       why: said,
       ...(went === undefined
@@ -112,9 +100,17 @@ function endAll(context: Ctx.Context, now: number, why?: DeletedWhy): void {
             cause: "computer-removed",
             incident: "computer-removed:" + entity.runnerId,
           }
-        : { cause: "codespace-deleted", deleted: went(s) }),
+        : { cause: "codespace-deleted", deleted: went(s, true) }),
     });
-  if (went !== undefined) CodespaceSql.clearFound(sql);
+  }
+  if (went !== undefined) {
+    for (const s of live)
+      if (!told.has(s.id))
+        SessionsOps.tellSaved(context, s.id, { deleted: went(s, true) }, now);
+    for (const s of left)
+      SessionsOps.tellSaved(context, s.id, { deleted: went(s, false) }, now);
+    CodespaceSql.clearFound(sql);
+  }
   const last = open.at(-1);
   if (last !== undefined) JobsSql.pruneDone(sql, last.seq);
 }

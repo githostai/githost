@@ -1269,14 +1269,14 @@ function setRetiredWork(
   );
 }
 
-/** Its codespace was deleted, and what went with it. */
+/** Its codespace was deleted, and what went with it: kept as first said, since that happens once. */
 function setDeletedWith(
   sql: SqlStorage,
   ref: Session.Ref,
   deleted: DeletedWith,
 ): void {
   sql.exec(
-    "UPDATE Session SET deletedWith = ? WHERE accountId = ? AND id = ? AND state = 'ended'",
+    "UPDATE Session SET deletedWith = ? WHERE accountId = ? AND id = ? AND state = 'ended' AND deletedWith IS NULL",
     JSON.stringify(deleted),
     ref.accountId,
     ref.id,

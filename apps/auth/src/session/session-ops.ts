@@ -8514,6 +8514,10 @@ function noteDeleted(
   ended: boolean,
 ): Inbound.RetiredWork | undefined {
   const { sql, entity } = context;
+  if (session.deletedWith !== null) return undefined;
+  // It had saved everything before, so there's nothing to say nobody looked at.
+  if (ended && deleted.found === null && !leftUnsaved(session))
+    return undefined;
   SessionSql.setDeletedWith(sql, session, deleted);
   return ended &&
     entity.type === "Bot" &&

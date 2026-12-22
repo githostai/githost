@@ -6865,7 +6865,9 @@ describe("a person's own codespace", () => {
       await ok(CS, "POST", "/revoke", person);
       await later(0);
       expect(ends(f, "a-1")).toMatchObject([
-        { why: "retired; its codespace was deleted" },
+        { why: "retired; its codespace was deleted", work: "gone" },
+        // Nobody had looked in its folder.
+        { why: null, deleted: { found: null } },
       ]);
     });
   });
@@ -7007,6 +7009,7 @@ describe("a person's own codespace", () => {
           folder("asleep", 1, 1),
           folder("gone-on", 0, 2),
           folder("clean", 0, 0),
+          folder("stopping", 0, 3),
         ],
         more: 0,
       },
@@ -7021,6 +7024,8 @@ describe("a person's own codespace", () => {
             ["clean", "ended", "n-3"],
             ["unseen", "asleep", "n-4"],
             ["never-ran", "starting", null],
+            ["stopping", "asleep", "n-6"],
+            ["let-go", "ended", "n-7"],
           ] as const
         ).entries()) {
           const id = name + "-1";
@@ -7029,14 +7034,36 @@ describe("a person's own codespace", () => {
             agentId: 910 + i,
             agentLogin: "ann/" + name,
             state: at,
-            since: 1,
+            since: Date.now(),
             why: null,
           });
           if (nativeId !== null)
-            SessionsSql.setNativeId(state.storage.sql, id, nativeId);
+            state.storage.sql
+              .exec(
+                "UPDATE sessions SET native_id = ? WHERE session_id = ? RETURNING session_id",
+                nativeId,
+                id,
+              )
+              .toArray();
         }
       },
     );
+    // Its stop is still waiting for the codespace to answer.
+    await ok(CS, "POST", "/jobs", person, {
+      spec: {
+        kind: "stop",
+        agent: {
+          login: "ann/stopping",
+          name: "stopping",
+          email: "s@x.test",
+          budget: false,
+        },
+        session: "stopping-1",
+      },
+      agentId: 915,
+      ownerId: A.person,
+    });
+    await later(0);
     f.sent.length = 0;
     const auth: Caller = {
       kind: "service",
@@ -7073,6 +7100,16 @@ describe("a person's own codespace", () => {
         },
       ],
       [
+        "clean-1",
+        null,
+        undefined,
+        {
+          why: "person",
+          at: 0,
+          found: { ...nothing, lookedAt: 7, commits: 0, loose: 0, whole: true },
+        },
+      ],
+      [
         "gone-on-1",
         null,
         undefined,
@@ -7082,6 +7119,17 @@ describe("a person's own codespace", () => {
           found: { ...nothing, lookedAt: 7, commits: 2, loose: 0, whole: true },
         },
       ],
+      // Its folder was saved and let go before, so the look names none.
+      [
+        "let-go-1",
+        null,
+        undefined,
+        {
+          why: "person",
+          at: 0,
+          found: { ...nothing, lookedAt: 0, commits: 0, loose: 0, whole: true },
+        },
+      ],
       [
         "never-ran-1",
         why,
@@ -7089,12 +7137,23 @@ describe("a person's own codespace", () => {
         {
           why: "person",
           at: 0,
-          found: {
-            ...nothing,
-            lookedAt: 0,
-            loose: 0,
-            whole: true,
-          },
+          found: { ...nothing, lookedAt: 0, commits: 0, loose: 0, whole: true },
+        },
+      ],
+      [
+        "stopping-1",
+        "stopped, not confirmed: " + why,
+        "stop-unconfirmed",
+        null,
+      ],
+      [
+        "stopping-1",
+        null,
+        undefined,
+        {
+          why: "person",
+          at: 0,
+          found: { ...nothing, lookedAt: 7, commits: 3, loose: 0, whole: true },
         },
       ],
       ["unseen-1", why, cause, { why: "person", at: 0, found: null }],

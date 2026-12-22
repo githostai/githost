@@ -3699,33 +3699,44 @@ describe("an agent revoked or retired while its session runs", () => {
   });
 
   it("gone on from a codespace that's deleted since with some of its work, is told that's gone (githost#860)", async () => {
-    const { id } = await wentOn("codespace");
-    await answersThere(id, 4, "left", onBranch("failed"));
-    const before = (await heard()).length;
-    const said = (seq: number, commits: number) =>
-      move(
-        moveOf(id, seq, "ended", {
-          runner: "r0",
-          deleted: {
-            why: "unused",
-            at: 9,
-            found: {
-              lookedAt: 7,
-              commits,
-              files: 0,
-              stashes: 0,
-              loose: 0,
-              whole: true,
+    const goneWith = async (commits: number): Promise<unknown[]> => {
+      const { id } = await wentOn("codespace");
+      await answersThere(id, 4, "left", onBranch("failed"));
+      const before = (await heard()).length;
+      const said = (seq: number, found: number) =>
+        move(
+          moveOf(id, seq, "ended", {
+            runner: "r0",
+            deleted: {
+              why: "unused",
+              at: 9,
+              found: {
+                lookedAt: 7,
+                commits: found,
+                files: 0,
+                stashes: 0,
+                loose: 0,
+                whole: true,
+              },
             },
-          },
-        }),
-      );
-    await said(5, 0);
-    expect(await heard()).toHaveLength(before);
-    await said(6, 2);
-    expect((await heard()).slice(before)).toEqual([
+          }),
+        );
+      await said(5, commits);
+      // Said again, it changes nothing.
+      await said(6, 9);
+      expect(
+        await inAccount(
+          AGENT,
+          (c) =>
+            SessionSql.select(c.sql, { accountId: AGENT, id })?.deletedWith,
+        ),
+      ).toMatchObject({ why: "unused", found: { commits } });
+      return (await heard()).slice(before);
+    };
+    expect(await goneWith(2)).toEqual([
       "The codespace you worked in before was deleted before what you hadn't pushed there was saved",
     ]);
+    expect(await goneWith(0)).toEqual([]);
   });
 
   /** Gone on from a codespace, and stopped since: that codespace is r1 from here, and where it was since is r2. */
