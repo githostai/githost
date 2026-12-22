@@ -257,7 +257,7 @@ function withMeOf(
     asksReader && p.token === null
       ? TimelineSql.selectLastTo(sql, accountId, p.id, Listing.MAX_SAID)
       : undefined;
-  const asked = sent === undefined ? null : messageOf(sent);
+  const asked = sent === undefined ? null : { ...messageOf(sent), id: sent.id };
   if (last === undefined) return { chain, last: null, next: null, asked };
   const next = TimelineSql.selectFirstTo(
     sql,
@@ -331,6 +331,7 @@ async function listedOf(
       stop: told ? row.stop : null,
       // Whom it waits on is why it waits: for whoever is told that.
       asks: told ? asksHeardBy(row.asks, reader) : null,
+      wroteBack: told ? row.wroteBack : null,
       incident: told ? row.incident : null,
       readyForYou: told && row.readyForYou,
       unavailable,

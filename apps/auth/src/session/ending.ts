@@ -60,6 +60,8 @@ const PATTERNS: readonly (readonly [RegExp, Cause])[] = [
   [/^ended on its machine$/, "closed"],
   // session-ops.ts MOVED_THERE: its person went on with it in another window.
   [/^moved to another window$/, "moved"],
+  // session-ops.ts MOVED_OFF: githost started it somewhere else, its computer being offline.
+  [/^moved: /, "moved"],
   // removed-ops.ts REMOVED_WHY, in the runner's queue.
   [/\bcomputer was removed\b/i, "computer-removed"],
   [/budget (is )?spent|out of budget/i, "budget"],
@@ -131,10 +133,16 @@ const by = (who: string | null): string =>
   who === null || who === "" ? "" : " by " + who;
 
 /**
- * Where a session runs: `codespace` in githost's own container (GitHub's word), `computer` on a
- * person's. Its sentences name it so, and say "its machine" where that isn't known.
+ * Where a session runs: in githost's own container, in a person's own codespace, or on their computer.
  */
-type Place = "codespace" | "computer";
+const PLACES = ["githost", "codespace", "computer"] as const;
+type Place = (typeof PLACES)[number];
+
+const isPlace = (v: unknown): v is Place => PLACES.some((place) => place === v);
+
+/** What a sentence calls where it ran, after "its": "machine" where that isn't known. */
+const placeNoun = (place: Place | null): string =>
+  place === "githost" ? "container" : (place ?? "machine");
 
 /**
  * The sentence for a cause, with who asked, whether githost is starting it again, and where it ran. `asleep`:
@@ -149,7 +157,7 @@ function sentence(
   place: Place | null,
   asleep?: boolean,
 ): string {
-  const its = "its " + (place ?? "machine");
+  const its = "its " + placeNoun(place);
   switch (cause) {
     case "stopped":
       return "ended" + by(who);
@@ -228,10 +236,10 @@ function sentence(
     case "start-failed":
       return "couldn't start";
     case "moved":
-      return "went on in another window";
+      return text === "" ? "went on in another window" : "moved, since " + text;
     case "closed":
       // Only a person's own computer is closed by hand.
-      return "closed on its " + (place ?? "computer");
+      return "closed on its " + placeNoun(place ?? "computer");
     case "ended":
       return "its session ended on " + its;
   }
@@ -606,6 +614,8 @@ export {
   endingOf,
   folds,
   isCause,
+  isPlace,
   nextOf,
+  placeNoun,
   toldOf,
 };

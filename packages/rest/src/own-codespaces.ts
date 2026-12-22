@@ -6,7 +6,8 @@
 // - `POST /user/codespaces` ({repository_id, ref, machine, devcontainer_path, display_name, idle_timeout_minutes,
 //   retention_period_minutes}) and `POST /repos/{owner}/{repo}/codespaces` (the same, its repository by path):
 //   one made, as the person's Account makes it (auth's POST /codespaces), which decides whether they may.
-// - `GET /user/codespaces/{name}`, `POST …/start`, `POST …/stop`, `DELETE …`: one of their own, by name, at their
+// - `GET /user/codespaces/{name}`, `PATCH …` ({display_name, machine}, as `gh codespace edit` sends), `GET …/machines`,
+//   `POST …/start`, `POST …/stop`, `DELETE …`: one of their own, by name, at their
 //   own Account: 404 to anyone else, a site administrator or an organization's owner included.
 //
 // A person's codespace's name is its display name as an address writes it, then 16 random letters and digits
@@ -39,6 +40,8 @@ export const OWN_BOUNDS = {
   // The act (1), the read after it (1), the person's name (1) and the repository as they read it (2).
   actOnOwnCodespace: 5,
   deleteOwnCodespace: 1,
+  // The Account's change, which answers it changed (1), the person's name (1) and the repository as they read it (2).
+  changeOwnCodespace: 4,
 } as const;
 
 /** Whether `name` is one a person's own codespace could have, so it's asked of their Account alone. */
@@ -91,17 +94,24 @@ const optionalMinutes = (
   return v;
 };
 
+const optionalName = (body: object): string | null =>
+  optionalString(body, "display_name", Codespace.MAX_DISPLAY_NAME);
+
+function optionalMachine(body: object): AgentSize | null {
+  const machine = optionalString(body, "machine", 64);
+  if (machine !== null && !isAgentSize(machine))
+    throw invalid("machine must be one of GET …/codespaces/machines's names");
+  return machine;
+}
+
 /** A create's body: GitHub's fields, each optional but the repository's. `location`, `geo` and the rest are GitHub's to place, and read as nothing here. */
 export function ownCreateOf(body: unknown): OwnCreate {
   const b = typeof body === "object" && body !== null ? body : {};
-  const machine = optionalString(b, "machine", 64);
-  if (machine !== null && !isAgentSize(machine))
-    throw invalid("machine must be one of GET …/codespaces/machines's names");
   return {
     ref: optionalString(b, "ref", 255),
-    machine,
+    machine: optionalMachine(b),
     devcontainerPath: optionalString(b, "devcontainer_path", 255),
-    displayName: optionalString(b, "display_name", 48),
+    displayName: optionalName(b),
     idleMinutes: optionalMinutes(
       b,
       "idle_timeout_minutes",
@@ -385,6 +395,34 @@ export async function actOnOwnCodespace(
   const person = personOf(deps);
   await act(deps, person, name, what);
   return await getOwnCodespaceOf(deps, name, narrowed);
+}
+
+/**
+ * `PATCH /user/codespaces/{name}`: its `display_name` and `machine`, whichever are given, as their Account
+ * changes them and refuses them, then the codespace as it is now (4 calls). A new machine type is its next
+ * start's, as on GitHub: one that's running goes on as it is. GitHub's `recent_folders` is read as nothing here.
+ */
+export async function changeOwnCodespace(
+  deps: Deps,
+  name: string,
+  raw: unknown,
+  narrowed: boolean,
+): Promise<OwnCodespaceShape> {
+  const person = personOf(deps);
+  const body = typeof raw === "object" && raw !== null ? raw : {};
+  const displayName = optionalName(body);
+  const size = optionalMachine(body);
+  const changed = await CodespaceClient.change(
+    deps.auth,
+    { accountId: person },
+    name,
+    {
+      ...(displayName === null ? {} : { displayName }),
+      ...(size === null ? {} : { size }),
+      evenIfDue: false,
+    },
+  );
+  return await shaped(deps, person, changed, narrowed);
 }
 
 /** `DELETE /user/codespaces/{name}`: deleted, with everything on its disk (1 call). 202, as GitHub answers. */

@@ -774,6 +774,23 @@ const CALLS = {
     sent: Sent[],
   ) =>
     CodespaceClient.startSecrets(account(f, sent), refOf(f), f.body.codespace),
+  "POST /codespaces/agent-secrets": (
+    f: Fixture<
+      {
+        readonly codespace: string;
+        readonly agentId: number;
+        readonly session: string;
+      },
+      unknown
+    >,
+    sent: Sent[],
+  ) =>
+    CodespaceClient.agentSecrets(
+      account(f, sent),
+      refOf(f),
+      f.body.codespace,
+      f.body,
+    ),
   "POST /codespaces/org-secrets": (
     f: Fixture<
       { readonly codespace: string; readonly names: readonly string[] },

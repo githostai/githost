@@ -357,6 +357,9 @@ session starts on it. Whoever may start the agent sets it; the agent never sets 
 | `POST …/goal/calls`              | `{verdict, reason, version?}`: `done` or `not_yet`, always with a reason.                                                                                          |
 | `GET …/goal/history`             | Every set, claim and call, newest first. `per_page` is at most 100; `Link` has the next page.                                                                      |
 
+The goal's `started` is false until the agent has had a session: its goal is set, and nothing works on it
+until somebody starts it.
+
 Saying it's done doesn't finish a goal. The goal's `state` becomes `says_done`, whoever set it gets a
 message with the evidence, and they call it. `done` leaves the agent with no goal. `not_yet` keeps it, and
 the agent hears the reason. githost never calls a goal done because a pull request merged, and a call

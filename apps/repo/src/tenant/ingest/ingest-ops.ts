@@ -429,6 +429,8 @@ function parseEvent(v: unknown): StreamEvent | null {
         // Absent from a run its Account wrote before it said whom it asks.
         (v.asks === undefined || isIntOrNull(v.asks)) &&
         (v.asksAt === undefined || isIntOrNull(v.asksAt)) &&
+        (v.answered === undefined || isIntOrNull(v.answered)) &&
+        (v.answeredAt === undefined || isIntOrNull(v.answeredAt)) &&
         (v.asksOn === undefined ||
           v.asksOn === null ||
           (isStr(v.asksOn) && v.asksOn.length <= MAX_ASK_PART)) &&
@@ -480,6 +482,8 @@ function parseEvent(v: unknown): StreamEvent | null {
               v.asks === undefined || v.asks === null
                 ? null
                 : (v.asksMachineName ?? null),
+            answered: v.answered ?? null,
+            answeredAt: v.answeredAt ?? null,
             goal: v.goal,
             stopped,
           }
@@ -1049,6 +1053,9 @@ function applyEvent(
           machine: e.asksMachine,
           machineName: e.asksMachineName,
         },
+        e.answered === null || e.answeredAt === null
+          ? null
+          : { account: e.answered, at: e.answeredAt },
         e.stopped,
         e.at,
       );

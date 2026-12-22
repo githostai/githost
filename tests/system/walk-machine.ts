@@ -33,6 +33,8 @@ interface MachineWalk {
   readonly codespace: string;
   /** A folder of the walk's own, the commands' HOME. */
   readonly home: string;
+  /** The environment its commands run in: gh signed in as that person. */
+  readonly env: Readonly<Record<string, string>>;
   readonly step: (what: string, v: unknown) => void;
   readonly fail: (why: string) => void;
   /** One command to its end, as that person; ended itself after `ms`. */
@@ -281,6 +283,7 @@ async function machineWalk(
         agentId: Number(field(agent, "id")),
         codespace: name,
         home,
+        env,
         step,
         fail,
         ran,

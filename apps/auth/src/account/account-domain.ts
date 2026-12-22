@@ -365,7 +365,8 @@ class AccountDomain extends DurableObject<Env> {
       return await this.construct(request, rid, directory, signin);
     // Point-in-time recovery (S(api, admin)): before the object reads its own state, which may be
     // what went wrong.
-    if (key === "POST /pitr") return await postPitr(this.ctx, request);
+    if (key === "POST /pitr")
+      return await postPitr(this.ctx, request, AuditSql.waitingSince);
     if (key === "POST /pitr/restart") return postPitrRestart(this.ctx);
     const context = this.initContext(directory, signin);
     if (context === undefined) throw notFound();
@@ -670,6 +671,8 @@ class AccountDomain extends DurableObject<Env> {
         return await CodespaceDomain.postMachine(access, request);
       case "POST /codespaces/start-secrets":
         return await CodespaceDomain.postStartSecrets(access, request);
+      case "POST /codespaces/agent-secrets":
+        return await CodespaceDomain.postAgentSecrets(access, request);
       case "POST /codespaces/org-secrets":
         return await CodespaceDomain.postOrgSecrets(access, request);
       case "GET /codespaces/held/:id":
@@ -858,7 +861,7 @@ class AccountDomain extends DurableObject<Env> {
       case "POST /session/limited":
         return await SessionDomain.postLimited(access, request);
       case "GET /session/start-of":
-        return SessionDomain.getStartOf(access);
+        return SessionDomain.getStartOf(access, request);
       case "POST /session/moved":
         return await SessionDomain.postMoved(access, request);
       case "POST /session/disk":

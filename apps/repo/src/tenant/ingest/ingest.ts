@@ -193,6 +193,9 @@ interface AccountRunEvent extends StreamEventBase {
    */
   readonly asksMachine: string | null;
   readonly asksMachineName: string | null;
+  /** Whom it asked, and since when they've written back; `asks` is null while they say so. Null otherwise. */
+  readonly answered: number | null;
+  readonly answeredAt: number | null;
   /** What its live session is on (`owner/name#12`, or its words in quotes), or null. */
   readonly goal: string | null;
   /** What stopped it that nobody chose, or null. */

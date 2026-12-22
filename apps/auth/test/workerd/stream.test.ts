@@ -546,6 +546,40 @@ describe("the Account stream, started over", () => {
     }
   });
 
+  it("numbers what its audit log says next above all it had sent, which the home takes for what it has", async () => {
+    await makeWorld(f);
+    const back = await moment();
+    expect(await took()).toBe(204);
+    const numbers = async (): Promise<number[]> =>
+      await runInDurableObject(stubOf("agent"), (_i, state) =>
+        state.storage.sql
+          .exec<{ seq: number }>("SELECT seq FROM audit_log ORDER BY seq")
+          .toArray()
+          .map((r) => r.seq),
+      );
+    const sent = await numbers();
+    expect(sent.length).toBeGreaterThan(0);
+    await back();
+    // Its log goes back too, to before the last entry, and so does what numbers the next.
+    await runInDurableObject(stubOf("agent"), (_i, state) => {
+      const { sql } = state.storage;
+      sql.exec("DROP TRIGGER audit_log_no_delete");
+      sql.exec("DELETE FROM audit_out");
+      sql.exec("DELETE FROM audit_log WHERE seq >= ?", sent.at(-1));
+      sql.exec(
+        "UPDATE sqlite_sequence SET seq = ? WHERE name = 'audit_log'",
+        Number(sent.at(-1)) - 1,
+      );
+    });
+    await onTenant("version", 1);
+    const at = Date.now();
+    expect(await ended(at)).toBe(204);
+    expect(await took()).toBe(204);
+    const next = (await numbers()).filter((seq) => !sent.includes(seq));
+    expect(next.length).toBeGreaterThan(0);
+    expect(Math.min(...next)).toBeGreaterThanOrEqual(at);
+  });
+
   it("finds by itself that it went back, from a home that has applied more than it ever sent", async () => {
     await makeWorld(f);
     const back = await moment();

@@ -36,8 +36,7 @@ const state = p.claude?.containers === true ? (p.claude.credential ?? null) : nu
 const whose = owner.org ? `${owner.login}'s` : "your";
 const computers = owner.org ? `/orgs/${encodeURIComponent(owner.login)}/settings/runners#add-computer` : "/settings/runners#add-computer";
 const nowhere = p.choices.length === 0;
-const signedIn = me.signedIn !== false;
-const canStart = !nowhere && signedIn;
+const canStart = !nowhere;
 // githost is where it would run, and there's no Claude key for it: adding one is the page's next step, not Start.
 const needsKey = d.where === ON_GITHOST && (state?.state === "none" || state?.state === "not-chosen");
 // Said only while githost is where it would run, or may be.
@@ -75,7 +74,6 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
           : <>Nothing was made yet. Press Start to try again.</>}
       </Flash>
     )}
-    {!signedIn && <Flash variant="attention" title="Sign in yourself to start one.">This browser was opened with a token, and starting a program hands out access and money. <a href={`/signin?${new URLSearchParams({ next: action, again: "1" })}`}>Sign in</a></Flash>}
 
     <div class="sp-cols">
     <div class="sp-main">

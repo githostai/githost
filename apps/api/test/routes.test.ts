@@ -494,6 +494,12 @@ const CODESPACES_CALLS: readonly (readonly [
     undefined,
   ],
   [
+    "PATCH",
+    "/api/v3/user/codespaces/:codespace_name",
+    "/api/v3/user/codespaces/harbor-abcdefgh23456789",
+    { display_name: "harbor", machine: "standard-2" },
+  ],
+  [
     "POST",
     "/api/v3/user/codespaces/:codespace_name/stop",
     "/api/v3/user/codespaces/mona-scout-1/stop",
@@ -4187,7 +4193,7 @@ const CASES: readonly Case[] = [
   {
     method: "POST",
     route: "/api/runner/secrets",
-    name: "a codespace's secrets, the most a start asks: auth, the directory, the repository's Repo, three levels' keys objects, and auth to keep which are the organization's",
+    name: "an agent's in a person's codespace, the most a start asks: the runner's word, whose session it is, auth, the directory, the repository's Repo, three levels' keys objects, and auth to keep which are the organization's",
     exact: true,
     async run() {
       const claim = "Bearer v2.engine-claim.signature";
@@ -4195,17 +4201,34 @@ const CASES: readonly Case[] = [
         account: (s) =>
           s.authorization !== claim
             ? undefined
-            : s.path === "/codespaces/start-secrets"
+            : s.path === "/codespaces/machine"
               ? {
                   status: 200,
-                  body: { start: { personId: 101, repoId: 501 } },
+                  body: { seal: "v2.seal.x", runner: "runner-c", ownerId: 101 },
                 }
-              : s.path === "/codespaces/org-secrets"
-                ? { status: 200, body: { given: true } }
-                : undefined,
+              : s.path === "/codespaces/agent-secrets"
+                ? {
+                    status: 200,
+                    body: {
+                      start: {
+                        agentId: 7,
+                        ownerId: 101,
+                        personId: 101,
+                        chain: [101],
+                        repo: "acceptance/pin",
+                        remoteControl: false,
+                        remoteControlBy: null,
+                        repoOwnerId: 1,
+                      },
+                    },
+                  }
+                : s.path === "/codespaces/org-secrets"
+                  ? { status: 200, body: { given: true } }
+                  : undefined,
+        runnerQueue: () => ({ status: 200, body: { agentId: 7 } }),
         repo: (s) =>
           s.path === "/codespaces/may-write"
-            ? { status: 200, body: { may: true } }
+            ? { status: 200, body: { may: true, private: false } }
             : undefined,
         keys: (s) =>
           s.path === "/codespaces/start"
@@ -4231,6 +4254,7 @@ const CASES: readonly Case[] = [
           "x-githost-owner": "101",
           "x-githost-codespace": "runner-c",
         },
+        body: { session: "s-1" },
       });
       return w;
     },
@@ -5460,6 +5484,8 @@ describe("each route's subrequest bound", () => {
         CALLER + O.createOwnCodespace,
       "DELETE /api/v3/user/codespaces/:codespace_name":
         CALLER + O.deleteOwnCodespace,
+      "PATCH /api/v3/user/codespaces/:codespace_name":
+        CALLER + O.changeOwnCodespace,
       "GET /api/v3/repos/:owner/:repo/codespaces/machines":
         CALLER + B.repoMachines,
       "GET /api/v3/repos/:owner/:repo/codespaces/devcontainers":
@@ -5476,7 +5502,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/v3/user/codespaces/:codespace_name/stop":
         CALLER + Math.max(B.actOnCodespace, O.actOnOwnCodespace),
       "GET /api/v3/user/codespaces/:codespace_name/machines":
-        CALLER + B.codespaceMachines,
+        CALLER + Math.max(B.codespaceMachines, O.getOwnCodespace),
     });
   });
 
@@ -6207,7 +6233,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/runner/claude": 2,
       "POST /api/runner/claude/used": 2,
       "POST /api/runner/claude-login": 3,
-      "POST /api/runner/secrets": 7,
+      "POST /api/runner/secrets": 9,
       "POST /api/runner/secrets/use": 4,
       "PUT /api/runner/claude-login": 3,
       "POST /api/runner/claude-login/lease": 3,

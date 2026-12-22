@@ -422,7 +422,7 @@ describe("Repo's /codespaces", () => {
       expect(res.status, JSON.stringify(res.body)).toBe(200);
       return res.body;
     };
-    expect(await may(AGENT, OWNER)).toEqual({ may: true });
+    expect(await may(AGENT, OWNER)).toEqual({ may: true, private: false });
     expect(await may(STRANGERS_AGENT, STRANGER)).toEqual({ may: false });
     // Only api's start claim asks it, and a person's credential manages, never asks.
     expect(
