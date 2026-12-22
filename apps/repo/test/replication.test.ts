@@ -148,6 +148,7 @@ async function withRepo<T>(
             kin: () =>
               Promise.resolve({
                 ids: new Map(),
+                repos: [],
                 movedFrom: [],
                 parentOwners: [],
               }),

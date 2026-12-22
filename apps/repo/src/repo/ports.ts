@@ -40,6 +40,7 @@ import * as PlanClient from "@githost/engine/plan-client";
 import type * as JobsPort from "./jobs-port.ts";
 import * as RunnerQueueClient from "../runner-queue/runner-queue-client.ts";
 import { mintPacksGrant, mintRepoSeal } from "./mint.ts";
+import type * as Plan from "@githost/engine/plan";
 import type * as PlanPort from "./plan-port.ts";
 import type * as Repo from "./repo.ts";
 import type * as Tenant from "./tenant-port.ts";
@@ -457,22 +458,29 @@ function directoryPort(env: Env, r: Reads): Directory.Port {
       for (const found of rows) for (const r of found) out.set(r.asked, r.id);
       return out;
     },
-    async kin(repoId, parentId, ids, names) {
-      const [own, named, moved, parent] = await DirectoryRead.batch(r, [
-        DirectoryRead.accountsByIdsQuery(ids),
-        DirectoryRead.accountsByLoginsQuery(names),
-        DirectoryRead.movedFromQuery(
-          parentId === null ? [repoId] : [repoId, parentId],
-        ),
-        DirectoryRead.restorableReposByIdsQuery(
-          parentId === null ? [] : [parentId],
-        ),
-      ]);
+    async kin(repoId, parentId, ids, names, repos) {
+      const [own, named, moved, parent, ...found] = await DirectoryRead.batch(
+        r,
+        [
+          DirectoryRead.accountsByIdsQuery(ids),
+          DirectoryRead.accountsByLoginsQuery(names),
+          DirectoryRead.movedFromQuery(
+            parentId === null ? [repoId] : [repoId, parentId],
+          ),
+          DirectoryRead.restorableReposByIdsQuery(
+            parentId === null ? [] : [parentId],
+          ),
+          ...repos.map(({ owner, name }) =>
+            DirectoryRead.repoByNameQuery(owner, name),
+          ),
+        ],
+      );
       const out = new Map<string, number>();
       for (const a of own) out.set(a.login.toLowerCase(), a.id);
       for (const a of named) out.set(a.asked, a.id);
       return {
         ids: out,
+        repos: found.map(([row]) => row?.id),
         movedFrom: moved
           .filter((m) => m.repoId === repoId)
           .map((m) => m.ownerId),
@@ -783,6 +791,29 @@ function planPort(env: Env): PlanPort.Port {
     },
     async called(input) {
       return PlanClient.called(await access(), input);
+    },
+    async lent(repoId, asked) {
+      const seal = await mintRepoSeal(env.SERVICE_KEYS, {
+        sub: { kind: "service", purpose: "workflows", anonymous: true },
+        rid: crypto.randomUUID(),
+      });
+      const res = await env.RepoDomain.getByName(storageKey(repoId)).fetch(
+        "https://repo/ci/lend",
+        {
+          method: "POST",
+          headers: {
+            Authorization: "Bearer " + seal,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(asked),
+        },
+      );
+      if (res.status === 404) {
+        await res.body?.cancel();
+        return "gone";
+      }
+      if (!res.ok) throw await fromHttpErrorResponse(res);
+      return await res.json<Plan.Called>();
     },
   };
 }

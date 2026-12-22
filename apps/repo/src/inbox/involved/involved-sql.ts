@@ -94,6 +94,64 @@ function indexTitle(sql: SqlStorage, id: number, title: string): void {
   sql.exec("INSERT INTO involved_fts (rowid, title) VALUES (?, ?)", id, title);
 }
 
+/** A row of `involved` whole: its columns by name. */
+type WholeRow = Readonly<Record<string, string | number | null>>;
+
+/** An issue's snapshot, taken out of the table and its index; undefined when there's none. */
+function takeIssue(
+  sql: SqlStorage,
+  repoId: number,
+  number: number,
+): WholeRow | undefined {
+  const row = sql
+    .exec<Record<string, string | number | null>>(
+      "SELECT * FROM involved WHERE repo_id = ? AND kind = 'issue' AND key = ?",
+      repoId,
+      String(number),
+    )
+    .toArray()[0];
+  if (row === undefined) return undefined;
+  const id = row["involved_id"] ?? null;
+  sql.exec("DELETE FROM involved_fts WHERE rowid = ?", id);
+  sql.exec("DELETE FROM involved WHERE involved_id = ?", id);
+  return row;
+}
+
+/** What takeIssue took, back in both, unless the issue has a snapshot again. */
+function putIssue(sql: SqlStorage, row: WholeRow): void {
+  const has = new Set(sql.exec("SELECT * FROM involved LIMIT 0").columnNames);
+  const columns = Object.keys(row).filter((c) => has.has(c));
+  const put = sql
+    .exec<{ involvedId: number; title: string }>(
+      "INSERT OR IGNORE INTO involved (" +
+        columns.join(", ") +
+        ") VALUES (" +
+        columns.map(() => "?").join(", ") +
+        ") RETURNING involved_id AS involvedId, title",
+      ...columns.map((c) => row[c] ?? null),
+    )
+    .toArray()[0];
+  if (put !== undefined) indexTitle(sql, put.involvedId, put.title);
+}
+
+/** Pages of the index one merge step writes, about: at 64,000 bytes each, some 1 MB. */
+const MERGE_PAGES = 16;
+
+/**
+ * One step of merging involved_fts into one segment, which drops the words of titles no longer there, as
+ * the reviews' index does (reviews-sql.ts mergeWords): whether there's more to do.
+ */
+function mergeWords(sql: SqlStorage, start: boolean): boolean {
+  const changes = () =>
+    sql.exec<{ n: number }>("SELECT total_changes() AS n").one().n;
+  const before = changes();
+  sql.exec(
+    "INSERT INTO involved_fts (involved_fts, rank) VALUES ('merge', ?)",
+    start ? -MERGE_PAGES : MERGE_PAGES,
+  );
+  return changes() - before >= 2;
+}
+
 /** The query's words, each quoted, so FTS5's syntax in them is only text. Empty: every item. */
 function ftsQuery(q: string): string {
   return q
@@ -205,5 +263,8 @@ export {
   pruneInvolved as prune,
   keepInvolved as keep,
   openWork,
+  mergeWords,
+  putIssue,
+  takeIssue,
   searchInvolved as search,
 };

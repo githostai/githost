@@ -1810,6 +1810,16 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       return await get(() => CiOps.getLogRetention(call, b, c));
     }
     if (
+      tail.length === 3 &&
+      tail[0] === "actions" &&
+      tail[1] === "permissions" &&
+      tail[2] === "access"
+    ) {
+      if (routing.request.method === "PUT")
+        return await CiOps.putAccess(call, b, c);
+      return await get(() => CiOps.getAccess(call, b, c));
+    }
+    if (
       tail[0] === "check-runs" ||
       tail[0] === "statuses" ||
       tail[0] === "branches" ||

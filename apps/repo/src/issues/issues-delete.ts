@@ -9,11 +9,17 @@ import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
+import * as ActsSql from "../acts/acts-sql.ts";
+import type * as Acts from "../acts/acts.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
+import * as NotifyStands from "../notify/notify-stands.ts";
+import * as ReplicationOps from "../replication/replication-ops.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Issues from "./issues.ts";
+import type { UnblockedMessage } from "./issues-deps.ts";
 import * as IssuesOps from "./issues-ops.ts";
 import * as IssuesSql from "./issues-sql.ts";
+import * as IssuesXref from "./issues-xref.ts";
 
 type IssueDeleted = Issues.Deleted;
 
@@ -52,6 +58,79 @@ function sweepBy(sql: SqlStorage, due: number): void {
     { type: "issues/sweep" },
     { priority: Queue.PRIORITY_BACKGROUND, scheduled: due },
   );
+}
+
+/**
+ * Issue `number` went or came back: as when it closes or reopens, the ends of its dependencies elsewhere
+ * and the owner's search hear how things stand (issues-deps-away.ts stateStep). Nothing with none.
+ */
+function tellDependencies(sql: SqlStorage, number: number, now: number): void {
+  if (!IssuesSql.hasDependencies(sql, number)) return;
+  QueueSql.enqueue(
+    sql,
+    { type: "issues/dep-state", number },
+    { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
+  );
+}
+
+/** Comments one turn takes the quotes of back. */
+const UNQUOTE_PAGE = 25;
+
+/**
+ * What a deleted issue's comments said of other issues, on those issues' lines in people's notifications,
+ * is taken back a page of comments a turn; its body's, in the delete itself. A restore doesn't bring them
+ * again: the other issues' pages still say the issue mentioned them.
+ */
+interface UnquoteMessage {
+  readonly type: "issues/unquote";
+  readonly number: number;
+  readonly by: Repo.Actor;
+  readonly act: Acts.Id;
+  /** Past this comment. */
+  readonly after: number;
+}
+
+const unquotePolicy: Queue.TypePolicy = {
+  kind: "must-not-be-lost",
+  why:
+    "Lost, a deleted issue's words stay on the lines of the issues its comments named. It reads DO SQL " +
+    "only and calls nothing, so it has nothing to retry.",
+  cost: 0,
+  // A page of comments, and for each that names issues one message for those here and one for those
+  // elsewhere; then the next page queued.
+  rows: { read: 200, written: 200 },
+};
+
+/** issues/unquote: one page, then the next. Nothing once the issue is back. */
+function receiveUnquote(context: Repo.Context, message: UnquoteMessage): void {
+  const { sql } = context;
+  const now = Date.now();
+  context.storage.transactionSync(() => {
+    const { number } = message;
+    if (IssuesSql.selectHidden(sql, number) === undefined) return;
+    const page = IssuesSql.selectCommentsAfter(
+      sql,
+      number,
+      message.after,
+      UNQUOTE_PAGE,
+    );
+    for (const c of page)
+      IssuesXref.rewritten(
+        context,
+        { actor: message.by, act: message.act },
+        { number, title: "", isPull: false, commentId: c.commentId },
+        c.body,
+        "",
+        now,
+      );
+    const last = page.at(-1);
+    if (page.length === UNQUOTE_PAGE && last !== undefined)
+      enqueueUnquote(sql, { ...message, after: last.commentId });
+  });
+}
+
+function enqueueUnquote(sql: SqlStorage, message: UnquoteMessage): void {
+  QueueSql.enqueue(sql, message, { priority: Queue.PRIORITY_BACKGROUND });
 }
 
 const auditOn = (access: Repo.ContextAccess) =>
@@ -97,6 +176,40 @@ function deleteIssue(
       before: { number, deleted: false },
       after: { number, deleted: true, restorableUntil: until },
     });
+    // What it blocked is waiting for nothing here now, and whoever has it is told, as when its last
+    // blocker is taken off; a closed one was in nobody's way.
+    tellDependencies(sql, number, now);
+    const unblocked =
+      row.state === "open" ? IssuesSql.selectUnblockedBy(sql, number) : [];
+    if (unblocked.length > 0)
+      QueueSql.enqueue(
+        sql,
+        {
+          type: "issues/unblocked",
+          by: number,
+          actor: acting.actor,
+          numbers: unblocked,
+          how: "unlinked",
+        } satisfies UnblockedMessage,
+        { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
+      );
+    // Its words leave everyone's notifications, and the lines of the issues it named.
+    NotifyStands.enqueue(sql, { number, stands: "deleted", at: now });
+    IssuesXref.rewritten(
+      access.context,
+      acting,
+      { number, title: "", isPull: false },
+      row.body,
+      "",
+      now,
+    );
+    enqueueUnquote(sql, {
+      type: "issues/unquote",
+      number,
+      by: acting.actor,
+      act: ActsSql.put(sql, acting.act),
+      after: 0,
+    });
     sweepBy(sql, until);
     return readDeleted(access, number, now);
   });
@@ -119,6 +232,9 @@ function restoreIssue(
         message: "This issue was deleted for good and can't be restored",
       });
     IssuesSql.restoreIssue(sql, number);
+    tellDependencies(sql, number, now);
+    // Before the event, so what's told of it from now on finds each Inbox's lines back.
+    NotifyStands.enqueue(sql, { number, stands: "restored", at: now });
     IssuesOps.emit(
       access,
       acting,
@@ -127,6 +243,8 @@ function restoreIssue(
       {},
       now,
     );
+    // After the event, whose entry they're added to: search by who's in it finds it again.
+    ReplicationOps.retellPeople(access.context, number);
     AuditSql.entry(sql, {
       what: "issue",
       who: null,
@@ -164,4 +282,12 @@ function purgeIssue(
   });
 }
 
-export { deleteIssue, restoreIssue, purgeIssue, readDeleted };
+export type { UnquoteMessage };
+export {
+  deleteIssue,
+  restoreIssue,
+  purgeIssue,
+  readDeleted,
+  receiveUnquote,
+  unquotePolicy,
+};

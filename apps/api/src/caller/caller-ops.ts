@@ -138,7 +138,8 @@ async function verify(
     return verified.rate !== null && verified.rate.refused !== null
       ? { kind: "over", rate: verified.rate, principal: undefined }
       : { kind: "limited", retryAfter: retryOf(verified) };
-  const principal = await openedPrincipal(env, verified.seal, req.now);
+  // By the clock now: auth made the seal after req.now, by more than the skew when it was slow.
+  const principal = await openedPrincipal(env, verified.seal, Date.now());
   const exp = sealExpiry(verified.seal);
   // Saying why (the refusal, and the seal's kid) is what tells a deploy's skew from a key missing
   // from this Worker's list.

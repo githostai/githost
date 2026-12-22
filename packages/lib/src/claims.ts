@@ -549,7 +549,7 @@ type ClaimsCredential =
       readonly app: string;
       /**
        * Which connection of theirs: its grant's id at their Account, so what's made through it can say so.
-       * Absent for now: every Worker reads it a deploy before auth writes it ("Changing the seal", above).
+       * Absent only in a seal from before auth wrote it.
        */
       readonly connection?: string;
     }

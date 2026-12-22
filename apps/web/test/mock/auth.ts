@@ -384,7 +384,10 @@ export class AccountDomain {
       if (url.pathname === "/codespaces/use")
         return json(
           JSON.stringify(
-            USE[url.searchParams.get("repo") ?? ""] ?? { may: true },
+            USE[url.searchParams.get("repo") ?? ""] ?? {
+              may: true,
+              setupUnasked: true,
+            },
           ),
         );
       if (url.pathname === "/machines/limit")
@@ -1070,7 +1073,6 @@ async function runnerRoutes(
                   standingBy: true,
                   state: "Available",
                   signedIn: true,
-                  sandboxRefused: null,
                 },
               ]
             : [],

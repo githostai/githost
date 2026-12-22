@@ -1282,6 +1282,18 @@ const CI_CALLS: readonly (readonly [string, string, string, unknown])[] = [
   ],
   [
     "GET",
+    R_ + "/actions/permissions/access",
+    PIN_ + "/actions/permissions/access",
+    undefined,
+  ],
+  [
+    "PUT",
+    R_ + "/actions/permissions/access",
+    PIN_ + "/actions/permissions/access",
+    { access_level: "none" },
+  ],
+  [
+    "GET",
     R_ + "/actions/permissions/artifact-and-log-retention",
     PIN_ + "/actions/permissions/artifact-and-log-retention",
     undefined,
@@ -5737,6 +5749,8 @@ describe("each route's subrequest bound", () => {
       "GET /actions/jobs/:job_id/logs/live": CALLER + Ci.BOUNDS.getJobLogsLive,
       "GET /actions/runs/:run_id/logs": CALLER + 2,
       "GET /actions/runs/:run_id/attempts/:attempt_number/logs": CALLER + 2,
+      "GET /actions/permissions/access": CALLER + 2,
+      "PUT /actions/permissions/access": CALLER + 2,
       "GET /actions/permissions/artifact-and-log-retention": CALLER + 2,
       "GET /actions/caches": CALLER + 2,
       "DELETE /actions/caches": CALLER + 2,

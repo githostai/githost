@@ -932,12 +932,11 @@ async function requireCreator(
 }
 
 /**
- * The personal token the caller's credential is or came from, which what it makes is recorded
- * under; null for a session the person signed in to.
+ * The personal token the caller's credential is or came from, or the connection of the app it is, which
+ * what it makes is recorded under; null for a session the person signed in to.
  */
 function tokenUsed(access: Account.ContextAccess): string | null {
-  const credential = AccountOps.principalOf(access)?.credential;
-  return credential?.kind === "token" ? credential.id : null;
+  return CredentialOps.madeWithIdOf(AccountOps.principalOf(access)?.credential);
 }
 
 function keyOf(owner: Account.Val, agent: AgentsSql.Owned): Agents.Key {

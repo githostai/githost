@@ -139,6 +139,8 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
   ci_retention: {},
   // Whether an admin allowed pull_request_target: a setting.
   ci_pull_target: {},
+  // Whether the owner's other repositories may call its workflows: a setting.
+  ci_lends: {},
   // Actions variables: settings, in plain text, with no account ids.
   ci_variables: {},
   // The repository's cache cap (its usage policy): a setting.
@@ -238,6 +240,8 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
     "recorded in the manifest (each aspect's version), checked against the target's",
   actor_queue:
     "the actor queue: work in flight; a restore must not run the source's messages",
+  inboxes_told:
+    "whose Inboxes on this instance were told of an issue here (notify/told-sql.ts): the target tells its own",
   // Project items: which of this instance's Projects hold each issue. Projects are the owner's, not
   // the repository's, and aren't in the export; the target's Projects add their items again.
   project_items:

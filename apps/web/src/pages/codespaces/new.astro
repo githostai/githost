@@ -8,10 +8,12 @@
 // ticks "Let agents work here" for whoever comes for that.
 //
 // A form that's refused comes back as it was filled in, saying why. `key` names the press, so the same one sent
-// twice makes the codespaces once. A stranger's repository's setup, or a fork's, runs only for somebody who ticks it.
+// twice makes the codespaces once. The setup of a repository that isn't theirs or their organization's, or of a fork, runs only
+// for somebody who ticks it.
 //
 // Calls: the month's machine time (1) and the viewer's repositories to offer (2), then the one filled in (2) and
-// whether they may use codespaces on it (2), beside the shell's. A press: the repository (2), then auth (1).
+// whether they may use codespaces on it (2), beside the shell's. A press: the repository (2), whether its
+// setup runs unasked where the box was drawn for another (2), then auth (1).
 import { HttpError } from "@githost/lib/http-error";
 import { AGENT_SIZES, AGENT_SIZE_WORDS, DEFAULT_AGENT_SIZE, isAgentSize } from "@githost/lib/agent-size";
 import { IDLE_MINUTES, MAX_AT_ONCE, MAX_DISPLAY_NAME, RETENTION_MINUTES } from "@githost/auth/codespace";
@@ -51,8 +53,13 @@ async function named(repo: string): Promise<Found | string> {
     throw e;
   }
 }
-/** Whether its setup is somebody else's to write: theirs to run only when they say so. */
-const strange = (r: Found): boolean => !r.view.inside || r.view.repo.parentId !== null;
+/** Whether they may make one on it, and whether its setup runs unasked. */
+const useOn = (r: Found): Promise<MayUse> => mayUseOn(services, { repoId: r.repoId, name: r.detail.name });
+/** Whether they have to say so before its setup runs. A no is left for the press itself to say. */
+async function asksFirst(r: Found): Promise<boolean> {
+  const use = await useOn(r);
+  return use.may && !use.setupUnasked;
+}
 
 const form = Astro.request.method === "POST" ? await Astro.request.formData() : null;
 const field = (name: string, otherwise = ""): string => (form === null ? otherwise : formText(form, name).trim());
@@ -74,7 +81,7 @@ let overLimit = false;
 if (form !== null) {
   const on = repo === "" ? null : await named(repo);
   if (typeof on === "string") refused = on;
-  else if (on !== null && setup && setupFor !== on.detail.name && strange(on)) {
+  else if (on !== null && setup && setupFor !== on.detail.name && (await asksFirst(on))) {
     refused = `${on.detail.name} ${on.view.repo.parentId === null ? "is somebody else's" : "is a fork"}, so its setup runs only if you say so. Tick it below, or create the codespace without it.`;
     setup = false;
     setupFor = on.detail.name;
@@ -114,8 +121,9 @@ async function useOf(): Promise<MayUse | null> {
   const on = await named(repo);
   if (typeof on === "string") return { may: false, said: on, mine: null, ask: null };
   setupFor = on.detail.name;
-  setup = !strange(on);
-  return mayUseOn(services, { repoId: on.repoId, name: on.detail.name });
+  const use = await useOn(on);
+  setup = use.may && use.setupUnasked;
+  return use;
 }
 /** To the cent, as a price is read. */
 const hour = (micros: number): string => usdExact(Math.round(micros / 1e4) / 100);
