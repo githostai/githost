@@ -9,7 +9,11 @@
 // file whose patch the engine didn't make (binary, or past its size) has no `patch`, and
 // `patch_too_large` says which.
 import { MAX_LOOKUP, namedByIds, type Named } from "@githost/directory/read";
-import { commitPeople, type Person } from "@githost/directory/people";
+import {
+  addressesOf,
+  commitPeople,
+  type Person,
+} from "@githost/directory/people";
 import { simpleUser } from "@githost/github-shapes/users";
 import type {
   CodeActions,
@@ -32,7 +36,8 @@ import type { Deps } from "./deps.ts";
 export const BOUNDS = {
   getCommit: 5,
   getProvenance: 2,
-  listCommits: 4,
+  // Four of them only to find a login's commits: two for `author`, two for `committer`.
+  listCommits: 8,
   compareCommits: 4,
   compareBranches: 1,
   listPullFiles: 1,
@@ -445,6 +450,12 @@ export interface CommitsQuery {
   readonly page: number;
   /** Where the page before stopped (the Link header's), in place of `page`. */
   readonly cursor: string | undefined;
+  /** Only commits made (by their committer's date) at or after `since`, and at or before `until`: epoch ms. */
+  readonly since?: number | undefined;
+  readonly until?: number | undefined;
+  /** Only commits by this login, or with this email address. */
+  readonly author?: string | undefined;
+  readonly committer?: string | undefined;
 }
 
 const invalid = (message: string): HttpError =>
@@ -459,6 +470,68 @@ export function listed<T>(r: CodeAnswered<T> | CodeFailed | Refused): T {
       message: "No commit found for SHA",
     });
   return answered(r);
+}
+
+const isFiltered = (q: CommitsQuery): boolean =>
+  [q.since, q.until, q.author, q.committer].some((f) => f !== undefined);
+
+/** The addresses `asked`, an address or a login, commits with: 2 calls for a login. */
+const addressed = async (
+  deps: Deps,
+  asked: string | undefined,
+): Promise<readonly string[] | undefined> =>
+  asked === undefined
+    ? undefined
+    : asked.includes("@")
+      ? [asked.trim().toLowerCase()]
+      : await addressesOf(deps.directory, deps.origin, asked);
+
+/**
+ * A filtered page: the engine walks on past what's left out until the page is full, through at most
+ * 20,000 commits a request. Its cursor is the walk's, with a path or without.
+ */
+async function walkFiltered(
+  deps: Deps,
+  owner: string,
+  name: string,
+  q: CommitsQuery,
+): Promise<{
+  readonly commits: CodeListedCommit[];
+  readonly next: string | null;
+}> {
+  const same = q.author === q.committer;
+  const authors = addressed(deps, q.author);
+  const [code, by, committed] = await Promise.all([
+    deps.code(),
+    authors,
+    same ? authors : addressed(deps, q.committer),
+  ]);
+  const h = listed<CodeActions["history"]["answer"]>(
+    await codeClient.read(code, {
+      repo: { owner, name },
+      action: "history",
+      params: {
+        ...(q.sha !== undefined ? { ref: q.sha } : {}),
+        path: q.path ?? "",
+        limit: q.perPage,
+        ...(q.cursor !== undefined
+          ? { cursor: q.cursor }
+          : { skip: (q.page - 1) * q.perPage }),
+        since: q.since,
+        until: q.until,
+        authors: by,
+        committers: committed,
+      },
+    }),
+  );
+  // It never got to this page, so what comes next would be an earlier page's.
+  if ((h.skipped ?? 0) > 0 && h.next !== null)
+    throw invalid(
+      "page " +
+        String(q.page) +
+        " is past what one request looks through: follow the Link header's next",
+    );
+  return { commits: h.commits, next: h.next };
 }
 
 /**
@@ -525,10 +598,10 @@ async function walk(
 }
 
 /**
- * `GET /api/v3/repos/:owner/:repo/commits?sha=&path=&per_page=&page=`: newest first, as GitHub's
+ * `GET /api/v3/repos/:owner/:repo/commits?sha=&path=&since=&until=&author=&committer=&per_page=&page=`: newest first, as GitHub's
  * list, each with its authors' accounts and ours (pushed_by, provenance). A page is read in one
  * bounded walk (MAX_WALK); `next` is the cursor the Link header carries. 4 calls: the code read,
- * the authors' accounts (2), the provenance chains' names.
+ * the authors' accounts (2), the provenance chains' names. 2 more for each login it's narrowed to.
  */
 export async function listCommits(
   deps: Deps,
@@ -541,7 +614,9 @@ export async function listCommits(
   readonly items: ReturnType<typeof commitShape>[];
   readonly next: string | null;
 }> {
-  const { commits, next } = await walk(deps, owner, name, q);
+  const { commits, next } = isFiltered(q)
+    ? await walkFiltered(deps, owner, name, q)
+    : await walk(deps, owner, name, q);
   const [people, named] = await Promise.all([
     commitPeople(
       deps.directory,

@@ -2137,31 +2137,22 @@ function selectReviewComments(
   after: number,
   limit: number,
   skip = 0,
+  /** Only those changed at or after it. */
+  since = 0,
 ): Repo.Page<Pulls.ReviewCommentVal> {
-  const rows = sql
-    .exec<ReviewCommentRow>(
-      "SELECT " +
-        COMMENT_COLUMNS +
-        " FROM review_comments WHERE number = ? AND deleted_at IS NULL AND comment_id > ? " +
-        "ORDER BY comment_id LIMIT ? OFFSET ?",
-      number,
-      after,
-      limit + 1,
-      skip,
-    )
-    .toArray();
-  const page = rows.slice(0, limit);
-  return {
-    items: page.map((row) => fromCommentRow(sql, repoId, row)),
-    next:
-      rows.length > limit
-        ? String(page[page.length - 1]?.commentId ?? 0)
-        : null,
-  };
+  return selectCommentPage(
+    sql,
+    repoId,
+    "number = ? AND COALESCE(updated_at, created_at) >= ?",
+    [number, since],
+    after,
+    limit,
+    skip,
+  );
 }
 
 /**
- * One page of live review comments by `where` (a pull's review, or the whole repository), oldest
+ * One page of live review comments by `where` (a pull, its review, or the whole repository), oldest
  * first, after comment `after`.
  */
 function selectCommentPage(
@@ -2224,8 +2215,18 @@ function selectRepoReviewComments(
   after: number,
   limit: number,
   skip = 0,
+  /** Only those changed at or after it. */
+  since = 0,
 ): Repo.Page<Pulls.ReviewCommentVal> {
-  return selectCommentPage(sql, repoId, "1 = 1", [], after, limit, skip);
+  return selectCommentPage(
+    sql,
+    repoId,
+    "COALESCE(updated_at, created_at) >= ?",
+    [since],
+    after,
+    limit,
+    skip,
+  );
 }
 
 /**

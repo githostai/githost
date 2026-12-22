@@ -29,11 +29,13 @@ function pageQuery(q: {
   readonly cursor?: string | undefined;
   readonly limit?: number | undefined;
   readonly skip?: number | undefined;
+  readonly since?: number | undefined;
 }): string {
   return queryString({
     cursor: q.cursor ?? null,
     limit: q.limit ?? null,
     skip: skipOf(q),
+    since: q.since ?? null,
   });
 }
 
@@ -42,5 +44,10 @@ function skipOf(q: { readonly skip?: number | undefined }): number | null {
   return q.skip === undefined || q.skip === 0 ? null : q.skip;
 }
 
-export type { QueryValue };
+/** What a list of comments takes beside its page: only those changed at or after this (epoch ms). */
+interface Since {
+  readonly since?: number | undefined;
+}
+
+export type { QueryValue, Since };
 export { pageQuery, pathSegment, queryString, skipOf };
