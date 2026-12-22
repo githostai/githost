@@ -2190,7 +2190,15 @@ async function startAs(
     leaves: inCodespace !== undefined,
   });
   if (renewed !== undefined && runner !== renewed.runner) {
-    if (was.first !== undefined) throw begunAsWritten(agent.login);
+    // It can wait there for hours, as for a laptop that's shut, so what's said is how to have it elsewhere.
+    if (was.first !== undefined)
+      throw new HttpError({
+        status: 409,
+        type: "busy",
+        message:
+          agent.login +
+          " was started already, by a message to it, and hasn't come up yet. To run it somewhere else, cancel that start, then start it there",
+      });
     throw new HttpError({
       status: 422,
       type: "wrong-runner",

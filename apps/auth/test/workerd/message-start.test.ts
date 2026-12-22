@@ -284,7 +284,9 @@ describe("a first message's start", () => {
     const elsewhere = await start("desk");
     expect([elsewhere.status, await elsewhere.text()]).toEqual([
       409,
-      expect.stringContaining("by a message to it") as unknown,
+      expect.stringContaining(
+        "cancel that start, then start it there",
+      ) as unknown,
     ]);
     expect((await start("laptop")).status).toBe(202);
     expect((await sessions()).sessions).toHaveLength(2);
@@ -323,7 +325,9 @@ describe("a first message's start", () => {
     );
     expect([answer.status, await answer.text()]).toEqual([
       409,
-      expect.stringContaining("by a message to it") as unknown,
+      expect.stringContaining(
+        "cancel that start, then start it there",
+      ) as unknown,
     ]);
     expect((await sessions()).sessions).toHaveLength(1);
   });
