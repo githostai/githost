@@ -12,7 +12,10 @@ import {
   hookShape,
   hubSignature,
   issueCommentPayload,
+  orgHooks,
+  orgPingBody,
   pingBody,
+  repoHooks,
   pullRequestPayload,
   repositoryObject,
   reviewCommentPayload,
@@ -126,7 +129,7 @@ const event: EventFacts = {
 
 void describe("hooks and deliveries", () => {
   void it("shapes a hook with its secret masked", () => {
-    const h = hookShape(s, webhook);
+    const h = hookShape(repoHooks(s), webhook);
     assert.equal(h.type, "Repository");
     assert.equal(h.url, HOOKS + "/1");
     assert.equal(h.ping_url, HOOKS + "/1/pings");
@@ -142,7 +145,25 @@ void describe("hooks and deliveries", () => {
       status: "active",
       message: "OK",
     });
-    const bare = hookShape(s, {
+    // An organization's is the same, at its own address and of no repository.
+    const at = orgHooks(s.origin, "acme");
+    const org = hookShape(at, webhook);
+    assert.equal(org.type, "Organization");
+    assert.equal(org.ping_url, s.origin + "/api/v3/orgs/acme/hooks/1/pings");
+    const ping = orgPingBody(
+      s.origin,
+      { id: 7, login: "acme", type: "Organization" },
+      webhook,
+    );
+    assert.deepEqual(ping.hook, org);
+    assert.equal(ping.organization.login, "acme");
+    assert.equal("repository" in ping, false);
+    assert.equal(
+      deliveryShape(at, { ...delivery, repoId: 1001 }, false).repository_id,
+      1001,
+    );
+    assert.equal(deliveryShape(at, delivery, false).repository_id, null);
+    const bare = hookShape(repoHooks(s), {
       ...webhook,
       config: { ...webhook.config, hasSecret: false },
     });
@@ -150,7 +171,7 @@ void describe("hooks and deliveries", () => {
   });
 
   void it("shows a cut delivery's request as text ending in the cut marker", () => {
-    const d = deliveryShape(s, delivery, true);
+    const d = deliveryShape(repoHooks(s), delivery, true);
     assert.equal(d.id, 1);
     assert.equal(d.duration, 0.087);
     assert.equal(d.delivered_at, "2026-12-14T12:00:05Z");
@@ -167,7 +188,7 @@ void describe("hooks and deliveries", () => {
       payload: "ok",
     });
     const whole = deliveryShape(
-      s,
+      repoHooks(s),
       {
         ...delivery,
         request: {
@@ -180,7 +201,10 @@ void describe("hooks and deliveries", () => {
     );
     assert.ok("request" in whole);
     assert.deepEqual(whole.request.payload, { ref: "refs/heads/main" });
-    assert.equal("request" in deliveryShape(s, delivery, false), false);
+    assert.equal(
+      "request" in deliveryShape(repoHooks(s), delivery, false),
+      false,
+    );
   });
 });
 
@@ -429,7 +453,7 @@ void describe("delivery bodies", () => {
     const p = pingBody(s, webhook, repo);
     assert.equal(p.zen, "Keep it logically awesome.");
     assert.equal(p.hook_id, 1);
-    assert.deepEqual(p.hook, hookShape(s, webhook));
+    assert.deepEqual(p.hook, hookShape(repoHooks(s), webhook));
     assert.equal(p.hook.config.secret, "********");
     assert.deepEqual(p.repository, repositoryObject(s, repo));
   });
@@ -471,7 +495,7 @@ void describe("delivery requests", () => {
       event: "pull_request",
       guid: delivery.guid,
       hookId: 1,
-      repoId: 1001,
+      target: { type: "repository", id: 1001 },
       contentType: "json",
     } as const;
     const { headers, body } = await deliveryRequest(target, json, "shh");

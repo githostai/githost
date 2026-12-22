@@ -152,6 +152,8 @@ first page are found by the filter only when they're on it, so an organization w
 the Tenant to rank them, as `/reach/assignable` does for a repository.
 
 What it does keep follows the issue. The Repo queues each change to the Projects holding it (`project-items/facts`).
+An add has the Repo record the membership before the Project writes the item, so a change told in between waits for
+the add to finish (`whileAdding` in `projects-ops.ts`): a 404 there would have the Repo forget the membership.
 Renaming, recoloring, closing, deleting or restoring a label or milestone changes every issue that carries it, so the
 edit queues one message (`project-items/carried`), which goes through those issues a page at a time and queues each
 as a change of its own. A page ends at `CARRIED_PAGE` issues or `CARRIED_ITEMS` of their items, partway through an
