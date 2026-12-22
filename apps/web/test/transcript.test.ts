@@ -746,7 +746,7 @@ void test("what a subagent did reads as a conversation, and says what was left o
   );
 });
 
-test("a session that's over is all there only once its computer closed it", () => {
+void test("an ended session is all there once its computer closed it", () => {
   const all = "The session has ended. This is all of it.";
   assert.equal(endedWords(true, T0, false, T0 + 1), all);
   assert.equal(
