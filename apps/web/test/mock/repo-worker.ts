@@ -116,6 +116,10 @@ export async function seedDirectory(mf: Miniflare): Promise<void> {
         "INSERT OR IGNORE INTO agents (id, owner_id, name, name_lc, revoked, created_at, retired_at) VALUES (1099511627816, 101, 'old-scribe', 'old-scribe', 0, 1793664000000, ?)",
       )
       .bind(Date.now() - 30 * 3_600_000),
+    // acceptance's tidy, whose person is no longer a member (auth's mock tree says so).
+    db.prepare(
+      "INSERT OR IGNORE INTO agents (id, owner_id, name, name_lc, revoked, created_at) VALUES (1099511627836, 1, 'tidy', 'tidy', 0, 1793664000000)",
+    ),
     // Made, and never at work: tern (auth's mock lists it no session).
     db.prepare(
       "INSERT OR IGNORE INTO agents (id, owner_id, name, name_lc, revoked, created_at) VALUES (1099511627818, 101, 'tern', 'tern', 0, 1793664000000)",

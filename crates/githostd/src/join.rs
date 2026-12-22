@@ -14,7 +14,6 @@
 use crate::api::{Client, Collected};
 use crate::{config, trust, util};
 use crate::{say, warn};
-use std::io::Write;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -23,8 +22,7 @@ const EVERY: Duration = Duration::from_secs(3);
 
 /// A question, answered from join's input: no by anything but a yes, and by no input at all.
 pub fn yes(question: &str) -> bool {
-    eprint!("{question} [y/N] ");
-    let _ = std::io::stderr().flush();
+    crate::say::ask(&format!("{question} [y/N]"));
     let mut line = String::new();
     let _ = std::io::stdin().read_line(&mut line);
     matches!(line.trim().to_lowercase().as_str(), "y" | "yes")
@@ -40,6 +38,8 @@ pub struct Project<'a> {
 /// Join with `code`, and the configuration it leaves in `home`. An error is for the person: it says
 /// what to do next. `trusts`: the caller marks the agents' folder as trusted after it, as the question says.
 /// `project`: the folder it joins for, its own computer on githost; None, the person's own, for every folder.
+/// `wanting`: what stops every agent from starting here yet, such as no Claude Code. It stops no join, and is said
+/// before the question, for whoever would rather put it right first (githost#639).
 /// None is the answer when there was nothing to join, which has been said.
 pub fn join(
     home: &Path,
@@ -47,6 +47,7 @@ pub fn join(
     code: &str,
     trusts: bool,
     project: Option<&Project>,
+    wanting: Option<&str>,
 ) -> Result<Option<config::Config>, String> {
     let site = site(host)?;
     let theirs = project.and_then(|p| p.theirs);
@@ -132,15 +133,20 @@ pub fn join(
         }
     };
 
+    if let Some(wanting) = wanting {
+        warn!("\n{wanting}\nYou can join before that or after it.");
+    }
     warn!(
         "\nThis code is for {of} on {site}.\n\n\
          {covers}\n\nWhile githost-runner runs on this computer, agents from {of} can work here, in Claude \
          Code, as you. They run commands without asking first, unless your Claude Code settings here say to ask. \
-         On {site} they work under their own names, not yours. Stop githost-runner and they stop. What they do and read here, pictures \
-         included, is kept on {site}, in their conversations, unless your Claude account has a \
+         On {site} they work under their own names, not yours. Stop githost-runner and they stop. What they and their subagents do and \
+         read here, pictures included, is kept on {site}, in their conversations, unless your Claude account has a \
          data rule, such as zero data retention. {site} is also sent the names of files \
          they've changed and not pushed, or left outside any repository, how many lines \
-         changed, and how large their folders are.\n\n\
+         changed, how large their folders are, and which apps they have running: each app's \
+         port, and a name such as \"node vite\". When an agent's session is ended, work it hadn't \
+         pushed is saved to a branch of its repository on {site}.\n\n\
          {}\n\n\
          The page where you made the code shows this computer's three words:\n\n    {words}\n\n\
          Say yes only if you made the code on {site} yourself, and the page shows the same words.\n",

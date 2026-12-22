@@ -9053,13 +9053,14 @@ describe("an agent whose session was canceled", () => {
     });
   });
 
-  it("isn't started when whoever started it no longer may, whoever canceled it", async () => {
+  it("is started as whoever wrote to it when whoever started it no longer may, and for nobody else", async () => {
     await world();
     const id = await canceled();
     await startedBy(id, ACCOUNTS.stranger);
-    expect(await asking()).toEqual(none);
-    await startedBy(id, ACCOUNTS.person);
+    expect(await asking(ACCOUNTS.stranger)).toEqual(none);
+    expect(await newest()).toMatchObject({ id, state: "ended" });
     expect(await asking()).toEqual({ wake: false, why: "started" });
+    expect(await newest()).toMatchObject({ startedBy: ACCOUNTS.person });
   });
 
   it("is held back by a suspension and a spent budget, and started once they're gone", async () => {

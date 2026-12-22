@@ -12,6 +12,14 @@ import { engineMaxSubrequests } from "./src/routes.ts";
 
 export const resources: ResourcesOf = (mode) => ({
   ...NONE,
+  crons: [
+    {
+      schedule: "*/2 * * * *",
+      subrequests: 1,
+      summary:
+        "githost's own programs, read out of this deploy's machine image for codespaces woken from an older disk (src/machine-tools.ts): one call to the ContainerDomain that keeps them, which looks once in the folders bucket (1) and, once for each image, starts a container and stores what it read (1).",
+    },
+  ],
   r2: [
     { binding: "packs", name: "githost-packs" },
     { binding: "folders", name: "githost-folders" },

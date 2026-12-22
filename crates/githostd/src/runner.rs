@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
-use std::sync::atomic::{AtomicU64, AtomicUsize};
+use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -1198,6 +1198,8 @@ pub struct Runner {
     signing_in: AtomicBool,
     /// What `check_claude` last said against Claude Code here, as the condition it stands as.
     claude_wanting: Mutex<Option<String>>,
+    /// How many times running Claude Code couldn't list its sessions (`claude_may_be_gone`).
+    claude_unlisted: AtomicU32,
     /// In a codespace, its person's login, once githost has said it since this started.
     persons_login: Mutex<Option<String>>,
     /// In a codespace, its person's credential while it has time left, as githost last gave it.
@@ -2121,6 +2123,33 @@ const CRASHED: &str = "Claude Code crashed in the middle of your last turn, and 
 const COMMAND_STOPPED: &str =
     "a command it left running was stopped, having had as long as one may";
 
+/// How long githost is out of reach before the person who runs this is told.
+const OUT_OF_REACH: Duration = Duration::from_secs(60);
+
+/// Whether githost can be reached, for the person at the terminal: said once when it hasn't been for a while, and
+/// once when it can be again. A drop that's over sooner, as each time a laptop is opened, goes unsaid.
+#[derive(Default)]
+struct OutOfReach {
+    since: Option<Instant>,
+    said: bool,
+}
+
+impl OutOfReach {
+    /// What there is to say, now that githost was `reached` or not.
+    fn now(&mut self, reached: bool, at: Instant) -> Option<&'static str> {
+        if reached {
+            let said = std::mem::take(self).said;
+            return said.then_some("Connected to {site} again.");
+        }
+        let since = *self.since.get_or_insert(at);
+        if self.said || at.duration_since(since) < OUT_OF_REACH {
+            return None;
+        }
+        self.said = true;
+        Some("Can't reach {site}. githost-runner keeps trying, and the agents here keep running.")
+    }
+}
+
 /// The most of a command that's told, in characters.
 const COMMAND_SAID: usize = 300;
 
@@ -2195,6 +2224,16 @@ fn spell_ran(secs: i64) -> String {
     } else {
         said.join(" ")
     }
+}
+
+/// What an end saved of `workdir` when githost gave no token to push with, as when the agent was revoked, and
+/// whether that's all there was: with no repository in it, there was nothing to push.
+fn saved_without_a_token(workdir: &Path, why: &str) -> (Vec<ended::Kept>, bool) {
+    if ended::no_repos(workdir) {
+        return (vec![], true);
+    }
+    let failed = ended::Kept::folder_failed(format!("no token to push with: {why}"));
+    (vec![failed], false)
 }
 
 const HELD: &str = "Your last turn ended on an error before you were done";
@@ -2715,6 +2754,7 @@ impl Runner {
             sign_in: Mutex::default(),
             signing_in: AtomicBool::new(false),
             claude_wanting: Mutex::default(),
+            claude_unlisted: AtomicU32::new(0),
             persons_login: Mutex::new(own.as_ref().and_then(|o| o.login())),
             persons: Mutex::default(),
             choice: Mutex::new(choice),
@@ -5034,6 +5074,11 @@ impl Runner {
         self.signing_in.load(Ordering::SeqCst)
     }
 
+    /// Whether Claude Code is missing or too old here, so no agent can start yet.
+    pub fn wants_claude(&self) -> bool {
+        self.claude_wanting.lock().unwrap().is_some()
+    }
+
     /// Whether it's on its way out: stopped, or taken off githost.
     pub fn ending(&self) -> bool {
         self.stopping.load(Ordering::Relaxed) || self.removed.load(Ordering::Relaxed)
@@ -5042,7 +5087,7 @@ impl Runner {
     /// What stops every agent from starting here now, in githost's words (packages/lib/src/cannot-start.ts).
     /// Only what's certain: Claude Code saying nobody is signed in can be wrong, and is `claude_signed_in`'s.
     fn cannot_start(&self) -> Option<&'static str> {
-        if self.claude_wanting.lock().unwrap().is_some() {
+        if self.wants_claude() {
             return Some("claude-missing");
         }
         let conditions = self.conditions.lock().unwrap();
@@ -5053,7 +5098,7 @@ impl Runner {
     }
 
     fn say_if_heard(&self) {
-        if !self.heard.load(Ordering::SeqCst) || self.signing_in() {
+        if !self.heard.load(Ordering::SeqCst) || self.signing_in() || self.wants_claude() {
             return;
         }
         let f = self
@@ -5074,6 +5119,12 @@ impl Runner {
             .unwrap_or_else(PoisonError::into_inner)
             .push(tx);
         rx
+    }
+
+    /// githost's name, as a person says it.
+    fn site(&self) -> &str {
+        let host = self.cfg.host();
+        host.split_once("://").map_or(host, |(_, name)| name)
     }
 
     fn say_here(&self, line: &str) {
@@ -6296,8 +6347,7 @@ impl Runner {
     fn tell_person(&self, line: &str) {
         let line = format!("{} {line}", crate::util::clock());
         if self.cfg.container.is_none() {
-            use std::io::Write;
-            let _ = writeln!(std::io::stdout(), "{line}");
+            crate::say::out(&line);
         }
         self.told
             .lock()
@@ -8422,12 +8472,7 @@ impl Runner {
                 !self.cfg.codespace(),
                 &done,
             ),
-            Err(e) => (
-                vec![ended::Kept::folder_failed(format!(
-                    "no token to push with: {e}"
-                ))],
-                false,
-            ),
+            Err(e) => saved_without_a_token(&folder.workdir, &e),
         };
         self.tokens.lock().unwrap().remove(session);
         let mut now_kept = self.not_back_kept(&folder.workdir, &missing);
@@ -8527,10 +8572,9 @@ impl Runner {
                 kept.extend(saved);
             }
             Err(e) => {
-                all_kept = false;
-                kept.push(ended::Kept::folder_failed(format!(
-                    "no token to push with: {e}"
-                )));
+                let (unsaved, all) = saved_without_a_token(&s.workdir, e);
+                all_kept &= all;
+                kept.extend(unsaved);
             }
         }
         if s.agent.remote_control {
@@ -8742,12 +8786,16 @@ impl Runner {
         let env = self.base_env();
         let listed_at = now();
         let rows = match self.claude.list(&env) {
-            Ok(r) => Some(r),
+            Ok(r) => {
+                self.claude_unlisted.store(0, Ordering::Relaxed);
+                Some(r)
+            }
             Err(e) => {
                 record(
                     &self.home,
                     json!({ "warning": format!("listing sessions: {e}") }),
                 );
+                self.claude_may_be_gone();
                 None
             }
         };
@@ -9201,6 +9249,26 @@ impl Runner {
         }
     }
 
+    /// No agent can start here until Claude Code is put right, as `w` says.
+    fn claude_is_wanting(&self, w: &str) {
+        record(&self.home, json!({ "warning": w }));
+        let w = homeless(w);
+        self.conditions.lock().unwrap().push(w.clone());
+        *self.claude_wanting.lock().unwrap() = Some(w);
+    }
+
+    /// Claude Code couldn't list its sessions: whether it's gone, or can't be used any more, since
+    /// githost-runner started. Asked the second time running, since an update may be putting a new one in its place.
+    fn claude_may_be_gone(&self) {
+        if self.claude_unlisted.fetch_add(1, Ordering::Relaxed) == 0 || self.wants_claude() {
+            return;
+        }
+        if let Err(w) = self.check_claude() {
+            self.tell_person(&w);
+            self.claude_is_wanting(&w);
+        }
+    }
+
     /// While Claude Code is missing or too old here, whether it has been put right since: then the page stops
     /// saying so, as a start already would.
     fn recheck_claude(&self) {
@@ -9215,8 +9283,20 @@ impl Runner {
             *at = now();
         }
         if self.check_claude().is_ok() {
+            // Which one it is goes with the same report, not up to a keepalive later.
+            self.versions.lock().unwrap().1 = 0;
+            self.read_versions();
             self.conditions.lock().unwrap().retain(|w| *w != stood);
             *self.claude_wanting.lock().unwrap() = None;
+            // Until it has stood by once, that's what it says instead.
+            let stood_by = self
+                .on_heard
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .is_none();
+            if stood_by {
+                self.tell_person("Claude Code can be used here again, so agents can start.");
+            }
         }
     }
 
@@ -9273,7 +9353,13 @@ impl Runner {
         let signed_in = self.sign_in.lock().unwrap().signed_in;
         let mut conditions = self.conditions.lock().unwrap().clone();
         // A codespace says it in its own way, and holds its agents until somebody signs in.
-        if signed_in == Some(false) && !self.cfg.codespace() {
+        // Without a Claude Code there's nobody to ask, and that's said already. While its sign-in is open in
+        // the terminal, that's what's waited for.
+        if signed_in == Some(false)
+            && !self.cfg.codespace()
+            && !self.wants_claude()
+            && !self.signing_in()
+        {
             conditions.push(NO_SIGN_IN.into());
         }
         let mut said = json!({
@@ -10577,10 +10663,12 @@ impl Runner {
         // Said before anyone starts an agent here, not only when one can't.
         if let Err(w) = self.check_claude() {
             crate::warn!("githost-runner: {w}");
-            record(&self.home, json!({ "warning": w }));
-            let w = homeless(&w);
-            self.conditions.lock().unwrap().push(w.clone());
-            *self.claude_wanting.lock().unwrap() = Some(w);
+            if self.on_own_computer() {
+                crate::warn!(
+                    "githost-runner keeps looking for Claude Code, and says \"Standing by\" once agents can start."
+                );
+            }
+            self.claude_is_wanting(&w);
         }
         self.tick();
         let me = self.clone();
@@ -10655,6 +10743,7 @@ impl Runner {
             }
         }
         let mut connects = channel.as_ref().map_or(0, |ch| ch.connects());
+        let mut out = OutOfReach::default();
         while !self.stopping.load(Ordering::Relaxed) {
             // After the few seconds the socket is given above: a githost that took the report but
             // whose socket doesn't open still has this computer, and polls for its jobs.
@@ -10783,6 +10872,13 @@ impl Runner {
             };
             if next.is_ok() {
                 self.reached_at.store(now(), Ordering::Relaxed);
+            }
+            // Until it's first heard, main.rs says it's still connecting.
+            if self.on_own_computer()
+                && self.heard.load(Ordering::SeqCst)
+                && let Some(line) = out.now(next.is_ok(), Instant::now())
+            {
+                self.tell_person(&line.replace("{site}", self.site()));
             }
             match next {
                 Ok(Some(job)) => {
@@ -12936,6 +13032,54 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    // Its Claude Code is a shell script.
+    #[cfg(unix)]
+    #[test]
+    fn a_claude_code_that_goes_away_is_said_once_and_so_is_its_return() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = std::env::temp_dir().join(format!("githostd-claude-went-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("githostd")).unwrap();
+        let (claude, away) = (d.join("claude"), d.join("away"));
+        let script =
+            "#!/bin/sh\n[ \"$1\" = agents ] && echo '[]' || echo '2.9999.0 (Claude Code)'\n";
+        std::fs::write(&claude, script).unwrap();
+        std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let cfg = Config {
+            claude: claude.display().to_string(),
+            ..Config::default()
+        };
+        let r = Runner::new(d.join("githostd"), cfg, "t", None);
+        let heard = r.tell_me();
+        let said = || heard.try_iter().collect::<Vec<String>>();
+        r.tick();
+        assert_eq!(r.cannot_start(), None);
+        // Once may be an update putting the new one in place.
+        std::fs::rename(&claude, &away).unwrap();
+        r.tick();
+        assert_eq!(r.cannot_start(), None);
+        std::fs::rename(&away, &claude).unwrap();
+        r.tick();
+        std::fs::rename(&claude, &away).unwrap();
+        r.tick();
+        assert_eq!((r.cannot_start(), said()), (None, vec![]));
+        r.tick();
+        assert_eq!(r.cannot_start(), Some("claude-missing"));
+        r.tick();
+        let told = said();
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert!(told[0].contains("Claude Code isn't installed"), "{told:?}");
+        std::fs::rename(&away, &claude).unwrap();
+        *r.claude_checked.lock().unwrap() = 0;
+        r.recheck_claude();
+        assert_eq!(r.cannot_start(), None);
+        assert!(r.conditions.lock().unwrap().is_empty());
+        let told = said();
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert!(told[0].contains("can be used here again"), "{told:?}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     #[test]
     fn a_codespace_takes_no_agent_until_its_person_has_it_stand_by() {
         let d = std::env::temp_dir().join(format!("githostd-standing-{}", std::process::id()));
@@ -13354,6 +13498,27 @@ mod tests {
             three.contains("githost can't stop them while githost-runner is stopped. To end them,"),
             "{three}"
         );
+    }
+
+    #[test]
+    fn githost_out_of_reach_is_said_once_it_lasts_and_once_its_over() {
+        let mut out = OutOfReach::default();
+        let start = Instant::now();
+        let after = |secs| start + Duration::from_secs(secs);
+        assert_eq!(out.now(true, start), None);
+        // A short drop goes unsaid, however many there are.
+        assert_eq!(out.now(false, after(1)), None);
+        assert_eq!(out.now(false, after(59)), None);
+        assert_eq!(out.now(true, after(60)), None);
+        assert_eq!(out.now(false, after(61)), None);
+        let said = out.now(false, after(121)).unwrap();
+        assert!(said.starts_with("Can't reach"), "{said}");
+        assert_eq!(out.now(false, after(900)), None);
+        assert_eq!(
+            out.now(true, after(901)),
+            Some("Connected to {site} again.")
+        );
+        assert_eq!(out.now(true, after(902)), None);
     }
 
     #[test]

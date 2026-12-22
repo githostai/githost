@@ -10,7 +10,7 @@ import { CAUSES, causeRow, isCause } from "@githost/lib/causes";
  * - `stuck`: it can't go on until somebody acts.
  * - `asks`: it asked somebody, or says its goal is done, and waits for their word.
  * - `waits`: it goes on by itself, at `until` where that's known. Past `until` it's as good as stuck.
- * - `unheard`: its machine hasn't been heard from, so nobody knows whether it's at work.
+ * - `unheard`: it's running, but nothing takes what's sent to it (auth's session.ts unheardAt). It may still be at work.
  */
 const NEEDS = ["stuck", "asks", "waits", "unheard"] as const;
 type Need = (typeof NEEDS)[number];
@@ -97,7 +97,7 @@ interface NeedsAgent {
 
 /**
  * All the agents a person is told of that need the same for the same cause, named or not, so that a hundred out
- * of budget are said as that. A cause is one of lib's, so there are never more of these than MAX_GROUPS.
+ * of budget are said as that. Those that wait for a lead that can't act are apart, by lead. Never more than MAX_GROUPS.
  */
 interface NeedsGroup {
   readonly need: Need;
@@ -140,7 +140,7 @@ const MAX_NAMED = 20;
 /** The most agents one telling reads of each kind (theirs, and those that asked them). */
 const MAX_COUNTED = 200;
 
-/** The most groups one telling has: each need with each cause, or none. */
+/** The most groups one telling has: as many as each need with each cause, or none (groupsOf). */
 const MAX_GROUPS = NEEDS.length * (CAUSES.length + 1);
 
 /** What two of a group share: null once they differ. */
@@ -151,11 +151,31 @@ const least = (a: number | null, b: number | null): number | null =>
 const greatest = (a: number | null, b: number | null): number | null =>
   a === null || b === null ? (a ?? b) : Math.max(a, b);
 
-/** Groups with the same need and cause made one; the most agents first, then the longest. */
+/** The lead a group's agents wait for: only what's stuck or asks is a lead's to act on. */
+const waitsFor = (g: NeedsGroup): number | null =>
+  g.need === "stuck" || g.need === "asks" ? g.lead : null;
+
+/**
+ * Groups with the same need and cause made one; the most agents first, then the longest. Those that wait for a lead
+ * that can't act are a group for each lead, apart from the person's own: made one, they'd hide that the rest are the
+ * person's to put right. With more leads than MAX_GROUPS has room for, they're made one all the same.
+ */
 function groupsOf(groups: readonly NeedsGroup[]): readonly NeedsGroup[] {
+  const kind = (g: NeedsGroup): string => `${g.need}/${g.cause ?? ""}`;
+  const apart = madeOne(
+    groups,
+    (g) => `${kind(g)}/${String(waitsFor(g) ?? "")}`,
+  );
+  return apart.length <= MAX_GROUPS ? apart : madeOne(groups, kind);
+}
+
+function madeOne(
+  groups: readonly NeedsGroup[],
+  keyOf: (g: NeedsGroup) => string,
+): readonly NeedsGroup[] {
   const by = new Map<string, NeedsGroup>();
   for (const g of groups) {
-    const key = `${g.need}/${g.cause ?? ""}`;
+    const key = keyOf(g);
     const had = by.get(key);
     by.set(
       key,
@@ -282,6 +302,7 @@ export {
   canAct,
   countOf,
   groupsOf,
+  waitsFor,
   isNeed,
   isNone,
   needOf,

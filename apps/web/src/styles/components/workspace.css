@@ -228,7 +228,13 @@
 .ws-commit,
 .ws-commit form {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-inline);
+}
+/* It says all it will push, which takes two lines in a narrow panel. */
+.ws-commit .btn {
+  padding-block: var(--space-pair);
+  white-space: normal;
 }
 .ws-commit {
   margin-block-start: var(--space-inline);

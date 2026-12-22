@@ -48,6 +48,10 @@ export interface HeaderFacts extends Pick<
    * may start it does. False where that isn't the viewer's to know.
    */
   readonly unbegun: boolean;
+  /** Its next start begins a new conversation, since somebody took it over since its last (auth's `afresh`). */
+  readonly afresh: boolean;
+  /** The person it answered to is no longer in the organization it's in, so it stopped; null otherwise. */
+  readonly stopped: object | null;
   readonly halt: Pick<AgentHalt, "at" | "by"> | null;
   /** It's stopped, and the viewer isn't told by whom or why: only that it isn't available. */
   readonly unavailable: boolean;
@@ -98,6 +102,10 @@ export interface AgentHead {
   readonly canFund: boolean;
   /** What they fund it with comes out of the budget they spend from (auth's `may.give`). */
   readonly fundsFromOwn: boolean;
+  /** Whoever it answered to is no longer in its organization: nothing starts it until an owner takes it over. */
+  readonly personLeft: boolean;
+  /** Its next start begins a new conversation, since somebody took it over since its last. */
+  readonly afresh: boolean;
   readonly halted: boolean;
   /** Stopped, for a viewer who isn't told more. */
   readonly unavailable: boolean;
@@ -211,12 +219,13 @@ export function headerOf(
   const retired = a.retired !== null;
   const gone = retired || a.revoked;
   const { sessions, may, halt } = a;
+  const personLeft = !gone && a.stopped !== null;
   const unavailable = !gone && a.unavailable;
   const live = sessions?.live;
   const budget = sessions?.budget ?? null;
   const newest = sessions?.sessions[0];
   const state =
-    !gone && halt === null && a.lost === null
+    !gone && halt === null && !personLeft && a.lost === null
       ? waking(live, budget, at.now, at.sentAt ?? null)
       : null;
   const acts = sessions !== null && !isSelf && !retired;
@@ -240,7 +249,7 @@ export function headerOf(
     unstarted: a.goal !== null && a.neverRan,
   });
   const held =
-    gone || halt !== null
+    gone || halt !== null || personLeft
       ? null
       : (heldOf(live, newest, runners, viewer.login) ??
         askedOf(live, a.machineHeld, viewer.id, a.chain.at(-1) ?? a.creator));
@@ -248,13 +257,13 @@ export function headerOf(
   // <when>", and nothing else, until it's started again; revoked or retired since, that's what it is.
   const shown: AgentState =
     state ??
-    (!gone && halt !== null
+    (!gone && (halt !== null || personLeft)
       ? {
           state: "none",
           label: "Stopped",
-          at: halt.at,
+          at: halt?.at ?? null,
           live: false,
-          by: halt.by,
+          by: halt?.by ?? null,
           why: null,
           session: null,
           next: "none",
@@ -296,11 +305,14 @@ export function headerOf(
     startsByWriting: acts && may.start && !may.startAsAdmin,
     canFund: acts && (may.fund || may.give),
     fundsFromOwn: acts && !may.fund && may.give,
-    halted: halt !== null,
+    halted: halt !== null || personLeft,
+    personLeft,
+    afresh: a.afresh,
     unavailable,
     revoked: a.revoked,
     retired,
-    stateKnown: sessions !== null || gone || halt !== null || unavailable,
+    stateKnown:
+      sessions !== null || gone || halt !== null || personLeft || unavailable,
     mayRevoke: !isSelf && !gone && may.revoke,
     mayRetire: !isSelf && !gone && may.retire,
     // Said to those who may revoke it: to the rest, it's revoked.
@@ -366,6 +378,7 @@ export function waitsFor(
   h: Pick<
     AgentHead,
     | "halted"
+    | "personLeft"
     | "unavailable"
     | "budget"
     | "startsByWriting"
@@ -376,6 +389,8 @@ export function waitsFor(
     | "wroteBack"
   >,
 ): string | null {
+  if (h.personLeft)
+    return `${h.short} reads this once somebody has taken ${h.short} over and started it.`;
   if (h.halted) return `${h.short} reads it when it's started again.`;
   if (h.unavailable) return `${h.short} isn't available now, so it waits.`;
   // Said before they send: a start spends its budget (githost#813). Its first start may have failed, and this tries again.

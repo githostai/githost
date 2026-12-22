@@ -7,6 +7,8 @@
 // an empty disk before every githost request: serve-system.ts restarts it on SIGUSR2, as a deploy or a
 // sleep does a Container):
 // - a whole clone; a clone --depth=1, then fetch --deepen=1; a clone --filter=blob:none;
+// - fetch --unshallow: of every branch, from a tip main has moved on from, and from a commit force-pushed
+//   away, at which the client's history must stay cut;
 // - an incremental fetch from a client that has the first push and commits of its own;
 // - a fetch by id of a commit no ref is at (what the engine judges readable);
 // - a fork's clone of a branch only the fork has (its view borrows its parent's packs);
@@ -278,6 +280,7 @@ async function main(): Promise<void> {
       await git(work, "add", "-A");
       await git(work, "commit", "-qm", "dropped");
       await git(work, "push", "-q", at, "main");
+      await git(tmp, "clone", "-q", "--bare", work, `dropped-${n}.git`);
       await git(work, "reset", "-q", "--hard", "HEAD~1");
       await git(work, "push", "-q", "--force", at, "main");
       return at;
@@ -342,6 +345,69 @@ async function main(): Promise<void> {
           await s.run(d, "fetch", "-q", "--deepen=1", "origin");
         },
         "repo",
+      ],
+      [
+        "clone --depth=1 of every branch, then fetch --unshallow",
+        async (s, d) => {
+          await s.run(
+            tmp,
+            "clone",
+            "-q",
+            "--no-checkout",
+            "--depth=1",
+            "--no-single-branch",
+            s.url,
+            d,
+          );
+          await s.run(d, "fetch", "-q", "--unshallow", "origin");
+        },
+        "repo",
+      ],
+      [
+        "fetch --unshallow from a tip main has moved on from",
+        async (s, d) => {
+          await git(
+            tmp,
+            "clone",
+            "-q",
+            "--no-checkout",
+            "--depth=1",
+            `file://${early}`,
+            d,
+          );
+          await s.run(
+            d,
+            "fetch",
+            "-q",
+            "--unshallow",
+            s.url,
+            "+refs/heads/main:refs/remotes/them/main",
+          );
+        },
+        "repo",
+      ],
+      [
+        "fetch --unshallow from a commit force-pushed away",
+        async (s, d) => {
+          await git(
+            tmp,
+            "clone",
+            "-q",
+            "--no-checkout",
+            "--depth=1",
+            `file://${join(tmp, "dropped-0.git")}`,
+            d,
+          );
+          await s.run(
+            d,
+            "fetch",
+            "-q",
+            "--unshallow",
+            s.url,
+            "+refs/heads/main:refs/remotes/them/main",
+          );
+        },
+        "rewritten",
       ],
       [
         "clone --filter=blob:none",

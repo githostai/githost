@@ -515,6 +515,89 @@ describe("RepoService POST /git/fetch", () => {
     ).toEqual([]);
   });
 
+  it("sends the rest of a clone of a few commits as a whole clone's packs, its history said to be whole", async () => {
+    const { engine, calls } = fakeEngine();
+    const got = await postFetch(
+      await gitClaim(true),
+      fetchHead("widgets", {
+        haves: [MAIN],
+        shallow: [MAIN],
+        deepen: 0x7fffffff,
+        done: false,
+      }),
+      engine,
+    );
+    expect(got.lines[0]).toEqual({
+      stream: {
+        acks: [MAIN],
+        ready: true,
+        shallowInfo: { shallow: [], unshallow: [MAIN] },
+      },
+    });
+    expect(calls.concat.map((c) => c.packs)).toEqual([
+      [pack(921, 1, null).key, pack(921, 2, null).key],
+    ]);
+    expect(calls.uploadPack).toEqual([]);
+  });
+
+  it("sends it from a tip its branch has moved forward from, and never from one it was moved away from", async () => {
+    const OLD = "8".repeat(40);
+    const moved = (replaced: number) =>
+      runInDurableObject(
+        stub(921),
+        (_: RepoDomain, state: DurableObjectState) => {
+          const sql = state.storage.sql;
+          sql.exec("DELETE FROM ref_log WHERE ref = 'refs/heads/main'");
+          for (const [old, next, r] of [
+            ["0".repeat(40), OLD, 0],
+            [OLD, MAIN, replaced],
+          ] as const)
+            sql.exec(
+              "INSERT INTO ref_log (ref, old, new, at, act, reason, replaced) VALUES ('refs/heads/main', ?, ?, 1, 1, 'push', ?)",
+              old,
+              next,
+              r,
+            );
+        },
+      );
+    const ask = async (more: Partial<FetchHead> = {}) => {
+      const { engine, calls } = fakeEngine();
+      await postFetch(
+        await gitClaim(true),
+        fetchHead("widgets", {
+          haves: [OLD],
+          shallow: [OLD],
+          deepen: 0x7fffffff,
+          done: false,
+          ...more,
+        }),
+        engine,
+      );
+      return calls.concat.length > 0 ? "stored" : "engine";
+    };
+    await moved(0);
+    expect(await ask()).toBe("stored");
+    // A client whose commits run on past those it names, and one that wants some of the history:
+    // each is sent what it lacks.
+    expect(await ask({ haves: [MAIN] })).toBe("engine");
+    expect(await ask({ deepen: 50 })).toBe("engine");
+    expect(await ask({ filter: "blob:none" })).toBe("engine");
+    // One of the commits it was cut at is behind no branch.
+    expect(await ask({ haves: [OLD, KEPT], shallow: [OLD, KEPT] })).toBe(
+      "engine",
+    );
+    await moved(1);
+    expect(await ask()).toBe("engine");
+    await runInDurableObject(
+      stub(921),
+      (_: RepoDomain, state: DurableObjectState) => {
+        state.storage.sql.exec(
+          "DELETE FROM ref_log WHERE ref = 'refs/heads/main'",
+        );
+      },
+    );
+  });
+
   it("has the engine check a want no ref, kept tip or pull request is at, rather than stream packs for it", async () => {
     const OTHER = "9".repeat(40);
     for (const haves of [[], [BASE]]) {
