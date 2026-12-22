@@ -571,6 +571,66 @@ try {
       "the person's Inbox then",
       await rest("GET", "/user/notices?all=true"),
     );
+
+    // ---- setting it again is enough (githost#744): nobody presses Start or writes to them ----
+    const newest = async (login: string): Promise<unknown> => {
+      const list = field(
+        await rest("GET", `/users/${encodeURIComponent(login)}/sessions`),
+        "sessions",
+      );
+      return Array.isArray(list) ? (list[0] as unknown) : undefined;
+    };
+    /** `login`, asleep for want of a secret, goes on in the same conversation once its person has done `act`. */
+    const goesOn = async (
+      what: string,
+      login: string,
+      act: () => Promise<unknown>,
+    ): Promise<void> => {
+      const was = await newest(login);
+      check(`${what}: asleep until then`, field(was, "state") === "asleep");
+      const calls = model.length;
+      const from = Date.now();
+      await act();
+      const good = (): boolean =>
+        model
+          .slice(calls)
+          .some(
+            (m) =>
+              m.path === "POST /v1/messages" &&
+              m.key.includes(ANTHROPIC_API_KEY),
+          );
+      if (await until(`${what}: it goes on by itself`, 120, good))
+        step(
+          what,
+          `its next model call came ${String(Date.now() - from)} ms later`,
+        );
+      const now = await newest(login);
+      check(
+        `${what}: in the session it had`,
+        field(now, "id") === field(was, "id"),
+      );
+      step(`${what}: its session since`, {
+        state: field(now, "state"),
+        ending: field(now, "ending"),
+      });
+    };
+    await goesOn("the refused key replaced", unlucky.login, () =>
+      set("/user/codespaces/secrets", "ANTHROPIC_API_KEY", {
+        ...mine,
+        selected_agent_ids: [unlucky.id],
+      }),
+    );
+    await sleep(30_000);
+    check(
+      "the agent the secret still isn't for stays asleep",
+      field(await newest(chosen.login), "state") === "asleep",
+    );
+    await goesOn("the secret given to the other agent", chosen.login, () =>
+      rest(
+        "PUT",
+        `/user/codespaces/secrets/ANTHROPIC_API_KEY/agents/${String(chosen.id)}`,
+      ),
+    );
   }
 } catch (e) {
   failed = true;
