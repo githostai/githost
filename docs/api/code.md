@@ -257,7 +257,7 @@ As [GitHub's `/search/repositories`](https://docs.github.com/rest/search/search#
 Words match repository names and descriptions, as whole words or prefixes. Qualifiers: `in:name`, `in:description`, `org:acceptance`/`user:acceptance` (or `@me`, your own, as `gh search repos --owner @me` asks),
 `topic:` (one of its topics), and `pushed:` with GitHub's date syntax (`>2026-01-01`, `>=`, `<`,
 `<=`, `2026-01-01..2026-02-01`, `2026-01-01`). Qualifiers alone are a valid query
-(`q=org:acceptance`, `q=topic:parser`). `sort=updated` orders by last push; otherwise best match. Any other qualifier is ignored.
+(`q=org:acceptance`, every repository of its that you can read, and `q=topic:parser`). `sort=updated` orders by last push; otherwise best match. Any other qualifier is ignored.
 Best match, and `sort=updated` newest first, page to GitHub's 1,000 results by `page=` as
 usual. A query with no words and no `topic:` (`q=user:acceptance`) pages by `page=` through the
 first 100, and past them by the `Link` header's next page, a 15-digit number naming where the
@@ -307,7 +307,7 @@ Words match titles, bodies and comments (the first 16,000 characters of the two 
 `blocking:owner/name#n` (the issues that block it); with a `repo:`, `#n` or `n` alone is an issue there,
 `has:` and `no:` with `parent-issue`, `type` or `sub-issues` (issues only; a type its organization deleted is none),
 `comments:` (`>3`, `1..5`), `created:`, `updated:`, `closed:`, `merged:` (date syntax as
-above), and `repo:` (at most one; without it, every repository you can read). `sort:created`, `sort:updated` or `sort:comments`, each
+above), and `repo:` (at most one). Without it, a search covers your own repositories and your organizations', or with `org:` or `user:` that owner's, the public ones among them whoever you are. `sort:created`, `sort:updated` or `sort:comments`, each
 with `-asc` or `-desc`, orders the results when the `sort` parameter doesn't. Any other qualifier is
 refused (422), by name.
 By last update (newest first without a `sort`), or by `created` with a `repo:`, it pages to GitHub's 1,000 results: follow
@@ -345,8 +345,9 @@ The pages that match in every wiki you can read, best match first. Signed out, t
 - **There's no `total_count`,** because it would count pages you can't read. `Link` has `next` only when another
   page follows.
 - **Paging:** `per_page` ≤ 100, and only the first 100 results are available (422 past that).
-- **`incomplete_results`** is `true` when an owner's wikis couldn't be searched: one didn't answer, or you can read more
-  than 16 owners' private wikis. It never means that a page was left out because you can't read it.
+- **`incomplete_results`** is `true` when an owner's wikis couldn't all be searched: one didn't answer, you can read more
+  than 16 owners' private wikis, or more of one owner's private pages match than a search looks at. It never means that a
+  page was left out because you can't read it.
 - **Private and internal wikis need `contents`** in a token. Without it only public wikis are searched, and the
   answer adds `withheld: ["contents"]`, whether or not anything matched.
 - **How fresh:** a saved page is found a few seconds later. A wiki that's made private, turned off or

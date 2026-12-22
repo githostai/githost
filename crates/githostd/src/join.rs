@@ -139,7 +139,8 @@ pub fn join(
          On {site} they work under their own names, not yours. Stop githost-runner and they stop. What they do and read here, pictures \
          included, is kept on {site}, in their conversations, unless your Claude account has a \
          data rule, such as zero data retention. {site} is also sent the names of files \
-         they've changed and not pushed, and how many lines changed.\n\n\
+         they've changed and not pushed, or left outside any repository, how many lines \
+         changed, and how large their folders are.\n\n\
          {}\n\n\
          The page where you made the code shows this computer's three words:\n\n    {words}\n\n\
          Say yes only if you made the code on {site} yourself, and the page shows the same words.\n",
