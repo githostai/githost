@@ -407,7 +407,7 @@ fn commit_read_bench() {
     let oid = std::env::var("GITHOST_BENCH_COMMIT").unwrap_or_else(|_| tips(&src)[0].to_string());
     let hl = std::env::var("GITHOST_BENCH_HL").map_or(true, |v| v != "0");
     // As the engine does at start (main.rs `highlight::warm`): the grammars load before any request.
-    crate::highlight::tokens("x.ts", b"let x = 1;\n");
+    crate::highlight::tokens(&mut crate::highlight::Seen::default(), "x.ts", b"let x = 1;\n");
     let body = serde_json::to_vec(&serde_json::json!({"repo": "r", "packs": keys, "oid": oid, "hl": hl})).unwrap();
     let mut answers = Vec::new();
     // By range, then by range again (its indexes, blocks and highlighting kept), then filled.

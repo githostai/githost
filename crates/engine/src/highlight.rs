@@ -141,13 +141,9 @@ fn push_tok(out: &mut Line, text: &str, k: Option<&'static str>) {
 
 /// `(language, lines)` as tokens for a text file, or `None` when it isn't highlighted (binary,
 /// too big, unknown language). Lines are split on `\n`; a trailing newline doesn't make an empty
-/// line. Diffs use this form: their lines are rendered as data, never as HTML.
-pub fn tokens(path: &str, data: &[u8]) -> Option<(String, Vec<Line>)> {
-    tokens_with(&mut Seen::default(), path, data)
-}
-
-/// [`tokens`], each line `seen` already holds taken from there: a file's other side, or another of a page's files.
-pub fn tokens_with(seen: &mut Seen, path: &str, data: &[u8]) -> Option<(String, Vec<Line>)> {
+/// line. Diffs use this form: their lines are rendered as data, never as HTML. Lines `seen` holds
+/// are taken from there, and it keeps the rest.
+pub fn tokens(seen: &mut Seen, path: &str, data: &[u8]) -> Option<(String, Vec<Line>)> {
     if data.len() > MAX_BYTES || data[..data.len().min(8000)].contains(&0) {
         return None;
     }
@@ -276,7 +272,7 @@ fn tokens_in(seen: &mut Seen, set: &SyntaxSet, syntax: &SyntaxReference, text: &
 /// `(language, lines)` for a text file as HTML, one string per line: text escaped, tokens wrapped
 /// in `<span class="t-<kind>">`. `None` as for [`tokens`].
 pub fn highlight(path: &str, data: &[u8]) -> Option<(String, Vec<String>)> {
-    let (lang, lines) = tokens(path, data)?;
+    let (lang, lines) = tokens(&mut Seen::default(), path, data)?;
     Some((lang, lines.into_iter().map(line_html).collect()))
 }
 
@@ -327,6 +323,25 @@ mod tests {
     }
 
     #[test]
+    fn a_line_met_again_isnt_worked_out_again_and_has_the_same_tokens() {
+        let old: String = (0..200).map(|i| format!("const a{i} = `x${{b}}`; // c\n")).collect();
+        // The change opens a comment that closes further down: the lines between are the same text in another state.
+        let new = old.replacen("const a50 =", "/* const a50 =", 1).replacen("const a60 =", "*/ const a60 =", 1);
+        let mut seen = Seen::default();
+        let first = tokens(&mut seen, "a.ts", old.as_bytes());
+        let met = seen.lines.len();
+        assert_eq!(first, tokens(&mut Seen::default(), "a.ts", old.as_bytes()));
+        assert_eq!(tokens(&mut seen, "b.ts", old.as_bytes()), first);
+        assert_eq!(seen.lines.len(), met);
+        let other = tokens(&mut seen, "a.ts", new.as_bytes());
+        assert_eq!(other, tokens(&mut Seen::default(), "a.ts", new.as_bytes()));
+        assert_eq!(seen.lines.len(), met + 11);
+        // Another grammar's, though the text is the same.
+        assert_eq!(tokens(&mut seen, "a.rs", old.as_bytes()), tokens(&mut Seen::default(), "a.rs", old.as_bytes()));
+        assert!(seen.lines.len() > met + 11);
+    }
+
+    #[test]
     fn typescript_and_toml() {
         let (_, lines) = highlight("a.ts", b"const x = 1;\n").unwrap();
         assert!(lines[0].contains("t-n\">1"), "{}", lines[0]);
@@ -367,7 +382,7 @@ mod tests {
     #[test]
     fn tokens_concatenate_to_the_line() {
         let src = "let a = \"<script>\"; // x\r\n\nfn b() {}\n";
-        let (_, lines) = tokens("x.rs", src.as_bytes()).unwrap();
+        let (_, lines) = tokens(&mut Seen::default(), "x.rs", src.as_bytes()).unwrap();
         let joined: Vec<String> = lines.iter().map(|l| l.iter().map(|(_, t)| t.as_str()).collect()).collect();
         assert_eq!(joined, vec!["let a = \"<script>\"; // x\r", "", "fn b() {}"]);
         assert!(lines[0].iter().any(|(k, t)| *k == Some("s") && t.contains("<script>")));
@@ -382,7 +397,7 @@ mod bench {
     #[ignore]
     fn time_commits() {
         let git = |args: &[&str]| String::from_utf8_lossy(&std::process::Command::new("git").args(args).output().unwrap().stdout).into_owned();
-        super::tokens("x.ts", b"let x = 1;\n");
+        super::tokens(&mut super::Seen::default(), "x.ts", b"let x = 1;\n");
         let (mut alone_all, mut seen_all) = (std::time::Duration::ZERO, std::time::Duration::ZERO);
         for sha in std::env::var("GITHOST_BENCH_COMMITS").unwrap().split(',') {
             let parent = format!("{sha}^");
@@ -399,11 +414,11 @@ mod bench {
                 }
             }
             let t = std::time::Instant::now();
-            let alone: Vec<_> = sides.iter().map(|(f, d)| super::tokens(f, d.as_bytes())).collect();
+            let alone: Vec<_> = sides.iter().map(|(f, d)| super::tokens(&mut super::Seen::default(), f, d.as_bytes())).collect();
             let alone_took = t.elapsed();
             let t = std::time::Instant::now();
             let mut seen = super::Seen::default();
-            let with: Vec<_> = sides.iter().map(|(f, d)| super::tokens_with(&mut seen, f, d.as_bytes())).collect();
+            let with: Vec<_> = sides.iter().map(|(f, d)| super::tokens(&mut seen, f, d.as_bytes())).collect();
             let seen_took = t.elapsed();
             assert_eq!(alone, with);
             alone_all += alone_took;
