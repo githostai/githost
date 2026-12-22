@@ -356,7 +356,7 @@ const reported = (checks?.check_runs.length ?? 0) + (status?.statuses.length ?? 
 const follows = pull.state === "open" && !pull.merged && ((qe ?? null) !== null || (pull.auto_merge ?? null) !== null || checkingMerge(pull) || running);
 const stands = pull.merged ? "Merged" : pull.state === "closed" ? "Closed" : qe ? `In the merge queue, ${ordinal(qe.position)} in line` : running ? "Checks running" : failed ? "Checks failed" : reported ? "Checks passed" : "Open";
 // "It joins the queue" isn't so any more once it has merged.
-const boxNote = pull.merged && note?.kind === "ok" && !note.text.startsWith("Merged") ? null : note;
+const boxNote = pull.merged && note?.kind === "ok" && !/^(?:Merged|Deleted) /.test(note.text) ? null : note;
 const tone = pull.merged ? "done" : pull.state === "closed" ? "danger" : pull.draft ? "draft" : counting.some((r) => r.state === "CHANGES_REQUESTED") || pull.mergeable === false || checksFailing(pull) || qe?.checks?.state === "failure" ? "danger" : clear || (qe ? qe.state === "MERGEABLE" || qe.state === "LOCKED" : queueReady && !pull.auto_merge) ? "success" : "attention";
 // The merge station leads to the act: a reviewer who could unblock it is sent to the review form.
 const reviewAct = !!me && pull.state === "open" && !pull.merged && !met && weighs;

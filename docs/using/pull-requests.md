@@ -111,6 +111,11 @@ A squash keeps the squashed commits' sessions as `Agent-Session:` trailers.
 `gh pr merge <n> --auto --squash` asks githost to merge as soon as nothing blocks it.
 Unlike GitHub, it accepts a pull request that could merge now, and merges it at once.
 
+Once it's merged, **Delete branch** removes the branch it came from, for anyone who can write to the repository.
+It's offered while nothing would be lost: not after a newer push to the branch, nor while another open pull request
+comes from it. A deleted branch can be restored from the **Branches** page for 90 days. To have it done at every merge,
+check **Delete the head branch after merging** in the repository's settings.
+
 When someone pushes a pull request's commits to its base with git, the pull request closes as merged,
 as on GitHub. Its page says who pushed them and that nobody merged it there. The checks that ran on
 its head are shown under that commit, and any that ran on the pushed commit under its own.
