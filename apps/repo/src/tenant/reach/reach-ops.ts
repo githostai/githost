@@ -1140,6 +1140,7 @@ async function putMember(
     if (current === undefined) {
       refuseBlocked(context, accountId, null);
       underDailyLimit(context.sql, 0, now);
+      const replaced = ReachSql.removeOrgInvitationOf(context.sql, accountId);
       const made = written(
         ReachSql.putInvitation(
           context.sql,
@@ -1159,7 +1160,7 @@ async function putMember(
       );
       const invitation = toInvitation(made);
       ViewsOps.invited(context, invitation, now);
-      ReachInvitedOps.queue(context, invitation);
+      ReachInvitedOps.queue(context, invitation, replaced);
       const member: Member = { accountId, role: memberRole, state: "pending" };
       return { member, home: null };
     }
@@ -3666,13 +3667,18 @@ function approvers(
   context: Tenant.Context,
   repoId: number,
   except: number | null,
+  /** A deleted repository's owner, as it says itself: it isn't listed here. */
+  deletedOwner?: number,
 ): ApproversAnswer {
-  requireRepo(context, repoId);
+  const owner =
+    deletedOwner ?? DirectorySql.selectRepo(context.sql, repoId)?.ownerId;
+  if (owner === undefined) return refuse(404, "not-found", "Not Found");
   if (context.entity.deletion !== undefined) return { ids: [] };
   return {
     ids: ReachSql.administrators(
       context.sql,
       repoId,
+      owner,
       except,
       AGENT_IDS,
       MAX_APPROVERS,
@@ -3913,6 +3919,14 @@ async function invite(
         ? { refs: null, paths: null }
         : ReachSql.limitsInForce(context.sql, ask.repoId, ask.inviteeId, now),
     );
+    const replaced =
+      ask.repoId === null
+        ? ReachSql.removeOrgInvitationOf(context.sql, ask.inviteeId)
+        : ReachSql.removeRepoInvitationOf(
+            context.sql,
+            ask.repoId,
+            ask.inviteeId,
+          );
     const made = toInvitation(
       written(
         ReachSql.putInvitation(
@@ -3926,7 +3940,7 @@ async function invite(
       ),
     );
     ViewsOps.invited(context, made, now);
-    ReachInvitedOps.queue(context, made);
+    ReachInvitedOps.queue(context, made, replaced);
     return made;
   });
   // The invitee's list has it on their next read.
@@ -4087,7 +4101,7 @@ async function removeInvitation(
   else if (removed !== row.inviteeId) return;
   AuditActs.byCaller(access, Date.now(), () => {
     ReachSql.removeInvitation(context.sql, inviteId);
-    ViewsOps.uninvited(context, row.inviteeId, inviteId, Date.now());
+    ViewsOps.uninvited(context, row.inviteeId, row, Date.now());
   });
   // Gone from the invitee's list on their next read.
   await ViewsOps.deliverNow(context, row.inviteeId);
@@ -4265,7 +4279,7 @@ async function accept(
       if (BlocksSql.anyBlocked(context.sql, [p.id, ...p.chain, row.inviteeId]))
         return refuse(404, "not-found", "No such invitation");
       ReachSql.removeInvitation(context.sql, inviteId);
-      ViewsOps.uninvited(context, row.inviteeId, inviteId, now);
+      ViewsOps.uninvited(context, row.inviteeId, row, now);
       ReachAskersOps.changed(context);
       if (row.kind === "org") {
         if (ReachSql.selectMember(context.sql, p.id) !== undefined)

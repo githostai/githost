@@ -68,6 +68,11 @@ export default async function walk({
     ),
     await main(),
   );
+  check(
+    "for no repository, it says nobody gets it",
+    (await page.locator("main").innerText()).split("No repository is chosen")
+      .length === 3,
+  );
   await views("yours-saved");
   await page.goto(`${base}/settings/codespaces/secrets/WEATHER_API_KEY/edit`);
   check(

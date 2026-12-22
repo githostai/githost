@@ -1540,6 +1540,62 @@ void describe("delivery, against githost's wire", () => {
     assert.ok(!logs.some((l) => /MCP tool|tried again/.test(l)));
   });
 
+  void test("a runner hears that Claude Code gave up on githost's server: after a minute where it was connected, five where it never was, and when it's over (githost#775)", async () => {
+    const NOT_CONNECTED = 'no tool "take_delivery" on a server named "githost"';
+    const s = await stub();
+    let now = Date.parse("2026-12-21T12:00:00Z");
+    let failing: string | undefined;
+    const begin = (): { c: Courier; told: (number | null)[] } => {
+      const c = new Courier(
+        {
+          ...port(host(s, new Session(), [])),
+          take: async () => {
+            if (failing !== undefined) throw new Error(failing);
+            return { delivery: null };
+          },
+        },
+        () => now,
+      );
+      const told: (number | null)[] = [];
+      c.onCutOff = ({ since }) => void told.push(since);
+      return { c, told };
+    };
+    const pass = async (c: Courier, secs: number): Promise<void> => {
+      for (let i = 0; i < secs; i++) {
+        now += 1000;
+        await c.tick();
+      }
+    };
+    const { c, told } = begin();
+    await pass(c, 5);
+    // Whatever a copy before a reload said is over with the first take that works.
+    assert.deepEqual(told.splice(0), [null]);
+    // githost answering badly, or refused while Claude Code still tries: nothing for a new process to mend.
+    failing = "Error POSTing to endpoint: 503";
+    await pass(c, 600);
+    assert.deepEqual(told, []);
+    failing = undefined;
+    await pass(c, 70);
+    failing = NOT_CONNECTED;
+    await pass(c, 50);
+    assert.deepEqual(told, []);
+    await pass(c, 90);
+    assert.equal(told.length, 1);
+    assert.equal(typeof told[0], "number");
+    await pass(c, 300);
+    assert.equal(told.length, 1);
+    failing = undefined;
+    await pass(c, 70);
+    assert.deepEqual(told.slice(1), [null]);
+    // Never connected: a slow machine has longer.
+    failing = NOT_CONNECTED;
+    const slow = begin();
+    await pass(slow.c, 240);
+    assert.deepEqual(slow.told, []);
+    await pass(slow.c, 130);
+    assert.equal(slow.told.length, 1);
+  });
+
   const GAVE_UP = (tool: string): Error =>
     new Error(
       `$.mcp.call: no connected MCP tool "${tool}" on a server named "githost"`,
@@ -3310,6 +3366,7 @@ void describe("in Claude Code", () => {
       "mcp__githost__begin_session",
       "mcp__githost__come_back",
       "mcp__githost__append_transcript",
+      "mcp__githost__append_picture",
       "mcp__githost__end_session",
       "mcp__githost__turn_end",
       "mcp__githost__turn_rest",

@@ -95,6 +95,22 @@ git. If someone else changed the file while you were editing, changes
 to other lines are merged, and where you both changed the same lines, the editor shows both so you
 can settle them. Nobody's text is written over.
 
+## Open a web page
+
+An HTML file opens running, not as its source, so a page an agent made for you works from its link. On a phone it fills
+the screen. On a computer it runs under **Preview**, and **Open it** fills the window. **Code** shows its source.
+
+- **Whoever can read the file can open it,** and nobody else. There's nothing to publish.
+- **The line above it says who made it,** as githost recorded the push. The page can look like anything, so check that
+  line before you type anything private into it.
+- **A pull request's page isn't the repository's yet.** Opened from a pull request or by a commit's id, the line says so,
+  since anybody who can open a pull request could have written it.
+- **It can't act as you:** it can't read your githost, or do anything there.
+- **It runs as one file.** Styles, scripts and pictures have to be inside it: nothing is loaded from beside it or from
+  another site, and githost says so when a page asks.
+- **What it remembers stays in the browser you use,** separately for each branch, until you sign out. To clear one page,
+  choose **Start afresh** in its menu.
+
 ## Large pushes
 
 One push is one HTTP request of at most 100 MB, and updates at most 5,000 refs. On githost.ai the
@@ -141,6 +157,23 @@ API it's `POST /api/v3/repos/<owner>/<repo>/forks`, and from a terminal `gh repo
 Forking copies nothing, so it's instant at any size. A fork keeps the original's visibility.
 Beside **Fork** is how many forks of it you can see, as its forks list shows them: the public ones and
 your own (the API's `forks_count`). A deleted fork leaves the count, and comes back to it if it's restored.
+
+### Deleting a repository that has forks
+
+A public repository's forks stay when it's deleted, and so does a public fork of a private one. A **private
+repository's private forks go with it,** and any private forks of those:
+
+- They're deleted when it is, and come back when it's restored. The fork's administrators, and anyone with open work in it,
+  get a notification saying why it went, until when it can come back, and whom to ask.
+- A fork can't be restored by itself while the repository it was forked from is deleted. One its owner had deleted
+  before stays deleted when that comes back, and is its owner's to restore again.
+- If its owner's plan has no room when the repository is restored, the fork stays deleted, and its administrators hear
+  that they have at least a week to make room and restore it.
+- When the repository is deleted for good, by its owner or as its 90 days end, those forks are too, and the same people are
+  told. **Delete for good…** names the first few and counts the rest.
+
+### Working with a fork
+
 Propose changes back with a pull request: **Compare & pull request**, on your fork after you push a
 branch, opens the comparison with the original. Or on either **Compare** page, **Compare across forks** chooses
 the repository the changes are in. It lists the 30 newest forks, and takes an older one by its owner. Or name the

@@ -39,6 +39,19 @@ async function listForks(
   ).json<Forks.List>();
 }
 
+/**
+ * `GET /forks/going` in the deleted repository `repoId`, for whoever may restore it: the private forks that
+ * go for good if it does, how many and the first few. 404 to anyone else.
+ */
+async function going(
+  access: CollabAccess,
+  repoId: number,
+): Promise<Forks.Going> {
+  return (
+    await callRepo(access, repoId, "GET", "/forks/going")
+  ).json<Forks.Going>();
+}
+
 /** `GET /forks/above` in `repoId` (S(repo, codespace-use)): what it was forked from, and what its forks all come from; none for no fork. */
 async function above(
   access: CollabAccess,
@@ -107,4 +120,4 @@ async function createFork(
 }
 
 export type { ForksServiceAccess };
-export { above, createFork, listForks, mergeUpstream, upstreamStanding };
+export { above, createFork, going, listForks, mergeUpstream, upstreamStanding };

@@ -837,10 +837,34 @@ function legacyRepo(request: Request): Response {
 }
 
 /** A streamed action's bytes: the blob, its oid and size in the headers. */
+/** A web page an agent made (githost/githost#773): it remembers a count, and tries what its frame doesn't allow. */
+const WEB_PAGE = `\uFEFF<!DOCTYPE html>
+<html lang="en">
+<head>
+<title>Tally</title>
+<script src="https://cdn.example.com/chart.js"></script>
+</head>
+<body>
+<h1>Tally</h1>
+<form id="add"><button>Add one</button></form>
+<p>Count: <output id="n"></output></p>
+<p><a href="https://recipes.example.com/soup">Soup</a> <button id="again">Start over</button></p>
+<script>
+let n = Number(localStorage.getItem("n") ?? 0);
+const draw = () => { document.getElementById("n").textContent = String(n); };
+document.getElementById("add").onsubmit = (e) => { e.preventDefault(); n++; localStorage.n = n; draw(); };
+document.getElementById("again").onclick = () => location.reload();
+draw();
+</script>
+</body>
+</html>
+`;
+
 function blob(p: Record<string, unknown>): Response {
   if (
     p.path !== "README.md" &&
     p.path !== "src/parse.ts" &&
+    p.path !== "tally.html" &&
     p.path !== "assets/logo.png"
   )
     return failed(404, "file not found");
@@ -850,7 +874,7 @@ function blob(p: Record<string, unknown>): Response {
       ? new Uint8Array([
           0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d,
         ])
-      : new TextEncoder().encode(README);
+      : new TextEncoder().encode(p.path === "tally.html" ? WEB_PAGE : README);
   return new Response(bytes, {
     headers: {
       "content-type": "application/octet-stream",
@@ -5292,6 +5316,11 @@ const TENANTS: Record<
       });
     return undefined;
   },
+  // hopper has none.
+  t103: (method, url) =>
+    method === "GET" && url.pathname === "/views/repos"
+      ? json({ repos: [], next: null })
+      : undefined,
   t101: (method, url, _body, agent) => {
     const blocked = blocksOf(method, url);
     if (blocked !== undefined) return blocked;
@@ -6410,8 +6439,13 @@ export class InboxDomain {
 /** A Project (repo's ProjectDomain, 842e0f706): none here, so every read answers 404. */
 /** The secrets every level has: DEPLOY_TOKEN, held back to one host, and NPM_TOKEN in the environment. */
 const secretsKept = [
-  { name: "DEPLOY_TOKEN", place: { hosts: ["api.cloudflare.com"] } },
-  { name: "NPM_TOKEN", place: null },
+  {
+    name: "DEPLOY_TOKEN",
+    place: { hosts: ["api.cloudflare.com"] },
+    forNoRepo: false,
+  },
+  // For the repositories chosen, and none is.
+  { name: "NPM_TOKEN", place: null, forNoRepo: true },
 ].map((x, i) => ({
   createdAt: now - 9 * H,
   updatedAt: now - (i + 1) * H,
@@ -6419,6 +6453,7 @@ const secretsKept = [
   version: 1,
   visibility: "selected",
   agents: i === 0 ? "selected" : "all",
+  selectedAgents: 0,
   ...x,
 }));
 /** A level's secrets, at `path` past its own prefix: `/public-key`, `/secrets[/NAME[/repositories|/agents]]`. */

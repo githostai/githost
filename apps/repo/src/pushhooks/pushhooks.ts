@@ -69,6 +69,8 @@ interface Start {
   readonly admin: boolean;
   /** `-o githost.hooks=skip`, already allowed by start (an admin's, the only value). */
   readonly skip: boolean;
+  /** Anyone may read the repository: its saved work is judged too (pushhooks-judge.ts judged). */
+  readonly isPublic: boolean;
 }
 
 /**

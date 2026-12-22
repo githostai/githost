@@ -1,7 +1,7 @@
 ---
 /**
  * A file's toolbar, the head band of its box (file view, blame): the file's views as one segmented
- * switch (Preview · Code · Blame for Markdown, which opens on its preview; Code · Blame otherwise),
+ * switch (Preview · Code · Blame for Markdown and web pages, which open on their preview; Code · Blame otherwise),
  * what the file is (lines, language, size), and at the right History (when the box has no latest
  * commit row to carry it) and Raw. Where the file is, and on which ref, is the RefBar above the box,
  * the same row a folder has, so walking from a folder into a file keeps the frame.
@@ -21,23 +21,23 @@ interface Props {
   ref: string;
   path: string;
   view: "preview" | "code" | "blame";
-  /** A Markdown file: it has a Preview, and its Code view is `&plain=1`. */
-  markdown?: boolean;
+  /** A file with a Preview (Markdown, or a web page), whose Code view is `&plain=1`. */
+  previews?: boolean;
   meta?: string | undefined;
   /** Show History here: the box has no latest commit row (LatestCommit) that links it. */
   history?: boolean;
   /** The document's Outline id: its button goes at the bar's end. */
   outline?: string | undefined;
 }
-const { repo, ref, path, view, markdown = false, meta, history = false, outline } = Astro.props;
+const { repo, ref, path, view, previews = false, meta, history = false, outline } = Astro.props;
 const file = path.split("/").at(-1) ?? path;
-const codeHref = markdown ? `${blobPath(repo, ref, path)}&plain=1` : blobPath(repo, ref, path);
+const codeHref = previews ? `${blobPath(repo, ref, path)}&plain=1` : blobPath(repo, ref, path);
 ---
 <div class="fh" data-file-bar>
   <p class="fh-where"><a href={repoPath(repo)}>{repo}</a><span aria-hidden="true">/</span><span class="fh-file">{file}</span></p>
   <nav class="subnav fh-views" aria-label="View">
     <ul>
-      {markdown && <li><a href={blobPath(repo, ref, path)} aria-current={view === "preview" ? "page" : undefined}><Icon name="eye" />Preview</a></li>}
+      {previews && <li><a href={blobPath(repo, ref, path)} aria-current={view === "preview" ? "page" : undefined}><Icon name="eye" />Preview</a></li>}
       <li><a href={codeHref} aria-current={view === "code" ? "page" : undefined}><Icon name="code" />Code</a></li>
       <li><a href={blamePath(repo, ref, path)} aria-current={view === "blame" ? "page" : undefined}><Icon name="history" />Blame</a></li>
     </ul>
