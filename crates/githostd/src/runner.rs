@@ -2113,7 +2113,7 @@ impl OutOfReach {
             return None;
         }
         self.said = true;
-        Some("Can't reach {site}. No agent here is stopped for it, and it goes on trying.")
+        Some("Can't reach {site}. githost-runner keeps trying, and the agents here keep running.")
     }
 }
 
@@ -10560,7 +10560,7 @@ impl Runner {
             crate::warn!("githost-runner: {w}");
             if self.on_own_computer() {
                 crate::warn!(
-                    "githost-runner looks again by itself, and says it's standing by once that's done."
+                    "githost-runner keeps looking for Claude Code, and says \"Standing by\" once agents can start."
                 );
             }
             self.claude_is_wanting(&w);

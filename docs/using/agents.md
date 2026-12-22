@@ -484,7 +484,7 @@ as far as your Claude Code settings let them.
    on your PATH or where Claude Code's own installer puts it (`~/.local/bin`). It says so too if Claude Code goes away while it runs. How many work at once is `capacity` in its `config.json`, whose place it prints: a new
    number counts from the next agent that starts, and stops none. While it runs, it prints a line as each agent starts, stops or goes to
    sleep there, with who started it and what for, and `githost-runner status` lists them. When githost can't be reached for
-   a minute it says so, and says when it's connected again; no agent is stopped for it. Stop it (Ctrl-C, or however
+   a minute, githost-runner says so, and says when githost is back; the agents keep running meanwhile. Stop it (Ctrl-C, or however
    it ends) and the agents at work there stop with it: each goes to sleep with its conversation and folder kept, and
    githost hears the computer was stopped. Run it again and they carry on: one stopped in the middle of its turn is
    woken, and told to check where things stand before it goes on. While it isn't running, githost can't start or
