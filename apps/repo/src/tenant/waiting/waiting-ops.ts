@@ -1,9 +1,10 @@
 // What an agent is waiting on, from what this Tenant holds: its open pull requests and whom it mentioned
-// here, and at its home, whom it wrote to. Facts only, each read by an index and bounded, since the
+// here, and at its home, whom it wrote to and the agents at work on goals it set. Facts only, each read by an index and bounded, since the
 // plugin asks at every turn's end. What it waits on in another owner's repositories is at that owner's
 // Tenant, so its home says which it last acted in, and the goal check asks them.
 import { isAgentId } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
+import * as ListingSql from "../listing/listing-sql.ts";
 import type * as Ingest from "../ingest/ingest.ts";
 import * as TenantAuth from "../tenant-auth.ts";
 import * as ViewsSql from "../views/views-sql.ts";
@@ -21,6 +22,11 @@ const PERSON_ANSWERS_MS = 24 * 3600_000;
 export const AGENT_ANSWERS_MS = 3600_000;
 /** An ask for a key: nobody has answered in a week, so the agent looks again at what it can do without. */
 const KEY_ANSWERS_MS = 7 * 24 * 3600_000;
+/**
+ * How long an agent at work counts for whoever set its goal, from the last thing that changed about it. However it
+ * ends, githost tells whoever set it, which wakes them; past a day with nothing new, they look at how it's going.
+ */
+const AGENT_WORKS_MS = 24 * 3600_000;
 /** How long after its time a word is still said to have had no answer: the look at that time asks. */
 const LAPSED_MS = 3600_000;
 /** The newest open pull requests and messages looked at. */
@@ -203,6 +209,17 @@ function waiting(access: Tenant.ContextAccess, now: number): Waiting.Waiting {
       (lapsed === undefined || w.at > lapsed.at)
     )
       lapsed = w;
+  }
+  // One thing pending is enough to rest, so this is read only when there's nothing else.
+  if (atHome && facts.length === 0) {
+    const working = ListingSql.selectWorkingFor(sql, id, now - AGENT_WORKS_MS);
+    if (working !== undefined)
+      facts.push({
+        on: "agent",
+        person: false,
+        until: working.at + AGENT_WORKS_MS + 1,
+        what: { account: working.accountId, repoId: null, thing: null },
+      });
   }
   return {
     waiting: Waiting.oneOfEach(facts),

@@ -1139,7 +1139,9 @@ function actOf(access: Repo.ContextAccess, f: CanFacts, role: Role): Acts.Def {
     role,
     roleFrom,
     credential,
-    session: c !== undefined && "session" in c ? c.session : null,
+    session:
+      (c !== undefined && "session" in c ? c.session : null) ??
+      (s.kind === "agent" ? (access.run ?? null) : null),
     job: null,
     hook: null,
     cause: null,

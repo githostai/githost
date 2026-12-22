@@ -49,6 +49,10 @@ export function repositoryOf(
   return owner === "" || name === "" ? null : { owner, name };
 }
 
+/** A web page's file, running in its frame. It's served by how it's asked for (page-frame.ts asksAsFrame), and a
+ * forward has no headers to say that. */
+const FRAME = /^\/[^/]+\/[^/]+\/frame$/;
+
 /**
  * A stranger's page of a repository, from `Pages`: the beacon (one call) and the page (one), asked
  * together, since both wait for a repository nobody has opened for a while to wake (githost#796). An
@@ -56,7 +60,7 @@ export function repositoryOf(
  * was made for this request, and is all anyone signed out would get. A page that may be a kept copy is
  * passed on only once the beacon says public.
  *
- * Null when the beacon says it isn't public and the page is something else, or when the beacon has no
+ * Null for a frame, when the beacon says it isn't public and the page is something else, or when the beacon has no
  * answer: what `Pages` made is dropped, and the caller renders here, uncached, where the page's own read
  * decides.
  */
@@ -66,7 +70,7 @@ export async function viaPages(
   ports: StrangerPorts,
 ): Promise<Response | null> {
   const repo = repositoryOf(path);
-  if (repo === null) return null;
+  if (repo === null || FRAME.test(path)) return null;
   ports.spend("beacon");
   const said = ports.beacon(repo.owner, repo.name).catch(() => undefined);
   ports.spend("pages");

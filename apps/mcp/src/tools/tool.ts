@@ -59,6 +59,8 @@ interface ToolContext {
    * one subrequest and counts toward the tool's bound, as a client call does.
    */
   readonly directory: Reads;
+  /** The run this call says it came from (RUN), which its writes to a repository name. */
+  readonly run?: string | undefined;
   /**
    * The repository this call is about, with its name as asked (collab-kit.ts `resolve` notes it): an
    * error is answered only to a caller who can read it. One for each call, which the calls every
@@ -81,6 +83,24 @@ interface ToolContext {
     fn: (token: string) => Promise<T>,
     purpose?: string,
   ): Promise<T>;
+}
+
+/**
+ * The argument a write takes for the run it came from, on every tool whose words keep their session
+ * (githost#315, #127). githost's plugin gives it, from a person's own computer; a runner's session needs none.
+ */
+const RUN = {
+  type: "string",
+  pattern: "^[0-9a-f]{20}$",
+  description: "Your run, which githost's plugin fills in. Leave it out.",
+} as const;
+
+/** The run a call of `tool` names, where it's one that takes RUN. */
+function runOf(tool: Tool, args: ToolArgs): string | undefined {
+  const properties = tool.inputSchema["properties"];
+  return isObject(properties) && properties["session"] === RUN
+    ? str(args, "session")
+    : undefined;
 }
 
 type ToolArgs = Readonly<Record<string, unknown>>;
@@ -491,6 +511,8 @@ export type {
 export {
   MAX_TEXT,
   READ,
+  RUN,
+  runOf,
   badArguments,
   isObject,
   named,

@@ -392,6 +392,21 @@ void describe("an agent's container", () => {
     assert.equal((await w.life.boot(OF)).kind, "up");
   });
 
+  void it("doesn't ask Anthropic about a key its owner limited to messages, and starts", async () => {
+    const w = new World();
+    w.keyRefused = true;
+    w.spend = {
+      ...Object(w.spend),
+      place: {
+        hosts: ["api.anthropic.com"],
+        headers: [{ header: "x-api-key", how: "bare" }],
+        calls: [{ name: "message", method: "POST", path: "/v1/messages" }],
+      },
+    };
+    assert.equal((await w.life.boot(OF)).kind, "up");
+    assert.ok(!w.calls.includes("GET /v1/models"));
+  });
+
   void it("says why it couldn't start, and starts when asked again", async () => {
     const w = new World();
     w.refusal = "no instance is free";

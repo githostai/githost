@@ -2,13 +2,21 @@
 // check its plugin makes at each turn's end (docs/contributing/agents.md#the-goal).
 
 /** What an agent waits on. */
-type WaitingOn = "review" | "check" | "merge" | "mention" | "message" | "key";
+type WaitingOn =
+  | "review"
+  | "check"
+  | "merge"
+  | "mention"
+  | "message"
+  | "key"
+  /** Another agent, at work on a goal this one set. */
+  | "agent";
 
 /** Who or what an agent waits on, by id, for whoever reads it to name as they may. */
 interface WaitingTarget {
-  /** Whose answer or review it is; null where no one person or agent moves it. */
+  /** Whose answer or review it is, or the agent at work; null where no one person or agent moves it. */
   readonly account: number | null;
-  /** Where; null for a message. */
+  /** Where; null for a message or an agent at work. */
   readonly repoId: number | null;
   /** What there: `issue/12`, `pull/7`, `run/41` or `commit/<sha>`; for a key, its ask, `key/r12.3` or `key/a5.3`. */
   readonly thing: string | null;
