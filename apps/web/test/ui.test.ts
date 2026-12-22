@@ -8579,7 +8579,7 @@ void describe("server rendering", () => {
       decodeURIComponent(
         (invitedAgent.headers.get("location") ?? "").replaceAll("+", " "),
       ),
-      /done=ada\/builder-1 is invited as Triage\. It can reach the repository once ada accepts for it\./,
+      /done=ada\/builder-1 is invited as Triage\. Once ada accepts for it, it can do no more here than ada can, whatever its role\. If ada has no role here, add them too\./,
     );
     // One its person brought, writing here: who, and that it's held to them; changing it makes it an
     // administrator's, and removing it holds.
@@ -8645,7 +8645,7 @@ void describe("server rendering", () => {
     // builder-1 is ada's: whatever it's offered, ada's own access holds it once it's in.
     assert.match(
       page,
-      /Once ada accepts for it, it can do no more here than ada can, whatever its role\./,
+      /Once ada accepts for it, it can do no more here than ada can, whatever its role\. If ada has no role here, add them too\./,
     );
     // The stand-in's invitations are dated past their expiry: said as attention, not "Expires".
     assert.match(page, /label-attention[^>]*>Expired</);

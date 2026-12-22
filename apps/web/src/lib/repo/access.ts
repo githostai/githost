@@ -279,7 +279,10 @@ export async function accessView(
 }
 
 /** The agent `login`, to be given access. */
-async function agentToAdd(s: Services, login: string): Promise<number> {
+async function agentToAdd(
+  s: Services,
+  login: string,
+): Promise<{ readonly id: number; readonly heldTo: string | null }> {
   const dir = await s.directory();
   s.budget.spend("directory account by login");
   const agent = (await agentsByLogins(dir, [login])).get(login.toLowerCase());
@@ -289,7 +292,10 @@ async function agentToAdd(s: Services, login: string): Promise<number> {
       type: "validation",
       message: `there's no user or agent ${login}`,
     });
-  return agent.id;
+  return {
+    id: agent.id,
+    heldTo: agent.ownerType === "User" ? agent.owner : null,
+  };
 }
 
 /** A direct grant as a form showed it. */
@@ -304,7 +310,8 @@ export interface GrantSeen {
  * one). The grant is replaced whole, so a limit left out is lifted. An agent, or anyone already
  * holding a direct grant (`change`), is granted at once; a person is invited, with the limits. `was`
  * is the grant the form showed, null for none: what it left alone stays as stored, and the Tenant
- * refuses (409) what someone else changed meanwhile.
+ * refuses (409) what someone else changed meanwhile. Invited, the answer is whose access holds it, as an
+ * AccessInvite's `heldTo`.
  */
 export async function grantAccess(
   s: Services,
@@ -317,10 +324,10 @@ export async function grantAccess(
   },
   change: boolean,
   was: GrantSeen | null,
-): Promise<"granted" | "invited"> {
-  const id = login.includes("/")
+): Promise<"granted" | { readonly heldTo: string | null }> {
+  const { id, heldTo } = login.includes("/")
     ? await agentToAdd(s, login)
-    : await accountIdOf(s, login);
+    : { id: await accountIdOf(s, login), heldTo: null };
   const role = ROLE[permission];
   return onTenant(s, async (t) => {
     if (change || isAgentId(id)) {
@@ -347,7 +354,7 @@ export async function grantAccess(
       role,
       ...limits,
     });
-    return "invited";
+    return { heldTo };
   });
 }
 
