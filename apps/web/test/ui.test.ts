@@ -1063,13 +1063,13 @@ void describe("server rendering", () => {
       ledger.replace(/<[^>]+>/g, ""),
       /You said not yet [^:]*: “The refunds aren(?:'|&#39;)t in it yet\.”/,
     );
-    // It said it can't go on without her answer: that's its state, never "Done for now", with its words under
+    // It said it can't go on without her answer: that's its state, never "Resting", with its words under
     // it, and her box to answer in; whole below, drawn as it wrote them (#653).
     assert.match(
       ledger,
       /id="ah-state"[^>]*>(?:<svg[\s\S]*?<\/svg>)?Waiting for you</,
     );
-    assert.doesNotMatch(ledger, /Done for now/);
+    assert.doesNotMatch(ledger, /Resting/);
     assert.match(
       ledger,
       /<a href="#said-l2"[^>]*>Wrote to you<\/a>[\s\S]*?<q[^>]*>The ledger is balanced, but I can(?:'|&#39;)t push it: acceptance\/atlas refuses my push\. What I need from you: a role there that can write, and one that can open pull requests\.<\/q>/,
@@ -1939,6 +1939,15 @@ void describe("server rendering", () => {
     assert.match(
       html,
       /The \$3\.25 it hadn't spent went back to <a href="\/agents\/ada\/builder-1"[^>]*>ada\/builder-1<\/a>/,
+    );
+    // A push that was refused as it ended isn't called saved: where the work is, and its session for why (githost#780).
+    assert.match(
+      html,
+      /What it hadn(?:&#39;|')t pushed couldn(?:&#39;|')t be saved to githost\. It(?:&#39;|')s only in its folder/,
+    );
+    assert.match(
+      html,
+      /href="\/agents\/ada\/old-scribe\/sessions\/s16"[^>]*>See what, and why<\/a>/,
     );
     // Right after retiring it, only the Done note, which carries where its budget's left went.
     const done = "ada/old-scribe is retired.";
@@ -6943,7 +6952,7 @@ void describe("server rendering", () => {
         );
       // s3's page was cut mid-line: its whole first line shows, and the cut one waits for the tail.
       if (path.endsWith("/s3")) {
-        // Asleep reads as done for now, with what wakes it.
+        // Asleep reads as resting, with what wakes it.
         assert.match(
           waiting,
           /Nothing for it to do now\. A comment, a message or an assignment wakes it\./,
