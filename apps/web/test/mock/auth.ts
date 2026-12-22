@@ -60,6 +60,7 @@ function ownCodespaces(
   url: URL,
   none: boolean,
   saveFailed: boolean,
+  limited: boolean,
 ): Response | undefined {
   const path = url.pathname;
   if (path !== "/codespaces" && !path.startsWith("/codespaces/"))
@@ -297,6 +298,22 @@ function ownCodespaces(
           used: 1,
           locked: { ...out, stood: false, wasUp: false },
         }),
+        // Asleep where agents may work, as a limit finds them: one before its sign-in to Claude, one after it.
+        ...(limited
+          ? [
+              one(11, "wren", {
+                state: "Shutdown",
+                used: 2,
+                standingBy: true,
+                signedIn: false,
+              }),
+              one(12, "plover", {
+                state: "Shutdown",
+                used: 2,
+                standingBy: true,
+              }),
+            ]
+          : []),
       ];
   if (path === "/codespaces") {
     const repo = url.searchParams.get("repo");
@@ -470,6 +487,7 @@ export class AccountDomain {
         url,
         this.env.CODESPACES === "none",
         this.env.CODESPACES === "save-failed",
+        this.env.LIMIT !== "none",
       );
       if (answer !== undefined) return answer;
     }

@@ -467,14 +467,16 @@ interface CodespaceStopped {
 }
 
 /** What one act did to each codespace it named, in the order they were named. */
-type CodespaceActed = { readonly name: string } & (
-  | { readonly done: true }
-  | { readonly done: false; readonly why: "not-found" }
-  // Its person's access to its repository ended: it doesn't come up again, as it doesn't open.
-  | { readonly done: false; readonly why: "access-ended" }
-  // It's locked, and this wasn't its person saying to start it all the same.
-  | { readonly done: false; readonly why: "locked" }
-);
+type CodespaceActed = { readonly name: string } &
+  // `asleep`: it was up before its lock, and a limit for the month keeps it from starting now.
+  (
+    | { readonly done: true; readonly asleep?: true | undefined }
+    | { readonly done: false; readonly why: "not-found" }
+    // Its person's access to its repository ended: it doesn't come up again, as it doesn't open.
+    | { readonly done: false; readonly why: "access-ended" }
+    // It's locked, and this wasn't its person saying to start it all the same.
+    | { readonly done: false; readonly why: "locked" }
+  );
 
 /**
  * POST /codespaces/credential: its terminal's, with whose it is and when it ends; or why there's none: its
