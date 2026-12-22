@@ -672,7 +672,20 @@ export class AccountDomain {
     // builder-1 ran on ada's laptop, whose transcripts she sends to githost; her choice for builder-1
     // alone is kept here for the next read, as auth keeps it.
     if (this.name === `a${2 ** 40 + 1}` && path === "/machine-choices")
-      return json(JSON.stringify({ machines: [builderOnLaptop()] }));
+      return json(
+        JSON.stringify({
+          machines: [
+            builderOnLaptop(),
+            // One she has removed since: it isn't among her `GET /machines`.
+            {
+              ...builderOnLaptop(),
+              machineId: "laptop-0000",
+              name: "Ada's old laptop",
+              choice: "githost",
+            },
+          ],
+        }),
+      );
     if (
       this.name === `a${2 ** 40 + 1}` &&
       request.method === "PUT" &&

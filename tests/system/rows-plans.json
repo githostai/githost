@@ -3,6 +3,7 @@
     "AccountDomain scan: SELECT 1 FROM audit_out LIMIT 1": "reads one row: the first, in key order",
     "AccountDomain scan: SELECT accountId, login, type, name, bio, siteAdmin, ownerId, createdAt, revokedAt, retiredAt, placeholder, standIn FROM Account": "one row: the object's own record (by convention; CHECK on its key would exempt it)",
     "AccountDomain scan: SELECT childId FROM TreeMove LIMIT 1": "reads one row: the first, in key order",
+    "AccountDomain scan: SELECT id, folder, runner, repository, why, name, bytes, files, tries, openTo, ours, passedTo, openToLogin, goesAt FROM LeftWork": "what one retired agent left unsaved: at most 50 rows, what a retire's answer may name (MAX_KEPT)",
     "AccountDomain scan: SELECT 1 FROM TokenRunner LIMIT 1": "reads one row: the first, in key order",
     "AccountDomain scan: UPDATE ConnectorGrant SET revokedAt = ? WHERE revokedAt IS NULL RETURNING id": "once, as the agent retires: every connector grant it was ever given",
     "AccountDomain scan: UPDATE ConnectorToken SET revokedAt = ? WHERE revokedAt IS NULL RETURNING hash": "once, as the agent retires: every connector token it was ever given",

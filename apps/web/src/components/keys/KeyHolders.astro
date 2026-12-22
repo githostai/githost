@@ -64,8 +64,8 @@ const taken = held.taken?.agent !== undefined && held.taken.agent !== null && !h
                 {!asks && <div class="set-row-side"><Button size="sm" href={`${here}?confirm=take&agent=${String(h.agentId)}#take`} aria-label={`Take away from ${shown(h)}`}>Take away…</Button></div>}
               </div>
               {asks && (
-                <Confirm id="take" title={`Take ${held.name} from ${shown(h)}?`} action={here} value="take" confirm={`Take ${held.name} away`} cancel={`${here}#who`}>
-                  {h.passedTo.length > 0 ? "The next use of this key fails for all of them." : "Its next use of this key fails."} You can give it back later.
+                <Confirm id="take" neutral={h.passedTo.length === 0} title={`Take ${held.name} from ${shown(h)}?`} action={here} value="take" confirm={`Take ${held.name} away`} cancel={`${here}#who`}>
+                  {h.passedTo.length > 0 ? "The next use of this key fails for all of them." : "Its next use of this key fails."} You can give it back later{h.passedTo.length > 0 && `, to ${shown(h)} alone`}.
                   {(h.passedTo.length > 0 || h.instead.length > 0 || has.repositories.length > 0) && (
                     <Fragment slot="facts">
                       {h.passedTo.length > 0 && <li><strong>Lose it:</strong> {shown(h)}, and {passedText(h.passedTo)}, which got it from {shown(h)}.</li>}
@@ -95,8 +95,8 @@ const taken = held.taken?.agent !== undefined && held.taken.agent !== null && !h
                 {!asks && <div class="set-row-side"><Button size="sm" href={`${here}?confirm=take&repo=${String(r.repoId)}#take`} aria-label={`Take away from agents in ${place(r)}`}>Take away…</Button></div>}
               </div>
               {asks && (
-                <Confirm id="take" title={`Take ${held.name} from agents in ${place(r)}?`} action={here} value="take" confirm={`Take ${held.name} away`} cancel={`${here}#who`}>
-                  Their next use of it there fails, but for any agent that has it by name above.
+                <Confirm neutral id="take" title={`Take ${held.name} from agents in ${place(r)}?`} action={here} value="take" confirm={`Take ${held.name} away`} cancel={`${here}#who`}>
+                  Their next use of it there fails, but for any agent that has it by name above. You can give it back later.
                   <Fragment slot="fields"><input type="hidden" name="repo" value={String(r.repoId)} /><input type="hidden" name="was" value={held.name} /></Fragment>
                 </Confirm>
               )}

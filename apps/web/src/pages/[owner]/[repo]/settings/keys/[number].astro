@@ -263,7 +263,7 @@ const uses = showUses ? await keyUses(services, found, number, q.get("after")) :
               </Confirm>
             )}
             {wfConfirm === "take" && (
-              <Confirm id="wf" title={`Take ${key.name} from workflows in ${repo}?`} action={here} value="take-workflows" confirm={`Take ${key.name} away`} cancel={`${here}#who`}>
+              <Confirm neutral id="wf" title={`Take ${key.name} from workflows in ${repo}?`} action={here} value="take-workflows" confirm={`Take ${key.name} away`} cancel={`${here}#who`}>
                 A workflow's next use of {key.name} fails, in a job that's running too. You can let them use it again later.
                 <Fragment slot="fields"><input type="hidden" name="was" value={key.name} /></Fragment>
               </Confirm>
@@ -317,7 +317,7 @@ const uses = showUses ? await keyUses(services, found, number, q.get("after")) :
                   {taking !== u && <div class="set-row-side"><Button size="sm" href={`${here}?confirm=take&agent=${String(u.agentId)}#take`} aria-label={`Take away from ${shown(u)}`}>Take away…</Button></div>}
                 </div>
                 {taking === u && (
-                  <Confirm id="take" title={`Take ${key.name} from ${shown(u)}?`} action={here} value="take" confirm={`Take ${key.name} away`} cancel={`${here}#who`}>
+                  <Confirm neutral id="take" title={`Take ${key.name} from ${shown(u)}?`} action={here} value="take" confirm={`Take ${key.name} away`} cancel={`${here}#who`}>
                     Its next use of {key.name} fails. You can let it use the key again later.
                     <Fragment slot="fields"><input type="hidden" name="agent" value={String(u.agentId)} /><input type="hidden" name="was" value={key.name} /></Fragment>
                   </Confirm>
