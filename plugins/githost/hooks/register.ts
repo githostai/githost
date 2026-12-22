@@ -2445,15 +2445,15 @@ async function beganAt(file: ConversationFile): Promise<number | undefined> {
  * one line that's there says everything acknowledged well before it is too, however long ago that is, and
  * a wake where nothing was lost reads only the file's end. What was acknowledged before the conversation
  * began was never in it (somebody cleared it), unless it began as this session started, at `started`: then
- * the one before couldn't be gone on with. `shown`: rings that went in here already.
+ * the one before couldn't be gone on with. `known`: rings found elsewhere already.
  */
 export async function lostLines(
   acked: readonly AckedLine[],
   file: ConversationFile | undefined,
-  shown: ReadonlySet<string>,
+  known: ReadonlySet<string>,
   started: number,
 ): Promise<string[]> {
-  const found = new Set(shown);
+  const found = new Set(known);
   /** When the newest line that's there was acknowledged. */
   const last = (): number | undefined => {
     const there = acked.flatMap((a) => (found.has(a.line) ? [a.at] : []));
@@ -2509,17 +2509,16 @@ const SUMMARIZED =
 export async function lostNow(
   port: Pick<Port, "file" | "held">,
   acked: readonly AckedLine[],
-  shown: ReadonlySet<string>,
   started: number,
 ): Promise<string[] | undefined> {
   const file = await port.file();
   if (
     file !== undefined &&
-    (await lostLines(acked, file, shown, started)).length === 0
+    (await lostLines(acked, file, new Set(), started)).length === 0
   )
     return [];
   const held = await port.held().catch(() => undefined);
-  const known = new Set([...shown, ...(held ?? []).flatMap(ringsIn)]);
+  const known = new Set((held ?? []).flatMap(ringsIn));
   const lost = await lostLines(acked, file, known, started);
   if (lost.length === 0) return lost;
   // A file from before this session started has the earlier conversation. One begun since may have only
@@ -2862,7 +2861,10 @@ export class Courier {
     let acked: readonly AckedLine[];
     try {
       this.acked ??= ackedOf(await this.port.recheck()) ?? [];
-      acked = this.acked;
+      // A turn may have started already, as after a crash, with what waited beside it. That's in the
+      // conversation because it was just given, and says nothing of what was there before.
+      const here = new Set([...this.shown].map((l) => l.slice(0, RING_LENGTH)));
+      acked = this.acked.filter((a) => !here.has(a.line));
     } catch (err) {
       this.rechecked = err instanceof Refused || lacksTool(err);
       return this.rechecked;
@@ -2870,12 +2872,7 @@ export class Courier {
     if (acked.length > 0) {
       let lost: string[] | undefined;
       try {
-        lost = await lostNow(
-          this.port,
-          acked,
-          new Set([...this.shown].map((l) => l.slice(0, RING_LENGTH))),
-          this.started,
-        );
+        lost = await lostNow(this.port, acked, this.started);
       } catch (err) {
         this.rechecked = true;
         this.port.log(
@@ -3580,6 +3577,9 @@ export interface On {
 
 /** githost hasn't said whose session this is yet: nothing is taken until it has. */
 class Unread extends Error {}
+
+/** A piece of the transcript that got no answer: githost, or its connection here, can't be reached. */
+export class Unreached extends Error {}
 
 /** githost answered, and refused: an error result, not an unreachable server. */
 export class Refused extends Error {
@@ -5864,8 +5864,9 @@ export class Shipper {
     const next = this.running
       .then(() => noted)
       .then(() => this.shipNow(id))
+      .then(() => void this.told.delete("unreached"))
       .catch((e: unknown) => {
-        this.dock.log("githost: transcript: " + String(e));
+        this.failed(e);
       });
     this.running = next;
     return next;
@@ -6053,7 +6054,7 @@ export class Shipper {
           // Newly so: what the agent's other conversations here kept goes too, after this one.
           if (this.hearEarlier(own.who, answer))
             void this.catchUp(id, own.who).catch((e: unknown) => {
-              this.dock.log("githost: transcript: " + String(e));
+              this.failed(e);
             });
           // The file as it is once the yes is heard: what was written before then stays.
           const now = await this.dock.size(own.path).catch(() => size);
@@ -6089,7 +6090,7 @@ export class Shipper {
         if (s.yes !== undefined) await this.keepSent(id, s, { yes: undefined });
         this.once(
           "not-chosen",
-          "githost: transcript kept on this machine until you choose on githost (Ready for you)",
+          "githost: transcript kept on this machine, as you haven't said yes to sharing it: choose on this computer's page on githost",
         );
         return;
       }
@@ -6383,6 +6384,16 @@ export class Shipper {
     return remote === have;
   }
 
+  /** Says why nothing was sent, in plain words where it's githost out of reach: once, until something gets through. */
+  private failed(e: unknown): void {
+    if (e instanceof Unreached)
+      this.once(
+        "unreached",
+        "githost: transcript: githost can't be reached, so nothing more of this conversation is sent for now",
+      );
+    else this.dock.log("githost: transcript: " + String(e));
+  }
+
   private once(key: string, text: string): void {
     if (this.told.has(key)) return;
     this.told.add(key);
@@ -6440,6 +6451,8 @@ export function dock($: Host): Dock {
           text,
           ...(last ? { last: true } : {}),
           ...(yes === undefined ? {} : { yes }),
+        }).catch((e: unknown) => {
+          throw e instanceof Refused ? e : new Unreached(String(e));
         }),
       ),
     size: async (path) => (await $.fs.stat(path)).size,

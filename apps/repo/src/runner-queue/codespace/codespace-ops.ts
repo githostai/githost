@@ -49,11 +49,7 @@ function setLocked(context: Ctx.Context, locked: boolean, now: number): void {
   const { sql, storage } = context;
   storage.transactionSync(() => {
     if (CodespaceSql.select(sql)?.locked === locked) return;
-    CodespaceSql.setLocked(
-      sql,
-      locked ? { ending: !MachineOps.isOff(context) } : null,
-      now,
-    );
+    CodespaceSql.setLocked(sql, locked, now);
     if (locked) unwant(context);
     else UnansweredActor.queueOverdue(context, now);
     BootActor.queueAsk(context, now);
@@ -177,6 +173,12 @@ async function stopping(context: Ctx.Context, now: number): Promise<boolean> {
     CodespaceSql.setStopped(context.sql, now);
     if (JobsSql.holdOpen(context.sql, now) > 0) HeldOps.queueSweep(context);
     BootSql.settle(context.sql);
+    // Before it's asked, so its end can't come first.
+    if (
+      StandingBy.isLocked(context) &&
+      context.entity.machineState !== "Queued"
+    )
+      CodespaceSql.setEnding(context.sql);
   });
   if (context.entity.machineState !== "Queued") return true;
   await MachineOps.noteGone(context, false, now);
@@ -192,10 +194,22 @@ function isUp(context: Ctx.Context): void {
   unwant(context);
 }
 
+/** What its machine said to being asked to stop: none was there, so nothing is to end before its next one works. */
+async function stopHeard(
+  context: Ctx.Context,
+  answer: Response,
+): Promise<void> {
+  if (!StandingBy.isEnding(context)) return;
+  const said: unknown = await answer.clone().json();
+  if (Reflect.get(Object(said), "stopping") === false)
+    CodespaceSql.setEnded(context.sql);
+}
+
 /** Its machine didn't take the stop made at `at`: what that held goes on, and it's started again if it crashes. */
 function notStopped(context: Ctx.Context, at: number): void {
   context.storage.transactionSync(() => {
     CodespaceSql.setStopped(context.sql, null);
+    CodespaceSql.setEnded(context.sql);
     CodespaceSql.setCrashes(context.sql, 0);
     JobsSql.letGoFrom(context.sql, at);
     HeldOps.queueSweep(context);
@@ -301,5 +315,6 @@ export {
   ready,
   setLocked,
   start,
+  stopHeard,
   stopping,
 };

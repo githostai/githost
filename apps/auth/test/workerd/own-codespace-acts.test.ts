@@ -106,6 +106,7 @@ async function world(): Promise<void> {
         visibility: "private",
         tenantId: ACCOUNTS.org,
         defaultBranch: "main",
+        parentId: null,
       },
     },
     repoDown: false,
@@ -303,6 +304,37 @@ describe("making codespaces", () => {
     expect(await lastPut(plain.id)).not.toHaveProperty("image");
   });
 
+  it("runs a setup nobody was asked about only where the repository is theirs or their organization's, and no fork", async () => {
+    await world();
+    const path = ".devcontainer/devcontainer.json";
+    await set(repo(), { setup: { devcontainer: { path, commit: OID } } });
+    const unasked = async () => {
+      const { body } = await send(
+        "GET",
+        "/codespaces/use?repo=" + String(REPO),
+        undefined,
+      );
+      const { on } = await makeOne({ ...ON_REPO, setup: "if-yours" });
+      return { body, on };
+    };
+    const runs = (may: boolean) => ({
+      body: { may: true, setupUnasked: may },
+      on: { setupCommit: may ? OID : null, devcontainerPath: path },
+    });
+    expect(await unasked()).toMatchObject(runs(true));
+    await set(tenant(ACCOUNTS.org), { yours: false });
+    expect(await unasked()).toMatchObject(runs(false));
+    // Asked for, it runs there too.
+    expect((await makeOne(ON_REPO)).on).toMatchObject({ setupCommit: OID });
+    await set(tenant(ACCOUNTS.org), { yours: true });
+    await set(repo(), {
+      repoView: {
+        repo: { tenantId: ACCOUNTS.org, defaultBranch: "main", parentId: 77 },
+      },
+    });
+    expect(await unasked()).toMatchObject(runs(false));
+  });
+
   it("says which image its repository asked for, where it runs on the standard one", async () => {
     await world();
     const path = ".devcontainer/devcontainer.json";
@@ -382,7 +414,7 @@ describe("making codespaces", () => {
     await world();
     const use = (bearer?: string): Promise<Answer> =>
       send("GET", "/codespaces/use?repo=" + String(REPO), undefined, bearer);
-    expect((await use()).body).toEqual({ may: true });
+    expect((await use()).body).toEqual({ may: true, setupUnasked: true });
     await set(tenant(ACCOUNTS.org), { mayUse: false });
     expect((await use()).body).toMatchObject({ may: false, why: "off" });
     await set(tenant(ACCOUNTS.org), { mayUse: true, useDown: true });
@@ -1572,18 +1604,10 @@ describe("what its machine says of it", () => {
       signedIn: true,
       everSignedIn: true,
     });
-    expect((await read(c.id))?.sandboxRefused).toBeNull();
-    // Why its sandbox can't start, in its own words, until a newer word says it runs.
-    const at = Date.now();
-    await machineSays(c.id, { sandbox: "no namespaces", at });
-    expect((await read(c.id))?.sandboxRefused).toBe("no namespaces");
-    await machineSays(c.id, { at: at - 1 });
-    expect((await read(c.id))?.sandboxRefused).toBe("no namespaces");
-    await machineSays(c.id, { at: at + 1 });
-    expect((await read(c.id))?.sandboxRefused).toBeNull();
     await machineSays(c.id, { state: "Shutdown", at: 5 });
     expect((await read(c.id))?.state).toBe("Available");
     // What's unpushed there, from its rest until it's up again. Not said, it stands.
+    const at = Date.now();
     const unpushed = { at: 7, clones: [], more: 0, unread: 1, cut: false };
     expect((await read(c.id))?.unpushed).toBeNull();
     await machineSays(c.id, { unpushed, at: at + 2 });
@@ -1876,12 +1900,10 @@ describe("why an agent's start waits in it", () => {
       signedIn: false,
     });
     expect((await ask(c.id, held)).body).toMatchObject({ held: "sign-in" });
-    // Its sandbox not starting holds nothing: agents there run without it.
     await machineSays(c.id, {
       standing: { on: true, choice: 1 },
       signedIn: true,
     });
-    await machineSays(c.id, { sandbox: "no namespaces", at: Date.now() });
     expect((await ask(c.id, held)).body).toMatchObject({ held: null });
     // A runner that isn't one of theirs is a 404, as a missing one is.
     expect((await ask("r-nobody", held)).status).toBe(404);

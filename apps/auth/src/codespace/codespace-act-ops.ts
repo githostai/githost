@@ -370,7 +370,6 @@ function told(context: Account.Context, said: Codespace.Told): void {
             ? null
             : (machineUnpushedOf(said.unpushed) ?? null),
         );
-      CodespaceSql.setSandboxRefused(sql, said.runner, said.sandbox);
     }
     // Said once, so it's kept though a newer word of its state came first.
     if (said.crash !== undefined)

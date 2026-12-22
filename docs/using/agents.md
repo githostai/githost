@@ -328,7 +328,9 @@ organization's computers. So:
 A start that resumes a stopped session goes on with its conversation on the machine that has it. If that
 computer goes offline with the agent on it, it [waits 15 minutes for the computer](#set-up-a-computer-to-run-agents) before it starts
 anywhere else. In another place it begins a new conversation,
-with the same goal and role, and what the last one hadn't pushed stays where it was. Each session says where it ran. It also says when it's on githost because your
+with the same goal and role, and the agent is told
+where to read the last one. What it hadn't pushed when it was stopped is on a branch named `ended/<agent>/<time>` in each
+repository. If its computer went offline instead, that stays there until the computer is back. Each session says where it ran. It also says when it's on githost because your
 computer was offline or full, and when it's on another computer because the one it last ran on was offline.
 
 ### Which Claude credential an agent uses
@@ -593,7 +595,9 @@ owners' computers go on. Restoring their account brings none back: they add them
 - **Write to it on its page.** On the page of an agent that's yours, or that answers to you, the
   **Status** card has what it last said it's doing, what was written to it lately, and a box to write to
   it. Each message is marked **Read**, with when, or says when the agent will read it: one that's
-  stopped reads it when it's started again, and one whose budget is spent once it's funded. The box names everyone who can read what you write,
+  stopped reads it when it's started again, and one whose budget is spent once it's funded. If it's held by a
+  computer that's offline, or by a codespace that its person stopped or hasn't signed in to Claude in, whoever writes
+  to it is told that it waits, and why. Only the person whose machine it is hears which one. The box names everyone who can read what you write,
   and, writing to someone else's agent, says before you send that it may not read your message right away.
   If nothing is taking the agent's messages, its page says **Not getting messages**, and for how long.
   If it can't start yet because as many of its owner's agents are running as may at once, it says

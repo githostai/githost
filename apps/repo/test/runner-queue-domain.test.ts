@@ -75,6 +75,8 @@ interface Fakes {
   readonly idles: Ctx.Boot[];
   /** Whether the engine takes the next idle limits. */
   idleTaken: boolean;
+  /** What the machine says to being asked to stop. */
+  downSays: (() => Response) | undefined;
   /** Whether the engine takes the next forgets. */
   forgot: boolean;
   /** What the next boots answer. */
@@ -117,6 +119,7 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
     forgets: [],
     idles: [],
     idleTaken: true,
+    downSays: undefined,
     booted: { kind: "up", error: null },
     forgot: true,
     failSends: false,
@@ -197,8 +200,12 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
     set booted(v: Ctx.Booted) {
       f.booted = v;
     },
+    set downSays(v: (() => Response) | undefined) {
+      f.downSays = v;
+    },
     ports: {
       async machine(runner, op) {
+        if (op === "down" && f.downSays !== undefined) return f.downSays();
         return Response.json({ runner, op });
       },
       async forget(runner) {
@@ -4795,21 +4802,6 @@ describe("a person's own codespace", () => {
     expect(await enqueue("c-1", 903)).toMatchObject({ waits: [] });
   });
 
-  it("hands a start where Claude Code's sandbox can't start, as a laptop without one would, and keeps why", async () => {
-    const f = await fresh(CS);
-    await putOk({ press: true, start: true });
-    await later(0);
-    await takeOne();
-    const why = "bubblewrap: can't make a namespace";
-    await report({ claude_signed_in: true, sandbox_refused: why });
-    expect(f.machines.at(-1)).toMatchObject({ signedIn: true, sandbox: why });
-    expect(await enqueue("a-1", 901)).toMatchObject({ waits: [] });
-    expect(await takeOne()).toMatchObject({ session: "a-1" });
-    // A report that doesn't say it was refused says it runs.
-    await report({ claude_signed_in: true });
-    expect(f.machines.at(-1)).toMatchObject({ signedIn: true, sandbox: null });
-  });
-
   it("keeps its work as its person's Account asks, booting for it however it stands, and hands that first", async () => {
     const f = await fresh(CS);
     await putOk();
@@ -5220,6 +5212,62 @@ describe("a person's own codespace", () => {
     expect(await takeOne()).toBeNull();
   });
 
+  it("goes on after every Stop its person makes in the middle of a turn, however many in a row (program#474)", async () => {
+    const f = await fresh(CS);
+    await ready();
+    await enqueue("a-1", 901);
+    await later(0);
+    const run = async (): Promise<void> => {
+      const taken = await takeOne();
+      await ok(
+        CS,
+        "POST",
+        `/jobs/${String(Reflect.get(Object(taken), "id"))}/ack`,
+        seal,
+        { ok: true, native_id: "n-1" },
+      );
+    };
+    await run();
+    const cut = (): Promise<unknown> =>
+      ok(CS, "PUT", "/sessions/a-1/state", seal, {
+        state: "asleep",
+        cut: "machine-stopped",
+      });
+    const wake = (): Promise<unknown> =>
+      ok(CS, "POST", "/jobs", session("wake"), {
+        ...job("a-1", 901),
+        spec: { ...job("a-1", 901).spec, kind: "wake" },
+      });
+    const said = (): unknown =>
+      f.sent.findLast((m) => m.session === "a-1" && m.state === "asleep");
+    const HOW = "its machine stopped in the middle of its turn";
+    for (let stop = 1; stop <= 4; stop++) {
+      expect((await enter("down", A.person, A.person)).status).toBe(200);
+      await cut();
+      await report();
+      await later(0);
+      // Said as a cut, which its Account wakes it from, and that wake is held for its person.
+      expect(said(), String(stop)).toMatchObject({ cut: HOW });
+      await wake();
+      expect(await takeOne()).toBeNull();
+      await putOk({ start: true, letGo: true });
+      await later(1000);
+      await run();
+    }
+    // Its machine stopping with nobody asking still counts, and the third in a row isn't gone on from.
+    for (let crash = 1; crash <= 3; crash++) {
+      await cut();
+      await later(0);
+      if (crash === 3) break;
+      expect(said(), String(crash)).toMatchObject({ cut: HOW });
+      await wake();
+      await run();
+    }
+    expect(String(Reflect.get(Object(said()), "why"))).toContain(
+      "stopped 3 times in a row",
+    );
+  });
+
   it("opened after a Stop, comes up with its agents' work still held, and lets one go or all (program#474)", async () => {
     const as = (id: number) => ({ by: id, at: Date.now() });
     const wake = (
@@ -5627,6 +5675,51 @@ describe("a person's own codespace", () => {
       expect(f.boots.at(-1)).toMatchObject({ pressed: true });
       expect(await takeOne()).not.toBeNull();
     });
+
+    /** Unlocked and started, its next machine takes what waits there. */
+    const nextWorks = async (f: Fakes): Promise<void> => {
+      const boots = f.boots.length;
+      await putOk({
+        locked: false,
+        press: true,
+        letGo: true,
+        start: true,
+      });
+      await ask(job("b-1", 902));
+      await later(0);
+      expect(f.boots).toHaveLength(boots + 1);
+      expect(f.boots.at(-1)).toMatchObject({ pressed: true });
+      expect(await takeOne()).not.toBeNull();
+    };
+
+    it("has its next machine work at once, when it had failed before it was locked", async () => {
+      const f = await running();
+      const t = Date.now() - 60 * 60_000;
+      await ok(CS, "POST", "/ended", seal, {
+        cut: "exit 137",
+        failed: true,
+        crash: { savedAt: t + 5 },
+        ran: { start: t, from: t, to: t + 40 * 60_000 },
+      });
+      expect(f.machines.at(-1)).toMatchObject({ state: "Failed" });
+      // Its Account asks no stop of one that's down.
+      await putOk({ locked: true, press: false });
+      await nextWorks(f);
+    });
+
+    it.each([
+      ["says none is there", () => Response.json({ stopping: false })],
+      ["is refused", () => new Response(null, { status: 404 })],
+    ])(
+      "has its next machine work at once, when its stop %s",
+      async (_, says) => {
+        const f = await running();
+        await putOk({ locked: true, press: false });
+        f.downSays = says;
+        await (await enter("down", A.person, A.person)).body?.cancel();
+        await nextWorks(f);
+      },
+    );
 
     it("isn't started again by itself when it stops unexpectedly", async () => {
       const f = await running();

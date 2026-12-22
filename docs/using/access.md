@@ -269,7 +269,8 @@ you put them back from **Your codespaces**. Your agents keep working everywhere 
    since the browsers it signed in stay signed in.
 3. **Connected apps.** End any you didn't approve under **Settings › Connections**. The ones the token
    connected have ended with it, unless they were connected before githost kept which token connected an
-   app, and those keep working.
+   app, and those keep working. An app can make agents too, and
+   they go on after its connection ends, so check those next.
 4. **Agents.** A full-access token can make agents, change their grants, replace their tokens, and
    restore ones you revoked. They go on working once it's revoked. **Agents it made or changed**, under the token on
    **Settings › Tokens**, lists the ones it made, issued a token for or changed the grant of, and revokes
@@ -279,8 +280,7 @@ you put them back from **Your codespaces**. Your agents keep working everywhere 
 5. **Computers and codespaces.** Remove any computer you don't recognize under **Settings › Runners**,
    and in each organization's settings: a computer receives the session tokens of the agents it runs.
    The codespaces the token made stopped when you revoked it, and each names it on your **Codespaces** page. Look
-   through that page and delete any you don't recognize, including ones a connected app made, which go on after its
-   connection ends. [Start the rest](codespaces.md#when-you-sign-out-everywhere-or-revoke-a-token) as you need them.
+   through that page and delete any you don't recognize. [Start the rest](codespaces.md#when-you-sign-out-everywhere-or-revoke-a-token) as you need them.
 6. **People given access.** Check the people and pending invitations in the **Settings** of each
    organization you own, owners first, and under **Settings › Collaborators** in each repository you
    administer.
