@@ -235,6 +235,7 @@ void describe("a deploy's last step", () => {
     const at = instance({ [A]: null, [B]: null }, A);
     assert.deepEqual(await removeForgotten(at.run, "x-folders", SETTLE_MS), [
       "1 removed, 0 still being removed, 0 left.",
+      `removed ${A}`,
     ]);
     assert.deepEqual([...at.there.keys()], [B]);
     assert.equal(at.listed.size, 0);

@@ -132,6 +132,16 @@ const WEBHOOKS_ROUTES: readonly Route[] = [
   {
     aspect: "webhooks",
     method: "POST",
+    path: "/webhooks/body",
+    accepts: consumerOnly,
+    subrequests: 3,
+    summary:
+      "For the delivery consumer: {tenantId, eventSeq, event, action} in, {body} out, an event's body for a hook of the organization, which signs it (tenant-routes.ts); 204 when there's none to give: the organization hasn't owned the repository since the event, or the event has gone. A deleted repository tells only of its deletion. Reads as prepare's.",
+    rows: { read: 20, written: 0 },
+  },
+  {
+    aspect: "webhooks",
+    method: "POST",
     path: "/webhooks/:webhook_id(\\d+)/deliveries",
     accepts: consumerOnly,
     subrequests: 0,
@@ -143,8 +153,8 @@ const WEBHOOKS_ROUTES: readonly Route[] = [
   },
 ];
 
-/** Per delivery: prepare, the POST to the hook's URL, record. */
-const DELIVERY_SUBREQUESTS = 3;
+/** Per delivery: an organization's has the repository's body first; then prepare, the POST to the hook's URL, record. */
+const DELIVERY_SUBREQUESTS = 4;
 /** Deliveries per invocation: main's HOOK_DELIVERY_BATCH. */
 const DELIVERY_BATCH = 4;
 
@@ -154,7 +164,7 @@ const WEBHOOKS_CONSUMERS: readonly Consumer[] = [
     maxBatchSize: DELIVERY_BATCH,
     subrequestsPerMessage: DELIVERY_SUBREQUESTS,
     summary:
-      "Webhook deliveries: per message, RepoDomain's prepare, the POST to the hook's URL (re-checked first), and RepoDomain's record.",
+      "Webhook deliveries: per message, the keeper's prepare (RepoDomain, or an organization's TenantDomain, which RepoDomain first gives the event's body), the POST to the hook's URL (re-checked first), and the keeper's record.",
   },
 ];
 

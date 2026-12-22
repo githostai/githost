@@ -442,6 +442,25 @@ export async function markAgent(
   return rows.length > 0;
 }
 
+/**
+ * Copy into the display index whether someone has stopped an owned agent (githost#200), ordered by
+ * `at` as markAgent's mark is. One subrequest. Whether the row took it (false when the row is absent
+ * or holds a newer one).
+ */
+export async function markAgentStopped(
+  w: Writer,
+  id: number,
+  mark: { readonly stopped: boolean; readonly at: number },
+): Promise<boolean> {
+  const [rows] = await write(w, [
+    statement<{ id: number }[]>({
+      sql: "UPDATE agents SET stopped = ?, stopped_mark_at = ? WHERE id = ? AND stopped_mark_at <= ? RETURNING id",
+      params: [mark.stopped ? 1 : 0, mark.at, id, mark.at],
+    }),
+  ]);
+  return rows.length > 0;
+}
+
 // ---- join keys ----
 
 /** A live account's id, type and join key (null once taken over, or never set), by login. */

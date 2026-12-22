@@ -33,20 +33,26 @@ interface WebhookNames {
   readonly forks: ReadonlyMap<number, ForkNaming>;
 }
 
+/** Queue `messages`, a repository's or an organization's: one sendBatch, at most MAX_SEND. */
+async function sendDeliveries(
+  env: { readonly HookDeliveriesQueue: Queue },
+  messages: readonly Webhooks.DeliveryMessage[],
+): Promise<void> {
+  if (messages.length === 0) return;
+  if (messages.length > MAX_SEND)
+    throw new Error("at most " + String(MAX_SEND) + " deliveries a send");
+  await env.HookDeliveriesQueue.sendBatch(
+    messages.map((body) => ({ body, contentType: "json" as const })),
+  );
+}
+
 /** The port, reading the directory through `r`, the unit of work's Reads. */
 function webhooksPortFromEnv(
   env: { readonly HookDeliveriesQueue: Queue },
   r: DirectoryRead.Reads,
 ): WebhooksPort {
   return {
-    async send(messages) {
-      if (messages.length === 0) return;
-      if (messages.length > MAX_SEND)
-        throw new Error("at most " + String(MAX_SEND) + " deliveries a send");
-      await env.HookDeliveriesQueue.sendBatch(
-        messages.map((body) => ({ body, contentType: "json" as const })),
-      );
-    },
+    send: (messages) => sendDeliveries(env, messages),
     async names(ids, forkIds) {
       const named = await DirectoryRead.namedByIdsWithRepos(r, ids, forkIds);
       const out = new Map<number, Account>();
@@ -83,4 +89,4 @@ function webhooksPortFromEnv(
 }
 
 export type { WebhooksPort as Port, WebhookNames as Names };
-export { MAX_SEND, webhooksPortFromEnv as portFromEnv };
+export { MAX_SEND, sendDeliveries, webhooksPortFromEnv as portFromEnv };
