@@ -5,6 +5,8 @@
 // One row a principal, people and agents mixed; the row says where its highest role comes from.
 // The types and grouping lib/repo/people.ts reads the Tenant into.
 
+import { plural } from "./format.ts";
+
 export type ExactRole = "admin" | "maintain" | "write" | "triage" | "read";
 export type SourceKind =
   | "owner"
@@ -107,6 +109,34 @@ export function groupPeople(people: readonly Person[]): PeopleGroup[] {
       .filter((p) => g.roles.includes(p.role))
       .sort((a, b) => a.login.localeCompare(b.login)),
   })).filter((g) => g.people.length > 0);
+}
+
+/**
+ * What the page says it lists: how many have a role, and apart from them how many were given one that comes to
+ * nothing (an agent whose person has none, githost#825). Without the numbers where a group's total isn't known.
+ */
+export function listedHere(
+  groups: readonly Pick<PeopleGroup, "key" | "total">[],
+  only: GroupKey | undefined,
+): string {
+  if (only === "none")
+    return "Agents given access here whose role comes to nothing, and why.";
+  const count = (of: typeof groups): number | undefined =>
+    of.reduce<number | undefined>(
+      (n, g) =>
+        n === undefined || g.total === undefined ? undefined : n + g.total,
+      0,
+    );
+  const having = count(groups.filter((g) => g.key !== "none"));
+  const without = count(groups.filter((g) => g.key === "none"));
+  if (
+    only !== undefined ||
+    groups.length === 0 ||
+    having === undefined ||
+    without === undefined
+  )
+    return "Users and agents with a role here, and where it comes from.";
+  return `${plural(having, "user or agent", "users and agents")} with a role here, and where it comes from.${without === 0 ? "" : ` ${plural(without, "agent")} without one.`}`;
 }
 
 /**

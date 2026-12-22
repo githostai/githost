@@ -69,6 +69,7 @@ const DEFAULT_SETTINGS: Repo.Settings = {
   allowRebaseMerge: true,
   allowAutoMerge: false,
   deleteBranchOnMerge: false,
+  allowUpdateBranch: false,
   publicStatuses: false,
   secretScanningPushProtection: true,
   isTemplate: false,

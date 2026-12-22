@@ -42,6 +42,7 @@ const repo: Repo.Val = {
     allowRebaseMerge: true,
     allowAutoMerge: false,
     deleteBranchOnMerge: false,
+    allowUpdateBranch: false,
     publicStatuses: false,
     secretScanningPushProtection: true,
     isTemplate: false,
