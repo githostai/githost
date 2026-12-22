@@ -8731,8 +8731,8 @@ impl Runner {
         }
         eprintln!(
             "githost-runner: this computer was removed from githost, so it stopped{}. The agents' \
-             folders are still under {}. To add it again, make a new code under Settings › \
-             Runners; to take githost-runner off, run {}.",
+             folders are still under {}. To add it again, make a new code with Add a \
+             computer in Settings; to take githost-runner off, run {}.",
             if stopped.is_empty() {
                 String::new()
             } else {
