@@ -2579,7 +2579,7 @@ async function fakeTenant(
             via: "agent-programs",
             session: null,
             steering: true,
-            heard: { at: at + 3, session: "s-1" },
+            heard: { at: at + 3, session: "s-1", again: null },
           },
           {
             id: "p501.9",

@@ -2916,7 +2916,7 @@ function selectCommenters(
     .map((r) => r.accountId);
 }
 
-/** At most `limit` issues and pulls past `after`, by number. */
+/** At most `limit` issues and pulls past `after`, by number, the deleted ones too. */
 function selectNumbersAfter(
   sql: SqlStorage,
   after: number,
@@ -2924,7 +2924,8 @@ function selectNumbersAfter(
 ): number[] {
   return sql
     .exec<{ number: number }>(
-      "SELECT number FROM issues WHERE number > ? ORDER BY number LIMIT ?",
+      "SELECT number FROM (SELECT number FROM issues WHERE number > ?1 " +
+        "UNION ALL SELECT number FROM issues_hidden WHERE number > ?1) ORDER BY number LIMIT ?2",
       after,
       limit,
     )

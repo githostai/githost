@@ -12542,7 +12542,7 @@ jobs:
       // and once they own an organization it opens on that one's, with "Yours" still a tab away.
       const own = await mb.get("/agents/stopped");
       expect(
-        own.status === 200 && own.html.includes("No agents yet"),
+        own.status === 200 && own.html.includes("No agent has stopped"),
         `a member's own agents that aren't running: ${own.status} ${own.location ?? ""}`,
       );
       await api("PUT", "/api/admin/orgs/guild/members/hale", {
@@ -12556,20 +12556,14 @@ jobs:
       );
       const theirs = await mb.get("/agents/stopped?org=guild");
       expect(
-        theirs.html.includes("guild-triage") &&
+        theirs.html.includes("No agent has stopped") &&
+          !theirs.html.includes("guild-triage") &&
           theirs.html.includes('href="/agents/stopped?mine=1"'),
-        "guild's agents that aren't running don't list guild-triage, or lead back to Yours",
-      );
-      // githost never ran a session for it, which isn't to say it never worked (#675).
-      expect(
-        theirs.html.includes("No session on githost") &&
-          theirs.html.includes('aria-label="Start guild-triage"') &&
-          !theirs.html.includes("Never started"),
-        "an agent githost ran no session for doesn't say so, or offer Start",
+        "guild's agents that have stopped count one githost never ran, or don't lead back to Yours",
       );
       const mine = await mb.get("/agents/stopped?mine=1");
       expect(
-        mine.status === 200 && mine.html.includes("No agents yet"),
+        mine.status === 200 && mine.html.includes("No agent has stopped"),
         `Yours, asked for: ${mine.status} ${mine.location ?? ""}`,
       );
       await api("DELETE", "/api/v3/orgs/guild/members/hale");
@@ -13838,8 +13832,8 @@ jobs:
         (await b.get(`${home}?confirm=stop`)).html,
       );
       expect(v.length === 0, `${home}?confirm=stop: ${v.join("\n    ")}`);
-      // Stopped, its page says by whom and why, with Start it again beside it, which lifts the stop
-      // and nothing else; then it's as it was.
+      // Stopped, its page says by whom and why, with Start it again beside it. Sent without
+      // `ran`, as for an agent githost never ran, it takes the stop off and starts nothing.
       const suspended = await b.post(home, {
         action: "suspend",
         why: "a web check",
@@ -13859,6 +13853,22 @@ jobs:
       );
       v = await audit(home, r.html);
       expect(v.length === 0, `${home} (stopped): ${v.join("\n    ")}`);
+      // Among those that have stopped, it comes first, says who stopped it and why, and is one press from
+      // running again (#675).
+      const listed = await b.get("/agents/stopped?mine=1");
+      const top = /<li class="item-row roomy st-row[\s\S]*?<\/li>/.exec(
+        listed.html,
+      )?.[0];
+      expect(
+        top !== undefined &&
+          top.includes(`href="${home}"`) &&
+          /Stopped by you: a web check/.test(top) &&
+          top.includes('name="stopped" value="1"') &&
+          top.includes('value="restart"'),
+        `an agent just stopped isn't first among those that have: ${String(top)}`,
+      );
+      v = await audit("/agents/stopped?mine=1", listed.html);
+      expect(v.length === 0, `/agents/stopped: ${v.join("\n    ")}`);
       // The page that lists its saved keys before a start: this one has none.
       r = await b.get(`${home}/again`);
       v = await audit(`${home}/again`, r.html);

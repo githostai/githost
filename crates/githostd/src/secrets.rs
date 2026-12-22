@@ -1,4 +1,4 @@
-//! The agent's codespace secrets (program#394): named in `GITHOST_SECRET_ENV`, their values set in
+//! The agent's codespace secrets (program#394), or in a person's own codespace theirs: named in `GITHOST_SECRET_ENV`, their values set in
 //! the container's start environment by the engine. Taken out of githostd's own environment at
 //! startup (`take`), so no child githostd starts without an explicit environment (git for clones and
 //! memory, a session's environment probe) inherits them; githostd hands them on only where it means

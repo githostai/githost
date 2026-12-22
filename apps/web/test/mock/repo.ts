@@ -4436,6 +4436,16 @@ function blocksOf(method: string, url: URL): Response | undefined {
         type: "has-standing",
         message:
           "They're a member of this organization: remove them first, then block them",
+        errors: [{ resource: "Member", field: "role", code: "custom" }],
+      },
+      422,
+    );
+  if (method === "PUT" && url.pathname === "/blocks/104")
+    return json(
+      {
+        type: "has-standing",
+        message: "They have a role on atlas: remove it first, then block them",
+        errors: [{ resource: "Repository", field: "atlas", code: "custom" }],
       },
       422,
     );
@@ -5390,6 +5400,18 @@ const TENANTS: Record<
         repos: [{ repoId: 10, tenantId: 101, role: "admin", effective: true }],
         next: null,
       });
+    // None of the agents builder-1 made has stopped (/agents/stopped).
+    if (
+      method === "GET" &&
+      url.pathname === "/agents/listing" &&
+      url.searchParams.get("sort") === "stopped" &&
+      url.searchParams.get("creator") !== null
+    )
+      return json({
+        agents: [],
+        next: null,
+        total: null,
+      } satisfies Listing.Page);
     // The agents builder-1 made, whoever spoke last first: ledger-bot, at work, on atlas#3; helper,
     // which ada stopped, its last words withheld.
     if (

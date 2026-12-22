@@ -246,7 +246,8 @@ export interface AgentThere {
   readonly session: string;
   readonly login: string;
   readonly name: string;
-  readonly awake: boolean;
+  /** Its session's, not whether it's in the middle of something, which its place says. */
+  readonly state: "starting" | "awake" | "asleep" | "stopping";
   /** Its mark, drawn for day and night (lib/critters). */
   readonly mark: { readonly day: string; readonly night: string };
 }

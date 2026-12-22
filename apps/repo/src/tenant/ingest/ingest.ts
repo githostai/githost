@@ -527,6 +527,8 @@ interface ReviewRemovedEvent extends StreamEventBase {
   readonly type: "review/removed";
   readonly repoId: number;
   readonly number: number;
+  /** Deleted for good: nothing brings it back. */
+  readonly purged: boolean;
 }
 
 type RepoEvent =

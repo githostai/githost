@@ -1,10 +1,14 @@
-import { deepStrictEqual } from "node:assert/strict";
+import { deepStrictEqual, strictEqual } from "node:assert/strict";
 import { test } from "node:test";
 import type {
   MachineUnpushed,
   UnpushedClone,
 } from "@githost/lib/machine-unpushed";
-import { ALL_PUSHED, unpushedLines } from "../src/lib/unpushed-words.ts";
+import {
+  ALL_PUSHED,
+  foundWork,
+  unpushedLines,
+} from "../src/lib/unpushed-words.ts";
 
 const clone = (of: Partial<UnpushedClone>): UnpushedClone => ({
   path: "vault",
@@ -78,4 +82,12 @@ void test("what githost couldn't look at follows what it found", () => {
       "githost couldn't look everywhere, so there may be more.",
     ],
   );
+});
+
+void test("work is said to be never pushed only when some was found", () => {
+  strictEqual(foundWork(null), false);
+  strictEqual(foundWork(looked({ unread: 2, cut: true })), false);
+  strictEqual(foundWork(looked({ clones: [clone({ unsure: true })] })), false);
+  strictEqual(foundWork(looked({ clones: [clone({ stashes: 1 })] })), true);
+  strictEqual(foundWork(looked({ more: 1 })), true);
 });
