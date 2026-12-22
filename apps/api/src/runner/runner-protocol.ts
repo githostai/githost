@@ -28,6 +28,8 @@
 //        a codespace's answer to its keep, once its person's access ended → 204 (program#474)
 //   PUT  /api/runner/sessions/:id/transcript?offset=N[&final=1]  (raw bytes, ≤ 4 MiB)
 //   PUT  /api/runner/sessions/:id/transcript/pictures/:sha256  (the picture's bytes, ≤ 4 MiB)
+//   PUT  /api/runner/sessions/:id/transcript/subagents/:call?state=finished|cut-off  (JSON lines, ≤ 4 MiB): what the
+//        subagent that call started did; Content-Digest as an append's
 //   PUT  /api/runner/sessions/:id/changes {clones: [{path, branch, commits, total, unsure, files}]}  (≤ 128 KiB)
 //        Content-Digest: its sha256; 422 and none of it kept when it arrived changed (githost/githost#423)
 //        → {bytes, final}; 409 {have} when offset isn't where it ends; 409 {final: true} once closed
@@ -1541,6 +1543,40 @@ async function picture(
   throw refuse(409, "this session's pictures aren't kept");
 }
 
+/**
+ * PUT /api/runner/sessions/:id/transcript/subagents/:call?state=: what the subagent that call started did, its
+ * conversation's JSON lines, in place of what was there (githost/githost#612).
+ */
+async function subagent(
+  call: ProtocolCall,
+  who: Verified,
+  session: string,
+  callId: string,
+): Promise<Response> {
+  const state = call.url.searchParams.get("state");
+  if (state !== "finished" && state !== "cut-off")
+    throw refuse(400, "state is finished or cut-off");
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(callId)) throw refuse(404, "Not Found");
+  const bytes = await bytesOf(call.request);
+  await requireUnchanged(call.request, bytes);
+  const agentId = await agentOf(call, who, session);
+  const r = await SessionClient.putSubagent(
+    { AccountDomain: call.env.AccountDomain, token: who.seal },
+    { accountId: agentId },
+    session,
+    callId,
+    state,
+    bytes,
+  );
+  if ("kept" in r) return answer({ ok: true });
+  // For good, all of them.
+  if (r.refused === "no-session")
+    throw refuse(404, "no such session on this runner");
+  if (r.refused === "full")
+    throw refuse(409, "this session has as many subagents' as githost keeps");
+  throw refuse(409, "this session's conversation isn't kept");
+}
+
 /** PUT /api/runner/sessions/:id/changes {clones}: what its agent has changed and not pushed, replaced whole. */
 async function changes(
   call: ProtocolCall,
@@ -1641,6 +1677,16 @@ async function dispatch(
     m === "PUT"
   )
     return await picture(call, who, p1, p4);
+  if (
+    parts.length === 5 &&
+    p0 === "sessions" &&
+    p1 !== undefined &&
+    p2 === "transcript" &&
+    p3 === "subagents" &&
+    p4 !== undefined &&
+    m === "PUT"
+  )
+    return await subagent(call, who, p1, p4);
   if (parts.length === 3 && p0 === "sessions" && p1 !== undefined) {
     if (p2 === "transcript" && m === "PUT")
       return await transcript(call, who, p1);

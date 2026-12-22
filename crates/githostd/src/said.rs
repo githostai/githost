@@ -32,6 +32,11 @@ pub struct Rules {
     pub file: String,
     /// Where Claude Code said none applied, each from a place in the file to another, in order.
     spans: Vec<(usize, usize)>,
+    /// When it said none applied, each from one answer to another with no other answer, or none, in between: ms
+    /// since the epoch, in order. For what's written in another file (subagents.rs). A plugin from before these
+    /// says none.
+    #[serde(default)]
+    times: Vec<(i64, i64)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -51,7 +56,18 @@ impl Rules {
             now: RulesNow::Unknown,
             file: file.into(),
             spans: Vec::new(),
+            times: Vec::new(),
         }
+    }
+
+    /// Whether Claude Code said none applied both before and after `at`, in ms, and nothing else meanwhile.
+    pub fn cleared(&self, at: i64) -> bool {
+        self.times.iter().any(|t| t.0 <= at && at <= t.1)
+    }
+
+    /// Whether `at` is past the last it said, so what it says next may still clear it.
+    pub fn may_yet_clear(&self, at: i64) -> bool {
+        self.times.last().is_none_or(|t| t.1 < at)
     }
 
     fn cover(&self, start: usize, end: usize) -> bool {
@@ -223,6 +239,29 @@ impl Said {
     /// `piece` was cut.
     pub fn ends_at(&self, sent: usize, piece: usize) -> bool {
         sent <= self.text.len() && (sent - self.place(sent).1).is_multiple_of(piece)
+    }
+}
+
+/// What's sent of a line on its own, for a conversation that isn't sent as it grows (subagents.rs).
+pub struct Sent {
+    home: Home,
+}
+
+impl Sent {
+    pub fn from(home: &str) -> Sent {
+        Sent {
+            home: Home::new(home),
+        }
+    }
+
+    /// What goes of a subagent's `line`. None where nothing does.
+    pub fn line(&self, line: &[u8]) -> Option<Value> {
+        let line = parsed(line)?;
+        // What was typed in the session, which Claude Code also puts at the start of its subagents' files.
+        if !line["attachment"]["forwardedIntent"].is_null() {
+            return None;
+        }
+        Some(masked(conversation(&line)?, &self.home))
     }
 }
 

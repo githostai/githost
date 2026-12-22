@@ -205,7 +205,12 @@ interface LifePorts {
 
 /** How a boot went: up, with how the one before it failed; or not, and whether asking again may help. */
 type LifeBooted =
-  | { readonly kind: "up"; readonly failed: string | null }
+  | {
+      readonly kind: "up";
+      readonly failed: string | null;
+      /** This start called off a stop, so the machine that was up never went down. */
+      readonly stays?: true | undefined;
+    }
   | {
       readonly kind: "refused" | "retry";
       readonly message: string;
@@ -295,15 +300,16 @@ class ContainerLife {
    * pressed start and still waits, which calls off a stop that hasn't been signaled yet.
    */
   async boot(of: AgentGithost.MachineOf, pressed = false): Promise<LifeBooted> {
-    if (pressed) await this.#callOff();
+    const stays = pressed && (await this.#callOff());
     this.#booting ??= this.#boot(of).finally(() => {
       this.#booting = null;
     });
-    return this.#booting;
+    const booted = await this.#booting;
+    return stays && booted.kind === "up" ? { ...booted, stays } : booted;
   }
 
-  /** A codespace going to sleep stays up. One already signaled ends, and githost asks for it again. */
-  async #callOff(): Promise<void> {
+  /** A codespace going to sleep stays up: true. One already signaled ends, and githost asks for it again. */
+  async #callOff(): Promise<boolean> {
     const ports = this.#ports;
     const record = ports.read();
     if (
@@ -311,10 +317,11 @@ class ContainerLife {
       record.sleeping === undefined ||
       record.stopping !== null
     )
-      return;
+      return false;
     ports.write({ ...record, sleeping: undefined });
     // One under way sees it once its disk is saved (#restSaveStop).
     if (this.#sleep === null) await ports.codespace?.rise();
+    return true;
   }
 
   async #boot(of: AgentGithost.MachineOf): Promise<LifeBooted> {

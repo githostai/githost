@@ -8,7 +8,7 @@ import type * as Ctx from "../inbox-context.ts";
 import { parseText, subjectOf, wroteOf } from "../inbox-json.ts";
 import type * as Inbox from "../inbox.ts";
 import * as ThreadsSql from "../threads/threads-sql.ts";
-import { ASK_KINDS, askTier, askedBy } from "./asks.ts";
+import { ASK_KINDS, askTier, askedBy, awaited } from "./asks.ts";
 import * as SlotsSql from "./slots-sql.ts";
 
 /** Asks one read gives at most, in all. */
@@ -36,19 +36,21 @@ function repoOf(text: string | null): Inbox.RepoRef | null {
 }
 
 /**
- * What's written there that @mentions someone, newest first: all of it, or only what the owner hasn't read.
- * Words already read stay in the row until its next delivery (slots-ops.ts forgetWords).
+ * What's written there that @mentions someone, newest first: all of it, or only what the owner hasn't read
+ * and the question they haven't answered. Words already read stay in the row until its next delivery (slots-ops.ts forgetWords).
  */
 function mentionsIn(
   row: { readonly seen: string; readonly now: string },
   which: "unread" | "all",
 ): Inbox.ReadyMention[] {
   const seen = SlotsSql.heldOf(row.seen);
-  return Object.entries(SlotsSql.heldOf(row.now))
+  const now = SlotsSql.heldOf(row.now);
+  const question = awaited(now);
+  return Object.entries(now)
     .flatMap(([key, [value]]) => {
       const w =
         key.startsWith("wrote:") &&
-        (which === "all" || seen[key]?.[0] !== value)
+        (which === "all" || key === question || seen[key]?.[0] !== value)
           ? wroteOf(key, value)
           : undefined;
       return w === undefined || w.passages.length === 0 ? [] : [w];
@@ -132,6 +134,7 @@ function ready(
         reason: r.reason,
         by: null,
         mentions: [],
+        read: false,
         ...(q.times ? { at: r.at } : {}),
       })),
       more: notices.length > shown.length,
@@ -178,10 +181,10 @@ function ready(
           subject,
           reason: r.reason,
           by:
-            kind === "mention"
-              ? (mentions[0]?.by ?? null)
-              : askedBy(kind, SlotsSql.heldOf(r.now)),
+            (kind === "mention" ? mentions[0]?.by : undefined) ??
+            askedBy(kind, SlotsSql.heldOf(r.now)),
           mentions,
+          read: r.read !== 0,
           ...(q.times ? { at: r.at } : {}),
         });
       }

@@ -643,6 +643,11 @@ interface Person {
    */
   readonly limitedBy: LimitedBy | null;
   /**
+   * For an agent of this owner's: it has retired, and its last session is still ending and saving what it
+   * hadn't pushed, for which it keeps the role until then (githost#780). Absent otherwise, and on a trimmed page.
+   */
+  readonly saving?: true;
+  /**
    * For an organization's agent: the team it's in with the highest role here, where that's above
    * the agent's own. A team's role doesn't reach an agent, so the page can say why it has less.
    */
@@ -697,6 +702,11 @@ interface PeopleAnswer {
    * aren't shown (only direct grants and the owner), as main's people page and GitHub's list do.
    */
   readonly trimmed: boolean;
+  /**
+   * With `affiliation=direct`: where the reader's own role comes from, highest first, since the list leaves out
+   * whoever isn't added directly. Absent on the other lists, which have the reader's own row.
+   */
+  readonly you?: readonly Source[];
 }
 
 /** The refusals reach's writes make, as HttpError `type`s. */
