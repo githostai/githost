@@ -566,12 +566,25 @@ type ReviewThreadsPage = Repo.Page<ReviewThreadVal> & ReviewThreadsCan;
 /** GET /pulls/:n/threads/:id. */
 type ReviewThreadRead = ReviewThreadVal & ReviewThreadsCan;
 
-/** A pending review as its author sees it: the review and its draft comments. */
-/** A draft comment in a pending review: what was asked, and its id (kept when the review is submitted). */
-interface PendingCommentVal extends ReviewCommentCreate {
+/** A draft comment as it was written: what was asked, its id (kept when submitted), and the commit it's on. */
+interface DraftComment extends ReviewCommentCreate {
   readonly commentId: number;
+  readonly commitOid: Repo.Oid;
 }
 
+/** A draft comment in a pending review, and where its lines are now. */
+interface PendingCommentVal extends DraftComment {
+  /**
+   * Its lines at the pull's head. Null where they changed since, or haven't been looked for
+   * (pulls-lines.ts, `placeDrafts`), and for a whole file, which has none.
+   */
+  readonly at: {
+    readonly line: number;
+    readonly startLine: number | null;
+  } | null;
+}
+
+/** A pending review as its author sees it: the review and its draft comments. */
 interface PendingReviewVal {
   readonly review: ReviewVal;
   readonly comments: readonly PendingCommentVal[];
@@ -704,6 +717,7 @@ export type {
   ReviewThreadRead,
   ReviewThreadsPage,
   PendingReviewVal,
+  DraftComment,
   PendingCommentVal,
   PullViewerAction as ViewerAction,
   PullViewer as Viewer,

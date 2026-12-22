@@ -460,6 +460,7 @@ async function put(
   },
 ): Promise<void> {
   const { env, entity, sql } = context;
+  const shut = Codespace.shutBy(c);
   const standing = await RunnerQueueClient.putCodespace(
     {
       RunnerQueueDomain: env.RunnerQueueDomain,
@@ -482,7 +483,8 @@ async function put(
       idleMinutes: c.idleMinutes,
       start: asked.start,
       ...(asked.letGo === true ? { letGo: true } : {}),
-      locked: Codespace.shutBy(c) !== undefined,
+      locked: shut !== undefined,
+      ...(shut === undefined ? {} : { shut }),
       standing: { on: c.standingBy, choice: c.choice },
       ...(asked.press === null ? {} : { press: asked.press }),
     },

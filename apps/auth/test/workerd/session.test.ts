@@ -10657,6 +10657,19 @@ describe("the owner's list", () => {
     await held({ ...ask, reason: "setup" });
     expect(await lastRun()).toMatchObject({ asksThing: "setup" });
     expect((await waitsTold()).at(-1)).toBe("codespace-setup");
+    // Shut to its person as their access to its repository ended: that's told to them alone (githost#851).
+    await held({ ...ask, reason: "access-ended" });
+    expect(await lastRun()).toMatchObject({ asksThing: "access-ended" });
+    expect((await waitsTold()).at(-1)).toBe("codespace-shut");
+    expect(await heldIn("person")).toMatchObject({ reason: "access-ended" });
+    expect(await heldIn("agent")).toMatchObject({
+      reason: "locked",
+      machine: null,
+    });
+    // Locked, whoever writes to it hears the same.
+    await held({ ...ask, reason: "locked" });
+    expect(await lastRun()).toMatchObject({ asksThing: "locked" });
+    expect((await waitsTold()).at(-1)).toBe("codespace-shut");
     // Freed: nobody.
     await held(null);
     expect(await lastRun()).toMatchObject({ state: "starting", asks: null });

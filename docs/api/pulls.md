@@ -654,7 +654,7 @@ give any of the three, except that its author can't APPROVE or REQUEST_CHANGES, 
 limited to branches that leave its base out. **Only reviews from people with write access count
 toward a merge:** a reader's is shown, and satisfies no rule, holds nothing back and dismisses nobody's.
 It counts only if they could write when they gave it and still can when it merges.
-`commit_id`, if given, must be the current head. Without `event`, the review is pending (below).
+`commit_id`, if given, is one of the pull request's heads, now or earlier (`422` otherwise); without it, the review is on the current head. Without `event`, the review is pending (below).
 These are the reviews API's verdicts: APPROVE is `approve`,
 REQUEST_CHANGES `reject`. PUT edits the body (its author). At most 1,000 reviewers approve or request
 changes on one pull request with write access, and 1,000 without, so the merge check reads every one's
@@ -676,7 +676,8 @@ they're sent.
   pull request (a second is `422`); at most 100 comments in it.
 - `POST …/reviews/:id/comments` (ours; GitHub does this in GraphQL) `{"path", "line", "side"?,
   "start_line"?, "start_side"?, "subject_type"?, "commit_id"?, "body"}` or `{"in_reply_to", "body"}` (a reply to
-  a submitted thread) → `201` its comment. `PATCH|DELETE /pulls/comments/:id` edit or delete one.
+  a submitted thread) → `201` its comment. `commit_id` is the commit the review was started on, which is what's
+  meant without it, or the pull request's head, if somebody has pushed since (`409` for any other). `PATCH|DELETE /pulls/comments/:id` edit or delete one.
 - `GET …/reviews` lists yours last, after every submitted one; `GET …/reviews/:id` and `…/reviews/:id/comments` show it.
   `PUT …/reviews/:id` edits its body.
 - `POST …/reviews/:id/events` `{"event": "APPROVE"|"REQUEST_CHANGES"|"COMMENT", "body"?}`
@@ -709,8 +710,13 @@ current one). A reply takes its thread's anchor; replying to a reply joins the t
 comment. `diff_hunk` is GitHub's: the pull request's diff (from the merge base of the base
 branch's tip at the current revision) from the `@@` header of the hunk holding the line through
 that line, computed when the comment is made; replies share their thread's. A line the diff doesn't
-have is a 422, as on GitHub. `""` for one made while the diff couldn't be read. `line` is `null` once
-a later push has changed it.
+have is a 422, as on GitHub. `""` for one made while the diff couldn't be read.
+
+**A comment follows its lines.** Moments after a push, `line`, `start_line` and `commit_id` say where they are
+at the new head. `line` is `null` (outdated) once a push has changed one of them, added a line between them,
+or left them out of the diff, and while the comment's own suggestion is in. `original_line` and
+`original_commit_id` stay as they were written. A later push that puts the lines back makes the comment
+current again.
 
 `"subject_type": "file"` comments on the whole file, with no `line`: `line` and `original_line` are
 `null` and `diff_hunk` is `""`. (GitHub answers `1` for both, which reads as a comment on line 1.) A file
@@ -749,7 +755,8 @@ request gets a new revision. Either way earlier approvals are dismissed (re-revi
 a branch pull request, anyone who may push the head branch, in the fork when it's in one; for a `refs/for` one, its author while
 they may still push here, or a reviewer of its base. 422 if a comment has no suggestion block, is on a whole file, or is on the
 LEFT side; 409 if the suggestion was applied already (the message names the commit), if the commented lines
-changed since (it's outdated), or if the head moved meanwhile. GitHub applies suggestions only in its UI; this is the API for it.
+changed since (it's outdated), or if the head moved meanwhile. Suggestions on one file can be applied one after
+another, with no wait between: each goes on its own lines, wherever the last one left them. GitHub applies suggestions only in its UI; this is the API for it.
 
 #### `GET /api/v3/repos/:owner/:repo/pulls/comments` and `GET|PATCH|DELETE /api/v3/repos/:owner/:repo/pulls/comments/:id`
 

@@ -114,10 +114,10 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await four("me-nobody");
   await press(/^Give it to an agent$/);
-  await press(/^See who can have it/);
+  await press(/^See who could use/);
   await says("who can have it use the key", /mara/);
   await four("me-give");
-  await press(/^Let it use the key$/);
+  await press(/^Give the key$/);
   await says("given again", /Done\. If mara\/scout is at work, it has the key/);
   await open(`${key}?edit=about`);
   await page.fill("#key-about", "Reads the tide tables for the harbor page.");
@@ -173,7 +173,7 @@ export default async function walk(w: Walk): Promise<void> {
   await page.fill("#key-hosts", "deploy.example.com");
   await page.locator("[name=requests]").fill("POST /v1/deploys");
   await press(/^Save$/);
-  await press(/^Let it use the key$/);
+  await press(/^Give the key$/);
   await page.waitForTimeout(1500);
   await open(`${org}/1`);
   await says(
@@ -186,8 +186,8 @@ export default async function walk(w: Walk): Promise<void> {
   await press(/^Take DEPLOY_TOKEN away$/);
   await says("taken from the repository", /Taken away/);
   await press(/^Give it to another$/);
-  await page.fill("#key-agent", "in:harbor/host");
-  await press(/^See who can have it/);
+  await page.fill("#key-agent", "Any agent working in harbor/host");
+  await press(/^See who could use/);
   await says(
     "who can have it used in a repository",
     /Any agent that can write in harbor\/host can use the key while it works there/,

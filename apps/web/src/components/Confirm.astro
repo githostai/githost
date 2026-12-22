@@ -59,7 +59,9 @@ interface Props {
 }
 const { title, action, name = "action", value, confirm, cancel, neutral = false, id, focus = true, level = 3 } = Astro.props;
 const H = `h${level}` as "h2" | "h3" | "h4";
-const [first, facts, fields] = [await filled(Astro.slots, "first"), await filled(Astro.slots, "facts"), await filled(Astro.slots, "fields")];
+const [body, first, facts, fields] = [await filled(Astro.slots), await filled(Astro.slots, "first"), await filled(Astro.slots, "facts"), await filled(Astro.slots, "fields")];
+/** A body of several paragraphs stands in a div: a <p> can't hold another, so the browser would close it empty above them. */
+const Text = /<(?:p|ul|ol|div)[\s>]/.test(body) ? "div" : "p";
 /** With a first act, the buttons' row is outside the form (forms don't nest): the red button names it. */
 const formId = `${id ?? "confirm"}-form`;
 ---
@@ -69,7 +71,7 @@ const formId = `${id ?? "confirm"}-form`;
     <H id={`${id ?? "confirm"}-t`} class="confirm-title">{title}</H>
   </div>
   <div class="confirm-body">
-    <p class="confirm-text"><slot /></p>
+    <Text class="confirm-text" set:html={body} />
     {facts !== "" && <ul class="confirm-facts" set:html={facts} />}
     {first !== "" ? (
       <>

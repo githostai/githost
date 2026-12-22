@@ -179,8 +179,10 @@ const PULLS_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/pulls/:number(\\d+)/reviews/pending",
     accepts: [principal, COLLAB],
-    subrequests: 1,
-    summary: "The caller's own pending review and its draft comments, or 404.",
+    // One more than its own for a fork head's loan, and one for the engine, both only with `placed_at`.
+    subrequests: 3,
+    summary:
+      "The caller's own pending review and its draft comments, or 404. With `placed_at` (the head a page draws), each line draft written on an earlier commit says where its lines are there (`at`; null where they changed).",
     rows: { read: 10, written: 0 },
   },
   {
@@ -224,7 +226,7 @@ const PULLS_ROUTES: readonly Route[] = [
     accepts: [principal, COLLAB],
     subrequests: 14,
     summary:
-      "Apply review comments' suggestion blocks ({comments: [ids, ≤50], commit_message?}) as one commit on the head branch by the caller (contents:write on it), the suggesters co-authors. 201 {sha, applied, revision}; 409 the head moved or a file changed since an older comment; 422 an outdated, old-side (or starting there) or suggestion-less comment, overlapping lines, a commit_message over 10,000 characters. An empty block deletes the lines; a CRLF file keeps CRLF. The pull follows its head as on a push. For a head in a fork, whoever may read the pull is answered 201 {elsewhere: {repoId, commit}, applied, revision}: the commit to ask the fork for (POST /commits) as the same caller, and nothing changes here (the head's loan 1). can() 1, the engine's blobs ≤4, the directory 1, then commitFiles' reserve 1, login ≤1 and one try's ≤5 (a head that moved meanwhile refuses a second).",
+      "Apply review comments' suggestion blocks ({comments: [ids, ≤50], commit_message?}) as one commit on the head branch by the caller (contents:write on it), the suggesters co-authors. 201 {sha, applied, revision}; 409 the head moved, the comment's lines changed since or its suggestion is in already; 422 an old-side (or starting there) or suggestion-less comment, overlapping lines, a commit_message over 10,000 characters. An empty block deletes the lines; a CRLF file keeps CRLF. The pull follows its head as on a push. For a head in a fork, whoever may read the pull is answered 201 {elsewhere: {repoId, commit}, applied, revision}: the commit to ask the fork for (POST /commits) as the same caller, and nothing changes here (the head's loan 1). can() 1, the engine's blobs ≤4, the directory 1, then commitFiles' reserve 1, login ≤1 and one try's ≤5 (a head that moved meanwhile refuses a second).",
     // Rows: measured at most 324 R / 66 W past the floor (rows, system and api suites, 2026-12-20: api-2 324/66), and a quarter more.
     // And each of up to 50 comments marked with the commit.
     rows: { read: 420 + 50 * 4, written: 85 + 50 },

@@ -1423,15 +1423,11 @@ export function pendingOf(
   p: Pulls.PendingReviewVal,
   who: People,
   now: number,
-  head: string,
 ): PendingReview {
   const r = p.review;
   // Repo keeps no time on a draft, so the page shows none (ReviewThread); `now` only orders the
   // drafts after the posted comments.
   const at = iso(now);
-  // Nor does it look at a draft's line again after a push, so one written against an earlier head isn't
-  // placed on a line. A draft on a whole file has no line to lose.
-  const earlier = r.commitOid !== "" && r.commitOid !== head;
   return {
     review: {
       id: r.reviewId,
@@ -1443,18 +1439,19 @@ export function pendingOf(
       pull_request_review_id: r.reviewId,
       diff_hunk: c.diffHunk ?? "",
       path: c.path,
-      commit_id: r.commitOid,
-      original_commit_id: r.commitOid,
+      commit_id: c.commitOid,
+      original_commit_id: c.commitOid,
       user: who(r.author.accountId),
       body: c.body,
       created_at: at,
       updated_at: at,
-      start_line: c.startLine ?? null,
-      line: c.line,
+      start_line: c.at?.startLine ?? null,
+      line: c.at?.line ?? null,
       original_line: c.line,
       side: c.side ?? "RIGHT",
       subject_type: c.line === null ? "file" : "line",
-      outdated: earlier && c.line !== null,
+      // Its lines changed since it was written. A draft on a whole file has none to lose.
+      outdated: c.line !== null && c.at === null,
       reactions: NO_REACTIONS,
     })),
   };

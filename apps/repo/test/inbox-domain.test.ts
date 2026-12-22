@@ -8556,7 +8556,6 @@ describe("what an agent's line says changed", () => {
         base: BASE,
         forced: false,
         pastPaths: false,
-        changedPaths: [],
         keepApprovals: false,
         act: ada.act,
       },

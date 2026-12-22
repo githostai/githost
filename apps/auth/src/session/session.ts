@@ -2,6 +2,7 @@
 // runners, what they used, and what they said. A session's job queue is its runner's RunnerQueue,
 // in repo; its record is here, at the agent.
 
+import type { CodespaceShut } from "@githost/lib/codespace-shut";
 import {
   type SessionAsking,
   sessionAskingOfRow,
@@ -1737,7 +1738,7 @@ const isCompactState = (value: unknown): value is SessionCompact["state"] =>
 /**
  * Why a start or a wake is held on its person: githost-runner, a sign-in, their computer offline or where no
  * agent can start now (githost#639), that they stopped their codespace and haven't let it go on, or a limit on
- * their cloud machines that keeps it asleep (githost#163). Or it's
+ * their cloud machines that keeps it asleep (githost#163), or that it's shut to them (githost#851). Or it's
  * full, or still being set up, which nobody is asked to do anything about.
  */
 type MachineAskReason =
@@ -1748,6 +1749,7 @@ type MachineAskReason =
   | "offline"
   | "stopped"
   | "full"
+  | CodespaceShut
   | CannotStart;
 
 const MACHINE_ASK_REASONS: readonly MachineAskReason[] = [
@@ -1758,6 +1760,8 @@ const MACHINE_ASK_REASONS: readonly MachineAskReason[] = [
   "offline",
   "stopped",
   "full",
+  "access-ended",
+  "locked",
   ...CANNOT_START,
 ];
 

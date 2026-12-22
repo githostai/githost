@@ -41,6 +41,19 @@ A check is worth what its source is worth. Without a source, anyone who can writ
 
 A rule can name the source as GitHub's do, with `app_id` 15368 for the runner. A report then doesn't satisfy it. It reads as waiting and not as failed, since the job may still run, and it never gets a tick. With no source named, anything counts, which is GitHub's behavior. The pages never say "verified": githost saw the repository's own command run, and can't say that the command is a good test.
 
+## Where a comment is after a push
+
+A push outdates only the comments on lines it changed. The transaction that moves the head can't read the engine, so it
+queues `pulls/lines` (`pulls-lines.ts`), which asks one question for a page of comments, however many files they're on.
+
+- **The engine starts from where each comment was first written,** not from where the last push left it. The steps of two
+  pushes can then run in either order, and a comment is current again once its lines are back. Nothing keeps that first
+  commit after a rewrite, so the engine is also told where the comment was last, for when it's gone.
+- **`line`, `start_line` and `commit_oid` are written together.** Until the step has run, `commit_oid` isn't the head, and
+  that's how applying a suggestion knows to ask the engine itself. Never move `commit_oid` alone.
+- **An applied suggestion is outdated while its commit is in the pull request,** even when its lines are unchanged, as when
+  it only adds one after them. Otherwise it could be applied twice.
+
 ## When a base moves
 
 A push to a busy branch is a change to every pull request open into it. Checking them all again was most of what such a push cost. So a push wakes one _walk_ of the base (`merge-walk.ts`), which asks the engine, a page of pull requests at a time, what the move changed. **Only those it can have changed are computed again,** and nothing is written for the rest.
