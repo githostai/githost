@@ -80,8 +80,6 @@ if (Astro.request.method === "POST") {
             return back({ folder: agent, was: String(looked) });
           case "no-folder":
             return back({ done: `${whose} was already gone.`, gone: agent, looked: String(looked) });
-          case "not-retired":
-            return back({ failed: `${c.displayName} hasn't heard yet that ${shortAgent(agent)} is retired, so its folder is still there. Try again in a moment.` });
           case "busy":
             return back({ failed: `${shortAgent(agent)} is still being stopped there, so its folder is still there. Try again in a moment.` });
           case "failed":
