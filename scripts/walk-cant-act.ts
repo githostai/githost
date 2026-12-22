@@ -274,7 +274,8 @@ export default async function walk(w: Walk): Promise<void> {
       }
     await page.setViewportSize({ width: 1440, height: 900 });
   };
-  const DRAFT = "gull was retired, so somebody else has to finish this draft";
+  // Retired, its draft was handed to its person: mara.
+  const DRAFT = "gull was retired, so you have to finish this draft";
   const COMMENTS =
     "heron was revoked, so somebody else has to address the review comments";
   const STOPPED = "tern is stopped. Started again, tern can finish this draft";
@@ -299,6 +300,7 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await shot("assign-390-light");
   await page.setViewportSize({ width: 1440, height: 900 });
+  await page.locator('input[name="assignee"][value="mara"]').first().uncheck();
   await page
     .locator(`input[name="assignee"][value="${scout.login}"]`)
     .first()
@@ -321,8 +323,32 @@ export default async function walk(w: Walk): Promise<void> {
     ["gull was retired, so scout has to finish this draft"],
     ["Assign somebody…"],
   );
+  // The comment box says it of an agent she names, as Next does.
+  await page.goto(`${base}${at(limited)}`);
+  await page
+    .locator('textarea[name="body"]:visible')
+    .last()
+    .pressSequentially(`@${lark.login} is the chart done? `);
+  const told = page.locator(".reach-told").first();
+  await told.waitFor();
+  const line = (await told.innerText()).replaceAll(/\s+/g, " ");
+  check(
+    "the comment box says when its limit resets",
+    line.includes(
+      "is waiting for its Claude usage limit, which resets in 2 hours. It reads this then.",
+    ),
+    line,
+  );
+  await shot("comment-1440-light");
   await says("reviewed", at(reviewed), [COMMENTS], ["is addressing"]);
-  await says("stopped", at(stopped), [STOPPED], ["still working on it"]);
+  await says(
+    "stopped",
+    at(stopped),
+    [
+      "tern is stopped. Once you start it again, tern can finish this draft. Start it…",
+    ],
+    ["still working on it"],
+  );
   await says(
     "reviewer",
     at(waiting),
@@ -361,7 +387,12 @@ export default async function walk(w: Walk): Promise<void> {
     REVIEW,
     "Review requested from you",
   ]);
-  await says("across", "/pulls", [DRAFT, COMMENTS, STOPPED, REVIEW]);
+  await says("across", "/pulls", [
+    "gull was retired and can't finish this draft",
+    COMMENTS,
+    STOPPED,
+    REVIEW,
+  ]);
   await says("issue", `/${REPO}/issues/${String(issue.number)}`, [
     "It was revoked, so somebody else has to take this on.",
     "is stopped",

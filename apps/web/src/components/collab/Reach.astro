@@ -12,8 +12,6 @@
  * @example <Reach repo="acme/atlas" here={{ kind: "pull", repo: "acme/atlas", number: 11 }} />
  */
 import type { ReachHere } from "../../lib/reach";
-  import { localizeAll } from "../../lib/local-times";
-  import { draw } from "../../lib/reach-draw";
 interface Props {
   /** The repository the comment is in, for the read. */
   repo: string;
@@ -40,6 +38,8 @@ const viewer = Astro.locals.me?.name ?? "";
   import { critter } from "../../lib/critters";
   import { agentPath } from "../../lib/format";
   import { MAX_READS, MAX_ROWS, mentions, moreWords, reachUrl, statePieces, type OutsideRead, type ReachHere, type ReachRead } from "../../lib/reach";
+  import { localizeAll } from "../../lib/local-times";
+  import { draw } from "../../lib/reach-draw";
 
   let ids = 0;
   /** An element with a class and, optionally, text. */

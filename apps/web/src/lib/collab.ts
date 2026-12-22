@@ -706,7 +706,7 @@ export const authorMove = (
   base: string,
   conflict: boolean,
   why?: AgentWaits["why"],
-  takers?: readonly string[],
+  takers?: Takers,
 ): string =>
   cantDo(author, why, authorTodo(base, conflict), takers) ??
   (conflict
@@ -717,7 +717,7 @@ export const authorMove = (
 export const draftMove = (
   author: string,
   why?: AgentWaits["why"],
-  takers?: readonly string[],
+  takers?: Takers,
 ): string =>
   cantDo(author, why, DRAFT_TODO, takers) ?? `${author} is still working on it`;
 

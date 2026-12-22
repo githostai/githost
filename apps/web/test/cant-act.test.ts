@@ -74,6 +74,10 @@ void test("assigned to somebody else, a gone agent's work is theirs, by name", (
     says(["scout", "you"]),
     "gull was retired, so scout and you have to finish this draft",
   );
+  assert.equal(
+    cantDo("gull", "retired", "finish this draft", "perhaps"),
+    "gull was retired and can't finish this draft",
+  );
   // Stopped, it's still its own.
   assert.equal(
     says(["scout"], "stopped"),

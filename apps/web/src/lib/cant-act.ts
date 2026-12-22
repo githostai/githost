@@ -9,28 +9,37 @@ export interface CantAct {
   readonly why: AgentWaits["why"];
 }
 
+/**
+ * Whom a gone agent's work is assigned to that can act, by the names the sentence uses ("you" for its reader); "perhaps"
+ * where a list knows only that somebody else is on it, not as what.
+ */
+export type Takers = readonly string[] | "perhaps";
+
 /** Nobody expects it back: retired or revoked. A stopped one goes on once it's started again. */
 export const isGone = (why: AgentWaits["why"] | undefined): boolean =>
   why === "retired" || why === "revoked";
 
 /**
  * Whose move it is when it's `shown`'s and it can't act, with what there is to do ("finish this"). Undefined
- * where it can: the page's own words say it. `takers`: whom it's assigned to instead, by the names the sentence uses ("you" for its reader).
+ * where it can: the page's own words say it.
  */
 export function cantDo(
   shown: string,
   why: AgentWaits["why"] | undefined,
   todo: string,
-  takers: readonly string[] = [],
+  takers: Takers = [],
 ): string | undefined {
   if (why === undefined) return undefined;
-  const [one, ...more] = takers;
+  if (isGone(why) && takers === "perhaps")
+    return `${shown} was ${why} and can't ${todo}`;
+  const named = takers === "perhaps" ? [] : takers;
+  const [one, ...more] = named;
   const who =
     one === undefined
       ? "somebody else has"
       : more.length === 0
         ? `${one} ${one === "you" ? "have" : "has"}`
-        : `${takers.slice(0, -1).join(", ")} and ${String(takers.at(-1))} have`;
+        : `${named.slice(0, -1).join(", ")} and ${String(named.at(-1))} have`;
   return isGone(why)
     ? `${shown} was ${why}, so ${who} to ${todo}`
     : `${shown} is stopped. Started again, ${shown} can ${todo}`;

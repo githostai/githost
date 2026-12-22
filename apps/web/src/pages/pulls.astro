@@ -68,7 +68,7 @@ const caption = `${view === "all" ? "All" : view === "open" ? "Open" : "Closed"}
               revision={r.pull?.revision ?? 1}
               review={open ? review : null}
               conflict={conflict}
-              wait={waitOf({ open, author: author.name, authorShown: agentNamed(author.name, undefined, pageWhere(Astro.params, Astro.url.pathname), me).shown, base, waitingOn, draft, conflict, queued: r.queue?.position ?? null, failing: (r.pull?.failingRequired ?? []).map((name) => ({ name, required: true, url: null })), me: me?.name, canReview })}
+              wait={waitOf({ open, author: author.name, authorShown: agentNamed(author.name, undefined, pageWhere(Astro.params, Astro.url.pathname), me).shown, base, waitingOn, draft, conflict, queued: r.queue?.position ?? null, failing: (r.pull?.failingRequired ?? []).map((name) => ({ name, required: true, url: null })), me: me?.name, canReview, takers: r.involved.some((id) => id !== r.authorId) ? "perhaps" : [] })}
               comments={r.comments}
             />
           );

@@ -90,7 +90,7 @@ const agentsMove = w?.kind === "author" && !gone && pull.user.type === "Bot"
   ? { agent: pull.user.login, shown: sentenceName(pull.user, naming), todo: draft ? DRAFT_TODO : failing ? "fix the failing checks" : authorTodo(pull.base.ref, conflict), repo, says: `${String(waitLine)}.` }
   : null;
 // Nobody whose move it was can make it: where the viewer hands it to somebody else, that menu open.
-const handOn = gone && takers.length === 0 && canAssign ? { href: `${pullPath(repo, pull.number)}?assign=1#side-assignees`, words: "Assign somebody…" }
+const handOn = gone && takers.every((t) => t === "you") && canAssign ? { href: `${pullPath(repo, pull.number)}?assign=1#side-assignees`, words: "Assign somebody…" }
   : w?.kind === "reviewers" && w.logins.length > 0 && able.logins.length === 0 && canRequest ? { href: `${pullPath(repo, pull.number)}?ask=1#side-reviewers`, words: "Ask somebody else…" }
   : null;
 // Provenance: whom the author acts for, and the latest session that says why (from GET pull).

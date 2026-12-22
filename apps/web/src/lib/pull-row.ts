@@ -2,7 +2,7 @@
 // a repository's pull requests and on /pulls, from whichever shape the page has.
 import type { AgentWaits } from "@githost/lib/causes";
 import type { IconName } from "../components/icons";
-import { ableTo, isGone } from "./cant-act.ts";
+import { ableTo, isGone, type Takers } from "./cant-act.ts";
 import { authorMove, draftMove, names, type WaitingOn } from "./collab";
 
 /** An agent in a sentence goes by its own name: "runner-cloud", never "githost/runner-cloud". */
@@ -42,8 +42,8 @@ export interface WaitInput {
   me: string | undefined;
   /** The viewer may review in its repository. */
   canReview: boolean;
-  /** Whom it's assigned to that can act, but for its author, as a sentence names them: theirs, where its author is gone. */
-  takers?: readonly string[];
+  /** Whose it is where its author is gone (cant-act.ts). */
+  takers?: Takers;
   /** Their review was asked for and isn't given, whoever spoke last; where the list doesn't say, absent. */
   asked?: boolean;
 }
@@ -64,7 +64,7 @@ export function draftWait(
   me: string | undefined,
   shown: string = author,
   why?: AgentWaits["why"],
-  takers?: readonly string[],
+  takers?: Takers,
 ): Wait {
   const mine = me === author;
   return {
