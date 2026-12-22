@@ -40,9 +40,11 @@ const ISLANDS = new Map([
 /**
  * What a page may cost more on the same URL once there is more to show: a read it makes only when
  * something is there or past one page (who the new rows name, the totals past a full ref picker).
- * The worst case seeds over a hundred of everything, so a call per item is far past this.
+ * The worst case seeds over a hundred of everything, so a call per item is far past this. Three, for
+ * Notifications, which has several such reads, one call each: which of the asks' repositories are
+ * archived, what a read question asked, and the names of what waits on the reader.
  */
-const MORE_TO_SHOW = 2;
+const MORE_TO_SHOW = 3;
 
 /**
  * Each page's ceiling, by its file under apps/web/src/pages. A page not listed fails.
