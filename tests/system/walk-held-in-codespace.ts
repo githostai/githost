@@ -12,7 +12,7 @@
 //
 // What stands in for Cloudflare is Docker and the intercept (scripts/agent-container-host.ts). The engine's key door,
 // githostd, the image and its trust in the certificate are githost's own.
-import { execFileSync, spawn } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer as createHttp } from "node:http";
@@ -21,6 +21,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { promisify } from "node:util";
 import { sealValue } from "../../apps/repo/src/ci/secret-seal.ts";
 import { servePort } from "../port.ts";
 import { standIn } from "../runner/container/stand-in.ts";
@@ -366,11 +367,21 @@ try {
   );
   // The stand-in copied out first, and used by the codespace's person, so what stops it isn't its program's end.
   const copy = inside("cat /tmp/fern.standin");
-  const byHand = (): string =>
-    inside(
-      `curl -s -m 20 -w ' [%{http_code}]' -H 'Authorization: Bearer ${copy}' https://${NAMED}/`,
-    );
-  check("fern's works while its session is live", byHand().includes("[200]"));
+  // Not waited for in place, as `inside` does: this process is also the service it calls.
+  const byHand = async (): Promise<string> => {
+    const call = `curl -s -m 20 -w ' [%{http_code}]' -H 'Authorization: Bearer ${copy}' https://${NAMED}/`;
+    for (let tries = 0; ; tries++)
+      try {
+        const { stdout } = await promisify(execFile)("docker", [
+          ...["exec", "-u", "agent", container, "bash", "-c", call],
+        ]);
+        return stdout.trim();
+      } catch (e) {
+        if (tries === 240 || !String(e).includes("is paused")) throw e;
+        await sleep(500);
+      }
+  };
+  check("fern's works while its session is live", (await byHand()).includes("[200]"));
   await api(
     "POST",
     `/api/v3/users/${fern}/sessions/${String(session)}/cancel`,
@@ -387,7 +398,7 @@ try {
       : undefined,
   );
   await sleep(11_000);
-  const after = byHand();
+  const after = await byHand();
   check(
     "once its session has ended, its stand-in is refused, by name",
     after.includes("[403]") && after.includes(secretOf("fern")),
