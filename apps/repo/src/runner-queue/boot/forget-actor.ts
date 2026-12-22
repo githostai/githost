@@ -13,6 +13,8 @@ import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Ctx from "../runner-queue-context.ts";
 import * as RunnerQueue from "../runner-queue.ts";
 import { userOf } from "../codespace/wanted.ts";
+import * as BootActor from "./boot-actor.ts";
+import * as Minutes from "./minutes.ts";
 
 interface ForgetMessage {
   readonly type: "boot/forget";
@@ -36,6 +38,31 @@ function queueForget(context: Ctx.Context, now: number): void {
   );
 }
 
+/**
+ * The end of a run nobody else will say: a codespace deleted while it's up, whose machine githost no longer knows
+ * by then. Charged, once by its key, and its place given back, so it neither counts as running nor takes a place
+ * from another. Whether it was charged; asked again, the engine answers the same.
+ */
+async function settled(
+  context: Ctx.Context,
+  ran: RunnerQueue.Ran | undefined,
+): Promise<boolean> {
+  const { ownerId, runnerId } = context.entity;
+  const machine = Minutes.machineOf(context.entity);
+  if (ran === undefined || machine === undefined) return true;
+  try {
+    await context.ports.chargeMinutes(
+      ownerId,
+      Minutes.minutesCharge(runnerId, machine, ran, true),
+    );
+  } catch (error) {
+    console.error("runner-queue forget: its minutes", runnerId, error);
+    return false;
+  }
+  await BootActor.givePlaceBack(context);
+  return true;
+}
+
 async function receiveForgetMessage(
   access: Queue.ReceiveAccess<Ctx.Context>,
   _message: ForgetMessage,
@@ -47,7 +74,13 @@ async function receiveForgetMessage(
   const user = userOf(context);
   if (user === undefined) return;
   const deleted = kind === "codespace" ? { deleted: true as const } : {};
-  if (await context.ports.forget({ runnerId, ownerId, ...user, ...deleted }))
+  const forgotten = await context.ports.forget({
+    runnerId,
+    ownerId,
+    ...user,
+    ...deleted,
+  });
+  if (forgotten !== undefined && (await settled(context, forgotten.ran)))
     return;
   QueueSql.enqueue<ForgetMessage>(
     context.sql,
@@ -63,7 +96,8 @@ const forgetPolicies: Queue.Policies<ForgetMessage> = {
   "boot/forget": {
     kind: "must-not-be-lost",
     why: "A retired agent's saved folder is deleted by nothing else. Queued so it's off the request path.",
-    cost: 1,
+    // The forget; and, for one that was up, its last minutes and its place back.
+    cost: 3,
     // An ask the engine takes writes nothing; one it doesn't queues its successor (2 R, 2 W, measured
     // 2026-12-20: the row and its index), and a fifth more.
     rows: { read: 3, written: 3 },

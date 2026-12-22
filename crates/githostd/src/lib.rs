@@ -1,6 +1,7 @@
 //! githostd: githost's local runner. See `main.rs` for what it does, and
 //! docs/contributing/runners.md for why.
 
+pub mod agent_folders;
 pub mod api;
 // The machine door's `/port`: only githost's containers serve it.
 #[cfg(unix)]

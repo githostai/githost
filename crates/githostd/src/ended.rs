@@ -97,6 +97,8 @@ pub struct Kept {
     /// The githost URL it was pushed to, if any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
+    /// When this save began, ms: what changed in the clone after it isn't in it.
+    pub began: i64,
     /// `kept` (pushed), `nothing` (all pushed, worktree clean), `skipped` (not read, or not githost's: see `notes`),
     /// or `failed`.
     pub result: &'static str,
@@ -146,6 +148,7 @@ impl Kept {
         Kept {
             repo: ".".into(),
             url: None,
+            began: crate::util::now_ms(),
             result: "failed",
             ref_name: None,
             sha: None,
@@ -467,35 +470,44 @@ pub fn says_left_out(note: &str) -> bool {
 
 /// The files in an agent's folder that are in none of its repositories: no end saves them, so the folder
 /// has the only copy.
-#[derive(Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Loose {
     pub files: usize,
-    /// The first few, by where they are in the folder.
+    /// The newest few, newest first, by where they are in the folder.
     pub named: Vec<String>,
     /// Every folder was looked in. Otherwise there may be more.
     pub whole: bool,
 }
 
 /// Files `Loose` names.
-const NAMED: usize = 3;
+pub const NAMED: usize = 3;
 
-/// [`Loose`] in `workdir`, nearest first.
-pub fn loose(workdir: &Path) -> Loose {
+/// [`Loose`] in `workdir`, looked for until `until`: how many, and the newest by name.
+pub fn loose(workdir: &Path, until: Instant) -> Loose {
+    let mut newest: Vec<(std::time::SystemTime, String)> = Vec::new();
     let mut out = Loose::default();
-    out.whole = each_loose(workdir, |at| {
+    out.whole = each_loose(workdir, until, |at| {
         out.files += 1;
-        if out.named.len() < NAMED {
-            out.named.push(at.display().to_string());
-        }
+        let when = workdir
+            .join(at)
+            .symlink_metadata()
+            .and_then(|m| m.modified());
+        newest.push((
+            when.unwrap_or(std::time::SystemTime::UNIX_EPOCH),
+            at.display().to_string(),
+        ));
+        newest.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+        newest.truncate(NAMED);
     });
+    out.named = newest.into_iter().map(|(_, name)| name).collect();
     out
 }
 
-/// Each file in `workdir` that's in none of its repositories, by where it is there, nearest first; and whether every
-/// folder was looked in, as one that can't be read may hold some. What's never the agent's work is passed over:
-/// githost-runner's own folder, and the Finder's `.DS_Store`. So are the bundles an end kept, which [`not_taken`] names.
-pub fn each_loose(workdir: &Path, mut found: impl FnMut(&Path)) -> bool {
-    let until = Instant::now() + Reach::FAR.time;
+/// Each file in `workdir` that's in none of its repositories, by where it is there, nearest first, until `until`; and
+/// whether every folder was looked in, as one that can't be read may hold some. What's never the agent's work is passed
+/// over: githost-runner's own folder, and the Finder's `.DS_Store`. So are the bundles an end kept, which [`not_taken`]
+/// names.
+pub fn each_loose(workdir: &Path, until: Instant, mut found: impl FnMut(&Path)) -> bool {
     let mut whole = true;
     let kept = workdir.join(KEPT_DIR);
     let mut opened = 0;
@@ -592,6 +604,7 @@ pub fn keep(workdir: &Path, repo_dir: &Path, ctx: &Ctx, http: &ureq::Agent) -> K
     let mut k = Kept {
         repo: rel,
         url: None,
+        began: crate::util::now_ms(),
         result: "skipped",
         ref_name: None,
         sha: None,

@@ -56,10 +56,18 @@ fn space(path: &Path) -> Option<(u64, u64)> {
 
 /// Bytes a folder holds on disk (allocated blocks, symlinks not followed, each inode once).
 pub fn size(path: &Path) -> u64 {
+    size_until(path, None).0
+}
+
+/// [`size`], but only what was counted by `until`, and whether that's all of it.
+pub fn size_until(path: &Path, until: Option<std::time::Instant>) -> (u64, bool) {
     let mut seen = std::collections::HashSet::<(u64, u64)>::new();
     let mut total = 0u64;
     let mut stack = vec![path.to_path_buf()];
     while let Some(p) = stack.pop() {
+        if until.is_some_and(|u| std::time::Instant::now() >= u) {
+            return (total, false);
+        }
         let Ok(md) = std::fs::symlink_metadata(&p) else {
             continue;
         };
@@ -84,7 +92,7 @@ pub fn size(path: &Path) -> u64 {
             stack.extend(rd.flatten().map(|e| e.path()));
         }
     }
-    total
+    (total, true)
 }
 
 /// Whether anything in `folder` was made, changed, moved or taken out since `at` (milliseconds): by when each was

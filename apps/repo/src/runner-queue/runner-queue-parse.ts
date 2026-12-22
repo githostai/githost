@@ -137,6 +137,7 @@ function parseCodespace(body: Json): CodespaceBody {
   if (!isIdleMinutes(body.idleMinutes) || body.idleMinutes === 0)
     return contract("idleMinutes must be whole minutes, 1 or more");
   if (typeof body.start !== "boolean") return contract("start must be said");
+  if (typeof body.locked !== "boolean") return contract("locked must be said");
   return {
     runnerId: body.runnerId,
     ownerId: body.ownerId,
@@ -148,7 +149,7 @@ function parseCodespace(body: Json): CodespaceBody {
     idleMinutes: body.idleMinutes,
     start: body.start,
     letGo: optBool(body.letGo, "letGo"),
-    locked: optBool(body.locked, "locked"),
+    locked: body.locked,
     standing: standingOf(body.standing),
     press: optBool(body.press, "press"),
   };
@@ -752,9 +753,6 @@ function machineSaid(machine: unknown): Report["machine"] {
 }
 
 /** `POST /ended`. */
-/** The longest a container runs between its start and its end, with time to spare: a day and an hour. */
-const MAX_RUN_MS = 25 * 60 * 60 * 1000;
-
 function parseEnded(body: Json): EndedBody {
   const cut = cutStr(body, "cut", MAX_WHY);
   const failed = body.failed ?? false;
@@ -772,7 +770,13 @@ function crashOf(crash: unknown): EndedBody["crash"] {
     : contract("crash must be {savedAt}: a time in ms, or null");
 }
 
-/** A stretch of a container's run: `start` ≤ `from` ≤ `to`, all within a day and an hour. */
+/** How far ahead of this clock the engine's may be. */
+const CLOCK_MS = 5 * 60_000;
+
+/**
+ * A stretch of a container's run: `start` ≤ `from` ≤ `to`, however long, since a codespace runs for as long as it's
+ * used. What it's charged comes from these alone, so a time that can't be right is refused.
+ */
 function parseRan(ran: unknown): Ran {
   const from: unknown = Reflect.get(Object(ran), "from");
   const to: unknown = Reflect.get(Object(ran), "to");
@@ -781,12 +785,13 @@ function parseRan(ran: unknown): Ran {
     !isCount(start) ||
     !isCount(from) ||
     !isCount(to) ||
+    start === 0 ||
     from < start ||
     to < from ||
-    to - start > MAX_RUN_MS
+    to > Date.now() + CLOCK_MS
   )
     return contract(
-      "ran must be {start?, from, to}: times in ms, in that order, at most a day and an hour apart",
+      "ran must be {start?, from, to}: times in ms, in that order, none to come",
     );
   return { start, from, to };
 }

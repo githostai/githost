@@ -10,12 +10,13 @@
 //!
 //! Written forward only, straight into the upload: nothing is written to a disk that may be full.
 
-use crate::ended::{self, Beside, KEPT_DIR};
+use crate::ended::{self, Beside, KEPT_DIR, Reach};
 use serde::Serialize;
 use std::collections::HashSet;
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 type Res<T> = Result<T, String>;
 
@@ -221,7 +222,7 @@ fn repository(login: &str, workdir: &Path, r: &Refused, name: &str, out: &dyn Ou
 
 fn loose(login: &str, workdir: &Path, out: &dyn Out) -> Res<Option<Left>> {
     let mut found: Vec<PathBuf> = Vec::new();
-    let whole = ended::each_loose(workdir, |at| {
+    let whole = ended::each_loose(workdir, Instant::now() + Reach::FAR.time, |at| {
         // The bundles are in the repositories' own downloads. A link holds nothing itself.
         if !at.starts_with(KEPT_DIR)
             && std::fs::symlink_metadata(workdir.join(at)).is_ok_and(|m| m.is_file())

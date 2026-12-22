@@ -190,7 +190,8 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     path: "/left/:name",
     accepts: [service(["auth"], "left")],
     subrequests: 1,
-    summary: "Delete one such download (1, its ContainerDomain): 204, there or not.",
+    summary:
+      "Delete one such download (1, its ContainerDomain): 204, there or not.",
     rows: { read: 10, written: 0 },
   },
   {

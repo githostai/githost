@@ -252,7 +252,8 @@ export async function budgetActions({
       // The count of each agent's repositories (views/agent-reach), which the retirement causes, runs
       // on its own timer, so it lands in some runs and not in others.
       // With the audit log's record of what goes back (githost#732): 426 R, 2026-12-21.
-      rows: { read: 430, written: 170 },
+      // 426 to 431 R over three runs to 2026-12-22, by how many timers and copies land in one.
+      rows: { read: 440, written: 170 },
       act: async () => {
         await tool({ name: keeper.login, token: keeping }, "retire_agent", {
           agent: leaving.pop() ?? (await leaver()),

@@ -755,9 +755,9 @@ class RunnerQueueDomain extends DurableObject<Env> {
               now,
             );
           else await MachineOps.noteGone(context, failed === true, now);
-          CodespaceOps.isOff(context, now);
           await BootActor.givePlaceBack(context);
-          // Last: its start asks for a place of its own, and is told after its end.
+          // Last, both: its next start asks for a place of its own, and is told after its end.
+          CodespaceOps.isOff(context, now);
           if (again) CodespaceOps.again(context);
         }
         return noContent();
@@ -859,8 +859,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
     });
     const context = this.initContext();
     if (context === undefined) return notFound();
-    if (def.locked !== undefined)
-      CodespaceOps.setLocked(context, def.locked, Date.now());
+    CodespaceOps.setLocked(context, def.locked, Date.now());
     // Before the start, which their month's limit can refuse: what they chose stands all the same.
     const standing = CodespaceOps.press(
       context,

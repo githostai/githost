@@ -55,6 +55,11 @@ type RunnerQueueBooted =
       readonly cause?: Cause | undefined;
     };
 
+/** Its container has ended for good. `ran`: the end of its run, when nobody has said it yet. */
+interface RunnerQueueForgotten {
+  readonly ran: RunnerQueue.Ran | undefined;
+}
+
 /**
  * What the queue reaches outside itself, each one subrequest. The Worker wires them from env
  * (runner-queue-ports.ts); a test sets fakes before the first call.
@@ -62,8 +67,8 @@ type RunnerQueueBooted =
 interface RunnerQueuePorts {
   /** Have this runner's container up. It answers, and never throws. */
   boot(runner: RunnerQueueBoot): Promise<RunnerQueueBooted>;
-  /** End its container for good and delete its saved folder; whether the engine took it. Never throws. */
-  forget(runner: RunnerQueueBoot): Promise<boolean>;
+  /** End its container for good and delete its saved folder; undefined: the engine didn't take it. Never throws. */
+  forget(runner: RunnerQueueBoot): Promise<RunnerQueueForgotten | undefined>;
   /**
    * A download of what a retired agent's machine couldn't save, by name: the engine's answer, its bytes as they come
    * or 404 (githost#780). auth decided who may have it before it asked.
@@ -198,6 +203,7 @@ interface RunnerQueueContextAccess {
 export type {
   RunnerQueueBoot as Boot,
   RunnerQueueBooted as Booted,
+  RunnerQueueForgotten as Forgotten,
   RunnerQueueContext as Context,
   RunnerQueueHeld as Held,
   RunnerQueueContextAccess as ContextAccess,

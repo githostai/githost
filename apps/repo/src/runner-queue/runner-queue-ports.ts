@@ -7,6 +7,7 @@ import { causeOfWire, type Cause } from "@githost/lib/causes";
 import { mintRepoSeal } from "../repo/mint.ts";
 import * as TenantClient from "../tenant/tenant-client.ts";
 import type * as Ctx from "./runner-queue-context.ts";
+import * as Parse from "./runner-queue-parse.ts";
 
 async function tenantAccess(
   env: Env,
@@ -87,21 +88,36 @@ async function ask(
   return new Response(res.body, res);
 }
 
-/** Whether the engine took it; a refusal is logged. */
+/** The engine's answer once it took it; undefined, and logged, when it didn't. */
 async function taken(
   env: Env,
   path: "forget" | "idle",
   runner: Ctx.Boot,
-): Promise<boolean> {
+): Promise<string | undefined> {
   try {
     const res = await ask(env, path, runner);
     const text = await res.text();
-    if (!res.ok)
-      console.error("runner-queue " + path, runner.runnerId, res.status, text);
-    return res.ok;
+    if (res.ok) return text;
+    console.error("runner-queue " + path, runner.runnerId, res.status, text);
   } catch (error) {
     console.error("runner-queue " + path + " " + runner.runnerId, error);
-    return false;
+  }
+  return undefined;
+}
+
+async function forget(
+  env: Env,
+  runner: Ctx.Boot,
+): Promise<Ctx.Forgotten | undefined> {
+  const answer = await taken(env, "forget", runner);
+  if (answer === undefined) return undefined;
+  try {
+    const ran: unknown = Reflect.get(Object(JSON.parse(answer)), "ran");
+    return { ran: ran === undefined ? undefined : Parse.parseRan(ran) };
+  } catch (error) {
+    // It's taken all the same: nothing is charged for a run it doesn't say.
+    console.error("runner-queue forget: its answer", runner.runnerId, error);
+    return { ran: undefined };
   }
 }
 
@@ -169,10 +185,10 @@ function portsFromEnv(env: Env): Ctx.Ports {
   return {
     boot: (runner) => boot(env, runner),
     machine: (runner, op, request) => machine(env, runner, op, request),
-    forget: (runner) => taken(env, "forget", runner),
+    forget: (runner) => forget(env, runner),
+    idle: async (runner) => (await taken(env, "idle", runner)) !== undefined,
     left: (runner, name) => ask(env, "left", runner, { name }),
     dropLeft: (runner, name) => ask(env, "left", runner, { name, drop: true }),
-    idle: (runner) => taken(env, "idle", runner),
     async sendMoves(messages) {
       await env.SessionMovedQueue.sendBatch(messages.map((body) => ({ body })));
     },
