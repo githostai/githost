@@ -7195,6 +7195,7 @@ void describe("server rendering", () => {
       sentLater: [],
       line: 1,
       next: null,
+      before: null,
       final: false,
       end: 0,
     });
@@ -7231,6 +7232,7 @@ void describe("server rendering", () => {
         sentLater: [],
         line: 2,
         next: 47,
+        before: null,
         final: false,
         end: 47,
       },
@@ -7257,6 +7259,29 @@ void describe("server rendering", () => {
       newest,
       /href="\/agents\/ada\/builder-1\/sessions\/s3">From the start of the conversation</,
     );
+    // What came just before it is one step back, not a walk from the start (githost#801).
+    assert.match(
+      newest,
+      /href="\/agents\/ada\/builder-1\/sessions\/s3\?before=5000000#tx-end">\s*What came before this\s*</,
+    );
+    assert.doesNotMatch(fromStart, /What came before this/);
+    const earlier = await (
+      await get("/agents/ada/builder-1/sessions/s3?before=5000000")
+    ).text();
+    assert.match(earlier, /Earlier words\./);
+    // It says when it's from, and goes on both ways: further back, and to the part they came from.
+    assert.match(earlier, /Dec 17[^·]*·/);
+    assert.match(
+      earlier,
+      /href="\/agents\/ada\/builder-1\/sessions\/s3\?before=4000000#tx-end">\s*What came before this\s*</,
+    );
+    assert.match(
+      earlier,
+      /href="\/agents\/ada\/builder-1\/sessions\/s3\?offset=5000000[^"]*">What comes next</,
+    );
+    assert.doesNotMatch(earlier, />More of the conversation</);
+    // The end its link names is in the page as it's served, so the browser goes there by itself.
+    assert.match(earlier, /<p[^>]*id="tx-end"/);
     const tick = (await (
       await get("/-/read/session?agent=ada/builder-1&session=s2")
     ).json()) as {

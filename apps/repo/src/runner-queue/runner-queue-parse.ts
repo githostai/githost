@@ -710,6 +710,8 @@ function parseReport(body: Json): Report {
         ? undefined
         : (machineUnpushedOf(body.unpushed) ?? null),
     agent_folders: agentFoldersOf(body.agent_folders),
+    added_by:
+      isInt(body.added_by) && body.added_by > 0 ? body.added_by : undefined,
     standing_by: choiceSaid(body.standing_by),
     // Never refused: a number out of range leaves it as it is.
     capacity:

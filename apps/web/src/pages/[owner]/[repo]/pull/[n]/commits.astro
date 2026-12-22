@@ -9,6 +9,7 @@
 // base isn't the pull's own); a closed or merged one with the base it was opened or merged against.
 // An open pull whose base branch was deleted costs two more: whether the branch is there, and the read
 // again from the commit kept as its base (lib/repo/pull-changes.ts).
+import Opened from "../../../../../components/collab/Opened.astro";
 import * as RefsClient from "@githost/repo/refs-client";
 import Blankslate from "../../../../../components/Blankslate.astro";
 import BaseGone from "../../../../../components/collab/BaseGone.astro";
@@ -35,6 +36,8 @@ const name = repoParam(Astro.params);
 const n = Astro.params.n!;
 const num = /^\d{1,9}$/.test(n) ? Number(n) : 0;
 if (num === 0) return Astro.rewrite("/404");
+/** Before the page's first read, so what comes after it stays unread (Opened). */
+const readAt = Date.now();
 const found = await repoPage(Astro, name);
 if (found instanceof Response) return found;
 const repo = found.detail;
@@ -83,6 +86,7 @@ const rows: Row[] = w === null ? [] : [
 ];
 ---
 <Layout title={`Commits · ${pull.title} · Pull request #${pull.number} · ${name}`} repo={{ name, tab: "pulls", detail: repo, openPulls: found.openPulls }}>
+  <Opened repoId={found.repoId} type="PullRequest" number={num} at={readAt} />
   <div class="stack-lg">
     <PullHeader me={Astro.locals.me?.name} canMerge={abilities(Astro.locals.me, repo, pull).can_merge.ok} canWeighIn={abilities(Astro.locals.me, repo, pull).can_review.ok && viewerCan(repo, "pulls:review")} repo={name} pull={pull} tab="commits" note={flash(Astro.url)} commits={w === null ? null : total} />
     {changes.read !== null && changes.baseGone && <BaseGone repo={name} base={pull.base.ref} oid={stored.base.oid} />}
