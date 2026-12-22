@@ -42,6 +42,12 @@ interface RepoEntry {
   /** How many of its pull requests are open. */
   readonly openPulls: number;
   /**
+   * Whether it's archived, and whether its wiki is on, as its owner's Tenant says (OwnedEntry). A
+   * search's public repositories come from the public facts, which don't, so they leave both out.
+   */
+  readonly archived?: boolean | undefined;
+  readonly hasWiki?: boolean | undefined;
+  /**
    * The reader's role by the one rule: the lowest over the principal and each link of its chain,
    * before an agent's grant narrows what it may do. Null for a service reading every repository,
    * and for a signed-out reader.

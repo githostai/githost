@@ -10,6 +10,7 @@ import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as ActorRef from "../inbox/actor-ref.ts";
 import type * as Events from "../events/events.ts";
+import * as InboxJson from "../inbox/inbox-json.ts";
 import type * as Inbox from "../inbox/inbox.ts";
 import * as CiRunsSql from "../ci/ci-runs-sql.ts";
 import * as EventsSql from "../events/events-sql.ts";
@@ -61,7 +62,12 @@ const TOLD_REASONS: readonly Inbox.Reason[] = REASON_NAMES.filter(
   (r) => REASONS[r].told,
 );
 
-/** Whom an event tells by name: its payload's `tell`, `[{accountId, reason}]`, as far as it reads. */
+/** The agents whose question an event answers (its payload's `answers`). */
+function answersOf(event: Events.Val): readonly number[] {
+  const { answers } = event.payload;
+  return InboxJson.isIdList(answers) ? answers : [];
+}
+
 /** The most accounts one event's `tell` reaches; the rest are dropped. */
 const TELL_MAX = 20;
 
@@ -93,6 +99,7 @@ function choiceFor(
   );
 }
 
+/** Whom an event tells by name: its payload's `tell`, `[{accountId, reason}]`, as far as it reads. */
 function toldOf(event: Events.Val): Told[] {
   const tell = event.payload.tell;
   if (!Array.isArray(tell)) return [];
@@ -689,6 +696,7 @@ function recordRun(
     // A run has no thread to unsubscribe from: whoever it tells is told.
     unsubscribed: new Set(),
     named: null,
+    answers: [],
     told,
   });
   const id = "r" + String(entity.repoId) + "." + String(event.seq);
@@ -975,6 +983,7 @@ function deliver(
     authorId: row.authorId,
     assignees,
     mentions: mentionsOf(event),
+    answers: answersOf(event),
     participants: page,
     unsubscribed: IssuesSql.selectUnsubscribed(sql, number, [
       row.authorId,

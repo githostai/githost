@@ -10,6 +10,7 @@ import {
 import type { CollabAccess } from "@githost/repo/issues-client";
 import * as RepoClient from "@githost/repo/repo-client";
 import { HttpError } from "@githost/lib/http-error";
+import { waitWords } from "@githost/lib/causes";
 import { candidates } from "@githost/rest/bodies";
 import {
   int,
@@ -194,6 +195,44 @@ function retiredIn(
       };
 }
 
+/**
+ * What a comment's answer says of the stopped agents its text mentions, as `send`'s does (githost#200): each
+ * one's name, `why` and `words`. Only a stop is known here: a comment names agents from the directory, which
+ * holds nothing that changes as an agent works, such as its budget. Nothing when there are none.
+ */
+function stoppedIn(
+  names: WriteNames,
+  text: string | undefined,
+  full: string,
+): {
+  readonly fields: {
+    readonly waits?: readonly {
+      readonly to: string;
+      readonly why: "stopped";
+      readonly words: string;
+    }[];
+  };
+  readonly words: string;
+} {
+  const words = waitWords("stopped");
+  const ids = new Set(mentionIds(names, text, full));
+  const stopped = [
+    ...new Set(
+      [...names.agents.values()]
+        .filter((g) => g.stopped && ids.has(g.id))
+        .map((g) => g.login),
+    ),
+  ];
+  return words === undefined || stopped.length === 0
+    ? { fields: {}, words: "" }
+    : {
+        fields: {
+          waits: stopped.map((to) => ({ to, why: "stopped", words })),
+        },
+        words: stopped.map((to) => ". " + to + " " + words).join(""),
+      };
+}
+
 /** The logins a text might mention, for the directory batch: rest's candidates. */
 function mentionLogins(
   text: string | undefined,
@@ -348,6 +387,7 @@ export {
   noRepository,
   reads,
   retiredIn,
+  stoppedIn,
   pageOf,
   positive,
   repoName,

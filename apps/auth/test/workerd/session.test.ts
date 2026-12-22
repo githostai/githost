@@ -5,6 +5,8 @@
 // pages; the owner told where it runs; usage let go with pruned sessions; the queue consumers; and
 // each route's calls counted against its row in routes.ts.
 import { reads } from "@githost/directory/d1";
+import { putAgent } from "@githost/directory/accounts";
+import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
 import type {
   DurableObjectNamespace,
   Message,
@@ -4270,6 +4272,34 @@ describe("an agent whose Claude Code kept crashing (githost#240)", () => {
   });
 });
 
+describe("a sign-in Claude turned away", () => {
+  it("is slept on, and a start wakes the same session", async () => {
+    await world();
+    await runInDurableObject(
+      env.KeysDomain.getByName("a" + String(ACCOUNTS.person)),
+      async (_instance, state) => {
+        await state.storage.put("kept", { kept: true });
+        await state.storage.put("down", false);
+      },
+    );
+    const id = await started({ runner: "githost" });
+    const runner = text(await newest(), "runner");
+    await move(moveOf(id, 1, "running", { runner }));
+    await move(
+      moveOf(id, 2, "asleep", {
+        runner,
+        why: "failed: its last turn failed: Login expired · Please run /login",
+        cause: "credential",
+      }),
+    );
+    const now = await newest();
+    expect(now).toMatchObject({ state: "asleep", stopCause: "credential" });
+    const again = await start();
+    expect(again.status, JSON.stringify(again.body)).toBe(202);
+    expect(again.body).toMatchObject({ id, again: false });
+  });
+});
+
 describe("a turn githost refused for want of a Claude secret", () => {
   const why =
     "failed: its last turn failed: There's no secret for its model that it can use.";
@@ -4322,6 +4352,103 @@ describe("a turn githost refused for want of a Claude secret", () => {
     const again = await start();
     expect(again.status, JSON.stringify(again.body)).toBe(202);
     expect(again.body).toMatchObject({ id, again: false, wokenBy: 101 });
+  });
+});
+
+describe("a Claude secret its person saved (githost#744)", () => {
+  const kept = (value: object) =>
+    runInDurableObject(
+      env.KeysDomain.getByName("a" + String(ACCOUNTS.person)),
+      async (_instance, state) => {
+        await state.storage.put("kept", value);
+        await state.storage.put("down", false);
+      },
+    );
+  const saved = async (at = Date.now()): Promise<void> => {
+    const answer = await call(
+      AGENT,
+      await serviceSeal("auth", "runner-queue/moved", { for: AGENT }),
+      "POST",
+      "/session/claude-saved",
+      {
+        kind: "claude/saved",
+        agentId: AGENT,
+        by: { id: ACCOUNTS.person, login: "mona" },
+        at,
+      },
+    );
+    expect(answer.status, JSON.stringify(answer.body)).toBe(204);
+  };
+  /** An agent whose turn Claude turned away, asleep since; where it ran is `runner`. */
+  const asleep = async (
+    cause: Inbound.SessionMovedMessage["cause"],
+    where = "githost",
+  ): Promise<string> => {
+    await world();
+    await kept({ kept: true });
+    const id = await started({ runner: where });
+    const runner = text(await newest(), "runner");
+    await move(moveOf(id, 1, "running", { runner }));
+    await move(
+      moveOf(id, 2, "asleep", {
+        runner,
+        ...(cause === undefined
+          ? {}
+          : { why: "failed: its last turn failed: Login expired", cause }),
+      }),
+    );
+    expect(await newest()).toMatchObject({ state: "asleep", wokenBy: null });
+    return id;
+  };
+
+  it.each(["no-key", "key-refused", "credential"] as const)(
+    "wakes the session asleep for %s, by whoever saved it, once however often it's told",
+    async (cause) => {
+      const id = await asleep(cause);
+      const at = Date.now();
+      await saved(at);
+      expect(await newest()).toMatchObject({ id, wokenBy: ACCOUNTS.person });
+      const once = await newest();
+      await saved(at);
+      expect(await newest()).toEqual(once);
+    },
+  );
+
+  it("leaves it asleep while there's still none for it", async () => {
+    const id = await asleep("no-key");
+    await kept({ kept: false, notChosen: "ANTHROPIC_API_KEY" });
+    await saved();
+    expect(await newest()).toMatchObject({
+      id,
+      state: "asleep",
+      wokenBy: null,
+    });
+  });
+
+  it("leaves one that fell asleep after the save, which had the new one already", async () => {
+    const id = await asleep("credential");
+    await saved(Date.now() - 3_600_000);
+    expect(await newest()).toMatchObject({ id, wokenBy: null });
+  });
+
+  it("leaves one on a computer, whose own Claude Code has to be signed in", async () => {
+    const id = await asleep("credential", "r1");
+    await saved();
+    expect(await newest()).toMatchObject({ id, wokenBy: null });
+  });
+
+  it("leaves one its person suspended", async () => {
+    const id = await asleep("credential");
+    const stop = await call(AGENT, await seal("person"), "PUT", "/stop", null);
+    expect(stop.status, JSON.stringify(stop.body)).toBe(200);
+    await saved();
+    expect(await newest()).toMatchObject({ id, wokenBy: null });
+  });
+
+  it("leaves one asleep for anything else", async () => {
+    const id = await asleep(undefined);
+    await saved();
+    expect(await newest()).toMatchObject({ id, wokenBy: null });
   });
 });
 
@@ -6181,6 +6308,47 @@ describe("the wake check", () => {
     expect(await waitsTold()).toEqual(["budget", "budget"]);
   });
 
+  it("stopped and started again, says so in the directory, where a comment that mentions it reads it (githost#200)", async () => {
+    await world();
+    const writer = {
+      reads: reads(env.directory),
+      expected: DIRECTORY_MIGRATIONS,
+    };
+    await putAgent(
+      writer,
+      { id: AGENT, ownerId: ACCOUNTS.person, name: "scout" },
+      1,
+    );
+    const stopped = async (): Promise<unknown> => {
+      await runDurableObjectAlarm(stubOf("agent"));
+      return (
+        await env.directory
+          .prepare("SELECT stopped FROM agents WHERE id = ?")
+          .bind(AGENT)
+          .first<{ stopped: number }>()
+      )?.stopped;
+    };
+    const press = async (method: "PUT" | "DELETE"): Promise<void> => {
+      const done = await call(
+        AGENT,
+        await seal("person"),
+        method,
+        "/stop",
+        null,
+      );
+      expect(done.status, JSON.stringify(done.body)).toBeLessThan(300);
+    };
+    await started();
+    expect(await stopped()).toBe(0);
+    await press("PUT");
+    expect(await stopped()).toBe(1);
+    // Let go on, it's still not running: a message waits until it's started.
+    await press("DELETE");
+    expect(await stopped()).toBe(1);
+    await started();
+    expect(await stopped()).toBe(0);
+  });
+
   it("marks a session unheard when its runner sends a turn its plugin never reported, until the plugin reports", async () => {
     await world();
     const id = await started();
@@ -7794,6 +7962,21 @@ describe("the owner's list", () => {
     // Freed: nobody.
     await held(null);
     expect(await lastRun()).toMatchObject({ state: "starting", asks: null });
+    // Held since its person stopped the codespace, their word lets it go on; nobody else's does, nor theirs for
+    // a start that waits for something else.
+    const asked = { by: ACCOUNTS.person, at: Date.now() };
+    const no = { wake: false, why: "no-session" };
+    expect(await wakeCheck({ asked })).toEqual(no);
+    await held({ ...ask, reason: "stopped" });
+    expect(await wakeCheck({})).toEqual(no);
+    expect(
+      await wakeCheck({ asked: { ...asked, by: ACCOUNTS.stranger } }),
+    ).toEqual(no);
+    expect(await wakeCheck({ asked })).toMatchObject({
+      wake: true,
+      session: id,
+    });
+    await held(null);
     // Running, a hold said now isn't about it.
     await held(ask);
     await move(moveOf(id, 1, "running"));

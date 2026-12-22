@@ -38,6 +38,7 @@
  * </Confirm>
  */
 import Icon from "./Icon.astro";
+import { filled } from "../lib/slots";
 interface Props {
   title: string;
   /** Where the form posts. */
@@ -58,7 +59,7 @@ interface Props {
 }
 const { title, action, name = "action", value, confirm, cancel, neutral = false, id, focus = true, level = 3 } = Astro.props;
 const H = `h${level}` as "h2" | "h3" | "h4";
-const first = Astro.slots.has("first");
+const [first, facts, fields] = [await filled(Astro.slots, "first"), await filled(Astro.slots, "facts"), await filled(Astro.slots, "fields")];
 /** With a first act, the buttons' row is outside the form (forms don't nest): the red button names it. */
 const formId = `${id ?? "confirm"}-form`;
 ---
@@ -69,21 +70,21 @@ const formId = `${id ?? "confirm"}-form`;
   </div>
   <div class="confirm-body">
     <p class="confirm-text"><slot /></p>
-    {Astro.slots.has("facts") && <ul class="confirm-facts"><slot name="facts" /></ul>}
-    {first ? (
+    {facts !== "" && <ul class="confirm-facts" set:html={facts} />}
+    {first !== "" ? (
       <>
         <form method="post" action={action} class="confirm-form confirm-form-apart" id={formId}>
-          {Astro.slots.has("fields") && <slot name="fields" />}
+          <Fragment set:html={fields} />
         </form>
         <div class="confirm-acts">
-          <slot name="first" />
+          <Fragment set:html={first} />
           <button class:list={["btn", !neutral && "btn-outline-danger"]} type="submit" form={formId} name={name} value={value}>{confirm}</button>
           <a class="btn" href={cancel}>Cancel</a>
         </div>
       </>
     ) : (
       <form method="post" action={action} class="confirm-form">
-        {Astro.slots.has("fields") && <slot name="fields" />}
+        <Fragment set:html={fields} />
         <div class="confirm-acts">
           <button class:list={["btn", !neutral && "btn-danger"]} type="submit" name={name} value={value}>{confirm}</button>
           <slot name="also" />

@@ -413,8 +413,8 @@ interface EnqueueBody {
   readonly ownerId: number;
   /**
    * Who asked for this start, or for a wake who the agent answers to last asked it for something, by account
-   * id, and when, ms. Absent: nobody did, and githost wakes it of itself (its turn was cut off, a limit
-   * reset, news).
+   * id, and when, ms. Absent: nobody did, and githost starts or wakes it of itself (a hook's start, one
+   * begun again in their name, its turn was cut off, a limit reset, news).
    */
   readonly asked?: { readonly by: number; readonly at: number } | undefined;
   /**

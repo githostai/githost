@@ -24,6 +24,7 @@ import type { Caps } from "@githost/lib/ratelimit";
 import {
   adminAccess,
   siteAdmin,
+  siteAdminFree,
   type AdminCall,
   type AdminWho,
 } from "./admin-ops.ts";
@@ -179,6 +180,7 @@ async function putAdminPlan(call: AdminCall, login: string): Promise<Response> {
 const CAP_NAMES = {
   core: true,
   graphql: true,
+  pages: true,
   writes_per_minute: true,
   writes_per_hour: true,
 } as const;
@@ -195,7 +197,7 @@ async function patchRateLimit(
   call: AdminCall,
   login: string,
 ): Promise<Response> {
-  const { caller } = await siteAdmin(call);
+  const { caller } = await siteAdminFree(call);
   const b = await bodyOf(call.request);
   if (!("rate_limit" in b))
     return invalid("rate_limit is required: an object or null");
@@ -208,12 +210,13 @@ async function patchRateLimit(
     for (const name of Object.keys(raw))
       if (!Object.hasOwn(CAP_NAMES, name))
         return invalid(
-          `rate_limit has no field ${name}; use core, graphql, writes_per_minute, writes_per_hour`,
+          `rate_limit has no field ${name}; use core, graphql, pages, writes_per_minute, writes_per_hour`,
         );
     const cap = (name: string): number | null => capOf(raw[name], name);
     caps = {
       core: cap("core"),
       graphql: cap("graphql"),
+      web: cap("pages"),
       writesPerMinute: cap("writes_per_minute"),
       writesPerHour: cap("writes_per_hour"),
     };
@@ -233,6 +236,7 @@ async function patchRateLimit(
         : {
             core: set.core,
             graphql: set.graphql,
+            pages: set.web,
             writes_per_minute: set.writesPerMinute,
             writes_per_hour: set.writesPerHour,
           },

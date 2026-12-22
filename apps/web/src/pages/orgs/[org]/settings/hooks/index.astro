@@ -1,0 +1,17 @@
+---
+// An organization's webhooks (githost#604; GitHub's /organizations/<org>/settings/hooks), for its owners: where
+// githost sends the events of every repository it owns. Subrequests: the org, then its webhooks (1).
+import HooksFrame from "../../../../../components/hooks/HooksFrame.astro";
+import HooksList from "../../../../../components/hooks/HooksList.astro";
+import { readOrg } from "../../../../../lib/account/orgs";
+import { hooksList, orgHooks } from "../../../../../lib/repo/webhooks";
+
+const { services } = Astro.locals;
+const o = await readOrg(services, Astro.params.org!);
+if (o === null || o.viewerRole !== "owner") return Astro.rewrite("/404");
+const of = orgHooks(services, o);
+const hooks = await hooksList(of);
+---
+<HooksFrame title="Webhooks" org={{ login: o.login, name: o.name }}>
+  <HooksList of={of} hooks={hooks} />
+</HooksFrame>
