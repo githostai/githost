@@ -90,6 +90,7 @@ describe("forks", () => {
         archived: false,
         hasWiki: true,
         hasIssues: true,
+        isTemplate: false,
         createdAt: 1,
         description: null,
         topics: [],

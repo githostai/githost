@@ -313,9 +313,11 @@ function recorded(
       queueFacts(sql, issue, now);
   if (CHANGES_OTHERS.has(event.type)) {
     // One just deleted is hidden by now: its parent is in the row kept for a restore.
+    const row = IssuesSql.selectRow(sql, number);
     const parent =
-      IssuesSql.selectRow(sql, number)?.parent ??
-      IssuesSql.selectHiddenParent(sql, number);
+      row === undefined
+        ? IssuesSql.selectHiddenParent(sql, number)
+        : row.parent;
     if (parent !== null) queueFacts(sql, parent, now);
     for (const blocked of IssuesSql.selectBlockedNumbers(sql, number))
       queueFacts(sql, blocked, now);

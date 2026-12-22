@@ -24,6 +24,7 @@ import {
   joinPath,
   lookOf,
   machineUrl,
+  readmeOf,
   splitPath,
   type MachineChange,
   type MachineListing,
@@ -178,10 +179,8 @@ function readmeIn(
   dir: string,
   folder: MachineListing | undefined,
 ): string | undefined {
-  const found = folder?.entries.find(
-    (e) => e.type === "file" && /^readme(\.(md|markdown|txt))?$/i.test(e.name),
-  );
-  return found === undefined ? undefined : joinPath(dir, found.name);
+  const found = readmeOf(folder?.entries);
+  return found === undefined ? undefined : joinPath(dir, found);
 }
 
 const DOCK_MIN = 120;
