@@ -1,6 +1,6 @@
 // The instance's line (index.ts EngineService /instance) in workerd: the engine Worker built as it
 // deploys and run in Miniflare, called as api calls it for a site administrator, on
-// S(api, instance-status). Another caller's seal is refused.
+// S(api, instance-status). Another caller's seal is refused. And its cron, where no machine image is pinned.
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { after, before, describe, it } from "node:test";
@@ -80,5 +80,13 @@ void describe("the instance's line in workerd", () => {
       await seal("api", "x"),
     ])
       assert.ok([401, 403].includes((await ask("/instance", bearer)).status));
+  });
+});
+
+void describe("the engine's cron in workerd", () => {
+  void it("reaches the machine tools' own object, which has nothing to do with no image pinned", async () => {
+    const engine = await mf.getWorker();
+    const ran = await engine.scheduled({ cron: "*/2 * * * *" });
+    assert.equal(ran.outcome, "ok");
   });
 });

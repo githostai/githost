@@ -2,17 +2,41 @@
 // the agents the viewer answers for and what they spent (@githost/rest/home). No reads, so tests run
 // it as it is.
 //
+// What's the reader's to put right comes from their own Tenant, told by every organization they have agents in
+// (GET /user/home/needs), so it covers all of them. What another agent can put right is that agent's, and isn't here.
+//
 // It says only what those reads know. A default branch failing in a repository the work is in
 // (./failing.ts) comes first. Those it didn't read may fail too, so it never says all is well; a read
 // that failed is said, and never read as nothing wrong.
 
-import type { Spend, Stops } from "@githost/rest/home";
+import { isCause } from "@githost/lib/causes";
+import type { Needs, Spend } from "@githost/rest/home";
 import { failingTitle, type Failing } from "./failing.ts";
 
-export type Incident = Stops["incidents"][number];
+/** The agents one cause has, as Home says it. */
+export interface Incident {
+  /** One of lib's causes; null where it isn't known, or it's a lead somebody stopped. */
+  readonly cause: string | null;
+  /** Who could put it right; a null login where that isn't the reader's to know. */
+  readonly about: {
+    readonly type: "Bot" | "User";
+    readonly login: string | null;
+  };
+  /** Whom they belong to, where it's one person or organization. */
+  readonly owner: string | null;
+  readonly since: string;
+  readonly until: string | null;
+  /** They go on by themselves. */
+  readonly by_itself: boolean;
+  readonly agents_count: number;
+  /** The one agent, by login, where it's one and it's named. */
+  readonly agent: string | null;
+}
 
 /** A part of the page that failed to read. */
 export type Failed = null;
+
+const KINDS = ["wrong", "unheard", "waits"] as const;
 
 /** One thing that went wrong: one cause, however many agents it stopped. */
 export interface Trouble {
@@ -21,13 +45,13 @@ export interface Trouble {
   readonly title: string;
   /** Why, or what happens next by itself; null where the title says it all. */
   readonly detail: string | null;
-  /** When githost starts them again by itself, where that's known. */
-  readonly until: number | null;
+  /** Theirs to put right, then not getting messages, which may still be at work, then going on by itself: the entries' order. */
+  readonly kind: (typeof KINDS)[number];
   /** The one agent it happened to, by login, where the incident is about one; else null. */
   readonly agent: string | null;
   /** What a person can do about it: the words, and whom or what it's done to. */
   readonly act:
-    | { readonly kind: "fund" | "restart"; readonly agent: string }
+    | { readonly kind: "fund" | "restart" | "renew"; readonly agent: string }
     /** Where the account's keys are saved: `org`, or null for the reader's own. */
     | { readonly kind: "key"; readonly org: string | null }
     /** Where the reader's own sign-in for Remote Control is saved. */
@@ -40,30 +64,71 @@ const shortOf = (login: string): string => login.split("/").at(-1) ?? login;
 const agents = (n: number): string =>
   n === 1 ? "An agent" : `${String(n)} agents`;
 
-/** What one agent's own failure is, after its name; the cause's own words (@githost/auth's ending.ts) said of it. */
-const OWN: Readonly<Record<string, string>> = {
-  "fetch-failed": "stopped: it couldn't fetch its repository",
-  "role-unread": "stopped: it couldn't read its role",
-  "memory-failed": "stopped: its memory couldn't be restored or saved",
-  "turn-refused": "stopped: Claude refused its last turn",
-  unanswered: "didn't answer after its last start",
-  "no-model": "stopped: its model wasn't found",
-  "no-key": "stopped: there's no Claude secret for it to use",
-  "wake-refused": "stopped, and couldn't be woken",
-  "start-failed": "couldn't start",
+/** What an agent's own failure is, after its name, and after a count of several; the cause's own words (@githost/auth's ending.ts) said of them. */
+const OWN: Readonly<Record<string, readonly [string, string]>> = {
+  "fetch-failed": [
+    "stopped: it couldn't fetch its repository",
+    "stopped: they couldn't fetch their repositories",
+  ],
+  "role-unread": [
+    "stopped: it couldn't read its role",
+    "stopped: they couldn't read their roles",
+  ],
+  "memory-failed": [
+    "stopped: its memory couldn't be restored or saved",
+    "stopped: their memory couldn't be restored or saved",
+  ],
+  "turn-refused": [
+    "stopped: Claude refused its last turn",
+    "stopped: Claude refused their last turns",
+  ],
+  unanswered: [
+    "didn't answer after its last start",
+    "didn't answer after their last starts",
+  ],
+  "no-model": [
+    "stopped: its model wasn't found",
+    "stopped: their models weren't found",
+  ],
+  "no-key": [
+    "stopped: there's no Claude secret for it to use",
+    "stopped: there's no Claude secret for them to use",
+  ],
+  "wake-refused": [
+    "stopped, and couldn't be woken",
+    "stopped, and couldn't be woken",
+  ],
+  "start-failed": ["couldn't start", "couldn't start"],
 };
 
 /** One incident in a person's words. `viewer` is the reader's login. */
-export function troubleOf(i: Incident, viewer: string | null): Trouble {
+function troubleOf(
+  i: Incident,
+  viewer: string | null,
+  when: (ms: number) => string,
+): Trouble {
   const n = i.agents_count;
   // The one agent it stopped, where it stopped one and the read names it.
-  const one = n === 1 ? (i.agent?.login ?? null) : null;
+  const one = n === 1 ? i.agent : null;
   const who = one !== null ? shortOf(one) : agents(n);
   const is = n === 1 ? "is" : "are";
   const it = n === 1 ? "it" : "they";
+  // One is named again: "it" could be the money, the computer or the agent that waits for this one.
+  const they = n > 1 ? "They" : one !== null ? shortOf(one) : "The agent";
   const bot = i.about.type === "Bot" ? i.about.login : null;
+  const goes = n === 1 ? "goes" : "go";
+  const self = n === 1 ? "itself" : "themselves";
   const until = i.until === null ? null : Date.parse(i.until);
-  const base = { incident: i, until: null, agent: one };
+  // A key or sign-in that was refused: asleep, a new one wakes it; refused as it started, it needs starting again (githost#470).
+  const saveNew =
+    n === 1
+      ? "Save a new one. If the agent was working, it goes on by itself; if the agent couldn't start, start it again."
+      : "Save a new one. Agents that were working go on by themselves; agents that couldn't start need starting again.";
+  const base = {
+    incident: i,
+    kind: i.by_itself ? ("waits" as const) : ("wrong" as const),
+    agent: one,
+  };
   const many: Trouble["act"] = { kind: "agents" };
   switch (i.cause) {
     case "budget":
@@ -74,13 +139,13 @@ export function troubleOf(i: Incident, viewer: string | null): Trouble {
         title: `${who} ${is} out of budget`,
         detail:
           bot !== null
-            ? `The money comes from ${shortOf(bot)}. ${cap(it)} ${n === 1 ? "goes" : "go"} on from where ${it} stopped once there's more.`
+            ? `The money comes from ${shortOf(bot)}. ${they} ${n === 1 ? "goes" : "go"} on from where ${it} stopped once there's more.`
             : i.about.login !== null && i.about.login === viewer
-              ? `The money comes from you. ${cap(it)} ${n === 1 ? "goes" : "go"} on from where ${it} stopped once there's more.`
+              ? `The money comes from you. ${they} ${n === 1 ? "goes" : "go"} on from where ${it} stopped once there's more.`
               : i.about.login !== null
                 ? // Another person or an organization: named, so two budgets that ran out read apart.
-                  `The money comes from ${i.about.login}. ${cap(it)} ${n === 1 ? "goes" : "go"} on from where ${it} stopped once there's more.`
-                : `${cap(it)} ${n === 1 ? "goes" : "go"} on from where ${it} stopped once there's more.`,
+                  `The money comes from ${i.about.login}. ${they} ${n === 1 ? "goes" : "go"} on from where ${it} stopped once there's more.`
+                : `${they} ${n === 1 ? "goes" : "go"} on from where ${it} stopped once there's more.`,
         // Whoever funds it funds it: the agent whose budget it spends, or the reader's own agent.
         act:
           bot !== null
@@ -90,36 +155,41 @@ export function troubleOf(i: Incident, viewer: string | null): Trouble {
               : many,
       };
     case "limit":
+      return i.by_itself
+        ? {
+            ...base,
+            title: `${who} ${n === 1 ? "waits" : "wait"} until ${i.about.type === "User" && i.about.login !== null ? "your" : n === 1 ? "its" : "their"} Claude limit lifts${until === null ? "" : ` ${when(until)}`}`,
+            detail: `${they} ${goes} on by ${self}.`,
+            act: null,
+          }
+        : {
+            ...base,
+            title: `${who} ${is} out of Claude usage`,
+            detail: `${they} won't start again by ${self}.`,
+            act: many,
+          };
+    case "no-place":
       return {
         ...base,
-        until,
-        title: `${who} ${is} out of Claude usage`,
-        detail: i.next.by_itself
-          ? `${cap(it)} ${n === 1 ? "carries" : "carry"} on by ${n === 1 ? "itself" : "themselves"} when it resets.`
-          : `${cap(it)} won't start again by ${n === 1 ? "itself" : "themselves"}.`,
-        act: i.next.by_itself ? null : many,
+        title: `${who} ${n === 1 ? "waits" : "wait"} for a place to run`,
+        detail: `As many agents are running as may at once. ${they} ${n === 1 ? "starts" : "start"} when another finishes.`,
+        act: i.by_itself ? null : many,
       };
     case "machine-lost":
       return {
         ...base,
         title: `${who} stopped with ${n === 1 ? "its" : "their"} computer`,
-        detail: i.next.by_itself
-          ? `It stopped answering. githost is starting ${n === 1 ? "it" : "them"} again.`
-          : "It stopped answering.",
-        agent: n === 1 ? bot : null,
-        act: i.next.by_itself
-          ? null
-          : n === 1 && bot !== null
-            ? { kind: "restart", agent: bot }
-            : many,
+        detail: `The ${n === 1 ? "computer" : "computers"} stopped answering.`,
+        agent: one,
+        act: one !== null ? { kind: "restart", agent: one } : many,
       };
     case "computer-removed":
       return {
         ...base,
         title: `${who} ended with ${n === 1 ? "its" : "their"} computer`,
-        detail: `It was removed from githost. Start ${n === 1 ? "it" : "them"} on another one.`,
-        agent: n === 1 ? bot : null,
-        act: n === 1 && bot !== null ? { kind: "restart", agent: bot } : many,
+        detail: `The computer was removed from githost. Start the ${n === 1 ? "agent" : "agents"} on another one.`,
+        agent: one,
+        act: one !== null ? { kind: "restart", agent: one } : many,
       };
     case "credential":
       return {
@@ -132,27 +202,19 @@ export function troubleOf(i: Incident, viewer: string | null): Trouble {
       return {
         ...base,
         title: `Claude refused the key or sign-in of ${one !== null ? shortOf(one) : n === 1 ? "an agent" : `${String(n)} agents`}`,
-        // Asleep, it was refused as they worked, and a new one wakes them; else it was as they started (githost#470).
-        detail:
-          i.asleep === true
-            ? `Save a new one, and ${it} ${n === 1 ? "goes" : "go"} on by ${n === 1 ? "itself" : "themselves"}.`
-            : i.asleep === false
-              ? `Save a new one, then start ${n === 1 ? "it" : "them"} again.`
-              : `Save a new one. Those that were working go on by themselves; those that couldn't start need starting again.`,
+        detail: saveNew,
         // An agent on githost's own machine runs on a key its owner saved, whoever started it. Starting it
         // again on the one that was refused would be refused again.
-        act: { kind: "key", org: i.owner === viewer ? null : i.owner },
+        act:
+          i.owner === null
+            ? many
+            : { kind: "key", org: i.owner === viewer ? null : i.owner },
       };
     case "sign-in-refused":
       return {
         ...base,
         title: `${who} can't use the Claude sign-in saved for Remote Control`,
-        detail:
-          i.asleep === true
-            ? `Save a new one, and ${n === 1 ? "the agent" : "the agents"} ${n === 1 ? "goes" : "go"} on by ${n === 1 ? "itself" : "themselves"}.`
-            : i.asleep === false
-              ? `Save a new one, then start ${n === 1 ? "the agent" : "the agents"} again.`
-              : `Save a new one. Agents that were working go on by themselves; agents that couldn't start need starting again.`,
+        detail: saveNew,
         // It's one person's own. For an organization's agent that may be somebody else, whom its page names.
         act: i.owner === viewer ? { kind: "sign-in" } : many,
       };
@@ -167,7 +229,7 @@ export function troubleOf(i: Incident, viewer: string | null): Trouble {
       return {
         ...base,
         title: `${who} ${is} waiting: this month's limit on cloud machines is reached`,
-        detail: `${cap(it)} ${n === 1 ? "carries" : "carry"} on by ${n === 1 ? "itself" : "themselves"} when the month turns or the limit is raised.`,
+        detail: `${they} ${n === 1 ? "carries" : "carry"} on by ${n === 1 ? "itself" : "themselves"} when the month turns or the limit is raised.`,
         // Its page says who raises it, and where.
         act: many,
       };
@@ -178,8 +240,8 @@ export function troubleOf(i: Incident, viewer: string | null): Trouble {
         detail:
           (i.about.login === null
             ? ""
-            : `They're ${i.about.login === viewer ? "your own" : `${i.about.login}'s`}. `) +
-          `${cap(it)} ${n === 1 ? "carries" : "carry"} on by ${n === 1 ? "itself" : "themselves"} when the month turns or the plan has more.`,
+            : `The minutes are ${i.about.login === viewer ? "your own" : `${i.about.login}'s`}. `) +
+          `${they} ${n === 1 ? "carries" : "carry"} on by ${n === 1 ? "itself" : "themselves"} when the month turns or the plan has more.`,
         act: many,
       };
     case "no-machine":
@@ -194,51 +256,276 @@ export function troubleOf(i: Incident, viewer: string | null): Trouble {
         act: many,
       };
     default:
-      // The rest are one agent's own, and about it.
-      return bot === null
-        ? { ...base, title: `${who} stopped`, detail: null, act: many }
-        : {
-            ...base,
-            agent: bot,
-            title: `${shortOf(bot)} ${OWN[i.cause] ?? "stopped"}`,
-            detail: null,
-            act: { kind: "restart", agent: bot },
-          };
+      // Held on a machine that's full (githost#157): no cause, since nothing went wrong.
+      if (i.cause === null && i.by_itself)
+        return {
+          ...base,
+          title: `${who} ${n === 1 ? "waits" : "wait"} for room on a machine`,
+          detail: `${they} ${n === 1 ? "starts" : "start"} when another agent there finishes.`,
+          act: null,
+        };
+      return {
+        ...base,
+        title: `${who} ${OWN[i.cause ?? ""]?.[n === 1 ? 0 : 1] ?? "stopped"}`,
+        detail: null,
+        act: one !== null ? { kind: "restart", agent: one } : many,
+      };
   }
 }
 
-/** What went wrong, what githost puts right by itself last; otherwise as the read orders it, most agents first. */
-export function troublesOf(stops: Stops, viewer: string | null): Trouble[] {
-  const all = stops.incidents.map((i) => troubleOf(i, viewer));
-  return [
-    ...all.filter((t) => !t.incident.next.by_itself),
-    ...all.filter((t) => t.incident.next.by_itself),
-  ];
+/** A group as an incident: `agent` names the one it's about, where it's one and the read names it. */
+function incidentOf(
+  g: Needs["groups"][number],
+  n: number,
+  agent: string | null,
+  viewer: string | null,
+): Incident {
+  return {
+    cause: g.why,
+    about: g.yours
+      ? { type: "User", login: viewer }
+      : { type: "Bot", login: g.about?.login ?? null },
+    owner: g.owner,
+    since: g.since,
+    until: g.until,
+    by_itself: g.need === "waits",
+    agents_count: n,
+    agent,
+  };
+}
+
+/** What it is that an agent isn't getting messages (session.ts unheardAt): it may still be working, and saying so. */
+function noMessages(n: number, login: string | null): string {
+  if (n > 1)
+    return "The agents are running, but take nothing that's sent to them. Their computers may have stopped answering, or githost's plugin there.";
+  const who = login === null ? "The agent" : shortOf(login);
+  return `${who} is running, but takes nothing that's sent. ${login === null ? "Its" : `${who}'s`} computer may have stopped answering, or githost's plugin there.${login === null ? "" : ` Renewing ${who} starts a fresh session on the same goal.`}`;
+}
+
+/** Agents that wait for a lead that can't act now, and how many. */
+interface Under {
+  readonly lead: string;
+  readonly count: number;
+  readonly since: string;
+  /** The one that waits, where it's one and it's named. */
+  readonly one: string | null;
 }
 
 /**
- * The troubles as the opening line counts them: one a cause, however many entries it has (two budgets
- * from two funders are "2 agents are out of budget"), in the entries' order.
+ * Who waits for whom, by the lead's login. With every agent named (`whole`) each says its lead; past the names, only
+ * the groups that share one do. A lead that itself waits for one is on that one's line, with those under it: the one at
+ * the top is the one to put right.
  */
-function kindsOf(troubles: readonly Trouble[]): Trouble[] {
-  const by = new Map<string, Trouble[]>();
-  for (const t of troubles)
-    by.set(t.incident.cause, [...(by.get(t.incident.cause) ?? []), t]);
-  return [...by.values()].map((ts) => {
-    const [first] = ts;
-    if (first === undefined || ts.length === 1) return first as Trouble;
-    const n = ts.reduce((sum, t) => sum + t.incident.agents_count, 0);
-    // Said of no one in particular: its title counts them, as one entry of many agents does.
-    return troubleOf(
-      {
-        ...first.incident,
-        agents_count: n,
-        about: { ...first.incident.about, type: "User", login: null },
-      },
-      null,
+function underLeads(needs: Needs, whole: boolean): ReadonlyMap<string, Under> {
+  const by = new Map<string, Under>();
+  const waitsFor = (from: {
+    readonly need: string;
+    readonly lead: { readonly login: string | null } | null;
+  }): string | null =>
+    from.need === "stuck" || from.need === "asks"
+      ? (from.lead?.login ?? null)
+      : null;
+  const above = new Map(
+    needs.agents.flatMap((a) => {
+      const lead = waitsFor(a);
+      return a.agent.login === null || lead === null
+        ? []
+        : [[a.agent.login, lead] as const];
+    }),
+  );
+  const topOf = (lead: string): string => {
+    const seen = new Set<string>();
+    let top = lead;
+    for (
+      let next = above.get(top);
+      next !== undefined && !seen.has(next);
+      next = above.get(top)
+    ) {
+      seen.add(next);
+      top = next;
+    }
+    return top;
+  };
+  const add = (
+    waited: string | null,
+    count: number,
+    since: string,
+    one: string | null,
+  ): void => {
+    if (waited === null) return;
+    const lead = topOf(waited);
+    const had = by.get(lead);
+    by.set(
+      lead,
+      had === undefined
+        ? { lead, count, since, one }
+        : {
+            lead,
+            count: had.count + count,
+            since: had.since < since ? had.since : since,
+            one: null,
+          },
     );
-  });
+  };
+  if (whole)
+    for (const a of needs.agents) add(waitsFor(a), 1, a.since, a.agent.login);
+  else
+    for (const g of needs.groups)
+      add(waitsFor(g), g.agents_count, g.since, null);
+  return by;
 }
+
+/**
+ * What's the reader's to put right, most agents first, then what goes on by itself: one entry a cause, but the
+ * agents that wait for a lead that can't act are one entry about that lead, with what's wrong with it, since putting
+ * that right is what they need. `when` says a moment after "lifts": "at 5:00 AM".
+ */
+export function troublesOf(
+  needs: Needs,
+  viewer: string | null,
+  when: (ms: number) => string,
+): Trouble[] {
+  const whole =
+    needs.agents.length ===
+    needs.groups.reduce((n, g) => n + g.agents_count, 0);
+  const under = underLeads(needs, whole);
+  const groupFor = (a: Needs["agents"][number]) => {
+    const alike = needs.groups.filter(
+      (g) => g.need === a.need && g.why === causeOf(a.why),
+    );
+    return alike.find((g) => g.lead?.login === a.lead?.login) ?? alike[0];
+  };
+  const troubles = needs.groups.flatMap((g): Trouble[] => {
+    if (g.need === "asks" || (g.need === "stuck" && g.lead?.login != null))
+      return [];
+    // Those that wait for a lead are on its line, and so is a lead that others wait for.
+    const named = needs.agents.filter(
+      (a) =>
+        a.need === g.need &&
+        causeOf(a.why) === g.why &&
+        (a.need !== "stuck" || a.lead?.id === g.lead?.id) &&
+        !under.has(a.agent.login ?? ""),
+    );
+    const n = whole ? named.length : g.agents_count;
+    if (n === 0) return [];
+    const one = n === 1 && named.length === 1 ? named[0] : undefined;
+    if (g.need === "unheard") {
+      const agent = one?.agent.login ?? null;
+      const who = agent === null ? agents(n) : shortOf(agent);
+      return [
+        {
+          incident: incidentOf(g, n, agent, viewer),
+          kind: "unheard",
+          title: `${who} ${n === 1 ? "isn't" : "aren't"} getting messages`,
+          detail: noMessages(n, agent),
+          agent,
+          act: agent === null ? { kind: "agents" } : { kind: "renew", agent },
+        },
+      ];
+    }
+    return [
+      troubleOf(
+        incidentOf(g, n, one?.agent.login ?? null, viewer),
+        viewer,
+        when,
+      ),
+    ];
+  });
+  const leads = [...under.values()].map((u): Trouble => {
+    const ill = needs.agents.find((a) => a.agent.login === u.lead);
+    const group = ill === undefined ? undefined : groupFor(ill);
+    const own =
+      group === undefined || ill === undefined || ill.need === "unheard"
+        ? null
+        : troubleOf(incidentOf(group, 1, u.lead, viewer), viewer, when);
+    const who =
+      u.one !== null
+        ? `${shortOf(u.one)} is`
+        : u.count === 1
+          ? "an agent is"
+          : `${String(u.count)} agents are`;
+    const says =
+      own?.title ??
+      `${shortOf(u.lead)} ${
+        ill?.need === "unheard"
+          ? "isn't getting messages"
+          : // Named or not, it can't act; that somebody stopped it is known only where every agent is named.
+            whole
+            ? "is stopped"
+            : "can't go on"
+      }`;
+    return {
+      incident: {
+        cause: own?.incident.cause ?? null,
+        about: { type: "Bot", login: u.lead },
+        owner: null,
+        since: ill?.since ?? u.since,
+        until: own?.incident.until ?? null,
+        by_itself: own?.incident.by_itself ?? false,
+        agents_count: u.count + 1,
+        agent: u.lead,
+      },
+      title: `${says}, and ${who} waiting for ${shortOf(u.lead)}`,
+      detail:
+        own?.detail ?? (ill?.need === "unheard" ? noMessages(1, u.lead) : null),
+      agent: u.lead,
+      act:
+        own !== null
+          ? own.act
+          : ill?.need === "unheard"
+            ? { kind: "renew", agent: u.lead }
+            : { kind: "agents" },
+      kind: own?.kind ?? "wrong",
+    };
+  });
+  return [...leads, ...troubles].toSorted((a, b) =>
+    a.kind === b.kind
+      ? b.incident.agents_count - a.incident.agents_count
+      : KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind),
+  );
+}
+
+/** What the entries past the first few are, for the press that shows them: "Also: 5 agents not getting messages, 2 waiting for a limit". */
+export function moreWords(more: readonly Trouble[]): string {
+  const wrong = more.filter((t) => t.kind === "wrong").length;
+  const parts = (
+    [
+      [more.filter((t) => t.kind === "unheard"), "not getting messages"],
+      [
+        more.filter((t) => t.kind === "waits" && t.incident.cause === "limit"),
+        "waiting for a limit",
+      ],
+      [
+        more.filter((t) => t.kind === "waits" && t.incident.cause !== "limit"),
+        "waiting for room to run",
+      ],
+    ] as const
+  ).flatMap(([of, words]) => {
+    const n = of.reduce((sum, t) => sum + t.incident.agents_count, 0);
+    return n === 0 ? [] : [{ n, words }];
+  });
+  return `Also: ${[
+    ...(wrong === 0
+      ? []
+      : [`${String(wrong)} more ${wrong === 1 ? "thing" : "things"} wrong`]),
+    ...parts.map(
+      ({ n, words }, k) =>
+        `${String(n)} ${k > 0 ? "" : n === 1 ? "agent " : "agents "}${words}`,
+    ),
+  ].join(", ")}`;
+}
+
+/** A group's cause as the read has it: null for one that isn't in lib's table. */
+const causeOf = (why: string | null): string | null =>
+  why !== null && isCause(why) ? why : null;
+
+/** The agents that asked the reader, or say their goal is met, as the needs name them: never one that asked a stopped lead. */
+export const askersOf = (needs: Needs): string[] =>
+  needs.agents.flatMap((a) =>
+    a.need === "asks" && a.lead === null && a.agent.login !== null
+      ? [a.agent.login]
+      : [],
+  );
 
 /**
  * The failing default branches as one clause: "main is failing in harbor/host and harbor/program",
@@ -302,20 +589,25 @@ export interface Answer {
   readonly lead: string;
   /** What goes after it, quieter; "" for nothing. */
   readonly rest: string;
+  /** The sentence in either that says who waits for the reader, which the page makes a link to them; "" for none. */
+  readonly waits: string;
   /** It's about something gone wrong. */
   readonly bad: boolean;
 }
 
-/** The causes the opening line names; the rest are counted in one more clause. */
+/**
+ * As many things wrong as the opening line names. With more, it names the worst and counts the others: each has an entry
+ * right under the line, and on a phone the line and the entries are one screen.
+ */
 const NAMED = 2;
 
 /**
- * The opening line. What's gone wrong is the answer, its cause first; spend joins it when it's far
- * past usual. With nothing wrong it says which of those two it knows to be fine. An owner whose
- * agents couldn't be read is named, and then nothing here says "none of your agents".
+ * The opening line. What's the reader's to put right is the answer, its cause first; then who waits for the reader;
+ * then what goes on by itself, with when. Spend joins it when it's far past usual. It says that none is stuck only
+ * where every agent of theirs was counted, in every organization, and each was heard from (githost#157).
  */
 export function answerOf(i: {
-  readonly stops: Stops | Failed;
+  readonly needs: Needs | Failed;
   readonly spend: Spend | Failed;
   readonly troubles: readonly Trouble[];
   /** The repositories the work is in whose default branch is failing, the longest first. */
@@ -334,7 +626,16 @@ export function answerOf(i: {
       }
     | undefined;
 }): Answer {
-  const { stops, spend, troubles, anyAgents } = i;
+  const { needs, spend, troubles, anyAgents } = i;
+  const usual = spend === null ? null : usualOf(spend);
+  const costly = usual?.high === true ? timesWords(usual.times) : null;
+  if (needs === null)
+    return {
+      lead: "Home couldn't read how your agents are doing just now.",
+      rest: costly === null ? "" : `Spend is ${costly}.`,
+      waits: "",
+      bad: true,
+    };
   const names = i.waiting?.names ?? [];
   const waits =
     names.length === 0
@@ -342,85 +643,74 @@ export function answerOf(i: {
       : names.length === 1
         ? `${names[0] ?? ""} is waiting for you.`
         : `${String(names.length)} ${i.waiting?.yours === true ? "of your agents" : "agents"} are waiting for you.`;
+  const goesOn = troubles
+    .filter((t) => t.kind === "waits")
+    .map(
+      (t) =>
+        `${t.title}. ${t.incident.agents_count === 1 ? "It goes on by itself." : "They go on by themselves."}`,
+    )
+    .join(" ");
+  const unheard = troubles
+    .filter((t) => t.kind === "unheard")
+    .map((t) => `${t.title}.`)
+    .join(" ");
+  const news = [waits, unheard, goesOn].filter((x) => x !== "");
   const failing = i.failing ?? [];
-  const usual = spend === null ? null : usualOf(spend);
-  const costly = usual?.high === true ? timesWords(usual.times) : null;
-  if (stops === null)
-    return {
-      lead: "Home couldn't read how your agents are doing just now.",
-      rest: costly === null ? "" : `Spend is ${costly}.`,
-      bad: true,
-    };
-  const unread = stops.left_out
-    .filter((l) => l.reason === "unread")
-    .map((l) => `${l.owner}'s`);
-  const gap =
-    unread.length === 0
-      ? ""
-      : `${listWords(unread)} agents couldn't be read just now.`;
-  if (troubles.length > 0 || failing.length > 0) {
+  const stuck = troubles.filter((t) => t.kind === "wrong");
+  if (stuck.length > 0 || failing.length > 0) {
     // A failing branch first: it holds up everyone's work in that repository, as GitHub's red ✗ does.
     // One clause for them all, so what stopped agents still has its place in the line.
     const branches = failing.length === 0 ? [] : [branchesWords(failing)];
-    const kinds = kindsOf(troubles).slice(0, NAMED);
-    const stopped = kinds.map((t) => t.title);
-    // What it doesn't name is counted, exactly, as the page shows it: an entry for each incident of
-    // another cause, and those past the entries, which the page counts with a link to Agents.
-    const causes = new Set(kinds.map((t) => t.incident.cause));
-    const rest =
-      troubles.filter((t) => !causes.has(t.incident.cause)).length +
-      Math.max(0, stops.incidents_count - troubles.length);
-    const others =
-      rest === 0
-        ? []
-        : [
-            `${String(rest)} more ${rest === 1 ? "thing is" : "things are"} wrong`,
-          ];
-    const named = [...branches, ...stopped, ...others];
-    const lead = named.some((t) => t.includes(":"))
+    const all = [...branches, ...stuck.map((t) => t.title)];
+    const shown = all.length > NAMED ? all.slice(0, 1) : all;
+    const rest = all.length - shown.length;
+    const named = [
+      ...shown,
+      ...(rest === 0 ? [] : [`${String(rest)} more things are wrong`]),
+    ];
+    // A title that says why, or has two clauses of its own, is a sentence by itself.
+    const lead = named.some((t) => /[:,]/.test(t))
       ? `${named.join(". ")}.`
       : `${clauses(named.map((t, k) => (k === 0 ? t : low(elide(t, named.slice(0, k))))))}.`;
     return {
       lead: costly === null ? lead : `${lead} Spend is ${costly}.`,
-      rest: [gap, waits].filter((x) => x !== "").join(" "),
+      // Those that wait for a limit, or aren't getting messages, have entries under this: said here too, it's a paragraph.
+      rest: waits,
+      waits,
       bad: true,
     };
   }
-  // Owners past the last Home reads are named under this line, so it speaks only for the agents it read.
-  // So it does where not everything asked of the viewer was read.
-  const past =
-    stops.left_out.some((l) => l.reason === "past-the-last") ||
-    i.waiting?.whole === false;
-  const others = past
-    ? "None of the others counted here is stuck."
-    : "None of the others is stuck.";
-  // One that waits for the viewer can't go on, so it's never said that none is stuck.
+  // More than are counted, or not everything asked of the viewer was read: it speaks only for those counted.
+  const past = needs.more || i.waiting?.whole === false;
+  const others =
+    // Beside agents that wait for a limit, it would seem to say they aren't waiting.
+    i.waiting?.others !== true || goesOn !== ""
+      ? ""
+      : past
+        ? "None of the others counted here is stuck."
+        : "None of the others is stuck.";
+  // One that waits isn't at work, and nobody can say it of one that isn't getting messages, so with one it's never said that none is stuck.
   const fine =
-    waits !== ""
-      ? waits
-      : gap !== ""
-        ? others
-        : past
-          ? "None of the agents counted here is stuck."
-          : anyAgents
-            ? "None of your agents is stuck."
-            : "No agents at work yet.";
-  if (costly !== null)
-    return {
-      lead: `Spend is ${costly}.`,
-      rest: [gap, fine].filter((x) => x !== "").join(" "),
-      bad: true,
-    };
-  if (gap !== "") return { lead: gap, rest: fine, bad: true };
+    news.length > 0
+      ? others
+      : past
+        ? "None of the agents counted here is stuck."
+        : anyAgents
+          ? "None of your agents is stuck."
+          : "No agents at work yet.";
+  const said = [
+    ...(costly === null ? [] : [`Spend is ${costly}.`]),
+    ...news,
+    fine,
+    ...(costly === null && anyAgents && usual !== null
+      ? ["Spend is within the usual."]
+      : []),
+  ].filter((x) => x !== "");
   return {
-    lead: fine,
-    rest: [
-      waits !== "" && i.waiting?.others === true ? others : "",
-      anyAgents && usual !== null ? "Spend is within the usual." : "",
-    ]
-      .filter((x) => x !== "")
-      .join(" "),
-    bad: false,
+    lead: said[0] ?? "",
+    rest: said.slice(1).join(" "),
+    waits,
+    bad: costly !== null || unheard !== "",
   };
 }
 
@@ -437,12 +727,6 @@ const clauses = (xs: readonly string[]): string =>
   xs.length < 3
     ? xs.join(", and ")
     : `${xs.slice(0, -1).join(", ")}, and ${xs.at(-1) ?? ""}`;
-/** "harbor's", "harbor's and acme's", "harbor's, acme's and geo's". */
-const listWords = (xs: readonly string[]): string =>
-  xs.length < 2
-    ? (xs[0] ?? "")
-    : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1) ?? ""}`;
-const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 /** A title as a clause: only "An agent" loses its capital; a name or a number keeps its own. */
 const low = (s: string): string =>
   s.startsWith("An agent") ? `an${s.slice(2)}` : s;
