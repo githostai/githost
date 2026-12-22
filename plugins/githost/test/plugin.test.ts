@@ -28,6 +28,9 @@ import {
   Purse,
   backText,
   errorOf,
+  DEAF_LINE,
+  DEAF_TEXT,
+  HEARS_TEXT,
   leftText,
   Refused,
   SPENT,
@@ -1504,6 +1507,64 @@ void describe("delivery, against githost's wire", () => {
     s.settle(issue(1), "a");
     for (let i = 0; i < 70 && session.submitted === 0; i++) await c.tick();
     assert.equal(session.submitted, 1);
+  });
+
+  void test("nothing taken for five minutes, whatever the reason: the person and the model hear it once, and once when it's over (githost#758)", async () => {
+    const s = await stub();
+    const logs: string[] = [];
+    let down = false;
+    const h = host(s, new Session(), logs);
+    const real = h.mcp.call.bind(h.mcp);
+    h.mcp.call = (...a) =>
+      down ? Promise.reject(new Error("something new")) : real(...a);
+    let now = Date.parse("2026-12-21T12:00:00Z");
+    const c = new Courier(
+      {
+        ...port(h),
+        take: async () => {
+          if (down) throw new Error("something new");
+          return { delivery: null };
+        },
+      },
+      () => now,
+    );
+    const lines: (string | undefined)[] = [];
+    c.onDeaf = (line) => void lines.push(line);
+    const pass = async (minutes: number): Promise<void> => {
+      for (let i = 0; i < minutes * 30; i++) {
+        now += 2000;
+        await c.tick();
+      }
+    };
+    await pass(1);
+    // As long as a deploy cuts it off: nothing's said.
+    down = true;
+    await pass(4);
+    down = false;
+    await pass(2);
+    assert.deepEqual(lines, []);
+    assert.equal(await c.beside(), undefined);
+    // Longer: said once to each, and it's over once to each.
+    down = true;
+    await pass(20);
+    assert.deepEqual(lines, [DEAF_LINE]);
+    const deaf = await c.beside();
+    assert.equal(deaf?.text, DEAF_TEXT);
+    await deaf?.commit();
+    assert.equal(await c.beside(), undefined);
+    down = false;
+    await pass(2);
+    assert.deepEqual(lines, [DEAF_LINE, undefined]);
+    const over = await c.beside();
+    assert.equal(over?.text, HEARS_TEXT);
+    await over?.commit();
+    assert.equal(await c.beside(), undefined);
+    // One the model never heard of isn't said to be over.
+    down = true;
+    await pass(7);
+    down = false;
+    await pass(2);
+    assert.equal(await c.beside(), undefined);
   });
 });
 

@@ -12,6 +12,7 @@ import {
   port,
   renderLine,
   type Line,
+  type Port,
 } from "../hooks/register.ts";
 import { bareHost, startStub, type Stub } from "./stub.ts";
 
@@ -239,6 +240,7 @@ void describe("the plugin, as its session starts", () => {
   const courier = async (
     file: ConversationFile | undefined,
     logs: string[],
+    over: Partial<Port> = {},
   ) => {
     const stub = await startStub();
     stubs.push(stub);
@@ -273,6 +275,7 @@ void describe("the plugin, as its session starts", () => {
       take: async () => ({ delivery: null }),
       file: async () => file,
       log: (t) => void logs.push(t),
+      ...over,
     });
     return { stub, c };
   };
@@ -340,6 +343,47 @@ void describe("the plugin, as its session starts", () => {
         await c.tick();
         assert.deepEqual({ asked, takes }, { asked: 1, takes: 2 }, words);
       }
+  });
+
+  void test("a recheck that fails for any other reason stops no take, and is let be after three", async () => {
+    let asked = 0;
+    let takes = 0;
+    const logs: string[] = [];
+    const { c } = await courier(undefined, logs, {
+      recheck: async () => {
+        asked++;
+        throw new Error("something new");
+      },
+      take: async () => {
+        takes++;
+        return { delivery: null };
+      },
+    });
+    for (let i = 0; i < 6; i++) await c.tick();
+    assert.deepEqual({ asked, takes, logs }, { asked: 3, takes: 6, logs: [] });
+  });
+
+  void test("a recheck that fails while githost is out of reach is tried again until it's back", async () => {
+    let down = true;
+    let asked = 0;
+    const out = async <T>(v: T): Promise<T> => {
+      if (down) throw new Error("not connected");
+      return v;
+    };
+    const { stub, c } = await courier(fileOf([given(1), given(2)]), [], {
+      recheck: async () => {
+        asked++;
+        return await out({ lines: [] });
+      },
+      take: async () => await out({ delivery: null }),
+    });
+    for (let i = 0; i < 60; i++) await c.tick();
+    const before = asked;
+    assert.ok(before > 3, String(before));
+    down = false;
+    for (let i = 0; i < 80; i++) await c.tick();
+    assert.equal(asked, before + 1);
+    assert.deepEqual(stub.lost, []);
   });
 
   void test("gives nothing again when the conversation can't be read", async () => {

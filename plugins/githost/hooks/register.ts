@@ -2574,7 +2574,7 @@ export function leftText(name: string, where?: string): string {
   return `githost: ${name}'s live session is no longer this window. ${holds}, so messages, deliveries and goal changes for you go there, not here. This window takes your session back by itself at a turn's end once nothing else holds you, as when that session is ended from your page on githost, and you'll be told.`;
 }
 
-/** Where come_back's `held` says the agent is held, in words: "a session in a codespace, asleep, since 3 hours ago". */
+/** Where come_back's `held` says the agent is held, in words: "a session in a codespace (asleep for 3 hours)". */
 export function heldWhere(held: unknown, now: number): string | undefined {
   if (!isObj(held)) return undefined;
   const where =
@@ -2583,16 +2583,32 @@ export function heldWhere(held: unknown, now: number): string | undefined {
       : held.place === "computer"
         ? "another window on a computer"
         : "another session";
-  const state = typeof held.state === "string" ? `, ${held.state}` : "";
-  const since =
-    typeof held.since === "number" ? `, since ${ago(held.since, now)}` : "";
-  return `${where}${state}${since}`;
+  if (typeof held.state !== "string") return where;
+  if (typeof held.since !== "number") return `${where} (${held.state})`;
+  const said = ago(held.since, now);
+  const how =
+    said === "just now" ? "less than a minute" : said.replace(/ ago$/, "");
+  return `${where} (${held.state} for ${how})`;
 }
 
 /** What the model hears, once, when this window holds its run again. */
 export function backText(name: string): string {
   return `githost: ${name}'s live session is this window again: messages, deliveries and goal changes for you come here once more.`;
 }
+
+/** How long nothing can be taken before the session says so: longer than a deploy or a nap cuts it off. */
+export const DEAF_MS = 5 * 60_000;
+/** Tries at finding what the conversation lost, each beside a take that worked, before it's let be. */
+const RECHECK_TRIES = 3;
+
+/** What the person sees above their prompt while nothing can be taken, whatever the reason (githost#758). */
+export const DEAF_LINE =
+  "githost can't deliver messages here right now. Anything sent to this agent is waiting on githost.";
+/** The same for the model, once, beside its next prompt: silence would read as nobody having written. */
+export const DEAF_TEXT =
+  "githost: messages can't reach this session right now, whatever you've been sent. They're waiting on githost, and come here when they can; you'll be told.";
+/** Once it works again, where the model heard that it didn't. */
+export const HEARS_TEXT = "githost: messages reach this session again.";
 
 /** take_delivery's answer when the agent has gone on in another window. */
 export function isMoved(x: unknown): boolean {
@@ -2668,6 +2684,16 @@ export class Courier {
   private notice: string | undefined;
   /** Whether the notice waiting is that the agent was left, which a return before it's heard unsays. */
   private leftUnheard = false;
+  /** When the takes began to fail, with none working since. */
+  private failingSince: number | undefined;
+  /** Nothing has been taken for DEAF_MS, and it's been said. */
+  private deaf = false;
+  /** Said to the model beside its next prompt, once: that messages can't reach it, or do again. */
+  private hearing: string | undefined;
+  /** Shows the person a line while messages can't be delivered here; undefined takes it away. */
+  onDeaf: ((line: string | undefined) => void) | undefined;
+  /** Rechecks that failed though the take after them worked. */
+  private recheckMisses = 0;
 
   private readonly port: Port;
   private readonly now: () => number;
@@ -2701,9 +2727,12 @@ export class Courier {
       // Nothing is taken until githost has said whose session this is: a failed read could be a
       // person's. Thrown, so the loop backs off as for any failure.
       if (this.session === undefined) throw new Unread();
-      if (!this.rechecked) await this.recheck();
+      const missed = !this.rechecked && !(await this.recheck());
       const answer = await this.port.take(WAIT_S, this.live);
       this.failures = 0;
+      this.hears();
+      if (missed && ++this.recheckMisses >= RECHECK_TRIES)
+        this.rechecked = true;
       if (isMoved(answer)) return this.leave();
       const d = parseDelivery(answer);
       if (d === undefined)
@@ -2723,9 +2752,29 @@ export class Courier {
           "githost can't be reached, so messages and goals for this session wait until it can; tried again at most a minute apart" +
             (err instanceof Unread ? "" : ` (${String(err)})`),
         );
+      this.failingSince ??= this.now();
+      if (
+        !this.deaf &&
+        this.failures >= 3 &&
+        this.now() - this.failingSince >= DEAF_MS
+      ) {
+        this.deaf = true;
+        this.hearing = DEAF_TEXT;
+        this.onDeaf?.(DEAF_LINE);
+      }
     } finally {
       this.busy = false;
     }
+  }
+
+  /** A take worked: what was said of it not working is taken back, or said to be over. */
+  private hears(): void {
+    this.failingSince = undefined;
+    if (!this.deaf) return;
+    this.deaf = false;
+    this.hearing = this.hearing === undefined ? HEARS_TEXT : undefined;
+    this.onDeaf?.(undefined);
+    this.port.log("messages reach this session again");
   }
 
   /**
@@ -2756,18 +2805,17 @@ export class Courier {
 
   /**
    * Before the first take: what this session acknowledged and its conversation doesn't have is offered
-   * again (githost#742). Every wake comes through here, nearly always with nothing lost. Thrown on when
-   * githost can't be reached, so it's looked for again; a githost without the tool, or a file that can't
-   * be read, leaves things as they are, and the log says so.
+   * again (githost#742). Every wake comes through here, nearly always with nothing lost. It never stops a
+   * take, whatever goes wrong with it (githost#758): false when it should be tried again at the next one. A
+   * githost without the tool, or a file that can't be read, leaves things as they are.
    */
-  private async recheck(): Promise<void> {
+  private async recheck(): Promise<boolean> {
     let acked: AckedLine[];
     try {
       acked = ackedOf(await this.port.recheck()) ?? [];
     } catch (err) {
-      if (!(err instanceof Refused) && !lacksTool(err)) throw err;
-      this.rechecked = true;
-      return;
+      this.rechecked = err instanceof Refused || lacksTool(err);
+      return this.rechecked;
     }
     if (acked.length > 0) {
       let lost: string[];
@@ -2783,10 +2831,15 @@ export class Courier {
         this.port.log(
           `githost: the conversation couldn't be read, so what it may have lost isn't given again (${String(err)})`,
         );
-        return;
+        return true;
       }
       if (lost.length > 0) {
-        const answer = await this.port.recheck(lost);
+        let answer: unknown;
+        try {
+          answer = await this.port.recheck(lost);
+        } catch {
+          return false;
+        }
         const again =
           isObj(answer) && typeof answer.again === "number" ? answer.again : 0;
         this.port.log(
@@ -2795,6 +2848,7 @@ export class Courier {
       }
     }
     this.rechecked = true;
+    return true;
   }
 
   /** The session, read if it isn't known yet: a model request can come before the first tick. */
@@ -3014,15 +3068,17 @@ export class Courier {
     await this.takeKept();
     const p = this.pile();
     if (p !== undefined) this.counts.beside++;
-    const said = this.notice;
-    if (said === undefined) return p;
+    const { notice, hearing } = this;
+    const said = [notice, hearing].filter((t) => t !== undefined).join("\n\n");
+    if (said === "") return p;
     return {
       text: p === undefined ? said : `${said}\n\n${p.text}`,
       commit: async () => {
-        if (this.notice === said) {
+        if (this.notice === notice) {
           this.notice = undefined;
           this.leftUnheard = false;
         }
+        if (this.hearing === hearing) this.hearing = undefined;
         await p?.commit();
       },
       release: () => p?.release(),
@@ -6633,6 +6689,10 @@ export function register(on: On): void {
       const c = new Courier(port($));
       courier = c;
       // Asked at once on leaving: it comes back if nothing holds it, or the model hears where it's held.
+      c.onDeaf = (line) => {
+        waitingLine = line;
+        $.ui.invalidate("ui.render");
+      };
       c.onLeft = () => {
         askedOnLeaving = true;
         void returnIfFree($);
