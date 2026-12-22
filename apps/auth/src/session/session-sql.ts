@@ -1866,6 +1866,16 @@ function noteHeard(sql: SqlStorage, accountId: number, at: number): void {
     .toArray();
 }
 
+/** The next change the owner hears is under a generation above `past`. */
+function listPast(sql: SqlStorage, accountId: number, past: number): void {
+  ensureState(sql, accountId);
+  sql.exec(
+    "UPDATE SessionState SET listedGeneration = max(listedGeneration, ?) WHERE accountId = ?",
+    past,
+    accountId,
+  );
+}
+
 /**
  * A change the owner should hear: the generation goes up, and the mark is set. True when the mark
  * was unset, so the caller enqueues the one session/listed message.
@@ -2079,6 +2089,7 @@ export {
   selectFrom,
   selectNativeFrom,
   selectNewestEndedAs,
+  listPast,
   reopenSession as reopen,
   sessionMigrations as migrations,
   advanceMoveSeq,

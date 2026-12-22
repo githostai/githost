@@ -574,6 +574,11 @@ type Untold = {
   readonly due: number;
 };
 
+/** What's told of each from here on is under a number above `past`, and each is told again. */
+function numberPast(sql: SqlStorage, past: number): void {
+  sql.exec("UPDATE Codespace SET seq = max(seq + 1, CAST(? AS INTEGER))", past);
+}
+
 /** In order of id, past `after`. */
 function selectUntold(
   sql: SqlStorage,
@@ -940,6 +945,7 @@ export {
   listExpired,
   migrations,
   nextExpiry,
+  numberPast,
   release,
   remove,
   removeToken,

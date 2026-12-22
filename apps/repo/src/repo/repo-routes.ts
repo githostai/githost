@@ -180,7 +180,8 @@ const REPO_ROUTES: readonly Route[] = [
     summary:
       "{at} | {bookmark}: point-in-time recovery (a site administrator, through api): the next session starts at that moment. 200 {bookmark, undo, was}, `was` what it is now, for /pitr/ended; 422 when the storage refuses the moment (no history, past 30 days) or it changed hands since; 503 pitr-waiting for a time asked while the audit log's last entries are on their way to its owner's Tenant, for at most 5 minutes. Served whatever the repository's state.",
     // Measured in the package's own tests (GITHOST_ROW_METER=1, tests/system/rows-from-units.ts).
-    rows: { read: 10, written: 5 },
+    // Its counters are read whole, a row for each table that numbers its own: about 45.
+    rows: { read: 70, written: 5 },
   },
   {
     aspect: "repo",
@@ -201,8 +202,10 @@ const REPO_ROUTES: readonly Route[] = [
     accepts: [service(["api"], "admin")],
     subrequests: 1,
     summary:
-      "{at, ownerId, name, was}: after /pitr/restart, on the recovered repository: it takes the name the directory has, is read by no more people than `was` (from POST /pitr) or its owner's Tenant (1) has it, and starts its streams over, telling its owner's lists all of itself again, with its audit log's next entries numbered above all it had sent. 200 {keptNarrower}; again for the same recovery, it changes nothing. 422 changed-hands where it had another owner then, 404 where it wasn't there: undo the recovery.",
-    rows: { read: 60, written: 30 },
+      "{at, ownerId, name, was}: after /pitr/restart, on the recovered repository: it takes the name the directory has, is read by no more people than `was` (from POST /pitr) or its owner's Tenant (1) has it, and starts its streams over, telling its owner's lists all of itself again, with nothing it numbers next under a number it had given. 200 {keptNarrower}; again for the same recovery, it changes nothing. 422 changed-hands where it had another owner then, 404 where it wasn't there: undo the recovery.",
+    // Each counter is raised by its name, which nothing indexes: at most about 45 tables by 45 rows, and
+    // the schema's own to find them. It doesn't grow with the repository.
+    rows: { read: 2800, written: 100 },
   },
   {
     aspect: "repo",

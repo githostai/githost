@@ -775,7 +775,12 @@ describe("an administrator's point-in-time recovery (POST /api/admin/pitr)", () 
       at: expect.any(Number) as unknown,
       ownerId: expect.any(Number) as unknown,
       name: "pin",
-      was: { visibility: "private", epoch: 0, version: 4 },
+      was: {
+        visibility: "private",
+        epoch: 0,
+        version: 4,
+        counters: { issue_numbers: 9 },
+      },
     });
     const pitr = w.sent[3];
     if (pitr === undefined) throw new Error("no call");

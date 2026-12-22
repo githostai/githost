@@ -67,7 +67,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["api"], "admin")],
     subrequests: 2,
     summary:
-      "{at}: after /pitr/restart, on the recovered account: nothing more is added to the running totals it sends the budgets above it, so what it spends next isn't taken for what they have already; and its stream starts over, telling its home what it is now (2: the grant version held there, the delivery), with its audit log's next entries numbered above all it had sent. 204; again for the same recovery, it changes nothing; 503 while its home can't be reached, which it retries.",
+      "{at}: after /pitr/restart, on the recovered account: nothing more is added to the running totals it sends the budgets above it, so what it spends next isn't taken for what they have already; and its stream starts over, telling its home what it is now (2: the grant version held there, the delivery), with nothing it numbers next under a number it had given, and each of its codespaces told of again. 204; again for the same recovery, it changes nothing; 503 while its home can't be reached, which it retries.",
     rows: { read: 130, written: 100 },
   },
   {

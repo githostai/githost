@@ -9,6 +9,7 @@ import {
 } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { AccountDomain } from "../../src/account/account-domain.ts";
+import * as AgentsSql from "../../src/agents/agents-sql.ts";
 import * as StreamOps from "../../src/stream/stream-ops.ts";
 import { GRANT_RETRY_CAP_MS } from "../../src/stream/stream-ops.ts";
 import * as StreamSql from "../../src/stream/stream-sql.ts";
@@ -575,6 +576,62 @@ describe("the Account stream, started over", () => {
     const next = (await numbers()).filter((seq) => !sent.includes(seq));
     expect(next.length).toBeGreaterThan(0);
     expect(Math.min(...next)).toBeGreaterThanOrEqual(at);
+  });
+
+  it("numbers nothing else it tells as it had before", async () => {
+    await makeWorld(f);
+    const listed = (): Promise<number> =>
+      runInDurableObject(stubOf("agent"), (_i, state) =>
+        Number(
+          state.storage.sql
+            .exec<{ n: number | null }>(
+              "SELECT max(listedGeneration) AS n FROM SessionState",
+            )
+            .one().n,
+        ),
+      );
+    const at = Date.now();
+    expect(await ended(at)).toBe(204);
+    expect(await listed()).toBeGreaterThanOrEqual(at);
+
+    // Its person, whose agents and codespaces these are.
+    await runInDurableObject(stubOf("person"), (_i, { storage: { sql } }) => {
+      AgentsSql.setBlock(sql, 1_073_900_000, 1_073_900_099);
+      sql.exec(
+        "INSERT INTO Codespace (id, number, name, displayName, repoId, repoOwnerId, ref, setupCommit, size, idleMinutes, " +
+          "retentionMinutes, createdAt, lastUsedAt, state, stateAt) VALUES ('r1', 1, 'c-1', 'c', 9, 4, 'main', 'abc', " +
+          "'standard-1', 30, 60, 0, 1, 'Available', 0)",
+      );
+      // The organization has heard all of it.
+      sql.exec("UPDATE CodespaceTold SET due = 0, toldId = 4");
+    });
+    const response = await stubOf("person").fetch("https://auth/pitr/ended", {
+      method: "POST",
+      headers: {
+        Authorization:
+          "Bearer " +
+          (await serviceSeal("api", "admin", { for: ACCOUNTS.admin })),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ at }),
+    });
+    await response.text();
+    expect(response.status).toBe(204);
+    const now = await runInDurableObject(
+      stubOf("person"),
+      (_i, { storage: { sql } }) => ({
+        id: AgentsSql.takeId(sql),
+        codespace: sql.exec<{ seq: number }>("SELECT seq FROM Codespace").one()
+          .seq,
+        telling: sql
+          .exec("SELECT 1 FROM actor_queue WHERE type = 'codespace/tell'")
+          .toArray().length,
+      }),
+    );
+    // The next agent asks the directory for a block.
+    expect(now.id).toBeUndefined();
+    expect(now.codespace).toBeGreaterThanOrEqual(at);
+    expect(now.telling).toBe(1);
   });
 
   it("finds by itself that it went back, from a home that has applied more than it ever sent", async () => {

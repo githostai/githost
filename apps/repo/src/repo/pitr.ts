@@ -1,5 +1,6 @@
 // What a point-in-time recovery answers and is told (pitr-ops.ts), apart from the code that does it, so a
 // client in another Worker takes the types alone.
+import type { Counters } from "@githost/lib/counters-sql";
 import type { PitrAnswer } from "@githost/lib/pitr";
 import type * as Repo from "./repo.ts";
 
@@ -8,6 +9,8 @@ interface Was {
   readonly visibility: Repo.Visibility;
   readonly epoch: number;
   readonly version: number;
+  /** How far each of its counters had got (pitr-numbers.ts). */
+  readonly counters: Counters;
 }
 
 /** What `POST /pitr` answers: the recovery that the next session starts with. */

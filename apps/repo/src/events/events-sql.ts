@@ -187,6 +187,18 @@ function selectEventsAfter(
     .map(fromEventRow);
 }
 
+/** The newest `limit` rows' events, newest first, without the stream's own puts. */
+function selectNewest(sql: SqlStorage, limit: number): Events.Val[] {
+  return sql
+    .exec<EventRow>(
+      "SELECT " + COLUMNS + " FROM repo_events ORDER BY seq DESC LIMIT ?",
+      limit,
+    )
+    .toArray()
+    .filter((r) => r.type !== "stream.put")
+    .map(fromEventRow);
+}
+
 /**
  * The payer the newest row was written under: the one before a transfer. Undefined when the row
  * doesn't say (tenant 0: written before the log kept it).
@@ -328,6 +340,7 @@ export {
   selectLogAfter as logAfter,
   selectLastAt as lastAt,
   selectLastSeq as lastSeq,
+  selectNewest as newest,
   selectLastPayer as lastPayer,
   selectExpired,
   selectOldestToLeaveAt,
