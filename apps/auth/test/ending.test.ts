@@ -185,6 +185,12 @@ const ENDS: readonly (readonly [string, string, string, string])[] = [
   ],
   ["ended on its machine", "closed", "closed on its computer", "none"],
   ["moved to another window", "moved", "went on in another window", "none"],
+  [
+    "moved: its computer was offline",
+    "moved",
+    "moved, since its computer was offline",
+    "none",
+  ],
   ["something new", "ended", "its session ended on its machine", "restart"],
 ];
 

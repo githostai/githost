@@ -60,6 +60,8 @@ const PATTERNS: readonly (readonly [RegExp, Cause])[] = [
   [/^ended on its machine$/, "closed"],
   // session-ops.ts MOVED_THERE: its person went on with it in another window.
   [/^moved to another window$/, "moved"],
+  // session-ops.ts MOVED_OFF: githost started it somewhere else, its computer being offline.
+  [/^moved: /, "moved"],
   // removed-ops.ts REMOVED_WHY, in the runner's queue.
   [/\bcomputer was removed\b/i, "computer-removed"],
   [/budget (is )?spent|out of budget/i, "budget"],
@@ -219,7 +221,7 @@ function sentence(
     case "start-failed":
       return "couldn't start";
     case "moved":
-      return "went on in another window";
+      return text === "" ? "went on in another window" : "moved, since " + text;
     case "closed":
       // Only a person's own computer is closed by hand.
       return "closed on its " + (place ?? "computer");
