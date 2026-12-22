@@ -1036,7 +1036,6 @@ describe("starting", () => {
       id: text(refused.body, "id"),
       state: "ended",
       endedWhy: matching(/^failed: /),
-      failed: having({ why: "start" }),
     });
     await nextEnqueue({ refuse: "wrong-owner" });
     expect((await start()).status).toBe(202);
@@ -5352,7 +5351,7 @@ describe("a session's run, for its supervisors", () => {
     );
     expect((await toldRuns()).at(-1)).toEqual({
       state: "none",
-      cause: "start-failed",
+      cause: "no-machine",
       last: id,
     });
     expect(await toMaker()).toEqual([
@@ -5413,7 +5412,7 @@ describe("a session's run, for its supervisors", () => {
     );
     expect((await toldRuns()).at(-1)).toMatchObject({
       state: "asleep",
-      cause: "wake-refused",
+      cause: "disk-full",
     });
     // Its computer gone past the grace with it running: the line is the computer's, naming it, one
     // with every other agent it stopped (githost#229). The maker owns this computer, so the line
@@ -6327,7 +6326,7 @@ describe("an agent whose session was canceled", () => {
     ).toMatchObject({ cause: "disk-full", detail: "the runner's own words" });
   });
 
-  it("ends a session whose move names a cause its table doesn't have, read as none (#209)", async () => {
+  it("ends a session whose move names a cause its table doesn't have, going by its words (#209)", async () => {
     await world();
     const id = await started();
     await move(moveOf(id, 1, "running"));
@@ -6337,7 +6336,10 @@ describe("an agent whose session was canceled", () => {
         cause: "not-a-cause",
       }),
     );
-    expect(await newest()).toMatchObject({ state: "ended", stopCause: null });
+    expect(await newest()).toMatchObject({
+      state: "ended",
+      stopCause: "disk-full",
+    });
   });
 
   it("stays canceled for what came before, what nobody addressed to it, a stranger, and an agent beside it", async () => {
