@@ -118,6 +118,18 @@ One account's profile: `{"login", "id", "type", "name", "bio", "owner",
 "issuer", "subject", "email", "createdAt", "lastUsedAt"}]` (empty for agents and organizations).
 Never a token, session or secret.
 
+### Why an administrator steps in
+
+What a site administrator changes in somebody else's account, repository or organization is told to that person, or to
+the organization's owners, in their Inbox, and stands in their log
+([When an administrator steps in](../using/access.md#when-an-administrator-steps-in)). Say why with `"reason"`, a string in the
+JSON body, on any of these, `DELETE` included. They read it word for word. It's never required: without one they hear that none was given. A `reason` that isn't a
+string is `400`, and nothing changes.
+
+It goes on the sign-in links, `orgs`, `grants`, `pitr` and `accounts/:name/revoke` paths below, on
+`PUT` and `DELETE /api/v3/users/:username/site_admin`, on `PUT /api/v3/orgs/:org/memberships/:username`, and on an
+agent's restore.
+
 ### `PUT /api/admin/orgs/:org/members/:login` (admin)
 
 `{"role": "member"|"owner"}` → `{"login", "role", "restore": true}`. Adds an organization's member at once, where the
@@ -163,15 +175,20 @@ them; the `member` event carries `"restore": true`.
 
 ### `POST /api/admin/pitr` (admin)
 
-`{"object": "repo"|"account", "name", "at"?: ISO 8601 | "bookmark"?}` → `{"object",
+`{"object": "repo"|"account", "name", "at"?: ISO 8601 | "bookmark"?, "reason"?}` → `{"object",
 "name", "bookmark", "undo"}`, plus `"packs"` and `"missing_packs"` for a repository. Point-in-time
 recovery of one Durable Object to a moment in the last 30 days, or to a bookmark (an earlier
 answer's `undo` reverses it). An account's answer has a `note`, saying what going back undid (a revoked
 token works again, a stop is lifted), and a `warning` when the account is recovered but hasn't finished
-telling its owner's tenant what it is now: it keeps trying, and the same recovery can be run again. `"registry"` is a `400`: the directory is D1, which
+telling its owner's tenant what it is now: it keeps trying, and the same recovery can be run again. A
+`warning` also says so when the owner couldn't be told. `"registry"` is a `400`: the directory is D1, which
 `wrangler d1 time-travel restore` recovers. `422` when Cloudflare refuses the moment; in local development
 always, since workerd keeps no history. `503` `pitr-waiting`, for `at` only, while something just done
-there is still on its way to its owner's audit log: try again in a few seconds. [On a bad day](../selfhost/data.md#on-a-bad-day).
+there is still on its way to its owner's audit log: try again in a few seconds. Before anything goes back,
+the owner's log says who asked, for what moment and why, and they're told: every owner of an
+organization but whoever asked. If that can't be written, nothing goes back to a time. A bookmark goes ahead, since it
+undoes a recovery that went wrong, and the owner is told right after it, or the `warning` says they weren't.
+Asking again for the same moment within an hour is told once. [On a bad day](../selfhost/data.md#on-a-bad-day).
 
 ### `POST /api/v3/agents/:owner/:name/token` (the agent's owner)
 
@@ -217,7 +234,7 @@ sign-ins under **Settings → Sign-in**. The API around them:
 - `POST /api/admin/signin/invites` (admin) `{"email"}` → `201`; `DELETE
   /api/admin/signin/invites/:email` → `204`.
 - `POST /api/admin/signin/links` (admin, as themselves: signed in or on their full-access token)
-  `{"login", "hours"?}` → `201 {"login", "url", "expiresAt"}`: a one-time sign-in link for an existing
+  `{"login", "hours"?, "reason"?}` → `201 {"login", "url", "expiresAt"}`: a one-time sign-in link for an existing
   person. A link is a way to be that person, so a fine-grained token can't make one (`403`
   `sign-in-required`). Whoever opens `url` and
   continues with any enabled provider has that identity connected to `login` and is signed in as

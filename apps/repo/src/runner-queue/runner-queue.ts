@@ -9,6 +9,7 @@
 import type * as Inbound from "@githost/lib/inbound";
 import type { CannotStart } from "@githost/lib/cannot-start";
 import type { MachineSetup } from "@githost/lib/machine-setup";
+import type { AgentFolders } from "@githost/lib/agent-folders";
 import type { MachineUnpushed } from "@githost/lib/machine-unpushed";
 import type { AgentImage } from "@githost/lib/agent-image";
 import type { RanOn } from "@githost/lib/agent-model";
@@ -680,6 +681,11 @@ interface Report {
    * can't be read, so nobody knows. Absent: not a codespace.
    */
   readonly unpushed?: MachineUnpushed | null | undefined;
+  /**
+   * What the folders agents have there hold, those that ended included (githost#778). Absent: nobody looked since it
+   * last said, or it can't be read, and what it said last stands. Only a codespace's is kept.
+   */
+  readonly agent_folders?: AgentFolders | undefined;
   /**
    * A codespace's: what its person chose in its terminal, which githost hasn't answered for yet, and the
    * number of the choice before it as githostd knew it.

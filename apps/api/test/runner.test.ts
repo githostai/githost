@@ -376,11 +376,17 @@ describe("the runner protocol's calls", () => {
       });
       const r = await call(w, "POST", "/api/runner/report", {
         auth: AUTH,
-        body: { sessions: [], folders: [], unpushed: said },
+        body: {
+          sessions: [],
+          folders: [],
+          unpushed: said,
+          agent_folders: { folders: [], more: 3 },
+        },
       });
       expect(r.status).toBe(200);
       expect(w.sent.find((s) => s.path === "/report")?.body).toMatchObject({
         unpushed: said,
+        agent_folders: { folders: [], more: 3 },
       });
     }
   });

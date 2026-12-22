@@ -107,7 +107,7 @@ function unreadableOf(
   ]);
   return marked
     .filter((p) =>
-      (p.stray ?? []).some((t) => !PacksSql.isMoveMark(t) && !made.has(t)),
+      (p.stray ?? []).some((t) => !PacksSql.isReadMark(t) && !made.has(t)),
     )
     .map((p) => p.key);
 }
@@ -509,6 +509,7 @@ async function push(
     (held) => {
       receive = held;
     },
+    true,
   );
   if ("overLimit" in opened) throw overLimit(opened.overLimit);
   if ("refused" in opened) return fail(403, "forbidden", opened.message);
