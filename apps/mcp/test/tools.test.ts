@@ -2277,6 +2277,7 @@ describe("each tool", () => {
       text: "Moving the carriers for mona/kiosk#7, then #9",
     });
     expect(at(r.body, "result", "structuredContent")).toEqual({
+      says: "Said. People with access to mona/kiosk can read this.",
       id: 4,
       at: "2026-12-03T00:00:00.000Z",
       readers: "People with access to mona/kiosk can read this.",
@@ -2770,7 +2771,10 @@ describe("each tool", () => {
     expect(w.repoCalls().map((s) => [s.name, s.method, s.path])).toEqual([
       ["i1099511627777", "POST", "/threads/12/read"],
     ]);
-    expect(at(r.body, "result", "structuredContent")).toEqual({ read: "12" });
+    expect(at(r.body, "result", "structuredContent")).toEqual({
+      says: "marked read",
+      read: "12",
+    });
     const bad = await callTool(w, w.accounts.agent.token, "read_notification", {
       id: "x",
     });
@@ -3938,6 +3942,7 @@ describe("the watch tools", () => {
     ]);
     expect(sent[0]?.body).toEqual({ ref: "dev", paths: ["**/AGENTS.md"] });
     expect(at(r.body, "result", "structuredContent")).toEqual({
+      says: 'watching **/AGENTS.md on the default branch as "agents"',
       id: "agents",
       paths: ["**/AGENTS.md"],
       ref: null,
@@ -3950,6 +3955,7 @@ describe("the watch tools", () => {
       id: "agents",
     });
     expect(at(gone.body, "result", "structuredContent")).toEqual({
+      says: "removed",
       removed: "agents",
     });
     expect(
@@ -3978,6 +3984,7 @@ describe("the watch tools", () => {
       ],
     ]);
     expect(at(r.body, "result", "structuredContent")).toEqual({
+      says: 'waiting for 2 builds of the commit to finish; you\'ll be told once, as "fix"',
       id: "fix",
       commit: sha,
       why: "then merge #7",
@@ -4038,6 +4045,7 @@ describe("the watch tools", () => {
       issue: 7,
     });
     expect(at(on.body, "result", "structuredContent")).toEqual({
+      says: "subscribed to mona/kiosk#7: you hear its comments and changes while it's open, until you unwatch it (to be told only once, when it's done, give id and why instead)",
       repo: "mona/kiosk",
       number: 7,
       subscribed: true,
@@ -4654,6 +4662,7 @@ describe("comments on a pull request's lines", () => {
       resolve: true,
     });
     expect(at(only.body, "result", "structuredContent")).toEqual({
+      says: "settled",
       number: 7,
       resolved: true,
     });
@@ -5752,6 +5761,7 @@ describe("the supervisor tools", () => {
       reason: "I signed up with it.",
     });
     expect(at(done.body, "result", "structuredContent")).toEqual({
+      says: "Done. scout has been told, and has no goal now.",
       agent: "mona/scout",
       answer: "done",
       goal: null,
@@ -6039,6 +6049,7 @@ describe("the supervisor tools", () => {
     const token = w.accounts.person.token;
     const r = await callTool(w, token, "retire_agent", { agent: "scout" });
     expect(at(r.body, "result", "structuredContent")).toEqual({
+      says: "Retired mona/scout: what it held moves to you, a page at a time.",
       agent: "mona/scout",
       retired: true,
     });
@@ -6051,6 +6062,7 @@ describe("the supervisor tools", () => {
     // One retired already: the Account still decides who may ask, and the answer says it's done.
     const again = await callTool(w, token, "retire_agent", { agent: "ranger" });
     expect(at(again.body, "result", "structuredContent")).toEqual({
+      says: "mona/ranger is already retired: nothing changed.",
       agent: "mona/ranger",
       retired: true,
       already: true,
@@ -6075,6 +6087,7 @@ describe("the supervisor tools", () => {
       },
     );
     expect(at(quick.body, "result", "structuredContent")).toEqual({
+      says: "mona/scout is already retired: nothing changed.",
       agent: "mona/scout",
       retired: true,
       already: true,
@@ -6099,6 +6112,7 @@ describe("the supervisor tools", () => {
       to: "mona/lookout",
     });
     expect(at(r.body, "result", "structuredContent")).toEqual({
+      says: "mona/scout answers to mona/lookout now, its budget with it; it moves over in a moment.",
       agent: "mona/scout",
       to: "mona/lookout",
     });
@@ -6314,6 +6328,7 @@ describe("send", () => {
     });
     expect(at(r.body, "result", "isError")).toBeUndefined();
     expect(at(r.body, "result", "structuredContent")).toEqual({
+      says: "Not sent to HUBOT (not under your root), nobody (no such account); sent to mona/scout",
       sent: [{ to: "mona/scout", id: "m-i" + String(SCOUT) }],
       refused: [
         { to: "HUBOT", status: 403, error: "not under your root" },
@@ -6390,6 +6405,7 @@ describe("send", () => {
       text: "stuck: please look at my account",
     });
     expect(at(r.body, "result", "structuredContent")).toEqual({
+      says: "Not sent to hubot (This agent's grant version 4 hasn't reached its home yet); sent to mona/scout. githost refuses your other acts (what it may do hasn't reached its home, so it may do nothing else), so you may message only your person and the agents above you; each message says so",
       sent: [{ to: "mona/scout", id: "m-1", held }],
       refused: [
         {
@@ -6440,6 +6456,7 @@ describe("receipts", () => {
       ["inbox", "i102", "/messages/m-2"],
     ]);
     expect(at(r.body, "result", "structuredContent")).toEqual({
+      says: "All read",
       receipts: [
         {
           to: "mona/scout",
@@ -6471,6 +6488,7 @@ describe("set_bio", () => {
     const bio = "Keeps clones fast.";
     const own = await callTool(w, w.accounts.agent.token, "set_bio", { bio });
     expect(at(own.body, "result", "structuredContent")).toEqual({
+      says: "mona-bot's page now says: Keeps clones fast.",
       agent: "mona-bot",
       bio,
     });
@@ -6483,6 +6501,7 @@ describe("set_bio", () => {
       bio: "",
     });
     expect(at(one.body, "result", "structuredContent")).toEqual({
+      says: "mona/scout's page has no line saying what it's for now.",
       agent: "mona/scout",
       bio: null,
     });
