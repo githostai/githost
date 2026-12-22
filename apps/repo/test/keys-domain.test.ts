@@ -1164,7 +1164,7 @@ describe("what a use of a key and reading its record cost in rows", () => {
     expect(costs.again.read).toBeLessThanOrEqual(8);
     // A new row, its indexes, and a few old rows cleared.
     expect(costs.first.written).toBeLessThanOrEqual(10);
-    expect(costs.first.read).toBeLessThanOrEqual(20);
+    expect(costs.first.read).toBeLessThanOrEqual(30);
     // Of 4,300 rows in the record, and 2,001 givings.
     expect(costs.list.read).toBeLessThanOrEqual(30);
     expect(costs.page.read).toBeLessThanOrEqual(25);

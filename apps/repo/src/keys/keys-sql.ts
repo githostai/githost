@@ -324,16 +324,16 @@ function settlePassed(sql: SqlStorage, number: number, agentId: number): void {
     )
     .toArray();
   const lasts = most?.lasts ?? null;
-  // `from_id <> 0` lets SQLite find them by keys_users_passed (migrations/keys 0017).
+  // Named, or SQLite reads by the primary key everybody the key was given to (migrations/keys 0017).
   const below = (
     lasts === null
       ? sql.exec<{ readonly id: number }>(
-          "DELETE FROM keys_users WHERE number = ? AND from_id = ? AND from_id <> 0 RETURNING agent_id AS id",
+          "DELETE FROM keys_users INDEXED BY keys_users_passed WHERE number = ? AND from_id = ? AND from_id <> 0 RETURNING agent_id AS id",
           number,
           agentId,
         )
       : sql.exec<{ readonly id: number }>(
-          "UPDATE keys_users SET until = ?1 WHERE number = ?2 AND from_id = ?3 AND from_id <> 0 AND coalesce(until, 9e15) > ?1 " +
+          "UPDATE keys_users INDEXED BY keys_users_passed SET until = ?1 WHERE number = ?2 AND from_id = ?3 AND from_id <> 0 AND coalesce(until, 9e15) > ?1 " +
             "RETURNING agent_id AS id",
           lasts,
           number,

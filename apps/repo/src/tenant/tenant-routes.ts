@@ -1555,7 +1555,10 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 6,
     summary:
       "The keys this person or organization keeps for their agents, by name, with who has each: AccountKeys.Answer. The keys object (1), and what agents homed elsewhere have (at most 5). The person themself, or an owner in person, on a full credential; as every route here but an agent's own two.",
-    rows: { read: 12000, written: 0 },
+    // Rows: Who has the keys, by their homes here, and how many agents may write in each repository (at most
+    // reach-sql COUNTED_ROWS rows of each table, then it says it doesn't know): 622 read at 100 keys, agents and
+    // repositories with three real agents, and up to 15,000 more with the most agents it counts.
+    rows: { read: 16_000, written: 0 },
   },
   {
     aspect: "account-keys",
@@ -1565,7 +1568,11 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 6,
     summary:
       "Save a key and give it in the same write: KeysParse.readAccountSave, with `agents` and, an organization's, `repoIds` of its own. All or nothing; 422 names each agent that couldn't use it (`errors`). 201 AccountKeys.View, as stored.",
-    rows: { read: 12000, written: 0 },
+    // Rows: Who has the keys, by their homes here, and how many agents may write in each repository (at most
+    // reach-sql COUNTED_ROWS rows of each table, then it says it doesn't know): 55 read at 100 keys, agents and
+    // repositories with three real agents, and up to 15,000 more with the most agents it counts.
+    // An agent's home here notes the account once for each.
+    rows: { read: 16_000, written: 200 },
   },
   {
     aspect: "account-keys",
@@ -1574,7 +1581,10 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 6,
     summary: "One key, and everyone who has it: AccountKeys.View.",
-    rows: { read: 12000, written: 0 },
+    // Rows: Who has the keys, by their homes here, and how many agents may write in each repository (at most
+    // reach-sql COUNTED_ROWS rows of each table, then it says it doesn't know): 223 read at 100 keys, agents and
+    // repositories with three real agents, and up to 15,000 more with the most agents it counts.
+    rows: { read: 16_000, written: 0 },
   },
   {
     aspect: "account-keys",
@@ -1594,7 +1604,10 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 6,
     summary:
       "Another value, place or line of what it's for: KeysParse.readChange. AccountKeys.View.",
-    rows: { read: 12000, written: 0 },
+    // Rows: Who has the keys, by their homes here, and how many agents may write in each repository (at most
+    // reach-sql COUNTED_ROWS rows of each table, then it says it doesn't know): 223 read at 100 keys, agents and
+    // repositories with three real agents, and up to 15,000 more with the most agents it counts.
+    rows: { read: 16_000, written: 0 },
   },
   {
     aspect: "account-keys",
@@ -1613,7 +1626,10 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 6,
     summary:
       "Give it to an agent: {ownerId, until?, mayPassOn?}. AccountKeys.View.",
-    rows: { read: 12000, written: 0 },
+    // Rows: Who has the keys, by their homes here, and how many agents may write in each repository (at most
+    // reach-sql COUNTED_ROWS rows of each table, then it says it doesn't know): 235 read at 100 keys, agents and
+    // repositories with three real agents, and up to 15,000 more with the most agents it counts.
+    rows: { read: 16_000, written: 4 },
   },
   {
     aspect: "account-keys",
@@ -1633,7 +1649,10 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 6,
     summary:
       "Give an organization's key to a repository of its own: {until?}. Any agent that may write there has it while it works there. AccountKeys.View.",
-    rows: { read: 12000, written: 0 },
+    // Rows: Who has the keys, by their homes here, and how many agents may write in each repository (at most
+    // reach-sql COUNTED_ROWS rows of each table, then it says it doesn't know): 230 read at 100 keys, agents and
+    // repositories with three real agents, and up to 15,000 more with the most agents it counts.
+    rows: { read: 16_000, written: 0 },
   },
   {
     aspect: "account-keys",
@@ -1652,7 +1671,8 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "At an agent's home, by that agent on its own token: let one below it use the key it has by this name, {ownerId, until?, scope?}, for no longer than it may. 204. 404 no-such-key, 409 several-keys without `scope`.",
-    rows: { read: 20, written: 0 },
+    // Rows: 25 read and 5 written, at any size: its keys of the name, and the account noted for the one it goes to.
+    rows: { read: 35, written: 6 },
   },
   {
     aspect: "account-keys",
