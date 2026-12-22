@@ -576,3 +576,112 @@ describe("keeping its work once its person's access ended", () => {
     expect(await asks()).toBe(before);
   });
 });
+
+describe("asking by itself whether its person may still use it", () => {
+  const HOUR = 60 * 60_000;
+  /** What nobody told this object, once its next ask is due. */
+  const lookLater = async (): Promise<void> => {
+    await sql((s) => {
+      s.exec("UPDATE Codespace SET lookAt = 1");
+      CodespaceActor.queueLook(s);
+    });
+    await settle();
+  };
+  const says = (state: "Available" | "Shutdown", at: number) =>
+    sql((s) =>
+      CodespaceSql.setState(s, ID, {
+        state,
+        at,
+        why: null,
+        stoppedBy: null,
+        limited: false,
+      }),
+    );
+  const lookAt = () =>
+    sql(
+      (s) =>
+        s.exec<{ lookAt: number | null }>("SELECT lookAt FROM Codespace").one()
+          .lookAt ?? 0,
+    );
+
+  it("is each hour while it's up, and each day while it isn't, though asked for nothing", async () => {
+    await world();
+    const now = Date.now();
+    await says("Shutdown", now - 5 * HOUR);
+    expect(await lookAt()).toBe(now - 5 * HOUR + DAY);
+    // Up, it's asked about sooner; what its machine says after puts nothing off.
+    await says("Available", now);
+    expect(await lookAt()).toBe(now + HOUR);
+    await says("Available", now + 1000);
+    expect(await lookAt()).toBe(now + HOUR);
+    await lookLater();
+    expect((await read())?.accessEndedAt).toBeNull();
+    expect(await lookAt()).toBeGreaterThanOrEqual(now + HOUR);
+    await set(owner(), { mayUse: false });
+    await lookLater();
+    expect((await read())?.accessEndedAt).toBeGreaterThan(0);
+    expect(await keepAsked()).toHaveProperty("ref");
+  });
+
+  it("finds one asleep whose person lost the repository, has its work kept, and is there when it's back", async () => {
+    await world();
+    await says("Shutdown", Date.now());
+    await set(owner(), { mayUse: false });
+    await lookLater();
+    expect((await read())?.accessEndedAt).toBeGreaterThan(0);
+    expect(await keepAsked()).toHaveProperty("ref");
+    await set(owner(), { mayUse: true });
+    await lookLater();
+    expect((await read())?.accessEndedAt).toBeNull();
+  });
+
+  it("changes nothing when it can't be asked, and asks again soon", async () => {
+    await world();
+    const now = Date.now();
+    await set(repo(), { repoDown: true });
+    await lookLater();
+    expect((await read())?.accessEndedAt).toBeNull();
+    expect(await lookAt()).toBeGreaterThan(now);
+    expect(await lookAt()).toBeLessThan(now + HOUR);
+    // Nor does one whose access ended open while that can't be asked.
+    await set(repo(), { repoDown: false });
+    await mayUse(false);
+    await set(repo(), { repoDown: true });
+    await set(owner(), { mayUse: true });
+    await lookLater();
+    expect((await read())?.accessEndedAt).toBeGreaterThan(0);
+  });
+
+  it("is once more before one is deleted for it, which only a no does", async () => {
+    await world();
+    await says("Available", Date.now() - 8 * DAY);
+    await says("Shutdown", Date.now() - 8 * DAY);
+    await mayUse(false);
+    const due = async (): Promise<void> => {
+      await sql((s) => {
+        s.exec("UPDATE Codespace SET expiresAt = 1, warnAt = NULL");
+        CodespaceActor.queueExpiry(s);
+      });
+      await settle();
+    };
+    await set(repo(), { repoDown: true });
+    await due();
+    expect((await read())?.expiresAt).toBeGreaterThan(Date.now());
+    expect(
+      await sql((s) => s.exec("SELECT warnAt FROM Codespace").one()["warnAt"]),
+    ).toBeNull();
+    // Given back with nobody saying so: it's theirs again, and for some days, though kept an hour once asleep.
+    await set(repo(), { repoDown: false });
+    await set(owner(), { mayUse: true });
+    await due();
+    const back = await read();
+    expect(back?.accessEndedAt).toBeNull();
+    expect(back?.expiresAt).toBeGreaterThan(Date.now() + 6 * DAY);
+    await mayUse(false);
+    await sql((s) => {
+      s.exec("UPDATE Codespace SET accessEndedAt = ?", Date.now() - 40 * DAY);
+    });
+    await due();
+    expect(await read()).toBeUndefined();
+  });
+});

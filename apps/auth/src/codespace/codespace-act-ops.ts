@@ -25,6 +25,7 @@ import * as CodespaceActor from "./codespace-actor.ts";
 import * as CodespaceKeepOps from "./codespace-keep-ops.ts";
 import * as CodespaceOps from "./codespace-ops.ts";
 import * as CodespaceSql from "./codespace-sql.ts";
+import * as CodespaceToldOps from "./codespace-told-ops.ts";
 import * as Codespace from "./codespace.ts";
 
 const isDown = (c: Codespace.Val): boolean =>
@@ -392,6 +393,7 @@ function told(context: Account.Context, said: Codespace.Told): void {
     )
       stopLocked(context, c, Date.now());
     CodespaceActor.queueExpiry(sql);
+    CodespaceActor.queueLook(sql);
   });
 }
 
@@ -581,9 +583,19 @@ function unkept(context: Account.Context, c: Codespace.Val, now: number): void {
  * The next whose person is to hear that it's deleted soon is told of, and the next asleep past the time
  * it's kept is deleted, if one is: its person's setting, and nobody's act.
  */
-function expire(context: Account.Context, now: number): void {
+async function expire(context: Account.Context, now: number): Promise<void> {
+  const [next] = CodespaceSql.listExpired(context.sql, now, 1);
+  if (
+    next !== undefined &&
+    next.accessEndedAt !== null &&
+    !(await CodespaceToldOps.goesStill(context, next))
+  ) {
+    CodespaceActor.queueExpiry(context.sql);
+    return;
+  }
+  // Read again: its person may have done something with it while that was asked.
   const [c] = CodespaceSql.listExpired(context.sql, now, 1);
-  if (c !== undefined)
+  if (c !== undefined && c.id === next?.id)
     AuditActs.act(
       context,
       {

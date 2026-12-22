@@ -182,7 +182,8 @@ shows it as **Access ended**, with nothing that would open it. What you hadn't p
 repository, for its owners, on a branch under `ended/<your login>/`, and the page names it: commits on every branch,
 changes you hadn't committed, and stashes, but not files git ignores or files outside a clone. Work in a clone githost
 can't push to for you, such as a repository you can't write to or a remote elsewhere, isn't saved, and the page
-says which. Given access again within 7 days, you find it as you left it. After that it's deleted. If the save
+says which. Given access again within 7 days, you find it as you left it: at once when you're
+given a role on the repository again, and within a day otherwise. After that it's deleted. If the save
 fails, githost keeps trying and keeps the codespace meanwhile, for up to about 30 days after your access ended.
 
 **An organization's owners** see the codespaces on its private and internal repositories in the same
