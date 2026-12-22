@@ -2661,6 +2661,16 @@ export const CUT_OFF_LINE =
 /** Claude Code's answer to a call on a server it isn't connected to (or, rarely, one without the tool). */
 const notConnected = (err: unknown): boolean =>
   /no (connected MCP )?tool "[^"]*" on a server named/i.test(String(err));
+/**
+ * How long Claude Code must have been without githost's server before a runner is told: past its own tries to
+ * reconnect (five, over about 15 seconds when refused; longer where nothing answers). Where it was never
+ * connected at all, a slow machine may still be getting there, so that waits as long as the line does.
+ */
+export const CUT_OFF_MS = 60_000;
+/** What a runner reads in the file it named (`GITHOST_CUT_OFF`): when this began, or null once it's over. */
+export interface CutOffNote {
+  readonly since: number | null;
+}
 /** The same for the model, once, beside its next prompt: silence would read as nobody having written. */
 export const DEAF_TEXT =
   "githost: messages can't reach this session right now, whatever you've been sent. They're waiting on githost, and come here when they can; you'll be told.";
@@ -2753,6 +2763,12 @@ export class Courier {
   private hearing: string | undefined;
   /** Shows the person a line while messages can't be delivered here; undefined takes it away. */
   onDeaf: ((line: string | undefined) => void) | undefined;
+  /** Tells a runner Claude Code has lost githost's server, as only a new process connects again (githost#775). */
+  onCutOff: ((note: CutOffNote) => void) | undefined;
+  /** A take has worked since this copy started, so Claude Code was connected. */
+  private took = false;
+  /** The runner's been told, and not yet that it's over. */
+  private cutOff = false;
   /** What githost said this session had acknowledged when it started. */
   private acked: readonly AckedLine[] | undefined;
   /** Rechecks that failed though the take after them worked. */
@@ -2819,6 +2835,14 @@ export class Courier {
         );
       this.failingSince ??= this.now();
       if (
+        !this.cutOff &&
+        notConnected(err) &&
+        this.now() - this.failingSince >= (this.took ? CUT_OFF_MS : DEAF_MS)
+      ) {
+        this.cutOff = true;
+        this.onCutOff?.({ since: this.now() });
+      }
+      if (
         !this.deaf &&
         this.failures >= 3 &&
         this.now() - this.failingSince >= DEAF_MS
@@ -2836,6 +2860,11 @@ export class Courier {
   /** A take worked: what was said of it not working is taken back, or said to be over. */
   private hears(): void {
     this.failingSince = undefined;
+    this.took = true;
+    if (this.cutOff) {
+      this.cutOff = false;
+      this.onCutOff?.({ since: null });
+    }
     if (!this.deaf) return;
     this.deaf = false;
     this.hearing = this.hearing === undefined ? HEARS_TEXT : undefined;
@@ -7110,6 +7139,12 @@ export function register(on: On): void {
         now = new Now(newestIn<Doing>($, doing).say, undefined, () =>
           $.fs.exists(`${doing}.wanted`),
         );
+      // Where a runner reads that only a new process will reach githost again.
+      const cutOff = (await $.env.get("GITHOST_CUT_OFF")) ?? "";
+      if (cutOff !== "") {
+        const { say } = newestIn<CutOffNote>($, cutOff);
+        c.onCutOff = (note) => void say(note);
+      }
       // Where a runner on a person's machine reads whether it may send what's said.
       const rules = (await $.env.get("GITHOST_DATA_RULES")) ?? "";
       if (rules !== "")

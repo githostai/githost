@@ -273,6 +273,16 @@ be reached:
 - **Past 200 turns waiting** (githost away for a long time), what's used goes on being summed in the
   turn that's open, and goes to disk as a turn once githost has taken some.
 
+## When Claude Code loses githost
+
+Claude Code tries a few times to reconnect to an MCP server, then stops trying, and a plugin can't make it.
+In a session you started yourself, the plugin says how to reconnect. For a session a runner started, the
+runner names a file (`GITHOST_CUT_OFF`). The plugin writes `{ "since": <milliseconds> }` there once Claude
+Code has been without githost for a minute, or for five if it never connected. It writes
+`{ "since": null }` if they connect again. githost's runner then puts the session to sleep between turns,
+and githost wakes it for whatever is waiting, with a new connection. A session set never to sleep is left
+up, and its page says it isn't getting messages.
+
 ## What the agent is doing now
 
 For somebody following an agent live, a runner can name a file (`GITHOST_NOW`), and the plugin keeps

@@ -680,6 +680,13 @@ const UNANSWERED: usize = 6;
 /// is left for its last records to land before it's put to sleep for it.
 const HELD_SECS: i64 = 5;
 
+/// The plugin's file, in the session's folder, while Claude Code has given up on githost's server
+/// (`GITHOST_CUT_OFF`): `{ "since": <ms> }`, or null once it's connected again.
+const CUT_OFF_NOTE: &str = "cut-off.json";
+/// How quiet a session cut off from githost must be before it's put to sleep for it: long enough that somebody
+/// talking with it isn't likely partway through.
+const CUT_OFF_QUIET_SECS: i64 = 30;
+
 /// How often a long turn's transcript goes up while it grows and someone is watching it: the run
 /// page's live view.
 const LIVE_TAIL_SECS: i64 = 30;
@@ -2982,6 +2989,20 @@ impl Runner {
             && !self.has_company(s)
     }
 
+    /// Whether the plugin says Claude Code has given up on githost's server, since the session last came up: a
+    /// note from before (a machine that stopped under it) is of a process that's gone.
+    fn cut_off_from_githost(&self, s: &Session) -> bool {
+        let path = self.files_dir(s).join(CUT_OFF_NOTE);
+        let Ok(text) = std::fs::read(&path) else {
+            return false;
+        };
+        serde_json::from_slice::<serde_json::Value>(&text).is_ok_and(|v| {
+            v["since"]
+                .as_i64()
+                .is_some_and(|ms| ms / 1000 > s.woken.max(s.started))
+        })
+    }
+
     /// Whether a person has this session open in a terminal and typed in it lately.
     fn has_company(&self, s: &Session) -> bool {
         let door = self.machine_door.lock().unwrap().clone();
@@ -3165,6 +3186,11 @@ impl Runner {
             (
                 "GITHOST_NOW",
                 dir.join(crate::follow::NOW).display().to_string(),
+            ),
+            // Where it says that Claude Code has lost githost's server for good (`cut_off_from_githost`).
+            (
+                "GITHOST_CUT_OFF",
+                dir.join(CUT_OFF_NOTE).display().to_string(),
             ),
             // Git asks the runner for the agent's credential on githost, and only there. The
             // empty helper first clears every helper configured before it (system, global, the
@@ -6954,6 +6980,7 @@ impl Runner {
     /// Nothing goes on in a session that's over, whatever its plugin's file said last.
     fn nothing_now(&self, s: &Session) {
         let _ = std::fs::remove_file(self.files_dir(s).join(crate::follow::NOW));
+        let _ = std::fs::remove_file(self.files_dir(s).join(CUT_OFF_NOTE));
     }
 
     /// Report what the session's plugin noted and githost never counted, once the session is gone.
@@ -7235,12 +7262,31 @@ impl Runner {
                 } else {
                     false
                 };
-                if held || idle {
+                // Cut off from githost, it hears nothing it's sent, and Claude Code doesn't connect again by
+                // itself (githost#775). Asleep between turns, it's woken for what waits, with a new
+                // connection. One set never to sleep is left up: somebody may be with it from their
+                // phone, and githost says it isn't getting its messages.
+                let cut_off = s.state == "running"
+                    && alive
+                    && !beginning
+                    && !held
+                    && !idle
+                    && s.idle_timeout_minutes != Some(0)
+                    && row.is_some_and(|r| r.may_sleep(self.quiet_for(&s).0, CUT_OFF_QUIET_SECS))
+                    && !self.has_company(&s)
+                    && self.cut_off_from_githost(&s);
+                if cut_off {
+                    record(
+                        &self.home,
+                        json!({ "session": s.session, "agent": s.agent.login, "stopped": "cut off from githost's MCP server" }),
+                    );
+                }
+                if held || idle || cut_off {
                     match self.stop_here(&s, &env) {
                         Ok(()) => alive = false,
                         Err(e) => record(
                             &self.home,
-                            json!({ "warning": format!("stopping idle session {}: {e}", s.session) }),
+                            json!({ "warning": format!("putting session {} to sleep: {e}", s.session) }),
                         ),
                     }
                 }

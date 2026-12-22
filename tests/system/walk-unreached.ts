@@ -24,7 +24,7 @@ const SHOP = `${PERSON}/shop`;
 /** The longest a container may take to start and its agent to be in its first turn. */
 const UP_SECS = 240;
 /** The longest an agent that was cut off may take, once githost is reachable, to hear what it was sent. */
-const HEARS_SECS = 300;
+const HEARS_SECS = 480;
 /** The longest an agent may take, once githost is reachable, to reach it and go on. */
 const BACK_SECS = 120;
 /**
@@ -46,6 +46,11 @@ const OPEN_AFTER = Number(process.env.GITHOST_WALK_OPEN_AFTER ?? "");
  */
 const SHUT_FOR = Number(process.env.GITHOST_WALK_SHUT_FOR ?? "");
 const SHUT_AS = Number(process.env.GITHOST_WALK_SHUT_AS ?? "");
+/**
+ * GITHOST_WALK_SAY=after: the message is sent a while after the way opens, as when only the agent's own
+ * network was away: the agent must hear it whether it slept meanwhile or not.
+ */
+const SAY_AFTER = process.env.GITHOST_WALK_SAY === "after";
 /** How long, once the way is open, it's given to come back by itself before its person restarts it. */
 const BY_ITSELF_SECS = 30;
 
@@ -224,12 +229,16 @@ async function watch(
 ): Promise<number | null> {
   const from = Date.now();
   let mark: unknown = undefined;
+  let state: unknown = undefined;
   while (Date.now() - from < secs * 1000) {
     const now = await word(login);
     if (now !== last) console.log(`${clock()}  the page says: ${now}`);
     last = now;
     const s = await sessionOf(login);
     const m = field(s, "unheard_since") ?? null;
+    const st = field(s, "state");
+    if (st !== state) console.log(`${clock()}  its session: ${String(st)}`);
+    state = st;
     if (m !== mark)
       console.log(`${clock()}  unheard_since: ${JSON.stringify(m)}`);
     mark = m;
@@ -310,10 +319,13 @@ async function walkCut(login: string): Promise<void> {
   );
   const before = printed();
   await watch(login, SHUT_FOR / 2, () => false);
-  await rest("POST", `/users/${encodeURIComponent(login)}/messages`, {
-    text: "RUN echo heard-after-the-cut",
-  });
-  console.log(`${clock()}  a message is sent to it`);
+  const say = async (): Promise<void> => {
+    await rest("POST", `/users/${encodeURIComponent(login)}/messages`, {
+      text: "RUN echo heard-after-the-cut",
+    });
+    console.log(`${clock()}  a message is sent to it`);
+  };
+  if (!SAY_AFTER) await say();
   await watch(login, SHUT_FOR / 2, () => false);
   check("nothing it was sent got through while shut", printed() === before);
   if (SHUT_AS > 0) {
@@ -322,6 +334,10 @@ async function walkCut(login: string): Promise<void> {
   } else
     await new Promise<void>((ok) => relay.listen(relayPort, "127.0.0.1", ok));
   console.log(`${clock()}  the way to mcp is open`);
+  if (SAY_AFTER) {
+    await watch(login, 100, () => false);
+    await say();
+  }
   const heard = await watch(login, HEARS_SECS, () => printed() > before);
   check(
     `it hears the message and acts on it (after ${String(heard?.toFixed(1) ?? "more than " + String(HEARS_SECS))} s)`,
