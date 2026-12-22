@@ -22,6 +22,7 @@ import { batch, type Query, type Reads } from "@githost/directory/read";
 import {
   listAfter,
   listCursor,
+  listSearchOf,
   listedProjects,
   NEWEST_NUMBER,
   projectByNumber,
@@ -594,14 +595,13 @@ async function getProjects(
   const after = raw === null || raw === "" ? undefined : listAfter(raw);
   if (after === "invalid") return unprocessable("after isn't a valid cursor");
   const q = call.url.searchParams.get("q") ?? "";
-  // Open and closed together, newest number first, as GitHub lists them.
+  // Open and closed together unless q says which, newest number first, as GitHub lists them.
   const page = await listedProjects(
     r,
     { owner: account.id },
     await seenBy(call, caller, account.id),
     {
-      query: q,
-      closed: undefined,
+      ...listSearchOf(q),
       sort: NEWEST_NUMBER,
       first: perPage,
       after,

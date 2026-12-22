@@ -1557,9 +1557,20 @@ describe("what a codespace's machine makes ready", () => {
     await set(repo(), { setup });
     const c = await makeOne(ON_REPO);
     const on = { repoId: REPO, ref: "main" };
+    const anyPage: unknown = expect.stringMatching(
+      /^https?:\/\/[^/]+\/codespaces\/[a-z0-9-]+$/,
+    );
     expect(await asked(c.id, "person")).toEqual({
       status: 200,
-      body: { name: "harbor-1", login, git, on, refused: null, ...setup },
+      body: {
+        name: "harbor-1",
+        page: anyPage,
+        login,
+        git,
+        on,
+        refused: null,
+        ...setup,
+      },
     });
     expect(
       await runInDurableObject(repo(), (_i, state) =>
@@ -1574,6 +1585,7 @@ describe("what a codespace's machine makes ready", () => {
     });
     expect((await asked((await makeOne()).id, "person")).body).toEqual({
       name: "harbor-3",
+      page: anyPage,
       login,
       git,
       on: null,

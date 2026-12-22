@@ -185,6 +185,14 @@ interface GoalView {
   readonly mayCall: boolean;
 }
 
+/** When an agent hears a goal set just now: running, it does now; asleep, it's waking to it; else at its next start. */
+type GoalHears = "now" | "waking" | "at-start";
+
+/** PUT /goal: the goal as set, and when its agent hears it. */
+interface GoalSetView extends GoalView {
+  readonly hears: GoalHears;
+}
+
 /** GET /goal: the goal, and why the agent rests with it unmet. */
 interface GoalRead extends GoalView {
   /**
@@ -254,6 +262,8 @@ export type {
   GoalVal as Val,
   GoalVerdict as Verdict,
   GoalRead as Read,
+  GoalHears as Hears,
+  GoalSetView as SetView,
   GoalView as View,
   GoalWords as Words,
 };
