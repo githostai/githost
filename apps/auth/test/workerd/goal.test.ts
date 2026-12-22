@@ -169,6 +169,8 @@ describe("an agent's goal", () => {
           setBy: ACCOUNTS.person,
           version: 1,
           claim: null,
+          // Set, with nothing working on it yet.
+          started: false,
         },
         mayCall: true,
       },
@@ -182,6 +184,9 @@ describe("an agent's goal", () => {
     expect((await judge("done", "agent")).status).toBe(404);
     await start(null);
     expect((await live())?.goal).toEqual({ text: WORDS.sentence });
+    expect((await call("person", "GET", "/goal")).body).toMatchObject({
+      goal: { started: true },
+    });
   });
 
   it("gives its brief to whoever reads the agent's transcript: its owner's fine-grained token gets the goal without it", async () => {
@@ -837,11 +842,12 @@ describe("an agent's goal", () => {
     );
     // An act's own rows are two, and telling its home is one more, its event: the agent's compact
     // state is read from its sessions, not written (session-state/0001). A set and a call are audited
-    // too (10), and a claim queues the word to whoever set the goal (2).
+    // too (10), and a claim queues the word to whoever set the goal (2). Each answers with the goal, which says
+    // whether the agent ever ran: its newest session, one read (githost#583).
     expect(past).toEqual({
-      set: [26, 13],
-      claim: [14, 5],
-      call: [26, 13],
+      set: [27, 13],
+      claim: [15, 5],
+      call: [27, 13],
       plain: [0, 0],
       rest: [1, 1],
       again: [1, 0],

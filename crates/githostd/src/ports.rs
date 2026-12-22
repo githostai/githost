@@ -118,6 +118,9 @@ fn held(pid: u32) -> Vec<u64> {
 struct Stat {
     name: String,
     parent: u32,
+    session: u32,
+    /// It has ended, and its parent hasn't looked yet.
+    dead: bool,
     /// Clock ticks from the machine's boot to its start.
     started: u64,
 }
@@ -129,6 +132,8 @@ fn stat_of(text: &str) -> Option<Stat> {
     Some(Stat {
         name: text.get(open + 1..close)?.to_string(),
         parent: rest.get(1)?.parse().ok()?,
+        session: rest.get(3)?.parse().ok()?,
+        dead: *rest.first()? == "Z",
         started: rest.get(19)?.parse().ok()?,
     })
 }
@@ -139,7 +144,7 @@ fn stat(pid: u32) -> Option<Stat> {
 
 /// Runtimes that run a script, which is what a person knows the program by.
 const RUNTIMES: &[&str] = &[
-    "node", "nodejs", "bun", "deno", "python", "python3", "ruby", "php", "perl",
+    "node", "nodejs", "bun", "deno", "python", "python3", "ruby", "php", "perl", "bash", "sh",
 ];
 
 /// A process's name as a person would say it, from its command line: the program it ran, and for a runtime
@@ -184,6 +189,27 @@ fn name_of(args: &[&[u8]], comm: &str) -> String {
 /// What a process ran, its arguments split, or nothing for a process that's gone or isn't ours.
 fn command_line(pid: u32) -> Vec<u8> {
     std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default()
+}
+
+/// What runs in the session `shell` leads, besides that shell: what's in front, or else what's been running
+/// longest. Jobs in the background and stopped ones count.
+pub fn running_in(shell: u32, front: Option<u32>) -> Option<String> {
+    let found = std::fs::read_dir("/proc")
+        .ok()?
+        .flatten()
+        .filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok())
+        .filter(|pid| *pid != shell)
+        .filter_map(|pid| Some((pid, stat(pid)?)))
+        .filter(|(_, s)| s.session == shell && !s.dead)
+        .min_by_key(|(pid, s)| (Some(*pid) != front, s.started));
+    let (pid, s) = found?;
+    let line = command_line(pid);
+    let args: Vec<&[u8]> = line
+        .strip_suffix(b"\0")
+        .unwrap_or(&line)
+        .split(|b| *b == 0)
+        .collect();
+    Some(name_of(&args, &s.name))
 }
 
 /// Whether `pid` runs `script`, or something that does started it.

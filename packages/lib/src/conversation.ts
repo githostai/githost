@@ -4,6 +4,8 @@
 // plugins/githost/test/transcript.test.ts. Here it's applied to bytes in place (`keepConversation`), so every
 // offset in a transcript stays what its sender says it is.
 
+import { isImageType } from "./image-type.ts";
+
 const isObj = (v: unknown): v is Readonly<Record<string, unknown>> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -52,7 +54,32 @@ function toldIn(text: string): string {
   return out + words.slice(at);
 }
 
-/** A tool's answer as the page shows it: its text, and where an image was. */
+/**
+ * An image in a tool's answer: which picture it was (githost/githost#764), by the SHA-256 of its bytes, which
+ * are never in the line. Where a line says none, or anything that isn't one, only that an image was there.
+ */
+function pictureOf(b: Readonly<Record<string, unknown>>): object {
+  const { type, picture, media_type, bytes, width, height } = b;
+  const isSize = (n: unknown): boolean =>
+    Number.isSafeInteger(n) && Number(n) > 0;
+  if (
+    typeof picture !== "string" ||
+    !/^[0-9a-f]{64}$/.test(picture) ||
+    typeof media_type !== "string" ||
+    !isImageType(media_type) ||
+    !isSize(bytes)
+  )
+    return { type };
+  return {
+    type,
+    picture,
+    media_type,
+    bytes,
+    ...(isSize(width) && isSize(height) ? { width, height } : {}),
+  };
+}
+
+/** A tool's answer as the page shows it: its text, and which picture was where. */
 function answerOf(content: unknown): unknown {
   if (!Array.isArray(content))
     return typeof content === "string" ? content : "";
@@ -60,7 +87,7 @@ function answerOf(content: unknown): unknown {
     !isObj(b)
       ? []
       : b.type === "image"
-        ? [{ type: "image" }]
+        ? [pictureOf(b)]
         : typeof b.text === "string"
           ? [{ type: "text", text: b.text }]
           : [],

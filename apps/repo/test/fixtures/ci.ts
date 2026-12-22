@@ -56,6 +56,7 @@ const build: Ci.CheckVal = {
   cause: null,
   waitsFor: null,
   ranOn: null,
+  environment: null,
   createdAt: AT,
   updatedAt: AT,
 };

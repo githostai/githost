@@ -5522,6 +5522,62 @@ describe("the agents' channel and the wake", () => {
     second.ws.close(1000, "bye");
   });
 
+  it("says with a wake what each of them wrote last, and that someone closed it, and never a label (githost#666)", async () => {
+    for (const who of [A.stranger, A.member])
+      fake.roles.set(String(REPOS.personRepo) + ":" + String(who), "write");
+    const name = await fresh("agent");
+    await deliver(name, delivery(1, { event: "w1" }));
+    await settle(name);
+    const first = await openChannel(name);
+    await until(() => first.frames.length >= 2);
+    first.ws.close(1000, "bye");
+    await until(async () => (await openSockets(name)) === 0);
+    const actor = { accountId: A.member, kind: "User", ownerId: null } as const;
+    const words = JSON.stringify({
+      by: A.stranger,
+      at: 5_000,
+      words: "Use the second one.",
+      more: false,
+      passages: [],
+    });
+    // On #2, one wrote and the other then did something with no words. #3 was closed with none.
+    await deliver(
+      name,
+      delivery(2, {
+        event: "w2",
+        state: {
+          v: 1,
+          now: { mention: "a", "wrote:comment:7": words },
+          was: { mention: "", "wrote:comment:7": "" },
+        },
+      }),
+    );
+    await deliver(
+      name,
+      delivery(2, {
+        event: "w3",
+        actor,
+        state: { v: 2, now: { assigned: "1" }, was: { assigned: "0" } },
+        at: 1_700_000_000_500,
+      }),
+    );
+    await deliver(
+      name,
+      delivery(3, {
+        event: "w4",
+        actor,
+        state: { v: 1, now: { state: "closed" }, was: { state: "open" } },
+      }),
+    );
+    await settle(name);
+    const wake = said().at(-1);
+    const on = (number: number) => ({ repoId: REPOS.personRepo, number });
+    expect(wake?.kind === "wake" ? wake.wrote : undefined).toEqual([
+      { by: A.member, at: 1_700_000_000_003, on: on(3) },
+      { by: A.stranger, at: 5_000, on: on(2) },
+    ]);
+  });
+
   it("wakes again, without waiting out its backoff, for a later message from the same person", async () => {
     const name = await fresh("agent");
     await deliver(name, delivery(1, { event: "m1" }));
@@ -5740,6 +5796,18 @@ describe("the agents' channel and the wake", () => {
     const at = woke.map((m) => m.at);
     for (let i = 1; i < at.length; i++)
       expect((at[i] ?? 0) - (at[i - 1] ?? 0)).toBeGreaterThanOrEqual(60_000);
+    // Then auth is told, once, that it gave up, some minutes after the last (githost#280).
+    const gaveUp = (): readonly number[] =>
+      fake.wakes.filter((m) => m.kind === "gave-up").map((m) => m.at);
+    expect(gaveUp()).toHaveLength(1);
+    expect((gaveUp()[0] ?? 0) - (at.at(-1) ?? 0)).toBeGreaterThanOrEqual(
+      5 * 60_000,
+    );
+    // Something new wakes it again, and that too is given up on, once.
+    await deliver(name, delivery(1, { event: "u2", at: 1_700_000_100_000 }));
+    await sleeps(30, 60_000);
+    expect(fake.wakes.filter((m) => m.kind === "wake")).toHaveLength(7);
+    expect(gaveUp()).toHaveLength(2);
   });
 
   it("asks again, slowly and a few times, for a wake the queue lost, until the agent listens (githost#668)", async () => {

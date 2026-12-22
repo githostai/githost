@@ -20,6 +20,7 @@ import { can } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
 import { isWebUrl } from "../repo/web-url.ts";
 import * as DeploymentsSql from "./deployments-sql.ts";
+import { addStatus } from "./deployments-status-ops.ts";
 import type * as Deployments from "./deployments.ts";
 import {
   MAX_CONTEXTS,
@@ -353,39 +354,22 @@ async function createStatus(
     ).name;
     const logUrl = create.logUrl ?? "";
     const targetUrl = create.logUrl ?? create.targetUrl ?? "";
-    const made = DeploymentsSql.insertStatus(sql, {
-      repoId: context.entity.repoId,
+    return addStatus(
+      sql,
+      context.entity.repoId,
       deploymentId,
-      state: create.state,
-      description: create.description ?? "",
-      environment,
-      targetUrl,
-      logUrl,
-      environmentUrl: create.environmentUrl ?? "",
-      creatorId: actor.accountId,
-      creatorOwnerId: actor.ownerId,
-      createdAt: now,
-    });
-    if (create.state === "success" && create.autoInactive !== false)
-      for (const before of DeploymentsSql.activeBefore(
-        sql,
+      {
+        state: create.state,
+        description: create.description ?? "",
         environment,
-        deploymentId,
-      ))
-        DeploymentsSql.insertStatus(sql, {
-          repoId: context.entity.repoId,
-          deploymentId: before.deploymentId,
-          state: "inactive",
-          description: "",
-          environment: before.environment,
-          targetUrl: "",
-          logUrl: "",
-          environmentUrl: before.environmentUrl,
-          creatorId: actor.accountId,
-          creatorOwnerId: actor.ownerId,
-          createdAt: now,
-        });
-    return made;
+        targetUrl,
+        logUrl,
+        environmentUrl: create.environmentUrl ?? "",
+        autoInactive: create.autoInactive !== false,
+      },
+      actor,
+      now,
+    );
   });
 }
 

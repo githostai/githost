@@ -119,21 +119,23 @@ function runnerWorld(): FakeWorld {
         ? { status: 200, body: { seal: "seal", runner: "rn-1", ownerId: 9 } }
         : s.path.startsWith("/session/token")
           ? { status: 200, body: { token: "t", expiresAt: 1000 } }
-          : s.path === "/transcripts/s-1/changes"
-            ? { status: 200, body: { at: 1 } }
-            : s.path.startsWith("/transcripts/")
-              ? { status: 200, body: { bytes: 1, final: false } }
-              : s.path === "/session/ends"
-                ? { status: 200, body: {} }
-                : s.path === "/codespaces/credential"
-                  ? // Its worst: refused, with who decided named (the directory, 1).
-                    {
-                      status: 200,
-                      body: { token: null, why: "not-allowed", by: 9 },
-                    }
-                  : s.path === "/codespaces/keep/k-1"
-                    ? { status: 204, body: null }
-                    : undefined,
+          : s.path.startsWith("/transcripts/s-1/pictures/")
+            ? { status: 200, body: { kept: true } }
+            : s.path === "/transcripts/s-1/changes"
+              ? { status: 200, body: { at: 1 } }
+              : s.path.startsWith("/transcripts/")
+                ? { status: 200, body: { bytes: 1, final: false } }
+                : s.path === "/session/ends"
+                  ? { status: 200, body: {} }
+                  : s.path === "/codespaces/credential"
+                    ? // Its worst: refused, with who decided named (the directory, 1).
+                      {
+                        status: 200,
+                        body: { token: null, why: "not-allowed", by: 9 },
+                      }
+                    : s.path === "/codespaces/keep/k-1"
+                      ? { status: 204, body: null }
+                      : undefined,
     runnerQueue: (s) =>
       s.path === "/"
         ? {
@@ -238,6 +240,13 @@ const RUNNER_CALLS: readonly (readonly [
     "PUT",
     "/api/runner/sessions/:id/transcript",
     "/api/runner/sessions/s-1/transcript?offset=0",
+    "x",
+    true,
+  ],
+  [
+    "PUT",
+    "/api/runner/sessions/:id/transcript/pictures/:sha256",
+    "/api/runner/sessions/s-1/transcript/pictures/" + "a".repeat(64),
     "x",
     true,
   ],
@@ -492,6 +501,12 @@ const CODESPACES_CALLS: readonly (readonly [
     "/api/v3/user/codespaces/:codespace_name",
     "/api/v3/user/codespaces/harbor-abcdefgh23456789",
     undefined,
+  ],
+  [
+    "PATCH",
+    "/api/v3/user/codespaces/:codespace_name",
+    "/api/v3/user/codespaces/harbor-abcdefgh23456789",
+    { display_name: "harbor", machine: "standard-2" },
   ],
   [
     "POST",
@@ -4651,6 +4666,13 @@ const CASES: readonly Case[] = [
       ],
       [
         "GET",
+        "/:session_id/transcript/pictures/:sha256",
+        "/" + SESSION + "/transcript/pictures/" + "a".repeat(64),
+        undefined,
+        "person",
+      ],
+      [
+        "GET",
         "/:session_id/changes",
         "/" + SESSION + "/changes",
         undefined,
@@ -5498,6 +5520,8 @@ describe("each route's subrequest bound", () => {
         CALLER + O.createOwnCodespace,
       "DELETE /api/v3/user/codespaces/:codespace_name":
         CALLER + O.deleteOwnCodespace,
+      "PATCH /api/v3/user/codespaces/:codespace_name":
+        CALLER + O.changeOwnCodespace,
       "GET /api/v3/repos/:owner/:repo/codespaces/machines":
         CALLER + B.repoMachines,
       "GET /api/v3/repos/:owner/:repo/codespaces/devcontainers":
@@ -5514,7 +5538,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/v3/user/codespaces/:codespace_name/stop":
         CALLER + Math.max(B.actOnCodespace, O.actOnOwnCodespace),
       "GET /api/v3/user/codespaces/:codespace_name/machines":
-        CALLER + B.codespaceMachines,
+        CALLER + Math.max(B.codespaceMachines, O.getOwnCodespace),
     });
   });
 
@@ -6273,6 +6297,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/runner/keys/use": 2,
       "POST /api/runner/sessions/:id/token": 3,
       "PUT /api/runner/sessions/:id/transcript": 3,
+      "PUT /api/runner/sessions/:id/transcript/pictures/:sha256": 3,
       "PUT /api/runner/sessions/:id/changes": 3,
       ...Object.fromEntries(
         [

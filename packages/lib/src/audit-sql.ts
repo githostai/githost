@@ -447,6 +447,38 @@ function auditDrained(sql: SqlStorage): boolean {
   return sql.exec("SELECT 1 FROM audit_out LIMIT 1").toArray().length === 0;
 }
 
+/**
+ * When what the oldest copy still to send tells of happened; undefined when every copy has arrived. That's when its
+ * entry was written, but for a way to sign in, whose entry can come here later than what it tells of.
+ */
+function selectWaitingSince(sql: SqlStorage): number | undefined {
+  return sql
+    .exec<{ readonly at: number }>(
+      "SELECT json_extract(l.entry, '$.at') AS at FROM audit_out o JOIN audit_log l ON l.seq = o.seq " +
+        "ORDER BY o.seq LIMIT 1",
+    )
+    .toArray()[0]?.at;
+}
+
+/**
+ * Number the entries written from here on above `past`, for an object whose storage went back to an
+ * earlier moment: its numbers went back too, and a Tenant that holds a number already takes the next
+ * entry under it for the one it has. In the caller's transaction, before it writes any.
+ */
+function numberAuditPast(sql: SqlStorage, past: number): void {
+  // As an integer: a number is bound as a real.
+  sql.exec(
+    "UPDATE sqlite_sequence SET seq = max(seq, CAST(? AS INTEGER)) WHERE name = 'audit_log'",
+    past,
+  );
+  // An object that never wrote an entry has no row yet.
+  sql.exec(
+    "INSERT INTO sqlite_sequence (name, seq) SELECT 'audit_log', CAST(? AS INTEGER) " +
+      "WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = 'audit_log')",
+    past,
+  );
+}
+
 /** Whether this object has, or had and removed, a name for `id`. */
 function selectAuditNamed(
   sql: SqlStorage,
@@ -459,6 +491,24 @@ function selectAuditNamed(
         "SELECT 1 FROM audit_names WHERE kind = ? AND id = ? LIMIT 1",
         kind,
         String(id),
+      )
+      .toArray().length > 0
+  );
+}
+
+/** Whether what's held under this copy's number is this copy, sent again. */
+function holdsCopy(
+  sql: SqlStorage,
+  origin: string,
+  copy: Pick<Audit.Copy, "seq" | "entry">,
+): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM audit_log WHERE origin = ? AND origin_seq = ? AND entry = ?",
+        origin,
+        copy.seq,
+        copy.entry,
       )
       .toArray().length > 0
   );
@@ -485,13 +535,19 @@ function insertAuditCopies(
   for (const { signIn } of copies)
     if (signIn !== undefined && !selectAuditNamed(sql, "sign-in", signIn.id))
       noteAuditName(sql, "sign-in", signIn.id, signIn.name, now);
-  for (const copy of copies)
-    sql.exec(
-      "INSERT INTO audit_log (origin, origin_seq, entry) VALUES (?, ?, ?) ON CONFLICT (origin, origin_seq) DO NOTHING",
+  for (const copy of copies) {
+    const kept = sql.exec(
+      "INSERT INTO audit_log (origin, origin_seq, entry) VALUES (?, ?, ?) " +
+        "ON CONFLICT (origin, origin_seq) DO NOTHING RETURNING seq",
       origin,
       copy.seq,
       copy.entry,
     );
+    if (kept.toArray().length === 0 && !holdsCopy(sql, origin, copy))
+      console.error(
+        `audit: ${origin} sent another entry as its ${String(copy.seq)}, which is held already, so it isn't kept`,
+      );
+  }
   return names.size;
 }
 
@@ -542,6 +598,8 @@ export {
   selectAuditOut as selectOut,
   ackAuditOut as ackOut,
   auditDrained as drained,
+  selectWaitingSince as waitingSince,
+  numberAuditPast as numberPast,
   insertAuditCopies as insertCopies,
   selectAuditName as nameAt,
 };
