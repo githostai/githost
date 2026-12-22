@@ -3,6 +3,7 @@
 // lacks made first: people, a team, invitations, keys, a Project shared with both, and somebody on her computer.
 //
 //   node scripts/look.ts --walk scripts/walk-questions.ts
+import { joinComputer } from "../tests/runner/join.ts";
 import type { Walk } from "./look.ts";
 
 export const minutes = 40;
@@ -115,21 +116,43 @@ export default async function walk(w: Walk): Promise<void> {
       await page.waitForLoadState("load");
     }
   });
+  // A computer of its own, which says it takes workflow jobs: the seeded one doesn't, and its report is the seed's.
   let computer = "";
-  await ready("ines may start agents on mara's computer", async () => {
-    await page.goto(`${base}/orgs/harbor/settings/runners`);
-    computer =
-      (await links("/runners/")).find((h) =>
-        /runners\/(?!computers|new)[^/?#]+$/.test(h),
-      ) ?? "";
-    if (computer === "") throw new Error("no computer is listed");
+  await ready("a computer that takes workflow jobs", async () => {
+    const cedar = await joinComputer(base, {
+      session: seed.session,
+      org: "harbor",
+      name: "cedar",
+      capacity: 2,
+    });
+    const said = await fetch(`${base}/api/runner/report`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${cedar.token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        sessions: [],
+        folders: [],
+        budgets: true,
+        platform: { os: "macos", arch: "arm64" },
+        workflows: { refused: null },
+      }),
+    });
+    if (!said.ok) throw new Error(`report: ${String(said.status)}`);
+    computer = `/orgs/harbor/settings/runners/${cedar.id}`;
+  });
+  await ready("ines may start agents on it", async () => {
     await page.goto(base + computer);
     await page.locator("#rv-allow").fill("ines");
     await page.locator('button[name=action][value="allow"]').click();
     await page.waitForLoadState("load");
   });
+  // Offering it is a question too, reached by an address and not a link.
+  const offer = `${computer}?offer=harbor%2Fhost`;
+  if (computer !== "") await question(new URL(offer, base), "q00-offer");
   await ready("harbor/host's workflows run on it", async () => {
-    await page.goto(`${base}${computer}?offer=harbor%2Fhost`);
+    await page.goto(base + offer);
     await page.locator('button[value="workflows-offer"]').click();
     await page.waitForLoadState("load");
   });

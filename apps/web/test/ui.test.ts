@@ -5640,7 +5640,10 @@ void describe("server rendering", () => {
       ownHtml,
       /Queued: 1st in line for <span class="ref"[^>]*><span class="ref-t"[^>]*>main<\/span><\/span>/,
     );
-    assert.match(own, /Not built yet Built with the ones ahead of it\./);
+    assert.match(
+      own,
+      /Not built yet Built onto main , with nothing ahead of it\./,
+    );
     assert.doesNotMatch(own, /Merge into main/);
     assert.match(own, /Remove from queue/);
     assert.match(
