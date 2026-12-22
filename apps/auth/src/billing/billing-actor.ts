@@ -15,6 +15,7 @@ type BillingMessage = BillingStripeMessage;
 const billingPolicies: Queue.Policies<BillingMessage> = {
   "billing/stripe": {
     kind: "must-not-be-lost",
+    ifStuck: "money",
     why: "A paid or lapsed subscription moves the payer's plan only through this: Stripe has its answer already and won't send the event again. Queued because Stripe delivers in no order, so events are applied one at a time from Stripe's current state, and a Stripe outage is retried for as long as Stripe retries its own deliveries.",
     // Stripe's subscription read, and the plan's delivery to the Tenant.
     cost: 2,

@@ -16,6 +16,7 @@
 // - Every write runs in one transactionSync, so nothing interleaves inside a write.
 import { DurableObject } from "cloudflare:workers";
 import { FOUND_RETRIES } from "@githost/directory/read";
+import { TELL_STUCK_COST, tellStuck } from "@githost/directory/stuck";
 import { agentEnded } from "./reach/agent-standing.ts";
 import type {
   AlarmInvocationInfo,
@@ -906,7 +907,7 @@ class TenantDomain extends DurableObject<Env> {
         retrying: alarmInfo?.isRetry,
         entity: "tenant:t" + String(context.entity.tenantId),
         ...QueueOps.drainBudget<Tenant.Kept, Messages.Message>(
-          ALARM_BUDGETS.TenantDomain,
+          ALARM_BUDGETS.TenantDomain - TELL_STUCK_COST,
           Messages.policies,
           // Each message is a unit of work: its own Reads, made as it starts.
           (access, message) =>
@@ -918,6 +919,17 @@ class TenantDomain extends DurableObject<Env> {
           FOUND_RETRIES,
         ),
         policies: Messages.policies,
+        tellStuck: (stuck) =>
+          tellStuck(
+            this.env.directory,
+            {
+              object: this.ctx.id.toString(),
+              kind: "tenant",
+              number: context.entity.tenantId,
+            },
+            stuck,
+            Date.now(),
+          ),
         retryAfter: (attempts, retry) =>
           Math.min(retry.baseMs * 2 ** Math.max(0, attempts - 1), retry.capMs),
       });

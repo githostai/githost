@@ -103,6 +103,7 @@ import * as WatchesSql from "./watches/watches-sql.ts";
 import { meterRows } from "@githost/lib/row-meter";
 import { isNamed, noteUnnamed } from "@githost/lib/object-name";
 import { FOUND_RETRIES, reads, type Reads } from "@githost/directory/d1";
+import { TELL_STUCK_COST, tellStuck } from "@githost/directory/stuck";
 
 /** How long a watch that answers once counts as waiting, as an unanswered mention does (tenant/waiting). */
 const WAITS_MS = 24 * 3600_000;
@@ -571,7 +572,7 @@ class InboxDomain extends DurableObject<Env> {
         retrying: alarmInfo?.isRetry,
         entity: "inbox:" + Inbox.objectName(context.entity),
         ...QueueOps.drainBudget<Ctx.Kept, InboxActor.Message>(
-          ALARM_BUDGETS.InboxDomain,
+          ALARM_BUDGETS.InboxDomain - TELL_STUCK_COST,
           InboxActor.policies,
           // Each message is a unit of work: its own Reads, made as it starts.
           (access, message) =>
@@ -583,6 +584,17 @@ class InboxDomain extends DurableObject<Env> {
           FOUND_RETRIES,
         ),
         policies: InboxActor.policies,
+        tellStuck: (stuck) =>
+          tellStuck(
+            this.env.directory,
+            {
+              object: this.ctx.id.toString(),
+              kind: "inbox",
+              number: context.entity.accountId,
+            },
+            stuck,
+            Date.now(),
+          ),
         now: context.ports.now,
         retryAfter: (attempts, retry) =>
           Math.min(retry.baseMs * 2 ** Math.max(0, attempts - 1), retry.capMs),

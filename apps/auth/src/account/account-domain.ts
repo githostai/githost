@@ -18,6 +18,7 @@ import type {
   DurableObjectState,
 } from "@cloudflare/workers-types";
 import { FOUND_RETRIES, reads, type Reads } from "@githost/directory/d1";
+import { TELL_STUCK_COST, tellStuck } from "@githost/directory/stuck";
 import { importIssuerKeys } from "@githost/lib/claims";
 import { postPitr, postPitrRestart } from "@githost/lib/pitr";
 import { HttpError } from "@githost/lib/http-error";
@@ -230,7 +231,7 @@ class AccountDomain extends DurableObject<Env> {
   override async alarm(alarmInfo?: AlarmInvocationInfo): Promise<void> {
     const context = this.kept();
     if (context === undefined) return;
-    let left: number = ALARM_BUDGETS.AccountDomain;
+    let left: number = ALARM_BUDGETS.AccountDomain - TELL_STUCK_COST;
     try {
       await QueueOps.drain<Account.Kept, AccountActor.Message>(context, {
         retrying: alarmInfo?.isRetry,
@@ -253,6 +254,17 @@ class AccountDomain extends DurableObject<Env> {
           );
         },
         policies: AccountActor.policies,
+        tellStuck: (stuck) =>
+          tellStuck(
+            this.env.directory,
+            {
+              object: this.ctx.id.toString(),
+              kind: "account",
+              number: context.entity.accountId,
+            },
+            stuck,
+            Date.now(),
+          ),
         perMessage: FOUND_RETRIES,
         budgetLeft: () => left,
         retryAfter: (attempts, retry) =>

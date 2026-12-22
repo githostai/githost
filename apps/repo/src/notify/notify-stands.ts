@@ -30,6 +30,7 @@ interface StandsPageMessage {
 
 const standsPolicy: Queue.TypePolicy = {
   kind: "must-not-be-lost",
+  ifStuck: "stored",
   why:
     "A page of the Inboxes that may hold a deleted issue's words. Lost, those past the pages told so far " +
     "keep them, or never have them back. It reads DO SQL only and calls nothing, so it has nothing to retry.",

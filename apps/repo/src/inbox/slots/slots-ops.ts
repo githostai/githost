@@ -106,6 +106,7 @@ function settleAt(sql: Ctx.Context["sql"], at: number): void {
 
 const settlePolicy: Queue.TypePolicy = {
   kind: "must-not-be-lost",
+  ifStuck: "untold",
   why:
     "A slot that never settles is a notification never shown or taken, and a quiet principal may get " +
     "no later cause for days. Scheduled: it runs at the earliest slot's deadline. A failed readability " +

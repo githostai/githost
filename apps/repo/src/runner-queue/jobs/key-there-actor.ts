@@ -67,6 +67,7 @@ async function receiveKeyThereMessage(
 const keyTherePolicies: Queue.Policies<KeyThereMessage> = {
   "jobs/key-there": {
     kind: "must-not-be-lost",
+    ifStuck: "untold",
     why: "Whoever gave the agent the key sees here alone that its machine couldn't set it.",
     cost: 1,
     // As jobs/answer: nothing when it lands, its successor's row and index when it fails.

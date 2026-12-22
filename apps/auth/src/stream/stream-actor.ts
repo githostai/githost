@@ -24,12 +24,14 @@ type StreamMessage = StreamDeliverMessage | StreamStartOverMessage;
 const streamPolicies: Queue.Policies<StreamMessage> = {
   "stream/deliver": {
     kind: "must-not-be-lost",
+    ifStuck: "untold",
     why: "The events wait in StreamEvent until acked, and nothing else delivers them if this is lost. Queued because a delivery that failed is retried later, with backoff. The receiver never throws: a failed call queues its own successor.",
     cost: 1,
     rows: { read: 30, written: 9 },
   },
   "stream/start-over": {
     kind: "must-not-be-lost",
+    ifStuck: "untold",
     why: "Until it runs, the home drops what this account says as heard already. Queued because the home may not be reached at once. The receiver never throws: a failed call queues its own successor.",
     cost: 2,
     rows: { read: 120, written: 90 },

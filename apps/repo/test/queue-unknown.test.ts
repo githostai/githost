@@ -24,6 +24,7 @@ type Stored = Newer | { readonly type: "billing/gone"; readonly n: number };
 
 const POLICY: Queue.TypePolicy = {
   kind: "must-not-be-lost",
+  ifStuck: "tidying",
   why: "a test's",
   cost: 1,
 };

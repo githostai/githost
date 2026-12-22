@@ -5241,6 +5241,7 @@ async function tellStop(
     {
       priority: Queue.PRIORITY_FOREGROUND,
       scheduled: Date.now() + Session.listedRetryMs(attempt),
+      failing: true,
     },
   );
 }

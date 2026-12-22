@@ -31,6 +31,7 @@ function receiveObjectsMessage(
 const objectsPolicies: Queue.Policies<ObjectsMessage> = {
   "objects/expire": {
     kind: "must-not-be-lost",
+    ifStuck: "tidying",
     why: "It is the only pass that forgets made objects: lost, the made_expiry mark stays set, nothing arms another, and each one made from then on is kept, and counts against the repository's limit, forever.",
     cost: 0,
     // Its items are the made objects it forgets (5 read, 2 written each, with the roots log's), a

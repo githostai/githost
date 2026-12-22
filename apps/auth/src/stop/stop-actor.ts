@@ -30,6 +30,7 @@ type StopMessage = StopStepMessage | StopToldMessage | StopResumeMessage;
 const stopPolicies: Queue.Policies<StopMessage> = {
   "stop/step": {
     kind: "must-not-be-lost",
+    ifStuck: "running",
     why: "An agent the walk hasn't asked goes on working and spending after someone stopped everyone, or stays stopped after they were started again: nothing else carries the walk. Queued because a tree is too wide for a request, and an agent that doesn't answer is asked again with backoff. The receiver never throws, and queues its own successor while any agent waits.",
     cost: StopWalkOps.STEP_COST,
     // Each of the agents it asks may name a page of those it made, a row and two index entries each.
@@ -37,12 +38,14 @@ const stopPolicies: Queue.Policies<StopMessage> = {
   },
   "stop/told": {
     kind: "must-not-be-lost",
+    ifStuck: "tidying",
     why: "The top says who is still stopping from what each agent told it, so one lost would show an agent as stopping for good; and an agent whose making was under way would go on under a stopped maker. The receiver never throws: a failure queues its own successor with backoff, and one refused for good is let go.",
     cost: 1,
     rows: { read: 20, written: 4 },
   },
   "stop/resume": {
     kind: "must-not-be-lost",
+    ifStuck: "waiting",
     why: "An agent that was working would stay quiet after it was started again, with nobody told. Queued so starting them again waits on no agent's start, and because its old session may still be ending. The receiver never throws: a failure queues its own successor with backoff, and after the last the top is told why.",
     // A start on someone's behalf, as a message after a cancel makes (POST /session/wake-check), and
     // the top told of a refusal.

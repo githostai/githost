@@ -268,11 +268,15 @@ async function pause(access: Account.ContextAccess): Promise<void> {
   });
 }
 
-function queueStep(context: Account.Context, scheduled: number): void {
+function queueStep(
+  context: Account.Context,
+  scheduled: number,
+  failing?: true,
+): void {
   QueueSql.ensure(
     context.sql,
     { type: "deletion/agents" },
-    { priority: Queue.PRIORITY_FOREGROUND, scheduled },
+    { priority: Queue.PRIORITY_FOREGROUND, scheduled, failing },
   );
 }
 
@@ -308,7 +312,7 @@ async function step(context: Account.Context): Promise<void> {
   if (ids.length === 0) {
     const next = DeletionSql.nextMissed(sql);
     if (next === undefined) DeletionSql.finishWalk(sql, orgId, walk.at);
-    else queueStep(context, next);
+    else queueStep(context, next, true);
     return;
   }
   const agents = {
@@ -372,7 +376,9 @@ async function step(context: Account.Context): Promise<void> {
     else DeletionSql.putMissed(sql, id, askAt);
   });
   if (last !== undefined) DeletionSql.advanceWalk(sql, orgId, walk.at, last);
-  queueStep(context, Date.now());
+  // Failing for as long as any agent hasn't answered, whichever page this was.
+  const missed = DeletionSql.nextMissed(sql) !== undefined;
+  queueStep(context, Date.now(), missed ? true : undefined);
 }
 
 /**
