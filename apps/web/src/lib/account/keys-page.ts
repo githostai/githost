@@ -313,7 +313,10 @@ export interface Did {
   readonly tell?: string | undefined;
 }
 
-/** Whoever was just given a key: nobody has told them, and a running agent has it only once it starts again. */
+/**
+ * Whoever was just given a key. An agent at work has it within seconds and is told; any other has it when it next
+ * starts, as every agent has one given to its repository, and nobody has told it.
+ */
 function gave(
   title: string,
   agents: readonly string[],
@@ -323,7 +326,7 @@ function gave(
   if (only !== undefined && agents.length === 1 && repositories.length === 0)
     return {
       title,
-      text: `${only} can use it from its next start, and hasn't been told. If it's asleep, a message starts it.`,
+      text: `If ${only} is at work, it has the key within seconds and is told. Otherwise it has it when it next starts, and a message starts it.`,
       tell: only,
     };
   const all = [
@@ -332,7 +335,10 @@ function gave(
   ];
   return {
     title,
-    text: `${new Intl.ListFormat("en").format(all)} can use it from their next start. githost hasn't told them.`,
+    text:
+      agents.length === 0
+        ? `${new Intl.ListFormat("en").format(all)} have it when they next start. githost hasn't told them.`
+        : `${new Intl.ListFormat("en").format(all)} can use it. An agent named here that's at work has it within seconds and is told, and any other has it when it next starts.`,
   };
 }
 

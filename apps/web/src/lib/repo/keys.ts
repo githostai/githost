@@ -22,7 +22,7 @@ import * as KeysClient from "@githost/repo/keys-repo-client";
 import * as Tenant from "@githost/repo/tenant";
 import type { Services } from "../services/request";
 import type { AskedKey, KeyAsk } from "../keys-asked";
-import type { KeyAct, KeyTaken, UsedIn } from "../keys-held";
+import type { KeyAct, KeyTaken, KeyThere, UsedIn } from "../keys-held";
 import type { FoundRepo } from "./page";
 
 type Access = Parameters<typeof KeysClient.list>[0];
@@ -52,6 +52,8 @@ export interface KeyUser {
   readonly mayPassOn: boolean;
   /** When it last sent a request with the key; null if never (the list doesn't say, so null there). */
   readonly lastUsedAt: number | null;
+  /** What its machine said of the key, where it was given while the agent ran. */
+  readonly there: KeyThere | null;
 }
 
 export interface KeyRow {
@@ -90,6 +92,7 @@ const userOf = (s: Services, n: Named, u: Keys.UserView): KeyUser => ({
   until: u.until,
   mayPassOn: u.mayPassOn,
   lastUsedAt: u.lastUsedAt,
+  there: u.there,
 });
 
 const userIds = (u: Keys.UserView): number[] => [

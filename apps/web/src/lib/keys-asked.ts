@@ -2,7 +2,7 @@
 // became of the key since. Pure, so it's tested without a Worker.
 import type * as Inbound from "@githost/lib/inbound";
 import type * as KeyPlace from "@githost/lib/key-place";
-import type { UsedIn } from "./keys-held";
+import type { KeyThere, UsedIn } from "./keys-held";
 
 /** An agent's ask for a key it lacks, as a person answers it. */
 export interface KeyAsk {
@@ -24,12 +24,6 @@ export interface KeyAsk {
   } | null;
   /** Every asked host is one of the usual ones, compared whole. */
   readonly usualHosts: boolean;
-}
-
-/** What the agent's machine said of a key given while it ran: `notSet` null, it's set there. */
-export interface KeyThere {
-  readonly at: number;
-  readonly notSet: Inbound.KeyNotSet | null;
 }
 
 /** One ask, waiting or over. */

@@ -204,6 +204,7 @@ const holderOf = (
   stopped: u.stopped === true,
   runsOn: undefined,
   used: usedOf(n, u, last),
+  there: u.there,
   passedTo: passed.map((x) => ({
     agentId: x.agentId,
     login: n.login(x.agentId),
@@ -412,9 +413,7 @@ export async function accountAsks(
     asks.map((x) => x.agentId),
     asks.flatMap(workOf),
   );
-  return asks
-    .map((x) => askOf(n, x))
-    .toSorted((x, y) => y.askedAt - x.askedAt);
+  return asks.map((x) => askOf(n, x)).toSorted((x, y) => y.askedAt - x.askedAt);
 }
 
 /** One ask, waiting or over; undefined for one that isn't kept (any more). */

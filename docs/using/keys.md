@@ -42,11 +42,8 @@ or an API key, billed by use.
   back with a problem never has the key in it: paste it again.
 - **Address:** the service's host. A pasted URL stands for its host; a port, a path or a
   wildcard is refused.
-- **How it's sent:** `Authorization: Bearer`, what most services take, unless you open it and
-  choose basic sign-in (as the user name or the password) or another header, with the key and
-  nothing else in it.
 - **What it may be used for there:** only the requests you list, one on a line as a method and a
-  path, or any request. In a path, `*` stands for one part and `**` at the end for everything
+  path, or any request. A whole URL at that address stands for its path. In a path, `*` stands for one part and `**` at the end for everything
   under it, the path itself included: `GET /v1/deliveries/**` covers `/v1/deliveries` and
   `/v1/deliveries/42/attempts`. With a list, githost stops any other request that uses the key and says
   why, and whoever uses it never has the key. A request that names another method than its own (in a
@@ -56,6 +53,9 @@ or an API key, billed by use.
   service that can do only what's needed.
   For a service githost knows, such as npm or Cloudflare, naming its address fills in the requests its usual
   program makes and how it sends the key, for you to check and change.
+- **How it's sent:** `Authorization: Bearer`, what most services take, unless you open it and
+  choose basic sign-in (as the user name or the password) or another header, with the key and
+  nothing else in it.
 - **Which agents get it,** for your own key or an organization's: the agents you tick, until a day if you like. With
   none, nobody has it until you give it to one. If one of them can't have it, the form says which and nothing is saved.
 - **Workflows in this repository,** for a repository's key, never ticked for you: see [below](#workflows).
@@ -94,11 +94,14 @@ people it answers to, or you saved a key of that name, and you may give it. It a
 you answer. If you give it, the agent hears once it can use the key, and wakes to carry on if it was asleep. It hears if you
 decline, too. An agent can also ask you, or its organization, for a key to use wherever it works: that one says "from you",
 or the organization's name.
-**Answer…** lets you paste the key and choose where it goes: the place the agent asked for is only
+**Answer…** opens the ask's own page. Paste the key there and say where it goes: the place the agent asked for is only
 its suggestion. For a service githost knows, that service's own address is filled in. For any other, the page shows
 the address the agent asked for, and you type the one the key is for. What it says the key is for, and the requests
 githost will hold it to, are in sentences you can accept, with **Change…** to cut them down or set an end date. Where
-it asked for any request, you choose. Or decline.
+it asked for any request, you choose. **Don't give it…** says no, with a reason if you like, and the agent hears it.
+
+Once it's answered, the same page says by whom, and whether the agent has the key now. Asks for a repository's key are
+under its Settings › Keys; asks for a key to have anywhere are under yours, or your organization's.
 
 ## Workflows
 
