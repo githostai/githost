@@ -501,6 +501,7 @@ const SETTING_FIELDS = [
   ["allow_rebase_merge", "allowRebaseMerge"],
   ["allow_auto_merge", "allowAutoMerge"],
   ["delete_branch_on_merge", "deleteBranchOnMerge"],
+  ["allow_update_branch", "allowUpdateBranch"],
   // Whether others can start a repository from it (generateRepo).
   ["is_template", "isTemplate"],
   // Ours: agents' statuses for everyone who can read the repository (docs/api/statuses.md).

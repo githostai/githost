@@ -20,6 +20,7 @@ import {
 import { changeOwn } from "../../../lib/account/codespaces";
 import { ownMachineLimit } from "../../../lib/account/machine-limit";
 import { writeToAgent } from "../../../lib/account/write-to";
+import { SEND_ID } from "../../../lib/sent";
 import {
   agentsThere,
   ownCodespace,
@@ -119,7 +120,7 @@ async function agents(
 }
 
 /**
- * `POST /-/machine/tell?agent=`, `{text}`: a message to the agent, as its own page's box sends one; who may is the
+ * `POST /-/machine/tell?agent=`, `{text, sentId?}`: a message, sent once for its id, to the agent, as its own page's box sends one; who may is the
  * Inbox's to say. Bounds: 2 (writeToAgent).
  */
 async function tell(
@@ -143,6 +144,8 @@ async function tell(
   const form = new FormData();
   form.set("action", "message");
   form.set("text", text);
+  const sentId: unknown = Reflect.get(Object(body), "sentId");
+  if (typeof sentId === "string") form.set(SEND_ID, sentId);
   const written = await writeToAgent(locals.services, agent, form);
   if (written === null) return refuse(400, "Nothing to send");
   if ("failed" in written) return refuse(422, written.failed);

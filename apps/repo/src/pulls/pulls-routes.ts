@@ -106,10 +106,11 @@ const PULLS_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/pulls/:number(\\d+)/page",
     accepts: read,
-    // One more than its own for whose sessions the reader may open (acts-sessions.ts).
-    subrequests: 4,
+    // One more than its own for whose sessions the reader may open (acts-sessions.ts), and with `placed`, one for a
+    // fork head's loan and one for the engine, only until a push's comments are placed.
+    subrequests: 6,
     summary:
-      "The pull page's one read (Pulls.PageRead): the pull, the viewer's allowances (the issue's and the review controls'), the issue part's timeline window with the reviews it names (`timeline_from` for a middle slice), each reviewer's standing review (≤100, newest first, with the total), the first threads, the caller's own pending review, and the label and milestone pickers. An agent's auto-merge or place in a merge queue, once it's stopped, is put down first (its home asked, ≤2).",
+      "The pull page's one read (Pulls.PageRead): the pull, the viewer's allowances (the issue's and the review controls'), the issue part's timeline window with the reviews it names (`timeline_from` for a middle slice), each reviewer's standing review (≤100, newest first, with the total), the first threads, the caller's own pending review, and the label and milestone pickers. An agent's auto-merge or place in a merge queue, once it's stopped, is put down first (its home asked, ≤2). With `placed=1`, the threads say where their lines are at the head, though a push has just moved it (≤2).",
     rows: { read: 70, written: 0 },
   },
   {
@@ -323,10 +324,11 @@ const PULLS_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/pulls/:number(\\d+)/threads",
     accepts: read,
-    // One more than its own for whose sessions the reader may open (acts-sessions.ts).
-    subrequests: 2,
+    // One more than its own for whose sessions the reader may open (acts-sessions.ts), and with `placed_at`, one for a
+    // fork head's loan and one for the engine, only until a push's comments are placed.
+    subrequests: 4,
     summary:
-      "A page of the pull's threads, each with its live comments (at most 100), resolution and whether it's outdated; oldest first, or newest first with ?order=desc.",
+      "A page of the pull's threads, each with its live comments (at most 100), resolution and whether it's outdated; oldest first, or newest first with ?order=desc. With `placed_at` (the head a page draws), each where its lines are there, though a push has just moved it.",
     rows: { read: 30, written: 0 },
   },
   {

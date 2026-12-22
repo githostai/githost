@@ -4,6 +4,7 @@
 import * as Ending from "@githost/auth/ending";
 import { onMachine } from "@githost/auth/machine";
 import type * as Session from "@githost/auth/session";
+import type { DeletedWith } from "@githost/lib/codespace-deleted";
 import type * as Started from "@githost/auth/started";
 import type { AgentSession, AsleepWhy, Budget, Compact } from "../sessions";
 
@@ -57,6 +58,11 @@ export interface AgentState {
    * nothing moves it by itself, so it goes on when the computer is back (githost#237).
    */
   readonly lost?: Session.Lost;
+  /**
+   * The codespace its last session was in was deleted, and what went with it (githost#860). Nothing failed; a start
+   * begins a new conversation, and no message starts one.
+   */
+  readonly went?: DeletedWith;
   /** Its person stopped githost-runner on its computer while it worked: that computer, where it waits unless a press starts it elsewhere. */
   readonly stoppedOn?: string;
   /** A question open in its session holds it (githost#760): in the header's line, with the way to answer it. */
@@ -296,15 +302,17 @@ export const TRYING_READS =
 
 /**
  * A message it hasn't read yet, in words that say why where its state does: wherever the page lists
- * one (the "On" card, the stream), so they agree.
+ * one (the "On" card, the stream), so they agree. `sentAt`: when the message was sent.
  */
-export function notHeard(st: AgentState): string {
+export function notHeard(st: AgentState, sentAt: number): string {
   // Neither starts again by itself, and nothing sent to it since arrives (githost#200).
   if (st.label === "Retired") return "Not read before it retired";
   if (st.label === "Revoked")
     return "Not read. It's revoked, so it reads this only if it's restored and started.";
   if (st.unbegun === true)
     return "Not read yet. It reads this once it's started.";
+  if (st.went !== undefined)
+    return "Not read yet. It reads this once it's started again.";
   if (st.windowEnded === true)
     return "Not read yet. It reads this once somebody types in its Claude Code window, or starts it.";
   if (st.question?.signIn === true)
@@ -321,8 +329,11 @@ export function notHeard(st: AgentState): string {
     return st.held.didnt
       ? "Not read yet. It reads this when it's started again."
       : "Not read yet. It reads this once it starts.";
+  // Sent before it started, as what woke it was: it's on no step this waits behind (githost#200).
   if (st.state === "running")
-    return "Not read yet. It reads this after the step it's on.";
+    return st.at !== null && sentAt <= st.at
+      ? "Not read yet. It has started, and reads this next."
+      : "Not read yet. It reads this after the step it's on.";
   // Waking or starting, with nothing in its way: on its way, which a person waits through gladly (githost#230).
   if (st.state === "starting" && st.why === null)
     return "Not read yet. It's waking, and reads this as it starts.";
@@ -635,7 +646,8 @@ export function agentState(f: AgentStateFacts): AgentState {
     e.cause === "renewed" ||
     e.cause === "retired" ||
     e.cause === "revoked" ||
-    e.cause === "closed"
+    e.cause === "closed" ||
+    e.cause === "codespace-deleted"
   )
     // Its session ended (End session, a renew): the agent isn't stopped, and starting it again goes
     // on from it. Stopped is a suspension's word alone, which the page says from the agent's halt.
@@ -647,8 +659,9 @@ export function agentState(f: AgentStateFacts): AgentState {
       by: e?.cause === "stopped" ? newest.endedBy : null,
       why: null,
       session: newest.id,
-      next: e?.next ?? "restart",
+      next: newest.deletedWith !== null ? "restart" : (e?.next ?? "restart"),
       ...(onMachine(newest.runner) ? { windowEnded: true as const } : {}),
+      ...(newest.deletedWith === null ? {} : { went: newest.deletedWith }),
     };
   return {
     state:

@@ -60,7 +60,7 @@ const repoOf = (id: number) => read.repos.get(id) ?? "a repository that's gone";
 <div class="stack-lg">
   {confirming && (
     <Confirm level={2} title={`Delete the webhook to ${target}?`} action={here} value="delete" confirm="Delete webhook" cancel={here}>
-      githost stops sending {of.name}'s events there at once, and its deliveries are gone with it. The address itself isn't told.
+      githost stops sending {of.name}'s events there at once, and the record of its deliveries goes too. Nothing tells the address that the webhook is gone.
     </Confirm>
   )}
   {did === "added" && <Flash variant="success" title="Added." focus>{hook.active ? "githost has sent it a ping: it's at the top of the list once the address answers." : "It's off: githost sends it nothing until it's turned on."}</Flash>}

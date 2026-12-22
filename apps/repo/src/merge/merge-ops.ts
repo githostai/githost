@@ -34,7 +34,7 @@ import { mostSpecific } from "../repo/patterns.ts";
 import { recorded } from "../repo/acting.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as StoredSql from "../stored/stored-sql.ts";
-import { evaluate, type GateVerdicts } from "./merge-gate.ts";
+import { evaluate, isBehind, type GateVerdicts } from "./merge-gate.ts";
 import * as MergeSql from "./merge-sql.ts";
 import type * as Merge from "./merge.ts";
 
@@ -935,6 +935,8 @@ function mergeBox(
     autoMerge: MergeSql.selectAutoMerge(access.context.sql, number),
     canMerge: writer && g.blockers.length === 0,
     canAutoMerge: writer && access.context.entity.settings.allowAutoMerge,
+    suggestUpdate:
+      access.context.entity.settings.allowUpdateBranch && isBehind(g),
     codeOwners: ownersNow(access, number),
     doneWith: writer ? doneWith(access, number) : null,
   };

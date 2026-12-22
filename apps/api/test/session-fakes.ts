@@ -12,6 +12,7 @@ const VIEW: Session.View = {
   harness: "claude-code",
   place: null,
   retiredWork: null,
+  deletedWith: null,
   state: "asleep",
   since: 2000,
   startedAt: 1000,
