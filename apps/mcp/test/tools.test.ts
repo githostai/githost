@@ -840,6 +840,7 @@ function accountAnswer(s: Sent): Answer {
         // As githost stores it: each line at the length it came in.
         text: '{"type":"user"}      \n          \n{"type":"user","message":"a ',
         next: null,
+        before: null,
         final: false,
         pluginOld: false,
       } satisfies Session.TranscriptPage,
@@ -5964,6 +5965,8 @@ describe("the supervisor tools", () => {
       mayStart: true,
       secrets: ["DEPLOY_TOKEN"],
       firstToken: false,
+      // Where it's to start is checked before it's made (githost/program#492).
+      start: { runner: null },
     });
     expect(
       await Promise.all(

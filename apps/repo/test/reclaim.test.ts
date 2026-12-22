@@ -13,6 +13,7 @@ import {
   type Job,
   type JobRequest,
   type PackJobReport,
+  type RepackResult,
   type RootsRead,
   rootsDigest,
 } from "@githost/engine/contract";
@@ -576,6 +577,89 @@ describe("reclaim", () => {
     } finally {
       info.mockRestore();
     }
+  });
+
+  it("says so when a rewrite made the same pack again, and why it was picked (githost#802)", async () => {
+    /** Every error a rewrite of the second pack logs, once `value` replaces it. */
+    const errors = async (
+      repoId: number,
+      hidden: boolean,
+      value: (
+        key: string,
+        kept: string | undefined,
+        held: number,
+      ) => { objects: number; kept: RepackResult | null },
+    ): Promise<string[]> => {
+      const started: JobRequest[] = [];
+      const [, pick] = await repository(repoId, 2, started);
+      if (pick === undefined) throw new Error("two packs");
+      const held = await inRepo(repoId, (c) => {
+        if (hidden)
+          writePacksByHand(
+            c.sql,
+            "UPDATE packs SET hidden = 1 WHERE key = ?",
+            pick,
+          );
+        PacksSql.replaceLive(
+          c.sql,
+          [
+            {
+              key: pick,
+              bytes: 1000,
+              live: 100,
+              unreachable: 0,
+              hidden: hidden ? 100 : 0,
+              duplicates: 1,
+            },
+          ],
+          1,
+        );
+        return PacksSql.select(c.sql).find((p) => p.key === pick)?.objects ?? 0;
+      });
+      await step(repoId);
+      const req = started.at(-1);
+      if (req === undefined) throw new Error("no job");
+      const job = rewriteOf(req);
+      const said = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        await reportAndSwap(repoId, req, {
+          ok: true,
+          kind: "rewrite",
+          value: {
+            key: job.key,
+            bytes: 400,
+            deduplicated: 0,
+            extras: [],
+            ...value(job.key, job.kept, held),
+          },
+        });
+        return said.mock.calls.map((c) => String(c[0]));
+      } finally {
+        said.mockRestore();
+      }
+    };
+    const again = /made the same pack again .*picked because it is under half/;
+    const kept = (key: string | undefined, objects: number): RepackResult => ({
+      key: key ?? "",
+      objects,
+      bytes: 400,
+    });
+    expect(
+      await errors(9381, false, (_, __, n) => ({ objects: n, kept: null })),
+    ).toEqual([expect.stringMatching(again)]);
+    expect(
+      await errors(9382, true, (_, k, n) => ({ objects: 0, kept: kept(k, n) })),
+    ).toEqual([expect.stringMatching(again)]);
+    // One object fewer, or all of it hidden now: something came of it.
+    expect(
+      await errors(9383, false, (_, __, n) => ({ objects: n - 1, kept: null })),
+    ).toEqual([]);
+    expect(
+      await errors(9384, false, (_, k, n) => ({
+        objects: 0,
+        kept: kept(k, n),
+      })),
+    ).toEqual([]);
   });
 
   it("checks a rewrite's roots a page a swap message, and refuses it when a root is made between pages (#651)", async () => {

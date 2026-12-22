@@ -1,0 +1,44 @@
+---
+/**
+ * Tells the viewer's Inbox they opened this issue or pull request, once it's in view (lib/in-view.ts): its
+ * notification is read, and for five minutes nothing about it is pushed to their devices. It says when the page
+ * was read, so what came after that stays unread (pages/-/read/opened.ts). The bell's dot goes out with the last one.
+ *
+ * @example <Opened repoId={found.repoId} type="Issue" number={num} at={readAt} />
+ */
+interface Props {
+  repoId: number;
+  type: "Issue" | "PullRequest";
+  number: number;
+  /** When the page began reading what it shows, ms: taken before its first read. */
+  at: number;
+}
+const { repoId, type, number, at } = Astro.props;
+---
+{Astro.locals.me !== null && <template data-opened={JSON.stringify({ repoId, type, number, at })}></template>}
+
+<script>
+  import { onceInView } from "../../lib/in-view";
+
+  const opened = document.querySelector<HTMLTemplateElement>("template[data-opened]")?.dataset["opened"];
+  const tell = (leaving: boolean): Promise<Response> =>
+    fetch("/-/read/opened", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ...(JSON.parse(opened ?? "{}") as object), leaving }),
+      keepalive: true,
+    });
+  if (opened !== undefined)
+    onceInView(document, () => {
+      addEventListener("pagehide", () => { void tell(true).catch(() => undefined); }, { once: true });
+      void tell(false)
+        .then(async (r) => (r.ok ? ((await r.json()) as { unread: number | null }).unread : null))
+        .then((left) => {
+          if (left !== 0) return;
+          const bell = document.querySelector("a.notif");
+          bell?.querySelector(".notif-dot")?.remove();
+          bell?.setAttribute("aria-label", "Notifications");
+        })
+        .catch(() => undefined);
+    });
+</script>

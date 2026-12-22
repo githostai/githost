@@ -49,7 +49,7 @@ const byYou = gone.deletedBy.id === s.viewerId;
     </Blankslate>
     {confirming && (
       <Confirm neutral id="restore" level={2} title={`Restore ${gone.login}?`} action={here} value="restore" confirm={`Restore ${gone.login}`} cancel={here}>
-        Its repositories, Projects, members and agents come back as they were, every agent stopped until someone starts it.
+        Its repositories, Projects, members and agents come back as they were, every agent stopped until someone starts it. Tokens its agents had before don't work again.
       </Confirm>
     )}
   </div>
