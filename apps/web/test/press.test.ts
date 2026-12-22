@@ -1,11 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  cameOf,
-  PRESS_WAIT_MS,
-  pressed,
-  pressedAt,
-} from "../src/lib/press.ts";
+import { cameOf, PRESS_WAIT_MS, pressed, pressedAt } from "../src/lib/press.ts";
 
 const at = (since: string) => new URL(`https://githost.test/x?since=${since}`);
 const NOW = 1_800_000_000_500;

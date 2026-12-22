@@ -344,12 +344,16 @@ const queueReady = !!pull.merge_queue_required && !pull.draft && pull.mergeable 
 const met = can.can_merge.ok && (pull.merge_bypass ?? []).length === 0;
 // Nothing about the pull request holds it, whoever may merge it (MergeBox's `free`).
 const clear = met || (repo.archived !== true && !pull.draft && pull.mergeable === true && pull.merge_blockers?.length === 0);
+// The roll-up is there only where there are more checks than one page of them.
+const running = checksRollup?.state === "pending" || (checks?.check_runs ?? []).some((r) => r.status !== "completed") || (status?.statuses ?? []).some((x) => x.state === "pending");
+const failed = checksRollup?.state === "failure" || (checks?.check_runs ?? []).some((r) => r.status === "completed" && !["success", "neutral", "skipped"].includes(r.conclusion ?? "")) || (status?.statuses ?? []).some((x) => x.state === "failure" || x.state === "error");
+const reported = (checks?.check_runs.length ?? 0) + (status?.statuses.length ?? 0) > 0;
 // What was pressed in the merge box often lands later (its checks end, its turn in the queue comes), so the page
 // follows while any of that is on its way. Its parts are named for the head they were drawn for, and the merge box for its base: once somebody
 // pushes, they stay as they were read, and Merge is refused for the older head rather than taking commits nobody
 // here has seen.
-const follows = pull.state === "open" && !pull.merged && ((qe ?? null) !== null || (pull.auto_merge ?? null) !== null || pull.mergeable === null || checksRollup?.state === "pending");
-const stands = pull.merged ? "Merged" : pull.state === "closed" ? "Closed" : qe ? `In the merge queue, ${ordinal(qe.position)} in line` : checksRollup === null ? "Open" : { success: "Checks passed", failure: "Checks failed", pending: "Checks running", neutral: "Checks finished" }[checksRollup.state];
+const follows = pull.state === "open" && !pull.merged && ((qe ?? null) !== null || (pull.auto_merge ?? null) !== null || pull.mergeable === null || running);
+const stands = pull.merged ? "Merged" : pull.state === "closed" ? "Closed" : qe ? `In the merge queue, ${ordinal(qe.position)} in line` : running ? "Checks running" : failed ? "Checks failed" : reported ? "Checks passed" : "Open";
 // "It joins the queue" isn't so any more once it has merged.
 const boxNote = pull.merged && note?.kind === "ok" && !note.text.startsWith("Merged") ? null : note;
 const tone = pull.merged ? "done" : pull.state === "closed" ? "danger" : pull.draft ? "draft" : counting.some((r) => r.state === "CHANGES_REQUESTED") || pull.mergeable === false || checksFailing(pull) || qe?.checks?.state === "failure" ? "danger" : clear || (qe ? qe.state === "MERGEABLE" || qe.state === "LOCKED" : queueReady && !pull.auto_merge) ? "success" : "attention";

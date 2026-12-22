@@ -36,7 +36,7 @@ export async function actOnHook(
   const form = await ctx.request.formData();
   const act = form.get("action");
   const press = pressed();
-  const back = (did: string, sent: { since: string } | undefined = undefined) =>
+  const back = (did: string, sent?: { since: string } | undefined) =>
     ctx.redirect(
       `${of.list}/${String(webhookId)}?${new URLSearchParams({ did, ...sent }).toString()}`,
       303,
