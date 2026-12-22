@@ -158,3 +158,19 @@ void test("what a live agent left in a codespace it no longer runs in: only what
     "What an earlier session hadn't pushed isn't saved until the codespace harbor next starts.",
   );
 });
+
+void test("a retired agent's folder on githost's own machine isn't said to be there: it goes with its last download", () => {
+  const work = leftWorkOf({
+    id: "s1",
+    state: "ended",
+    runner: "r1",
+    place: "githost",
+    retiredWork: "left",
+    kept: [kept("failed")],
+  });
+  assert.deepEqual(leftWorkWords(work, null, "it", true), {
+    line: "What it hadn't pushed couldn't be saved to githost.",
+    more: "See what, and why",
+    warn: false,
+  });
+});
