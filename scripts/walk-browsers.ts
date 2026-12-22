@@ -1,7 +1,7 @@
 // The browsers a person is signed in on (githost/githost#762), walked on a served githost signed in as mara on
 // the seeded team (scripts/look.ts --walk): on Settings › Sign-in methods she finds this browser first, a laptop
-// she signed in on, and one her token opened. She signs the laptop out: its next page asks it to sign in, while
-// this browser, her token and what it opened go on. Then she signs this one out from the same list.
+// and a script's browser, both opened by her token, in one row for it. Inside, she signs the laptop out: its next
+// page asks it to sign in, while this browser, her token and the script's go on. Then she signs this one out from the same list.
 import type { Walk } from "./look.ts";
 
 const HERE = "/settings/sign-in";
@@ -58,24 +58,34 @@ export default async function walk(w: Walk): Promise<void> {
     "one browser is this one",
     (await section.getByText("This browser", { exact: true }).count()) === 1,
   );
+  const tokens = await section.innerText();
+  check("one row for the token", /2 browsers/.test(tokens), tokens);
+  check(
+    "it can be revoked from here",
+    (await section
+      .getByRole("link", { name: /^Revoke the token / })
+      .count()) === 1,
+  );
+  await four("browsers");
+  await section.getByRole("link", { name: "2 browsers" }).click();
+  await page.waitForURL(/[?&]by=/);
   const said = await section.innerText();
   check("the laptop by name", /Chrome on Windows/.test(said), said);
   check("a use this recent", /In the last hour/.test(said), said);
-  check(
-    "each token can be revoked from here",
-    (await section
-      .getByRole("link", { name: /^Revoke the token / })
-      .count()) === 2,
-  );
   check("the script by name", /A program \(walk-script\)/.test(said), said);
-  await four("browsers");
+  await four("browsers-of-a-token");
 
   // 2. Sign the laptop out, from here: nothing else ends.
   await rows
     .filter({ hasText: "Chrome on Windows" })
     .getByRole("button", { name: /^Sign out of Chrome on Windows, signed in/ })
     .click();
-  await page.waitForURL(/done=|sign-in/);
+  await page.waitForURL(/done=/);
+  check(
+    "she's still at the token's browsers",
+    /[?&]by=/.test(page.url()),
+    page.url(),
+  );
   const after = await page.locator("main").innerText();
   check(
     "it says what it did",

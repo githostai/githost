@@ -1573,7 +1573,16 @@ void describe("server rendering", () => {
     const where = await (await get("/settings/sign-in")).text();
     assert.match(
       where,
-      /Safari on iPhone[\s\S]*?This browser[\s\S]*?Portland, United States[\s\S]*?action="\/signin\/out"[\s\S]*?Chrome on Windows[\s\S]*?Lisbon, Portugal[\s\S]*?GitHub, by an administrator(?:'|&#39;)s sign-in link[\s\S]*?signed in before githost kept[\s\S]*?Opened with your tokens[\s\S]*?A program \(curl\)[\s\S]*?deploy &lt;script&gt;/,
+      /Safari on iPhone[\s\S]*?This browser[\s\S]*?Portland, United States[\s\S]*?action="\/signin\/out"[\s\S]*?Chrome on Windows[\s\S]*?Lisbon, Portugal[\s\S]*?GitHub, by an administrator(?:'|&#39;)s sign-in link[\s\S]*?signed in before githost kept[\s\S]*?Opened with your tokens[\s\S]*?deploy &lt;script&gt;[\s\S]*?200\+ browsers[\s\S]*?confirm=revoke&(?:amp;|#38;)id=7e1c0c5e/,
+    );
+    // One token's browsers are a link away, and signing one out comes back to them.
+    const by = "7e1c0c5e-4c1b-4f0e-9c56-2f6f6f0a1b2c";
+    assert.match(where, new RegExp(`/settings/sign-in\\?by=${by}#opened-h`));
+    assert.match(
+      await (await get(`/settings/sign-in?by=${by}`)).text(),
+      new RegExp(
+        `Opened with deploy &lt;script&gt;[\\s\\S]*?A program \\(curl\\)[\\s\\S]*?name="by" value="${by}"`,
+      ),
     );
     const signOut = async (browser: string) => {
       const r = await fetch(`${base}/settings/sign-in`, {
