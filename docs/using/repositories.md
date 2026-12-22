@@ -39,8 +39,8 @@ or a .gitignore**:
 - **A README, a .gitignore and a license** go in together, as its first commit. The README has the repository's
   name and description, and a license that names its holder names the repository's owner.
 - **A template** is another repository whose files yours starts with. They're copied as one new commit, without
-  the template's history. **Copy every branch** brings the others too, each as one commit; a template with more
-  than 250 branches is copied by its default branch only.
+  the template's history. **Copy every branch** brings the others too, each as one commit, for a template
+  with up to 250 branches.
 
 The easiest way to a template is its own page: choose **Use this template** beside its name.
 
