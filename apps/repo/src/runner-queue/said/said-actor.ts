@@ -3,8 +3,10 @@
 // A computer's page asks this object, but the list of an owner's computers and the choice of one for a
 // start are the Account's, which can't ask every computer's queue. So what a report says that whoever
 // picks a computer needs is told when it changes, on githost-session-moved as `runner/said`: whether
-// Claude Code is signed in there, what stands on it, and how many it runs at once. A report that says
-// the same tells nothing.
+// Claude Code is signed in there, what stands on it, and how many it runs at once. A report that says the
+// same tells nothing. So is how many of its places are taken, which this object counts itself: `note` runs
+// after every request and every alarm (runner-queue-domain.ts), so no start, sleep, Stop or lost computer
+// is missed.
 //
 // The message says how things stand when it's sent. A computer that's off goes on as it last said.
 //
@@ -17,6 +19,8 @@ import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Ctx from "../runner-queue-context.ts";
 import type * as RunnerQueue from "../runner-queue.ts";
 import * as RunnerSql from "../runner-queue-sql.ts";
+import * as JobsSql from "../jobs/jobs-sql.ts";
+import * as SessionsSql from "../sessions/sessions-sql.ts";
 
 interface SaidMessage {
   readonly type: "said/tell";
@@ -25,17 +29,42 @@ interface SaidMessage {
 const MESSAGE: SaidMessage = { type: "said/tell" };
 const RETRY_MS = 30_000;
 
-const saidOf = (runner: RunnerQueue.Val): string =>
-  JSON.stringify([runner.claudeSignedIn, runner.conditions, runner.capacity]);
+const saidOf = (runner: RunnerQueue.Val, taken: number): string =>
+  JSON.stringify([
+    runner.claudeSignedIn,
+    runner.conditions,
+    runner.capacity,
+    taken,
+  ]);
 
-/** A report was kept: its owner's Account hears what it says of itself, if it was last told otherwise. */
+/** Something it says of itself may have changed: its owner's Account hears how it stands, if last told otherwise. */
 function queueSaid(context: Ctx.Context, now: number): void {
   const { entity } = context;
-  if (entity.kind === "container" || entity.saidTold === saidOf(entity)) return;
+  if (
+    entity.kind === "container" ||
+    entity.saidTold ===
+      saidOf(entity, JobsSql.taken(context.sql, entity.capacity))
+  )
+    return;
   QueueSql.ensure<SaidMessage>(context.sql, MESSAGE, {
     priority: Queue.PRIORITY_BACKGROUND,
     scheduled: now,
   });
+}
+
+/**
+ * Whether how many of its places are taken changed, after whatever this request or alarm did. Nothing is read
+ * where nothing was written since the last look, and a count its owner couldn't be told keeps its retry's time.
+ * One that has never reported says it all with its first report.
+ */
+function note(context: Ctx.Context, now: number): void {
+  const { entity, sql, places } = context;
+  if (entity.kind === "container" || entity.saidTold === null) return;
+  const changes = SessionsSql.changes(sql);
+  if ((places?.changes ?? 0) === changes) return;
+  const taken = JobsSql.taken(sql, entity.capacity);
+  if (places?.taken !== taken) queueSaid(context, now);
+  context.places = { taken, changes: SessionsSql.changes(sql) };
 }
 
 async function receiveSaidMessage(
@@ -45,7 +74,8 @@ async function receiveSaidMessage(
   const { context } = access;
   const { entity } = context;
   const now = Date.now();
-  const said = saidOf(entity);
+  const taken = JobsSql.taken(context.sql, entity.capacity);
+  const said = saidOf(entity, taken);
   if (entity.saidTold === said) return;
   try {
     await context.ports.sendSaid({
@@ -55,6 +85,7 @@ async function receiveSaidMessage(
       claudeSignedIn: entity.claudeSignedIn,
       conditions: entity.conditions,
       capacity: entity.capacity,
+      taken,
       at: now,
     });
   } catch (error) {
@@ -85,4 +116,9 @@ const saidPolicies: Queue.Policies<SaidMessage> = {
 };
 
 export type { SaidMessage as Message };
-export { saidPolicies as policies, queueSaid, receiveSaidMessage as receive };
+export {
+  note,
+  saidPolicies as policies,
+  queueSaid,
+  receiveSaidMessage as receive,
+};
