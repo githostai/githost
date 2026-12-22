@@ -8,6 +8,7 @@
 import Blankslate from "../components/Blankslate.astro";
 import Button from "../components/Button.astro";
 import Count from "../components/Count.astro";
+import Flash from "../components/Flash.astro";
 import Icon from "../components/Icon.astro";
 import Label from "../components/Label.astro";
 import PageHeader from "../components/PageHeader.astro";
@@ -20,6 +21,7 @@ import { myRepos, readsKey } from "../lib/account/repos";
 import { leftOut } from "../lib/reviews/read";
 import { eventsPage, type EventsPage } from "../lib/events/read";
 import { activityPath, plural, repoPath, repoPullsPath } from "../lib/format";
+import { flash } from "../lib/page";
 import { atLeast, exactly, keyAt, keyLinks } from "../lib/paging";
 
 const { services } = Astro.locals;
@@ -33,6 +35,9 @@ const [page, recent] = await Promise.all([
   eventsPage(services, { cursor: null, after: null, wait: 0, limit: 50 }).catch((): EventsPage | null => null),
 ]);
 const repos = page.items;
+// A repository just deleted from its settings, or one that may have been (lib/repo/unheard.ts), is said here.
+const note = flash(Astro.url);
+const maybe = Astro.url.searchParams.get("unsure");
 const links = keyLinks(Astro.url, at, page.next);
 // Exact on a lone first page; past it, what's been seen so far and one more.
 const count = at.after === null && page.next === null ? exactly(repos.length) : atLeast(repos.length + (page.next === null ? 0 : 1));
@@ -40,6 +45,8 @@ const ROLE: Record<string, string> = { read: "read", triage: "triage", write: "w
 ---
 <Layout title="Repositories" section="repos">
   <PageHeader title="Repositories">{repos.length > 0 && <Fragment slot="description"><Count n={count} one="repository" many="repositories" why="Counted to this page: the rest are on the pages after it" /> you can see, most recently pushed first.</Fragment>}</PageHeader>
+  {maybe && <div class="rp-said"><Flash variant="attention" title="Not sure yet." focus>{maybe}</Flash></div>}
+  {note && <div class="rp-said"><Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash></div>}
   <div class="rp">
     <section aria-labelledby="repos-h" class="rp-main">
       <h2 id="repos-h" class="sr-only">All repositories</h2>
@@ -81,6 +88,7 @@ const ROLE: Record<string, string> = { read: "read", triage: "triage", write: "w
   </div>
 </Layout>
 <style>
+  .rp-said { margin-bottom: var(--gap-rows); }
   .rp {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 24rem;

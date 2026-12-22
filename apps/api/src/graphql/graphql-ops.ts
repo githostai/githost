@@ -41,6 +41,7 @@ import { openUnlessSilent } from "../rest/silent-http.ts";
 import { noteGraphql } from "../rest/unserved.ts";
 import { GqlFail, GraphqlData } from "./graphql-data.ts";
 import { planOf } from "./graphql-plan.ts";
+import { autoCloseHeader } from "../rest/rest-http.ts";
 import { ProjectData } from "./graphql-projects.ts";
 import {
   itemRepository,
@@ -305,7 +306,10 @@ async function postGraphql(call: RestCall): Promise<Response> {
     noteGraphql(request, result.errors);
     out["errors"] = result.errors.map(ghErrorJson);
   }
-  return json(out, 200, { [PLAN_HEADER]: String(plan.subrequests) });
+  return json(out, 200, {
+    [PLAN_HEADER]: String(plan.subrequests),
+    ...autoCloseHeader(ctx.projects.autoClosed),
+  });
 }
 
 export { MAX_QUERY_BYTES, PLAN_HEADER, ghErrorJson, postGraphql };

@@ -39,10 +39,12 @@ import {
   COLLAB_PURPOSE,
   INBOX_PURPOSE,
   S,
+  SENT_ID,
   collab,
   isResult,
   repoName,
   resolve,
+  sendOnce,
 } from "./collab-kit.ts";
 
 /** `notifications`' page and `watches`'. */
@@ -481,6 +483,7 @@ const send: Tool = {
         description:
           "First look for what you can find out yourself. True when you can't go on until they answer: access, a decision, a file only they have. Your page then says you're waiting for them, not that you're done. Leave it out for a report, even one that invites a reply. Ask what's left as a question: people answer what you ask, and pass over what you only mention.",
       },
+      sent_id: SENT_ID,
     },
     ["to", "text"],
   ),
@@ -492,8 +495,8 @@ const send: Tool = {
     openWorldHint: false,
   },
   purpose: INBOX_PURPOSE,
-  // The directory batch, then one Inbox call per recipient.
-  bound: 1 + MAX_TO,
+  // The directory batch, then each recipient's Inbox, and the first that doesn't answer once more.
+  bound: 1 + MAX_TO + 1,
   write: true,
   async handler(a, ctx) {
     const to = recipients(a);
@@ -524,8 +527,13 @@ const send: Tool = {
       retired?: string;
       uncertain?: true;
       waits?: { why: string; words: string };
+      sent_before?: { same: boolean };
       held?: InboxClient.Held;
     }[] = [];
+    // One id for all of them: each Inbox takes it once, so sending to everybody again is safe too.
+    const sentId = str(a, "sent_id") ?? crypto.randomUUID();
+    // Asked again once in all, so a send to many whose Inboxes are silent isn't longer still.
+    let spare = 1;
     const refused: { to: string; status: number; error: string }[] = [];
     for (const login of to) {
       const id = ids.get(login.toLowerCase());
@@ -543,12 +551,27 @@ const send: Tool = {
       }
       try {
         // One recipient at a time: each is its own Inbox, and a refusal stops no other.
-        const answer = await ctx.call("repo", (token) =>
-          InboxClient.message(
-            { InboxDomain: ctx.bindings.InboxDomain, token },
-            { accountId: id },
-            { text, repoId: null, ...(a.asks === true ? { asks: true } : {}) },
-          ),
+        let calls = 0;
+        const answer = await sendOnce(
+          { ...a, sent_id: sentId },
+          { full: login + "'s inbox", what: "your message" },
+          (asId) => {
+            calls++;
+            if (calls === 2) spare--;
+            return ctx.call("repo", (token) =>
+              InboxClient.message(
+                { InboxDomain: ctx.bindings.InboxDomain, token },
+                { accountId: id },
+                {
+                  text,
+                  repoId: null,
+                  ...(a.asks === true ? { asks: true } : {}),
+                  sentId: asId,
+                },
+              ),
+            );
+          },
+          spare > 0 ? 2 : 1,
         );
         const words =
           answer.waits === undefined
@@ -563,16 +586,15 @@ const send: Tool = {
           ...(answer.waits === undefined || words === undefined
             ? {}
             : { waits: { why: answer.waits, words } }),
+          ...(answer.sentBefore === undefined
+            ? {}
+            : { sent_before: answer.sentBefore }),
           ...(answer.held === undefined ? {} : { held: answer.held }),
         });
       } catch (error) {
-        // A grant still on its way home, past ctx.call's one wait, refuses this recipient alone:
-        // whoever above you took it already has it, and is told so (githost#77).
-        if (
-          !(error instanceof HttpError) ||
-          (error.status >= 500 && error.type !== "grant-pending")
-        )
-          throw error;
+        // Every refusal is this recipient's alone, an Inbox that didn't answer and a grant still on its way
+        // home included: whoever took theirs already has it, and the sender is told so (githost#77, #858).
+        if (!(error instanceof HttpError)) throw error;
         refused.push({ to: login, status: error.status, error: error.message });
       }
     }
@@ -595,11 +617,21 @@ const send: Tool = {
     const waiting = sent.flatMap((s) =>
       s.waits === undefined ? [] : [s.to + " " + s.waits.words],
     );
+    // What an earlier send had already brought there.
+    const had = sent.flatMap((s) =>
+      s.sent_before === undefined
+        ? []
+        : [
+            s.to +
+              " had it from the first time, so nothing was sent there now" +
+              (s.sent_before.same ? "" : ", and that one had other words"),
+          ],
+    );
     const lead =
       (late.length === 0
         ? said
         : said + ". " + late.join(", ") + " may not read this right away") +
-      waiting.map((w) => ". " + w).join("");
+      [...had, ...waiting].map((w) => ". " + w).join("");
     const held = sent.find((s) => s.held !== undefined)?.held;
     return toolResult(
       sent.length === 0,

@@ -29,7 +29,13 @@ import { type BodyMedia, type Rendered, withBodies } from "./rendered.ts";
 import { notesFor, NOTES_CALLS } from "./release-notes.ts";
 import { count, flag, invalid, oneOf, text, type Body } from "./body.ts";
 import type { Deps } from "./deps.ts";
-import { namesOf, notFound, credentialed, type Names } from "./names.ts";
+import {
+  credentialed,
+  type Names,
+  namesAfter,
+  namesOf,
+  notFound,
+} from "./names.ts";
 import {
   cursorOf,
   idKeyOf,
@@ -143,8 +149,14 @@ async function withNotes(
   );
 }
 
-async function shapeOne(deps: Deps, d: DirectoryRepo, r: Releases.Val) {
-  const names = await namesOf(deps, [], peopleOf(r));
+/** One release on its people's names; `named` is namesAfter for a write's answer. */
+async function shapeOne(
+  deps: Deps,
+  d: DirectoryRepo,
+  r: Releases.Val,
+  named: typeof namesOf = namesOf,
+) {
+  const names = await named(deps, [], peopleOf(r));
   return releaseShape(shapingOf(deps, d, names), r);
 }
 
@@ -246,7 +258,7 @@ export async function createRelease(
     prerelease: flag(b, "prerelease"),
     makeLatest: oneOf(b, "make_latest", MAKE_LATEST),
   });
-  return await shapeOne(deps, d, made);
+  return await shapeOne(deps, d, made, namesAfter);
 }
 
 /** `PATCH /repos/:owner/:repo/releases/:id`: the fields given change. Calls: 3. */
@@ -270,7 +282,7 @@ export async function updateRelease(
     prerelease: flag(b, "prerelease"),
     makeLatest: oneOf(b, "make_latest", MAKE_LATEST),
   });
-  return await shapeOne(deps, d, changed);
+  return await shapeOne(deps, d, changed, namesAfter);
 }
 
 /** `DELETE /repos/:owner/:repo/releases/:id`: 204; its tag stays, as GitHub's does. Calls: 2. */
@@ -309,12 +321,28 @@ export async function listAssets(
 
 /** An asset shaped with its release's tag (for its download URL): the asset (1), its release (1), the people (1). */
 async function shapeAsset(deps: Deps, d: DirectoryRepo, a: Releases.AssetVal) {
-  const r = await getReleaseAt(deps.collab, d.id, {
-    kind: "id",
-    releaseId: a.releaseId,
-  });
-  const names = await namesOf(deps, [], [a.uploader.accountId]);
-  return assetShape(shapingOf(deps, d, names), a, r.tag);
+  return await assetIn(deps, d, await tagOf(deps, d, a.releaseId), a, namesOf);
+}
+
+/** A release's tag, by its id: 1 call. A write that adds a file asks first, so that nothing it needs can fail after. */
+const tagOf = async (
+  deps: Deps,
+  d: DirectoryRepo,
+  releaseId: number,
+): Promise<string> =>
+  (await getReleaseAt(deps.collab, d.id, { kind: "id", releaseId })).tag;
+
+/** An asset shaped in its release, whose tag is known: the people (1). */
+async function assetIn(
+  deps: Deps,
+  d: DirectoryRepo,
+  tag: string,
+  a: Releases.AssetVal,
+  /** namesOf for a read. */
+  named: typeof namesOf = namesAfter,
+) {
+  const names = await named(deps, [], [a.uploader.accountId]);
+  return assetShape(shapingOf(deps, d, names), a, tag);
 }
 
 /** `GET /repos/:owner/:repo/releases/assets/:id`: the asset's JSON. Calls: 4. */
@@ -395,6 +423,7 @@ export async function uploadAsset(
   )
     throw invalid("an asset is 1 byte to 2 GiB");
   const d = await repoNamed(deps, owner, name);
+  const tag = await tagOf(deps, d, releaseId);
   const made = await upload(
     d.id,
     releaseId,
@@ -406,7 +435,7 @@ export async function uploadAsset(
     },
     body,
   );
-  return await shapeAsset(deps, d, made);
+  return await assetIn(deps, d, tag, made);
 }
 
 /** An upload in parts: each part at most this (64 MiB), every one but the last the same size. */
@@ -435,6 +464,7 @@ export async function beginAssetUpload(
   if (bytes === undefined || bytes > MAX_ASSET_BYTES)
     throw invalid("size is required: an asset is 1 byte to 2 GiB");
   const d = await repoNamed(deps, owner, name);
+  const tag = await tagOf(deps, d, releaseId);
   const begun = await beginAssetAt(deps.collab, d.id, releaseId, {
     name: q.name,
     label: q.label,
@@ -442,7 +472,7 @@ export async function beginAssetUpload(
     bytes,
   });
   return {
-    ...(await shapeAsset(deps, d, begun.asset)),
+    ...(await assetIn(deps, d, tag, begun.asset)),
     asset_id: begun.asset.assetId,
     part_size: begun.partSize,
   };

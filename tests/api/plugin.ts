@@ -548,7 +548,8 @@ export async function run(t: Helpers): Promise<void> {
           out.sent.map((x) => x.to),
           [worker.name, outsider.name],
         );
-        assert.match(out.sent[0]?.id ?? "", /^[0-9a-f]{16}$/);
+        // Made of its sender, its recipient and the send's own id, so sent again it's the same message.
+        assert.match(out.sent[0]?.id ?? "", /^[0-9a-f]{32}$/);
         assert.deepEqual(
           out.refused?.map((x) => [x.to, x.status]),
           [[nobody, 404]],

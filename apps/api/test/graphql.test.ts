@@ -541,7 +541,13 @@ function graphqlProject(s: Sent): Answer | undefined {
   const path = s.path.replace(/\?.*$/, "");
   const item = /^\/items\/(\d+)/.exec(path)?.[1] === "2" ? DRAFT : ITEM;
   const ok = (body: unknown, status = 200): Answer => ({ status, body });
-  const changed = { ...FRAMED, item, before: { values: [], after: null } };
+  // What auto-close did with a Status set to its "failing" option.
+  const changed = {
+    ...FRAMED,
+    item,
+    before: { values: [], after: null },
+    autoClose: JSON.stringify(s.body).includes("failing") ? "failed" : null,
+  };
   if (path === "/")
     return s.method === "PATCH" ? ok(PROJECT) : ok(PROJECT_VIEW);
   if (path === "/fields")
@@ -1285,6 +1291,16 @@ describe("a Project's multi-select field (GitHub's ProjectV2MultiSelectField)", 
     ).toMatchObject({
       values: [{ fieldId: 23, value: { optionIds: ["w", "d"] } }],
     });
+    // An issue its Status should have closed, and may not have: the answer's header says so.
+    const set = async (value: string) =>
+      (
+        await gql(
+          w,
+          `mutation{updateProjectV2ItemFieldValue(input:{projectId:"${project}",itemId:"${itemId}",fieldId:"${projectNodeId("ProjectV2SingleSelectField", PROJECT.id, 3)}",value:{singleSelectOptionId:"${value}"}}){projectV2Item{id}}}`,
+        )
+      ).headers.get("x-githost-auto-close");
+    expect(await set("failing")).toBe("failed");
+    expect(await set("todo")).toBeNull();
   });
 });
 
@@ -3551,6 +3567,60 @@ describe("labels, milestones and assignees (gh issue create and edit)", () => {
     ).toMatchObject([told, told]);
   });
 
+  it("says a write was made when the directory stops answering right after it (#858)", async () => {
+    const wrote = (s: Sent): boolean => s.to === "repo" && s.method === "POST";
+    for (const [mutation, input] of [
+      [
+        "mutation($i:CreateIssueInput!){ createIssue(input:$i){ issue{ number } } }",
+        { repositoryId: nodeId("Repository", PIN), title: "meta" },
+      ],
+      [
+        "mutation($i:AddCommentInput!){ addComment(input:$i){ commentEdge{ node{ body } } } }",
+        { subjectId: ISSUE_ID, body: "Hello" },
+      ],
+      [
+        "mutation($i:AddPullRequestReviewInput!){ addPullRequestReview(input:$i){ pullRequestReview{ state } } }",
+        { pullRequestId: PR_ID, event: "COMMENT", body: "Hello" },
+      ],
+    ] as const) {
+      const w = fakeWorld({
+        repo: graphqlRepo,
+        tenant: graphqlTenant,
+        directoryDown: (sent) => sent.some(wrote),
+      });
+      const r = await gql(w, mutation, { i: input });
+      expect(answerOf(r).errors).toEqual([]);
+      expect(w.sent.filter(wrote)).toHaveLength(1);
+      // The names were asked for after the write, and failed.
+      expect(w.sent.at(-1)?.to).toBe("directory");
+    }
+  });
+
+  it("names the Project it made when linking it fails, so nobody makes a second (#858)", async () => {
+    const w = fakeWorld({
+      repo: graphqlRepo,
+      tenant: graphqlTenant,
+      project: (s) =>
+        s.method === "PUT"
+          ? { status: 403, body: { error: { message: "not yours" } } }
+          : graphqlProject(s),
+    });
+    const r = await gql(
+      w,
+      "mutation($i:CreateProjectV2Input!){ createProjectV2(input:$i){ projectV2{ number } } }",
+      {
+        i: {
+          ownerId: MONA_ID,
+          title: "Roadmap",
+          repositoryId: nodeId("Repository", PIN),
+        },
+      },
+    );
+    expect(JSON.stringify(answerOf(r).errors)).toMatch(
+      /Made Project #\d+, but it isn't linked to the repository.*creating it again makes a second one/,
+    );
+  });
+
   it("creates an issue with its assignees, labels and milestone in the one POST", async () => {
     const w = world();
     const r = await gql(
@@ -3764,8 +3834,28 @@ describe("a pull request's state, draft, fields and reviewers (gh pr ready, reop
     bounded(r);
     expect(pullCalls(w)).toEqual([
       ["GET /pulls/" + n, null],
-      ["DELETE /pulls/" + n + "/requested_reviewers", { reviewers: [ASKED] }],
       ["POST /pulls/" + n + "/requested_reviewers", { reviewers: [101] }],
+      ["DELETE /pulls/" + n + "/requested_reviewers", { reviewers: [ASKED] }],
+    ]);
+  });
+
+  it("leaves who was asked alone when the new reviewers are refused (#858)", async () => {
+    const w = fakeWorld({
+      repo: (s) =>
+        s.method === "POST" && s.path.endsWith("/requested_reviewers")
+          ? { status: 422, body: { error: { message: "refused" } } }
+          : graphqlRepo(s),
+      tenant: graphqlTenant,
+    });
+    const r = await gql(
+      w,
+      'mutation($id:ID!){ requestReviewsByLogin(input:{pullRequestId:$id,userLogins:["mona"],botLogins:[],teamSlugs:[],union:false}){ clientMutationId } }',
+      { id: PR_ID },
+    );
+    expect(answerOf(r).errors).toHaveLength(1);
+    expect(pullCalls(w).map(([call]) => call)).toEqual([
+      "GET /pulls/" + n,
+      "POST /pulls/" + n + "/requested_reviewers",
     ]);
   });
 

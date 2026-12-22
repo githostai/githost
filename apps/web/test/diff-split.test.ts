@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { parsePatch, splitRows, type SplitRow } from "../src/lib/diff.ts";
+import { editsOf } from "../src/lib/diff-marks.ts";
 
 /** Each row as text: "old | new" by line numbers, "-" for nothing, or the hunk's header. */
 function said(patch: string): string[] {
@@ -13,8 +14,9 @@ function said(patch: string): string[] {
       ? "?"
       : String(l[side]);
   };
-  return splitRows(lines).map((r: SplitRow) =>
-    r.t === "pair" ? `${n(r.left, "old")} | ${n(r.right, "new")}` : r.t,
+  return splitRows(lines, editsOf(lines, { spaces: true }).became).map(
+    (r: SplitRow) =>
+      r.t === "pair" ? `${n(r.left, "old")} | ${n(r.right, "new")}` : r.t,
   );
 }
 
@@ -49,5 +51,23 @@ void test("a removal after additions starts its own run, and each hunk and note 
       "@@ -1,2 +1,2 @@\n+x\n-a\n b\n@@ -9 +9 @@\n-y\n+z\n\\ No newline at end of file\n",
     ),
     ["hunk", "- | 1", "1 | -", "2 | 2", "hunk", "9 | 9", "meta"],
+  );
+});
+
+void test("an edited line stands beside what it became, whatever was put in above it", () => {
+  assert.deepEqual(
+    said(
+      "@@ -1,2 +1,4 @@\n-const total = sum(rows);\n-return total;\n+// Rows nobody owns count too.\n+const all = rows.concat(lost);\n+const total = sum(all);\n+return total + 1;\n",
+    ),
+    ["hunk", "- | 1", "- | 2", "1 | 3", "2 | 4"],
+  );
+});
+
+void test("lines that aren't alike stand line for line between those that are", () => {
+  assert.deepEqual(
+    said(
+      "@@ -1,3 +1,4 @@\n-alpha();\n-const total = sum(rows);\n-omega();\n+one two;\n+three four;\n+const total = sum(all);\n+five six;\n",
+    ),
+    ["hunk", "1 | 1", "- | 2", "2 | 3", "3 | 4"],
   );
 });
