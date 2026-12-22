@@ -64,8 +64,11 @@ interface Props {
 
 /** Bytes drawn between one `ack` and the next: the machine sends 512 KB past the last. */
 const ACK_EVERY = 64 << 10;
-/** Joining again after a drop: 1 s, then twice as long each time, to this. */
-const AGAIN_MS = 15_000;
+/**
+ * Joining again after a drop: 1 s, then twice as long each time, to this. Each try is one of the reader's 2,000
+ * pages an hour, so a tab nobody is looking at doesn't try, and joins as soon as it's looked at again.
+ */
+const AGAIN_MS = 60_000;
 
 /** A color the page computed, as the `#rrggbb` a program asks a terminal for. */
 function hex(color: string): string {
@@ -293,6 +296,7 @@ export default function TerminalView({
       });
     };
     const connect = (): void => {
+      again = 0;
       const url = new URL(at, location.href);
       if (which !== "") url.searchParams.set("terminal", which);
       url.searchParams.set("cols", String(t.cols));
@@ -351,11 +355,24 @@ export default function TerminalView({
         }
         setState("lost");
         again = window.setTimeout(
-          connect,
+          () => {
+            // Hidden, it holds off: `again` stays set, and rejoin takes it from there.
+            if (!document.hidden) connect();
+          },
           Math.min(AGAIN_MS, 1000 * 2 ** tries++),
         );
       };
     };
+    // Looked at again, or back online, while it waits to join: it joins now.
+    const rejoin = (): void => {
+      if (document.hidden || again === 0) return;
+      window.clearTimeout(again);
+      tries = 0;
+      connect();
+    };
+    document.addEventListener("visibilitychange", rejoin);
+    window.addEventListener("focus", rejoin);
+    window.addEventListener("online", rejoin);
     connect();
     if (take) t.focus();
     const encode = new TextEncoder();
@@ -412,6 +429,9 @@ export default function TerminalView({
       cancelAnimationFrame(frame);
       typed.dispose();
       window.clearTimeout(again);
+      document.removeEventListener("visibilitychange", rejoin);
+      window.removeEventListener("focus", rejoin);
+      window.removeEventListener("online", rejoin);
       keys?.removeEventListener("focus", took);
       keys?.removeEventListener("blur", gave);
       const ws = sock.current;
