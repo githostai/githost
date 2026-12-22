@@ -63,7 +63,10 @@ function parseEndBody(body: unknown): Machine.EndBody {
 
 function parseAskBody(body: unknown): Machine.AskBody {
   if (!isObj(body)) throw invalid("The body is {machine}");
-  return { machine: parseRef(body["machine"]) };
+  const { look } = body;
+  if (look !== undefined && look !== true)
+    throw invalid("`look` is true, or left out");
+  return { machine: parseRef(body["machine"]), look };
 }
 
 /** What a yes covers besides, where a body may say it: absent is false. */
@@ -102,7 +105,7 @@ function requirePerson(access: Account.ContextAccess): number {
  * POST /machines/ask, at the person's object, from one of their agents' objects (auth `machine`,
  * acting for the agent): the machine's answer, the machine kept as unasked the first time (1 W), and
  * the question put to the person in their Inbox (machine/ask queued, 1 W; one taken back for a
- * machine dropped to make room).
+ * machine dropped to make room). With `look`, one that isn't kept is unasked, and nothing is written.
  */
 function askMachine(
   access: Account.ContextAccess,
@@ -112,6 +115,12 @@ function askMachine(
   const { context } = access;
   if (context.entity.type !== "User") return UNASKED;
   const accountId = context.entity.accountId;
+  if (
+    body.look === true &&
+    MachineSql.selectMachine(context.sql, accountId, body.machine.id) ===
+      undefined
+  )
+    return UNASKED;
   const { kept } = context.storage.transactionSync(() => {
     const ensured = MachineSql.ensureMachine(
       context.sql,
@@ -242,7 +251,7 @@ async function answerOf(
         };
   const chosen = own(choice());
   if (chosen !== undefined) return chosen;
-  const asked = await askAt(access, agent, askedId, machine);
+  const asked = await askAt(access, agent, askedId, { machine });
   // After the await: a choice given for this agent meanwhile is the answer now.
   const now = choice();
   return (
@@ -261,7 +270,7 @@ async function askAt(
   access: Account.ContextAccess,
   agent: Account.BotDef,
   askedId: number,
-  machine: Machine.Ref,
+  body: Machine.AskBody,
 ): Promise<Machine.Asked> {
   const { env } = access.context;
   const token = await signService({
@@ -274,7 +283,7 @@ async function askAt(
   return await MachineClient.askMachine(
     { AccountDomain: env.AccountDomain, token },
     { accountId: askedId },
-    { machine },
+    body,
   );
 }
 
@@ -313,6 +322,26 @@ function answerMachine(
     const kept = MachineSql.selectMachine(context.sql, accountId, machineId);
     if (kept === undefined) throw notFound();
     return kept;
+  });
+}
+
+/**
+ * DELETE /machines/:id: the person takes a machine off their list, and their answer for it goes (githost#830).
+ * What was sent stays. Their choice for one agent alone is the agent's (setChoice) and stays too. An agent that
+ * connects from it again has it kept anew, unasked.
+ */
+function removeMachine(
+  access: Account.ContextAccess,
+  machineId: string,
+  now: number,
+): void {
+  const accountId = requirePerson(access);
+  const { context } = access;
+  context.storage.transactionSync(() => {
+    const before = MachineSql.selectMachine(context.sql, accountId, machineId);
+    if (before === undefined) throw notFound();
+    MachineSql.deleteMachine(context.sql, accountId, machineId);
+    if (before.answer === "unasked") queueAsk(context, before, false, now);
   });
 }
 
@@ -385,9 +414,10 @@ async function setChoice(
   const before = shown();
   const follows: Pick<Machine.Asked, "answer" | "subagents"> =
     body.answer === null
-      ? await askAt(access, agent, askedId, {
-          id: machineId,
-          name: before.name,
+      ? // Nothing connected from it, so one they removed stays off their list (githost#830).
+        await askAt(access, agent, askedId, {
+          machine: { id: machineId, name: before.name },
+          look: true,
         })
       : {
           answer: body.answer,
@@ -438,6 +468,7 @@ export {
   askedOf,
   listChoices,
   listMachines,
+  removeMachine,
   parseAnswerBody,
   parseChoiceBody,
   setChoice,

@@ -84,6 +84,7 @@ import { viewerRef } from "./read";
 import { needsYou, spokeOfListed } from "./spoke";
 import { workingIn } from "./stopped-together";
 import { timeUsedOf, type TimeUsed } from "./time-used";
+import type * as SessionApps from "@githost/auth/session-apps";
 import { outranOf, workSeen, type Outran } from "./spend-since";
 import type { Spoke } from "./spoke-words";
 import { leftElsewhere, leftWorkOf, type LeftWork } from "./left-work";
@@ -623,6 +624,8 @@ export interface AgentProfile {
   readonly outran: Outran | null;
   /** How long machines of githost's were up and how much CI it set going, over what its spend covers (time-used.ts). */
   readonly timeUsed: TimeUsed | null;
+  /** What its open session has listening, for whoever may open its machine; null where nothing was said (app-line.ts). */
+  readonly apps: SessionApps.Held | null;
   /** What it left unsaved in codespaces it no longer runs in (left-work.ts); none once it's retired. */
   readonly leftElsewhere: readonly LeftWork[];
   /** What it may use: the keys it was given and whether it holds its owner's Claude login (agent-keys.ts). */
@@ -705,6 +708,8 @@ export interface StreamStatus {
   readonly text: string;
   /** The issue it's on, by its repository's name now; null for none, or one the viewer doesn't read. */
   readonly issue: { readonly repo: string; readonly number: number } | null;
+  /** The session it was said in; null where githost doesn't know, or the viewer doesn't read its sessions. */
+  readonly session: string | null;
 }
 
 /** Most repositories the box offers a new issue in. */
@@ -1354,7 +1359,7 @@ async function profileOf(
     st: Pick<
       NonNullable<Tenant.Timeline.Page["latest"]>,
       "id" | "at" | "text" | "issue"
-    >,
+    > & { readonly session?: string | null },
   ): StreamStatus => {
     const on = namedOn(st.issue);
     return {
@@ -1363,6 +1368,7 @@ async function profileOf(
       at: st.at,
       text: st.text,
       issue: on === null || !reads(on.repo) ? null : on,
+      session: list === null ? null : (st.session ?? null),
     };
   };
   const isPublic = (n: string) => readable.get(n.toLowerCase()) === true;
@@ -1573,6 +1579,7 @@ async function profileOf(
     belowWorking:
       belowRead === null || belowRead.next !== null ? null : workingIn(below),
     timeUsed: timeUsedOf(budget?.time),
+    apps: partOrNull(page.apps),
     outran:
       tab !== "overview" ||
       budget === null ||

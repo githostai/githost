@@ -1,5 +1,6 @@
 // A codespace opens on its repository's files before the rest of its history has come (program#489). Until it's there,
-// git answers short without saying why, so the page says it, and says it too if the history couldn't be brought.
+// git answers short without saying why, so the page says it, and says it too if the history couldn't be brought, or came
+// after the codespace's setup had run without it.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   machineUrl,
@@ -78,6 +79,13 @@ export function HistoryLine({
           <b>Only its newest commits are here.</b> The rest of its history
           couldn't be brought. Before you merge, read git log or revert an older
           commit, run <code>git fetch --unshallow</code> in a terminal.
+        </p>
+      )}
+      {history === "late" && (
+        <p className="mc-note">
+          <b>All its history is here now, but its setup ran without it.</b> If
+          the setup reads the history, to work out a version for instance, run{" "}
+          <code>githost-runner retry-setup</code> in a terminal.
         </p>
       )}
     </div>

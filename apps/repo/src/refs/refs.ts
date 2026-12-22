@@ -2,6 +2,7 @@
 // them, and their results. The compare-and-swap runs inside the caller's transactionSync, with the
 // pack row (a receive's) or the merge's commit, so refs never point at objects not listed.
 import type * as Acts from "../acts/acts.ts";
+import type * as Pulls from "../pulls/pulls.ts";
 import type * as Repo from "../repo/repo.ts";
 
 /** The all-zero id: a ref that doesn't exist (as `old`, a create; as `new`, a delete). */
@@ -165,6 +166,8 @@ interface RefWrite {
    * the repository's own.
    */
   readonly addsToHead?: true | undefined;
+  /** The commit it brings holds these comments' suggestions: each then says which commit it went in as. */
+  readonly applies?: Pulls.AppliesIn | undefined;
   /** The caller sends the repository's facts with the event it records for this write, not as a row of their own. */
   readonly factsWithEvent?: true | undefined;
 }

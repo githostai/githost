@@ -93,10 +93,11 @@ const forksPolicies: Queue.Policies<ForksMessage> = {
     cost: 3,
     // Its items are the pulls that follow: each a head move (revision, compute, queue). 9,603 read
     // and 2,706 written for 100, 99 and 33 for one, measured; 134 and 36 for one with a review comment
-    // the push outdates and earlier pushes (tests/api/forks.ts), and room beside that.
+    // the push outdates and earlier pushes (tests/api/forks.ts), and room beside that. And each of up
+    // to 50 comments whose suggestions the push applied.
     rows: {
-      read: 70,
-      written: 18,
+      read: 70 + 50 * 4,
+      written: 18 + 50,
       each: { read: 100, written: 28, most: MAX_TRACKING },
     },
   },

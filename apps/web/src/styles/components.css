@@ -67,7 +67,8 @@ select {
   background-color: var(--bg-canvas);
   border: 1px solid var(--border-control);
   border-radius: var(--radius-control);
-  padding: var(--space-pair) var(--space-3) /* spacing: a control's own padding */;
+  padding: var(--space-pair) var(--space-3)
+    /* spacing: a control's own padding */;
   min-height: var(--control-md);
   width: 100%;
 }
@@ -217,6 +218,7 @@ legend {
   ); /* the chevron spans 9.6 of the icon's 16 units: its height is 1ex */
   content: "";
   display: inline-block;
+  flex: none; /* a long line beside it, in a flex summary, squeezed it to a dot */
   width: var(--chevron);
   height: var(--chevron);
   margin-inline: calc(var(--chevron) * -0.3) 0.25em; /* spacing: the icon's empty left third, then a quarter em to the words */

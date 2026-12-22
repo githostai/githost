@@ -1381,6 +1381,8 @@ export async function collab(t: Helpers): Promise<CollabRepo> {
         [
           ["b.txt", false, 3, 3],
           ["b.txt", false, 1, 1],
+          // walt's comment on the whole file.
+          ["b.txt", false, 1, 1],
         ],
         "threads",
       );
@@ -1515,7 +1517,7 @@ export async function collab(t: Helpers): Promise<CollabRepo> {
             { auth: bearer(rita) },
           )
         ).json.map((t) => t.is_resolved),
-        [true, false],
+        [true, false, false],
         "v3 threads",
       );
     },

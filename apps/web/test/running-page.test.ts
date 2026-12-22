@@ -158,7 +158,7 @@ void test('lineOf: "From your agent" stands alone only where all of it is their 
     "From your agents packer and tide",
     "ada/trip",
   ]);
-  const last = ["", NOT, "Last pushed by your agent packer, in ada/trip."];
+  const last = ["", NOT, "Last put here by your agent packer, in ada/trip."];
   // Somebody else's change under it, the reader's own, one nobody recorded, and more than were read.
   for (const under of ["bo", "ada", null])
     assert.deepEqual(line([change(packer), change(under)]), last);
@@ -167,15 +167,40 @@ void test('lineOf: "From your agent" stands alone only where all of it is their 
   assert.deepEqual(line([change(packer, PUSHED, "Ana Ruiz")]), [
     "",
     NOT,
-    "Pushed by your agent packer, in ada/trip. The commit names “Ana Ruiz”.",
+    "Put here by your agent packer, in ada/trip. The commit names “Ana Ruiz”.",
   ]);
   // A name that only starts like the reader's, and a reader who isn't signed in.
   assert.deepEqual(line([change("adam/packer")]), [
     "",
     NOT,
-    "Pushed by adam/packer, in ada/trip.",
+    "Put here by the agent adam/packer, in ada/trip.",
   ]);
   assert.equal(line([change(packer)], { me: null })[0], "");
+});
+
+void test("lineOf: in the menu every name is whole, the reader's own agents' too", () => {
+  const said = (changes: readonly Commit[]) => {
+    const l = lineOf({
+      repo: "ada/trip",
+      version: "refs/heads/main",
+      changes,
+      all: true,
+      me: "ada",
+      called: [],
+      shown: () => "cut",
+      whole: true,
+    });
+    return `${l.first} | ${l.then}`;
+  };
+  assert.equal(said([change(packer)]), "From your agent ada/packer | ada/trip");
+  assert.equal(
+    said([change(packer), change("ada/tide"), change("ada/reef")]),
+    "From your agents ada/packer and ada/tide and ada/reef | ada/trip",
+  );
+  assert.equal(
+    said([change("harbor/packer")]),
+    `${NOT} | Put here by the agent harbor/packer, in ada/trip.`,
+  );
 });
 
 void test('lineOf: what the reader pushed is never "Made by you", and names whoever else the commit does', () => {
@@ -186,17 +211,17 @@ void test('lineOf: what the reader pushed is never "Made by you", and names whoe
   ] as const)
     assert.deepEqual(line([change("ada", came, name)]), [
       "",
-      "Pushed by you",
+      "Put here by you",
       then,
     ]);
   assert.deepEqual(line([change("ada", PUSHED, "Ana Ruiz")]), [
     "",
-    "Pushed by you",
+    "Put here by you",
     `${then} The commit names “Ana Ruiz”.`,
   ]);
   assert.equal(
     line([change("ada", PUSHED), change("bo")])[1],
-    "Last pushed by you",
+    "Last put here by you",
   );
   // It can't close its quotation and go on as githost.
   assert.equal(
@@ -232,7 +257,7 @@ void test("lineOf: a pull request's version says so before who pushed it", () =>
   assert.deepEqual(line([change(packer)], { version: "refs/pull/9/head" }), [
     "",
     NOT,
-    "From pull request #9, not part of ada/trip. Pushed by your agent packer.",
+    "From pull request #9, not part of ada/trip. Put here by your agent packer.",
   ]);
   assert.equal(line([change("ada")], { version: "refs/pull/9/head" })[1], NOT);
 });
