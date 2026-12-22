@@ -368,7 +368,7 @@ const follows = pull.state === "open" && !pull.merged && (me !== null || (qe ?? 
 const putOut = pull.state === "open" && !pull.merged && !qe && !pull.auto_merge ? refusedByQueue(heldEntries.filter(eventOf)) : undefined;
 const stands = pull.merged ? "Merged" : pull.state === "closed" ? "Closed" : qe ? `In the merge queue, ${ordinal(qe.position)} in line` : putOut !== undefined ? `Taken out of the merge queue: ${putOut.why}` : running ? "Checks running" : failed ? "Checks failed" : reported ? "Checks passed" : "Open";
 // "It joins the queue" isn't so any more once it has merged, nor "1st in line" once it's been put out.
-const past = note?.kind === "ok" && (pull.merged ? !/^(?:Merged|Deleted) /.test(note.text) : !queueAnswerHolds(note.text, { place: qe ? ordinal(qe.position) : undefined, waiting: (pull.auto_merge ?? null) !== null }));
+const past = note?.kind === "ok" && (pull.merged ? !/^(?:Merged|Deleted|This was already merged) /.test(note.text) : !queueAnswerHolds(note.text, { place: qe ? ordinal(qe.position) : undefined, waiting: (pull.auto_merge ?? null) !== null }));
 const boxNote = past ? null : note;
 const tone = pull.merged ? "done" : pull.state === "closed" ? "danger" : pull.draft ? "draft" : counting.some((r) => r.state === "CHANGES_REQUESTED") || pull.mergeable === false || checksFailing(pull) || qe?.checks?.state === "failure" ? "danger" : putOut === undefined && (clear || (qe ? qe.state === "MERGEABLE" || qe.state === "LOCKED" : queueReady && !pull.auto_merge)) ? "success" : "attention";
 // The merge station leads to the act: a reviewer who could unblock it is sent to the review form.

@@ -6,8 +6,12 @@ import type { Readme, Tree, TreeCommits } from "../api.ts";
 import { ApiError } from "../api-error.ts";
 import type { CodeReads } from "../code/reads.ts";
 
-/** How long the page waits for its README before it goes out without it: 0.2 to 0.4 s is usual on githost.ai. */
-export const FRONT_WITHIN_MS = 1_000;
+/**
+ * How long the page waits for its README, or for how a fork stands, before it goes out without it. The README kept
+ * in the repository takes 0.13 s or less on githost.ai. What takes longer than this is mostly an engine starting,
+ * which is well over a second, so waiting longer would only add to it.
+ */
+export const FRONT_WITHIN_MS = 300;
 
 /** Reading it took longer than the page waits, or failed the first time. */
 export const LATE = "late";

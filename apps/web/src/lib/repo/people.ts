@@ -17,6 +17,7 @@ import {
   type PeopleGroup,
   type PeoplePage,
   type Person,
+  type PersonSource,
 } from "../people";
 import type { Services } from "../services/request";
 import type { FoundRepo } from "./page";
@@ -27,6 +28,12 @@ export const PEOPLE_PAGE = 100;
 /** A Members cursor, as a paging key: `<0|1>.<accountId>.<login lowered>`, never a comma. */
 export const peopleKey = (k: string): boolean =>
   /^[01]\.\d{1,16}\.[^,\s]{0,200}$/.test(k);
+
+const sourceOf = (x: Tenant.Reach.Source): PersonSource => ({
+  kind: x.kind,
+  role: x.role,
+  ...(x.team === undefined ? {} : { team: x.team }),
+});
 
 /**
  * The repository's people in Members' groups, highest role first and people before agents
@@ -71,6 +78,7 @@ export async function repoPeople(
       shown: after !== null ? 0 : 1,
       next: undefined,
       trimmed: false,
+      you: [],
       hidden: true,
     };
   }
@@ -119,11 +127,7 @@ export async function repoPeople(
             ? undefined
             : (named.agents.get(p.maker)?.login ??
               named.accounts.get(p.maker)?.login),
-        sources: p.sources.map((x) => ({
-          kind: x.kind,
-          role: x.role,
-          ...(x.team === undefined ? {} : { team: x.team }),
-        })),
+        sources: p.sources.map(sourceOf),
         refs: p.refs === null ? undefined : [...p.refs],
         paths: p.paths === null ? undefined : [...p.paths],
         ...(p.teamAbove === undefined ? {} : { teamAbove: { ...p.teamAbove } }),
@@ -154,6 +158,7 @@ export async function repoPeople(
     shown: groups.reduce((n, g) => n + g.people.length, 0),
     next: role === undefined ? undefined : (groups[0]?.next ?? undefined),
     trimmed: a.trimmed,
+    you: (a.you ?? []).map(sourceOf),
     hidden: false,
   };
 }
