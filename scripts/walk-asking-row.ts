@@ -150,7 +150,10 @@ export default async function walk(w: Walk): Promise<void> {
   const ready = await fetch(`${base}/api/v3/user/ready`, {
     headers: { authorization: `Bearer ${seed.token}` },
   }).then((r) => r.text());
-  check("and it's no longer ready for her", !ready.includes(LEDGER));
+  check(
+    "and read, it's still ready for her until she answers (githost#793)",
+    ready.includes(LEDGER),
+  );
   list = await words("/agents");
   check(
     "read, the question stays on its row",
