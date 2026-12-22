@@ -167,7 +167,7 @@
   color: var(--fg-default);
 }
 
-/* What's only in the folder an agent left, for whoever wants it. */
+/* What was found in the folder an agent left. */
 .mc-left summary {
   width: fit-content;
   padding-block: var(--space-pair);

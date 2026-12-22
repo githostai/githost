@@ -1448,7 +1448,7 @@ function Open({
             <>
               <b>{short} is retired, and this is the folder it left.</b> What
               you do here is yours. You can delete the folder in{" "}
-              <a href={left.settings}>{codespaceName ?? "its"} settings</a>.
+              <a href={left.settings}>{codespaceName ?? short}'s settings</a>.
             </>
           ) : (
             <>
@@ -1460,7 +1460,7 @@ function Open({
             </>
           )}
           <details className="mc-left">
-            <summary>What's only here</summary>
+            <summary>What githost found in it</summary>
             {left.only.map((line) => (
               <p key={line}>{line}</p>
             ))}

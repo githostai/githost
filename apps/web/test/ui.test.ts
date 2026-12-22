@@ -10293,6 +10293,17 @@ void describe("server rendering", () => {
       [...page.matchAll(/aria-label="Delete ada\/[\w-]+'s folder/g)].length,
       3,
     );
+    // Each opens in the workspace, but the one that still has a session there.
+    assert.deepEqual(
+      [...page.matchAll(/aria-label="Open (ada\/[\w-]+)'s folder/g)].map(
+        (m) => m[1],
+      ),
+      ["ada/old-scribe", "ada/indexer", "ada/fixer"],
+    );
+    assert.match(
+      page,
+      /href="\/codespaces\/harbor-2{16}\?agent=ada\/old-scribe"/,
+    );
     const ask = await get(`${at}?folder=ada/indexer`);
     assert.match(ask, /Delete indexer's folder\?/);
     assert.match(ask, /1\.8 GB in all[\s\S]*?\/workspaces\/agents\/indexer/);
