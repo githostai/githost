@@ -2073,6 +2073,16 @@ describe("a turn its computer stopped under", () => {
       why: `failed: ${COMMAND_STOPPED}: write to it and it goes on`,
     });
     expect(f.sent.at(-1)).not.toHaveProperty("cut");
+    // Somebody wrote to it, and what it ran then was stopped too: told again, once.
+    await woken();
+    await sleeps("command-stopped");
+    expect(f.sent.at(-1)).toMatchObject({ cut: COMMAND_STOPPED });
+    await woken();
+    await sleeps("command-stopped");
+    expect(f.sent.at(-1)).not.toHaveProperty("cut");
+    await woken();
+    await sleeps("command-stopped");
+    expect(f.sent.at(-1)).toMatchObject({ cut: COMMAND_STOPPED });
     // Asleep by itself since, with nothing left running: the next is told again.
     await woken();
     await sleeps();

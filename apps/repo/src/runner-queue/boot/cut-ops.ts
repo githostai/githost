@@ -16,8 +16,9 @@
 //
 // A command an agent left running, stopped for having had as long as one may (`command-stopped`), is told to it
 // once: it would most likely run it again, a little differently, and wait as long again. The next one before it has
-// gone to sleep by itself leaves it asleep, and whoever it answers to hears so. Hours pass between two of them, so
-// how long it had run ends no row here.
+// gone to sleep by itself leaves it asleep, and whoever it answers to hears so. That ends the row: what wakes it from
+// there is somebody writing to it, or a time it asked for, and what it does then is told to it as the first was. Hours
+// pass between two of them, so how long it had run ends no row here.
 //
 // The caller's transaction. Synchronous, with no subrequest.
 import { COMMAND_STOPPED, GOAL_UNASKED } from "@githost/lib/causes";
@@ -115,6 +116,8 @@ function stopped(
           cause !== "command-stopped" &&
             (afterTurn || (!lost && now - s.since >= RAN_WELL_MS)),
         );
+  const wakes = cuts < (cause === "command-stopped" ? MAX_COMMANDS : MAX_CUTS);
+  if (cause === "command-stopped" && !wakes) SessionsSql.setCuts(sql, s.id, 0);
   const how = CUT_HOW[cause];
   return {
     found: true,
@@ -123,7 +126,7 @@ function stopped(
       s.id,
       "asleep",
       now,
-      cuts < (cause === "command-stopped" ? MAX_COMMANDS : MAX_CUTS)
+      wakes
         ? { cut: how, cause: cause === "goal-unasked" ? undefined : cause }
         : {
             cause,
