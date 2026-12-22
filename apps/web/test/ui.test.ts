@@ -8837,9 +8837,13 @@ void describe("server rendering", () => {
     );
     assert.match(
       list,
-      /name="letGo" value="1"[^>]*><button name="action" value="start"[^>]*>(?:<svg.*?<\/svg>)Start, and scout goes on</s,
+      /name="letGo" value="1"[^>]*>\s*<button[^>]*value="start"[^>]*>\s*Start, and scout goes on\s*</,
     );
-    assert.match(list, />\s*Let agents work here, and scout goes on\s*</);
+    // Where she stopped agents too, it's letting them work there that sets them going, and Start is a plain one.
+    assert.match(
+      list,
+      /name="letGo" value="1"[^>]*>\s*<button[^>]*value="stand-by"[^>]*>\s*Let agents work here, and 2 agents go on\s*</,
+    );
     // Those two are the only forms that carry it: Select's Start, for several, names nobody.
     assert.equal([...list.matchAll(/name="letGo"/g)].length, 2);
     assert.doesNotMatch(
