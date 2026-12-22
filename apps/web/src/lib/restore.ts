@@ -82,7 +82,7 @@ export type RestoreResult = { redirect: string } | { refusal: Refusal };
 export interface RestoreApi {
   restoreArchived(
     r: string,
-    body: { archive: string; ref?: string },
+    body: { archive: string; ref?: string; absent?: boolean },
   ): Promise<{ ref: string; sha: string }>;
   branchExists(r: string, branch: string): Promise<boolean>;
 }
@@ -112,19 +112,25 @@ export async function restoreAction(
         field: true,
       },
     };
+  // Asked of a deleted branch: if somebody has made it again since, theirs stays.
+  const wasGone = formText(form, "deleted") === "1";
   const target = toNew ? `refs/heads/${typed}` : kept.ref;
   const b = refName(target);
   try {
     const r = await api.restoreArchived(
       repo,
-      toNew ? { archive, ref: target } : { archive },
+      toNew
+        ? { archive, ref: target }
+        : wasGone
+          ? { archive, absent: true }
+          : { archive },
     );
     return {
       redirect: done(
         r.ref,
         toNew
           ? `Restored to a new branch: ${refName(r.ref)} points at ${short(r.sha)}.`
-          : formText(form, "deleted") === "1"
+          : wasGone
             ? `Restored. ${refName(r.ref)} is back, at ${short(r.sha)}.`
             : `Restored. ${refName(r.ref)} points at ${short(r.sha)} again. The tip it replaced is kept for ${RESTORE_WINDOW_DAYS} days, so this can be undone the same way.`,
       ),
@@ -191,7 +197,9 @@ export async function restoreAction(
         return {
           refusal: {
             status: 409,
-            text: `${b} changed while this restore was being made, so nothing was restored. Its latest update is at the top of the list; if this tip is still the one you want, restore it again.`,
+            text: wasGone
+              ? `Somebody has made ${b} again since you opened this, so it was left as it is. What it held before is under Activity, where you can restore it to a new branch.`
+              : `${b} changed while this restore was being made, so nothing was restored. Its latest update is at the top of the list; if this tip is still the one you want, restore it again.`,
           },
         };
       default:

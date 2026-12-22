@@ -87,12 +87,10 @@ export function repoRestore(s: Services, repoId: number): RestoreApi {
         throw Object.assign(new Error("no such kept tip"), { status: 404 });
       try {
         const r = await onRepo(s, "repo restore kept tip", (a) =>
-          RefsClient.restoreKept(
-            a,
-            repoId,
-            seq,
-            body.ref === undefined ? {} : { ref: body.ref },
-          ),
+          RefsClient.restoreKept(a, repoId, seq, {
+            ref: body.ref,
+            absent: body.absent,
+          }),
         );
         return { ref: r.ref, sha: r.oid };
       } catch (e) {

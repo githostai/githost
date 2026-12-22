@@ -86,6 +86,19 @@ void test("a restore to a new branch names it", async () => {
   assert.deepEqual(asked, [{ archive: NAME, ref: "refs/heads/rescued" }]);
 });
 
+void test("a deleted branch is restored only while its name is free", async () => {
+  const asked = form({ archive: NAME, sha: SHA, to: "here", deleted: "1" });
+  const free = fake(null);
+  await restoreAction(free.api, "o/r", asked, done, true);
+  assert.deepEqual(free.asked, [{ archive: NAME, absent: true }]);
+  const r = await restoreAction(fake(409).api, "o/r", asked, done, true);
+  assert.ok("refusal" in r);
+  assert.match(
+    r.refusal.text,
+    /made feature\/x again.*left as it is.*Activity/,
+  );
+});
+
 void test("each refusal is a sentence with the next step", async () => {
   const at = async (
     status: number,

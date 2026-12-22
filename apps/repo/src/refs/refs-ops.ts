@@ -445,8 +445,8 @@ async function removeAllKept(
 
 /**
  * Put kept tip `seq` back at its ref, or at `restore.ref`. To its own ref it replaces whatever is
- * there (force); to another ref, that ref must not exist (422). 409 when the ref moved between the
- * check and the write.
+ * there (force), unless `restore.absent` asks for it only while it's gone (409); to another ref, that
+ * ref must not exist (422). 409 when the ref moved between the check and the write.
  */
 async function restoreKept(
   access: Repo.ContextAccess,
@@ -486,6 +486,12 @@ async function restoreKept(
       message: `${target} already exists: restore to a new ref, or to ${kept.ref}`,
     });
   if (current?.oid === kept.oid) return { ref: target, oid: kept.oid };
+  if (restore.absent === true && current !== undefined)
+    throw new HttpError({
+      status: 409,
+      type: "conflict",
+      message: `${target} exists again: it's at ${current.oid}`,
+    });
   // A path-limited writer undoes nobody's changes, so it restores only to a new ref, and only what
   // a branch or a tag has held here, as a push of a new branch there would be.
   if (answer.paths.limited) {
