@@ -15,6 +15,7 @@
 //
 // Interleaving: each write's can() awaits (the Tenant); its transaction re-reads the row.
 import { HttpError } from "@githost/lib/http-error";
+import { isImageType } from "@githost/lib/image-type";
 import { actingOf } from "../repo/acting.ts";
 import type { Action } from "../repo/actions.ts";
 import { rank } from "../repo/actions.ts";
@@ -32,7 +33,6 @@ import {
   MAX_UPLOADS_A_DAY,
   UPLOADS_WINDOW_MS,
   imageKey,
-  isImageType,
   payerOf,
 } from "./images.ts";
 
