@@ -352,7 +352,7 @@ export const CEILINGS: Record<string, number> = {
   "codespaces/[name].astro": 8, // its codespace (1), whether a limit stops it (1), who's at work there and their names (2), and while it isn't running its repository's name (2), with the shell's 2
   // Every terminal on one page: the shell's 2, then a page of them as the list reads it (3); a press is 1 (2 past
   // 20), then a redirect. Each terminal is a socket of its own, its own request.
-  "codespaces/terminals.astro": 5,
+  "codespaces/terminals.astro": 6, // a page of them and their repositories (3), whether a machine limit stops them (1), the shell's 2
   // The shell's 2, the codespace, its repository's name and whether the viewer still reads it (3).
   "codespaces/[name]/settings.astro": 7, // and whether a limit stops it (1)
   "settings/security-log.astro": 4, // the shell's 2, then their Tenant's log (which reads the directory once for names)
