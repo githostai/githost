@@ -5,16 +5,22 @@
  * within each people before agents, each with where its role comes from. Each group shows its first
  * rows, and its Show more (`?role=<group>&after=`) lists that group alone, 100 at a time. No tab of
  * its own: the code page's "Access" box links here ("Everyone with access"). On the repository's
- * Tenant with the viewer's seal (lib/repo/people.ts).
+ * Tenant with the viewer's seal (lib/repo/people.ts). A person given a role directly leaves from here
+ * (YourAccess, `?confirm=leave`).
  */
 import Blankslate from "../../../components/Blankslate.astro";
 import Icon from "../../../components/Icon.astro";
 import PageHeader from "../../../components/PageHeader.astro";
 import PeopleSheet from "../../../components/collab/PeopleSheet.astro";
 import Layout from "../../../layouts/Layout.astro";
-import { peoplePath, plural, repoParam } from "../../../lib/format";
-import { loadFound } from "../../../lib/page";
+import { peoplePath, plural, repoParam, settingsPath } from "../../../lib/format";
+import { flash, loadFound } from "../../../lib/page";
+import Flash from "../../../components/Flash.astro";
 import ForkAllows from "../../../components/repo/ForkAllows.astro";
+import YourAccess from "../../../components/repo/YourAccess.astro";
+import { HttpError } from "@githost/lib/http-error";
+import { codespacesOn } from "../../../lib/account/codespaces";
+import { leaveRepo } from "../../../lib/repo/access";
 import { forkAllows } from "../../../lib/repo/forks";
 import { repoPage } from "../../../lib/repo/page";
 import { GROUP_TITLE, type GroupKey } from "../../../lib/people";
@@ -24,14 +30,34 @@ const found = await repoPage(Astro, repoParam(Astro.params));
 if (found instanceof Response) return found;
 const name = found.detail.name;
 const owner = found.detail.owner ?? name.slice(0, name.indexOf("/"));
+const { services, me } = Astro.locals;
+const viewer = me?.kind === "user" ? services.viewerId : null;
+const isPublic = found.detail.visibility === "public";
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  if (viewer === null || form.get("action") !== "leave") return Astro.rewrite("/404");
+  try {
+    await leaveRepo(services, found, viewer);
+  } catch (e) {
+    if (!(e instanceof HttpError) || e.status >= 500) throw e;
+    return Astro.redirect(`${peoplePath(name)}?${new URLSearchParams({ failed: `That didn't work: ${e.message}.` })}`, 303);
+  }
+  // Not back here: the repository may have closed behind them.
+  return Astro.redirect(`${settingsPath("repositories")}?${new URLSearchParams({ left: name })}`, 303);
+}
 // One group (`?role=`), a page after its cursor; without, every group's first rows.
 const roleAsked = Astro.url.searchParams.get("role");
 const role = roleAsked !== null && Object.hasOwn(GROUP_TITLE, roleAsked) ? (roleAsked as GroupKey) : undefined;
 const asked = Astro.url.searchParams.get("after");
 const after = asked !== null && peopleKey(asked) ? asked : undefined;
-const page = await loadFound(Astro, "Who has access here", () => repoPeople(Astro.locals.services, found, role, after ?? null));
+const page = await loadFound(Astro, "Who has access here", () => repoPeople(services, found, role, after ?? null));
 if (page instanceof Response) return page;
-const allows = role === undefined ? await forkAllows(Astro.locals.services, found) : null;
+const allows = role === undefined ? await forkAllows(services, found) : null;
+const leaving = viewer !== null && Astro.url.searchParams.get("confirm") === "leave" && page.you.some((s) => s.kind === "direct");
+// Only where leaving closes them: with another way in, or a public repository, they stay open.
+const closes = leaving && !isPublic && page.you.every((s) => s.kind === "direct");
+const codespaces = closes ? await codespacesOn(services, found.repoId).then((c) => ({ count: c.rows.length, more: c.more }), () => null) : null;
+const note = flash(Astro.url);
 // Everyone, where every group's total is known (PeopleGroup.total).
 const totals = role === undefined && page.groups.length > 0 ? page.groups.map((g) => g.total) : [undefined];
 const total = totals.reduce((n, t) => (n === undefined || t === undefined ? undefined : n + t), 0);
@@ -42,6 +68,8 @@ const more = (key: string, cursor: string) => peoplePath(name, cursor, key);
     <Fragment slot="description">{total !== undefined ? `${plural(total, "user or agent", "users and agents")} with a role here` : "Users and agents with a role here"}, and where it comes from.</Fragment>
   </PageHeader>
   <div class="stack">
+    {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
+    {viewer !== null && role === undefined && <YourAccess name={name} owner={owner} you={page.you} isPublic={isPublic} leaving={leaving} codespaces={codespaces} />}
     {page.shown === 0 ? (
       <Blankslate icon="people" title={role !== undefined ? "No one further" : "No one yet"}>{role !== undefined ? <a href={peoplePath(name)}>Back to everyone</a> : "Only administrators of the owner have access."}</Blankslate>
     ) : (

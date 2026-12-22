@@ -82,7 +82,7 @@ async function receiveBudgetMessage(
     case "budget/land":
       return await BudgetMoneyOps.receiveLand(context, message);
     case "budget/spend":
-      return await BudgetSpendOps.receiveSpend(context, message);
+      return BudgetSpendOps.receiveSpend(context, message);
     case "budget/low":
       return await BudgetLowOps.tellLow(context, message);
     case "budget/spent":

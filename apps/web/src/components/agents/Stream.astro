@@ -14,11 +14,12 @@
  */
 import * as Ending from "@githost/auth/ending";
 import type { AgentStream, StreamEntry } from "../../lib/account/profile";
-import { sessionPath, viaWords } from "../../lib/format";
+import { sessionAtPath, sessionPath, viaWords } from "../../lib/format";
 import Icon from "../Icon.astro";
 import type { IconName } from "../icons";
 import IdentityMark from "../IdentityMark.astro";
 import StatusText from "../StatusText.astro";
+import SaidAt from "./SaidAt.astro";
 import Time from "../Time.astro";
 import Via from "../Via.astro";
 import WithLinks from "../statuses/WithLinks.astro";
@@ -162,14 +163,14 @@ for (const e of stream.entries) {
         <article class="sx-card sx-status" aria-label={`${short}'s status`}>
           <header class="sx-card-head">
             <span data-new-here><strong>Status</strong></span>
-            <span class="sx-when"><Time at={e.at} /></span>
+            <span class="sx-when"><SaidAt login={login} at={e.at} session={e.session} /></span>
           </header>
           <div class="sx-words"><WithLinks said={e} links={links}><div class="sx-text"><StatusText text={e.text} home={e.issue?.repo} links={links} /></div></WithLinks></div>
           {earlier.length > 0 && (
             <details class="sx-earlier">
               <summary>{earlier.length === 1 ? "1 before it" : `${earlier.length} before it`}{e.issue !== null ? " on the same issue" : ""}</summary>
               <ol class="sx-earlier-list">
-                {earlier.map((x) => <li><span class="sx-when"><Time at={x.at} /></span> <StatusText text={x.text} home={x.issue?.repo} links={links} /></li>)}
+                {earlier.map((x) => <li><span class="sx-when"><SaidAt login={login} at={x.at} session={x.session} /></span> <StatusText text={x.text} home={x.issue?.repo} links={links} /></li>)}
               </ol>
             </details>
           )}
@@ -188,7 +189,7 @@ for (const e of stream.entries) {
             {e.heard === null ? (
               <><span class="sx-dot" aria-hidden="true"></span>{notHeard}</>
             ) : (
-              <><Icon name="check" />Read {e.heard.session !== null && <><a href={sessionPath(login, e.heard.session)}>in its session</a> </>}<Time at={e.heard.at} /></>
+              <><Icon name="check" />Read {e.heard.session !== null && <><a href={sessionAtPath(login, e.heard.session, e.heard.at, "message")}>in its session</a> </>}<Time at={e.heard.at} /></>
             )}
           </p>
         </article>

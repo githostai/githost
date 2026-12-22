@@ -136,6 +136,22 @@ void describe("threads", () => {
     assert.equal(tier(undefined), "ready_for_you");
     assert.equal(tier(true), "in_it");
   });
+  void it("says what it still asks and when that was last asked, whatever its newest news", () => {
+    const shaping = {
+      origin: ORIGIN,
+      repository,
+      fullName: "octo/cat",
+      people: lookup,
+    };
+    const askedAt = Date.UTC(2026, 0, 1);
+    const t = threadShape({ ...thread, asks: "mention", askedAt }, shaping);
+    assert.deepEqual(
+      [t.asks, t.asked_at, t.updated_at],
+      ["mention", "2026-01-01T00:00:00Z", "2026-01-02T03:04:05Z"],
+    );
+    assert.equal(threadShape(thread, shaping).asked_at, null);
+  });
+
   void it("says a program a person sent a message through, beside them: in the thread's actor and the line's from (githost#112)", () => {
     const message: ThreadFacts = {
       ...thread,

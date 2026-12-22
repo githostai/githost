@@ -30,11 +30,13 @@ const ISLAND_FILE = "../components/docs/DocsHeader.astro";
 const ISSUE_SPENT_FILE = "../components/spend/IssueSpent.astro";
 const SIDE_PROJECTS_FILE = "../components/collab/SideProjects.astro";
 const LATE_FRONT_FILE = "../components/repo/LateFront.astro";
+const LATE_FORK_FILE = "../components/repo/LateFork.astro";
 const ISLANDS = new Map([
   ["/_server-islands/DocsHeader", ISLAND_FILE],
   ["/_server-islands/IssueSpent", ISSUE_SPENT_FILE],
   ["/_server-islands/SideProjects", SIDE_PROJECTS_FILE],
   ["/_server-islands/LateFront", LATE_FRONT_FILE],
+  ["/_server-islands/LateFork", LATE_FORK_FILE],
 ]);
 
 /**
@@ -118,7 +120,7 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/releases/tag/[...tag].astro": 11, // the release by tag (html+json), the tag's commit (one commits call), plus the shell's and page's fixed calls
   "[owner]/[repo]/releases/assets.ts": 5, // a file the release form begins: the repository (2), then Repo's begin (1), plus the shell's 2
   "[owner]/[repo]/releases/assets/[id].ts": 5, // one of its parts, its end or its delete: the repository (2), then RepoService streaming it to storage, or Repo (1), plus the shell's 2
-  "[owner]/[repo]/people.astro": 7, // the Tenant's people by role (every group's first rows, or one group's page, one call) and their names (one), plus the shell's and page's fixed calls
+  "[owner]/[repo]/people.astro": 8, // +1 asking to leave: the viewer's codespaces here; the Tenant's people by role (every group's first rows, or one group's page, one call) and their names (one), plus the shell's and page's fixed calls
   "[owner]/[repo]/labels.astro": 8, // the repository (2), a page of labels or those matching what was typed (1), those deleted lately (1), a write (1); plus the shell's fixed calls
   "[owner]/[repo]/milestones.astro": 10, // the repository (2), a page of milestones with how many are open and closed and those deleted lately (4), or the one being changed (1), and a write (1); plus the shell's fixed calls
   "[owner]/[repo]/tags.astro": 10, // the tags with their dates, authors' accounts and releases, plus the shell's and page's fixed calls
@@ -421,6 +423,7 @@ export const CEILINGS: Record<string, number> = {
   [ISLAND_FILE]: 2,
   // "Spent on this" in an issue's sidebar (program #389): the shell's two, the issue's rows
   // (1), one readers ask per owner, at most 2, and the agents' names (2).
+  [LATE_FORK_FILE]: 3, // how a fork stands beside its parent, when that came after its page: the shell's 2 and the comparison (1)
   [LATE_FRONT_FILE]: 5, // a README that came after its page: the shell's 2, the README (1), or with none the files in its place and their commits (2)
   [ISSUE_SPENT_FILE]: 7,
   [SIDE_PROJECTS_FILE]: 7, // the shell's 2, the Projects it's in (1), the viewer's standing with the owner (1), their names (1) and the linked ones it could join (1)
@@ -436,7 +439,7 @@ export const CEILINGS: Record<string, number> = {
   "orgs/[org]/settings/hooks/[id]/edit.astro": 9, // the org (3), the hook, and the change, plus the shell's
   "orgs/[org]/settings/blocked_users.astro": 8, // the org (who you are in it), whom it blocks and their names (2), plus the shell's
   "orgs/[org]/settings/repositories.astro": 9,
-  "settings/repositories.astro": 6,
+  "settings/repositories.astro": 10, // +4: what's shared with you (your repositories and who pushed last, your organizations and their names)
   // Downloads, and deleted repositories to restore: the shell's 2, then what each file's header says.
   "[owner]/[repo]/archive/[...file].ts": 4,
   "[owner]/[repo]/raw.ts": 4,
@@ -685,6 +688,7 @@ export function budgetRecorder(pagesDir: string) {
           f !== "500.astro" &&
           f !== "-/refused.astro" &&
           f !== "-/unanswered.astro" &&
+          f !== LATE_FORK_FILE && // only when a comparison is slow (ui.test.ts)
           f !== LATE_FRONT_FILE && // only when a README is slow, which this suite can't make one (ui.test.ts does)
           f !== "-/kept.astro" &&
           f !== "-/unsure.astro" &&
