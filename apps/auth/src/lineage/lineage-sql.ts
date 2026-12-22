@@ -5,6 +5,10 @@ import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../migrations/lineage/0001-initial.sql";
 import migration0002 from "../../migrations/lineage/0002-only-older-accounts.sql";
 
+// It writes three tables other aspects own (Token, credential's; ConnectorGrant and ConnectorCode,
+// connector's), which is a departure from each aspect writing its own. What a leaked token made must all end in
+// one transaction, a bounded page of each kind at a time, found through MadeFrom. A change to what ends a token or a
+// connection has to be made here too. The caller (leaked-ops.ts) queues the prune of what it ended, as connector's own ends do.
 /** The lineage aspect's migrations, spread into the Domain's list after every table they name. Append only. */
 const lineageMigrations: readonly Migration[] = [
   { aspect: "lineage", version: 1, name: "initial", sql: migration0001 },

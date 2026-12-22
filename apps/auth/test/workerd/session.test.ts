@@ -1432,6 +1432,163 @@ describe("starting", () => {
     expect(after.body).toMatchObject({ id: first, state: "stopping" });
   });
 
+  /** Its open session is ended by a person, with no stop left on the agent. */
+  const endIt = async (): Promise<void> => {
+    const answer = await call(
+      AGENT,
+      await seal("person"),
+      "DELETE",
+      "/session",
+      null,
+    );
+    expect(answer.status, JSON.stringify(answer.body)).toBe(204);
+  };
+
+  const stateOf = async (id: string): Promise<unknown> =>
+    field(
+      (await call(AGENT, await seal("person"), "GET", "/session/" + id, null))
+        .body,
+      "state",
+    );
+
+  it("leaves a renewed session stopping when somebody ended its renewal before the runner refused that", async () => {
+    await world();
+    const first = await started({ runner: "r1" });
+    await move(moveOf(first, 1, "running"));
+    const second = text((await start({ fresh: true, goal: null })).body, "id");
+    // The runner has the renewal already, so the stop is told after it.
+    await endIt();
+    await move(moveOf(second, 1, "ended", { why: "failed: no room here" }));
+    await move(moveOf(first, 2, "running", { why: Inbound.NOT_RENEWED }));
+    expect(await stateOf(first)).toBe("stopping");
+    await runDurableObjectAlarm(stubOf("agent"));
+    expect((await jobs()).at(-1)).toMatchObject({
+      spec: { kind: "stop", session: first },
+    });
+  });
+
+  it("doesn't put a session back for a late refusal, once its renewal was ended and another start has failed", async () => {
+    await world();
+    const first = await started({ runner: "r1" });
+    await move(moveOf(first, 1, "running"));
+    const second = text((await start({ fresh: true, goal: null })).body, "id");
+    await endIt();
+    await move(moveOf(second, 1, "ended", { why: "stopped" }));
+    const third = await started({
+      runner: "r1",
+      goal: null,
+      message: "Go on.",
+    });
+    await move(moveOf(third, 1, "ended", { why: "failed: no room here" }));
+    await move(moveOf(first, 2, "running", { why: Inbound.NOT_RENEWED }));
+    expect(await stateOf(first)).toBe("stopping");
+  });
+
+  it("a retire while a renewal is prepared retires the old session first, whose folder it is", async () => {
+    await world();
+    const first = await started({ runner: "r1" });
+    await move(moveOf(first, 1, "running"));
+    const renew = await call(
+      AGENT,
+      await seal("person"),
+      "POST",
+      "/session",
+      startBody({ fresh: true, goal: null }),
+    );
+    expect(
+      (await call(AGENT, await seal("person"), "POST", "/retire", {})).status,
+    ).toBeLessThan(300);
+    await runDurableObjectAlarm(stubOf("agent"));
+    expect((await jobs()).slice(1)).toMatchObject([
+      { spec: { kind: "retire", session: first } },
+      { spec: { kind: "retire", session: text(renew.body, "id") } },
+    ]);
+  });
+
+  // Its runner can take the job, and somebody can end the agent's work, before the enqueue is answered.
+  it.each([
+    { state: "running", told: ["start"] },
+    { state: "asleep", told: ["start"] },
+    { state: "stopping", told: ["start", "stop"] },
+  ] as const)(
+    "a start that's $state by the time its job is queued is told: $told",
+    async ({ state, told }) => {
+      await world();
+      const asked = await call(
+        AGENT,
+        await seal("person"),
+        "POST",
+        "/session",
+        startBody({ runner: "r1" }),
+      );
+      const id = text(asked.body, "id");
+      await inAccount(AGENT, async (c) => {
+        let moved = false;
+        const RunnerQueueDomain = afterAnswer(c.env.RunnerQueueDomain, () => {
+          if (moved) return;
+          moved = true;
+          SessionSql.move(
+            c.sql,
+            { accountId: AGENT, id },
+            state,
+            Date.now(),
+            {},
+          );
+        });
+        await SessionOps.tellPrepare(
+          { ...c, env: { ...c.env, RunnerQueueDomain } },
+          { session: id },
+        );
+      });
+      expect((await jobs()).map((j) => field(j, "spec", "kind"))).toEqual(told);
+      expect(await stateOf(id)).toBe(state);
+    },
+  );
+
+  it("tells the runner of an end again when it didn't get the first word, with nobody asking again", async () => {
+    await world();
+    const id = await started({ runner: "r1" });
+    await move(moveOf(id, 1, "running"));
+    await nextEnqueue({ status: 500 });
+    expect(
+      (await call(AGENT, await seal("person"), "DELETE", "/session", null))
+        .status,
+    ).toBeGreaterThanOrEqual(500);
+    expect(await stateOf(id)).toBe("stopping");
+    const told = (await jobs()).length;
+    await inAccount(AGENT, (c) =>
+      c.sql.exec(
+        "UPDATE actor_queue SET scheduled = 0 WHERE type = 'session/stop'",
+      ),
+    );
+    await runDurableObjectAlarm(stubOf("agent"));
+    expect((await jobs()).slice(told)).toMatchObject([
+      { spec: { kind: "stop", session: id } },
+    ]);
+  });
+
+  it("stops the renewed session too when its renewal is ended before its runner heard of it", async () => {
+    await world();
+    const first = await started({ runner: "r1" });
+    await move(moveOf(first, 1, "running"));
+    const renew = await call(
+      AGENT,
+      await seal("person"),
+      "POST",
+      "/session",
+      startBody({ fresh: true, goal: null }),
+    );
+    expect(renew.status).toBe(202);
+    // Its job isn't queued yet: the runner's queue knows of no such session.
+    await nextEnqueue({ refuse: "no-session" });
+    await endIt();
+    await runDurableObjectAlarm(stubOf("agent"));
+    expect(await stateOf(text(renew.body, "id"))).toBe("ended");
+    expect((await jobs()).at(-1)).toMatchObject({
+      spec: { kind: "stop", session: first },
+    });
+  });
+
   it("puts a session back to work though its renewal was itself renewed meanwhile", async () => {
     await world();
     const first = await started({ runner: "r1" });
@@ -5077,6 +5234,28 @@ function answering(
             };
           },
         });
+    },
+  });
+}
+
+/** A namespace whose objects answer as they do, with `then` run after each has and before its caller hears. */
+function afterAnswer(
+  namespace: DurableObjectNamespace,
+  then: () => void,
+): DurableObjectNamespace {
+  return new Proxy(namespace, {
+    get(target, prop): unknown {
+      if (prop !== "getByName") {
+        const value: unknown = Reflect.get(target, prop);
+        return value;
+      }
+      return (name: string) => ({
+        fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+          const answer = await target.getByName(name).fetch(input, init);
+          then();
+          return answer;
+        },
+      });
     },
   });
 }

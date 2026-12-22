@@ -1005,16 +1005,6 @@ function sessionReopened(context: Account.Context, session: string): void {
   TranscriptSql.setEnded(context.sql, ref, null);
 }
 
-/** A start that never reached its runner: the row that said how long to keep its transcript goes. */
-function forgetUnstarted(context: Account.Context, session: string): void {
-  TranscriptSql.dropTranscript(
-    context.sql,
-    { accountId: context.entity.accountId, session },
-    Date.now() + Transcript.GONE_GRACE_MS,
-    Transcript.MOVE_PER_PASS,
-  );
-}
-
 /** The same for a change to the gone list alone, which moves no transcript's own time. */
 function scheduleGone(context: Account.Context): void {
   const dueAt = TranscriptSql.nextGone(context.sql, context.entity.accountId);
@@ -1540,7 +1530,6 @@ function isUploaded(v: unknown): v is R2UploadedPart {
 export {
   sessionEnded,
   sessionReopened,
-  forgetUnstarted,
   putPicture,
   readPicture,
   noSubagent,
