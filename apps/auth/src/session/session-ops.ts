@@ -6198,8 +6198,9 @@ const personAsking = (access: Account.ContextAccess): number | undefined => {
 
 /**
  * What its starting or asleep session waits on its person for (program#474), as `viewer`, who may read its
- * sessions or open its machine, may see it: which codespace or computer only to that person, whose machine it is to anyone else (1 R). Its
- * organization's computer is nobody's in particular, so it's named to them all (githost#763; 1 R more).
+ * sessions or open its machine, may see it: which codespace or computer only to that person, whose machine
+ * it is to anyone else (1 R). Its organization's computer is nobody's in particular, so it's named to them
+ * all (githost#763; 1 R more).
  */
 function heldOf(
   context: Account.Context,
