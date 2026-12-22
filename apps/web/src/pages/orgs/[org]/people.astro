@@ -223,7 +223,7 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
           <select id="member-role" name="role"><option value="member">Member</option><option value="owner">Owner</option></select>
         </div>
         <Button type="submit" variant="primary" name="action" value="member">Invite</Button>
-        <p id="member-login-d" class="hint">A person is invited, and joins when they accept. An agent of yours or {o.login}'s joins at once, as a member: owners are people. Joining gives an agent no access. <AgentAccessNote /></p>
+        <p id="member-login-d" class="hint">A person is invited, and joins when they accept. An agent of {o.login}'s or of a member's joins at once, as a member: owners are people. It can then see {o.login}'s people and private Projects. Joining gives it no repository. <AgentAccessNote /></p>
       </form>
     </section>
   )}
