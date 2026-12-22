@@ -1565,6 +1565,40 @@ void describe("server rendering", () => {
       (await get("/agents/made-by?by=grace", AGENT_SESSION)).status,
       404,
     );
+    // The browsers they're signed in on: this one first, then the last used, then those their tokens opened,
+    // each with its own Sign out, which ends that one and says so.
+    const where = await (await get("/settings/sign-in")).text();
+    assert.match(
+      where,
+      /Safari on iPhone[\s\S]*?This browser[\s\S]*?Portland, United States[\s\S]*?action="\/signin\/out"[\s\S]*?Chrome on Windows[\s\S]*?Lisbon, Portugal[\s\S]*?GitHub, by an administrator(?:'|&#39;)s sign-in link[\s\S]*?signed in before githost kept[\s\S]*?Opened with your tokens[\s\S]*?A program \(curl\)[\s\S]*?deploy &lt;script&gt;/,
+    );
+    const signOut = async (browser: string) => {
+      const r = await fetch(`${base}/settings/sign-in`, {
+        method: "POST",
+        body: new URLSearchParams({
+          action: "sign-out-browser",
+          browser,
+          named: "Chrome on Windows",
+        }),
+        headers: {
+          ...as(SESSION),
+          origin: base,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        redirect: "manual",
+      });
+      assert.equal(r.status, 303);
+      assert.equal(
+        r.headers.get("set-cookie")?.includes("githost_session"),
+        false,
+      );
+      return new URL(r.headers.get("location")!, base).searchParams.get("done");
+    };
+    assert.equal(
+      await signOut("laptop"),
+      "Signed out of Chrome on Windows. It stops within a minute.",
+    );
+    assert.equal(await signOut("gone"), "That browser was signed out already.");
     // A person signs themselves out everywhere from their sign-in methods: asked first, then every
     // session ends, this one too, so they land where they sign in again and go on to their agents.
     const asks = await (
@@ -8389,11 +8423,10 @@ void describe("server rendering", () => {
     assert.match(made, /is made\. Your lead is next\./);
     assert.match(made, /href="\/ada\/valley-birds"/);
     assert.match(made, /Your lead will be ada\/lead\./);
-    // Stopped before anything was made: it says that once, which files, and where the branch is set.
+    // Stopped before anything was made: it says that once, and which files.
     const files = await read(3);
     assert.match(files, /It stopped before anything was made\./);
     assert.match(files, /<code[^>]*>roles\/worker\.md<\/code>/);
-    assert.match(files, /href="\/ada\/field-guide\/settings\/branches"/);
     assert.doesNotMatch(files, /name="name"/);
     // A taken name is changed here, and one that can't be a name says why and keeps what was typed.
     const lead = await read(4);
@@ -8407,6 +8440,45 @@ void describe("server rendering", () => {
     assert.match(says, /<input[^>]*name="name"[^>]*value="two words"/);
     const on = await send(4, "bird-lead");
     assert.deepEqual([on.status, on.headers.get("location")], [303, at(4)]);
+    // Its files wait in a pull request (program#493): what it waits for, what the merge still needs, and nothing pressed.
+    const waits = await read(5);
+    assert.match(
+      waits,
+      /Your program starts when <a[^>]*href="\/ada\/field-guide\/pull\/3"[^>]*>#3<\/a> is merged/,
+    );
+    assert.match(waits, /Before it can be merged/);
+    assert.match(waits, /Conflicts with main\.<\/strong> Rebase onto main\./);
+    assert.doesNotMatch(waits, /value="start"/);
+    assert.match(waits, /data-live=""|data-live[ >]/);
+    // Theirs to merge: it says so.
+    assert.match(await read(8), /you can merge it/);
+    // Merged: the lead is next, with nothing to do.
+    const merged = await read(6);
+    assert.match(merged, />#1<\/a> is merged/);
+    assert.doesNotMatch(merged, /give-up/);
+    // Closed: who closed it, reopening it, and going on from there.
+    const closed = await read(7);
+    assert.match(closed, /It hasn(?:'|&#39;)t started\.<[^]*closed by hubot/);
+    assert.doesNotMatch(closed, /has its files/);
+    assert.match(closed, /reopen <a[^>]*href="\/ada\/field-guide\/pull\/3"/);
+    assert.match(closed, /value="start"/);
+    // Giving it up is asked for first, and one whose steps are going has nothing to give up.
+    assert.match(closed, /\?confirm=give-up/);
+    assert.doesNotMatch(await read(2), /give-up/);
+    const sure = await (
+      await fetch(`${base}${at(5)}?confirm=give-up`, { headers: { cookie } })
+    ).text();
+    assert.match(sure, /Give up this program\?/);
+    const given = await fetch(base + at(5), {
+      method: "POST",
+      redirect: "manual",
+      headers: { cookie, origin: base },
+      body: new URLSearchParams({ action: "give-up" }),
+    });
+    assert.deepEqual(
+      [given.status, given.headers.get("location")],
+      [303, "/new/program"],
+    );
   });
 
   void test("Watching lists the viewer's Inbox watches by repository, and unwatches one in its repository", async () => {
@@ -8925,10 +8997,10 @@ void describe("server rendering", () => {
           headers: { cookie: `githost_session=${SESSION}` },
         })
       ).text();
-    // harbor has two agents at work, docs has none.
+    // harbor has two agents there, docs has none.
     assert.match(
       await ask("ask=stop&name=harbor-2222222222222222"),
-      /Each goes on from where it was when you let it, or ask it for something\. Until then they wait, even if you open their codespace\./,
+      /It goes on from where it was when you let it, or ask it for something\. Until then it waits, even if you open its codespace\./,
     );
     const docs = await ask("ask=stop&name=docs-7777777777777777");
     assert.match(docs, /Put docs to sleep\?/);
@@ -8944,6 +9016,16 @@ void describe("server rendering", () => {
     assert.match(
       list,
       /name="letGo" value="1"[^>]*>\s*<button[^>]*value="stand-by"[^>]*>\s*Let agents work here, and 2 agents go on\s*</,
+    );
+    assert.match(list, /2 agents wait, since you stopped agents here\./);
+    // Its settings say who waits too, so they have the same press.
+    const settings = await fetch(
+      `${base}/codespaces/week-numbers-3333333333333333/settings`,
+      { headers: { cookie: `githost_session=${SESSION}` } },
+    );
+    assert.match(
+      await settings.text(),
+      /action="\/codespaces"[^>]*>(?:\s*<input[^>]*>)*\s*<button[^>]*value="start"[^>]*>\s*Start, and scout goes on\s*</,
     );
     // Opened again, it's up, and only scout waits: the press names scout, and answers for scout.
     assert.match(
@@ -9011,8 +9093,11 @@ void describe("server rendering", () => {
       /done=Agents you stopped in harbor go on now\./,
     );
     // Its queue hasn't heard yet, and the row answers the press where it was, with nothing left to press twice.
+    const stamped = press.headers.getSetCookie().map((c) => c.split(";")[0]);
     const after = await fetch(new URL(to, base), {
-      headers: { cookie: `githost_session=${SESSION}` },
+      headers: {
+        cookie: [`githost_session=${SESSION}`, ...stamped].join("; "),
+      },
     });
     const landed = (await after.text()).replaceAll("&#39;", "'");
     const from = landed.search(/id="harbor-\d{16}"/);
@@ -9202,12 +9287,12 @@ void describe("server rendering", () => {
     const fresh = await send(`/-/machine/unpushed?codespace=${HARBOR}&auto=1`);
     assert.equal(fresh.status, 200);
     assert.match(await fresh.text(), /"commits":2/);
-    // Agents are at work in harbor, so stopping it asks; nobody is in docs, so it doesn't.
+    // Agents are in harbor, so stopping it asks; nobody is in docs, so it doesn't.
     assert.match(list, new RegExp(`ask=stop&(?:amp;|#38;)?name=${HARBOR}`));
     assert.doesNotMatch(list, /ask=stop&(?:amp;|#38;)?name=docs/);
     assert.match(
       await text(send(`${C}?ask=stop&name=${HARBOR}`)),
-      /The 2 agents working there stop now, and their conversations are kept/,
+      /An agent at work there stops now, and its conversation is kept/,
     );
     const press = (...form: (readonly [string, string])[]) => to(send(C, form));
     assert.match(
@@ -9242,7 +9327,7 @@ void describe("server rendering", () => {
     assert.match(both, /Delete harbor and week-numbers\?/);
     assert.match(both, />Delete 2 codespaces</);
     assert.match(both, /ada\/week-numbers: 3 commits and 1 changed file\./);
-    assert.match(both, /2 agents at work will stop/);
+    assert.match(both, /2 agents\. Any at work will stop/);
     assert.match(
       both,
       /Their repositories, and everything pushed there, stay as they are\./,

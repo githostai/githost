@@ -10,7 +10,8 @@ export function lowWords(b: Budget, running: boolean): string | null {
   if (b.low === null || b.exhausted) return null;
   const left = Math.max(0, b.headroom ?? 0);
   const { perHour } = b.low;
-  const words = `${usdDown(left)} left`;
+  // The last cent is still something left, so it never reads "$0.00".
+  const words = `${left > 0 && left < 0.01 ? "<$0.01" : usdDown(left)} left`;
   if (!running || perHour <= 0) return words;
   // To five minutes, as the message to whoever may fund it says it (auth's budget-low-ops.ts).
   const minutes = Math.round((left / perHour) * 12) * 5;
