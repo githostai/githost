@@ -616,13 +616,14 @@ function compactNow(context: Account.Context): Session.Compact {
  * the listed mark is set, and the one session/listed message queued if it wasn't. SessionState is
  * written only when it's told or a mark changes. Call it in the transaction of the change, or from
  * session/told for a runner's move (sessionMoved). Whether its home is told, which queues the stream's
- * delivery. `always`: told its run as it stands, changed or not.
+ * delivery. `always`: its home is told its run as it stands, changed or not; `copies`, and so are its
+ * Inbox and the directory why a message would wait (retellStanding).
  */
 function recompact(
   context: Account.Context,
   /** A session of the agent as the change left it: the open one when it's live (SessionSql.isLive). */
   known?: Session.Val,
-  always?: boolean,
+  always?: boolean | "copies",
 ): boolean {
   const { sql } = context;
   const accountId = context.entity.accountId;
@@ -648,7 +649,7 @@ function recompact(
     StopSql.selectMark(sql, accountId) !== undefined;
   const stopped = stoppedOf(context, heldAt, open, marked);
   const said = stopped === null ? null : JSON.stringify(stopped);
-  tellWaitsIfChanged(context, row, stopped, marked, always === true);
+  tellWaitsIfChanged(context, row, stopped, marked, always === "copies");
   // No session for a Remote Control link to be of, or none wanted: the line that said it was down is
   // over. Not at a sleep, or one that can't come up would be news again after each wake.
   if (
@@ -663,6 +664,7 @@ function recompact(
   // Why its run isn't working changes without a move when a sleeping session's wake is refused.
   const told =
     always === true ||
+    always === "copies" ||
     row.toldState === null ||
     ends ||
     moved ||
@@ -755,7 +757,9 @@ function tellWaitsIfChanged(
 function retellStanding(access: Account.ContextAccess): void {
   const { context } = access;
   if (context.entity.type !== "Bot") return;
-  context.storage.transactionSync(() => recompact(context, undefined, true));
+  context.storage.transactionSync(() =>
+    recompact(context, undefined, "copies"),
+  );
 }
 
 /** The run its home knows of before it's told one: none, on no computer. */

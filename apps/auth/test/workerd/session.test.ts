@@ -6391,6 +6391,32 @@ describe("the wake check", () => {
     };
     await started();
     expect(await stopped()).toBe(0);
+    // Its home hears of an ask as it comes, though its run didn't move: nothing else is told by that.
+    const held = await call(
+      AGENT,
+      await serviceSeal("auth", "runner-queue/moved", { for: AGENT }),
+      "PUT",
+      "/session/machine-ask",
+      {
+        ask: {
+          account: ACCOUNTS.person,
+          on: "codespace",
+          reason: "sign-in",
+          runner: { name: "fuzzy-garden-7x9", displayName: "garden" },
+          at: Date.now(),
+        },
+      },
+    );
+    expect(held.status, JSON.stringify(held.body)).toBe(204);
+    expect(
+      await inAccount(AGENT, (c) =>
+        c.sql
+          .exec(
+            "SELECT type FROM actor_queue WHERE type IN ('session/waits', 'session/stop-mark')",
+          )
+          .toArray(),
+      ),
+    ).toEqual([]);
     await press("PUT");
     expect(await stopped()).toBe(1);
     // Let go on, it's still not running: a message waits until it's started.
