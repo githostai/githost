@@ -59,7 +59,7 @@ const migrations: readonly Migration[] = [
 const COLUMNS =
   "id, number, name, displayName, repoId, repoOwnerId, ref, devcontainerPath, setupCommit, image, imageAsked, size, " +
   "idleMinutes, retentionMinutes, createdAt, lastUsedAt, expiresAt, state, stateAt, stateWhy, " +
-  "stoppedBy, signedIn, everSignedIn, standingBy, choice, agents, gitRef, gitAhead, gitBehind, gitUncommitted, gitAt, seq, accessEndedAt, lockedAt, lockedWith, lockedBy, lockedStood, orgSecrets, setup, unpushed, held, crashes, sandboxRefused, savedAs, " +
+  "stoppedBy, signedIn, everSignedIn, standingBy, choice, agents, gitRef, gitAhead, gitBehind, gitUncommitted, gitAt, seq, accessEndedAt, lockedAt, lockedWith, lockedBy, lockedStood, lockedUp, orgSecrets, setup, unpushed, held, crashes, sandboxRefused, savedAs, " +
   "(SELECT k.id FROM CodespaceKeep k WHERE k.codespaceId = Codespace.id) AS keepId, " +
   "(SELECT k.failed FROM CodespaceKeep k WHERE k.codespaceId = Codespace.id) AS keepFailed, " +
   "(SELECT k.clones FROM CodespaceKeep k WHERE k.codespaceId = Codespace.id) AS keepClones";
@@ -523,6 +523,14 @@ function setAccess(
 }
 
 /**
+ * Whether a codespace is up, or on its way, at the time bound as ?1: one its person has just asked for is, whatever
+ * its last machine's end says (isWanted), and one they stopped isn't.
+ */
+const WAS_UP =
+  "coalesce((SELECT a.up FROM CodespaceAsk a WHERE a.id = Codespace.id), state NOT IN ('Shutdown', 'Failed', 'ShuttingDown') " +
+  "OR (state = 'Shutdown' AND coalesce(?1 - wantedAt < idleMinutes * 60000, 0)))";
+
+/**
  * Every codespace the tokens `tokenIds` made is locked since `now`, but one that already is; answers their ids. The
  * credentials of their terminals end with it. As many as the person has at most (their cap), by index.
  */
@@ -534,7 +542,9 @@ function lock(
 ): readonly string[] {
   const ids = sql
     .exec<{ readonly id: string }>(
-      "UPDATE Codespace SET lockedAt = ?1, lockedBy = 'token', lockedStood = standingBy, lockedWith = coalesce((SELECT name FROM Token " +
+      "UPDATE Codespace SET lockedAt = ?1, lockedBy = 'token', lockedStood = standingBy, lockedUp = " +
+        WAS_UP +
+        ", lockedWith = coalesce((SELECT name FROM Token " +
         "WHERE accountId = ?2 AND tokenId = Codespace.madeWithId), '') " +
         "WHERE madeWithId IN (SELECT value FROM json_each(?3)) AND lockedAt IS NULL RETURNING id",
       now,
@@ -559,7 +569,9 @@ function lockAll(sql: SqlStorage, now: number): readonly string[] {
   );
   const ids = sql
     .exec<{ readonly id: string }>(
-      "UPDATE Codespace SET lockedAt = ?, lockedBy = 'signed-out', lockedStood = standingBy, lockedWith = '' " +
+      "UPDATE Codespace SET lockedAt = ?1, lockedBy = 'signed-out', lockedStood = standingBy, lockedWith = '', lockedUp = " +
+        WAS_UP +
+        " " +
         "WHERE lockedAt IS NULL RETURNING id",
       now,
     )
@@ -579,7 +591,7 @@ function selectSignedOut(sql: SqlStorage): number | undefined {
 /** Its person starts it: it isn't locked any more. */
 function release(sql: SqlStorage, id: string): void {
   sql.exec(
-    "UPDATE Codespace SET lockedAt = NULL, lockedWith = NULL, lockedBy = NULL, lockedStood = NULL WHERE id = ?",
+    "UPDATE Codespace SET lockedAt = NULL, lockedWith = NULL, lockedBy = NULL, lockedStood = NULL, lockedUp = NULL WHERE id = ?",
     id,
   );
 }

@@ -75,8 +75,8 @@ function askUp(
  * POST /codespaces/start: up, each that isn't, but one whose person's access to its repository ended, which
  * can't be opened, and one that's locked unless `evenIfLocked`: its person was shown that it is, and said to start it.
  * 403 `machine-limit` for all of them (1 call). `letGo`: what their Stop held there goes on too; otherwise each only
- * comes up. `agentsAsBefore`: in one that's locked, their agents work there again if they could until then, and what
- * waited there goes on.
+ * comes up. `asBefore`: one that's locked is as it was until then: up only if it was, with their agents
+ * let in only if they were, and what the lock's stop held goes on.
  */
 async function start(
   access: Account.ContextAccess,
@@ -84,7 +84,7 @@ async function start(
   how: {
     readonly letGo: boolean;
     readonly evenIfLocked: boolean;
-    readonly agentsAsBefore: boolean;
+    readonly asBefore: boolean;
   },
 ): Promise<readonly Codespace.Acted[]> {
   const { context, rid } = access;
@@ -100,13 +100,18 @@ async function start(
         CodespaceOps.requireStillIn(access, now);
         CodespaceSql.release(context.sql, c.id);
       }
-      const again = how.agentsAsBefore && c.locked?.stood === true;
-      askUp(
-        context.sql,
-        c,
-        { letGo: how.letGo || again, ...(again ? { standing: true } : {}) },
-        now,
-      );
+      const before = how.asBefore ? c.locked : null;
+      const standing = before?.stood === true ? { standing: true } : {};
+      // It was asleep, so it stays so until something needs it, and what an earlier Stop held stays held.
+      if (before?.wasUp === false)
+        CodespaceActor.ask(context.sql, c.id, standing, now);
+      else
+        askUp(
+          context.sql,
+          c,
+          { letGo: how.letGo || before?.stood === true, ...standing },
+          now,
+        );
       return undefined;
     }),
   );

@@ -214,6 +214,7 @@ function ownCodespaces(
           locked: {
             at: now - 2 * HOUR,
             stood: true,
+            wasUp: true,
             why: "token",
             token: "laptop scripts",
           },

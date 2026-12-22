@@ -49,7 +49,7 @@ const soon = ended !== null ? null : c.expiresAt !== null && c.expiresAt - Date.
   </div>
 )}
 {ended === null && c.locked === null && heldLine(c.held) !== undefined && <p class="cs-note">{heldLine(c.held)}.</p>}
-{c.locked !== null && <p class="cs-note">It's stopped, because {c.locked.why === "signed-out" ? "you signed out everywhere" : <>the token that made it{c.locked.token === "" ? "" : <>, <strong>{c.locked.token}</strong>,</>} was revoked</>} <Time at={c.locked.at} />. It stays as it was until you start it from its page.</p>}
+{c.locked !== null && <p class="cs-note">It's stopped, because {c.locked.why === "signed-out" ? "you were signed out everywhere" : <>the token that made it{c.locked.token === "" ? "" : <>, <strong>{c.locked.token}</strong>,</>} was revoked</>} <Time at={c.locked.at} />. It stays as it was until you start it from its page.</p>}
 {why === true && c.why !== null && c.state === "Failed" && <p class="cs-note">{c.why}</p>}
 {soon !== null && <p class="cs-note">It's deleted <Time at={soon} format="moment" /> unless you use it before then.</p>}
 <style>

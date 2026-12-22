@@ -632,7 +632,7 @@ export default function Machine(props: Props): ReactNode {
           <h1 id="mc-refused-h">{props.codespaceName ?? short} is stopped</h1>
           <p>
             {locked?.why === "signed-out" ? (
-              "You signed out everywhere"
+              "You were signed out everywhere"
             ) : (
               <>
                 The token that made it

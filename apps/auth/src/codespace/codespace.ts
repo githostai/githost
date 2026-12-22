@@ -237,9 +237,13 @@ interface CodespaceSettings {
 
 /**
  * Why one stays stopped until its person starts it: `at`, they signed out everywhere, or the token that made it was
- * revoked. `stood`: whether its agents could work there until then.
+ * revoked. `stood`: whether its agents could work there until then; `wasUp`: whether it was up.
  */
-type CodespaceLock = { readonly at: number; readonly stood: boolean } & (
+type CodespaceLock = {
+  readonly at: number;
+  readonly stood: boolean;
+  readonly wasUp: boolean;
+} & (
   | { readonly why: "signed-out" }
   /** By that token's name; "" where it isn't known. */
   | { readonly why: "token"; readonly token: string }
@@ -543,6 +547,7 @@ type CodespaceRow = {
   readonly lockedWith: string | null;
   readonly lockedBy: "token" | "signed-out" | null;
   readonly lockedStood: number | null;
+  readonly lockedUp: number | null;
   readonly savedAs: string | null;
   readonly keepId: string | null;
   readonly keepFailed: string | null;
@@ -615,6 +620,7 @@ function fromCodespaceRow(row: CodespaceRow): CodespaceVal {
         : {
             at: row.lockedAt,
             stood: row.lockedStood === 1,
+            wasUp: row.lockedUp === 1,
             ...(row.lockedBy === "signed-out"
               ? { why: "signed-out" }
               : { why: "token", token: row.lockedWith ?? "" }),

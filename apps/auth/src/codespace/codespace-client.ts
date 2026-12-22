@@ -249,7 +249,7 @@ async function actOnCodespaces(
 
 /**
  * `POST /codespaces/start` of locked ones, up to Codespace.MAX_AT_ONCE by name, once its person was shown that they
- * are and said to start them: in each, their agents work again if they could before it was locked.
+ * are and said to start them: each is as it was before, up only if it was, with their agents let in only if they were.
  */
 async function startLockedCodespaces(
   access: Client.AccountAccess,
@@ -261,7 +261,7 @@ async function startLockedCodespaces(
     person,
     "POST",
     "/codespaces/start",
-    { json: { names, evenIfLocked: true, agentsAsBefore: true } },
+    { json: { names, evenIfLocked: true, asBefore: true } },
   );
   return response.json<readonly Codespace.Acted[]>();
 }
