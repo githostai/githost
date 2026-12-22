@@ -1,8 +1,9 @@
 // What a page that got no answer may say of what it's about (githost#787). A private repository, Project
 // or agent reads as missing to whoever may not see it, so "it isn't answering" would tell a stranger it's
 // there. So others than the silent one are asked: the directory, whose it is and whether it's public, and
-// its owner's Tenant, whether this reader reads it. Where neither says so, it's "Not found", as on any
-// other day; that's so too when the owner's Tenant is silent, and nothing hints at it.
+// its owner's Tenant, whether this reader reads it. Where they say not, it's "Not found", as on any other
+// day. When the Tenant is silent too, somebody signed in is told that the page isn't answering, and no
+// name: "Not found" would tell somebody who works there that it's gone. Signed out, it stays "Not found".
 import {
   accountByLogin,
   publicRepo,
@@ -15,12 +16,13 @@ import { TOP_LEVEL } from "./nav";
 import type { Services } from "./services/request";
 import { KNOWN_WITHIN_MS } from "./unanswered";
 
-/** `name`: what isn't answering; null on the reader's own pages, and those about no one thing. */
+/** `name`: what isn't answering; null on the reader's own pages, those about no one thing, and where nobody could say. */
 export type Silence =
   | { readonly known: false }
   | { readonly known: true; readonly name: string | null };
 
 const HIDDEN: Silence = { known: false };
+const UNNAMED: Silence = { known: true, name: null };
 const TOP = new Set<string>(TOP_LEVEL);
 
 /** Whether the reader is one of `ownerId`'s own, and which of `repos` they read: its Tenant's word. */
@@ -108,8 +110,7 @@ function asked(path: string, s: Services): Promise<Silence> {
   if (first === "agents" && second !== undefined && second !== "stopped")
     return account(s, second, third === "" ? undefined : third);
   // Home, their settings, their lists: the reader's own, or nobody's.
-  if (first === "" || TOP.has(first))
-    return Promise.resolve({ known: true, name: null });
+  if (first === "" || TOP.has(first)) return Promise.resolve(UNNAMED);
   return second === undefined || second === ""
     ? account(s, first, undefined)
     : repository(s, first, second);
@@ -122,14 +123,16 @@ function asked(path: string, s: Services): Promise<Silence> {
 export async function silenceAt(path: string, s: Services): Promise<Silence> {
   // The repository itself let them in, and it was a later read that went unanswered.
   if (s.readRepo !== null) return { known: true, name: s.readRepo };
+  // Nobody said either way.
+  const unsaid = s.viewerId === null ? HIDDEN : UNNAMED;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<Silence>((r) => {
-    timer = setTimeout(() => r(HIDDEN), KNOWN_WITHIN_MS);
+    timer = setTimeout(() => r(unsaid), KNOWN_WITHIN_MS);
   });
   try {
     return await Promise.race([asked(path, s), late]);
   } catch {
-    return HIDDEN;
+    return unsaid;
   } finally {
     clearTimeout(timer);
   }

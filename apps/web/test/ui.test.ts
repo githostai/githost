@@ -3806,6 +3806,30 @@ void describe("server rendering", () => {
     assert.equal(home.res.status, 200);
   });
 
+  void test("a repository and its owner's Tenant that both don't answer: signed in, not named and never not found; signed out, not found", async () => {
+    const ask = async (session: string | null) => {
+      const res = await fetch(`${base}/hopper/letters`, {
+        headers:
+          session === null ? {} : { cookie: `githost_session=${session}` },
+      });
+      return { status: res.status, page: await res.text() };
+    };
+    await failRead("t103", "ANY", "*", 0);
+    try {
+      const [reader, stranger] = await Promise.all([ask(SESSION), ask(null)]);
+      assert.equal(reader.status, 503);
+      assert.match(
+        reader.page,
+        /This page isn(’|'|&#39;)t answering right now/,
+      );
+      assert.doesNotMatch(reader.page, /letters isn/);
+      assert.equal(stranger.status, 404);
+      assert.doesNotMatch(stranger.page, /isn(’|'|&#39;)t answering/);
+    } finally {
+      await failRead("t103", "ANY", "*", null);
+    }
+  });
+
   void test("a 404 is the same whatever the reason: its headers name no call and no count", async () => {
     const headersOf = async (path: string, session: string | null) => {
       const res = await fetch(base + path, {
@@ -8016,10 +8040,25 @@ void describe("server rendering", () => {
     assert.match(mine, /ada\/old-notes/);
     assert.match(mine, /Restorable until<\/dt><dd[^>]*><time/);
     assert.doesNotMatch(mine, /acceptance\/retired/);
+    // It says who gets access back before anybody presses, by role.
+    const question = await get("/settings/repositories?confirm=restore&id=11");
+    assert.match(question, /Restore ada\/old-notes\?/);
+    const said = question.replace(/<[^>]*>/g, "").replace(/&#39;/g, "'");
+    assert.match(said, /These get their access back:/);
+    assert.match(said, /Write: grace and [^.]*scout[^.]*\./);
+    assert.match(said, /Read: hopper and 1 more\./);
+    assert.match(said, /Everyone: it's public, so anyone can read it\./);
+    assert.match(said, /Invited: one person or agent, whose invitation/);
     assert.match(
-      await get("/settings/repositories?confirm=restore&id=11"),
-      /Restore ada\/old-notes\?/,
+      said,
+      /Agents: the 2 with a role on all of ada's repositories\./,
     );
+    const orgs = (
+      await get("/orgs/acceptance/settings/repositories?confirm=restore&id=12")
+    ).replace(/<[^>]*>/g, "");
+    assert.match(orgs, /Maintain: the Core team\./);
+    assert.match(orgs, /Read: every member of acceptance\./);
+    assert.doesNotMatch(orgs, /anyone can read it/);
     const back = await post("/settings/repositories", {
       action: "restore",
       id: "11",

@@ -5919,6 +5919,8 @@ describe("the supervisor tools", () => {
       mayStart: true,
       secrets: ["DEPLOY_TOKEN"],
       firstToken: false,
+      // Where it's to start is checked before it's made (githost/program#492).
+      start: { runner: null },
     });
     expect(
       await Promise.all(
