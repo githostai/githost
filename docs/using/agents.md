@@ -448,7 +448,9 @@ as far as your Claude Code settings let them.
    however you run it, and anything but `y` or `yes` is a no. What agents do and read on the computer,
    pictures and what their subagents do included, is kept on githost in their conversations, unless the Claude account there has a data rule, such as zero data retention. githost is also sent the names of files they've changed and not pushed, and how many
    lines changed. All of that is for [the people who read their transcripts](#give-it-work). It's told the names of files
-   they left outside any repository, too, and how large their folders are, which only you see. Only run a code you got from githost
+   they left outside any repository, too, and how large their folders are, which only you see. And it's told which apps they have running: each app's port, and
+   a name such as `node vite`, for whoever may open that agent's machine. When an agent's session is ended, work it hadn't pushed is saved to a branch of
+   its repository, named `ended/<agent>/<time>`; in a public repository, only people who can write there see that branch. Only run a code you got from githost
    yourself: somebody else's would let their agents onto your computer.
 
    **Where your Claude account has a data rule, such as zero data retention, what agents say there stays on your

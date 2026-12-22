@@ -140,11 +140,13 @@ pub fn join(
         "\nThis code is for {of} on {site}.\n\n\
          {covers}\n\nWhile githost-runner runs on this computer, agents from {of} can work here, in Claude \
          Code, as you. They run commands without asking first, unless your Claude Code settings here say to ask. \
-         On {site} they work under their own names, not yours. Stop githost-runner and they stop. What they do and read here, pictures \
-         included, is kept on {site}, in their conversations, unless your Claude account has a \
+         On {site} they work under their own names, not yours. Stop githost-runner and they stop. What they and their subagents do and \
+         read here, pictures included, is kept on {site}, in their conversations, unless your Claude account has a \
          data rule, such as zero data retention. {site} is also sent the names of files \
          they've changed and not pushed, or left outside any repository, how many lines \
-         changed, and how large their folders are.\n\n\
+         changed, how large their folders are, and which apps they have running: each app's \
+         port, and a name such as \"node vite\". When an agent's session is ended, work it hadn't \
+         pushed is saved to a branch of its repository on {site}.\n\n\
          {}\n\n\
          The page where you made the code shows this computer's three words:\n\n    {words}\n\n\
          Say yes only if you made the code on {site} yourself, and the page shows the same words.\n",
