@@ -162,9 +162,10 @@ This is what githost's does:
 
 - **It never answers "may this run?" for you.** Claude Code still asks, by your own settings, just as
   it does without the plugin.
-- **It adds to calls to two of githost's own tools.** When a `comment` names a picture on your computer, you're
+- **It adds to calls to a few of githost's own tools.** When a `comment` names a picture on your computer, you're
   asked about the file by its name. Only once the call is allowed does the plugin read the picture and send it with
-  the comment. In `commit_files`, it adds which session made the commit.
+  the comment. When the agent commits with `commit_files`, comments, reviews, or opens an
+  issue or a pull request, it adds which session that came from.
 - **It adds a hint to one kind of refusal:** when a command that uses both `cd` and `git` was refused, how to
   write it so Claude Code can run it. The command stays refused.
 - **Its own calls to githost don't ask you.** They go through the connection you set up. They fetch what's

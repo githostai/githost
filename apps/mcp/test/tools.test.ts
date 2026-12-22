@@ -3885,6 +3885,36 @@ describe("the issue tools", () => {
     expect(JSON.stringify(sent)).not.toContain("reach");
   });
 
+  it("what an agent writes names the run its plugin gives, on every tool that takes one, and a tool that doesn't refuses it (githost#127)", async () => {
+    const session = "0123456789abcdef0123";
+    const writes: readonly [string, Record<string, unknown>][] = [
+      ["comment", { number: 7, markdown: "Look" }],
+      ["open_issue", { title: "Look" }],
+      ["open_pull_request", { head: "wide", base: "main", title: "Look" }],
+      ["review_pull_request", { number: 8, event: "COMMENT", body: "Look" }],
+    ];
+    for (const [tool, args] of writes)
+      for (const given of [{ session }, {}]) {
+        const w = fakeWorld({ repo: repoAnswer });
+        await callTool(w, w.accounts.agent.token, tool, {
+          repo: "mona/kiosk",
+          ...args,
+          ...given,
+        });
+        const wrote = repoWork(w).filter((s) => s.method === "POST");
+        expect(wrote.length, tool).toBeGreaterThan(0);
+        for (const s of wrote) expect(s.run, tool).toBe(given.session);
+      }
+    const w = fakeWorld({ repo: repoAnswer });
+    await callTool(w, w.accounts.agent.token, "update_issue", {
+      repo: "mona/kiosk",
+      number: 7,
+      title: "Look",
+      session,
+    });
+    expect(repoWork(w)).toEqual([]);
+  });
+
   it("comment and open_issue say that a stopped or retired agent they mention won't read it, as send does (githost#200)", async () => {
     const w = fakeWorld({ repo: repoAnswer });
     const text = "@mona/lookout, @mona/ranger and @mona/scout, look";
@@ -6397,6 +6427,45 @@ describe("the supervisor tools", () => {
       error: "it can't have your key NPM_TOKEN: you may not pass it on",
     });
     expect(bad.calls.some((c) => c.path === "/session")).toBe(false);
+  });
+
+  it("start_agent names the place a start went to, and what it waits for there", async () => {
+    const said = async (more: object): Promise<string> => {
+      const w = making(undefined, {
+        status: 202,
+        body: {
+          id: "s1",
+          state: "starting",
+          runner: "be96bf6fa6684cd9",
+          resumes: null,
+          pending: ["job"],
+          ...more,
+        },
+      });
+      const r = await callTool(w, w.accounts.agent.token, "start_agent", {
+        agent: "worker",
+        new: NEW,
+      });
+      return String(at(r.body, "result", "content", 0, "text"));
+    };
+    const on = (kind: string, name: string | null) => ({
+      on: { kind, name, others: [] },
+    });
+    expect(
+      await said({ ...on("computer", "walk-050"), waits: "claude-missing" }),
+    ).toContain(
+      "worker is starting on walk-050, where Claude Code is missing or too old: the start waits",
+    );
+    expect(
+      await said({ ...on("computer", "walk-050"), waits: "offline" }),
+    ).toContain("is starting on walk-050, which is off: the start waits");
+    expect(await said(on("githost", null))).toContain(
+      "is starting in githost's own container and runs when",
+    );
+    // A start asked again may say only its runner.
+    expect(await said({})).toContain(
+      "is starting on runner be96bf6fa6684cd9 and runs when",
+    );
   });
 
   it("start_agent says so when the agent was made but didn't start", async () => {
