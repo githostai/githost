@@ -201,6 +201,16 @@ const ISSUES_ROUTES: readonly Route[] = [
   {
     aspect: "issues",
     method: "POST",
+    path: "/sends/:id/settle",
+    accepts: write,
+    subrequests: 1,
+    summary:
+      "What the caller's send with this id made here (githost#787): {sent: {kind, number, made, at}}, or {sent: null} for nothing, for good: the id is withdrawn, and a send that arrives with it later is refused, 409. Only the caller's own.",
+    rows: { read: 1, written: 1 },
+  },
+  {
+    aspect: "issues",
+    method: "POST",
     path: "/mentions/heard",
     accepts: [MENTION_HEARD],
     subrequests: 0,

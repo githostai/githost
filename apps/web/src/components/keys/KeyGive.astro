@@ -1,0 +1,65 @@
+---
+/**
+ * The form that gives a key to an agent, until a day or until it's taken away. For an organization's key it
+ * also offers repositories, where any agent that may write has it while it works there. "See who can have it use
+ * the key" shows, before giving it, everyone who tells the agent chosen what to do.
+ *
+ * @example <KeyGive here={here} name={key.name} any={false} agents={["ada/builder-1"]} more={false} agent="" until="" problems={problems} />
+ */
+import type { Steerer } from "../../lib/account/who-steers";
+import { dateValue } from "../../lib/format";
+import { IN, type KeyProblems } from "../../lib/keys-form";
+import Button from "../Button.astro";
+import KeyWhy from "./KeyWhy.astro";
+import WhoSteers from "./WhoSteers.astro";
+
+interface Props {
+  /** The key's page. */
+  here: string;
+  name: string;
+  /** Any request is allowed, so whoever uses it may be able to get the key itself. */
+  any: boolean;
+  /** The agents it can still be given to, by login. */
+  agents: readonly string[];
+  /** There are more than these: the field is typed in, with these suggested. */
+  more: boolean;
+  /** An organization's repositories it can still be given to. */
+  repositories?: readonly string[];
+  /** What was chosen, as the form was sent. */
+  agent: string;
+  until: string;
+  problems: KeyProblems;
+  steers?: { readonly agent: string; readonly by: readonly Steerer[] | null } | undefined;
+  /** The way to put right why the agent couldn't be given it. */
+  fix?: { readonly href: string; readonly text: string } | undefined;
+}
+const { here, name, any, agents, more, repositories = [], agent, until, problems, steers, fix } = Astro.props;
+---
+<form method="post" action={here} class="key-form key-give" id="give">
+  <input type="hidden" name="was" value={name} />
+  <input type="hidden" name="give" value="1" />
+  <div class="set-body">
+    <div class="field">
+      <label for="key-agent">{repositories.length > 0 ? "Who gets it" : "Agent"}</label>
+      {more ? (
+        <>
+          <input id="key-agent" name="to" type="text" class="mono" list="key-agents" required autocomplete="off" spellcheck="false" placeholder="owner/name" value={agent} aria-describedby={problems.agent === undefined ? "key-agent-hint" : "key-agent-why key-agent-hint"} aria-invalid={problems.agent === undefined ? undefined : "true"} data-focus-on-load />
+          <datalist id="key-agents">{agents.map((l) => <option value={l} />)}</datalist>
+        </>
+      ) : (
+        <select id="key-agent" name="to" required aria-describedby={problems.agent === undefined ? "key-agent-hint" : "key-agent-why key-agent-hint"} aria-invalid={problems.agent === undefined ? undefined : "true"} data-focus-on-load>{agents.map((l) => <option value={l} selected={l === agent}>{l}</option>)}{repositories.length > 0 && <optgroup label="Any agent working in">{repositories.map((l) => <option value={`${IN}${l}`} selected={`${IN}${l}` === agent}>{l}</option>)}</optgroup>}</select>
+      )}
+      <KeyWhy id="key-agent-why" why={problems.agent} link={fix} />
+      <span class="hint" id="key-agent-hint">{any ? "It hears the name to use the key by. Any request is allowed, so it may be able to get the key itself." : "It hears the name to use the key by, and never gets the key."}</span>
+    </div>
+    <div class="field">
+      <label for="key-until">Until</label>
+      <input id="key-until" name="until" type="date" class="input" min={dateValue(Date.now())} value={until} aria-describedby={problems.until === undefined ? "key-until-hint" : "key-until-why key-until-hint"} aria-invalid={problems.until === undefined ? undefined : "true"} />
+      <KeyWhy id="key-until-why" why={problems.until} />
+      <span class="hint" id="key-until-hint">Leave it empty to let it use the key until you take it away.</span>
+    </div>
+    {steers !== undefined && <WhoSteers agent={steers.agent} steerers={steers.by} />}
+    <KeyWhy id="key-form-why" why={problems.form} />
+  </div>
+  <div class="set-foot"><Button href={`${here}#who`}>Cancel</Button><Button type="submit" formmethod="get" formaction={`${here}#give`} name="reach" value="1">See who can have it use the key</Button><Button type="submit" variant="primary" name="action" value="give">Let it use the key</Button></div>
+</form>

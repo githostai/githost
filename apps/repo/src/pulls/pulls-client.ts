@@ -8,6 +8,8 @@ import {
   queryString as query,
   skipOf,
 } from "../client-url.ts";
+import * as CommitsClient from "../commits/commits-client.ts";
+import * as ForksClient from "../forks/forks-client.ts";
 import {
   callRepo,
   type CollabAccess,
@@ -15,6 +17,7 @@ import {
 } from "../issues/issues-client.ts";
 import type * as Issues from "../issues/issues.ts";
 import type * as Repo from "../repo/repo.ts";
+import type * as Sends from "../sends/sends.ts";
 import type * as Pulls from "./pulls.ts";
 
 function pullPath(number: number): string {
@@ -203,8 +206,8 @@ async function submitReview(
   access: CollabAccess,
   repoId: number,
   number: number,
-  review: WireReview,
-): Promise<Pulls.ReviewVal> {
+  review: WireReview & Sends.Carries,
+): Promise<Sends.Answered<Pulls.ReviewVal>> {
   return (
     await callRepo(
       access,
@@ -213,7 +216,7 @@ async function submitReview(
       pullPath(number) + "/reviews",
       review,
     )
-  ).json<Pulls.ReviewVal>();
+  ).json<Sends.Answered<Pulls.ReviewVal>>();
 }
 
 /** `GET /pulls/:n/reviews/pending`: the caller's own. */
@@ -309,20 +312,30 @@ async function deletePendingComment(
   ).json<Pulls.PendingReviewVal>();
 }
 
-/** `POST /pulls/:n/suggestions`: apply review comments' suggestions as one commit on the head branch. */
+/**
+ * `POST /pulls/:n/suggestions`: apply review comments' suggestions as one commit on the head branch. For a
+ * head in a fork the base answers the commit to make, and the fork is asked for it as the same
+ * caller (a second call).
+ */
 async function applySuggestions(
   access: CollabAccess,
   repoId: number,
   number: number,
   comments: readonly number[],
   commitMessage?: string,
-): Promise<{ sha: string; applied: number[]; revision: number }> {
-  return (
+): Promise<Pulls.Applied> {
+  const done = await (
     await callRepo(access, repoId, "POST", pullPath(number) + "/suggestions", {
       comments,
       ...(commitMessage === undefined ? {} : { commit_message: commitMessage }),
     })
-  ).json<{ sha: string; applied: number[]; revision: number }>();
+  ).json<Pulls.Applied | Pulls.AppliedElsewhere>();
+  if (!("elsewhere" in done)) return done;
+  const { repoId: fork, commit } = done.elsewhere;
+  const made = await ForksClient.inHead(
+    CommitsClient.commitFiles(access, fork, commit),
+  );
+  return { sha: made.commit, applied: done.applied, revision: done.revision };
 }
 
 /** `POST /pulls/:n/reviews/pending/events`: submit the pending review. */
@@ -428,8 +441,8 @@ async function commentOnLine(
   access: CollabAccess,
   repoId: number,
   number: number,
-  comment: WireLineComment,
-): Promise<Pulls.ReviewCommentVal> {
+  comment: WireLineComment & Sends.Carries,
+): Promise<Sends.Answered<Pulls.ReviewCommentVal>> {
   return (
     await callRepo(
       access,
@@ -438,7 +451,7 @@ async function commentOnLine(
       pullPath(number) + "/comments",
       comment,
     )
-  ).json<Pulls.ReviewCommentVal>();
+  ).json<Sends.Answered<Pulls.ReviewCommentVal>>();
 }
 
 /** `GET /pulls/:n/threads`. */

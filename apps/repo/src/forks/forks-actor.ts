@@ -92,10 +92,11 @@ const forksPolicies: Queue.Policies<ForksMessage> = {
     why: "A head repository's push that pulls here follow: lost, they keep the old head (their diff, checks and mergeability) until the branch moves again. The head's answer of which authors still read it, ≤ 2 calls (MAX_TRACKING authors, 64 a call), and the Tenant's of whom a required review counts the pusher as, 1.",
     cost: 3,
     // Its items are the pulls that follow: each a head move (revision, compute, queue). 9,603 read
-    // and 2,706 written for 100, 99 and 33 for one, measured.
+    // and 2,706 written for 100, 99 and 33 for one, measured; 134 and 36 for one with a review comment
+    // the push outdates and earlier pushes (tests/api/forks.ts), and room beside that.
     rows: {
-      read: 20,
-      written: 8,
+      read: 70,
+      written: 18,
       each: { read: 100, written: 28, most: MAX_TRACKING },
     },
   },
