@@ -736,15 +736,14 @@ function waitsOf(
   )
     return { why: cause };
   if (held === null) {
+    if (live?.state !== "running" || live.asking === null) return { why: null };
     const person = loginPersonOf(context);
-    return live?.state === "running" &&
-      live.asking !== null &&
-      person !== undefined
-      ? {
+    return person === undefined
+      ? { why: null }
+      : {
           why: QUESTION_OPEN,
           on: { machine: live.asking.for, personId: person },
-        }
-      : { why: null };
+        };
   }
   return {
     why: HELD_WHY[held.reason],
@@ -1118,8 +1117,9 @@ function questionOf(
   context: Account.Context,
   live: Session.Val | undefined,
 ): QuestionTold | null {
+  if (live === undefined || live.asking === null) return null;
   const account = loginPersonOf(context);
-  return live === undefined || live.asking === null || account === undefined
+  return account === undefined
     ? null
     : {
         account,
