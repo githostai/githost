@@ -77,7 +77,11 @@ type XrefMessage = XrefOutMessage | XrefSendMessage;
  */
 function rewritten(
   context: Repo.Context,
-  acting: Pick<Issues.Acting, "actor" | "act">,
+  /** Who changed it, and the act they did it in: its id once it's kept. */
+  acting: {
+    readonly actor: Repo.Actor;
+    readonly act: Acts.Def | Acts.Id;
+  },
   source: WrittenSource,
   was: string,
   now: string,
@@ -105,7 +109,10 @@ function rewritten(
   const message: XrefOutMessage = {
     type: "issues/xref-out",
     by: acting.actor,
-    act: ActsSql.put(context.sql, acting.act),
+    act:
+      typeof acting.act === "number"
+        ? acting.act
+        : ActsSql.put(context.sql, acting.act),
     refs,
     source,
     rewrite: true,

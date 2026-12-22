@@ -43,6 +43,7 @@ import { deliveryOf, onceOf } from "../inbox/inbox-json.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import type * as Stream from "../inbox/stream/stream.ts";
 import * as NotifyRecord from "../notify/notify-record.ts";
+import * as ToldSql from "../notify/told-sql.ts";
 import type * as Notify from "../notify/notify.ts";
 import { GHOST_ID } from "../export/export-named.ts";
 import { isEnded } from "../refs/refs.ts";
@@ -235,8 +236,13 @@ function sendsOf(
       if (to > 0) sends.push({ to, item });
     },
   });
+  ToldSql.add(sql, inboxesOf(sends));
   return sends;
 }
+
+/** The accounts whose Inboxes these go to. */
+const inboxesOf = (sends: readonly Send[]): readonly number[] =>
+  sends.flatMap((s) => (typeof s.to === "number" ? [s.to] : []));
 
 /**
  * An event was appended to the log, in the caller's transaction: the fan-out is queued, if it isn't.
@@ -265,6 +271,7 @@ function put(
     ? asked
     : asked.filter((s) => typeof s.to === "number");
   if (all.length === 0) return;
+  ToldSql.add(context.sql, inboxesOf(all));
   EventsSql.appendPut(context.sql, all, now, payerOf(repo));
   ensureFanout(context);
 }

@@ -2537,6 +2537,24 @@ function insertMentions(
 
 // ---- comments ----
 
+/** Up to `limit` of an item's live comments past comment `after`, by id, with their text. */
+function selectCommentsAfter(
+  sql: SqlStorage,
+  number: number,
+  after: number,
+  limit: number,
+): { readonly commentId: number; readonly body: string }[] {
+  return sql
+    .exec<{ commentId: number; body: string }>(
+      "SELECT comment_id AS commentId, body FROM issue_comments WHERE number = ? AND comment_id > ? " +
+        "AND deleted_at IS NULL ORDER BY comment_id LIMIT ?",
+      number,
+      after,
+      limit,
+    )
+    .toArray();
+}
+
 /** An item's live comments' bodies, oldest first, at most `limit`: what its search text is made of. */
 function selectCommentBodies(
   sql: SqlStorage,
@@ -4646,6 +4664,7 @@ export {
   insertIssue as insert,
   updateIssue as update,
   selectCommentBodies,
+  selectCommentsAfter,
   selectIssueRow as selectRow,
   selectSubKeys,
   selectDependenciesAway,

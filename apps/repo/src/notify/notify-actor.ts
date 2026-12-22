@@ -9,6 +9,7 @@ import * as ReplicationOps from "../replication/replication-ops.ts";
 import * as RepoSql from "../repo/repo-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as NotifyRecord from "./notify-record.ts";
+import * as NotifyStands from "./notify-stands.ts";
 
 /** The waits after failures at one page double from the first to the last: hours of them in all. */
 const RETRY_MS = 5_000;
@@ -19,7 +20,8 @@ type NotifyMessage =
   | NotifyRecord.TeamPageMessage
   | NotifyRecord.ParticipantPageMessage
   | NotifyRecord.NamedPageMessage
-  | NotifyRecord.WatcherPageMessage;
+  | NotifyRecord.WatcherPageMessage
+  | NotifyStands.StandsPageMessage;
 
 /** notify/named-page: tell one page of a named issue's subscribers what its naming text says now. */
 function receiveNamedPage(
@@ -173,12 +175,16 @@ async function receiveNotifyMessage(
     case "notify/watcher-page":
       receiveWatcherPage(access.context, message);
       return;
+    case "notify/stands-page":
+      NotifyStands.receive(access.context, message);
+      return;
     default:
       return Queue.unknownMessage(message);
   }
 }
 
 const notifyPolicies: Queue.Policies<NotifyMessage> = {
+  "notify/stands-page": NotifyStands.standsPolicy,
   "notify/team-page": {
     kind: "must-not-be-lost",
     why: "A page of a mentioned team's members, queued so a team's size never grows the write that names it. Lost, everyone past the pages told so far never hears. It retries itself, later each time.",

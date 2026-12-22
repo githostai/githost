@@ -60,6 +60,7 @@ import {
 } from "../tenant/tenant-parse.ts";
 import type { ServedGrant } from "../tenant/reach/reach.ts";
 import * as ChainSql from "./chain/chain-sql.ts";
+import * as GoneSql from "./gone/gone-sql.ts";
 import * as HandoffOps from "./heir/handoff-ops.ts";
 import * as HeirOps from "./heir/heir-ops.ts";
 import * as InboxActor from "./inbox-actor.ts";
@@ -122,6 +123,8 @@ const MIGRATIONS: readonly Migration[] = [
   ...ChainSql.migrations,
   ...InboxTimelineSql.migrations,
   ...InboxMentionsSql.migrations,
+  // Last: it corrects what the slots' and the wake's tables hold.
+  ...GoneSql.migrations,
 ];
 
 /** Who sends a message: the principal, and the program a person sent it through (githost#112). */
@@ -1079,7 +1082,7 @@ class InboxDomain extends DurableObject<Env> {
         countItems(deliveries.length);
         if (context.entity.retiredAt !== null)
           await HeirOps.forward(context, deliveries);
-        else HeirOps.take(context, deliveries);
+        HeirOps.take(context, deliveries);
         return noContent();
       }
       case "POST /forwarded/message": {
@@ -1162,7 +1165,7 @@ class InboxDomain extends DurableObject<Env> {
         if (typeof d === "string") return contract(d);
         if (context.entity.retiredAt !== null)
           await HeirOps.forward(context, [d]);
-        else ThreadsOps.deliver(context, d);
+        ThreadsOps.deliver(context, d);
         return noContent();
       }
       case "GET /threads": {
