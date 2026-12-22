@@ -30,7 +30,16 @@ import { iso } from "@githost/github-shapes/time";
 import * as IssuesClient from "@githost/repo/issues-client";
 import type * as Issues from "@githost/repo/issues";
 import type { Deps } from "./deps.ts";
-import { count, flag, invalid, oneOf, text, texts, type Body } from "./body.ts";
+import {
+  count,
+  flag,
+  invalid,
+  oneOf,
+  text,
+  texts,
+  timeAsked,
+  type Body,
+} from "./body.ts";
 import {
   type Names,
   namesAfter,
@@ -356,15 +365,19 @@ export async function listComments(
   q: PageQuery,
   /** GitHub's `Accept` media: each body as `body_text` or `body_html` too or instead (≤3 calls more). */
   media: BodyMedia = "raw",
+  /** GitHub's `since`: only comments changed at or after it (ISO 8601). */
+  sinceAsked: string | null = null,
 ): Promise<Page<Rendered<ReturnType<typeof commentShape>>>> {
   const { limit, skip } = spanOf(q);
   const cursor = keyOf(q, "pulls");
+  const since = timeAsked(sinceAsked, "since");
   const repo = await repoByName(deps.directory, owner, name);
   if (repo === undefined) throw notFound();
   const page = await IssuesClient.listComments(collab(deps), repo.id, number, {
     cursor,
     limit,
     skip,
+    since,
   });
   const s = await shaping(deps, repo, [
     ...page.items.flatMap(commentIds),
@@ -580,9 +593,7 @@ export async function listRepoComments(
 ): Promise<Page<ReturnType<typeof commentShape>>> {
   const { limit, skip } = spanOf(q);
   const cursor = keyOf(q, "pulls");
-  const since = sinceAsked === null ? undefined : Date.parse(sinceAsked);
-  if (since !== undefined && Number.isNaN(since))
-    throw invalid("since must be an ISO 8601 time");
+  const since = timeAsked(sinceAsked, "since");
   const repo = await repoByName(deps.directory, owner, name);
   if (repo === undefined) throw notFound();
   const page = await IssuesClient.listRepoComments(collab(deps), repo.id, {

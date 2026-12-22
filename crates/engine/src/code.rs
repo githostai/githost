@@ -602,6 +602,14 @@ fn commit_time(c: &gix::Commit<'_>) -> i64 {
     c.time().map(|t| t.seconds).unwrap_or(0)
 }
 
+/// Whether `email` is the address `asked`, whose first `*`, if it has one, stands for anything.
+fn address_is(asked: &str, email: &str) -> bool {
+    match asked.split_once('*') {
+        None => asked == email,
+        Some((from, to)) => email.len() >= from.len() + to.len() && email.starts_with(from) && email.ends_with(to),
+    }
+}
+
 type EntryId = Option<(ObjectId, u16)>;
 
 /// The entry at `path` in a commit's tree: (object, mode), or None if absent.
@@ -619,11 +627,25 @@ fn entry_at(commit: &gix::Commit<'_>, path: &str) -> Res<EntryId> {
 /// matches some parent's (TREESAME), only that parent is followed (git's default history
 /// simplification). At most `maxScan` commits are walked per request; `next` is an opaque
 /// cursor (the walk's frontier) to pass back as `cursor`, or null at the end of history.
+/// `since` and `until` (ms) keep the commits made between them, both ends in, and `authors` and `committers`
+/// those by one of these addresses, in lowercase, where a `*` stands for anything. The walk goes on past the
+/// ones left out, so a page holds fewer than `limit` only at the end of history, at `since` or at `maxScan`.
 fn history(g: &gix::Repository, o: &Value) -> Res<Value> {
     let path = api::clean_path(o);
     let limit = u64_of(o, "limit").unwrap_or(30).clamp(1, 1000) as usize;
     let mut skip = u64_of(o, "skip").unwrap_or(0) as usize;
     let max_scan = u64_of(o, "maxScan").unwrap_or(MAX_SCAN as u64).clamp(1, MAX_SCAN as u64) as usize;
+    let since = o.get("since").and_then(Value::as_i64).unwrap_or(i64::MIN);
+    let until = o.get("until").and_then(Value::as_i64).unwrap_or(i64::MAX);
+    let addresses = |k: &str| -> Option<Vec<&str>> { Some(o.get(k)?.as_array()?.iter().filter_map(Value::as_str).collect()) };
+    let (authors, committers) = (addresses("authors"), addresses("committers"));
+    // Nobody it could be by, so nothing to walk for.
+    if [&authors, &committers].iter().any(|a| a.as_ref().is_some_and(Vec::is_empty)) {
+        return Ok(json!({"commits": [], "next": null, "scanned": 0, "skipped": 0}));
+    }
+    let by = |asked: &Option<Vec<&str>>, who: Option<String>| {
+        asked.as_ref().is_none_or(|all| who.is_some_and(|w| all.iter().any(|a| address_is(a, &w))))
+    };
     let start = match o.get("cursor").and_then(Value::as_str) {
         Some(c) if !c.is_empty() => c
             .split(',')
@@ -662,7 +684,13 @@ fn history(g: &gix::Repository, o: &Value) -> Res<Value> {
     let mut out = Vec::new();
     let mut scanned = 0;
     while out.len() < limit && scanned < max_scan {
-        let Some((_, _, id)) = queue.pop() else { break };
+        let Some((at, _, id)) = queue.pop() else { break };
+        let at = at.saturating_mul(1000);
+        // The rest are older still.
+        if at < since {
+            queue.clear();
+            break;
+        }
         scanned += 1;
         let c = g.find_commit(id)?;
         let parents: Vec<ObjectId> = c.parent_ids().map(|p| p.detach()).collect();
@@ -708,7 +736,8 @@ fn history(g: &gix::Repository, o: &Value) -> Res<Value> {
                 seq += 1;
             }
         }
-        if include {
+        let email = |s: Result<gix::actor::SignatureRef<'_>, _>| s.ok().map(|s| s.email.to_str_lossy().trim().to_lowercase());
+        if include && at <= until && by(&authors, email(c.author())) && by(&committers, email(c.committer())) {
             if skip > 0 {
                 skip -= 1;
             } else {
@@ -716,7 +745,7 @@ fn history(g: &gix::Repository, o: &Value) -> Res<Value> {
             }
         }
     }
-    let next = if queue.is_empty() {
+    let next = if queue.peek().is_none_or(|(at, _, _)| at.saturating_mul(1000) < since) {
         Value::Null
     } else {
         let mut f: Vec<_> = queue.into_iter().collect();
@@ -2582,6 +2611,63 @@ mod tests {
         assert!(all.len() > 2, "{all:?}");
         let (none, next) = ask(json!({"hide": hide, "maxScan": 2}));
         assert_eq!((none.len(), next), (0, json!("")));
+    }
+
+    /// A time's and a person's commits fill their pages from past the ones left out, with a path and without.
+    #[test]
+    fn history_keeps_a_time_and_a_person() {
+        let r = crate::merge::tests::Repo::new("history-filter");
+        let start = 1_700_000_000_i64;
+        let made: Vec<String> = (0..12)
+            .map(|i| {
+                r.write("x.txt", &i.to_string());
+                r.git(&["add", "-A"]);
+                let email = if i % 5 == 0 { "7+Mona@noreply.githost.test" } else { "kai@example.com" };
+                r.git_as(&["commit", "-q", "-m", "one more"], email, Some(start + i * 60));
+                r.head().to_string()
+            })
+            .collect();
+        let g = r.open();
+        let ms = |i: i64| (start + i * 60) * 1000;
+        for path in ["", "x.txt"] {
+            let ask = |more: Value| {
+                let mut o = json!({"start": [made[11]], "path": path});
+                o.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+                let v = history(&g, &o).unwrap();
+                let at: Vec<usize> =
+                    v["commits"].as_array().unwrap().iter().map(|c| made.iter().position(|m| c["oid"] == json!(m)).unwrap()).collect();
+                (at, v["next"].clone())
+            };
+            assert_eq!(ask(json!({"since": ms(3), "until": ms(5)})), (vec![5, 4, 3], Value::Null));
+            // Full, with nothing left that's new enough: no page after it.
+            assert_eq!(ask(json!({"since": ms(3), "until": ms(5), "limit": 3})), (vec![5, 4, 3], Value::Null));
+            for asked in ["7+mona@noreply.githost.test", "7+*@noreply.githost.test"] {
+                assert_eq!(ask(json!({"authors": [asked], "committers": ["7+*"]})), (vec![10, 5, 0], Value::Null), "{asked}");
+                let (first, next) = ask(json!({"authors": [asked], "limit": 2}));
+                assert_eq!(first, [10, 5]);
+                assert_eq!(ask(json!({"authors": [asked], "limit": 2, "cursor": next})).0, [0]);
+                assert_eq!(ask(json!({"authors": [asked], "limit": 1, "skip": 1})).0, [5]);
+            }
+            assert_eq!(ask(json!({"authors": ["mona@noreply.githost.test"]})), (vec![], Value::Null));
+            assert_eq!(ask(json!({"authors": []})), (vec![], Value::Null));
+            // It stops at the walk's cap, and goes on from there.
+            let (none, next) = ask(json!({"until": ms(2), "maxScan": 4}));
+            assert_eq!(none.len(), 0);
+            assert_eq!(ask(json!({"until": ms(2), "cursor": next})).0, [2, 1, 0]);
+        }
+        // Through a merge by somebody else, to a match only its second parent leads to.
+        r.git(&["checkout", "-q", "-b", "side"]);
+        r.write("y.txt", "side");
+        r.git(&["add", "-A"]);
+        r.git_as(&["commit", "-q", "-m", "side"], "lin@example.com", Some(start + 20 * 60));
+        let side = r.head().to_string();
+        r.git(&["checkout", "-q", "-"]);
+        r.git_as(&["merge", "-q", "--no-ff", "--no-edit", "side"], "kai@example.com", Some(start + 30 * 60));
+        let g = r.open();
+        for path in ["", "y.txt"] {
+            let v = history(&g, &json!({"start": [r.head().to_string()], "path": path, "authors": ["lin@example.com"]})).unwrap();
+            assert_eq!((v["commits"].as_array().unwrap().len(), &v["commits"][0]["oid"]), (1, &json!(side)), "{path}");
+        }
     }
 
     #[test]

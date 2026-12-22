@@ -3788,7 +3788,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "A page of the repository's line comments, every pull's, oldest first: rest listRepoReviewComments (≤3). Link rel=next.",
+      "A page of the repository's line comments, every pull's, oldest first, `since` keeping those changed at or after it: rest listRepoReviewComments (≤3). Link rel=next.",
   },
   {
     aspect: "rest",
@@ -4046,7 +4046,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "A page of line comments, oldest first: rest listReviewComments (≤3). Link rel=next.",
+      "A page of line comments, oldest first, `since` keeping those changed at or after it: rest listReviewComments (≤3). Link rel=next.",
   },
   {
     aspect: "rest",
@@ -4143,9 +4143,9 @@ const REST_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/api/v3/repos/:owner/:repo/commits",
     accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 4,
+    subrequests: CALLER_CALLS + 8,
     summary:
-      "?sha=&path=&per_page=&page=&after=: commits newest first as GitHub's list, each with its authors' accounts, pushed_by and provenance: the Repo's log or a path's history on the caller's code claim, which decides who may read (1), the authors' accounts (2), the chains' names (1) (rest listCommits). One walk of at most MAX_WALK (500) commits: per_page at most 100, a page past 500 commits 422, the Link header's cursor for the rest. 404 for an unknown sha; 422 a per_page or page that isn't a positive integer.",
+      "?sha=&path=&since=&until=&author=&committer=&per_page=&page=&after=: commits newest first as GitHub's list, each with its authors' accounts, pushed_by and provenance: the Repo's log or a path's history on the caller's code claim, which decides who may read (1), the authors' accounts (2), the chains' names (1), and the addresses of each login it's narrowed to (2 each) (rest listCommits). One walk of at most MAX_WALK (500) commits: per_page at most 100, a page past 500 commits 422, the Link header's cursor for the rest. 404 for an unknown sha; 422 a per_page or page that isn't a positive integer.",
   },
   {
     aspect: "rest",
@@ -4919,7 +4919,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 6,
     summary:
-      "A page of an issue's or pull request's comments, oldest first, and with Accept: …html+json their bodies as body_html (≤3): rest listComments (≤6). Link rel=next.",
+      "A page of an issue's or pull request's comments, oldest first, `since` keeping those changed at or after it, and with Accept: …html+json their bodies as body_html (≤3): rest listComments (≤6). Link rel=next.",
   },
   {
     aspect: "rest",
