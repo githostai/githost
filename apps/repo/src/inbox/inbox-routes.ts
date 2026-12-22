@@ -15,7 +15,6 @@ import {
   service,
   type Route,
 } from "@githost/lib/route-table";
-import { ASK_KIND_NAMES } from "./inbox.ts";
 
 /** Tenant calls a page of threads, watches, subscriptions or mutes makes at most, each for up to 20 of one Tenant's repositories. */
 const MAX_ROLE_CALLS = 10;
@@ -31,6 +30,8 @@ const STATS_PURPOSE = "notification-stats";
 
 /** Threads one delivery carries at most; the rest come in the next. */
 const DELIVERY_LINES = 20;
+/** How many kinds of ask there are (inbox.ts ASK_KIND_NAMES), each its own page of the index to GET /ready. */
+const ASK_KINDS = 12;
 /** The most lines a session is asked about as it starts, the newest it acknowledged (githost#742). */
 const RECHECKED = 50;
 
@@ -331,7 +332,7 @@ const INBOX_ROUTES: readonly Route[] = [
     rows: {
       read: 120,
       written: 0,
-      each: { read: 101, written: 0, most: ASK_KIND_NAMES.length },
+      each: { read: 101, written: 0, most: ASK_KINDS },
     },
   },
   {
