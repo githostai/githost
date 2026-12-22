@@ -26,6 +26,8 @@ import * as RefsOps from "../src/refs/refs-ops.ts";
 import type * as Refs from "../src/refs/refs.ts";
 import { ZERO_OID } from "../src/refs/refs.ts";
 import type * as Issues from "../src/issues/issues.ts";
+import type * as Pulls from "../src/pulls/pulls.ts";
+import { HttpError } from "@githost/lib/http-error";
 import type * as Engine from "../src/repo/engine-port.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import {
@@ -1036,5 +1038,213 @@ describe("a comment on a whole file, when the pull's head or base moves", () => 
     expect(out.past).toEqual([out.onFile]);
     expect(out.tries).toEqual([0, 1, 2, 3, 4]);
     expect(out.failed).toEqual([out.onFile]);
+  });
+});
+
+describe("a pending review, when somebody pushes halfway through it", () => {
+  it("places its drafts at the head its page draws in one question, storing nothing", async () => {
+    const out = await withCollab(async (access) => {
+      const n = world(access);
+      const person = acting(PERSON, "write");
+      PullsOps.submitReview(
+        access,
+        person,
+        n,
+        {
+          comments: [
+            { path: "a.txt", line: 3, body: "One." },
+            { path: "a.txt", line: 9, startLine: 8, body: "Two." },
+            { path: "a.txt", line: 4, side: "LEFT", body: "Three." },
+            { path: "a.txt", line: null, body: "All of it." },
+          ],
+        },
+        T0 + 1,
+      );
+      const read = (): Pulls.PendingReviewVal => {
+        const p = PullsOps.pendingReview(access, person, n);
+        if (p === undefined) throw new Error("no pending review");
+        return p;
+      };
+      const placedAt = async (
+        head: string,
+        engine: Engine.Port,
+      ): Promise<unknown[]> =>
+        (
+          await PullsLines.placeDrafts(
+            {
+              ...access.context,
+              ports: { ...access.context.ports, engine },
+            },
+            n,
+            head,
+            read(),
+          )
+        ).comments.map((c) => c.at);
+      const asked: LinesAsk[] = [];
+      // Line 3 was changed; the rest went down two.
+      const engine = linesEngine(
+        (c) =>
+          c.line === 3
+            ? null
+            : {
+                line: c.line + 2,
+                start: typeof c.start === "number" ? c.start + 2 : null,
+              },
+        asked,
+      );
+      const before = await placedAt(H1, engine);
+      const unasked = asked.length;
+      move(access, H1, H2, false, T0 + 10);
+      const unplaced = read().comments.map((c) => c.at);
+      const after = await placedAt(H2, engine);
+      return {
+        before,
+        unasked,
+        unplaced,
+        after,
+        asked: asked.map((a) => [
+          a.head,
+          a.comments.map((c) => [c.commit, c.base, c.line]),
+        ]),
+        // The head moved past the page's, and an engine that can't say.
+        passed: await placedAt(H1, engine),
+        down: await placedAt(H2, down),
+        stored: read().comments.map((c) => c.line),
+      };
+    });
+    expect(out.before).toEqual([
+      { line: 3, startLine: null },
+      { line: 9, startLine: 8 },
+      { line: 4, startLine: null },
+      null,
+    ]);
+    expect(out.unasked).toBe(0);
+    expect(out.unplaced).toEqual([null, null, null, null]);
+    expect(out.after).toEqual([
+      null,
+      { line: 11, startLine: 10 },
+      { line: 6, startLine: null },
+      null,
+    ]);
+    expect(out.asked).toEqual([
+      [
+        H2,
+        [
+          [H1, null, 3],
+          [H1, null, 9],
+          [H1, A, 4],
+        ],
+      ],
+    ]);
+    expect(out.passed).toEqual([null, null, null, null]);
+    expect(out.down).toEqual([null, null, null, null]);
+    expect(out.stored).toEqual([3, 9, 4, null]);
+  });
+
+  it("takes a draft on the new head, each submitted on the commit it was written on, and none on a head that's gone by", async () => {
+    const out = await withCollab((access) => {
+      const { sql, entity } = access.context;
+      const n = world(access);
+      const person = acting(PERSON, "write");
+      PullsOps.submitReview(
+        access,
+        person,
+        n,
+        { comments: [{ path: "a.txt", line: 3, body: "Before." }] },
+        T0 + 1,
+      );
+      move(access, H1, H2, false, T0 + 10);
+      const add = (line: number, commitOid?: string): void => {
+        PullsOps.addPendingComment(
+          access,
+          person,
+          n,
+          { path: "a.txt", line, body: "After.", commitOid },
+          T0 + 11,
+        );
+      };
+      add(5, H2);
+      add(6, H1);
+      add(7);
+      const statusOf = (act: () => void): number => {
+        try {
+          act();
+        } catch (e) {
+          return e instanceof HttpError ? e.status : 0;
+        }
+        return 200;
+      };
+      const elsewhere = statusOf(() => {
+        add(8, H3);
+      });
+      const drafts = PullsOps.pendingReview(access, person, n)?.comments ?? [];
+      lines(access);
+      PullsOps.submitPending(access, person, n, "COMMENT", "", T0 + 20);
+      return {
+        elsewhere,
+        drafts: drafts.map((c) => [c.line, c.commitOid, c.at?.line ?? null]),
+        posted: drafts.map((c) => {
+          const at = PullsSql.selectReviewComment(
+            sql,
+            entity.repoId,
+            c.commentId,
+          );
+          return [at?.line, at?.originalCommitOid];
+        }),
+        // Those written before the push are looked at, now they're posted.
+        steps: lines(access).length,
+      };
+    });
+    expect(out.elsewhere).toBe(409);
+    expect(out.drafts).toEqual([
+      [3, H1, null],
+      [5, H2, 5],
+      [6, H1, null],
+      [7, H1, null],
+    ]);
+    expect(out.posted).toEqual([
+      [3, H1],
+      [5, H2],
+      [6, H1],
+      [7, H1],
+    ]);
+    expect(out.steps).toBe(1);
+  });
+
+  it("comes back from a discard with each draft on its own commit, and one on a whole file too", async () => {
+    const out = await withCollab((access) => {
+      const n = world(access);
+      const person = acting(PERSON, "write");
+      const { reviewId } = PullsOps.submitReview(
+        access,
+        person,
+        n,
+        { comments: [{ path: "a.txt", line: null, body: "All of it." }] },
+        T0 + 1,
+      );
+      move(access, H1, H2, false, T0 + 10);
+      PullsOps.addPendingComment(
+        access,
+        person,
+        n,
+        { path: "a.txt", line: 5, body: "After.", commitOid: H2 },
+        T0 + 11,
+      );
+      PullsOps.discardPending(access, person, n, T0 + 12);
+      PullsOps.restoreVersion(
+        access,
+        person,
+        { thingId: "pending/" + String(reviewId), version: 1 },
+        T0 + 13,
+      );
+      return PullsOps.pendingReview(access, person, n)?.comments.map((c) => [
+        c.line,
+        c.commitOid,
+      ]);
+    });
+    expect(out).toEqual([
+      [null, H1],
+      [5, H2],
+    ]);
   });
 });

@@ -676,7 +676,8 @@ they're sent.
   pull request (a second is `422`); at most 100 comments in it.
 - `POST …/reviews/:id/comments` (ours; GitHub does this in GraphQL) `{"path", "line", "side"?,
   "start_line"?, "start_side"?, "subject_type"?, "commit_id"?, "body"}` or `{"in_reply_to", "body"}` (a reply to
-  a submitted thread) → `201` its comment. `PATCH|DELETE /pulls/comments/:id` edit or delete one.
+  a submitted thread) → `201` its comment. `commit_id` is the commit the review was started on, which is what's
+  meant without it, or the pull request's head, if somebody has pushed since (`409` for any other). `PATCH|DELETE /pulls/comments/:id` edit or delete one.
 - `GET …/reviews` lists yours last, after every submitted one; `GET …/reviews/:id` and `…/reviews/:id/comments` show it.
   `PUT …/reviews/:id` edits its body.
 - `POST …/reviews/:id/events` `{"event": "APPROVE"|"REQUEST_CHANGES"|"COMMENT", "body"?}`

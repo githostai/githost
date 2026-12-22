@@ -77,6 +77,7 @@ and the page says so when nothing in the pull request itself changed.
 On **Files changed**, press a line's number to comment on that line, or **Comment** at the head of a file
 to comment on the whole of it: that it belongs in another folder, say, or what's wrong with a picture.
 A comment on a line follows it when a push moves it. It's marked **outdated** once a push changes the lines it's on.
+The comments in a review you haven't sent yet follow their lines too, and you can go on adding to it after a push.
 Later pushes to the file leave a comment on the whole of it in place. It's marked **outdated** once the pull
 request no longer changes that file.
 
