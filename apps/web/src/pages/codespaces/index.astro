@@ -6,7 +6,7 @@
 // `?select=1` puts a box beside each, for one act on several. What takes something away asks first, on this same
 // page (`?ask=`, `?name=`): deleting always, and stopping where agents are at work.
 //
-// Calls: a page of them and their repositories (3, lib/account/codespaces.ts), beside the shell's; a press 1 or
+// Calls: a page of them and their repositories (3, lib/account/codespaces.ts) and whether a limit stops them (1), beside the shell's; a press 1 or
 // 2, then a redirect.
 import { HttpError } from "@githost/lib/http-error";
 import * as Codespace from "@githost/auth/codespace";
@@ -15,6 +15,7 @@ import Button from "../../components/Button.astro";
 import Confirm from "../../components/Confirm.astro";
 import CodespaceFactsLine from "../../components/codespaces/CodespaceFactsLine.astro";
 import DeleteCodespaces from "../../components/codespaces/DeleteCodespaces.astro";
+import MachineLimitNote from "../../components/codespaces/MachineLimitNote.astro";
 import Flash from "../../components/Flash.astro";
 import Icon from "../../components/Icon.astro";
 import Menu from "../../components/Menu.astro";
@@ -23,6 +24,7 @@ import Pagination from "../../components/Pagination.astro";
 import StateLabel from "../../components/StateLabel.astro";
 import Layout from "../../layouts/Layout.astro";
 import { actOnOwn, ownCodespaces, type CodespaceAct, type OwnCodespace } from "../../lib/account/codespaces";
+import { ownMachineLimit } from "../../lib/account/machine-limit";
 import { formText } from "../../lib/form";
 import { agentsPath, codespaceSettingsPath, codespacesPath, newCodespacePath, ownCodespacePath, plural, terminalsPath } from "../../lib/format";
 import { letAgentsWords, letGoWords, startWords } from "../../lib/held-agents";
@@ -58,11 +60,13 @@ if (Astro.request.method === "POST") {
     return back({ done: SAID[act](what, done) });
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
+    // The page says why at its top, and until when, in the reader's own time.
+    if (e.type === "over-limit") return back({ limit: "1" });
     return back({ failed: `${e.message}.` });
   }
 }
 const at = keyAt(Astro.url, (k) => Codespace.parseCursor(k) !== undefined);
-const page = await ownCodespaces(services, { after: at.after === null ? null : (Codespace.parseCursor(at.after) ?? null) });
+const [page, limit] = await Promise.all([ownCodespaces(services, { after: at.after === null ? null : (Codespace.parseCursor(at.after) ?? null) }), ownMachineLimit(services)]);
 const links = keyLinks(Astro.url, at, page.next);
 const note = flash(Astro.url);
 const q = Astro.url.searchParams;
@@ -74,7 +78,7 @@ const [only] = of;
 const busy = of.reduce((n, c) => n + c.agents, 0);
 const asking = (what: string, name: string): string => {
   const u = new URL(Astro.url);
-  for (const k of ["done", "failed", "select", "name"]) u.searchParams.delete(k);
+  for (const k of ["done", "failed", "select", "name", "limit"]) u.searchParams.delete(k);
   u.searchParams.set("ask", what);
   u.searchParams.set("name", name);
   return u.pathname + u.search;
@@ -111,6 +115,7 @@ const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page
   </PageHeader>
   <div class="stack">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} focus>{note.text}</Flash>}
+    {page.all.count > 0 && <MachineLimitNote limit={limit} on={{ as: "all" }} focus={q.get("limit") === "1"} />}
     {ask === "delete" && of.length > 0 && <DeleteCodespaces of={of} action={here} cancel={here} />}
     {(ask === "stop" || ask === "stop-agents") && only !== undefined && (
       <Confirm neutral level={2} title={ask === "stop" ? `Put ${of.length === 1 ? only.displayName : `${String(of.length)} codespaces`} to sleep?` : `Stop agents in ${only.displayName}?`} action={here} value={ask} confirm={ask === "stop" ? "Put to sleep" : "Stop agents here"} cancel={here}>

@@ -5,6 +5,7 @@
 // that was wrong. lib/format.ts reads the browser's zone here, so it writes what the server would.
 import {
   clock,
+  dayAndTime,
   longDate,
   moment,
   momentDay,
@@ -22,6 +23,7 @@ const write: Record<string, (ms: number) => string> = {
   lasting,
   words: relativeWords,
   date: momentDay,
+  "day-time": dayAndTime,
   relative,
 };
 
