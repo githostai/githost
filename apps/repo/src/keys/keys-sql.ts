@@ -218,9 +218,13 @@ function deleteKey(sql: SqlStorage, ref: Keys.Ref): boolean {
     .toArray();
   deleteWorkflows(sql, ref);
   deleteMirror(sql, ref);
-  sql
-    .exec("DELETE FROM keys_used WHERE number = ? RETURNING number", ref.number)
-    .toArray();
+  for (const table of ["keys_repos", "keys_used", "keys_used_in"])
+    sql
+      .exec(
+        "DELETE FROM " + table + " WHERE number = ? RETURNING number",
+        ref.number,
+      )
+      .toArray();
   return (
     sql
       .exec(
@@ -244,26 +248,238 @@ function selectUsers(sql: SqlStorage, ref: Keys.Ref): readonly Keys.UserVal[] {
     .map(fromUserRow);
 }
 
-/** What one agent was given by a person, and hasn't run out: `limit` at most, by the key's number. */
+/**
+ * An agent can have one key more than once: from a person, and from each agent that passed it on. This picks the use
+ * that lasts longest, whose columns SQLite's one MAX() in a grouped select takes the rest of the row from.
+ */
+const LONGEST = "MAX(coalesce(until, 9e15)) AS lasts";
+
+/**
+ * What one agent may use, however it came by it, and hasn't run out: `limit` keys at most, by number, the longest use
+ * of each. `endedAt`: when it was last cut off, which ended what it was given until then.
+ */
 function selectUsesOf(
   sql: SqlStorage,
   agentId: number,
   now: number,
   limit: number,
+  endedAt: number | null = null,
 ): readonly Keys.UserVal[] {
   return sql
     .exec<UserRow>(
       "SELECT " +
         USER_COLUMNS +
-        " FROM keys_users WHERE agent_id = ? AND from_id = 0 AND (until IS NULL OR until > ?) " +
-        "ORDER BY number LIMIT ?",
+        ", " +
+        LONGEST +
+        " FROM keys_users WHERE agent_id = ? AND (until IS NULL OR until > ?) AND given_at > ? " +
+        "GROUP BY number ORDER BY number LIMIT ?",
       agentId,
       now,
+      endedAt ?? -1,
       limit,
     )
     .toArray()
     .map(fromUserRow);
 }
+
+/** Agent `agentId`'s longest use of a key that stands now (as selectUsesOf); `passing`: one it may pass on. */
+function selectStandingUse(
+  sql: SqlStorage,
+  ref: Keys.Ref & { readonly agentId: number },
+  now: number,
+  endedAt: number | null = null,
+  passing = false,
+): Keys.UserVal | undefined {
+  const row = sql
+    .exec<UserRow>(
+      "SELECT " +
+        USER_COLUMNS +
+        ", " +
+        LONGEST +
+        " FROM keys_users WHERE number = ? AND agent_id = ? AND (until IS NULL OR until > ?) AND given_at > ? " +
+        (passing ? "AND may_pass_on = 1 " : "") +
+        "GROUP BY number",
+      ref.number,
+      ref.agentId,
+      now,
+      endedAt ?? -1,
+    )
+    .toArray()[0];
+  return row === undefined ? undefined : fromUserRow(row);
+}
+
+/**
+ * What `agentId` passed on, brought back within what it has: gone when it has no use left that it may pass on, else
+ * ending no later than the longest of those. And so on down, in the same act. A key has at most MAX_USERS uses, and
+ * each pass goes only below its giver, so this ends.
+ */
+function settlePassed(sql: SqlStorage, number: number, agentId: number): void {
+  const [most] = sql
+    .exec<{ readonly lasts: number | null }>(
+      "SELECT MAX(coalesce(until, 9e15)) AS lasts FROM keys_users WHERE number = ? AND agent_id = ? AND may_pass_on = 1",
+      number,
+      agentId,
+    )
+    .toArray();
+  const lasts = most?.lasts ?? null;
+  const below = (
+    lasts === null
+      ? sql.exec<{ readonly id: number }>(
+          "DELETE FROM keys_users WHERE number = ? AND from_id = ? RETURNING agent_id AS id",
+          number,
+          agentId,
+        )
+      : sql.exec<{ readonly id: number }>(
+          "UPDATE keys_users SET until = ?1 WHERE number = ?2 AND from_id = ?3 AND coalesce(until, 9e15) > ?1 " +
+            "RETURNING agent_id AS id",
+          lasts,
+          number,
+          agentId,
+        )
+  )
+    .toArray()
+    .map((r) => r.id);
+  for (const id of below) settlePassed(sql, number, id);
+}
+
+/** A type, not an interface, for `exec`: Keys.RepoView with its key's number. */
+type RepoRow = {
+  readonly number: number;
+  readonly repoId: number;
+  readonly givenBy: number;
+  readonly givenAt: number;
+  readonly until: number | null;
+};
+
+const REPO_COLUMNS =
+  "number, repo_id AS repoId, given_by AS givenBy, given_at AS givenAt, until";
+
+/** Each repository every key (or only `number`) was given to, as they were given. */
+function selectRepos(sql: SqlStorage, number?: number): readonly RepoRow[] {
+  return sql
+    .exec<RepoRow>(
+      "SELECT " +
+        REPO_COLUMNS +
+        " FROM keys_repos" +
+        (number === undefined ? "" : " WHERE number = ?") +
+        " ORDER BY number, given_at, repo_id",
+      ...(number === undefined ? [] : [number]),
+    )
+    .toArray();
+}
+
+/** The keys given to repository `repoId` that haven't run out, by number: at most MAX_KEYS. */
+function selectKeysAt(
+  sql: SqlStorage,
+  repoId: number,
+  now: number,
+): readonly number[] {
+  return sql
+    .exec<{ readonly number: number }>(
+      "SELECT number FROM keys_repos WHERE repo_id = ? AND (until IS NULL OR until > ?) ORDER BY number",
+      repoId,
+      now,
+    )
+    .toArray()
+    .map((r) => r.number);
+}
+
+/** Whether key `number` is given to repository `repoId` now. */
+function isAt(
+  sql: SqlStorage,
+  number: number,
+  repoId: number,
+  now: number,
+): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM keys_repos WHERE number = ? AND repo_id = ? AND (until IS NULL OR until > ?)",
+        number,
+        repoId,
+        now,
+      )
+      .toArray().length > 0
+  );
+}
+
+function putRepo(sql: SqlStorage, row: RepoRow): void {
+  sql
+    .exec(
+      "INSERT INTO keys_repos (number, repo_id, given_by, given_at, until) VALUES (?, ?, ?, ?, ?) " +
+        "ON CONFLICT (number, repo_id) DO UPDATE SET given_by = excluded.given_by, given_at = excluded.given_at, " +
+        "until = excluded.until RETURNING number",
+      row.number,
+      row.repoId,
+      row.givenBy,
+      row.givenAt,
+      row.until,
+    )
+    .toArray();
+}
+
+/** Whether it was there to take away. */
+function deleteRepo(sql: SqlStorage, number: number, repoId: number): boolean {
+  return (
+    sql
+      .exec(
+        "DELETE FROM keys_repos WHERE number = ? AND repo_id = ? RETURNING number",
+        number,
+        repoId,
+      )
+      .toArray().length > 0
+  );
+}
+
+/** How one use stands, for the agent's home (keys_homes_out): `name` null once it's gone. */
+interface HomeWord {
+  readonly ownerId: number;
+  readonly agentId: number;
+  readonly number: number;
+  readonly marks: number;
+  readonly name: string | null;
+  readonly until: number | null;
+}
+
+/** What the first home waiting hasn't heard, as it stands now: at most `limit`, all of that one home. */
+function selectHomesOut(sql: SqlStorage, limit: number): readonly HomeWord[] {
+  return sql
+    .exec<{
+      readonly ownerId: number;
+      readonly agentId: number;
+      readonly number: number;
+      readonly marks: number;
+      readonly name: string | null;
+      readonly until: number | null;
+    }>(
+      "SELECT o.owner_id AS ownerId, o.agent_id AS agentId, o.number, o.marks, " +
+        "(SELECT k.name FROM keys_saved k WHERE k.number = o.number AND EXISTS (SELECT 1 FROM keys_users u " +
+        "WHERE u.number = o.number AND u.agent_id = o.agent_id)) AS name, " +
+        "(SELECT nullif(MAX(coalesce(u.until, 9e15)), 9e15) FROM keys_users u WHERE u.number = o.number " +
+        "AND u.agent_id = o.agent_id) AS until " +
+        "FROM keys_homes_out o WHERE o.owner_id = (SELECT owner_id FROM keys_homes_out ORDER BY owner_id LIMIT 1) " +
+        "ORDER BY o.agent_id, o.number LIMIT ?",
+      limit,
+    )
+    .toArray();
+}
+
+/** Those words arrived. One changed since stays, to be sent again. */
+function ackHomesOut(sql: SqlStorage, words: readonly HomeWord[]): void {
+  for (const w of words)
+    sql
+      .exec(
+        "DELETE FROM keys_homes_out WHERE owner_id = ? AND agent_id = ? AND number = ? AND marks = ? RETURNING number",
+        w.ownerId,
+        w.agentId,
+        w.number,
+        w.marks,
+      )
+      .toArray();
+}
+
+const homesHeard = (sql: SqlStorage): boolean =>
+  sql.exec("SELECT 1 FROM keys_homes_out LIMIT 1").toArray().length === 0;
 
 /** Workflows and the mirror among a key's users, whose ids are all above these. */
 const WORKFLOWS_USER = 0;
@@ -362,7 +578,7 @@ function selectFirstUsers(
   );
 }
 
-/** The use of a key `agentId` was given by a person. */
+/** One use of a key, by whom it came from. */
 function selectUser(
   sql: SqlStorage,
   ref: Keys.UserRef,
@@ -403,20 +619,27 @@ function upsertUser(sql: SqlStorage, user: Keys.UserVal): Keys.UserVal {
   );
 }
 
-/** However the agent came by it. False when it had none. */
+/**
+ * However the agent came by it, and what it passed on goes too. `from`: only what that agent passed to it. False when
+ * it had none.
+ */
 function deleteUser(
   sql: SqlStorage,
   ref: Keys.Ref & { readonly agentId: number },
+  from?: number,
 ): boolean {
-  return (
-    sql
-      .exec(
-        "DELETE FROM keys_users WHERE number = ? AND agent_id = ? RETURNING number",
-        ref.number,
-        ref.agentId,
-      )
-      .toArray().length > 0
-  );
+  const gone = sql
+    .exec(
+      "DELETE FROM keys_users WHERE number = ? AND agent_id = ?" +
+        (from === undefined ? "" : " AND from_id = ?") +
+        " RETURNING number",
+      ref.number,
+      ref.agentId,
+      ...(from === undefined ? [] : [from]),
+    )
+    .toArray();
+  if (gone.length > 0) settlePassed(sql, ref.number, ref.agentId);
+  return gone.length > 0;
 }
 
 function deleteUsers(sql: SqlStorage): void {
@@ -510,6 +733,7 @@ function deleteSaved(sql: SqlStorage): void {
 /** Every key and every use of one, each with its entry: the repository is purged. */
 function deleteKeys(sql: SqlStorage): void {
   deleteUsers(sql);
+  sql.exec("DELETE FROM keys_repos RETURNING number").toArray();
   deleteAllWorkflows(sql);
   deleteAllMirror(sql);
   deleteSaved(sql);
@@ -665,16 +889,32 @@ function selectLastSent(
 /** Rows of the record of use older than the cut that one new row clears, at most: more than it adds. */
 const PRUNE_USED = 3;
 
-/** Count each use into its hour's row; a new row clears a few from before `keepFrom`. */
+/**
+ * Count each use into its hour's row; a new row clears a few from before `keepFrom`. `repoId`: where the agent was
+ * working, for an account's key, written once an hour for each agent and key.
+ */
 function recordUses(
   sql: SqlStorage,
   uses: readonly Keys.UseRecord[],
   now: number,
   keepFrom: number,
+  repoId: number | null,
 ): void {
-  const hour = now - (now % 3_600_000);
+  const hour = hourOf(now);
   let added = false;
   for (const u of uses) {
+    if (repoId !== null && u.by.kind === "agent")
+      sql
+        .exec(
+          "INSERT INTO keys_used_in (number, agent_id, hour, repo_id, first_at) VALUES (?, ?, ?, ?, ?) " +
+            "ON CONFLICT DO NOTHING RETURNING number",
+          u.number,
+          u.by.id,
+          hour,
+          repoId,
+          now,
+        )
+        .toArray();
     const [row] = sql
       .exec<{ readonly asks: number }>(
         "INSERT INTO keys_used (number, who_kind, who_id, hour, host, call, sent, refused, last_at, last_sent_at, why) " +
@@ -705,6 +945,87 @@ function recordUses(
       PRUNE_USED,
     )
     .toArray();
+  sql
+    .exec(
+      "DELETE FROM keys_used_in WHERE (number, agent_id, hour, repo_id) IN " +
+        "(SELECT number, agent_id, hour, repo_id FROM keys_used_in WHERE hour < ? LIMIT ?) RETURNING number",
+      keepFrom,
+      PRUNE_USED,
+    )
+    .toArray();
+}
+
+/** Where agent `id` was working as it used key `number` in that hour, the last it began in first. */
+function selectUsedIn(
+  sql: SqlStorage,
+  number: number,
+  id: number,
+  hour: number,
+): readonly number[] {
+  return sql
+    .exec<{ readonly repoId: number }>(
+      "SELECT repo_id AS repoId FROM keys_used_in WHERE number = ? AND agent_id = ? AND hour = ? ORDER BY first_at DESC",
+      number,
+      id,
+      hour,
+    )
+    .toArray()
+    .map((r) => r.repoId);
+}
+
+/** Of an agent's hours with a key, how many the last are looked through for where it was: a bound on what's read. */
+const LOOKED_IN = 24;
+
+/**
+ * The repositories agent `id` was working in as it lately used key `number`, each once, the latest first: `most` at
+ * most, from its last LOOKED_IN hours of using it. `last`: when it last sent with it, said of the latest exactly.
+ */
+function selectLastIn(
+  sql: SqlStorage,
+  number: number,
+  id: number,
+  most: number,
+  last: number,
+): readonly Keys.UsedIn[] {
+  const at = new Map<number, number>();
+  for (const { repoId, hour, firstAt } of sql
+    .exec<{
+      readonly repoId: number;
+      readonly hour: number;
+      readonly firstAt: number;
+    }>(
+      "SELECT repo_id AS repoId, hour, first_at AS firstAt FROM keys_used_in WHERE number = ? AND agent_id = ? " +
+        "ORDER BY hour DESC, repo_id DESC LIMIT ?",
+      number,
+      id,
+      LOOKED_IN,
+    )
+    .toArray()
+    .sort((a, b) => b.firstAt - a.firstAt))
+    if (!at.has(repoId) && at.size < most)
+      at.set(repoId, at.size === 0 && hour === hourOf(last) ? last : firstAt);
+  return [...at].map(([repoId, when]) => ({ repoId, at: when }));
+}
+
+const hourOf = (at: number): number => at - (at % 3_600_000);
+
+/** The last request an agent sent with a key: its last hour's latest, and where the agent was working then. */
+function selectLastUse(sql: SqlStorage, number: number): Keys.LastUse | null {
+  const row = sql
+    .exec<{ readonly id: number; readonly at: number }>(
+      "SELECT who_id AS id, last_sent_at AS at FROM keys_used WHERE number = ?1 AND who_kind = 'agent' " +
+        "AND last_sent_at IS NOT NULL AND hour = (SELECT hour FROM keys_used WHERE number = ?1 AND who_kind = 'agent' " +
+        "AND last_sent_at IS NOT NULL ORDER BY hour DESC LIMIT 1) ORDER BY last_sent_at DESC LIMIT 1",
+      number,
+    )
+    .toArray()[0];
+  return row === undefined
+    ? null
+    : {
+        at: row.at,
+        agentId: row.id,
+        repoId: selectUsedIn(sql, number, row.id, hourOf(row.at))[0] ?? null,
+      };
 }
 
 type UsedRow = {
@@ -747,7 +1068,12 @@ function selectUsed(
     )
     .toArray()
     .map(({ row: r, kind, id, ...rest }) => ({
-      used: { by: { kind, id }, ...rest },
+      used: {
+        by: { kind, id },
+        ...rest,
+        in:
+          kind === "agent" ? selectUsedIn(sql, ref.number, id, rest.hour) : [],
+      },
       cursor: { hour: rest.hour, row: r },
     }));
 }
@@ -927,8 +1253,22 @@ function deleteAsks(sql: SqlStorage): void {
   sql.exec("DELETE FROM keys_asks RETURNING id").toArray();
 }
 
-export type { LastSent, MirrorRow, UsedCursor, WorkflowsRow };
+export type { HomeWord, LastSent, MirrorRow, UsedCursor, WorkflowsRow };
 export {
+  ackHomesOut,
+  deleteRepo,
+  homesHeard,
+  hourOf,
+  isAt,
+  putRepo,
+  selectHomesOut,
+  selectKeysAt,
+  selectLastIn,
+  selectLastUse,
+  selectRepos,
+  selectStandingUse,
+  selectUsedIn,
+  settlePassed,
   countAsks,
   countAsksBy,
   deleteAsk,

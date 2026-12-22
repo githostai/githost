@@ -1,5 +1,5 @@
-// The keys Domain's routes, within its object `r<repoId>`, and Repo's at `/keys`, which decide who may and
-// pass the call on.
+// The keys Domain's routes, within its object `r<repoId>` or an account's `a<id>`, and Repo's at `/keys`, which decide
+// who may and pass the call on (an account's Tenant does for its own: tenant/account-keys).
 import {
   FRONTS,
   principal,
@@ -95,7 +95,8 @@ const KEYS_ROUTES: readonly Route[] = [
     subrequests: 0,
     // Rows: Every key and giving goes with its entry: 101,102 read and 90,619 written at MAX_KEYS keys of MAX_USERS agents; the record of use stays. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
     rows: { read: 126_400, written: 113_300 },
-    summary: "At the repository's purge: everything here, for good. 204.",
+    summary:
+      "At the repository's purge, or an account's (its Codespaces secrets with its keys; an organization's Actions secrets, in `o<id>`): everything here, for good. 204; 409 audit-not-sent until every copy of the log, and each agent's home, has heard.",
   },
   {
     aspect: "keys",
@@ -316,6 +317,46 @@ const KEYS_ROUTES: readonly Route[] = [
     rows: { read: 124, written: 42 },
     summary:
       "The job is over or stopped: its next use fails. 204, also when there was no such job.",
+  },
+  {
+    aspect: "keys",
+    method: "PUT",
+    path: "/keys/:number(\\d+)/repositories/:repoId(\\d+)",
+    accepts: [MANAGE],
+    subrequests: 0,
+    rows: { read: 3_300, written: 14 },
+    summary:
+      "An organization's key given to a repository of its own, from its Tenant: Keys.GiveRepoBody. Any agent that may write there has it while it works there. Keys.View. 422 repositories-full.",
+  },
+  {
+    aspect: "keys",
+    method: "DELETE",
+    path: "/keys/:number(\\d+)/repositories/:repoId(\\d+)",
+    accepts: [MANAGE],
+    subrequests: 0,
+    rows: { read: 24, written: 14 },
+    summary:
+      "Taken from the repository: the next request by an agent that has it only there is refused. 204.",
+  },
+  {
+    aspect: "keys",
+    method: "PUT",
+    path: "/keys/:number(\\d+)/passed/:agentId(\\d+)",
+    accepts: [MANAGE],
+    subrequests: 3,
+    rows: { read: 665, written: 15 },
+    summary:
+      "The agent the claim is for lets one below it use a key it was given and may pass on, for no longer than it may: Keys.PassBody, from its home. Whether its own use stands (1), whether the other may use it (1), and that one's home (1). 204. 403 not-yours-to-pass, 422 not-below.",
+  },
+  {
+    aspect: "keys",
+    method: "DELETE",
+    path: "/keys/:number(\\d+)/passed/:agentId(\\d+)",
+    accepts: [MANAGE],
+    subrequests: 0,
+    rows: { read: 720, written: 1_300 },
+    summary:
+      "What the agent the claim is for passed to that one, taken back, and what that one passed on in turn. 204.",
   },
 ];
 
