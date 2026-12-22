@@ -11214,7 +11214,7 @@ function batchOf(
 const workerEnv = (): Env => env;
 
 describe("the queue consumers", () => {
-  it("githost-wake: wakes an asleep session on its runner, hears a took, acks the unreadable", async () => {
+  it("githost-wake: wakes an asleep session on its runner, hears a took", async () => {
     await world();
     const id = await started();
     await move(moveOf(id, 1, "asleep"));
@@ -11227,12 +11227,10 @@ describe("the queue consumers", () => {
     };
     const { batch, outcomes } = batchOf("githost-wake", [
       { body: wake, attempts: 1 },
-      { body: { kind: "wake" }, attempts: 1 },
       { body: { kind: "took", agentId: AGENT, at: Date.now() }, attempts: 1 },
     ]);
     await SessionQueue.consumeWakes(workerEnv(), batch);
     expect(outcomes).toEqual([
-      { acked: true, retried: null },
       { acked: true, retried: null },
       { acked: true, retried: null },
     ]);
@@ -11264,6 +11262,31 @@ describe("the queue consumers", () => {
       spec: { kind: "wake", session: id },
     });
     expect(await newest()).toMatchObject({ wokenBy: ACCOUNTS.stranger });
+  });
+
+  it("keeps a message it can't read for the auth that can, which a deploy brings some seconds after repo", async () => {
+    await world();
+    const id = await started();
+    const unread = {
+      ...moveOf(id, 1, "running"),
+      state: "a state yet to come",
+    };
+    for (const [attempts, delay] of [
+      [1, 2],
+      [2, 10],
+      [3, 30],
+    ] as const) {
+      const { batch, outcomes } = batchOf("githost-session-moved", [
+        { body: unread, attempts },
+        { body: { kind: "a kind yet to come", agentId: AGENT }, attempts },
+      ]);
+      await SessionQueue.consumeSessionMoves(workerEnv(), batch);
+      expect(outcomes).toEqual([
+        { acked: false, retried: delay },
+        { acked: false, retried: delay },
+      ]);
+    }
+    expect(await newest()).toMatchObject({ state: "starting" });
   });
 
   it("retries what may pass (a throttle too) after 2, 10, then 30 s; acks a refusal that will answer the same", async () => {
