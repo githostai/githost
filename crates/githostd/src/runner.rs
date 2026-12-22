@@ -3098,6 +3098,7 @@ impl Runner {
             record: self.transcript_path(&s),
             now: self.files_dir(&s).join(crate::follow::NOW),
             asking: s.asking.as_ref().map(|a| json!(a)),
+            session: s.session,
             folder: s.workdir,
         })
     }

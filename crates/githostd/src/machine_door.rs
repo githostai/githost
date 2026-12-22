@@ -284,6 +284,8 @@ pub struct Following {
     pub now: PathBuf,
     /// The question Claude Code has open in it, as githost hears it (`runner::Asking`).
     pub asking: Option<serde_json::Value>,
+    /// The session as githost names it.
+    pub session: String,
 }
 
 /// An agent's session at work here, as a terminal shows it.
