@@ -9763,6 +9763,30 @@ describe("the Projects tools", () => {
     expect(at(r.body, "result", "content", 0, "text")).toMatch(
       /in the Project mona\/1/,
     );
+    // There before it was asked, as its auto-add workflow puts it: said so, and not as unreadable.
+    const first = fakeWorld({
+      repo: repoAnswer,
+      project: (s) => {
+        const a = projectAnswer(s);
+        return s.path === "/items/batch"
+          ? { ...a, body: { ...Object(a.body), added: [] } }
+          : a;
+      },
+      tenant: tenantAnswer,
+    });
+    const there = await callTool(
+      first,
+      first.accounts.person.token,
+      "open_issue",
+      {
+        repo: "mona/kiosk",
+        title: "Fence the fuel pumps",
+        project: "mona/1",
+      },
+    );
+    expect(
+      at(there.body, "result", "structuredContent", "project_refused"),
+    ).toMatch(/^it was there already/);
     for (const wrong of [
       { project: "mona" },
       { project: "mona/0" },

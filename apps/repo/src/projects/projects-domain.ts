@@ -331,6 +331,16 @@ async function standingOf(
   };
 }
 
+/** What the directory's row says of the Project's own settings. */
+const factsOf = (p: Projects.ProjectVal): DirectoryProjects.ProjectFacts => ({
+  title: p.title,
+  public: p.public,
+  closed: p.closedAt !== null,
+  shortDescription: p.shortDescription ?? undefined,
+  readme: p.readme ?? undefined,
+  template: p.template,
+});
+
 /**
  * The ports one unit of work reaches through, on the caller's seal, reading the directory through
  * `directory`, the unit's Reads.
@@ -455,19 +465,20 @@ function portsOf(
       const view = await RepoClient.get(repo, repoId);
       return view.visitor === true ? null : view.permission;
     },
-    indexSet: (p) =>
-      DirectoryProjects.setProject(writer, p.id, {
-        title: p.title,
-        public: p.public,
-        closed: p.closedAt !== null,
-        shortDescription: p.shortDescription ?? undefined,
-        readme: p.readme ?? undefined,
-        template: p.template,
-      }),
+    indexSet: (p) => DirectoryProjects.setProject(writer, p.id, factsOf(p)),
     indexCounts: (id, counts) =>
       DirectoryProjects.setCounts(writer, id, counts),
     indexStatus: (id, newest, at) =>
       DirectoryProjects.setStatus(writer, id, newest, at),
+    indexAll: ({ project: p, items, fields, newest, teams }) =>
+      DirectoryProjects.setListing(writer, p.id, p.ownerId, {
+        ...factsOf(p),
+        ...newest,
+        items,
+        fields,
+        updatedAt: p.updatedAt,
+        teams,
+      }),
     indexRelease: (id) => DirectoryProjects.releaseProject(writer, id),
     teamsTold: (id, ownerId, teams) =>
       DirectoryProjects.setTeams(writer, id, ownerId, teams),
@@ -520,9 +531,10 @@ class ProjectDomain extends DurableObject<Env> {
   }
 
   /**
-   * Copies of the audit log, a page an alarm (projects-audit.ts), auto-archive when it's due, and a page
-   * of open_values' filling (projects-sql.ts fillOpenValues).
-   * At most 2 subrequests (routes.ts ALARM_BUDGETS).
+   * Copies of the audit log, a page an alarm (projects-audit.ts), auto-archive when it's due, the
+   * directory told what it may not have (projects-ops.ts relist), and a page of open_values' filling
+   * (projects-sql.ts fillOpenValues).
+   * At most 3 subrequests (routes.ts ALARM_BUDGETS).
    */
   override async alarm(): Promise<void> {
     const { env } = this;
@@ -532,35 +544,36 @@ class ProjectDomain extends DurableObject<Env> {
     const directory = reads(env.directory);
     if (built) {
       await ProjectsAudit.sendCopies(env, storage);
+      const ports = portsOf(
+        env,
+        directory,
+        undefined,
+        rememberedFor(new Map(), "visitor"),
+      );
       try {
-        await ProjectsOps.archiveDue(
-          storage.sql,
-          portsOf(
-            env,
-            directory,
-            undefined,
-            rememberedFor(new Map(), "visitor"),
-          ),
-          Date.now(),
-        );
+        await ProjectsOps.archiveDue(this.sql, ports, Date.now());
       } catch (error) {
-        // What it archived stays; the directory's counts catch up with the Project's next change.
         console.error("project auto-archive:", error);
       }
+      await ProjectsOps.relist(this.sql, ports, Date.now());
       ProjectsSql.fillOpenValues(storage.sql);
     }
     if (built) await this.schedule();
   }
 
   /**
-   * The alarm, no later than auto-archive is next due, and at once while open_values has
-   * pages left.
+   * The alarm, no later than auto-archive is next due or the directory is next told, and at once while
+   * open_values has pages left.
    */
   private async schedule(): Promise<void> {
-    const due = ProjectsSql.openValuesPending(this.sql)
-      ? Date.now()
-      : ProjectsOps.archiveNext(this.sql);
-    if (due === null) return;
+    const dues = [
+      ProjectsSql.openValuesPending(this.sql) ? Date.now() : null,
+      ProjectsOps.archiveNext(this.sql),
+      ProjectsOps.relistNext(this.sql),
+    ].filter((at) => at !== null);
+    if (dues.length === 0) return;
+    // One that's due already is due now: an alarm can't be set for 0.
+    const due = Math.max(Math.min(...dues), Date.now());
     const at = await this.ctx.storage.getAlarm();
     if (at === null || at > due) await this.ctx.storage.setAlarm(due);
   }

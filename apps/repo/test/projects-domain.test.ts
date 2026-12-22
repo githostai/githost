@@ -8798,6 +8798,50 @@ describe("its items follow their issues", () => {
     expect(again.status).toBe(422);
   });
 
+  it("opens one issue for a draft whose convert stopped partway and was tried again", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Convert again");
+    const repo = await makeRepo(OWNER);
+    const [P, R] = [projectOf(p.id), repoOf(repo.id)];
+    const { item: draft } = await ok(
+      call<Projects.FramedItem>(P, owner, "POST", "/drafts", {
+        title: "Once",
+        body: "",
+      }),
+    );
+    const convert = () =>
+      call<Projects.FramedItem>(
+        P,
+        owner,
+        "POST",
+        "/items/" + String(draft.itemId) + "/convert",
+        { repoId: repo.id, owner: "p4801", repo: repo.name },
+      );
+    const inRepo = (sql: string) =>
+      runInDurableObject(R, (_o, state: DurableObjectState) => {
+        state.storage.sql.exec(sql);
+      });
+    // The issue opens, and its repository can't record that it's in the Project.
+    const stop = () =>
+      inRepo(
+        "CREATE TRIGGER stopped BEFORE INSERT ON project_items BEGIN SELECT RAISE(ABORT, 'stopped'); END",
+      );
+    await stop();
+    expect((await convert()).status).toBe(500);
+    const numbers = () =>
+      runInDurableObject(R, (_o, state: DurableObjectState) =>
+        state.storage.sql
+          .exec<{ number: number }>("SELECT number FROM issues ORDER BY number")
+          .toArray()
+          .map((r) => r.number),
+      );
+    expect(await numbers()).toEqual([1]);
+    await inRepo("DROP TRIGGER stopped");
+    const { item } = await ok(convert());
+    expect(await numbers()).toEqual([1]);
+    expect(Projects.contentFacts(item.content)?.number).toBe(1);
+  });
+
   it("takes the membership routes only from a Project", async () => {
     const repo = await makeRepo(OWNER);
     expect(
@@ -9970,5 +10014,251 @@ describe("a Project's admins (githost#133)", () => {
     expect(await link(STRANGER)).toBe(403);
     // Its owner writes it, and links it.
     expect(await link(OWNER)).toBe(204);
+  });
+});
+
+describe("what the lists of Projects have", () => {
+  /** The directory refusing every change of this Project's row, until `back`. */
+  const away = async (id: number) => {
+    const name = "away_" + String(id);
+    await env.directory
+      .prepare(
+        `CREATE TRIGGER ${name} BEFORE UPDATE ON projects WHEN new.id = ${String(id)} BEGIN SELECT RAISE(ABORT, 'away'); END`,
+      )
+      .run();
+    return {
+      back: () => env.directory.prepare("DROP TRIGGER " + name).run(),
+    };
+  };
+  /** The titles a stranger's list of the owner's Projects shows, of those named `like`. */
+  const strangerSees = async (like: string) =>
+    (
+      await listedProjects(
+        reads(env.directory),
+        { owner: OWNER },
+        { viewerId: undefined, insideOf: undefined },
+        { query: like, closed: undefined, first: 10, after: undefined },
+      )
+    ).projects.map((x) => x.title);
+  const behind = (P: ReturnType<typeof projectOf>) =>
+    runInDurableObject(P, async (o: ProjectDomain, state) => ({
+      row: ProjectsSql.selectUnlisted(o.sql),
+      alarm: await state.storage.getAlarm(),
+    }));
+  /** The alarm, once the next try is due. */
+  const tryNow = async (P: ReturnType<typeof projectOf>) => {
+    await runInDurableObject(P, async (o: ProjectDomain, state) => {
+      o.sql.exec("UPDATE project SET list_at = 0");
+      await state.storage.setAlarm(Date.now() + 60_000);
+    });
+    await runDurableObjectAlarm(P);
+  };
+
+  it("catch up with a change made while the directory was away", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Catching up");
+    const P = projectOf(p.id);
+    const patch = (body: unknown) =>
+      ok(call<Projects.ProjectSaved>(P, owner, "PATCH", "/", body));
+    expect((await patch({ public: true })).listed).toBe(true);
+    expect((await behind(P)).row).toBeUndefined();
+    expect(await strangerSees("catching up")).toEqual(["Catching up"]);
+
+    const directory = await away(p.id);
+    const saved = await patch({ public: false });
+    expect([saved.public, saved.listed]).toEqual([false, false]);
+    const waiting = await behind(P);
+    expect(waiting.row?.tries).toBe(0);
+    expect(waiting.alarm).not.toBeNull();
+    // Still away: tried again later, and not given up.
+    await tryNow(P);
+    const later = await behind(P);
+    expect(later.row?.tries).toBe(1);
+    expect(later.row?.at).toBeGreaterThan(Date.now() + 5_000);
+    expect(later.alarm).not.toBeNull();
+
+    await directory.back();
+    await tryNow(P);
+    expect(await strangerSees("catching up")).toEqual([]);
+    expect((await behind(P)).row).toBeUndefined();
+  });
+
+  it("catch up with a Project from before this, when a stranger is refused it", async () => {
+    const p = await makeProject(OWNER, "p4801", OWNER, "From before");
+    const P = projectOf(p.id);
+    // As the migration leaves one whose row went stale before it.
+    await env.directory
+      .prepare("UPDATE projects SET public = 1 WHERE id = ?")
+      .bind(p.id)
+      .run();
+    await runInDurableObject(P, async (o: ProjectDomain, state) => {
+      o.sql.exec("UPDATE project SET unlisted = 1, list_at = 0");
+      await state.storage.deleteAlarm();
+    });
+    expect(await strangerSees("from before")).toEqual(["From before"]);
+    expect((await call(P, undefined, "GET", "/")).status).toBe(404);
+    await runDurableObjectAlarm(P);
+    expect(await strangerSees("from before")).toEqual([]);
+    expect((await behind(P)).row).toBeUndefined();
+  });
+
+  it("still catch up when a smaller change is told before the alarm's try", async () => {
+    const owner = await sealOf(OWNER);
+    const draft = (P: ReturnType<typeof projectOf>) =>
+      ok(call(P, owner, "POST", "/drafts", { title: "Meanwhile" }));
+    // Its last change wasn't told; then an item's was.
+    const a = await makeProject(OWNER, "p4801", OWNER, "Told in part");
+    const A = projectOf(a.id);
+    await ok(call(A, owner, "PATCH", "/", { public: true }));
+    const directory = await away(a.id);
+    await ok(call(A, owner, "PATCH", "/", { public: false }));
+    const due = (await behind(A)).row?.at ?? 0;
+    await directory.back();
+    await draft(A);
+    // The item's telling puts off nothing.
+    expect((await behind(A)).row?.at).toBe(due);
+    await tryNow(A);
+    expect(await strangerSees("told in part")).toEqual([]);
+    expect((await behind(A)).row).toBeUndefined();
+    // One from before this, whose first request adds an item.
+    const b = await makeProject(OWNER, "p4801", OWNER, "Before, in part");
+    const B = projectOf(b.id);
+    await env.directory
+      .prepare("UPDATE projects SET public = 1 WHERE id = ?")
+      .bind(b.id)
+      .run();
+    await runInDurableObject(B, async (o: ProjectDomain, state) => {
+      o.sql.exec("UPDATE project SET unlisted = 1, list_at = 0");
+      await state.storage.deleteAlarm();
+    });
+    await draft(B);
+    await runDurableObjectAlarm(B);
+    expect(await strangerSees("before, in part")).toEqual([]);
+    expect((await behind(B)).row).toBeUndefined();
+  });
+
+  it("are told again when two changes were told at once, whichever arrived last", async () => {
+    const p = await makeProject(OWNER, "p4801", OWNER, "Two at once");
+    const P = projectOf(p.id);
+    const told: boolean[] = [];
+    const left = await runInDurableObject(
+      P,
+      async (o: ProjectDomain, state) => {
+        const holds: (() => void)[] = [];
+        const ports: Partial<ProjectsOps.ProjectPorts> = {
+          standing: () =>
+            Promise.resolve({
+              standing: "owner",
+              readable: [],
+              unasked: [],
+              teams: [],
+              cap: null,
+              membersOnly: null,
+            }),
+          indexSet: async (next) => {
+            const { promise, resolve } = Promise.withResolvers<void>();
+            holds.push(resolve);
+            await promise;
+            told.push(next.public);
+          },
+        };
+        const ctx = {
+          sql: o.sql,
+          storage: state.storage,
+          ports: ports as ProjectsOps.ProjectPorts,
+          caller: { id: OWNER, login: "p4801", type: "User" },
+          now: Date.now(),
+          zone: undefined,
+        } as ProjectsOps.ProjectContext;
+        const change = (open: boolean) =>
+          ProjectsOps.patch(ctx, {
+            title: null,
+            shortDescription: null,
+            readme: null,
+            readmeWas: null,
+            closed: null,
+            template: null,
+            public: open,
+          });
+        const until = async (n: number) => {
+          while (holds.length < n) await new Promise((r) => setTimeout(r, 1));
+        };
+        const first = change(true);
+        await until(1);
+        const second = change(false);
+        await until(2);
+        // The later change arrives first, so the directory ends with the earlier one.
+        holds[1]?.();
+        await second;
+        holds[0]?.();
+        await first;
+        return ProjectsSql.selectUnlisted(o.sql);
+      },
+    );
+    expect(told).toEqual([false, true]);
+    expect(left).toBeDefined();
+    await env.directory
+      .prepare("UPDATE projects SET public = 1 WHERE id = ?")
+      .bind(p.id)
+      .run();
+    await tryNow(P);
+    expect(await strangerSees("two at once")).toEqual([]);
+  });
+
+  it("don't get a deleted Project back", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Gone while behind");
+    const P = projectOf(p.id);
+    await ok(call(P, owner, "PATCH", "/", { public: true }));
+    const directory = await away(p.id);
+    await ok(call(P, owner, "PATCH", "/", { title: "Gone while behind, too" }));
+    await directory.back();
+    await ok(call(P, owner, "DELETE", "/"));
+    await runDurableObjectAlarm(P);
+    expect(await strangerSees("gone while behind")).toEqual([]);
+    expect(
+      await runInDurableObject(P, (_o: ProjectDomain, state) =>
+        state.storage.getAlarm(),
+      ),
+    ).toBeNull();
+  });
+
+  it("being away stops neither an added item's Status nor a status update", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Items while away");
+    const repo = await makeRepo(OWNER);
+    const P = projectOf(p.id);
+    const { number } = await ok(
+      call<{ number: number }>(repoOf(repo.id), owner, "POST", "/issues", {
+        title: "Added while away",
+        body: "",
+      }),
+    );
+    const { workflows } = await ok(
+      call<Projects.FramedWorkflows>(P, owner, "GET", "/workflows"),
+    );
+    const added = workflows.find((w) => w.kind === "item_added");
+    await ok(
+      call(P, owner, "PATCH", "/workflows/" + String(added?.number), {
+        enabled: true,
+      }),
+    );
+    const directory = await away(p.id);
+    const { item } = await ok(
+      call<Projects.FramedItem>(P, owner, "POST", "/items", {
+        repoId: repo.id,
+        owner: "p4801",
+        repo: repo.name,
+        number,
+      }),
+    );
+    expect(
+      item.values.flatMap((v) => (v.kind === "option" ? [v.optionId] : [])),
+    ).toEqual([added?.optionId]);
+    await ok(call(P, owner, "POST", "/status-updates", { status: "ON_TRACK" }));
+    await directory.back();
+    await tryNow(P);
+    const row = await projectByNumber(reads(env.directory), "p4801", p.number);
+    expect([row?.items, row?.status]).toEqual([1, "ON_TRACK"]);
   });
 });
