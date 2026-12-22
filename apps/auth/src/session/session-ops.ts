@@ -4019,8 +4019,8 @@ async function goOnThere(
   if (!startsHere(live, body.runner)) throw startsWhereItIs(agent.login);
   await pickRunner(access, agent, by, {
     runner: live.runner,
-    renews: true,
-    resumes: null,
+    renews: false,
+    resumes: live.runner,
     asked: was.asked,
     stays: pressed && body.runner === null,
   });

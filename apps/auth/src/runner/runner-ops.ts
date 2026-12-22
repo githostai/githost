@@ -1417,15 +1417,17 @@ function decide(
   // A person may name another place for one start; an agent may not, so of those by the name it gives, only the
   // ones the choice allows are left to pick from: with none, it's told so, whether or not one has that name.
   const heldTo = isAgentId(body.by) && body.renews !== true ? holds : null;
+  // Named where its conversation is, it goes back there whoever starts it; anywhere else is for the starter to use.
+  const lets = runner !== null && runner === body.resumes ? kept : may;
   // Named by its id, or by its name.
   const matches = (runner === null ? [] : namedIn(every, runner)).filter(
     (load) =>
       heldTo === null ||
       (heldTo.place === "codespaces"
-        ? isCodespace(load) && may(load)
+        ? isCodespace(load) && lets(load)
         : // One chosen that isn't here anymore is still the only one it's kept to.
           heldTo.runner === null ||
-          (load === chosen && (may(load) || !isCodespace(load)))),
+          (load === chosen && (lets(load) || !isCodespace(load)))),
   );
   const mayName = (at: Place.Choice): boolean => {
     if (contained) return Place.onGithost(at.place);
@@ -1530,7 +1532,7 @@ function decide(
   };
   if (runner !== null) {
     // A renewal stays where its session runs, which was its person's to say.
-    const [named, ...more] = matches.filter(body.renews === true ? kept : may);
+    const [named, ...more] = matches.filter(body.renews === true ? kept : lets);
     const [other] = matches.filter((load) => load.runner.kind !== "codespace");
     // Only others' by that name: refused as any computer they aren't allowed on. A codespace has no
     // list to be put on, and is nobody else's to know of, so one by that name is as none (program#474).

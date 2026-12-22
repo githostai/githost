@@ -497,19 +497,28 @@ describe("a start in its person's codespaces (program#474)", () => {
     await world();
     await keep(true);
     await codespaces({ harbor: ready });
-    const back = { runner: "harbor", renews: true, stays: true, by: CHILD };
+    const back = {
+      runner: "harbor",
+      resumes: "harbor",
+      stays: true,
+      by: CHILD,
+    };
     const there = { picked: true, id: "harbor" };
     expect(await pick(back)).toMatchObject(there);
     await choose(on("codespaces"));
     expect(await pick(back)).toMatchObject(there);
     await choose(on("computer", "harbor"));
     expect(await pick(back)).toMatchObject(there);
-    // Another place chosen since rules it out, but for a start that named where it is.
+    // Another place chosen since rules it out: a person may still name where it is for one start, and an agent may not.
     const live = { picked: false, why: "live" };
     for (const chosen of [on("githost"), on("computer", "r1")]) {
       await choose(chosen);
       expect(await pick(back)).toEqual(live);
-      expect(await pick({ ...back, stays: false })).toMatchObject(there);
+      const named = { ...back, stays: false };
+      expect(await pick(named)).toMatchObject({ why: "not-there" });
+      expect(await pick({ ...named, by: ACCOUNTS.person })).toMatchObject(
+        there,
+      );
     }
     // Shut, it's nowhere to go on in.
     await choose(on("codespaces"));
@@ -798,6 +807,21 @@ describe("a start that names somewhere else, its agent asleep in a codespace (pr
         asked: { by: ACCOUNTS.person },
       },
     ]);
+  });
+
+  it("on a computer, something stopped, is woken there by its person naming it, though their codespaces are chosen (githost#821)", async () => {
+    const id = await asleepIn(false);
+    await runInDurableObject(stubOf("agent"), (_i, state) => {
+      state.storage.sql.exec(
+        "UPDATE Session SET runner = 'r1', place = 'computer', stopCause = 'turn-refused', wakeRefused = 'failed: x' WHERE id = ?",
+        id,
+      );
+    });
+    await choose(on("codespaces"));
+    expect(await start()).toMatchObject({ status: 409 });
+    const { status, body } = await start("r1");
+    expect(status, JSON.stringify(body)).toBe(202);
+    expect(body).toMatchObject({ id });
   });
 
   it("something stopped, is woken there by a start that names codespaces, or nowhere (githost#821)", async () => {
