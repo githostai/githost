@@ -9897,7 +9897,6 @@ function endOnMachine(
 }
 
 export {
-  deliverAbout,
   lostFold,
   goOnAfterStop,
   chainOf,
