@@ -33,7 +33,7 @@ if (Astro.request.method === "POST") {
   else if (!owners.includes(owner)) formError = "You can create repositories only for yourself or an organization you own.";
   else {
     try {
-      const full = await createRepository(services, me.name, { owner, name, visibility, description });
+      const { full } = await createRepository(services, me.name, { owner, name, visibility, description, start: { kind: "empty" } });
       return Astro.redirect(repoPath(full), 303);
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;

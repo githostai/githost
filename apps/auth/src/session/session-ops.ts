@@ -9183,6 +9183,7 @@ async function beginOrLeave(
   const {
     answer: transcripts,
     earlier,
+    pictures,
     yes,
   } = await MachineOps.askPerson(access, asked, askedId, body.machine);
   // After the await: what the record holds now decides.
@@ -9275,7 +9276,7 @@ async function beginOrLeave(
   });
   return begun === undefined
     ? undefined
-    : { ...begun, transcripts, earlier, yes };
+    : { ...begun, transcripts, earlier, pictures, yes };
 }
 
 /**

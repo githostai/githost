@@ -41,6 +41,7 @@ const personRepoEntry: Directory.OwnedEntry = {
   archived: false,
   hasWiki: false,
   hasIssues: true,
+  isTemplate: false,
   role: null,
 };
 
@@ -486,6 +487,7 @@ const TENANT_FIXTURES = {
           archived: false,
           hasWiki: false,
           hasIssues: true,
+          isTemplate: false,
           role: "read",
         },
       ],
