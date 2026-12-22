@@ -146,9 +146,10 @@ after, and always within 30 days. Before it's done, the question names each code
 
 **Sign out everywhere** stops all your codespaces, and revoking a token stops the ones it made. Whatever runs there
 stops, its terminals close, and your agents don't work there. Its files stay. Your codespaces page shows it as
-**Stopped**, with what stopped it and when, and its own page has **Start**. Nothing else starts it, `gh` included.
-Once you do, it's like any other codespace of yours; let your agents work there again if you want them to. Stopped this way, it's kept for seven days at least, and as long as you keep an
-asleep one if that's longer.
+**Stopped**, with what stopped it and when, and its own page has **Start**. Nothing else starts it:
+`gh` answers with that page's address. Once you do, it's like any other codespace of yours; let your agents work there
+again if you want them to. Stopped this way, it's kept for seven days at least, and as long as you keep an asleep one
+if that's longer.
 
 ## An organization's code
 
