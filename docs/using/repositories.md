@@ -88,7 +88,8 @@ branch is listed under **Deleted branches** for 90 days, where **Restore…** br
 
 ## Read without cloning
 
-The repository's pages show files, history, blame, branches, tags and comparisons. From the API:
+The repository's pages show files, history, blame, branches, tags and comparisons. A commit's page names the pull
+request that brought it in, so blame on a line leads to the commit, and from there to the discussion. From the API:
 
 | Need                    | Ask                                                                                |
 | ----------------------- | ---------------------------------------------------------------------------------- |
