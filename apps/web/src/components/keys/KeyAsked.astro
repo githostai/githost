@@ -30,12 +30,12 @@ const asItAsked =
   until === "" && problems.header === undefined && problems.requests === undefined && problems.until === undefined;
 const folded = asItAsked && calls.length > 0 && calls.length <= SAID;
 ---
-{calls.length === 0 && <p class="key-plain">{agent} asked to make any request there, not only some. You choose, below.</p>}
-{folded && <p class="key-plain ka-held">It asked for only {calls.length === 1 ? "this request" : "these requests"} there, and githost refuses any other: {calls.map((c, i) => <>{i > 0 && ", "}<code>{callText(c)}</code></>)}.{changing.length === 0 && ` ${calls.length === 1 ? "Requests like this" : "Requests like these"} normally only read.`}</p>}
+{calls.length === 0 && <p class="key-plain">{agent} asked to make any request to the service, not only some. You choose, below.</p>}
+{folded && <p class="key-plain ka-held">{agent} asked to make only {calls.length === 1 ? "this request" : "these requests"} to the service, and githost refuses any other: {calls.map((c, i) => <>{i > 0 && " "}<span class="ka-call"><code>{callText(c)}</code>{i < calls.length - 1 ? "," : "."}</span></>)}{changing.length === 0 && ` ${calls.length === 1 ? "Requests like this" : "Requests like these"} normally only read.`}</p>}
 {changing.length > 0 && <p class="key-plain ka-changes">{changing.slice(0, SAID).map((c, n) => <>{n > 0 && ", "}<code>{callText(c)}</code></>)}{changing.length > SAID && ` and ${String(changing.length - SAID)} more`} can change things there, not only read them.</p>}
 {calls.length === 0 ? <slot /> : (
   <details class="key-more ka-fold" open={!folded} data-asked>
-    <summary><span class="key-shut">Change…</span><span class="key-open">What it filled in</span></summary>
+    <summary><span class="key-shut">Change…</span><span class="key-open">What {agent} filled in</span></summary>
     <div class="ka-in"><slot /></div>
   </details>
 )}
@@ -53,6 +53,8 @@ const folded = asItAsked && calls.length > 0 && calls.length <= SAID;
   .ka-changes { font-weight: var(--fw-medium); }
   /* Open, the fields say it, and may have been changed. */
   .ka-held:has(~ .ka-fold[open]) { display: none; }
-  .ka-held code { overflow-wrap: anywhere; }
+  /* A request stays whole, with the mark after it: it goes to the next line, and breaks only where it's longer than one. */
+  .ka-call { white-space: nowrap; }
+  .ka-call code { display: inline-block; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
   .ka-in { display: grid; gap: var(--space-parts); margin-block-start: var(--space-parts); }
 </style>

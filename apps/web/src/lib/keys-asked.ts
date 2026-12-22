@@ -94,7 +94,7 @@ export function directedToo(
   agent: string,
   by: Directors | null,
 ): string | undefined {
-  const rest = "what they ask of it can use this key. They can't see the key.";
+  const rest = `what they ask of ${agent} can use the key. They can't see the key.`;
   if (by === null)
     return `Other people and agents may direct ${agent} too, and ${rest}`;
   const [first, second, ...more] = by.others;

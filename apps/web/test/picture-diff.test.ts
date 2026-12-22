@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { picturesOf, type Sides } from "../src/lib/picture-diff.ts";
+import { picturesOf, svgOf, type Sides } from "../src/lib/picture-diff.ts";
 
 const A = "a".repeat(40);
 const B = "b".repeat(40);
@@ -57,5 +57,15 @@ void describe("the pictures a diff draws", () => {
       assert.equal(picturesOf({ ...file, path }, sides), undefined, path);
     for (const omitted of [undefined, null, "whitespace", "generated"])
       assert.equal(picturesOf({ ...file, omitted }, sides), undefined);
+  });
+
+  void test("an SVG's sides beside its lines, unless one is too large to have been read; no other file's", () => {
+    const svg = { ...file, path: "art/tide.svg", omitted: undefined };
+    assert.deepEqual(svgOf(svg, sides), {
+      before: before.replace(".png", ".svg"),
+      after: after.replace(".png", ".svg"),
+    });
+    assert.equal(svgOf({ ...svg, omitted: "large" }, sides), undefined);
+    assert.equal(svgOf({ ...file, omitted: undefined }, sides), undefined);
   });
 });
