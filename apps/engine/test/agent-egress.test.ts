@@ -632,6 +632,33 @@ void describe("ContainerEgress", () => {
     assert.equal(asked.length, 0);
   });
 
+  void it("holds a key its owner limited to messages to them, and refuses the rest one by one", async () => {
+    const place = {
+      hosts: ["api.anthropic.com"],
+      headers: [{ header: "x-api-key", how: "bare" }],
+      calls: [{ name: "message", method: "POST", path: "/v1/messages" }],
+    };
+    const signed: unknown = JSON.parse((await signs(KEY)).body);
+    spend = {
+      status: 200,
+      body: JSON.stringify({ ...Object(signed), place }),
+    };
+    const counted = await call(
+      "POST",
+      "/claude/v1/messages/count_tokens",
+      SENT,
+    );
+    assert.equal(counted.status, 404);
+    assert.match(counted.body, /limited to other calls/);
+    assert.equal((await call("GET", "/claude/v1/models")).status, 404);
+    assert.equal(claude.length, 0);
+    assert.equal((await call("POST", "/claude/v1/messages", SENT)).status, 200);
+    assert.deepEqual(
+      claude.map((c) => c.path),
+      ["/v1/messages"],
+    );
+  });
+
   void it("says why when the agent may not spend, as Claude would say it, and asks to try again when githost is away", async () => {
     spend = {
       status: 200,
