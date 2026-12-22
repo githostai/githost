@@ -1264,6 +1264,15 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
     return await get(() => RestOps.getRateLimit(call));
   if (s.length === 2 && a === "repositories" && b !== undefined)
     return await get(() => RestOps.getRepoById(call, b));
+  if (a === "repositories" && b !== undefined) {
+    const answer = await CodespacesOps.routeRepositoryCodespaces(
+      call,
+      routing.request.method,
+      b,
+      s.slice(2),
+    );
+    if (answer !== undefined) return answer;
+  }
   if (s.length === 3 && a === "repos" && b !== undefined && c !== undefined) {
     const method = routing.request.method;
     if (method === "PATCH") return await ReposOps.patchRepo(call, b, c);
