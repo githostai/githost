@@ -29,6 +29,7 @@ import type * as Merge from "@githost/repo/merge";
 import type * as MergeQueue from "@githost/repo/merge-queue";
 import type * as Overlaps from "@githost/repo/overlaps";
 import type * as Projects from "@githost/repo/projects";
+import type * as PushHooks from "@githost/repo/pushhooks";
 import type { CodeAnswered, Refused } from "@githost/repo/packs";
 import type * as Pulls from "@githost/repo/pulls";
 import type * as Reads from "@githost/repo/reads";
@@ -192,6 +193,13 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
       content_base64: "iVBORw0KGgo=",
       yes: "ab12",
     },
+    append_subagent: {
+      session: "0123456789abcdef0123",
+      call: "toolu_01",
+      state: "finished",
+      text: "{}\n",
+      yes: "ab12",
+    },
     status_since: {},
     turn_end: {},
     turn_rest: { version: 1, as: "idle" },
@@ -218,6 +226,7 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
       repo: "mona/kiosk",
       number: 7,
       event: "APPROVE",
+      commit_id: "a".repeat(40),
     },
     merge_pull_request: { repo: "mona/kiosk", number: 7, sha: "a".repeat(40) },
     cancel_merge: { repo: "mona/kiosk", number: 7 },
@@ -1114,6 +1123,21 @@ function repoAnswer(s: Sent): Answer {
         parentRefused: "#9 has 100 sub-issues, the most an issue can have",
       } satisfies Issues.Promoted,
     };
+  if (s.path === "/push-hooks?per_page=1&before=42")
+    return {
+      status: 200,
+      body: {
+        registration: null,
+        landed: null,
+        permissions: null,
+        registering: { count: 0, limit: 100, resets: 1_700_000_000_000 },
+        schedules: [],
+        limit: 1,
+        runs: [modRun(41), modRun(40)],
+        stopped: [],
+        failed: [],
+      } satisfies PushHooks.Listing,
+    };
   if (s.path.startsWith("/overlaps?"))
     return {
       status: 200,
@@ -1682,6 +1706,25 @@ const reviewListed = (
   labels: [],
   role: "admin",
   waitingSince: updatedAt,
+});
+
+/** Run `seq` of a mod that threw. */
+const modRun = (seq: number): PushHooks.RunRow => ({
+  seq,
+  ref: "",
+  old: "",
+  new: "",
+  hook: "triage",
+  event: "issues.labeled",
+  outcome: "threw",
+  message: "e.label is undefined",
+  ms: 3,
+  bundle: "b".repeat(40),
+  agent: "mona",
+  at: 1_700_000_000_000,
+  wrote: false,
+  startRefused: false,
+  refusal: null,
 });
 
 function answerFor(s: Sent): Answer {
@@ -3520,7 +3563,7 @@ describe("the issue tools", () => {
     // The directory, the issue, its parent, its blockers, the issues like it: a Project adds the
     // other two of its bound (the open_issue into a Project test counts them all).
     expect(w.repoCalls()).toHaveLength(
-      (ALL_TOOLS.find((t) => t.name === "open_issue")?.bound ?? 0) - 2,
+      (ALL_TOOLS.find((t) => t.name === "open_issue")?.bound ?? 0) - 3,
     );
 
     const down = fakeWorld({
@@ -3816,6 +3859,128 @@ describe("the issue tools", () => {
       expect(at(refused.body, "result", "isError")).toBe(true);
     }
     expect(repoWork(w)).toHaveLength(1);
+  });
+
+  it("comment, open_issue and review_pull_request send again with the same id when the repository doesn't answer, and say how to try later without posting twice (githost#787)", async () => {
+    const at7 = { repo: "mona/kiosk", number: 7 };
+    for (const [tool, args, path] of [
+      ["comment", { ...at7, markdown: "Hello" }, "/issues/7/comments"],
+      [
+        "comment",
+        { ...at7, markdown: "Hello", in_reply_to: 31 },
+        "/pulls/7/comments",
+      ],
+      ["open_issue", { repo: "mona/kiosk", title: "Tides" }, "/issues"],
+      [
+        "review_pull_request",
+        { ...at7, event: "COMMENT", body: "Hello" },
+        "/pulls/7/reviews",
+      ],
+    ] as const) {
+      const run = async (
+        fails: number,
+        extra: Readonly<Record<string, string>> = {},
+      ) => {
+        let left = fails;
+        const ids: unknown[] = [];
+        const w = fakeWorld({
+          repo: (sent) => {
+            // A silent repository can't say who reads it either.
+            if (sent.path === "/" && fails > 1)
+              return { status: 503, body: { type: "unavailable" } };
+            if (sent.path !== path || sent.method !== "POST")
+              return repoAnswer(sent);
+            ids.push(at(sent.body, "sentId"));
+            if (left-- > 0)
+              return {
+                status: 503,
+                body: { type: "unavailable", message: "https://repo/x: gone" },
+              };
+            const made = repoAnswer(sent);
+            return ids.length > 1 || extra["sent_id"] !== undefined
+              ? {
+                  ...made,
+                  body: {
+                    ...(made.body as object),
+                    sentBefore: { same: true },
+                  },
+                }
+              : made;
+          },
+        });
+        const r = await callTool(w, w.accounts.agent.token, tool, {
+          ...args,
+          ...extra,
+        });
+        return { ids, r, text: JSON.stringify(at(r.body, "result")) };
+      };
+      const once = await run(1);
+      expect(once.ids).toHaveLength(2);
+      expect(once.ids[0]).toMatch(/^[0-9a-f-]{36}$/);
+      expect(once.ids[1]).toBe(once.ids[0]);
+      expect(at(once.r.body, "result", "isError")).toBeUndefined();
+      const twice = await run(5);
+      expect(twice.ids).toHaveLength(2);
+      expect(at(twice.r.body, "result", "isError")).toBe(true);
+      expect(twice.text).toContain("mona/kiosk isn't answering");
+      expect(twice.text).toContain(String(twice.ids[0]));
+      expect(twice.text).not.toContain("https://repo");
+      const later = await run(0, { sent_id: "the-one-before" });
+      expect(later.ids).toEqual(["the-one-before"]);
+      expect(at(later.r.body, "result", "structuredContent")).toMatchObject({
+        sent_before: { same: true },
+      });
+    }
+  });
+
+  it("comment sent again with images says it had been posted, and never that its words differ: they went up again under new ids (githost#787)", async () => {
+    const run = async (extra: Readonly<Record<string, unknown>>) => {
+      const w = fakeWorld({
+        repo: (sent) => {
+          const made = repoAnswer(sent);
+          return sent.method === "POST"
+            ? {
+                ...made,
+                body: { ...(made.body as object), sentBefore: { same: false } },
+              }
+            : made;
+        },
+        reads: (s) =>
+          s.path.endsWith("/images") && s.method === "POST"
+            ? {
+                status: 201,
+                body: {
+                  imageId: crypto.randomUUID(),
+                  type: "image/png",
+                  bytes: 8,
+                },
+              }
+            : { status: 404, body: { message: "Not Found" } },
+      });
+      const r = await callTool(w, w.accounts.agent.token, "comment", {
+        repo: "mona/kiosk",
+        number: 7,
+        markdown: "Look",
+        sent_id: "the-one-before",
+        ...extra,
+      });
+      return {
+        sent: at(r.body, "result", "structuredContent", "sent_before"),
+        text: JSON.stringify(at(r.body, "result", "content")),
+      };
+    };
+    const png = btoa(
+      String.fromCharCode(0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10),
+    );
+    const images = [{ content_base64: png, alt: "The page" }];
+    for (const where of [{}, { in_reply_to: 31 }]) {
+      const pictured = await run({ ...where, images });
+      expect(pictured.sent).toEqual({});
+      expect(pictured.text).toContain("had been posted the first time");
+      const plain = await run(where);
+      expect(plain.sent).toEqual({ same: false });
+      expect(plain.text).toContain("with other words");
+    }
   });
 
   it("comment uploads its images first, one call each, and shows them in the text as plain Markdown", async () => {
@@ -4486,6 +4651,7 @@ describe("comments on a pull request's lines", () => {
     expect(sent?.body).toEqual({
       event: "REQUEST_CHANGES",
       commitOid: HEAD,
+      sentId: expect.any(String) as unknown,
       comments: [
         { path: "src/a.ts", line: 4, side: "RIGHT", body: "Off by one." },
         { path: "src/c.ts", line: null, body: "Belongs in lib." },
@@ -4612,7 +4778,11 @@ describe("comments on a pull request's lines", () => {
       review: 9,
     });
     // Submitting: the draft's own texts say whom it tells.
-    const done = await call({ review: 9, event: "APPROVE" });
+    const done = await call({
+      review: 9,
+      event: "APPROVE",
+      commit_id: HEAD,
+    });
     expect(at(done.body, "result", "structuredContent", "state")).toBe(
       "APPROVED",
     );
@@ -4622,7 +4792,10 @@ describe("comments on a pull request's lines", () => {
     ).toEqual({ event: "APPROVE", mentions: [SCOUT] });
     // Another review's id, no event, or line comments at submission: refused, nothing submitted.
     for (const args of [
-      { review: 8, event: "APPROVE" },
+      { review: 8, event: "APPROVE", commit_id: HEAD },
+      // An approval names the commit it read, and a draft is on one already.
+      { review: 9, event: "APPROVE" },
+      { review: 9, event: "APPROVE", commit_id: "b".repeat(40) },
       { review: 9 },
       {
         review: 9,
@@ -4645,6 +4818,32 @@ describe("comments on a pull request's lines", () => {
             s.method === "POST",
         ),
     ).toHaveLength(2);
+  });
+
+  it("review_pull_request approves only the commit it's told was read, and says where that's found", async () => {
+    const w = fakeWorld({ repo: repoAnswer });
+    const refused = await callTool(
+      w,
+      w.accounts.person.token,
+      "review_pull_request",
+      { ...at7, event: "APPROVE" },
+    );
+    expect(at(refused.body, "result", "isError")).toBe(true);
+    const said = JSON.stringify(at(refused.body, "result", "content"));
+    expect(said).toContain("head.sha");
+    // The newest commit would only be sent straight back, unread.
+    expect(said).not.toContain(HEAD);
+    expect(w.repoCalls().filter((s) => s.path === "/pulls/7/reviews")).toEqual(
+      [],
+    );
+    await callTool(w, w.accounts.person.token, "review_pull_request", {
+      ...at7,
+      event: "APPROVE",
+      commit_id: HEAD,
+    });
+    expect(
+      w.repoCalls().find((s) => s.path === "/pulls/7/reviews")?.body,
+    ).toMatchObject({ event: "APPROVE", commitOid: HEAD });
   });
 
   it("review_pull_request finds each text's own people, and says which teams are past the review's ten", async () => {
@@ -7082,7 +7281,7 @@ describe("a session on a person's own machine (begin_session, append_transcript,
               },
             }
           : s.method === "PUT"
-            ? s.path.includes("/pictures/")
+            ? /\/(?:pictures|subagents)\//.test(s.path)
               ? { status: 200, body: { kept: true } }
               : {
                   status: 200,
@@ -7090,6 +7289,7 @@ describe("a session on a person's own machine (begin_session, append_transcript,
                     ok: true,
                     earlier: false,
                     pictures: true,
+                    subagents: true,
                     yes: "ab12",
                   },
                 }
@@ -7133,6 +7333,7 @@ describe("a session on a person's own machine (begin_session, append_transcript,
       final: false,
       earlier: false,
       pictures: true,
+      subagents: true,
       yes: "ab12",
     });
     const picture = "ab".repeat(32);
@@ -7145,6 +7346,27 @@ describe("a session on a person's own machine (begin_session, append_transcript,
     expect(at(kept.body, "result", "structuredContent")).toEqual({
       kept: true,
     });
+    const helped = {
+      session: "0123456789abcdef0123",
+      call: "toolu_01",
+      state: "cut-off",
+      text: '{"c":3}\n',
+      yes: "ab12",
+    };
+    const did = await callTool(w, token, "append_subagent", helped);
+    expect(at(did.body, "result", "structuredContent")).toEqual({
+      kept: true,
+    });
+    // Nothing goes of a call that's no id, or of one over its size.
+    for (const no of [{ call: "../x" }, { text: "x".repeat(1_900_001) }])
+      expect(
+        at(
+          (await callTool(w, token, "append_subagent", { ...helped, ...no }))
+            .body,
+          "result",
+          "isError",
+        ),
+      ).toBe(true);
     await callTool(w, token, "end_session", {
       session: "0123456789abcdef0123",
       how: "ended",
@@ -7158,6 +7380,11 @@ describe("a session on a person's own machine (begin_session, append_transcript,
         "account",
         "PUT",
         "/transcripts/0123456789abcdef0123/pictures/" + picture + "?yes=ab12",
+      ],
+      [
+        "account",
+        "PUT",
+        "/transcripts/0123456789abcdef0123/subagents/toolu_01?state=cut-off&yes=ab12",
       ],
       ["account", "POST", "/session/machine/end"],
     ]);
@@ -7890,6 +8117,41 @@ describe("the code tools", () => {
       limit: 2001,
     });
     expect(at(over.body, "result", "isError")).toBe(true);
+  });
+
+  it("log with mods reads how the repository's mods ran, a page at a time, on the caller's own seal", async () => {
+    const w = fakeWorld({ repo: repoAnswer });
+    const r = await callTool(w, w.accounts.person.token, "log", {
+      repo: "mona/kiosk",
+      mods: true,
+      limit: 1,
+      after: "42",
+    });
+    expect(code(w)).toEqual([]);
+    expect(await refusedOf("log", w.repoCalls())).toEqual({
+      refused: [],
+      checked: new Set(["repo"]),
+    });
+    const got = at(r.body, "result", "structuredContent");
+    expect(got).toMatchObject({
+      runs: [
+        {
+          id: 41,
+          hook: "triage",
+          outcome: "threw",
+          message: "e.label is undefined",
+          start_refused: false,
+        },
+      ],
+      after: "41",
+    });
+    expect(String(at(got, "page"))).toMatch(/\/mona\/kiosk\/mods$/);
+    const both = await callTool(w, w.accounts.person.token, "log", {
+      repo: "mona/kiosk",
+      mods: true,
+      path: "src",
+    });
+    expect(at(both.body, "result", "isError")).toBe(true);
   });
 
   it("compare and pull_files cut long patches at 8,000 characters and drop highlighting", async () => {
@@ -9146,8 +9408,9 @@ describe("the Projects tools", () => {
     });
     expect(at(r.body, "result", "isError")).toBeUndefined();
     // Its most calls, each once: no Project read grows with anything.
+    // One fewer than its bound: the issue isn't sent again.
     expect(w.repoCalls()).toHaveLength(
-      ALL_TOOLS.find((t) => t.name === "open_issue")?.bound ?? 0,
+      (ALL_TOOLS.find((t) => t.name === "open_issue")?.bound ?? 0) - 1,
     );
     const posted = w.sent.filter((c) => c.to === "project");
     expect(posted.map((c) => [c.method, c.path])).toEqual([

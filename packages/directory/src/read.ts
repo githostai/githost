@@ -906,6 +906,62 @@ export async function publicRepo(facts: Reads, id: number): Promise<boolean> {
   return row?.public === 1;
 }
 
+/** A name's repository, as whether a caller may know of it is asked. */
+export interface NamedRepo {
+  readonly id: number;
+  /** Whose standing answers for it: its own id, or for a wiki its repository's, which has the facts and the roles. */
+  readonly shownAs: number;
+  readonly ownerId: number;
+  readonly createdAt: number;
+}
+
+/** `owner/name` (as repoByName finds it), with what answers for it. One subrequest. */
+export async function namedRepo(
+  r: Reads,
+  owner: string,
+  name: string,
+): Promise<NamedRepo | undefined> {
+  const named = repoByNameQuery(owner, name);
+  const [[row]] = await found(
+    r,
+    [
+      statement<
+        { id: number; shown: number; owner: number; created: number }[]
+      >({
+        sql:
+          "SELECT w.id, coalesce(w.wiki_of, w.id) AS shown, w.owner_id AS owner, w.created_at AS created FROM repos w " +
+          `WHERE w.id = (SELECT id FROM (${named.sql}))`,
+        params: named.params,
+      }),
+    ],
+    ([got]) => got.length === 0,
+  );
+  return row === undefined
+    ? undefined
+    : {
+        id: row.id,
+        shownAs: row.shown,
+        ownerId: row.owner,
+        createdAt: row.created,
+      };
+}
+
+/** How long after it's made a repository may be missing from the facts, which are written seconds later. */
+const FACTS_BEHIND_MS = 5 * 60_000;
+
+/**
+ * Whether somebody signed out may not know of `repo`: the facts don't say it's public (a private one has no
+ * row). A name nothing has asks them too, so it takes the same steps. One made a moment ago is left to say
+ * itself. One subrequest; throws where they don't answer.
+ */
+export async function hiddenToStrangers(
+  facts: Reads,
+  repo: NamedRepo | undefined,
+): Promise<boolean> {
+  if (await publicRepo(facts, repo?.shownAs ?? 0)) return false;
+  return repo === undefined || Date.now() - repo.createdAt > FACTS_BEHIND_MS;
+}
+
 export function repoTenantQuery(repoId: number): Query<{ tenant: number }[]> {
   return {
     sql: "SELECT tenant FROM repo_tenants WHERE id = ?",

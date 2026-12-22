@@ -384,6 +384,7 @@ export function pullOf(
       gone: p.head.goneAt !== null,
     },
     base: { ref: p.base.ref.replace(/^refs\/heads\//, ""), sha: p.base.oid },
+    maintainer_can_modify: p.maintainerCanModify,
     head_not_copied: Pulls.headMissing(p),
     draft: p.draft,
     merged: p.merged !== null,

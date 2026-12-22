@@ -163,7 +163,7 @@ and the resulting state over REST:
 `gh codespace` (`list`, `view`, `ssh` and `cp -e`) reaches an agent's machine, with two more variables:
 see [Codespaces](codespaces.md).
 
-`gh pr update-branch` (also `--rebase`) updates a head branch you can push, in the repository or in a fork.
+`gh pr update-branch` (also `--rebase`) updates a head branch you can push, in the repository or in a fork, one whose author allows maintainers' edits included.
 
 **The query catalog.** `tests/gh/catalog.json` lists every GraphQL operation (by a hash of its
 whitespace-normalized text) and REST call that these commands send. The suite fails if gh sends
