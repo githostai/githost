@@ -2421,7 +2421,7 @@ async function startAs(
         ? toldLast.message
         : tellsNotYet || !Goal.isHeld(agentGoal.state)
           ? null
-          : Goal.briefOf(agentGoal.body);
+          : Goal.briefOf(agentGoal.body, context.entity.login);
   // Taken over since, it's told where its unpushed work is and whether that will be saved, and nothing that was
   // said there.
   const leftWork =
@@ -2554,7 +2554,7 @@ async function startAs(
         message: Goal.notYetWords(
           notYet.reason,
           resumes === undefined && !theirs
-            ? Goal.briefOf(agentGoal.body)
+            ? Goal.briefOf(agentGoal.body, context.entity.login)
             : null,
         ),
         by: notYet.by,
