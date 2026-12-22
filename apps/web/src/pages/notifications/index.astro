@@ -456,6 +456,13 @@ const self = here();
     </div>
   </div>
 </Layout>
+<script>
+  // On a phone the filters are rows that scroll: each starts where the chosen one shows.
+  for (const row of document.querySelectorAll<HTMLElement>(".nt-nav ul")) {
+    const chosen = row.querySelector<HTMLElement>("[aria-current=page]");
+    if (chosen !== null) row.scrollLeft = chosen.offsetLeft - (row.clientWidth - chosen.offsetWidth) / 2;
+  }
+</script>
 <style>
   .nt-actions {
     display: flex;
