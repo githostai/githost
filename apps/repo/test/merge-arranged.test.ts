@@ -39,7 +39,7 @@ const AT = Date.now() - 60_000;
 const agent: Repo.Actor = { accountId: AGENT, ownerId: OWNER };
 const person: Repo.Actor = { accountId: OWNER, ownerId: null };
 
-type Home = Pick<Reach.GrantAnswer, "stopped" | "stoppedBy" | "resumedAt">;
+type Home = Pick<Reach.StandingAnswer, "stopped" | "stoppedBy" | "resumedAt">;
 const WORKING: Home = { stopped: null, stoppedBy: null, resumedAt: null };
 const STOPPED: Home = {
   stopped: { at: AT + 10, by: "mona" },
@@ -74,20 +74,13 @@ async function withWorld<T>(
             ...context.ports,
             tenant: {
               ...context.ports.tenant,
-              grant: async (_home, accountId) => {
+              standing: async (_home, accountId) => {
                 asked.push(accountId);
                 if (w.home === null) throw new Error("the home is away");
                 return {
                   accountId,
                   version: 5,
-                  grant: {
-                    scopes: { pulls: "write" },
-                    repos: "all",
-                    refs: null,
-                    paths: null,
-                    expiresAt: null,
-                    makesRepos: false,
-                  },
+                  ended: false,
                   retiredAt: null,
                   ...w.home,
                 };
@@ -426,7 +419,7 @@ describe("a merge a stopped agent arranged", () => {
       const n = open(access, "a", "1");
       arm(access, n, person);
       enter(access, n, agent);
-      // Revoked: its home is told a grant that allows nothing, and no stop.
+      // Revoked: its home says it ended, and no stop.
       const { tenant } = access.context.ports;
       const revoked: Repo.ContextAccess = {
         ...access,
@@ -436,16 +429,9 @@ describe("a merge a stopped agent arranged", () => {
             ...access.context.ports,
             tenant: {
               ...tenant,
-              grant: async (home, id) => ({
-                ...(await tenant.grant(home, id)),
-                grant: {
-                  scopes: {},
-                  repos: [],
-                  refs: null,
-                  paths: null,
-                  expiresAt: null,
-                  makesRepos: false,
-                },
+              standing: async (home, id) => ({
+                ...(await tenant.standing(home, id)),
+                ended: true,
               }),
             },
           },
@@ -554,8 +540,8 @@ describe("a person's auto-merge on a pull a stopped agent put in the queue", () 
             paths: [],
             countsAs: null,
             cappedBy: null,
-            grantVersion: null,
-            grant: null,
+            version: null,
+            ended: false,
             stopped: null,
             teams: [],
           };
@@ -641,8 +627,8 @@ describe("auto-merge a stopped agent turned on", () => {
         paths: [],
         countsAs: null,
         cappedBy: null,
-        grantVersion: 5,
-        grant: null,
+        version: 5,
+        ended: false,
         stopped: STOPPED.stopped,
         teams: [],
       };

@@ -251,6 +251,8 @@ async function roleOf(
 ): Promise<{
   readonly role: Projects.ProjectRole | "none";
   readonly readable: Readable;
+  /** Why an agent has no role here, where the owner's members have one (Projects.StandingAnswer.membersOnly). */
+  readonly membersOnly: string | null;
 }> {
   // Its teams, for a signed-in caller of an organization's Project: the Tenant says which they're in.
   const teams =
@@ -259,7 +261,14 @@ async function roleOf(
       : ProjectsSql.selectTeamCollaborators(ctx.sql).map((t) => t.teamId);
   const answer: Projects.StandingAnswer & Partial<Projects.OwnersAsked> =
     ctx.caller === undefined && repos.length === 0
-      ? { standing: "outside", readable: [], unasked: [], cap: null, teams: [] }
+      ? {
+          standing: "outside",
+          readable: [],
+          unasked: [],
+          cap: null,
+          membersOnly: null,
+          teams: [],
+        }
       : await ctx.ports.standing(
           p.ownerId,
           repos.slice(0, Projects.MAX_STANDING_REPOS),
@@ -286,7 +295,7 @@ async function roleOf(
           ? "read"
           : "none";
   // A collaborator's own role here, when it's higher (GitHub's project collaborators).
-  // An agent's is no more than its grant and token give it (organization_projects): none gives
+  // An agent's is no more than its token gives it (organization_projects): none gives
   // nothing and read reads. Write is the most a grant gives here (there's no admin level), so it
   // leaves a named admin its role: the creator's (githost#133) or one an admin gave.
   const named =
@@ -315,8 +324,14 @@ async function roleOf(
     role,
   );
   if (p.public && Projects.ROLE_RANK[best] < Projects.ROLE_RANK.read)
-    return { role: "read", readable };
-  return { role: best, readable };
+    return { role: "read", readable, membersOnly: null };
+  return {
+    role: best,
+    readable,
+    // Said only of a Project its people see: of any other, it would tell the agent the Project exists.
+    membersOnly:
+      best === "none" && p.baseRole !== "none" ? answer.membersOnly : null,
+  };
 }
 
 /**
@@ -461,8 +476,15 @@ async function allowed(
   people?: Projects.PeopleAsk,
 ): Promise<Access> {
   const project = projectOf(ctx);
-  const { role, readable } = await roleOf(ctx, project, repos, how, people);
-  if (role === "none") return notFound();
+  const { role, readable, membersOnly } = await roleOf(
+    ctx,
+    project,
+    repos,
+    how,
+    people,
+  );
+  if (role === "none")
+    return membersOnly === null ? notFound() : forbidden(membersOnly);
   readers.add(ctx);
   if (Projects.ROLE_RANK[role] < Projects.ROLE_RANK[need])
     return forbidden(
@@ -4008,7 +4030,7 @@ async function updateCollaborators(
   const { project } = await allowed(ctx, "admin");
   const had = ProjectsSql.selectCollaborators(ctx.sql);
   // A retired or revoked agent is neither listed here nor given a role (githost#134). The cap already
-  // left its role nothing (roleOf: its grant gives no organization_projects). Retiring is never
+  // left its role nothing (roleOf: its token gives no organization_projects). Retiring is never
   // undone, so a retired agent's role is deleted as the list next changes, and that stands even when
   // the change below is refused. A revoked one's is kept and only left out of the answer: restoring
   // the agent brings it back, and the directory can go on saying revoked for a while after a restore.

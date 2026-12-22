@@ -249,10 +249,9 @@ function list(
   context: Tenant.Context,
   asked: Directory.Reader,
   q: Reviews.Query,
-  now: number,
 ): Reviews.ReviewsAnswer {
   // One public repository's, which the reader's token or grant leaves out: a visitor's page.
-  const reader = DirectoryOps.readerOn(context, asked, q.repoId, now);
+  const reader = DirectoryOps.readerOn(context, asked, q.repoId);
   const sorted = q.narrow?.order;
   if (sorted?.startsWith("created-") === true && q.repoId === null)
     return contract("a created order is one repository's");
@@ -283,7 +282,7 @@ function list(
       ? {}
       : { withheld: closed.map(EventPermissions.neededForEntry) };
   const rank = DirectoryOps.readerRank(reader, q.repoId !== null);
-  const granted = DirectoryOps.readerGrants(reader, now);
+  const granted = DirectoryOps.readerGrants(reader);
   let after = q.cursor === null ? null : keysetOf(q.cursor, order);
   const narrow = q.narrow ?? {};
   // A title no live milestone has matches nothing: answered here, since the walk would read every entry.

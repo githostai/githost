@@ -433,9 +433,8 @@ export const peopleGroups = groupPeople([
     { kind: "direct", role: "triage" },
   ]),
   member("auditor", "Bot", "rhea", "read", [{ kind: "org", role: "read" }]),
-  // An org's agent whose grant allows only Read, added with Write.
+  // An org's agent, with a role on all of its repositories.
   member("routing-triage", "Bot", undefined, "read", [
-    { kind: "grant", role: "read" },
-    { kind: "direct", role: "write" },
+    { kind: "all", role: "read" },
   ]),
 ]).map((g) => ({ ...g, total: g.people.length }));

@@ -66,7 +66,7 @@ export async function overlap(t: Helpers) {
   const pia = await mk("ov-pia");
   const quin = await mk("ov-quin");
   const ana = await mk("ov-ana", "user");
-  // An owned agent's login is `<owner>/<name>`; its first token is in the answer, limited by `grant`.
+  // An owned agent's login is `<owner>/<name>`; its first token is in the answer. mkRepo gives it its role.
   const agentOf = async (name: string) => {
     const made = await ok<{ login: string; token: string }>(
       "POST",
@@ -75,10 +75,6 @@ export async function overlap(t: Helpers) {
         auth: bearer(ana),
         body: {
           name,
-          grant: {
-            permissions: { contents: "write", metadata: "read" },
-            repositories: "all",
-          },
         },
       },
     );

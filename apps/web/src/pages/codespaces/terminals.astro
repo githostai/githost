@@ -182,7 +182,7 @@ const moving = shown.some((c) => MOVING.has(c.standing) && c.state !== "Shutdown
               {tiles.map((c) => (
                 <li class="sheet padded tt-tile" id={c.name}>
                   <div class="tt-head">
-                    <CodespaceAbout c={c} wentOn={wentOn(c)} />
+                    <CodespaceAbout c={c} wentOn={wentOn(c) ? "The agents you stopped here go on" : undefined} />
                     <CodespaceActs c={c} here={here} />
                   </div>
                   <div class="tt-term">
@@ -206,7 +206,7 @@ const moving = shown.some((c) => MOVING.has(c.standing) && c.state !== "Shutdown
               <ul class="sheet-rows">
                 {q.rows.map((c) => (
                   <li class="tt-q-row" id={c.name}>
-                    <CodespaceAbout c={c} said wentOn={wentOn(c)} />
+                    <CodespaceAbout c={c} said wentOn={wentOn(c) ? "The agents you stopped here go on" : undefined} />
                     <CodespaceActs c={c} here={here} />
                   </li>
                 ))}

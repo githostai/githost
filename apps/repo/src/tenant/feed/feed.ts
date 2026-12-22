@@ -71,7 +71,7 @@ interface PullQuery {
 
 /**
  * The signature of a reader whose page is theirs alone: the merge never files a page under it.
- * It's what an owner here, a reader with a direct grant, an expiring agent grant, or a reader the
+ * It's what an owner here, a reader with a direct grant, or a reader the
  * signature can't fully describe gets: each always asks the source.
  */
 const NO_SIG = "none";
