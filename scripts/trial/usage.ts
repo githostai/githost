@@ -156,7 +156,7 @@ const inObjects = { namespaceId_in: objects.map((n) => n.id) };
 const workers = await groups(
   "workersInvocationsAdaptive",
   { scriptName_like: `${prefix}-%` },
-  "sum { requests cpuTimeUs } dimensions { scriptName eventType }",
+  "sum { requests cpuTimeUs } max { memoryUsageBytes } dimensions { scriptName eventType status }",
 );
 const calls = await groups(
   "durableObjectsInvocationsAdaptiveGroups",
@@ -283,7 +283,7 @@ console.log(
 console.log("\nBy Worker:");
 for (const r of workers)
   console.log(
-    `  ${by(r, "scriptName")} ${by(r, "eventType")}: ${String(r.sum["requests"])} requests, ${((r.sum["cpuTimeUs"] ?? 0) / 1000).toFixed(0)} ms`,
+    `  ${by(r, "scriptName")} ${by(r, "eventType")} ${by(r, "status")}: ${String(r.sum["requests"])} requests, ${((r.sum["cpuTimeUs"] ?? 0) / 1000).toFixed(0)} ms, at most ${((r.max["memoryUsageBytes"] ?? 0) / M).toFixed(0)} MB`,
   );
 console.log("By Durable Object class:");
 for (const r of periodic)
