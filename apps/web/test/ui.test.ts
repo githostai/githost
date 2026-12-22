@@ -6610,6 +6610,12 @@ void describe("server rendering", () => {
       /Came after<\/dt><dd[^>]*><a href="\/agents\/ada\/builder-1\/sessions\/s8"/,
     );
     assert.doesNotMatch(another, /Renewed|no goal|Still going/);
+    // Its computer's plugin is too old to send the rest: said over what came, with the way to update it (#752).
+    assert.match(another, /Before the update\./);
+    assert.match(
+      another,
+      /The rest of this conversation isn(&#39;|')t here\.[\s\S]*The githost plugin on <strong[^>]*>Ada(&#39;|')s laptop<\/strong> is too old to send it\.[\s\S]*claude plugin marketplace update githost\nclaude plugin update githost@githost</,
+    );
     const ended = await (await get("/agents/ada/builder-1/sessions/s1")).text();
     assert.doesNotMatch(ended, /id="write-h"/);
     assert.match(

@@ -311,21 +311,22 @@ const dollars = (micros: number): string => "$" + (micros / 1e6).toFixed(2);
 function refusal(
   sql: SqlStorage,
   rates: MachineTime.Rates,
+  /** Whose machines they are, and where an account's own limit is raised. */
+  payer: { readonly login: string; readonly page: string },
   now: number,
 ): HttpError | null {
   if (limitsOf(sql).limitMicros === null) return null;
   const s = state(sql, rates, now);
   const { limitMicros, siteLimitMicros, endsAt } = s;
   if (limitMicros === null || !reached(s)) return null;
+  const site = limitMicros === siteLimitMicros;
   return new HttpError({
     status: 403,
-    type: "machine-limit",
+    type: "over-limit",
     message:
       "this account's cloud machines have reached their limit for the month, " +
       dollars(limitMicros) +
-      (limitMicros === siteLimitMicros
-        ? ""
-        : ", which the account set itself") +
+      (site ? "" : ", which the account set itself") +
       ", so no agent or codespace starts on one until " +
       new Date(endsAt).toLocaleDateString("en-US", {
         timeZone: "UTC",
@@ -333,10 +334,21 @@ function refusal(
         day: "numeric",
       }) +
       " (UTC), or until " +
-      (limitMicros === siteLimitMicros
+      (site
         ? "whoever runs this githost raises it"
         : "it's raised in the account's settings") +
       ". Agents on your own computer aren't counted",
+    planLimit: {
+      code: "machine_time_limit",
+      account: payer.login,
+      plan: null,
+      setBy: site ? "site" : "account",
+      used: s.usedMicros / 1e6,
+      included: limitMicros / 1e6,
+      refusedAt: limitMicros / 1e6,
+      until: endsAt,
+      page: site ? null : payer.page,
+    },
   });
 }
 
@@ -359,10 +371,10 @@ export {
   charge,
   hold,
   limitedAt,
+  monthEnd,
   most,
   noticeDue,
   ratesOf,
-  reached,
   refusal,
   release,
   setLimit,

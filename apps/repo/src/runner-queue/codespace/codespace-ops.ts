@@ -5,7 +5,6 @@
 //
 // Its machine is started for a job, as an agent's is, and also because its person wants it up
 // (`wanted_at`), with nothing to run.
-import { HttpError } from "@githost/lib/http-error";
 import type { OpenedClaims } from "@githost/lib/claims";
 import * as BootActor from "../boot/boot-actor.ts";
 import * as BootSql from "../boot/boot-sql.ts";
@@ -50,16 +49,20 @@ function setLocked(context: Ctx.Context, locked: boolean, now: number): void {
   const { sql, storage } = context;
   storage.transactionSync(() => {
     if (CodespaceSql.select(sql)?.locked === locked) return;
-    CodespaceSql.setLocked(sql, locked, now);
+    CodespaceSql.setLocked(
+      sql,
+      locked ? { ending: !MachineOps.isOff(context) } : null,
+      now,
+    );
     if (locked) unwant(context);
     else UnansweredActor.queueOverdue(context, now);
     BootActor.queueAsk(context, now);
   });
 }
 
-/** Its machine has ended: what waited for that is seen to, if it's locked. */
+/** Its machine has ended: what waited for that is seen to, if it's locked or was unlocked meanwhile. */
 function isOff(context: Ctx.Context, now: number): void {
-  if (StandingBy.isLocked(context))
+  if (StandingBy.isLocked(context) || wanted(context))
     context.storage.transactionSync(() => {
       BootActor.queueAsk(context, now);
     });
@@ -74,17 +77,13 @@ async function start(context: Ctx.Context): Promise<void> {
   if (StandingBy.isLocked(context)) return;
   const { ownerId, runnerId } = context.entity;
   const refused = await context.ports.admitMinutes(ownerId, runnerId);
-  if (refused !== null)
-    throw new HttpError({
-      status: 403,
-      type: "over-limit",
-      message: refused.why,
-    });
+  if (refused !== null) throw refused;
   const now = Date.now();
   context.storage.transactionSync(() => {
     CodespaceSql.setCrashes(context.sql, 0);
     want(context, now);
   });
+  if (StandingBy.isEnding(context)) return;
   // Up already, it takes what goes on now.
   LinkOps.offer(context, now);
   await MachineOps.noteStillUp(context, now);
@@ -187,6 +186,8 @@ async function stopping(context: Ctx.Context, now: number): Promise<boolean> {
 
 /** In the caller's transaction: its githostd asks for work. Its person waited for that, so their Stop is over. */
 function isUp(context: Ctx.Context): void {
+  // The one that was up as it was locked: they wait for the next.
+  if (StandingBy.isEnding(context)) return;
   if (wanted(context)) CodespaceSql.setStopped(context.sql, null);
   unwant(context);
 }

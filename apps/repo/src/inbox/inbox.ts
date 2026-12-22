@@ -51,6 +51,11 @@ interface ActorRef {
    * (githost#112), as it was then. Absent for anything a person did themselves, and for an agent's.
    */
   readonly via?: string;
+  /**
+   * The issue template that did it, by its name, on the issue this account filed from it: "assigned to
+   * you by the Bug report template" (githost#711). Absent for anything an account did itself.
+   */
+  readonly template?: string;
 }
 
 type SubjectType =
