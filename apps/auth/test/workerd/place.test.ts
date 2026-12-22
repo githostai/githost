@@ -1219,6 +1219,144 @@ describe("a start", () => {
   });
 });
 
+describe("an agent made to be started next (POST /agents `start`, program#492)", () => {
+  const make = async (
+    runner: unknown,
+    more: Readonly<Record<string, unknown>> = {},
+    as: Named = "person",
+  ) =>
+    await call(
+      "person",
+      as === "person"
+        ? await serviceSeal("mcp", "agents", {
+            on: await principalSeal("person", "session"),
+          })
+        : await principalSeal(as, "session"),
+      "POST",
+      "/agents",
+      {
+        name: "scores",
+        displayName: null,
+        budget: null,
+        given: null,
+        firstToken: false,
+        start: { runner },
+        ...more,
+      },
+    );
+  const madeOnes = () =>
+    runInDurableObject(
+      stubOf("person"),
+      (_i, state) =>
+        state.storage.sql
+          .exec("SELECT accountId FROM OwnedAgent WHERE name = 'scores'")
+          .toArray().length,
+    );
+  /** `rharbor` under the names a real codespace has: a whole one nobody types, and the one its page shows. */
+  const named = (whole: string, shown: string) =>
+    runInDurableObject(stubOf("person"), (_i, state) => {
+      const { sql } = state.storage;
+      sql.exec("UPDATE Runner SET name = ? WHERE id = 'rharbor'", whole);
+      sql.exec(
+        "UPDATE Codespace SET name = ?, displayName = ? WHERE id = 'rharbor'",
+        whole,
+        shown,
+      );
+    });
+
+  it("isn't made where the name is none of its person's, who hears the names they have", async () => {
+    await world();
+    await harbor({ standingBy: false, up: false });
+    await named("round-46-x7k2p9", "round-46");
+    const { status, body } = await make("round-47");
+    expect(status).toBe(422);
+    expect(body).toMatchObject({
+      type: "no-runner",
+      message:
+        "There's no runner of this agent's owner by that id or name. Those mona may start agents on: laptop, round-46",
+    });
+    expect(await madeOnes()).toBe(0);
+  });
+
+  it("is made for a codespace by the name its page shows or its whole one, which isn't woken yet", async () => {
+    for (const name of ["round-46", " Round-46 ", "round-46-x7k2p9"]) {
+      await world();
+      await harbor({ standingBy: false, up: false });
+      await named("round-46-x7k2p9", "round-46");
+      const { status, body } = await make(name);
+      expect(status, JSON.stringify(body)).toBe(201);
+      expect(await madeOnes()).toBe(1);
+      expect(
+        await runInDurableObject(stubOf("person"), (_i, state) =>
+          CodespaceSql.selectAsk(state.storage.sql, "rharbor"),
+        ),
+      ).toBeUndefined();
+      // The start that follows finds the same one.
+      expect(await pick({ runner: name })).toMatchObject({
+        id: "rharbor",
+        name: "round-46",
+      });
+    }
+  });
+
+  it("gives the ids of two places by one name, a computer's and a codespace's", async () => {
+    await world();
+    await harbor({ standingBy: true, up: true });
+    await named("laptop-x7k2p9", "laptop");
+    const { status, body } = await make("laptop");
+    expect(status).toBe(422);
+    expect(body).toMatchObject({ type: "ambiguous-runner" });
+    expect(field(body, "message")).toContain("r1, rharbor");
+    expect(await madeOnes()).toBe(0);
+    // Listed where another name is asked for, each is told apart by its id.
+    expect(field((await make("studio")).body, "message")).toMatch(
+      /: laptop \(r1\), laptop \(rharbor\)$/,
+    );
+  });
+
+  it("isn't made for githost's container with no Claude credential, or one that's for other agents", async () => {
+    await world();
+    await keep(false);
+    expect(await make("githost")).toMatchObject({
+      status: 422,
+      body: { type: "no-container" },
+    });
+    expect(await madeOnes()).toBe(0);
+    await keep(true);
+    expect((await make("githost")).status).toBe(201);
+    // Its container is made at its start, not before.
+    const containers = await runInDurableObject(
+      stubOf("person"),
+      (_i, state) =>
+        state.storage.sql
+          .exec("SELECT id FROM Runner WHERE kind = 'container'")
+          .toArray().length,
+    );
+    expect(containers).toBe(0);
+  });
+
+  it("isn't made by an agent outside where its own person keeps that agent, nor told their codespaces", async () => {
+    await world();
+    await harbor({ standingBy: true, up: true });
+    await choose(on("computer", "r1"));
+    const { status, body } = await make("githost", {}, "agent");
+    expect(status, JSON.stringify(body)).toBe(422);
+    expect(body).toMatchObject({ type: "not-there" });
+    expect(await madeOnes()).toBe(0);
+    await choose(null);
+    const unknown = await make("round-47", {}, "agent");
+    expect(unknown.status).toBe(422);
+    expect(JSON.stringify(unknown.body)).not.toContain("harbor");
+  });
+
+  it("refuses a `start` that isn't one", async () => {
+    await world();
+    for (const start of [{}, "laptop", { runner: "" }, { runner: 3 }])
+      expect((await make(null, { start })).status).toBe(422);
+    expect(await madeOnes()).toBe(0);
+  });
+});
+
 describe("the choices that count for an agent", () => {
   it("are read nearest first", async () => {
     await world();

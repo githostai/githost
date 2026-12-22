@@ -283,6 +283,8 @@ type RunnerPlacement = {
 /** A runner with its load, as pick weighs it. */
 interface RunnerLoad {
   readonly runner: RunnerVal;
+  /** The name its person sees: a computer's own, and a codespace's display name. */
+  readonly shown: string;
   /** The owner's agents running, starting or waking on it, which take its places. Those asleep take none. */
   readonly live: number;
   /** All of its owner's agents there, asleep ones included. */
@@ -517,14 +519,14 @@ type RunnerPick =
       /** The runner named is none of the owner's, by id or by name. */
       readonly picked: false;
       readonly why: "unknown";
-      /** The owner's computers the starter may start on, by name, to choose from. */
+      /** The owner's computers and codespaces the starter may start on, by the names their person sees. */
       readonly runners: readonly {
         readonly id: string;
         readonly name: string;
       }[];
     }
   | {
-      /** Two or more of the owner's computers that `by` may start on have the name asked for. */
+      /** Two or more of the owner's computers and codespaces that `by` may start on have the name asked for. */
       readonly picked: false;
       readonly why: "ambiguous";
       readonly name: string;
@@ -563,6 +565,9 @@ type RunnerPick =
       readonly owner: string | null;
     };
 
+/** A pick that found nowhere for the start. */
+type RunnerRefused = Extract<RunnerPick, { readonly picked: false }>;
+
 /** Another place a start could go: a computer, or a person's own codespace (told to them alone). */
 interface RunnerOther {
   readonly id: string;
@@ -585,7 +590,7 @@ function pickedOf(
   return {
     picked: true,
     id: load.runner.id,
-    name: load.runner.name,
+    name: load.shown,
     kind: load.runner.kind,
     capacity: load.runner.capacity,
     live: load.live,
@@ -646,6 +651,7 @@ export type {
   LastRan,
   RunnerOther as Other,
   RunnerPick as Pick,
+  RunnerRefused as Refused,
   RunnerAllowed as Allowed,
   RunnerAllowedList as AllowedList,
   RunnerAllowedChange as AllowedChange,

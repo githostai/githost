@@ -46,6 +46,7 @@ import * as CredentialOps from "../credential/credential-ops.ts";
 import * as CredentialSql from "../credential/credential-sql.ts";
 import * as Claude from "../claude/claude.ts";
 import { signService } from "../sign.ts";
+import * as PickRefused from "./pick-refused.ts";
 import * as Runner from "./runner.ts";
 import type * as RunnerActor from "./runner-actor.ts";
 import * as RunnerClient from "./runner-client.ts";
@@ -1153,11 +1154,15 @@ function pickContainer(
       createdBy: body.by,
       createdAt: now,
     });
-  return Runner.pickedOf({ runner, live: 0, placed: 0 }, now, {
-    runnerId: runner.id,
-    ownerType: type,
-    name: runner.name,
-  });
+  return Runner.pickedOf(
+    { runner, shown: runner.name, live: 0, placed: 0 },
+    now,
+    {
+      runnerId: runner.id,
+      ownerType: type,
+      name: runner.name,
+    },
+  );
 }
 
 /**
@@ -1240,24 +1245,10 @@ async function pickRunner(
     caller.opened.claims.acting.id !== body.agentId
   )
     throw forbidden("A pick is for the agent the start acts for");
-  const { accountId } = context.entity;
-  const ownContainer = (id: string | null): boolean =>
-    id !== null &&
-    RunnerSql.selectByAgent(context.sql, accountId, body.agentId)?.id === id;
-  const { runner } = body;
-  // A renewed session names the agent's own container by its id.
-  const isContained = (): boolean =>
-    runner === Runner.CONTAINER_RUNNER || ownContainer(runner);
-  const next = () => nextPlace(context, body.agentId, body.ran ?? null);
-  const goesToGithost = (
-    to: Place.Choice | typeof Place.NO_COMPUTER,
-  ): boolean => to !== Place.NO_COMPUTER && Place.onGithost(to.place);
   // Asked only where the answer could be the container; a computer named runs on the Claude signed in there.
-  const credential =
-    Claude.containersOn(context.env.AGENT_CONTAINERS) &&
-    (isContained() || (runner === null && goesToGithost(next().next)))
-      ? await credentialFor(access, body.agentId)
-      : undefined;
+  const credential = mayUseContainer(context, body)
+    ? await credentialFor(access, body.agentId)
+    : undefined;
   // Everything below is read after the await.
   const agent = AgentsSql.selectOwned(context.sql, body.agentId);
   if (agent === undefined || !agent.made || agent.revokedAt !== null)
@@ -1268,8 +1259,112 @@ async function pickRunner(
     });
   if (context.entity.revokedAt !== null || context.entity.retiredAt !== null)
     return { picked: false, why: "none" };
-  const { holds, next: to, ran } = next();
-  const contained = isContained();
+  return decide(context, body, credential, now, {
+    container: () => pickContainer(context, body, now),
+    offer: (id) => {
+      offer(context, id, now);
+    },
+  });
+}
+
+/**
+ * Before an agent is made to be started (POST /agents `start`): 422, in the start's own words, where that start would
+ * have nowhere to go, so nothing is made for it (program#492). The new agent has no choice of its own yet, so what
+ * holds is its maker's, `by`. Nothing is written and no codespace is woken. Whether a secret kept for chosen agents
+ * will be this one's isn't known where the making names secrets: then the start itself says.
+ */
+async function requireSomewhere(
+  access: Account.ContextAccess,
+  by: { readonly id: number; readonly login: string },
+  start: {
+    readonly login: string;
+    readonly runner: string | null;
+    readonly secrets: boolean;
+  },
+  now: number,
+): Promise<void> {
+  const { context } = access;
+  const body: Runner.PickBody = {
+    agentId: by.id,
+    by: by.id,
+    runner: start.runner,
+    asked: true,
+  };
+  // Asked as the owner, which is no agent: a secret for chosen agents is for none that isn't made yet.
+  const kept = mayUseContainer(context, body)
+    ? await credentialFor(access, context.entity.accountId)
+    : undefined;
+  const credential =
+    kept?.notChosen !== undefined && start.secrets
+      ? { has: true, name: kept.notChosen }
+      : kept;
+  const picked = decide(context, body, credential, now, {
+    container: () => CONTAINER_TO_COME,
+    offer: () => undefined,
+  });
+  if (!picked.picked)
+    throw PickRefused.refused(picked, start.login, by.login, start.runner);
+}
+
+/** githost's container of an agent that isn't made yet, as a pick answers it. */
+const CONTAINER_TO_COME: Runner.Pick = {
+  picked: true,
+  id: Runner.CONTAINER_RUNNER,
+  name: Runner.CONTAINER_NAME,
+  kind: "container",
+  capacity: 1,
+  live: 0,
+  seenAt: null,
+  online: false,
+  cannotStart: null,
+  container: null,
+};
+
+/** Whether the start names the agent's own container: `githost`, or a renewed session's by its id. */
+const isContained = (
+  context: Account.Context,
+  { agentId, runner }: Runner.PickBody,
+): boolean =>
+  runner === Runner.CONTAINER_RUNNER ||
+  (runner !== null &&
+    RunnerSql.selectByAgent(context.sql, context.entity.accountId, agentId)
+      ?.id === runner);
+
+const goesToGithost = (to: Place.Choice | typeof Place.NO_COMPUTER): boolean =>
+  to !== Place.NO_COMPUTER && Place.onGithost(to.place);
+
+/** Whether the start could go to githost's container, on an instance that runs them. */
+const mayUseContainer = (
+  context: Account.Context,
+  body: Runner.PickBody,
+): boolean =>
+  Claude.containersOn(context.env.AGENT_CONTAINERS) &&
+  (isContained(context, body) ||
+    (body.runner === null &&
+      goesToGithost(nextPlace(context, body.agentId, body.ran ?? null).next)));
+
+/**
+ * What pickRunner answers, once the credential is known. Synchronous. What it does on the way is `acts`'s: the
+ * agent's container made, and a codespace asked up.
+ */
+function decide(
+  context: Account.Context,
+  body: Runner.PickBody,
+  credential: Awaited<ReturnType<typeof credentialFor>> | undefined,
+  now: number,
+  acts: {
+    readonly container: () => Runner.Pick;
+    readonly offer: (id: string) => void;
+  },
+): Runner.Pick {
+  const { accountId } = context.entity;
+  const { runner } = body;
+  const {
+    holds,
+    next: to,
+    ran,
+  } = nextPlace(context, body.agentId, body.ran ?? null);
+  const contained = isContained(context, body);
   const container = credential?.has === true;
   const { every, loads } = startLoads(context);
   const loadOf = (id: string | null): Runner.Load | undefined =>
@@ -1323,8 +1418,7 @@ async function pickRunner(
       chosen: true,
       place: heldTo.place,
       // Which codespace is its person's alone to hear.
-      name:
-        chosen === undefined || isCodespace(chosen) ? null : chosen.runner.name,
+      name: chosen === undefined || isCodespace(chosen) ? null : chosen.shown,
     };
   // Kept to their codespaces since it began elsewhere: a renewal would begin a new conversation there again.
   if (
@@ -1363,14 +1457,14 @@ async function pickRunner(
     chosen === undefined
   )
     return Place.onGithost(holds.place) && container
-      ? pickContainer(context, body, now)
+      ? acts.container()
       : { picked: false, why: "no-computer", chosen: true };
   if (
     contained ||
     (runner === null && to !== Place.NO_COMPUTER && to.place === "githost")
   ) {
     if (container) {
-      const picked = pickContainer(context, body, now);
+      const picked = acts.container();
       // Its computer removed, with none left, and nobody chose: back on githost, and it says why.
       return picked.picked && !contained && holds === null && ran === "computer"
         ? { ...picked, moved: "removed" }
@@ -1407,7 +1501,7 @@ async function pickRunner(
               Runner.cannotStartNow(load.runner) === null),
       )
       .slice(0, MAX_OTHERS)
-      .map(({ runner: { id, name, kind } }) => ({ id, name, kind }));
+      .map(({ runner: { id, kind }, shown }) => ({ id, name: shown, kind }));
     return { ...at, others };
   };
   if (runner !== null) {
@@ -1422,9 +1516,10 @@ async function pickRunner(
       return {
         picked: false,
         why: "unknown",
-        runners: loads
+        // A codespace not standing by too: naming it brings it up, where its person does.
+        runners: every
           .filter(may)
-          .map((l) => ({ id: l.runner.id, name: l.runner.name })),
+          .map((l) => ({ id: l.runner.id, name: l.shown })),
       };
     if (more.length > 0)
       return {
@@ -1433,7 +1528,7 @@ async function pickRunner(
         name: runner.trim(),
         ids: [named, ...more].map((l) => l.runner.id).toSorted(),
       };
-    if (ownAct(named)) offer(context, named.runner.id, now);
+    if (ownAct(named)) acts.offer(named.runner.id);
     return withOthers(
       heldIfStopped(context, body, named, Runner.pickedOf(named, now)),
     );
@@ -1475,7 +1570,7 @@ async function pickRunner(
   // On a computer or else on githost: with no computer, githost it is.
   const overflows = holds?.place === "computer-or-githost" && container;
   if (!pick.picked && pick.why === "none") {
-    if (overflows) return pickContainer(context, body, now);
+    if (overflows) return acts.container();
     // No computer either: the secret they have, not "set one".
     if (credential?.notChosen !== undefined)
       return noContainer(context, credential);
@@ -1483,7 +1578,7 @@ async function pickRunner(
   // A start its person makes brings their own codespace up, by the place they chose or the conversation it
   // holds as much as by its name; anyone else's waits for them (program#474).
   const at = pick.picked ? loadOf(pick.id) : undefined;
-  if (at !== undefined && ownAct(at)) offer(context, at.runner.id, now);
+  if (at !== undefined && ownAct(at)) acts.offer(at.runner.id);
   if (pick.picked && overflows) return { ...pick, overflows };
   return withOthers(
     at === undefined ? pick : heldIfStopped(context, body, at, pick),
@@ -1582,7 +1677,11 @@ function pickCodespace(
       (c) => c.id !== to.at.id && InCodespaces.standing([c]).state === "ready",
     )
     .slice(0, MAX_OTHERS)
-    .map(({ id, name }) => ({ id, name, kind: "codespace" as const }));
+    .map(({ id, displayName }) => ({
+      id,
+      name: displayName,
+      kind: "codespace" as const,
+    }));
   return {
     ...picked,
     ...(waits !== undefined
@@ -1677,12 +1776,13 @@ function startLoads(context: Account.Context): {
       (load) => [load, CodespaceSql.selectById(sql, load.runner.id)] as const,
     ),
   );
-  const codespaces = [...records]
-    .filter(([, c]) => c !== undefined && Codespace.shutBy(c) === undefined)
-    .map(([load]) => load);
-  const offered = codespaces.filter(
-    (load) => records.get(load)?.standingBy === true,
+  const open = [...records].flatMap(([load, c]) =>
+    c === undefined || Codespace.shutBy(c) !== undefined
+      ? []
+      : [{ load: { ...load, shown: c.displayName }, offered: c.standingBy }],
   );
+  const codespaces = open.map(({ load }) => load);
+  const offered = open.flatMap(({ load, offered }) => (offered ? [load] : []));
   const computers = RunnerSql.selectLoads(sql, entity.accountId);
   return {
     every: [...computers, ...codespaces],
@@ -1692,7 +1792,7 @@ function startLoads(context: Account.Context): {
 
 /**
  * The runners a start's name matches: the one with that id, else those with that name (trimmed, any
- * case). Of those, only the ones the asker may start on count: two or more are refused, saying which
+ * case), a codespace by its display name as well as its whole one. Of those, only the ones the asker may start on count: two or more are refused, saying which
  * ids to choose from.
  */
 function namedIn(
@@ -1702,7 +1802,11 @@ function namedIn(
   const byId = loads.find((load) => load.runner.id === runner);
   if (byId !== undefined) return [byId];
   const name = runner.trim().toLowerCase();
-  return loads.filter((load) => load.runner.name.trim().toLowerCase() === name);
+  return loads.filter((load) =>
+    [load.runner.name, load.shown].some(
+      (known) => known.trim().toLowerCase() === name,
+    ),
+  );
 }
 
 /** A start refused in githost's container, saying why; `credential` is undefined where this instance runs none. */
@@ -1821,6 +1925,7 @@ async function changeAllowed(
 }
 
 export {
+  MAX_RUNNER_ID,
   offlineLine,
   applyEnd,
   ADDER_GONE_COST,
@@ -1855,6 +1960,7 @@ export {
   requireRunnerRole as requireRole,
   requireLiveComputer as requireComputer,
   requirePlaceable,
+  requireSomewhere,
   verifyContainer,
   linkRunner,
   runnerSaid,

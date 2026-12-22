@@ -48,6 +48,7 @@ import * as CredentialSql from "../credential/credential-sql.ts";
 import { signService } from "../sign.ts";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
+import * as RunnerOps from "../runner/runner-ops.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import * as StreamOps from "../stream/stream-ops.ts";
 import * as TreeOps from "../tree/tree-ops.ts";
@@ -847,6 +848,7 @@ function parseAgentCreateBody(body: unknown): Agents.CreateBody {
   const firstToken = body["firstToken"] ?? true;
   if (typeof firstToken !== "boolean")
     throw invalid("firstToken: whether to make its first token");
+  const start = parseStart(body["start"]);
   if (typeof name === "string" && reservedAgentName(name))
     throw invalid(`invalid login: "${name}" is reserved`);
   if (typeof name !== "string" || !validAgentName(name))
@@ -870,7 +872,22 @@ function parseAgentCreateBody(body: unknown): Agents.CreateBody {
     mayStart,
     secrets,
     ...(firstToken ? {} : { firstToken }),
+    ...(start === undefined ? {} : { start }),
   };
+}
+
+/** Where a new agent is to start, in POST /agents' body; undefined: it isn't started next. */
+function parseStart(start: unknown): Agents.CreateBody["start"] {
+  if (start === undefined) return undefined;
+  const runner = AccountOps.isRecord(start) ? start["runner"] : undefined;
+  if (
+    runner !== null &&
+    (typeof runner !== "string" ||
+      runner === "" ||
+      runner.length > RunnerOps.MAX_RUNNER_ID)
+  )
+    throw invalid("start: {runner}, null or a runner's id or name");
+  return { runner };
 }
 
 /**
@@ -984,6 +1001,21 @@ async function createAgent(
 ): Promise<Agents.Created | Agents.CreatedWithoutToken> {
   const creatorId = await requireCreator(access, body.given);
   const maker = creatorId >= AGENT_IDS;
+  const { login } = access.context.entity;
+  if (body.start !== undefined)
+    await RunnerOps.requireSomewhere(
+      access,
+      {
+        id: creatorId,
+        login: AccountOps.principalOf(access)?.login ?? login,
+      },
+      {
+        login: login + "/" + body.name,
+        runner: body.start.runner,
+        secrets: body.secrets.length > 0,
+      },
+      now,
+    );
   const named = maker
     ? null
     : await AgentsNamedOps.requireNamed(access, body.given);
