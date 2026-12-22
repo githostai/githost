@@ -97,13 +97,14 @@ export function leftByRevoked(
  * its folder, `on` that computer or codespace where the reader may know it. `left` null: there's nothing left there.
  */
 export function retiringRevokedWords(
+  short: string,
   left: LeftWork | null,
   on: string | null,
 ): string {
-  if (left === null) return "Nothing it did is waiting to be saved.";
+  if (left === null) return `Nothing ${short} did is waiting to be saved.`;
   return left.githosts
-    ? "It was revoked, so what it hadn't pushed isn't pushed. githost puts it on this page to download instead."
-    : `It was revoked, so what it hadn't pushed isn't pushed. It stays in its folder ${on === null ? "where it ran" : `on ${on}`}.`;
+    ? `${short} was revoked and can't push, so githost puts its unpushed files on this page for you to download.`
+    : `${short} was revoked and can't push, so its unpushed files stay in its folder ${on === null ? "where it ran" : `on ${on}`}.`;
 }
 
 export interface LeftWorkSaid {
