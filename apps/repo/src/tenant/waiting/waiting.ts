@@ -10,7 +10,7 @@ interface WaitingTarget {
   readonly account: number | null;
   /** Where; null for a message. */
   readonly repoId: number | null;
-  /** What there: `issue/12`, `pull/7`, `run/41` or `commit/<sha>`. */
+  /** What there: `issue/12`, `pull/7`, `run/41` or `commit/<sha>`; for a key, its ask, `key/r12.3` or `key/a5.3`. */
   readonly thing: string | null;
 }
 

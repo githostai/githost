@@ -12755,7 +12755,7 @@ describe("the feed and reviews, as a reader sees them", () => {
         on: "key",
         person: true,
         until: at + 7 * 24 * 3600_000 + 1,
-        what: { account: A.person, repoId: 7, thing: null },
+        what: { account: A.person, repoId: 7, thing: "key/r7.3" },
         asks: true,
       },
     ]);

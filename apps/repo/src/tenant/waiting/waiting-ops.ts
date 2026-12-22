@@ -177,7 +177,11 @@ function waiting(access: Tenant.ContextAccess, now: number): Waiting.Waiting {
           on: "key",
           person: true,
           until: key.at + KEY_ANSWERS_MS + 1,
-          what: { account: key.accountId, repoId: key.repoId, thing: null },
+          what: {
+            account: key.accountId,
+            repoId: key.repoId,
+            thing: "key/" + key.ask,
+          },
           asks: true,
         }),
       ),

@@ -115,6 +115,7 @@ function setKey(sql: SqlStorage, { agentId, ask, on }: Waiting.Key): void {
 }
 
 type KeyRow = {
+  readonly ask: string;
   readonly accountId: number;
   readonly repoId: number | null;
   readonly at: number;
@@ -124,7 +125,7 @@ type KeyRow = {
 function selectKeys(sql: SqlStorage, agentId: number, since: number): KeyRow[] {
   return sql
     .exec<KeyRow>(
-      "SELECT account_id AS accountId, repo_id AS repoId, at FROM key_asked WHERE agent_id = ? AND at >= ? LIMIT 8",
+      "SELECT ask, account_id AS accountId, repo_id AS repoId, at FROM key_asked WHERE agent_id = ? AND at >= ? LIMIT 8",
       agentId,
       since,
     )
