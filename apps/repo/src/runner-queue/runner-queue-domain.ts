@@ -612,11 +612,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
           LinkOps.offer(context, Date.now());
         if (RunnerQueue.isCloud(context.entity.kind)) {
           if (await MachineOps.noteReport(context, report, now, chose)) {
-            storage.transactionSync(() => {
-              if (chose && StandingBy.standing(context)?.on === true)
-                CodespaceOps.letGoAll(context);
-              CodespaceOps.ready(context, now);
-            });
+            storage.transactionSync(() => CodespaceOps.ready(context, now));
             LinkOps.offer(context, Date.now());
           }
           await BootActor.renewPlace(context, now);
@@ -816,9 +812,10 @@ class RunnerQueueDomain extends DurableObject<Env> {
       context,
       def.standing,
       def.press,
+      def.letGo === true,
       Date.now(),
     );
-    if (def.start) await CodespaceOps.start(context, def.letGo === true);
+    if (def.start) await CodespaceOps.start(context);
     return json(standing);
   }
 

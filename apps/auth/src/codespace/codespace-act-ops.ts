@@ -175,18 +175,22 @@ function ownerStop(access: Account.ContextAccess): Codespace.Stopped {
   });
 }
 
-/** POST /codespaces/standing: whether their agents may work there, as they pressed. */
+/**
+ * POST /codespaces/standing: whether their agents may work there, as they pressed. `letGo`: what their Stop held
+ * there goes on too.
+ */
 function stand(
   access: Account.ContextAccess,
   names: readonly string[],
   on: boolean,
+  letGo: boolean,
 ): readonly Codespace.Acted[] {
   const { context } = access;
   CodespaceOps.requirePerson(access);
   const now = Date.now();
   return context.storage.transactionSync(() =>
     each(access, names, (c) => {
-      CodespaceActor.ask(context.sql, c.id, { standing: on }, now);
+      CodespaceActor.ask(context.sql, c.id, { standing: on, letGo }, now);
     }),
   );
 }

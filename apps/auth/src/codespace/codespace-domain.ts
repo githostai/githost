@@ -242,7 +242,7 @@ function parseNames(fields: Fields): readonly string[] {
   return names;
 }
 
-/** POST /codespaces/start {names, letGo?}, /stop, /delete {names} and /standing {names, on}. */
+/** POST /codespaces/start {names, letGo?}, /stop, /delete {names} and /standing {names, on, letGo?}. */
 async function postAct(
   access: Account.ContextAccess,
   key:
@@ -254,22 +254,17 @@ async function postAct(
 ): Promise<Response> {
   const fields = await readFields(request);
   const names = parseNames(fields);
+  const letGo = "letGo" in fields && flag(fields, "letGo");
   switch (key) {
     case "POST /codespaces/start":
-      return AccountOps.json(
-        await CodespaceActOps.start(
-          access,
-          names,
-          "letGo" in fields && flag(fields, "letGo"),
-        ),
-      );
+      return AccountOps.json(await CodespaceActOps.start(access, names, letGo));
     case "POST /codespaces/stop":
       return AccountOps.json(CodespaceActOps.stop(access, names));
     case "POST /codespaces/delete":
       return AccountOps.json(CodespaceActOps.remove(access, names));
     case "POST /codespaces/standing":
       return AccountOps.json(
-        CodespaceActOps.stand(access, names, flag(fields, "on")),
+        CodespaceActOps.stand(access, names, flag(fields, "on"), letGo),
       );
   }
 }
