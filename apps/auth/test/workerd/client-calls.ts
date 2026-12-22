@@ -106,6 +106,14 @@ const CALLS = {
     const ref = refOf(f);
     return AccountClient.getSiteAdmin(access, ref);
   },
+  "POST /site-admin/tokens": (
+    f: Fixture<Account.StandInToken, unknown>,
+    sent: Sent[],
+  ) => {
+    const access = account(f, sent);
+    const ref = refOf(f);
+    return AccountClient.recordStandInToken(access, ref, f.body);
+  },
   "PUT /site-admin": (
     f: Fixture<{ readonly siteAdmin: boolean }, unknown>,
     sent: Sent[],
