@@ -2185,7 +2185,9 @@ impl Runner {
         let from = std::time::Instant::now();
         let mut m = Self::held_within(m, within)?;
         if self.conversations.is_some() {
-            m.only(self.with_state(|st| conversations(st, &self.home, &claude_dir())));
+            // Read, never `with_state`, which writes the record again: each save would then find it changed.
+            let st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            m.only(conversations(&st, &self.home, &claude_dir()));
         }
         Some(match m.save() {
             Ok(s) => {
@@ -7419,7 +7421,12 @@ impl Runner {
 
     fn transcript_path(&self, s: &Session) -> Option<PathBuf> {
         let projects = claude_dir().join("projects");
-        let copied = self.with_state(|st| st.copied_from.clone());
+        let copied = self
+            .state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .copied_from
+            .clone();
         // The copy's own file once it has one; until then, what it copied (a few copies deep, at most).
         let mut id = s.native.session_id.clone();
         for _ in 0..8 {

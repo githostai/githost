@@ -3713,6 +3713,7 @@ fn an_agent_in_a_killed_codespace_goes_on_with_its_conversation_on_an_older_disk
     fake.state.0.lock().unwrap().codespace = Some(
         json!({ "name": "cs1", "repository": { "name": "none", "ref": "main" }, "refused": "not in a test", "devcontainer": null }),
     );
+    fake.state.0.lock().unwrap().standing_by = Some(json!({ "on": true, "choice": 1 }));
     let env = [
         ("GITHOST_MACHINE", "codespace"),
         ("GITHOSTD_SAVE_SECS", "1"),
