@@ -209,8 +209,6 @@ export interface MachinePort {
 export interface MachinePorts {
   readonly ports: readonly MachinePort[];
   readonly codespace: string;
-  /** On a person's own computer, what it's called (empty where it has no name); null in a machine of githost's. */
-  readonly computer: string | null;
 }
 
 /**

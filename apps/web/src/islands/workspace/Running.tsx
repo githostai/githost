@@ -1,7 +1,6 @@
 // What's listening in the machine, beside its terminals (program#489, #474): each app a command started, named as
 // people know it (`node vite`, lib/machine.ts portsCall). Where this githost serves apps, it opens in a tab of its own
 // at its private address. Where it doesn't, pressing it says how to forward it with `gh`, with the command to copy.
-// On a person's own computer it says where it's running: whoever looks may be there, or on their phone.
 // It asks `/-/machine/ports` by itself (`auto=1`, nobody in it) every few seconds, and only while the page is in
 // front: a page left in a tab behind others asks nothing. An agent's app in a walled session isn't seen by the
 // machine, so it isn't here, and nothing says so (program#474, 1407 to 1411).
@@ -39,12 +38,7 @@ function portsOf(v: unknown): MachinePorts {
         : [];
     },
   );
-  const computer = field(v, "computer");
-  return {
-    ports,
-    codespace: typeof codespace === "string" ? codespace : "",
-    computer: typeof computer === "string" ? computer : null,
-  };
+  return { ports, codespace: typeof codespace === "string" ? codespace : "" };
 }
 
 /** The same answer as last time, so nothing redraws: it's small, and asked every few seconds. */
@@ -52,11 +46,7 @@ const same = (a: MachinePorts, b: MachinePorts): boolean =>
   JSON.stringify(a) === JSON.stringify(b);
 
 export function Running({ whose }: { whose: Whose }): ReactNode {
-  const [seen, setSeen] = useState<MachinePorts>({
-    ports: [],
-    codespace: "",
-    computer: null,
-  });
+  const [seen, setSeen] = useState<MachinePorts>({ ports: [], codespace: "" });
   /** The port whose way to forward is open. */
   const [open, setOpen] = useState<number>();
   const [copied, setCopied] = useState(false);
@@ -152,16 +142,7 @@ export function Running({ whose }: { whose: Whose }): ReactNode {
           </a>
         );
       })}
-      {forwarding !== undefined && seen.computer !== null && (
-        <div className="ws-fwd">
-          <p>
-            Running on{" "}
-            {seen.computer === "" ? "your own computer" : seen.computer}, at{" "}
-            <span className="mono">localhost:{String(forwarding.port)}</span>.
-          </p>
-        </div>
-      )}
-      {forwarding !== undefined && seen.computer === null && (
+      {forwarding !== undefined && (
         <div className="ws-fwd">
           <p>
             To see it in your browser, forward it to your own computer with{" "}
