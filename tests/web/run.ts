@@ -13525,6 +13525,7 @@ jobs:
           anon <= signed,
           `${path}: ${anon} signed out > ${signed} signed in`,
         );
+        expect(anon > 0, `${path}: signed out, no count of its calls`);
         await b.get(path);
       }
 
@@ -13622,6 +13623,7 @@ jobs:
         sAnon <= sSigned,
         `${found}: ${sAnon} signed out > ${sSigned} signed in`,
       );
+      expect(sAnon > 0, `${found}: signed out, no count of its calls`);
       const via = await out.get(
         `/search?q=plaza&repo=${encodeURIComponent("ada/plaza")}`,
       );
