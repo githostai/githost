@@ -265,6 +265,7 @@ function deliverIn(
       relation: null,
       role: null,
       retiredMentionId: d.retiredMentionId,
+      retiredMentionAt: null,
       watch: null,
     });
     return;
@@ -279,6 +280,7 @@ function deliverIn(
     relation: null,
     role: null,
     retiredMentionId: d.retiredMentionId,
+    retiredMentionAt: null,
     watch: null,
   });
 }
@@ -359,6 +361,8 @@ function message(
   meantFor: number | null = null,
   /** The id it already has, when it's passed on: the same one again changes nothing. */
   given: string | null = null,
+  /** When it was written, when it's passed on later than that. */
+  written?: number,
 ): Inbox.MessageAnswer {
   const id =
     given ??
@@ -398,6 +402,7 @@ function message(
         involved: null,
         actor,
         retiredMentionId: meantFor,
+        ...(written === undefined ? {} : { retiredMentionAt: written }),
         watch: null,
         state: { v: 1, now: { message: m.text }, was: { message: "" } },
         look: false,

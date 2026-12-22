@@ -592,7 +592,7 @@ function retellQueued(context: Repo.Context, message: RetellMessage): void {
 /**
  * Pages of the repository's wiki as its wiki handed them over (program#442): each as it stands, or
  * gone, after whatever the repository recorded before. A put a page, so each log row holds one page's
- * text (at most Ingest.SEARCH_TEXT characters). At most Wiki.MAX_SHARED a call.
+ * text (at most WikiPages.WIKI_PAGE_TEXT characters). At most Wiki.MAX_SHARED a call.
  */
 function recordWikiPages(
   context: Recording,

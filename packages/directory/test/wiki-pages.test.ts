@@ -9,6 +9,7 @@ import {
   OPEN,
   WIKI_PAGES_DROPPED,
   WIKI_PAGES_SENT,
+  WIKI_PAGE_TEXT,
   dropWikiPages,
   scoreOf,
   searchWikiPages,
@@ -180,6 +181,15 @@ void describe("public wiki pages in a fact store", () => {
     ]);
     await indexFacts(w, [{ ...repo(10, 2, 2), public: false }]);
     assert.deepEqual(await found(w, ask("quokka")), ["11.md"]);
+  });
+
+  void it("sends a step of the longest pages in any script under D1's 2 MB a value", () => {
+    const longest = JSON.stringify(
+      Array.from({ length: WIKI_PAGES_SENT }, () =>
+        "語".repeat(WIKI_PAGE_TEXT),
+      ),
+    );
+    assert.ok(Buffer.byteLength(longest) < 1_500_000);
   });
 
   void it("drops a repository's pages a step at a time", async () => {
