@@ -2,6 +2,7 @@
 // administrator, by the instance's claim, and one who was an administrator before it was recorded.
 import type * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
+import { applyAspectMigrations } from "@githost/lib/migrate";
 import { runInDurableObject } from "cloudflare:test";
 import { expect, it } from "vitest";
 import * as AccountSql from "../../src/account/account-sql.ts";
@@ -75,5 +76,41 @@ it("starts with an administrator from before it was recorded, and no one else", 
       before: null,
       after: { siteAdmin: true },
     },
+  ]);
+});
+
+it("brings an administrator's account from before either was kept to today's, recorded and no stand-in", async () => {
+  await makeWorld(MAKES);
+  const audit = AccountSql.migrations.find(
+    (m) => m.name === "site-admin-audit",
+  );
+  if (audit === undefined || !("sql" in audit)) throw new Error("no trigger");
+  await runInDurableObject(stubOf("person"), (_instance, state) => {
+    const { sql } = state.storage;
+    // As version 3 left it, its person made an administrator before that was recorded.
+    for (const undo of [
+      "DROP TRIGGER stand_in_fixed",
+      "DROP TRIGGER stand_in_never_admin",
+      "DROP TRIGGER stand_in_never_made_admin",
+      "ALTER TABLE Account DROP COLUMN standIn",
+      "DROP TRIGGER audit_site_admin",
+      "UPDATE Account SET siteAdmin = 1",
+      audit.sql,
+      "DELETE FROM _migrations WHERE aspect = 'account' AND version > 3",
+    ])
+      sql.exec(undo);
+    expect(
+      applyAspectMigrations(state.storage, AccountSql.migrations).map(
+        (m) => m.version,
+      ),
+    ).toEqual([4, 5]);
+    expect(AccountSql.select(sql)).toMatchObject({
+      accountId: ACCOUNTS.person,
+      siteAdmin: true,
+      standIn: false,
+    });
+  });
+  expect(await entries()).toMatchObject([
+    { by: null, before: null, after: { siteAdmin: true } },
   ]);
 });
