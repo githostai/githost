@@ -177,7 +177,7 @@ function shown(
       return toolResult(
         false,
         data,
-        `${before}Start was pressed, and githost is making it now, which takes a few seconds: ${full}, led by ${lead}, which may spend at most ${most}.${on} Ask again with \`proposal\` to see it started: ${page}`,
+        `${before}Start was pressed, and githost is still making it: ${full}, led by ${lead}, which may spend at most ${most}.${on} Ask again with \`proposal\` to see it started: ${page}`,
       );
     case "stopped":
       return toolResult(
@@ -416,6 +416,33 @@ const planOf = (
   },
 });
 
+/**
+ * How long to wait before each look at a start just pressed, in seconds. The answer to "go ahead" is when somebody
+ * most wants to hear it's started, and on githost.ai that took 5 s (githost/program#492). 17 s in all, then the
+ * answer says it's still being made.
+ */
+const LOOKS = [3, 4, 10] as const;
+
+/** A press's answer once it's settled, or as it stands after the last look (1 read each). */
+async function settled(
+  pressed: Proposal.View,
+  look: () => Promise<Proposal.View>,
+): Promise<Proposal.View> {
+  let p = pressed;
+  for (const seconds of LOOKS) {
+    // One that needs somebody to merge its files won't start in seconds.
+    if (p.state !== "starting" || p.made.byPull === true) return p;
+    await new Promise<void>((resolve) => setTimeout(resolve, seconds * 1000));
+    try {
+      p = await look();
+    } catch (e) {
+      // It's pressed: a look that fails doesn't make that an error.
+      if (!(e instanceof HttpError)) throw e;
+    }
+  }
+  return p;
+}
+
 const proposeProgram: Tool = {
   name: "propose_program",
   title: "Propose or start a program",
@@ -492,8 +519,8 @@ const proposeProgram: Tool = {
   // Which repository they can read, for one they have.
   otherPurposes: [READS_PURPOSE],
   // The proposal, the names and the write; then the repository they have, or where a new one would run, and
-  // the press.
-  bound: 6,
+  // the press, and the looks at it.
+  bound: 6 + LOOKS.length,
   write: true,
   view: "show",
   resource: PROGRAM_VIEW,
@@ -517,12 +544,18 @@ const proposeProgram: Tool = {
         : await ctx.call("auth", (token) =>
             ProposalClient.getProposal(on(token), me, id),
           );
-    const press = (plan: Proposal.Plan, of: Proposal.View) =>
-      ctx.call("auth", (token) =>
-        ProposalClient.pressProposal(on(token), me, of.id, {
-          plan,
-          version: of.version,
-        }),
+    const press = async (plan: Proposal.Plan, of: Proposal.View) =>
+      settled(
+        await ctx.call("auth", (token) =>
+          ProposalClient.pressProposal(on(token), me, of.id, {
+            plan,
+            version: of.version,
+          }),
+        ),
+        () =>
+          ctx.call("auth", (token) =>
+            ProposalClient.getProposal(on(token), me, of.id),
+          ),
       );
     if (was !== undefined && was.state !== "open") {
       if (!saysNothing(said))

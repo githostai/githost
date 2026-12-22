@@ -3,7 +3,7 @@
 import type * as Proposal from "@githost/auth/proposal";
 import { AMOUNT, nameFrom } from "@githost/auth/proposal-defaults";
 import { filesIn } from "@githost/auth/proposal-words";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeWorld, type Answer, type Sent } from "./fakes.ts";
 import { PROPOSAL } from "./proposal.ts";
 import { at, callTool, rpc } from "./rpc.ts";
@@ -16,12 +16,16 @@ const KEPT = {
   credential: { state: "kept", secret: "CLAUDE_CODE_OAUTH_TOKEN" },
 };
 
-/** An Account keeping one proposal: `as` to begin with; a write answers what it was asked. */
+/** An Account keeping one proposal: `as` to begin with; a write answers what it was asked, and a press starts it. */
 function account(
   as: Proposal.View = PROPOSAL,
   claude: unknown = KEPT,
   inCodespaces: unknown = null,
+  /** What each look after the press answers, the last again after that. */
+  after: readonly Answer[] = [],
 ): (s: Sent) => Answer {
+  let plan: unknown;
+  let looks = 0;
   return (s) => {
     if (s.path.startsWith("/claude")) return { status: 200, body: claude };
     if (s.path === "/runners")
@@ -29,11 +33,17 @@ function account(
         status: 200,
         body: { runners: [], removed: [], codespaces: [], inCodespaces },
       };
-    if (s.path.endsWith("/plan"))
-      return {
-        status: 200,
-        body: { ...as, plan: at(s.body, "plan"), state: "starting" },
-      };
+    if (s.path.endsWith("/plan")) {
+      plan = at(s.body, "plan");
+      return { status: 200, body: { ...as, plan, state: "starting" } };
+    }
+    if (s.method === "GET" && plan !== undefined)
+      return (
+        after[Math.min(looks++, after.length - 1)] ?? {
+          status: 200,
+          body: { ...as, plan, state: "started" },
+        }
+      );
     if (s.method === "GET") return { status: 200, body: as };
     const ask: unknown = s.method === "PUT" ? at(s.body, "ask") : s.body;
     if (typeof ask !== "object") return { status: 422, body: {} };
@@ -70,9 +80,10 @@ async function propose(
   found?: readonly { archived: boolean }[],
   claude?: unknown,
   inCodespaces?: unknown,
+  after?: readonly Answer[],
 ) {
   const w = fakeWorld({
-    account: account(as, claude, inCodespaces),
+    account: account(as, claude, inCodespaces, after),
     reads: reads(found),
   });
   const r = await callTool(
@@ -92,6 +103,20 @@ async function propose(
 }
 
 describe("propose_program", () => {
+  // The waits between looks at a start pass at once, and are kept to be read.
+  const waits: number[] = [];
+  beforeEach(() => {
+    waits.length = 0;
+    const real = globalThis.setTimeout;
+    vi.stubGlobal("setTimeout", (f: () => void, ms = 0) => {
+      if (ms >= 3000) waits.push(ms);
+      return real(f, ms >= 3000 ? 0 : ms);
+    });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it("fills in what nobody said as the page does, stores it whole, and says it and its link", async () => {
     const r = await propose({ words: WORDS });
     expect(r.writes.map((c) => [c.method, c.path, c.body])).toEqual([
@@ -187,7 +212,7 @@ describe("propose_program", () => {
       { proposal: PROPOSAL.id },
       { ...started, state: "starting" },
     );
-    expect(halfway.text).toContain("making it now");
+    expect(halfway.text).toContain("still making it");
     const why = "There's an agent named mona/wren already.";
     const partway = await propose(
       { proposal: PROPOSAL.id },
@@ -283,13 +308,43 @@ describe("propose_program", () => {
         },
       ],
     ]);
-    expect(at(r.data, "state")).toBe("starting");
+    // It's answered once it has started, so the chat can say so.
+    expect(at(r.data, "state")).toBe("started");
+    expect(waits).toEqual([3000]);
     for (const said of [
       "mona/field-guide",
       "at most $20",
       "runs on githost, on their own Claude plan",
     ])
       expect(r.text).toContain(said);
+  });
+
+  it("looks again while it's being made, a few times, and says how it stands", async () => {
+    const body = { ...PROPOSAL, state: "starting" };
+    const started = { ...PROPOSAL, state: "started" };
+    const away = { status: 503, body: { type: "unavailable", message: "no" } };
+    const start = (...after: Answer[]) =>
+      propose(
+        { proposal: PROPOSAL.id, start: true },
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        after,
+      );
+    const slow = await start({ status: 200, body });
+    expect([slow.refused, at(slow.data, "state")]).toEqual([false, "starting"]);
+    expect(waits).toEqual([3000, 4000, 10_000]);
+    expect(slow.text).toContain("still making it");
+    // A look that fails doesn't say the start did.
+    const back = await start(away, { status: 200, body: started });
+    expect([back.refused, at(back.data, "state")]).toEqual([false, "started"]);
+    // One waiting for a merge is said at once.
+    waits.length = 0;
+    const made = { byPull: true, pull: 7 };
+    const merge = await start({ status: 200, body: { ...body, made } });
+    expect(waits).toEqual([3000]);
+    expect(at(merge.data, "state")).toBe("starting");
   });
 
   it("says whose Claude it would use before they agree, a billed key as billed", async () => {
