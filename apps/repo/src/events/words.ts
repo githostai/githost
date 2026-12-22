@@ -6,8 +6,9 @@
 //   one event that posted it, and an edit, a delete or a restore changes that row (feed/reworded).
 // - a webhook for an edit says what it replaced (`replacedBody`), from the version the edit kept,
 //   which only its author and those who may change the text can read.
-// - a rename's old title is on its timeline row (`replacedTitle`), and so is the title of an issue in
-//   another repository that named one here; one in this repository has its own (`mentionedBy`).
+// - a rename's old title is on its timeline row (`replacedTitle`).
+// - the title of an issue that named another is its own row's (`mentionedBy`). One in another repository
+//   is told with its title, which isn't kept.
 // - any other issue's or pull request's title is read from its row by its number, or a run's from its run.
 // A deleted issue's title goes with it, so the log never has one to take out (githost#551).
 // One thing stays in an event because nobody can take it back where it's shown either: the message a
@@ -171,15 +172,17 @@ function replacedTitle(
   return renamed?.event === "renamed" ? renamed.from : undefined;
 }
 
-/** The title of the issue an `issues.cross_referenced` says named its subject; "" when there's none to say. */
+/**
+ * The title of the issue an `issues.cross_referenced` says named its subject; "" when there's none to
+ * say, as for one in another repository once its event is recorded.
+ */
 function mentionedBy(
   sql: SqlStorage,
-  { payload }: Pick<Events.Def, "payload">,
+  { payload, said }: Pick<Events.Def, "payload" | "said">,
 ): string {
-  if (payload.from === "here")
-    return IssuesSql.selectRow(sql, Number(payload.sourceNumber))?.title ?? "";
-  const said = timelineOf(sql, payload);
-  return said?.event === "cross-referenced" ? (said.sourceTitle ?? "") : "";
+  return payload.from === "here"
+    ? (IssuesSql.selectRow(sql, Number(payload.sourceNumber))?.title ?? "")
+    : (said?.title ?? "");
 }
 
 /** The text a comment or review had before the latest change to it, while the window keeps it. */
