@@ -30,16 +30,20 @@ void test("the first message after a yes is sent, and one that entered a turn un
         session: "run-1",
         transcripts,
         earlier: false,
+        ...(transcripts === "githost" ? { yes: "yes1" } : {}),
         agent_id: 7,
         origin: "http://localhost",
       };
     if (tool === "append_transcript") {
       if (transcripts !== "githost") return { refused: "not-chosen" };
+      if (args.text !== "" && args.yes !== "yes1")
+        return { refused: "changed" };
       held += String(args.text);
       return {
         bytes: enc.encode(held).byteLength,
         final: false,
         earlier: false,
+        yes: "yes1",
       };
     }
     if (tool === "session")

@@ -153,6 +153,7 @@ const WRITES = [
   "unwatch",
   "read_notification",
   "ack_delivery",
+  "recheck_deliveries",
   "send",
   "set_bio",
   "report_usage",

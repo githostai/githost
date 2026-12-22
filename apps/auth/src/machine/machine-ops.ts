@@ -94,7 +94,7 @@ function askMachine(
 ): Machine.Asked {
   const { context } = access;
   if (context.entity.type !== "User")
-    return { answer: "unasked", earlier: false };
+    return { answer: "unasked", earlier: false, yes: undefined };
   const accountId = context.entity.accountId;
   const { kept } = context.storage.transactionSync(() => {
     const ensured = MachineSql.ensureMachine(
@@ -112,7 +112,15 @@ function askMachine(
       queueAsk(context, ensured.evicted, false, now);
     return ensured;
   });
-  return { answer: kept.answer, earlier: kept.earlier };
+  return {
+    answer: kept.answer,
+    earlier: kept.earlier,
+    yes:
+      kept.answer === "githost"
+        ? (MachineSql.selectMark(context.sql, accountId, kept.machineId) ??
+          undefined)
+        : undefined,
+  };
 }
 
 /** In the caller's transaction: the person is asked about `machine` in their Inbox, or no longer. */
@@ -177,13 +185,8 @@ async function askPerson(
     askedId === agent.ownerId ||
     (await AccountOps.orgStandingOf(access, agent.ownerId, askedId)).member;
   const heard: Machine.Asked = !answers
-    ? { answer: "unasked", earlier: false }
-    : (MachineSql.selectChoice(
-        context.sql,
-        agent.accountId,
-        machine.id,
-        askedId,
-      ) ?? (await askAt(access, agent, askedId, machine)));
+    ? { answer: "unasked", earlier: false, yes: undefined }
+    : await answerOf(access, agent, askedId, machine);
   MachineSql.setMachineAnswer(
     context.sql,
     agent.accountId,
@@ -192,6 +195,45 @@ async function askPerson(
     heard.answer,
   );
   return heard;
+}
+
+/** Their choice for this agent alone, else their answer for the machine (askAt), and which yes it is. */
+async function answerOf(
+  access: Account.ContextAccess,
+  agent: Account.BotDef,
+  askedId: number,
+  machine: Machine.Ref,
+): Promise<Machine.Asked> {
+  const choice = (): MachineSql.Chosen | undefined =>
+    MachineSql.selectChoice(
+      access.context.sql,
+      agent.accountId,
+      machine.id,
+      askedId,
+    );
+  const own = (c: MachineSql.Chosen | undefined): Machine.Asked | undefined =>
+    c === undefined || c.answer === null
+      ? undefined
+      : {
+          answer: c.answer,
+          earlier: c.earlier,
+          yes: c.answer === "githost" ? c.mark : undefined,
+        };
+  const chosen = own(choice());
+  if (chosen !== undefined) return chosen;
+  const asked = await askAt(access, agent, askedId, machine);
+  // After the await: a choice given for this agent meanwhile is the answer now.
+  const now = choice();
+  return (
+    own(now) ?? {
+      ...asked,
+      // One taken back since, in whatever it said, makes the machine's yes another for this agent.
+      yes:
+        asked.yes === undefined || now === undefined
+          ? asked.yes
+          : asked.yes + "." + now.mark,
+    }
+  );
 }
 
 async function askAt(
