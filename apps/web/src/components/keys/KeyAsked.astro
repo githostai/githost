@@ -32,10 +32,10 @@ const folded = asItAsked && calls.length > 0 && calls.length <= SAID;
 ---
 {calls.length === 0 && <p class="key-plain">{agent} asked to make any request there, not only some. You choose, below.</p>}
 {calls.length > 0 && says.length > 0 && <p class="key-plain">{agent} says it's for this: “{says.slice(0, SAID).join("”, “")}”{says.length > SAID && ` and ${String(says.length - SAID)} more`}.</p>}
-{folded && <p class="key-plain ka-held">githost lets it make only {calls.length === 1 ? "this request" : "these requests"} there: {calls.map((c, i) => <>{i > 0 && ", "}<code>{callText(c)}</code></>)}. The key goes as {place.headers.map(headerText).join(" or ")}, and there's no end date.</p>}
+{folded && <p class="key-plain ka-held">githost lets it make only {calls.length === 1 ? "this request" : "these requests"} there: {calls.map((c, i) => <>{i > 0 && ", "}<code>{callText(c)}</code></>)}. The key goes {place.headers[0]?.how === "bare" ? "in" : "as"} {place.headers.map(headerText).join(" or ")}, and there's no end date.</p>}
 {changing > 0 && <p class="key-plain ka-changes">{calls.length === 1 ? "This request" : changing === calls.length ? "These requests" : changing === 1 ? "One of these requests" : `${String(changing)} of these requests`} can change things at the service, not only read them.</p>}
 <details class="key-more ka-fold" open={!folded} data-asked>
-  <summary><span class="key-shut">Change…</span><span class="key-open">What it may do there</span></summary>
+  <summary><span class="key-shut">Change…</span><span class="key-open">What it filled in</span></summary>
   <div class="ka-in"><slot /></div>
 </details>
 <script>
