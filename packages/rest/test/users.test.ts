@@ -119,7 +119,7 @@ void describe("getUser", () => {
       reason: "creator_left",
       org: "octo-org",
     });
-    within(counts, BOUNDS.getUser, 5);
+    within(counts, BOUNDS.getUser, 4);
   });
   void it("is 404 for a login the directory doesn't have, after one query", async () => {
     const { deps, counts } = world();

@@ -344,12 +344,19 @@ export async function graphqlChecks(t: Helpers) {
   await check(
     "graphql: createRepository (gh repo create NAME --private) creates the viewer's repository",
     async () => {
+      // It works in all of its owner's repositories, so it makes them too.
+      const maker = await t.mk("gql-maker", "user");
+      const made = await ok<{ token: string }>("POST", "/api/v3/user/agents", {
+        auth: bearer(maker),
+        body: { name: "maker", repositories: "all" },
+      });
+      const its = { ...maker, token: made.token };
       const r = data(
         await gql<{
           createRepository: {
             repository: { name: string; owner: { login: string } };
           };
-        }>(alice, Q.repoCreate, {
+        }>(its, Q.repoCreate, {
           input: {
             name: `made-${R}`,
             visibility: "PRIVATE",
@@ -360,11 +367,11 @@ export async function graphqlChecks(t: Helpers) {
         "create",
       ).createRepository.repository;
       // An agent creates in its owner's account (scoped-agents.ts), not under its own login.
-      eq([r.name, r.owner.login], [`made-${R}`, alice.owner], "created");
+      eq([r.name, r.owner.login], [`made-${R}`, maker.name], "created");
       const got = await ok<{ private: boolean }>(
         "GET",
-        `/api/v3/repos/${alice.owner}/made-${R}`,
-        { auth: bearer(alice) },
+        `/api/v3/repos/${maker.name}/made-${R}`,
+        { auth: bearer(its) },
       );
       eq(got.private, true, "REST sees it");
     },

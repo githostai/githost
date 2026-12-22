@@ -225,8 +225,8 @@ async function world(n: number): Promise<void> {
       ]),
     )}`,
     `INSERT INTO blocks (blocked_id, blocked_at, by_id) VALUES (${String(BLOCKED)}, 1, ${String(PERSON)})`,
-    `INSERT INTO agent_grants (account_id, version, limits) VALUES ${values(
-      agents.map((id) => [id, 1, null]),
+    `INSERT INTO agent_standing (account_id, version, state) VALUES ${values(
+      agents.map((id) => [id, 1, "live"]),
     )}`,
     `INSERT INTO repos (repo_id, name, owner_id, visibility) VALUES ${values(
       repos.map((id) => [id, "r" + String(id), ORG, "private"]),

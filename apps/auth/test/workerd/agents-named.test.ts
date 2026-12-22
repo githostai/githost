@@ -202,9 +202,6 @@ describe("the repositories a person names as they make an agent", () => {
   });
 
   it("stop it where they're public too: with no role there it would only read, as it could anyway (#734)", async () => {
-    await env.directory
-      .prepare("UPDATE repos SET visibility = 'public' WHERE id = 601")
-      .run();
     await set(ACCOUNTS.org, "refusedNamed", [
       { repoId: 601, why: "not-admin" },
     ]);

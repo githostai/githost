@@ -79,8 +79,8 @@ RUN npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE} && npm cache clean -
 # The agent is an ordinary user, as on a person's machine, who may become root.
 RUN userdel -r node && useradd -m -u 1000 -s /bin/bash agent \
  && echo 'agent ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/agent && chmod 0440 /etc/sudoers.d/agent
-COPY crates/githostd/prompt.sh /tmp/prompt.sh
-RUN cat /tmp/prompt.sh >> /home/agent/.bashrc && rm /tmp/prompt.sh # paths-ok: the image's own user
+COPY crates/githostd/prompt.sh crates/githostd/arrive.sh /tmp/
+RUN cat /tmp/prompt.sh /tmp/arrive.sh >> /home/agent/.bashrc && rm /tmp/prompt.sh /tmp/arrive.sh # paths-ok: the image's own user
 # `gh codespace ssh` and `cp` land in an sshd githostd starts as the agent (tunnel_sshd.rs). sshd
 # refuses a locked account (useradd's `!`), so the agent's is `*`: unlocked, and still no password
 # anyone could log in with; githostd's sshd takes keys only. The image's own host keys go: nothing
@@ -173,6 +173,9 @@ RUN apt-get update \
 # As the agent stage: sshd takes keys only, and a gh ssh session's environment comes from githostd.
 COPY crates/githostd/ssh-env.sh /etc/profile.d/githost-ssh-env.sh
 RUN cat /etc/profile.d/githost-ssh-env.sh /etc/bash.bashrc > /tmp/bashrc && mv /tmp/bashrc /etc/bash.bashrc
+# The base's own prompt names its person already (GITHUB_USER).
+COPY crates/githostd/arrive.sh /tmp/arrive.sh
+RUN cat /tmp/arrive.sh >> /home/agent/.bashrc && rm /tmp/arrive.sh # paths-ok: the image's own user
 COPY --chmod=0755 crates/githostd/gh.sh /usr/local/bin/gh
 COPY --from=claude /usr/local/lib/node_modules/@anthropic-ai/claude-code /opt/githost/claude-code
 RUN ln -sf /opt/githost/claude-code/bin/claude.exe /usr/local/bin/claude && claude --version

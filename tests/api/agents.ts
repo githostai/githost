@@ -523,13 +523,16 @@ export async function agentsChecks(h: Helpers) {
         },
       );
       eq(minted.status, 201, "org owner mints");
-      // The org's agent, made with no grant, was given every repository there at the base role: being a
-      // member gives it nothing more. Once removed, its very next read lacks them (the removal reaches
+      // The org's agent, given every repository there: being a member gives it nothing more. Once removed, its very next read lacks them (the removal reaches
       // the org's tenant in the removing request, not when the queue gets there).
       const asBot = { auth: `Bearer ${minted.json.token}` };
       await ok("POST", v3(`/orgs/${org}/repos`), {
         auth: bearer(own),
         body: { name: "inner" },
+      });
+      await ok("POST", v3(`/agents/${bot}/repositories`), {
+        auth: bearer(own),
+        body: { repositories: "all", role: "read" },
       });
       await ok(
         "PUT",

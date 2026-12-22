@@ -104,7 +104,7 @@ async function make(name: string, owner: "person" | "org" = "person") {
     name,
     displayName: null,
     budget: null,
-    grant: null,
+    given: null,
   });
   expect(made.status, JSON.stringify(made.body)).toBe(201);
   const id = field(made.body, "agent", "accountId");

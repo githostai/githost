@@ -684,6 +684,8 @@ type WakeMessage =
       /** The newest its owner, or someone in its chain, addressed to it. */
       readonly asked?: Inbound.WakeAsked | undefined;
       readonly reasons: readonly string[];
+      /** When the newest of it happened. */
+      readonly newest?: number | undefined;
       readonly at: number;
     }
   | {

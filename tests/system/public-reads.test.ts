@@ -339,6 +339,13 @@ void describe("a credential on a public repository it leaves out", () => {
 
   void it("writes nothing there, and finds no private repository it leaves out", async () => {
     const open = `/api/v3/repos/${owner}/open`;
+    // What it watches is an agent's own to say, of anything it reads; a token stays within its list.
+    const watched = await call(
+      open + "/subscription",
+      outside.get("an agent given another repository") ?? null,
+      { method: "PUT", body: { ignored: true } },
+    );
+    strictEqual(watched.status, 200, await watched.text());
     for (const [who, credential] of outside) {
       for (const [method, path, body] of [
         ["POST", "/issues", { title: "no" }],
@@ -346,6 +353,8 @@ void describe("a credential on a public repository it leaves out", () => {
         ["PUT", "/subscription", { ignored: true }],
         ["PUT", "/notifications", {}],
       ] as const) {
+        const own = path === "/subscription" || path === "/notifications";
+        if (own && who.startsWith("an agent")) continue;
         const res = await call(open + path, credential, { method, body });
         strictEqual(
           res.status,

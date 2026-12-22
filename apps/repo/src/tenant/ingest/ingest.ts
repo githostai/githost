@@ -74,10 +74,13 @@ interface AccountDeletedEvent extends StreamEventBase {
   readonly accountId: number;
 }
 
-/** The payer's plan limits. Account delivers it synchronously, so a change is in force when its request returns. */
+/** The payer's plan. Account delivers it synchronously, so a change is in force when its request returns. */
 interface AccountPlanEvent extends StreamEventBase {
   readonly type: "account/plan";
   readonly accountId: number;
+  /** The plan it was given; null: none, so the default. The Tenant works its limits out from it. */
+  readonly assigned: string | null;
+  /** Unread: for a Tenant on code from before `assigned`, while a deploy reaches every object. */
   readonly limits: Usage.Limits;
 }
 

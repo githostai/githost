@@ -992,12 +992,18 @@ function markWoken(
   );
 }
 
-/** The wake it was asked came to nothing: no longer woken by anyone. */
-function clearWoken(sql: SqlStorage, ref: Session.Ref): void {
+/**
+ * The wake it was asked came to nothing: no longer woken by anyone. `tried`: it was given what it was
+ * woken for and never took it, so its sleep counts from that wake (session-ops.ts triedAlready). From
+ * the wake, not from giving up: what came in between has had no try of its own.
+ */
+function clearWoken(sql: SqlStorage, ref: Session.Ref, tried: boolean): void {
   sql
     .exec(
-      "UPDATE Session SET wokenBy = NULL, wokenAt = NULL, wokenFrom = NULL, wokenAlso = NULL " +
+      "UPDATE Session SET wokenBy = NULL, wokenAt = NULL, wokenFrom = NULL, wokenAlso = NULL, " +
+        "since = CASE WHEN ? THEN wokenAt ELSE since END " +
         "WHERE accountId = ? AND id = ? AND wokenAt IS NOT NULL RETURNING id",
+      tried ? 1 : 0,
       ref.accountId,
       ref.id,
     )

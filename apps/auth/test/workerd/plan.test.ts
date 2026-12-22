@@ -64,7 +64,10 @@ async function planFacts(accountId: number): Promise<unknown[]> {
       return list;
     })
     .filter((e: unknown) => field(e, "type") === "account/plan")
-    .map((e: unknown) => field(e, "limits"));
+    .map((e: unknown) => ({
+      assigned: field(e, "assigned"),
+      limits: field(e, "limits"),
+    }));
 }
 
 async function onTenant(
@@ -95,7 +98,9 @@ const FREE = {
 describe("a payer's plan", () => {
   it("reaches its Tenant when it's made, and again, acked, when an administrator changes it", async () => {
     await makeWorld(AGENTS_FIXTURES.create);
-    expect(await planFacts(ACCOUNTS.person)).toEqual([FREE]);
+    expect(await planFacts(ACCOUNTS.person)).toEqual([
+      { assigned: null, limits: FREE },
+    ]);
 
     // The person can't; an administrator can, and the Tenant has the new limits when it answers.
     expect(
@@ -114,8 +119,8 @@ describe("a payer's plan", () => {
     });
     expect(set).toEqual({ status: 200, body: { plan: "team" } });
     expect(await planFacts(ACCOUNTS.person)).toEqual([
-      FREE,
-      { unlimited: true, plan: "team" },
+      { assigned: null, limits: FREE },
+      { assigned: "team", limits: { unlimited: true, plan: "team" } },
     ]);
     // Setting the plan in force sends nothing.
     await call(stubOf("person"), "admin", "PUT", "/plan", {
@@ -239,7 +244,7 @@ describe("the agents limit", () => {
         name,
         displayName: null,
         budget: null,
-        grant: null,
+        given: null,
       });
     // The world's agent is the first of ten.
     for (let i = 1; i < 10; i++)
