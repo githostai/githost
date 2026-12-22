@@ -506,7 +506,8 @@ async function callTool(call: McpCall): Promise<Response> {
       if (instead !== undefined) return ok(call, { ...instead });
     }
     const said = tool.tells === true ? sayingLeftOut(result, args) : result;
-    return ok(call, { ...(connector ? sayingNow(said, call.req.now) : said) });
+    const forPerson = isConnector(call.caller.principal);
+    return ok(call, { ...(forPerson ? sayingNow(said, call.req.now) : said) });
   } catch (error) {
     if (error instanceof Reverified)
       return error.outcome.kind === "refused"
