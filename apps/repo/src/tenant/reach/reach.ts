@@ -221,6 +221,8 @@ interface AgentKeyName {
   readonly number: number;
   readonly name: string | null;
   readonly until: number | null;
+  /** The agent asked for it, so waits to hear it has it. */
+  readonly asked: boolean;
 }
 
 /** `PUT /reach/agent-key-names`, from the keys object `scope` (`r12`, `a5`). */

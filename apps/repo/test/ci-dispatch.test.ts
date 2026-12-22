@@ -365,6 +365,7 @@ describe("ci/dispatch", () => {
             author: person,
             isPull: true,
             authorRelation: "owner",
+            act: null,
             milestone: null,
             createdAt: 1,
           });
@@ -647,6 +648,7 @@ describe("ci/dispatch", () => {
             author: { accountId: WRITER, ownerId: null },
             isPull: true,
             authorRelation: "collaborator",
+            act: null,
             milestone: null,
             createdAt: 1,
           });
@@ -882,6 +884,7 @@ describe("ci/dispatch", () => {
             author: { accountId: OWNER + 9, ownerId: null },
             isPull: true,
             authorRelation: "none",
+            act: null,
             milestone: null,
             createdAt: 1,
           });
