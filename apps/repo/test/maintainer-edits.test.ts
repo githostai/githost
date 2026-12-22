@@ -275,8 +275,6 @@ describe("a push to a fork through a pull request", () => {
       [{ claims: agent, caller: { blocked: true } }, 403],
       [{ claims: agent, caller: { shutOut: true } }, 403],
       [{ caller: { org: true } }, 403],
-      // From a Tenant that doesn't say yet.
-      [{ caller: { org: undefined } }, 403],
       [{ claims: person(PERSON, token) }, 403],
       // An agent's own is held to its repositories as a person's is.
       [{ claims: person(AGENT, token, "agent") }, 403],

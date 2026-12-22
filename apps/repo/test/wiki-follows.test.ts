@@ -108,6 +108,8 @@ async function wire(repoId: number): Promise<void> {
           ended: false,
           stopped: null,
           teams: [],
+          shutOut: false,
+          org: false,
         }),
         reserve: async () => ({ ok: true, reservationId: "r" }),
         settle: async (_tenant, x) => {

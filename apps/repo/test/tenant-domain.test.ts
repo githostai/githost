@@ -116,6 +116,7 @@ import { creatorPath } from "@githost/lib/creator-path";
 import { expectFixtureAnswer } from "./domain-replay.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
+import { PLAIN_FACTS } from "./fixtures/facts.ts";
 
 const A = ACCOUNTS;
 
@@ -2922,6 +2923,7 @@ describe("usage notices", () => {
     await deliver(t(), { kind: "repo", id: REPOS.personRepo }, [
       {
         type: "repo/facts",
+        ...PLAIN_FACTS,
         seq: 2,
         at: 0,
         repoId: REPOS.personRepo,
@@ -15176,8 +15178,9 @@ describe("the feed and reviews, as a reader sees them", () => {
       reviewsOf(
         await ok(t, "GET", "/reviews?state=all" + q, as("member")),
       ).reviews.map((r) => r.number);
-    const facts = (seq: number, archived?: boolean): Ingest.StreamEvent => ({
+    const facts = (seq: number, archived: boolean): Ingest.StreamEvent => ({
       type: "repo/facts",
+      ...PLAIN_FACTS,
       seq,
       at: T0 + seq,
       repoId: REPOS.orgRepo,
@@ -15189,7 +15192,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       lastPush: null,
       refs: 1,
       openPulls: 2,
-      ...(archived === undefined ? {} : { archived }),
+      archived,
     });
     const own = "&repoId=" + String(REPOS.orgRepo);
     expect(await numbers("")).toEqual([3, 2, 1]);
@@ -15204,9 +15207,6 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(
       (await call(t, "GET", "/reviews?archived=maybe", as("member"))).status,
     ).toBe(400);
-    // Facts recorded before they carried archived leave it as it was.
-    await deliver(t, orgStream, [facts(9)]);
-    expect(await numbers("")).toEqual([]);
     // Unarchived: back.
     await deliver(t, orgStream, [facts(10, false)]);
     expect(await numbers("")).toEqual([3, 2, 1]);
@@ -19108,6 +19108,7 @@ describe("repository facts, and the updated and pushed orders", () => {
     updatedAt: number,
   ): Ingest.RepoFactsEvent => ({
     type: "repo/facts",
+    ...PLAIN_FACTS,
     seq,
     at: updatedAt,
     repoId,
@@ -19254,8 +19255,7 @@ describe("repository facts, and the updated and pushed orders", () => {
       refs: 0,
       openPulls: 0,
       archived: false,
-      hasWiki: false,
-      // On until its repository says otherwise, as a new one is.
+      hasWiki: true,
       hasIssues: true,
     });
     expect((await page("sort=updated")).ids).toEqual([OTHER, REPOS.orgRepo]);
@@ -19413,6 +19413,7 @@ describe("search facts", () => {
   const stream = { kind: "repo" as const, id: REPOS.personRepo };
   const facts = (seq: number, description: string) => ({
     type: "repo/facts" as const,
+    ...PLAIN_FACTS,
     seq,
     at: 0,
     repoId: REPOS.personRepo,
@@ -23203,7 +23204,14 @@ describe("an organization its owner deleted (githost/githost#362)", () => {
             ListingSql.setSpend(
               sql,
               id,
-              { spent: spent ?? 0, budget, allotted: 0, exhaustedAt: null },
+              {
+                spent: spent ?? 0,
+                budget,
+                allotted: 0,
+                exhaustedAt: null,
+                own: spent ?? 0,
+                ownSince: null,
+              },
               1,
             );
           if (revokedAt !== null) ListingSql.setRevoked(sql, id, revokedAt);
@@ -23253,6 +23261,8 @@ describe("an organization its owner deleted (githost/githost#362)", () => {
             budget: 40_000_000,
             allotted: 10_000_000,
             exhaustedAt: null,
+            own: 15_000_000,
+            ownSince: null,
           },
           3,
         );

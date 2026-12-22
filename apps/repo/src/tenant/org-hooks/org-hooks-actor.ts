@@ -62,8 +62,9 @@ async function receiveOrgHooksMessage(
 const orgHooksPolicies: Queue.Policies<OrgHooksMessage> = {
   "org-hooks/fanout": {
     kind: "may-be-dropped",
-    why: "As a repository's webhooks/fanout: queued so taking a repository's events never waits on the Workers Queue, and so its one sendBatch is bounded (at most MAX_HOOKS hooks × the 3 GitHub events one of a repository's is). A retry sends the same deliveries under the same guids. Dropped after its attempts, that event's deliveries are lost, as a Workers Queue outage would lose them, and nothing else depends on it.",
+    why: "As a repository's webhooks/fanout: queued so taking a repository's events never waits on the Workers Queue, and so its one sendBatch is bounded (at most MAX_HOOKS hooks × the 3 GitHub events one of a repository's is). A retry sends the same deliveries under the same guids. Tried for over an hour, since whoever owns the hook is never told (githost#858), and holding only the other deliveries, which go the same way; dropped after that, that event's deliveries are lost, as a Workers Queue outage would lose them, and nothing else depends on it.",
     cost: 1,
+    retry: { attempts: 14, baseMs: 5_000, capMs: 600_000 },
     // Each hook, at most MAX_HOOKS, and the message's own row.
     rows: { read: 30, written: 4 },
   },

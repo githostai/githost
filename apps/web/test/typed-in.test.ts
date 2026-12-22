@@ -1,7 +1,13 @@
 // What's typed in a terminal goes in while it's fresh, once and in order, or not at all (githost/program#474).
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
-import { HOLD_MS, QUIET_MS, type Typed, typedIn } from "../src/lib/typed-in.ts";
+import {
+  HOLD_MS,
+  QUIET_MOST_MS,
+  QUIET_MS,
+  type Typed,
+  typedIn,
+} from "../src/lib/typed-in.ts";
 
 /**
  * A page, and a machine that takes and refuses as githostd's `Typing` does. Its clock is an hour and more off the
@@ -52,6 +58,7 @@ const world = (t: TestContext) => {
     clock,
     ran: () => ran,
     reads,
+    answers,
     /** Everything on its way arrives, both ways, until nothing is. */
     settles: () => {
       while (toMachine.length > 0 || toPage.length > 0) {
@@ -105,6 +112,42 @@ void test("on a slow connection each key still goes in once, and nothing is said
   settles();
   assert.equal(ran(), "make test");
   assert.deepEqual(told, []);
+});
+
+void test("a connection slower than the page expects is said once, then waited for", (t) => {
+  const { page, told, clock, ran, reads, answers, settles, passes } = world(t);
+  page.opened(clock());
+  for (const key of "abc") {
+    page.typed(key);
+    passes(QUIET_MS);
+    reads();
+    passes(500);
+    answers();
+  }
+  assert.equal(ran(), "abc");
+  assert.deepEqual(told, ["waits", "none"]);
+  // One that then goes quiet is still said, well before what's typed is given up.
+  page.typed("d");
+  passes(QUIET_MOST_MS);
+  assert.deepEqual(told, ["waits", "none", "waits"]);
+  // Quick again, it's told as soon as it was at first.
+  settles();
+  page.typed("e");
+  settles();
+  page.typed("f");
+  passes(QUIET_MS);
+  assert.deepEqual(told.slice(3), ["none", "waits"]);
+});
+
+void test("a slow opening isn't taken for a slow connection", (t) => {
+  const { page, told, clock, settles, passes } = world(t);
+  page.typed("a");
+  passes(HOLD_MS - 1);
+  page.opened(clock());
+  settles();
+  page.typed("b");
+  passes(QUIET_MS);
+  assert.deepEqual(told, ["waits", "none", "waits"]);
 });
 
 void test("a computer that sleeps runs nothing typed meanwhile, and the page says it waits, then that it's gone", (t) => {
