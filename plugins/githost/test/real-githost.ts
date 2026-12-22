@@ -803,10 +803,24 @@ const checks: Record<string, () => Promise<Wrong>> = {
     await w.say("Reply with the one word HERON.");
     if (!(await until(async () => (await live()) !== undefined, 20_000)))
       return ["its session never showed as live"];
-    const other = str(
-      (await api(pia.token, at, { runner: runner.id }))["id"],
-      "the started session's id",
-    );
+    // A start from githost takes over only a window it thinks has gone quiet, as one is after its computer
+    // slept: said here as the plugin says it, until the start gets in before the window's next take.
+    const quiet = await as(agent);
+    let other: string | undefined;
+    await until(async () => {
+      const session = await live();
+      await tool(quiet, "end_session", { session, how: "away" });
+      other = await api(pia.token, at, { runner: runner.id }).then(
+        (s) => str(s["id"], "the started session's id"),
+        (error: unknown) => {
+          if (String(error).includes('"busy"')) return undefined;
+          throw error;
+        },
+      );
+      return other !== undefined;
+    }, 20_000);
+    if (other === undefined)
+      return ["no session could be started from githost over the window's"];
     await does();
     if ((await live()) !== other)
       wrong.push("the session started from githost never took its place");

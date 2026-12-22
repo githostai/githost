@@ -9,6 +9,7 @@ import {
 } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import * as Account from "../../src/account/account.ts";
+import * as AgentsSql from "../../src/agents/agents-sql.ts";
 import * as MachineSql from "../../src/machine/machine-sql.ts";
 import * as Machine from "../../src/machine/machine.ts";
 import * as SessionSql from "../../src/session/session-sql.ts";
@@ -1045,6 +1046,11 @@ describe("an agent's session on a person's own machine", () => {
     expect(await liveCount()).toBe(0);
     const lifted = await call(AGENT, await person(), "DELETE", "/stop", null);
     expect(lifted.status, JSON.stringify(lifted.body)).toBeLessThan(300);
+    // A stop and its lift each move the agent's version on, and this file's seals are of version 0.
+    await runInDurableObject(
+      env.AccountDomain.getByName(Account.objectName({ accountId: AGENT })),
+      (_i, state) => AgentsSql.setVersion(state.storage.sql, AGENT, 0),
+    );
     expect(await back()).toMatchObject({ back: true });
     expect(await liveCount()).toBe(1);
   });
