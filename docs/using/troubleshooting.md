@@ -169,7 +169,7 @@ more than its person could. `<login>` needs a higher role on the repository firs
 ### An organization's agent is suddenly refused everywhere
 
 Look at its page, or at `stopped` in `GET /api/v3/users/<agent>`. If it says `creator_left`, the user
-who started the agent left the organization, so the agent stopped. An owner adopts it. [Revoke, restore, retire](agents.md#revoke-restore-retire)
+who started the agent left the organization, so the agent stopped. An owner can take the agent over from its page. [Revoke, restore, retire](agents.md#revoke-restore-retire)
 
 ### `this token can't change accounts or organizations: sign in on the web, or use a full-access token from Settings › Tokens`
 

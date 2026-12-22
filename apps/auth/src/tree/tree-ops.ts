@@ -720,6 +720,8 @@ async function rechain(
       now,
     );
     OwedOps.makerMoved(context);
+    // One above it was adopted by another person: whose Claude sign-in it may use changed with that.
+    SessionOps.endOthersLogin(context, undefined, now);
     if (from === body.to)
       BudgetMoneyOps.followChain(context, body.to, body.chain, now);
     else
@@ -780,6 +782,32 @@ function parseCreator(body: unknown): Agents.CreatorBody {
   return { creatorId };
 }
 
+const notAdopter = (): HttpError =>
+  forbidden(
+    "Only its owner, or an owner of the org that owns it, adopts an agent",
+  );
+
+/** The caller, on a credential that may adopt an agent: a full one, not a session's. */
+function adopterOf(
+  access: Account.ContextAccess,
+): NonNullable<ReturnType<typeof AccountOps.principalOf>> {
+  AccountOps.requireNotSession(access);
+  AccountOps.requireFullCredential(access);
+  const principal = AccountOps.principalOf(access);
+  if (principal === undefined) throw notAdopter();
+  return principal;
+}
+
+/** Who may adopt an agent: a person, its person owner or an owner of its organization (its Tenant, 1). */
+async function requireAdopter(access: Account.ContextAccess): Promise<void> {
+  if (
+    adopterOf(access).kind === "agent" ||
+    (!AccountOps.isPersonOwner(access) &&
+      !(await AccountOps.isOrgOwner(access)))
+  )
+    throw notAdopter();
+}
+
 /**
  * PUT /creator: a person takes an agent back as its creator (main's adopt), typically an org's
  * agent whose creator left the org: its person owner, or an owner of its organization (its Tenant,
@@ -807,13 +835,7 @@ async function adopt(
       type: "not-found",
       message: "Not an agent",
     });
-  AccountOps.requireNotSession(access);
-  AccountOps.requireFullCredential(access);
-  const principal = AccountOps.principalOf(access);
-  if (principal === undefined)
-    throw forbidden(
-      "Only its owner, or an owner of the org that owns it, adopts an agent",
-    );
+  const principal = adopterOf(access);
   if (body.creatorId !== principal.id)
     throw new HttpError({
       status: 422,
@@ -830,13 +852,7 @@ async function adopt(
       throw forbidden(
         "An agent doesn't adopt agents: its owner, or an owner of the org that owns it, does",
       );
-  } else if (
-    !AccountOps.isPersonOwner(access) &&
-    !(await AccountOps.isOrgOwner(access))
-  )
-    throw forbidden(
-      "Only its owner, or an owner of the org that owns it, adopts an agent",
-    );
+  } else await requireAdopter(access);
   if (agent.retiredAt !== null)
     throw new HttpError({
       status: 409,
@@ -898,6 +914,11 @@ async function adopt(
       AgentsOps.bumpVersion(context, now);
       SessionOps.restop(context);
     }
+    const loginOf = SessionOps.endOthersLogin(
+      context,
+      enderOf(access).login,
+      now,
+    );
     if (was !== principal.id) {
       auditMove(context, was, principal.id);
       for (const notice of adoptedNotices(
@@ -905,6 +926,7 @@ async function adopt(
         AuditActs.actorOf(access).login ?? "Someone",
         tree.chain,
         chain,
+        loginOf,
         now,
       ))
         enqueueNotice(context, notice);
@@ -1867,6 +1889,8 @@ function adoptedNotices(
   by: string,
   was: readonly number[],
   chain: readonly number[],
+  /** Whose Claude sign-in it ran on under Remote Control, turned off with this (SessionOps.endOthersLogin). */
+  loginOf: number | undefined,
   now: number,
 ): TreeNotice[] {
   const told = new Set(
@@ -1877,9 +1901,13 @@ function adoptedNotices(
   return [...told].map((to) => ({
     to,
     event: "adopted:" + String(agent.accountId) + ":" + String(now),
-    title: chain.includes(to)
-      ? `${by} adopted ${agent.login}: it answers to them now, and you're still above it`
-      : `${by} adopted ${agent.login}: it answers to them now, and you can't read its transcripts anymore. Your own messages with it are still yours to read`,
+    title:
+      (chain.includes(to)
+        ? `${by} adopted ${agent.login}: it answers to them now, and you're still above it`
+        : `${by} adopted ${agent.login}: it answers to them now, and you can't read its transcripts anymore. Your own messages with it are still yours to read`) +
+      (to === loginOf
+        ? `. Remote Control is off for ${agent.login}, so ${agent.login} doesn't run on your Claude sign-in anymore`
+        : ""),
     at: now,
   }));
 }
@@ -2267,6 +2295,7 @@ export {
   cancelMaking,
   dropChild,
   adopt,
+  requireAdopter,
   parseMaking,
   startMaking,
   parseCreator,

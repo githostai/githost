@@ -64,6 +64,7 @@ async function mayOf(access: Account.ContextAccess): Promise<Page.May> {
     revoke,
     restore,
     retire,
+    adopt,
     manages,
     startSwitch,
   ] = await Promise.all([
@@ -84,6 +85,7 @@ async function mayOf(access: Account.ContextAccess): Promise<Page.May> {
     allows(() => TreeOps.requireRevoker(revoking)),
     allows(() => TreeOps.requireRestorer(restoring)),
     allows(() => TreeOps.requireRetirer(access)),
+    allows(() => TreeOps.requireAdopter(access)),
     allows(() => AgentsOps.requireManager(access)),
     allows(() => AgentsOps.requireStartsSetter(access)),
   ]);
@@ -101,6 +103,7 @@ async function mayOf(access: Account.ContextAccess): Promise<Page.May> {
     restore,
     restoreAsAdmin: restoring.admitted.onlyAsAdmin,
     retire,
+    adopt,
     manages,
     startSwitch,
   };

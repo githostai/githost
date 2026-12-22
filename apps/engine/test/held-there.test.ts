@@ -104,6 +104,38 @@ void describe("held-there", () => {
     assert.equal(ids[0], "a101:API@s-1");
   });
 
+  void it("gives an agent's own machine what its launch brings, in place of what it had, and keeps count of its hosts", async () => {
+    const kept = secret("KEPT", "api.example.com");
+    const gone = secret("GONE", "api.example.com", "gone.example.com");
+    const first = await keysOf([kept, gone]);
+    const start = HeldThere.atStart(
+      first,
+      HeldThere.settledOf(5, ["PLAIN"], [kept, gone], first),
+    );
+    const later = secret("LATER", "later.example.com");
+    const held = HeldThere.fitting(start, null, [kept, later]);
+    const keys = await keysOf(held);
+    const there = HeldThere.again(
+      start,
+      keys,
+      HeldThere.settledOf(5, [], held, keys),
+    );
+    assert.deepEqual(idsAt(there, "api.example.com"), ["a101:KEPT"]);
+    assert.deepEqual(idsAt(there, "gone.example.com"), []);
+    assert.deepEqual(idsAt(there, "later.example.com"), ["a101:LATER"]);
+    assert.equal(keys.env["KEPT"], first.env["KEPT"]);
+    // A name taken away is free again, and a host once opened still counts.
+    assert.deepEqual(HeldThere.settledFor(there, null)?.names, {
+      KEPT: "a101:KEPT",
+      LATER: "a101:LATER",
+    });
+    assert.deepEqual([...there.opened].sort(), [
+      "api.example.com",
+      "gone.example.com",
+      "later.example.com",
+    ]);
+  });
+
   void it("puts a key given later beside what's there, and keeps the stand-in it replaces until the machine stops", async () => {
     const key = (id: string): AgentKeys.HeldKey => ({
       ...secret("SHIP_KEY", "api.example.com"),

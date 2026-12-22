@@ -487,6 +487,55 @@ fn signed_out_of_claude_code_its_sign_in_opens_and_githost_runner_goes_on() {
     assert_eq!(heard.last(), Some(&json!(null)), "{heard:?}");
 }
 
+/// No Claude Code yet: said before the question, once more as it goes on running, and it stands by for agents only
+/// once there is one.
+#[cfg(unix)]
+#[test]
+fn without_claude_code_it_says_so_first_and_stands_by_once_its_there() {
+    if no_terminals_here() {
+        return;
+    }
+    let (g, c) = (Githost::start(Page::Adds), Computer::new("no-claude"));
+    // Then installed where Claude Code's own installer puts it, which isn't on this terminal's PATH.
+    let (ready, bin) = (c.0.join("claude-ready"), c.0.join(".local/bin"));
+    std::fs::rename(c.0.join("bin/claude"), &ready).unwrap();
+    let installs = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(8));
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::rename(ready, bin.join("claude")).unwrap();
+    });
+    let mut join = c.join(&g.url, "7QK2-M4XD-9TWH");
+    // Not the whole of this machine's, which may have a Claude Code.
+    join.env(
+        "PATH",
+        format!("{}:/usr/bin:/bin", c.0.join("bin").display()),
+    );
+    let (ok, said) = at_a_terminal(join, "y");
+    installs.join().unwrap();
+    assert!(ok, "{said}");
+    let missing = "Claude Code isn't installed on this computer";
+    let all: Vec<_> = said.match_indices(missing).map(|(at, _)| at).collect();
+    let at = |what: &str| said.find(what).unwrap_or_else(|| panic!("{what}: {said}"));
+    assert_eq!(all.len(), 2, "{said}");
+    assert!(
+        all[0] < at("[y/N]") && at("[y/N]") < all[1] && all[1] < at("Standing by"),
+        "{said}"
+    );
+    assert!(!said.contains("Still connecting"), "{said}");
+    let heard: Vec<_> = g
+        .calls("/api/runner/report")
+        .iter()
+        .map(|r| r["cannot_start"].clone())
+        .collect();
+    assert_eq!(heard.first(), Some(&json!("claude-missing")), "{heard:?}");
+    // The first report without it says which Claude Code came.
+    let reports = g.calls("/api/runner/report");
+    let there = reports.iter().find(|r| r["cannot_start"].is_null());
+    let version = there.map(|r| r["versions"]["claude"].clone());
+    assert_eq!(version, Some(json!("2.9999.0")), "{reports:?}");
+    assert_eq!(heard.last(), Some(&json!(null)), "{heard:?}");
+}
+
 #[cfg(unix)]
 #[test]
 fn its_yes_joins_and_it_goes_on_running_until_ctrl_c() {

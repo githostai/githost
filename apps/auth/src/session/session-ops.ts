@@ -1881,6 +1881,29 @@ function resumable(
 }
 
 /**
+ * Whether the conversation of `session` began before the person the agent answers to now was above it: somebody
+ * took it over since, and that person can't read it (requireReader). Handed from one agent to another of the
+ * same person's, it's theirs as before.
+ */
+function beganUnderAnother(
+  context: Account.Context,
+  session: Session.Val,
+): boolean {
+  const { sql, entity } = context;
+  const person = chainOf(context).at(-1);
+  const from = SessionSql.selectFrom(sql, {
+    accountId: entity.accountId,
+    id: session.id,
+  });
+  return (
+    person !== undefined &&
+    from !== undefined &&
+    from <
+      ChainSince.sinceOf(AgentsSql.selectSince(sql, entity.accountId), person)
+  );
+}
+
+/**
  * The last session that ran, when its computer was taken off githost under it: its conversation stayed
  * there, so a start begins a new one, with the same role unless it's given another.
  */
@@ -2226,7 +2249,10 @@ async function startAs(
   // Its last session, whose role and goal it goes on with. Its conversation is on the machine it ran on,
   // so a start anywhere else begins a new one.
   const last = resumes;
-  if (resumes?.runner !== runner) resumes = undefined;
+  // Somebody else answers for it now, who may not read that conversation: this one begins afresh, as a renewed
+  // one does, and is told nothing the last was (githost#835).
+  const theirs = last !== undefined && beganUnderAnother(context, last);
+  if (resumes?.runner !== runner || theirs) resumes = undefined;
   if (body.size !== undefined && container === null)
     throw new HttpError({
       status: 422,
@@ -2322,7 +2348,7 @@ async function startAs(
       : undefined;
   // Or it was stopped, and is started on another machine: a new conversation too, which is told the same
   // of the one it was stopped in (githost#742).
-  const without = resumes === undefined ? last : undefined;
+  const without = resumes === undefined && !theirs ? last : undefined;
   // Given something new to do, it's no longer what it's doing.
   // A start that was to go on from it and never ran leaves what it was given to do for this one.
   const toldLast =
@@ -2474,7 +2500,9 @@ async function startAs(
         goal,
         message: Goal.notYetWords(
           notYet.reason,
-          resumes === undefined ? Goal.briefOf(agentGoal.body) : null,
+          resumes === undefined && !theirs
+            ? Goal.briefOf(agentGoal.body)
+            : null,
         ),
         by: notYet.by,
         now,
@@ -4642,6 +4670,31 @@ function stopEnded(
 }
 
 /**
+ * The agent may answer to another person now, by its chain as it's just been written: Remote Control somebody else
+ * turned on goes off, since its sessions run on their Claude sign-in, and one running on it in githost's own machine
+ * is stopping (stopEnded), so nobody new tells it anything more. One asleep holds no sign-in, and wakes without it. The
+ * machine itself opens for nobody but them until its next start (the engine's SECRETS_OF). Whose sign-in it was;
+ * undefined when nothing changed. Call it in the transaction of the change.
+ */
+function endOthersLogin(
+  context: Account.Context,
+  /** Who adopted it, by login; undefined for one below the agent that was adopted. */
+  by: string | undefined,
+  now: number,
+): number | undefined {
+  const { sql, entity } = context;
+  const loginOf = SessionSql.selectRemoteControlBy(sql, entity.accountId);
+  const person = loginPersonOf(context);
+  if (loginOf === undefined || loginOf === person) return undefined;
+  SessionSql.setRemoteControl(sql, entity.accountId, undefined);
+  const open = SessionSql.selectOpen(sql, entity.accountId);
+  if (open?.place === "githost" && open.state !== "asleep")
+    // By the new person, so a message starts it again as after any stop (goesOnAfter).
+    stopEnded(context, { id: person, login: by }, now);
+  return loginOf;
+}
+
+/**
  * The person at the top of this organization's agent's chain, `memberId`, left the organization (POST
  * /tokens/made-by, from its member-left walk): the organization stops it, as an owner's Stop would.
  * From its next request its tokens may only save its work, and in githost's container its
@@ -6488,6 +6541,10 @@ async function listSessions(
       ? (rest.at(-1)?.startedAt ?? Number.MAX_SAFE_INTEGER)
       : null;
   const details = await detailsOf(access, page);
+  const goesOn =
+    open === undefined
+      ? resumable(context.sql, context.entity.accountId, { resume: true })
+      : undefined;
   return {
     sessions: page.flatMap((row, i) => {
       const detail = details[i];
@@ -6499,6 +6556,7 @@ async function listSessions(
       open !== undefined ||
       SessionSql.everBegan(context.sql, context.entity.accountId) ||
       CredentialSql.everUsed(context.sql, context.entity.accountId),
+    afresh: goesOn !== undefined && beganUnderAnother(context, goesOn),
     held: heldOf(context, open, personAsking(access)),
     lost: lostOf(context, open),
     next,
@@ -8832,7 +8890,8 @@ async function wakeCheck(
  *
  * It starts on the standing of whoever started the canceled session, as they stand now, since the
  * conversation ran on their terms: whoever canceled it only wanted it to stop. They may no longer be
- * able to start it, and then nobody's authority does.
+ * able to start it, as when they've left the organization and somebody took the agent over (githost#835):
+ * then it starts as whoever asked, if they may start it themselves, as pressing Start would.
  *
  * One start for a cancel, however many messages come: the new session is live at once, and only what
  * came after the newest session began counts. A refusal is an answer, not a failure: what's
@@ -8867,15 +8926,14 @@ async function wakeCanceled(
   const budget = await BudgetSpendOps.standing(context, access.rid);
   if (budget.spentAt !== null)
     return not("budget", { wake: false, why: "budget" });
-  const starter = canceled.startedBy;
-  const login = await starterLogin(context, starter);
-  if (login === undefined) return not("its starter is gone");
-  const agent = isAgentId(starter);
-  const [by] = await StopOps.standingsOf(access, [
-    { id: starter, kind: agent ? "agent" : "user", login },
-  ]);
-  if (by === null || by === undefined)
-    return not("its starter can't start it now");
+  const by =
+    (await standingNow(access, canceled.startedBy)) ??
+    (asked.by === canceled.startedBy
+      ? null
+      : await standingNow(access, asked.by));
+  if (by === null)
+    return not("neither its starter nor whoever asked can start it now");
+  const agent = by.rank === "agent";
   try {
     const limit =
       by.rank === "agent"
@@ -8895,7 +8953,7 @@ async function wakeCanceled(
         fresh: false,
         resume: true,
       },
-      // githost wakes it in the starter's name: nobody acts now.
+      // githost wakes it in their name: nobody acts now.
       { budget, limit, asked: false },
       null,
       now,
@@ -8925,6 +8983,18 @@ async function wakeCanceled(
       (error instanceof HttpError ? error.type : undefined) ?? "refused",
     );
   }
+}
+
+/** What `id` is to this agent now; null where they're gone or couldn't start it. 2 calls at most. */
+async function standingNow(
+  access: Account.ContextAccess,
+  id: number,
+): Promise<Stop.Standing | null> {
+  const login = await starterLogin(access.context, id);
+  if (login === undefined) return null;
+  const kind = isAgentId(id) ? "agent" : "user";
+  const [by] = await StopOps.standingsOf(access, [{ id, kind, login }]);
+  return by ?? null;
 }
 
 /**
@@ -9200,8 +9270,12 @@ function goesOnAfter(
   const since = Math.max(
     SessionSql.selectStoppedAt(sql, last) ?? Infinity,
     newest.startedAt,
+    // What they wrote before it answered to them doesn't start it as they take it over.
+    ChainSince.sinceOf(AgentsSql.selectSince(sql, entity.accountId), asked.by),
   );
-  return asked.at > since ? last : "asked before it was stopped";
+  return asked.at > since
+    ? last
+    : "asked before it was stopped, or before it answered to them";
 }
 
 /**
@@ -10472,6 +10546,7 @@ export {
   wakeIfAsleep,
   startSession,
   liftStop,
+  endOthersLogin,
   endSession,
   stopAgent,
   reclaimFolders,

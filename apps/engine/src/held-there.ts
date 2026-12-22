@@ -11,7 +11,8 @@
 //
 // A saved key given to an agent at work comes to its running machine too, an agent's own as well as a codespace
 // (githost/githost#757, ContainerDomain's give). So each start and launch notes what's set under each name, and where
-// the agent works: both stay as they were settled then, until the next.
+// the agent works: both stay as they were settled then, until the next. In an agent's own machine too, each launch
+// settles them again (githost/githost#815, ContainerDomain's launch).
 import type * as AgentKeys from "./agent-keys.ts";
 import type * as KeySwap from "./key-swap.ts";
 import * as SecretUse from "./secret-use.ts";
@@ -102,6 +103,18 @@ function fitting(
   });
 }
 
+/** An agent's own machine as its session is launched again: with `keys`, in place of what it had. */
+const again = (
+  there: HeldThere,
+  keys: AgentKeys.AgentKeys,
+  settled: Settled,
+): HeldThere => ({
+  ...there,
+  persons: [...keys.hosts],
+  opened: [...new Set([...there.opened, ...keys.hosts.keys()])],
+  settled,
+});
+
 /** With `keys` as `session`'s, in place of what it had. */
 function launched(
   there: HeldThere,
@@ -178,6 +191,7 @@ export type { HeldThere, Settled };
 export {
   MAX_HOSTS,
   MAX_SESSIONS,
+  again,
   atStart,
   fitting,
   given,

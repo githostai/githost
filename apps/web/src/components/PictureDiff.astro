@@ -4,6 +4,11 @@
  * where there's no room). Each opens on its own, and says its size in pixels once it has loaded. One
  * taller than about a screen shows its top, both sides at the same height, until it's asked for whole.
  *
+ * `asked`: an SVG, beside its lines (githost#836). An SVG of a couple of kilobytes can be slow enough to draw to
+ * freeze its tab, in Chrome and in Safari, until the reader closes the tab. A limit on size doesn't catch that,
+ * so the press is the protection: an SVG is fetched and drawn only once a reader opens it, and only ever as an
+ * image, which runs no script and loads nothing.
+ *
  * @example <PictureDiff path={f.path} pictures={picturesOf(f, sides)} />
  */
 import type { Pictures } from "../lib/picture-diff";
@@ -11,27 +16,34 @@ import type { Pictures } from "../lib/picture-diff";
 interface Props {
   path: string;
   pictures: Pictures;
+  /** Drawn when a reader opens it, not with the page. */
+  asked?: boolean;
 }
-const { path, pictures } = Astro.props;
+const { path, pictures, asked = false } = Astro.props;
 const name = path.slice(path.lastIndexOf("/") + 1);
 const both = pictures.before !== undefined && pictures.after !== undefined;
 const shown = [
   { src: pictures.before, says: both ? "Before" : "Deleted", kind: "del" },
   { src: pictures.after, says: both ? "After" : "Added", kind: "add" },
 ].filter((p): p is typeof p & { src: string } => p.src !== undefined);
+const what = both ? "before and after" : "the picture";
+const Wrap = asked ? "details" : "div";
 ---
+<Wrap class:list={[asked && "pd-asked"]} data-pd-asked={asked ? "" : undefined}>
+{asked && <summary><span class="pd-show">Show {what}</span><span class="pd-hide">Hide {what}</span><span class="sr-only">, {name}</span></summary>}
 <div class:list={["pd", { both }]}>
   {shown.map((p) => (
     <figure class={p.kind}>
       <figcaption><span class="pd-says">{p.says}</span><span class="pd-size" data-size /></figcaption>
-      <a href={p.src} class="pd-view"><img src={p.src} alt={`${name}, ${p.says.toLowerCase()}`} loading="lazy" decoding="async" data-picture /></a>
+      <a href={p.src} class="pd-view"><img src={asked ? undefined : p.src} data-src={asked ? p.src : undefined} alt={`${name}, ${p.says.toLowerCase()}`} loading="lazy" decoding="async" data-picture /></a>
     </figure>
   ))}
   <p class="pd-more" hidden><button type="button" class="btn btn-sm" data-whole>Show the whole picture</button></p>
 </div>
+</Wrap>
 <script>
   // What a picture measures is known once it's here; one that can't be drawn says so in its place.
-  const say = (img: HTMLImageElement): void => {
+  const say = (img: HTMLImageElement, came: boolean): void => {
     const figure = img.closest("figure");
     const size = figure?.querySelector("[data-size]");
     if (size === null || size === undefined) return;
@@ -41,7 +53,9 @@ const shown = [
       view.dataset.cut = "";
       more.hidden = false;
     }
-    if (img.naturalWidth > 0) size.textContent = `${String(img.naturalWidth)} × ${String(img.naturalHeight)}`;
+    // An SVG may name no size of its own, and what a browser makes up for it says nothing.
+    if (came && img.dataset.src !== undefined) return;
+    if (came && img.naturalWidth > 0) size.textContent = `${String(img.naturalWidth)} × ${String(img.naturalHeight)}`;
     else {
       size.textContent = "can't be shown as a picture";
       if (view === null) return;
@@ -58,15 +72,27 @@ const shown = [
     // The button is gone, so the focus goes to what it opened.
     pd.querySelector<HTMLElement>(".pd-view")?.focus({ preventScroll: true });
   });
-  for (const img of document.querySelectorAll<HTMLImageElement>("img[data-picture]")) {
-    if (img.complete && img.currentSrc !== "") say(img);
-    else {
-      img.addEventListener("load", () => say(img), { once: true });
-      img.addEventListener("error", () => say(img), { once: true });
-    }
-  }
+  // Heard as they're caught, not at each picture, so one in a diff loaded later says its size too.
+  const heard = (e: Event): void => {
+    if (e.target instanceof HTMLImageElement && e.target.matches("[data-picture]")) say(e.target, e.type === "load");
+  };
+  document.addEventListener("load", heard, true);
+  document.addEventListener("error", heard, true);
+  for (const img of document.querySelectorAll<HTMLImageElement>("img[data-picture]"))
+    if (img.complete && img.currentSrc !== "") say(img, true);
+  document.addEventListener(
+    "toggle",
+    (e) => {
+      if (!(e.target instanceof HTMLDetailsElement) || !e.target.open || !e.target.matches("[data-pd-asked]")) return;
+      for (const img of e.target.querySelectorAll<HTMLImageElement>("img[data-src]:not([src])")) img.src = img.dataset.src ?? "";
+    },
+    true,
+  );
 </script>
 <style>
+  .pd-asked { border-bottom: 1px solid var(--border-default); }
+  .pd-asked > summary { padding: var(--space-inline) var(--gap-rows); min-height: 24px; color: var(--fg-accent); font-size: var(--text-meta); cursor: pointer; }
+  .pd-asked[open] .pd-show, .pd-asked:not([open]) .pd-hide { display: none; }
   .pd { display: grid; grid-template-columns: minmax(0, 1fr); background: var(--bg-inset); }
   figure { display: flex; flex-direction: column; gap: var(--space-inline); margin: 0; padding: var(--space-parts); min-width: 0; }
   figcaption { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 var(--space-inline); color: var(--fg-muted); font-size: var(--text-meta); }

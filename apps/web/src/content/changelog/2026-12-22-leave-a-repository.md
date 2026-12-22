@@ -1,7 +1,7 @@
 ---
 title: "Leave a repository or an organization"
 date: "2026-12-22"
-order: 5
+order: 7
 added: "2026-12-22T15:44:37Z"
 docs:
   label: "Give someone access to a repository"

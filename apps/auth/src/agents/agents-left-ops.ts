@@ -139,11 +139,9 @@ async function noticeStopped(
           (total === 1 ? " agent" : " agents")) +
       " there stopped: " +
       named +
-      ". An owner can adopt " +
-      (one ? "it" : "them") +
-      " to bring " +
-      (one ? "it" : "them") +
-      " back.",
+      ". An owner can take " +
+      (one ? "it" : "each") +
+      " over, on its page, to bring it back.",
     "/orgs/" + encodeURIComponent(org) + "/agents",
     Date.now(),
   );

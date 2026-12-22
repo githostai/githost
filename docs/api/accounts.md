@@ -510,18 +510,25 @@ stops. Owning the org again doesn't bring the ended tokens back.
 owner of the org that owns it. Its chain becomes `[caller]`; the chains of the agents below it
 follow within seconds. Its roles stay, and a revoke of its old creator no longer reaches it.
 Adopting a revoked agent doesn't restore it: restoring is separate (`POST …/agents/:login/restore`). This
-is the way back for an org's agent whose creator left the org.
+is the way back for an org's agent whose creator left the org, and what **Take over…** on its page does.
+Adopting starts nothing: the agent works again once the adopter starts it, or writes to it after adopting it.
 
 Whoever comes to be above an agent this way, or is [handed](#handing-an-agent-to-another) it, reads its
 messages, and the transcripts and briefs of its sessions, from then on. A session started before that is
 answered as if it had no transcript to read, even for what it does afterward, and so is one that goes on
-with a conversation from before, since its transcript may hold that conversation or a summary of it. To
-have one they can read, they [renew](runners.md#start-an-agent-on-a-runner) the session, which starts afresh. That
+with a conversation from before, since its transcript may hold that conversation or a summary of it. So
+once the person at the top of the chain is somebody else, a start that would have gone on with the last
+conversation begins a new one, with the agent's goal, role and folder. While a session is
+still open, to have one they can read, they [renew](runners.md#start-an-agent-on-a-runner) the session, which starts afresh. That
 keeps the old sessions shut, and not everything that was in them: the agent may still know or look up what it
 was told before, and say it again in a new one. A message or a brief from before is left out, except the ones they
 wrote. Someone who was above it already keeps what they read. Its old creator, and the person at the top
 of the chain it had, are told, and one no longer above it reads no more of its transcripts. The adoption
 is in the audit log (`creator`).
+
+Adopting an agent also turns off a Remote Control that runs on another person's Claude sign-in, and stops a session running that way in
+githost's own machine, with its work saved. The same happens to the agents below the adopted one, within seconds. When the person at the top of the old chain is the one whose
+sign-in the agent ran on, the notice of the adoption says so.
 
 The adoption answers `200` with the agent, its `creator` and its `chain`, by login, and its working `tokens`, newest first: each one's `name`, `made_by`
 (a login, or null when nobody is named) and `expires_at` (null: never). Adopting an agent ends none of them, since it may be running on

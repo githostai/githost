@@ -1237,6 +1237,39 @@ describe("a clone's cover", () => {
     });
   });
 
+  it("tells a waiting unshallow its history will be whole, and has the engine build the rest when no pack comes", async () => {
+    await messy(985, []);
+    await built(985, await wholeThenBase(985), 20, 2000);
+    // As git asks: not done yet, since it holds a few commits.
+    const head: FetchHead = {
+      ...cloneHead(985),
+      haves: [MAIN],
+      shallow: [MAIN],
+      deepen: 0x7fffffff,
+      done: false,
+    };
+    const next = lineReader(await fetchPlan(985, head, true));
+    expect(await next()).toEqual({
+      wait: {
+        stream: {
+          acks: [MAIN],
+          ready: true,
+          shallowInfo: { shallow: [], unshallow: [MAIN] },
+        },
+      },
+    });
+    const jobId = await inRepo(
+      985,
+      (c) => CoverSql.selectCoverBuilding(c.sql, "rest")?.jobId ?? "",
+    );
+    await finish(985, jobId, { ok: false, error: "out of disk" });
+    // The engine is asked the same request, so what it sends completes the history just promised.
+    const { line } = await pastProgress(next);
+    expect(line).toMatchObject({ engine: {}, affinity: "r985" });
+    expect(line).not.toHaveProperty("wait");
+    expect(line).not.toHaveProperty("stream");
+  });
+
   it("never sends a clone larger than any engine's disk to the engine: it waits for the cover or is told why not", async () => {
     await messy(979, []);
     await inRepo(979, (c) => {
