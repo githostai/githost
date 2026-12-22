@@ -373,7 +373,10 @@ function parseHeardBody(body: unknown): Session.HeardBody {
   if (body.gaveUp !== undefined && body.gaveUp !== true)
     throw invalid("gaveUp: true or absent");
   if (body.gaveUp === true) return { at: body.at, gaveUp: true };
-  return body.gone === true ? { at: body.at, gone: true } : { at: body.at };
+  if (body.gone === true) return { at: body.at, gone: true };
+  if (body.window !== undefined && body.window !== true)
+    throw invalid("window: true or absent");
+  return body.window === true ? { at: body.at, window: true } : { at: body.at };
 }
 
 /** PUT /session/listed's body: what the runner's placement needs, and nothing else. */
@@ -8590,7 +8593,8 @@ const NEVER_TOOK =
  * POST /session/heard (the wake consumer, a took): something takes its deliveries again. The take's
  * time is kept, so a wake from before it, delivered after it, marks nothing; its live session is no
  * longer unheard. A session on a person's own machine has no runner to say whether it's there, so
- * this does: gone, it's asleep; taking again, it's running.
+ * this does: gone, it's asleep; its own window taking again, it's running. Something else of the agent's that
+ * takes, such as a window whose session hasn't begun, says nothing of that one.
  */
 function sessionHeard(
   access: Account.ContextAccess,
@@ -8617,7 +8621,8 @@ function sessionHeard(
     }
     SessionSql.noteHeard(context.sql, accountId, body.at);
     if (live === undefined) return;
-    const back = asleepOnMachine(live) && live.since <= body.at;
+    const back =
+      body.window === true && asleepOnMachine(live) && live.since <= body.at;
     // Its machine back from a nap records nothing, as a runner's plain wake doesn't: the timeline is
     // for what someone did, and "resumed" is a person picking the conversation up (beginOnMachine).
     if (back) SessionSql.move(context.sql, live, "running", Date.now(), {});

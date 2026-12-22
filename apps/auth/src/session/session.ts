@@ -858,6 +858,8 @@ interface SessionHeardBody {
   readonly at: number;
   /** Nothing has listened for a while, as of `at`; absent: something took its deliveries then. */
   readonly gone?: true | undefined;
+  /** What took is the agent's live window: its session's own, so a session asleep there runs again. */
+  readonly window?: true | undefined;
   /** It was woken for what waits as often as its Inbox tries, and nothing had listened by `at`. */
   readonly gaveUp?: true | undefined;
 }

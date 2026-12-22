@@ -5704,6 +5704,33 @@ describe("the agents' channel and the wake", () => {
     back.ws.close(1000, "bye");
   });
 
+  it("says a listener that names no window is back, and only the live window that its session is (githost#725)", async () => {
+    const name = await fresh("agent");
+    const poll = (live = ""): Promise<unknown> =>
+      ok(name, "POST", "/deliveries/take" + live, as("agent"));
+    await poll("?live=7");
+    await settle(name, 6 * 60_000);
+    expect(fake.wakes).toMatchObject([{ kind: "gone" }]);
+    // A window whose session hasn't begun: something takes, and nothing says which.
+    await poll();
+    await runQueue(name);
+    expect(fake.wakes.slice(1)).toEqual([
+      { kind: "took", agentId: A.agent, at: expect.any(Number) as unknown },
+    ]);
+    // It goes on, and stops: neither is news of the session said gone.
+    await poll();
+    await settle(name, 20 * 60_000);
+    expect(fake.wakes).toHaveLength(2);
+    // That session's own window: said to be it.
+    await poll("?live=7");
+    await runQueue(name);
+    expect(fake.wakes.slice(2)).toMatchObject([{ kind: "took", window: true }]);
+    // Told once.
+    await poll("?live=7");
+    await runQueue(name);
+    expect(fake.wakes).toHaveLength(3);
+  });
+
   it("never says a long-poll that goes on is gone, judges it a few times an hour, and says so within 20 minutes once it stops", async () => {
     const name = await fresh("agent");
     const poll = async (): Promise<void> => {
