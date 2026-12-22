@@ -50,7 +50,11 @@ async function onAPhone(link = false): Promise<string> {
   const { status, body } = await post(
     "/sessions/oidc",
     await serviceSeal("auth", "sign-in", { for: ACCOUNTS.person }),
-    { from: FROM, method: { provider: "github", identity: IDENTITY, link } },
+    {
+      from: FROM,
+      method: { provider: "github", identity: IDENTITY, link, line: [] },
+      others: [],
+    },
   );
   expect(status).toBe(201);
   return String(body["session"]);

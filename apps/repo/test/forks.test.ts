@@ -834,6 +834,8 @@ describe("forks", () => {
             ended: false,
             stopped: null,
             teams: [],
+            shutOut: false,
+            org: false,
           }),
         },
       };
@@ -860,6 +862,8 @@ describe("forks", () => {
             ended: false,
             stopped: null,
             teams: [],
+            shutOut: false,
+            org: false,
           }),
         },
       };
@@ -1663,6 +1667,8 @@ describe("forks", () => {
               ended: false,
               stopped: null,
               teams: [],
+              shutOut: false,
+              org: false,
             }),
             roles: async (_t, body) => ({
               roles: body.accounts
@@ -2574,6 +2580,8 @@ describe("forks", () => {
                 blocked: false,
                 cappedBy: null,
                 teams: [],
+                shutOut: false,
+                org: false,
                 version: null,
                 ended: false,
                 stopped: null,

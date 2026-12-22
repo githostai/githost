@@ -18,7 +18,7 @@ pub type Res<T> = Result<T, String>;
 pub struct Launch {
     pub workdir: PathBuf,
     pub prompt: String,
-    /// The conversation's id, chosen by the runner (`--session-id`).
+    /// The conversation's id, chosen by the runner (`--session-id`), where Claude Code uses it (`launched`).
     pub session_uuid: String,
     pub name: String,
     pub settings: PathBuf,
@@ -400,6 +400,28 @@ fn remote_control(l: &Launch) -> Vec<String> {
     }
 }
 
+/// The row of the session just launched in `cwd`: the one with the conversation id githostd chose (`ours`), else the one with
+/// the short id Claude Code printed (`short`), else the newest in its folder since `before` (ms).
+fn launched<'a>(
+    rows: &'a [Row],
+    ours: &str,
+    short: Option<&str>,
+    cwd: &str,
+    before: i64,
+) -> Option<&'a Row> {
+    rows.iter()
+        .find(|r| r.session_id.as_deref() == Some(ours))
+        .or_else(|| {
+            rows.iter()
+                .find(|r| short.is_some() && r.id.as_deref() == short)
+        })
+        .or_else(|| {
+            rows.iter()
+                .filter(|r| r.cwd == cwd && r.started_at >= before)
+                .max_by_key(|r| r.started_at)
+        })
+}
+
 impl Claude {
     /// Flags that Claude Code doesn't restore on a plain resume.
     fn config_flags(&self, l: &Launch) -> Vec<String> {
@@ -470,22 +492,19 @@ impl Claude {
             .find(|x| x.contains("backgrounded"))
             .and_then(|x| x.split('·').nth(1))
             .map(|s| s.trim().to_string());
-        // Prefer the conversation id we chose; otherwise the newest row in this folder.
-        let rows = self.list(&l.env).unwrap_or_default();
-        if let Some(r) = rows
-            .iter()
-            .find(|r| r.session_id.as_deref() == Some(&l.session_uuid))
-        {
-            return Ok(Native {
-                id: r.id.clone().or(short).unwrap_or_default(),
-                session_id: l.session_uuid.clone(),
-            });
+        // Claude Code may choose the conversation's id itself (2.1.356 says it ignores ours), so the list says which
+        // it is. Asked again where it can't be read: ours would then name a conversation that isn't there.
+        let mut rows = self.list(&l.env);
+        for _ in 0..2 {
+            if rows.is_ok() {
+                break;
+            }
+            std::thread::sleep(Duration::from_secs(1));
+            rows = self.list(&l.env);
         }
+        let rows = rows.unwrap_or_default();
         let cwd = l.workdir.display().to_string();
-        if let Some(r) = rows
-            .iter()
-            .filter(|r| r.cwd == cwd && r.started_at >= before)
-            .max_by_key(|r| r.started_at)
+        if let Some(r) = launched(&rows, &l.session_uuid, short.as_deref(), &cwd, before)
             && let Some(sid) = &r.session_id
         {
             return Ok(Native {
@@ -740,6 +759,14 @@ fn last_lines(a: &str, b: &str) -> String {
 /// The end of a conversation file, its last record first.
 pub(crate) fn last_records(conversation: &Path) -> Vec<serde_json::Value> {
     records_within(conversation, 256 << 10)
+}
+
+/// The latest time any record near the end of a conversation says it was written, in seconds since the epoch.
+pub(crate) fn last_time(conversation: &Path) -> Option<i64> {
+    last_records(conversation)
+        .iter()
+        .filter_map(|v| crate::util::parse_time(v["timestamp"].as_str()?))
+        .max()
 }
 
 /// The records in the last `bytes` of a conversation, newest first.
@@ -1362,6 +1389,30 @@ mod tests {
             [left(Some("cargo build"), 3), left(None, 8)]
         );
         assert_eq!(left_running(&d.join("none.jsonl"), 0), []);
+    }
+
+    #[test]
+    fn finds_the_session_it_launched_whichever_id_claude_code_gave_it() {
+        let row = |id: &str, sid: &str, cwd: &str, at: i64| Row {
+            id: Some(id.into()),
+            session_id: Some(sid.into()),
+            cwd: cwd.into(),
+            started_at: at,
+            ..Row::default()
+        };
+        let found = |rows: &[Row], short: Option<&str>| {
+            launched(rows, "ours", short, "/w/ada", 100).and_then(|r| r.session_id.clone())
+        };
+        let rows = [
+            row("a1", "theirs", "/private/w/ada", 200),
+            row("b2", "another", "/w/ada", 300),
+        ];
+        // Its own id, though the folder is named another way there and holds a newer one.
+        assert_eq!(found(&rows, Some("a1")).as_deref(), Some("theirs"));
+        assert_eq!(found(&rows, None).as_deref(), Some("another"));
+        assert_eq!(found(&[row("b2", "old", "/w/ada", 50)], None), None);
+        let ours = [rows[1].clone(), row("c3", "ours", "/w/ada", 200)];
+        assert_eq!(found(&ours, Some("b2")).as_deref(), Some("ours"));
     }
 
     /// As Claude Code 2.1.348 writes it after each of these (githost#859).

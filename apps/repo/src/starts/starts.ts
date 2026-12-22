@@ -18,7 +18,7 @@ interface Guide {
   /** What the program gives its agents beyond githost's own, read at the same commit; null for nothing. */
   readonly kit: JobKit | null;
   /** The `model` and `effort` the role's file names in its front matter; null where it names none. */
-  readonly runsOn?: ModelChoice | undefined;
+  readonly runsOn: ModelChoice;
 }
 
 /** GET /starts/transcripts: days kept, 0 for none, null for githost's default. */

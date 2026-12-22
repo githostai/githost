@@ -1,0 +1,21 @@
+---
+/**
+ * A team asked to review, inline: its name, leading to its page, or "a team" to somebody outside its organization,
+ * who can't see what its teams are called (lib/repo/asked-teams.ts).
+ *
+ * @example <TeamAsked team={{ id: 3, named: { org: "harbor", slug: "docs", name: "Docs" } }} />
+ */
+import type { AskedTeam } from "../../lib/collab";
+import { teamPath } from "../../lib/format";
+import Icon from "../Icon.astro";
+interface Props {
+  team: AskedTeam;
+  /** False in a menu, where pressing the name ticks its box. */
+  link?: boolean | undefined;
+}
+const { team, link = true } = Astro.props;
+---
+<span class="team-asked"><Icon name="people" size={16} inline />{team.named === undefined ? <span>a team</span> : !link ? <span>{team.named.name}</span> : <a href={teamPath(team.named.org, team.named.slug)}>{team.named.name}</a>}</span>
+<style>
+  .team-asked { display: inline-flex; align-items: baseline; gap: var(--space-pair); }
+</style>

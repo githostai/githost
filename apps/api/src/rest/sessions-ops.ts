@@ -213,7 +213,7 @@ function endingOut(
     state: s.state,
     endedWhy: s.endedWhy,
     wakeRefused: s.wakeRefused,
-    waitsUntil: s.waitsUntil ?? null,
+    waitsUntil: s.waitsUntil,
     wakeAgainAt: s.wakeAgainAt ?? null,
     queued: s.queued,
     exhausted: false,
@@ -315,8 +315,7 @@ function sessionOut(
     ended_at: iso(s.endedAt),
     ended_why: s.endedWhy,
     unheard_since: iso(s.unheardAt),
-    // Absent from an auth older than them: none.
-    waiting_until: iso(s.waitsUntil ?? null),
+    waiting_until: iso(s.waitsUntil),
     // Whether it runs under Remote Control; its link only for the person whose login it runs on.
     remote_control: s.remoteControl,
     // The link goes nowhere once the session isn't running.
@@ -328,8 +327,8 @@ function sessionOut(
     effort: s.effort,
     model_from: s.modelFrom,
     effort_from: s.effortFrom,
-    // What its newest answer really ran on; absent from an auth older than it: nobody has said.
-    ran: s.ran ?? null,
+    // What its newest answer really ran on; null until it has said.
+    ran: s.ran,
     ending: endingOut(s, login),
     role: s.guide?.role ?? null,
     guide:

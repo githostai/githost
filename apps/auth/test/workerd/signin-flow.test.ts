@@ -382,6 +382,7 @@ describe("signing in with GitHub", () => {
     const opened = await account.fetch("https://auth/sessions", {
       method: "POST",
       headers: { Authorization: "Bearer " + token },
+      body: "{}",
     });
     expect(opened.status).toBe(201);
     const { session } = await opened.json<{ session: string }>();

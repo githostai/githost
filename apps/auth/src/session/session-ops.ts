@@ -1846,9 +1846,6 @@ async function readGuide(
     );
     return {
       ...read,
-      kit: read.kit ?? null,
-      // Absent from a Repo older than it: its file names neither.
-      runsOn: read.runsOn ?? { model: null, effort: null },
       program: role.program,
     };
   } catch (error) {
@@ -8213,20 +8210,19 @@ async function sessionMoved(
       caught.refused = true;
     }
     // What it ran on, even on a move that changed nothing else: told each time it changes.
-    if (body.ran !== undefined && body.ran !== null)
-      SessionSql.setRan(context.sql, ref, body.ran);
+    if (body.ran !== null) SessionSql.setRan(context.sql, ref, body.ran);
     // Whether its link is live, likewise.
-    if (body.remoteControlLink !== undefined && body.remoteControlLink !== null)
+    if (body.remoteControlLink !== null)
       noteLink(context, ref, body.remoteControlLink, now);
     // The question open in it, or that it's gone, likewise.
     if (
-      body.asking !== undefined &&
+      (body.asking !== null || session.asking !== null) &&
       SessionSql.setAsking(context.sql, ref, body.asking) &&
       after === undefined
     )
       recordNow(context);
     // Its link, which only the login's person reads (withLink), likewise.
-    if (typeof body.remoteControlUrl === "string")
+    if (body.remoteControlUrl !== null)
       SessionSql.setRemoteControlUrl(context.sql, ref, body.remoteControlUrl);
     // Its home is told off this request (session/told): the move wrote its row as untold, and the
     // pass tells its run from the rows, with every end since told once (recompact). Only the telling
@@ -9316,17 +9312,16 @@ function askedOf(
   body: Session.WakeCheckBody,
 ): Inbound.WakeAsked | undefined {
   const { asked } = body;
+  // Only messages can name somebody new. Most checks carry none, so they read nothing here.
+  const messages = (body.wrote ?? []).filter((w) => w.on === null);
+  if (messages.length === 0) return asked;
   const above = [context.entity.ownerId, ...chainOf(context)];
   if (asked !== undefined && above.includes(asked.by)) return asked;
   const ran = SessionSql.selectLastRan(context.sql, context.entity.accountId);
   if (ran === undefined || !beganUnderAnother(context, ran)) return asked;
   let newest: Inbound.WakeAsked | undefined;
-  for (const w of body.wrote ?? [])
-    if (
-      w.on === null &&
-      above.includes(w.by) &&
-      (newest === undefined || w.at > newest.at)
-    )
+  for (const w of messages)
+    if (above.includes(w.by) && (newest === undefined || w.at > newest.at))
       newest = { by: w.by, at: w.at };
   return newest ?? asked;
 }

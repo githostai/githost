@@ -142,6 +142,8 @@ function fakes(
             ended: false,
             stopped: null,
             teams: [],
+            shutOut: false,
+            org: false,
           };
         },
         standing: () => Promise.reject(new Error("no standing reads here")),
@@ -2388,13 +2390,12 @@ describe("Repo shell", () => {
   it("keeps the name a hand-back gave it when the move after it fails, for the next try (githost#858)", async () => {
     const f = fakes();
     const { directory } = f.ports;
-    type Move = typeof directory.move;
-    const move: Move = directory.move.bind(directory);
+    const move = directory.move.bind(directory);
     let moves = 0;
     Reflect.set(
       directory,
       "move",
-      async (...args: Parameters<Move>): ReturnType<Move> => {
+      async (...args: Parameters<typeof move>): ReturnType<typeof move> => {
         moves += 1;
         if (moves === 2) throw new Error("the directory isn't answering");
         return await move(...args);

@@ -470,7 +470,7 @@ function endingOut(
     state: s.state,
     endedWhy: s.endedWhy,
     wakeRefused: s.wakeRefused,
-    waitsUntil: s.waitsUntil ?? null,
+    waitsUntil: s.waitsUntil,
     wakeAgainAt: s.wakeAgainAt ?? null,
     queued: s.queued,
     exhausted: false,
@@ -504,10 +504,7 @@ function sessionView(s: Session.View, named: Named): Record<string, unknown> {
     message: s.message,
     ...(s.unheardAt !== null ? { unheard_since: iso(s.unheardAt) } : {}),
     // Asleep on its owner's Claude limit: githost wakes it then.
-    // Absent from an auth older than them, as null.
-    ...((s.waitsUntil ?? null) !== null
-      ? { waiting_until: iso(s.waitsUntil) }
-      : {}),
+    ...(s.waitsUntil !== null ? { waiting_until: iso(s.waitsUntil) } : {}),
     // What it can't get past by itself, while that lasts, in the runner's own words.
     // Why it isn't working, in a person's words, with the one act beside it.
     ...endingOut(s, named),

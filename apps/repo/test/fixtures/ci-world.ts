@@ -256,6 +256,8 @@ async function world(): Promise<World> {
                 ended: false,
                 stopped: null,
                 teams: [],
+                shutOut: false,
+                org: false,
               })
             : Promise.reject(new Error("no role reads here")),
         standing: (_home, accountId) => {

@@ -82,6 +82,7 @@ async function signedIn(as: "person" | "stranger" | "admin"): Promise<string> {
     await serviceSeal("auth", "sign-in", { for: id }),
     "POST",
     "/sessions/oidc",
+    {},
   );
   expect(opened.status).toBe(201);
   return await sealFor(id, text(opened.body, "session"));
@@ -95,6 +96,7 @@ async function fullTokenSeal(): Promise<string> {
     await serviceSeal("auth", "sign-in", { for: person }),
     "POST",
     "/sessions/oidc",
+    {},
   );
   const made = await call(
     person,

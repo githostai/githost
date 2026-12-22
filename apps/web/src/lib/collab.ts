@@ -211,6 +211,14 @@ export function queueAbilities(
   return { enqueue: of("can_enqueue"), dequeue: of("can_dequeue") };
 }
 
+/** A team asked to review: `named` only for somebody inside its organization (lib/repo/asked-teams.ts). */
+export interface AskedTeam {
+  id: number;
+  named:
+    | { readonly org: string; readonly slug: string; readonly name: string }
+    | undefined;
+}
+
 export interface Issue {
   number: number;
   state: "open" | "closed";
@@ -346,6 +354,8 @@ export interface IssueEvent {
   label?: { name: string; color?: string };
   assignee?: User;
   requested_reviewer?: User;
+  /** review_requested and _removed, in place of requested_reviewer: the team that was asked. */
+  requested_team?: AskedTeam | undefined;
   /** Retiring an agent: the one whose work this hands back (assigned, unassigned, review_requested, review_request_removed, auto_merge_disabled). */
   handed_from?: User | undefined;
   /** Ours: the issue template that did it as the issue was opened; its actor is null. */
@@ -428,6 +438,7 @@ export interface Pull {
   milestone: Milestone | null;
   assignees: User[];
   requested_reviewers: User[];
+  requested_teams: AskedTeam[];
   /** `fork`: the head is in another repository, so its commits open through the pull (pullCommitPath). */
   head: {
     ref: string;
@@ -465,6 +476,8 @@ export interface Pull {
   merge_blockers?: Blocker[];
   /** Merged: its head branch, while the viewer may delete it and nothing is lost with it. */
   done_with?: string | null;
+  /** Its head lacks commits its base has, and the repository always suggests an update then (`allow_update_branch`). */
+  suggest_update?: boolean;
   /** Those of `merge_blockers` the viewer may skip, when nothing else is in their way: merging now bypasses the rule. */
   merge_bypass?: Blocker[];
   merged_at: string | null;
@@ -984,6 +997,16 @@ export const sentence = (s: string): string => {
 export function names(xs: string[]): string {
   if (xs.length <= 1) return xs[0] ?? "";
   return `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`;
+}
+
+/** The teams asked to review, as a sentence lists them: by name, and "a team" or "2 teams" for those the viewer can't know. */
+export function teamsSaid(teams: readonly AskedTeam[]): string[] {
+  const known = teams.flatMap((t) =>
+    t.named === undefined ? [] : [t.named.name],
+  );
+  const rest = teams.length - known.length;
+  if (rest === 0) return known;
+  return [...known, rest === 1 ? "a team" : `${String(rest)} teams`];
 }
 
 const conflictAt = (p: Pull) =>

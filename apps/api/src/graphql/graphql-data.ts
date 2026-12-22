@@ -2008,6 +2008,7 @@ class GraphqlData {
             "NOT_FOUND",
             "Could not resolve to a Team with the slug of '" + slug + "'.",
           ),
+        r.dir.id,
       ),
     );
     const now =
