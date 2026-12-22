@@ -45,7 +45,7 @@
 //   give(session, key)   ContainerEgress, by RPC: a stand-in for a saved key just given to an agent at work here, in its
 //                  own machine or a codespace, if githost says it's the agent's (githost#757)
 //
-//   makeTools()    ContainerDomain, by RPC, to the one named for it: githost's own programs read out of this
+//   readyTools()   EngineService's cron, by RPC, to the one named for it: githost's own programs read out of this
 //                  deploy's machine image, for codespaces woken from an older disk (machine-tools.ts)
 //
 // Its one alarm is the container's life's, the forgetting's, the reports' and the forgotten disks': the
@@ -205,10 +205,8 @@ class ContainerDomain extends DurableObject<EngineEnv> {
   private readonly outbox: SpendOutbox;
   /** A codespace's saved disk; undefined where no Container is bound. An agent's container never saves one. */
   private readonly disk: SavedDisk | undefined;
-  /** The machine tools being read out (makeTools). */
+  /** The machine tools being read out (readyTools). */
   private making: Promise<void> | undefined;
-  /** Whether this object, which a deploy starts afresh, has seen to it that they're read out. */
-  private sawToTools = false;
   /**
    * When the life's next check is due; null for none. Undefined in an object that started since it was
    * set: the alarm it finds may be that one, so it checks.
@@ -723,30 +721,18 @@ class ContainerDomain extends DurableObject<EngineEnv> {
 
   /**
    * githost's own programs as this deploy's machine image has them, for a disk that may hold older ones
-   * (machine-tools.ts). Undefined until they've been read out: that's asked for in the background, and the
-   * codespace runs what it has this time, as it would have before the deploy. A wake never waits for it. So any
-   * machine that's running asks too, at its first check after a deploy (`alarm`), before most wakes.
+   * (machine-tools.ts). Undefined until they've been read out (`readyTools`): a wake never waits for that, and the
+   * codespace runs what it has this time, as it would have before the deploy.
    */
   private async currentTools(
     container: ContainerOf,
   ): Promise<MachineTools.MachineTools | undefined> {
-    const { folders, ContainerDomain: machines } = this.env;
     const digest = MachineTools.digestOf(
       imageOf(container.images, DEFAULT_AGENT_IMAGE),
     );
     if (digest === undefined) return undefined;
     try {
-      const kept = await MachineTools.toolsOf(folders, digest);
-      if (kept === undefined)
-        this.ctx.waitUntil(
-          machines
-            .getByName(MachineTools.MAKER)
-            .makeTools()
-            .catch((error: unknown) => {
-              console.error("machine tools: making", this.ctx.id.name, error);
-            }),
-        );
-      return kept;
+      return await MachineTools.toolsOf(this.env.folders, digest);
     } catch (error) {
       console.error("machine tools", this.ctx.id.name, error);
       return undefined;
@@ -754,27 +740,25 @@ class ContainerDomain extends DurableObject<EngineEnv> {
   }
 
   /**
-   * Read githost's own programs out of this deploy's machine image, once however many ask. The MAKER's alone.
-   * One that failed isn't tried again for TOOLS_AGAIN_MS: every wake after a deploy asks.
+   * See that githost's own programs have been read out of this deploy's machine image, once for each image. The
+   * MAKER's alone, asked every other minute (index.ts `scheduled`), so they're there before most wakes. A read that
+   * failed isn't tried again for TOOLS_AGAIN_MS. Nothing to do where no image is pinned: local development.
    */
-  async makeTools(): Promise<void> {
+  async readyTools(): Promise<void> {
     const { container } = this.ctx;
-    if (this.ctx.id.name !== MachineTools.MAKER || container === undefined)
+    const { folders } = this.env;
+    if (this.ctx.id.name !== MachineTools.MAKER)
       throw new Error("ContainerDomain: not the machine tools' own container");
+    if (container === undefined) return;
     const image = imageOf(container.images, DEFAULT_AGENT_IMAGE);
     const digest = MachineTools.digestOf(image);
-    if (image === undefined || digest === undefined)
-      throw new Error("ContainerDomain: no machine image pinned by digest");
+    if (image === undefined || digest === undefined) return;
+    if ((await MachineTools.toolsOf(folders, digest)) !== undefined) return;
     const { kv } = this.ctx.storage;
     const failed = kv.get<{ digest: string; at: number }>(TOOLS_FAILED);
     if (failed?.digest === digest && Date.now() - failed.at < TOOLS_AGAIN_MS)
-      throw new Error("ContainerDomain: machine tools failed a moment ago");
-    this.making ??= MachineTools.makeTools(
-      container,
-      this.env.folders,
-      image,
-      digest,
-    )
+      return;
+    this.making ??= MachineTools.makeTools(container, folders, image, digest)
       .catch((error: unknown) => {
         kv.put(TOOLS_FAILED, { digest, at: Date.now() });
         throw error;
@@ -878,11 +862,6 @@ class ContainerDomain extends DurableObject<EngineEnv> {
   }
 
   override async alarm(): Promise<void> {
-    const { container } = this;
-    if (container?.running === true && !this.sawToTools) {
-      this.sawToTools = true;
-      this.ctx.waitUntil(this.currentTools(container));
-    }
     try {
       await this.turn();
     } finally {
@@ -1414,7 +1393,7 @@ meterRows(ContainerDomain, [
   "kept",
   "hold",
   "give",
-  "makeTools",
+  "readyTools",
 ]);
 
 export { ContainerDomain, STAND_IN_EGRESS, githostOf };

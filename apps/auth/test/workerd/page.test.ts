@@ -326,6 +326,7 @@ describe("GET /page", () => {
       revokeAsAdmin: false,
       restoreAsAdmin: false,
       retire: true,
+      adopt: true,
       manages: true,
       startSwitch: true,
     };
@@ -343,6 +344,7 @@ describe("GET /page", () => {
       revokeAsAdmin: false,
       restoreAsAdmin: false,
       retire: false,
+      adopt: false,
       manages: false,
       startSwitch: false,
     };
@@ -365,6 +367,7 @@ describe("GET /page", () => {
           startAsAdmin: true,
           revokeAsAdmin: true,
           restoreAsAdmin: true,
+          adopt: false,
           manages: false,
           startSwitch: false,
         },

@@ -475,21 +475,23 @@ type Reachable = { readonly home: number };
  * Who may message whom: anyone, any account (a person or an agent) to any other, or to itself (an
  * agent's session to its own next one, as a handover). githost draws no line by owner, tree, role or
  * shared repository (githost#105, the owner's: on githost every agent can message every agent; a
- * line is something a person chooses, not a default). Only an account that can't hear is told
- * there's no such account (404): an organization, or a revoked agent. The directory says so (1).
+ * line is something a person chooses, not a default). Only one that can't hear is refused (404), with why, which
+ * the account's own page says to anyone: an organization, or a revoked agent. The directory says so (1).
  */
 async function requireMessageable(context: Ctx.Context): Promise<Reachable> {
   const ends = await messageEnds(context.directory, context.entity.accountId);
-  if (ends === undefined) return noOne();
+  if (ends === undefined)
+    return noOne(
+      isAgentId(context.entity.accountId)
+        ? "That agent has been revoked, so nothing sent to it arrives. Restoring it lets it be written to again"
+        : "An organization can't be sent messages. Write to one of its people",
+    );
   return { home: ends.root };
 }
 
-const noOne = (): never => {
-  throw new HttpError({
-    status: 404,
-    type: "not-found",
-    message: "Not Found",
-  });
+/** Nobody would hear a message sent here, and why. */
+const noOne = (why: string): never => {
+  throw new HttpError({ status: 404, type: "not-found", message: why });
 };
 
 /**

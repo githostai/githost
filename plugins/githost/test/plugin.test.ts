@@ -1369,7 +1369,13 @@ void describe("delivery, against githost's wire", () => {
     assert.equal(await c.beside(), undefined);
     answer = { delivery: null, moved: true };
     await c.tick();
-    assert.equal(logged.length, 2, "said again for a second move, once");
+    const gone =
+      "githost: builder-7 isn't live in this window any more. Type here to bring it back.";
+    assert.deepEqual(
+      logged,
+      [gone, "githost: builder-7 is live in this window again.", gone],
+      "said again for a second move, once",
+    );
   });
 
   void test("a branch change names the run of the window it came from, and only one this window began (githost#315)", () => {

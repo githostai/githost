@@ -4,6 +4,7 @@
 // account and signs in, and finishes one that stopped; sign-out ends the session.
 import { NOBODY } from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
+import { addressKey } from "@githost/lib/client-ip";
 import {
   SELF,
   createScheduledController,
@@ -206,6 +207,17 @@ describe("signing in with GitHub", () => {
   it("says why GitHub refused the code", async () => {
     const done = await signIn(new Jar(), "not-a-fixture");
     expect(done.location).toBe("/signin?error=code");
+  });
+
+  it("starts from an address whose anonymous API calls are used up, until its own attempts are", async () => {
+    const jar = new Jar();
+    const start = async (): Promise<string> =>
+      (await browse(jar, "POST", "/signin/github", { next: "/" })).location;
+    const at = env.LimitDomain.getByName(addressKey(jar.address));
+    while (await at.charge("AnonLimiter"));
+    expect(await start()).toContain("/login/oauth/authorize");
+    while (await at.charge("SignInLimiter"));
+    expect(await start()).toBe("/signin?error=busy");
   });
 
   it("answers 404 for a provider that's off", async () => {

@@ -17,6 +17,8 @@ export interface PersonSource {
   kind: SourceKind;
   /** A team's slug (kind "team"). */
   team?: string;
+  /** They own the organization (kind "org"): a member's base role can be Admin too. */
+  owns?: boolean;
   /** The role this source gives; absent from servers that send only the highest. */
   role?: ExactRole;
 }
