@@ -183,14 +183,16 @@ be in any number of organizations, and a page can't ask each one. So each owner'
 how things stand there, and Home reads one place (`GET /views/needs`, `GET /user/home/needs` in REST):
 
 - The row's `needs` says it, worked out by `needOf` (`tenant/needs/needs.ts`) as the row changes: `stuck` until
-  somebody acts, `asks` for somebody's word, `waits` until a time and then goes on by itself, or `unheard`, when nobody
-  knows. Nothing for an agent somebody stopped.
+  somebody acts, `asks` for somebody's word, `waits` until a time and then goes on by itself, or `unheard`, when
+  it's running but takes no messages. Home says that as the other pages do, "isn't getting messages", since the agent
+  may well be at work. Nothing for an agent somebody stopped.
 - Whose move it is isn't kept. It's judged from the rows as the person is told (`needs/tell`): each cause names who can
   put it right (`move` in lib's `causes.ts`), and what the agent's maker can do is the maker's while it can act itself.
   So a lead that stops makes the agents it was looking after its person's, with one telling.
 - What's told is the whole standing, so the last one to arrive is the truth: at most 20 agents by name, and all of them
   in groups, one for each need and cause, with how many and when those that wait go on. So "100 agents are out of
-  budget" is one line, however many are named. A group says who can put it right only where that's the person told or
+  budget" is one line, however many are named. Those that wait for a lead that can't act are a group for each lead,
+  so they never hide that the rest are the person's own to put right. A group says who can put it right only where that's the person told or
   the agent that made them. Anybody else who funds an agent isn't named.
   It goes through the views outbox, which tries again until it's taken, and it's sent only when it changed. Nobody can
   clear it, which is why "none is stuck" is read from here and not from notifications.
