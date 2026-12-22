@@ -45,6 +45,7 @@ import * as ConnectorDomain from "../connector/connector-domain.ts";
 import * as ConnectorSql from "../connector/connector-sql.ts";
 import * as DeviceDomain from "../device/device-domain.ts";
 import * as CredentialDomain from "../credential/credential-domain.ts";
+import * as CredentialOps from "../credential/credential-ops.ts";
 import * as CredentialSql from "../credential/credential-sql.ts";
 import * as NoticeOps from "../notice/notice-ops.ts";
 import * as NoticeSql from "../notice/notice-sql.ts";
@@ -990,7 +991,20 @@ class AccountDomain extends DurableObject<Env> {
       case "DELETE /connector/grants/:id":
         return ConnectorDomain.deleteGrant(access, params["id"] ?? "");
       case "GET /site-admin":
-        return AccountOps.json({ siteAdmin: context.entity.siteAdmin });
+        return AccountOps.json(
+          CredentialOps.siteAdminView(
+            context,
+            url.searchParams.get("token"),
+            Date.now(),
+          ),
+        );
+      case "POST /site-admin/tokens":
+        AccountOps.recordStandInToken(
+          context,
+          AccountOps.parseStandInToken(await AccountOps.readJson(request)),
+          Date.now(),
+        );
+        return new Response(null, { status: 204 });
       case "PUT /site-admin":
         return AccountOps.json(
           await AccountOps.putSiteAdmin(
