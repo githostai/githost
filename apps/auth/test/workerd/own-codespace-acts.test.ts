@@ -27,12 +27,16 @@ import { SESSION_FIXTURES } from "../fixtures/session.ts";
 import {
   construct,
   makeWorld,
+  TOKEN,
   principalSeal,
+  rawToken,
   runnerSeal,
   sentTo,
   serviceSeal,
   stubOf,
+  tokenSeal,
 } from "./replay.ts";
+import { revoke, sealFor } from "./as-person.ts";
 
 const REPO = 31;
 const OID = "a".repeat(40);
@@ -372,6 +376,25 @@ describe("making codespaces", () => {
     ])
       expect([401, 403, 404]).toContain((await use(seal)).status);
     expect((await send("GET", "/codespaces/use", undefined)).status).toBe(422);
+  });
+
+  it("keeps the token it was made with, and makes none on one that has ended", async () => {
+    await world();
+    const seal = await sealFor(await rawToken("person", "personal", "person"));
+    const maker = () =>
+      sql((s) =>
+        s
+          .exec<{ madeWith: string; madeWithId: string | null }>(
+            "SELECT madeWith, madeWithId FROM Codespace",
+          )
+          .toArray(),
+      );
+    expect((await send("POST", "/codespaces", PLAIN, seal)).status).toBe(201);
+    const token = { madeWith: "token", madeWithId: "t-personal" };
+    expect(await maker()).toEqual([token]);
+    await revoke("t-personal");
+    expect((await send("POST", "/codespaces", PLAIN, seal)).status).toBe(401);
+    expect(await maker()).toEqual([token]);
   });
 
   it("makes none past the month's machine time, or past how many a person keeps", async () => {
@@ -735,10 +758,16 @@ describe("gh's tunnel into it", () => {
       readonly accountId: number;
       readonly codespace: string | undefined;
       readonly by: number;
+      readonly openedWith?: string;
     },
   ): Promise<string> =>
-    (await mintTunnelToken(env.SERVICE_KEYS, { purpose, ...t }, Date.now()))
-      .token;
+    (
+      await mintTunnelToken(
+        env.SERVICE_KEYS,
+        { purpose, openedWith: TOKEN, ...t },
+        Date.now(),
+      )
+    ).token;
   const tunnel = async (
     name: string,
     token: string,
@@ -789,9 +818,7 @@ describe("gh's tunnel into it", () => {
     const read = await stubOf("person").fetch(
       "https://auth/codespaces/" + c.name + "?internal=1",
       {
-        headers: {
-          Authorization: "Bearer " + (await principalSeal("person", "session")),
-        },
+        headers: { Authorization: "Bearer " + (await tokenSeal("person")) },
       },
     );
     expect(read.status).toBe(200);
@@ -821,6 +848,7 @@ describe("gh's tunnel into it", () => {
     const [one, two] = await make({ ...PLAIN, count: 2 });
     if (one === undefined || two === undefined) throw new Error("two made");
     await settle();
+    await rawToken("person", "personal", "person");
     const own = { accountId: ACCOUNTS.person, by: ACCOUNTS.person };
     const wrong: Readonly<Record<string, string>> = {
       "another of theirs": await tokenFor("ports", {
@@ -840,6 +868,11 @@ describe("gh's tunnel into it", () => {
         accountId: AGENT,
         codespace: one.id,
         by: ACCOUNTS.person,
+      }),
+      "on a token that isn't there": await tokenFor("ports", {
+        ...own,
+        codespace: one.id,
+        openedWith: "t-gone",
       }),
       "not a token": "ght1.x.y",
     };
@@ -878,6 +911,11 @@ describe("gh's tunnel into it", () => {
         accountId: ACCOUNTS.stranger,
         codespace: one.id,
         by: ACCOUNTS.stranger,
+      }),
+      "on a token that isn't there": await tokenFor("connect", {
+        ...own,
+        codespace: one.id,
+        openedWith: "t-gone",
       }),
       "its ports token": right,
       none: "",
@@ -1067,6 +1105,14 @@ describe("what its machine says of it", () => {
     expect((await read(c.id))?.sandboxRefused).toBeNull();
     await machineSays(c.id, { state: "Shutdown", at: 5 });
     expect((await read(c.id))?.state).toBe("Available");
+    // What's unpushed there, from its rest until it's up again. Not said, it stands.
+    const unpushed = { at: 7, clones: [], more: 0, unread: 1, cut: false };
+    expect((await read(c.id))?.unpushed).toBeNull();
+    await machineSays(c.id, { unpushed, at: at + 2 });
+    await machineSays(c.id, { state: "Shutdown", at: at + 3 });
+    expect((await read(c.id))?.unpushed).toEqual(unpushed);
+    await machineSays(c.id, { unpushed: null, at: at + 4 });
+    expect((await read(c.id))?.unpushed).toBeNull();
     // One deleted since is nobody's to keep, and isn't an error.
     await machineSays("r-none", { state: "Shutdown" });
   });
@@ -1409,6 +1455,53 @@ describe("the machine page of an agent working in it", () => {
       404,
     );
   });
+
+  it("tells gh so too, for its ports and its tunnel, on a token its person was given", async () => {
+    await world();
+    const c = await makeOne();
+    await settle();
+    await opened(c.id, ACCOUNTS.person, "person");
+    await rawToken("person", "personal", "person");
+    const token = async (purpose: TunnelPurpose): Promise<string> =>
+      (
+        await mintTunnelToken(
+          env.SERVICE_KEYS,
+          {
+            purpose,
+            accountId: ACCOUNTS.agent,
+            codespace: undefined,
+            by: ACCOUNTS.person,
+            openedWith: TOKEN,
+          },
+          Date.now(),
+        )
+      ).token;
+    const ports = await stubOf("agent").fetch("https://auth/codespace/tunnel", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization:
+          "Bearer " + (await serviceSeal("api", "tunnel", { anonymous: true })),
+      },
+      body: JSON.stringify({ token: await token("ports"), ports: true }),
+    });
+    const said = await ports.text();
+    expect(ports.status, said).toBe(409);
+    expect(JSON.parse(said)).toMatchObject({
+      type: "in-codespace",
+      message: `It works in your codespace ${c.displayName}, and opens there`,
+    });
+    const relay = await stubOf("agent").fetch("https://auth/codespace/relay", {
+      headers: {
+        Authorization:
+          "Bearer " + (await serviceSeal("web", "tunnel", { anonymous: true })),
+        "x-githost-tunnel": await token("connect"),
+      },
+    });
+    const refused = await relay.text();
+    expect(relay.status, refused).toBe(409);
+    expect(JSON.parse(refused)).toMatchObject({ type: "in-codespace" });
+  });
 });
 
 describe("what a codespace's machine makes ready", () => {
@@ -1430,9 +1523,20 @@ describe("what a codespace's machine makes ready", () => {
     await set(repo(), { setup });
     const c = await makeOne(ON_REPO);
     const on = { repoId: REPO, ref: "main" };
+    const anyPage: unknown = expect.stringMatching(
+      /^https?:\/\/[^/]+\/codespaces\/[a-z0-9-]+$/,
+    );
     expect(await asked(c.id, "person")).toEqual({
       status: 200,
-      body: { name: "harbor-1", login, git, on, refused: null, ...setup },
+      body: {
+        name: "harbor-1",
+        page: anyPage,
+        login,
+        git,
+        on,
+        refused: null,
+        ...setup,
+      },
     });
     expect(
       await runInDurableObject(repo(), (_i, state) =>
@@ -1447,6 +1551,7 @@ describe("what a codespace's machine makes ready", () => {
     });
     expect((await asked((await makeOne()).id, "person")).body).toEqual({
       name: "harbor-3",
+      page: anyPage,
       login,
       git,
       on: null,

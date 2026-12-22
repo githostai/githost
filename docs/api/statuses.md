@@ -202,7 +202,7 @@ whoever answers for the agent: the agent itself, its chain, and its owner or its
 
 - **`message`**: every message the agent sent or received, whole (the MCP tool `send`), with the
   sender's session when they had one. `via` is the program a person sent it through: the name of the
-  personal token they gave it, as it was then, so "mona via agent-programs" is told from mona's own
+  personal token they gave it, as it was then, so "mona via “agent-programs”" is told from mona's own
   words. It's null for one the person sent themselves (signed in, through their own Claude login, or
   with gh's device flow) and for an agent's, which is its own account. Messages are kept from when githost began recording them. A
   message between two people isn't kept anywhere.

@@ -250,22 +250,6 @@ interface FoundReport extends Report {
 }
 
 /** The owner whose agents the caller names by bare name: its own, or an agent's person owner. */
-/** A session's failure as it's answered; absent from an auth older than it, as none. */
-function failedOut(
-  f:
-    | {
-        readonly why: string;
-        readonly detail: string | null;
-        readonly at: number;
-      }
-    | null
-    | undefined,
-): { why: string; detail: string | null; at: string } | null {
-  return f === null || f === undefined
-    ? null
-    : { why: f.why, detail: f.detail, at: new Date(f.at).toISOString() };
-}
-
 function ownerLogin(ctx: ToolContext): string {
   const login = ctx.principal.login;
   const slash = login.indexOf("/");
@@ -497,7 +481,6 @@ function sessionView(s: Session.View, named: Named): Record<string, unknown> {
       ? { waiting_until: iso(s.waitsUntil) }
       : {}),
     // What it can't get past by itself, while that lasts, in the runner's own words.
-    ...(failedOut(s.failed) !== null ? { failed: failedOut(s.failed) } : {}),
     // Why it isn't working, in a person's words, with the one act beside it.
     ...endingOut(s, named),
     ...(s.state === "ended"
@@ -1237,7 +1220,7 @@ const startAgent: Tool = {
   name: "start_agent",
   title: "Start an agent",
   description:
-    "Start an agent on a runner with a goal and your first words to it: a recorded act (started by you, with this goal, on this runner). With `grant`, it makes the agent first, as yours (you're its creator, and it's in your chain): it can do at most what the grant says, and its owner allows. Without `grant`, it starts a report you have. Without `runner`, it starts where its person chose; naming one outside that is refused. Where nobody chose, githost picks: its own container when your person keeps a Claude credential for it, else a computer of theirs, an online one with room first, else the one seen last, where the start waits. A stopped report resumes its last conversation, with its memory, on the runner that holds its folder; `fresh: true` starts it fresh instead, from its record. One asleep because its Claude Code kept crashing, or for want of a budget it has since, is woken where it stopped, as its page's Start it again does.",
+    "Start an agent on a runner with a goal and your first words to it: a recorded act (started by you, with this goal, on this runner). With `grant`, it makes the agent first, as yours (you're its creator, and it's in your chain): it can do at most what the grant says, and its owner allows. Without `grant`, it starts a report you have. Without `runner`, it starts where its person chose; naming one outside that is refused. Where nobody chose, it starts where it last ran; one that never ran, on a computer of its owner's when they have any (an online one with room first, else the one seen last, where the start waits), and in githost's own container only when they have none. `runner: \"githost\"` is refused rather than sent elsewhere, and the answer's `on` says where it went (`kind`: `computer`, `codespace` or `githost`, and its `name`), `waits` why it can't run there yet (`offline`: it waits 15 minutes; `full`: for room), and `on.others` where else you could start it now. A stopped report resumes its last conversation, with its memory, on the runner that holds its folder; `fresh: true` starts it fresh instead, from its record. One asleep because its Claude Code kept crashing, or for want of a budget it has since, is woken where it stopped, as its page's Start it again does.",
   inputSchema: object(
     {
       agent: {
@@ -1396,6 +1379,9 @@ const startAgent: Tool = {
         session: started.id,
         state: started.state,
         runner: started.runner,
+        place: started.place,
+        ...(started.on === undefined ? {} : { on: started.on }),
+        waits: started.waits ?? null,
         resumes: started.resumes,
         pending: started.pending,
         ...(notGiven.length === 0 ? {} : { not_given: notGiven }),
@@ -1403,7 +1389,15 @@ const startAgent: Tool = {
       },
       (made ? "Made " + report.login + ". " : "") +
         (started.state === "starting"
-          ? startingWords(report.login, started.runner, started.pending)
+          ? startingWords(
+              report.login,
+              started.runner,
+              started.pending,
+              // A codespace comes up for its person's start, rather than being waited for.
+              started.on?.kind === "codespace" && started.waits === "offline"
+                ? undefined
+                : started.waits,
+            )
           : "Started " + report.login + " on runner " + started.runner + ".") +
         without,
     );
@@ -1418,6 +1412,7 @@ function startingWords(
   login: string,
   runner: string,
   pending: readonly Session.Pending[],
+  waits: Session.StartWaits | undefined,
 ): string {
   const left = pending.map((p) =>
     p === "guide" ? "its role's guide to read" : "its job to queue",
@@ -1428,8 +1423,24 @@ function startingWords(
     " is starting on runner " +
     runner +
     (left.length > 0 ? ", with " + left.join(" and ") + "," : "") +
-    " and runs when its runner takes it. Watch it with `agent`. A start that can't finish within ten minutes ends failed, `agent` says why, and its maker is told."
+    waitsHow(waits)
   );
+}
+
+/** After the runner it starts on: what the start waits for there. */
+function waitsHow(waits: Session.StartWaits | undefined): string {
+  switch (waits) {
+    case undefined:
+      return " and runs when its runner takes it. Watch it with `agent`. A start that can't finish within ten minutes ends failed, `agent` says why, and its maker is told.";
+    case "offline":
+      return " which is off: the start waits 15 minutes for it, then ends failed. `agent` says how it stands.";
+    case "full":
+      return " which is full: the start waits for room. `agent` says how it stands.";
+    case "sign-in":
+      return ", its person's codespace, where nobody is signed in to Claude: the start waits until they sign in there. `agent` says how it stands.";
+    case "not-standing-by":
+      return ", its person's codespace, where they've stopped agents: the start waits until they let agents work there again. `agent` says how it stands.";
+  }
 }
 
 const cancelSession: Tool = {
@@ -2141,7 +2152,12 @@ const renewAgent: Tool = {
       "Renewed " +
         report.login +
         ". " +
-        startingWords(report.login, renewed.runner, renewed.pending),
+        startingWords(
+          report.login,
+          renewed.runner,
+          renewed.pending,
+          renewed.waits,
+        ),
     );
   },
 };
@@ -2150,6 +2166,22 @@ const renewAgent: Tool = {
 
 /** Bytes one transcript read asks for: JSON-escaped, a page stays within a tool result. */
 const TRANSCRIPT_BYTES = 40_000;
+
+/**
+ * A page without the spaces that keep each stored line at its length (@githost/lib/conversation), which
+ * would fill its reader's context; offsets count them still. A last line the page cuts may end in a space
+ * of somebody's words, so it's left as it is unless it's done.
+ */
+function unpadded(text: string): string {
+  const lines = text.split("\n");
+  return lines
+    .map((line, i) => {
+      const bare = line.trimEnd();
+      const cut = i === lines.length - 1 && bare !== "" && !bare.endsWith("}");
+      return cut ? line : bare;
+    })
+    .join("\n");
+}
 
 const transcript: Tool = {
   name: "transcript",
@@ -2270,7 +2302,7 @@ const transcript: Tool = {
       offset: page.from,
       next: page.next,
       complete: page.final && page.next === null,
-      text: page.text,
+      text: unpadded(page.text),
     });
   },
 };

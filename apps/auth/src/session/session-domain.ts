@@ -5,6 +5,7 @@ import { HttpError } from "@githost/lib/http-error";
 import * as Inbound from "@githost/lib/inbound";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
+import * as ProposalLead from "../proposal/proposal-lead.ts";
 import * as Session from "./session.ts";
 import * as SessionOps from "./session-ops.ts";
 
@@ -378,6 +379,22 @@ async function postBack(
   return new Response(null, { status: 204 });
 }
 
+/** POST /session/claude-saved: a claude/saved message, as the githost-session-moved consumer passes it on. */
+async function postClaudeSaved(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const body = await AccountOps.readJson(request);
+  if (!Inbound.isClaudeSavedMessage(body))
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message: "A claude/saved message",
+    });
+  await SessionOps.claudeSaved(access, body);
+  return new Response(null, { status: 204 });
+}
+
 /** POST /session/mod: a mod's start, answered as {key, session, why}. */
 async function postMod(
   access: Account.ContextAccess,
@@ -391,6 +408,27 @@ async function postMod(
       message: "A mod-start message",
     });
   return Response.json(await SessionOps.startByMod(access, body, Date.now()));
+}
+
+/** POST /session/program: a program's lead started for the person who pressed Start. */
+async function postProgram(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const person = ProposalLead.presserOf(access);
+  const start = SessionOps.parseProgramStart(
+    await AccountOps.readJson(request),
+    (cause) => ProposalLead.pressOf(cause, person),
+  );
+  return Response.json(
+    await SessionOps.startByProgram(
+      // What it changes joins the press's act (AuditActs.byCaller).
+      { ...access, press: start.cause },
+      person,
+      start,
+      Date.now(),
+    ),
+  );
 }
 
 /** POST /session/assign: an assignment's start, answered as {key, session, why}. */
@@ -478,12 +516,14 @@ export {
   postHeard,
   postRetell,
   postAssign,
+  postProgram,
   postMod,
   postDisk,
   postMachineState,
   postRemove,
   postRemoved,
   postBack,
+  postClaudeSaved,
   postMoved,
   postSession,
   postUndo,

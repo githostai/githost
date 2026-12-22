@@ -7703,6 +7703,91 @@ jobs:
     },
   );
 
+  // Its deleted label and milestone stay in Recently deleted, so both pages are asked for at their worst case.
+  await check(
+    "a repository's labels and milestones are made, changed and deleted from their pages, and a deleted one is offered back",
+    async () => {
+      const labels = "/acceptance/atlas/labels";
+      const milestones = "/acceptance/atlas/milestones";
+      const done = async (
+        page: string,
+        form: Record<string, string>,
+      ): Promise<void> => {
+        const r = await b.post(page, form);
+        expect(
+          said(r, "done") !== "",
+          `${JSON.stringify(form)}: ${String(r.status)} ${String(r.location)}`,
+        );
+      };
+      const label = { action: "save", color: "#1d76db", description: "" };
+      await done(labels, { ...label, name: "walked" });
+      await done(labels, { ...label, name: "gone" });
+      await done(labels, {
+        ...label,
+        was: "walked",
+        name: "walked twice",
+        description: "Renamed from its page",
+      });
+      const refused = await b.post(labels, {
+        ...label,
+        name: "odd",
+        color: "blue",
+      });
+      expect(
+        refused.status === 422 && refused.html.includes("six hex digits"),
+        `a color that isn't one: ${String(refused.status)}`,
+      );
+      await done(labels, { action: "delete", was: "gone" });
+      let r = await b.get(labels);
+      expect(
+        r.html.includes("walked twice") &&
+          r.html.includes("Renamed from its page") &&
+          r.html.includes("Recently deleted") &&
+          r.html.includes("Restore gone"),
+        "the labels page after a rename and a delete",
+      );
+      let v = await audit(labels, r.html);
+      expect(v.length === 0, v.join("\n    "));
+      r = await b.get(`${labels}?q=twice`);
+      expect(r.html.includes("walked twice"), "a label found by its name");
+
+      const milestone = { action: "save", due: "2030-03-31", description: "" };
+      await done(milestones, { ...milestone, title: "walk 1.0" });
+      await done(milestones, { ...milestone, title: "walk gone" });
+      r = await b.get(milestones);
+      const numberOf = (title: string): string =>
+        must(
+          new RegExp(
+            `name="number" value="(\\d+)"[^>]*>\\s*<input[^>]*value="${title}"`,
+          ).exec(r.html)?.[1],
+          `${title}'s number`,
+        );
+      const kept = numberOf("walk 1\\.0");
+      const gone = numberOf("walk gone");
+      await done(milestones, { action: "close", number: kept });
+      r = await b.get(`${milestones}?state=closed`);
+      expect(r.html.includes("walk 1.0"), "a closed milestone is under Closed");
+      await done(milestones, { action: "reopen", number: kept });
+      await done(milestones, { action: "delete", number: gone });
+      r = await b.get(milestones);
+      const button = must(
+        /<a [^>]*aria-label="Restore walk gone"[^>]*>/.exec(r.html)?.[0],
+        "Restore beside the deleted milestone",
+      );
+      const restore = must(
+        /href="([^"]*history\?thing=milestone[^"]*)"/.exec(button)?.[1],
+        "its history",
+      );
+      v = await audit(milestones, r.html);
+      expect(v.length === 0, v.join("\n    "));
+      r = await b.get(restore.replace(/&(?:amp|#38);/g, "&"));
+      expect(
+        r.status === 200 && r.html.includes("Restore this version"),
+        `a deleted milestone's history offers it back: ${String(r.status)}`,
+      );
+    },
+  );
+
   // ada's issue in atlas, opened through the form: the checks below comment on it, lock it and read it.
   const openedIssue = once(async () => {
     const r = await b.post("/acceptance/atlas/issues/new", {
@@ -12366,7 +12451,7 @@ jobs:
       // and once they own an organization it opens on that one's, with "Yours" still a tab away.
       const own = await mb.get("/agents/stopped");
       expect(
-        own.status === 200 && own.html.includes("No agents yet"),
+        own.status === 200 && own.html.includes("No agent has stopped"),
         `a member's own agents that aren't running: ${own.status} ${own.location ?? ""}`,
       );
       await api("PUT", "/api/admin/orgs/guild/members/hale", {
@@ -12380,20 +12465,14 @@ jobs:
       );
       const theirs = await mb.get("/agents/stopped?org=guild");
       expect(
-        theirs.html.includes("guild-triage") &&
+        theirs.html.includes("No agent has stopped") &&
+          !theirs.html.includes("guild-triage") &&
           theirs.html.includes('href="/agents/stopped?mine=1"'),
-        "guild's agents that aren't running don't list guild-triage, or lead back to Yours",
-      );
-      // githost never ran a session for it, which isn't to say it never worked (#675).
-      expect(
-        theirs.html.includes("No session on githost") &&
-          theirs.html.includes('aria-label="Start guild-triage"') &&
-          !theirs.html.includes("Never started"),
-        "an agent githost ran no session for doesn't say so, or offer Start",
+        "guild's agents that have stopped count one githost never ran, or don't lead back to Yours",
       );
       const mine = await mb.get("/agents/stopped?mine=1");
       expect(
-        mine.status === 200 && mine.html.includes("No agents yet"),
+        mine.status === 200 && mine.html.includes("No agent has stopped"),
         `Yours, asked for: ${mine.status} ${mine.location ?? ""}`,
       );
       await api("DELETE", "/api/v3/orgs/guild/members/hale");
@@ -12825,6 +12904,9 @@ jobs:
         ],
         [`${R}/releases`, []],
         [`${R}/actions`, []],
+        // An owner's repositories, searched by someone with no account (#587).
+        [`${R}/search?type=code&q=plaza%20user:ada`, []],
+        [`${R}/search?type=commits&q=begins%20user:ada`, []],
       ];
       const out = browser();
       // What only a viewer has: the session's own links and the repository's people panels.
@@ -13332,6 +13414,54 @@ jobs:
           r.html.includes("ls docs"),
         `${page}: the transcript isn't on the page`,
       );
+      expect(
+        !r.html.includes('class="not-pushed"'),
+        `${page} says something isn't pushed before its runner has looked`,
+      );
+      // What it changed and hasn't pushed, by name, as its runner last saw it (#709).
+      await runner("PUT", `/sessions/${sid}/changes`, {
+        clones: [
+          {
+            path: "notes",
+            branch: "main",
+            commits: 0,
+            total: 2,
+            unsure: false,
+            files: [
+              {
+                path: "README.md",
+                added: 1,
+                deleted: 0,
+                new: false,
+                gone: false,
+                was: null,
+              },
+              {
+                path: "docs/index.md",
+                added: 3,
+                deleted: 0,
+                new: true,
+                gone: false,
+                was: null,
+              },
+            ],
+          },
+        ],
+      });
+      r = await b.get(page);
+      const unpushed = (
+        /class="not-pushed"[\s\S]*?<\/details>/.exec(r.html)?.[0] ?? ""
+      ).replace(/<[^>]+>/g, "");
+      expect(
+        unpushed.includes("2 files on its computer weren't pushed") ||
+          unpushed.includes("2 files on its computer weren&#39;t pushed"),
+        `${page} doesn't count what it hasn't pushed: ${unpushed}`,
+      );
+      expect(
+        unpushed.includes("notes/README.md") &&
+          unpushed.includes("notes/docs/index.md"),
+        `${page} doesn't name what it hasn't pushed: ${unpushed}`,
+      );
       let v = await audit(page, r.html);
       expect(v.length === 0, `${page}: ${v.join("\n    ")}`);
       r = await b.get(tab);
@@ -13611,8 +13741,8 @@ jobs:
         (await b.get(`${home}?confirm=stop`)).html,
       );
       expect(v.length === 0, `${home}?confirm=stop: ${v.join("\n    ")}`);
-      // Stopped, its page says by whom and why, with Start it again beside it, which lifts the stop
-      // and nothing else; then it's as it was.
+      // Stopped, its page says by whom and why, with Start it again beside it. Sent without
+      // `ran`, as for an agent githost never ran, it takes the stop off and starts nothing.
       const suspended = await b.post(home, {
         action: "suspend",
         why: "a web check",
@@ -13632,6 +13762,22 @@ jobs:
       );
       v = await audit(home, r.html);
       expect(v.length === 0, `${home} (stopped): ${v.join("\n    ")}`);
+      // Among those that have stopped, it comes first, says who stopped it and why, and is one press from
+      // running again (#675).
+      const listed = await b.get("/agents/stopped?mine=1");
+      const top = /<li class="item-row roomy st-row[\s\S]*?<\/li>/.exec(
+        listed.html,
+      )?.[0];
+      expect(
+        top !== undefined &&
+          top.includes(`href="${home}"`) &&
+          /Stopped by you: a web check/.test(top) &&
+          top.includes('name="stopped" value="1"') &&
+          top.includes('value="restart"'),
+        `an agent just stopped isn't first among those that have: ${String(top)}`,
+      );
+      v = await audit("/agents/stopped?mine=1", listed.html);
+      expect(v.length === 0, `/agents/stopped: ${v.join("\n    ")}`);
       // The page that lists its saved keys before a start: this one has none.
       r = await b.get(`${home}/again`);
       v = await audit(`${home}/again`, r.html);
@@ -13681,25 +13827,27 @@ jobs:
       );
       v = await audit(program, unnamed.html);
       expect(v.length === 0, `${program} (refused): ${v.join("\n    ")}`);
-      // A press is two requests: the first makes the repository, its files and the issue, and sends the same form on
-      // (a 307, as a browser follows it) to the page after Start, which makes the lead and starts it.
+      // The press answers at once, and the start goes on by itself: the page after it, asked again as a browser asks, has
+      // the lead to tell once it's there.
       const minute = `${program}/${start.id}`;
       const began = await b.post(program, { ...start, name: "valley-birds" });
       expect(
-        began.status === 307 && began.location === minute,
+        began.status === 303 && began.location === minute,
         `${program}: ${began.status} ${began.location}`,
       );
-      const rest = await b.post(minute, { ...start, name: "valley-birds" });
-      expect(
-        rest.status === 303 && rest.location === minute,
-        `${minute} (the press's second part): ${rest.status} ${rest.location}`,
-      );
-      const fresh = await b.get(minute);
+      let fresh = await b.get(minute);
+      v = await audit(minute, fresh.html);
+      expect(v.length === 0, `${minute} (setting up): ${v.join("\n    ")}`);
+      for (let i = 0; i < 60 && !fresh.html.includes("Tell your lead"); i++) {
+        await new Promise((r) => setTimeout(r, 500));
+        fresh = await b.get(minute);
+      }
       v = await audit(minute, fresh.html);
       expect(
         fresh.status === 200 &&
           fresh.html.includes(start.words) &&
           fresh.html.includes("ada/valley-birds") &&
+          fresh.html.includes("Tell your lead") &&
           v.length === 0,
         `${minute}: ${fresh.status} ${v.join("\n    ")}`,
       );

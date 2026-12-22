@@ -79,9 +79,9 @@ const credentialPolicies: Queue.Policies<CredentialMessage> = {
     why: "Queued with a token's revoke when what it made filled the revoke's own page: nothing else ends the rest, so a lost message would leave a token working that its maker's revoke should have ended. Its own writes only, and it queues its successor while a page comes back full.",
     cost: 0,
     // A page of MADE_WITH_PAGE (20) tokens revoked, each with its audit entry and the sessions it
-    // opened, as the revoke's own page (DELETE /tokens/:tokenId), and the walk to them by
+    // opened, and one of as many connected apps, as the revoke's own page (DELETE /tokens/:tokenId), and the walk to them by
     // TokenMadeWithId through the ones this revoke already ended.
-    rows: { read: 600, written: 300 },
+    rows: { read: 900, written: 500 },
   },
   "credential/runners-end": {
     kind: "must-not-be-lost",

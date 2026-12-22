@@ -11,7 +11,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { machineUrl, type Whose } from "../lib/machine-view";
+import { isOwn, machineUrl, shutFor, type Whose } from "../lib/machine-view";
 import {
   Follower,
   type Command,
@@ -207,12 +207,7 @@ export function useFollowing({
     const hear = (message: unknown): void => {
       const heard = follower.hear(message);
       if (heard.away !== undefined) {
-        // Nobody at work is how a person's own codespace mostly is, so that's nothing to say there.
-        setDoing(
-          whose.agent === undefined
-            ? { kind: "idle" }
-            : { kind: "away", why: heard.away },
-        );
+        setDoing({ kind: "away", why: heard.away });
         return;
       }
       if (heard.folder !== undefined) setFolder(heard.folder);
@@ -277,8 +272,19 @@ export function useFollowing({
       if (heard.sights.length > 0) step();
     };
 
+    // A person's own files have nobody to follow: an agent there works in a folder of its own (`as`), whose paths
+    // aren't these.
+    if (isOwn(whose)) return;
+
     const connect = (): void => {
-      const url = new URL(machineUrl(whose, "follow"), window.location.href);
+      const url = new URL(
+        machineUrl(
+          whose,
+          "follow",
+          whose.as === undefined ? {} : { session: whose.as },
+        ),
+        window.location.href,
+      );
       url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
       const s = new WebSocket(url);
       socket = s;
@@ -288,9 +294,10 @@ export function useFollowing({
       s.addEventListener("message", (e: MessageEvent<unknown>) => {
         if (typeof e.data === "string") hear(JSON.parse(e.data));
       });
-      s.addEventListener("close", () => {
+      s.addEventListener("close", (e) => {
         if (closed || socket !== s || document.visibilityState === "hidden")
           return;
+        if (shutFor(e) !== undefined) return;
         timer = window.setTimeout(
           connect,
           Math.min(30_000, 1000 * 2 ** tries++),

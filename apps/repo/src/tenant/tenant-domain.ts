@@ -87,6 +87,7 @@ import {
 } from "./reach/reach.ts";
 import * as RetentionSql from "./retention/retention-sql.ts";
 import * as ReachLoginsOps from "./reach/reach-logins-ops.ts";
+import { programCause, programPerson } from "../repo/program.ts";
 import { parsePaths } from "../repo/paths.ts";
 import { normalizePattern, validPattern } from "../repo/patterns.ts";
 import * as ReviewsNarrow from "./reviews/reviews-narrow.ts";
@@ -102,6 +103,7 @@ import * as ListingOps from "./listing/listing-ops.ts";
 import * as ListingSql from "./listing/listing-sql.ts";
 import * as RefusedReplayOps from "./ingest/refused-replay-ops.ts";
 import * as RefusedReplaySql from "./ingest/refused-replay-sql.ts";
+import * as DeletedIssuesSql from "./deleted-issues/deleted-issues-sql.ts";
 import * as OutcomesSql from "./outcomes/outcomes-sql.ts";
 import * as SpendOps from "./listing/spend-ops.ts";
 import * as StartableOps from "./listing/startable-ops.ts";
@@ -197,8 +199,11 @@ const MIGRATIONS: readonly Migration[] = [
   ...WaitingSql.migrations,
   ...TimelineSql.migrations,
   ...ListingSql.migrations,
+  // After the listing's own: listing-run-cause/0002 reads the table it drops.
+  ...TimelineSql.migrationsAfterListing,
   ...RefusedReplaySql.migrations,
   ...OutcomesSql.migrations,
+  ...DeletedIssuesSql.migrations,
   // After the audit log's and reach's: its triggers write audit_entry and read `tenant`.
   ...BlocksSql.migrations,
 ];
@@ -913,6 +918,7 @@ class TenantDomain extends DurableObject<Env> {
     // On new code, what ingest refused is taken again (a deploy may have fixed why).
     RefusedReplayOps.woke(this.context, RefusedReplayOps.codeOf(this.context));
     OwnersOps.queueAt(this.context, Date.now());
+    UsageOps.followPlan(this.context.sql, UsageOps.payerOf(this.context));
     return this.context;
   }
 
@@ -1806,15 +1812,18 @@ class TenantDomain extends DurableObject<Env> {
         return noContent();
       }
       case "POST /reach/named": {
-        const { repos, role, agentId } = await readObject(request);
+        const { repos, role, agentId, making } = await readObject(request);
         if (!isIds(repos)) return contract("repos must be a list of ids");
         if (agentId !== null && !isIds([agentId]))
           return contract("agentId must be an agent's id or null");
+        if (typeof making !== "boolean")
+          return contract("making must be true or false");
         return json(
           await ReachOps.giveNamed(access, {
             repos: [...new Set(repos)],
             role: roleOf(role),
             agentId: typeof agentId === "number" ? agentId : null,
+            making,
           }),
         );
       }
@@ -1828,6 +1837,16 @@ class TenantDomain extends DurableObject<Env> {
       }
       case "PUT /reach/access/:repoId/:accountId": {
         const body = await readObject(request);
+        const personId = programPerson(access.opened);
+        if (personId !== undefined)
+          return json(
+            await ReachOps.putAccessByProgram(
+              access,
+              param(params, "repoId"),
+              param(params, "accountId"),
+              { personId, cause: programCause(body.cause, personId) },
+            ),
+          );
         const grant: GrantPut = await ReachOps.putAccess(
           access,
           param(params, "repoId"),

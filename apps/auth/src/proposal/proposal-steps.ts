@@ -1,0 +1,501 @@
+// A program's start, step by step (githost/program#191), on the queue of the person who pressed it. Nobody
+// has to stay on the page: the press keeps the plan and queues the first step, and each step queues the next.
+//   repository  made, unless it's one they have (1)
+//   files       AGENTS.md and the roles, committed where there are none (1)
+//   issue       their words, as they said them (whom they name 1, the issue 1)
+//   lead        the agent, its budget, grant and place, at the repository's owner (1)
+//   role        the lead's, on the repository (1)
+//   session     its first, at the lead (1)
+//
+// Each is asked on S(auth, "program") acting for the person, at the object that decides it, which judges them
+// as they stand then: a start does nothing its person couldn't do by hand. Its audit entries join the press's act.
+//
+// A step is written down as it's first asked (`trying`) and what it made as it's answered, so one run again
+// makes nothing twice:
+// - the repository: RepoService answers the one the same press made, by the act in its audit log;
+// - the files: each only where none is, and the same commit again is answered as made;
+// - the issue: the Repo answers the one with the same words by the same person since the step was first asked;
+// - the lead: its owner's object answers the one with the same maker, grant and budget since then;
+// - its role and place are puts, and its session is kept at the lead by this start's id.
+//
+// A refusal stops the start, with why, for its person to put right and press again. Anything else is tried
+// again, further apart each time, and stops it too once it has failed for a few minutes.
+import {
+  accountsByLoginsQuery,
+  agentsByLoginsQuery,
+  batch,
+} from "@githost/directory/read";
+import { HttpError } from "@githost/lib/http-error";
+import * as Queue from "@githost/lib/queue";
+import * as QueueSql from "@githost/lib/queue-sql";
+import { candidates } from "@githost/lib/text-names";
+import * as CommitsClient from "@githost/repo/commits-client";
+import * as IssuesClient from "@githost/repo/issues-client";
+import * as RepoService from "@githost/repo/repo-service-client";
+import * as TenantClient from "@githost/repo/tenant";
+import type * as Account from "../account/account.ts";
+import * as SessionClient from "../session/session-client.ts";
+import { signService } from "../sign.ts";
+import * as ProposalClient from "./proposal-client.ts";
+import { ROLES } from "./proposal-roles.ts";
+import * as ProposalSql from "./proposal-sql.ts";
+import type * as Proposal from "./proposal.ts";
+import {
+  AGENTS_FILE,
+  agentsFile,
+  firstMessage,
+  LEAD_ROLE,
+  ROLE_FILES,
+  titleFrom,
+} from "./proposal-words.ts";
+
+/** The start's next step. `act`: the press it follows from, so one left from an earlier press does nothing. */
+interface ProposalMessage {
+  readonly type: "proposal/step";
+  readonly id: string;
+  readonly act: string;
+  /** The failures in a row before it, which set the wait after another. */
+  readonly attempt: number;
+}
+
+const RETRY_BASE_MS = 2_000;
+const RETRY_CAP_MS = 60_000;
+/** Tries of one step before the start stops: about four minutes of them, while somebody may be watching. */
+const ATTEMPTS = 9;
+/** The most subrequests one step makes: the issue's, which looks up whom it names first. */
+const STEP_COST = 2;
+/**
+ * How much earlier than its step was first asked an issue or a lead may say it was made: another object's clock can
+ * be behind this one's. Whatever else has to match is the person's own either way.
+ */
+const CLOCKS_MS = 60_000;
+
+/** A step that can't go on: words for the person, and what they're about. */
+class Refused extends Error {
+  override readonly name = "Refused";
+  readonly at: Proposal.StoppedAt;
+  constructor(at: Proposal.StoppedAt, why: string) {
+    super(why);
+    this.at = at;
+  }
+}
+
+/** One that may answer another time: nothing here refused anything. */
+const passing = (error: unknown): boolean =>
+  !(error instanceof HttpError) ||
+  error.status >= 500 ||
+  error.status === 408 ||
+  error.status === 429;
+
+/** A refusal's own words, as the start of a sentence: GitHub's 422s keep why in their first error. */
+const whyOf = (e: HttpError): string =>
+  (e.errors?.[0]?.message ?? e.message).replace(/\.$/, "");
+
+/** Micro-dollars as a person reads them: "$20", "$12.50". */
+function amountWords(micro: number): string {
+  const usd = micro / 1_000_000;
+  return "$" + (Number.isInteger(usd) ? String(usd) : usd.toFixed(2));
+}
+
+/** A start under way, as its row has it now. */
+interface Going {
+  readonly id: string;
+  readonly plan: Proposal.Plan;
+  readonly made: Proposal.Made;
+  readonly start: Proposal.Start;
+}
+
+/** Queue a step. Call it in the transaction of what it follows from. */
+function queue(
+  context: Account.Context,
+  step: Omit<ProposalMessage, "type">,
+  at: number,
+): void {
+  QueueSql.enqueue<ProposalMessage>(
+    context.sql,
+    { type: "proposal/step", ...step },
+    // Its person is looking at the page.
+    { priority: Queue.PRIORITY_FOREGROUND, scheduled: at },
+  );
+}
+
+/** The start this message carries on; undefined when it's over, or another press took it on. */
+function goingOn(
+  context: Account.Context,
+  message: ProposalMessage,
+): Going | undefined {
+  const { sql, entity } = context;
+  const p = ProposalSql.select(sql, entity.accountId, message.id);
+  const start = ProposalSql.selectStart(sql, entity.accountId, message.id);
+  return p === undefined ||
+    p.plan === null ||
+    p.stopped !== null ||
+    p.doneAt !== null ||
+    start?.cause.act !== message.act
+    ? undefined
+    : { id: p.id, plan: p.plan, made: p.made, start };
+}
+
+/** proposal/step: one step, and its successor while anything is owed. Never throws. */
+async function step(
+  context: Account.Context,
+  message: ProposalMessage,
+): Promise<void> {
+  const going = goingOn(context, message);
+  if (going === undefined) return;
+  const { accountId } = context.entity;
+  const { id, act, attempt } = message;
+  try {
+    // Their access ended since the press: nothing more is made in their name.
+    if (context.entity.revokedAt !== null)
+      throw new Refused("form", "Your account can't start anything now");
+    const made = await next(context, going);
+    context.storage.transactionSync(() => {
+      const now = Date.now();
+      ProposalSql.record(
+        context.sql,
+        accountId,
+        id,
+        { ...going.made, ...made },
+        now,
+      );
+      if (made.sessionId === undefined)
+        queue(context, { id, act, attempt: 0 }, now);
+    });
+  } catch (error) {
+    if (error instanceof Refused || !passing(error)) {
+      const at = error instanceof Refused ? error.at : "form";
+      const why =
+        error instanceof HttpError
+          ? whyOf(error)
+          : error instanceof Error
+            ? error.message
+            : String(error);
+      ProposalSql.stop(
+        context.sql,
+        accountId,
+        id,
+        { at, why: why + "." },
+        true,
+      );
+      return;
+    }
+    console.error(
+      `proposal/step a${String(accountId)} ${id} (attempt ${String(attempt + 1)}):`,
+      error,
+    );
+    if (attempt + 1 >= ATTEMPTS) {
+      ProposalSql.stop(
+        context.sql,
+        accountId,
+        id,
+        {
+          at: "form",
+          why: "githost couldn't finish just now. Press again and it goes on from here.",
+        },
+        false,
+      );
+      return;
+    }
+    const wait = Math.min(RETRY_CAP_MS, RETRY_BASE_MS * 2 ** attempt);
+    queue(context, { id, act, attempt: attempt + 1 }, Date.now() + wait);
+  }
+}
+
+/** The first thing the start hasn't made: made, and answered to be written down. */
+async function next(
+  context: Account.Context,
+  going: Going,
+): Promise<Proposal.Made> {
+  const { plan, made } = going;
+  const repoId = made.repoId ?? plan.repository.repoId;
+  if (repoId === null) return { repoId: await makeRepository(context, going) };
+  if (made.commit === undefined)
+    return { repoId, commit: await writeFiles(context, going, repoId) };
+  if (made.issue === undefined)
+    return { issue: await openIssue(context, going, repoId) };
+  if (made.agentId === undefined)
+    return { agentId: await makeLead(context, going, repoId) };
+  if (made.role === undefined) {
+    await giveRole(context, going, repoId, made.agentId);
+    return { role: true };
+  }
+  return {
+    sessionId: await startLead(context, going, {
+      agentId: made.agentId,
+      issue: made.issue,
+    }),
+  };
+}
+
+/**
+ * This step as it was first asked for, written down before it is, and whether it was asked before with no answer
+ * kept. `what` names the thing it makes, so a plan changed since begins again.
+ */
+function asking(
+  context: Account.Context,
+  { id, start }: Going,
+  what: readonly (string | number)[],
+): Proposal.Trying & { readonly again: boolean } {
+  const key = JSON.stringify(what);
+  if (start.trying?.what === key) return { ...start.trying, again: true };
+  const trying: Proposal.Trying = {
+    what: key,
+    at: Date.now(),
+    cause: start.cause,
+  };
+  ProposalSql.setTrying(context.sql, context.entity.accountId, id, trying);
+  return { ...trying, again: false };
+}
+
+/** S(auth, "program") for the person, to `aud`. */
+const seal = (
+  context: Account.Context,
+  aud: "auth" | "repo",
+): Promise<string> =>
+  signService({
+    keys: context.env.SERVICE_KEYS,
+    purpose: "program",
+    aud: [aud],
+    acting: { for: context.entity.accountId },
+    rid: crypto.randomUUID(),
+  });
+
+const fullName = ({ repository }: Proposal.Plan): string =>
+  repository.owner + "/" + repository.name;
+
+/** The repository, or the one an earlier try made. */
+async function makeRepository(
+  context: Account.Context,
+  going: Going,
+): Promise<number> {
+  const { plan } = going;
+  const { ownerId, name, visibility } = plan.repository;
+  const { cause } = asking(context, going, [
+    "repository",
+    ownerId,
+    name,
+    visibility,
+  ]);
+  try {
+    const made = await RepoService.createRepo(
+      {
+        RepoService: context.env.RepoService,
+        token: await seal(context, "repo"),
+      },
+      {
+        owner: { id: ownerId },
+        name,
+        visibility,
+        description: titleFrom(plan.words),
+        cause,
+      },
+    );
+    return made.repoId;
+  } catch (error) {
+    if (!(error instanceof HttpError) || passing(error)) throw error;
+    const full = fullName(plan);
+    throw new Refused(
+      "name",
+      error.errors?.[0]?.field === "name"
+        ? `There's a repository named ${full} already. Give this one another name, or choose \u201cOne you have\u201d to start in it`
+        : `${full} can't be made: ${whyOf(error)}`,
+    );
+  }
+}
+
+/** The files, committed where there are none, in one commit; "none" when they're all there. */
+async function writeFiles(
+  context: Account.Context,
+  going: Going,
+  repoId: number,
+): Promise<string> {
+  const { plan } = going;
+  if (plan.files.length === 0) return "none";
+  const { again } = asking(context, going, ["files", repoId]);
+  const text = (path: string): string => {
+    if (path === AGENTS_FILE)
+      return agentsFile({
+        name: plan.repository.name,
+        person: context.entity.login,
+        words: plan.words,
+        understood: plan.understood ?? "",
+      });
+    const role = ROLE_FILES.find((r) => path.endsWith(`/${r}.md`));
+    if (role === undefined)
+      throw new Refused("files", "A start has nothing to write in " + path);
+    return ROLES[role];
+  };
+  const full = fullName(plan);
+  try {
+    const { commit } = await CommitsClient.commitFiles(
+      {
+        RepoDomain: context.env.RepoDomain,
+        token: await seal(context, "repo"),
+      },
+      repoId,
+      {
+        message: "Start a program: what it's for, and how its agents work",
+        // null: only where no file is, checked as it's committed.
+        edits: plan.files.map((path) => ({
+          path,
+          content: text(path),
+          base: null,
+        })),
+      },
+    );
+    return commit;
+  } catch (error) {
+    if (!(error instanceof HttpError) || passing(error)) throw error;
+    // In a repository this start made, files with other text are an earlier try's, from before the words were
+    // changed. They stay as they are, and the start goes on: the issue has the words as they are now, and
+    // the lead is told to put AGENTS.md right (startLead).
+    if (again && plan.repository.repoId === null && error.type === "changed")
+      return "none";
+    if (error.code === "branch_protected")
+      throw new Refused(
+        "files",
+        `The files couldn't be added to ${full}, because its default branch takes changes only by pull request. Let yourself commit to it under Settings \u203a Branches, then go on from here`,
+      );
+    throw new Refused(
+      "files",
+      `The files couldn't be added to ${full}: ${whyOf(error)}`,
+    );
+  }
+}
+
+/** Their words as an issue. */
+async function openIssue(
+  context: Account.Context,
+  going: Going,
+  repoId: number,
+): Promise<number> {
+  const { plan } = going;
+  const { at } = asking(context, going, ["issue", repoId]);
+  const { logins, teams } = candidates(plan.words, fullName(plan));
+  const ids =
+    logins.length === 0
+      ? []
+      : (
+          await batch(context.directory, [
+            accountsByLoginsQuery(logins),
+            agentsByLoginsQuery(logins),
+          ] as const)
+        ).flatMap((found) => found.map((a) => a.id));
+  const issue = await IssuesClient.openOnce(
+    { RepoDomain: context.env.RepoDomain, token: await seal(context, "repo") },
+    repoId,
+    {
+      title: titleFrom(plan.words),
+      body: plan.words,
+      mentions: [...new Set(ids)],
+      mentionedTeams: teams,
+    },
+    at - CLOCKS_MS,
+  );
+  return issue.number;
+}
+
+/** The lead, with its budget, its grant and where it runs. */
+async function makeLead(
+  context: Account.Context,
+  going: Going,
+  repoId: number,
+): Promise<number> {
+  const { plan, start } = going;
+  const { ownerId, owner } = plan.repository;
+  const { at } = asking(context, going, [
+    "lead",
+    ownerId,
+    plan.lead,
+    plan.budget,
+    repoId,
+  ]);
+  try {
+    const made = await ProposalClient.makeLead(
+      {
+        AccountDomain: context.env.AccountDomain,
+        token: await seal(context, "auth"),
+      },
+      { accountId: ownerId },
+      {
+        name: plan.lead,
+        budget: plan.budget,
+        repoId,
+        place: plan.place,
+        since: at - CLOCKS_MS,
+        cause: start.cause,
+      },
+    );
+    return made.agentId;
+  } catch (error) {
+    if (!(error instanceof HttpError) || passing(error)) throw error;
+    const login = owner + "/" + plan.lead;
+    throw new Refused(
+      "lead",
+      error.type === "already_exists"
+        ? `There's an agent named ${login} already. Give this one another name`
+        : `${login} can't be made: ${whyOf(error)}`,
+    );
+  }
+}
+
+/**
+ * The lead's role on the repository. A step of its own, once the lead is written down: where it's refused, as when the
+ * repository was deleted meanwhile, the lead is still this start's.
+ */
+async function giveRole(
+  context: Account.Context,
+  { plan, start }: Going,
+  repoId: number,
+  agentId: number,
+): Promise<void> {
+  await TenantClient.putAccessByProgram(
+    {
+      TenantDomain: context.env.TenantDomain,
+      token: await seal(context, "repo"),
+    },
+    { tenantId: plan.repository.ownerId },
+    repoId,
+    agentId,
+    start.cause,
+  );
+}
+
+/** Its first session, on their issue. */
+async function startLead(
+  context: Account.Context,
+  going: Going,
+  made: { readonly agentId: number; readonly issue: number },
+): Promise<string> {
+  const { id, plan, start } = going;
+  const full = fullName(plan);
+  const { login } = context.entity;
+  return (
+    await SessionClient.startByProgram(
+      {
+        AccountDomain: context.env.AccountDomain,
+        token: await seal(context, "auth"),
+      },
+      { accountId: made.agentId },
+      {
+        id,
+        login,
+        goal: { repo: full, number: made.issue },
+        message: firstMessage({
+          person: "@" + login,
+          issue: `${full}#${String(made.issue)}`,
+          amount: amountWords(plan.budget),
+          understood: plan.understood ?? "",
+          // Files to write and none written: they were an earlier try's (writeFiles).
+          older: going.made.commit === "none" && plan.files.length > 0,
+        }),
+        role: { program: full, role: LEAD_ROLE },
+        cause: start.cause,
+      },
+    )
+  ).session;
+}
+
+export type { ProposalMessage as Message };
+export { STEP_COST, queue, step };

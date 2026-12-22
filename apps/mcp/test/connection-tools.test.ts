@@ -46,6 +46,7 @@ describe("what a person's connection can call", () => {
         "list_tree",
         "log",
         "read_file",
+        "recheck_deliveries",
         "report_usage",
         "remove_status",
         "session",
@@ -142,5 +143,67 @@ describe("what a person's connection says of stopping, in their words", () => {
       /^You stopped scout 3 minutes ago\. To start it again, lift the stop \(`unsuspend_agent`\) and then start it, or press Start it again on its page: \S+\/agents\/mona\/scout\n/,
     );
     expect(text).not.toMatch(/409|Z:/);
+  });
+
+  it("says where an agent it started went, and when that computer is off, where else it could go", async () => {
+    const started = async (state: string, more: object): Promise<string> => {
+      const w = fakeWorld({
+        account: (s) =>
+          s.path === "/session" && s.method === "POST"
+            ? {
+                status: 201,
+                body: {
+                  id: "s1",
+                  state,
+                  runner: "r1",
+                  resumes: null,
+                  pending: [],
+                  ...more,
+                },
+              }
+            : { status: 404, body: { type: "not-found", message: "no" } },
+      });
+      const r = await callTool(w, w.accounts.connector.token, "start_agent", {
+        agent: "scout",
+      });
+      return (
+        String(at(r.body, "result", "content", 0, "text")).split("\n{")[0] ?? ""
+      );
+    };
+    expect(
+      await started("running", {
+        on: { kind: "githost", name: null, others: [] },
+      }),
+    ).toMatch(
+      /^Started \S+ on runner r1\. It's in githost's own container, on the Claude credential they keep there\.$/,
+    );
+    expect(
+      await started("running", {
+        on: { kind: "computer", name: "studio", others: [] },
+      }),
+    ).toMatch(/It's on the computer studio, as the Claude signed in there\.$/);
+    expect(
+      await started("starting", {
+        waits: "offline",
+        on: { kind: "codespace", name: "harbor", others: [] },
+      }),
+    ).toMatch(
+      /That's their codespace harbor, which is coming up for it now\.$/,
+    );
+    const waiting = await started("starting", {
+      waits: "offline",
+      on: {
+        kind: "computer",
+        name: "studio",
+        others: [{ kind: "codespace", name: "harbor" }],
+      },
+    });
+    expect(waiting).toMatch(/waits 15 minutes for it/);
+    expect(waiting).not.toContain("ten minutes");
+    expect(waiting).toMatch(
+      /That's the computer studio, which is off\. Tell them, and ask whether to wait or start it somewhere else now: their codespace harbor, or githost's own container/,
+    );
+    expect(waiting).toContain("an API key there is billed");
+    expect(waiting).toMatch(/`cancel_session` first.*same goal and message/);
   });
 });

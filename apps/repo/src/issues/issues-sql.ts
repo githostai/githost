@@ -15,6 +15,7 @@ import migration0027 from "../../migrations/issues/0027-by-time.sql";
 import migration0028 from "../../migrations/issues/0028-milestone-counts.sql";
 import migration0029 from "../../migrations/issues/0029-list-orders.sql";
 import migration0030 from "../../migrations/issues/0030-hidden.sql";
+import migration0031 from "../../migrations/issues/0031-no-source-titles.sql";
 import issueDependencies0002 from "../../migrations/issue-dependencies/0002-tables.sql";
 import eventTitles0001 from "../../migrations/event-titles/0001-out-of-the-log.sql";
 import issueLinks0002 from "../../migrations/issue-links/0002-tables.sql";
@@ -37,6 +38,12 @@ const issuesMigrations: readonly Migration[] = [
   },
   { aspect: "issues", version: 29, name: "list-orders", sql: migration0029 },
   { aspect: "issues", version: 30, name: "hidden", sql: migration0030 },
+  {
+    aspect: "issues",
+    version: 31,
+    name: "no-source-titles",
+    sql: migration0031,
+  },
   {
     aspect: "issue-dependencies",
     version: 2,
@@ -338,8 +345,8 @@ function fromEventRow(
 }
 
 /**
- * A cross-reference's source: read here when it's in this repository, else as it was when it
- * mentioned this one. `draft` is the pulls aspect's, which fills it (PullsOps.withDrafts); this
+ * A cross-reference's source: read here when it's in this repository. Of one elsewhere, only which it
+ * is: a front reads the rest where it is, for its viewer. `draft` is the pulls aspect's, which fills it (PullsOps.withDrafts); this
  * aspect leaves it null.
  */
 function selectSource(
@@ -354,7 +361,7 @@ function selectSource(
     return {
       repoId: sourceRepoId,
       number,
-      title: data.sourceTitle ?? null,
+      title: null,
       isPull: data.sourceIsPull ?? null,
       author: null,
       state: null,
@@ -2916,7 +2923,7 @@ function selectCommenters(
     .map((r) => r.accountId);
 }
 
-/** At most `limit` issues and pulls past `after`, by number. */
+/** At most `limit` issues and pulls past `after`, by number, the deleted ones too. */
 function selectNumbersAfter(
   sql: SqlStorage,
   after: number,
@@ -2924,7 +2931,8 @@ function selectNumbersAfter(
 ): number[] {
   return sql
     .exec<{ number: number }>(
-      "SELECT number FROM issues WHERE number > ? ORDER BY number LIMIT ?",
+      "SELECT number FROM (SELECT number FROM issues WHERE number > ?1 " +
+        "UNION ALL SELECT number FROM issues_hidden WHERE number > ?1) ORDER BY number LIMIT ?2",
       after,
       limit,
     )
@@ -3234,6 +3242,31 @@ function selectAuthorHistory(
       accountId,
     )
     .one();
+}
+
+/**
+ * The issue `author` opened since a moment with this very title and body, the newest: what a program's
+ * start whose answer was lost made. Looks through at most their newest 20 here.
+ */
+function selectOpenedSince(
+  sql: SqlStorage,
+  asked: {
+    readonly author: Repo.AccountId;
+    readonly title: string;
+    readonly body: string;
+    readonly since: number;
+  },
+): number | undefined {
+  return sql
+    .exec<{ number: number }>(
+      "SELECT number FROM (SELECT number, is_pull, title, body, created_at FROM issues WHERE author_id = ? " +
+        "ORDER BY number DESC LIMIT 20) WHERE is_pull = 0 AND created_at >= ? AND title = ? AND body = ? LIMIT 1",
+      asked.author,
+      asked.since,
+      asked.title,
+      asked.body,
+    )
+    .toArray()[0]?.number;
 }
 
 // ---- reactions ----
@@ -4703,6 +4736,7 @@ export {
   purgeReactions,
   selectLastCommentAt,
   selectAuthorHistory,
+  selectOpenedSince,
   selectCommenters,
   selectLabelIdsAfter,
   selectMilestoneNumbersAfter,

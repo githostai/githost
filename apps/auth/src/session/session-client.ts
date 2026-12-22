@@ -9,6 +9,7 @@ import * as Client from "../client.ts";
 import { query, segment } from "../client.ts";
 import type * as Account from "../account/account.ts";
 import { objectName as accountObjectName } from "../account/account.ts";
+import * as Credential from "../credential/credential.ts";
 import type * as Runner from "../runner/runner.ts";
 import type * as Session from "./session.ts";
 
@@ -362,6 +363,17 @@ async function runnerBack(
   });
 }
 
+/** `POST /session/claude-saved`: a Claude secret was saved while it sleeps for want of one (auth `runner-queue/moved`). */
+async function claudeSaved(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Inbound.ClaudeSavedMessage,
+): Promise<void> {
+  await Client.callAccount(access, ref, "POST", "/session/claude-saved", {
+    json: body,
+  });
+}
+
 /** `POST /remove`: remove a folder from the agent's home; answered {job}. */
 async function removeFolder(
   access: Client.AccountAccess,
@@ -406,6 +418,22 @@ async function startByAssign(
     { json: body },
   );
   return response.json<Session.ModStart>();
+}
+
+/** `POST /session/program` on S(auth, program): a program's lead started for the person who pressed Start. */
+async function startByProgram(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Session.ProgramStart,
+): Promise<{ readonly session: string }> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "POST",
+    "/session/program",
+    { json: body },
+  );
+  return response.json<{ readonly session: string }>();
 }
 
 /** `POST /session/wake-check`: whether what waits for the agent wakes it (auth `inbox/wake`). */
@@ -707,13 +735,15 @@ interface MachineAccess {
 /**
  * `GET /machine/:op` or `PUT /machine/:op` (program#394): a person's call into the agent's machine, its
  * query carried, and the answer returned as it is, a refusal included: a shell's WebSocket (101) and a file's
- * body pass through untouched, and the caller reads a refusal's status. One subrequest.
+ * body pass through untouched, and the caller reads a refusal's status. `session`: the browser's own session
+ * token, for a page's call, sent as its hash: what it opens ends with that browser's sign-in. One subrequest.
  */
 async function machine(
   access: MachineAccess,
   ref: Account.Ref,
   op: string,
   request: Request,
+  session: string | null,
 ): Promise<Response> {
   const url = new URL(request.url);
   const headers = new Headers({ authorization: "Bearer " + access.token });
@@ -729,6 +759,8 @@ async function machine(
     const value = request.headers.get(name);
     if (value !== null) headers.set(name, value);
   }
+  if (session !== null)
+    headers.set(Credential.SESSION_HEADER, await Credential.hash(session));
   const put = request.method === "PUT";
   return await access.AccountDomain.getByName(accountObjectName(ref)).fetch(
     "https://account.local/machine/" + segment(op) + url.search,
@@ -837,6 +869,7 @@ export {
   getWholeTranscript,
   getSessionById,
   startSession,
+  startByProgram,
   liftStop,
   stopAgent,
   stopSession,
@@ -860,6 +893,7 @@ export {
   runnerDisk,
   runnerMachine,
   runnerRemoved,
+  claudeSaved,
   runnerBack,
   sessionMoved,
   startByAssign,

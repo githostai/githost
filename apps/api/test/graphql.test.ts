@@ -595,6 +595,9 @@ const PIN_ENTRY = {
   visibility: "private",
   createdAt: 1,
   description: "The pin",
+  topics: ["git"],
+  archived: true,
+  hasWiki: true,
   defaultBranch: "main",
   parentId: null,
   updatedAt: 2,
@@ -868,9 +871,10 @@ describe("a Project's items whose repositories' owners weren't all asked", () =>
 });
 
 describe("a Project item's repository", () => {
-  // Every Repository field GitHub never answers null, as gh and other clients may ask for it.
+  // The Repository fields GitHub never answers null that its owner's Tenant knows; the rest are the
+  // repository's own settings, refused by name (the #204 tests at the end).
   const WHOLE =
-    "id name nameWithOwner owner{login} url sshUrl isPrivate isFork isArchived visibility hasIssuesEnabled hasWikiEnabled hasProjectsEnabled mergeCommitAllowed rebaseMergeAllowed squashMergeAllowed createdAt updatedAt";
+    "id name nameWithOwner owner{login} url sshUrl isPrivate isFork isArchived visibility hasIssuesEnabled hasWikiEnabled createdAt updatedAt viewerCanAdminister isInOrganization isTemplate isMirror hasDiscussionsEnabled stargazerCount viewerHasStarred";
 
   it("answers every non-null field through an item's content and its Repository value, reading every item's together once", async () => {
     const fields = [...FIELDS, field(22, "Repository", "REPOSITORY")];
@@ -937,13 +941,16 @@ describe("a Project item's repository", () => {
       isArchived: false,
       visibility: "PUBLIC",
       hasIssuesEnabled: expect.any(Boolean) as boolean,
-      hasWikiEnabled: expect.any(Boolean) as boolean,
-      hasProjectsEnabled: expect.any(Boolean) as boolean,
-      mergeCommitAllowed: expect.any(Boolean) as boolean,
-      rebaseMergeAllowed: expect.any(Boolean) as boolean,
-      squashMergeAllowed: expect.any(Boolean) as boolean,
+      hasWikiEnabled: true,
       createdAt: expect.any(String) as string,
       updatedAt: expect.any(String) as string,
+      viewerCanAdminister: false,
+      isInOrganization: true,
+      isTemplate: false,
+      isMirror: false,
+      hasDiscussionsEnabled: false,
+      stargazerCount: 0,
+      viewerHasStarred: false,
     };
     for (const n of [0, 1]) {
       expect(items[n]?.content.repository).toEqual(whole);
@@ -2117,7 +2124,7 @@ describe("gh repo list, release list and view, pr view --json files, repo create
                 description: "The pin",
                 isPrivate: true,
                 isFork: false,
-                isArchived: false,
+                isArchived: true,
                 createdAt: "1970-01-01T00:00:00Z",
                 pushedAt: "1970-01-01T00:00:00Z",
                 visibility: "PRIVATE",
@@ -4302,6 +4309,20 @@ describe("projectsV2: an owner's and a repository's Projects (listedProjects)", 
     expect(got.numbers).toEqual(numbers);
   });
 
+  it.each([
+    // What gh's --project sends, for a Project's name to be found among the open ones (#204).
+    ["is:open", [4, 2, 1]],
+    ["is:closed", [3]],
+    ["is:open board", [1]],
+    ["road IS:CLOSED", [3]],
+    ["road is:open", []],
+    ["is:private", [2]],
+  ] as const)("reads query %s as GitHub does", async (query, numbers) => {
+    const got = await listed(world(), `first: 10, query: "${query}"`);
+    expect(got.numbers).toEqual(numbers);
+    expect(got.total).toBe(numbers.length);
+  });
+
   it("pages forward with no Project repeated or lost, in any order", async () => {
     for (const [order, all] of [
       ["", [4, 3, 2, 1]],
@@ -4718,5 +4739,169 @@ describe("a repository's refs (#396: branches and tags by name)", () => {
       "ending in a slash",
     );
     expect(repoCalls(w)).toEqual([]);
+  });
+});
+
+describe("what gh's --json asks of a repository, a merged pull request and an issue (#204)", () => {
+  // gh repo view --json, each field with the selection gh gives it.
+  const VIEWED =
+    "archivedAt deleteBranchOnMerge homepageUrl isEmpty forkCount watchers{totalCount} viewerSubscription viewerCanAdminister isInOrganization isTemplate templateRepository{id,name,owner{id,login}} isMirror mirrorUrl hasDiscussionsEnabled stargazerCount viewerHasStarred licenseInfo{key,name,nickname} primaryLanguage{name} repositoryTopics(first:100){nodes{topic{name}}}";
+  const held: Repo.View = {
+    ...REPO_VIEW,
+    repo: {
+      ...REPO_VIEW.repo,
+      topics: ["git", "agents"],
+      homepage: "https://pin.test",
+      archivedAt: 1000,
+      settings: { ...REPO_VIEW.repo.settings, deleteBranchOnMerge: true },
+    },
+    permission: "admin",
+    forksCount: 3,
+    subscribersCount: 4,
+    subscribed: true,
+  };
+
+  it("answers a repository's own facts from the view it opened, with no call of their own", async () => {
+    const w = fakeWorld({
+      repo: (s) =>
+        s.method === "GET" && s.path === "/"
+          ? { status: 200, body: held }
+          : graphqlRepo(s),
+      tenant: graphqlTenant,
+    });
+    const ask = (fields: string) =>
+      gql(w, `{ repository(owner:"acceptance",name:"pin"){ ${fields} } }`);
+    const names = await ask("name");
+    const r = await ask(VIEWED);
+    bounded(r);
+    expect(r.planned).toBe(names.planned);
+    expect(answerOf(r)).toEqual({
+      data: {
+        repository: {
+          archivedAt: "1970-01-01T00:00:01Z",
+          deleteBranchOnMerge: true,
+          homepageUrl: "https://pin.test",
+          isEmpty: false,
+          forkCount: 3,
+          watchers: { totalCount: 4 },
+          viewerSubscription: "SUBSCRIBED",
+          viewerCanAdminister: true,
+          isInOrganization: true,
+          isTemplate: false,
+          templateRepository: null,
+          isMirror: false,
+          mirrorUrl: null,
+          hasDiscussionsEnabled: false,
+          stargazerCount: 0,
+          viewerHasStarred: false,
+          licenseInfo: null,
+          primaryLanguage: null,
+          repositoryTopics: {
+            nodes: [{ topic: { name: "git" } }, { topic: { name: "agents" } }],
+          },
+        },
+      },
+      errors: [],
+    });
+  });
+
+  it("answers a list's from what the list has, and refuses the rest by name", async () => {
+    const list = (fields: string) =>
+      gql(
+        world(),
+        `{ repositoryOwner(login:"acceptance"){ repositories(first:5){ nodes{ ${fields} } } } }`,
+      );
+    const r = await list(
+      "isArchived hasWikiEnabled isInOrganization stargazerCount repositoryTopics(first:100){nodes{topic{name}}}",
+    );
+    bounded(r);
+    expect(answerOf(r)).toMatchObject({
+      data: {
+        repositoryOwner: {
+          repositories: {
+            nodes: [
+              {
+                isArchived: true,
+                hasWikiEnabled: true,
+                isInOrganization: true,
+                stargazerCount: 0,
+                repositoryTopics: { nodes: [{ topic: { name: "git" } }] },
+              },
+            ],
+          },
+        },
+      },
+      errors: [],
+    });
+    for (const field of [
+      "forkCount",
+      "isEmpty",
+      "homepageUrl",
+      "hasProjectsEnabled",
+      "mergeCommitAllowed",
+    ])
+      expect(answerOf(await list(field)).errors).toMatchObject([
+        {
+          type: "UNPROCESSABLE",
+          message: expect.stringMatching(
+            new RegExp("^" + field + " is answered on one repository"),
+          ) as string,
+        },
+      ]);
+  });
+
+  it("answers a pull request's merge commit once it's merged, on one and on a list", async () => {
+    const merged: Pulls.Val = {
+      ...PULL_VAL,
+      merged: {
+        at: 2000,
+        by: PULL_VAL.issue.author,
+        oid: "c".repeat(40),
+        method: "merge",
+      },
+    };
+    const number = String(PULL.issue.number);
+    const one = `{ repository(owner:"acceptance",name:"pin"){ pullRequest(number: ${number}){ mergeCommit{oid} potentialMergeCommit{oid} } } }`;
+    const open = await gql(world(), one);
+    expect(answerOf(open)).toEqual({
+      data: {
+        repository: {
+          pullRequest: { mergeCommit: null, potentialMergeCommit: null },
+        },
+      },
+      errors: [],
+    });
+    const w = fakeWorld({
+      repo: (s) =>
+        s.method === "GET" && (s.path.split("?")[0] ?? "").endsWith("/view")
+          ? { status: 200, body: { ...VIEW, pull: merged } }
+          : graphqlRepo(s),
+      tenant: graphqlTenant,
+    });
+    const r = await gql(w, one);
+    bounded(r);
+    expect(answerOf(r)).toMatchObject({
+      data: {
+        repository: { pullRequest: { mergeCommit: { oid: "c".repeat(40) } } },
+      },
+      errors: [],
+    });
+    const listed = await gql(
+      world(),
+      '{ repository(owner:"acceptance",name:"pin"){ pullRequests(first:5){ nodes{ mergeCommit{oid} } } } }',
+    );
+    bounded(listed);
+    expect(answerOf(listed).errors).toEqual([]);
+  });
+
+  it("says no issue is pinned", async () => {
+    const r = await gql(
+      world(),
+      '{ repository(owner:"acceptance",name:"pin"){ issue(number:1){ isPinned } } }',
+    );
+    expect(answerOf(r)).toEqual({
+      data: { repository: { issue: { isPinned: false } } },
+      errors: [],
+    });
   });
 });

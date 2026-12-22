@@ -2,6 +2,7 @@
 // own defaults, and nothing is said to be started until it is.
 import type * as Proposal from "@githost/auth/proposal";
 import { AMOUNT, nameFrom } from "@githost/auth/proposal-defaults";
+import { filesIn } from "@githost/auth/proposal-words";
 import { describe, expect, it } from "vitest";
 import { fakeWorld, type Answer, type Sent } from "./fakes.ts";
 import { PROPOSAL } from "./proposal.ts";
@@ -9,9 +10,24 @@ import { at, callTool, rpc } from "./rpc.ts";
 
 const WORDS = "I want a site where people can look up old street names.";
 
+/** GET /claude where githost can run a new agent of theirs. */
+const KEPT = {
+  containers: true,
+  credential: { state: "kept", secret: "CLAUDE_CODE_OAUTH_TOKEN" },
+};
+
 /** An Account keeping one proposal: `as` to begin with; a write answers what it was asked. */
-function account(as: Proposal.View = PROPOSAL): (s: Sent) => Answer {
+function account(
+  as: Proposal.View = PROPOSAL,
+  claude: unknown = KEPT,
+): (s: Sent) => Answer {
   return (s) => {
+    if (s.path.startsWith("/claude")) return { status: 200, body: claude };
+    if (s.path.endsWith("/plan"))
+      return {
+        status: 200,
+        body: { ...as, plan: at(s.body, "plan"), state: "starting" },
+      };
     if (s.method === "GET") return { status: 200, body: as };
     const ask: unknown = s.method === "PUT" ? at(s.body, "ask") : s.body;
     if (typeof ask !== "object") return { status: 422, body: {} };
@@ -46,8 +62,9 @@ async function propose(
   args: Readonly<Record<string, unknown>>,
   as?: Proposal.View,
   found?: readonly { archived: boolean }[],
+  claude?: unknown,
 ) {
-  const w = fakeWorld({ account: account(as), reads: reads(found) });
+  const w = fakeWorld({ account: account(as, claude), reads: reads(found) });
   const r = await callTool(
     w,
     w.accounts.connector.token,
@@ -153,18 +170,29 @@ describe("propose_program", () => {
       { proposal: PROPOSAL.id, budget_usd: 90 },
       started,
     );
-    expect(late.text).toMatch(/^Nothing was changed\. Started\./);
+    expect(late.text).toMatch(
+      /^Nothing was changed, or started again\. Started\./,
+    );
     const halfway = await propose(
       { proposal: PROPOSAL.id },
       { ...started, state: "starting" },
     );
-    expect(halfway.text).toContain("hasn't finished");
+    expect(halfway.text).toContain("making it now");
+    const why = "There's an agent named mona/wren already.";
+    const partway = await propose(
+      { proposal: PROPOSAL.id },
+      { ...started, state: "stopped", stopped: { at: "lead", why } },
+    );
+    expect(partway.text).toContain(why);
+    expect(partway.data).toMatchObject({ state: "stopped", stopped: why });
+    expect(at(partway.data, "page")).toBe(at(is.data, "page"));
     const over = await propose(
       { proposal: PROPOSAL.id },
       { ...PROPOSAL, state: "expired" },
     );
     expect(over.text).toContain("run out");
-    for (const r of [is, late, halfway, over]) expect(r.writes).toEqual([]);
+    for (const r of [is, late, halfway, partway, over])
+      expect(r.writes).toEqual([]);
   });
 
   it("proposes it in a repository they have, which they can read, and says Start adds to it", async () => {
@@ -217,6 +245,158 @@ describe("propose_program", () => {
       name: "x",
     });
     expect(both.text).toMatch(/give one of them/);
+  });
+
+  it("starts one they've agreed to, exactly as it was told, on githost", async () => {
+    const r = await propose({ proposal: PROPOSAL.id, start: true });
+    expect(r.writes.map((c) => [c.method, c.path, c.body])).toEqual([
+      [
+        "PUT",
+        "/proposals/" + PROPOSAL.id + "/plan",
+        {
+          plan: {
+            words: PROPOSAL.words,
+            understood: null,
+            repository: {
+              ownerId: 101,
+              owner: "mona",
+              name: "field-guide",
+              visibility: "private",
+              repoId: null,
+            },
+            files: filesIn("roles"),
+            lead: "lead",
+            budget: 20_000_000,
+            place: { place: "githost", runner: null },
+          },
+          version: 3,
+        },
+      ],
+    ]);
+    expect(at(r.data, "state")).toBe("starting");
+    for (const said of [
+      "mona/field-guide",
+      "at most $20",
+      "runs on githost, on their own Claude plan",
+    ])
+      expect(r.text).toContain(said);
+  });
+
+  it("says whose Claude it would use before they agree, a billed key as billed", async () => {
+    for (const [secret, claude, words] of [
+      ["CLAUDE_CODE_OAUTH_TOKEN", "plan", "on their own Claude plan"],
+      ["ANTHROPIC_API_KEY", "api-key", "billed by Anthropic to the API key"],
+    ] as const) {
+      const r = await propose({ words: WORDS }, undefined, undefined, {
+        containers: true,
+        credential: { state: "kept", secret },
+      });
+      expect(at(r.data, "claude")).toBe(claude);
+      expect(r.text).toContain(words);
+      expect(r.text).toContain("`start: true`");
+    }
+    const none = await propose({ words: WORDS }, undefined, undefined, {
+      containers: true,
+      credential: { state: "none" },
+    });
+    expect(at(none.data, "claude")).toBeUndefined();
+    expect(none.text).not.toContain("start: true");
+  });
+
+  it("proposes and starts in one go, once the amount is theirs", async () => {
+    const r = await propose({ words: WORDS, budget_usd: 15, start: true });
+    expect(r.writes.map((c) => c.path)).toEqual([
+      "/proposals",
+      "/proposals/" + PROPOSAL.id + "/plan",
+    ]);
+    expect(at(r.writes[1]?.body, "plan")).toMatchObject({
+      words: WORDS,
+      budget: 15_000_000,
+    });
+    // Nobody agreed to the amount githost would fill in.
+    const unsaid = await propose({ words: WORDS, start: true });
+    expect([unsaid.refused, unsaid.writes]).toEqual([true, []]);
+    expect(unsaid.text).toMatch(/^budget_usd/);
+    const odd = await propose({ proposal: PROPOSAL.id, start: "yes" });
+    expect([odd.refused, odd.writes]).toEqual([true, []]);
+  });
+
+  it("starts nothing where the page has something to show them first, and says what", async () => {
+    const paths = (r: Awaited<ReturnType<typeof propose>>) =>
+      r.writes.map((c) => c.path);
+    const there = await propose({
+      words: WORDS,
+      repository: "mona/kiosk",
+      budget_usd: 15,
+      start: true,
+    });
+    expect(paths(there)).toEqual(["/proposals"]);
+    expect(there.text).toMatch(/^It isn't started[\s\S]*files it would add/);
+    for (const [claude, why] of [
+      [{ containers: false, credential: null }, /people's own computers/],
+      [
+        { containers: true, credential: { state: "none" } },
+        /no Claude credential/,
+      ],
+      [
+        {
+          containers: true,
+          credential: { state: "not-chosen", secret: "CLAUDE" },
+        },
+        /no Claude credential/,
+      ],
+    ] as const) {
+      const r = await propose(
+        { proposal: PROPOSAL.id, start: true },
+        undefined,
+        undefined,
+        claude,
+      );
+      expect(r.writes).toEqual([]);
+      expect(at(r.data, "state")).toBe("open");
+      expect(r.text).toMatch(why);
+      expect(r.text).toContain("/new/program?proposal=" + PROPOSAL.id);
+    }
+  });
+
+  it("goes on with one that stopped partway, and presses nothing that's going or done", async () => {
+    const plan: Proposal.Plan = {
+      words: PROPOSAL.words,
+      understood: null,
+      repository: {
+        ownerId: 101,
+        owner: "mona",
+        name: "field-guide",
+        visibility: "private",
+        repoId: null,
+      },
+      files: [],
+      lead: "lead",
+      budget: 20_000_000,
+      place: { place: "githost", runner: null },
+    };
+    const stopped: Proposal.View = {
+      ...PROPOSAL,
+      plan,
+      state: "stopped",
+      stopped: { at: "form", why: "No key." },
+    };
+    const on = await propose({ proposal: PROPOSAL.id, start: true }, stopped);
+    expect(on.writes.map((c) => at(c.body, "plan"))).toEqual([plan]);
+    // A change belongs on its page, so it isn't passed over in silence.
+    const changed = await propose(
+      { proposal: PROPOSAL.id, lead: "wren", start: true },
+      stopped,
+    );
+    expect(changed.writes).toEqual([]);
+    expect(changed.text).toMatch(/^Nothing was changed, or started again/);
+    for (const state of ["starting", "started", "expired"] as const) {
+      const r = await propose(
+        { proposal: PROPOSAL.id, start: true },
+        { ...stopped, stopped: null, state },
+      );
+      expect(r.writes).toEqual([]);
+    }
   });
 
   it("writes nothing it can't stand behind, and says what would do", async () => {

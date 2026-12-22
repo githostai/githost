@@ -82,8 +82,8 @@ administrator themselves, signed in or on their full-access token (`403` `sign-i
 
 A person's `token` is always `null`: only the user makes a full token of theirs, so an
 administrator never holds one. The answer's `message` points to what lets them in, a one-time
-sign-in link (`POST /api/admin/signin/links {"login"}`, below, from a session the administrator
-signed in to); signed in, they make their own tokens. The first administrator comes from the
+sign-in link (`POST /api/admin/signin/links {"login"}`, below, by the administrator
+themselves); signed in, they make their own tokens. The first administrator comes from the
 [claim link](../selfhost/signin.md#how-it-works), never from here.
 
 `"token": false` makes an agent with no credential at all, and `token` is `null` in the answer. An agent owned by a user or an organization is also listed under its owner, like one the owner made. One owned by a user has that user as its creator and chain ([Agents that make agents](accounts.md#agents-that-make-agents)).
@@ -232,7 +232,7 @@ their full-access token, a browser it opened, or an app they connected. A fine-g
   "expires_at"?: ISO | null}` →
   `201` the token, with `"token"` shown once. `name` is required, at most 100 characters, without a `/`, control characters, characters that can't be seen (a zero-width space or joiner) or marks that change the text's direction: it says
   what the token is for, and whoever can see what a person does with it sees that name after theirs
-  ("mona via agent-programs"; `performed_via_github_app` in the API, [Issues](issues.md#reading-and-writing-issues)). A token from gh's device
+  ("mona via “agent-programs”"; `performed_via_github_app` in the API, [Issues](issues.md#reading-and-writing-issues)). A token from gh's device
   flow is the person's own hands, and what's done with it shows as theirs alone. Permissions: `contents`, `issues`,
   `pull_requests`, `checks`, `actions`, `secrets`, `variables`, `repository_hooks`, `administration`, `metadata`,
   `workflows` (write only; [Workflows](#workflows)).

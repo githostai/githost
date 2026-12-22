@@ -171,7 +171,7 @@ Search follows GitHub's REST API, under `/api/v3`, with GitHub's fields and erro
 ([conventions](index.md#conventions)): status 401, 404 or 422.
 
 **Code and commit search name their repositories,** with `repo:owner/name`, or one owner's with `org:` or
-`user:`, **up to 5 in all**. `org:` and `user:` search the owner's repositories you can read, the most recently
+`user:`, **up to 5 in all**. `org:` and `user:` search the owner's repositories you can read (signed out, its public ones), the most recently
 pushed first, after any `repo:` names, leaving out their forks unless `fork:true` or `fork:only` is given;
 when the owner has more than fit, `incomplete_results` is `true`. A query with neither is GitHub's
 Validation Failed:
@@ -225,8 +225,8 @@ As [GitHub's `/search/code`](https://docs.github.com/rest/search/search#search-c
   (422 past that).
   `Link` has `prev`, `next`, `last` and `first` as GitHub's.
 - **Cost:** your credential check 1, each repository searched 1 (access and its index's manifest),
-  the engine 1, and 1 to list the repositories of the owner `org:` or `user:` names: 3 for one
-  repository, 8 for an owner's five.
+  the engine 1, and 2 to find the owner `org:` or `user:` names and list its repositories: 3 for one
+  repository, 9 for an owner's five.
 
 ### `GET /api/v3/search/index/:owner/:repo` (our addition)
 

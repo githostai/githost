@@ -15,6 +15,7 @@
 // below are what auth's consumers accept, and repo's producer tests use them too.
 
 import { machineSetupOf, type MachineSetup } from "./machine-setup.ts";
+import { machineUnpushedOf, type MachineUnpushed } from "./machine-unpushed.ts";
 import { ranOnOf, type RanOn } from "./agent-model.ts";
 import {
   remoteControlLinkOf,
@@ -124,6 +125,11 @@ interface InboundWakeMessage {
   readonly asked?: InboundWakeAsked | undefined;
   /** Why it's waiting ("message", "mention", …). */
   readonly reasons: readonly string[];
+  /**
+   * When the newest of what waits happened, on the Inbox's clock: what's from before its session gave up
+   * on it wakes nothing (causes.ts needsNews). Absent: judged as new.
+   */
+  readonly newest?: number | undefined;
   /** The Inbox's clock when it found nothing taking. */
   readonly at: number;
 }
@@ -308,6 +314,8 @@ interface InboundRunnerCodespaceMessage {
   readonly signedIn: boolean | null;
   /** How its setup stands; null: its machine hasn't said. */
   readonly setup: MachineSetup | null;
+  /** The work there that no remote has, as it came to rest; null: it's up, or nobody has looked. Absent: not said. */
+  readonly unpushed?: MachineUnpushed | null | undefined;
   /** Why Claude Code's sandbox can't start there, in the sandbox's own words; null: it started, or nothing said. */
   readonly sandbox: string | null;
   /** Whether it stands by for its person's agents, and the number of that choice: the highest is the newest. */
@@ -373,6 +381,19 @@ interface InboundRunnerBackMessage {
   /** When it left: the incident's key. */
   readonly leftAt: number;
   /** When it connected again. */
+  readonly at: number;
+}
+
+/**
+ * A person saved a Claude secret, or gave this agent one, and its home lists it asleep for want of one (repo's
+ * claude-saved-actor.ts, githost#744). The agent's Account decides whether it goes on.
+ */
+interface InboundClaudeSavedMessage {
+  readonly kind: "claude/saved";
+  readonly agentId: number;
+  /** Who saved it. */
+  readonly by: { readonly id: number; readonly login: string };
+  /** When, ms: an agent that fell asleep since had the new one. */
   readonly at: number;
 }
 
@@ -552,6 +573,7 @@ function isWakeQueueMessage(v: unknown): v is InboundWakeQueueMessage {
     (v["also"] === undefined || isWakeAlso(v["also"])) &&
     (v["count"] === undefined || isId(v["count"])) &&
     (v["asked"] === undefined || isWakeAsked(v["asked"])) &&
+    (v["newest"] === undefined || isTime(v["newest"])) &&
     isStrings(v["reasons"])
   );
 }
@@ -815,6 +837,9 @@ function isRunnerCodespaceMessage(
     typeof v["limited"] === "boolean" &&
     (v["signedIn"] === null || typeof v["signedIn"] === "boolean") &&
     (v["setup"] === null || machineSetupOf(v["setup"]) !== undefined) &&
+    (v["unpushed"] === undefined ||
+      v["unpushed"] === null ||
+      machineUnpushedOf(v["unpushed"]) !== undefined) &&
     (v["sandbox"] === null || typeof v["sandbox"] === "string") &&
     isRecord(v["standing"]) &&
     typeof v["standing"]["on"] === "boolean" &&
@@ -874,6 +899,19 @@ function isRunnerBackMessage(v: unknown): v is InboundRunnerBackMessage {
     isId(v["ownerId"]) &&
     typeof v["name"] === "string" &&
     isBytes(v["leftAt"]) &&
+    isBytes(v["at"])
+  );
+}
+
+/** Is `v` a saved Claude secret, told to an agent that waits, which auth's `githost-session-moved` consumer accepts too? */
+function isClaudeSavedMessage(v: unknown): v is InboundClaudeSavedMessage {
+  return (
+    isRecord(v) &&
+    v["kind"] === "claude/saved" &&
+    isId(v["agentId"]) &&
+    isRecord(v["by"]) &&
+    isId(v["by"]["id"]) &&
+    typeof v["by"]["login"] === "string" &&
     isBytes(v["at"])
   );
 }
@@ -1021,6 +1059,7 @@ export type {
   RunnerLinkStopped,
   InboundRunnerSaidMessage as RunnerSaidMessage,
   InboundRunnerBackMessage as RunnerBackMessage,
+  InboundClaudeSavedMessage as ClaudeSavedMessage,
   InboundRunnerHeldMessage as RunnerHeldMessage,
   InboundRunnerHeldAsk as RunnerHeldAsk,
   InboundRunnerRemovedMessage as RunnerRemovedMessage,
@@ -1064,6 +1103,7 @@ export {
   isRunnerLinkMessage,
   isRunnerSaidMessage,
   isRunnerBackMessage,
+  isClaudeSavedMessage,
   isRunnerHeldMessage,
   isRunnerRemovedMessage,
   isSessionMovedMessage,

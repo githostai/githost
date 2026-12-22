@@ -1,15 +1,11 @@
-// Starting a program from one page (lib/start-program.ts, lib/account/this-start.ts): the names it suggests, the
-// words it writes, and when a press after a lost answer may take what holds a name as its own.
+// Starting a program from one page (lib/start-program.ts, auth's proposal-words.ts): the names it suggests, and the
+// words it writes.
 import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
 import { test } from "node:test";
+import { agentsFile, firstMessage } from "@githost/auth/proposal-words";
 import {
-  leadGrant,
-  leadIsThisStart,
-  repositoryIsThisStart,
-} from "../src/lib/account/this-start.ts";
-import {
-  agentsFile,
-  firstMessage,
+  anotherName,
+  leadNameWrong,
   nameFrom,
   repoNameWrong,
   titleFrom,
@@ -30,6 +26,18 @@ void test("a name comes from what they want, and there's none where nothing make
   for (const n of ["a", "old.names_1-2"]) strictEqual(repoNameWrong(n), null);
   for (const n of ["", ".", "..", "two words", "x".repeat(101)])
     ok(repoNameWrong(n) !== null, n);
+});
+
+void test("a lead whose name is taken is offered another it can have, never the same one", () => {
+  const names = [
+    anotherName("lead", "valley-birds"),
+    anotherName("valley-birds-lead", "valley-birds"),
+    anotherName("x".repeat(39), "..."),
+    anotherName("lead", "y".repeat(100)),
+  ];
+  for (const n of names) strictEqual(leadNameWrong(n), null, n);
+  strictEqual(names[0], "valley-birds-lead");
+  strictEqual(names[1], "valley-birds-lead-2");
 });
 
 void test("a title is their first sentence, cut at a word", () => {
@@ -103,40 +111,4 @@ void test("what the lead understood is its newest under that heading, else its f
     understoodAt([first, you("Nesting ones"), first, lead("Yes.")]),
     2,
   );
-});
-
-const SINCE = 1_000;
-
-void test("a repository is this start's only if it's new, empty and as visible as the page said", () => {
-  const held = {
-    empty: true,
-    repo: { createdAt: SINCE, visibility: "private" },
-  };
-  ok(repositoryIsThisStart(held, "private", SINCE));
-  ok(!repositoryIsThisStart(held, "public", SINCE));
-  ok(!repositoryIsThisStart(held, "private", SINCE + 1));
-  ok(!repositoryIsThisStart({ ...held, empty: false }, "private", SINCE));
-});
-
-void test("a lead is this start's only if it's new, theirs, has exactly this access and budget, and never ran", () => {
-  const start = { since: SINCE, makerId: 7, repoId: 3, budget: 20_000_000 };
-  const held = {
-    createdAt: SINCE,
-    creatorId: 7,
-    grant: leadGrant(3),
-    budget: 20_000_000,
-    sessions: 0,
-  };
-  ok(leadIsThisStart(held, start));
-  for (const other of [
-    { createdAt: SINCE - 1 },
-    { creatorId: 8 },
-    { creatorId: null },
-    { grant: null },
-    { grant: leadGrant(4) },
-    { budget: null },
-    { budget: 21_000_000 },
-    { sessions: 1 },
-  ])
-    ok(!leadIsThisStart({ ...held, ...other }, start), JSON.stringify(other));
 });

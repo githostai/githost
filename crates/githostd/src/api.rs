@@ -52,6 +52,21 @@ pub struct Repo {
     pub dir: Option<String>,
 }
 
+/// The session an agent left behind when it moved to this machine (githost#237).
+#[derive(Deserialize, Clone, Debug)]
+pub struct MovedFrom {
+    pub session: String,
+    /// The computer that went offline, by name. Absent: it was removed.
+    #[serde(default)]
+    pub computer: Option<String>,
+    /// githost has a transcript of that session, which the agent may read.
+    #[serde(default)]
+    pub transcript: bool,
+    /// What that session was started with, by whoever started it then.
+    #[serde(default)]
+    pub message: Option<String>,
+}
+
 #[derive(Deserialize, Clone, Debug)]
 pub struct Job {
     pub id: String,
@@ -81,6 +96,9 @@ pub struct Job {
     /// The starter's words, if any.
     #[serde(default)]
     pub message: Option<String>,
+    /// For `start`: where the agent was, when it moved here because its computer was gone.
+    #[serde(default)]
+    pub moved_from: Option<MovedFrom>,
     /// Who asked, for the record and the ended-work commit.
     #[serde(default)]
     pub by: Option<String>,
@@ -187,6 +205,9 @@ pub struct ReportAnswer {
     /// In a person's codespace, whether it stands by, as githost has it now.
     #[serde(default)]
     pub standing_by: Option<crate::choice::Stands>,
+    /// In a person's codespace, the agents their Stop cut off, which wait until they're let go on: logins.
+    #[serde(default)]
+    pub held: Vec<String>,
 }
 
 /// A session as githost has it (`GET /api/runner`).

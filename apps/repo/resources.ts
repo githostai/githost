@@ -122,6 +122,8 @@ export const resources: ResourcesOf = (mode) => {
       // What an hour of each size of cloud machine costs, in dollars, as the operator sets it
       // (src/tenant/machine-time); "": the default rates.
       MACHINE_RATES: "",
+      // The operator's plans (@githost/lib/plan-config), the same value auth has: off unless set.
+      PLANS: "",
       // How many readers build fetches (src/git/readers.ts); "" or "0": none, each repository's
       // EngineDomain builds its own.
       ENGINE_READERS: "",

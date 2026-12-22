@@ -103,6 +103,20 @@ interface TokenLimits {
   readonly paths: readonly string[] | null;
 }
 
+/**
+ * What a way into a person's machine was opened with, where the call names it: a browser's session by its
+ * hash, or a token by its id (credential/opened-with-ops.ts).
+ */
+type OpenedWith = { readonly session: string } | { readonly token: string };
+
+/** POST /tokens/stands: the id of what was named, while it stands; else null. */
+interface CredentialStanding {
+  readonly token: string | null;
+}
+
+/** The header a page's call into a machine names its browser's session in, by its hash (hashToken). */
+const SESSION_HEADER = "x-githost-session";
+
 /** The kind of credential a token's maker presented. */
 type MadeWith = Claims.Credential["kind"];
 
@@ -453,11 +467,10 @@ interface CredentialPrincipal {
 interface CredentialViewer {
   /** Display-only: whether a link shows. Every administrator's route asks the caller's Account. */
   readonly siteAdmin: boolean;
-  /**
-   * The person signed in to this session themselves; false when a token opened it. auth's sign-in
-   * flow links an identity only for the first: one a leaked token linked would outlive the token.
-   */
+  /** It's a person's: they signed in, or their full-access token opened it. False for an agent's. */
   readonly signedIn: boolean;
+  /** The token that opened it; null where they signed in. A way to sign in added here keeps it. */
+  readonly openedBy: string | null;
 }
 
 /**
@@ -585,6 +598,14 @@ interface CredentialTokenAgents {
 interface CredentialApp {
   readonly appId: number;
   readonly name: string;
+}
+
+/**
+ * GET /tokens/:tokenId/line: the token, what made it, and so on up to one made signed in, for what's kept
+ * outside this account to name what made it for good.
+ */
+interface CredentialTokenLine {
+  readonly tokens: readonly string[];
 }
 
 /** POST /tokens/:tokenId/agents: the agent the token made, issued a token for or changed the grant of. */
@@ -831,6 +852,7 @@ export type {
   CredentialTokenRunnerBody as TokenRunnerBody,
   CredentialTokenRunnerHeld as TokenRunnerHeld,
   CredentialTokenAgents as TokenAgents,
+  CredentialTokenLine as TokenLine,
   CredentialApp as App,
   CredentialTokenAgentBody as TokenAgentBody,
   CredentialMadeWithEnded as MadeWithEnded,
@@ -855,12 +877,15 @@ export type {
   VerifiedTokenKind as VerifiedKind,
   ParsedToken as Parsed,
   TokenRef as Ref,
+  OpenedWith,
+  CredentialStanding as Standing,
   TokenLimits as Limits,
   TokenDef as Def,
   TokenVal as Val,
   TokenRow as Row,
 };
 export {
+  SESSION_HEADER,
   fromTokenRow as fromRow,
   hashToken as hash,
   verifiable,

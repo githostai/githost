@@ -5,7 +5,7 @@
 // asks that person's own Account whether they're one (the seal never says), then reads or writes D1.
 import * as BillingStripe from "../billing/billing-stripe.ts";
 import * as Claude from "../claude/claude.ts";
-import * as PlanConfig from "../plan/plan-config.ts";
+import * as PlanConfig from "@githost/lib/plan-config";
 import { Conflict, Refused, type Reads } from "@githost/directory/d1";
 import { isUpgrading } from "../error-response.ts";
 import { accountByLogin, type DirectoryAccount } from "@githost/directory/read";
@@ -23,6 +23,8 @@ import type * as Service from "../service/service.ts";
 import { signService } from "../sign.ts";
 import { randomToken, sha256b64url } from "./seal.ts";
 import * as SignInActs from "./signin-acts.ts";
+import * as SignInD1 from "./signin-d1.ts";
+import { tokenLine, tokenOf } from "./signin-line.ts";
 import * as SignInOps from "./signin-ops.ts";
 import * as Providers from "./providers.ts";
 
@@ -64,19 +66,16 @@ function forOf(caller: Caller): number {
   return id;
 }
 
+/** Who the request's seal says acts, for the audit log. */
+const actorOf = ({ caller }: SignInAccess): Audit.Actor =>
+  caller.kind === "claims" ? Audit.actorOf(caller.opened) : Audit.NOBODY;
+
 /** A site administrator's act, for the audit log: the person their claim acts for. */
 const adminAct = (
   access: SignInAccess,
   now: number,
   why: Audit.Why | null = null,
-): SignInActs.SignInAct =>
-  SignInActs.byAdmin(
-    access.caller.kind === "claims"
-      ? Audit.actorOf(access.caller.opened)
-      : Audit.NOBODY,
-    now,
-    why,
-  );
+): SignInActs.SignInAct => SignInActs.byAdmin(actorOf(access), now, why);
 
 /** The person the claim acts for, when they're a site administrator; 403 otherwise (1 subrequest). */
 async function requireSiteAdmin(access: SignInAccess): Promise<number> {
@@ -235,6 +234,9 @@ async function postLink(
   const admin = await requireSiteAdmin(access);
   const body = SignInOps.parseLinkBody(await AccountOps.readJson(request));
   const person = await personByLogin(access, body.login);
+  const tokenId = tokenOf(actorOf(access));
+  const madeWith =
+    tokenId === null ? null : await tokenLine(access, admin, tokenId);
   const code = randomToken();
   const now = Date.now();
   const link = await SignInOps.issueLink(
@@ -245,6 +247,7 @@ async function postLink(
       created_by: admin,
       created_at: now,
       expires_at: now + body.hours * 3_600_000,
+      made_with: SignInD1.lineText(madeWith),
     },
     adminAct(access, now),
   );
@@ -322,6 +325,7 @@ async function deleteIdentity(
       accountId,
       { provider, subject },
       enabledIssuers(access.env),
+      tokenOf(actorOf(access)),
       Date.now(),
     );
   } catch (error) {

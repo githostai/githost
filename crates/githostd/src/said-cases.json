@@ -1,0 +1,310 @@
+{
+  "about": "Lines of a Claude Code conversation, and what's sent of each: by githost-runner (said.rs) and by githost's plugin (plugins/githost/test/transcript.test.ts), which both read this. $HOME is the person's home folder, and $TOKEN, $KEY and $STANDIN are secrets each test makes.",
+  "cases": [
+    {
+      "what": "whose session it is, what the model was sent and Claude Code's own bookkeeping stay",
+      "lines": [
+        {
+          "type": "api-request",
+          "params": { "model": "m", "system": "STAYS" }
+        },
+        { "type": "api-request-blob", "data": "STAYS ada@example.com" },
+        {
+          "type": "attachment",
+          "attachment": { "type": "user_email", "content": "ada@example.com" }
+        },
+        {
+          "type": "attachment",
+          "attachment": { "type": "queued_command", "prompt": ["STAYS"] }
+        },
+        {
+          "type": "system",
+          "subtype": "api_error",
+          "error": { "headers": "STAYS" }
+        },
+        { "type": "a-later-type", "message": { "content": "STAYS" } },
+        { "type": "user", "isMeta": true, "message": { "content": "STAYS" } },
+        { "type": "user", "message": "STAYS" },
+        {
+          "type": "assistant",
+          "message": {
+            "content": [{ "type": "redacted_thinking", "data": "STAYS" }]
+          }
+        },
+        { "message": { "content": "STAYS" } },
+        ["STAYS"],
+        "STAYS",
+        null
+      ],
+      "sends": []
+    },
+    {
+      "what": "of what goes, only the fields its page shows",
+      "lines": [
+        {
+          "type": "user",
+          "timestamp": "2100-01-01T10:00:00.000Z",
+          "cwd": "$HOME/kiosk",
+          "uuid": "STAYS",
+          "userType": "STAYS",
+          "message": { "role": "user", "content": "Water the ferns" }
+        },
+        {
+          "type": "assistant",
+          "timestamp": "2100-01-01T10:00:01.000Z",
+          "requestId": "STAYS",
+          "message": {
+            "id": "STAYS",
+            "usage": { "x": "STAYS" },
+            "content": [
+              { "type": "thinking", "thinking": "hm", "signature": "STAYS" },
+              { "type": "text", "text": "", "citations": "STAYS" },
+              {
+                "type": "tool_use",
+                "id": "t1",
+                "name": "Read",
+                "input": { "$HOME/a": ["$HOME/b", 1, true, null] },
+                "caller": "STAYS"
+              }
+            ]
+          }
+        },
+        {
+          "type": "user",
+          "toolUseResult": "STAYS",
+          "isMeta": true,
+          "message": {
+            "content": [
+              { "type": "text", "text": "STAYS" },
+              {
+                "type": "tool_result",
+                "tool_use_id": "t1",
+                "x": "STAYS",
+                "content": [
+                  { "type": "text", "text": "an answer", "x": "STAYS" },
+                  { "type": "image", "source": { "data": "STAYS" } },
+                  { "type": "other", "x": "STAYS" },
+                  "STAYS"
+                ]
+              },
+              {
+                "type": "tool_result",
+                "tool_use_id": "t2",
+                "is_error": true,
+                "content": "no such file"
+              },
+              { "type": "tool_result", "tool_use_id": "t3" }
+            ]
+          }
+        },
+        {
+          "type": "user",
+          "isCompactSummary": true,
+          "message": { "content": "STAYS" }
+        },
+        { "type": "system", "subtype": "compact_boundary", "x": "STAYS" },
+        {
+          "type": "attachment",
+          "attachment": {
+            "type": "queued_command",
+            "prompt": "and this",
+            "x": "STAYS"
+          }
+        }
+      ],
+      "sends": [
+        {
+          "type": "user",
+          "timestamp": "2100-01-01T10:00:00.000Z",
+          "cwd": "~/kiosk",
+          "message": {
+            "content": [{ "type": "text", "text": "Water the ferns" }]
+          }
+        },
+        {
+          "type": "assistant",
+          "timestamp": "2100-01-01T10:00:01.000Z",
+          "message": {
+            "content": [
+              { "type": "thinking", "thinking": "hm" },
+              { "type": "text", "text": "" },
+              {
+                "type": "tool_use",
+                "id": "t1",
+                "name": "Read",
+                "input": { "~/a": ["~/b", 1, true, null] }
+              }
+            ]
+          }
+        },
+        {
+          "type": "user",
+          "message": {
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "t1",
+                "is_error": false,
+                "content": [
+                  { "type": "text", "text": "an answer" },
+                  { "type": "image" }
+                ]
+              },
+              {
+                "type": "tool_result",
+                "tool_use_id": "t2",
+                "is_error": true,
+                "content": "no such file"
+              },
+              {
+                "type": "tool_result",
+                "tool_use_id": "t3",
+                "is_error": false,
+                "content": ""
+              }
+            ]
+          }
+        },
+        {
+          "type": "user",
+          "isCompactSummary": true,
+          "message": { "content": "" }
+        },
+        { "type": "system", "subtype": "compact_boundary" },
+        {
+          "type": "attachment",
+          "attachment": { "type": "queued_command", "prompt": "and this" }
+        }
+      ]
+    },
+    {
+      "what": "githost's own words in a hook's feedback go, and nobody else's",
+      "lines": [
+        {
+          "type": "user",
+          "isMeta": true,
+          "hookText": true,
+          "hookTextLead": "STAYS",
+          "message": {
+            "content": "Stop hook feedback:\ngithost: A message waits."
+          }
+        },
+        {
+          "type": "user",
+          "isMeta": true,
+          "hookText": true,
+          "message": {
+            "content": [{ "type": "text", "text": "githost: Another." }]
+          }
+        },
+        {
+          "type": "user",
+          "isMeta": true,
+          "hookText": true,
+          "message": {
+            "content": [
+              {
+                "type": "text",
+                "text": "githost: STAYS, as what came with it isn't githost's."
+              },
+              { "type": "text", "text": "Stop hook feedback:\nSTAYS" }
+            ]
+          }
+        },
+        {
+          "type": "user",
+          "isMeta": true,
+          "hookText": true,
+          "message": { "content": "Stop hook feedback:\nSTAYS githost: x" }
+        },
+        {
+          "type": "user",
+          "isMeta": true,
+          "message": { "content": "githost: STAYS" }
+        }
+      ],
+      "sends": [
+        {
+          "type": "user",
+          "isMeta": true,
+          "hookText": true,
+          "message": {
+            "content": [
+              {
+                "type": "text",
+                "text": "Stop hook feedback:\ngithost: A message waits."
+              }
+            ]
+          }
+        },
+        {
+          "type": "user",
+          "isMeta": true,
+          "hookText": true,
+          "message": {
+            "content": [{ "type": "text", "text": "githost: Another." }]
+          }
+        }
+      ]
+    },
+    {
+      "what": "Claude Code's own words among the ones it was given stay, and what others said goes whole",
+      "texts": [
+        ["<command-name>/status</command-name> STAYS", null],
+        ["  <task-notification>STAYS</task-notification>", null],
+        [
+          "<system-reminder>STAYS</system-reminder>\n<system-reminder>STAYS</system-reminder>\n  Go on. ",
+          "Go on."
+        ],
+        ["<system-reminder>STAYS</system-reminder>", null],
+        [
+          "one <system-reminder>STAYS</system-reminder> two",
+          "one <system-reminder></system-reminder> two"
+        ],
+        [
+          "one <system-reminder>STAYS",
+          "one <system-reminder></system-reminder>"
+        ],
+        [
+          "<bash-input>ls</bash-input><bash-stdout>STAYS</bash-stdout><bash-stderr>STAYS",
+          "<bash-input>ls</bash-input><bash-stdout></bash-stdout>"
+        ],
+        ["a < b, and <b>c</b>", "a < b, and <b>c</b>"],
+        [
+          "githost delivery 0a1b: 1 message.\n  > one <bash-stdout> <system-reminder>two</system-reminder>\n<system-reminder>STAYS</system-reminder>\n> three",
+          "githost delivery 0a1b: 1 message.\n  > one <bash-stdout> <system-reminder>two</system-reminder>\n<system-reminder></system-reminder>\n> three"
+        ],
+        [
+          "githost: one <system-reminder>two</system-reminder>",
+          "githost: one <system-reminder>two</system-reminder>"
+        ]
+      ]
+    },
+    {
+      "what": "keys, addresses and the home folder are masked",
+      "texts": [
+        [
+          "ada@example.com, <ADA.L+x@mail.example.co.uk> o'hara@example.com ada%40example.com zoë@exämple.org",
+          "[email], <[email]> [email] [email] [email]"
+        ],
+        [
+          "a\nada@example.com {\"x\":\"a\\nada@example.com\"} ada\\u0040example.com",
+          "a\n[email] {\"x\":\"a\\n[email]\"} [email]"
+        ],
+        [
+          "git@example.com:acme/kiosk.git x@localhost @acme/scout a@b",
+          "git@example.com:acme/kiosk.git x@localhost @acme/scout a@b"
+        ],
+        [
+          "cd $HOME && ls $HOMEx $HOME/x .claude/projects/-Users-ada-kiosk %2FUsers%2Fada%2Fx \\/Users\\/ada\\/x",
+          "cd ~ && ls $HOMEx ~/x .claude/projects/-home-kiosk ~%2Fx ~\\/x"
+        ],
+        [
+          "key=$TOKEN $KEY x$KEY \u001b[1;32m$KEY \\n$TOKEN",
+          "key=$MASKEDTOKEN $MASKEDKEY x$KEY \u001b[1;32m$MASKEDKEY \\n$MASKEDTOKEN"
+        ],
+        ["npm_short $STANDIN", "npm_short $MASKEDSTANDIN"]
+      ]
+    }
+  ]
+}

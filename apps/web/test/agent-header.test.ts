@@ -97,7 +97,7 @@ const endedSession: AgentSession = {
   workdir: null,
   endedAt: 1_000,
   endedWhy: "stopped",
-  stopCause: null,
+  stopCause: "stopped",
   endedBy: "ada",
   unheardSince: null,
   asleepWhy: null,
@@ -119,6 +119,7 @@ const endedSession: AgentSession = {
   effortFrom: null,
   ran: null,
   remoteControlUrl: null,
+  remoteControlLink: null,
 };
 
 /** That agent as ada sees it. */
@@ -291,6 +292,7 @@ void test("a start nobody took within the deadline says it didn't start, and wha
     runner: "r1",
     endedWhy:
       "failed: never started: no runner took it, and laptop wasn't in touch",
+    stopCause: "never-taken",
     endedBy: null,
   };
   const held = heldOf(undefined, gaveUp, [laptop], "ada");

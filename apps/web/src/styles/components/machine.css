@@ -40,6 +40,7 @@
   font-weight: var(--fw-medium);
 }
 .mc-back .mark,
+.mc-whose .mark,
 .mc-bigmark {
   position: relative;
   flex: none;
@@ -51,6 +52,7 @@
   display: block;
 }
 .mc-back .mark svg,
+.mc-whose .mark svg,
 .mc-bigmark svg {
   position: absolute;
   inset: 0;
@@ -71,6 +73,44 @@
   display: inline-flex;
   align-items: center;
   gap: 0.375rem; /* spacing: the machine's dense controls, a scale of their own */
+}
+/* An agent's place in a codespace: whose folder it is, after the way back to one's own. */
+.mc-whose {
+  display: flex;
+  align-items: center;
+  gap: var(--space-inline);
+}
+/* Who's at work in one's own codespace: each a way to its place there. */
+.mc-who {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-pair) var(--space-parts);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+}
+.mc-who a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-pair);
+  min-block-size: 1.75rem;
+  color: var(--fg-default);
+}
+/* The name alone is the link's; how it is, is said beside it. */
+.mc-who a {
+  text-decoration: none;
+}
+.mc-who a > .mc-who-n,
+.mc-back:has(+ .mc-slash + .mc-whose) .mc-name {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.mc-who-s {
+  color: var(--fg-muted);
+}
+.mc-who a.asleep {
+  color: var(--fg-muted);
 }
 .mc-dot {
   width: 0.5rem;
@@ -831,7 +871,13 @@ tr.ch-del {
 }
 .mc-xterm-in {
   position: absolute;
-  inset: var(--space-inline) var(--space-parts);
+  inset: 0;
+}
+/* Its own background to the edges, with room between them and the words. */
+.mc-xterm .xterm {
+  height: 100%;
+  padding: var(--space-inline) var(--space-parts);
+  background: var(--bg-inset);
 }
 /* Where typing goes, unseen: without a text box's own least height, which would give the box a scroll. */
 .mc-xterm .xterm-helper-textarea {
@@ -944,7 +990,7 @@ tr.ch-del {
     flex-wrap: wrap;
     gap: var(--space-inline);
   }
-  .mc-slash {
+  .mc-slash:not(:has(+ .mc-whose)) {
     display: none;
   }
   .mc-leave {
@@ -1159,12 +1205,16 @@ tr.ch-del {
 }
 @media (max-width: 47.99rem) {
   /* One bar on a phone too: the agent, whether it runs and what it's doing. The page's name stays for readers. */
-  .mc-slash {
+  .mc-slash:not(:has(+ .mc-whose)) {
     display: none;
   }
   /* What it's doing gets a row of its own under the name, and wraps there: cut off mid-word, it read as broken. */
   .mc-strip {
     flex-wrap: wrap;
+  }
+  /* The way back lists the others too, and here they'd take a third row from the files. */
+  .mc-others {
+    display: none;
   }
   .mc-strip > .fl:not(:has(.fl-w:empty)) {
     order: 3;
@@ -1177,7 +1227,7 @@ tr.ch-del {
     flex: 0 1 auto;
     min-width: 0;
   }
-  .mc-title {
+  .mc-title:not(.mc-whose) {
     position: absolute;
     width: 1px;
     height: 1px;

@@ -41,7 +41,7 @@
 // the owner's id in OWNER_HEADER: auth's POST /runner/container at that owner turns it into the same
 // seal. The header grants nothing: another account has no container for that agent. A person's own codespace is
 // the same with a claim for its person and its runner's id in CODESPACE_HEADER, at auth's POST
-// /codespaces/machine; the engine-only calls about an agent (`claude`, `secrets`, `claude-login`) refuse it. `claude`,
+// /codespaces/machine; its start's `secrets` are its person's, and the engine-only calls about an agent (`claude`, `claude-login`) refuse it. `claude`,
 // `claude/used`, `ended`, `ran` and `limited` are the engine's alone: the first's answer holds the key sealed to the
 // engine, the second is the agent's spend, and the third starts the container again.
 //
@@ -169,6 +169,12 @@ function containerOf(
         ref: { accountId: Number(owner) },
       }
     : undefined;
+}
+
+/** The person's own codespace an engine's claim is about, by its runner's id; null: an agent's container. */
+function codespaceOf(call: ProtocolCall): string | null {
+  const id = call.request.headers.get(CODESPACE_HEADER);
+  return id === "" ? null : id;
 }
 
 /** A credential that doesn't verify charges its address, as everywhere: past the limit, 429. */
@@ -391,6 +397,7 @@ async function secrets(call: ProtocolCall): Promise<Response> {
         env: call.env,
         directory: call.directory,
         ...container,
+        codespace: codespaceOf(call),
       }),
     );
     response.headers.set("Cache-Control", "no-store");
@@ -415,7 +422,12 @@ async function secretUse(call: ProtocolCall): Promise<Response> {
   try {
     const response = answer(
       await SecretsOps.useSecret(
-        { env: call.env, directory: call.directory, ...container },
+        {
+          env: call.env,
+          directory: call.directory,
+          ...container,
+          codespace: codespaceOf(call),
+        },
         { secret },
       ),
     );
@@ -459,9 +471,9 @@ async function verify(call: ProtocolCall): Promise<Verified> {
   const container = containerOf(call, credential);
   if (container !== undefined) {
     try {
-      const codespace = call.request.headers.get(CODESPACE_HEADER);
+      const codespace = codespaceOf(call);
       const v =
-        codespace === null || codespace === ""
+        codespace === null
           ? await RunnerClient.verifyContainer(container.access, container.ref)
           : await CodespaceClient.verifyMachine(
               container.access,
@@ -760,6 +772,7 @@ async function codespace(call: ProtocolCall, who: Verified): Promise<Response> {
   return answer({
     codespace: {
       name: opened.name,
+      page: opened.page,
       login: opened.login,
       git: opened.git,
       repository:

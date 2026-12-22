@@ -1403,10 +1403,16 @@ export default {
         ],
       });
     }
-    // What a page's statuses name: atlas's #3 is open and its #12 merged; anything else isn't there.
+    // What a page's statuses name: atlas's #3 is open and its #12 merged. What mentions atlas's issues from
+    // elsewhere: ada/notes's #3. Anything else isn't there.
     if (request.method === "POST" && url.pathname === "/reads/named") {
       const body = (await request.json()) as {
-        refs: { owner: string; name: string; number?: number }[];
+        refs: {
+          owner?: string;
+          name?: string;
+          repoId?: number;
+          number?: number;
+        }[];
       };
       const held = new Map([
         [3, { title: "Search is slow", isPull: false, state: "open" }],
@@ -1414,6 +1420,16 @@ export default {
       ]);
       return json({
         found: body.refs.flatMap((r, ref) => {
+          if (r.repoId === notesEntry.repoId && r.number === 3)
+            return [
+              {
+                ref,
+                repo: "ada/notes",
+                title: "Notes link to parse",
+                isPull: false,
+                state: "open",
+              },
+            ];
           const now =
             r.owner === "acceptance" && r.name === "atlas"
               ? held.get(r.number ?? 0)
@@ -3281,11 +3297,11 @@ export class RepoDomain {
               },
             ]
           : []),
-        // Mentions from other repositories: ada/notes, which the reader reads, and one they can't
-        // (no such id in the readable read), which the page leaves out (cross-repo-titles).
+        // Mentions from other repositories: ada/notes, which the reader reads, and one they can't, or
+        // that's deleted (not in the named read), which the page leaves out.
         ...[
-          { eventId: 3, repoId: 10, number: 3, title: "Notes link to parse" },
-          { eventId: 4, repoId: 999, number: 9, title: "A hidden mention" },
+          { eventId: 3, repoId: 10, number: 3 },
+          { eventId: 4, repoId: 999, number: 9 },
         ].map((x) => ({
           kind: "event",
           event: {
@@ -3297,13 +3313,12 @@ export class RepoDomain {
               event: "cross-referenced",
               sourceRepoId: x.repoId,
               sourceNumber: x.number,
-              sourceTitle: x.title,
               sourceIsPull: false,
             },
             source: {
               repoId: x.repoId,
               number: x.number,
-              title: x.title,
+              title: null,
               isPull: false,
               author: null,
               state: null,
@@ -4436,6 +4451,16 @@ function blocksOf(method: string, url: URL): Response | undefined {
         type: "has-standing",
         message:
           "They're a member of this organization: remove them first, then block them",
+        errors: [{ resource: "Member", field: "role", code: "custom" }],
+      },
+      422,
+    );
+  if (method === "PUT" && url.pathname === "/blocks/104")
+    return json(
+      {
+        type: "has-standing",
+        message: "They have a role on atlas: remove it first, then block them",
+        errors: [{ resource: "Repository", field: "atlas", code: "custom" }],
       },
       422,
     );
@@ -5390,6 +5415,18 @@ const TENANTS: Record<
         repos: [{ repoId: 10, tenantId: 101, role: "admin", effective: true }],
         next: null,
       });
+    // None of the agents builder-1 made has stopped (/agents/stopped).
+    if (
+      method === "GET" &&
+      url.pathname === "/agents/listing" &&
+      url.searchParams.get("sort") === "stopped" &&
+      url.searchParams.get("creator") !== null
+    )
+      return json({
+        agents: [],
+        next: null,
+        total: null,
+      } satisfies Listing.Page);
     // The agents builder-1 made, whoever spoke last first: ledger-bot, at work, on atlas#3; helper,
     // which ada stopped, its last words withheld.
     if (
@@ -6363,7 +6400,18 @@ export class RunnerQueueDomain {
               ownerType: "Organization",
               name: "rack",
             }
-          : null;
+          : // ada's codespace harbor (mock/auth.ts), with two agents at work in it.
+            this.name === "rr902"
+            ? {
+                runnerId: "r902",
+                ownerId: 101,
+                ownerType: "User",
+                name: "harbor",
+              }
+            : null;
+    // Her codespace docs, whose queue doesn't answer.
+    if (this.name === "rr907")
+      return json({ type: "unavailable", message: "Try again" }, 503);
     const key = `${request.method} ${url.pathname}`;
     // A runner registered here (desk, r9) gets its queue constructed, as repo's POST / does.
     if (key === "POST /" && this.name === "rr9") {
@@ -6446,7 +6494,7 @@ export class RunnerQueueDomain {
           since: now - 2 * H,
           why: null,
         },
-        ...(this.name === "rr2"
+        ...(this.name !== "rr1"
           ? [
               {
                 id: "s2",

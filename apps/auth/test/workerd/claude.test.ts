@@ -225,8 +225,12 @@ describe("what the start form asks", () => {
       state: "not-chosen",
       secret: "CLAUDE_CODE_OAUTH_TOKEN",
     });
-    await answers({ kept: true });
-    expect(await next()).toEqual({ state: "kept" });
+    // Kept as which, since one is a Claude plan's and the other is billed.
+    await answers({ kept: true, name: "ANTHROPIC_API_KEY" });
+    expect(await next()).toEqual({
+      state: "kept",
+      secret: "ANTHROPIC_API_KEY",
+    });
 
     // The keys object not answering isn't "there's none", and nobody else is told.
     await answers({ kept: true }, true);

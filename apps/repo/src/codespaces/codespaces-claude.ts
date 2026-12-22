@@ -40,6 +40,8 @@ interface Runtime {
  */
 interface RuntimeKept {
   readonly kept: boolean;
+  /** Which one, where it's kept: a Claude plan's token or an API key that's billed, so a start can say who pays. */
+  readonly name?: RuntimeName;
   /** As Runtime's. */
   readonly notChosen?: RuntimeName;
 }
