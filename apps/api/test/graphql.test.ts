@@ -2944,6 +2944,262 @@ describe("labels, milestones and assignees (gh issue create and edit)", () => {
     );
   });
 
+  it("drafts, comments on, submits and discards a review as GitHub's MCP server does (githost#614)", async () => {
+    const n = String(PULL.issue.number);
+    const pending = "/pulls/" + n + "/reviews/pending";
+    const draft = nodeId("PullRequestReview", PIN, n + "/4");
+    const none = {
+      status: 404,
+      body: { type: "not-found", message: "you have no pending review" },
+    };
+    // `begun`: whether the caller has a pending review to start with.
+    const draftWorld = (begun: boolean) => {
+      let has = begun;
+      return fakeWorld({
+        repo: (s) => {
+          if (s.method === "POST" && s.path === "/pulls/" + n + "/reviews")
+            has = true;
+          if (s.method === "GET" && s.path === pending && !has) return none;
+          return graphqlRepo(s);
+        },
+        project: graphqlProject,
+        tenant: graphqlTenant,
+      });
+    };
+    const ask = async (
+      w: FakeWorld,
+      query: string,
+      variables: Record<string, unknown>,
+    ) => {
+      const before = w.sent.length;
+      const r = await gql(w, query, variables);
+      bounded(r);
+      return {
+        data: answerOf(r).data,
+        errors: answerOf(r).errors.map((e) => fieldOf(e, "message")),
+        wrote: w.sent
+          .slice(before)
+          .filter((s) => s.to === "repo" && s.method !== "GET"),
+      };
+    };
+    const find =
+      "query($after:String$name:String!$owner:String!$prNum:Int!$states:[PullRequestReviewState!]!){repository(owner: $owner, name: $name){pullRequest(number: $prNum){reviews(first: 100, after: $after, states: $states){nodes{id,author{... on Bot{botId: id},... on EnterpriseUserAccount{enterpriseUserAccountId: id},... on Mannequin{mannequinId: id},... on Organization{organizationId: id},... on User{userId: id}}},pageInfo{hasNextPage,endCursor}}}}}";
+    const named = {
+      owner: "acceptance",
+      name: "pin",
+      prNum: PULL.issue.number,
+      after: null,
+      states: ["PENDING"],
+    };
+    const w = draftWorld(true);
+    // The draft is the viewer's when its author's id is the viewer's.
+    const viewer = await ask(w, "query{viewer{id}}", {});
+    const found = await ask(w, find, named);
+    expect(found).toMatchObject({
+      errors: [],
+      data: {
+        repository: {
+          pullRequest: {
+            reviews: {
+              nodes: [
+                {
+                  id: draft,
+                  author: {
+                    userId: fieldOf(fieldOf(viewer.data, "viewer"), "id"),
+                  },
+                },
+              ],
+              pageInfo: { hasNextPage: false },
+            },
+          },
+        },
+      },
+    });
+    expect(await ask(draftWorld(false), find, named)).toMatchObject({
+      errors: [],
+      data: { repository: { pullRequest: { reviews: { nodes: [] } } } },
+    });
+
+    const add =
+      "mutation($input:AddPullRequestReviewThreadInput!){addPullRequestReviewThread(input: $input){thread{id}}}";
+    const comment = {
+      path: "a",
+      body: "Why?",
+      subjectType: "LINE",
+      line: 3,
+      side: "RIGHT",
+    };
+    const thread = nodeId("PullRequestReviewThread", PIN, n + "/7");
+    const added = await ask(w, add, {
+      input: { ...comment, pullRequestReviewId: draft },
+    });
+    expect(added).toMatchObject({
+      errors: [],
+      data: { addPullRequestReviewThread: { thread: { id: thread } } },
+      wrote: [
+        {
+          path: pending + "/comments",
+          body: {
+            review: 4,
+            comments: [{ path: "a", line: 3, side: "RIGHT", body: "Why?" }],
+          },
+        },
+      ],
+    });
+    // By the pull request: the review they have, or one begun with the comment in it.
+    const byPull = { input: { ...comment, pullRequestId: PR_ID } };
+    expect(await ask(w, add, byPull)).toMatchObject({
+      errors: [],
+      wrote: [{ path: pending + "/comments" }],
+    });
+    const begun = await ask(draftWorld(false), add, byPull);
+    expect(begun).toMatchObject({
+      errors: [],
+      data: { addPullRequestReviewThread: { thread: { id: thread } } },
+      wrote: [{ path: "/pulls/" + n + "/reviews" }],
+    });
+    expect(fieldOf(begun.wrote[0]?.body, "event")).toBeUndefined();
+    for (const input of [
+      { ...comment, pullRequestReviewId: draft, subjectType: "FILE" },
+      { path: "a", body: "Why?", pullRequestReviewId: draft },
+      comment,
+    ]) {
+      const refused = await ask(w, add, { input });
+      expect(refused.errors).toHaveLength(1);
+      expect(refused.wrote).toEqual([]);
+    }
+
+    // A reply held in the draft, too.
+    expect(
+      await ask(
+        w,
+        "mutation($i:AddPullRequestReviewThreadReplyInput!){addPullRequestReviewThreadReply(input:$i){comment{id}}}",
+        {
+          i: {
+            pullRequestReviewThreadId: thread,
+            pullRequestReviewId: draft,
+            body: "Agreed",
+          },
+        },
+      ),
+    ).toMatchObject({
+      errors: [],
+      wrote: [
+        {
+          path: pending + "/comments",
+          body: { review: 4, comments: [{ inReplyTo: 7, body: "Agreed" }] },
+        },
+      ],
+    });
+
+    const submit =
+      "mutation($input:SubmitPullRequestReviewInput!){submitPullRequestReview(input: $input){pullRequestReview{id}}}";
+    // The server sends "" for a body it wasn't given: the draft's own stands.
+    const sent = await ask(w, submit, {
+      input: { pullRequestReviewId: draft, event: "COMMENT", body: "" },
+    });
+    expect(sent).toMatchObject({
+      errors: [],
+      data: { submitPullRequestReview: { pullRequestReview: { id: draft } } },
+      wrote: [{ path: pending + "/events", body: { event: "COMMENT" } }],
+    });
+    expect(fieldOf(sent.wrote[0]?.body, "body")).toBeUndefined();
+    // The whole review tells whom it names, once: its summary and its drafts.
+    expect(
+      fieldOf(
+        (
+          await ask(w, submit, {
+            input: {
+              pullRequestId: PR_ID,
+              event: "REQUEST_CHANGES",
+              body: "@mona see below",
+            },
+          })
+        ).wrote[0]?.body,
+        "mentions",
+      ),
+    ).toEqual([101]);
+
+    const discard =
+      "mutation($input:DeletePullRequestReviewInput!){deletePullRequestReview(input: $input){pullRequestReview{id}}}";
+    expect(
+      await ask(w, discard, { input: { pullRequestReviewId: draft } }),
+    ).toMatchObject({
+      errors: [],
+      data: { deletePullRequestReview: { pullRequestReview: { id: draft } } },
+      wrote: [{ method: "DELETE", path: pending }],
+    });
+    // A review that isn't the caller's pending one is neither sent nor discarded.
+    const other = nodeId("PullRequestReview", PIN, n + "/3");
+    for (const [query, input] of [
+      [submit, { pullRequestReviewId: other, event: "APPROVE" }],
+      [discard, { pullRequestReviewId: other }],
+    ] as const) {
+      const refused = await ask(w, query, { input });
+      expect(refused.errors).toEqual([
+        expect.stringContaining("isn't your pending review"),
+      ]);
+      expect(refused.wrote).toEqual([]);
+    }
+  });
+
+  it("reads reviews by state, and the last ones, from the Repo's own list (githost#614)", async () => {
+    const asked = async (args: string) => {
+      const w = world();
+      const r = await gql(
+        w,
+        "query($id:ID!){node(id:$id){... on PullRequest{reviews(" +
+          args +
+          "){nodes{id state} pageInfo{hasNextPage hasPreviousPage}}}}}",
+        { id: PR_ID },
+      );
+      bounded(r);
+      const reads = w.sent
+        .filter((s) => s.to === "repo" && s.path.includes("/reviews"))
+        .map((s) => new URLSearchParams(s.path.split("?")[1] ?? ""))
+        .map((q) => [q.get("states"), q.get("order"), q.get("limit")]);
+      return { reads, errors: answerOf(r).errors.length };
+    };
+    expect(await asked("first: 100")).toEqual({ reads: [], errors: 0 });
+    expect(
+      await asked("first: 20, states: [APPROVED, CHANGES_REQUESTED]"),
+    ).toEqual({
+      reads: [["APPROVED,CHANGES_REQUESTED", null, "20"]],
+      errors: 0,
+    });
+    expect(await asked("last: 5")).toEqual({
+      reads: [[null, "desc", "5"]],
+      errors: 0,
+    });
+    expect(await asked("last: 1, states: APPROVED")).toEqual({
+      reads: [["APPROVED", "desc", "1"]],
+      errors: 0,
+    });
+    // A draft isn't in that list.
+    expect(await asked("first: 5, states: [PENDING, APPROVED]")).toEqual({
+      reads: [],
+      errors: 1,
+    });
+  });
+
+  it("answers node(id:) for a review (githost#614)", async () => {
+    const id = nodeId(
+      "PullRequestReview",
+      PIN,
+      String(PULL.issue.number) + "/3",
+    );
+    const r = await gql(
+      world(),
+      "query($id:ID!){node(id:$id){id ... on PullRequestReview{state author{login}}}}",
+      { id },
+    );
+    bounded(r);
+    expect(answerOf(r)).toMatchObject({
+      errors: [],
+      data: { node: { id, author: { login: "mona" } } },
+    });
+  });
+
   it("names a review comment's review for free, and reads it once when more is asked (githost#614)", async () => {
     const line: Pulls.ReviewCommentVal = {
       repoId: PIN.id,
@@ -2993,7 +3249,11 @@ describe("labels, milestones and assignees (gh issue create and edit)", () => {
         reads: repoCalls(w).filter((c) => c.includes("/reviews/")),
       };
     };
-    const id = nodeId("PullRequestReview", PIN, 3);
+    const id = nodeId(
+      "PullRequestReview",
+      PIN,
+      String(PULL.issue.number) + "/3",
+    );
     expect(await ask("id databaseId")).toEqual({
       data: { node: { pullRequestReview: { id, databaseId: 3 } } },
       reads: [],

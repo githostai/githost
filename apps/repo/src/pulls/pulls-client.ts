@@ -163,20 +163,24 @@ const orderedQuery = (page: OrderedPage): string =>
     skip: skipOf(page),
   });
 
-/** `GET /pulls/:n/reviews`: submitted reviews. */
+/** `GET /pulls/:n/reviews`: submitted reviews, of `states` alone when given. */
 async function listReviews(
   access: CollabAccess,
   repoId: number,
   number: number,
-  page: OrderedPage = {},
+  page: OrderedPage & {
+    readonly states?: readonly Pulls.SubmittedState[] | undefined;
+  } = {},
 ): Promise<Repo.Page<Pulls.ReviewVal>> {
+  const asked = query({
+    cursor: page.cursor ?? null,
+    limit: page.limit ?? null,
+    order: page.order ?? null,
+    skip: skipOf(page),
+    states: page.states?.join(",") ?? null,
+  });
   return (
-    await callRepo(
-      access,
-      repoId,
-      "GET",
-      pullPath(number) + "/reviews" + orderedQuery(page),
-    )
+    await callRepo(access, repoId, "GET", pullPath(number) + "/reviews" + asked)
   ).json<Repo.Page<Pulls.ReviewVal>>();
 }
 

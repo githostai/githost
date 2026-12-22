@@ -514,6 +514,15 @@ interface PullViewer extends Issues.Viewer {
 /** A page of reviews or threads: oldest first, or newest first. */
 type PageOrder = "asc" | "desc";
 
+/** What a submitted review can be. */
+const SUBMITTED_STATES = [
+  "COMMENTED",
+  "APPROVED",
+  "CHANGES_REQUESTED",
+  "DISMISSED",
+] as const;
+type SubmittedState = (typeof SUBMITTED_STATES)[number];
+
 /** How many threads the pull page carries, each with at most this many comments. */
 const PAGE_THREADS = 30;
 const PAGE_THREAD_COMMENTS = 10;
@@ -606,6 +615,7 @@ export type {
   PullMerge as Merge,
   PullQuery as Query,
   PageOrder,
+  SubmittedState,
   ReviewVerdict,
   ReviewState,
   ReviewRef,
@@ -627,6 +637,7 @@ export type {
   ProposalTarget,
 };
 export {
+  SUBMITTED_STATES,
   headMissing,
   HEAD_GONE,
   MAX_STATUS,

@@ -30,7 +30,7 @@ import type { Principal } from "@githost/lib/claims";
 import type * as Ci from "@githost/repo/ci";
 import type * as Issues from "@githost/repo/issues";
 import type * as MergeQueue from "@githost/repo/merge-queue";
-import type * as Pulls from "@githost/repo/pulls";
+import * as Pulls from "@githost/repo/pulls";
 import type * as Releases from "@githost/repo/releases";
 import type * as Repo from "@githost/repo/repo";
 import type * as Refs from "@githost/repo/refs";
@@ -2734,8 +2734,18 @@ class PullRequestNode extends Conversation {
     }));
     return sliceConnection([...people, ...teams], a);
   }
-  /** The view's first reviews; with a cursor, the `reviewsPage` read from it. */
-  async reviews(a: PageArgs): Promise<Connection<ReviewNode>> {
+  /**
+   * The view's first reviews; with a cursor, `states` or `last` alone, the `reviewsPage` read; and for
+   * `states: [PENDING]`, the caller's own draft.
+   */
+  async reviews(
+    a: PageArgs & { readonly states: readonly string[] | null | undefined },
+  ): Promise<Connection<ReviewNode>> {
+    const states = statesAsked(a.states);
+    const last =
+      givenNumber(a.first) === undefined && givenNumber(a.last) !== undefined;
+    if (states !== undefined || last)
+      return await this.reviewsOf(a, states, last);
     const v = await this.view();
     const at = cursorAfter(a.after);
     const n = wanted(a);
@@ -2756,6 +2766,71 @@ class PullRequestNode extends Conversation {
       n,
       first.items.length + page.value.items.length,
       make(page.names),
+    );
+  }
+  /** `reviews` of some states, or its last ones. */
+  private async reviewsOf(
+    a: PageArgs,
+    asked: readonly string[] | undefined,
+    last: boolean,
+  ): Promise<Connection<ReviewNode>> {
+    const n = wanted(a);
+    const { data } = this.ctx;
+    if (asked?.includes("PENDING") === true) {
+      if (asked.length > 1)
+        throw new GqlFail(
+          "UNPROCESSABLE",
+          "`states: [PENDING]` is your own draft: ask for it by itself.",
+        );
+      const p = await data.pendingReview(this.scope, this.number);
+      const items = p.value === undefined ? [] : [p.value];
+      const at = cursorAfter(a.after);
+      return pageConnection(
+        { items, next: null },
+        at,
+        n,
+        items.length,
+        (x) => new ReviewNode(this.ctx, this.scope, x, p.names),
+      );
+    }
+    const states =
+      asked === undefined
+        ? undefined
+        : Pulls.SUBMITTED_STATES.filter((s) => asked.includes(s));
+    if (last) {
+      if (given(a.before) !== undefined || given(a.after) !== undefined)
+        throw new GqlFail(
+          "UNPROCESSABLE",
+          "`reviews` pages forward here: use `first` and `after`, or `last` alone.",
+        );
+      const page = await data.reviews(this.scope, this.number, {
+        limit: Math.max(1, n),
+        order: "desc",
+        states,
+      });
+      const items = page.value.items.slice(0, n).toReversed();
+      return connection(
+        items.map((x) => ({
+          node: new ReviewNode(this.ctx, this.scope, x, page.names),
+          cursor: encodeCursor({ from: String(x.reviewId), skip: 0 }),
+        })),
+        items.length + (page.value.next === null ? 0 : 1),
+        false,
+        page.value.next !== null,
+      );
+    }
+    const at = cursorAfter(a.after);
+    const page = await data.reviews(this.scope, this.number, {
+      ...(at.from === "" ? {} : { cursor: at.from }),
+      limit: Math.min(100, at.skip + Math.max(1, n)),
+      states,
+    });
+    return pageConnection(
+      page.value,
+      at,
+      n,
+      page.value.items.length + (page.value.next === null ? 0 : 1),
+      (x) => new ReviewNode(this.ctx, this.scope, x, page.names),
     );
   }
   /** Its line conversations (`reviewThreads`): a page from a cursor, or its last ones. */
@@ -3235,6 +3310,10 @@ class ReviewCommentNode {
   }
 }
 
+/** A review's id names its pull request too, as REST's node_id does: a review is read there. */
+const reviewNodeId = (r: GraphqlRepo, pull: number, reviewId: number): string =>
+  nodeId("PullRequestReview", naming(r), String(pull) + "/" + String(reviewId));
+
 /** A review named by one of its comments: its id in hand, the rest read when it's asked (`review`). */
 class ReviewRefNode {
   readonly __typename = "PullRequestReview";
@@ -3254,7 +3333,7 @@ class ReviewRefNode {
     this.databaseId = reviewId;
   }
   id(): string {
-    return nodeId("PullRequestReview", naming(this.r), this.databaseId);
+    return reviewNodeId(this.r, this.pull, this.databaseId);
   }
   private async whole(): Promise<ReviewNode> {
     const v = await this.ctx.data.review(this.r, this.pull, this.databaseId);
@@ -3311,7 +3390,7 @@ class ReviewNode {
     this.names = names;
   }
   id(): string {
-    return nodeId("PullRequestReview", naming(this.r), this.x.reviewId);
+    return reviewNodeId(this.r, this.x.pull, this.x.reviewId);
   }
   databaseId(): number {
     return this.x.reviewId;
@@ -4352,6 +4431,53 @@ const VERDICTS = {
   COMMENT: "COMMENT",
 } as const;
 
+/** The review states a `reviews` field asks for; undefined when it names none. */
+export function statesAsked(states: unknown): readonly string[] | undefined {
+  if (typeof states === "string") return [states];
+  if (!Array.isArray(states) || states.length === 0) return undefined;
+  return [...new Set(states.filter((s) => typeof s === "string"))];
+}
+
+/** A review a node id names, and the pull request it's on. */
+function reviewOf(
+  ctx: GraphqlContext,
+  id: string,
+): {
+  readonly scope: GraphqlRepo;
+  readonly pull: number;
+  readonly reviewId: number;
+} {
+  const { scope, key } = scopeOfNode(ctx, id, ["PullRequestReview"]);
+  const [, pull, reviewId] =
+    /^([1-9]\d{0,14})\/([1-9]\d{0,14})$/.exec(key) ?? [];
+  if (pull === undefined || reviewId === undefined) throw notFoundNode(id);
+  return { scope, pull: Number(pull), reviewId: Number(reviewId) };
+}
+
+/** The pending review a write names: by its id, or as the caller's own on a pull request. */
+function draftOf(
+  ctx: GraphqlContext,
+  i: {
+    readonly pullRequestId: string | null | undefined;
+    readonly pullRequestReviewId: string | null | undefined;
+  },
+): {
+  readonly scope: GraphqlRepo;
+  readonly pull: number;
+  readonly reviewId: number | undefined;
+} {
+  const review = given(i.pullRequestReviewId);
+  if (review !== undefined) return reviewOf(ctx, review);
+  const id = given(i.pullRequestId);
+  if (id === undefined)
+    throw new GqlFail(
+      "UNPROCESSABLE",
+      "Name the review by pullRequestReviewId, or its pull request by pullRequestId",
+    );
+  const s = pullOf(ctx, id);
+  return { scope: s.scope, pull: s.number, reviewId: undefined };
+}
+
 /** A review thread a node id names: its pull request, and its first comment's id. */
 function threadOf(
   ctx: GraphqlContext,
@@ -4398,12 +4524,18 @@ async function repoNode(
   | PullRequestNode
   | ReviewThreadNode
   | ReviewCommentNode
+  | ReviewNode
 > {
   const { scope, type, key } = scopeOfNode(ctx, a.id, undefined);
   if (type === "PullRequestReviewThread") {
     const at = threadOf(ctx, a.id);
     const t = await ctx.data.reviewThread(scope, at.pull, at.threadId);
     return new ReviewThreadNode(ctx, scope, t.value, t.names);
+  }
+  if (type === "PullRequestReview") {
+    const at = reviewOf(ctx, a.id);
+    const v = await ctx.data.review(scope, at.pull, at.reviewId);
+    return new ReviewNode(ctx, scope, v.value, v.names);
   }
   if (type === "PullRequestReviewComment") {
     if (!/^[1-9]\d{0,14}$/.test(key)) throw notFoundNode(a.id);
@@ -4969,21 +5101,135 @@ const rootValue = {
     }>,
     ctx: GraphqlContext,
   ) {
-    if (given(i.pullRequestReviewId) !== undefined)
-      throw new GqlFail(
-        "UNPROCESSABLE",
-        "A reply here is posted at once, not held in a pending review: leave pullRequestReviewId out",
-      );
     const { scope, pull, threadId } = threadOf(
       ctx,
       i.pullRequestReviewThreadId,
     );
-    const c = await ctx.data
-      .replyInThread(scope, pull, threadId, i.body)
-      .catch(mutationFail("reply in the review thread"));
+    // With a pending review named, the reply waits in it; without one, it's posted at once.
+    const held = given(i.pullRequestReviewId);
+    const review = held === undefined ? undefined : reviewOf(ctx, held);
+    if (
+      review !== undefined &&
+      (review.pull !== pull || review.scope.dir.id !== scope.dir.id)
+    )
+      throw new GqlFail(
+        "UNPROCESSABLE",
+        "The thread and the pending review are on different pull requests",
+      );
+    const c = await (
+      review === undefined
+        ? ctx.data.replyInThread(scope, pull, threadId, i.body)
+        : ctx.data.draftReply(scope, pull, review.reviewId, threadId, i.body)
+    ).catch(mutationFail("reply in the review thread"));
     return {
       clientMutationId: mutationId(i),
       comment: new ReviewCommentNode(ctx, scope, c.value, c.names),
+    };
+  },
+  async addPullRequestReviewThread(
+    {
+      input: i,
+    }: Input<{
+      readonly pullRequestId: string | null | undefined;
+      readonly pullRequestReviewId: string | null | undefined;
+      readonly path: string | null | undefined;
+      readonly body: string;
+      readonly line: number | null | undefined;
+      readonly side: string | null | undefined;
+      readonly startLine: number | null | undefined;
+      readonly startSide: string | null | undefined;
+      readonly subjectType: string | null | undefined;
+    }>,
+    ctx: GraphqlContext,
+  ) {
+    const { scope, pull, reviewId } = draftOf(ctx, i);
+    const path = given(i.path);
+    const line = givenNumber(i.line);
+    if (i.subjectType === "FILE")
+      throw new GqlFail(
+        "UNPROCESSABLE",
+        "A review comment here is on a line, not a whole file: give its line",
+      );
+    if (path === undefined || line === undefined)
+      throw new GqlFail(
+        "UNPROCESSABLE",
+        "A review comment needs the path and the line it's on",
+      );
+    const startLine = givenNumber(i.startLine);
+    const c = await ctx.data
+      .addDraftThread(scope, pull, reviewId, {
+        path,
+        body: i.body,
+        line,
+        side: side(i.side),
+        startLine,
+        // It defaults to RIGHT, which says nothing without a line to start from.
+        startSide: startLine === undefined ? undefined : side(i.startSide),
+      })
+      .catch(mutationFail("add the comment to the pending review"));
+    return {
+      clientMutationId: mutationId(i),
+      // Submitting keeps a draft's id, so this is the thread's from here on.
+      thread: new ReviewThreadNode(
+        ctx,
+        scope,
+        {
+          threadId: c.value.commentId,
+          pull,
+          path: c.value.path,
+          resolved: null,
+          outdated: false,
+          comments: [c.value],
+          more: false,
+          replies: 0,
+          canResolve: false,
+        },
+        c.names,
+      ),
+    };
+  },
+  async submitPullRequestReview(
+    {
+      input: i,
+    }: Input<{
+      readonly pullRequestId: string | null | undefined;
+      readonly pullRequestReviewId: string | null | undefined;
+      readonly event: string;
+      readonly body: string | null | undefined;
+    }>,
+    ctx: GraphqlContext,
+  ) {
+    const { scope, pull, reviewId } = draftOf(ctx, i);
+    if (
+      i.event !== "APPROVE" &&
+      i.event !== "REQUEST_CHANGES" &&
+      i.event !== "COMMENT"
+    )
+      throw new GqlFail(
+        "UNPROCESSABLE",
+        "A pending review is submitted with APPROVE, REQUEST_CHANGES or COMMENT",
+      );
+    // GitHub's MCP server sends "" when it was given none: the draft's own stands.
+    const body = i.body === "" ? undefined : given(i.body);
+    const v = await ctx.data
+      .submitDraft(scope, pull, reviewId, VERDICTS[i.event], body)
+      .catch(mutationFail("submit the review"));
+    return {
+      clientMutationId: mutationId(i),
+      pullRequestReview: new ReviewNode(ctx, scope, v.value, v.names),
+    };
+  },
+  async deletePullRequestReview(
+    { input: i }: Input<{ readonly pullRequestReviewId: string }>,
+    ctx: GraphqlContext,
+  ) {
+    const { scope, pull, reviewId } = reviewOf(ctx, i.pullRequestReviewId);
+    const v = await ctx.data
+      .discardDraft(scope, pull, reviewId)
+      .catch(mutationFail("discard the pending review"));
+    return {
+      clientMutationId: mutationId(i),
+      pullRequestReview: new ReviewNode(ctx, scope, v.value, v.names),
     };
   },
   async resolveReviewThread(

@@ -91,6 +91,7 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
     "Repo GET /issues/reactors (who reacted to an issue, or to a page of comments, and which are the caller's), names",
   ),
   S("reviewsPage", 2, "Repo GET /pulls/:n/reviews, names"),
+  S("pendingReview", 2, "Repo GET /pulls/:n/reviews/pending, names"),
   S("reviewThreads", 2, "Repo GET /pulls/:n/threads, names"),
   S("reviewThread", 2, "Repo GET /pulls/:n/threads/:id, names"),
   S("review", 2, "Repo GET /pulls/:n/reviews/:id, names"),
@@ -99,6 +100,22 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
     "replyInThread",
     3,
     "the directory's accounts its text @mentions, Repo POST /pulls/:n/comments, names",
+  ),
+  // By the pull request, its pending review is looked for first, and begun where there's none.
+  S(
+    "addDraftThread",
+    5,
+    "Repo GET /pulls/:n/reviews/pending, POST /pulls/:n/reviews, GET /pulls/:n/reviews/pending, GET /pulls/comments/:id, names",
+  ),
+  S(
+    "submitDraft",
+    4,
+    "Repo GET /pulls/:n/reviews/pending, the directory's accounts its text @mentions, Repo POST /pulls/:n/reviews/pending/events, names",
+  ),
+  S(
+    "discardDraft",
+    3,
+    "Repo GET /pulls/:n/reviews/pending, DELETE /pulls/:n/reviews/pending, names",
   ),
   // Read before the write too, so an id that isn't that pull request's thread changes nothing.
   S(
@@ -642,6 +659,9 @@ const CALLS: ReadonlyMap<string, string> = new Map([
   ["PullRequest.reviewThreads", "reviewThreads"],
   ["PullRequestReviewComment.replyTo", "reviewComment"],
   ["Mutation.addPullRequestReviewThreadReply", "replyInThread"],
+  ["Mutation.addPullRequestReviewThread", "addDraftThread"],
+  ["Mutation.submitPullRequestReview", "submitDraft"],
+  ["Mutation.deletePullRequestReview", "discardDraft"],
   ["Mutation.resolveReviewThread", "resolveThread"],
   ["Mutation.unresolveReviewThread", "resolveThread"],
   ["Mutation.createRepository", "createRepository"],

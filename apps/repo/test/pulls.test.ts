@@ -752,6 +752,58 @@ describe("pulls: reviews", () => {
     expect(out).toEqual([[OWNER], both, both, [OWNER], [OWNER]]);
   });
 
+  it("lists reviews of the states asked for alone, from either end and past a cursor", async () => {
+    const out = await withCollab((access) => {
+      const n = open(access).number;
+      const ids = (["COMMENT", "APPROVE", "COMMENT", "APPROVE"] as const).map(
+        (event, i) =>
+          PullsOps.submitReview(
+            access,
+            owner,
+            n,
+            { event, body: "Hm." },
+            T0 + 1 + i,
+          ).reviewId,
+      );
+      const listed = (
+        after: number,
+        order: Pulls.PageOrder,
+        states: readonly Pulls.SubmittedState[] | undefined,
+      ) => {
+        const page = PullsSql.selectReviews(
+          access.context.sql,
+          1001,
+          n,
+          after,
+          1,
+          order,
+          0,
+          states,
+        );
+        return [
+          page.items.map((r) => ids.indexOf(r.reviewId)),
+          page.next !== null,
+        ];
+      };
+      return [
+        listed(0, "asc", ["APPROVED"]),
+        listed(ids[1] ?? 0, "asc", ["APPROVED"]),
+        listed(0, "desc", ["COMMENTED"]),
+        listed(0, "asc", ["DISMISSED"]),
+        listed(0, "desc", ["DISMISSED", "APPROVED"]),
+        listed(0, "asc", undefined),
+      ];
+    });
+    expect(out).toEqual([
+      [[1], true],
+      [[3], false],
+      [[2], true],
+      [[], false],
+      [[3], true],
+      [[0], true],
+    ]);
+  });
+
   it("orders turns in the same millisecond: a reply stamped with the review's clock still hands the turn back", async () => {
     const out = await withCollab((access) => {
       const n = open(access).number;

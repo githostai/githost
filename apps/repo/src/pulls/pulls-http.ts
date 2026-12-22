@@ -74,6 +74,21 @@ function orderOf(url: URL): Pulls.PageOrder {
   });
 }
 
+/** `?states=`: the submitted reviews' states a page keeps, comma-separated; undefined keeps every one. */
+function statesOf(url: URL): readonly Pulls.SubmittedState[] | undefined {
+  const v = url.searchParams.get("states");
+  if (v === null) return undefined;
+  return [...new Set(v.split(","))].map((name) => {
+    const state = Pulls.SUBMITTED_STATES.find((s) => s === name);
+    if (state !== undefined) return state;
+    throw new HttpError({
+      status: 400,
+      type: "contract",
+      message: "states must be among " + Pulls.SUBMITTED_STATES.join(", "),
+    });
+  });
+}
+
 /** The teams a review mentions in its summary or any comment, the first MAX_MENTION_TEAMS. */
 function teamsOfReview(review: Pulls.ReviewCreate): readonly string[] {
   return [
@@ -445,6 +460,7 @@ async function routePulls(
           Parse.queryLimit(url, DEFAULT_LIMIT),
           orderOf(url),
           skipParam(url),
+          statesOf(url),
         ),
       );
     }

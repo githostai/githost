@@ -47,6 +47,9 @@ type Mutation {
   createPullRequest(input: CreatePullRequestInput!): CreatePullRequestPayload
   addPullRequestReview(input: AddPullRequestReviewInput!): AddPullRequestReviewPayload
   addPullRequestReviewThreadReply(input: AddPullRequestReviewThreadReplyInput!): AddPullRequestReviewThreadReplyPayload
+  addPullRequestReviewThread(input: AddPullRequestReviewThreadInput!): AddPullRequestReviewThreadPayload
+  submitPullRequestReview(input: SubmitPullRequestReviewInput!): SubmitPullRequestReviewPayload
+  deletePullRequestReview(input: DeletePullRequestReviewInput!): DeletePullRequestReviewPayload
   resolveReviewThread(input: ResolveReviewThreadInput!): ResolveReviewThreadPayload
   unresolveReviewThread(input: UnresolveReviewThreadInput!): UnresolveReviewThreadPayload
   mergePullRequest(input: MergePullRequestInput!): MergePullRequestPayload
@@ -244,6 +247,23 @@ type Bot implements Node & Actor & RepositoryOwner {
   resourcePath: URI!
   "An agent owns none: what it makes is its owner's."
   repositories(first: Int, after: String, last: Int, before: String, privacy: RepositoryPrivacy, isFork: Boolean, ownerAffiliations: [RepositoryAffiliation], orderBy: RepositoryOrder): RepositoryConnection!
+}
+
+"No account here is one: GitHub's clients name it when they ask who wrote something."
+type Mannequin implements Node & Actor {
+  id: ID!
+  login: String!
+  avatarUrl(size: Int): URI!
+  url: URI!
+  resourcePath: URI!
+}
+"No account here is one: GitHub's clients name it when they ask who wrote something."
+type EnterpriseUserAccount implements Node & Actor {
+  id: ID!
+  login: String!
+  avatarUrl(size: Int): URI!
+  url: URI!
+  resourcePath: URI!
 }
 
 type Organization implements Node & Actor & RepositoryOwner & ProjectV2Owner {
@@ -843,7 +863,8 @@ type PullRequestReview implements Node {
   body: String!
   state: PullRequestReviewState!
   submittedAt: DateTime
-  createdAt: DateTime!
+  "null while it's pending."
+  createdAt: DateTime
   commit: Commit
   includesCreatedEdit: Boolean!
   reactionGroups: [ReactionGroup!]
@@ -877,6 +898,7 @@ type PullRequestReviewThread implements Node {
 type PullRequestReviewThreadEdge { cursor: String!, node: PullRequestReviewThread }
 type PullRequestReviewThreadConnection { nodes: [PullRequestReviewThread], edges: [PullRequestReviewThreadEdge], totalCount: Int!, pageInfo: PageInfo! }
 enum DiffSide { LEFT RIGHT }
+enum PullRequestReviewThreadSubjectType { LINE FILE }
 
 type PullRequestReviewComment implements Node {
   id: ID!
@@ -1066,7 +1088,8 @@ type PullRequest implements Node & UniformResourceLocatable & Lockable {
   reviewDecision: PullRequestReviewDecision
   commits(first: Int, after: String, last: Int, before: String): PullRequestCommitConnection!
   reviewRequests(first: Int, after: String, last: Int, before: String): ReviewRequestConnection
-  reviews(first: Int, after: String, last: Int, before: String): PullRequestReviewConnection
+  "Submitted reviews, oldest first. In state PENDING, the viewer's own draft, which nobody else sees."
+  reviews(first: Int, after: String, last: Int, before: String, states: [PullRequestReviewState!]): PullRequestReviewConnection
   "Its line conversations, oldest first."
   reviewThreads(first: Int, after: String, last: Int, before: String): PullRequestReviewThreadConnection!
   latestReviews(first: Int, after: String, last: Int, before: String): PullRequestReviewConnection
@@ -1219,6 +1242,24 @@ input AddPullRequestReviewInput {
 }
 input AddPullRequestReviewThreadReplyInput { pullRequestReviewThreadId: ID!, pullRequestReviewId: ID, body: String!, clientMutationId: String }
 type AddPullRequestReviewThreadReplyPayload { clientMutationId: String, comment: PullRequestReviewComment }
+"A comment added to the viewer's pending review: named by pullRequestReviewId, or by pullRequestId, which begins one where there's none."
+input AddPullRequestReviewThreadInput {
+  pullRequestId: ID
+  pullRequestReviewId: ID
+  path: String
+  body: String!
+  line: Int
+  side: DiffSide = RIGHT
+  startLine: Int
+  startSide: DiffSide = RIGHT
+  subjectType: PullRequestReviewThreadSubjectType = LINE
+  clientMutationId: String
+}
+type AddPullRequestReviewThreadPayload { clientMutationId: String, thread: PullRequestReviewThread }
+input SubmitPullRequestReviewInput { pullRequestId: ID, pullRequestReviewId: ID, event: PullRequestReviewEvent!, body: String, clientMutationId: String }
+type SubmitPullRequestReviewPayload { clientMutationId: String, pullRequestReview: PullRequestReview }
+input DeletePullRequestReviewInput { pullRequestReviewId: ID!, clientMutationId: String }
+type DeletePullRequestReviewPayload { clientMutationId: String, pullRequestReview: PullRequestReview }
 input ResolveReviewThreadInput { threadId: ID!, clientMutationId: String }
 type ResolveReviewThreadPayload { clientMutationId: String, thread: PullRequestReviewThread }
 input UnresolveReviewThreadInput { threadId: ID!, clientMutationId: String }

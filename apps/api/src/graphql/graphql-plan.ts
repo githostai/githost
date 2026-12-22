@@ -45,7 +45,7 @@ import {
   type GraphqlRepoAsk,
   type GraphqlSearchAsk,
 } from "./graphql-data.ts";
-import { resourceOf } from "./graphql-resolvers.ts";
+import { resourceOf, statesAsked } from "./graphql-resolvers.ts";
 import {
   CALLS,
   CALLS_AFTER,
@@ -148,6 +148,7 @@ function nodeSource(id: string): string | undefined {
   if (parseProjectNodeId(id) !== undefined) return "projectNode";
   const type = parseNodeId(id)?.type;
   if (type === "PullRequestReviewThread") return "reviewThread";
+  if (type === "PullRequestReview") return "review";
   return type === "PullRequestReviewComment" ? "reviewComment" : undefined;
 }
 
@@ -649,7 +650,18 @@ function planOf(
           );
       }
       const after = CALLS_AFTER.get(key);
-      if (after !== undefined && (call === undefined || free) && cursor)
+      // The view's reviews are the first ones, in every state: others are a read of their own.
+      const reviews =
+        key === "PullRequest.reviews" ? statesAsked(a["states"]) : undefined;
+      if (reviews?.length === 1 && reviews[0] === "PENDING")
+        charge(sourceOf("pendingReview"), argsKey);
+      else if (
+        after !== undefined &&
+        (call === undefined || free) &&
+        (cursor ||
+          reviews !== undefined ||
+          (key === "PullRequest.reviews" && lastOnly))
+      )
         charge(sourceOf(after), argsKey);
       if (key === "StatusCheckRollup.contexts") {
         if (isCursor(a["before"]))

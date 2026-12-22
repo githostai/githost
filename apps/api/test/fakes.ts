@@ -4382,6 +4382,7 @@ function fakePulls(s: Sent): Answer | undefined {
   // and a thread (7, line 7 its only comment); any other id is the Repo's 404.
   const review: Pulls.ReviewVal = {
     ...COLLAB_FIXTURES.theOwnerApproves.answer,
+    pull: Number(/^\/pulls\/(\d+)\//.exec(path)?.[1] ?? 5),
     author: person,
   };
   const missing = {
