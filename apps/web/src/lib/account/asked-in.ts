@@ -1,17 +1,17 @@
 // Where the agents on a list that wait for the viewer asked them in a comment, and what they asked: each
-// repository's name as the viewer reads it, and each agent's question in its own words where the viewer's
-// Inbox quotes it (githost#653, #681). A row links the issue or pull request it asked on, and says nothing of
-// a repository the viewer can't read.
+// repository's name as the viewer reads it, and each agent's question in its own words, from the viewer's
+// Inbox, whether or not they've read it (githost#653, #666, #681). A row links the issue or pull request it asked
+// on, and says nothing of a repository the viewer can't read.
 //
-// Bounds, in subrequests: what's ready for the viewer (3, lib/home/ready.ts), the newest ASKED_READ, which
-// names the repositories they read; none where no row asked in a comment. An ask older than those reads as
-// asked "in a comment", with the way to the agent.
-import { readReady } from "../home/ready";
+// Bounds, in subrequests: the Inbox's words on those issues and pull requests (1), and which of their
+// repositories the viewer reads (1); none where no row asked in a comment.
+import { readableRepos } from "../home/read";
 import type { Services } from "../services/request";
 import { asksYou, type Spoke } from "./spoke-words";
-import { askWords } from "./ask-words.ts";
+import { askWords, onOf } from "./ask-words.ts";
+import { askedThere } from "./asked-there.ts";
 
-export { askShown, askWords, type Quoted } from "./ask-words.ts";
+export { askShown } from "./ask-words.ts";
 
 /** Where the rows asked the viewer: repositories by id, named as they read them, and each agent's question by login. */
 export interface AskedIn {
@@ -20,35 +20,40 @@ export interface AskedIn {
   readonly words: ReadonlyMap<string, string>;
 }
 
-/** What's ready an Agents page reads for where its rows asked: the most the Inbox gives in one read. */
-const ASKED_READ = 20;
-
 export const NONE_ASKED: AskedIn = { names: new Map(), words: new Map() };
 
-/** Where `rows` asked the viewer in a comment, and what, from what's ready for them. */
+/** Where `rows` asked the viewer, `reader` by login, in a comment, and what. */
 export async function askedIn(
   s: Services,
   rows: readonly Spoke[],
+  reader: string,
 ): Promise<AskedIn> {
-  const asking = rows.filter(
-    (r) => asksYou(r, s.viewerId) && r.asks !== null && r.asks.repoId !== null,
-  );
+  const { viewerId: accountId } = s;
+  if (accountId === null) return NONE_ASKED;
+  const asking = rows.flatMap((r) => {
+    const on = asksYou(r, accountId)
+      ? onOf(r.asks?.repoId ?? null, r.asks?.thing ?? null)
+      : null;
+    return on === null ? [] : [{ agent: r, on }];
+  });
   if (asking.length === 0) return NONE_ASKED;
-  const ready = (await readReady(s, ASKED_READ).catch(() => null)) ?? {
-    lines: [],
-  };
-  const names = new Map<number, string>();
-  for (const l of ready.lines)
-    if (l.repoId !== null && l.repo !== null) names.set(l.repoId, l.repo);
+  const [there, repos] = await Promise.all([
+    // Without the words, a row still says where it asked.
+    askedThere(
+      s,
+      asking.map((a) => a.on),
+    ).catch(() => []),
+    readableRepos(s, [...new Set(asking.map((a) => a.on.repoId))]).catch(
+      () => null,
+    ),
+  ]);
+  const names = repos?.names ?? new Map<number, string>();
   const words = new Map<string, string>();
-  for (const r of asking) {
-    const w = askWords(
-      ready.lines,
-      r.login,
-      r.asks?.repoId ?? null,
-      r.asks?.thing ?? null,
-    );
-    if (w !== null) words.set(r.login.toLowerCase(), w);
+  for (const { agent, on } of asking) {
+    const w = names.has(on.repoId)
+      ? askWords(there, agent.id, on, reader)
+      : null;
+    if (w !== null) words.set(agent.login.toLowerCase(), w);
   }
   return { names, words };
 }

@@ -626,7 +626,7 @@ function grantOf(v: unknown): Agents.Grant | null {
 }
 
 /** An agent's goal as its Account answers a set, a claim or a call on it. */
-function goalAnswer(s: Sent): Goal.Read {
+function goalAnswer(s: Sent): Goal.Read & Pick<Goal.SetView, "hears"> {
   const cleared = s.path === "/goal" && at(s.body, "goal") === null;
   const called = at(s.body, "verdict") === "done";
   const sentence = at(s.body, "goal", "sentence");
@@ -649,6 +649,7 @@ function goalAnswer(s: Sent): Goal.Read {
     met: null,
     mayCall: false,
     rest: null,
+    hears: "at-start",
   };
 }
 
@@ -5547,7 +5548,11 @@ describe("the supervisor tools", () => {
     expect(at(set.body, "result", "structuredContent")).toMatchObject({
       agent: "mona/scout",
       goal: { sentence: "Tills open by email", state: "working", version: 2 },
+      hears: "at-start",
     });
+    expect(at(set.body, "result", "content", 0, "text")).toMatch(
+      /^Goal set\. It isn't running, so nothing has begun: .*`start_agent`/,
+    );
     await callTool(w, token, "set_goal", { agent: "scout", goal: null });
     const alone = await callTool(w, token, "set_goal", {
       agent: "scout",
@@ -6889,7 +6894,6 @@ describe("turn_end and turn_rest", () => {
         mentions: [
           { by: 101, passages: ["@mona/scout is this the right one?"] },
         ],
-        heard: [],
       },
     ],
     more: false,

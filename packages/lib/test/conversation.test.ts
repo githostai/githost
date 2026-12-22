@@ -97,6 +97,7 @@ void describe("the conversation in a transcript, kept in place", () => {
       { type: "githost", late: "from", kept: 12 },
       { type: "githost", late: "to" },
       { type: "githost", note: "a line too long to send" },
+      { type: "githost", back: "2026-12-21T22:55:00.000Z" },
     ])
       assert.equal(keep(line(own)), line(own));
     const hook = (text: string): string =>

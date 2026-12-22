@@ -88,7 +88,7 @@ const theirs = ((): string => {
  * Stopped with agents cut off there, who may work there still: Start lets them go on, so it's on the row and says so.
  * Where agents are stopped too, "Let agents work here" says it, and a plain Start leaves them waiting.
  */
-const goes = (c: OwnCodespace): boolean => c.accessEnded === null && c.state === "Shutdown" && c.standingBy && c.held.count > 0;
+const goes = (c: OwnCodespace): boolean => c.accessEnded === null && c.locked === null && c.state === "Shutdown" && c.standingBy && c.held.count > 0;
 const said = (c: Codespace.Count): string => `${String(c.count)}${c.more ? "+" : ""}`;
 const waiting = page.waiting.count;
 /** How many stand by when none waits and none is at work, where this page has them all: what's next is an agent. */
@@ -152,7 +152,7 @@ const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page
                       <CodespaceFactsLine c={c} />
                     </div>
                     {!selecting && <div class="cs-acts">
-                      {c.accessEnded === null && c.state === "Failed" && (
+                      {c.accessEnded === null && c.locked === null && c.state === "Failed" && (
                         <form method="post" action={here}>
                           <input type="hidden" name="name" value={c.name} />
                           <input type="hidden" name="said" value={c.displayName} />
@@ -167,7 +167,7 @@ const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page
                           <Button type="submit" size="sm" name="action" value="start" aria-label={`${startWords(c.held)}: ${c.displayName}`}>{startWords(c.held)}</Button>
                         </form>
                       )}
-                      {c.accessEnded === null && !c.standingBy && c.state !== "Failed" && (
+                      {c.accessEnded === null && c.locked === null && !c.standingBy && c.state !== "Failed" && (
                         <form method="post" action={here} class:list={[c.held.count > 0 && "cs-goes"]}>
                           <input type="hidden" name="name" value={c.name} />
                           <input type="hidden" name="said" value={c.displayName} />
@@ -175,13 +175,13 @@ const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page
                           <Button type="submit" size="sm" name="action" value="stand-by" aria-label={`${letAgentsWords(c.held)}, in ${c.displayName}`}>{letAgentsWords(c.held)}</Button>
                         </form>
                       )}
-                      {c.accessEnded === null && c.state !== "Failed" && <Button href={ownCodespacePath(c.name)} size="sm" aria-label={`${c.standing === "sign_in" ? "Sign in to Claude in" : "Open"} ${c.displayName}`}>{c.standing === "sign_in" ? "Sign in" : "Open"}</Button>}
+                      {c.accessEnded === null && (c.locked !== null || c.state !== "Failed") && <Button href={ownCodespacePath(c.name)} size="sm" aria-label={`${c.standing === "sign_in" ? "Sign in to Claude in" : "Open"} ${c.displayName}`}>{c.standing === "sign_in" ? "Sign in" : "Open"}</Button>}
                       <Menu label={`More for ${c.displayName}`} icon="kebab-horizontal" align="end" summaryClass="icon-btn">
                         <ul class="menu-list">
-                          {c.accessEnded === null && c.state === "Shutdown" && !goes(c) && (
+                          {c.accessEnded === null && c.locked === null && c.state === "Shutdown" && !goes(c) && (
                             <li><form method="post" action={here}><input type="hidden" name="name" value={c.name} /><input type="hidden" name="said" value={c.displayName} /><button name="action" value="start"><Icon name="play" />Start</button></form></li>
                           )}
-                          {([["stop-agents", c.standingBy, "skip", "Stop agents here"], ["stop", c.state === "Available", "moon", "Put to sleep"]] as const).map(([act, there, icon, words]) => there && (
+                          {([["stop-agents", c.locked === null && c.standingBy, "skip", "Stop agents here"], ["stop", c.state === "Available", "moon", "Put to sleep"]] as const).map(([act, there, icon, words]) => there && (
                             c.agents > 0
                               ? <li><a href={asking(act, c.name)}><Icon name={icon} />{words}…</a></li>
                               : <li><form method="post" action={here}><input type="hidden" name="name" value={c.name} /><input type="hidden" name="said" value={c.displayName} /><button name="action" value={act}><Icon name={icon} />{words}</button></form></li>

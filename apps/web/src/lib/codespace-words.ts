@@ -18,6 +18,8 @@ export interface CodespaceFacts {
   readonly held: { readonly count: number } | null;
   /** Since when its person's access to its repository has been over; null while it lasts. */
   readonly accessEndedAt: number | null;
+  /** Not null while it's stopped until its person starts it: the token that made it was revoked. */
+  readonly locked: object | null;
 }
 
 export type CodespaceStanding =
@@ -30,16 +32,19 @@ export type CodespaceStanding =
   | "stopping"
   | "asleep"
   | "failed"
-  | "access_ended";
+  | "access_ended"
+  | "locked";
 
 /**
  * It answers "can an agent start here?" first: one that stands by says so asleep too, since a start wakes it.
  * But not one its person stopped with agents held there: it waits for them, so it reads asleep, never ready.
  * A sign-in is asked for only where agents were let in; its person may never want Claude there. Once its
- * person's access to its repository ends, nothing about the machine matters: it won't open or wake for them.
+ * person's access to its repository ends, nothing about the machine matters: it won't open or wake for them. Nor
+ * while it's locked, but as they start it.
  */
 export function codespaceStanding(c: CodespaceFacts): CodespaceStanding {
   if (c.accessEndedAt !== null) return "access_ended";
+  if (c.locked !== null) return "locked";
   switch (c.state) {
     case "Queued":
       return "queued";

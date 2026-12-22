@@ -266,9 +266,10 @@ impl Config {
             host: need("GITHOST_URL")?,
             capacity: if codespace { everyone.capacity } else { 1 },
             plugin_dir: Some(need("GITHOSTD_PLUGIN_DIR")?.into()),
-            // Nobody is there to ask. What the agent may use is listed in its settings (runner.rs
-            // `files`); anything else is refused, not asked for.
-            permission_mode: Some("dontAsk".into()),
+            // On an agent's own machine, what it may use is listed in its settings (runner.rs `files`), and
+            // anything else is refused, as nobody is there to ask. A codespace has no such list: it's as on
+            // the person's computer, where Claude Code decides.
+            permission_mode: (!codespace).then(|| "dontAsk".into()),
             // Named, so that what pays for Claude never decides what runs: Claude Code 2.1.348 starts
             // on Opus with a key and on Sonnet with a sign-in token.
             // In a codespace the person's own sign-in pays, so it's as on their computer: Claude Code's
@@ -505,7 +506,7 @@ pub fn runner_token(home: &Path, container: bool) -> Result<String, String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -523,7 +524,7 @@ mod tests {
         );
     }
 
-    fn container(extra: &[(&str, &str)]) -> Config {
+    pub(crate) fn container(extra: &[(&str, &str)]) -> Config {
         let mut vars = vec![
             ("GITHOST_URL", "https://githost.example"),
             ("GITHOSTD_PLUGIN_DIR", "/opt/githost/plugin"),
@@ -573,6 +574,9 @@ mod tests {
         assert!(c.codespace() && c.agents_machine().is_none());
         assert_eq!(c.capacity, Config::default().capacity);
         assert_eq!((c.model, c.effort), (None, None));
+        // `dontAsk` would refuse an agent there its shell.
+        assert_eq!(c.permission_mode, None);
+        assert_eq!(container(&[]).permission_mode.as_deref(), Some("dontAsk"));
         // Their Codespaces secrets, every one, as their own computer would have them.
         assert_eq!(
             c.pass_env,

@@ -331,7 +331,7 @@ void describe("a start with codespace secrets", () => {
     assert.equal(env["GITHOST_PASS_ENV"], "NPM_TOKEN");
   });
 
-  void it("name a stand-in as a secret in a person's codespace, so no agent's session there is passed it", () => {
+  void it("are named as its person's in a codespace, stand-ins too, and never where an agent's are", () => {
     const { env, trust } = CodespaceSecrets.ofPerson(
       {
         env: { MINE: "v", GITHOST_SECRET_ENV: "MINE" },
@@ -344,7 +344,7 @@ void describe("a start with codespace secrets", () => {
     assert.deepEqual(env, {
       MINE: "v",
       API: "stand-in",
-      GITHOST_SECRET_ENV: "API MINE",
+      GITHOST_PERSONS_SECRET_ENV: "API MINE",
     });
     assert.deepEqual(trust, { SSL_CERT_FILE: "/ca" });
     assert.deepEqual(

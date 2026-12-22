@@ -6,6 +6,8 @@ import {
   runDurableObjectAlarm,
   runInDurableObject,
 } from "cloudflare:test";
+import { NOBODY } from "@githost/lib/audit";
+import * as AuditSql from "@githost/lib/audit-sql";
 import type { ImageAsked } from "@githost/lib/devcontainer";
 import { gitIdentity } from "@githost/lib/git-identity";
 import { describe, expect, it } from "vitest";
@@ -33,10 +35,12 @@ import {
   runnerSeal,
   sentTo,
   serviceSeal,
+  storeToken,
   stubOf,
   tokenSeal,
 } from "./replay.ts";
 import { revoke, sealFor } from "./as-person.ts";
+import { countRowsAt } from "./rows-at.ts";
 
 const REPO = 31;
 const OID = "a".repeat(40);
@@ -493,6 +497,261 @@ describe("whose they are to act on", () => {
       { name: none, done: false, why: "not-found" },
       { name: c.name, done: true },
       { name: "x", done: false, why: "not-found" },
+    ]);
+  });
+});
+
+describe("locked, once the token that made it is revoked", () => {
+  /** One made with the person's token and one made signed in, both up with agents let in, and the token revoked. */
+  async function locked(): Promise<{
+    readonly c: Codespace.Val;
+    readonly other: Codespace.Val;
+  }> {
+    await world();
+    const made = await send(
+      "POST",
+      "/codespaces",
+      { ...PLAIN, standingBy: true },
+      await tokenSeal("person"),
+    );
+    const [c] = made.body as readonly Codespace.Val[];
+    if (c === undefined) throw new Error(JSON.stringify(made));
+    const other = await makeOne({ ...PLAIN, standingBy: true });
+    await settle();
+    const standing = { on: true, choice: 1 };
+    for (const { id } of [c, other]) await machineSays(id, { standing });
+    await sql((s) => {
+      for (const { id } of [c, other])
+        CodespaceSql.insertToken(s, {
+          hash: "h-" + id,
+          codespaceId: id,
+          expiresAt: Date.now() + DAY,
+        });
+    });
+    await revoke(TOKEN);
+    return { c, other };
+  }
+  const opens = async (c: Codespace.Val): Promise<number> =>
+    (
+      await stubOf("person").fetch(
+        `https://auth/codespaces/${c.name}/machine/ls`,
+        {
+          headers: {
+            Authorization:
+              "Bearer " + (await principalSeal("person", "session")),
+          },
+        },
+      )
+    ).status;
+
+  it("stops, and nothing of it answers but its page, while what they made signed in goes on", async () => {
+    const { c, other } = await locked();
+    const now = await read(c.id);
+    expect(now).toMatchObject({ state: "ShuttingDown", stoppedBy: null });
+    expect(now?.locked?.at).toBeGreaterThan(Date.now() - 60_000);
+    expect(now?.locked?.token).not.toBe("");
+    expect(await read(other.id)).toMatchObject({
+      state: "Available",
+      locked: null,
+    });
+    const has = (id: string) =>
+      sql((s) => CodespaceSql.selectToken(s, "h-" + id));
+    expect(await has(c.id)).toBeUndefined();
+    expect(await has(other.id)).toBeDefined();
+    await settle();
+    expect((await heard(c.id)).slice(-2)).toEqual([
+      "PUT /codespace",
+      "POST /machine/down",
+    ]);
+    // Its agents may not work there; and it isn't brought up.
+    expect(await lastPut(c.id)).toMatchObject({ press: false, start: false });
+    expect(await opens(c)).toBe(404);
+    expect(await opens(other)).toBe(204);
+    // Its person still reads it, and why.
+    expect(
+      (await send("GET", "/codespaces/" + c.name, undefined)).body,
+    ).toMatchObject({ locked: { at: now?.locked?.at } });
+  });
+
+  it("comes up only as its person says to start it, locked as it is", async () => {
+    const { c } = await locked();
+    await settle();
+    await machineSays(c.id, { state: "Shutdown" });
+    const before = await heard(c.id);
+    const refused = [{ name: c.name, done: false, why: "locked" }];
+    const names = [c.name];
+    expect((await send("POST", "/codespaces/start", { names })).body).toEqual(
+      refused,
+    );
+    expect(
+      (await send("POST", "/codespaces/standing", { names, on: true })).body,
+    ).toEqual(refused);
+    await settle();
+    expect(await heard(c.id)).toEqual(before);
+    expect(
+      (await send("POST", "/codespaces/start", { names, evenIfLocked: true }))
+        .body,
+    ).toEqual([{ name: c.name, done: true }]);
+    expect(await read(c.id)).toMatchObject({ state: "Queued", locked: null });
+    await settle();
+    expect(await lastPut(c.id)).toMatchObject({ start: true });
+    await machineSays(c.id, { state: "Available" });
+    expect(await opens(c)).toBe(204);
+    // And after that as any other.
+    await send("POST", "/codespaces/stop", { names });
+    expect((await send("POST", "/codespaces/start", { names })).body).toEqual([
+      { name: c.name, done: true },
+    ]);
+  });
+
+  it("is stopped again if its machine comes up after all", async () => {
+    const { c } = await locked();
+    await settle();
+    const downs = async () =>
+      (await heard(c.id)).filter((h) => h === "POST /machine/down").length;
+    expect(await downs()).toBe(1);
+    await machineSays(c.id, { state: "Available" });
+    await settle();
+    expect(await downs()).toBe(2);
+  });
+
+  it("lets no agents in on a word from inside it as it goes down", async () => {
+    const { c } = await locked();
+    await settle();
+    const puts = async () =>
+      (await heard(c.id)).filter((h) => h === "PUT /codespace").length;
+    const before = await puts();
+    await machineSays(c.id, {
+      state: "ShuttingDown",
+      standing: { on: true, choice: 9 },
+    });
+    await settle();
+    expect(await puts()).toBe(before + 1);
+    expect(await lastPut(c.id)).toMatchObject({ press: false, start: false });
+  });
+
+  it("goes with a token above the one that made it, though that one has run out", async () => {
+    await world();
+    const made = await send(
+      "POST",
+      "/codespaces",
+      PLAIN,
+      await tokenSeal("person"),
+    );
+    const [c] = made.body as readonly Codespace.Val[];
+    if (c === undefined) throw new Error(JSON.stringify(made));
+    await storeToken("person", "p", {
+      full: true,
+      revoked: false,
+      tokenId: "t-above",
+    });
+    await runInDurableObject(stubOf("person"), (_i, { storage }) => {
+      const now = Date.now();
+      AuditSql.act(storage, { actor: NOBODY, now }, () => {
+        storage.sql.exec(
+          "UPDATE Token SET madeWithId = 't-above', expiresAt = ? WHERE tokenId = ?",
+          now - 1_000,
+          TOKEN,
+        );
+      });
+    });
+    await revoke("t-above");
+    expect((await read(c.id))?.locked).not.toBeNull();
+  });
+
+  it("is left up to have its work kept once access ended, and stops if that comes back", async () => {
+    await world();
+    const made = await send(
+      "POST",
+      "/codespaces",
+      { ...ON_REPO, standingBy: true },
+      await tokenSeal("person"),
+    );
+    const [c] = made.body as readonly Codespace.Val[];
+    if (c === undefined) throw new Error(JSON.stringify(made));
+    await settle();
+    await machineSays(c.id, { standing: { on: true, choice: 1 } });
+    await sql((s) => {
+      s.exec(
+        "UPDATE Codespace SET accessEndedAt = ? WHERE id = ?",
+        Date.now(),
+        c.id,
+      );
+    });
+    await revoke(TOKEN);
+    await settle();
+    expect(await read(c.id)).toMatchObject({ state: "Available" });
+    expect(await heard(c.id)).not.toContain("POST /machine/down");
+    const looked = await send(
+      "POST",
+      `/codespaces/${c.id}/look`,
+      undefined,
+      await serviceSeal("auth", "codespace-look", { for: ACCOUNTS.person }),
+    );
+    expect(looked.status, JSON.stringify(looked.body)).toBe(204);
+    await settle();
+    const now = await read(c.id);
+    expect(now).toMatchObject({ accessEndedAt: null, state: "ShuttingDown" });
+    expect(now?.locked).not.toBeNull();
+    expect(await heard(c.id)).toContain("POST /machine/down");
+    expect(await lastPut(c.id)).toMatchObject({ press: false });
+  });
+
+  it("is kept a week at least from then, however short it's kept", async () => {
+    const { c } = await locked();
+    await settle();
+    await longAgo();
+    await machineSays(c.id, { state: "Shutdown" });
+    const now = await read(c.id);
+    expect(now?.expiresAt).toBe(
+      (now?.locked?.at ?? 0) + Codespace.KEPT_LEAST_MS,
+    );
+  });
+
+  it("costs the revoke a bounded few rows for each, at as many as a person keeps", async () => {
+    await world();
+    const seal = await tokenSeal("person");
+    await send("POST", "/codespaces", { ...PLAIN, count: 20 }, seal);
+    await send("POST", "/codespaces", { ...PLAIN, count: 10 }, seal);
+    await settle(80);
+    await sql((s) => {
+      s.exec("UPDATE Codespace SET state = 'Available', standingBy = 1");
+    });
+    const count = await countRowsAt("person");
+    expect(
+      (await send("DELETE", "/tokens/" + TOKEN, undefined)).status,
+    ).toBeLessThan(300);
+    const rows = count();
+    console.info("revoke beside 30 codespaces", rows.read, rows.written);
+    const route = ACCOUNT_ROUTES.find(
+      (r) => r.method === "DELETE" && r.path === "/tokens/:tokenId",
+    );
+    expect(rows.read).toBeLessThanOrEqual(route?.rows?.read ?? 0);
+    expect(rows.written).toBeLessThanOrEqual(route?.rows?.written ?? 0);
+  });
+
+  it("goes with every token of theirs ended at once", async () => {
+    await world();
+    await send("POST", "/codespaces", PLAIN, await tokenSeal("person"));
+    const other = await makeOne();
+    expect(
+      (await send("DELETE", "/credentials", undefined)).status,
+    ).toBeLessThan(300);
+    const rows = await sql((s) =>
+      CodespaceSql.list(s, {
+        repoId: null,
+        waiting: false,
+        after: null,
+        limit: 10,
+      }),
+    );
+    expect(
+      rows
+        .map((c) => [c.id === other.id, c.locked !== null])
+        .toSorted((a, b) => Number(a[0]) - Number(b[0])),
+    ).toEqual([
+      [false, true],
+      [true, false],
     ]);
   });
 });
@@ -1560,9 +1819,20 @@ describe("what a codespace's machine makes ready", () => {
     await set(repo(), { setup });
     const c = await makeOne(ON_REPO);
     const on = { repoId: REPO, ref: "main" };
+    const anyPage: unknown = expect.stringMatching(
+      /^https?:\/\/[^/]+\/codespaces\/[a-z0-9-]+$/,
+    );
     expect(await asked(c.id, "person")).toEqual({
       status: 200,
-      body: { name: "harbor-1", login, git, on, refused: null, ...setup },
+      body: {
+        name: "harbor-1",
+        page: anyPage,
+        login,
+        git,
+        on,
+        refused: null,
+        ...setup,
+      },
     });
     expect(
       await runInDurableObject(repo(), (_i, state) =>
@@ -1577,6 +1847,7 @@ describe("what a codespace's machine makes ready", () => {
     });
     expect((await asked((await makeOne()).id, "person")).body).toEqual({
       name: "harbor-3",
+      page: anyPage,
       login,
       git,
       on: null,

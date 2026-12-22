@@ -242,7 +242,7 @@ function parseNames(fields: Fields): readonly string[] {
   return names;
 }
 
-/** POST /codespaces/start {names, letGo?}, /stop, /delete {names} and /standing {names, on, letGo?}. */
+/** POST /codespaces/start {names, letGo?, evenIfLocked?}, /stop, /delete {names} and /standing {names, on, letGo?}. */
 async function postAct(
   access: Account.ContextAccess,
   key:
@@ -257,7 +257,12 @@ async function postAct(
   const letGo = "letGo" in fields && flag(fields, "letGo");
   switch (key) {
     case "POST /codespaces/start":
-      return AccountOps.json(await CodespaceActOps.start(access, names, letGo));
+      return AccountOps.json(
+        await CodespaceActOps.start(access, names, {
+          letGo,
+          evenIfLocked: fields["evenIfLocked"] === true,
+        }),
+      );
     case "POST /codespaces/stop":
       return AccountOps.json(CodespaceActOps.stop(access, names));
     case "POST /codespaces/delete":

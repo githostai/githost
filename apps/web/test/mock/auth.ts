@@ -96,6 +96,7 @@ function ownCodespaces(
       standingBy: false,
       seq: 1,
       accessEndedAt: null,
+      locked: null,
       savedAs: null,
       save: null,
       git: null,
@@ -203,6 +204,11 @@ function ownCodespaces(
                   "refs/heads/ended/ada/ledger-5555555555555555/2026-12-19T09-00Z",
                 save: { failed: null, unkept: ["grace/scratch-notes"] },
               }),
+        }),
+        one(9, "probe", {
+          state: "Shutdown",
+          used: 3,
+          locked: { at: now - 2 * HOUR, token: "laptop scripts" },
         }),
         one(6, "scratch", {
           state: "Shutdown",

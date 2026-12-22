@@ -1427,12 +1427,18 @@ async function keptDays(
   return kept.days;
 }
 
-/** Queue a wake for `session` on its runner, by `by` (the agent itself, for one githost wakes). */
+/**
+ * Queue a wake for `session` on its runner, by `by` (the agent itself, for one githost wakes). `asked`:
+ * it's `by`'s own act just now, not githost's in their name, so in a codespace they stopped it goes on.
+ */
 async function enqueueWake(
   access: RunnerAccess,
   session: Session.Val,
   by: Pick<Principal, "id" | "login">,
-  cut?: string,
+  {
+    asked,
+    cut,
+  }: { readonly asked: boolean; readonly cut?: string | undefined },
 ): Promise<void> {
   const { context } = access;
   // A session on a person's own machine has no runner githost can ask: it wakes when they resume it.
@@ -1454,9 +1460,7 @@ async function enqueueWake(
       },
       agentId: agent.accountId,
       ownerId: agent.ownerId,
-      ...(by.id === agent.accountId
-        ? {}
-        : { asked: { by: by.id, at: Date.now() } }),
+      ...(asked ? { asked: { by: by.id, at: Date.now() } } : {}),
     },
   );
   // Queued: the session says who woke it ("Woken by …"). Unless it was refused already, which can come
@@ -1484,7 +1488,9 @@ async function wakeIfAsleep(
   const { spentAt } = await BudgetSpendOps.standing(access.context, access.rid);
   if (spentAt !== null) return;
   try {
-    await enqueueWake(access, session, by);
+    await enqueueWake(access, session, by, {
+      asked: by.id !== access.context.entity.accountId,
+    });
   } catch (error) {
     if (!(error instanceof HttpError) || error.status !== 409) throw error;
   }
@@ -1889,13 +1895,13 @@ async function startAs(
     // Asleep only for want of budget, and funded since (requireRunnable refused it otherwise): it's
     // woken where it stopped, with its memory, rather than refused as busy (githost#126).
     if (live !== undefined && Session.waitsOnBudget(live))
-      return await wakeHeld(access, live, by);
+      return await wakeHeld(access, live, by, was);
     // Failed because its Claude Code kept crashing: started again where it stopped, with its memory,
     // as its page's Start it again does (githost#240).
     if (live !== undefined && Session.keptCrashing(live))
-      return await wakeHeld(access, live, by);
-    // Asleep only for want of a Claude secret: the same, once its owner keeps one it can use. Until
-    // then the pick refuses, saying which to choose (1 call).
+      return await wakeHeld(access, live, by, was);
+    // Asleep only for want of a Claude secret or sign-in that works: the same, once its owner keeps one
+    // it can use. Until then the pick refuses, saying which to choose (1 call).
     if (live !== undefined && Session.waitsOnKey(live)) {
       await pickRunner(access, agent, by, {
         runner: live.runner,
@@ -1903,7 +1909,7 @@ async function startAs(
         resumes: null,
         asked: false,
       });
-      return await wakeHeld(access, live, by);
+      return await wakeHeld(access, live, by, was);
     }
     if (
       live !== undefined &&
@@ -1915,7 +1921,7 @@ async function startAs(
       if (body.runner === null && now < movesAt(live)) {
         if (body.goal !== null || body.message !== null) throw waitsFirst(live);
         moveLater(context, live);
-        return { ...(await wakeHeld(access, live, by)), waits: "offline" };
+        return { ...(await wakeHeld(access, live, by, was)), waits: "offline" };
       }
       movesFrom = live;
     } else if (live !== undefined) throw busy();
@@ -2082,7 +2088,9 @@ async function startAs(
     },
     agentId: accountId,
     ownerId: agent.ownerId,
-    asked: { by: by.id, at: now },
+    // Only their own act lets an agent go on in a codespace they stopped: a hook's start, or githost
+    // starting it again in their name, waits there.
+    ...(was.asked ? { asked: { by: by.id, at: now } } : {}),
     ...(container === null
       ? {}
       : {
@@ -3322,8 +3330,9 @@ async function wakeHeld(
   access: Account.ContextAccess,
   live: Session.Val,
   by: Pick<Principal, "id" | "login">,
+  was: { readonly asked: boolean },
 ): Promise<Session.Started> {
-  await enqueueWake(access, live, by);
+  await enqueueWake(access, live, by, was);
   const woken = SessionSql.select(access.context.sql, live) ?? live;
   return {
     ...viewFor(access, woken),
@@ -4530,7 +4539,7 @@ async function wakeSession(
     if (moved !== undefined) return;
   }
   try {
-    await enqueueWake(access, live, by);
+    await enqueueWake(access, live, by, { asked: true });
   } catch (error) {
     throw refusalOf(error);
   }
@@ -6049,6 +6058,61 @@ async function removeFolder(
 }
 
 /**
+ * POST /session/claude-saved: a person saved a Claude secret, or gave this agent one (repo's claude-saved-actor.ts,
+ * githost#744). Its session goes on where it stopped, woken by them, as Start would have it, when that's all it
+ * waits for: asleep for want of one since before the save, and in a container of its own. In a codespace or on a
+ * computer it's the Claude Code there that has to be signed in, which no secret changes. What a start refuses (a
+ * spent budget, no secret for this agent) leaves it asleep, as it was told already.
+ */
+async function claudeSaved(
+  access: Account.ContextAccess,
+  body: Inbound.ClaudeSavedMessage,
+): Promise<void> {
+  const { context } = access;
+  requireActingFor(access, context.entity.accountId);
+  if (body.agentId !== context.entity.accountId)
+    throw invalid("agentId: this agent's");
+  const waits = (): Session.Val | undefined => {
+    const live = SessionSql.selectLive(context.sql, body.agentId);
+    return live !== undefined &&
+      Session.waitsOnKey(live) &&
+      live.since <= body.at + CLOCKS_APART_MS &&
+      // Told already (a queue can say a thing twice), or started since by hand.
+      (live.wokenAt === null || live.wokenAt < body.at) &&
+      !Machine.onMachine(live.runner) &&
+      StopOps.markOf(context) === undefined
+      ? live
+      : undefined;
+  };
+  const asleep = waits();
+  if (asleep === undefined) return;
+  try {
+    const budget = await BudgetSpendOps.standing(context, access.rid);
+    const agent = requireRunnable(context, budget);
+    const { container } = await pickRunner(access, agent, body.by, {
+      runner: asleep.runner,
+      renews: true,
+      resumes: null,
+      asked: false,
+    });
+    if (container === null) return;
+  } catch (error) {
+    if (!isFinalRefusal(error)) throw error;
+    console.info(
+      "session/claude-saved: stays asleep",
+      body.agentId,
+      error instanceof HttpError ? error.type : "",
+    );
+    return;
+  }
+  // After the awaits: its session as it stands now.
+  const live = waits();
+  // Saving a secret asks nothing of this agent: githost wakes it in their name.
+  if (live?.id === asleep.id)
+    await enqueueWake(access, live, body.by, { asked: false });
+}
+
+/**
  * POST /session/back: a computer whose going offline stopped the agent is back (repo's link-actor.ts
  * link/back). The line its maker got for that incident (lostFold) says so now, and leaves their list: one
  * delivery, which changes only a line that's there. Each agent the computer stopped is told, so every
@@ -6782,7 +6846,7 @@ async function wakeFromQueue(
       { context, rid: crypto.randomUUID() },
       live,
       { id: agent.accountId, login: agent.login },
-      cut,
+      { asked: false, cut },
     );
     return "woken";
   } catch (error) {
@@ -7331,6 +7395,21 @@ async function wakeCheck(
     const live = SessionSql.selectLive(context.sql, agent.accountId);
     return live?.state === "starting" ? undefined : live;
   };
+  // Its start waits in a codespace its person stopped, and they've written to it: their word lets it go on,
+  // as it does an agent stopped in the middle of its turn (repo's codespace-ops.ts, asked).
+  const waits = SessionSql.selectLive(context.sql, agent.accountId);
+  if (
+    waits?.state === "starting" &&
+    body.asked?.by === agent.ownerId &&
+    heldAskOf(context, waits)?.reason === "stopped"
+  )
+    return {
+      wake: true,
+      runner: waits.runner,
+      session: waits.id,
+      ownerId: agent.ownerId,
+      agent: jobAgentOf(context, agent),
+    };
   if (up() === undefined) return await wakeCanceled(access, body, now);
   const budget = await BudgetSpendOps.standing(context, access.rid);
   // After the await: its session as it stands now.
@@ -8815,6 +8894,7 @@ export {
   noteMachine,
   runnerMachine,
   runnerRemoved,
+  claudeSaved,
   runnerBack,
   machineLimited,
   sessionMoved,
