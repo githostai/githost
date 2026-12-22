@@ -9,6 +9,7 @@ import migration0004 from "../../../migrations/runner-queue/codespace/0004-setup
 import migration0005 from "../../../migrations/runner-queue/codespace/0005-display.sql";
 import migration0006 from "../../../migrations/runner-queue/codespace/0006-keep.sql";
 import migration0007 from "../../../migrations/runner-queue/codespace/0007-unpushed.sql";
+import migration0008 from "../../../migrations/runner-queue/codespace/0008-stopped.sql";
 import { machineSetupOf, type MachineSetup } from "@githost/lib/machine-setup";
 import {
   machineUnpushedOf,
@@ -24,12 +25,15 @@ const codespaceMigrations: readonly Migration[] = [
   { aspect: "codespace", version: 5, name: "display", sql: migration0005 },
   { aspect: "codespace", version: 6, name: "keep", sql: migration0006 },
   { aspect: "codespace", version: 7, name: "unpushed", sql: migration0007 },
+  { aspect: "codespace", version: 8, name: "stopped", sql: migration0008 },
 ];
 
 interface CodespaceVal {
   readonly idleMinutes: number;
   /** Since when its person wants it up though no job waits, ms; null: they don't. */
   readonly wantedAt: number | null;
+  /** When its person stopped it, ms, while that holds; null: it isn't stopped, or fell asleep by itself. */
+  readonly stoppedAt: number | null;
   /** Whether Claude Code is signed in there; null: githostd hasn't said. */
   readonly signedIn: boolean | null;
   /** Why Claude Code's sandbox can't start there, in its own words; null: it runs, or githostd hasn't said. */
@@ -50,6 +54,7 @@ function selectCodespace(sql: SqlStorage): CodespaceVal | undefined {
     .exec<{
       readonly idleMinutes: number;
       readonly wantedAt: number | null;
+      readonly stoppedAt: number | null;
       readonly signedIn: number | null;
       readonly sandboxRefused: string | null;
       readonly standingBy: number;
@@ -58,7 +63,7 @@ function selectCodespace(sql: SqlStorage): CodespaceVal | undefined {
       readonly unpushed: string | null;
       readonly displayName: string | null;
     }>(
-      "SELECT idle_minutes AS idleMinutes, wanted_at AS wantedAt, signed_in AS signedIn, sandbox_refused AS sandboxRefused, standing_by AS standingBy, choice, setup, unpushed, display_name AS displayName FROM codespace WHERE k = 1",
+      "SELECT idle_minutes AS idleMinutes, wanted_at AS wantedAt, stopped_at AS stoppedAt, signed_in AS signedIn, sandbox_refused AS sandboxRefused, standing_by AS standingBy, choice, setup, unpushed, display_name AS displayName FROM codespace WHERE k = 1",
     )
     .toArray()[0];
   return row === undefined
@@ -113,6 +118,15 @@ function setWanted(sql: SqlStorage, now: number | null): void {
       "UPDATE codespace SET wanted_at = ? WHERE k = 1 AND wanted_at IS NULL",
       now,
     );
+}
+
+/** Its person stopped it at `at`; null: that no longer holds. */
+function setStopped(sql: SqlStorage, at: number | null): void {
+  if (at === null)
+    sql.exec(
+      "UPDATE codespace SET stopped_at = NULL WHERE k = 1 AND stopped_at IS NOT NULL",
+    );
+  else sql.exec("UPDATE codespace SET stopped_at = ? WHERE k = 1", at);
 }
 
 function setSignedIn(sql: SqlStorage, signedIn: boolean): void {
@@ -187,5 +201,6 @@ export {
   setSandboxRefused,
   setSignedIn,
   setStanding,
+  setStopped,
   setWanted,
 };
