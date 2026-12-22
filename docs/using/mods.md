@@ -631,7 +631,7 @@ place and answers for it, and what its mods can do here, then lists every mod:
 - **Its latest failure in the past week,** even after later runs went well, with what it was about. A mod runs each time
   its event happens, and often finds nothing to do, so a run that went well doesn't show the fault is gone. A changed
   `register.ts` clears it. So does a schedule's next good run, since that's the same work again.
-- **Why its start would be refused now,** if it would and you could start that agent by hand.
+- **Why it can't start its agent now,** if it can't and you could start that agent by hand. If its last run couldn't either, one line says both, with the reason that holds now.
 - **Whether it calls this repository's API** (its matcher's `fetch`). If any mod does, the top of the page says what
   such a mod can do here.
 - **Whether it calls addresses outside githost.** If any mod does, the top of the page says that mods here may send

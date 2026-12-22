@@ -364,6 +364,7 @@ describe("a private repository's forks", () => {
       count: 1,
       more: false,
       first: [fork],
+      visibility: "private",
     });
     expect((await send(w, parent, "POST", "/purge", host)).status).toBe(202);
     await settle(w, parent, fork);

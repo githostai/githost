@@ -7,7 +7,8 @@
 //! (ranged.rs `Store`), and nothing is filled. Only the reads that name a path at a commit and walk no history come
 //! here: `blob`, `blobs` and `contents` of a file, a page of `log`, `prefix` (commits by abbreviated ids: the packs'
 //! indexes and a few headers), and a `commit`'s page (its diff against its first parent, up to COMMIT_FILES files: on
-//! githost, 9.5 s to fill every pack for a diff of six). A directory's listing sizes every entry, and everything else
+//! githost, 9.5 s to fill every pack for a diff of six), and a `readme` (the file, and the folders its links point
+//! into, which say whether each is a folder's). A directory's listing sizes every entry, and everything else
 //! walks history, so those fill (code.rs `handle`).
 //!
 //! The answers are code.rs's, word for word. Whatever this can't answer the same way (an object
@@ -30,7 +31,7 @@ use crate::readable::{self, Judge, Readable};
 use crate::{Cfg, Res, Using, adopt_local, cached, reclaim};
 
 /// The actions read here when the cache doesn't hold every listed pack.
-pub(crate) const ACTIONS: [&str; 6] = ["blob", "blobs", "commit", "contents", "log", crate::code::PREFIX];
+pub(crate) const ACTIONS: [&str; 7] = ["blob", "blobs", "commit", "contents", "log", "readme", crate::code::PREFIX];
 
 /// The most ranged gets one read makes: a path of a few trees and a blob, each down its delta
 /// chain, is tens. Past it (a pathological chain), the fill answers: one download, not minutes of
@@ -69,7 +70,11 @@ pub(crate) fn read(cfg: &Cfg, repo: &str, action: &str, o: &Value, keys: &[Strin
     }
     let opened = started.elapsed();
     let gateway = ranged::Gateway(cfg);
-    let most = if action == "commit" { COMMIT_GETS } else { MOST_GETS };
+    let most = match action {
+        "commit" => COMMIT_GETS,
+        "readme" => README_GETS,
+        _ => MOST_GETS,
+    };
     let store = Store::new(packs, &gateway, &cfg.fill.1).most_gets(most);
     let out = match action {
         "blob" => blob(&store, o),
@@ -77,6 +82,7 @@ pub(crate) fn read(cfg: &Cfg, repo: &str, action: &str, o: &Value, keys: &[Strin
         "commit" => commit(cfg, &store, o),
         "contents" => contents(&store, o),
         "log" => log(&store, o).map(Some),
+        "readme" => readme(cfg, &store, o),
         crate::code::PREFIX => prefix(&store, o, judge.as_ref().map(|(j, _)| j)).map(Some),
         _ => Ok(None),
     };
@@ -175,6 +181,72 @@ fn commit(cfg: &Cfg, store: &Store, o: &Value) -> Res<Option<Out>> {
     }
 }
 
+/// The most gets a README makes by range: its folder's trees, the file, then the folders its links point into, each
+/// a round of gets at once. Past it, the fill answers.
+const README_GETS: usize = 200;
+/// The most files named README in one folder, and the largest of them, read by range.
+const READMES: usize = 8;
+const README_BYTES: u64 = 4 << 20;
+
+/// code.rs `readme`, word for word: what it reads is read here by range into the object memory of an empty
+/// repository, as `commit`'s is, and it runs on that. Its links are found by rendering once with nothing resolved:
+/// each asks whether it's a folder, which its parents' trees say.
+fn readme(cfg: &Cfg, store: &Store, o: &Value) -> Res<Option<Out>> {
+    use gix::objs::Kind;
+    let id = api::oid(o, "commit")?;
+    let path = api::clean_path(o);
+    let mut held = Held::default();
+    if held.read(store, &id)? != Some(Kind::Commit) {
+        return Ok(None);
+    }
+    let root = gix::objs::CommitRef::from_bytes(held.bytes(&id), gix::hash::Kind::Sha1)?.tree();
+    let Some(ends) = held.walk(store, root, std::slice::from_ref(&path))? else { return Ok(None) };
+    let (dir, files): (&str, Vec<ObjectId>) = match ends[0] {
+        // No such path: readme says so from the trees alone.
+        None => ("", vec![]),
+        Some((tree, mode)) if mode.is_tree() => {
+            let Some(entries) = held.tree(store, Some(tree))? else { return Ok(None) };
+            let named = |n: &[u8]| n.len() >= 6 && n[..6].eq_ignore_ascii_case(b"readme");
+            (&path, entries.iter().filter(|(n, _, m)| m.is_blob() && named(n)).map(|(_, i, _)| *i).collect())
+        }
+        Some((file, _)) => (path.rsplit_once('/').map_or("", |(d, _)| d), vec![file]),
+    };
+    if files.len() > READMES {
+        return Ok(None);
+    }
+    store.prefetch(&files);
+    let targets = std::cell::RefCell::new(Vec::new());
+    for f in &files {
+        if size_of(store, f)?.is_none_or(|n| n > README_BYTES) || held.read(store, f)? != Some(Kind::Blob) {
+            return Ok(None);
+        }
+        let text = held.bytes(f);
+        let text = String::from_utf8_lossy(&text[..text.len().min(crate::code::README_MAX)]);
+        crate::markdown::render(&text, &|url, kind| {
+            if matches!(kind, crate::markdown::Target::Link) {
+                targets.borrow_mut().push(crate::markdown::join(dir, url));
+            }
+            None
+        });
+    }
+    let mut targets = targets.into_inner();
+    targets.sort();
+    targets.dedup();
+    if held.walk(store, root, &targets)?.is_none() {
+        return Ok(None);
+    }
+    let mut g = api::open(&cfg.data.join(".by-range"))?;
+    g.objects.set_object_memory(held.objects);
+    match crate::code::unmissed(|| crate::code::readme(&g, o)) {
+        Ok(Some(out)) => Ok(Some(out)),
+        Ok(None) => Ok(None),
+        Err(e) => {
+            eprintln!("code readme by range: {e}: filled instead");
+            Ok(None)
+        }
+    }
+}
+
 /// A tree's entries: each one's name, id and mode.
 type Entries = Vec<(Vec<u8>, ObjectId, EntryMode)>;
 /// One side of a name in two trees: its id and mode, or None where that tree has no entry.
@@ -199,6 +271,35 @@ impl Held {
         self.bytes += d.data.len();
         self.objects.insert(*id, (kind, d.data.to_vec()));
         Ok(Some(kind))
+    }
+
+    /// Read every tree on the way to each of `paths` under `root`, a level at a time, each a round of gets at once →
+    /// what each path names (`root` itself for an empty one); None: a tree on the way isn't here.
+    fn walk(&mut self, store: &Store, root: ObjectId, paths: &[String]) -> Res<Option<Vec<Side>>> {
+        let folder: EntryMode = gix::objs::tree::EntryKind::Tree.into();
+        let mut ends: Vec<Side> = vec![Some((root, folder)); paths.len()];
+        let mut left: Vec<Vec<&str>> = paths.iter().map(|p| p.split('/').filter(|c| !c.is_empty()).rev().collect()).collect();
+        while left.iter().any(|l| !l.is_empty()) {
+            let mut level: Vec<ObjectId> = ends.iter().zip(&left).filter(|(_, l)| !l.is_empty()).filter_map(|(e, _)| e.map(|(i, _)| i)).collect();
+            level.sort();
+            level.dedup();
+            store.prefetch(&level);
+            let mut trees = std::collections::HashMap::new();
+            for id in level {
+                let Some(entries) = self.tree(store, Some(id))? else { return Ok(None) };
+                trees.insert(id, entries);
+            }
+            for (end, l) in ends.iter_mut().zip(left.iter_mut()) {
+                let Some(name) = l.pop() else { continue };
+                *end = end.and_then(|(at, _)| trees.get(&at)).and_then(|t| t.iter().find(|(n, _, _)| n == name.as_bytes())).map(|(_, i, m)| (*i, *m));
+                // Nothing is under a file, or a name that isn't there.
+                if !l.is_empty() && !end.is_some_and(|(_, m)| m.is_tree()) {
+                    *end = None;
+                    l.clear();
+                }
+            }
+        }
+        Ok(Some(ends))
     }
 
     /// The bytes of `id`, read already.
@@ -558,6 +659,13 @@ mod tests {
         }
         std::fs::write(src.join("a/big.bin"), noise((1 << 20) + 5000, 7)).unwrap();
         std::os::unix::fs::symlink("b/text.txt", src.join("a/link")).unwrap();
+        // A README whose links are a folder two down, a file, one through a file, one that isn't there, one out of the
+        // root, a submodule and an image; and a folder's own, in plain text beside a Markdown file of another name.
+        std::fs::create_dir_all(src.join("docs")).unwrap();
+        let links = "[f](a/b) [t](a/b/text.txt#x) [n](top.md/no) [g](gone/x) [u](../../a) [s](sub) ![i](a/i.png) [w](https://e.invalid/)";
+        std::fs::write(src.join("README.md"), format!("# r\n\n{links}\n\n```rust\nfn main() {{}}\n```\n")).unwrap();
+        std::fs::write(src.join("docs/readme.txt"), "plain\n").unwrap();
+        std::fs::write(src.join("docs/guide.md"), "[up](../a/b) [here](readme.txt) [d](.)\n").unwrap();
         git(&src, &["add", "."]);
         git(&src, &["update-index", "--add", "--cacheinfo", &format!("160000,{},sub", "1".repeat(40))]);
         git(&src, &["commit", "-qm", "last"]);
@@ -579,6 +687,7 @@ mod tests {
             o.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
             o
         };
+        let links = json!({"blob": "/b/{path}", "tree": "/t/{path}", "raw": "/r/{path}"});
         let calls = [
             ("blob", at(&tip, json!({"path": "a/b/text.txt"}))),
             ("blob", at(&first, json!({"path": "/a/b/text.txt/"}))),
@@ -600,6 +709,14 @@ mod tests {
             // Abbreviated ids: a commit's, a tree's (no commit), none, and one not readable.
             ("prefix", json!({"repo": "r", "packs": keys, "prefixes": [&tip[..7], &tree[..9], "0000000"]})),
             ("prefix", json!({"repo": "r", "packs": keys, "prefixes": [&first[..12]], "readable": {"fresh": [], "ids": []}})),
+            ("readme", at(&tip, json!({"path": "", "file": true, "links": links}))),
+            ("readme", at(&tip, json!({"path": "docs", "links": links}))),
+            ("readme", at(&tip, json!({"path": "docs/guide.md", "file": true, "links": links}))),
+            // None there, a file that isn't Markdown, a folder that isn't there, and links left as written.
+            ("readme", at(&first, json!({"path": "", "file": true, "links": links}))),
+            ("readme", at(&tip, json!({"path": "a/big.bin", "file": true}))),
+            ("readme", at(&tip, json!({"path": "a/nothing/x"}))),
+            ("readme", at(&tip, json!({"path": ""}))),
         ];
         let answer = |action: &str, o: &serde_json::Value| format!("{:?}", code::handle(&cfg, action, &serde_json::to_vec(o).unwrap(), None));
         // The first read of all by an id the Repo DO couldn't vouch for, in a pack listed since the
@@ -620,6 +737,11 @@ mod tests {
         }
         assert!(cold[0].contains("Blob") && cold[9].contains("\"content\"") && cold[16].contains("Json(404"), "{cold:?}");
         assert!(cold[17].contains(&format!("Array [String(\"{tip}\")]")) && cold[18].contains("Array []"), "{:?}", &cold[17..]);
+        // The folder is a folder's link, and what isn't one is a file's.
+        for want in ["/t/a/b", "/b/a/b/text.txt#user-content-x", "/b/gone/x", "/r/a/i.png"] {
+            assert!(cold[19].contains(want), "{want} in {}", cold[19]);
+        }
+        assert!(cold[22].contains("README not found") && cold[23].contains("Json(422"), "{:?}", &cold[22..]);
         std::fs::remove_dir_all(&root).ok();
     }
 }
