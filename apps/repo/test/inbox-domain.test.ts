@@ -8431,6 +8431,27 @@ describe("what an agent's line says changed", () => {
     expect(heard()).toMatchObject([{ seq: 41 }, { seq: 42 }]);
   });
 
+  it("tells an issue's repository its assignment was heard, with the event that made it (githost#756)", async () => {
+    const name = await fresh("agent");
+    const [assigned] = await told((access) => {
+      assign(access, issue(access), [A.agent], at + 1);
+    });
+    if (assigned === undefined) throw new Error("a delivery");
+    await deliver(name, assigned);
+    await settle(name);
+    expect(fake.mentionsHeard).toEqual([]);
+    expect(await hear(name)).toEqual([["assign", "assigned to you"]]);
+    await settle(name);
+    expect(
+      fake.mentionsHeard.map((m) => [
+        "r" + String(m.repoId),
+        m.heard.map((h) => (isObject(h) ? h.seq : null)),
+      ]),
+    ).toEqual([
+      [assigned.event.split(".")[0], [Number(assigned.event.split(".")[1])]],
+    ]);
+  });
+
   it("leaves a person's Inbox as it was: a thread folds until they read it", async () => {
     const name = await fresh("person");
     const on = (v: number, count: number): Inbox.Delivery =>

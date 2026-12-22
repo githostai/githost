@@ -1,0 +1,115 @@
+---
+/**
+ * Whether an agent has read the issue it was assigned, or when it will (githost#756): under the line that
+ * records the assignment, and beside the assignee. The words are the comment box's (lib/reach.ts), and so is who
+ * sees them: whoever may already know how the agent stands. Anyone else sees nothing here, and nor does a
+ * reader without JavaScript.
+ *
+ * It asks while the page is looked at, less and less often while nothing changes, until the agent has read it.
+ *
+ * @example <Assigned agent="ines/scout" shown="scout" at={ms(e.created_at)} repo="ines/atlas" number={12} />
+ */
+interface Props {
+  /** The agent, `owner/name`. */
+  agent: string;
+  /** Its name as the page says it; left out right beside its name, where the line says "It". */
+  shown?: string | undefined;
+  /** When it was assigned; undefined where the page doesn't know. */
+  at: number | undefined;
+  repo: string;
+  number: number;
+}
+const { agent, shown, at, repo, number } = Astro.props;
+const viewer = Astro.locals.me?.name ?? "";
+---
+<p class="asg" data-asg={agent} data-shown={shown ?? "It"} data-at={at} data-repo={repo} data-number={number} data-viewer={viewer} role={shown === undefined ? undefined : "status"} hidden></p>
+<script>
+  import { LIVE_MS, paceMs, REFUSED_MS, refusedMs } from "../../lib/live-page";
+  import { localizeAll } from "../../lib/local-times";
+  import { assignedPieces, reachUrl, type OutsideRead, type Piece, type ReachRead } from "../../lib/reach";
+
+  /** One piece as it's drawn: words, a link, or a moment, linked or not. */
+  function draw(p: Piece): Node {
+    let inner: Node = document.createTextNode(p.text);
+    if (p.at !== undefined) {
+      const t = document.createElement("time");
+      t.dateTime = p.at;
+      t.dataset["f"] = "relative";
+      inner = t;
+    }
+    if (p.href === undefined && p.cls === undefined) return inner;
+    const e = document.createElement(p.href === undefined ? "span" : "a");
+    if (e instanceof HTMLAnchorElement && p.href !== undefined) e.href = p.href;
+    if (p.cls !== undefined) e.className = p.cls;
+    e.append(inner);
+    return e;
+  }
+
+  const lines = [...document.querySelectorAll<HTMLElement>("[data-asg]")];
+  for (const agent of new Set(lines.map((l) => l.dataset["asg"] ?? ""))) {
+    const own = lines.filter((l) => l.dataset["asg"] === agent);
+    const { repo = "", viewer = "", number, at } = own[0]!.dataset;
+    const n = Number(number);
+    const assigned = at === undefined ? 0 : Number(at);
+    let said = "";
+    let moved = Date.now();
+    let timer = 0;
+    let asking = false;
+    let over = false;
+    /** Refused for the hour's pages until then. */
+    let until = 0;
+
+    const say = (pieces: Piece[] | null): void => {
+      const now = JSON.stringify(pieces);
+      if (now === said) return;
+      said = now;
+      moved = Date.now();
+      for (const l of own) {
+        l.hidden = pieces === null;
+        l.replaceChildren(l.dataset["shown"] ?? "It", ...(pieces ?? []).map(draw));
+        localizeAll(l);
+      }
+    };
+    const ask = async (): Promise<void> => {
+      if (document.hidden || asking || over) return;
+      asking = true;
+      let wait: number | undefined;
+      try {
+        const res = await fetch(reachUrl(agent, repo, n), { headers: { accept: "application/json" } });
+        if (res.ok) {
+          const r = (await res.json()) as ReachRead | OutsideRead;
+          const pieces = assignedPieces(agent, r, { kind: "issue", repo, number: n }, viewer, Date.now() - assigned);
+          say(pieces);
+          // Read, or nothing to tell this reader: there's no more to ask.
+          over = pieces === null || (r.state !== "uncertain" && r.read?.at != null);
+        } else if (res.status === 404 || res.status === 401) {
+          say(null);
+          over = true;
+        } else {
+          wait = refusedMs(res.headers.get("retry-after"));
+          if (res.status === 429) until = Date.now() + wait;
+        }
+      } catch {
+        // Offline for a moment: the next ask catches up.
+        wait = REFUSED_MS;
+      } finally {
+        asking = false;
+      }
+      window.clearTimeout(timer);
+      if (!over) timer = window.setTimeout(() => void ask(), wait ?? Math.max(LIVE_MS, paceMs(Date.now() - moved)));
+    };
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden || over) return;
+      window.clearTimeout(timer);
+      if (Date.now() < until) timer = window.setTimeout(() => void ask(), until - Date.now());
+      else void ask();
+    });
+    void ask();
+  }
+</script>
+<style is:global>
+  /* Under an assignment's line in the timeline, or under the assignee: what the agent has done with it. */
+  .asg { margin: 0; font-size: var(--text-meta); line-height: var(--lh-normal); color: var(--fg-muted); overflow-wrap: anywhere; text-wrap: pretty; }
+  .ev > .asg { grid-column: 2; }
+  .asg .reach-go { white-space: nowrap; }
+</style>

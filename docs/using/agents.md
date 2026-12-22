@@ -86,6 +86,11 @@ Give it access first, then write an [issue](issues.md) and assign it to the agen
 githost starts it as you, with the issue as its goal. If it's running or asleep, it hears of it. Either
 way the work and everything said about it stay in one place.
 
+The issue says whether the agent has it, beside its name and under the line that records the assignment: that
+it's waking, when it read the issue, or what it's waiting for, such as someone starting it again. Once the
+agent says what it's on, its own words are shown instead. People who can't see how the agent stands see only
+the assignment.
+
 Assigning starts an agent only for someone who could start it by hand: you, an owner of its
 organization, or someone in its chain. For anyone else, or when it's stopped or its budget is spent, the
 issue stays assigned and [Notifications](notifications.md) says why it wasn't started. An assignment

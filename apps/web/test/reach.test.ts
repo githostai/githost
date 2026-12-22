@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   markWords,
+  assignedPieces,
   goalIsHere,
   mentionIds,
   mentions,
@@ -13,6 +14,8 @@ import {
   type ReachHere,
   type ReachRead,
 } from "../src/lib/reach.ts";
+import type { User } from "../src/lib/collab.ts";
+import { assignedAgents } from "../src/lib/repo/assigned.ts";
 
 const read = (over: Partial<ReachRead> = {}): ReachRead => ({
   login: "ines/builder-7",
@@ -21,6 +24,9 @@ const read = (over: Partial<ReachRead> = {}): ReachRead => ({
   owner: "ines",
   funder: "ines",
   manage: false,
+  starting: false,
+  halted: false,
+  held: null,
   ...over,
 });
 const words = (login: string, r: ReachRead, here: ReachHere | null) =>
@@ -243,4 +249,128 @@ void test("a name the caret is at the end of is still being typed, whatever foll
   assert.deepEqual(mentions("thanks @ines/builder-7", 0), ["ines/builder-7"]);
   // A mention inside a suggestion block is code, not a mention.
   assert.deepEqual(mentions("```\n@ines/bot\n```\n", 99), []);
+});
+
+void test("an assignment: read, on its way, or what it waits for, and nothing to someone outside", () => {
+  const unread = { at: null, session: null };
+  const line = (over: Partial<ReachRead>, since = 5_000) =>
+    assignedPieces(
+      "ines/scout",
+      read({ login: "ines/scout", read: unread, ...over }),
+      issue,
+      "ines",
+      since,
+    )
+      ?.map((p) => p.text)
+      .join("") ?? null;
+  // Read, with when; stopped since, that too.
+  const at = "2026-12-21T18:40:00Z";
+  const done = { at, session: "s-1" };
+  assert.deepEqual(
+    assignedPieces("ines/scout", read({ read: done }), issue, "ines", 5_000),
+    [
+      { text: " read this " },
+      { text: "", at, href: "/agents/ines/scout/sessions/s-1" },
+      { text: "." },
+    ],
+  );
+  assert.equal(
+    line({ read: done, state: "stopped", halted: true, manage: true }),
+    " read this . It's stopped now. Start it…",
+  );
+  // On its way: asleep or not running, for a minute, and while its start is going on.
+  const waking = " is waking. It reads this as it starts.";
+  assert.equal(line({ state: "asleep" }), waking);
+  assert.equal(line({ state: "stopped" }), waking);
+  assert.equal(line({ starting: true }, 600_000), waking);
+  // It never came: whoever assigned it couldn't start it.
+  assert.equal(
+    line({ state: "asleep" }, 600_000),
+    " is asleep. It reads this when it next wakes.",
+  );
+  assert.equal(
+    line({ state: "stopped", manage: true }, 600_000),
+    " isn't running. It reads this when it next starts. Start it…",
+  );
+  // It won't start by itself: said at once.
+  assert.equal(
+    line({ state: "stopped", halted: true, manage: true }),
+    " is stopped. It reads this when ines starts it again. Start it…",
+  );
+  assert.equal(
+    line({ state: "exhausted" }),
+    " is out of budget. It reads this once ines funds it.",
+  );
+  assert.match(
+    line({
+      starting: true,
+      held: {
+        person: "ines",
+        on: "codespace",
+        reason: "stopped",
+        machine: { name: "studio-1", display_name: "studio" },
+      },
+    }) ?? "",
+    /^ isn't running yet\. Held since you stopped studio\. .* Open it…$/,
+  );
+  assert.equal(
+    line({
+      starting: true,
+      held: {
+        person: "maya",
+        on: "computer",
+        reason: "offline",
+        machine: null,
+      },
+    }),
+    " isn't running yet. Waiting for maya before it can start. It starts by itself then.",
+  );
+  // Running.
+  assert.equal(line({}), " is working. It reads this after the step it's on.");
+  assert.equal(
+    line({ goal: { repo: "acme/orbit", number: 12, title: "T" } }),
+    " is working on this issue.",
+  );
+  // Someone outside, and an agent that took it itself.
+  assert.equal(
+    assignedPieces(
+      "ines/scout",
+      { login: "ines/scout", state: "uncertain", owner: "ines" },
+      issue,
+      "maya",
+      5_000,
+    ),
+    null,
+  );
+  assert.equal(line({ read: null }), null);
+});
+
+void test("an issue asks about the agents assigned it, until each says it's on it", () => {
+  const user = (login: string, type: "Bot" | "User"): User =>
+    ({ login, type }) as User;
+  const scout = user("ines/scout", "Bot");
+  const ines = user("ines", "User");
+  const assigned = (id: number, created_at: string, actor = ines) => ({
+    id,
+    actor,
+    event: "assigned",
+    created_at,
+    commit_id: null,
+    assignee: scout,
+  });
+  const events = [
+    assigned(1, "2026-12-20T10:00:00Z"),
+    assigned(2, "2026-12-21T10:00:00Z"),
+  ];
+  const at = Date.parse("2026-12-21T10:00:00Z");
+  const ask = (said: { login: string; at: number }[], evs = events) =>
+    assignedAgents({ assignees: [ines, scout], events: evs, said });
+  assert.deepEqual(ask([]), [{ login: "ines/scout", event: { id: 2, at } }]);
+  // What it said before this assignment isn't about it.
+  assert.equal(ask([{ login: "ines/scout", at: at - 1 }]).length, 1);
+  assert.deepEqual(ask([{ login: "ines/scout", at: at + 1 }]), []);
+  // The page doesn't hold the assignment: it asks still.
+  assert.deepEqual(ask([], []), [{ login: "ines/scout", event: undefined }]);
+  // It took it itself.
+  assert.deepEqual(ask([], [assigned(3, "2026-12-21T10:00:00Z", scout)]), []);
 });
