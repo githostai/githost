@@ -1482,14 +1482,15 @@ interface AskUntold extends AskEnded {
   readonly agentTold: boolean;
 }
 
-/** The ask over that's to be told next. One that failed comes after those not tried yet. */
-function selectUntold(sql: SqlStorage): AskUntold | undefined {
+/** The ask over that's to be told next, of those due: the alarm may have gone off for something else. */
+function selectUntold(sql: SqlStorage, now: number): AskUntold | undefined {
   const row = sql
     .exec<AskOverRow & { readonly tries: number; readonly agentTold: number }>(
       "SELECT " +
         ASK_OVER_COLUMNS +
         ", tell_tries AS tries, agent_told AS agentTold" +
-        " FROM keys_asks_over WHERE untold = 1 ORDER BY tell_at, id LIMIT 1",
+        " FROM keys_asks_over WHERE untold = 1 AND tell_at <= ? ORDER BY tell_at, id LIMIT 1",
+      now,
     )
     .toArray()[0];
   if (row === undefined) return undefined;

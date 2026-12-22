@@ -30,7 +30,7 @@ import type * as Inbox from "../inbox/inbox.ts";
 import { mintRepoSeal } from "../repo/mint.ts";
 import * as TenantClient from "../tenant/tenant-client.ts";
 import * as Waiting from "../tenant/waiting/waiting.ts";
-import * as KeysHomes from "./keys-homes.ts";
+import * as KeysAlarm from "./keys-alarm.ts";
 import * as Keys from "./keys.ts";
 import * as KeysSql from "./keys-sql.ts";
 
@@ -204,7 +204,7 @@ async function endWait(env: Env, scope: string, ask: Keys.Ask): Promise<void> {
 async function ensureSending(storage: DurableObjectStorage): Promise<void> {
   const next = KeysSql.nextUntold(storage.sql);
   if (next !== undefined)
-    await KeysHomes.by(storage, Math.max(next, Date.now()));
+    await KeysAlarm.by(storage, Math.max(next, Date.now()));
 }
 
 /** The alarm: tell how the next ask ended, and set the next while there's another. */
@@ -213,7 +213,7 @@ async function sendOver(
   storage: DurableObjectStorage,
   scope: string,
 ): Promise<void> {
-  const ended = KeysSql.selectUntold(storage.sql);
+  const ended = KeysSql.selectUntold(storage.sql, Date.now());
   if (ended !== undefined) await tellOver(env, storage, scope, ended);
   await ensureSending(storage);
 }

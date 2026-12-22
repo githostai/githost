@@ -179,6 +179,17 @@ async function sendAll(account: number): Promise<void> {
   throw new Error("the keys object's alarm never rests");
 }
 
+/** One alarm of the object's, with every ask still to be told due by then, as if its wait had passed. */
+async function tellAgain(account: number): Promise<void> {
+  await runInDurableObject(
+    keysAt(account),
+    (_: unknown, state: DurableObjectState) => {
+      state.storage.sql.exec("UPDATE keys_asks_over SET tell_at = 0");
+    },
+  );
+  await runDurableObjectAlarm(keysAt(account));
+}
+
 const yes = { may: true };
 const no = { may: false };
 
@@ -964,6 +975,10 @@ describe("an agent asks whoever it belongs to for a key", () => {
       });
     onTestFinished(() => queue.mockRestore());
     await ok(at(OWNER, "DELETE", "/asks/" + String(asked.id)));
+    // The alarm may go off for something else meanwhile: it isn't tried before its time.
+    for (let i = 0; i < 4; i++) await runDurableObjectAlarm(keysAt(OWNER));
+    expect(queue.mock.calls).toHaveLength(1);
+    await tellAgain(OWNER);
     await settle(OWNER);
     expect(queue.mock.calls.map(([sent]) => sent)).toMatchObject([
       { kind: "key/declined", name: "SHIP_SIX", because: null },
@@ -987,13 +1002,13 @@ describe("an agent asks whoever it belongs to for a key", () => {
     onTestFinished(() => inbox.mockRestore());
     for (const { id } of [one, two])
       await ok(at(OWNER, "DELETE", "/asks/" + String(id)));
-    // It never rests while somebody can't hear.
-    for (let i = 0; i < 12; i++) await runDurableObjectAlarm(keysAt(OWNER));
+    for (let i = 0; i < 4; i++) await tellAgain(OWNER);
     expect(heard).toMatchObject([
       { name: "SHIP_SEVEN" },
       { name: "SHIP_EIGHT" },
     ]);
     inbox.mockRestore();
+    for (let i = 0; i < 2; i++) await tellAgain(OWNER);
     await settle(OWNER);
     expect(await readyFor(OWNER, 0)).toEqual(before);
     expect(heard).toHaveLength(2);
