@@ -163,11 +163,10 @@ function run(section: HTMLElement): void {
     says.replaceChildren(...words);
     says.hidden = false;
   };
-  const menu = section.querySelector<HTMLElement>("[data-kept]");
   const saved = section.querySelector<HTMLElement>("[data-saved]");
   // `kept`: this browser holds it, so it's there next time.
   const shown = (kept: boolean): void => {
-    menu?.toggleAttribute("data-on", held !== null);
+    if (forget !== null) forget.hidden = held === null;
     if (saved !== null) saved.hidden = !kept;
   };
   const save = (kept: Readonly<Record<string, string>>): void => {

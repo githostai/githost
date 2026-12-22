@@ -2343,6 +2343,13 @@ fn what_an_agent_hasnt_pushed_reaches_githost_when_it_changes() {
     // Several ticks on, it has still been said once.
     std::thread::sleep(std::time::Duration::from_secs(4));
     assert_eq!(said(&fake), [clone(vec![file("draft.txt", 2)])]);
+    // Nothing listens here, and githost hears that once too, since it may hold what an earlier start had.
+    let apps: Vec<_> = fake
+        .calls("/api/runner/sessions/s-finn-1/apps")
+        .into_iter()
+        .map(|c| c.2)
+        .collect();
+    assert_eq!(apps, [json!({ "apps": [] })]);
     std::fs::remove_file(app.join("draft.txt")).unwrap();
     std::fs::write(app.join("later.txt"), "x\n").unwrap();
     fake.push_job(json!({ "id": "f2", "kind": "stop", "agent": agent, "session": "s-finn-1" }));
@@ -3823,14 +3830,15 @@ fn clone_at(url: &str, login: &str, token: &str, dir: &Path) {
 
 /// A person's codespace starts with their secrets, named apart from an agent's (program#474): what runs
 /// as them has them, and an agent they let work there isn't given them. It has its own, asked for by its
-/// session as it's launched, and is told by name which it isn't given. One whose secrets can't be read
-/// doesn't start.
+/// session as it's launched, and is told by name which it isn't given. One whose secrets githost can't
+/// answer for just now starts once it can, and one it refuses doesn't start.
 #[test]
 fn a_persons_secrets_are_for_what_runs_as_them_and_an_agent_there_has_its_own() {
     use std::os::unix::fs::PermissionsExt;
     let fake = Fake::start();
     fake.agent("wren", "unused-until-minted");
     fake.agent("mara", "unused-until-minted");
+    fake.agent("finch", "unused-until-minted");
     {
         let mut g = fake.state.0.lock().unwrap();
         g.agents_secrets.insert(
@@ -3843,8 +3851,12 @@ fn a_persons_secrets_are_for_what_runs_as_them_and_an_agent_there_has_its_own() 
                 }),
             ),
         );
+        g.agents_secrets.insert(
+            "s-mara".into(),
+            (409, json!({ "message": "not its session" })),
+        );
         g.agents_secrets
-            .insert("s-mara".into(), (503, json!({ "message": "away" })));
+            .insert("s-finch".into(), (503, json!({ "message": "away" })));
         g.agent_keys.insert(
             "a5.7".into(),
             json!({ "name": "LATER_KEY", "standIn": "stand-in-for-later" }),
@@ -3972,6 +3984,26 @@ fn a_persons_secrets_are_for_what_runs_as_them_and_an_agent_there_has_its_own() 
         refused.to_string().contains("its secrets couldn't be read"),
         "{refused}"
     );
+    fake.push_job(json!({ "id": "j3", "kind": "start", "agent": { "login": "finch", "name": "finch", "email": "9+a@noreply.githost.test" }, "session": "s-finch", "repos": [] }));
+    let asked = |g: &support::State| {
+        g.calls
+            .iter()
+            .filter(|(_, path, _)| path == "/agent-secrets/s-finch")
+            .count()
+    };
+    let until = Instant::now() + Duration::from_secs(60);
+    loop {
+        let mut g = fake.state.0.lock().unwrap();
+        if asked(&g) >= 2 {
+            g.agents_secrets.remove("s-finch");
+            break;
+        }
+        drop(g);
+        assert!(Instant::now() < until, "it was never asked again");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let started = ack_of(&fake, "j3", 60);
+    assert_eq!(started["ok"], true, "{started}");
     let of_person = read(&seen);
     assert!(
         of_person.lines().any(|l| l == "MINE=made-up-value"),

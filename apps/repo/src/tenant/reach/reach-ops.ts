@@ -3452,7 +3452,13 @@ async function peopleByRole(
       ? []
       : [{ role, people: page, next, total: whole ? all.length : null }];
   });
-  return { groups, shutOut, trimmed: r.trimmed };
+  const you = ownSources(access, r);
+  return {
+    groups,
+    shutOut,
+    trimmed: r.trimmed,
+    ...(you === undefined ? {} : { you }),
+  };
 }
 
 /**

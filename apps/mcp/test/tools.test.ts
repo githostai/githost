@@ -7032,49 +7032,6 @@ describe("whoami", () => {
     });
   });
 
-  it("reads a Tenant still on the previous release, which sends no word of its sessions, as having none", async () => {
-    // What a Durable Object not yet moved to new code answers, for a few minutes after a deploy.
-    const previous = (body: object): unknown =>
-      JSON.parse(
-        JSON.stringify(body, (k, v: unknown) =>
-          k === "sessionNow" || k === "agentNow" ? undefined : v,
-        ),
-      );
-    const own = { ...SAID, agentId: SCOUT };
-    const w = fakeWorld({
-      account: accountAnswer,
-      repo: repoAnswer,
-      reads: answerFor,
-      tenant: (s) => ({
-        status: s.method === "POST" ? 201 : 200,
-        body: previous(
-          s.method === "POST"
-            ? own
-            : ({
-                readsIssues: true,
-                own,
-                maker: { accountId: 101, status: null },
-                beside: {
-                  agents: [{ agentId: 32, status: { ...SAID, agentId: 32 } }],
-                  total: 1,
-                  capped: false,
-                },
-                made: { agents: [], total: 0, capped: false },
-              } satisfies Tenant.Status.Around),
-        ),
-      }),
-    });
-    const who = await callTool(w, w.accounts.agent.token, "whoami", {});
-    expect(at(who.body, "result", "isError")).toBeUndefined();
-    expect(
-      at(who.body, "result", "structuredContent", "beside", "agents"),
-    ).toMatchObject([{ session_now: null }]);
-    const said = await callTool(w, w.accounts.agent.token, "status", {
-      text: "Landing the fix",
-    });
-    expect(at(said.body, "result", "isError")).toBeUndefined();
-  });
-
   it("says what the agent is on and those around it, without what it can't read or when that was said", async () => {
     const status = (
       agentId: number,

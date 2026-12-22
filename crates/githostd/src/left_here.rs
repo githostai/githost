@@ -78,9 +78,11 @@ fn cut_to(s: &str) -> String {
 }
 
 /// The look: `folders` are where work may be, each with what in it isn't looked at, `host` is githost's address and
-/// `own` the codespace's own repository, `owner/name`.
+/// `own` the codespace's own repository, `owner/name`. The clones in `saved` have their work on githost already, so they
+/// aren't named; one inside them still is.
 pub fn look(
     folders: &[(PathBuf, Vec<PathBuf>)],
+    saved: &[PathBuf],
     host: &str,
     own: Option<&str>,
     at: i64,
@@ -94,6 +96,9 @@ pub fn look(
         let found = find(folder, except, until, &mut opened);
         cut |= found.cut;
         for dir in found.clones {
+            if saved.contains(&dir) {
+                continue;
+            }
             if Instant::now() >= until {
                 cut = true;
                 break;
@@ -187,6 +192,7 @@ mod tests {
     fn looked(d: &Path) -> Value {
         look(
             &[(d.to_path_buf(), vec![d.join("kept")])],
+            &[],
             HOST,
             Some("acme/vault"),
             7,
@@ -304,7 +310,14 @@ mod tests {
         std::fs::write(d.join("broken/.git"), "gitdir: /nowhere\n").unwrap();
         let v = looked(&d);
         assert_eq!((&v["unread"], &v["cut"]), (&json!(1), &json!(false)));
-        let late = look(&[(d.to_path_buf(), vec![])], HOST, None, 7, Instant::now());
+        let late = look(
+            &[(d.to_path_buf(), vec![])],
+            &[],
+            HOST,
+            None,
+            7,
+            Instant::now(),
+        );
         assert_eq!(late, not_looked(7));
         for i in 0..MAX_CLONES + 3 {
             let c = d.join(format!("c{i}"));

@@ -60,6 +60,7 @@ An agent has one goal: a sentence, a brief in Markdown, and the issue that carri
 
 - **Whoever may run the agent sets it, never the agent.** Setting it on a sleeping agent wakes it.
 - **The agent says it's done, and its supervisor decides.** `goal_done` names the evidence, and `answer_goal` says done, or not yet with a reason the agent reads as its next instruction. Whether a goal is met is never worked out from what merged: a merged pull request shows that something merged, and only whoever set the goal knows why it was set. Someone further up the chain can overrule an answer.
+- **A Not yet is said as one.** The agent hears "Not yet:" and the reason, from whoever answered, and not its brief again, which reads as the same goal it has just finished (githost/githost#828). Awake or asleep, it hears that in the session it has. A session that starts later is told too, unless its conversation went on after the answer, and one that begins a new conversation has the brief after the reason. Once the agent says it's done again, or has another goal, no start repeats it.
 - **An answer never closes an issue.** Several goals can name one issue, and it may be a person's.
 
 ### Continue or rest, at the end of each turn
@@ -186,7 +187,10 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
 - Whose move it is isn't kept. It's judged from the rows as the person is told (`needs/tell`): each cause names who can
   put it right (`move` in lib's `causes.ts`), and what the agent's maker can do is the maker's while it can act itself.
   So a lead that stops makes the agents it was looking after its person's, with one telling.
-- What's told is the whole standing, at most 20 agents by name, the counts, and when the first that waits should have gone on, so the last one to arrive is the truth.
+- What's told is the whole standing, so the last one to arrive is the truth: at most 20 agents by name, and all of them
+  in groups, one for each need and cause, with how many and when those that wait go on. So "100 agents are out of
+  budget" is one line, however many are named. A group says who can put it right only where that's the person told or
+  the agent that made them. Anybody else who funds an agent isn't named.
   It goes through the views outbox, which tries again until it's taken, and it's sent only when it changed. Nobody can
   clear it, which is why "none is stuck" is read from here and not from notifications.
 - A new cause needs a `move`, and the types ask for it. A new way of waiting needs a line in `needOf`.

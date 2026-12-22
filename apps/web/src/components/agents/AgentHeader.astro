@@ -12,6 +12,7 @@
  *
  * @example <AgentHeader login="ines/builder-7" short="builder-7" state={s} viewer="ines" … />
  */
+import { onMachine } from "@githost/auth/machine";
 import { gist } from "../../lib/feedrows";
 import Login from "../Login.astro";
 import type { AgentKeys } from "../../lib/account/agent-keys";
@@ -19,13 +20,14 @@ import { atRest, NOT_STARTED, questionWords, type AgentState, goesAlong } from "
 import type { HeldShown } from "../../lib/account/agent-header";
 import type { RestShown } from "../../lib/account/rest-words";
 import type { Outran } from "../../lib/account/spend-since";
+import type { TimeUsed } from "../../lib/account/time-used";
 import LostComputer from "./LostComputer.astro";
 import Resting from "./Resting.astro";
 import type { Started } from "../../lib/started";
 import StartedBy from "../sessions/StartedBy.astro";
 import { agentPath, orgPath, profilePath, repoSettingsPath, sessionPath, sessionsPath } from "../../lib/format";
 import { lowWords } from "../../lib/account/budget-low";
-import { closedThere, goalHref, goalWords, usd, type AgentSession, type Budget } from "../../lib/sessions";
+import { closedThere, goalHref, goalWords, linkDown, usd, type AgentSession, type Budget } from "../../lib/sessions";
 import LimitLine from "../codespaces/LimitLine.astro";
 import { limitWords, type LimitSeen } from "../../lib/limit-words";
 import Button from "../Button.astro";
@@ -60,6 +62,8 @@ interface Props {
   org: string | null;
   budget: Budget | null;
   live?: AgentSession | undefined;
+  /** The computer or codespace that session is on, by the name its person gave it, where the page knows it. */
+  liveOn?: string | undefined;
   /** Labels after its name: Retired, Revoked, administrator. */
   labels?: readonly { text: string; variant?: "default" | "danger" | "attention" | "accent" }[] | undefined;
   /** The viewer may steer it: start, stop, renew, set its goal (the server still decides). */
@@ -107,8 +111,12 @@ interface Props {
   level?: 1 | 2 | 3 | undefined;
   /** What it spent since its work last showed, where that has outrun the work (spend-since.ts): said under its spend. */
   outran?: Outran | null | undefined;
+  /** What it used besides model calls (time-used.ts): said under its spend, which doesn't count it. */
+  timeUsed?: TimeUsed | null | undefined;
+  /** An app it has running, or that stopped as it slept (app-line.ts), and where it opens; null: nothing to press. */
+  app?: { readonly line: string; readonly href: string | null } | null | undefined;
 }
-const { login, short, name = null, state, limit, viewer, creator, newest, uses = null, nextOnYourLogin, person, org, budget, live, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, resting = null, wroteBack = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, personRevoked = false, level = 1, outran = null } = Astro.props;
+const { login, short, name = null, state, limit, viewer, creator, newest, uses = null, nextOnYourLogin, person, org, budget, live, liveOn = null, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, resting = null, wroteBack = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, personRevoked = false, level = 1, outran = null, timeUsed = null, app = null } = Astro.props;
 const here = agentPath(login);
 const limitSaid = limit === undefined ? null : limitWords(limit, held?.limited === true ? { as: "held", name: held.place?.name ?? "Its codespace" } : { as: "agent" });
 const Title = `h${level}` as const;
@@ -156,6 +164,10 @@ const heldPlace = (() => {
 const reviewWaits = steer && !halted && reviews.length > 0;
 const reviewBadge = reviewWaits && !waitsOnGoal && heldHere === null && state.live && state.state !== "asking";
 const reviewWhat = reviews.length === 1 ? reviews[0]! : null;
+// Working in a Claude Code window on somebody's computer, which githost can end the session of and not close (githost#818).
+const inWindow = live !== undefined && onMachine(live.runner);
+// A question open in a session the Claude app reaches is asked there too, for whoever's sign-in it runs on.
+const claudeApp = state.question?.mine === true && !state.question.asleep && !state.question.signIn && live !== undefined && linkDown(live) === null ? live.remoteControlUrl : null;
 const endedOnly = steer && !halted && answerAt !== null && heldHere === null && !reviewWaits && state.label === "Session ended" && state.next === "restart";
 // What it's doing while something waits for the viewer: a wake they just pressed shows here, since the badge can't say it.
 const meanwhile = state.state === "running" ? " It's still working meanwhile." : state.label === "Waking" ? " It's waking." : "";
@@ -226,13 +238,13 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
       {needsNothing && <p class="ah-need">It needs nothing from you.</p>}
       {/* Its session ended and nothing else holds it: a message from whoever may write to it starts it again, going on
           from the session that ended (githost#279, seen on githost.ai). Start it again does the same, beside it. */}
-      {endedOnly && <p class="ah-need">{short} isn't running. Write to it and it starts again, going on with its conversation.</p>}
+      {endedOnly && <p class="ah-need">{short} isn't running. {state.windowEnded === true ? "Its session was a Claude Code window on somebody's computer: type there to go on with it, or start it again here." : "Write to it and it starts again, going on with its conversation."}</p>}
       {/* Waiting for the month to turn: whose limit, until when, and the way to raise it or who can (githost#739). */}
       {state.limited === true && stateKnown && (limitSaid !== null ? <p class="ah-need ink-links"><LimitLine words={limitSaid} until={limit!.until} />{limitSaid.link !== null && <>{" "}<a href={limitSaid.link.href}>{limitSaid.link.text}</a></>}</p>
         : <p class="ah-need">{state.why}.{state.until != null && <> It carries on by itself <Time at={state.until} />.</>}</p>)}
       {heldHere?.limited === true && limitSaid !== null ? <p class="ah-need ink-links"><LimitLine words={limitSaid} until={limit!.until} />{limitSaid.link !== null && <>{" "}<a href={limitSaid.link.href}>{limitSaid.link.text}</a></>}</p>
         : heldHere !== null && <p class="ah-need">{heldPlace === null ? heldHere.words.line : <>{heldPlace.before}<a href={heldPlace.href}>{heldPlace.name}</a>{heldPlace.after}</>}</p>}
-      {!waitsOnGoal && state.question !== undefined && <p class="ah-need">{questionWords(state.question, person)}</p>}
+      {!waitsOnGoal && state.question !== undefined && <p class="ah-need">{questionWords(state.question, person, liveOn)}{claudeApp !== null && <>{" "}You can answer in <a href={claudeApp} target="_blank" rel="noopener noreferrer">the Claude app</a> too.</>}</p>}
       {steer && !halted && heldHere?.elsewhere !== undefined && <p class="ah-need">You can start it on githost instead. It begins a new conversation there.</p>}
       {steer && !halted && state.label === NOT_STARTED && <p class="ah-need">Its goal is set. {short} works on it once you start it.</p>}
       {/* Beside the press that moves it, on every page under its tabs; the card under them leaves it out. */}
@@ -243,6 +255,7 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
         <p class="ah-wrote ink-links" data-wrote-at={state.state === "asking" ? undefined : wrote.at}><a href={`#said-${wrote.id}`}>Wrote to you</a> <Time at={wrote.at} />: <q>{gist(wrote.text)}</q></p>
       )}
       {wroteBack !== null && <p class="ah-need">{wroteBack.login === viewer ? "You" : <a href={whoHref(wroteBack.login)}>{wroteBack.login}</a>} wrote back <Time at={wroteBack.at} />{state.state === "waiting" && ", and it hasn't read that yet"}.</p>}
+      {app !== null && <p class="ah-need ink-links">{app.line}{app.href !== null && <>{" "}<a href={app.href}>See it</a></>}</p>}
       {waits !== null && <Resting rest={waits} viewer={viewer} stateAt={state.at} />}
       <p class="ah-line facts-line">
         {sameHand ? <span>started and ended by <a href={whoHref(state.by!)}>{who(state.by!)}</a></span> : newest !== undefined ? <span><StartedBy s={newest} viewer={viewer} short lower /></span> : creator !== null && <span>made by <a href={whoHref(creator)}>{who(creator)}</a></span>}
@@ -261,6 +274,9 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
           {limited && <div class="ah-meter" aria-hidden="true"><span style={`--spent: ${spentShare}`} class:list={{ out: budget.exhausted }}></span>{givenShare > 0 && <span class="given" style={`--spent: ${givenShare}`}></span>}</div>}
           {limited && budget.allotted > 0 && <p class="ah-given"><slot name="given">{usd(budget.allotted)} given to the agents it started{low === null && <> · {usd(left)} left</>}</slot></p>}
           {low !== null && <p class="ah-low">{low}</p>}
+          {timeUsed !== null && (
+            <p class="ah-time">{timeUsed.since !== null && <>Since <Time at={timeUsed.since} format="date" /></>}{timeUsed.below && (timeUsed.since !== null ? ", with the agents below it" : "With the agents below it")}{(timeUsed.since !== null || timeUsed.below) && ": "}{timeUsed.machine !== null && <a href={timeUsed.several ? `/agents/tree?${new URLSearchParams({ under: login })}` : sessionsPath(login)}>{timeUsed.machine}</a>}{timeUsed.machine !== null && timeUsed.ci !== null && ", "}{timeUsed.ci}</p>
+          )}
           {outran !== null && (() => {
             const spent = usd(outran.spent / 1_000_000);
             const at = <Time at={outran.seen.at} format="words" />;
@@ -305,13 +321,13 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
           {actsSlot !== "" && <Fragment set:html={actsSlot} />}
           {hasMore && <Menu label="More" caret class="ah-more" panelClass="ah-more-panel">
             <ul class="menu-list">
-              {steer && !halted && running && <li data-live-key="renew"><a href={sessionsPath(login, { confirm: "renew" })}><Icon name="history" />Renew…</a></li>}
-              {steer && !halted && running && <li data-live-key="end"><form method="post" action={here}><button type="submit" class="menu-item" name="action" value="stop"><Icon name="stop" />End session</button></form></li>}
+              {steer && !halted && running && <li data-live-key="renew"><a href={sessionsPath(login, { confirm: "renew" })}><Icon name="history" />Renew…</a><p class="ah-end-note">Ends this conversation and starts a fresh one, on the same goal and in the same folder.</p></li>}
+              {steer && !halted && running && <li data-live-key="end"><form method="post" action={here}><button type="submit" class="menu-item" name="action" value="stop"><Icon name="moon" />End session</button>{inWindow && <input type="hidden" name="window" value="1" />}</form><p class="ah-end-note">{inWindow ? "githost can't close its Claude Code window. It finishes its turn, then gets nothing more from githost." : "What's in its repositories is kept. Writing to it starts it again."}</p></li>}
               {canFund && limited && <li data-live-key="fund"><a href={`${sessionsPath(login, { fund: "1" })}#fund`}><Icon name="plus" />Fund…</a></li>}
               {tokens !== null && !gone && <li data-live-key="tokens"><a href={tokens}><Icon name="id-badge" />Its tokens…</a></li>}
-              {steer && !halted && <li data-live-key="stop"><a href={`${here}?confirm=stop#stop`} class="ah-danger"><Icon name="stop" />Stop…</a></li>}
-              {mayRevoke && !gone && <li data-live-key="revoke"><a href={`${here}?confirm=revoke#revoke`} class="ah-danger"><Icon name="x-circle" />Revoke…</a></li>}
-              {mayRetire && !gone && <li data-live-key="retire"><a href={`${here}?confirm=retire#retire`} class="ah-danger"><Icon name="archive" />Retire…</a></li>}
+              {steer && !halted && <li data-live-key="stop"><a href={`${here}?confirm=stop#stop`} class="ah-danger"><Icon name="stop" />Stop…</a><p class="ah-end-note">{inWindow ? "It can do nothing on githost until somebody starts it again. Its Claude Code window stays open." : "What's in its repositories is kept, and it spends nothing until somebody starts it again. Messages wait."}</p></li>}
+              {mayRevoke && !gone && <li data-live-key="revoke"><a href={`${here}?confirm=revoke#revoke`} class="ah-danger"><Icon name="x-circle" />Revoke…</a><p class="ah-end-note">If somebody else may have its token: all its tokens end at once. You can restore the agent.</p></li>}
+              {mayRetire && !gone && <li data-live-key="retire"><a href={`${here}?confirm=retire#retire`} class="ah-danger"><Icon name="archive" />Retire…</a><p class="ah-end-note">For good: nobody can start it again. What it did stays.</p></li>}
             </ul>
             {!gone && (keys !== null || holds || willHold) && (
               <div class="menu-foot ah-uses-menu">
@@ -389,6 +405,9 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
   .ah-meter { display: flex; height: 4px; margin-top: var(--space-pair); border-radius: 2px; background: var(--border-muted); overflow: hidden; } /* spacing: a drawn mark's corner, smaller than any control's */
   .ah-meter span.given { background: var(--fg-muted); opacity: 0.5; }
   .ah-spend p.ah-given { font-size: var(--text-meta); color: var(--fg-muted); margin-top: var(--space-pair); }
+  .ah-spend p.ah-time { font-size: var(--text-meta); color: var(--fg-muted); margin-top: var(--space-pair); max-width: 18rem; margin-left: auto; }
+  .ah-time a { color: inherit; text-decoration: underline; text-decoration-color: var(--border-default); text-underline-offset: 0.2em; }
+  .ah-time::first-letter { text-transform: uppercase; }
   /* In ink, as the next: each is there only when there's something to know. */
   .ah-spend p.ah-low { font-size: var(--text-meta); color: var(--fg-default); margin-top: var(--space-pair); }
   /* Said in ink, not muted: it's there only when the spend has outrun the work. */
@@ -397,6 +416,8 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
   .ah-meter span.out { background: var(--fg-attention); }
   .ah-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-inline); align-items: center; }
   .ah-acts form { margin: 0; }
+  /* What each way of ending it does, before it's pressed: under its words, past its icon. */
+  .ah-end-note { margin: 0; padding: 0 var(--space-inline) var(--space-pair) calc(16px + 2 * var(--space-inline)); max-width: 18rem; font-size: var(--text-xs); color: var(--fg-muted); } /* spacing: the icon's width, so it starts under its act's words */
   .ah-danger { color: var(--fg-danger) !important; }
   /* What it may use, at More's foot: quiet lines, each with its one act on the right. */
   .ah-uses-h { margin: 0 0 var(--space-pair); padding: 0 var(--space-inline); font-size: var(--text-xs); font-weight: var(--fw-semibold); color: var(--fg-muted); }
@@ -414,7 +435,7 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
     /* Its money under its names, its acts across the whole width below. */
     .ah-side { display: contents; }
     .ah-spend { grid-column: 2; text-align: left; }
-    .ah-spend p.ah-outran { margin-left: 0; }
+    .ah-spend :is(p.ah-outran, p.ah-time) { margin-left: 0; }
     .ah-acts { grid-column: 1 / -1; justify-content: flex-start; }
     .ah-spend .ah-meter { max-width: 10rem; }
   }

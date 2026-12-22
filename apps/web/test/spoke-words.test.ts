@@ -339,7 +339,7 @@ void test("heldAsk: a start held on the viewer's codespace or computer, in heldW
   assert.deepEqual(heldAsk(held("codespace", "sign-in"), 7), {
     head: "Waiting for you to sign in to Claude in garden",
     line: "Nobody is signed in to Claude in garden, or that sign-in has stopped working. Sign in from its terminal, or type githost-runner there to open the sign-in. It starts by itself then.",
-    at: { href: "/codespaces/fuzzy-garden-7x9", place: "garden" },
+    at: { href: "/codespaces/fuzzy-garden-7x9", label: "Open garden" },
   });
   // Theirs to put right; to somebody else, the same computer says only what's wrong (githost#639).
   assert.equal(
@@ -350,11 +350,11 @@ void test("heldAsk: a start held on the viewer's codespace or computer, in heldW
     heldAsk(held("computer", "signing-in"), 8)?.head,
     "Waiting for garden",
   );
-  // A limit keeps it asleep, so that's said and not what it would need of them once it's up (githost#163).
+  // A limit keeps it asleep, so that's said and led to, and not what it would need of them once it's up (githost#163).
   assert.deepEqual(heldAsk(held("codespace", "limit"), 7), {
     head: "Waiting for garden",
     line: "Waiting for garden, which can't start: your cloud machines have reached this month's limit. It can start when the month turns, or once the limit is raised.",
-    at: { href: "/codespaces/fuzzy-garden-7x9", place: "garden" },
+    at: { href: "/settings/billing", label: "See the limit" },
   });
   assert.equal(heldAsk(held("codespace", "limit"), 8)?.head, "Waiting");
   assert.equal(
@@ -370,7 +370,7 @@ void test("heldAsk: a start held on the viewer's codespace or computer, in heldW
   assert.deepEqual(heldAsk(held("computer", "offline"), 7), {
     head: "Waiting for you to start garden",
     line: "Waiting for you to start garden: turn it on and run githost-runner there. It starts by itself if garden connects within 15 minutes. After that, start it again.",
-    at: { href: "/settings/runners", place: "garden" },
+    at: { href: "/settings/runners", label: "Open garden" },
   });
   // Words it said aren't a held start.
   assert.equal(
@@ -495,6 +495,13 @@ void test("a refused key says what brings the agent back, and claims neither whe
   assert.equal(
     causeOfMany("key-refused", false),
     "Claude refused their key: save a new one, then start them again",
+  );
+});
+
+void test("a sign-in saved for Remote Control reads as several agents' too", () => {
+  assert.equal(
+    causeOfMany("sign-in-refused", true),
+    "the Claude sign-in saved for their Remote Control isn't working: save a new one, and they go on by themselves",
   );
 });
 

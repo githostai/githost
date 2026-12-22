@@ -222,13 +222,15 @@ export function readUpload(
 /**
  * The negotiation lines before a streamed pack, as the engine writes them:
  * v2's acknowledgments, `ready` and `packfile`; v0's ACKs, and before `done` a
- * `ready` and NAK with no pack. `pack`: whether the pack follows.
+ * `ready` and NAK with no pack. `shallow`: shallowInfo's, where each version has it: after v2's
+ * acknowledgments, before anything of v0's. `pack`: whether the pack follows.
  */
 export function negotiation(
   v2: boolean,
   caps: readonly string[],
   done: boolean,
   common: readonly string[],
+  shallow: Uint8Array,
 ): { lines: Uint8Array; pack: boolean } {
   const out: Uint8Array[] = [];
   if (v2) {
@@ -237,8 +239,9 @@ export function negotiation(
       for (const id of common) out.push(pkt(`ACK ${id}\n`));
       out.push(pkt("ready\n"), DELIM);
     }
-    out.push(pkt("packfile\n"));
+    out.push(shallow, pkt("packfile\n"));
   } else {
+    out.push(shallow);
     const detailed = caps.includes("multi_ack_detailed");
     const multi = detailed || caps.includes("multi_ack");
     common.forEach((id, i) => {
@@ -479,8 +482,8 @@ export function renderFetch(
               call.caps,
               call.done,
               line.stream.acks,
+              shallowInfo(call.v2, line.stream.shallowInfo),
             );
-            c.enqueue(shallowInfo(call.v2, line.stream.shallowInfo));
             c.enqueue(n.lines);
             if (!n.pack) return c.close();
             sectioned = true;

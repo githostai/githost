@@ -209,6 +209,26 @@ describe("GET /api/v3/user/home/stops", () => {
       waits_count: 3,
       unheard_count: 1,
       more: false,
+      groups: [
+        {
+          need: "stuck",
+          why: "budget",
+          agents_count: 30,
+          yours: false,
+          about: { login: "mona/scout" },
+          lead: { login: "mona/scout" },
+        },
+        {
+          need: "waits",
+          why: "limit",
+          agents_count: 3,
+          until: "2096-10-02T07:06:40Z",
+        },
+        // The same cause from two organizations, said once.
+        { need: "stuck", why: "limit", agents_count: 2, until: null },
+        { need: "asks", why: null, agents_count: 2 },
+        { need: "unheard", why: null, agents_count: 1 },
+      ],
       agents: [
         {
           agent: { login: "mona/scout", type: "Bot" },

@@ -23,7 +23,7 @@ use super::{Cfg, Res, View, by_range, highlight, markdown};
 /// Most commits one history request walks before returning a continuation.
 const MAX_SCAN: usize = 20_000;
 /// Most files a compare or commit returns (GitHub: 300).
-const MAX_FILES: usize = 300;
+pub(crate) const MAX_FILES: usize = 300;
 /// Most commits a compare page lists (GitHub: 250).
 const MAX_COMPARE_COMMITS: usize = 250;
 /// Most commits a compare counts in each direction; past it, counts are lower bounds.

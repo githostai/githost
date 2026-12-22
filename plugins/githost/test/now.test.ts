@@ -250,7 +250,8 @@ void test("the session keeps the file its runner names, never waiting for it, an
   let step: StepHook | undefined;
   register((event: string, a: unknown, b?: unknown): void => {
     if (event === "turn.step") step = a as StepHook;
-    else {
+    // Its first hook of `tool.run` is the one that follows; the other sends a comment's pictures.
+    else if (event !== "tool.run" || !hooks.has(event)) {
       hooks.set(event, (b ?? a) as Hook);
       if (b !== undefined) matched.set(event, a);
     }
