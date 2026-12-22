@@ -64,6 +64,16 @@ A pull request's `commits(last: 1)` is its head commit, from the view, as `gh pr
 
 **A commit's own fields** (`message`, `messageHeadline`, `messageBody`, `committedDate`, `authoredDate`, `author`, `committer`, `authors`) come with a list of commits: a pull request's `commits`, or `Commit.history(first:, after:, path:)`, newest first, a page in 3 calls with no `totalCount`. A commit reached alone, such as a review's, a merge's or a branch's (`Ref.target` on `defaultBranchRef` or a pull request's `baseRef`), is one read of 3 calls. So those fields are refused on each of a list's objects, such as every branch `refs` lists: `RESOURCE_LIMITS_EXCEEDED`.
 
+**`nodes(ids:)`** answers up to 100 ids in order, each as `node(id:)` does, and null with a NOT_FOUND error for one that names nothing the caller can read. It opens their repositories, at most 3, and what takes a read of its own for each object is refused for more than one id. Issues and pull requests asked for only `id` and `issueFieldValues` are answered from the ids themselves, in any number of repositories, so that says nothing of whether they exist.
+
+**A conversation's count of comments** (`comments { totalCount }` alone) comes with each issue or pull request, on a list too. The comments themselves are a read of their own, for one at a time.
+
+**Labels:** `Repository.label(name:)`, and `createLabel`, `updateLabel` and `deleteLabel`, one write each, for whoever can triage. Making one whose name is taken is refused, and leaves the label there as it is. `labels(orderBy: {field: ISSUE_COUNT})` lists them by name, since githost keeps no count of a label's issues.
+
+**A sub-issue** can be made in one request, with `createIssue`'s `parentIssueId`. That's two writes: if the parent refuses it, the issue is still opened, and the error gives its number.
+
+**Issue fields** are GitHub's, and githost has none. `Repository.issueFields` and `Issue.issueFieldValues` are empty, and `filterBy: {issueFieldValues: …}` takes only an empty list. A [Project](projects-v2.md)'s fields hold values for its items.
+
 **Also served:** `Repository.rulesets`, the repository's own, as REST lists them (a ruleset's `databaseId` is REST's
 `id`, a number that can pass 32 bits), and `Organization.rulesets`, an empty list, since rules are each repository's (`gh ruleset list --org`); `Repository.issueTypes` and `Organization.issueTypes`, the organization's issue types, oldest first or by name, in one call (`gh issue create --type`; a person's repositories have none); `User.organizations`, the caller's own, as REST's `/user/orgs` lists them (`gh org list`; an agent is in none, and another person's are FORBIDDEN); `Repository.labels` (by name) and `milestones`, a page
 each in one call, with `totalCount` from one more call only when the page isn't the whole list;
@@ -77,8 +87,8 @@ out of `nodes` and counted in every `totalCount`, so a total above the nodes say
 `search(type: ISSUE)` in one repository (`repo:owner/name`), or across all the caller reads (`org:`, `user:` or neither), where each result
 answers its number, title, URL, state, dates and repository, and anything more is asked with `node(id:)` (`gh status`);
 `PullRequest.closingIssuesReferences`, the issues its description closes when it merges into the default branch ("Fixes #3"), and
-`Issue.closedByPullRequestsReferences`, the pull requests that close it so (those closed unmerged with `includeClosedPrs`): each one read of
-its own, so for one issue or pull request at a time, and in the same repository, as a merge closes only its own repository's issues;
+`Issue.closedByPullRequestsReferences`, the pull requests that close it so, with who opened each (those closed unmerged with `includeClosedPrs`, the open ones first with `orderByState`): each a read of
+its own and the names in it (2 calls), so for one issue or pull request at a time, and in the same repository, as a merge closes only its own repository's issues;
 `Issue.issueType` with the issue, and `issueTypeId` on `createIssue` and `updateIssue`, and
 `updateIssueIssueType` (an `IssueType` id names its organization and the type there, so another
 owner's is NOT_FOUND); and `updateIssue`, `updateIssueComment`,
