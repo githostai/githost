@@ -467,11 +467,10 @@ interface CredentialPrincipal {
 interface CredentialViewer {
   /** Display-only: whether a link shows. Every administrator's route asks the caller's Account. */
   readonly siteAdmin: boolean;
-  /**
-   * The person signed in to this session themselves; false when a token opened it. auth's sign-in
-   * flow links an identity only for the first: one a leaked token linked would outlive the token.
-   */
+  /** It's a person's: they signed in, or their full-access token opened it. False for an agent's. */
   readonly signedIn: boolean;
+  /** The token that opened it; null where they signed in. A way to sign in added here keeps it. */
+  readonly openedBy: string | null;
 }
 
 /**
@@ -599,6 +598,14 @@ interface CredentialTokenAgents {
 interface CredentialApp {
   readonly appId: number;
   readonly name: string;
+}
+
+/**
+ * GET /tokens/:tokenId/line: the token, what made it, and so on up to one made signed in, for what's kept
+ * outside this account to name what made it for good.
+ */
+interface CredentialTokenLine {
+  readonly tokens: readonly string[];
 }
 
 /** POST /tokens/:tokenId/agents: the agent the token made, issued a token for or changed the grant of. */
@@ -845,6 +852,7 @@ export type {
   CredentialTokenRunnerBody as TokenRunnerBody,
   CredentialTokenRunnerHeld as TokenRunnerHeld,
   CredentialTokenAgents as TokenAgents,
+  CredentialTokenLine as TokenLine,
   CredentialApp as App,
   CredentialTokenAgentBody as TokenAgentBody,
   CredentialMadeWithEnded as MadeWithEnded,
