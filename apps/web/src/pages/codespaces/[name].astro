@@ -53,7 +53,7 @@ const gone = away === undefined ? undefined : await agentNamed(services, away, "
   if (err instanceof HttpError && err.status === 404) return undefined;
   throw err;
 });
-const ended = gone === undefined ? undefined : gone.retiredAt !== undefined ? "retired" : gone.revoked ? "revoked" : undefined;
+const ended: "retired" | "revoked" | undefined = gone === undefined ? undefined : gone.retiredAt !== undefined ? "retired" : gone.revoked ? "revoked" : undefined;
 const awayName = away?.split("/").at(-1) ?? "";
 // What it left there, as the codespace last said (githost#778): one that has never said knows of none. It opens in the
 // workspace like any other folder. While githost still has a session of its there, or can't reach the codespace, the page says so instead.
