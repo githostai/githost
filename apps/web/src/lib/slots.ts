@@ -8,7 +8,7 @@ interface Slots {
  * What a component was given for a slot, as HTML, or "" where that comes to nothing. For whatever a
  * component draws only around a filled slot: a wrapper, a rule, an icon, words of its own instead.
  *
- * `Astro.slots.has(name)` answers another question: whether the page wrote the slot at all. In
+ * `has` on the slots answers another question: whether the page wrote the slot at all. In
  * `{late && <p slot="why">…</p>}` it did, late or not, so a wrapper that asks `has` is drawn empty,
  * and what it stands in for is lost (githost#470). scripts/sources.ts refuses `slots.has` elsewhere.
  *
