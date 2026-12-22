@@ -64,8 +64,12 @@ if (Astro.request.method === "POST") {
   if (names.length === 0) return back({ failed: "Choose at least one codespace.", select: "1" });
   try {
     if (puts) {
-      const did = backWords(new Set(names).size, await putBack(services, names), { name: formText(form, "said", "The codespace"), up: form.get("up") === "1" });
-      return back(did.ok ? { done: did.said } : { failed: did.said });
+      const up = form.get("up") === "1";
+      const did = backWords(new Set(names).size, await putBack(services, names), { name: formText(form, "said", "The codespace"), up });
+      const [only] = names;
+      // Up again, the agents that were let in there go on.
+      const went = up && names.length === 1 && only !== undefined ? { back: only } : {};
+      return back(did.ok ? { done: did.said, ...went, pressed: String(Date.now()) } : { failed: did.said });
     }
     const done = await actOnOwn(services, act, names, form.get("letGo") === "1");
     if (done === 0) return back({ failed: names.length === 1 ? "That codespace is gone already." : "Those codespaces are gone already." });
@@ -99,7 +103,9 @@ const wentOn = (c: OwnCodespace): string | undefined =>
     ? // Named as the line above names them, once they aren't held anymore.
       whoWentOn(note?.text ?? "")
     : undefined;
-const rows = page.rows.map((c) => (wentOn(c) !== undefined ? { ...c, held: NOBODY_HELD } : c));
+/** The one a press here just put back, up: whoever was let in there goes on, which its queue takes as long to hear. */
+const putUp = note?.kind === "ok" ? q.get("back") : null;
+const rows = page.rows.map((c) => (wentOn(c) !== undefined || (c.name === putUp && c.standingBy) ? { ...c, held: NOBODY_HELD } : c));
 /**
  * How long the page follows after a press, whatever its rows say: what a press changes can be a moment coming, and
  * one that's stopping may say it's awake again before it says it's asleep.
@@ -127,7 +133,7 @@ const [only] = of;
 const busy = of.reduce((n, c) => n + c.agents, 0);
 const asking = (what: string, name: string): string => {
   const u = new URL(Astro.url);
-  for (const k of ["done", "failed", "select", "name", "limit", "let", "pressed"]) u.searchParams.delete(k);
+  for (const k of ["done", "failed", "select", "name", "limit", "let", "back", "pressed"]) u.searchParams.delete(k);
   u.searchParams.set("ask", what);
   u.searchParams.set("name", name);
   return u.pathname + u.search;

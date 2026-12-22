@@ -3,6 +3,7 @@
 //
 //   node --test plugins/githost/test/first-prompt.test.ts
 
+import { noTimers } from "./stub.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { dock, type Host, register } from "../hooks/register.ts";
@@ -54,6 +55,7 @@ void test("the first message ever typed goes, where the yes came after the windo
     return tool === "take_delivery" ? { delivery: null } : {};
   };
   const $: Host = {
+    tool: noTimers,
     fs: {
       write: async () => undefined,
       rename: async () => undefined,

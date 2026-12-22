@@ -950,6 +950,8 @@ export default function Workspace({
             aria-pressed={v === shows}
             onClick={() => {
               void saveAll();
+              // Their choice of the one thing that shows: the agent's next step doesn't take it away.
+              onTheirOwn?.();
               if (v === "terminal") {
                 showTerminal();
                 return;
@@ -1332,6 +1334,11 @@ export default function Workspace({
           <div
             className="ws-dock"
             hidden={!terminalShows}
+            onFocus={(e) => {
+              // Typing where one thing shows at a time: a file the agent opens would take the terminal away.
+              if (narrow() && e.target.closest(".xterm") !== null)
+                onTheirOwn?.();
+            }}
             style={onlyTerminal ? undefined : { height: dockTall }}
           >
             <Suspense fallback={<p className="ws-note">Opening a terminal…</p>}>

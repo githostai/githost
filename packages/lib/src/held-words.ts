@@ -131,7 +131,7 @@ export function heldWords(h: Held): HeldWords {
   if (h.shut === "locked")
     return {
       head: `Waiting for you to put ${n} back`,
-      line: `Waiting for you to put ${n} back as it was. ${n} has been shut since you were signed out everywhere, or since the token that made it was revoked.`,
+      line: `Waiting for you to put ${n} back as it was: it has been shut since you were signed out everywhere, or since the token that made it was revoked.`,
     };
   if (h.limited === true)
     return {

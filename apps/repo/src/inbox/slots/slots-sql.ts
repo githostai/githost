@@ -769,6 +769,26 @@ function unackedRings(
     .toArray();
 }
 
+/** The slots under `prefix` that one account rang and that wait to be handed over or acknowledged: their keys. */
+function waitingFrom(
+  sql: SqlStorage,
+  prefix: string,
+  accountId: number,
+): readonly string[] {
+  return sql
+    .exec<{ key: string }>(
+      "SELECT key FROM (SELECT key, actor FROM slots INDEXED BY slots_due WHERE due IS NOT NULL " +
+        "UNION SELECT key, actor FROM slots INDEXED BY slots_unacked WHERE fired IS NOT NULL " +
+        "AND (delivered IS NULL OR delivered != fired)) " +
+        "WHERE key > ? AND key < ? AND json_extract(actor, '$.accountId') = ?",
+      prefix,
+      prefix + "\uffff",
+      accountId,
+    )
+    .toArray()
+    .map((r) => r.key);
+}
+
 /** A line a delivery carried, as it stands at its acknowledgment; undefined out of the scope. */
 function selectHeard(
   sql: SqlStorage,
@@ -1030,5 +1050,6 @@ export {
   updateSeen,
   upsertSlot as upsert,
   waitSlot as wait,
+  waitingFrom,
   waitingSlots as waiting,
 };
