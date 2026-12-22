@@ -5894,6 +5894,8 @@ async function claudeSaved(
     return live !== undefined &&
       Session.waitsOnKey(live) &&
       live.since <= body.at + CLOCKS_APART_MS &&
+      // Told already (a queue can say a thing twice), or started since by hand.
+      (live.wokenAt === null || live.wokenAt < body.at) &&
       !Machine.onMachine(live.runner) &&
       StopOps.markOf(context) === undefined
       ? live

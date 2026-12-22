@@ -4,6 +4,7 @@
 // put back, so a refresh wakes nobody.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type * as Audit from "@githost/lib/audit";
+import { countItems } from "@githost/lib/row-meter-part";
 import { LOGIN_NAME, MODEL_LOGIN_NAMES } from "@githost/lib/secret-names";
 import type * as Tenant from "../tenant.ts";
 import * as ClaudeSavedActor from "./claude-saved-actor.ts";
@@ -81,10 +82,13 @@ function hear(
     return saved === undefined || isHere(sql, origin, copy.seq) ? [] : [saved];
   });
   const all = heard.findLast((h) => h.agent === null);
-  if (all !== undefined) ClaudeSavedActor.queue(sql, all);
-  else
-    for (const one of new Map(heard.map((h) => [h.agent, h])).values())
-      ClaudeSavedActor.queue(sql, one);
+  const saves =
+    all === undefined
+      ? [...new Map(heard.map((h) => [h.agent, h])).values()]
+      : [all];
+  // The route's own rows are for one word; a page can give a secret to many agents, a word each.
+  countItems(Math.max(0, saves.length - 1));
+  for (const saved of saves) ClaudeSavedActor.queue(sql, saved);
 }
 
 export { hear };
