@@ -1,4 +1,4 @@
-// tests/gh: GitHub's own MCP server (tests/g../fetch-pinned.ts), as an agent runs it: over stdio, with the
+// tests/gh: GitHub's own MCP server (tests/fetch-pinned.ts), as an agent runs it: over stdio, with the
 // agent's own token. It decides which tools to offer from what the host says of the token, and reads
 // issues, labels and reviews with GraphQL gh never sends, so a change of ours or a new release of it
 // that takes a tool away shows here. Each write is read back through the server.

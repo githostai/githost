@@ -122,6 +122,8 @@ for (const [sig, code] of [
 // the host, through the proxy it was given (tests/gh/egress.ts). Any is a failure.
 const egress = await startEgress(PORT, join(tmp, "egress-refused.log"));
 process.on("exit", () => egress.close());
+/** GitHub's MCP server asks this as it starts: whether the host's raw files have a host of their own. */
+const RAW_PING = "GET http://raw.127.0.0.1/_ping";
 
 // ---- the catalog ----
 const CATALOG = join(here, "catalog.json");
@@ -612,7 +614,9 @@ for (const g of GROUPS.filter((g) => only.includes(g))) {
   await check(
     `group ${g}: nothing tried to reach beyond the host (no request refused by the proxy)`,
     async () => {
-      const seenNow = egress.refused();
+      const seenNow = egress
+        .refused()
+        .filter((r) => g !== "mcp" || r !== RAW_PING);
       expect(seenNow.length === 0, `refused: ${seenNow.join("; ")}`);
     },
   );
