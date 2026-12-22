@@ -14466,6 +14466,20 @@ jobs:
           (await b.get(minute)).html.includes("Only the ones that nest."),
         `${minute}: ${told.status} ${told.location}`,
       );
+      // Who can read it there goes by the repository as it is now, not as it was when it started.
+      const open = "ada/valley-birds is public, so anyone can read it there.";
+      const birds = "/ada/valley-birds/settings";
+      for (const now of ["public", "private"]) {
+        const turned = await b.post(birds, { action: "visibility" });
+        const says = (await b.get(minute)).html;
+        expect(
+          turned.status === 303 &&
+            says.includes(open) === (now === "public") &&
+            says.includes("for everyone who can read ada/valley-birds.") ===
+              (now === "private"),
+          `${minute}, ${now}: ${turned.status}, or it doesn't say who can read it`,
+        );
+      }
       await b.post("/agents/ada/birds-lead", {
         action: "suspend",
         why: "a web check",
