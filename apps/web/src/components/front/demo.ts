@@ -101,6 +101,7 @@ export const team = (): Spoke[] =>
     madeAt: ago(30 * DAY),
     creator: "ines",
     working: true,
+    starting: false,
     waiting: false,
     asleep: false,
     asks: null,
