@@ -2743,7 +2743,7 @@ function prepareRetryMs(attempt: number): number {
  * record it; then read a start's devcontainer.json from its goal's repository (withDevcontainer, 2) and
  * queue its job on its runner (1); one back on githost because its computer was removed tells whoever
  * answers for it so (1, githost#237). A recast's guide is said to the agent
- * (session/line) and wakes it if asleep (1), as setRole did when it read the guide itself. Tried
+ * (session/line) and wakes it if asleep (its budget asked, then 1), as setRole did when it read the guide itself. Tried
  * again with backoff; a refusal that will answer the same (no such role, a runner that refuses), or
  * PREPARE_MS gone by, fails the start (its session ends `failed: …`), or lets a recast go with the
  * role as it was. Done or let go, its row goes. Never throws.
@@ -5027,9 +5027,13 @@ const onSomebodys = (open: Session.Val): boolean =>
 interface HandedOver {
   /** Whose Claude sign-in it ran on under Remote Control, off now. */
   readonly loginOf: number | undefined;
-  /** It was stopped on a computer: the computer's name, where its owner said it, and whether that was for not taking the new person. */
+  /** It was stopped on a computer: the computer's name, where it's known, and why, where it's one of these. */
   readonly stoppedOn:
-    | { readonly name: string | undefined; readonly notTheirs: boolean }
+    | {
+        readonly name: string | undefined;
+        /** `not-theirs`: its owner said it doesn't take the new person. `window`: it was in Claude Code there, with no runner. */
+        readonly why: "not-theirs" | "window" | undefined;
+      }
     | undefined;
 }
 
@@ -5043,6 +5047,9 @@ interface HandedOver {
  * At work on a computer, it runs commands there as whoever's computer it is, so it's stopped too unless `there` says
  * the new person may start agents on that same computer. Asleep there, its next wake begins it afresh as the new
  * person (renewTakenOver), which the same rule refuses.
+ *
+ * Open in Claude Code on somebody else's computer with no runner, asleep or not, it ends too: the token it's connected
+ * by has just ended (CredentialOps.endTakenOver), so its window can't say so. Its Inbox closes what it listens by.
  *
  * Call it in the transaction of the change.
  */
@@ -5064,6 +5071,11 @@ function handOver(
   if (loginOf !== undefined)
     SessionSql.setRemoteControl(sql, entity.accountId, undefined);
   const open = SessionSql.selectOpen(sql, entity.accountId);
+  const window =
+    open !== undefined && person !== to.was && Machine.onMachine(open.runner)
+      ? MachineSql.selectSessionMachine(sql, entity.accountId, open.id)
+      : undefined;
+  const windowEnds = window !== undefined && window.askedId !== person;
   // What was asked is of the runner it was on then.
   const there = to.there?.runner === open?.runner ? to.there : undefined;
   const refused =
@@ -5072,19 +5084,33 @@ function handOver(
     onSomebodys(open) &&
     !(loginOf === undefined && there?.takes === true);
   if (
-    refused ||
-    (loginOf !== undefined &&
-      open?.place === "githost" &&
-      open.state !== "asleep")
-  )
+    open !== undefined &&
+    (refused ||
+      windowEnds ||
+      (loginOf !== undefined &&
+        open.place === "githost" &&
+        open.state !== "asleep"))
+  ) {
     // By the new person, so a message starts it again as after any stop (goesOnAfter).
     stopEnded(context, { id: person, login: to.by }, now);
+  }
+  if (windowEnds) {
+    QueueSql.enqueue(
+      sql,
+      { type: "session/asleep", session: window.session, at: now, ended: true },
+      { priority: Queue.PRIORITY_FOREGROUND, scheduled: now },
+    );
+    return { loginOf, stoppedOn: { name: window.name, why: "window" } };
+  }
   return {
     loginOf,
     stoppedOn: refused
       ? {
           name: there?.name,
-          notTheirs: there?.name !== undefined && !there.takes,
+          why:
+            there?.name !== undefined && !there.takes
+              ? "not-theirs"
+              : undefined,
         }
       : undefined,
   };
@@ -5130,7 +5156,7 @@ function stopCreatorLeft(
 
 /**
  * The session/stop message, at the agent: tell the session's runner to stop it (1), unless it has
- * ended. Must not be lost: whatever the failure, it's tried again with backoff while the session is
+ * ended; past its hour, whoever should hear is found, or told (1). Must not be lost: whatever the failure, it's tried again with backoff while the session is
  * open, since it goes on spending until its runner hears. Told, it looks again when the runner's hour
  * is up, and ends a session still stopping then, telling the runner a last time in case it never
  * heard. Never throws.
@@ -8369,7 +8395,7 @@ function waitOf(body: Session.MovedBody, now: number): number | null {
 
 /**
  * The agent's own queue at the end of a wait (session/waited): its session, still asleep on the
- * limit, is woken by githost for the agent to carry on (1). A wait moved later since is queued again
+ * limit, is woken by githost for the agent to carry on (wakeFromQueue's calls). A wait moved later since is queued again
  * for then; a session that ran or ended since, or a spent budget, ends it here. A refused wake ends
  * the wait (the runner's answer is the session's next move); one that may pass is tried again. A
  * queued wake leaves the wait on the session until it runs.
@@ -8472,7 +8498,8 @@ function heldBack(context: Account.Context, now: number): void {
 
 /**
  * Wake an asleep session from the agent's own queue, as itself, unless its budget is spent or the repository it works
- * in is deleted, whose restore wakes it (2 calls at most, the wake among them). `later`: it may pass when tried again.
+ * in is deleted, whose restore wakes it (the budget it spends from,
+ * at most Budget.MAX_PASSES, and the wake, 1). `later`: it may pass when tried again.
  */
 async function wakeFromQueue(
   context: Account.Context,

@@ -413,6 +413,7 @@ class RepoDomain extends DurableObject<Env> {
           hold.step,
           Messages.policies,
           receive,
+          FOUND_RETRIES,
         );
       } finally {
         await this.arm(context);

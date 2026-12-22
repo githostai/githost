@@ -115,12 +115,12 @@ describe("REST v3 adopt", () => {
       login: "acceptance/w",
       creator: "mona",
       chain: ["mona"],
-      tokens: [
-        { name: "first", made_by: "mona", expires_at: null },
+      ended_tokens: [
+        { name: "first", made_by: "mona", last_used_at: null },
         {
           name: "ci",
           made_by: null,
-          expires_at: new Date(1_800_000_000_000).toISOString(),
+          last_used_at: new Date(1_800_000_000_000).toISOString(),
         },
       ],
     });
@@ -142,6 +142,29 @@ describe("REST v3 messages", () => {
     const sent = w.sent.find((s) => s.path === "/messages");
     expect(sent?.name).toBe("i101");
     expect(sent?.body).toEqual({ text: "hello", repoId: null });
+  });
+
+  it("passes on the key it's sent with, and says when it had arrived before", async () => {
+    const w = world((s) =>
+      s.path === "/messages"
+        ? {
+            status: 201,
+            body: { messageId: "m-1", sentBefore: { same: true } },
+          }
+        : undefined,
+    );
+    const r = await call(w, "POST", "/api/v3/users/mona/messages", {
+      auth: "Bearer " + w.accounts.person.token,
+      body: { text: "hello" },
+      headers: { "idempotency-key": "one" },
+    });
+    expect(r.status, JSON.stringify(r.body)).toBe(201);
+    expect(r.body).toMatchObject({ id: "m-1", sent_before: { same: true } });
+    expect(w.sent.find((s) => s.path === "/messages")?.body).toEqual({
+      text: "hello",
+      repoId: null,
+      sentId: "one",
+    });
   });
 
   it("sends one to the caller themself, a handover to their next session, to their own Inbox", async () => {

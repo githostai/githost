@@ -2,6 +2,7 @@
 // each one DO subrequest. `GET /channel` is a WebSocket upgrade, held by waitForDelivery. The caller
 // passes the seal for the route (its purpose there, `aud: ["i<id>"]`), or the owner's.
 
+// Unasked calls: none. A take holds the channel until a delivery comes or its time is up.
 import {
   pathSegment as seg,
   queryString as query,

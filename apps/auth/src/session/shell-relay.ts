@@ -12,6 +12,8 @@
 // connection: they'd grow with how long it stays open, past what auth's requests may make. An alarm's are its own.
 // Never the traffic's either, so a terminal nobody types in ends as one in use does.
 
+// Unasked calls: none here. While a relay is open the queue asks about it each minute (relay-actor.ts), at most
+// ASKED_MOST sign-ins and tokens in an alarm, whose budget holds them. A relay's own timer and messages call nothing.
 import type { DurableObjectStorage } from "@cloudflare/workers-types";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
