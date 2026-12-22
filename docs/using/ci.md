@@ -149,9 +149,10 @@ An environment can ask for something before a job deploys there. The repository'
   repository's takes its place.
 
 Whoever can approve it is told: a notification, and a line under **Ready for you** on Home, that goes once somebody
-answers. The run's page shows what waits, and what would go out: the commits that aren't there yet, since what's there now.
-A reviewer approves or rejects it there, with a note. A rejected job fails with the note as its reason, and whoever
-started the run, a person or an agent, hears it, can put it right and runs it again. A job nobody approves in 30 days fails.
+answers. The run's page shows what waits, and what would go out: the commits that aren't there yet, since what's
+there now. A reviewer approves or rejects it there, with a note. A rejected job fails with the note as its reason.
+Whoever started the run, a person or an agent, hears it, and can put it right and run it again. A job nobody approves
+in 30 days fails.
 
 - **An approval is for one job, once,** at the run's commit. Re-run it, and it asks again. Changing the environment's
   rules asks again too.
