@@ -718,7 +718,8 @@ function parseEvent(v: unknown): StreamEvent | null {
         (v.archived === undefined || typeof v.archived === "boolean") &&
         (v.publicStatuses === undefined ||
           typeof v.publicStatuses === "boolean") &&
-        (v.hasWiki === undefined || typeof v.hasWiki === "boolean")
+        (v.hasWiki === undefined || typeof v.hasWiki === "boolean") &&
+        (v.hasIssues === undefined || typeof v.hasIssues === "boolean")
         ? {
             ...base,
             type: v.type,
@@ -738,6 +739,7 @@ function parseEvent(v: unknown): StreamEvent | null {
               ? {}
               : { publicStatuses: v.publicStatuses }),
             ...(v.hasWiki === undefined ? {} : { hasWiki: v.hasWiki }),
+            ...(v.hasIssues === undefined ? {} : { hasIssues: v.hasIssues }),
           }
         : null;
     case "repo/checks": {
@@ -1290,6 +1292,7 @@ function applyEvent(
           archived: e.archived ?? null,
           publicStatuses: e.publicStatuses ?? null,
           hasWiki: e.hasWiki ?? null,
+          hasIssues: e.hasIssues ?? null,
         }) !== undefined &&
         e.stored !== undefined
       )

@@ -128,6 +128,7 @@ void describe("listed repositories", () => {
         pushedAt: null,
         archived: true,
         hasWiki: true,
+        hasIssues: false,
       },
       {
         origin: ORIGIN,
@@ -142,5 +143,6 @@ void describe("listed repositories", () => {
     assert.equal(r.pushed_at, null);
     assert.equal(r.archived, true);
     assert.equal(r.has_wiki, true);
+    assert.equal(r.has_issues, false);
   });
 });
