@@ -10,6 +10,9 @@ import {
   service,
 } from "@githost/lib/route-table";
 
+/** A program's start, acting for whoever pressed it (repo/program.ts). */
+const PROGRAM = service(["auth"], "program");
+
 const STARTS_ROUTES: readonly Route[] = [
   {
     aspect: "starts",
@@ -76,6 +79,27 @@ const STARTS_ROUTES: readonly Route[] = [
     summary:
       "The roles a start could name here (contents:read, 1): the Markdown files of the roles folder .githost/config names, at the default branch's tip, by name, ≤50, each with the `model` and `effort` its front matter names and `wrong`, why a start in it would be refused (the engine's config, tree and blobs, 3). None where there's no folder, or no commit. 422 for a config that doesn't parse. Starts.Roles.",
     rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "starts",
+    method: "POST",
+    path: "/starts/pull",
+    accepts: [PROGRAM],
+    movesRoots: true,
+    subrequests: 14,
+    summary:
+      "{branch, title, body, message, edits}: a program's files as a pull request into the default branch, in the name of the person the claim acts for (contents:write on the branch 1, pulls:write 1), where that branch takes changes no other way (githost/program#493). `branch` is the start's own, githost/start-<id>: the files are committed there as POST /commits does, new from the default branch, and asked again, only what isn't there yet is made. 201 with Starts.PullMade.",
+    rows: { read: 300, written: 90 },
+  },
+  {
+    aspect: "starts",
+    method: "GET",
+    path: "/starts/pull/:number(\\d+)",
+    accepts: [PROGRAM],
+    subrequests: 6,
+    summary:
+      "?role=: how that pull request stands, as the person the claim acts for may read it (pulls:read, 1): open; closed, and by whom (1); or merged, with its commit and the role's file if the default branch's tip hasn't got it (contents:read 1, and what GET /starts/roles reads, 3). Starts.PullStands.",
+    rows: { read: 30, written: 0 },
   },
 ];
 

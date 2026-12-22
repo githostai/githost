@@ -83,6 +83,44 @@ Everything else is the agents'. Decide it, and say why on the issue.
 `;
 }
 
+/**
+ * The pull request a start's files come in, where the branch takes them no other way. Whoever reviews it may never have
+ * heard of the program, so it says what the files are, who reads them and what merging it starts.
+ */
+export function pullWords(of: {
+  readonly person: string;
+  /** The lead's login. */
+  readonly lead: string;
+  readonly words: string;
+  readonly files: readonly string[];
+  readonly amount: string;
+}): { readonly title: string; readonly body: string } {
+  const about: Readonly<Record<string, string>> = {
+    [LEAD_ROLE]: "how the agent leading the work goes about it",
+    "project-lead": "how an agent leading one part of it does",
+    worker: "how an agent doing one piece of it does",
+  };
+  const says = (path: string): string =>
+    path === AGENTS_FILE
+      ? "what this is for. Every agent that works in this repository reads it first"
+      : (about[path.replace(/^.*\//, "").replace(/\.md$/, "")] ?? "a role");
+  return {
+    title: `Start a program: ${titleFrom(of.words)}`,
+    body: `${of.person} wants agents to do this work, in this repository:
+
+${quoted(of.words)}
+
+These files are the instructions those agents will follow, and nothing else changes:
+
+${of.files.map((path) => `- \`${path}\`: ${says(path)}.`).join("\n")}
+
+**When this is merged,** an agent, \`${of.lead}\`, starts on that work by itself. It can change code, issues and pull requests in this repository and nothing anywhere else, by the same branch rules as this one. It may start other agents, which can do no more than it can, and together they stop once ${of.amount} is spent.
+
+Change the files here first if they should say something else: the agents follow what's merged. **If you close this instead,** nothing starts.
+`,
+  };
+}
+
 /** What the lead starts on, after its goal. The first page somebody sees is what this asks for. */
 export function firstMessage(of: {
   readonly person: string;

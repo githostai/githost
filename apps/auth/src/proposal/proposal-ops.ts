@@ -408,7 +408,13 @@ function press(
       );
     }
     const state = Proposal.stateOf(p, now);
-    if (state === "started" || state === "starting") return viewOf(p, now);
+    if (state === "started" || state === "starting") {
+      // It waits for its pull request, and somebody who sees it merged asks: its one queued step is brought forward.
+      const start = ProposalSql.selectStart(context.sql, accountId, id);
+      if (Proposal.waitsForPull(p) && start !== undefined)
+        ProposalSteps.askNow(context, { id, act: start.cause.act });
+      return viewOf(p, now);
+    }
     if (state === "expired") throw expired();
     if (p.plan === null && p.client !== null && p.version !== body.version)
       throw changed(
@@ -435,9 +441,29 @@ function press(
   });
 }
 
+/**
+ * DELETE /proposals/:id: given up, or never wanted. Its person's, as the press is. What a start made stays theirs, a
+ * pull request still open included. One whose steps are going isn't given up under them, unless it only waits.
+ */
+function giveUp(access: Account.ContextAccess, id: string, now: number): void {
+  const accountId = requirePresser(access);
+  const { context } = access;
+  context.storage.transactionSync(() => {
+    const p = found(access, accountId, id);
+    if (Proposal.stateOf(p, now) === "starting" && !Proposal.waitsForPull(p))
+      throw new HttpError({
+        status: 409,
+        type: "proposal-pressed",
+        message: "This one is being started now, so it can't be given up",
+      });
+    ProposalSql.remove(context.sql, accountId, id);
+  });
+}
+
 export {
   change,
   create,
+  giveUp,
   get,
   parseAsk,
   parseChange,
