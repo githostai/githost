@@ -447,6 +447,12 @@ export async function agentsAction(
         s.budget.spend("auth restore agent");
         return AgentsClient.restoreAgent(await accountAccess(s, on), ref);
       });
+      if (back.token === null)
+        return {
+          redirect: flash({
+            done: `${back.agent.login} is restored, with no token: its person gives it one.`,
+          }),
+        };
       return {
         shown: {
           agent: back.agent.login,

@@ -353,7 +353,8 @@ function requireRevoked(entity: Account.Val): void {
 }
 
 /**
- * POST /restore: a revoked agent, that agent only, live again with a new token shown once. Its old
+ * POST /restore: a revoked agent, that agent only, live again, with a new token shown once to whoever makes
+ * its tokens; a site administrator restores it without one (AccountOps.requireTokenMaker). Its old
  * credentials stay ended; the agents below it stay revoked (each is restored on its own). A retired
  * agent stays retired. Its owner's listing is told by the saga; its grant version goes up and
  * reaches its home Tenant (1) before the answer, as any change to what its seals may do.
@@ -372,6 +373,8 @@ async function restore(
     });
   const { revokedByAdmin } = TreeSql.selectState(context.sql);
   await requireRestorer(access);
+  const givesToken =
+    AccountOps.isPersonOwner(access) || (await AccountOps.isOrgOwner(access));
   requireRevoked(context.entity);
   // Under the token that restores it (their Account, 1): it's about to be given the agent's.
   const principal = AccountOps.principalOf(access);
@@ -402,13 +405,15 @@ async function restore(
     queueStep(context, now);
     return AgentsOps.bumpGrantVersion(context, now);
   });
-  const token = await CredentialOps.createToken(
-    context,
-    RESTORED_TOKEN,
-    now,
-    CredentialOps.giverOf(access),
-    false,
-  );
+  const token = givesToken
+    ? await CredentialOps.createToken(
+        context,
+        RESTORED_TOKEN,
+        now,
+        CredentialOps.giverOf(access),
+        false,
+      )
+    : null;
   if (bumped)
     await AgentsOps.deliverGrantChange(access, "The agent is restored");
   return { agent: { ...AgentsOps.selfKey(agent), revoked: false }, token };

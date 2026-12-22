@@ -290,7 +290,8 @@ export async function restoreOwnAgent(deps: Deps, login: string) {
     }),
     agent_owner: { login: owner.login, type: owner.type },
     revoked: false,
-    token: restored.token.token,
+    // Theirs to have, so auth gives one: it gives none only to a site administrator who isn't its person.
+    ...(restored.token === null ? {} : { token: restored.token.token }),
   };
 }
 
