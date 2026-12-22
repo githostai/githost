@@ -33,11 +33,11 @@ interface RateLeaseHeld {
 
 /** One Account object's rate state, held for the life of its wake. */
 interface RateMemory {
-  /** By bucket name: Rate.bucketOf's, or "owner:<resource>" at an owner's Account. */
+  /** By bucket name: Rate.bucketOf's, SIGNED_IN before it for a person's own; or "owner:<resource>" at an owner's Account. */
   readonly buckets: Map<string, RateWindow>;
   readonly leases: Map<"core" | "graphql", RateLeaseHeld>;
-  /** Content-creating writes' times, ms, oldest first: at most the hour's limit of them. */
-  readonly writes: number[];
+  /** Content-creating writes' times, ms, oldest first: at most the hour's limit of them, of each set. */
+  readonly writes: { readonly signedIn: number[]; readonly others: number[] };
   /** The caps (null: the defaults), read from RateCap once a wake; undefined until then. */
   caps: Rate.Caps | null | undefined;
 }
@@ -52,7 +52,12 @@ interface RateStore {
 const SWEEP_AT = 32;
 
 function emptyRateMemory(): RateMemory {
-  return { buckets: new Map(), leases: new Map(), writes: [], caps: undefined };
+  return {
+    buckets: new Map(),
+    leases: new Map(),
+    writes: { signedIn: [], others: [] },
+    caps: undefined,
+  };
 }
 
 /** A bucket's window, or undefined. */
@@ -74,25 +79,21 @@ function setWindow(
 }
 
 /** Drop the writes at or before `before`. */
-function pruneWrites(memory: RateMemory, before: number): void {
+function pruneWrites(writes: number[], before: number): void {
   let lapsed = 0;
-  while (
-    lapsed < memory.writes.length &&
-    (memory.writes[lapsed] ?? 0) <= before
-  )
-    lapsed++;
-  if (lapsed > 0) memory.writes.splice(0, lapsed);
+  while (lapsed < writes.length && (writes[lapsed] ?? 0) <= before) lapsed++;
+  if (lapsed > 0) writes.splice(0, lapsed);
 }
 
 /** The writes after `after`, and the oldest of them (null: none). */
 function countWrites(
-  memory: RateMemory,
+  writes: number[],
   after: number,
 ): { readonly count: number; readonly first: number | null } {
   let count = 0;
   let first: number | null = null;
-  for (let i = memory.writes.length - 1; i >= 0; i--) {
-    const at = memory.writes[i] ?? 0;
+  for (let i = writes.length - 1; i >= 0; i--) {
+    const at = writes[i] ?? 0;
     if (at <= after) break;
     count++;
     first = at;
@@ -101,9 +102,9 @@ function countWrites(
 }
 
 /** Record a write at `at` (never before the last: the clock is the object's own). */
-function addWrite(memory: RateMemory, at: number): void {
-  const last = memory.writes[memory.writes.length - 1];
-  memory.writes.push(last !== undefined && last > at ? last : at);
+function addWrite(writes: number[], at: number): void {
+  const last = writes[writes.length - 1];
+  writes.push(last !== undefined && last > at ? last : at);
 }
 
 export type {

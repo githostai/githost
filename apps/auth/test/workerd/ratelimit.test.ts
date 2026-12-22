@@ -30,6 +30,7 @@ async function onAccount(
     charge: (
       at: number,
       m?: Partial<Meter>,
+      signedIn?: boolean,
     ) => ReturnType<typeof RateLimitOps.charge>,
     store: RateLimitMemory.Store,
   ) => void,
@@ -42,11 +43,12 @@ async function onAccount(
         rate: RateLimitMemory.empty(),
       };
       fn(
-        (at, m) =>
+        (at, m, signedIn = false) =>
           RateLimitOps.charge(store, {
             accountId: ACCOUNT,
             meter: meter(m),
             tokenId: null,
+            signedIn,
             now: T0 + at,
           }),
         store,
@@ -149,6 +151,49 @@ describe("rate limits as time passes", () => {
       ]);
       expect(charge(1000, { resource: "web" }).refused).toBe("primary");
       expect(charge(1000).refused).toBeNull();
+    });
+  });
+
+  it("counts what a person does signed in apart from everything done with their tokens", async () => {
+    await onAccount((charge) => {
+      const { core, web, writesPerMinute } = RateLimitOps.LIMITS;
+      for (const spent of [false, true]) {
+        // Each set in turn is used up: requests, pages and writes.
+        const at = spent ? 2 * HOUR_MS : 0;
+        for (let i = 0; i < writesPerMinute; i++)
+          charge(at, { write: true }, spent);
+        expect(charge(at, { write: true }, spent).refused).toBe("secondary");
+        charge(at, { cost: core - writesPerMinute }, spent);
+        charge(at, { resource: "web", cost: web }, spent);
+        expect(charge(at, {}, spent).refused).toBe("primary");
+        expect(charge(at, { resource: "web" }, spent).refused).toBe("primary");
+        // The other still has all of its own.
+        const write = charge(at, { write: true }, !spent);
+        const page = charge(at, { resource: "web" }, !spent);
+        expect([write.refused, write.core.used, page.web.used]).toEqual([
+          null,
+          1,
+          1,
+        ]);
+      }
+    });
+  });
+
+  it("gives a person's open pages an allowance of their own, and a token's browser none", async () => {
+    await onAccount((charge, store) => {
+      const { web, byPage } = RateLimitOps.LIMITS;
+      const asks = { resource: "web", byPage: true } as const;
+      // An hour of open pages uses up theirs, and somebody can still open one.
+      charge(0, { ...asks, cost: web * byPage }, true);
+      expect(charge(0, asks, true).refused).toBe("primary");
+      expect(charge(0, { resource: "web" }, true).web.used).toBe(1);
+      // In a browser a token opened, whatever it says asked, it's a page.
+      expect(charge(0, { ...asks, cost: web }).refused).toBeNull();
+      expect(charge(0, asks).refused).toBe("primary");
+      expect(charge(0, { resource: "web" }).refused).toBe("primary");
+      // An administrator's raise lifts both.
+      capped(store, { web: web * 2 });
+      expect(charge(0, asks, true).web.limit).toBe(web * 2 * byPage);
     });
   });
 

@@ -17,6 +17,11 @@ interface RateMeter {
   readonly write: boolean;
   /** If-None-Match or If-Modified-Since was sent. */
   readonly conditional: boolean;
+  /**
+   * On "web": an open page asked for it by itself, to stay up to date, and nobody opened a page. Only a
+   * person's own sign-in has an allowance for these; anyone else's count as pages.
+   */
+  readonly byPage?: true | undefined;
 }
 
 interface RateBucket {
@@ -57,6 +62,8 @@ interface RateCaps {
 /** POST /rate/late: charge a request whose cost was known only at its end (a conditional that answered 200). */
 interface RateLateCharge {
   readonly tokenId: string | null;
+  /** A person did it signed in, not with a token or in a browser one opened. */
+  readonly signedIn: boolean;
   readonly resource: RateResource;
   readonly cost: number;
 }

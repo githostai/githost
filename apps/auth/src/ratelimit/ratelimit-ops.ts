@@ -16,14 +16,21 @@ const LIMITS: {
   readonly core: number;
   readonly graphql: number;
   readonly web: number;
+  readonly byPage: number;
   readonly writesPerMinute: number;
   readonly writesPerHour: number;
   readonly windowS: number;
 } = {
   core: 5000,
   graphql: 5000,
-  /** Page views of the web UI: far past browsing, so a person never meets it; it binds scrapers. */
+  /** Pages of the web UI somebody opens: far past browsing, so a person never meets it; it binds scrapers. */
   web: 2000,
+  /**
+   * What a person's open pages ask for by themselves, for each page they may open: 20,000 an hour. A
+   * running job's log asks 1,800 times an hour and a live transcript 1,200 (githost#749), so
+   * somebody watching ten agents at once is well inside it.
+   */
+  byPage: 10,
   /** Secondary: content-creating writes a minute and an hour. */
   writesPerMinute: 80,
   writesPerHour: 500,
@@ -96,17 +103,42 @@ function addToBucket(
   return { ...bucket, used, remaining: Math.max(0, bucket.limit - used) };
 }
 
+/**
+ * An account's limits come in two sets (githost#749): what its person does signed in, and everything
+ * else, which is all its tokens, the browsers they open, connectors, and an agent's every request. So
+ * nothing done in a person's name shuts them out of githost, and it's two sets however many tokens
+ * they make. Which set is what the caller presented, as auth's own row has it, never a header's word.
+ */
+const SIGNED_IN = "signed-in:";
+
+/** Which buckets a request draws on: the account's `resource` ones, in its set. */
+interface Of {
+  readonly signedIn: boolean;
+  /** What an open page asked for by itself: in place of the pages somebody opens. */
+  readonly byPage: boolean;
+}
+
+/** The bucket for `resource` in its set. */
+function nameOf(resource: Rate.Resource, of: Of): string {
+  const name = Rate.bucketOf(resource, null);
+  return !of.signedIn
+    ? name
+    : SIGNED_IN + name + (resource === "web" && of.byPage ? ":by-page" : "");
+}
+
 /** The account's three primary buckets at `now`, charging nothing. */
 function bucketsOf(
   memory: RateLimitMemory.Memory,
   caps: Rate.Caps | null,
+  of: Of,
   now: number,
 ): Pick<Rate.State, "core" | "graphql" | "web"> {
   const read = (resource: Rate.Resource): Rate.Bucket =>
     readBucket(
       memory,
-      Rate.bucketOf(resource, null),
-      limitFor(caps, resource),
+      nameOf(resource, of),
+      limitFor(caps, resource) *
+        (resource === "web" && of.signedIn && of.byPage ? LIMITS.byPage : 1),
       now,
     );
   return { core: read("core"), graphql: read("graphql"), web: read("web") };
@@ -117,6 +149,8 @@ interface RateLimitCharge {
   readonly accountId: number;
   readonly meter: Rate.Meter;
   readonly tokenId: string | null;
+  /** A person did it signed in, not with a token or in a browser one opened. */
+  readonly signedIn: boolean;
   readonly now: number;
   /**
    * An agent's request, charged to its lease on its owner's shared bucket as well (chargeShared
@@ -137,7 +171,11 @@ function charge(
   const { accountId, meter, now } = params;
   const memory = store.rate;
   const caps = capsOf(store, accountId);
-  const buckets = bucketsOf(memory, caps, now);
+  const of: Of = {
+    signedIn: params.signedIn,
+    byPage: meter.byPage === true,
+  };
+  const buckets = bucketsOf(memory, caps, of, now);
   const bucket = buckets[meter.resource];
   const state = (
     refused: Rate.State["refused"],
@@ -179,9 +217,10 @@ function charge(
       );
   }
   if (meter.write) {
-    RateLimitMemory.pruneWrites(memory, now - HOUR_MS);
-    const minute = RateLimitMemory.countWrites(memory, now - MINUTE_MS);
-    const hour = RateLimitMemory.countWrites(memory, now - HOUR_MS);
+    const writes = memory.writes[of.signedIn ? "signedIn" : "others"];
+    RateLimitMemory.pruneWrites(writes, now - HOUR_MS);
+    const minute = RateLimitMemory.countWrites(writes, now - MINUTE_MS);
+    const hour = RateLimitMemory.countWrites(writes, now - HOUR_MS);
     const perMinute = caps?.writesPerMinute ?? LIMITS.writesPerMinute;
     const perHour = caps?.writesPerHour ?? LIMITS.writesPerHour;
     const over =
@@ -192,7 +231,7 @@ function charge(
           : null;
     if (over !== null)
       return state("secondary", Math.max(1, Math.ceil((over - now) / 1000)));
-    RateLimitMemory.addWrite(memory, now);
+    RateLimitMemory.addWrite(writes, now);
   }
   if (meter.cost === 0) return state(null, 0);
   if (lease !== undefined && meter.resource !== "web")
@@ -202,7 +241,7 @@ function charge(
     });
   const charged = addToBucket(
     memory,
-    Rate.bucketOf(meter.resource, null),
+    nameOf(meter.resource, of),
     bucket,
     meter.cost,
     now,
@@ -230,7 +269,7 @@ function chargeLate(
   const memory = store.rate;
   const limit = limitFor(capsOf(store, accountId), late.resource);
   const names: string[] = [
-    Rate.bucketOf(late.resource, null),
+    nameOf(late.resource, { signedIn: late.signedIn, byPage: false }),
     ...(late.tokenId === null
       ? []
       : [Rate.bucketOf(late.resource, late.tokenId)]),
@@ -369,7 +408,7 @@ function keepLease(
   });
 }
 
-/** The caps and the buckets, charging nothing. */
+/** The caps and the buckets all but its person's own sign-ins draw on, charging nothing. */
 function view(
   store: RateLimitMemory.Store,
   accountId: number,
@@ -379,7 +418,7 @@ function view(
   return {
     caps,
     state: {
-      ...bucketsOf(store.rate, caps, now),
+      ...bucketsOf(store.rate, caps, { signedIn: false, byPage: false }, now),
       resource: "core",
       refused: null,
       retryAfter: 0,
