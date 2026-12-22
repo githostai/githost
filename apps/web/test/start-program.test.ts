@@ -9,6 +9,7 @@ import {
   nameFrom,
   repoNameWrong,
   titleFrom,
+  shownOf,
   understoodAt,
 } from "../src/lib/start-program.ts";
 
@@ -122,4 +123,21 @@ void test("what the lead understood is its newest under that heading, else its f
     understoodAt([first, you("Nesting ones"), first, lead("Yes.")]),
     2,
   );
+});
+
+void test("the last thing its person said, and what that answered, stay on the page", () => {
+  const you = (text: string) => ({ byLead: false, text });
+  const lead = (text: string) => ({ byLead: true, text });
+  const understood = lead("### What I understood\nA list.");
+  // It asked, was answered, and put what it understood anew.
+  const said = [lead("Which one?"), you("The first."), understood, lead("x")];
+  deepStrictEqual(shownOf(said, 6), [0, 1, 2, 3]);
+  // Nothing answered: from what it understood on.
+  deepStrictEqual(shownOf([lead("Hello"), understood], 6), [1]);
+  // Too many: those, and the newest.
+  const many = [...said, lead("a"), lead("b"), lead("c")];
+  deepStrictEqual(shownOf(many, 5), [0, 1, 2, 5, 6]);
+  // Said before the lead said anything.
+  deepStrictEqual(shownOf([you("Hi"), understood], 6), [0, 1]);
+  deepStrictEqual(shownOf([], 6), []);
 });

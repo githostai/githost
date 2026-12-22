@@ -178,7 +178,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "auth's service scope verifying a raw token for a front: {credential, aud, rid, meter, via}, `via` the front's iss from its own claim. As /verify, and a connector token only via mcp.",
-    rows: { read: 20, written: 0 },
+    // Written: the token's use, now and then, and once for each account that a credential of its own has been used
+    // (CredentialUsed, githost#813).
+    rows: { read: 20, written: 1 },
   },
   {
     aspect: "credential",
@@ -828,7 +830,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 17,
     summary:
-      "What an agent's page reads here, in one answer (?sessions=&ledger=&tokens=1): its profile, its place in its tree, what it may start, its goal, its newest sessions, its budget with the newest of its ledger, its tokens when asked, and `may`: whether the caller may set its goal, start, wake or stop it, fund it, hand it some of its own budget, revoke, restore or retire it, each by the check its own route runs first (an agent that would start it: its own Account, 1). Each part is what its own route answers, judged as that route judges it, as {value} or {refused: 403|404} by itself. Who the caller is to the agent is asked once for all of them: the organization's Tenant (1), the Account of an agent above it (1) or whether they administer the site (1); whether who made it left the organization (1); what it used from budgets it doesn't hold itself, by session and in all (12 at most); and what was used besides model calls, of its owner's Tenant (1). 404 for an account that isn't an agent.",
+      "What an agent's page reads here, in one answer (?sessions=&ledger=&tokens=1): its profile, its place in its tree, what it may start, its goal, its newest sessions, its budget with the newest of its ledger, its tokens when asked, what its open session has listening (GET /session/apps), and `may`: whether the caller may set its goal, start, wake or stop it, fund it, hand it some of its own budget, revoke, restore or retire it, each by the check its own route runs first (an agent that would start it: its own Account, 1). Each part is what its own route answers, judged as that route judges it, as {value} or {refused: 403|404} by itself. Who the caller is to the agent is asked once for all of them: the organization's Tenant (1), the Account of an agent above it (1) or whether they administer the site (1); whether who made it left the organization (1); what it used from budgets it doesn't hold itself, by session and in all (12 at most); and what was used besides model calls, of its owner's Tenant (1). 404 for an account that isn't an agent.",
   },
   {
     aspect: "agents",
@@ -1558,6 +1560,28 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 70, written: 1 },
     summary:
       "Choose where an owned agent runs: {place: computer | codespaces | githost | computer-or-githost, runner: a computer of the owner's, or null for any}, or null to take the choice back. Who may change a runner (whichMembers, 1). One row, read at each start. Answers as GET (1).",
+  },
+  {
+    aspect: "session-apps",
+    method: "GET",
+    path: "/session/apps",
+    accepts: [principal, service(FRONTS, "machine")],
+    subrequests: 1,
+    // Read from the code: GET /codespace's rule, and one row.
+    rows: { read: 14, written: 0 },
+    summary:
+      "What the agent's open session has listening on its machine, as its runner last said (program#474): {session, running, apps: [{port, program}], at}, or null where nothing was said. By GET /codespace's rule (chain membership 1): 404 or 403 to anyone else. Its machine isn't asked.",
+  },
+  {
+    aspect: "session-apps",
+    method: "PUT",
+    path: "/session/:id/apps",
+    accepts: [runner],
+    subrequests: 0,
+    // Read from the code: the open session, and one row, written only where the list differs.
+    rows: { read: 8, written: 1 },
+    summary:
+      "{apps: [{port, program}]}, at most MAX_APPS, in place of what was there: from the open session's own runner alone, {refused: no-session} to any other. 422 for a program that's a path or a command line.",
   },
   {
     aspect: "port",
@@ -2447,6 +2471,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "machine",
+    method: "DELETE",
+    path: "/machines/:id",
+    accepts: [principal, service(FRONTS, "machines")],
+    subrequests: 0,
+    summary:
+      "A machine and the person's answer for it go from their list (githost#830; 1 W, and an unanswered one's Inbox question is taken back, machine/ask queued). What was sent stays; one that connects again is kept anew, unasked. The person themselves only (404 to anyone else).",
+    rows: { read: 10, written: 6 },
+  },
+  {
+    aspect: "machine",
     method: "GET",
     path: "/machine-choices",
     accepts: [principal, service(FRONTS, "machines")],
@@ -2525,11 +2559,12 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/transcripts/:session",
     accepts: [principal, service(FRONTS, "session")],
-    subrequests: 2,
-    // Measured in auth's own tests (rows-from-units.ts): at most 0 read and 0 written past the floor.
-    rows: { read: 10, written: 0 },
+    // A page is 2; one opened at a moment finds its place first (transcript-moment.ts READS, 15).
+    subrequests: 17,
+    // A page is at most 0 read past the floor (rows-from-units.ts); each of a moment's 15 looks finds its part, 3.
+    rows: { read: 60, written: 0 },
     summary:
-      "A page of a session's transcript (R2): the agent itself, its person owner, or its chain (still a member, 1), and no one else, a site administrator included; anyone else is answered 404 as for no such session.",
+      "A page of a session's transcript (R2): the agent itself, its person owner, or its chain (still a member, 1), and no one else, a site administrator included; anyone else is answered 404 as for no such session. From a byte, back from one, its latest, or from a moment.",
   },
   {
     aspect: "transcript",

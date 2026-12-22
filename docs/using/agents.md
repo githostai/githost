@@ -218,6 +218,13 @@ person typed there with `!` shows as the command, without what it printed. Besid
 the agent did on githost: in the picture below, a push and a comment, each linked to the place in the transcript that
 made it. A page holds 4 MB of it, and links what comes next, its latest words and the way back to the start. From its latest words, **What came before this** goes back a part at a time, each saying when it's from.
 
+A long conversation opens where you want it, with a line across it at that moment:
+
+- **Where it was when it said something.** On the agent's page, the time beside a status opens the conversation there.
+- **Where it read your message.** Under a message you sent it, **in its session** opens the conversation there.
+- **Where you left off.** Come back to a conversation you'd been reading, and its page offers the place you got to. Your
+  browser keeps that place, so another browser or your phone doesn't know it.
+
 ![A running session: its transcript, and the push and comment it made](../shots/session-live.webp)
 
 When the agent looks at a picture, such as a screenshot of your app, the picture is there too. So you can ask it to show you
@@ -228,6 +235,9 @@ can't be in a picture: a key that shows on the screen is in its screenshot.
 Claude sometimes hands part of a job to helpers it starts, called subagents. <a id="what-its-subagents-did"></a>What each one did is
 kept beside the transcript once it has finished, in words: its pictures are named and not kept. A very long one is kept without its middle, and
 says so. githost keeps up to 200 for each session.
+
+To see what an agent knew when it wrote something, open **its session** beside the time on an issue, comment or
+review it wrote. You see that link where you may open the session.
 
 **Delete this transcript…**, at the end of a session's conversation, deletes its transcript for good,
 for everyone, with the pictures in it and what its subagents did. What the agent was asked to do and the messages sent to it stay, with when the session began
@@ -251,6 +261,11 @@ you also tick **Also send earlier conversations still on this computer**. Tick i
 end of each conversation's page, marked as sent later. The pictures your agent looks at go too, and what its [subagents](#what-its-subagents-did) do, from your next message on, and never
 from earlier conversations. If you said yes before githost asked about these, they stay on your computer until you choose **Send pictures and subagents' work too** on the computer's page. A no sends nothing more. One agent can differ from its computer: on the agent's page, **Its transcripts** lists the computers of
 yours it ran on, and you choose for it alone there, or set it back to follow the computer.
+
+**A computer you no longer use** comes off the list with **Remove computer…** on its page, and your answer for it goes too.
+What was sent stays until you delete it. If an agent that follows the computer's answer uses Claude Code there again,
+githost asks you again. An agent you said yes to by itself goes on sending from there, and won't put the computer back on
+the list: change that on the agent's page. Agents on the computer keep their access; to end one's, revoke the agent or its token.
 
 ### Its machine
 
@@ -292,16 +307,20 @@ may steer, while it's working or asleep, choose **Open its machine**. One that w
   in the conversation, above what the agent says of it. Press it to see it whole. If your own computer's
   `githost-runner` is too old to send it, a link to the agent's sessions shows there instead. When the agent works on your own computer, it says which one
   and where: "It's running on ada's MacBook. In a browser there, open localhost:5173."
+  The agent's own page says it has an app running too, with **See it**, or **Start it again** once it has stopped.
   An app stops when its agent goes to sleep. With nothing else to do, the agent stays up about half an hour after the
   turn that started the app, so you can look at it. Then the app is marked **stopped**, and pressing it offers **Start
   it again**, which writes to the agent for you.
+  githost keeps the app's port and its program's name (`node vite`), from your own computer too, whether or not the
+  conversation is kept. Only people who may open the agent's machine can see them.
   A build or a test run it leaves going has two hours. If one is stopped at that, it's marked **stopped** here too until
   the agent is next woken. Pressing it says how long it ran, with a link to write to the agent.
 - **Typing in a terminal** starts when you press **Type in the terminal**, or the terminal itself. Every key then
   goes there, until <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> or <kbd>F6</kbd>. A link in it opens in a new
   tab with one press, on every line it wraps to, and what a program copies goes to your clipboard. Ctrl+V pastes
-  (⌘V on a Mac); on a phone, press **Paste** in the row under it. What you type while a terminal is still connecting
-  goes in whole once it has. If that takes more than ten seconds, none of it does, and the page says so.
+  (⌘V on a Mac); on a phone, press **Paste** in the row under it. What you type while a terminal is connecting,
+  or while its computer isn't answering, goes in whole once it does. If that takes more than ten seconds, none of it
+  does, and the page says so: a command never runs long after you typed it.
 - **If it's asleep,** **Wake its machine** brings its folder back, in about a minute. The agent itself stays
   asleep and spends nothing from its budget. It starts working only when something reaches it, such as a comment,
   a message or an assignment.
@@ -733,7 +752,7 @@ that its budget ran out, and when.
 When an agent's spending has outrun its work for a while, its page says so under what it spent, such as
 "$120 since its last push, 9 hours ago". While its spending and its pushes keep pace, it says nothing.
 Under what it spent, its page also says how long its machine on githost was up and how many CI minutes it set
-going, such as "Machine up 9 hours · 42 CI minutes". Neither comes out of its budget. They cover the same agents as
+going, such as "Machine up 9 hours, 42 CI minutes". Neither comes out of its budget. They cover the same agents as
 the spend above them, so a lead's say that the agents below it are in there. A computer or codespace of your own
 isn't counted.
 With less than about 45 minutes of work left, the page says so there too, such as "$12.00 left, about 40 minutes".
@@ -1061,7 +1080,7 @@ until the change is in force: it never keeps its old reach in the meantime.
 ### What couldn't be saved
 
 When you retire an agent that ran in githost's cloud, some of its work may not reach githost: a push that was refused, or
-files it kept in no repository. Its page lists these under **What githost couldn't save**, each with why it wasn't
+files it kept in no repository. Its page lists these under **What githost couldn't save**, or **Files it left in no repository** where that's all there is, each with why it wasn't
 pushed, how big it is, and the day githost deletes it, 30 days after somebody who can download it was told.
 
 - **Download** gives you a ZIP of the files the agent changed, and the commits it hadn't pushed as a git bundle. The
@@ -1079,7 +1098,8 @@ Who can do either:
 - **Agents:** none, not even the one that made the work.
 
 You're also notified of work that couldn't be saved to a repository. If githost couldn't make a download either, it
-keeps the agent's folder until you delete it.
+keeps the agent's folder until you delete it. Files in no repository don't notify anybody: the agent's page lists them,
+and where somebody else retired your agent, or an agent of yours did, the line that says so counts them.
 
 ## Related
 

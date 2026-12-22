@@ -36,6 +36,9 @@ fn rules() -> &'static [(Scope, &'static str)] {
         [
             ("comment", "c"),
             ("string", "s"),
+            // A comment's own marks and a string's quotes are part of it; what's put into a string (`${`) isn't.
+            ("punctuation.definition.comment", "c"),
+            ("punctuation.definition.string", "s"),
             ("constant.character.escape", "s"),
             ("constant", "n"),
             ("keyword.operator", "p"),
@@ -259,6 +262,20 @@ mod tests {
         assert!(lines[0].contains("t-c") && lines[0].contains("&lt;there&gt;"), "{}", lines[0]);
         assert!(lines[1].contains("<span class=\"t-k\">fn</span>") || lines[1].contains("t-t\">fn"), "{}", lines[1]);
         assert!(lines[1].contains("t-s"), "{}", lines[1]);
+    }
+
+    #[test]
+    fn a_comments_marks_and_a_strings_quotes_have_its_color() {
+        let html = |path: &str, line: &str| highlight(path, line.as_bytes()).unwrap().1.remove(0);
+        for (path, comment) in [("a.rs", "// why"), ("a.ts", "// why"), ("a.ts", "/* why */"), ("a.py", "# why"), ("a.sh", "# why")] {
+            assert_eq!(html(path, comment), format!("<span class=\"t-c\">{comment}</span>"), "{path}");
+        }
+        for (path, line) in [("a.rs", "let s = \"x\";"), ("a.ts", "const s = \"x\";"), ("a.py", "s = \"x\"")] {
+            assert!(html(path, line).contains("<span class=\"t-s\">&quot;x&quot;</span>"), "{path}: {}", html(path, line));
+        }
+        // What's put into a string is still told apart from it.
+        let put = html("a.ts", "const s = `a${b}`;");
+        assert!(!put.contains("${b}"), "{put}");
     }
 
     #[test]

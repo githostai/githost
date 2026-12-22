@@ -37,6 +37,10 @@ const REFUSAL_CALLS = 2 + 3;
  */
 const BESIDE_CALLS = 2;
 
+/** Whether a route is under a repository's path, so that REFUSAL_CALLS and BESIDE_CALLS are past its number. */
+const underRepo = (path: string): boolean =>
+  /^\/api\/(v3\/)?repos\/:owner\/:repo(\/|$)/.test(path);
+
 /**
  * POST /api/graphql's bound: the most any query's plan may make (graphql-plan.ts refuses a plan
  * past it before any call), the caller's three and opening its repositories included. 11 for what a
@@ -7057,6 +7061,15 @@ const RUNNER_ROUTES: readonly Route[] = [
   {
     aspect: "runner",
     method: "PUT",
+    path: "/api/runner/sessions/:id/apps",
+    accepts: [raw],
+    subrequests: 3,
+    summary:
+      "{apps: [{port, program}]}: what a session has listening on its machine, replacing what was there (program#474): verify (1), the session's agent (1), the agent's PUT /session/:id/apps (1). 404 for a session this runner doesn't have open.",
+  },
+  {
+    aspect: "runner",
+    method: "PUT",
     path: "/api/runner/sessions/:id/transcript/pictures/:sha256",
     accepts: [raw],
     subrequests: 3,
@@ -7164,9 +7177,7 @@ function apiMaxSubrequests(): number {
   return Math.max(
     maxSubrequests(API_ROUTES, []),
     maxSubrequests(
-      API_ROUTES.filter((r) =>
-        /^\/api\/(v3\/)?repos\/:owner\/:repo(\/|$)/.test(r.path),
-      ),
+      API_ROUTES.filter((r) => underRepo(r.path)),
       [],
     ) +
       REFUSAL_CALLS +
@@ -7189,4 +7200,5 @@ export {
   RUNNER_ROUTES,
   TUNNEL_ROUTES,
   apiMaxSubrequests,
+  underRepo,
 };

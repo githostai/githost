@@ -18157,11 +18157,17 @@ jobs:
       ]);
       await asked("/orgs/guild/settings/issue-types", 200, [guild]);
       // With somebody chosen, so the page names them too.
-      await api("PUT", "/api/v3/orgs/guild/codespaces/access", {
-        auth: `Bearer ${adaClaimed.token}`,
-        body: { visibility: "selected_members", selected_usernames: ["ada"] },
-      });
-      await asked("/orgs/guild/settings/codespaces", 200, [guild]);
+      await asked("/orgs/guild/settings/codespaces", 200, [
+        guild,
+        () =>
+          api("PUT", "/api/v3/orgs/guild/codespaces/access", {
+            auth: `Bearer ${adaClaimed.token}`,
+            body: {
+              visibility: "selected_members",
+              selected_usernames: ["ada"],
+            },
+          }),
+      ]);
       // This serve has no plans, so it's Usage: the cloud machines' month. Its ceiling counts the plan
       // and subscription too.
       await asked("/orgs/guild/settings/billing", 200, [guild]);

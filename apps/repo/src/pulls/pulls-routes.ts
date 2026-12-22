@@ -106,7 +106,8 @@ const PULLS_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/pulls/:number(\\d+)/page",
     accepts: read,
-    subrequests: 3,
+    // One more than its own for whose sessions the reader may open (acts-sessions.ts).
+    subrequests: 4,
     summary:
       "The pull page's one read (Pulls.PageRead): the pull, the viewer's allowances (the issue's and the review controls'), the issue part's timeline window with the reviews it names (`timeline_from` for a middle slice), each reviewer's standing review (≤100, newest first, with the total), the first threads, the caller's own pending review, and the label and milestone pickers. An agent's auto-merge or place in a merge queue, once it's stopped, is put down first (its home asked, ≤2).",
     rows: { read: 70, written: 0 },
@@ -225,7 +226,8 @@ const PULLS_ROUTES: readonly Route[] = [
     summary:
       "Apply review comments' suggestion blocks ({comments: [ids, ≤50], commit_message?}) as one commit on the head branch by the caller (contents:write on it), the suggesters co-authors. 201 {sha, applied, revision}; 409 the head moved or a file changed since an older comment; 422 an outdated, old-side (or starting there) or suggestion-less comment, overlapping lines, a commit_message over 10,000 characters. An empty block deletes the lines; a CRLF file keeps CRLF. The pull follows its head as on a push. For a head in a fork, whoever may read the pull is answered 201 {elsewhere: {repoId, commit}, applied, revision}: the commit to ask the fork for (POST /commits) as the same caller, and nothing changes here (the head's loan 1). can() 1, the engine's blobs ≤4, the directory 1, then commitFiles' reserve 1, login ≤1 and one try's ≤5 (a head that moved meanwhile refuses a second).",
     // Rows: measured at most 324 R / 66 W past the floor (rows, system and api suites, 2026-12-20: api-2 324/66), and a quarter more.
-    rows: { read: 420, written: 85 },
+    // And each of up to 50 comments marked with the commit.
+    rows: { read: 420 + 50 * 4, written: 85 + 50 },
   },
   {
     aspect: "pulls",
@@ -316,7 +318,8 @@ const PULLS_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/pulls/:number(\\d+)/threads",
     accepts: read,
-    subrequests: 1,
+    // One more than its own for whose sessions the reader may open (acts-sessions.ts).
+    subrequests: 2,
     summary:
       "A page of the pull's threads, each with its live comments (at most 100), resolution and whether it's outdated; oldest first, or newest first with ?order=desc.",
     rows: { read: 30, written: 0 },

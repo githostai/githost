@@ -6,7 +6,7 @@
 //! object is read from R2 by range through its pack's stored index, deltas through ranged reads of their bases
 //! (ranged.rs `Store`), and nothing is filled. Only the reads that name a path at a commit and walk no history come
 //! here: `blob`, `blobs` and `contents` of a file, a page of `log`, `prefix` (commits by abbreviated ids: the packs'
-//! indexes and a few headers), and a `commit`'s page (its diff against its first parent, up to COMMIT_FILES files: on
+//! indexes and a few headers), and a `commit`'s page (its diff against its first parent: on
 //! githost, 9.5 s to fill every pack for a diff of six), and a `readme` (the file, and the folders its links point
 //! into, which say whether each is a folder's). A directory's listing sizes every entry, and everything else
 //! walks history, so those fill (code.rs `handle`).
@@ -97,9 +97,6 @@ pub(crate) fn read(cfg: &Cfg, repo: &str, action: &str, o: &Value, keys: &[Strin
     Ok(out)
 }
 
-/// The most files a commit's page reads by range: past them (a merge's first-parent diff can touch
-/// thousands), the fill answers. Each is a blob or two, read a round of gets at a time.
-const COMMIT_FILES: usize = 100;
 /// The most gets a commit's page makes by range: its trees level by level, then its blobs, each a
 /// round of gets at once (`Store::prefetch`). Past it, the fill answers, before the gets one after
 /// another (60-120 ms each on githost.ai) would take longer than the fill.
@@ -133,38 +130,43 @@ fn commit(cfg: &Cfg, store: &Store, o: &Value) -> Res<Option<Out>> {
             Some(gix::objs::CommitRef::from_bytes(held.bytes(&p), gix::hash::Kind::Sha1)?.tree())
         }
     };
-    // The trees where the two differ, a level at a time; the changed files' blobs as they're met.
-    let mut level: Vec<(Option<ObjectId>, Option<ObjectId>)> = vec![(base, Some(tree))];
-    let (mut blobs, mut files) = (Vec::new(), 0);
+    // The trees where the two differ, a level at a time; the changed files as they're met.
+    let mut level: Vec<(Vec<u8>, Option<ObjectId>, Option<ObjectId>)> = vec![(Vec::new(), base, Some(tree))];
+    let mut files: Vec<(Vec<u8>, Side, Side)> = Vec::new();
     while !level.is_empty() {
-        let ids: Vec<ObjectId> = level.iter().flat_map(|(a, b)| [*a, *b]).flatten().collect();
-        store.prefetch(&ids);
+        let ids: Vec<ObjectId> = level.iter().flat_map(|(_, a, b)| [*a, *b]).flatten().collect();
+        if !store.prefetch(&ids) {
+            return Ok(None);
+        }
         let mut next = Vec::new();
-        for (a, b) in level {
+        for (dir, a, b) in level {
             let (Some(old), Some(new)) = (held.tree(store, a)?, held.tree(store, b)?) else { return Ok(None) };
-            for (old, new) in paired(&old, &new) {
+            for (name, old, new) in paired(&old, &new) {
                 if old == new {
                     continue;
                 }
+                let path = [&dir[..], name].concat();
                 let tree_of = |s: Side| s.filter(|(_, m)| m.is_tree()).map(|(i, _)| i);
                 let (ta, tb) = (tree_of(old), tree_of(new));
                 if ta.is_some() || tb.is_some() {
-                    next.push((ta, tb));
+                    next.push(([&path[..], b"/"].concat(), ta, tb));
                 }
-                let blob_of = |s: Side| s.filter(|(_, m)| m.is_blob() || m.is_link()).map(|(i, _)| i);
-                let (ba, bb) = (blob_of(old), blob_of(new));
-                if ba.is_some() || bb.is_some() || [old, new].iter().flatten().any(|(_, m)| m.is_commit()) {
-                    files += 1;
+                let file_of = |s: Side| s.filter(|(_, m)| !m.is_tree());
+                if file_of(old).is_some() || file_of(new).is_some() {
+                    files.push((path, file_of(old), file_of(new)));
                 }
-                blobs.extend([ba, bb].into_iter().flatten());
-                if files > COMMIT_FILES {
+                // Cut at the most a diff lists, which files it lists is the walk's to say.
+                if files.len() > api::MAX_CHANGES {
                     return Ok(None);
                 }
             }
         }
         level = next;
     }
-    store.prefetch(&blobs);
+    let blobs = shown(files);
+    if !store.prefetch(&blobs) {
+        return Ok(None);
+    }
     for b in &blobs {
         if held.read(store, b)?.is_none() || held.bytes > COMMIT_BYTES {
             return Ok(None);
@@ -179,6 +181,25 @@ fn commit(cfg: &Cfg, store: &Store, o: &Value) -> Res<Option<Out>> {
             Ok(None)
         }
     }
+}
+
+/// The blobs code.rs `changed_files` reads of a commit's changed files: both sides of those it builds, the first
+/// MAX_FILES by path. Where some were added and some deleted, all of those are compared to find what was renamed, and
+/// a rename takes the deleted file off the list: so all of those, and the first MAX_FILES of the rest.
+fn shown(mut files: Vec<(Vec<u8>, Side, Side)>) -> Vec<ObjectId> {
+    files.sort();
+    let blob = |s: &Side| s.filter(|(_, m)| m.is_blob() || m.is_link()).map(|(i, _)| i);
+    let one_sided = |f: &(Vec<u8>, Side, Side)| f.1.is_none() || f.2.is_none();
+    let renames = files.iter().any(|f| f.1.is_none()) && files.iter().any(|f| f.2.is_none());
+    let mut built = 0;
+    files.retain(|f| {
+        if renames && one_sided(f) {
+            return true;
+        }
+        built += 1;
+        built <= crate::code::MAX_FILES
+    });
+    files.iter().flat_map(|(_, old, new)| [blob(old), blob(new)]).flatten().collect()
 }
 
 /// The most gets a README makes by range: its folder's trees, the file, then the folders its links point into, each
@@ -318,8 +339,8 @@ impl Held {
     }
 }
 
-/// Two trees' entries paired by name: each name's (old, new) sides.
-fn paired(old: &Entries, new: &Entries) -> Vec<(Side, Side)> {
+/// Two trees' entries paired by name: each name and its (old, new) sides.
+fn paired<'a>(old: &'a Entries, new: &'a Entries) -> Vec<(&'a [u8], Side, Side)> {
     let mut by: std::collections::BTreeMap<&[u8], (Side, Side)> = std::collections::BTreeMap::new();
     for (n, i, m) in old {
         by.entry(n).or_default().0 = Some((*i, *m));
@@ -327,7 +348,7 @@ fn paired(old: &Entries, new: &Entries) -> Vec<(Side, Side)> {
     for (n, i, m) in new {
         by.entry(n).or_default().1 = Some((*i, *m));
     }
-    by.into_values().collect()
+    by.into_iter().map(|(n, (old, new))| (n, old, new)).collect()
 }
 
 /// Commits by abbreviated ids (code.rs `prefix_answer`): the candidates from each pack's index, all of them, and the
@@ -638,6 +659,106 @@ mod tests {
     fn noise(n: usize, seed: u64) -> Vec<u8> {
         let mut x = seed;
         (0..n).map(|_| { x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407); (x >> 33) as u8 }).collect()
+    }
+
+    /// A commit of more files than its page lists is read by range on a cold cache, nothing filled, and answered as the
+    /// filled cache answers it: files changed, renamed with an edit, added, deleted, and a file that became a folder.
+    #[test]
+    fn a_large_commit_read_cold_by_range_is_answered_as_the_fill_answers_it() {
+        let root = std::env::temp_dir().join(format!("large-commit-{}", std::process::id()));
+        std::fs::remove_dir_all(&root).ok();
+        let src = root.join("src");
+        for d in ["a/b", "z"] {
+            std::fs::create_dir_all(src.join(d)).unwrap();
+        }
+        git(&src, &["init", "-q"]);
+        let write = |path: String, text: String| std::fs::write(src.join(path), text).unwrap();
+        let long = |i: usize| (0..40).map(|l| format!("file {i} line {l}\n")).collect::<String>();
+        for i in 0..350 {
+            write(format!("a/b/{i:03}.txt"), long(i));
+        }
+        for i in 0..20 {
+            write(format!("z/{i:03}.md"), long(1000 + i));
+        }
+        write("a/kind".into(), "a file\n".into());
+        git(&src, &["add", "."]);
+        git(&src, &["commit", "-qm", "first"]);
+        let first = git(&src, &["rev-parse", "HEAD"]);
+        for i in 0..350 {
+            write(format!("a/b/{i:03}.txt"), format!("{}changed\n", long(i)));
+        }
+        git(&src, &["add", "."]);
+        git(&src, &["commit", "-qm", "changed alone"]);
+        let changed = git(&src, &["rev-parse", "HEAD"]);
+        for i in 0..350 {
+            write(format!("a/b/{i:03}.txt"), format!("{}changed again\n", long(i)));
+        }
+        for i in 0..10 {
+            std::fs::remove_file(src.join(format!("z/{i:03}.md"))).unwrap();
+            write(format!("a/a-moved-{i:03}.md"), format!("{}and edited\n", long(1000 + i)));
+        }
+        std::fs::remove_file(src.join("z/019.md")).unwrap();
+        write("z/new.md".into(), "nothing like the rest\n".into());
+        std::fs::remove_file(src.join("a/kind")).unwrap();
+        std::fs::create_dir(src.join("a/kind")).unwrap();
+        write("a/kind/in".into(), "a folder now\n".into());
+        git(&src, &["add", "-A", "."]);
+        git(&src, &["commit", "-qm", "all of it"]);
+        let all = git(&src, &["rev-parse", "HEAD"]);
+        git(&src, &["repack", "-adfq"]);
+        let pack = std::fs::read_dir(src.join(".git/objects/pack")).unwrap().flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|e| e == "pack")).unwrap();
+        let remote = root.join("remote");
+        std::fs::create_dir_all(&remote).unwrap();
+        std::fs::copy(&pack, remote.join("r_p0.pack")).unwrap();
+        std::fs::copy(pack.with_extension("idx"), remote.join("r_p0.idx")).unwrap();
+        let url = gateway(remote, Net { rtt: std::time::Duration::ZERO, mbps: None }, Arc::default());
+        let cfg = Cfg { data: root.join("data"), ..crate::upload_tests::cfg(&url) };
+        let keys = vec!["r/p0.pack".to_owned()];
+        let answer = |oid: &str| match code::handle(&cfg, "commit", &serde_json::to_vec(&json!({"repo": "r", "packs": keys, "oid": oid})).unwrap(), None) {
+            crate::api::Out::Json(200, v) => v,
+            other => panic!("{other:?}"),
+        };
+        let commits = [&all, &changed, &first];
+        let cold = commits.map(|c| answer(c));
+        assert!(!cached(&cfg, "r", "r/p0.pack"), "nothing filled");
+        drop(View::of(&cfg, "r", &keys).unwrap());
+        for (c, cold) in commits.iter().zip(&cold) {
+            assert_eq!(cold, &answer(c), "{c}");
+        }
+        let files = cold[0]["files"].as_array().unwrap();
+        assert_eq!((files.len(), cold[0]["filesTruncated"].as_bool()), (300, Some(true)));
+        assert_eq!(files.iter().filter(|f| f["status"] == "renamed").count(), 10, "{files:?}");
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// What a commit's page costs on a cold cache: `GITHOST_BENCH_PACKS` a folder of a repository's packs and their
+    /// indexes, `GITHOST_BENCH_COMMITS` its commits, with the storage's delay and speed as upload_bench.rs reads them.
+    #[test]
+    #[ignore = "a measurement, over packs of your own"]
+    fn a_commits_page_on_a_cold_cache() {
+        let packs = std::path::PathBuf::from(std::env::var("GITHOST_BENCH_PACKS").unwrap());
+        let root = std::env::temp_dir().join(format!("commit-bench-{}", std::process::id()));
+        let remote = root.join("remote");
+        std::fs::create_dir_all(&remote).unwrap();
+        let mut keys = Vec::new();
+        for pack in std::fs::read_dir(&packs).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "pack")) {
+            let n = keys.len();
+            std::os::unix::fs::symlink(&pack, remote.join(format!("r_p{n}.pack"))).unwrap();
+            std::os::unix::fs::symlink(pack.with_extension("idx"), remote.join(format!("r_p{n}.idx"))).unwrap();
+            keys.push(format!("r/p{n}.pack"));
+        }
+        let gets = Arc::new(AtomicUsize::new(0));
+        let url = gateway(remote, Net::from_env(), gets.clone());
+        for (n, commit) in std::env::var("GITHOST_BENCH_COMMITS").unwrap().split_whitespace().enumerate() {
+            let cfg = Cfg { data: root.join(format!("data{n}")), ..crate::upload_tests::cfg(&url) };
+            let o = json!({"repo": "r", "packs": keys, "oid": commit, "hl": true});
+            let before = gets.load(Ordering::Relaxed);
+            let t = std::time::Instant::now();
+            let crate::api::Out::Json(status, v) = code::handle(&cfg, "commit", &serde_json::to_vec(&o).unwrap(), None) else { panic!("not JSON") };
+            println!("{commit}: {status}, {} files, {} gets, {:?}, filled: {}", v["totalFiles"], gets.load(Ordering::Relaxed) - before, t.elapsed(), cached(&cfg, "r", &keys[0]));
+            std::fs::remove_dir_all(&cfg.data).ok();
+        }
+        std::fs::remove_dir_all(&root).ok();
     }
 
     /// A file at a commit on a cold cache is read by range, nothing filled, and answered as the

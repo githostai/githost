@@ -4502,6 +4502,18 @@ describe("lists", () => {
       { role: "write", ids: [A.member], next: null },
       { role: "read", ids: [A.stranger], next: null },
     ]);
+    // And where the reader's own role comes from, with a group alone too, which may not hold their row.
+    expect(await byRole("stranger")).toMatchObject({
+      you: [{ kind: "direct", role: "read" }],
+    });
+    const mine = (await byRole("member")) as Reach.PeopleByRoleAnswer;
+    expect(mine.you).toEqual(
+      mine.groups.flatMap((g) => g.people).find((p) => p.accountId === A.member)
+        ?.sources,
+    );
+    expect(await byRole("member", "&role=admin")).toMatchObject({
+      you: mine.you,
+    });
     // A first read of everyone counts each group, shown whole or not; a page after a cursor doesn't.
     const totals = (a: unknown) =>
       (a as Reach.PeopleByRoleAnswer).groups.map((g) => g.total);

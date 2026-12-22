@@ -83,12 +83,14 @@ type SlotRow = {
   /** The newest version Done put away (slots/asks.ts), 0 for none. */
   readonly askDone: number;
   readonly ask: string | null;
+  /** When it was last asked; null for no ask. */
+  readonly askAt: number | null;
 };
 
 const COLUMNS =
   "key, repo, subject, reason, seen_facets AS seen, now_facets AS now, actor, by, watch, " +
   "retired_mention_id AS retiredMentionId, retired_mention_at AS retiredMentionAt, admin, first_at AS firstAt, due, attempts, at, " +
-  "(fired IS NOT NULL AND delivered IS NOT NULL AND delivered = fired) AS heard, reach, asked, ask_done AS askDone, ask";
+  "(fired IS NOT NULL AND delivered IS NOT NULL AND delivered = fired) AS heard, reach, asked, ask_done AS askDone, ask, ask_at AS askAt";
 
 /**
  * What's ready on the slot (slots/asks.ts askOf), set beside the facets it's read from, as a SET term

@@ -340,6 +340,18 @@ export const sessionsPath = (login: string, q: Record<string, string> = {}) =>
 /** One session's page: its facts and its transcript. Target: `/agents/<name>/sessions/<id>`. */
 export const sessionPath = (login: string, id: string) =>
   `${agentPath(login)}/sessions/${seg(id)}`;
+/** What a moment in a conversation is to whoever follows a link to it: said where it opens. */
+export type MomentOf = "status" | "message" | "left";
+/** A session's page opened at a moment (`?at=`), marked there with what it is. */
+export const sessionAtPath = (
+  login: string,
+  id: string,
+  at: number,
+  of: MomentOf,
+): string => `${sessionPath(login, id)}${momentQuery(at, of)}`;
+/** What follows a session's page to open it at a moment. The mark there is `#tx-here`. */
+export const momentQuery = (at: number, of: MomentOf): string =>
+  `?${new URLSearchParams({ at: String(at), of })}#tx-here`;
 /** Computers in your settings (`/settings/runners`), or an organization's Runners (`/orgs/<org>/settings/runners`); one runner with `id`. */
 export const runnersPath = (org?: string | null, id?: string | null) =>
   `${org !== undefined && org !== null && org !== "" ? `/orgs/${seg(org)}/settings/runners` : "/settings/runners"}${id !== undefined && id !== null && id !== "" ? `/${seg(id)}` : ""}`;
@@ -618,6 +630,20 @@ export const jobPath = (repo: string, id: string | number) =>
 /** A check run reported through the API, and what it wrote (GitHub's html_url). Target: `/<owner>/<repo>/runs/<id>`. */
 export const checkPath = (repo: string, id: string | number) =>
   `${repoPath(repo)}/runs/${seg(String(id))}`;
+
+/** Where a queued merge's check leads: its job's page, else its reporter's own page, else its check run's. */
+export const groupCheckHref = (
+  repo: string,
+  c: {
+    readonly check_run_id: number | null;
+    readonly workflow: boolean;
+    readonly url: string | null;
+  },
+): string | null =>
+  c.workflow && c.check_run_id !== null
+    ? jobPath(repo, c.check_run_id)
+    : (c.url ??
+      (c.check_run_id !== null ? checkPath(repo, c.check_run_id) : null));
 
 /** What a check's name links to: what it needs of the check. */
 export interface CheckLinked {

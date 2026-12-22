@@ -26,6 +26,17 @@ interface Applied {
   readonly revision: number;
 }
 
+/** The comments on a pull whose suggestions a commit holds. */
+interface PullApplies {
+  readonly number: number;
+  readonly comments: readonly number[];
+}
+
+/** Those of a pull in `repoId`: the repository itself, or the one a fork's branch is proposed to. */
+interface PullAppliesIn extends PullApplies {
+  readonly repoId: number;
+}
+
 /**
  * Suggestions for a head in a fork: the commit to ask the fork for, as the same caller, and what will have
  * been applied, at which revision, once it's made.
@@ -41,6 +52,7 @@ interface AppliedElsewhere extends Omit<Applied, "sha"> {
         readonly path: string;
         readonly content: string;
       }[];
+      readonly applies: PullAppliesIn;
     };
   };
 }
@@ -424,6 +436,8 @@ interface ReviewVal extends ReviewRef, Repo.Versioned {
   readonly submittedAt: Repo.Millis | null;
   /** The agents its summary asked to look now; absent when it asked none. */
   readonly reach?: readonly Issues.ReachMark[];
+  /** The session its author wrote it in, absent unless the reader may open that session (acts-sessions.ts). */
+  readonly session?: string;
 }
 
 /** POST /pulls/:n/reviews. Without `event`, the review stays pending (the author's draft). */
@@ -512,6 +526,10 @@ interface ReviewCommentVal extends Repo.Ref, Repo.Versioned {
   readonly reach?: readonly Issues.ReachMark[];
   /** Whether its thread is resolved. */
   readonly threadResolved: boolean;
+  /** The commit its suggestion went in as, the latest where it did twice; absent where it hasn't. */
+  readonly applied?: Repo.Oid;
+  /** The session its author wrote it in, absent unless the reader may open that session (acts-sessions.ts). */
+  readonly session?: string;
 }
 
 interface ReviewThreadVal {
@@ -690,6 +708,8 @@ export type {
   ProposalTarget,
   Applied,
   AppliedElsewhere,
+  PullApplies as Applies,
+  PullAppliesIn as AppliesIn,
 };
 export {
   SUBMITTED_STATES,
