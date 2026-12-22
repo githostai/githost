@@ -61,17 +61,17 @@ pub struct LeftUp {
 }
 
 /// The apps listening now, the turn that left them having ended at `ended`: one that was there before keeps its
-/// time, so a later turn never starts it again.
-fn left_up(before: &[LeftUp], now: Vec<crate::ports::Listening>, ended: i64) -> Vec<LeftUp> {
+/// time, so a later turn never starts it again. `now`: each one's port, and its program.
+fn left_up(before: &[LeftUp], now: Vec<(u16, Option<String>)>, ended: i64) -> Vec<LeftUp> {
     now.into_iter()
-        .map(|l| {
+        .map(|(port, program)| {
             before
                 .iter()
-                .find(|b| b.port == l.port && b.program == l.program)
+                .find(|b| b.port == port && b.program == program)
                 .cloned()
                 .unwrap_or(LeftUp {
-                    port: l.port,
-                    program: l.program,
+                    port,
+                    program,
                     since: ended,
                 })
         })
@@ -4934,7 +4934,14 @@ impl Runner {
                 .insert(s.session.clone(), at);
             return up(&s.apps);
         }
-        let there = crate::ports::of_session(&s.nonce, &s.workdir);
+        #[cfg(unix)]
+        let there = crate::ports::of_session(&s.nonce, &s.workdir)
+            .into_iter()
+            .map(|l| (l.port, l.program))
+            .collect();
+        // Which are a session's isn't known on Windows.
+        #[cfg(windows)]
+        let there = vec![];
         let apps = left_up(&s.apps, there, now() - quiet);
         let up = up(&apps);
         if apps != s.apps {
@@ -11039,11 +11046,7 @@ mod tests {
 
     #[test]
     fn an_app_left_listening_has_its_wait_once() {
-        let listening = |port: u16, program: &str| crate::ports::Listening {
-            port,
-            program: Some(program.into()),
-            since: None,
-        };
+        let listening = |port: u16, program: &str| (port, Some(program.to_string()));
         let first = left_up(&[], vec![listening(5199, "python")], 100);
         assert_eq!(first[0].since, 100);
         // After a later turn it keeps its time, and one that turn left has its own.
