@@ -2703,6 +2703,22 @@ async function listWaiting(
   ).json<WaitingList.WaitingPage>();
 }
 
+/** `GET /reach/repos/:repoId/returning` (its owner): who gets access back when a deleted repository is restored. */
+async function tenantReturning(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  repoId: number,
+): Promise<Reach.ReturningAnswer> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/reach/repos/" + seg(repoId) + "/returning",
+    )
+  ).json<Reach.ReturningAnswer>();
+}
+
 const makersOf = (repoId: number): string =>
   "/reach/repos/" + seg(repoId) + "/makers";
 
@@ -2733,6 +2749,7 @@ export {
   deleteBlock,
   listWaiting as invitationsWaiting,
   listMakers as makers,
+  tenantReturning as returning,
   getStanding as standing,
   postStanding as standingWith,
   createProject,

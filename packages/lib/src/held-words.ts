@@ -104,17 +104,17 @@ export function heldWords(h: Held): HeldWords {
   if (h.on === "computer" && h.waits === "offline" && h.mine === true)
     return {
       head: `Waiting for you to start ${n}`,
-      line: `Waiting for you to start ${n}: turn it on and run githost-runner there. It starts by itself if ${n} connects within 15 minutes.`,
+      line: `Waiting for you to start ${n}: turn it on and run githost-runner there. It starts by itself if ${n} connects within 15 minutes. After that, start it again.`,
     };
   if (h.on === "computer")
     return h.waits === "offline"
       ? {
           head: `Waiting for ${n}`,
-          line: `Waiting for ${n} to come back. It starts by itself if ${n} connects within 15 minutes.`,
+          line: `Waiting for ${n} to come back. It starts by itself if ${n} connects within 15 minutes. After that, start it again.`,
         }
       : {
           head: `Waiting for room on ${n}`,
-          line: `Waiting for room on ${n}${h.back === true ? ", where its conversation is" : ""}${h.running !== undefined && h.capacity !== undefined ? `: ${String(h.running)} of ${String(h.capacity)} are running` : ""}. It starts by itself when one finishes or goes to sleep.`,
+          line: `Waiting for room on ${n}${h.back === true ? ", where its conversation is" : ""}${h.running !== undefined && h.capacity !== undefined ? `: ${String(h.running)} of ${String(h.capacity)} are running` : ""}. It starts by itself when another agent there finishes or goes to sleep.`,
         };
   if (h.stopped === true)
     return {
@@ -140,7 +140,7 @@ export function heldWords(h: Held): HeldWords {
   if (h.full)
     return {
       head: `Waiting for room in ${n}`,
-      line: `Waiting for room in ${n}. It starts by itself when an agent there finishes or goes to sleep.`,
+      line: `Waiting for room in ${n}. It starts by itself when another agent there finishes or goes to sleep.`,
     };
   return { head: `Starting in ${n}`, line: `Starting in ${n}.` };
 }

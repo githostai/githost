@@ -307,7 +307,11 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
     "the directory's accounts its text @mentions, Repo POST /pulls/:n/reviews, names",
   ),
   S("mergePullRequest", 1, "Repo PUT /pulls/:n/merge"),
-  S("updatePullRequestBranch", 1, "Repo PUT /pulls/:n/update-branch"),
+  S(
+    "updatePullRequestBranch",
+    2,
+    "Repo PUT /pulls/:n/update-branch, and for a head in a fork the fork's POST /forks/update-branch",
+  ),
   S(
     "compare",
     1,

@@ -70,6 +70,13 @@ interface DomainStub {
 }
 
 /**
+ * What anyone meeting the failure reads, over REST, MCP or git (githost#787): never the internal address or
+ * the runtime's words, which are the log's.
+ */
+const UNANSWERED =
+  "Part of githost isn't answering just now. What's stored is safe. Try again in a minute.";
+
+/**
  * What to throw for a call to `input` that failed with `error` before an answer came: the error
  * itself for a subrequest budget overrun (a design error, not the call's), else HttpError 503
  * `unavailable`. Shared with domain-fetch-stream, so both map failures alike.
@@ -80,16 +87,14 @@ function arrivalFailure(
   error: unknown,
 ): unknown {
   if (isNamed(error, "SubrequestBudgetExceeded")) return error;
-  return new HttpError({
+  const failure = new HttpError({
     status: 503,
     type: "unavailable",
-    message:
-      (method ?? "GET") +
-      " " +
-      input +
-      ": " +
-      (error instanceof Error ? error.message : String(error)),
+    message: UNANSWERED,
   });
+  // For the logs (errorText): which call it was, and what the runtime said.
+  failure.cause = new Error((method ?? "GET") + " " + input, { cause: error });
+  return failure;
 }
 
 /**
