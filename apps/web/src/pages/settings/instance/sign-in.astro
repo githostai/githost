@@ -274,7 +274,7 @@ const MODES: { value: Service.JoinMode; label: string; hint: string }[] = [
               {LINK_HOURS.map((h) => <option value={String(h.hours)} selected={h.hours === 24}>{h.label}</option>)}
             </select>
           </div>
-          <WhyStepIn id="link-why" told="that person" value={linkRefused?.reason} />
+          <div class="link-why"><WhyStepIn id="link-why" told="that person" value={linkRefused?.reason} /></div>
           <Button type="submit" name="action" value="link">Create link</Button>
           <Button type="submit" name="action" value="unlink">Revoke the link</Button>
         </form>
@@ -304,6 +304,10 @@ const MODES: { value: Service.JoinMode; label: string; hint: string }[] = [
   </div>
 </SettingsLayout>
 <style>
+  /* Why, on a line of its own: its hint would push the controls beside it out of line. */
+  .link-why {
+    flex-basis: 100%;
+  }
   .join-modes {
     border: 0;
     margin: 0;

@@ -41,6 +41,12 @@ function actorOf(access: Account.ContextAccess): Audit.Actor {
   return selfActor(context.entity);
 }
 
+/** Who acts, as another object is told it: without how this one let them in. */
+function sentActorOf(access: Account.ContextAccess): Audit.Actor {
+  const { by, through, login } = actorOf(access);
+  return { by, through, login };
+}
+
 /**
  * What an actor acted on, as whatever they make keeps it (Token's madeWith and madeWithId): the kind of
  * credential, and with "token" that token's id, or with "connector" the connection's, at its own account.
@@ -166,4 +172,13 @@ function within<T>(
 }
 
 export type { ActParams, Maker };
-export { act, actorOf, byCaller, following, makerOf, selfActor, within };
+export {
+  act,
+  actorOf,
+  byCaller,
+  following,
+  makerOf,
+  selfActor,
+  sentActorOf,
+  within,
+};
