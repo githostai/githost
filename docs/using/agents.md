@@ -29,7 +29,7 @@ Under **Settings › Agents**, choose **New agent**:
 **Create agent** then asks what it should do, where it runs and its budget:
 [give it something to do](#give-it-work). **Not now** leaves it made, and its page asks the same until it starts. If it was named for a repository it has no access to, the form says which, before you give it work there.
 
-**To add it to another repository,** open that repository's **Settings › Collaborators**, or add it to a team.
+**To add it to another repository,** open that repository's **Settings › Collaborators**. A team gives an agent no repository.
 An agent you started is added at once, with nothing to accept. Keep a writer to its own
 branches with a ref pattern such as `refs/heads/agents/<login>/**`.
 You can also add repositories from the agent's own page, with **Add a repository…** under **What it may do**.
