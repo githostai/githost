@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
-use std::sync::atomic::{AtomicU64, AtomicUsize};
+use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -1103,6 +1103,8 @@ pub struct Runner {
     signing_in: AtomicBool,
     /// What `check_claude` last said against Claude Code here, as the condition it stands as.
     claude_wanting: Mutex<Option<String>>,
+    /// How many times running Claude Code couldn't list its sessions (`claude_may_be_gone`).
+    claude_unlisted: AtomicU32,
     /// In a codespace, its person's login, once githost has said it since this started.
     persons_login: Mutex<Option<String>>,
     /// In a codespace, its person's credential while it has time left, as githost last gave it.
@@ -2604,6 +2606,7 @@ impl Runner {
             sign_in: Mutex::default(),
             signing_in: AtomicBool::new(false),
             claude_wanting: Mutex::default(),
+            claude_unlisted: AtomicU32::new(0),
             persons_login: Mutex::new(own.as_ref().and_then(|o| o.login())),
             persons: Mutex::default(),
             choice: Mutex::new(choice),
@@ -6061,8 +6064,7 @@ impl Runner {
     fn tell_person(&self, line: &str) {
         let line = format!("{} {line}", crate::util::clock());
         if self.cfg.container.is_none() {
-            use std::io::Write;
-            let _ = writeln!(std::io::stdout(), "{line}");
+            crate::say::out(&line);
         }
         self.told
             .lock()
@@ -8457,12 +8459,16 @@ impl Runner {
         let env = self.base_env();
         let listed_at = now();
         let rows = match self.claude.list(&env) {
-            Ok(r) => Some(r),
+            Ok(r) => {
+                self.claude_unlisted.store(0, Ordering::Relaxed);
+                Some(r)
+            }
             Err(e) => {
                 record(
                     &self.home,
                     json!({ "warning": format!("listing sessions: {e}") }),
                 );
+                self.claude_may_be_gone();
                 None
             }
         };
@@ -8913,6 +8919,26 @@ impl Runner {
         }
     }
 
+    /// No agent can start here until Claude Code is put right, as `w` says.
+    fn claude_is_wanting(&self, w: &str) {
+        record(&self.home, json!({ "warning": w }));
+        let w = homeless(w);
+        self.conditions.lock().unwrap().push(w.clone());
+        *self.claude_wanting.lock().unwrap() = Some(w);
+    }
+
+    /// Claude Code couldn't list its sessions: whether it's gone, or can't be used any more, since
+    /// githost-runner started. Asked the second time running, since an update may be putting a new one in its place.
+    fn claude_may_be_gone(&self) {
+        if self.claude_unlisted.fetch_add(1, Ordering::Relaxed) == 0 || self.wants_claude() {
+            return;
+        }
+        if let Err(w) = self.check_claude() {
+            self.tell_person(&w);
+            self.claude_is_wanting(&w);
+        }
+    }
+
     /// While Claude Code is missing or too old here, whether it has been put right since: then the page stops
     /// saying so, as a start already would.
     fn recheck_claude(&self) {
@@ -8932,6 +8958,15 @@ impl Runner {
             self.read_versions();
             self.conditions.lock().unwrap().retain(|w| *w != stood);
             *self.claude_wanting.lock().unwrap() = None;
+            // Until it has stood by once, that's what it says instead.
+            let stood_by = self
+                .on_heard
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .is_none();
+            if stood_by {
+                self.tell_person("Claude Code can be used here again, so agents can start.");
+            }
         }
     }
 
@@ -8985,7 +9020,8 @@ impl Runner {
         let signed_in = self.sign_in.lock().unwrap().signed_in;
         let mut conditions = self.conditions.lock().unwrap().clone();
         // A codespace says it in its own way, and holds its agents until somebody signs in.
-        if signed_in == Some(false) && !self.cfg.codespace() {
+        // Without a Claude Code there's nobody to ask, and that's said already.
+        if signed_in == Some(false) && !self.cfg.codespace() && !self.wants_claude() {
             conditions.push(NO_SIGN_IN.into());
         }
         let mut said = json!({
@@ -10294,10 +10330,7 @@ impl Runner {
                     "githost-runner looks again by itself, and says it's standing by once that's done."
                 );
             }
-            record(&self.home, json!({ "warning": w }));
-            let w = homeless(&w);
-            self.conditions.lock().unwrap().push(w.clone());
-            *self.claude_wanting.lock().unwrap() = Some(w);
+            self.claude_is_wanting(&w);
         }
         self.tick();
         let me = self.clone();
@@ -12581,6 +12614,54 @@ mod tests {
         assert_eq!(r.signed_in_now(), Some(false));
         write(2000);
         assert_eq!(r.signed_in_now(), Some(true));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    // Its Claude Code is a shell script.
+    #[cfg(unix)]
+    #[test]
+    fn a_claude_code_that_goes_away_is_said_once_and_so_is_its_return() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = std::env::temp_dir().join(format!("githostd-claude-went-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("githostd")).unwrap();
+        let (claude, away) = (d.join("claude"), d.join("away"));
+        let script =
+            "#!/bin/sh\n[ \"$1\" = agents ] && echo '[]' || echo '2.9999.0 (Claude Code)'\n";
+        std::fs::write(&claude, script).unwrap();
+        std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let cfg = Config {
+            claude: claude.display().to_string(),
+            ..Config::default()
+        };
+        let r = Runner::new(d.join("githostd"), cfg, "t", None);
+        let heard = r.tell_me();
+        let said = || heard.try_iter().collect::<Vec<String>>();
+        r.tick();
+        assert_eq!(r.cannot_start(), None);
+        // Once may be an update putting the new one in place.
+        std::fs::rename(&claude, &away).unwrap();
+        r.tick();
+        assert_eq!(r.cannot_start(), None);
+        std::fs::rename(&away, &claude).unwrap();
+        r.tick();
+        std::fs::rename(&claude, &away).unwrap();
+        r.tick();
+        assert_eq!((r.cannot_start(), said()), (None, vec![]));
+        r.tick();
+        assert_eq!(r.cannot_start(), Some("claude-missing"));
+        r.tick();
+        let told = said();
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert!(told[0].contains("Claude Code isn't installed"), "{told:?}");
+        std::fs::rename(&away, &claude).unwrap();
+        *r.claude_checked.lock().unwrap() = 0;
+        r.recheck_claude();
+        assert_eq!(r.cannot_start(), None);
+        assert!(r.conditions.lock().unwrap().is_empty());
+        let told = said();
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert!(told[0].contains("can be used here again"), "{told:?}");
         let _ = std::fs::remove_dir_all(&d);
     }
 

@@ -460,7 +460,7 @@ as far as your Claude Code settings let them.
    tmux, or under a service of your own. Once githost has heard from it, it says "Standing by for your agents", with the
    account they come from and what this computer is called there; until then it says it's still
    connecting. Without a Claude Code that agents can use there, it says that instead, and stands by once there is one,
-   on your PATH or where Claude Code's own installer puts it (`~/.local/bin`). How many work at once is `capacity` in its `config.json`, whose place it prints: a new
+   on your PATH or where Claude Code's own installer puts it (`~/.local/bin`). It says so too if Claude Code goes away while it runs. How many work at once is `capacity` in its `config.json`, whose place it prints: a new
    number counts from the next agent that starts, and stops none. While it runs, it prints a line as each agent starts, stops or goes to
    sleep there, with who started it and what for, and `githost-runner status` lists them. When githost can't be reached for
    a minute it says so, and says when it's connected again; no agent is stopped for it. Stop it (Ctrl-C, or however
