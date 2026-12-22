@@ -123,7 +123,7 @@ The git engine (`crates/engine`) is Rust, built on [gitoxide](https://github.com
 - **While someone waits:** checking pushes, building packs, merging, and reading code (trees, diffs, blame, history, search, archives and rendered Markdown). Answers about a fixed commit never change, so most code reads are kept in KV and the next reader doesn't start the engine.
 - **In the background,** one job at a time for each repository:
   - **Repacking** merges small packs, so clones can keep streaming. A merge takes in at most 4 GiB.
-  - **Reclaiming** rewrites a pack to drop what nothing reaches any more, after a branch is deleted or force-pushed.
+  - **Reclaiming** rewrites a pack to drop what nothing reaches anymore, after a branch is deleted or force-pushed.
   - **Indexing** updates code search after the default branch moves.
 
 A background job never blocks reads or pushes. The repository's object starts it, carries on, and swaps the result in when the engine reports back. Packs that were replaced are deleted later, once no clone can still be reading them.

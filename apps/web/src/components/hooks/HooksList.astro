@@ -24,7 +24,7 @@ const did = Astro.url.searchParams.get("did");
 </PageHeader>
 <div class="stack-lg">
   {did === "deleted" && <Flash variant="success" title="Deleted." focus>That webhook and its deliveries are gone.</Flash>}
-  {did === "gone" && <Flash title="That webhook isn't here any more." focus />}
+  {did === "gone" && <Flash title="That webhook isn't here anymore." focus />}
   <section class="set-sec" aria-label="Webhooks">
     <div class="set-sheet">
       {hooks.length === 0 ? <p class="set-empty">No webhooks yet.</p> : (
