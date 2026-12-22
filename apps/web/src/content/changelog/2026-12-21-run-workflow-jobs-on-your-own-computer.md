@@ -1,7 +1,7 @@
 ---
 title: "Run workflow jobs on your own computer"
 date: "2026-12-21"
-order: 7
+order: 12
 added: "2026-12-21T22:10:59Z"
 docs:
   label: "On your own computer"

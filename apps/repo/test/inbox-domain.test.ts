@@ -7508,6 +7508,25 @@ describe("who's asking", () => {
       expect(await message("person")).not.toHaveProperty("waits");
       await waits("stopped", 30);
       expect(await message("person")).toMatchObject({ waits: "stopped" });
+      // Held on a person, on their machine: they hear which, and anyone else only that it's held.
+      const held = (waits: string, personId: number, at: number) =>
+        ok(name, "POST", "/waits", auth("waits"), {
+          waits,
+          on: { machine: "harbor-3", personId },
+          at,
+        });
+      await held("codespace-sign-in", A.person, 40);
+      expect(await message("person")).toMatchObject({
+        waits: "codespace-sign-in",
+        waitsOn: "harbor-3",
+      });
+      await held("codespace-stopped", A.stranger, 50);
+      const other = await message("person");
+      expect(other).toMatchObject({ waits: "codespace-stopped" });
+      expect(other).not.toHaveProperty("waitsOn");
+      // What the person who stopped it sends lets the agent go on there: that waits for nothing.
+      await held("codespace-stopped", A.person, 60);
+      expect(await message("person")).not.toHaveProperty("waits");
     });
 
     it("keeps a stranger's comment on what it's in, a message and a watch's answer too", async () => {

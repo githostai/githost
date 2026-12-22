@@ -9,10 +9,10 @@
 // - `DELETE /api/v3/admin/users/:username`: GitHub Enterprise's path, for an account nobody ever used,
 //   at its Account object on the caller's seal.
 // - `POST /api/v3/admin/users/:username/authorizations {scopes?, note?}`: GitHub Enterprise's path,
-//   but only for yourself, and only with your own web session's text as the bearer (an operator's
-//   script): your full-access token, made at your Account object, which checks the session. Any
-//   token is refused 403, and so is an administrator for someone else. Classic scopes have no
-//   equivalent: it reaches what the person does. Its text is answered once.
+//   for yourself, with your own web session's or full-access token's text as the bearer (an operator's
+//   script): your full-access token, made at your Account object, which checks the bearer. Or, as a site
+//   administrator, for a stand-in (githost#747), on your seal; `DELETE` ends every one it has. Anyone else's is
+//   refused 403. Classic scopes have no equivalent: it reaches what the person does. Its text is answered once.
 // - `POST /api/v3/agents/:owner/:name/revoke` and `/restore`: at the agent's Account object, on the
 //   caller's seal; a restore answers a new token, once.
 // - `GET` and `PUT /api/v3/agents/:owner/:name/may_start`: whether the agent starts agents, and on what, read
@@ -37,7 +37,12 @@ import {
 import type * as Agents from "@githost/auth/agents";
 import type * as Credential from "@githost/auth/credential";
 import { NONE } from "@githost/auth/budget";
-import { createFullToken } from "@githost/auth/credential-client";
+import { getAccount } from "@githost/auth/account-client";
+import {
+  createFullToken,
+  createToken,
+  endCredentials,
+} from "@githost/auth/credential-client";
 import { removeAccount } from "@githost/auth/removal-client";
 import { registerAccount } from "@githost/auth/service-client";
 import {
@@ -197,22 +202,32 @@ async function postImpersonationToken(
   if (person === undefined) throw notFound();
   if (person.type !== "User")
     throw invalid("only a person has a full-access token");
-  if (person.id !== caller.principal?.id)
-    throw new HttpError({
-      status: 403,
-      type: "forbidden",
-      message: "A person makes their own full-access token, signed in",
-    });
-  // The session's own text, as it came: a seal can't say whether a session or a token made it, so
-  // auth asks for the session itself and refuses everything else.
-  const made = await createFullToken(
-    {
-      AccountDomain: call.env.AccountDomain,
-      token: bearerOf(call.request.headers.get("authorization")),
-    },
-    { accountId: person.id },
-    { name: note, expires: { kind: "default" } },
-  );
+  const ref = { accountId: person.id };
+  const expires = { kind: "default" } as const;
+  const { AccountDomain } = call.env;
+  // Their own, on the credential's own text, as it came: a seal can't say whether a session or a token made it,
+  // so auth asks for the session itself and refuses everything else. Anyone else's is auth's to refuse, unless
+  // they're a stand-in and the caller a site administrator (githost#747).
+  const made =
+    person.id === caller.principal?.id
+      ? await createFullToken(
+          {
+            AccountDomain,
+            token: bearerOf(call.request.headers.get("authorization")),
+          },
+          ref,
+          { name: note, expires },
+        )
+      : await createToken({ AccountDomain, token: caller.seal }, ref, {
+          name: note,
+          full: true,
+          permissions: {},
+          repositories: "all",
+          refs: null,
+          paths: null,
+          agentsOrg: null,
+          expires,
+        });
   const at = new Date(made.view.createdAt).toISOString();
   return json(
     {
@@ -239,6 +254,27 @@ async function postImpersonationToken(
     },
     201,
   );
+}
+
+/**
+ * @route DELETE /api/v3/admin/users/:username/authorizations
+ *
+ * A stand-in's only: ending an ordinary person's signs them out everywhere, which this path's name doesn't say.
+ */
+async function deleteImpersonationTokens(
+  call: RestCall,
+  username: string,
+): Promise<Response> {
+  const caller = await signedIn(call);
+  const person = await accountByLogin(call.directory, username);
+  if (person === undefined) throw notFound();
+  const access = { AccountDomain: call.env.AccountDomain, token: caller.seal };
+  const ref = { accountId: person.id };
+  const account = await getAccount(access, ref);
+  if (!("standIn" in account && account.standIn))
+    throw forbidden("Only a stand-in's tokens are ended here");
+  await endCredentials(access, ref);
+  return new Response(null, { status: 204 });
 }
 
 /** @route POST /api/v3/admin/organizations */
@@ -726,6 +762,7 @@ export {
   postAdopt,
   postPlaceholder,
   postReassign,
+  deleteImpersonationTokens,
   postImpersonationToken,
   postRetire,
 };

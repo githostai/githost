@@ -325,6 +325,12 @@ const HOOK_CALLS: readonly (readonly [string, string, string, unknown])[] = [
     "/api/v3/admin/users/mona",
     undefined,
   ],
+  [
+    "DELETE",
+    "/api/v3/admin/users/:username/authorizations",
+    "/api/v3/admin/users/mona/authorizations",
+    undefined,
+  ],
   ["GET", R_ + "/hooks/:hook_id/config", PIN_ + "/hooks/1/config", undefined],
   [
     "PATCH",

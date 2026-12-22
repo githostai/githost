@@ -572,6 +572,27 @@ async function main(): Promise<void> {
     },
   );
 
+  /** The agent's session was given words to go on with as it woke: running, it could still be waiting for some. */
+  const toldToCarryOn = async (why: string): Promise<void> => {
+    await until(`told to carry on, since ${why}`, 30, async () => {
+      try {
+        const rows = JSON.parse(
+          readFileSync(join(home, "claude", "fake", "roster.json"), "utf8"),
+        ) as { next?: string }[];
+        return rows.some(
+          (r) =>
+            r.next?.includes(why) === true &&
+            r.next.includes("Carry on from where you stopped"),
+        )
+          ? true
+          : undefined;
+      } catch {
+        // Read as the fake writes it: asked again.
+        return undefined;
+      }
+    });
+  };
+
   await check(
     "a turn the model door refused at the budget is a hold: asleep, not failed",
     async () => {
@@ -627,6 +648,7 @@ async function main(): Promise<void> {
       await until("running once funded", 60, async () =>
         mine(await state())?.state === "running" ? true : undefined,
       );
+      await toldToCarryOn("your budget was spent");
       await until("asleep again", 60, async () =>
         mine(await state())?.state === "asleep" ? true : undefined,
       );
@@ -682,6 +704,7 @@ async function main(): Promise<void> {
         mine(await state())?.state === "running" ? true : undefined,
       );
       must(Date.now() >= resets - 1_000, "woken before the limit reset");
+      await toldToCarryOn("Claude's usage limit was reached");
       await until("asleep again", 60, async () =>
         mine(await state())?.state === "asleep" ? true : undefined,
       );

@@ -83,6 +83,11 @@ const CHANGED = [
     kind: "ignore" as const,
     why: "an agent has no grant, nor anything that narrows one: its roles decide what it may do (githost#734)",
   },
+  {
+    re: /^session (?:running|asleep|ended|stopping|starting)\.failed$/,
+    kind: "ignore" as const,
+    why: "a session no longer answers `failed`: `ending` says why it stopped (#373)",
+  },
 ];
 /** What the backup's compare allows to differ, and a page's address, which is worked out and never stored. */
 const SAME = [

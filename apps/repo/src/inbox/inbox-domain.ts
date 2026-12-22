@@ -450,7 +450,15 @@ function waitsBodyOf(body: Json): Inbox.WaitsBody {
   const waits = body["waits"];
   if ((waits !== null && !isStr(waits)) || !isInt(body.at))
     return contract("waits takes {waits: a cause or null, at}");
-  return { waits, at: body.at };
+  const { on } = body;
+  if (on === undefined) return { waits, at: body.at };
+  if (!isObject(on) || !isStr(on.machine) || !isInt(on.personId))
+    return contract("on is {machine, personId}");
+  return {
+    waits,
+    at: body.at,
+    on: { machine: on.machine, personId: on.personId },
+  };
 }
 
 function markOf(body: Json): Inbox.MarkBody {
@@ -994,7 +1002,7 @@ class InboxDomain extends DurableObject<Env> {
         if (key === "POST /waits") {
           const body = waitsBodyOf(await readObject(request));
           context.storage.transactionSync(() =>
-            WakeSql.setWaits(context.sql, body.waits, body.at),
+            WakeSql.setWaits(context.sql, body),
           );
           console.log(
             "inbox: a message to the agent would wait",

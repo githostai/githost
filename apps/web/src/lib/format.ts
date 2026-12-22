@@ -134,6 +134,12 @@ export function momentDay(ms: number, now = Date.now()): string {
   }).format(ms);
 }
 
+/** A moment to the minute, its day first ("Dec 31 at 4:00 PM"), in the reader's zone; the day alone where the zone isn't known. */
+export const dayAndTime = (ms: number, now = Date.now()): string =>
+  currentZone() === undefined
+    ? momentDay(ms, now)
+    : `${momentDay(ms, now)} at ${timeOfDay(ms, now)}`;
+
 /** The day a moment fell on in the reader's zone, as a date field holds it ("2026-12-20"). */
 export const dateValue = (ms: number): string =>
   new Intl.DateTimeFormat("en-CA", {
