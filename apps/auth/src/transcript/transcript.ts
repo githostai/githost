@@ -27,10 +27,12 @@ const SMALL = 512 << 10;
 const MERGE_AT = 16;
 /**
  * Small parts one merge folds into one object, the first of the run: MERGE_PARTS R2 gets and one put
- * (MERGE_COST), and the object stays under MERGE_PARTS × SMALL = MAX_PIECE, so a read of it is no
- * bigger than an append's. A merge that's still small stays first in the run and is folded again.
+ * (MERGE_COST), and MAX_PIECE bytes, so a read of it is no bigger than an append's. A whole run at
+ * once, since each merge costs its own rows whatever it folds: a session's turns pay for it, a
+ * fifteenth each (githost/githost#373). A merge that's still small stays first in the run and is
+ * folded again.
  */
-const MERGE_PARTS = 8;
+const MERGE_PARTS = MERGE_AT;
 /** The R2 calls of one merge: its parts' gets and the merged object's put. */
 const MERGE_COST = MERGE_PARTS + 1;
 /** A transcript stays open this long after its session ends, for the runner's last appends. */
@@ -95,8 +97,8 @@ type TranscriptPart = {
 };
 
 /**
- * One merge: the small parts at the start of a transcript's run (MERGE_PARTS at most, up to a large
- * part), the object they become, and where the run begins after it when a large part cut it off
+ * One merge: the small parts at the start of a transcript's run (MERGE_PARTS and MAX_PIECE bytes at
+ * most, up to a large part), the object they become, and where the run begins after it when a large part cut it off
  * (past that part; null otherwise).
  */
 type TranscriptMergePlan = {
@@ -104,6 +106,12 @@ type TranscriptMergePlan = {
   readonly parts: readonly TranscriptPart[];
   readonly merged: TranscriptPart;
   readonly settle: number | null;
+};
+
+/** Keys to delete from R2 together: the row's own, and those that go with it. */
+type TranscriptGone = {
+  readonly objectKey: string;
+  readonly also: readonly string[];
 };
 
 /** The retention pass's mark. */
@@ -194,6 +202,7 @@ export type {
   TranscriptVal as Val,
   TranscriptPart as Part,
   TranscriptMergePlan as MergePlan,
+  TranscriptGone as Gone,
   TranscriptRetention as Retention,
   TranscriptWhole as Whole,
   TranscriptWholeState as WholeState,
