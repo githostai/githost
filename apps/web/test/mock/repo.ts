@@ -1995,6 +1995,9 @@ async function notesRepo(request: Request): Promise<Response> {
   if (url.pathname === "/" && request.method === "PATCH") {
     // ada has an old-notes already (the directory's, deleted and restorable).
     const { name } = (await request.clone().json()) as { name?: string };
+    // Renamed or not, the answer never came (githost#858).
+    if (name === "lost-notes")
+      return json({ type: "unavailable", message: "Not answering." }, 503);
     return name === "old-notes"
       ? json(
           {
@@ -2724,14 +2727,22 @@ export class RepoDomain {
           was === null
             ? null
             : {
-                kind: "comment",
+                kind: was.path.endsWith("/pending/comments")
+                  ? "draft"
+                  : "comment",
                 number: Number(was.path.split("/")[2]),
                 made: 52,
                 at: now,
               },
       });
     }
-    if (!/^\/(?:issues|pulls)\/\d+\/(?:comments|reviews)$/.test(pathname))
+    const draft = pathname.endsWith("/reviews/pending/comments");
+    if (
+      !draft &&
+      !/^\/(?:issues|pulls)\/\d+\/(?:comments|reviews|reviews\/pending\/events)$/.test(
+        pathname,
+      )
+    )
       return "none";
     const b = (await request.json()) as { sentId?: string; body?: string };
     if (b.sentId === undefined) return "none";
@@ -2739,21 +2750,23 @@ export class RepoDomain {
     const said = b.body ?? "";
     if (was === undefined) {
       this.sends.set(b.sentId, { said, path: pathname });
-      return "made";
+      return draft ? json({ commentId: 52 }, 201) : "made";
     }
     return was === null
       ? json({ type: "withdrawn", message: "This wasn't posted" }, 409)
-      : json(
-          {
-            repoId: 7,
-            commentId: 52,
-            reviewId: 21,
-            body: was.said,
-            reactions: { total: 0, counts: NO_REACTIONS },
-            sentBefore: { same: was.said === said },
-          },
-          201,
-        );
+      : was.path !== pathname
+        ? json({ type: "used", message: "That id was already used" }, 422)
+        : json(
+            {
+              repoId: 7,
+              commentId: 52,
+              reviewId: 21,
+              body: was.said,
+              reactions: { total: 0, counts: NO_REACTIONS },
+              sentBefore: { same: was.said === said },
+            },
+            201,
+          );
   }
   async fetch(request: Request): Promise<Response> {
     // The test's switch: it answers again, as an empty repository.

@@ -74,7 +74,7 @@ in the commands it runs from then on if it's working, and otherwise from its nex
 [server in its `.mcp.json`](../api/runners.md) has it from the agent's next start, and can name it as
 `${NAME}`.
 
-Whoever tells an agent what to do can have it use its keys. **See who can have it use the key** lists them for
+Whoever tells an agent what to do can have it use its keys. **See who could use the key** lists them for
 the agent you've chosen: the people and agents above it, with each one's full-access tokens, who made each, and
 **End it…** beside any that shouldn't be there. You see the tokens that are yours and your agents' to manage.
 With a repository of an organization's chosen instead, it says which agents have the key there, and links to who can write in it.

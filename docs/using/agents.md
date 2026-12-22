@@ -314,7 +314,8 @@ may steer, while it's working or asleep, choose **Open its machine**. One that w
   **Full size** makes a wide one large enough to read. If your own computer's
   `githost-runner` is too old to send it, a link to the agent's sessions shows there instead. When the agent works on your own computer, it says which one
   and where: "It's running on ada's MacBook. In a browser there, open localhost:5173."
-  The agent's own page says it has an app running too, with **See it**, or **Start it again** once it has stopped.
+  The agent's own page says it has an app running too, with **See it**. Once it has stopped, **Start it
+  again** there puts the request in the message box, for you to send.
   An app stops when its agent goes to sleep. With nothing else to do, the agent stays up about half an hour after the
   turn that started the app, so you can look at it. Then the app is marked **stopped**, and pressing it offers **Start
   it again**, which writes to the agent for you.
@@ -1096,9 +1097,10 @@ until the change is in force: it never keeps its old reach in the meantime.
   may start agents on that computer. Otherwise it stops there, its unpushed work is saved to githost as after any stop,
   and its folder stays on that computer. The new conversation begins by telling the agent whom it answers to now, and where
   its unpushed work is if it moved to another machine. Whoever made it is told, and reads its transcripts no more. The owners get a notice, and the organization's agents list says which stopped.
-  Taking an agent over ends none of its tokens, since it may be running on one. The answer lists the ones that
-  work, with who made each, and so does **Its tokens…** in the agent's menu. If someone else may hold
-  one, replace the agent's token.
+  Taking an agent over ends every token of the agent's that the new person didn't make, and those of the agents below it,
+  so nobody else can go on acting as any of them. A script or a Claude Code window that uses one stops until it's given a
+  new token. The question names the agent's own tokens that will end before you confirm, and the answer names the ones that did.
+  A session that githost or a computer you've set up runs uses none of these tokens.
 
 ### What couldn't be saved
 

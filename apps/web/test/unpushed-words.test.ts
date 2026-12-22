@@ -52,6 +52,21 @@ void test("a repository's unpushed work is named and counted", () => {
   );
 });
 
+void test("two agents' clones of one repository say whose each is", () => {
+  const at = (agent: string): string =>
+    `/work/.githost-runner/agents/ada/${agent}/vault`;
+  const clones = [
+    clone({ path: at("scout"), files: 1 }),
+    clone({ path: at("wren"), files: 1 }),
+    clone({ path: at("wren") + "/x", repository: null, files: 1 }),
+  ];
+  deepStrictEqual(unpushedLines(looked({ clones })), [
+    "acme/vault, in scout's folder: 1 changed file.",
+    "acme/vault, in wren's folder: 1 changed file.",
+    `${at("wren")}/x: 1 changed file.`,
+  ]);
+});
+
 void test("nothing is said only when githost looked everywhere", () => {
   deepStrictEqual(unpushedLines(looked({})), [ALL_PUSHED]);
   const short: readonly Partial<MachineUnpushed>[] = [

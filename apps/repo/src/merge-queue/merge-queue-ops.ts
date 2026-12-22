@@ -22,7 +22,6 @@ import * as MergeOps from "../merge/merge-ops.ts";
 import * as MergeSql from "../merge/merge-sql.ts";
 import type * as Merge from "../merge/merge.ts";
 import type * as Protection from "../protection/protection.ts";
-import * as PullsActor from "../pulls/pulls-actor.ts";
 import * as PullsOps from "../pulls/pulls-ops.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
 import * as Pulls from "../pulls/pulls.ts";
@@ -1365,8 +1364,7 @@ function headMoved(
 
 /**
  * A ref write moved branch `branch` (RefsOps.apply, in its transaction): each open pull headed there
- * follows it (headMoved), at most PullsOps.MAX_TRACKING, the most a branch may head. The comments
- * the push outdates wait for the engine's paths, one pulls/outdate message for them all. A deleted
+ * follows it (headMoved), at most PullsOps.MAX_TRACKING, the most a branch may head. A deleted
  * branch moves no head: its pulls keep their last one. Synchronous, no subrequest. `headRepoId`: a
  * fork's, when its push reached here through forks/synchronized. `follows`: the pulls that follow
  * it (forks/follow: those whose author reads the head); null, every one.
@@ -1381,7 +1379,6 @@ function pushedHead(
   follows: ReadonlySet<number> | null = null,
 ): void {
   const { sql } = access.context;
-  const moved: number[] = [];
   for (const number of PullsSql.selectOpenPullsWithHead(
     sql,
     headRepoId,
@@ -1403,22 +1400,13 @@ function pushedHead(
         act: push.act,
         workflows: push.workflows,
         pastPaths: false,
-        changedPaths: [],
         keepApprovals:
           MergeOps.ruleFor(sql, row.baseRef)?.rule.reviews?.dismissStale !==
           true,
       },
       now,
     );
-    moved.push(number);
   }
-  PullsActor.enqueueOutdate(access.context, {
-    numbers: moved,
-    before: push.before,
-    after: push.after,
-    forced: push.forced,
-    at: now,
-  });
 }
 
 /**

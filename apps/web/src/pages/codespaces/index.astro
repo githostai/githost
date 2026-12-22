@@ -10,8 +10,8 @@
 // stops or waits for its sign-in, and for as long as it's in front while one is up or has agents. While nothing changes
 // it asks once a minute at most (lib/live-page.ts `paceMs`).
 //
-// Calls: a page of them and their repositories (3, lib/account/codespaces.ts) and whether a limit stops them (1), beside the shell's; a press 1 or
-// 2, then a redirect.
+// Calls: a page of them and their repositories (3, lib/account/codespaces.ts) and whether a limit stops them (1), beside the shell's; one
+// about to be deleted again by itself (2); a press 1 or 2, then a redirect.
 import { HttpError } from "@githost/lib/http-error";
 import * as Codespace from "@githost/auth/codespace";
 import Blankslate from "../../components/Blankslate.astro";
@@ -30,7 +30,7 @@ import StateLabel from "../../components/StateLabel.astro";
 import StoppedBySignOut from "../../components/codespaces/StoppedBySignOut.astro";
 import { BY_KIND } from "../../components/states";
 import Layout from "../../layouts/Layout.astro";
-import { actOnOwn, ownCodespaces, putBack, type CodespaceAct, type OwnCodespace } from "../../lib/account/codespaces";
+import { actOnOwn, ownCodespace, ownCodespaces, putBack, type CodespaceAct, type OwnCodespace } from "../../lib/account/codespaces";
 import { ownMachineLimit } from "../../lib/account/machine-limit";
 import { changesItself, offeredAt, whileLimited } from "../../lib/codespace-words";
 import { formText } from "../../lib/form";
@@ -119,7 +119,10 @@ const stoppedOut = selecting ? [] : rows.filter((c) => c.locked?.why === "signed
 const rest = rows.filter((c) => !stoppedOut.includes(c));
 /** What's asked about first, and of which: only those this page shows. */
 const ask = q.get("ask");
-const of = ask === null ? [] : page.rows.filter((c) => q.getAll("name").includes(c.name));
+const asked = ask === null ? [] : page.rows.filter((c) => q.getAll("name").includes(c.name));
+/** One about to be deleted is read by itself too, for what its agents' folders hold; unread, the question says less. */
+const alone = ask === "delete" && asked.length === 1 ? await ownCodespace(services, asked[0]?.name ?? "").catch(() => undefined) : undefined;
+const of = alone === undefined ? asked : asked.map((c) => ({ ...c, folders: alone.folders }));
 const [only] = of;
 const busy = of.reduce((n, c) => n + c.agents, 0);
 const asking = (what: string, name: string): string => {

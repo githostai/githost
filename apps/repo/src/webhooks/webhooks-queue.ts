@@ -7,6 +7,7 @@
 // tell an open port from a closed one. 5xx, timeouts and network errors retry with BACKOFF, at most
 // that many times; then the delivery gives up, and the log keeps every attempt. At most
 // DELIVERY_BATCH messages run per invocation; a larger batch's rest comes back.
+import { UNREAD_AGAIN_S } from "@githost/lib/queue-name";
 import type { Message, MessageBatch } from "@cloudflare/workers-types";
 import type { Env } from "../cloudflare.ts";
 import { mintRepoSeal } from "../repo/mint.ts";
@@ -294,10 +295,8 @@ async function one(
 ): Promise<void> {
   const body = message.body;
   if (!isMessage(body)) {
-    console.warn(
-      "githost-hook-deliveries: a message this deploy can't read, dropped",
-    );
-    message.ack();
+    console.warn("githost-hook-deliveries: a message this code can't read");
+    message.retry({ delaySeconds: UNREAD_AGAIN_S });
     return;
   }
   let r: "done" | "retry";
