@@ -478,16 +478,17 @@ export async function run(t: Helpers) {
     "forks: a pull request that allows maintainers' edits lets the base's writer push to its branch in the fork, and nowhere else (#800)",
     async () => {
       // A person's own, since the acceptance organization's are never public.
+      const own = await mk("fk-own", "user");
       const name = `fk-${R}-open`;
-      const open = `${adm.name}/${name}`;
+      const open = `${own.name}/${name}`;
       await ok("POST", "/api/v3/user/repos", {
-        auth: bearer(adm),
+        auth: bearer(own),
         body: { name, private: false },
       });
       const invited = await ok<{ id: number }>(
         "PUT",
         `${V(open)}/collaborators/${encodeURIComponent(alice.name)}`,
-        { auth: bearer(adm), body: { permission: "push" } },
+        { auth: bearer(own), body: { permission: "push" } },
       );
       await ok(
         "PATCH",
