@@ -130,7 +130,7 @@ const counted = data.total === null ? "Runs" : `${data.total.toLocaleString("en-
       {viewerCan(repo, "secrets:write") && <p class="wf-more small"><a href={repoSettingsPath(name, "actions")}>Secrets and variables</a></p>}
     </nav>
     <div class="stack-lg">
-      {note && <div data-live-part="pressed"><Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{theirs === undefined ? note.text : <><a href={runPath(name, theirs.id)}>{`${theirs.name} #${String(theirs.run_number)}`}</a> is listed below.</>}</Flash></div>}
+      {note && <div data-live-part="pressed"><Flash variant={note.kind === "ok" ? "success" : "danger"} title={theirs !== undefined ? "Started." : note.kind === "ok" ? "Done." : "Not done."} focus>{theirs === undefined ? note.text : <><a href={runPath(name, theirs.id)}>{`${theirs.name} #${String(theirs.run_number)}`}</a> is listed below.</>}</Flash></div>}
       <PageHeader title={title}>
         {wf && inputs !== null && defaultBranch !== null && <RunWorkflow slot="actions" action={at({ workflow: String(wf.id) })} branch={defaultBranch} inputs={inputs} refused={refused} />}
         {wf && <Fragment slot="description"><span class="mono">{wf.path}</span></Fragment>}

@@ -153,13 +153,23 @@ export default async function walk(w: Walk): Promise<void> {
   await status(newest.head.sha, "pending");
   await page.reload();
   await page.evaluate(MARK);
+  const box = page.locator(".composer textarea").first();
+  await box.fill("Half a thought");
   await call("PUT", `pulls/${String(pull.number)}/merge`, {
     sha: newest.head.sha,
   });
   await appears("a merge made elsewhere shows", /^\s*Merged\s*$/);
+  const left = await page.locator("main").innerText();
   check(
-    "and there's nothing left to press",
-    (await page.locator("form.mb-form").count()) === 0,
+    "nothing beside it is still an open one's",
+    !/Merge into|Request a review|Convert to draft|Close pull request/.test(
+      left,
+    ),
+    left.slice(-900),
+  );
+  check(
+    "and what somebody was writing is still there",
+    (await box.inputValue()) === "Half a thought",
   );
   await everywhere("merged");
 
