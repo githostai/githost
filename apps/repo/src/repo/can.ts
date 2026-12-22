@@ -652,6 +652,18 @@ function cappedWords(subject: CanSubject, capped: Reach.CappedBy): string {
   );
 }
 
+/** Of an agent whose person has no role here: who, and what lets it in. Its own role, given or accepted, is waiting. */
+function cappedToNothing(subject: CanSubject, capped: Reach.CappedBy) {
+  return {
+    code: "role_required",
+    message: cappedWords(subject, capped),
+    hint:
+      "whoever gives " +
+      (capped.login ?? "that person") +
+      " a role here unblocks it",
+  } as const satisfies CanLacks;
+}
+
 /**
  * How long a read may use the owner's Tenant's answer for one caller; a write always asks. The
  * Tenant counts on it to know who may still hold one (tenant/reach/reach-askers-ops.ts).
@@ -844,12 +856,17 @@ function outsideOf(
     f.reach?.inside !== true &&
     visibility !== "private" &&
     !(visibility === "public" && read)
-  )
-    return {
-      code: "role_required",
-      message: "this agent has no role on this repository",
-      hint: "an administrator of the repository can give it one",
-    };
+  ) {
+    // Given one that its person's lack of one holds back, another wouldn't help: say whose is missing.
+    const capped = f.reach?.cappedBy ?? null;
+    return capped !== null
+      ? cappedToNothing(f.subject, capped)
+      : {
+          code: "role_required",
+          message: "this agent has no role on this repository",
+          hint: "an administrator of the repository can give it one",
+        };
+  }
   return credential;
 }
 
@@ -1820,16 +1837,10 @@ async function canAs(
   // where it was told of this one: it was given a role here by name. Any wider reach (all, or none) would
   // let it probe for private names its chain can't see, so that stays a 404.
   if (role === null) {
-    if (capped !== null && f.reach?.named === true)
-      refuse(
-        403,
-        "forbidden",
-        cappedWords(subject, capped),
-        "whoever gives " +
-          (capped.login ?? "that person") +
-          " a role here unblocks it",
-        "role_required",
-      );
+    if (capped !== null && f.reach?.named === true) {
+      const { message, hint, code } = cappedToNothing(subject, capped);
+      refuse(403, "forbidden", message, hint, code);
+    }
     return notFound();
   }
   // An archived repository is read-only to everyone, its admins too, as on GitHub: no push, no new

@@ -176,6 +176,34 @@ export function movedOn(shown: Document, read: Document): Element | undefined {
   );
 }
 
+/**
+ * Points each link to what came since `gone` was read (`data-live-from`, an address that ends where the newest goes) at
+ * the newest, where the page says what that is (`data-live-now`). Pushed twice, the first push alone isn't what's new.
+ * Hidden while there's nothing newer than what's shown. Returns whether a link changed.
+ */
+export function leadToNewest(
+  page: ParentNode,
+  gone: Element,
+  read: Document,
+): boolean {
+  const now = read
+    .querySelector("[data-live-now]")
+    ?.getAttribute("data-live-now");
+  if (now === null || now === undefined) return false;
+  const newer = now !== gone.getAttribute("data-live-now");
+  let changed = false;
+  for (const a of page.querySelectorAll<HTMLAnchorElement>(
+    "a[data-live-from]",
+  )) {
+    const to = `${a.getAttribute("data-live-from") ?? ""}${encodeURIComponent(now)}`;
+    if (a.hidden !== newer && a.getAttribute("href") === to) continue;
+    a.setAttribute("href", to);
+    a.hidden = !newer;
+    changed = true;
+  }
+  return changed;
+}
+
 /** What a list's row is known by: its own id, or that of the entry it holds. */
 const rowId = (row: Element): string =>
   row.id !== "" ? row.id : (row.firstElementChild?.id ?? "");
