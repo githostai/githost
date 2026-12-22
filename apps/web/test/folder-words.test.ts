@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { AgentFolder } from "@githost/lib/agent-folders";
+import { machineUnpushedOf } from "@githost/lib/machine-unpushed";
 import { folderLines } from "../src/lib/folder-words.ts";
 
 const FOLDER: AgentFolder = {
@@ -42,6 +43,39 @@ void describe("what's only in an ended agent's folder", () => {
     ]);
   });
 
+  void it("tells work saved as the agent ended from work that's only there", () => {
+    const clone = {
+      path: "harbor",
+      repository: "acme/harbor",
+      own: false,
+      branch: "main",
+      commits: 1,
+      behind: 0,
+      files: 2,
+      stashes: 0,
+      unsure: false,
+    };
+    const unpushed = (clones: readonly object[]) =>
+      folderLines(
+        {
+          ...FOLDER,
+          unpushed: machineUnpushedOf({ ...FOLDER.unpushed, clones }) ?? null,
+        },
+        "computer",
+      );
+    const saved = {
+      ...clone,
+      saved: "refs/heads/ended/ada/scout/2026-12-22T08-00Z",
+    };
+    const there =
+      "What it hadn't pushed to acme/harbor is saved there, on ended/ada/scout/2026-12-22T08-00Z.";
+    assert.deepEqual(unpushed([saved]), [there]);
+    assert.deepEqual(unpushed([saved, { ...clone, repository: "acme/tide" }]), [
+      "Never pushed: acme/tide: 1 commit and 2 changed files.",
+      there,
+    ]);
+  });
+
   void it("says when nobody has looked, and when githost will", () => {
     const none = { ...FOLDER, loose: null, unpushed: null };
     assert.deepEqual(folderLines(none, "computer"), [
@@ -56,7 +90,7 @@ void describe("what's only in an ended agent's folder", () => {
     ]);
     const there = { ...none, session: true };
     assert.deepEqual(folderLines(there, { codespace: "harbor", up: false }), [
-      "githost looks in it the next time harbor starts.",
+      "githost saves what scout hadn't pushed, and looks in its folder, the next time harbor starts.",
     ]);
     assert.deepEqual(folderLines(there, { codespace: "harbor", up: true }), [
       "githost is about to look in it.",

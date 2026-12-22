@@ -9668,7 +9668,7 @@ void describe("server rendering", () => {
     assert.match(asleep, /value="start"[^>]*>\s*Start week-numbers\s*</);
     assert.match(
       asleep,
-      /id="folder-ada\/scribe"[\s\S]*?githost looks in it the next time week-numbers starts\./,
+      /id="folder-ada\/scribe"[\s\S]*?githost saves what scribe hadn't pushed, and looks in its folder, the next time week-numbers starts\./,
     );
     assert.doesNotMatch(asleep, /Delete ada\/\w+'s folder/);
   });

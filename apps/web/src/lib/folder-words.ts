@@ -44,7 +44,9 @@ export function folderLines(f: AgentFolder, on: FolderOn): readonly string[] {
       f.retired
         ? on !== "computer" && on.up
           ? "githost is about to look in it."
-          : `githost looks in it the next time ${on === "computer" ? "githost-runner" : on.codespace} starts.`
+          : on === "computer"
+            ? "githost looks in it the next time githost-runner starts."
+            : `githost saves what ${agent} hadn't pushed, and looks in its folder, the next time ${on.codespace} starts.`
         : `${agent} still has a session there, so githost hasn't looked.`,
     ];
   if (notLooked(f))
@@ -53,13 +55,23 @@ export function folderLines(f: AgentFolder, on: FolderOn): readonly string[] {
     ];
   const lines: string[] = [];
   const u = f.unpushed;
-  if (u === null) lines.push("githost couldn't look in its repositories.");
-  else if (!nothingUnpushed(u)) {
-    const said = unpushedLines(u);
+  // Work saved as the agent ended is still in the clone, but it's no longer only there.
+  const saved = u?.clones.filter((c) => c.saved !== undefined) ?? [];
+  const left =
+    u === null
+      ? null
+      : { ...u, clones: u.clones.filter((c) => c.saved === undefined) };
+  if (left === null) lines.push("githost couldn't look in its repositories.");
+  else if (!nothingUnpushed(left)) {
+    const said = unpushedLines(left);
     lines.push(
-      foundWork(u) ? `Never pushed: ${said.join(" ")}` : said.join(" "),
+      foundWork(left) ? `Never pushed: ${said.join(" ")}` : said.join(" "),
     );
   }
+  for (const c of saved)
+    lines.push(
+      `What it hadn't pushed to ${c.repository ?? c.path} is saved there, on ${(c.saved ?? "").replace(/^refs\/heads\//, "")}.`,
+    );
   const loose =
     f.loose === null
       ? "githost couldn't look for files outside its repositories."
