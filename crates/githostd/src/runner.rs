@@ -4684,13 +4684,17 @@ impl Runner {
              may type into it. When you need something from a person, ask on githost (a comment on \
              your goal, or a mention), then end your turn: their answer wakes you."
         };
-        // Nobody may be there to answer, so what Claude Code won't allow unasked is refused. The
-        // person can allow it only if they hear which one.
         p += &format!(
             "\nAn app you leave running stops when you go to sleep, about {} minutes after the turn that \
              started it ends. Say so to anybody you tell about it, and stop one that nobody needs.",
             crate::harness::WAITING_SECS / 60
         );
+        p += &to_show(
+            self.cfg.transcripts,
+            self.cfg.container.is_some() && std::env::var_os("GITHOST_BROWSER").is_some(),
+        );
+        // Nobody may be there to answer, so what Claude Code won't allow unasked is refused. The
+        // person can allow it only if they hear which one.
         p += "\nIf a tool you need is refused, say in your githost status which one and what it was \
               for, then carry on without it where you can: the person who can allow it reads that.";
         // In a container only the home is kept across sleeps, and Claude Code's own guidance sends
@@ -9281,6 +9285,22 @@ fn moved_line(from: &crate::api::MovedFrom, login: &str) -> String {
          conversation in a new folder. {work} See what's already pushed before you do anything \
          again.{read}{told}"
     )
+}
+
+/// How an agent shows somebody what it made. Asked "show me the app", one took a picture, looked at it,
+/// and then had nowhere it knew of to put it, after downloading a browser its machine already had (#764).
+/// `kept`: its conversation goes to githost. `chrome`: the image has one (browsers/browsers.ts).
+fn to_show(kept: bool, chrome: bool) -> String {
+    let mut p = String::new();
+    if kept {
+        p += "\nA picture you open with Read shows in your conversation on githost, where your person \
+              sees it. That's how to show them one.";
+    }
+    if chrome {
+        p += "\nThis machine has Chrome, so there's no browser to download: connect to it over DevTools \
+              at $GITHOST_BROWSER (Playwright's `connectOverCDP`, Puppeteer's `connect`).";
+    }
+    p
 }
 
 fn goal_line(g: &serde_json::Value, by: Option<&str>) -> String {
