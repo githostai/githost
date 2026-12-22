@@ -112,6 +112,9 @@ function recordStanding(
   if (retiredAt === null) SessionOps.tellListing(context, now);
 }
 
+/** More goals than anybody set in one session since the moment gone back to. */
+const GOALS_SINCE = 1_000;
+
 /**
  * No number this object gave out before the recovery is given again: whoever has it takes the next thing
  * under it for the one they know. Its counters aren't only SQLite's, so each that anyone outside keeps is
@@ -131,6 +134,8 @@ function passNumbers(
   AgentsSql.spendBlock(sql);
   // Its owner takes where an agent runs only under a newer generation.
   if (type === "Bot") SessionSql.listPast(sql, accountId, epoch);
+  // Its session isn't told a goal whose version its transcript holds already.
+  SessionSql.goalPast(sql, accountId, GOALS_SINCE);
   // An organization takes what it hears of a codespace only under a newer number. Each is told again.
   CodespaceSql.numberPast(sql, epoch);
   CodespaceActor.queueTell(sql, now);

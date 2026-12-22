@@ -722,6 +722,32 @@ describe("an agent with nothing left of its budget", () => {
     expect(await jobs()).toHaveLength(count);
   });
 
+  it("sets no goal under a version its transcript holds, after its account is recovered", async () => {
+    await world();
+    await started();
+    const set = async (number: number): Promise<unknown> =>
+      field(
+        (
+          await call(AGENT, await seal("person"), "PUT", "/session/goal", {
+            goal: { repo: "mona/site", number },
+            message: null,
+          })
+        ).body,
+        "goalVersion",
+      );
+    expect(await set(8)).toBe(1);
+    // Gone back to before that goal.
+    await inAccount(AGENT, (c) => {
+      c.sql.exec("UPDATE Session SET goalVersion = 0");
+    });
+    const admin = await serviceSeal("api", "admin", { for: ACCOUNTS.admin });
+    const ended = await call(AGENT, admin, "POST", "/pitr/ended", {
+      at: Date.now(),
+    });
+    expect(ended.status).toBe(204);
+    expect(await set(9)).toBeGreaterThan(1);
+  });
+
   it("keeps a goal or role set meanwhile, and isn't woken for it", async () => {
     await world();
     const id = await started();

@@ -984,6 +984,21 @@ function advanceMoveSeq(
   );
 }
 
+/**
+ * The agent's newest session's goal is `by` versions on: the next one set isn't under a version its
+ * transcript already holds.
+ */
+function goalPast(sql: SqlStorage, accountId: number, by: number): void {
+  const newest = selectNewest(sql, accountId);
+  if (newest !== undefined)
+    sql.exec(
+      "UPDATE Session SET goalVersion = goalVersion + ? WHERE accountId = ? AND id = ?",
+      by,
+      accountId,
+      newest.id,
+    );
+}
+
 /** What a goal set anew carries. */
 interface SessionGoalSet {
   readonly goal: Session.Goal | null;
@@ -2089,6 +2104,7 @@ export {
   selectFrom,
   selectNativeFrom,
   selectNewestEndedAs,
+  goalPast,
   listPast,
   reopenSession as reopen,
   sessionMigrations as migrations,
