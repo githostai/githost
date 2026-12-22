@@ -311,6 +311,8 @@ may steer, while it's working or asleep, choose **Open its machine**. One that w
   An app stops when its agent goes to sleep. With nothing else to do, the agent stays up about half an hour after the
   turn that started the app, so you can look at it. Then the app is marked **stopped**, and pressing it offers **Start
   it again**, which writes to the agent for you.
+  githost keeps the app's port and its program's name (`node vite`), from your own computer too, whether or not the
+  conversation is kept. Only people who may open the agent's machine can see them.
   A build or a test run it leaves going has two hours. If one is stopped at that, it's marked **stopped** here too until
   the agent is next woken. Pressing it says how long it ran, with a link to write to the agent.
 - **Typing in a terminal** starts when you press **Type in the terminal**, or the terminal itself. Every key then
