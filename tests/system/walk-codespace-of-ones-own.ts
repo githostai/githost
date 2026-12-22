@@ -632,9 +632,14 @@ try {
     )
       .split("\n")
       .filter(
-        (l) => l.includes('"type":"user"') && l.includes("githost delivery "),
+        (l) =>
+          // A message of its own, or beside another prompt, as what piled up is given.
+          (l.includes('"type":"user"') ||
+            l.includes('"type":"hook_additional_context"')) &&
+          !l.includes('"type":"api-request-blob"') &&
+          l.includes("githost delivery "),
       )
-      .map((l) => l.slice(0, 1200));
+      .map((l) => l.slice(0, 3000));
   await until(
     "the message after the kill in its conversation",
     () =>
@@ -645,6 +650,13 @@ try {
       ),
     300,
   );
+  // What a lost conversation had may be given again a little after the wake.
+  for (let i = 0; i < 30; i++) {
+    if (heard().some((l) => l.includes("echo before the kill"))) break;
+    await new Promise((r) => setTimeout(r, 10_000));
+  }
+  for (const l of heard())
+    console.log("     given: " + l.replace(/^.*?githost delivery /, ""));
   const beforeKill = heard().filter((l) => l.includes("echo before the kill"));
   check(
     "it has the message from before the kill, once",
