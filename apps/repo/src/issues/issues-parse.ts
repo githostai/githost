@@ -267,6 +267,7 @@ function parseIssueOpen(body: unknown): {
       assignees: optIds(b["assignees"], "assignees"),
       milestone: milestone === null ? null : optId(milestone, "milestone"),
       type: typeRefOf(b["type"]),
+      template: optStr(b["template"], "template"),
     },
     mentions: mentionIds(b["mentions"], "mentions") ?? [],
     teams: teamSlugs(b),

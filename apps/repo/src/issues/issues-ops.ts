@@ -355,13 +355,21 @@ function labelsNamed(
   return out;
 }
 
-/** Set an issue's labels to `want`, with a version and a timeline event per change. */
+/** What an event an issue template caused says of it. */
+const byTemplate = (name: string | null): { template?: string } =>
+  name === null ? {} : { template: name };
+
+/**
+ * Set an issue's labels to `want`, with a version and a timeline event per change. `template`: the issue
+ * template that set them, which each event names (issues-from-template.ts).
+ */
 function setLabels(
   access: Repo.ContextAccess,
   acting: Issues.Acting | null,
   row: IssuesSql.IssueRow,
   want: readonly Issues.LabelVal[],
   now: number,
+  template: string | null = null,
 ): void {
   const { sql, entity } = access.context;
   if (want.length > Issues.MAX_LABELS)
@@ -395,7 +403,11 @@ function setLabels(
       access,
       acting,
       row,
-      { event: "labeled", label: { name: l.name, color: l.color } },
+      {
+        event: "labeled",
+        label: { name: l.name, color: l.color },
+        ...byTemplate(template),
+      },
       row.isPull !== 0 ? "pulls.labeled" : "issues.labeled",
       now,
     );
@@ -414,8 +426,12 @@ function setAssignees(
   want: readonly Repo.AccountId[],
   now: number,
   handedFrom: Issues.HandedFrom | null = null,
+  template: string | null = null,
 ): void {
-  const from = handedFrom === null ? {} : { handedFrom };
+  const from = {
+    ...(handedFrom === null ? {} : { handedFrom }),
+    ...byTemplate(template),
+  };
   const { sql } = access.context;
   const unique = [...new Set(want)];
   if (unique.length > Issues.MAX_ASSIGNEES)
@@ -467,6 +483,7 @@ function setIssueType(
   row: IssuesSql.IssueRow,
   name: Issues.TypeRef | null,
   now: number,
+  template: string | null = null,
 ): void {
   const { sql } = access.context;
   const current =
@@ -488,6 +505,7 @@ function setIssueType(
             : "issue_type_changed",
       typeName: next?.name ?? null,
       fromName: current?.name ?? null,
+      ...byTemplate(template),
     },
     next === undefined ? "issues.untyped" : "issues.typed",
     now,
@@ -732,6 +750,8 @@ interface IssueOpen {
   readonly mentions: readonly Repo.AccountId[];
   /** The members of the teams the body mentions (NotifyTeams.expand). */
   readonly teamMentions?: Notify.TeamMentions | undefined;
+  /** What the template it was written from sets, for a filer who may not triage. */
+  readonly from?: Issues.FromTemplate | null | undefined;
 }
 
 /** What any new issue needs: issues turned on, a title, and text within bounds. */
@@ -806,6 +826,14 @@ function openIssue(
         );
       if (create.assignees !== undefined && create.assignees.length > 0)
         setAssignees(access, acting, row, create.assignees, now);
+    } else if (open.from !== undefined && open.from !== null) {
+      // The template's doing, not the filer's: no actor, so nobody's authority but the file's, and an
+      // agent it assigns is told but never started on a stranger's word.
+      const { name, labels, assignees, type } = open.from;
+      const row = mustIssueRow(access, number);
+      if (type !== null) setIssueType(access, null, row, type, now, name);
+      setLabels(access, null, row, labels, now, name);
+      setAssignees(access, null, row, assignees, now, null, name);
     }
     return mustIssue(access, number);
   });
