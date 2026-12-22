@@ -12330,6 +12330,10 @@ jobs:
         ),
         "the count isn't linked to ada-helper's repositories",
       );
+      // In a repository, its start form looks there for roles (lib/account/roles.ts, at most ROLE_REPOS), which it
+      // couldn't when it was just made: read now, that isn't taken for growth with data by the subrequest audit.
+      const again = await b.get(made.location!);
+      expect(again.status === 200, `its start form again: ${again.status}`);
       // An owned agent's page is /agents/<owner>/<name>, and its tabs stay there.
       const own = await b.get("/agents/ada/ada-helper?tab=repositories");
       expect(

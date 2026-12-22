@@ -16,7 +16,7 @@
 // works here and whose it is, the same in every case: when it reads them depends on its budget,
 // which is its owner's business.
 //
-// Asked about an issue the agent was assigned (githost#756), it says too whether the agent has read that.
+// Asked about an issue or a review the agent was handed (githost#756), it says too whether it has read that.
 //
 // Subrequests, fixed (REACH_CALLS): the repository and the agent by name (one directory batch), the
 // agent's Account (1), the names of its owner and creator with the repository's Tenant (one
@@ -77,8 +77,8 @@ interface AgentReach {
   /** What its start or its wake waits on its person for; null: nothing, or the viewer may not read its sessions. */
   readonly held: ReachHeld | null;
   /**
-   * Whether it has read its newest assignment to the issue asked about: `at` null while it hasn't. Null
-   * where that isn't kept (it took the issue itself); left out where no issue was asked about.
+   * Whether it has read the newest time it was handed what was asked about: `at` null while it hasn't. Null
+   * where that isn't kept (it took the issue itself); left out where no issue was asked about, or that couldn't be read.
    */
   readonly read?:
     | { readonly at: string | null; readonly session: string | null }
@@ -138,8 +138,8 @@ async function agentReach(
   access: ReachAccess,
   here: { readonly owner: string; readonly name: string },
   login: string,
-  /** The issue or pull request there whose assignment to the agent is asked about. */
-  about?: number,
+  /** What was handed to the agent there and is asked about: an issue or pull request, or a review of one. */
+  about?: { readonly number: number; readonly handed: "assigned" | "review" },
 ): Promise<AgentReach | OutsideReach> {
   const viewer = signedIn(deps);
 
@@ -205,16 +205,23 @@ async function agentReach(
     g !== null && "repo" in g && lc(g.repo) === lc(full)
       ? { repo: g.repo, number: g.number }
       : null;
-  const [title, assigned] = await Promise.all([
+  const [title, heard] = await Promise.all([
     on === null
       ? null
       : IssuesClient.get(deps.collab, repo.id, on.number).then(
           (issue) => issue.title,
           () => null,
         ),
+    // Left out where it can't be read: the rest still stands.
     about === undefined
-      ? null
-      : IssuesClient.getAssigned(deps.collab, repo.id, about, agent.id),
+      ? undefined
+      : IssuesClient.getHanded(
+          deps.collab,
+          repo.id,
+          about.number,
+          about.handed,
+          agent.id,
+        ).catch(() => undefined),
   ]);
   const goal = on === null ? null : { ...on, title };
   const { held } = agentView;
@@ -252,20 +259,20 @@ async function agentReach(
                     display_name: held.machine.displayName,
                   },
           },
-    ...(about === undefined
+    ...(heard === undefined
       ? {}
       : {
           read:
-            assigned === null
+            heard === null
               ? null
               : {
                   at:
-                    assigned.heard === null
+                    heard.heard === null
                       ? null
-                      : new Date(assigned.heard.at).toISOString(),
+                      : new Date(heard.heard.at).toISOString(),
                   // Its sessions are for whoever may read them.
                   session: agentView.sees
-                    ? (assigned.heard?.session ?? null)
+                    ? (heard.heard?.session ?? null)
                     : null,
                 },
         }),

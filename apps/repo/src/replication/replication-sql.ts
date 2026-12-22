@@ -113,13 +113,12 @@ function hold(sql: SqlStorage, dest: string, items: readonly HeldItem[]): void {
 function selectHeld(sql: SqlStorage, dest: string): HeldItem[] {
   const out: HeldItem[] = [];
   let bytes = 0;
-  for (const row of sql
-    .exec<{ seq: number; epoch: number; item: string }>(
-      "SELECT seq, epoch, item FROM stream_held WHERE dest = ? ORDER BY seq LIMIT ?",
-      dest,
-      MAX_DELIVER_EVENTS,
-    )
-    .toArray()) {
+  // Row by row: an item can be a long wiki page, and only what's delivered need be held.
+  for (const row of sql.exec<{ seq: number; epoch: number; item: string }>(
+    "SELECT seq, epoch, item FROM stream_held WHERE dest = ? ORDER BY seq LIMIT ?",
+    dest,
+    MAX_DELIVER_EVENTS,
+  )) {
     if (out.length > 0 && row.epoch !== out[0]?.epoch) break;
     bytes += row.item.length;
     if (out.length > 0 && bytes > MAX_DELIVER_BYTES) break;

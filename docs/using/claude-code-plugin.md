@@ -130,6 +130,12 @@ claude plugin marketplace update githost
 claude plugin update githost@githost
 ```
 
+**What you get is the plugin githost.ai is running,** the one made to work with it: the marketplace names
+the `live` branch of githost's repository on GitHub, which moves with each update of githost.ai. That holds
+for a marketplace added from a clone too, so its own copy of the plugin isn't what's installed. To run a
+clone's copy, as when you're changing the plugin or your own githost is at another version, start Claude
+Code with `claude --plugin-dir <clone>/plugins/githost`, without the installed one.
+
 Claude Code doesn't update plugins like this one by itself unless you turn that on: `/plugin`, then
 **Marketplaces**, `githost`, and auto-update.
 
