@@ -20,6 +20,7 @@ import { MAX_WIKI_PAGES, searchWikis } from "@githost/repo/reads";
 import { wikiQuery } from "@githost/rest/search-query";
 import { repoAndLogins } from "@githost/directory/read";
 import { headIn } from "@githost/rest/commits";
+import { pushHooksOf } from "@githost/rest/pushhooks";
 import type {
   CodeAnswered,
   CodeBytes,
@@ -511,21 +512,50 @@ const listTree: Tool = {
   },
 };
 
+/**
+ * How a repository's mods ran, as GET …/push-hooks says it (githost#720): on the caller's seal, so the
+ * Repo object decides what they may read of each run, as it does there and on the Mods page.
+ */
+async function modRuns(
+  ctx: ToolContext,
+  r: RepoArg,
+  limit: number,
+  after: string | undefined,
+): Promise<ToolResult> {
+  const names = await resolve(ctx, r.owner, r.name, []);
+  if (isResult(names)) return names;
+  const { body, next } = await ctx.call(
+    "repo",
+    (token) =>
+      pushHooksOf(collab(ctx, token), names.repo.id, {
+        perPage: String(limit),
+        before: after ?? null,
+      }),
+    COLLAB_PURPOSE,
+  );
+  return toolResult(false, {
+    ...body,
+    ...(next === null ? {} : { after: String(next.before) }),
+    page: repoPage(ctx, r) + "/mods",
+  });
+}
+
 const log: Tool = {
   name: "log",
   title: "History",
   description:
-    "Commits from a ref, newest first (author, committer, message, and who pushed each); with path, the history of that file or directory. Page with `after` (no path) or `cursor` (with path), from the previous result.",
+    "Commits from a ref, newest first (author, committer, message, and who pushed each); with path, the history of that file or directory. With mods, how the repository's mods (`.githost/register.ts`) ran instead, newest first: each run's outcome and what it said, and why one failed or was stopped. Page with `after` (no path) or `cursor` (with path), from the previous result.",
   inputSchema: object(
     {
       repo: S.repo,
       ref: P.ref,
       path: P.path,
+      mods: { type: "boolean" },
       limit: {
         type: "integer",
         minimum: 1,
         maximum: 100,
-        description: "At most this many (default 30).",
+        description: "At most this many (default 30; 10 with mods).",
       },
       after: { type: "string" },
       cursor: { type: "string" },
@@ -534,7 +564,9 @@ const log: Tool = {
   ),
   annotations: { title: "History", ...READ },
   purpose: CODE_PURPOSE,
-  bound: 1,
+  otherPurposes: [COLLAB_PURPOSE],
+  // With mods, the directory, then the Repo's GET /push-hooks.
+  bound: 2,
   write: false,
   async handler(a, ctx) {
     const r = repoName(a);
@@ -543,6 +575,13 @@ const log: Tool = {
     if (typeof limit === "string") return badArguments(limit);
     const ref = str(a, "ref");
     const path = cleanPath(str(a, "path"));
+    if (a.mods === true) {
+      if (ref !== undefined || path !== "")
+        return badArguments(
+          "mods takes no ref or path: runs are the repository's",
+        );
+      return await modRuns(ctx, r, limit ?? 10, str(a, "after"));
+    }
     const page = repoPage(ctx, r) + "/commits" + qs({ ref, path });
     const at = ref === undefined ? {} : { ref };
     if (path === "") {
