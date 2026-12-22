@@ -5352,6 +5352,7 @@ const TENANTS: Record<
         }),
         shutOut: answer.shutOut,
         trimmed: answer.trimmed,
+        you: yours,
       });
     }
     // The org's audit log: ada accepts an invitation, gives scout Write on one branch, takes it from core.
@@ -6209,6 +6210,9 @@ const TENANTS: Record<
   },
 };
 
+/** Where the reader's own role on atlas comes from, on its Members page; the test's switch sets it. */
+let yours: readonly object[] = [{ kind: "org", role: "admin" }];
+
 /**
  * The reads a test has made fail (failRead in ui.test.ts): `<tenant> <METHOD> <path>` to the status
  * it answers, until the test puts it back. For what a page says when a read it depends on is refused
@@ -6305,6 +6309,10 @@ export class TenantDomain {
       const key = `${this.name} ${method} ${path}`;
       if (status === null) FAILING.delete(key);
       else FAILING.set(key, status);
+      return new Response(null, { status: 204 });
+    }
+    if (url.pathname === "/__yours") {
+      yours = (await request.json()) as readonly object[];
       return new Response(null, { status: 204 });
     }
     const failing =
