@@ -41,6 +41,8 @@ export interface Person extends Account {
 export interface Caps {
   readonly core?: number | undefined;
   readonly graphql?: number | undefined;
+  /** Pages of the web UI an hour. */
+  readonly pages?: number | undefined;
   readonly writes_per_minute?: number | undefined;
   readonly writes_per_hour?: number | undefined;
 }

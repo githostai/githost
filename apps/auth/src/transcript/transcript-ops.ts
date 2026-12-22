@@ -130,11 +130,13 @@ function parseCheckBody(body: unknown): Session.TranscriptCheckBody {
 
 /**
  * A session the caller may append to, and on a person's machine whether what was said there before
- * the person's yes may go too (undefined for a runner's, which sends all of it).
+ * the person's yes may go too, and which yes that is (both undefined for a runner's, which sends all
+ * of it).
  */
 type Appending = {
   readonly row: Session.Val;
   readonly earlier: boolean | undefined;
+  readonly yes: string | undefined;
 };
 
 /**
@@ -163,7 +165,7 @@ async function appendersSession(
     row.runnerOwnerId !== claims.owner
   )
     return "no-session";
-  return { row, earlier: undefined };
+  return { row, earlier: undefined, yes: undefined };
 }
 
 /**
@@ -200,7 +202,7 @@ async function machinesSession(
   const kept = SessionSql.select(context.sql, ref);
   return kept === undefined
     ? "no-session"
-    : { row: kept, earlier: answer.earlier };
+    : { row: kept, earlier: answer.earlier, yes: answer.yes };
 }
 
 /**
@@ -291,7 +293,7 @@ async function checkTranscript(
   armIfFull(access.context, t);
   const c = checkAt(appending, t, body.start, body.length, now);
   return "ok" in c && appending.earlier !== undefined
-    ? { ok: true, earlier: appending.earlier }
+    ? { ok: true, earlier: appending.earlier, yes: appending.yes }
     : c;
 }
 
@@ -304,6 +306,31 @@ function firstTimeIn(bytes: ArrayBuffer): number | undefined {
   const at = Date.parse(
     /"timestamp":\s*"(\d{4}-\d\d-\d\dT[^"]{1,20})"/.exec(text)?.[1] ?? "",
   );
+  return Number.isNaN(at) ? undefined : at;
+}
+
+/** When the newest line kept of a session's transcript was written; undefined where that isn't known. */
+const lastSaidAt = (
+  context: Account.Context,
+  session: string,
+): number | undefined =>
+  TranscriptSql.selectLastSaid(context.sql, {
+    accountId: context.entity.accountId,
+    session,
+  });
+
+/** How much of an append's end is read for when its newest line was written. */
+const LAST_SAID_BYTES = 64 * 1024;
+
+/** When the newest line of these bytes with a time was written, by the clock where it was. */
+function lastTimeIn(bytes: ArrayBuffer): number | undefined {
+  const end = new TextDecoder().decode(
+    new Uint8Array(bytes).subarray(-LAST_SAID_BYTES),
+  );
+  const last = [
+    ...end.matchAll(/"timestamp":\s*"(\d{4}-\d\d-\d\dT[^"]{1,20})"/g),
+  ].at(-1)?.[1];
+  const at = Date.parse(last ?? "");
   return Number.isNaN(at) ? undefined : at;
 }
 
@@ -325,12 +352,21 @@ async function appendTranscript(
   if (typeof appending === "string") return { refused: appending };
   const { row } = appending;
   const length = bytes.byteLength;
+  // Its text was read before it was sent, and the yes it names stands now, so that yes stood while it
+  // was said. Under another, or none, a no may have come between that nobody told the plugin of.
+  if (
+    Machine.onMachine(row.runner) &&
+    length > 0 &&
+    (appending.yes === undefined || params.get("yes") !== appending.yes)
+  )
+    return { refused: "changed" };
   const before = transcriptOf(context, session);
   armIfFull(context, before);
   const first = checkAt(appending, before, start, length, now);
   if (!("ok" in first)) return first;
   const ref = { accountId: context.entity.accountId, session };
   const objectKey = Transcript.partKey(ref, start, crypto.randomUUID());
+  const saidAt = length > 0 ? lastTimeIn(bytes) : undefined;
   // Only the conversation in it is stored, its credentials written over (transcript-leaks.ts).
   const scanned =
     length > 0
@@ -372,6 +408,7 @@ async function appendTranscript(
       final,
       now,
       scanned?.tail,
+      saidAt === undefined ? undefined : Math.min(saidAt, now),
     );
     if (dropped > 0) scheduleGone(context);
     const oldest = start === 0 ? firstTimeIn(bytes) : undefined;
@@ -1138,6 +1175,7 @@ export {
   putChanges,
   readChanges,
   appendTranscript,
+  lastSaidAt,
   deletionOf,
   goesOn,
   deleteTranscript,

@@ -376,26 +376,24 @@ const ackOf = (r: AckRow): SessionAck => ({
   times: r.times,
 });
 
-/** The most an end puts back: a delivery's worth (inbox-routes.ts DELIVERY_LINES), what a late acknowledgment hears. */
-const PUT_BACK_MOST = 20;
-
 /**
- * What the session acknowledged at or after `since`, at most PUT_BACK_MOST, by one seek on the
+ * What the session acknowledged at or after `since`, the newest `most`, by one seek on the
  * session; those rows go. A slot acknowledged since by another session is that one's, and isn't here.
  */
 function takeAcks(
   sql: SqlStorage,
   session: string,
   since: number,
+  most: number,
 ): SessionAck[] {
   return sql
     .exec<AckRow>(
       "DELETE FROM session_acks WHERE key IN (SELECT key FROM session_acks INDEXED BY session_acks_session " +
-        "WHERE session = ? AND at >= ? LIMIT ?) RETURNING " +
+        "WHERE session = ? AND at >= ? ORDER BY at DESC LIMIT ?) RETURNING " +
         ACK_COLUMNS,
       session,
       since,
-      PUT_BACK_MOST,
+      most,
     )
     .toArray()
     .map(ackOf);
@@ -417,6 +415,24 @@ function selectAcks(
     )
     .toArray()
     .map(ackOf);
+}
+
+/** The newest `most` a session acknowledged are now session `to`'s. How many. */
+function moveAcks(
+  sql: SqlStorage,
+  session: string,
+  to: string,
+  most: number,
+): number {
+  return sql
+    .exec(
+      "UPDATE session_acks SET session = ? WHERE key IN (SELECT key FROM session_acks INDEXED BY session_acks_session " +
+        "WHERE session = ? ORDER BY at DESC LIMIT ?) RETURNING key",
+      to,
+      session,
+      most,
+    )
+    .toArray().length;
 }
 
 /** The slots went (retention): their last acknowledgments go with them. */
@@ -503,6 +519,7 @@ export {
   listenChanges,
   listened,
   forgetAcks,
+  moveAcks,
   pruneEnded,
   putBack,
   selectAcks,

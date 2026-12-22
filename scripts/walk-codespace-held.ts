@@ -71,13 +71,9 @@ export default async function walk(w: Walk): Promise<void> {
     first.slice(0, 700),
   );
   // What it waits for reaches the page she's already on, a moment after the start.
-  await page
-    .waitForFunction(
-      "/Waiting/.test(document.querySelector('main').innerText)",
-      undefined,
-      { timeout: 30_000 },
-    )
-    .catch(() => undefined);
+  // Asked from here, since the page's own policy refuses a check evaluated in it.
+  for (let i = 0; i < 30 && !/Waiting/.test(await main()); i++)
+    await page.waitForTimeout(1000);
   const live = await main();
   check(
     "the open page comes to say what it waits for",

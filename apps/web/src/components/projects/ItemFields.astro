@@ -3,12 +3,15 @@
  * A Project item's own fields as one form, each with its value: text, number and date to type, a single
  * select or an iteration to choose, a multiple select to tick (lib/projects/item-fields.ts). Save sets
  * those changed, in one write; each field also carries what it showed (`was_<id>`), so one nobody
- * touched here is left as it is, whoever changed it meanwhile.
+ * touched here is left as it is, whoever changed it meanwhile. One somebody else changed since is never
+ * written over unseen: nothing is saved, and the form comes back (`unsaved`) with what was typed and,
+ * beside it, what's there now.
  *
  * @example <ItemFields at={at} action={here} hidden={[["back", back]]} />
  */
 import Button from "../Button.astro";
-import type { ItemFields } from "../../lib/projects/item-fields";
+import { fieldAgain, fieldAnchor, type ItemFields, type Unsaved } from "../../lib/projects/item-fields";
+import { keyName, keyOn } from "../../lib/projects/moves";
 
 interface Props {
   at: ItemFields;
@@ -16,9 +19,12 @@ interface Props {
   action: string;
   /** Pairs the form carries along (`back`, the item). */
   hidden: readonly (readonly [string, string])[];
+  /** What was posted and not saved. */
+  unsaved?: Unsaved | undefined;
 }
-const { at, action, hidden } = Astro.props;
-const id = (fieldId: number) => `if-${String(fieldId)}`;
+const { at, action, hidden, unsaved } = Astro.props;
+const fields = at.fields.map((f) => ({ field: f.field, now: f.value, ...(unsaved === undefined ? { value: f.value, theirs: false } : fieldAgain(f, unsaved)) }));
+const id = fieldAnchor;
 const dates = (start: string, days: number) => {
   const a = new Date(`${start}T00:00:00Z`);
   const b = new Date(a.getTime() + (days - 1) * 86_400_000);
@@ -31,11 +37,11 @@ const dates = (start: string, days: number) => {
 ) : (
   <form method="post" action={action} class="if">
     {hidden.map(([k, v]) => <input type="hidden" name={k} value={v} />)}
-    {at.fields.map(({ field: f, value }) => (
+    {fields.map(({ field: f, now, value, theirs }) => (
       <div class="if-row">
-        <input type="hidden" name={`was_${String(f.fieldId)}`} value={value} />
+        <input type="hidden" name={`was_${String(f.fieldId)}`} value={now} />
         {f.dataType === "MULTI_SELECT" ? (
-          <fieldset class="if-multi">
+          <fieldset id={id(f.fieldId)} class="if-multi" aria-describedby={theirs ? `${id(f.fieldId)}-now` : undefined}>
             <legend class="if-name">{f.name}</legend>
             {f.options.length === 0 ? <p class="muted small">No options yet.</p> : f.options.map((o) => (
               <label class="choice"><input type="checkbox" name={`f_${String(f.fieldId)}`} value={o.id} checked={value.split(",").includes(o.id)} />{o.name}</label>
@@ -45,24 +51,25 @@ const dates = (start: string, days: number) => {
           <>
             <label class="if-name" for={id(f.fieldId)}>{f.name}</label>
             {f.dataType === "SINGLE_SELECT" ? (
-              <select id={id(f.fieldId)} name={`f_${String(f.fieldId)}`}>
+              <select id={id(f.fieldId)} aria-describedby={theirs ? `${id(f.fieldId)}-now` : undefined} name={`f_${String(f.fieldId)}`}>
                 <option value="" selected={value === ""}>No {f.name}</option>
                 {f.options.map((o) => <option value={o.id} selected={value === o.id}>{o.name}</option>)}
               </select>
             ) : f.dataType === "ITERATION" ? (
-              <select id={id(f.fieldId)} name={`f_${String(f.fieldId)}`}>
+              <select id={id(f.fieldId)} aria-describedby={theirs ? `${id(f.fieldId)}-now` : undefined} name={`f_${String(f.fieldId)}`}>
                 <option value="" selected={value === ""}>No {f.name}</option>
                 {(f.iteration?.iterations ?? []).map((i) => <option value={i.id} selected={value === i.id}>{i.title} · {dates(i.startDate, i.duration)}</option>)}
               </select>
             ) : f.dataType === "NUMBER" ? (
-              <input id={id(f.fieldId)} class="input" type="number" step="any" name={`f_${String(f.fieldId)}`} value={value} />
+              <input id={id(f.fieldId)} aria-describedby={theirs ? `${id(f.fieldId)}-now` : undefined} class="input" type="number" step="any" name={`f_${String(f.fieldId)}`} value={value} />
             ) : f.dataType === "DATE" ? (
-              <input id={id(f.fieldId)} class="input" type="date" name={`f_${String(f.fieldId)}`} value={value} />
+              <input id={id(f.fieldId)} aria-describedby={theirs ? `${id(f.fieldId)}-now` : undefined} class="input" type="date" name={`f_${String(f.fieldId)}`} value={value} />
             ) : (
-              <input id={id(f.fieldId)} class="input" type="text" name={`f_${String(f.fieldId)}`} value={value} maxlength="1024" />
+              <input id={id(f.fieldId)} aria-describedby={theirs ? `${id(f.fieldId)}-now` : undefined} class="input" type="text" name={`f_${String(f.fieldId)}`} value={value} maxlength="1024" />
             )}
           </>
         )}
+        {theirs && <p class="if-now small" id={`${id(f.fieldId)}-now`}>{now === "" ? <>Someone cleared this meanwhile.</> : <>Someone changed this meanwhile. It's now <q>{keyName(f, keyOn(at.item, f.fieldId))}</q>.</>}</p>}
       </div>
     ))}
     <div class="if-go"><Button type="submit" variant="primary">Save</Button></div>
@@ -73,5 +80,6 @@ const dates = (start: string, days: number) => {
   .if-row { display: grid; gap: var(--space-pair); }
   .if-name { font-size: var(--text-sm); font-weight: var(--fw-semibold); }
   .if-multi { margin: 0; padding: 0; border: 0; display: grid; gap: var(--space-pair); }
+  .if-now { margin: 0; color: var(--fg-attention); overflow-wrap: anywhere; }
   .if-go { display: flex; gap: var(--space-inline); }
 </style>

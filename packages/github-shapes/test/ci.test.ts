@@ -88,6 +88,12 @@ const run: RunFacts = {
   cancelRequested: false,
   approved: null,
   noSecrets: null,
+  called: [
+    {
+      uses: "docs/shared/.github/workflows/ship.yml@v1",
+      commit: OID_B,
+    },
+  ],
   dispatch: null,
   createdAt: T0,
   updatedAt: T0 + 60_000,
@@ -205,6 +211,13 @@ void describe("workflow runs", () => {
     assert.equal(r.check_suite_url, API + "/check-suites/1");
     assert.equal(r.workflow_url, API + "/actions/workflows/1");
     assert.equal(r.previous_attempt_url, null);
+    assert.deepEqual(r.referenced_workflows, [
+      {
+        path: "docs/shared/.github/workflows/ship.yml@v1",
+        sha: OID_B,
+        ref: "v1",
+      },
+    ]);
     assert.equal(r.run_started_at, "2026-12-14T12:00:01Z");
     assert.equal(r.actor.login, "rita/fixer");
     assert.deepEqual(r.actor.agent_owner, { login: "rita", type: "User" });

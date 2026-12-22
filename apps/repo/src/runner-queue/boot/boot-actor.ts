@@ -153,6 +153,13 @@ async function receiveAsk(context: Ctx.Context): Promise<void> {
       return;
     }
   }
+  // Up for somebody, or for an agent: one that dies is started again (codespace-ops.ts ended).
+  if (
+    starts &&
+    context.entity.kind === "codespace" &&
+    CodespaceSql.selectCrashes(sql) === null
+  )
+    CodespaceSql.setCrashes(sql, 0);
   if (starts && !(await placed(context, runnerId, ownerId, machine))) return;
   const answer = await context.ports.boot({
     runnerId,

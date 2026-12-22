@@ -38,7 +38,13 @@ import { bodies, onRepo, people } from "../repo/collab";
 import { repoIssueWrites } from "../repo/collab-writes";
 import { titleAndBody } from "../edit-conflict";
 import type { Services } from "../services/request";
-import { listed, ownOf, postedOf, saveItemFields } from "./item-fields";
+import {
+  listed,
+  ownOf,
+  postedOf,
+  saveItemFields,
+  type Unsaved,
+} from "./item-fields";
 import { memberIds, orgMemberIds } from "../account/orgs";
 import { onProject } from "./on-project";
 import { located, type ProjectRoute } from "./project-page";
@@ -353,6 +359,8 @@ export interface PaneRefused {
   readonly why: string;
   /** Someone else changed the draft's title or body: the panel shows theirs beside what was typed. */
   readonly conflict: boolean;
+  /** `fields`: what was posted, for the form to hold. */
+  readonly unsaved?: Unsaved | undefined;
 }
 
 /** Where a write goes next, or the view to draw again with what was typed. */
@@ -447,6 +455,7 @@ export async function paneWrite(
     status: number,
     why: string,
     conflict = false,
+    unsaved?: Unsaved,
   ): PaneOutcome => ({
     refused: {
       status,
@@ -457,6 +466,7 @@ export async function paneWrite(
       op: get("op"),
       why,
       conflict,
+      unsaved,
     },
   });
   const op = get("op");
@@ -472,7 +482,11 @@ export async function paneWrite(
       );
       const { posted, was: shown } = postedOf(form);
       const done = await saveItemFields(s, ownOf(got), posted, shown);
-      if ("bad" in done) return refused(422, `Nothing was saved: ${done.bad}`);
+      if ("bad" in done)
+        return refused(done.now === undefined ? 422 : 409, done.bad, false, {
+          posted,
+          was: shown,
+        });
       return {
         to: said(
           back,

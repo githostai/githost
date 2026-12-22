@@ -85,7 +85,7 @@ export function conditionOf(
     return {
       state: "stopped",
       label: "Stopped",
-      why: causeWords(a.incident.cause),
+      why: causeWords(a.incident.cause, a.incident.until),
       chosen: false,
       since: a.incident.since,
       session,
