@@ -10,7 +10,7 @@
 import Button from "../Button.astro";
 import type { OwnCodespace } from "../../lib/account/codespaces";
 import { ownCodespacePath } from "../../lib/format";
-import { letAgentsWords, letGoWords } from "../../lib/held-agents";
+import { goOn, letAgentsWords, letGoWords } from "../../lib/held-agents";
 
 interface Props {
   c: OwnCodespace;
@@ -34,6 +34,7 @@ const act = down
     <form method="post" action={here} data-live-key={act.value}>
       <input type="hidden" name="name" value={c.name} />
       <input type="hidden" name="said" value={c.displayName} />
+      {c.held.count > 0 && <input type="hidden" name="goes" value={goOn(c.held)} />}
       <Button type="submit" size="sm" name="action" value={act.value} aria-label={act.label}>{act.word}</Button>
     </form>
   )}

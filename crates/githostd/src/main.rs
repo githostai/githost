@@ -253,7 +253,7 @@ fn leave(home: &std::path::Path, without_saving: bool) {
         match (without_saving, saved.is_empty()) {
             (true, _) => say!("stopped {agent}'s session"),
             (false, true) => {
-                say!("ended {agent}'s session: all its work was already on githost")
+                say!("ended {agent}'s session: its repositories had nothing left to push")
             }
             (false, false) => say!(
                 "ended {agent}'s session, and saved its unpushed work: {}",
@@ -370,11 +370,22 @@ fn leave(home: &std::path::Path, without_saving: bool) {
         );
     }
     // Where, never a command: the agents' folder is the person's to set, and may be one of their own.
+    if !left.only_here.is_empty() {
+        say!("\nNot saved to githost, so only this computer has:");
+        for l in &left.only_here {
+            say!("  - {l}");
+        }
+    }
     say!(
-        "\nThe agents' folders are still in {}, and githost-runner's log in {}. You can delete them once \
-         you've kept what you want.",
+        "\nThe agents' folders are still in {}, and githost-runner's log in {}. {} Delete them once you've \
+         kept what you want.",
         root.display(),
-        home.display()
+        home.display(),
+        if without_saving {
+            "Nothing was saved to githost, so work the agents hadn't pushed is only there."
+        } else {
+            "They may hold more that isn't on githost, such as files that git ignores."
+        }
     );
 }
 

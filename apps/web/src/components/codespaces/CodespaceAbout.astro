@@ -17,10 +17,10 @@ interface Props {
   c: OwnCodespace;
   /** Under a heading that says how it stands, and why it couldn't start. */
   said?: boolean | undefined;
-  /** Its person just let the agents they stopped there go on. */
-  wentOn?: boolean | undefined;
+  /** Its person just let the agents they stopped there go on, as in "scout goes on". */
+  wentOn?: string | undefined;
 }
-const { c, said = false, wentOn = false } = Astro.props;
+const { c, said = false, wentOn } = Astro.props;
 ---
 {/* One on its way down is among those asleep, and their heading doesn't say that. */}
 <div class:list={["ca-in", { "ca-group": said }]}>

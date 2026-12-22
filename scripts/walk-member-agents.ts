@@ -106,10 +106,8 @@ export default async function walk(w: Walk): Promise<void> {
   );
   const made = await must("POST", "/api/v3/user/agents", ines.token, {
     name: "ledger",
-    grant: {
-      permissions: { contents: "write" },
-      repositories: ["harbor/foxtrot"],
-    },
+    repositories: ["harbor/foxtrot"],
+    role: "write",
   });
   const ledgerToken = String(made["token"]);
   await until("ines's agent in foxtrot, brought", "reads", () =>

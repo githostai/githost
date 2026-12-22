@@ -9,8 +9,8 @@
 // same events; the cursor only moves forward (ackThrough), and the Tenant answers a batch that
 // doesn't follow on with where to resend from, so overlap costs a call and nothing else.
 //
-// An event the home can't apply holds up what's behind it, and a grant that takes access away mustn't
-// wait for that. So every delivery has the newest grant: in its place, or besides (`ahead`) where a
+// An event the home can't apply holds up what's behind it, and one that says an agent has ended or stopped
+// mustn't wait for that. So every delivery has the newest account/standing: in its place, or besides (`ahead`) where a
 // backlog keeps it out. The home applies only what it takes away until its turn comes.
 import { HttpError, errorText } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
@@ -25,17 +25,17 @@ import * as StreamSql from "./stream-sql.ts";
 const RETRY_BASE_MS = 2_000;
 const RETRY_CAP_MS = 10 * 60_000;
 /**
- * A delivery carrying an agent's grant (its version and its stop) is tried at least this often:
+ * A delivery carrying an agent's standing (its version and its stop) is tried at least this often:
  * until the home has it, a seal names a version the home doesn't hold, and the agent may do almost
  * nothing. At the general cap, a home that refused for a few minutes while a deploy changed over
  * left one waiting 25 (githost#77).
  */
-const GRANT_RETRY_CAP_MS = 30_000;
+const STANDING_RETRY_CAP_MS = 30_000;
 
-/** One try: how it went; on a failure, whether it carried a grant, and how long the home asked to wait. */
+/** One try: how it went; on a failure, whether it carried a standing, and how long the home asked to wait. */
 interface Tried {
   readonly result: Stream.Delivered;
-  readonly carriesGrant: boolean;
+  readonly carriesStanding: boolean;
   readonly retryAfterMs: number | undefined;
 }
 
@@ -69,18 +69,18 @@ async function tryDelivery(
   const before = StreamSql.selectCursor(sql);
   const done = (result: Stream.Delivered): Tried => ({
     result,
-    carriesGrant: false,
+    carriesStanding: false,
     retryAfterMs: undefined,
   });
   if (before.acked >= before.lastSeq) return done("done");
   const events = StreamSql.selectPending(sql, before.acked);
   const last = events.at(-1)?.seq ?? before.acked;
   const ahead =
-    before.grantSeq !== null && before.grantSeq > last
-      ? StreamSql.selectEvent(sql, before.grantSeq)
+    before.standingSeq !== null && before.standingSeq > last
+      ? StreamSql.selectEvent(sql, before.standingSeq)
       : undefined;
-  const carriesGrant =
-    ahead !== undefined || events.some((e) => e.type === "account/grant");
+  const carriesStanding =
+    ahead !== undefined || events.some((e) => e.type === "account/standing");
   let answer: TenantClient.Ingest.DeliverAnswer;
   try {
     const token = await signService({
@@ -100,12 +100,12 @@ async function tryDelivery(
           epoch: before.epoch,
         },
         events,
-        ...(ahead?.type === "account/grant" ? { ahead } : {}),
+        ...(ahead?.type === "account/standing" ? { ahead } : {}),
       },
     );
   } catch (error) {
     // The home is on a later run of the stream: this object's storage went back to before it began.
-    // Or it took a newer grant, sent before this run began, after it was asked which one it held.
+    // Or it took a newer version, sent before this run began, after it was asked which one it held.
     if (
       error instanceof HttpError &&
       (error.type === "stream-superseded" || error.type === "grant-held")
@@ -125,7 +125,7 @@ async function tryDelivery(
     else console.error("stream: delivery refused" + what);
     return {
       result: "failed",
-      carriesGrant,
+      carriesStanding,
       retryAfterMs:
         error instanceof HttpError && error.retryAfter !== undefined
           ? error.retryAfter * 1000
@@ -147,7 +147,7 @@ async function tryDelivery(
         ": it starts over",
     );
     askStartOver(context, before.epoch, 0, Date.now());
-    return { result: "failed", carriesGrant, retryAfterMs: undefined };
+    return { result: "failed", carriesStanding, retryAfterMs: undefined };
   }
   if ("resendFrom" in answer) {
     const oldest = StreamSql.selectOldestSeq(sql);
@@ -160,7 +160,7 @@ async function tryDelivery(
           answer.resendFrom +
           ", which this account no longer holds",
       );
-      return { result: "failed", carriesGrant, retryAfterMs: undefined };
+      return { result: "failed", carriesStanding, retryAfterMs: undefined };
     }
     return done("more");
   }
@@ -180,7 +180,7 @@ async function tryDelivery(
         ") at tenant t" +
         String(homeOf(entity)),
     );
-    return { result: "failed", carriesGrant, retryAfterMs: undefined };
+    return { result: "failed", carriesStanding, retryAfterMs: undefined };
   }
   return done(acked < StreamSql.selectCursor(sql).lastSeq ? "more" : "done");
 }
@@ -217,7 +217,7 @@ function askStartOver(
         attempt === 0
           ? now
           : now +
-            Math.min(RETRY_BASE_MS * 2 ** (attempt - 1), GRANT_RETRY_CAP_MS),
+            Math.min(RETRY_BASE_MS * 2 ** (attempt - 1), STANDING_RETRY_CAP_MS),
     },
   );
 }
@@ -234,14 +234,14 @@ function schedulePending(context: Account.Context, now: number): void {
 }
 
 /**
- * When the next try after `attempt` failed tries is due: doubling, to GRANT_RETRY_CAP_MS for a
- * grant and RETRY_CAP_MS otherwise, and never sooner than the home asked (Retry-After), up to
+ * When the next try after `attempt` failed tries is due: doubling, to STANDING_RETRY_CAP_MS for a
+ * standing and RETRY_CAP_MS otherwise, and never sooner than the home asked (Retry-After), up to
  * RETRY_CAP_MS.
  */
 function retryAt(now: number, attempt: number, tried: Tried): number {
   const backoff = Math.min(
     RETRY_BASE_MS * 2 ** attempt,
-    tried.carriesGrant ? GRANT_RETRY_CAP_MS : RETRY_CAP_MS,
+    tried.carriesStanding ? STANDING_RETRY_CAP_MS : RETRY_CAP_MS,
   );
   return (
     now + Math.min(Math.max(backoff, tried.retryAfterMs ?? 0), RETRY_CAP_MS)
@@ -250,7 +250,7 @@ function retryAt(now: number, attempt: number, tried: Tried): number {
 
 /**
  * Deliver now, on the request's own call: what a change that must be in force when it answers
- * (an agent's grant) uses. Whatever it leaves is queued. Answers how it went.
+ * (an agent's standing) uses. Whatever it leaves is queued. Answers how it went.
  */
 async function deliverNow(
   context: Account.Context,
@@ -277,7 +277,7 @@ async function deliverQueued(
 }
 
 export {
-  GRANT_RETRY_CAP_MS,
+  STANDING_RETRY_CAP_MS,
   RETRY_CAP_MS,
   askStartOver,
   deliver,
