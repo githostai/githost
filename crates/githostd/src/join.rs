@@ -134,7 +134,7 @@ pub fn join(
     eprintln!(
         "\nThis code is for {of} on {site}.\n\n\
          {covers}\n\nWhile githost-runner runs on this computer, agents from {of} can work here, in Claude \
-         Code, as you. They run commands without asking first, unless your own settings say to ask. \
+         Code, as you. They run commands without asking first, unless your Claude Code settings here say to ask. \
          On {site} they work under their own names, not yours. Stop githost-runner and they stop. What they do and read here, pictures \
          included, is kept on {site}, in their conversations, unless your Claude account has a \
          data rule, such as zero data retention. {site} is also sent the names of files \
