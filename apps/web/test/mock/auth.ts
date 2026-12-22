@@ -2093,7 +2093,9 @@ async function sessionRoutes(
         accountId: TIDY,
         creatorId: 101,
         chain: [101],
-        tokens: [],
+        endedTokens: [
+          { name: "deploy-script", madeBy: 103, lastUsedAt: Date.now() },
+        ],
       }),
     );
   }

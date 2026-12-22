@@ -1851,6 +1851,8 @@ export interface Acted {
   readonly filesIn: { readonly name: string | null } | null;
   /** The computer or codespace it went to; null where auth doesn't say. */
   readonly on: Session.On | null;
+  /** A takeover's: the names of its tokens that ended with it, newest first. */
+  readonly endedTokens: readonly string[];
 }
 
 /**
@@ -2003,6 +2005,7 @@ export async function agentAct(
     waits: null,
     filesIn: null,
     on: null,
+    endedTokens: [],
   };
   switch (act.kind) {
     case "fund": {
@@ -2121,11 +2124,12 @@ export async function agentAct(
         AgentsClient.retireAgent(a, ref, { reason: act.reason }),
       );
       return none;
-    case "take":
-      await onAccount(s, "auth take agent over", (a) =>
+    case "take": {
+      const taken = await onAccount(s, "auth take agent over", (a) =>
         AgentsClient.setCreator(a, ref, { creatorId: act.by }),
       );
-      return none;
+      return { ...none, endedTokens: taken.endedTokens.map((t) => t.name) };
+    }
   }
 }
 

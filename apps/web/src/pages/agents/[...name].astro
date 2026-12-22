@@ -85,7 +85,7 @@ import StartForm from "../../components/sessions/StartForm.astro";
 import RunsOnFields from "../../components/agents/RunsOnFields.astro";
 import { nextRunsOn, nextWithoutRole, postedRunsOn, roleUnsaid } from "../../lib/runs-on";
 import { leftWorkWords, retiringRevokedWords } from "../../lib/account/left-work";
-import { belowEnd, endedBy, namedOf } from "../../lib/account/takeover-words";
+import { belowEnd, endedBy, endedWords, namedOf } from "../../lib/account/takeover-words";
 import { NO_REPOSITORY } from "@githost/lib/inbound";
 import { countUnder } from "../../lib/account/stopped-together";
 import { WHY_MISSING, whyMissing, whyOf } from "../../lib/account/stepping-in";
@@ -448,8 +448,10 @@ if (Astro.request.method === "POST") {
   if (action === "take" && s.viewerId !== null) {
     const it = name.slice(name.indexOf("/") + 1);
     try {
-      await agentAct(s, name, { kind: "take", by: s.viewerId });
-      return Astro.redirect(`${here}?${new URLSearchParams({ done: `${it} answers to you now. It isn't running: start it, or write to it, when you want it to work.` })}`, 303);
+      const { endedTokens } = await agentAct(s, name, { kind: "take", by: s.viewerId });
+      // The question said whether any agents are below it.
+      const ended = endedWords(it, endedTokens, Number(String(form.get("below") ?? "0")) || 0);
+      return Astro.redirect(`${here}?${new URLSearchParams({ done: `${it} answers to you now. It isn't running: start it, or write to it, when you want it to work.${ended === null ? "" : ` ${ended}`}` })}`, 303);
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       return Astro.redirect(`${here}?${new URLSearchParams({ confirm: "take", failed: `You haven't taken ${it} over: ${e.message}.` })}#take`, 303);
@@ -901,6 +903,7 @@ const haltRunner = live === undefined ? null : (() => {
     taking ? (
       <div class="profile-flash">
         <Confirm id="take" level={2} neutral title={`Take over ${short}?`} action={here} value="take" confirm={`Take over ${short}`} cancel={here}>
+          {comesWith > 0 && <input slot="fields" type="hidden" name="below" value={comesWith} />}
           {short} stopped when {leftBy} left {a.stopped.org}. Take {short} over, and {short} answers to you instead. {short} starts working when you start it or write to it, not before.
           <Fragment slot="facts">
             <li><strong>Comes with {short}:</strong> {comes}.</li>

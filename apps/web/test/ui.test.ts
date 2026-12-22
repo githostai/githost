@@ -1041,6 +1041,12 @@ void describe("server rendering", () => {
       asked,
       /You can(?:'|&#39;)t open tidy(?:'|&#39;)s earlier conversations on githost, but tidy can still look them up/,
     );
+    // Its tokens that ada didn't make end with it, by name.
+    assert.match(
+      asked,
+      /This token ends:<\/strong> deploy-script \(last used <time[\s\S]*?Anything that uses one stops until you give it a new token\./,
+    );
+    assert.doesNotMatch(asked, /ada-made/);
     const took = await fetch(`${base}${at}`, {
       method: "POST",
       body: new URLSearchParams({ action: "take" }),
@@ -1054,7 +1060,7 @@ void describe("server rendering", () => {
     assert.equal(took.status, 303);
     assert.match(
       new URL(took.headers.get("location")!, base).searchParams.get("done")!,
-      /^tidy answers to you now\. /,
+      /^tidy answers to you now\. .* Ended: deploy-script\.$/,
     );
     const mine = await (await get(at)).text();
     assert.doesNotMatch(mine, /no longer in acceptance/);
