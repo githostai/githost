@@ -9256,12 +9256,14 @@ void describe("server rendering", () => {
     const up = row("harbor");
     assert.match(up, /scout waits, since you stopped this codespace/);
     assert.match(up, /value="let-go"[^>]*>\s*Let scout go on\s*</);
+    assert.match(up, /name="goes" value="scout goes on"/);
     const press = await fetch(base + T, {
       method: "POST",
       body: new URLSearchParams([
         ["action", "let-go"],
         ["name", "harbor-2222222222222222"],
         ["said", "harbor"],
+        ["goes", "scout goes on"],
       ]),
       headers: { cookie: `githost_session=${SESSION}`, origin: base },
       redirect: "manual",
@@ -9270,7 +9272,7 @@ void describe("server rendering", () => {
     const to = press.headers.get("location") ?? "";
     assert.match(
       decodeURIComponent(to.replaceAll("+", " ")),
-      /done=Agents you stopped in harbor go on now\./,
+      /done=scout goes on in harbor\./,
     );
     // Its queue hasn't heard yet, and the row answers the press where it was, with nothing left to press twice.
     const stamped = press.headers.getSetCookie().map((c) => c.split(";")[0]);
@@ -9282,7 +9284,7 @@ void describe("server rendering", () => {
     const landed = (await after.text()).replaceAll("&#39;", "'");
     const from = landed.search(/id="harbor-\d{16}"/);
     const answered = landed.slice(from, landed.indexOf("</li>", from));
-    assert.match(answered, /The agents you stopped here go on now\./);
+    assert.match(answered, /scout goes on now\./);
     assert.doesNotMatch(answered, /scout waits|value="let-go"/);
   });
 
