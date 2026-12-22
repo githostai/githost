@@ -7147,6 +7147,51 @@ describe("a session's run, for its supervisors", () => {
     expect(await toMaker()).toEqual(["mona/scout is out of Claude usage"]);
   });
 
+  it.each(["before", "after"])(
+    "a turn so quick it's over before its session is said to run, heard %s that, says it's back at work (githost#821)",
+    async (when) => {
+      await world();
+      const id = await started();
+      await move(moveOf(id, 1, "running"));
+      await move(
+        moveOf(id, 2, "asleep", {
+          why: "failed: its last turn failed: API Error: 400 refused",
+          cause: "turn-refused",
+        }),
+      );
+      // Answered since the session slept, but nobody has woken it: an old turn, told late.
+      const slept = num(await newest(), "since");
+      expect(await turnAt(id, "late", slept + 1)).toBe(200);
+      expect(await newest()).toMatchObject({ stopCause: "turn-refused" });
+      const woken = await call(
+        AGENT,
+        await seal("person"),
+        "POST",
+        "/session/wake",
+        null,
+      );
+      expect(woken.status, JSON.stringify(woken.body)).toBe(204);
+      // Three seconds go by before its runner says so.
+      await inAccount(AGENT, (c) => {
+        c.sql.exec(
+          "UPDATE Session SET since = since - 3000, wokenAt = wokenAt - 3000 WHERE id = ?",
+          id,
+        );
+      });
+      const at = num(await newest(), "wokenAt") + 1;
+      const ran = (): Promise<void> => move(moveOf(id, 3, "running"));
+      if (when === "after") await ran();
+      expect(await newest()).toMatchObject({ stopCause: "turn-refused" });
+      expect(await turnAt(id, "quick", at)).toBe(200);
+      expect(await newest()).toMatchObject({
+        wakeRefused: null,
+        stopCause: null,
+      });
+      if (when === "before") await ran();
+      expect(await newest()).toMatchObject({ state: "running" });
+    },
+  );
+
   it("is queued for delivery to the home as it changes, not left for the next thing", async () => {
     await world();
     const id = await started();

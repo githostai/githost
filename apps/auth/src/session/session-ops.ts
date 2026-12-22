@@ -7828,20 +7828,32 @@ async function deliverAbout(
  * failure: it's back at work, so the failure is cleared. The runner says a failure as the session
  * sleeps, and a return only at its next plain sleep, which an agent working steadily may not reach for
  * an hour, read meanwhile as failed. Only a turn since the session last woke counts: one before it is
- * the failed turn's own report. Its home has its run as running already.
+ * the failed turn's own report. A quick one is over before its runner says the session runs, so it's counted from
+ * when the wake was asked, whichever githost hears of first (githost#821).
  */
 function turnRan(context: Account.Context, ref: Session.Ref, at: number): void {
   const session = SessionSql.select(context.sql, ref);
   if (
     session === undefined ||
-    session.state !== "running" ||
     session.wakeRefused === null ||
-    at < session.since
+    at < awakeSince(session)
   )
     return;
   SessionSql.setWakeRefused(context.sql, ref, null, null);
   // Whoever has a line that it failed reads there that it's back.
   OwedOps.lookNow(context);
+}
+
+/** From when a turn is one since `session` last woke: the wake asked of it, or its running move; asleep and unasked, never. */
+function awakeSince({
+  state,
+  since,
+  wokenAt,
+}: Pick<Session.Val, "state" | "since" | "wokenAt">): number {
+  if (state === "running") return Math.min(since, wokenAt ?? since);
+  return state === "asleep" && wokenAt !== null && wokenAt >= since
+    ? wokenAt
+    : Infinity;
 }
 
 /** Why an agent isn't working, as its maker is told it: the cause, and the runner's words. */
