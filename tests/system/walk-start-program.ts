@@ -557,7 +557,7 @@ try {
         201,
       );
     };
-    await stands(/is asleep|is waiting/);
+    await stands(/is resting|is waiting/);
     const me = get((await rest("GET", "/api/v3/user", token)).body, "id");
     await comment(
       `@${PERSON} Should a street that changed its name twice show both, or only the newest?`,
@@ -605,7 +605,7 @@ try {
     ok(silent.html.includes("Say what shows it"), "a Done with no why says so");
     const notYet = await answer("not_yet", "Names since 1900 are missing.");
     strictEqual(notYet.status, 303, said(notYet.html));
-    await stands(/is (working|asleep|waiting)/);
+    await stands(/is (working|resting|waiting)/);
     const twice = await rest("POST", `${goal}/claim`, asLead, {
       evidence: [],
     });
