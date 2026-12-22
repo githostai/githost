@@ -17,6 +17,8 @@ const MAX_REFS_PAGE = 1000;
 const MAX_LENT_PACKS = 1000;
 /** Pulls a base marks in one call: one transaction each, no subrequest. */
 const HEAD_GONE_STEP = 100;
+/** The most of a fork's pull requests looked through for those that let maintainers push. */
+const MAX_ALLOWING = 100;
 
 /** A front creating for its caller, on the caller's seal (RepoService passes it on to the parent). */
 const CREATE = service(["api", "mcp", "web"], "create");
@@ -104,6 +106,27 @@ const FORKS_ROUTES: readonly Route[] = [
     // The fork's row, the rules, the branch's pulls with their issues, newest first to the first that lets
     // them, and its act.
     rows: { read: 40, written: 0 },
+  },
+  {
+    aspect: "forks",
+    method: "GET",
+    path: "/forks/allowed",
+    accepts: [FORK],
+    subrequests: 0,
+    summary:
+      "In a fork's parent, for the fork (?fork=<id> → Forks.Allowed): the open pull requests whose author lets this repository's maintainers push to their branch there, by number, newest first, of the newest 100 that ever did. None for a repository it never forked.",
+    // An index row, its pull and its issue for each of the 101 looked through.
+    rows: { read: 10 + 3 * (MAX_ALLOWING + 1), written: 0 },
+  },
+  {
+    aspect: "forks",
+    method: "GET",
+    path: "/forks/allowing",
+    accepts: [principal, COLLAB],
+    subrequests: 3,
+    rows: { read: 20, written: 0 },
+    summary:
+      "In a fork, for its administrators (→ Forks.Allowed): the open pull requests that let its parent's maintainers push to a branch here (can.ts throughPull). can(members:admin) ≤2, then its parent asked, 1, each time and kept nowhere. None for a repository that isn't a fork, or whose parent is gone.",
   },
   {
     aspect: "forks",
@@ -242,6 +265,7 @@ export {
   FORKS_ROUTES,
   FORKS_SERVICE_ROUTES,
   HEAD_GONE_STEP,
+  MAX_ALLOWING,
   MAX_LENT_PACKS,
   MAX_REFS_PAGE,
 };

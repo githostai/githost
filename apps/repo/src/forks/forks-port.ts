@@ -55,6 +55,8 @@ interface ForksPort {
     parentId: number,
     ask: Forks.MaintainedAsk,
   ): Promise<Forks.Maintained | "gone">;
+  /** The parent's open pull requests that let its maintainers push to fork `forkId` (its `forks/allowed`). "gone" once it isn't live. */
+  allowed(parentId: number, forkId: number): Promise<Forks.Allowed | "gone">;
   /**
    * Tell fork `forkId` that this repository was deleted, restored or purged: "gone" when there's no such
    * repository (purged, or not made yet).

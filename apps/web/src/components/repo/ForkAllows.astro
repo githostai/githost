@@ -1,0 +1,26 @@
+---
+// Who can push to a fork without a role on it: whoever writes to its parent, to the branch of each open pull
+// request that allows it (lib/repo/forks.ts forkAllows). On the fork's Members and Access pages, which list
+// roles, and would otherwise say nothing of them.
+import { pullPath } from "../../lib/format";
+import type { ForkAllows } from "../../lib/repo/forks";
+
+interface Props {
+  allows: ForkAllows;
+}
+const { parent, pulls } = Astro.props.allows;
+const base = parent ?? "the repository this was forked from";
+---
+<section class="set-sec" aria-labelledby="allows-h">
+  <h2 id="allows-h">Allowed by a pull request</h2>
+  {pulls === null ? (
+    <p class="muted">githost couldn't check which pull requests let others push here. Reload to try again.</p>
+  ) : (
+    <ul class="stack-sm">
+      {pulls.pulls.map((p) => (
+        <li>Anyone who can write to {base} can push to <span class="ref"><span class="ref-t">{p.branch}</span></span>, through {parent === null ? `its pull request #${p.number}` : <a href={`${pullPath(parent, p.number)}#side-maintainers`}>{parent}#{p.number}</a>}.</li>
+      ))}
+      {pulls.more && <li class="muted">Older pull requests may allow it too: only the newest 100 were checked.</li>}
+    </ul>
+  )}
+</section>

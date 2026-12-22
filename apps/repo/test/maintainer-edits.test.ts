@@ -421,6 +421,19 @@ describe("a pull request that lets maintainers push to its branch", () => {
     ).toBeNull();
   });
 
+  it("is listed for the fork while it's open and on", async () => {
+    await inParent(true, (access, number) => {
+      const list = () => ForksOps.allowed(access.context, 3003);
+      expect(list()).toEqual({
+        pulls: [{ number, branch: "fix-typo" }],
+        more: false,
+      });
+      expect(ForksOps.allowed(access.context, 4004).pulls).toEqual([]);
+      edit(access, acting(OTHER, "read"), number, { state: "closed" });
+      expect(list().pulls).toEqual([]);
+    });
+  });
+
   it("keeps the act that turned it on", async () => {
     await inParent(true, (access, number) => {
       const { sql } = access.context;

@@ -114,6 +114,7 @@ push to its branch, so they can fix a small thing or update it without waiting f
   run on your own computers. Your next `git push` to the branch vouches for what's there, and its runs have
   them again.
 - **You can stop it at any time,** and so can the fork's owner or anyone who can write to the base.
+- **The fork's owner sees each one** on the fork's **Members** page and under **Settings › Access**.
 - **It isn't offered** for the fork's default branch, or for a fork an organization owns.
 
 If the branch's rule lets you through (you're an administrator and it doesn't include administrators,

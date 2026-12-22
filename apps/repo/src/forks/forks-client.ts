@@ -53,6 +53,16 @@ async function going(
   ).json<Forks.Going>();
 }
 
+/** `GET /forks/allowing` in fork `repoId`: the open pull requests that let its parent's maintainers push to a branch of it. Its administrators' to ask. */
+async function allowing(
+  access: CollabAccess,
+  repoId: number,
+): Promise<Forks.Allowed> {
+  return (
+    await callRepo(access, repoId, "GET", "/forks/allowing")
+  ).json<Forks.Allowed>();
+}
+
 /** `GET /forks/above` in `repoId` (S(repo, codespace-use)): what it was forked from, and what its forks all come from; none for no fork. */
 async function above(
   access: CollabAccess,
@@ -155,6 +165,7 @@ async function createFork(
 export type { ForksServiceAccess };
 export {
   above,
+  allowing,
   createFork,
   going,
   inHead,

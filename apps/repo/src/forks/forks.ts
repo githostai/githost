@@ -7,6 +7,7 @@ import type { Principal } from "@githost/lib/claims";
 import type * as Repo from "../repo/repo.ts";
 import {
   HEAD_GONE_STEP,
+  MAX_ALLOWING,
   MAX_LENT_PACKS,
   MAX_REFS_PAGE,
 } from "./forks-routes.ts";
@@ -90,6 +91,18 @@ interface ForkLoan {
    * `reader` was let do).
    */
   readonly caller: Principal | null;
+}
+
+/** An open pull request that lets its base's maintainers push to a branch of a fork. */
+interface ForkAllowing {
+  readonly number: number;
+  readonly branch: string;
+}
+
+/** GET /forks/allowing's answer, newest first; `more`: there were more to look through. */
+interface ForkAllowed {
+  readonly pulls: readonly ForkAllowing[];
+  readonly more: boolean;
 }
 
 /** The repository a loan is for: its id and its visibility, which the lender checks. */
@@ -301,6 +314,8 @@ interface ForkCreated {
 }
 
 export type {
+  ForkAllowed as Allowed,
+  ForkAllowing as Allowing,
   ForkBorrower as Borrower,
   ForkKnown as Known,
   ForkFate as Fate,
@@ -334,6 +349,7 @@ export type {
 };
 export {
   HEAD_GONE_STEP,
+  MAX_ALLOWING,
   MAX_FORKS_PAGE,
   MAX_LENT_PACKS,
   MAX_READERS,

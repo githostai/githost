@@ -366,6 +366,23 @@ async function maintained(
   return { pull: { number: pull.number, act } };
 }
 
+/** GET /forks/allowed, in a fork's parent: the pulls that let maintainers push to fork `forkId`. */
+function allowed({ sql }: Repo.Context, forkId: number): Forks.Allowed {
+  if (!ForksSql.hasFork(sql, forkId)) return { pulls: [], more: false };
+  return PullsSql.selectAllowing(sql, forkId, Forks.MAX_ALLOWING);
+}
+
+/** GET /forks/allowing, in a fork: its parent's answer, for whoever administers this one. */
+async function allowing(access: Repo.ContextAccess): Promise<Forks.Allowed> {
+  await can(access, "members:admin");
+  const { entity, ports } = access.context;
+  const said =
+    entity.parentId === null
+      ? "gone"
+      : await ports.forks.allowed(entity.parentId, entity.repoId);
+  return said === "gone" ? { pulls: [], more: false } : said;
+}
+
 /**
  * The head's keys a read of pull `number` borrows, for its grant: none when all it reads (`reading`;
  * null: not known) is stored here (forks-copy.ts), else the head's loan (1 subrequest). When the
@@ -1384,6 +1401,8 @@ export {
   headKeys,
   initFork,
   lend,
+  allowed,
+  allowing,
   maintained,
   listForks,
   readersOf,

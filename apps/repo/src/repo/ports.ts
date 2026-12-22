@@ -983,6 +983,18 @@ function forksPort(env: Env): ForksPort.Port {
       if (!res.ok) throw await fromHttpErrorResponse(res);
       return await res.json<Forks.Maintained>();
     },
+    async allowed(parentId, forkId) {
+      const res = await env.RepoDomain.getByName(storageKey(parentId)).fetch(
+        "https://repo/forks/allowed?fork=" + String(forkId),
+        { headers: { Authorization: "Bearer " + (await seal("fork")) } },
+      );
+      if (res.status === 404) {
+        await res.body?.cancel();
+        return "gone";
+      }
+      if (!res.ok) throw await fromHttpErrorResponse(res);
+      return await res.json<Forks.Allowed>();
+    },
     async headGone(baseRepoId, told) {
       const res = await env.RepoDomain.getByName(storageKey(baseRepoId)).fetch(
         "https://repo/forks/head-gone",

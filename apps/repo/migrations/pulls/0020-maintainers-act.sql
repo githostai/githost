@@ -3,3 +3,6 @@
 -- stored before it did, which a maintainer may have set, isn't taken for anyone's yes.
 ALTER TABLE pulls ADD COLUMN maintainers_act INTEGER;
 ALTER TABLE pulls DROP COLUMN maintainer_can_modify;
+
+-- A fork's owner is shown each that's open (forks/allowing).
+CREATE INDEX pulls_maintainers ON pulls (head_repo_id, number) WHERE maintainers_act IS NOT NULL;

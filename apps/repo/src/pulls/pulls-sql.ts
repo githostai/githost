@@ -17,6 +17,7 @@ import migration0017 from "../../migrations/pulls/0017-review-counts.sql";
 import migration0018 from "../../migrations/pulls/0018-gone-heads.sql";
 import migration0019 from "../../migrations/pulls/0019-commits.sql";
 import migration0020 from "../../migrations/pulls/0020-maintainers-act.sql";
+import type * as Forks from "../forks/forks.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
 import * as IssuesReach from "../issues/issues-reach.ts";
 import type * as Issues from "../issues/issues.ts";
@@ -784,6 +785,34 @@ function selectMaintained(
       ref,
     )
     .toArray()[0];
+}
+
+/**
+ * The open pulls from fork `headRepoId` whose author lets maintainers push to their branch, newest first, of
+ * the newest `most` that ever did, and whether there were more to look through.
+ */
+function selectAllowing(
+  sql: SqlStorage,
+  headRepoId: number,
+  most: number,
+): { readonly pulls: readonly Forks.Allowing[]; readonly more: boolean } {
+  const rows = sql
+    .exec<{ number: number; branch: string; open: number }>(
+      "SELECT p.number, p.head_ref AS branch, i.state = 'open' AS open " +
+        "FROM (SELECT number, head_ref FROM pulls WHERE head_repo_id = ? AND maintainers_act IS NOT NULL " +
+        "ORDER BY number DESC LIMIT ?) p JOIN issues i ON i.number = p.number ORDER BY p.number DESC",
+      headRepoId,
+      most + 1,
+    )
+    .toArray();
+  return {
+    pulls: rows
+      .slice(0, most)
+      .flatMap(({ number, branch, open }) =>
+        open === 0 ? [] : [{ number, branch }],
+      ),
+    more: rows.length > most,
+  };
 }
 
 /** The newest pull from this repository's branch `ref`, open or not. */
@@ -2998,6 +3027,7 @@ export {
   headGoneWhy,
   selectPull as select,
   selectPulls as list,
+  selectAllowing,
   selectMaintained,
   selectNewestFrom,
   selectOpenPullsWithHead,

@@ -24,6 +24,8 @@ import { viewerCan } from "../../../../lib/can";
 import { unsent } from "../../../../lib/form-fields";
 import { flash } from "../../../../lib/page";
 import { PERMISSIONS, parsePaths, parsePatterns, permissionLabel, refLimitWords, toPermission, type Permission } from "../../../../lib/access";
+import ForkAllows from "../../../../components/repo/ForkAllows.astro";
+import { forkAllows } from "../../../../lib/repo/forks";
 import { accessView, cancelInvitation, grantAccess, grantTeam, removeAccess, removeTeam } from "../../../../lib/repo/access";
 import { leftIn, takeUses, unticked } from "../../../../lib/repo/key-uses";
 import { repoPage } from "../../../../lib/repo/page";
@@ -108,7 +110,7 @@ if (Astro.request.method === "POST" && manage) {
 }
 
 const order: Record<Permission, number> = { admin: 0, maintain: 1, push: 2, triage: 3, pull: 4 };
-const view = await accessView(services, found, at.after);
+const [view, allows] = await Promise.all([accessView(services, found, at.after), forkAllows(services, found)]);
 // By login, as the Tenant pages them: a page sorted by role would reorder across pages.
 // People first, then agents: a person reading "who can do what" looks for people, and an agent row reads
 // with the person it works for above it. Stable within each, in the order the Tenant gives.
@@ -297,6 +299,8 @@ const writes = (p: Permission) => order[p] <= order.push;
         </div>
       </Pagination>
     </section>
+
+    {allows !== null && <ForkAllows allows={allows} />}
 
     {view.shutOut.length > 0 && (
       <section aria-labelledby="shut-h" class="set-sec">
