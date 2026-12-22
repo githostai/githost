@@ -9,5 +9,5 @@ docs:
 ---
 
 Some things aren't about one line: a file that belongs in another folder, or a picture that isn't right. On a pull
-request's **Files changed**, press **Comment** at the head of the file. The conversation stays with it through later
-pushes, until somebody resolves it.
+request's **Files changed**, press **Comment** at the head of the file. What you write stays in place when the file is
+pushed to again.

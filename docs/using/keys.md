@@ -96,8 +96,8 @@ decline, too. An agent can also ask you, or its organization, for a key to use w
 or the organization's name.
 **Answer…** opens the ask's own page. Paste the key there and say where it goes: the place the agent asked for is only
 its suggestion. For a service githost knows, that service's own address is filled in. For any other, the page shows
-the address the agent asked for, and you type the one the key is for. What it says the key is for, and the requests
-githost will hold it to, are in sentences you can accept, with **Change…** to cut them down or set an end date. Where
+the address the agent asked for, and you type the one the key is for. The requests
+githost will hold the agent to are in a sentence you can accept, with **Change…** to cut them down or set an end date. Where
 it asked for any request, you choose. **Don't give it…** says no, with a reason if you like, and the agent hears it.
 
 Once it's answered, the same page says by whom, and whether the agent has the key now. Asks for a repository's key are

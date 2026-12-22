@@ -226,15 +226,15 @@ export default async function walk(w: Walk): Promise<void> {
   await open(unknown);
   await says(
     "asks for the address",
-    /asked for api\.tides\.example ?\. githost doesn't know that service/,
+    /asked for api\.tides\.example ?, and githost doesn't know that service/,
   );
   check(
     "the address is its person's to type",
     (await page.inputValue("#key-hosts")) === "",
   );
   await says(
-    "whose words are whose",
-    /says it's for this: “read the tides”\. ?It asked for only this request there, and githost refuses any other: GET \/v1\/tides\/\*\* ?\./,
+    "what githost holds it to",
+    /It asked for only this request there, and githost refuses any other: GET \/v1\/tides\/\*\* ?\./,
   );
   await four("ask-unknown");
   await page.getByText("Change…", { exact: true }).click();
@@ -273,7 +273,7 @@ export default async function walk(w: Walk): Promise<void> {
   await open(changing);
   await says(
     "githost says one can change things, whatever the agent calls it",
-    /One of these requests can change things/,
+    /POST \/v1\/notices ?can change things there/,
   );
   await four("ask-changes");
   await open(unknown);

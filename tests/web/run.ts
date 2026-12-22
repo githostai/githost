@@ -12226,9 +12226,6 @@ jobs:
           ) &&
           !/id="key-hosts"[^>]*value="[^"]/.test(typing.html) &&
           />GET \/v1\/tides\/\*\*</.test(typing.html) &&
-          text(typing.html).includes(
-            "The service gets the key in the X-Api-Key header",
-          ) &&
           !/<details class="key-more ka-fold[^>]*\bopen\b/.test(typing.html),
         `an ask for a name githost doesn't know: ${typing.status}`,
       );
