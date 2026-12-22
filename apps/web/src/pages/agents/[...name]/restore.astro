@@ -1,6 +1,7 @@
 ---
 // Restore… from an agent's page (its header, behind the page's confirmation): a revoked agent, that
-// agent only, live again with a new token, which this page shows once and puts in no address. auth
+// agent only, live again with a new token, which this page shows once and puts in no address (a site
+// administrator who doesn't make its tokens gets none, and goes back to its page, which says who can). auth
 // decides who may (its person, an owner of its organization or a site administrator; only an
 // administrator where one revoked it), and a refusal goes back to the agent's page, said there. Its
 // own page, because the agent's is at web's whole budget already: drawing it again after the restore
@@ -31,14 +32,17 @@ try {
 }
 const login = restored.agent.login;
 const short = login.slice(login.indexOf("/") + 1);
-const { expiresAt } = restored.token.view;
+if (restored.token === null)
+  return Astro.redirect(`${back}?restored=1`, 303);
+const { token } = restored;
+const { expiresAt } = token.view;
 ---
 <Layout title={`${short} is restored`} section="agents" narrow>
   <div class="rs">
     <h1 class="rs-title">{short} is restored</h1>
     <Flash variant="success" title="Here is its new token." focus>
       <span class="rs-once">Copy it now: it's shown only this once, and not again if you reload. Its old tokens and sessions stay ended, and the agents it made stay revoked. {expiresAt !== null ? <>It expires <Time at={expiresAt} format="date" />.</> : "It doesn't expire."}</span>
-      <CloneUrl id="agent-token" url={restored.token.token} label={`Token for ${login}`} labelHidden copyLabel="Copy token" />
+      <CloneUrl id="agent-token" url={token.token} label={`Token for ${login}`} labelHidden copyLabel="Copy token" />
     </Flash>
     <p><a href={back}>Back to {short}</a></p>
   </div>

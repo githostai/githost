@@ -790,7 +790,7 @@ async function postTokenRotate(
     tokenId,
     now,
     CredentialOps.giverOf(access),
-    AccountOps.isSelf(access) || (await AccountOps.isSiteAdmin(access)),
+    AccountOps.isSelf(access),
     expires,
   );
   // The new token is shown either way: a 503 here would lose it, and the old one is already over.
