@@ -70,7 +70,8 @@ interface CountsAs {
 /** Who caps an agent's role on a repository (RoleAnswer.cappedBy), and what they hold there. */
 interface CappedBy {
   readonly accountId: number;
-  readonly login: string;
+  /** Null where the owner's Tenant doesn't know them, as somebody with nothing there. */
+  readonly login: string | null;
   readonly role: Role | null;
 }
 
@@ -221,6 +222,8 @@ interface AgentKeyName {
   readonly number: number;
   readonly name: string | null;
   readonly until: number | null;
+  /** The agent asked for it, so waits to hear it has it. */
+  readonly asked: boolean;
 }
 
 /** `PUT /reach/agent-key-names`, from the keys object `scope` (`r12`, `a5`). */
@@ -914,6 +917,12 @@ interface InvitationListed extends Invitation {
    * an owner of the organization that owns it.
    */
   readonly answerable: boolean;
+  /**
+   * For an invited agent, in one repository's list as its admins read it: the role there of the person it works for,
+   * from every source, which holds it once it's accepted (githost#825); null, none. Left out where nobody can say who
+   * that person is.
+   */
+  readonly personRole?: Role | null | undefined;
 }
 
 /** Most organizations owning invited agents that one GET /reach/invitations asks about (1 each). */

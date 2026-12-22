@@ -583,6 +583,8 @@ export interface ReviewComment {
   original_line: number | null;
   side: "LEFT" | "RIGHT";
   subject_type: "line" | "file";
+  /** A later push changed its line, or took its file out of the pull request (repo says which). */
+  outdated: boolean;
   reactions: Reactions;
   /** The agents its author asked to look now, as collab judged it at submit (lib/reach.ts ReachMark). */
   reach?: ReachMark[] | undefined;

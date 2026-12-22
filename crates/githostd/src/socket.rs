@@ -225,7 +225,21 @@ fn dial(uri: &tungstenite::http::Uri) -> Result<TcpStream, String> {
     Err(last)
 }
 
-pub(crate) fn connect(url: &str, token: &str) -> Result<Socket, String> {
+/// Why a connection to githost wasn't made.
+#[derive(Debug, PartialEq)]
+pub(crate) struct NotConnected {
+    /// What githost answered in place of taking it; None where it wasn't reached.
+    pub status: Option<u16>,
+    pub said: String,
+}
+
+impl From<String> for NotConnected {
+    fn from(said: String) -> Self {
+        NotConnected { status: None, said }
+    }
+}
+
+pub(crate) fn connect(url: &str, token: &str) -> Result<Socket, NotConnected> {
     let mut req = url.into_client_request().map_err(|e| e.to_string())?;
     let auth = format!("Bearer {token}")
         .parse()
@@ -237,22 +251,27 @@ pub(crate) fn connect(url: &str, token: &str) -> Result<Socket, String> {
     );
     let tcp = dial(req.uri())?;
     let (ws, _) = tungstenite::client_tls(req, tcp).map_err(|e| match e {
-        HandshakeError::Failure(tungstenite::Error::Http(r)) => {
-            format!("githost answered {} to the channel", r.status())
-        }
+        HandshakeError::Failure(tungstenite::Error::Http(r)) => NotConnected {
+            status: Some(r.status().as_u16()),
+            said: format!("githost answered {} to the channel", r.status()),
+        },
         // A read that timed out: WouldBlock on a Mac and Linux, which is Interrupted; TimedOut on Windows.
         HandshakeError::Failure(tungstenite::Error::Io(e))
             if e.kind() == std::io::ErrorKind::TimedOut =>
         {
-            "githost didn't finish the handshake in time".into()
+            "githost didn't finish the handshake in time"
+                .to_string()
+                .into()
         }
-        HandshakeError::Failure(e) => e.to_string(),
-        HandshakeError::Interrupted(_) => "githost didn't finish the handshake in time".into(),
+        HandshakeError::Failure(e) => e.to_string().into(),
+        HandshakeError::Interrupted(_) => "githost didn't finish the handshake in time"
+            .to_string()
+            .into(),
     })?;
     let tcp = match ws.get_ref() {
         MaybeTlsStream::Plain(s) => s,
         MaybeTlsStream::Rustls(s) => s.get_ref(),
-        _ => return Err("an unexpected stream".into()),
+        _ => return Err("an unexpected stream".to_string().into()),
     };
     tcp.set_read_timeout(Some(READ_TICK))
         .map_err(|e| e.to_string())?;
@@ -270,7 +289,7 @@ fn hold(
     let mut backoff = Duration::from_secs(1);
     let mut said: Option<String> = None;
     while !stopping.load(Ordering::Relaxed) {
-        let problem = match connect(url, token) {
+        let problem = match connect(url, token).map_err(|e| e.said) {
             Ok(mut ws) => {
                 let since = Instant::now();
                 connects.fetch_add(1, Ordering::Relaxed);

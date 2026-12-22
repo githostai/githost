@@ -20,6 +20,8 @@ import { cursorOf, keyOf, limitOf, type PageQuery } from "./page.ts";
 export const BOUNDS = {
   // The person's organizations (1), each owner's Tenant (MAX_OWNERS), the owners' names (1).
   homeStops: 2 + MAX_OWNERS,
+  // The person's own Tenant (1), the agents' names (1).
+  homeNeeds: 2,
   homeSpend: 2 + MAX_OWNERS,
   homeStatuses: 2 + MAX_OWNERS,
   home: 2 + MAX_OWNERS,
@@ -44,18 +46,22 @@ export interface Owners {
 
 /** The person's own account, then the organizations they own, by id; null for an agent. */
 export async function ownersOf(deps: Deps): Promise<Owners> {
-  const viewer = signedIn(deps);
-  if (isAgentId(viewer.accountId))
+  const viewer = personOf(deps);
+  const { sources } = await viewSources(deps.tenant, { tenantId: viewer });
+  return ownersIn(viewer, sources);
+}
+
+/** The signed-in person's id; 403 for an agent. */
+function personOf(deps: Deps): number {
+  const { accountId } = signedIn(deps);
+  if (isAgentId(accountId))
     throw new HttpError({
       status: 403,
       type: "forbidden",
       message:
         "Home is a person's: an agent reads its own agents at /user/agents",
     });
-  const { sources } = await viewSources(deps.tenant, {
-    tenantId: viewer.accountId,
-  });
-  return ownersIn(viewer.accountId, sources);
+  return accountId;
 }
 
 /** ownersOf, from the person's sources already read (Tenant.viewSources). */
@@ -217,6 +223,78 @@ export async function homeStops(
       (tenantId) => Tenant.incidents(deps.tenant, { tenantId }),
     ),
   );
+}
+
+/**
+ * `GET /user/home/needs`: the person's agents that can't go on without them or wait for them, in every
+ * organization they have some in (githost#157). Each owner's Tenant tells the person's own as it changes, so
+ * this is two calls however many there are: the person's Tenant (1) and the names (1).
+ */
+export async function homeNeeds(deps: Deps) {
+  const now = Date.now();
+  const { standings } = await Tenant.viewNeeds(deps.tenant, {
+    tenantId: personOf(deps),
+  });
+  const counts = { ...Tenant.Needs.NO_COUNTS };
+  for (const s of standings)
+    for (const need of Tenant.Needs.NEEDS) counts[need] += s.counts[need];
+  const passed = (until: number | null): boolean =>
+    until !== null && until <= now;
+  const all = standings.flatMap((s) => {
+    // One that should have gone on by itself by now, and hasn't, is waiting for somebody.
+    const late = s.agents.filter(
+      (a) => a.need === "waits" && passed(a.until),
+    ).length;
+    // Those that wait are named last: one past its time that isn't named still counts, once at least.
+    const stuck = Math.max(late, passed(s.waitsUntil) ? 1 : 0);
+    counts.waits -= stuck;
+    counts.stuck += stuck;
+    return s.agents.map((a) =>
+      a.need === "waits" && passed(a.until)
+        ? { ...a, need: "stuck" as const }
+        : a,
+    );
+  });
+  const rank = (a: (typeof all)[number]): number =>
+    Tenant.Needs.NEEDS.indexOf(a.need);
+  const agents = all
+    .toSorted((a, b) =>
+      a.need === b.need ? a.since - b.since : rank(a) - rank(b),
+    )
+    .slice(0, Tenant.Needs.MAX_NAMED);
+  const { agents: named } = await namedByIds(
+    deps.directory,
+    agents.flatMap((a) =>
+      a.lead === null ? [a.agentId] : [a.agentId, a.lead],
+    ),
+  );
+  const bot = (id: number) => {
+    const login = named.get(id)?.login ?? null;
+    return {
+      login,
+      id,
+      type: "Bot" as const,
+      html_url: login === null ? null : deps.origin + "/" + login,
+    };
+  };
+  return {
+    as_of: whenOf(now),
+    stuck_count: counts.stuck,
+    asks_count: counts.asks,
+    waits_count: counts.waits,
+    unheard_count: counts.unheard,
+    // An owner has more than it counts (Tenant.Needs.MAX_COUNTED), so each count is at least that many.
+    more: standings.some((s) => s.more),
+    agents: agents.map((a) => ({
+      agent: bot(a.agentId),
+      need: a.need,
+      why: a.why,
+      since: whenOf(a.since),
+      until: iso(a.until),
+      // The agent whose move it would be, if it could act.
+      lead: a.lead === null ? null : bot(a.lead),
+    })),
+  };
 }
 
 function stopsShape(origin: string, r: OwnersRead<Tenant.Listing.Incidents>) {

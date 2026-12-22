@@ -36,6 +36,7 @@ import * as Pulls from "./pulls.ts";
 import * as PullsChecks from "./pulls-checks.ts";
 import * as OverlapsOps from "../overlaps/overlaps-ops.ts";
 import * as PullsCommits from "./pulls-commits.ts";
+import * as PullsFiles from "./pulls-files.ts";
 import * as PullsSql from "./pulls-sql.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import * as ReclaimOps from "../packs/reclaim-ops.ts";
@@ -600,6 +601,7 @@ function insertOpened(
     author: acting.actor,
     isPull: true,
     authorRelation: acting.relation,
+    act: null,
     milestone: null,
     createdAt: now,
   });
@@ -802,6 +804,7 @@ function changeBase(
     now,
   );
   PullsSql.update(access.context.sql, { number: row.number, base });
+  PullsFiles.want(access.context.sql, row.number);
   dismissApprovals(access, row, now);
   happened(access, acting, row.number, data, "pulls.base_changed", now);
 }
@@ -1049,6 +1052,7 @@ function moveHead(
       decision: "none",
     });
     PullsSql.outdateComments(sql, move.number, move.changedPaths);
+    PullsFiles.want(sql, move.number);
     if (!move.keepApprovals)
       for (const stale of PullsSql.selectStaleApprovals(
         sql,
@@ -1585,7 +1589,10 @@ function writeComments(
   teamMentions?: Notify.TeamMentions,
 ): void {
   const { sql } = access.context;
-  comments.forEach((c, i) => {
+  const head = PullsSql.selectRow(sql, number)?.headOid;
+  /** For each, whether it's on a whole file that may have left the pull request already. */
+  const unsure = comments.map((c, i) => {
+    let gone = false;
     let inReplyTo = c.inReplyTo ?? null;
     let at = c;
     if (inReplyTo !== null) {
@@ -1603,7 +1610,7 @@ function writeComments(
       at = {
         ...c,
         path: parent.path,
-        line: parent.line ?? parent.originalLine,
+        line: PullsSql.lineOf(parent.line ?? parent.originalLine),
         side: parent.side === "LEFT" ? "LEFT" : "RIGHT",
         startLine: parent.startLine ?? undefined,
         startSide:
@@ -1614,6 +1621,7 @@ function writeComments(
               : "RIGHT",
         diffHunk: parent.diffHunk,
       };
+      gone = parent.line === null;
     }
     const commentId = ids[i] ?? PullsSql.nextId(sql, "review-comment");
     const mentions = newlyTold(tell, c.mentions ?? []);
@@ -1625,6 +1633,7 @@ function writeComments(
       reviewId,
       author: acting.actor,
       authorRelation: acting.relation,
+      act: acting.act,
       body: IssuesOps.checkBody(c.body),
       path: at.path,
       line: at.line,
@@ -1654,7 +1663,11 @@ function writeComments(
       mentions,
       teamMentions,
     );
+    return at.line === null && (gone || commitOid !== head);
   });
+  // Written as current: a draft submitted after a push, or a reply to one outdated, is looked at now,
+  // since no push may follow to do it.
+  if (unsure.includes(true)) PullsFiles.want(sql, number);
 }
 
 /** The submitted review's bookkeeping: its row, the pull's review decision, the reviewer's request settled. */

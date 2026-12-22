@@ -19,6 +19,8 @@ interface Unstarted {
 const STARTS: ReadonlyMap<string, ReadonlySet<string> | null> = new Map([
   ["push", null],
   ["workflow_dispatch", null],
+  // A reusable workflow: another's job calls it, and it runs inside that one's run.
+  ["workflow_call", null],
   ["schedule", null],
   ["pull_request", new Set(WEBHOOK_EVENTS.pull_request)],
   ["pull_request_target", new Set(WEBHOOK_EVENTS.pull_request)],

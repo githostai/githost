@@ -13,8 +13,8 @@ type Amount = { readonly [K in keyof AgentTime.Amount]: number };
 
 const NONE: Amount = { machineMs: 0, ciSeconds: 0 };
 
-/** Agent `agentId` used `amount`, spending from `budgetId`: both totals. */
-function add(
+/** Agent `agentId`'s own total out of `budgetId`, which is the one it was last counted to from now. */
+function addOwn(
   sql: SqlStorage,
   agentId: number,
   budgetId: number,
@@ -31,13 +31,24 @@ function add(
     ciSeconds,
     now,
   );
+}
+
+/** Agent `agentId` used `amount`, spending from `budgetId`: both totals. */
+function add(
+  sql: SqlStorage,
+  agentId: number,
+  budgetId: number,
+  amount: Amount,
+  now: number,
+): void {
+  addOwn(sql, agentId, budgetId, amount, now);
   sql.exec(
     "INSERT INTO agent_time_budgets (budget_id, machine_ms, ci_seconds) VALUES (?, ?, ?) " +
       "ON CONFLICT (budget_id) DO UPDATE SET machine_ms = machine_ms + excluded.machine_ms, " +
       "ci_seconds = ci_seconds + excluded.ci_seconds",
     budgetId,
-    machineMs,
-    ciSeconds,
+    amount.machineMs,
+    amount.ciSeconds,
   );
 }
 
@@ -93,6 +104,7 @@ export type { Amount };
 export {
   NONE,
   add,
+  addOwn,
   migrations,
   selectBudget,
   selectLastBudget,
