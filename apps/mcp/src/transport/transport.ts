@@ -12,6 +12,8 @@ const LEGACY: readonly string[] = ["2025-11-25", "2025-06-18", "2025-03-26"];
 const SUPPORTED: readonly string[] = [MODERN, ...LEGACY];
 const PV_META = "io.modelcontextprotocol/protocolVersion";
 const CAPS_META = "io.modelcontextprotocol/clientCapabilities";
+/** Who a 2026 client says it is, on each request, as a 2025 one does at initialize. */
+const CLIENT_META = "io.modelcontextprotocol/clientInfo";
 const SERVER_INFO_META = "io.modelcontextprotocol/serverInfo";
 /** The MCP Apps extension a client advertises when it draws views. */
 const UI_EXT = "io.modelcontextprotocol/ui";
@@ -20,6 +22,8 @@ const UI_EXT = "io.modelcontextprotocol/ui";
  * that doesn't advertise the extension (VizMode's lessons). Claude Code doesn't draw views.
  */
 const DRAWS_VIEWS: ReadonlySet<string> = new Set(["claude-ai"]);
+/** The clients githost's plugin runs in, by the name they give: Claude Code (seen with 2.1.354). */
+const RUNS_PLUGIN: ReadonlySet<string> = new Set(["claude-code"]);
 
 /** A request body: a /files commit is ≤ 1 MiB of content, base64 or JSON-escaped. */
 const MAX_BODY = 4 * 1024 * 1024;
@@ -333,11 +337,13 @@ function logAdvertised(rpc: RpcRequest): void {
 export type { RpcId, RpcRequest, ServerInfo };
 export {
   CAPS_META,
+  CLIENT_META,
   DRAWS_VIEWS,
   LEGACY,
   MAX_BODY,
   MODERN,
   PV_META,
+  RUNS_PLUGIN,
   SERVER_INFO_META,
   SUPPORTED,
   advertisesUi,
