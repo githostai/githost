@@ -195,6 +195,10 @@ pub trait Machine: Send + Sync {
     /// A shell's environment: one that works as the agent's `session`, or the machine's own. Err when
     /// that session's can't be had, since any other would be someone else's.
     fn env(&self, session: Option<&str>) -> Result<Vec<(String, String)>, String>;
+    /// The time zone the person calling is in, as githost knows it: what starts for them from here on keeps it.
+    fn in_zone(&self, zone: &str) {
+        let _ = zone;
+    }
     /// On a person's own computer: what it's called, and what marks the processes of `session` there
     /// (sweep.rs). None in a machine of githost's.
     fn computer(&self, session: Option<&str>) -> Option<Computer> {
@@ -823,6 +827,9 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
     let apps = door.apps.load(Ordering::SeqCst);
     if door.open.load(Ordering::SeqCst).saturating_sub(apps) > MAX_OPEN {
         return w.write_all(&plain(503, "too many connections at once; try again"));
+    }
+    if let Some(zone) = h.header("x-githost-zone") {
+        door.machine.in_zone(zone);
     }
     // githost's containers are Linux: neither a tunnel nor a shell is served anywhere else.
     #[cfg(unix)]

@@ -57,11 +57,13 @@ async function putOrgDeleted(
   );
 }
 
-/** DELETE /org-deleted, at an organization's agent: given back by its restore. 204. */
+/** DELETE /org-deleted, at an organization's agent: given back by its restore (`sure=0`: only if it knows the deletion revoked it). 204. */
 async function deleteOrgDeleted(
   access: Account.ContextAccess,
+  request: Request,
 ): Promise<Response> {
-  await TreeOps.restoreForOrg(access, Date.now());
+  const sure = new URL(request.url).searchParams.get("sure") !== "0";
+  await TreeOps.restoreForOrg(access, sure, Date.now());
   return new Response(null, { status: 204 });
 }
 

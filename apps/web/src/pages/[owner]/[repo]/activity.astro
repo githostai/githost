@@ -91,6 +91,7 @@ const note = refusal === null ? flash(Astro.url) : null;
 // The tip being restored: asked for by the link (?confirm=restore&archive=), or offered again after
 // a refusal (a new branch over a protected one). It is a row of this page, which says who replaced it.
 const removing = canRemove && refusal === null && q.get("confirm") === "remove" ? log.find((l) => l.archived !== undefined && l.archived === q.get("archive")) : undefined;
+const pointer = removing?.ref.startsWith("refs/heads/") === true ? "branch" : removing?.ref.startsWith("refs/tags/") === true ? "tag" : "ref";
 const restoring = refusal?.offer?.archive ?? (refusal === null && q.get("confirm") === "restore" ? q.get("archive") : null);
 const row = restoring ? log.find((l) => l.archived === restoring) : undefined;
 const kept = restoring ? keptTip(restoring) : null;
@@ -112,7 +113,8 @@ const b = ref ? refName(ref) : null;
     {refusal && !refusal.field && <Flash variant="danger" title="Not restored." focus={refusal.offer === undefined}>{refusal.text}</Flash>}
     {removing && removing.archived && (
       <Confirm title={`Remove ${short(removing.old)} for good?`} action={here} value="remove" confirm={`Remove ${short(removing.old)}`} cancel={here} level={2} id="remove">
-        {refName(removing.ref)} pointed here before it was {/^0+$/.test(removing.new ?? "") ? "deleted" : "replaced"}. Nobody can restore it afterwards, and its commits stop being served and leave new clones, except those another branch, tag, kept tip or pull request still reaches. If they held a secret, change it too: anyone may have copied it.{removing.old && <> To remove it from pull requests and other kept tips too, <a href={`${removalsPath(name)}?commit=${removing.old}`}>remove the commit</a> instead.</>}
+        <p><span class="ref"><span class="ref-t">{refName(removing.ref)}</span></span> pointed at this commit before the {pointer} was {/^0+$/.test(removing.new ?? "") ? "deleted" : "moved"}. Once the commit is removed, nobody can restore the {pointer} to it. The {pointer}'s commits can't be fetched anymore, except those another branch, tag, saved copy or pull request still has.</p>
+        <p>If the commits held a secret, change the secret too: anyone may have copied it.{removing.old && <> To take a commit out of pull requests and other saved copies as well, <a href={`${removalsPath(name)}?commit=${removing.old}`}>remove the commit everywhere</a> instead.</>}</p>
         <Fragment slot="fields"><input type="hidden" name="archive" value={removing.archived} /></Fragment>
       </Confirm>
     )}

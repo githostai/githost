@@ -73,8 +73,8 @@ const WHOLE_PART = 5 << 20;
  * MERGE_AT while it isn't due. A window that would need more waits for the merge.
  */
 const WHOLE_GETS = 2 * Math.ceil(WHOLE_PART / SMALL) + 1 + MERGE_AT;
-/** One assembly step's R2 calls: its range gets, the upload's create, the part's put, and complete. */
-const WHOLE_COST = WHOLE_GETS + 3;
+/** One assembly step's R2 calls: its range gets, the upload's create, the part's put, complete, and a look for the whole. */
+const WHOLE_COST = WHOLE_GETS + 4;
 /**
  * A live session's whole transcript waits this long, once assembled, for whoever asked for it, though the
  * transcript has grown: they'd never get one if its appends could put them off.

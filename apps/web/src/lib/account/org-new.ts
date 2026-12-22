@@ -18,8 +18,8 @@ export interface NewOrg {
 }
 
 /**
- * The org made (its login, and whether its base role was left at Read because the Tenant refused
- * the one asked for), or the form's error, and whether the name is what's wrong.
+ * The org made (its login, and whether its base role may have been left at Read, the
+ * one asked for not set), or the form's error, and whether the name is what's wrong.
  */
 export type NewOrgResult =
   | { readonly login: string; readonly baseLeftRead: boolean }
@@ -28,8 +28,8 @@ export type NewOrgResult =
 /**
  * Creates the organization `b.login`, owned by the viewer, with base role `b.base`. auth's refusal
  * (a bad or reserved name, a taken one, a session's token) is the form's error; a 5xx throws. When
- * the base role can't be set after the org is made, the org stands at Read: a success with one thing
- * left to do, which the org's page says.
+ * the base role can't be set after the org is made, whatever failed, the org stands at Read: a success
+ * with one thing left to do, which the org's page says. An error here would say it wasn't made.
  */
 export async function createOrganization(
   s: Services,
@@ -70,7 +70,7 @@ export async function createOrganization(
       );
     });
   } catch (error) {
-    if (!(error instanceof HttpError) || error.status >= 500) throw error;
+    console.error("organization made, its base role not set", error);
     return { login: made.login, baseLeftRead: true };
   }
   return { login: made.login, baseLeftRead: false };
