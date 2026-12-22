@@ -1510,6 +1510,7 @@ const startAgent: Tool = {
         // Where it went: `on` has its name and what else could take it, which the session's `place` doesn't.
         ...(started.on === undefined ? {} : { on: started.on }),
         waits: started.waits ?? null,
+        ...(started.filesIn === undefined ? {} : { files_in: started.filesIn }),
         ...(kept === undefined ? {} : { kept }),
         resumes: started.resumes,
         pending: started.pending,
@@ -1528,6 +1529,9 @@ const startAgent: Tool = {
                 : started.waits,
             )
           : "Started " + report.login + " on runner " + started.runner + ".") +
+        (started.filesIn === undefined
+          ? ""
+          : " " + leftFilesWords(started.filesIn.name)) +
         without,
     );
   },

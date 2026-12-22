@@ -1227,7 +1227,7 @@ const MAX_OTHERS = 5;
  * start. An agent may not, where a person chose, and may not name githost, or its person's codespaces,
  * where nobody did. In its person's codespaces (program#474), only those can answer (pickCodespace).
  */
-async function pickRunner(
+async function pickPlace(
   access: Account.ContextAccess,
   body: Runner.PickBody,
   now: number,
@@ -1488,6 +1488,25 @@ async function pickRunner(
   return withOthers(
     at === undefined ? pick : heldIfStopped(context, body, at, pick),
   );
+}
+
+/**
+ * Where the start goes (`pickPlace`), and whether the codespace it leaves was one its person had stopped: read
+ * first, since a start of theirs that names that codespace brings it up.
+ */
+async function pickRunner(
+  access: Account.ContextAccess,
+  body: Runner.PickBody,
+  now: number,
+): Promise<Runner.Pick> {
+  const { sql } = access.context;
+  const from = body.resumes ?? null;
+  const stoppedIn =
+    from !== null && CodespaceSql.selectStopped(sql).has(from)
+      ? CodespaceSql.selectNamed(sql, from)
+      : undefined;
+  const pick = await pickPlace(access, body, now);
+  return pick.picked && stoppedIn !== undefined ? { ...pick, stoppedIn } : pick;
 }
 
 /** Whether a computer picked can take a start now: it's on, has room, and says nothing stops every agent there. */

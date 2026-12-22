@@ -179,6 +179,13 @@ export function heldOnWords(h: {
       });
 }
 
+/**
+ * An agent that left a codespace its person stopped, to start somewhere else: what stays behind. `name` is null to
+ * anyone but that person.
+ */
+export const leftFilesWords = (name: string | null): string =>
+  `It begins a new conversation there. Work it hadn't pushed is still in ${name ?? "the codespace it left"}.`;
+
 /** The choice of any of a person's own codespaces, as a form and a chat name it (githost/program#474). */
 export const IN_CODESPACES_LABEL = "In your codespaces";
 

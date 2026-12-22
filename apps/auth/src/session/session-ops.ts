@@ -2016,6 +2016,8 @@ async function startAs(
   let resumes: Session.Val | undefined;
   // Asleep on a computer that's offline and hasn't come back: it starts elsewhere, if it may.
   let movesFrom: Session.Val | undefined;
+  // Asleep in a codespace, and the start names where it goes: it leaves if its person stopped that one.
+  let inCodespace: Session.Val | undefined;
   if (body.fresh) {
     // Any live session, one still starting too: one whose runner never answered is renewed, not
     // left stuck (a plain start over it is busy). Its queue ends its start in the fresh job's place.
@@ -2065,10 +2067,19 @@ async function startAs(
         return { ...(await wakeHeld(access, live, by, was)), waits: "offline" };
       }
       movesFrom = live;
-    } else if (live !== undefined) throw busy();
+    } else if (
+      live !== undefined &&
+      live.state === "asleep" &&
+      live.place === "codespace" &&
+      body.runner !== null
+    )
+      // It leaves a codespace its person stopped, as it leaves a computer they did: the pick says which it is.
+      inCodespace = live;
+    else if (live !== undefined) throw busy();
     // A last session whose computer was removed under it goes on with its role and goal elsewhere.
     resumes =
       movesFrom ??
+      inCodespace ??
       resumable(sql, accountId, body) ??
       leftBehind(sql, accountId, body);
   } else resumes = resumable(sql, accountId, body);
@@ -2081,6 +2092,7 @@ async function startAs(
     overflowed,
     waits,
     on,
+    stoppedIn,
   } = await pickRunner(access, agent, by, {
     runner: body.runner ?? renewed?.runner ?? null,
     renews: renewed !== undefined,
@@ -2093,6 +2105,20 @@ async function startAs(
       type: "wrong-runner",
       message: "A renewed session stays on its runner",
     });
+  if (inCodespace !== undefined) {
+    if (stoppedIn === undefined) throw busy();
+    if (runner === inCodespace.runner) {
+      // The one it's in: it goes on there where this is its person's word that it may, or waits for that. Something
+      // new to do can't go with it, as for any live session.
+      if (body.goal !== null || body.message !== null) throw busy();
+      return {
+        ...(await wakeHeld(access, inCodespace, by, was)),
+        on,
+        ...(waits === undefined ? {} : { waits }),
+      };
+    }
+    movesFrom = inCodespace;
+  }
   if (movesFrom !== undefined) requireElsewhere(context, movesFrom, runner);
   // Its last session, whose role and goal it goes on with. Its conversation is on the machine it ran on,
   // so a start anywhere else begins a new one.
@@ -2377,6 +2403,10 @@ async function startAs(
     again: false,
     on,
     ...(waits === undefined ? {} : { waits }),
+    // Which codespace that is, is its person's alone to hear.
+    ...(lost === undefined || stoppedIn === undefined
+      ? {}
+      : { filesIn: { name: by.id === agent.ownerId ? stoppedIn : null } }),
   };
 }
 
@@ -3619,19 +3649,25 @@ function lostOf(
   };
 }
 
-/** Why a session left on a computer that was offline ended: the agent went on somewhere else (leaveLost). */
-const MOVED_OFF = "moved: its computer was offline";
+/**
+ * Why a session left on a computer that was offline, or in a codespace its person stopped, ended: the agent
+ * went on somewhere else (leaveLost).
+ */
+const movedOff = (from: Session.Val): string =>
+  from.place === "codespace"
+    ? "moved: its codespace was stopped"
+    : "moved: its computer was offline";
 
 /**
- * The end to record for `session`, which `end` says was stopped: left on a computer that was offline
- * (leaveLost), it moved, and nobody stopped it. Any other end stands as said.
+ * The end to record for `session`, which `end` says was stopped: left on a computer that was offline, or in
+ * a codespace its person stopped (leaveLost), it moved, and nobody stopped it. Any other end stands as said.
  */
 function movedOffEnd(
   session: Session.Val,
   end: { readonly why: string | null; readonly cause: Cause | null },
 ): { readonly why: string | null; readonly cause: Cause | null } {
   return session.stopsBy !== null && end.cause === "stopped"
-    ? { why: MOVED_OFF, cause: "moved" }
+    ? { why: movedOff(session), cause: "moved" }
     : end;
 }
 
@@ -3668,7 +3704,8 @@ function requireElsewhere(
  * that's gone is stopping, and session/stop tells its computer, whose queue holds the stop until it's back:
  * githostd pushes what it hadn't pushed then, while its token still works. A day on, a computer that hasn't
  * come back won't, and the session ends here with its token (tellStop), rather than keep a credential
- * alive for a machine that's gone.
+ * alive for a machine that's gone. A codespace its person stopped isn't started for it: its queue ends the
+ * session there at once, with the wake it held, and what it hadn't pushed stays on that codespace's disk.
  */
 function leaveLost(
   context: Account.Context,
@@ -3732,6 +3769,8 @@ async function pickRunner(
   /** Why it can't run there yet. */
   readonly waits?: Session.StartWaits;
   readonly on: Session.On;
+  /** The codespace its conversation is in, where its person had stopped it (Runner.Pick). */
+  readonly stoppedIn?: string;
 }> {
   const { runner } = ask;
   const { context } = access;

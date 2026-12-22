@@ -495,6 +495,11 @@ interface SessionStarted extends SessionView {
   readonly waits?: SessionStartWaits;
   /** The place it went, to whoever started it just now; absent for a start asked again. */
   readonly on?: SessionOn;
+  /**
+   * It left a codespace its person had stopped, and what it hadn't pushed is still there: its name, null to
+   * anyone but that person (githost/program#474).
+   */
+  readonly filesIn?: { readonly name: string | null };
 }
 
 /** Where a start went, in what a person calls it (githost#583). */
