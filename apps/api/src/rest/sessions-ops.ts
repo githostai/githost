@@ -189,22 +189,6 @@ const tokensOut = (t: Session.ModelTokens) => ({
 });
 
 /** A session in main's shape (sessions-routes.ts sessionOut), its people by login. */
-/** A session's failure as it's answered; absent from an auth older than it, as none. */
-function failedOut(
-  f:
-    | {
-        readonly why: string;
-        readonly detail: string | null;
-        readonly at: number;
-      }
-    | null
-    | undefined,
-): { why: string; detail: string | null; at: string } | null {
-  return f === null || f === undefined
-    ? null
-    : { why: f.why, detail: f.detail, at: new Date(f.at).toISOString() };
-}
-
 /**
  * Why it isn't working, in a person's words (@githost/auth/ending), or null while it is. The
  * session's own record only: an agent whose budget is spent says so on the agent, not here.
@@ -343,7 +327,6 @@ function sessionOut(
     effort_from: s.effortFrom,
     // What its newest answer really ran on; absent from an auth older than it: nobody has said.
     ran: s.ran ?? null,
-    failed: failedOut(s.failed),
     ending: endingOut(s, login),
     role: s.guide?.role ?? null,
     guide:
@@ -599,6 +582,15 @@ async function list(call: RestCall, login: string): Promise<Response> {
     sessions: page.sessions.map((s) => sessionOut(r.agent, s, name)),
     // What its next session starts on; null where nobody chose.
     chosen: page.chosen,
+    // It waits for a computer that went offline, and moves then if something woke it.
+    lost:
+      page.lost === null
+        ? null
+        : {
+            computer: page.lost.computer,
+            since: iso(page.lost.since),
+            moves_at: iso(page.lost.movesAt),
+          },
     pruned_before: iso(page.prunedBefore),
   };
   const response = json(body);

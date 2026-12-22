@@ -369,11 +369,12 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // The token and the web sessions it opened, about 13 rows read and 1 written each, as many as it opened within a session's life (tests/system/rows.json): 101 R, 45 W beside 20 of them.
     // And the first page of the tokens it made, all the way down (MADE_WITH_PAGE, 20), each as the token itself; the rest from the queue (credential/made-with-end).
     // The walk to them reads every token that came from this one before the page's limit: not a fixed bound. The cap holds the live ones, and those that ran out are kept 90 days; a real line is a few (token-rows.test.ts has what each reads).
-    rows: { read: 600, written: 300 },
+    // And the first page of the apps any of them connected (MADE_WITH_PAGE), each its row and audit entry: their own tokens are connector/prune's to delete.
+    rows: { read: 900, written: 500 },
     accepts: [principal],
     subrequests: 3,
     summary:
-      "Revoke a token, and the tokens it made, all the way down, in this account (a page here, the rest from the queue): the account itself, its person owner, an owner of its organization (1) or an administrator (1). The agents it made go on, and its audit entry names them. An agent's: its grant version goes up and reaches its home Tenant (1) before this answers.",
+      "Revoke a token, and the tokens it made and the apps any of them connected, all the way down, in this account (a page here, the rest from the queue): the account itself, its person owner, an owner of its organization (1) or an administrator (1). The agents it made go on, and its audit entry names them. An agent's: its grant version goes up and reaches its home Tenant (1) before this answers.",
   },
   {
     aspect: "credential",
@@ -1915,7 +1916,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // 15 read and 0 written past the floor.
     rows: { read: 30, written: 0 },
     summary:
-      "Wake the agent's asleep session now (mayRun, an administrator's check 1): RunnerQueue's wake. One asleep on a computer that went offline starts on another the person who started it may use, where one is online with room, in a new conversation, and the old one stops (githost#237). Not while it's out of money: nor while the budget above it that it spends from is spent (POST /budget/below/ask there, 1, and 1 for each it's passed on to). Renew is POST /session with `fresh`.",
+      "Wake the agent's asleep session now (mayRun, an administrator's check 1): RunnerQueue's wake. One asleep on a computer that has been offline for 15 minutes starts on another the person who started it may use, where one is online with room, in a new conversation, and the old one stops; before then it waits, and its own queue asks again (session/move, githost#237). Not while it's out of money: nor while the budget above it that it spends from is spent (POST /budget/below/ask there, 1, and 1 for each it's passed on to). Renew is POST /session with `fresh`.",
   },
   {
     aspect: "session",
@@ -2116,7 +2117,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // owner's runner pick (1), the gone computer's queue (1), githost's container (1), its person told (1).
     subrequests: 13,
     summary:
-      "The wake consumer asks whether the agent wakes for what waits, whoever caused it, and where its session runs: an asleep session does, unless its budget is spent or it's asleep on its owner's Claude limit. A canceled one is started again, going on with its conversation, by what its owner or someone in its chain addressed to it since, if whoever started it still may.",
+      "The wake consumer asks whether the agent wakes for what waits, whoever caused it, and where its session runs: an asleep session does, unless its budget is spent or it's asleep on its owner's Claude limit. One asleep on a computer that has been offline for 15 minutes starts elsewhere instead, where it may. A canceled one is started again, going on with its conversation, by what its owner or someone in its chain addressed to it since, if whoever started it still may.",
     // Asleep and woken: 12 R, 1 W. Canceled, with nothing addressed to it since: none. Canceled and started
     // again, its most: a start's 128 R, 17 W, and its walk of the sessions kept (KEEP_SESSIONS, 200), to let go of
     // those past them. Knowing which without the walk takes a count or a number kept for each: something
@@ -2815,8 +2816,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "credential",
     method: "POST",
     path: "/credential/leaked",
-    // At most 32 hashes, each a live token ended with its notice: 1,732 R, 549 W at 32.
-    rows: { read: 2200, written: 700 },
+    // At most 32 hashes, each a live token ended with its notice, and a look for the apps it connected: 2,213 R at 32
+    // (credential-rows.test.ts). A token that made tokens or connected apps adds a page of each, as DELETE /tokens/:tokenId.
+    rows: { read: 2800, written: 700 },
     // A leaked credential ends even while its agent is stopped.
     whileStopped: true,
     accepts: [service(["auth", "repo"], "leaked")],

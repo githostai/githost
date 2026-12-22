@@ -2,6 +2,7 @@
 // row in place, acts placed after the line they followed, and which acts are this session's.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { keepConversation } from "@githost/lib/conversation";
 import {
   deliveryOf,
   HOLD_BYTES,
@@ -9,6 +10,7 @@ import {
   ownAct,
   parse,
   placeActs,
+  type Row,
   toolBase,
   toolName,
 } from "../src/lib/transcript.ts";
@@ -343,6 +345,24 @@ void test("the conversation: the brief without the runner's instructions, delive
   ]);
 });
 
+void test("where its machine went back, the line that was cut goes unsaid and what came after it shows", () => {
+  const said = (text: string) =>
+    JSON.stringify({
+      type: "assistant",
+      message: { content: [{ type: "text", text }] },
+    });
+  const back = (at: string) => JSON.stringify({ type: "githost", back: at });
+  const { rows } = parse(
+    `${said("one")}\n${said("two").slice(0, 30)}\n${back("2026-12-21T22:55:00.000Z")}\n${said("three")}\n${back("")}\n`,
+  );
+  assert.deepEqual(
+    rows.map((r) =>
+      r.kind === "back" ? r.to : r.kind === "said" ? r.text : r.kind,
+    ),
+    ["one", Date.parse("2026-12-21T22:55:00.000Z"), "three", null],
+  );
+});
+
 void test("githost's word through a Stop hook shows as githost's, at its time; other hook output and meta stay hidden", () => {
   const hook = (content: string, at: number) =>
     line({
@@ -491,4 +511,87 @@ void test("an MCP tool reads as its server's: githost · send, and its own name 
   );
   assert.equal(toolBase("githost · send"), "send");
   assert.equal(toolBase("Read"), "Read");
+});
+
+/**
+ * The shortest lines a session could send that show a row of each kind. A new kind doesn't type-check
+ * until it has its own here.
+ */
+const SHORTEST: Record<Row["kind"], readonly object[]> = {
+  brief: words("Begin. You are a/b."),
+  delivery: words(
+    "githost delivery 1: a message for you.\n- Message from b (agent):\n  > c",
+  ),
+  goal: words("githost goal a#1: b"),
+  githost: words("githost: b").map((l) => ({
+    type: l.type,
+    isMeta: true,
+    hookText: true,
+    message: l.message,
+  })),
+  told: [
+    ...words("a"),
+    { type: "attachment", attachment: { type: "queued_command", prompt: "a" } },
+  ],
+  said: [says({ type: "text", text: "a" })],
+  thought: [says({ type: "thinking", thinking: "a" })],
+  tool: [
+    says({ type: "tool_use", id: "1", name: "A", input: {} }),
+    says({ type: "tool_use", id: "1", name: "Bash", input: { command: "a" } }),
+  ],
+  note: [
+    { type: "user", isCompactSummary: true, message: { content: "" } },
+    { type: "system", subtype: "compact_boundary" },
+    { type: "githost", kept: "before-yes" },
+    { type: "githost", late: "from", kept: 0 },
+    { type: "githost", late: "to" },
+    { type: "githost", note: "a" },
+  ],
+  back: [{ type: "githost", back: "" }],
+};
+
+/** A person's words, in both forms Claude Code writes them. */
+function words(text: string) {
+  return [text, [{ type: "text", text }]].map((content) => ({
+    type: "user",
+    message: { content },
+  }));
+}
+
+function says(part: object) {
+  return { type: "assistant", message: { content: [part] } };
+}
+
+/** What githost keeps of a line as it arrives, where one that would come out longer keeps nothing. */
+const arrived = (text: string): string =>
+  new TextDecoder().decode(
+    keepConversation(new TextEncoder().encode(text), false),
+  );
+
+void test("the shortest line there is of each kind of row is kept as it arrives", () => {
+  for (const [kind, lines] of Object.entries(SHORTEST))
+    for (const l of lines) {
+      const text = line(l) + "\n";
+      assert.deepEqual(
+        parse(text).rows.map((r) => r.kind),
+        [kind],
+        text,
+      );
+      assert.equal(arrived(text), text);
+    }
+});
+
+void test("the shortest answer of a tool is kept as it arrives, in each of its forms", () => {
+  const answer = { type: "tool_result", tool_use_id: "1" };
+  for (const part of [
+    { ...answer, content: "a" },
+    { ...answer, is_error: true, content: "a" },
+    { ...answer, content: [{ type: "text", text: "a" }] },
+    { ...answer, content: [{ type: "image" }] },
+    { ...answer, content: "" },
+  ]) {
+    const text = line({ type: "user", message: { content: [part] } }) + "\n";
+    assert.equal(parse(text).answers.length, 1);
+    assert.equal(arrived(text), text);
+  }
 });
