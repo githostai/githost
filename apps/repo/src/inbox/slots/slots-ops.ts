@@ -585,11 +585,7 @@ function deliverSlot(
     admin: d.admin,
     reach: foldReach(waiting ? (reachOf(row.reach) ?? null) : undefined, next),
     asked: addressedBy(context, d, reason, row?.asked ?? null),
-    ask:
-      row === undefined ||
-      (ask !== null && Asks.askedIn(ask, now) > Asks.askedIn(ask, held))
-        ? ask
-        : SlotsSql.askChange(row.ask, ask),
+    ask: row === undefined ? ask : askWritten(row.ask, ask, held, now),
     firstAt,
     due,
     at: d.at,
@@ -747,7 +743,7 @@ function rewriteKey(
  * A line that was only a question (its `ask`: an invitation, a budget asked for) is read once that's
  * answered or runs out: there's nothing left in it for anyone (githost#388).
  */
-function quietSlot(context: Ctx.Context, d: Inbox.Delivery, t: number): void {
+function quietSlot(context: Ctx.Context, d: Inbox.Delivery): void {
   const sql = context.sql;
   const key = keyOf(d);
   const row = SlotsSql.select(sql, key);
@@ -769,7 +765,8 @@ function quietSlot(context: Ctx.Context, d: Inbox.Delivery, t: number): void {
   }
   if (!moved) return;
   answered(seen, now);
-  SlotsSql.quiet(sql, key, seen, now, rowAsk(row, seen, now), t);
+  // Asked when it happened, as what a delivery asks is, so the two are in one order.
+  SlotsSql.quiet(sql, key, seen, now, rowAsk(row, seen, now), d.at);
   if (now["ask"]?.[0] === "0") ThreadsSql.withdraw(sql, key);
 }
 
@@ -2431,20 +2428,32 @@ function unread(context: Ctx.Context, key: string, t: number): void {
 }
 
 /**
- * What's ready on a slot as it's about to hold `seen` and `now` (slots/asks.ts), where that differs
- * from what it holds; undefined when it doesn't, so the write leaves the ask's index alone.
+ * The ask to write as a slot goes from `before` to `now`: `next` where it's another, or was asked again
+ * (Asks.askedIn), which moves it up; else undefined, so the write leaves the ask's index alone.
  */
+const askWritten = (
+  ask: string | null,
+  next: Inbox.AskKind | null,
+  before: Held,
+  now: Held,
+): Inbox.AskKind | null | undefined =>
+  next !== null && Asks.askedIn(next, now) > Asks.askedIn(next, before)
+    ? next
+    : SlotsSql.askChange(ask, next);
+
+/** What's ready on a slot as it's about to hold `seen` and `now` (slots/asks.ts), as askWritten says it. */
 function rowAsk(
   row: {
     readonly reason: string;
     readonly subject: string;
     readonly askDone: number;
     readonly ask: string | null;
+    readonly now: string;
   },
   seen: Held,
   now: Held,
 ): Inbox.AskKind | null | undefined {
-  return SlotsSql.askChange(
+  return askWritten(
     row.ask,
     Asks.askOf({
       reason: row.reason,
@@ -2453,6 +2462,8 @@ function rowAsk(
       now,
       done: row.askDone,
     }),
+    SlotsSql.heldOf(row.now),
+    now,
   );
 }
 

@@ -10284,6 +10284,40 @@ describe("what's ready (GET /ready)", () => {
       [3, at(70)],
       [4, at(60)],
     ]);
+    // Somebody mentions them where a review is asked already: it's still the review, and it moves up.
+    await mention(2, 80);
+    expect((await since())[0]).toEqual([2, at(80)]);
+    expect(kinds(await ready(name))[0]).toBe("review:2");
+  });
+
+  it("moves their own pull request up when a second reviewer asks for changes, which arrives quietly", async () => {
+    const name = await fresh("person");
+    const yours = (n: number, v: number, by: number): Inbox.Delivery => ({
+      ...on(REPOS.personRepo, n, v, "subscribed", { yours: "changes" }),
+      reason: null,
+      actor: { accountId: by, kind: "User", ownerId: null },
+      quiet: true,
+    });
+    for (const n of [1, 2])
+      await deliver(
+        name,
+        on(REPOS.personRepo, n, 10 + n, "comment", { comments: "1" }),
+      );
+    await deliver(name, yours(1, 20, A.member));
+    await deliver(name, yours(2, 21, A.member));
+    const asks = async () =>
+      (await ready(name)).groups.flatMap((g) =>
+        g.asks.map((a) => [a.kind, a.subject.number, a.by]),
+      );
+    expect(await asks()).toEqual([
+      ["changes", 2, A.member],
+      ["changes", 1, A.member],
+    ]);
+    await deliver(name, yours(1, 30, A.stranger));
+    expect(await asks()).toEqual([
+      ["changes", 1, A.stranger],
+      ["changes", 2, A.member],
+    ]);
   });
 
   it("shows a token what it lets its holder read, at the same cost however many repositories it names", async () => {
@@ -10328,6 +10362,27 @@ describe("what's ready (GET /ready)", () => {
     expect(await shown(many)).toEqual([779, 778]);
     const hundred = await rowsOf(stubOf(name), () => shown(many));
     expect(hundred).toEqual(two);
+    // Many that its permissions hold back: it opens a fixed number of them, and says it isn't everything.
+    for (let r = 1; r <= 70; r++)
+      await deliver(name, {
+        ...asked(1000 + r, "private"),
+        state: { v: 100 + r, now: { review: "1" }, was: { review: "0" } },
+        at: 1_700_000_000_000 + 100 + r,
+      });
+    const held = Array.from({ length: 70 }, (_, i) => 1001 + i);
+    const less = async (): Promise<Inbox.ReadyAnswer> => {
+      const res = await stubOf(name).fetch("https://inbox.local/ready", {
+        headers: {
+          Authorization:
+            "Bearer " +
+            (await tokenSeal([779, ...held], { contents: "write" }, "agent")),
+        },
+      });
+      return res.json<Inbox.ReadyAnswer>();
+    };
+    expect(await less()).toEqual({ groups: [], more: true });
+    const opened = await rowsOf(stubOf(name), less);
+    expect(opened.read).toBeLessThanOrEqual(120 + 72);
   });
 
   it("reads the live asks by their index, with no sort or scan", async () => {

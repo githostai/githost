@@ -165,13 +165,14 @@ function askedBy(kind: Inbox.AskKind, now: Held): number | null {
 
 /**
  * The version at which `kind` was last asked of the owner, 0 where the slot doesn't say. Asked again, it's
- * newer, and the ask moves up; whatever else is said there leaves it (GET /ready is newest asked first).
+ * newer, and the ask moves up (GET /ready is newest asked first). Mentioned by name there, they're asked
+ * again, whatever the ask is; what else is said there leaves it.
  */
 function askedIn(kind: Inbox.AskKind, now: Held): number {
   const facet = FACETS[kind];
   const asking = Object.entries(now).filter(([k, h]) =>
-    kind === "mention"
-      ? (k === "mention" || k === ANSWER) && h[0] !== ""
+    k === "mention" || k === ANSWER
+      ? h[0] !== ""
       : facet !== undefined
         ? k === facet
         : kind === "approval"

@@ -327,9 +327,9 @@ const INBOX_ROUTES: readonly Route[] = [
     summary:
       "What's ready for the owner, a person's or an agent's, from the slots' index of live asks (slots/ready-ops.ts), whatever its kind (the account's own notices, a failed build, a review, a run to approve, a key, an invitation, an assignment, a mention, anything else whose reason wakes): the newest asked first, each saying whether it's been read. At most 3 of one kind in one repository, saying whether more wait there, and ?limit= (at most 20) in all; ?since= only what became ready after it; ?times=1 says since when; ?kinds= keeps only those kinds. Never a count. Within a narrowed token's repositories.",
     // Its items are the kinds it's asked for: a page of the index each, at most (ready-ops.ts LOOKED).
-    // Besides, two rows for each ask shown, and for the one that says a group holds more.
+    // Besides, two rows for each ask it opens (OPENED).
     rows: {
-      read: 80,
+      read: 120,
       written: 0,
       each: { read: 101, written: 0, most: ASK_KIND_NAMES.length },
     },

@@ -24,6 +24,12 @@ const GROUP = 3;
 /** Live asks of one kind a read looks at, at most, an index entry each; and the account's own unread notices, which no index orders. */
 const LOOKED = 100;
 
+/**
+ * Live asks a read opens whole, at most: those it shows, one more for each group, and those a narrowed
+ * token's permissions hold back, which only the row says. Past it, `more`.
+ */
+const OPENED = 60;
+
 /** A stored RepoRef, or null. */
 function repoOf(text: string | null): Inbox.RepoRef | null {
   if (text === null) return null;
@@ -193,6 +199,7 @@ function ready(
     }
   >();
   let taken = 0;
+  let opened = 0;
   for (const c of candidates) {
     const repoId = "ask" in c ? c.ask.repoId : null;
     const id = c.kind + "|" + String(repoId);
@@ -203,6 +210,10 @@ function ready(
     }
     // Its group says already that more wait there.
     if (group?.more === true) continue;
+    if ("ask" in c && opened++ === OPENED) {
+      more = true;
+      break;
+    }
     const ask = askShown(sql, c, scope);
     if (ask === undefined) continue;
     if (group !== undefined && (group.asks.length === GROUP || taken === limit))
