@@ -39,7 +39,7 @@ import * as AgentsSql from "../agents/agents-sql.ts";
 import * as Machine from "../machine/machine.ts";
 import * as MachineOps from "../machine/machine-ops.ts";
 import * as MachineSql from "../machine/machine-sql.ts";
-import type * as Session from "../session/session.ts";
+import * as Session from "../session/session.ts";
 import * as SessionOps from "../session/session-ops.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import * as Transcript from "./transcript.ts";
@@ -736,11 +736,14 @@ async function readPicture(
   return { picture, body: object.body };
 }
 
-const noSubagent = (): HttpError =>
+/** `yet`: it may still come, as its session is running and has room for it. */
+const noSubagent = (yet = false): HttpError =>
   new HttpError({
     status: 404,
-    type: "no-subagent",
-    message: "What that subagent did isn't kept",
+    type: yet ? Session.SUBAGENT_NOT_YET : "no-subagent",
+    message: yet
+      ? "What that subagent did comes once it has finished"
+      : "What that subagent did isn't kept",
   });
 
 /**
@@ -826,7 +829,20 @@ async function readSubagent(
     subagent === undefined
       ? null
       : await context.env.transcripts.get(subagent.objectKey);
-  if (subagent === undefined || object === null) throw noSubagent();
+  if (subagent === undefined) {
+    const row = SessionSql.select(context.sql, {
+      accountId: ref.accountId,
+      id: session,
+    });
+    // As its session sleeps or ends, its runner sends what there is: what isn't here then isn't coming. A person's
+    // own computer sends none.
+    throw noSubagent(
+      row?.state === "running" &&
+        !Machine.onMachine(row.runner) &&
+        SubagentsSql.count(context.sql, ref) < Transcript.MAX_SUBAGENTS,
+    );
+  }
+  if (object === null) throw noSubagent();
   return { subagent, body: object.body };
 }
 

@@ -195,7 +195,19 @@ describe("what a session's subagents did", () => {
     expect((await get("toolu_2")).state).toBe("cut-off");
     for (const as of ["stranger", "admin"] as const)
       expect((await get("toolu_1", as)).status).toBe(404);
-    expect((await get("toolu_3")).status).toBe(404);
+    // Its session runs, so one that isn't here is still working; once it sleeps, none will come.
+    const none = await get("toolu_3");
+    expect(none.status).toBe(404);
+    expect(JSON.parse(none.text)).toMatchObject({
+      type: Session.SUBAGENT_NOT_YET,
+    });
+    await inAgent((c) => {
+      const ref = { accountId: AGENT, id: "s1" };
+      SessionSql.move(c.sql, ref, "asleep", Date.now(), {});
+    });
+    expect(JSON.parse((await get("toolu_3")).text)).toMatchObject({
+      type: "no-subagent",
+    });
   });
 
   it("is only the conversation in it, with no key, and says how much was left out", async () => {
