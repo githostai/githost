@@ -572,9 +572,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "DELETE",
     path: "/deletion",
     accepts: [principal],
-    subrequests: 3,
+    subrequests: 5,
     summary:
-      "An owner restores a deleted organization within its window, as it was: the mark cleared in one act, as PUT's, with its copies. 404 for one that isn't deleted, or whose window has ended.",
+      "An owner restores a deleted organization within its window, as it was: the mark cleared in one act, as PUT's, with its copies, once its maker has a place for it (the directory's count 1, their cap 1). 422 `too_many_organizations` where they don't, 404 for one that isn't deleted, or whose window has ended.",
     rows: { read: 20, written: 12 },
   },
   {
@@ -2223,9 +2223,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/session/heard",
     accepts: [service(["auth"], "inbox/wake")],
-    subrequests: 0,
+    subrequests: 1,
     summary:
-      "The agent took its inbox (a took message), or nothing has listened for it for a while (a gone one): its session on a person's own machine wakes or sleeps by it.",
+      "The agent took its inbox (a took message), or nothing has listened for it for a while (a gone one): its session on a person's own machine wakes or sleeps by it. Or its Inbox gave up waking it for what waits (a gave-up one): it's said to have never answered, and whoever made it hears (1).",
     rows: { read: 60, written: 19 },
   },
   {
