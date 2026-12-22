@@ -1510,10 +1510,7 @@ function writeComments(
     const commentId = ids[i] ?? PullsSql.nextId(sql, "review-comment");
     const mentions = newlyTold(tell, c.mentions ?? []);
     IssuesSql.insertMentions(sql, number, mentions);
-    const reach = IssuesReach.judgeReach(
-      mentions,
-      IssuesOps.atLeast(acting, "write"),
-    );
+    const heard = IssuesOps.heardBy(access, acting, number, mentions);
     PullsSql.insertReviewComment(sql, {
       commentId,
       number,
@@ -1530,9 +1527,8 @@ function writeComments(
       diffHunk: at.diffHunk ?? "",
       inReplyTo,
       at: now,
-      reach: IssuesReach.storedReach(reach),
+      reach: IssuesReach.storedReach(heard.reach),
     });
-    const told = IssuesReach.payloadReach(reach);
     IssuesOps.emit(
       access,
       acting,
@@ -1544,7 +1540,7 @@ function writeComments(
         line: at.line,
         inReplyTo,
         // How each mentioned agent hears it, for notify: {"<account id>": "now" | "send"}.
-        ...(told === undefined ? {} : { reach: told }),
+        ...heard.payload,
       },
       now,
       mentions,
@@ -1583,10 +1579,7 @@ function settleReview(
   const tell = asked.tell ?? reviewTell();
   const mentions = newlyTold(tell, asked.mentions);
   IssuesSql.insertMentions(sql, row.number, mentions);
-  const reach = IssuesReach.judgeReach(
-    mentions,
-    IssuesOps.atLeast(acting, "write"),
-  );
+  const heard = IssuesOps.heardBy(access, acting, row.number, mentions);
   PullsSql.insertReview(sql, {
     reviewId,
     number: row.number,
@@ -1604,13 +1597,12 @@ function settleReview(
     teams,
     act: acting.act,
     at: now,
-    reach: IssuesReach.storedReach(reach),
+    reach: IssuesReach.storedReach(heard.reach),
   });
   // Reviewing answers the request, and subscribes the reviewer to what's said next, as on GitHub.
   PullsSql.deleteReviewer(sql, row.number, "account", acting.actor.accountId);
   IssuesSql.subscribe(sql, row.number, [acting.actor.accountId], "review", now);
   decide(access, row.number);
-  const told = IssuesReach.payloadReach(reach);
   // The review's place in the timeline: the page reads the review itself by this id.
   IssuesSql.insertEvent(
     sql,
@@ -1628,7 +1620,7 @@ function settleReview(
       pull: row.number,
       state,
       commitOid,
-      ...(told === undefined ? {} : { reach: told }),
+      ...heard.payload,
     },
     now,
     mentions,

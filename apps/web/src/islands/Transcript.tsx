@@ -809,9 +809,10 @@ export default function Transcript(p: Props) {
       if (pg.final && pg.next === null) setComplete(true);
       return pg;
     };
+    // A tab nobody looks at doesn't ask: it catches up as soon as it's looked at.
+    const mayAsk = (): boolean => !document.hidden && !polling && !stop;
     const poll = async () => {
-      // A tab nobody looks at doesn't ask: it catches up as soon as it's looked at.
-      if (document.hidden || polling || stop) return;
+      if (!mayAsk()) return;
       polling = true;
       clearTimeout(timer);
       failed = false;
