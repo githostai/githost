@@ -33,11 +33,12 @@ import {
   refusalOf,
   type Whose,
 } from "../lib/machine-view";
-import { refusedMs } from "../lib/live-page";
+import { notLive, refusedMs } from "../lib/live-page";
 import { Ago } from "./Ago.tsx";
 import { useFollowing } from "./Following.tsx";
 import StandingIn from "./workspace/Starting.tsx";
-import { WhoIsHere } from "./workspace/WhoIsHere.tsx";
+import { HeldLine } from "./workspace/HeldLine.tsx";
+import { useWhoIsHere, WhoIsHere } from "./workspace/WhoIsHere.tsx";
 import { ImageLine } from "./workspace/ImageLine.tsx";
 import Workspace, { type WorkspaceHandle } from "./workspace/Workspace.tsx";
 
@@ -798,6 +799,8 @@ function useStanding(
   onShut: (kind: "access-ended" | "locked") => void,
 ): {
   readonly up: Up;
+  /** What to say while the page can't hear how things stand, and may show what's old. */
+  readonly stale: string | undefined;
   /** How many times it has come back since the page opened. */
   readonly starts: number;
   readonly limit: {
@@ -812,6 +815,8 @@ function useStanding(
   const [until, setUntil] = useState(0);
   const [up, setUp] = useState<Up>({ kind: "up" });
   const [starts, setStarts] = useState(0);
+  /** Looks in a row that weren't answered. */
+  const [missed, setMissed] = useState(0);
   useEffect(() => {
     let over = false;
     const look = async (): Promise<void> => {
@@ -825,6 +830,10 @@ function useStanding(
               refusalOf(res.status, b.type, b.message, b.body),
             );
       if (over) return;
+      // One that says the machine is down is an answer too.
+      if (res?.ok === true || (r !== undefined && isDown(whose, r)))
+        setMissed(0);
+      else setMissed((n) => n + 1);
       if (res?.status === 429)
         setUntil(Date.now() + refusedMs(res.headers.get("retry-after")));
       if (res?.ok === true) {
@@ -888,6 +897,15 @@ function useStanding(
   }, [whose, onShut]);
   return {
     up,
+    // Refused, it says so at once. Unanswered once is a passing hiccup, and twice isn't.
+    stale:
+      up.kind !== "up" || missed === 0
+        ? undefined
+        : until > looked
+          ? notLive(until)
+          : missed > 1
+            ? notLive(undefined)
+            : undefined,
     starts,
     limit:
       at === null || at > looked
@@ -900,6 +918,15 @@ function useStanding(
   };
 }
 
+/** Who waits, and goes on waiting once it's started, when the line with their choices shows (HeldLine). */
+function whoWaits(held: readonly AgentThere[]): string {
+  const [one] = held;
+  if (one === undefined) return "";
+  return held.length === 1
+    ? ` ${one.name} waits. Once it's running, you can let it go on.`
+    : ` ${String(held.length)} agents wait. Once it's running, you can let them go on.`;
+}
+
 /**
  * What an open page says once its machine went down under it, with the way to have it back. It promises nothing
  * of the files: after a crash they're as of the last save, up to half an hour earlier (program#474, 1499).
@@ -908,11 +935,14 @@ function WentDown({
   whose,
   short,
   up,
+  held,
   onStart,
 }: {
   whose: Whose;
   short: string;
   up: Exclude<Up, { kind: "up" }>;
+  /** Agents there whose work waits, since its person stopped it. Starting it here leaves them waiting. */
+  held: readonly AgentThere[];
   onStart: () => void;
 }): ReactNode {
   const own = whose.agent === undefined;
@@ -934,11 +964,14 @@ function WentDown({
           <>
             <b>
               {own
-                ? `${short} stopped or went to sleep.`
+                ? held.length > 0
+                  ? `You stopped ${short}.`
+                  : `${short} stopped or went to sleep.`
                 : "Its machine stopped or went to sleep."}
             </b>{" "}
             What you typed here is kept. Commands that were running have
             stopped.
+            {whoWaits(held)}
           </>
         )}
       </p>
@@ -973,16 +1006,25 @@ function Open({
   onShut,
 }: Props &
   Opened & { onShut: (kind: "access-ended" | "locked") => void }): ReactNode {
-  const { up, starts, limit, start } = useStanding(
+  const { up, stale, starts, limit, start } = useStanding(
     whose,
     limitedAtFirst,
     onShut,
+  );
+  const here = useWhoIsHere(
+    whose.codespace,
+    agents,
+    `${String(starts)} ${up.kind}`,
+  );
+  const held = here.agents.filter(
+    (a) => a.held && (whose.as === undefined || a.session === whose.as),
   );
   const workspace = useRef<WorkspaceHandle>(null);
   const root = useRef<HTMLDivElement>(null);
   const following = useFollowing({
     whose,
     short,
+    to: whose.agent ?? here.agents.find((a) => a.session === whose.as)?.login,
     mark: (
       <span
         className="mark critter square"
@@ -1044,9 +1086,9 @@ function Open({
         {whose.codespace !== undefined && (
           <WhoIsHere
             codespace={whose.codespace}
-            agents={agents}
+            agents={here.agents}
             except={whose.as}
-            starts={starts}
+            up={up.kind === "up"}
           />
         )}
       </div>
@@ -1061,15 +1103,25 @@ function Open({
             githost raises the limit.
           </p>
         )}
+        {stale !== undefined && <p className="mc-note">{stale}</p>}
         {up.kind !== "up" && limit?.stopped !== true && (
           <WentDown
             whose={whose}
             short={codespaceName ?? short}
             up={up}
+            held={held}
             onStart={start}
           />
         )}
       </div>
+      {whose.codespace !== undefined && up.kind === "up" && (
+        <HeldLine
+          codespace={whose.codespace}
+          short={codespaceName ?? short}
+          held={held}
+          onDone={here.look}
+        />
+      )}
       {whose.agent === undefined &&
         isOwn(whose) &&
         imageMissing !== undefined && (

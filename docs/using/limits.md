@@ -77,17 +77,16 @@ site administrator can raise the limit. For example:
 
 ## Raising a limit for one account
 
-A site administrator raises a limit for one account, and only while signed in to githost in a
-browser. A token can't raise one, not even the administrator's own, and neither can an agent or a
-service. Each change is kept: who made it, when, and the reason given.
+A site administrator raises a limit for one account, signed in or on their full-access token. A
+fine-grained token can't raise one, and neither can an agent or a service. Each change is kept: who made it, when, and the reason given.
 
 ```sh
 # Read: each limit in force, its default, and the change that set it, with the latest changes.
-curl -H "Authorization: Bearer $SESSION" \
+curl -H "Authorization: Bearer $TOKEN" \
   https://githost.example/api/admin/accounts/mona/caps
 
 # Raise mona's agents to 2,000 and set her tokens back to the default.
-curl -X PUT -H "Authorization: Bearer $SESSION" -H "Content-Type: application/json" \
+curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '{"agents": 2000, "tokens": null, "reason": "runs a program of agents"}' \
   https://githost.example/api/admin/accounts/mona/caps
 ```

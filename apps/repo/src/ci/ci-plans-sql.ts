@@ -122,28 +122,29 @@ function selectRun(sql: SqlStorage, runId: number): Plans.Run | undefined {
 function putCalls(
   sql: SqlStorage,
   runId: number,
-  files: readonly { readonly path: string; readonly content: string }[],
+  files: readonly Plan.CallFile[],
 ): void {
   sql.exec("DELETE FROM ci_plan_calls WHERE run_id = ?", runId);
   for (const f of files)
     sql.exec(
-      "INSERT INTO ci_plan_calls (run_id, path, source) VALUES (?, ?, ?)",
+      "INSERT INTO ci_plan_calls (run_id, path, source, why) VALUES (?, ?, ?, ?)",
       runId,
       f.path,
-      f.content,
+      "why" in f ? "" : f.content,
+      "why" in f ? f.why : null,
     );
 }
 
-function selectCalls(
-  sql: SqlStorage,
-  runId: number,
-): { readonly path: string; readonly content: string }[] {
+function selectCalls(sql: SqlStorage, runId: number): Plan.CallFile[] {
   return sql
-    .exec<{ path: string; content: string }>(
-      "SELECT path, source AS content FROM ci_plan_calls WHERE run_id = ? ORDER BY path",
+    .exec<{ path: string; content: string; why: string | null }>(
+      "SELECT path, source AS content, why FROM ci_plan_calls WHERE run_id = ? ORDER BY path",
       runId,
     )
-    .toArray();
+    .toArray()
+    .map(({ path, content, why }) =>
+      why === null ? { path, content } : { path, why },
+    );
 }
 
 /** One called file's source; undefined once the run is over. */
