@@ -5076,6 +5076,9 @@ const MACHINERY =
 const DELIVERED = /^githost(?::| (?:delivery|goal|role|budget) )/;
 /** githost's own words in a hook's feedback, as the page knows them (its githostSaid). */
 const HOOK_SAID = /^(?:[A-Za-z]+ hook feedback:\n)?githost:/;
+/** What Claude Code 2.1.355 puts around a message to a subagent that had finished: the words are between. */
+const TOLD_MORE =
+  /^The coordinator sent a message while you were working:\n([\s\S]*?)(?:\n\nAddress this before completing your current task\.)?$/;
 /** What says, in the page's row, that something was kept here. */
 const KEPT_REMINDER = "<system-reminder></system-reminder>";
 const KEPT_OUTPUT = "<bash-stdout></bash-stdout>";
@@ -5161,6 +5164,10 @@ function partOf(b: unknown, named: Named): object | undefined {
   return undefined;
 }
 
+/** Whether the conversation that started a subagent said this to it, by Claude Code's `origin`. */
+const fromCoordinator = (said: Record<string, unknown>): boolean =>
+  isObj(said.origin) && said.origin.kind === "coordinator";
+
 /**
  * What leaves of a line of Claude Code's file: what githost's session page shows of it, and nothing
  * else (apps/web/src/lib/transcript.ts; test/transcript.test.ts has the page read both the same).
@@ -5203,6 +5210,15 @@ function conversation(
   let content: object[] = parts;
   if (type === "user") {
     if (answers.length > 0) content = answers;
+    // What a subagent was told more, once it had finished: a line of Claude Code's own, with those words in it.
+    else if (line.isSidechain === true && fromCoordinator(line))
+      content = parts.flatMap((p) => {
+        const text =
+          "text" in p && typeof p.text === "string"
+            ? toldIn(TOLD_MORE.exec(p.text)?.[1] ?? p.text)
+            : "";
+        return text === "" ? [] : [{ type: "text", text }];
+      });
     // Claude Code's own words to the model, but for githost's own among them, which the page shows.
     else if (line.isMeta === true) {
       content = parts.filter((p) => isObj(p) && p.type === "text");
@@ -5893,9 +5909,14 @@ function answersWith(line: unknown, reports: Set<string>): boolean {
     )
   );
 }
-/** What the person told the main conversation, which Claude Code also writes in a subagent's file: not the subagent's. */
-const forwarded = (line: unknown): boolean =>
-  isObj(line) && isObj(line.attachment) && "forwardedIntent" in line.attachment;
+/**
+ * What's attached in a subagent's file and wasn't said to it: Claude Code also writes there what the person
+ * typed in the main conversation, which may be from before their yes. Only what says it's to the subagent goes.
+ */
+const notToldIt = (line: unknown): boolean =>
+  isObj(line) &&
+  line.type === "attachment" &&
+  !(isObj(line.attachment) && fromCoordinator(line.attachment));
 
 /** A Late block of `s`'s begun and not ended: the next thing in githost's copy is its. */
 const underWay = (s: Sent): boolean => {
@@ -6975,7 +6996,7 @@ export class Shipper {
           room = SUBAGENT_START;
           held = leftOut = 0;
         }
-        if (!begun || !(writtenAt(line) >= made.at) || forwarded(line))
+        if (!begun || !(writtenAt(line) >= made.at) || notToldIt(line))
           continue;
         const goes = conversation(line);
         if (goes === undefined) continue;

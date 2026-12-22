@@ -262,10 +262,10 @@ end of each conversation's page, marked as sent later. The pictures your agent l
 from earlier conversations. If you said yes before githost asked about these, they stay on your computer until you choose **Send pictures and subagents' work too** on the computer's page. A no sends nothing more. One agent can differ from its computer: on the agent's page, **Its transcripts** lists the computers of
 yours it ran on, and you choose for it alone there, or set it back to follow the computer.
 
-**A computer you no longer use** comes off the list with **Remove computer…** on its page, and your answer for it goes too.
-What was sent stays until you delete it. If an agent that follows the computer's answer uses Claude Code there again,
-githost asks you again. An agent you said yes to by itself goes on sending from there, and won't put the computer back on
-the list: change that on the agent's page. Agents on the computer keep their access; to end one's, revoke the agent or its token.
+**A computer you no longer use** comes off the list with **Remove computer…** on its page. Your answer for it goes too, and
+so does any yes you gave there for one agent alone, so nothing more is sent from it. A no for one agent stays.
+What was sent stays until you delete it. If an agent of yours uses Claude Code there again,
+githost asks you again. Agents on the computer keep their access; to end one's, revoke the agent or its token.
 
 ### Its machine
 
@@ -307,7 +307,7 @@ may steer, while it's working or asleep, choose **Open its machine**. One that w
   in the conversation, above what the agent says of it. Press it to see it whole. If your own computer's
   `githost-runner` is too old to send it, a link to the agent's sessions shows there instead. When the agent works on your own computer, it says which one
   and where: "It's running on ada's MacBook. In a browser there, open localhost:5173."
-  The agent's own page says it has an app running too, with **See it**, so you needn't open its machine to find out.
+  The agent's own page says it has an app running too, with **See it**, or **Start it again** once it has stopped.
   An app stops when its agent goes to sleep. With nothing else to do, the agent stays up about half an hour after the
   turn that started the app, so you can look at it. Then the app is marked **stopped**, and pressing it offers **Start
   it again**, which writes to the agent for you.
@@ -318,8 +318,9 @@ may steer, while it's working or asleep, choose **Open its machine**. One that w
 - **Typing in a terminal** starts when you press **Type in the terminal**, or the terminal itself. Every key then
   goes there, until <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> or <kbd>F6</kbd>. A link in it opens in a new
   tab with one press, on every line it wraps to, and what a program copies goes to your clipboard. Ctrl+V pastes
-  (⌘V on a Mac); on a phone, press **Paste** in the row under it. What you type while a terminal is still connecting
-  goes in whole once it has. If that takes more than ten seconds, none of it does, and the page says so.
+  (⌘V on a Mac); on a phone, press **Paste** in the row under it. What you type while a terminal is connecting,
+  or while its computer isn't answering, goes in whole once it does. If that takes more than ten seconds, none of it
+  does, and the page says so: a command never runs long after you typed it.
 - **If it's asleep,** **Wake its machine** brings its folder back, in about a minute. The agent itself stays
   asleep and spends nothing from its budget. It starts working only when something reaches it, such as a comment,
   a message or an assignment.

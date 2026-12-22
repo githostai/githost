@@ -1852,7 +1852,7 @@ void describe("server rendering", () => {
     );
     assert.doesNotMatch(panel, /A title nobody here reads/);
     assert.match(panel, /and 1 more/);
-    assert.match(panel, /1 CI run it started is being cancelled\./);
+    assert.match(panel, /1 CI run it started is being canceled\./);
     assert.match(
       panel,
       /href="\/acceptance\/atlas\/actions\/runs\/23"[^>]*>ship</,
@@ -1968,7 +1968,7 @@ void describe("server rendering", () => {
     // Stopped as it went to sleep in her codespace: its place there, which offers to start it again.
     assert.match(
       await page("ada/ledger-bot"),
-      /Its app is stopped\. <a href="\/codespaces\/[^"]*\?agent=ada\/ledger-bot"[^>]*>See it<\/a>/,
+      /Its app stopped when it went to sleep\. <a href="\/codespaces\/[^"]*\?agent=ada\/ledger-bot"[^>]*>Start it again<\/a>/,
     );
   });
 
@@ -8496,15 +8496,16 @@ void describe("server rendering", () => {
       "TenantDomain",
       "githost-web",
     );
-    const yours = async (sources: readonly object[]) => {
+    const put = async (path: string, body: unknown) => {
       const r = await ns
         .get(ns.idFromName("t1"))
-        .fetch("https://tenant/__yours", {
+        .fetch(`https://tenant${path}`, {
           method: "PUT",
-          body: JSON.stringify(sources),
+          body: JSON.stringify(body),
         });
       assert.equal(r.status, 204);
     };
+    const yours = (sources: readonly object[]) => put("/__yours", sources);
     const cookie = `githost_session=${SESSION}`;
     const get = async (path: string) =>
       (await (await fetch(`${base}${path}`, { headers: { cookie } })).text())
@@ -8574,6 +8575,15 @@ void describe("server rendering", () => {
       /You're the only owner of acceptance\. To leave it, make somebody else an owner first\./,
     );
     assert.doesNotMatch(only, /id="leave"/);
+    // With another owner she may, and she has codespaces on its repositories, so the question says they close.
+    await put("/__grace-owns", true);
+    try {
+      const leaving = words(await get("/orgs/acceptance/people?confirm=leave"));
+      assert.match(leaving, /Leave acceptance\?/);
+      assert.match(leaving, /Your codespaces on its private and internal/);
+    } finally {
+      await put("/__grace-owns", false);
+    }
   });
 
   void test("deleted repositories are listed to their owner and restored on the Repo object", async () => {
@@ -8598,6 +8608,11 @@ void describe("server rendering", () => {
     // ada's own: old-notes, with Restore… behind its confirmation.
     const mine = await get("/settings/repositories");
     assert.match(mine, /ada\/old-notes/);
+    // What others shared with her comes first; how long deleted ones are kept is said with them.
+    assert.match(
+      mine,
+      /id="shared-h"[\s\S]*id="deleted-h"[\s\S]*restorable for 90 days/,
+    );
     assert.match(mine, /Restorable until<\/dt><dd[^>]*><time/);
     assert.doesNotMatch(mine, /acceptance\/retired/);
     // It says who gets access back before anybody presses, by role.
@@ -9932,7 +9947,7 @@ void describe("server rendering", () => {
     const asked = await read(`${page}?confirm=remove`);
     assert.match(asked, /Remove Ada(?:&#39;|.)s laptop\?/);
     assert.match(asked, /githost asks you again/);
-    assert.match(asked, /One agent's own answer stays:/);
+    assert.match(asked, /any yes you gave for one agent alone on it\./);
     assert.match(asked, /Agents there keep their access\./);
     assert.match(asked, /Stays on githost:<\/strong> what was sent already/);
     const remove = (of: string): Promise<Response> =>
@@ -10045,6 +10060,12 @@ void describe("server rendering", () => {
       html,
       /href="\/agents\/ada\/builder-1\?transcripts=laptop-0001#tr-laptop-0001"/,
     );
+    // One removed since: nothing comes from it, and there's nothing to choose.
+    assert.match(
+      html,
+      /From Ada(&#39;|')s old laptop: nothing more is sent, since it(&#39;|')s no longer on your list\./,
+    );
+    assert.doesNotMatch(html, /transcripts=laptop-0000/);
     // Opened, the three choices, the one it follows checked, and Save the one primary button.
     const open = await (
       await fetch(`${page}?transcripts=laptop-0001`, { headers: { cookie } })
@@ -10577,7 +10598,7 @@ void describe("server rendering", () => {
     const ledgerSettings = `${C}/ledger-5555555555555555/settings`;
     assert.match(
       await text(send(ledgerSettings)),
-      /<strong[^>]*>Only this disk has what(?:'|&#39;)s in grace\/scratch-notes\.<\/strong> Deleting it loses that for good/,
+      /<strong[^>]*>Saved nowhere else: what(?:'|&#39;)s in grace\/scratch-notes\.<\/strong> Deleting it loses that for good/,
     );
     assert.match(
       await text(send(`${ledgerSettings}?confirm=delete`)),
@@ -10742,7 +10763,7 @@ void describe("server rendering", () => {
     assert.match(page, /Folders of retired agents/);
     assert.match(
       page,
-      /4 files found that aren't saved anywhere else: notes\.md, plan\.md, totals\.csv and 1 more\./,
+      /4 files found that are saved nowhere else: notes\.md, plan\.md, totals\.csv and 1 more\./,
     );
     assert.match(
       page,

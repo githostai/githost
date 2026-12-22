@@ -282,9 +282,20 @@ mod tests {
             json!({ "type": "attachment", "attachment": a }).to_string()
         };
         let sent = Sent::from(HOME);
-        let forwarded = typed(json!({ "forwardedIntent": { "by": "x" } }));
-        assert_eq!(sent.line(forwarded.as_bytes()), None);
-        assert!(sent.line(typed(json!({})).as_bytes()).is_some());
+        for typed_there in [
+            json!({ "origin": { "kind": "unclassified" }, "forwardedIntent": { "source": "typed" } }),
+            json!({ "origin": { "kind": "unclassified" } }),
+            json!({}),
+        ] {
+            assert_eq!(sent.line(typed(typed_there).as_bytes()), None);
+        }
+        // Said to it while it was at work.
+        let told = typed(json!({ "origin": { "kind": "coordinator" }, "isMeta": true }));
+        let told = sent.line(told.as_bytes()).unwrap();
+        assert_eq!(
+            told["attachment"],
+            json!({ "type": "queued_command", "prompt": "look" })
+        );
     }
 
     #[test]
