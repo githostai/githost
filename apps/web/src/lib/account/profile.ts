@@ -1230,7 +1230,7 @@ async function profileOf(
   const me = s.viewerId === null ? null : String(s.viewerId);
   const needing = below.filter((m) => {
     const spoke = spokeOfListed(owner, m, String);
-    return needsYou(spoke, s.viewerId) || idleForYou(spoke, me) !== null;
+    return needsYou(spoke, s.viewerId, me) || idleForYou(spoke, me) !== null;
   });
   const saidOn = [
     ...(latestRead === null ? [] : [latestRead]),
@@ -1840,6 +1840,8 @@ export interface Acted {
   readonly resumed: boolean;
   /** A funding's, sent before under the same key: that one stands and this one added nothing. */
   readonly already: boolean;
+  /** A funding's by an agent: it has left that agent's budget and hasn't reached this one yet. */
+  readonly onItsWay: boolean;
   /** A funding's: what the agent has left now, in dollars. */
   readonly left: number | null;
   readonly session: string | null;
@@ -1998,6 +2000,7 @@ export async function agentAct(
   const none: Acted = {
     resumed: false,
     already: false,
+    onItsWay: false,
     left: null,
     session: null,
     place: null,
@@ -2031,6 +2034,7 @@ export async function agentAct(
           act.key,
         ),
       );
+      if (r === null) return { ...none, onItsWay: true };
       return {
         ...none,
         resumed: r.resumed,

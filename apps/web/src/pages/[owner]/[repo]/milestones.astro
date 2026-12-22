@@ -193,7 +193,7 @@ const today = Date.now();
                     </div>
                     {confirming === m.number && (
                       <div class="ms-ask"><Confirm id="delete" title={`Delete ${m.title}?`} action={at()} value="delete" confirm={`Delete ${m.title}`} cancel={at()}>
-                        {total === 0 ? "Nothing is in it." : total === 1 ? "The issue or pull request in it stays, with no milestone." : `The ${total} issues and pull requests in it stay, with no milestone.`} Someone with triage can bring it back, with what was in it, for 90 days.
+                        {total === 0 ? "No issue or pull request is in it." : total === 1 ? "The issue or pull request in it stays, with no milestone." : `The ${total} issues and pull requests in it stay, with no milestone.`} For 90 days, someone with triage can bring the milestone back{total === 0 ? "" : ", with what was in it"}.
                         <Fragment slot="fields"><input type="hidden" name="number" value={String(m.number)} /><input type="hidden" name="said" value={m.title} /></Fragment>
                       </Confirm></div>
                     )}

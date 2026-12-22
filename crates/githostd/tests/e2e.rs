@@ -1463,6 +1463,106 @@ fn a_session_stopped_from_outside_has_what_its_plugin_noted_counted() {
     }
 }
 
+/// A session stopped while githost can't take what it said or spent, as during a deploy: the stop is answered once
+/// githost has both, since its folder and its token go with the answer (githost#858).
+#[test]
+fn a_stop_waits_for_githost_to_take_the_end_of_the_conversation_and_what_it_spent() {
+    let fake = Fake::start();
+    fake.agent("erin", "x");
+    let r = start_runner(&fake, json!({ "plugin_dir": plugin() }), json!({}));
+    let work = r.home.join("agents/erin");
+    std::fs::create_dir_all(&work).unwrap();
+    std::fs::write(
+        work.join(".fake-claude.json"),
+        json!({
+            "busyMs": 120000,
+            "uncounted": { "session": "s-erin-1", "at": "2026-12-16T09:00:00Z", "reports": [[{ "turn": "a" }]] },
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let job = |id: &str, kind: &str| json!({ "id": id, "kind": kind, "agent": { "login": "erin", "budget": true }, "session": "s-erin-1" });
+    fake.push_job(job("w1", "start"));
+    assert_eq!(ack_of(&fake, "w1", 60)["ok"], true);
+    let folder = r.home.join("sessions/s-erin-1");
+    let within = |secs, what: &str, done: &dyn Fn() -> bool| {
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(secs);
+        while !done() {
+            assert!(std::time::Instant::now() < until, "{what}");
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    };
+    within(30, "nothing noted", &|| {
+        folder.join("uncounted.json").exists()
+    });
+    fake.state.0.lock().unwrap().cant_take = true;
+    fake.push_job(job("w2", "stop"));
+    within(60, "it never waited", &|| {
+        std::fs::read_to_string(r.home.join("records.jsonl"))
+            .is_ok_and(|t| t.contains("ending_with_unsent"))
+    });
+    assert!(fake.calls("/api/runner/jobs/w2/ack").is_empty());
+    assert!(folder.join("uncounted.json").exists());
+    fake.state.0.lock().unwrap().cant_take = false;
+    let a = ack_of(&fake, "w2", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    assert_eq!(a["uncounted"]["reports"], 1, "{a}");
+    assert!(a["unsent"].is_null(), "{a}");
+    assert_eq!(fake.calls("/api/v3/user/sessions/s-erin-1/usage").len(), 1);
+    let g = fake.state.0.lock().unwrap();
+    assert_eq!(g.finals, ["s-erin-1"]);
+    drop(g);
+    assert!(!folder.exists());
+}
+
+/// The same, and githost-runner itself goes while the end waits: the next one finishes it, and never says the
+/// computer stopped under the agent's turn, which would have githost wake it.
+#[test]
+fn an_end_cut_off_while_it_waits_for_githost_is_finished_by_the_next_githostd() {
+    let fake = Fake::start();
+    fake.agent("erin", "x");
+    let mut r = start_runner(&fake, json!({}), json!({}));
+    let work = r.home.join("agents/erin");
+    std::fs::create_dir_all(&work).unwrap();
+    std::fs::write(
+        work.join(".fake-claude.json"),
+        json!({ "busyMs": 600_000 }).to_string(),
+    )
+    .unwrap();
+    let job = |id: &str, kind: &str| json!({ "id": id, "kind": kind, "agent": { "login": "erin" }, "session": "s-erin" });
+    fake.push_job(job("w1", "start"));
+    assert_eq!(ack_of(&fake, "w1", 60)["ok"], true);
+    fake.state.0.lock().unwrap().cant_take = true;
+    fake.push_job(job("w2", "stop"));
+    let until = Instant::now() + Duration::from_secs(60);
+    while !std::fs::read_to_string(r.home.join("records.jsonl"))
+        .is_ok_and(|t| t.contains("ending_with_unsent"))
+    {
+        assert!(Instant::now() < until, "it never waited");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    killed(&mut r, &fake);
+    let home = std::mem::replace(
+        &mut r.home,
+        PathBuf::from("/nonexistent-kept-for-the-restart"),
+    );
+    let r2 = start_runner_in(home, &fake, json!({}), json!({}));
+    fake.state.0.lock().unwrap().cant_take = false;
+    fake.push_job(job("w2", "stop"));
+    let a = ack_of(&fake, "w2", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    assert!(a["unsent"].is_null(), "{a}");
+    assert_eq!(fake.state.0.lock().unwrap().finals, ["s-erin"]);
+    assert!(!r2.home.join("sessions/s-erin").exists());
+    let records = std::fs::read_to_string(r2.home.join("records.jsonl")).unwrap();
+    assert!(!records.contains("machine-stopped"), "{records}");
+    let woke = fake
+        .calls("/api/runner/sessions/s-erin/state")
+        .into_iter()
+        .find(|c| !c.2["cause"].is_null());
+    assert!(woke.is_none(), "{woke:?}");
+}
+
 #[test]
 fn a_stop_is_done_only_once_the_session_is_gone() {
     let fake = Fake::start();
@@ -3953,14 +4053,21 @@ fn an_agents_secrets_are_those_of_each_launch_not_of_its_machines_start() {
     fake.agent("wren", "unused-until-minted");
     // Asked beside the session's token, not after it: a start waits for the slower of the two, not for both.
     fake.state.0.lock().unwrap().tokens_wait = true;
-    let gives = |session: &str, secrets: serde_json::Value| {
+    let gives = |session: &str, zone: &str, secrets: serde_json::Value| {
         fake.state.0.lock().unwrap().agents_secrets.insert(
             session.into(),
-            (200, json!({ "secrets": secrets, "left": [] })),
+            (200, json!({ "secrets": secrets, "left": [], "zone": zone })),
         );
     };
-    gives("s-1", json!({ "ONE": "first", "TWO": "changed" }));
-    gives("s-2", json!({ "TWO": "again" }));
+    // Its person has traveled between the two: each session keeps the clock of its own launch (githost#864), though
+    // Claude Code's daemon was started once.
+    let (kathmandu, denver) = ("Asia/Kathmandu", "America/Denver");
+    gives(
+        "s-1",
+        kathmandu,
+        json!({ "ONE": "first", "TWO": "changed" }),
+    );
+    gives("s-2", denver, json!({ "TWO": "again" }));
     let person = home();
     let c = Contained::start_as(
         &fake,
@@ -3986,8 +4093,14 @@ fn an_agents_secrets_are_those_of_each_launch_not_of_its_machines_start() {
     let mut before: Vec<PathBuf> = Vec::new();
     for (session, has) in [
         // Set empty where the machine had one it isn't given.
-        ("s-1", &["ONE=first", "TWO=changed", "ZERO="][..]),
-        ("s-2", &["ONE=", "TWO=again", "ZERO="][..]),
+        (
+            "s-1",
+            &["ONE=first", "TWO=changed", "TZ=Asia/Kathmandu", "ZERO="][..],
+        ),
+        (
+            "s-2",
+            &["ONE=", "TWO=again", "TZ=America/Denver", "ZERO="][..],
+        ),
     ] {
         // Taken together, so the machine is up for both.
         if session == "s-2" {
@@ -4018,7 +4131,11 @@ fn an_agents_secrets_are_those_of_each_launch_not_of_its_machines_start() {
             let env = std::fs::read_to_string(p).unwrap();
             let secrets: Vec<&str> = env
                 .lines()
-                .filter(|l| ["ZERO=", "ONE=", "TWO="].iter().any(|k| l.starts_with(k)))
+                .filter(|l| {
+                    ["ZERO=", "ONE=", "TWO=", "TZ="]
+                        .iter()
+                        .any(|k| l.starts_with(k))
+                })
                 .collect();
             let mut sorted = secrets.clone();
             sorted.sort_unstable();

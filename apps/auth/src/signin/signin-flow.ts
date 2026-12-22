@@ -35,6 +35,7 @@ import { createAccount, takeJoinClaim } from "@githost/directory/accounts";
 import { accountsByIds } from "@githost/directory/read";
 import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
 import { HttpError } from "@githost/lib/http-error";
+import * as AccountOps from "../account/account-ops.ts";
 import * as Oidc from "./oidc.ts";
 import * as Providers from "./providers.ts";
 import { randomToken, seal, sha256b64url, unseal } from "./seal.ts";
@@ -774,13 +775,20 @@ async function callback(
 
   const found = await SignInOps.lookup(signin, external, now);
   if (found !== undefined) {
-    const opened = await openSession(
-      access,
-      { accountId: found.accountId },
-      request,
-      external,
-      SignInOps.askedOf(found, external, enabledOf(env)),
-    );
+    const open = async () =>
+      await openSession(
+        access,
+        { accountId: found.accountId },
+        request,
+        external,
+        SignInOps.askedOf(found, external, enabledOf(env)),
+      );
+    let opened = await open();
+    if (
+      opened === "account" &&
+      (await finishJoin(access, found.accountId, external))
+    )
+      opened = await open();
     if (typeof opened === "string")
       return redirect(errorPage("signin", opened), [done]);
     return redirect(flow.next, [done, sessionCookie(opened, origin, now)]);
@@ -812,11 +820,11 @@ async function callback(
   ]);
 }
 
-/** Make the person's account at its object (1 subrequest); one already made is taken as done. */
+/** Make the person's account at its object (1 subrequest). False: it was made already. */
 async function construct(
   access: FlowAccess,
   body: Extract<Account.CreateBody, { type: "User" }>,
-): Promise<void> {
+): Promise<boolean> {
   const token = await signService({
     keys: access.env.SERVICE_KEYS,
     purpose: "create",
@@ -830,14 +838,34 @@ async function construct(
       { accountId: body.accountId },
       body,
     );
+    return true;
   } catch (error) {
-    if (!(
-      error instanceof HttpError &&
-      error.status === 409 &&
-      error.type === "constructed"
-    ))
-      throw error;
+    if (AccountOps.isConstructed(error)) return false;
+    throw error;
   }
+}
+
+/**
+ * Make the account of a person whose join linked their identity and stopped before it (githost#858): from then on
+ * they're known, so signing in never takes them back to /join, which finishes one. Whether it was missing: an
+ * account that refuses them for another reason is there already. The directory, then its object (2 subrequests).
+ */
+async function finishJoin(
+  access: FlowAccess,
+  accountId: number,
+  external: SignInOps.External,
+): Promise<boolean> {
+  const row = (await accountsByIds(access.directory, [accountId])).get(
+    accountId,
+  );
+  if (row === undefined || row.type !== "User" || row.retiredAt !== undefined)
+    return false;
+  return await construct(access, {
+    accountId,
+    login: row.login,
+    type: "User",
+    name: external.name.slice(0, 200),
+  });
 }
 
 /**

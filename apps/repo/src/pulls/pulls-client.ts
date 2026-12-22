@@ -1,6 +1,7 @@
 // The pulls aspect's typed client (backend-client): one function per route in pulls-routes.ts, each
 // one call to `r<repoId>`, on issues-client.ts's callRepo. A pull's title, body, labels and
 // conversation go through the issues client with its number.
+import type { CommentOrder } from "../issues/comment-order.ts";
 import type { VersionListed } from "@githost/lib/versions";
 import {
   type Since,
@@ -79,12 +80,12 @@ async function getPull(
   ).json<Pulls.Val>();
 }
 
-/** `GET /pulls/:n/page`: the conversation tab's one read. */
+/** `GET /pulls/:n/page`: the conversation tab's one read. `placed`: for a page that draws its threads on the diff at its head. */
 async function readPullPage(
   access: CollabAccess,
   repoId: number,
   number: number,
-  params: Issues.PageParams = {},
+  params: Issues.PageParams & { readonly placed?: boolean | undefined } = {},
 ): Promise<Pulls.PageRead> {
   return (
     await callRepo(
@@ -96,6 +97,7 @@ async function readPullPage(
         query({
           timeline_after: params.timelineAfter ?? null,
           timeline_from: params.timelineFrom ?? null,
+          placed: params.placed === true ? "1" : null,
         }),
     )
   ).json<Pulls.PageRead>();
@@ -159,12 +161,16 @@ type OrderedPage = Repo.PageParams & {
   readonly order?: Pulls.PageOrder | undefined;
 };
 
-const orderedQuery = (page: OrderedPage): string =>
+const orderedQuery = (
+  page: OrderedPage,
+  more: Parameters<typeof query>[0] = {},
+): string =>
   query({
     cursor: page.cursor ?? null,
     limit: page.limit ?? null,
     order: page.order ?? null,
     skip: skipOf(page),
+    ...more,
   });
 
 /** `GET /pulls/:n/reviews`: submitted reviews, of `states` alone when given. */
@@ -440,7 +446,7 @@ async function listLineComments(
   access: CollabAccess,
   repoId: number,
   number: number,
-  page: Repo.PageParams & Since = {},
+  page: Repo.PageParams & Since & Partial<CommentOrder> = {},
 ): Promise<Repo.Page<Pulls.ReviewCommentVal>> {
   return (
     await callRepo(
@@ -470,19 +476,21 @@ async function commentOnLine(
   ).json<Sends.Answered<Pulls.ReviewCommentVal>>();
 }
 
-/** `GET /pulls/:n/threads`. */
+/** `GET /pulls/:n/threads`; with `placedAt`, the head a page draws, each where its lines are there. */
 async function listThreads(
   access: CollabAccess,
   repoId: number,
   number: number,
-  page: OrderedPage = {},
+  page: OrderedPage & { readonly placedAt?: string | undefined } = {},
 ): Promise<Pulls.ReviewThreadsPage> {
   return (
     await callRepo(
       access,
       repoId,
       "GET",
-      pullPath(number) + "/threads" + orderedQuery(page),
+      pullPath(number) +
+        "/threads" +
+        orderedQuery(page, { placed_at: page.placedAt ?? null }),
     )
   ).json<Pulls.ReviewThreadsPage>();
 }
@@ -547,7 +555,7 @@ async function getThread(
 async function listRepoLineComments(
   access: CollabAccess,
   repoId: number,
-  page: Repo.PageParams & Since = {},
+  page: Repo.PageParams & Since & Partial<CommentOrder> = {},
 ): Promise<Repo.Page<Pulls.ReviewCommentVal>> {
   return (
     await callRepo(access, repoId, "GET", "/pulls/comments" + pageQuery(page))

@@ -84,7 +84,7 @@ void test("past its account's limit for the month it waits, and nothing says it 
       [s.state, s.label, s.limited, s.until],
       ["asleep", "Waiting", true, until],
     );
-    assert.match(notHeard(s), /when it carries on/);
+    assert.match(notHeard(s, 2), /when it carries on/);
   }
 });
 
@@ -167,7 +167,7 @@ void test("refused a wake githost tries again by itself, it waits, with nothing 
     trying.why,
     "Waiting for its secrets, which githost couldn't read",
   );
-  assert.equal(notHeard(trying), TRYING_READS);
+  assert.equal(notHeard(trying, 2), TRYING_READS);
   const over = asleep({ ...refused, until: null, next: "restart" });
   assert.equal(over.trying, undefined);
   assert.equal(over.label, "Failed");
@@ -499,36 +499,57 @@ void test("a message it hasn't heard says it's on its way while it wakes", () =>
     next: "none",
   } as const;
   assert.equal(
-    notHeard(st),
+    notHeard(st, 2),
     "Not read yet. It's waking, and reads this as it starts.",
   );
   // Revoked or retired, nothing starts it by itself.
   assert.equal(
-    notHeard({ ...st, state: "none", label: "Revoked" }),
+    notHeard({ ...st, state: "none", label: "Revoked" }, 2),
     "Not read. It's revoked, so it reads this only if it's restored and started.",
   );
   assert.equal(
-    notHeard({ ...st, state: "none", label: "Retired" }),
+    notHeard({ ...st, state: "none", label: "Retired" }, 2),
     "Not read before it retired",
   );
   // Held for its computer or codespace, nothing is waking: the header says what it waits for (githost#200).
   assert.equal(
-    notHeard({ ...st, held: { didnt: false } }),
+    notHeard({ ...st, held: { didnt: false } }, 2),
     "Not read yet. It reads this once it starts.",
   );
   assert.equal(
-    notHeard({ ...st, held: { didnt: true } }),
+    notHeard({ ...st, held: { didnt: true } }, 2),
     "Not read yet. It reads this when it's started again.",
   );
   // Its session is the live one meanwhile, and it's on no step (githost#163).
   assert.equal(
-    notHeard({ ...st, state: "running", held: { didnt: false } }),
+    notHeard({ ...st, state: "running", held: { didnt: false } }, 2),
     "Not read yet. It reads this once it starts.",
   );
   // Waiting for a place says why beside it, so the line doesn't promise a start.
   assert.equal(
-    notHeard({ ...st, why: "As many are running as may" }),
+    notHeard({ ...st, why: "As many are running as may" }, 2),
     "Not read yet",
+  );
+});
+
+void test("a message that woke it waits behind no step; one sent as it works does (githost#200)", () => {
+  const st = {
+    state: "running",
+    label: "Working",
+    at: 5,
+    live: true,
+    by: null,
+    why: null,
+    session: "s1",
+    next: "none",
+  } as const;
+  assert.equal(
+    notHeard(st, 4),
+    "Not read yet. It has started, and reads this next.",
+  );
+  assert.equal(
+    notHeard(st, 6),
+    "Not read yet. It reads this after the step it's on.",
   );
 });
 
@@ -544,11 +565,14 @@ void test("a message to an agent whose computer is offline says what it waits fo
     next: "none",
   } as const;
   assert.equal(
-    notHeard({ ...st, lost: { computer: "studio", since: 1, movesAt: 2 } }),
+    notHeard({ ...st, lost: { computer: "studio", since: 1, movesAt: 2 } }, 2),
     "Not read yet. It reads this once studio is back, or when it starts somewhere else.",
   );
   assert.equal(
-    notHeard({ ...st, lost: { computer: "studio", since: 1, movesAt: null } }),
+    notHeard(
+      { ...st, lost: { computer: "studio", since: 1, movesAt: null } },
+      2,
+    ),
     "Not read yet. It reads this once studio is back.",
   );
 });
@@ -579,7 +603,7 @@ void test("a question open in its session is waited on, never work (githost#760)
     questionWords(mine.question, "ada", "studio-mac"),
     "It's asking for your permission in its session on studio-mac, and waits until you answer there.",
   );
-  assert.match(notHeard(mine), /once you've answered it/);
+  assert.match(notHeard(mine, 2), /once you've answered it/);
   // Nobody signed in to Claude on its computer: no question to answer, but it waits for its person all the same.
   const out = on("running", "sign-in");
   assert.equal(out.label, "Waiting for you");
@@ -588,7 +612,7 @@ void test("a question open in its session is waited on, never work (githost#760)
     questionWords(out.question, "ada", null),
     /Sign in there, then write/,
   );
-  assert.match(notHeard(out), /until you sign in to Claude on its computer/);
+  assert.match(notHeard(out, 2), /until you sign in to Claude on its computer/);
   // Told no kind, the viewer isn't who may answer.
   const theirs = on("running", null);
   assert.equal(theirs.label, "Waiting for an answer");

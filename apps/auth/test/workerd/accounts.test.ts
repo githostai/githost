@@ -2,11 +2,20 @@
 // first owner, from a front acting `on` the person's seal as well as `for` them; and an
 // administrator, and nobody else, creates a person.
 import { SELF, env, runInDurableObject } from "cloudflare:test";
+import { createAccount } from "@githost/directory/accounts";
+import { reads } from "@githost/directory/d1";
+import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
 import * as Account from "../../src/account/account.ts";
 import { describe, expect, it } from "vitest";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
 import { SERVICE_FIXTURES } from "../fixtures/service.ts";
-import { makeWorld, principalSeal, sentTo, serviceSeal } from "./replay.ts";
+import {
+  makeWorld,
+  principalSeal,
+  sentTo,
+  serviceSeal,
+  stubOf,
+} from "./replay.ts";
 
 async function create(
   token: string,
@@ -60,6 +69,66 @@ describe("creating an account", () => {
       name: "",
     });
     expect(again.status).toBe(422);
+  });
+
+  it("finishes an organization whose first try stopped after its login was claimed (githost#858)", async () => {
+    await makeWorld(SERVICE_FIXTURES.createOrg);
+    const claimed = await createAccount(
+      { reads: reads(env.directory), expected: DIRECTORY_MIGRATIONS },
+      {
+        login: "half-made",
+        type: "Organization",
+        creatorId: ACCOUNTS.person,
+      },
+    );
+    const body = { login: "half-made", type: "Organization", name: "Half" };
+    const other = await serviceSeal("web", "create", { for: ACCOUNTS.admin });
+    expect((await create(other, body)).status).toBe(422);
+    const on = await serviceSeal("web", "create", { for: ACCOUNTS.person });
+    const made = await create(on, body);
+    expect(made.status).toBe(201);
+    expect(idOf(made.body)).toBe(claimed.id);
+    expect(
+      (await sentTo(env.TenantDomain, "t" + String(claimed.id)))[0]?.body,
+    ).toMatchObject({ firstOwner: ACCOUNTS.person });
+    expect(await create(on, body)).toMatchObject({
+      status: 422,
+      body: { message: "You already made an organization with this login" },
+    });
+  });
+
+  it("finishes one that took its creator's last place, and makes no other (githost#858)", async () => {
+    await makeWorld(SERVICE_FIXTURES.createOrg);
+    const claim = async (login: string): Promise<number> =>
+      (
+        await createAccount(
+          { reads: reads(env.directory), expected: DIRECTORY_MIGRATIONS },
+          { login, type: "Organization", creatorId: ACCOUNTS.person },
+        )
+      ).id;
+    const id = await claim("half-capped");
+    const caps = await stubOf("person").fetch("https://auth/caps", {
+      method: "PUT",
+      headers: {
+        Authorization: "Bearer " + (await principalSeal("admin", "session")),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ caps: { organizations: 1 } }),
+    });
+    expect(caps.status).toBe(200);
+    const on = await serviceSeal("web", "create", { for: ACCOUNTS.person });
+    const body = (login: string) => ({
+      login,
+      type: "Organization",
+      name: login,
+    });
+    expect(await create(on, body("another"))).toMatchObject({
+      status: 422,
+      body: { type: "too_many_organizations" },
+    });
+    const made = await create(on, body("half-capped"));
+    expect(made.status).toBe(201);
+    expect(idOf(made.body)).toBe(id);
   });
 
   it("makes a person only for an administrator", async () => {

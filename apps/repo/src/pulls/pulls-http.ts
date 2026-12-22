@@ -20,6 +20,7 @@ import {
   writer,
   writerOrJob,
 } from "../issues/issues-http.ts";
+import * as CommentOrder from "../issues/comment-order.ts";
 import * as Parse from "../issues/issues-parse.ts";
 import { MAX_MENTION_TEAMS } from "../tenant/reach/reach.ts";
 import * as IssuesOps from "../issues/issues-ops.ts";
@@ -403,21 +404,38 @@ async function routePulls(
         MergeQueuePath.domainPath,
         number(),
       );
+      const page = PullsOps.readPullPage(
+        access,
+        readerOf(access, answer),
+        number(),
+        {
+          // Checked here (400), read again by the window.
+          timelineAfter:
+            Parse.timelineCursor(url, "timeline_after") === undefined
+              ? undefined
+              : (url.searchParams.get("timeline_after") ?? undefined),
+          timelineFrom: Parse.queryInt(url, "timeline_from"),
+        },
+      );
+      const placed =
+        url.searchParams.get("placed") === "1"
+          ? {
+              ...page,
+              threads: {
+                ...page.threads,
+                items: await PullsLines.placeThreads(
+                  access.context,
+                  number(),
+                  page.pull.head.oid,
+                  page.threads.items,
+                ),
+              },
+            }
+          : page;
       return json(
         await PullsSessions.page(
           access,
-          IssuesOps.withholdPage(
-            access,
-            answer.withheld,
-            PullsOps.readPullPage(access, readerOf(access, answer), number(), {
-              // Checked here (400), read again by the window.
-              timelineAfter:
-                Parse.timelineCursor(url, "timeline_after") === undefined
-                  ? undefined
-                  : (url.searchParams.get("timeline_after") ?? undefined),
-              timelineFrom: Parse.queryInt(url, "timeline_from"),
-            }),
-          ),
+          IssuesOps.withholdPage(access, answer.withheld, placed),
         ),
       );
     }
@@ -850,12 +868,14 @@ async function routePulls(
     case "GET /pulls/:number(\\d+)/comments": {
       await allows(access, "pulls:read");
       PullsOps.mustPull(access, number());
+      const { order, after } = CommentOrder.commentOrderOf(url);
       return json(
         PullsSql.selectReviewComments(
           sql,
           repoId,
           number(),
-          Parse.queryAfter(url),
+          order,
+          after,
           Parse.queryLimit(url, DEFAULT_LIMIT),
           skipParam(url),
           Parse.queryInt(url, "since"),
@@ -906,17 +926,29 @@ async function routePulls(
     }
     case "GET /pulls/:number(\\d+)/threads": {
       const answer = await can(access, "pulls:read");
+      const page = PullsOps.threads(
+        access,
+        readerOf(access, answer),
+        number(),
+        Parse.queryAfter(url),
+        Parse.queryLimit(url, Pulls.PAGE_THREADS),
+        orderOf(url),
+      );
+      const head = url.searchParams.get("placed_at");
       return json(
         await PullsSessions.threads(
           access,
-          PullsOps.threads(
-            access,
-            readerOf(access, answer),
-            number(),
-            Parse.queryAfter(url),
-            Parse.queryLimit(url, Pulls.PAGE_THREADS),
-            orderOf(url),
-          ),
+          head === null
+            ? page
+            : {
+                ...page,
+                items: await PullsLines.placeThreads(
+                  access.context,
+                  number(),
+                  head,
+                  page.items,
+                ),
+              },
         ),
       );
     }
@@ -933,11 +965,13 @@ async function routePulls(
     }
     case "GET /pulls/comments": {
       await allows(access, "pulls:read");
+      const { order, after } = CommentOrder.commentOrderOf(url);
       return json(
         PullsSql.selectRepoReviewComments(
           sql,
           repoId,
-          Parse.queryAfter(url),
+          order,
+          after,
           Parse.queryLimit(url, DEFAULT_LIMIT),
           skipParam(url),
           Parse.queryInt(url, "since"),

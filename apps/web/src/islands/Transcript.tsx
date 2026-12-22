@@ -41,6 +41,7 @@ import {
   sentOut,
   toolBase,
   type Row,
+  endedWords,
 } from "../lib/transcript";
 import { folds, heardPieces, heardRuns, isLong, isPerson } from "../lib/heard";
 import { sessionActs } from "../lib/acts";
@@ -1534,7 +1535,7 @@ export default function Transcript(p: Props) {
       ? !live
         ? // With nothing kept, the box above says so, and "all of it" would be all of nothing.
           next.current === null && hydrated && rows.length > 0
-          ? `The session has ended. ${p.part ? "That's the end of it." : "This is all of it."}`
+          ? endedWords(complete, p.end, p.part, Date.now())
           : "The session has ended."
         : p.part
           ? "That's the end of it."

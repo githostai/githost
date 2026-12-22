@@ -522,7 +522,11 @@ const reportUsage: Tool = {
           }),
     };
     const exhausted = recorded.budget.exhaustedAt !== null;
-    const data = { exhausted, budget };
+    const data = {
+      exhausted,
+      budget,
+      ...(recorded.ended ? { ended: true } : {}),
+    };
     return exhausted
       ? toolResult(
           false,

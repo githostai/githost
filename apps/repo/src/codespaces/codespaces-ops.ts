@@ -311,7 +311,6 @@ async function putSecret(
   // A job gets the value itself, so a secret that says where it may go would be told something untrue.
   if (isActions(scope) && body.place !== undefined && body.place !== null)
     invalid("an Actions secret can't be held back: a job reads its value");
-  // One kept from before this rule stays held back: its value never goes into a machine unasked.
   if (body.place !== undefined && body.place !== null) {
     const refused = notHeldBack(name);
     if (refused !== null)
