@@ -81,7 +81,15 @@ const led = home.led.agents;
  * that somebody who answers and comes back here isn't asked again (githost#746).
  */
 const waitsOnThem = led.filter((a) => waitsSince(a) !== null);
-const follows = waitsOnThem.length > 0 || led.some((a) => a.stopped === null && a.wroteBack !== null);
+/**
+ * Everyone who waits for the reader: those by their rows, and any agent that asked, as Ready for you has it, whether
+ * or not it ever had a session (githost#157). One that did both is one.
+ */
+const waitingLogins = [...new Set([
+  ...waitsOnThem.flatMap((a) => { const u = home.who(a.agentId); return u.type === "Bot" ? [u.login] : []; }),
+  ...home.asking,
+])];
+const follows = waitingLogins.length > 0 || led.some((a) => a.stopped === null && a.wroteBack !== null);
 /** Home read the agents who spoke last; whether others have spoken since, past the last one read. */
 const othersToo = home.readBackTo !== null && home.readBackTo > 0 && since(home.readBackTo);
 const anyAgents = agentRows.length > 0;
@@ -140,8 +148,10 @@ const mineSays = mine === null || mine === UNREAD ? null : mineAnswer({ ready: r
 const answer = mine !== null && troubles.length + failing.length === 0 && totals?.stops.left_out.length === 0
   ? mineSays === null ? null : { lead: mineSays, rest: "" }
   : home.totals === null ? null : answerOf({ stops: totals?.stops ?? null, spend: totals?.spend ?? null, troubles, failing, anyAgents, waiting: {
-    names: waitsOnThem.flatMap((a) => { const u = home.who(a.agentId); return u.type === "Bot" ? [agentShown(u.login, u.agent_owner?.login ?? ownerOfLogin(u.login))] : []; }),
-    others: agentRows.length > waitsOnThem.length || led.length > waitsOnThem.length,
+    names: waitingLogins.map((l) => agentShown(l, ownerOfLogin(l))),
+    yours: waitingLogins.every((l) => ownerOfLogin(l) === me?.name || agentRows.some((r) => r.login === l) || led.some((a) => home.who(a.agentId).login === l)),
+    others: agentRows.some((r) => !waitingLogins.includes(r.login)) || led.length > waitsOnThem.length,
+    whole: home.askingWhole,
   } });
 /** What one agent last said, for the entry about it: what it was on when it stopped. */
 const saidBy = new Map(agentRows.flatMap((r) => (r.said === null ? [] : [[r.login, statusWords(r.said.text)] as const])));

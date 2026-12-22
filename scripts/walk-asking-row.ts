@@ -194,6 +194,81 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await shot("list-answered", true);
 
+  // An agent with only a token, and never a session, asks (githost#157): its row can't say so, and Home does, from the
+  // question. Left open, Home lets go of it once she's answered.
+  const made = (await fetch(`${base}/api/v3/user/agents`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${seed.token}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      name: "elsewhere",
+      budget_usd: 1,
+      repositories: ["harbor/host"],
+      role: "write",
+      token: true,
+    }),
+  }).then((r) => r.json())) as { token?: string };
+  const WHICH = "Which harbor opens first";
+  const asked = await fetch(`${base}/mcp`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${made.token ?? ""}`,
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: {
+        name: "comment",
+        arguments: {
+          repo: "harbor/host",
+          number: issue,
+          markdown: `@mara ${WHICH}? I've stopped until you say.`,
+          asks: true,
+        },
+      },
+    }),
+  }).then((r) => r.text());
+  await page.waitForTimeout(8_000);
+  const homeSays = await words("/");
+  const heading = (): Promise<string> => page.locator("h1").first().innerText();
+  check("Home's heading counts who asked", !homeSays.includes("None of"), {
+    heading: await heading(),
+    asked: asked.slice(0, 300),
+  });
+  const line = page.locator(".hm-ask", { hasText: WHICH });
+  check("and it's ready for her", await line.isVisible());
+  await views("home-elsewhere", "/");
+  await words("/");
+  const was = await heading();
+  const told = await fetch(
+    `${base}/api/v3/repos/harbor/host/issues/${String(issue)}/comments`,
+    {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${seed.token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ body: "The one with the lighthouse." }),
+    },
+  );
+  const from = Date.now();
+  const letGo = await line.waitFor({ state: "detached", timeout: 90_000 }).then(
+    () => true,
+    () => false,
+  );
+  check("left open, Home lets go of an answered question", letGo, {
+    ms: Date.now() - from,
+    told: told.status,
+    was,
+    now: await heading(),
+  });
+  await shot("home-elsewhere-answered", true);
+
   // Asked in a message, and answered from its row (githost#730): that question is read, and one sent since the
   // box was drawn isn't.
   const CLOUD = "harbor/runner-cloud";

@@ -219,3 +219,42 @@ void test("past what Home shows, the rest are offered", () => {
   assert.equal(read.lines.length, READY_SHOWN);
   assert.equal(read.more, true);
 });
+
+void test("the agents that wait for an answer are named from what they asked, shown or not, once each (githost#157)", () => {
+  const g = group(
+    "mention",
+    Array.from({ length: 9 }, (_, i) => `issues/${String(i)}`),
+  );
+  const asked = (author: string, asks: boolean) => ({
+    mention: { author, quote: "@ada which day?" },
+    asks,
+  });
+  const by = [
+    asked("lin", true),
+    asked("ada/scout", false),
+    asked("ada/tide", true),
+    asked("ada/tide", true),
+  ];
+  const answer = (more: boolean) =>
+    readyOf(
+      {
+        groups: [
+          {
+            ...g,
+            asks: g.asks.map((a, i) =>
+              i === 8
+                ? { ...a, by: "harbor/ledger", asks: true }
+                : { ...a, ...by[i] },
+            ),
+          },
+        ],
+        more,
+      },
+      "ada",
+    );
+  // A person who mentions the reader isn't an agent that waits, nor is an agent that only mentions them.
+  assert.deepEqual(answer(false).asking, ["ada/tide", "harbor/ledger"]);
+  assert.equal(answer(false).lines.length, READY_SHOWN);
+  assert.equal(answer(false).whole, true);
+  assert.equal(answer(true).whole, false);
+});

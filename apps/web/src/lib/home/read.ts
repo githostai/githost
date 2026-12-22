@@ -59,6 +59,10 @@ export interface Home {
   readonly ready: readonly ReadyLine[];
   /** More is ready than these: the rest are on Notifications. */
   readonly readyMore: boolean;
+  /** The agents that wait for the viewer's answer to something they asked, by login (./ready.ts). */
+  readonly asking: readonly string[];
+  /** Every ask was read, so none of those is missing. */
+  readonly askingWhole: boolean;
   /** What's ready couldn't be read, or not all of it: Home says so, never that nothing's ready. */
   readonly readyUnread: boolean;
   /** Where "since" counts from: the start of their visit before this one; undefined on a first, UNREAD where it failed. */
@@ -232,6 +236,8 @@ export async function readHome(
     totals,
     ready: lines,
     readyMore: ready !== UNREAD && ready.more,
+    asking: ready === UNREAD ? [] : ready.asking,
+    askingWhole: ready !== UNREAD && ready.whole,
     readyUnread: ready === UNREAD || ready.partial,
     seen,
     agents: issuesReadable(told, names),
