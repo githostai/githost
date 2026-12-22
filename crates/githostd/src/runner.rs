@@ -8929,8 +8929,9 @@ fn moved_line(from: &crate::api::MovedFrom, login: &str) -> String {
 fn stopped_line(from: &crate::api::MovedFrom, login: &str) -> String {
     format!(
         "\nYou were stopped, and you're started again on another machine: this is a new conversation \
-         in a new folder. What you hadn't pushed stayed where you were. See what's already pushed \
-         before you do anything again.{}",
+         in a new folder. What you hadn't pushed was pushed to a branch named `ended/{login}/<time>` in \
+         each repository, unless that failed: look for it, and for what else is pushed, before you do \
+         anything again.{}",
         left_there(from, login)
     )
 }
@@ -9223,6 +9224,10 @@ mod tests {
                 "\nYou were stopped, and you're started again on another machine: this is a new \
                  conversation in a new folder."
             ),
+            "{stopped}"
+        );
+        assert!(
+            stopped.contains("pushed to a branch named `ended/ada/wren/<time>` in each repository"),
             "{stopped}"
         );
         assert!(
