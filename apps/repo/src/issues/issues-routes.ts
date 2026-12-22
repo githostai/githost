@@ -41,6 +41,8 @@ const DEPENDENCY_LINK = service(["repo"], "dependency-link");
 const MENTION_HEARD = service(["repo"], "mention-heard");
 /** Most mentions one heard names. */
 const MAX_MENTIONS_HEARD = 100;
+/** Most labels and assignees a template sets: an issue's (Issues.MAX_LABELS, Issues.MAX_ASSIGNEES). */
+const MAX_TEMPLATE_SETS = 110;
 /** An agent's Account, acting for the agent it started (session-ops.ts): S(auth, session). */
 const STARTED = service(["auth"], "session");
 
@@ -114,12 +116,22 @@ const ISSUES_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/issues",
     accepts: [...writeMods, PROGRAM],
-    // can() 2, whom it assigns 1, their logins 1, the writer's 1, the people it names 2.
+    // can() 2, whom it assigns 1, their logins 1, the writer's 1, the people it names 2; from a template
+    // 4 (issues-from-template.ts).
     subrequests: 16,
     summary:
-      "Open an issue (issues:write). Labels, assignees and a milestone are set for triage and up, and dropped for others, as GitHub does. 201 with Issues.Val. From a program's start, `since`: one its person opened since then with the same title and body is answered in place of a second.",
+      "Open an issue (issues:write). Labels, assignees and a milestone are set for triage and up, and dropped for others, as GitHub does: theirs come from `template`, the file in .github/ISSUE_TEMPLATE/ it was written from, read here at the default branch's tip. 201 with Issues.Val. From a program's start, `since`: one its person opened since then with the same title and body is answered in place of a second.",
     // Rows: measured at most 400 R / 76 W past the floor (rows, system and api suites, 2026-12-20: api-1 162/37, api-2 400/76, api-3 40/15, rows 50/14, system 95/32), and a quarter more.
-    rows: { read: 510, written: 97 },
+    // Each label and assignee a template sets, measured with 110 (2026-12-21): 205 R / 7.3 W, and 9 W with 13.
+    rows: {
+      read: 510,
+      written: 97,
+      each: {
+        read: 210,
+        written: 9,
+        most: MAX_TEMPLATE_SETS,
+      },
+    },
   },
   {
     aspect: "issues",
@@ -265,8 +277,9 @@ const ISSUES_ROUTES: readonly Route[] = [
     summary:
       "Delete an issue (a repository admin, githost#551): hidden at once, 410 from then on, restorable until the repository's restore window ends, then purged by the issues sweep. 422 for a pull request. 200 {number, deletedAt, deletedBy, restorableUntil, purged}.",
     // One issue's row moved and its audit entry and event written: a fixed number of rows, however
-    // large the issue, since its comments and the rest wait for the sweep's pages.
-    rows: { read: 120, written: 40 },
+    // large the issue, since its comments and the rest wait for the sweep's pages. Written 42 where its
+    // Projects, blocked issues and Inboxes are each told (tests/system/deleted-issue.test.ts).
+    rows: { read: 130, written: 50 },
   },
   {
     aspect: "issues",
@@ -286,7 +299,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Restore a deleted issue as it was (a repository admin), while its window lasts: 200 with the issue. 410 once it's purged or being purged; 404 for one that isn't deleted.",
-    rows: { read: 150, written: 40 },
+    rows: { read: 150, written: 50 },
   },
   {
     aspect: "issues",

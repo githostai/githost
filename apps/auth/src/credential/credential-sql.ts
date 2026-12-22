@@ -366,19 +366,21 @@ function revokeTokensMadeBy(
 }
 
 /**
- * `below`: the token ?2 of the account ?1, revoked at ?3, and every one that came from it. How it walks is
- * revokeTokensMadeWith's note.
+ * `below`: the token or connection ?2 of the account ?1, revoked at ?3, and every token and connection that came
+ * from it, by id. How it walks is revokeTokensMadeWith's note; a connection is walked as a token is.
  */
 const MADE_WITH_BELOW =
-  "WITH RECURSIVE below(tokenId) AS (SELECT ?2 UNION " +
-  "SELECT t.tokenId FROM below CROSS JOIN Token t INDEXED BY TokenMadeWithId ON t.accountId = ?1 AND t.madeWithId = below.tokenId " +
-  "WHERE t.kind = 'p' AND (t.revokedAt = ?3 OR t.revokedAt IS NULL)) ";
+  "WITH RECURSIVE below(id) AS (SELECT ?2 UNION " +
+  "SELECT t.tokenId FROM below CROSS JOIN Token t INDEXED BY TokenMadeWithId ON t.accountId = ?1 AND t.madeWithId = below.id " +
+  "WHERE t.kind = 'p' AND (t.revokedAt = ?3 OR t.revokedAt IS NULL) UNION " +
+  "SELECT g.id FROM below CROSS JOIN ConnectorGrant g INDEXED BY ConnectorGrantMadeWithId ON g.madeWithId = below.id " +
+  "WHERE g.revokedAt = ?3 OR g.revokedAt IS NULL) ";
 
 /** revokeTokensMadeWith's statement: the account, the root, when it was revoked, now, and the page. */
 const REVOKE_MADE_WITH =
   MADE_WITH_BELOW +
   "UPDATE Token SET revokedAt = ?3 WHERE accountId = ?1 AND tokenId IN (" +
-  "SELECT b.tokenId FROM below b CROSS JOIN Token x ON x.accountId = ?1 AND x.tokenId = b.tokenId " +
+  "SELECT b.id FROM below b CROSS JOIN Token x ON x.accountId = ?1 AND x.tokenId = b.id " +
   "WHERE x.revokedAt IS NULL AND (x.expiresAt IS NULL OR x.expiresAt > ?4) LIMIT ?5) RETURNING tokenId";
 
 /**
@@ -415,7 +417,7 @@ function revokeTokensMadeWith(
 }
 
 /**
- * `root`, revoked at `at`, and every token that came from it, those that ran out included, since what they made may
+ * `root`, revoked at `at`, and every token and connection that came from it, those that ran out included, since what they made may
  * still be there: revokeTokensMadeWith's walk, whole.
  */
 function selectBelow(
@@ -425,14 +427,14 @@ function selectBelow(
   at: number,
 ): readonly string[] {
   return sql
-    .exec<{ tokenId: string }>(
-      MADE_WITH_BELOW + "SELECT tokenId FROM below",
+    .exec<{ id: string }>(
+      MADE_WITH_BELOW + "SELECT id FROM below",
       accountId,
       root,
       at,
     )
     .toArray()
-    .map((r) => r.tokenId);
+    .map((r) => r.id);
 }
 
 /**
@@ -584,20 +586,11 @@ function deleteTokenRunner(
   );
 }
 
-/**
- * Whether this account's token has ended by `now`: revoked, or past its expiry. Ended tokens are kept 90
- * days, so one that isn't here ended long ago.
- */
-function isEnded(sql: SqlStorage, ref: Credential.Ref, now: number): boolean {
-  const token = selectToken(sql, ref);
-  return token === undefined || !Credential.isLive(token, now);
-}
-
 /** The most of a token's line kept with what it made. */
 const LINE_MAX = 100;
 
 /**
- * A token's line at this account: itself, what made it (madeWithId), and so on up, at most LINE_MAX. By
+ * A token's or a connection's line at this account: itself, what made it (madeWithId), and so on up, at most LINE_MAX. By
  * primary key, a row a step.
  */
 function selectLine(sql: SqlStorage, ref: Credential.Ref): readonly string[] {
@@ -605,7 +598,9 @@ function selectLine(sql: SqlStorage, ref: Credential.Ref): readonly string[] {
     .exec<{ id: string }>(
       "WITH RECURSIVE up(id, n) AS (SELECT ?2, 1 UNION ALL " +
         "SELECT t.madeWithId, up.n + 1 FROM up CROSS JOIN Token t ON t.accountId = ?1 AND t.tokenId = up.id " +
-        "WHERE t.madeWithId IS NOT NULL AND up.n < ?3) SELECT id FROM up ORDER BY n",
+        "WHERE t.madeWithId IS NOT NULL AND up.n < ?3 UNION ALL " +
+        "SELECT g.madeWithId, up.n + 1 FROM up CROSS JOIN ConnectorGrant g ON g.id = up.id " +
+        "WHERE g.madeWithId IS NOT NULL AND up.n < ?3) SELECT id FROM up ORDER BY n",
       ref.accountId,
       ref.tokenId,
       LINE_MAX,
@@ -968,7 +963,6 @@ export {
   deleteTokenRunner,
   pageTokenAgents,
   selectLine,
-  isEnded,
   deleteTokenSession as deleteSession,
   deleteSessionTokenByHash,
   deleteSessionsOpenedBy,

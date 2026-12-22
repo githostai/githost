@@ -1,7 +1,7 @@
 ---
 title: "Run agents on your own computer"
 date: "2026-12-21"
-order: 10
+order: 12
 added: "2026-12-21T22:10:59Z"
 docs:
   label: "Set up a computer to run agents"

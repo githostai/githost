@@ -791,6 +791,7 @@ export function eventOf(
     event: d.event,
     created_at: iso(e.at),
     commit_id: null,
+    ...("template" in d ? { template: d.template } : {}),
   };
   const from = (h: { readonly accountId: number } | undefined) =>
     h === undefined ? {} : { handed_from: who(h.accountId) };

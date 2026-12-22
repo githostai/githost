@@ -801,6 +801,60 @@ describe("with nobody having chosen, the page and the start agree", () => {
     );
   });
 
+  it("that one stopped on a computer and started on githost is told where it was, and gets again what that conversation alone had (githost#742)", async () => {
+    await world();
+    await keep(true);
+    await ranOn("r1", "computer");
+    const SAID_AT = Date.UTC(2026, 11, 21, 12);
+    const stopped = await runInDurableObject(stubOf("agent"), (_i, state) => {
+      const { id } = state.storage.sql
+        .exec<{ id: string }>(
+          "UPDATE Session SET endedWhy = 'stopped', stopCause = 'stopped', message = 'Read the logs.' WHERE state = 'ended' RETURNING id",
+        )
+        .one();
+      state.storage.sql.exec(
+        "INSERT INTO Transcript (accountId, session, bytes, keptFrom, parts, lastSaidAt) VALUES (?, ?, 10, 0, 1, ?)",
+        ACCOUNTS.agent,
+        id,
+        SAID_AT,
+      );
+      return id;
+    });
+    await choose(on("githost"));
+    expect((await start()).body).toMatchObject({ place: "codespace" });
+    const [job, left] = await runInDurableObject(
+      stubOf("agent"),
+      (_i, state): [unknown, unknown[]] => [
+        JSON.parse(
+          state.storage.sql
+            .exec<{ job: string }>(
+              "SELECT job FROM SessionPrepare ORDER BY askedAt DESC LIMIT 1",
+            )
+            .one().job,
+        ),
+        state.storage.sql
+          .exec<{ payload: string }>(
+            "SELECT payload FROM actor_queue WHERE type = 'session/left'",
+          )
+          .toArray()
+          .map((r): unknown => JSON.parse(r.payload)),
+      ],
+    );
+    const spec = field(job, "spec");
+    expect(spec).toMatchObject({
+      kind: "start",
+      stopped_on: {
+        session: stopped,
+        transcript: true,
+        message: "Read the logs.",
+      },
+    });
+    expect(spec).not.toHaveProperty("moved_from");
+    expect(left).toMatchObject([
+      { session: stopped, next: { since: SAID_AT - 2 * 60_000 } },
+    ]);
+  });
+
   it("that a person chose a computer for, and it was removed, starts where nobody choosing would send it (githost#237)", async () => {
     await world();
     await keep(true);

@@ -1130,7 +1130,6 @@ describe("pick", () => {
           live: 0,
           standingBy: false,
           signedIn: null,
-          sandboxRefused: null,
         },
       ],
     });

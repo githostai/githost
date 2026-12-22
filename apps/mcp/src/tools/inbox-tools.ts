@@ -551,7 +551,9 @@ const send: Tool = {
           ),
         );
         const words =
-          answer.waits === undefined ? undefined : waitWords(answer.waits);
+          answer.waits === undefined
+            ? undefined
+            : waitWords(answer.waits, answer.waitsOn);
         sent.push({
           ...(answer.to === undefined
             ? { to: login, id: answer.messageId }

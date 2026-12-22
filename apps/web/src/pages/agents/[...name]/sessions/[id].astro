@@ -292,12 +292,14 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
     <section aria-labelledby="tx-h" class="ss-conv">
       <h2 id="tx-h" class="sr-only">Conversation</h2>
       {pluginOld && (
-        <Flash variant="attention" live={false} class="ss-old" title={keptThere ? "This conversation isn't here." : "The rest of this conversation isn't here."}>
-          The githost plugin on <strong>{keptOn}</strong> is too old to send it. In a terminal on that computer, run:
-          <pre tabindex="0"><code>claude plugin marketplace update githost{"\n"}claude plugin update githost@githost</code></pre>
-          Then start Claude Code again. What's said before that stays on that computer, and this note goes once you've written to your agent again.
-          <p class="ss-old-else">If it says the plugin isn't found, run both in the folder of the repository you're working in.</p>
-        </Flash>
+        <div class="ss-old">
+          <Flash variant="attention" live={false} title={keptThere ? "This conversation isn't here." : "The rest of this conversation isn't here."}>
+            The githost plugin on <strong>{keptOn}</strong> is too old to send it. In a terminal on that computer, run:
+            <pre tabindex="0"><code>claude plugin marketplace update githost{"\n"}claude plugin update githost@githost</code></pre>
+            Then start Claude Code again. What's said before that stays on that computer, and this note goes once you've written to your agent again.
+            <p class="ss-old-else">If it says the plugin isn't found, run both in the folder of the repository you're working in.</p>
+          </Flash>
+        </div>
       )}
       {deleted !== null ? (
         <p class="ss-deleted">{deleted.by === me?.name ? "You" : deleted.by} deleted this transcript for good{deleted.at !== null && <> <Time at={deleted.at} /></>}. What the agent was asked to do and the messages sent to it stay, with when the session began and ended, where it ran, and what it did on githost.</p>
@@ -362,9 +364,9 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   .ss-path { overflow-wrap: anywhere; }
   .ss-conv { min-width: 0; }
   .ss-note { margin-top: var(--space-inline); }
-  .ss-conv :global(.ss-old) { margin-block-end: var(--space-4); }
-  .ss-old pre { margin-block: var(--space-2); overflow-x: auto; }
-  .ss-old-else { margin-block-start: var(--space-2); font-size: var(--text-sm); }
+  .ss-old { margin-block-end: var(--space-parts); }
+  .ss-old pre { margin-block: var(--space-inline); overflow-x: auto; }
+  .ss-old-else { margin-block-start: var(--space-inline); font-size: var(--text-sm); }
   .ss-deleted { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   .ss-delete-link { margin: 0; font-size: var(--text-sm); }
   .ss-delete-link a { color: var(--fg-muted); }

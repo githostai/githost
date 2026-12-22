@@ -363,9 +363,13 @@ describe("whose a codespace is", () => {
           now - day,
           now - day,
         );
-        // What the made-with trigger names of the credential aspect's Token, whose own migrations run first.
+        // What the made-with triggers name of the credential aspect's Token and the connector aspect's
+        // ConnectorGrant, whose own migrations run first.
         sql.exec(
           "CREATE TABLE Token (tokenId TEXT, kind TEXT, revokedAt INTEGER, madeWithId TEXT)",
+        );
+        sql.exec(
+          "CREATE TABLE ConnectorGrant (id TEXT, revokedAt INTEGER, madeWithId TEXT)",
         );
         // 0003, and whatever came after it.
         for (const m of CodespaceSql.migrations)
