@@ -152,6 +152,33 @@ void describe("what a form offers", () => {
       /With the Claude Code signed in there/,
     );
   });
+  void it("says what's wrong on a computer where no agent can start, after one that can (githost#639)", () => {
+    for (const [cannotStart, wrong] of [
+      ["claude-missing", /Claude Code isn't installed, or it's too old/],
+      ["not-trusted", /run on it/],
+      ["signing-in", /a sign-in to Claude is open in its terminal/],
+    ] as const) {
+      const broken: WhereRunner = { ...laptop, id: "r3", cannotStart };
+      const lines = offered([broken, laptop], kept);
+      const line = lines.find((c) => c.value === "r3")?.detail ?? "";
+      assert.match(line, wrong);
+      assert.match(line, /A start waits until/);
+      assert.doesNotMatch(line, /Standing by|With the Claude Code signed in/);
+      assert.deepEqual(
+        lines.map((c) => c.value).filter((v) => v === "r2" || v === "r3"),
+        ["r2", "r3"],
+      );
+    }
+    const off: WhereRunner = {
+      ...laptop,
+      online: false,
+      cannotStart: "claude-missing",
+    };
+    assert.match(
+      offered([off], kept).find((c) => c.value === "r2")?.detail ?? "",
+      /^Offline/,
+    );
+  });
   void it("is any of several, githost, the one and then the other, then each computer, one that's on first", () => {
     assert.deepEqual(
       offered([studio, laptop], kept).map((c) => [c.value, c.label]),
