@@ -4857,6 +4857,16 @@ export interface Own {
   saw?: string[];
   /** Whole lines, in bytes, written by the time it last read that no data rule applies: no more goes. */
   clear: number;
+  /**
+   * When that was, in ms, as it began to ask. A subagent's file isn't counted in `clear`: what this session
+   * doesn't send itself goes only if its file hasn't changed since.
+   */
+  clearAt?: number | undefined;
+  /**
+   * When Claude Code could last say again, in ms, after it couldn't; as of the asking while it still can't. No
+   * subagent started before then goes: nobody can say what held as it wrote.
+   */
+  unsure?: number | undefined;
   /** When it began, in ms: text older than that was copied in from another conversation. */
   since: number;
   /** The conversations /clear began it from, here: the only others its file may say it came from. */
@@ -5676,8 +5686,8 @@ interface Subagent {
   size: number;
   /** Claude Code said it's done. It still says so of one that works again on another message (Told's `answered`). */
   finished: boolean;
-  /** Its file hasn't changed for SUBAGENT_QUIET_MS. */
-  quiet: boolean;
+  /** When its file last changed, in ms. */
+  mtimeMs: number;
 }
 
 /** What goes of a subagent's conversation. */
@@ -5689,6 +5699,7 @@ interface Told {
 
 /** A call that may have started a subagent: when it was made, in ms, and what it asked, if it did. */
 interface Call {
+  id: string;
   at: number;
   prompt: string | undefined;
 }
@@ -5705,6 +5716,7 @@ const callsIn = (line: unknown): [string, Call][] =>
               [
                 b.id,
                 {
+                  id: b.id,
                   at: writtenAt(line),
                   prompt: isObj(b.input) ? str(b.input, "prompt") : undefined,
                 },
@@ -5714,13 +5726,15 @@ const callsIn = (line: unknown): [string, Call][] =>
       )
     : [];
 /**
- * Whether a line of a subagent's file is where its own work begins: what its call asked, word for word, and no
- * earlier than the call. One begun with a copy of the conversation has that before it, and some of it may
- * be from before the person's yes. Two signs, as the copy's lines could say they were written later.
+ * Whether a line of a subagent's file is where its own work begins: what its call asked, word for word, or, in
+ * a fork's, the answer to its call; and no earlier than the call. A file that holds more of the
+ * conversation has that before it, and some of it may be from before the person's yes. The time alone
+ * wouldn't do, as a copied line could say it was written later. Claude Code 2.1.355 writes, before an ordinary
+ * one's prompt, everything the person has typed in the session; and in a fork's, where its context came
+ * from and its call's own line.
  */
-const beginsAt = (line: unknown, { at, prompt }: Call): boolean => {
+const beginsAt = (line: unknown, { id, at, prompt }: Call): boolean => {
   if (
-    prompt === undefined ||
     !isObj(line) ||
     line.type !== "user" ||
     !isObj(line.message) ||
@@ -5729,9 +5743,14 @@ const beginsAt = (line: unknown, { at, prompt }: Call): boolean => {
     return false;
   const { content } = line.message;
   const is = (t: unknown): boolean =>
-    typeof t === "string" && t.trim() === prompt.trim();
+    typeof t === "string" && t.trim() === prompt?.trim();
   return Array.isArray(content)
-    ? content.some((b: unknown) => isObj(b) && b.type === "text" && is(b.text))
+    ? content.some(
+        (b: unknown) =>
+          isObj(b) &&
+          ((b.type === "text" && is(b.text)) ||
+            (b.type === "tool_result" && b.tool_use_id === id)),
+      )
     : is(content);
 };
 /** When a line was written, in ms: NaN where it doesn't say. */
@@ -5739,14 +5758,35 @@ const writtenAt = (line: unknown): number =>
   isObj(line) && typeof line.timestamp === "string"
     ? Date.parse(line.timestamp)
     : NaN;
-/** Whether a line ends a conversation: the agent's words, with no call to follow. */
-const answers = (line: unknown): boolean =>
-  isObj(line) &&
-  line.type === "assistant" &&
-  isObj(line.message) &&
-  Array.isArray(line.message.content) &&
-  callsIn(line).length === 0 &&
-  line.message.content.some((b: unknown) => isObj(b) && b.type === "text");
+/** The call a subagent gives its report with, as Claude Code 2.1.355 has it: its answer, beside words with no call. */
+const HANDBACK = "SubagentHandback";
+/** Whether a subagent has answered, once it's written this line, where `reports` are its HANDBACK calls so far. */
+function answersWith(line: unknown, reports: Set<string>): boolean {
+  if (!isObj(line) || !isObj(line.message)) return false;
+  const { content } = line.message;
+  const parts = Array.isArray(content) ? content.filter(isObj) : [];
+  if (line.type === "assistant") {
+    const calls = parts.filter((b) => b.type === "tool_use");
+    for (const c of calls)
+      if (c.name === HANDBACK && typeof c.id === "string") reports.add(c.id);
+    return calls.length === 0
+      ? parts.some((b) => b.type === "text")
+      : calls.every((c) => c.name === HANDBACK);
+  }
+  // That the report was taken: nothing to follow.
+  return (
+    parts.length > 0 &&
+    parts.every(
+      (b) =>
+        b.type === "tool_result" &&
+        typeof b.tool_use_id === "string" &&
+        reports.has(b.tool_use_id),
+    )
+  );
+}
+/** What the person told the main conversation, which Claude Code also writes in a subagent's file: not the subagent's. */
+const forwarded = (line: unknown): boolean =>
+  isObj(line) && isObj(line.attachment) && "forwardedIntent" in line.attachment;
 
 /** A Late block of `s`'s begun and not ended: the next thing in githost's copy is its. */
 const underWay = (s: Sent): boolean => {
@@ -5837,6 +5877,8 @@ export class Shipper {
         ? { saw: v.saw.filter((s) => typeof s === "string") }
         : {}),
       clear: v.clear,
+      ...(typeof v.clearAt === "number" ? { clearAt: v.clearAt } : {}),
+      ...(typeof v.unsure === "number" ? { unsure: v.unsure } : {}),
       since: typeof v.since === "number" ? v.since : 0,
       ...(Array.isArray(v.from)
         ? { from: v.from.filter((s) => typeof s === "string") }
@@ -5974,6 +6016,7 @@ export class Shipper {
       rules: why === undefined ? "unknown" : "held",
       ...(why === undefined ? {} : { why, saw: types ?? [] }),
       clear,
+      ...(was?.unsure === undefined ? {} : { unsure: was.unsure }),
       since: at,
       from: [...new Set([...(start.from ?? []), ...(was?.from ?? [])])],
       ended: false,
@@ -6225,6 +6268,7 @@ export class Shipper {
   ): Promise<void> {
     if (id !== this.own) return;
     const path = this.mine?.path ?? "";
+    const asking = this.dock.now();
     // The size first: a rule in force by the reading holds all that was written before it too.
     const size = await this.dock.size(path).catch(() => 0);
     // A person can open another conversation in this session: its rules say nothing of this file.
@@ -6253,6 +6297,13 @@ export class Shipper {
     if (was.rules !== "held" && rules !== undefined) {
       next.rules = rules;
       if (rules === "held") next.why = "rule";
+      if (rules === "clear") next.clearAt = asking;
+      // Still unsure, or sure again: either way, what was written by now is from a time it wasn't.
+      if (
+        rules === "unknown" ||
+        (was.rules === "unknown" && was.unsure !== undefined)
+      )
+        next.unsure = this.dock.now();
       if (vouched !== undefined && vouched.saw.length > 0) {
         next.rules = "held";
         next.why = "before";
@@ -6263,6 +6314,8 @@ export class Shipper {
     if (
       next.rules === was.rules &&
       next.clear === was.clear &&
+      next.clearAt === was.clearAt &&
+      next.unsure === was.unsure &&
       next.ended === was.ended &&
       // Open in two processes, the other's reading may have been written over this one's hold.
       isObj(stored) &&
@@ -6278,7 +6331,7 @@ export class Shipper {
    * what each wrote, and neither can say which lines are its own.
    */
   private async shared(id: string): Promise<boolean> {
-    const conversation = SHIP + shipId(this.native ?? "", "");
+    const conversation = SHIP + id.slice(0, id.indexOf(" ") + 1);
     return (await this.dock.store.keys()).some(
       (k) => k.startsWith(conversation) && k !== SHIP + id,
     );
@@ -6320,6 +6373,9 @@ export class Shipper {
     const tooLate = (): boolean => late;
     const own = await this.kept(id);
     if (own === undefined || own.rules === "held") return;
+    // Its data rules, which Claude Code may not have known yet as the session started: known before this turn
+    // starts a subagent, they hold none of it back.
+    void this.note(id, {}).catch(() => undefined);
     const { yes, done } = await this.sent(id, own);
     if (done || (yes === undefined && !starts)) return;
     // The prompt doesn't wait for githost where there's been a yes, so what the file holds is read first.
@@ -6652,18 +6708,22 @@ export class Shipper {
     // Those a subagent made join the rest as it's reached.
     for (const [call, made] of calls) {
       const sub = there.get(call);
-      if (sub === undefined) continue;
+      if (sub === undefined || !(made.at >= own.since)) continue;
       if (s.told[call] !== sub.size) {
         if (!own.ended && !sub.finished) continue;
-        if (!own.ended && !sub.quiet) {
+        if (!own.ended && this.dock.now() - sub.mtimeMs < SUBAGENT_QUIET_MS) {
           this.settling = true;
           continue;
         }
         const { text, answered } = await this.tell(sub, made);
         if (!own.ended && !answered) continue;
-        // Read after all that goes was written, so a data rule in force by then holds it.
+        // Read after all that goes was written, so a data rule in force by then holds it. For another
+        // session's, only what it wrote before it last read them itself.
         await this.note(id, {});
-        if ((await this.kept(id))?.rules !== "clear") return;
+        const read = await this.kept(id);
+        if (read?.rules !== "clear") return;
+        if (read.unsure !== undefined && !(made.at > read.unsure)) continue;
+        if (id !== this.own && !(sub.mtimeMs < (read.clearAt ?? 0))) continue;
         if (text === "")
           this.once(
             "subagent " + call,
@@ -6754,7 +6814,7 @@ export class Shipper {
         path: at + file.name,
         size: file.size,
         finished: says.finished === true,
-        quiet: this.dock.now() - file.mtimeMs >= SUBAGENT_QUIET_MS,
+        mtimeMs: file.mtimeMs,
       });
     }
     return found;
@@ -6774,6 +6834,7 @@ export class Shipper {
     let held = 0;
     let leftOut = 0;
     let answered = false;
+    const reports = new Set<string>();
     for await (const read of this.wholeFrom(sub.path, 0, sub.size)) {
       let lines: string[] =
         read.lines.length === 0 && begun ? [NOTE_TOO_LONG] : [];
@@ -6788,10 +6849,11 @@ export class Shipper {
           room = SUBAGENT_START;
           held = leftOut = 0;
         }
-        if (!begun) continue;
+        if (!begun || !(writtenAt(line) >= made.at) || forwarded(line))
+          continue;
         const goes = conversation(line);
         if (goes === undefined) continue;
-        answered = answers(line);
+        answered = answersWith(line, reports);
         lines.push(hideHome(JSON.stringify(goes), home) + "\n");
       }
       const scrubbed = await scrub(lines.join(""), (t) => this.dock.redact(t));

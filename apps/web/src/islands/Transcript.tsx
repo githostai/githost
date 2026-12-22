@@ -682,7 +682,7 @@ function SubagentView({ said }: { said: ReturnType<typeof useSubagent> }) {
           ? said.none === "not-yet"
             ? computer === null
               ? "It's still working. What it did shows here once it has finished."
-              : "What it did shows here once it has finished. If it started before its person said yes to that, it stays on their computer."
+              : "What it did shows here once it has finished. If it began before its person said yes to that, it stays on their computer."
             : said.none === "not-chosen"
               ? "What it did stayed on the computer it ran on."
               : "What it did isn't kept."
