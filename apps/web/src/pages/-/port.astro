@@ -56,14 +56,6 @@ const { port } = asked.at;
       <Fragment slot="actions"><Button variant="primary" href={dashboardPath()}>Go home</Button></Fragment>
     </ErrorState>
   </Layout>
-) : standing.kind === "sign-in" ? (
-  <Layout title="Sign in to open this app">
-    <section class="port">
-      <h1>Sign in to open this app</h1>
-      <p>This browser was signed in with a token. Apps on a machine open for you once you sign in yourself.</p>
-      <Button variant="primary" href={signIn}>Sign in</Button>
-    </section>
-  </Layout>
 ) : waking ? (
   <Layout title={`Waking ${whose}`} section={section}>
     <section class="port" aria-busy="true">
