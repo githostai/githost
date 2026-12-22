@@ -16,7 +16,7 @@ import { ownMachineLimit } from "../../lib/account/machine-limit";
 import { agentNamed } from "../../lib/account/sessions";
 import { critter, critterId } from "../../lib/critters";
 import { backNameOf } from "../../lib/back-name";
-import { folderLines, onlyThere, savedIn } from "../../lib/folder-words";
+import { leftThere } from "../../lib/folder-words";
 import { agentPath } from "../../lib/format";
 import { placeInCodespace } from "../../lib/machine-view";
 import { TOP_LEVEL } from "../../lib/nav";
@@ -64,8 +64,7 @@ const home = `/codespaces/${encodeURIComponent(codespace.name)}`;
 const left = folder === undefined || folder.session ? undefined : {
   login: folder.agent,
   ended,
-  only: folderLines(onlyThere(folder), { codespace: short, up: codespace.state === "Available" }),
-  saved: savedIn(folder),
+  there: leftThere(folder, { codespace: short, up: codespace.state === "Available" }),
   settings: `${home}/settings#folder-${folder.agent}`,
 };
 const mark = agent === undefined ? critter(left?.login ?? codespace.name, false, 64, critterId()) : critter(agent.login, false, 64, critterId());

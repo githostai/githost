@@ -168,6 +168,16 @@
 }
 
 /* What was found in the folder an agent left. */
+.mc-note.mc-leftby {
+  padding-block: var(--space-inline);
+}
+.mc-left .btn-link {
+  min-height: 0;
+  padding: 0;
+  font: inherit;
+  color: var(--fg-accent);
+  cursor: pointer;
+}
 .mc-left summary {
   width: fit-content;
   padding-block: var(--space-pair);

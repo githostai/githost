@@ -14,7 +14,7 @@ export const NOT_LOOKED =
 
 export const ALL_PUSHED = "Everything in its repositories is pushed.";
 
-const inWords = (parts: readonly string[]): string =>
+export const inWords = (parts: readonly string[]): string =>
   parts.length <= 1
     ? parts.join("")
     : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1) ?? ""}`;

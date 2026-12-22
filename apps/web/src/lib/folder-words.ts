@@ -7,7 +7,7 @@ import {
   type UnpushedClone,
 } from "@githost/lib/machine-unpushed";
 import { counted, plural } from "./format.ts";
-import { unpushedLines } from "./unpushed-words.ts";
+import { inWords, unpushedLines } from "./unpushed-words.ts";
 
 /** Whose machine it is: a codespace, by name and whether it's running, or a person's own computer. */
 export type FolderOn =
@@ -59,7 +59,7 @@ export interface SavedWork {
 const clonesOf = (f: AgentFolder): readonly UnpushedClone[] =>
   f.unpushed?.clones ?? [];
 
-export const savedIn = (f: AgentFolder): readonly SavedWork[] =>
+const savedIn = (f: AgentFolder): readonly SavedWork[] =>
   clonesOf(f).flatMap(({ saved, repository, path }) =>
     saved === undefined
       ? []
@@ -67,7 +67,7 @@ export const savedIn = (f: AgentFolder): readonly SavedWork[] =>
   );
 
 /** The folder with what's saved elsewhere left out, for a page that says where that is by itself. */
-export const onlyThere = (f: AgentFolder): AgentFolder =>
+const onlyThere = (f: AgentFolder): AgentFolder =>
   f.unpushed === null
     ? f
     : {
@@ -111,6 +111,56 @@ export function folderLines(f: AgentFolder, on: FolderOn): readonly string[] {
       `What it hadn't pushed to ${s.repository ?? s.path} is saved there, on ${s.branch}.`,
     );
   return lines.length > 0 ? lines : [NOTHING_FOUND];
+}
+
+/** What the workspace says over a folder an agent left, open there. */
+export interface LeftThere {
+  /** All of what was only there, in one line. */
+  readonly summary: string;
+  /** What `folderLines` says of it, but the files in `loose` and what's in `saved`. */
+  readonly lines: readonly string[];
+  /** Files in no repository, by where they are in the folder: each can be opened. Null for none. */
+  readonly loose: LooseFiles | null;
+  readonly saved: readonly SavedWork[];
+}
+
+function summaryOf(f: AgentFolder): string {
+  if (notLooked(f)) return "githost couldn't look in it";
+  const clones = clonesOf(f);
+  const sum = (of: (c: UnpushedClone) => number): number =>
+    clones.reduce((n, c) => n + of(c), 0);
+  const [commits, stashes] = [sum((c) => c.commits), sum((c) => c.stashes)];
+  const files = sum((c) => c.files) + (f.loose?.files ?? 0);
+  const { unpushed: u, loose } = f;
+  const all =
+    u !== null &&
+    loose !== null &&
+    loose.whole &&
+    !u.cut &&
+    u.more + u.unread === 0 &&
+    !clones.some((c) => c.unsure);
+  const parts = [
+    commits > 0 ? counted(commits, "commit") : "",
+    files > 0 ? counted(files, "file") : "",
+    stashes > 0 ? counted(stashes, "stash", "stashes") : "",
+  ].filter((p) => p !== "");
+  if (parts.length === 0)
+    return all
+      ? "Nothing was found only here when githost last looked"
+      : "githost couldn't look everywhere in it";
+  return `${all ? "" : "At least "}${inWords(parts)} ${commits + files + stashes === 1 ? "was" : "were"} only here when githost last looked`;
+}
+
+export function leftThere(f: AgentFolder, on: FolderOn): LeftThere {
+  const only = onlyThere(f);
+  const loose = f.loose !== null && f.loose.files > 0 ? f.loose : null;
+  const said = loose === null ? null : looseLine(loose);
+  return {
+    summary: summaryOf(only),
+    lines: folderLines(only, on).filter((l) => l !== said),
+    loose,
+    saved: savedIn(f),
+  };
 }
 
 /** "2 more folders", for those past what a report names; null for none. */

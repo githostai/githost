@@ -128,7 +128,13 @@ export function Commit({
               ? pushes
                 ? "Committing and pushing…"
                 : "Committing…"
-              : `Commit ${n}${pushes ? " and push" : ""}`}
+              : `Commit ${n}${
+                  !pushes
+                    ? ""
+                    : waiting === 0
+                      ? " and push"
+                      : ` and push ${String(waiting + 1)} commits`
+                }`}
           </button>
           <button
             type="button"
