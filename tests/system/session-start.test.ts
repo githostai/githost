@@ -12,6 +12,7 @@ import { after, before, describe, it } from "node:test";
 import { servePort } from "../port.ts";
 import { joinComputer } from "../runner/join.ts";
 import { claimFirstAdminSession, claimIdp } from "../signin/claim.ts";
+import { stated } from "../runner/stated.ts";
 
 const ROOT = join(import.meta.dirname, "../..");
 const CLAIM = "0123456789abcdef0123456789abcdef";
@@ -219,7 +220,7 @@ void describe("a session's start on serve:system", () => {
       `${base}/api/runner/sessions/${id}/transcript?offset=0`,
       {
         method: "PUT",
-        headers: { Authorization: "Bearer " + runner.token },
+        headers: { Authorization: "Bearer " + runner.token, ...stated("{}\n") },
         body: "{}\n",
       },
     );

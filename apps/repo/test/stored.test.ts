@@ -58,6 +58,8 @@ async function repo(failures = 0): Promise<{
         ended: false,
         stopped: null,
         teams: [],
+        shutOut: false,
+        org: false,
       }),
       standing: () => Promise.reject(new Error("no standing reads here")),
       reserve: async () => ({ ok: true, reservationId: "res-1" }),

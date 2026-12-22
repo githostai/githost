@@ -15,6 +15,8 @@ import wordsMigration from "../migrations/reviews/0018-words.sql";
 import viewsNoTitles from "../migrations/views/0019-no-titles.sql";
 import * as MachineTimeOps from "../src/tenant/machine-time/machine-time-ops.ts";
 import * as MachineTimeSql from "../src/tenant/machine-time/machine-time-sql.ts";
+import * as FactsActor from "../src/tenant/facts/facts-actor.ts";
+import * as FactsOps from "../src/tenant/facts/facts-ops.ts";
 import * as FactsSql from "../src/tenant/facts/facts-sql.ts";
 import * as FeedSql from "../src/tenant/feed/feed-sql.ts";
 import * as ViewsOps from "../src/tenant/views/views-ops.ts";
@@ -114,6 +116,7 @@ import { creatorPath } from "@githost/lib/creator-path";
 import { expectFixtureAnswer } from "./domain-replay.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
+import { PLAIN_FACTS } from "./fixtures/facts.ts";
 
 const A = ACCOUNTS;
 
@@ -2920,6 +2923,7 @@ describe("usage notices", () => {
     await deliver(t(), { kind: "repo", id: REPOS.personRepo }, [
       {
         type: "repo/facts",
+        ...PLAIN_FACTS,
         seq: 2,
         at: 0,
         repoId: REPOS.personRepo,
@@ -15308,8 +15312,9 @@ describe("the feed and reviews, as a reader sees them", () => {
       reviewsOf(
         await ok(t, "GET", "/reviews?state=all" + q, as("member")),
       ).reviews.map((r) => r.number);
-    const facts = (seq: number, archived?: boolean): Ingest.StreamEvent => ({
+    const facts = (seq: number, archived: boolean): Ingest.StreamEvent => ({
       type: "repo/facts",
+      ...PLAIN_FACTS,
       seq,
       at: T0 + seq,
       repoId: REPOS.orgRepo,
@@ -15321,7 +15326,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       lastPush: null,
       refs: 1,
       openPulls: 2,
-      ...(archived === undefined ? {} : { archived }),
+      archived,
     });
     const own = "&repoId=" + String(REPOS.orgRepo);
     expect(await numbers("")).toEqual([3, 2, 1]);
@@ -15336,9 +15341,6 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(
       (await call(t, "GET", "/reviews?archived=maybe", as("member"))).status,
     ).toBe(400);
-    // Facts recorded before they carried archived leave it as it was.
-    await deliver(t, orgStream, [facts(9)]);
-    expect(await numbers("")).toEqual([]);
     // Unarchived: back.
     await deliver(t, orgStream, [facts(10, false)]);
     expect(await numbers("")).toEqual([3, 2, 1]);
@@ -19266,6 +19268,7 @@ describe("repository facts, and the updated and pushed orders", () => {
     updatedAt: number,
   ): Ingest.RepoFactsEvent => ({
     type: "repo/facts",
+    ...PLAIN_FACTS,
     seq,
     at: updatedAt,
     repoId,
@@ -19412,8 +19415,7 @@ describe("repository facts, and the updated and pushed orders", () => {
       refs: 0,
       openPulls: 0,
       archived: false,
-      hasWiki: false,
-      // On until its repository says otherwise, as a new one is.
+      hasWiki: true,
       hasIssues: true,
     });
     expect((await page("sort=updated")).ids).toEqual([OTHER, REPOS.orgRepo]);
@@ -19571,6 +19573,7 @@ describe("search facts", () => {
   const stream = { kind: "repo" as const, id: REPOS.personRepo };
   const facts = (seq: number, description: string) => ({
     type: "repo/facts" as const,
+    ...PLAIN_FACTS,
     seq,
     at: 0,
     repoId: REPOS.personRepo,
@@ -19908,6 +19911,60 @@ describe("search facts", () => {
         { repoId: 900_002, version: 2, rewrite: 1 },
       ]);
     });
+  });
+
+  it("holds a rebuild to its declared rows, when every repository has a public wiki it hasn't sent", async () => {
+    await settle();
+    const stub = env.TenantDomain.getByName(t());
+    const { rows } = FactsActor.policies["facts/write"];
+    if (rows?.each === undefined) throw new Error("no rows declared");
+    const { each } = rows;
+    /** What one write reads and writes with `n` such repositories more, and the repositories it takes. */
+    const rebuild = async (n: number) => {
+      const listed = await runInDurableObject(
+        stub,
+        (_i: unknown, s: DurableObjectState) => {
+          const { sql } = s.storage;
+          const { columns } = sql
+            .exec<{ columns: string }>(
+              "SELECT group_concat(name) AS columns FROM pragma_table_info('repos') WHERE name NOT IN ('repo_id', 'name', 'visibility', 'has_wiki')",
+            )
+            .one();
+          for (let i = 0; i < n; i++)
+            sql.exec(
+              `INSERT INTO repos (repo_id, name, visibility, has_wiki, ${columns}) SELECT ?, ?, 'public', 1, ${columns} FROM repos WHERE repo_id = ?`,
+              800_000 + n * 1_000 + i,
+              "wiki-" + String(n) + "-" + String(i),
+              REPOS.personRepo,
+            );
+          sql.exec("DELETE FROM wiki_store");
+          sql.exec("DELETE FROM facts_out");
+          FactsSql.setBackfill(sql, 0);
+          return sql
+            .exec<{ n: number }>("SELECT count(*) AS n FROM repos")
+            .one().n;
+        },
+      );
+      const used = await rowsOf(stub, () =>
+        runInDurableObject(stub, async (instance: TenantDomain) => {
+          const context = instance.initContext(directoryReads(env.directory));
+          if (context === undefined) throw new Error("no context");
+          await FactsOps.write(context);
+        }),
+      );
+      const items =
+        Math.min(listed, FactsOps.BACKFILL_PAGE) +
+        Math.min(listed, FactsOps.FACTS_PAGE);
+      return { ...used, items };
+    };
+    for (const n of [3, 220]) {
+      const used = await rebuild(n);
+      expect(used.items).toBeLessThanOrEqual(each.most);
+      expect(used.read).toBeLessThanOrEqual(rows.read + each.read * used.items);
+      expect(used.written).toBeLessThanOrEqual(
+        rows.written + each.written * used.items,
+      );
+    }
   });
 
   it("runs a restarted backfill at the next wake, with no change to start it", async () => {
@@ -23307,7 +23364,14 @@ describe("an organization its owner deleted (githost/githost#362)", () => {
             ListingSql.setSpend(
               sql,
               id,
-              { spent: spent ?? 0, budget, allotted: 0, exhaustedAt: null },
+              {
+                spent: spent ?? 0,
+                budget,
+                allotted: 0,
+                exhaustedAt: null,
+                own: spent ?? 0,
+                ownSince: null,
+              },
               1,
             );
           if (revokedAt !== null) ListingSql.setRevoked(sql, id, revokedAt);
@@ -23357,6 +23421,8 @@ describe("an organization its owner deleted (githost/githost#362)", () => {
             budget: 40_000_000,
             allotted: 10_000_000,
             exhaustedAt: null,
+            own: 15_000_000,
+            ownSince: null,
           },
           3,
         );

@@ -1171,6 +1171,42 @@ describe("POST /commits", () => {
     expect(out.settles.settling).toBeGreaterThan(0);
   });
 
+  it("asked again for a commit that edited one file and deleted another, answers its tip (githost#33)", async () => {
+    const out = await withCollab(async (base) => {
+      const w = world(base);
+      const one = await first(w);
+      const both = await CommitsOps.commitFiles(w.access, owner(), {
+        branch: "main",
+        expect: one.commit,
+        message: "Notes\n",
+        edits: [edit("notes.md", "# notes\n")],
+      });
+      w.roots.set(both.commit, [
+        ["README.md", 0o100644, one.blobs["README.md"] ?? ""],
+        ["notes.md", 0o100644, both.blobs["notes.md"] ?? ""],
+      ]);
+      const ask = {
+        branch: "main",
+        message: "Edit one, delete the other\n",
+        edits: [
+          edit("README.md", "# web\n\nMore.\n", one.blobs["README.md"]),
+          { path: "notes.md", content: null, base: both.blobs["notes.md"] },
+        ],
+      };
+      const two = await CommitsOps.commitFiles(w.access, owner(), ask);
+      w.roots.set(two.commit, [
+        ["README.md", 0o100644, two.blobs["README.md"] ?? ""],
+      ]);
+      const again = await CommitsOps.commitFiles(w.access, owner(), ask);
+      return { two, again };
+    });
+    expect(out.again).toMatchObject({
+      commit: out.two.commit,
+      tree: out.two.tree,
+      already: true,
+    });
+  });
+
   it("refuses a delete of a file that isn't there as gone, naming it", async () => {
     const r = await withCollab(async (base) => {
       const w = world(base);

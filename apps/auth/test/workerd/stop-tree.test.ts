@@ -559,6 +559,11 @@ describe("stopping an agent with everyone under it", () => {
           nativeId: "n1",
           workdir: "/w",
           kept: null,
+          until: null,
+          remoteControlUrl: null,
+          remoteControlLink: null,
+          asking: null,
+          ran: null,
         },
       );
       expect(moved.status, JSON.stringify(moved.body)).toBe(204);
@@ -661,6 +666,11 @@ describe("stopping an agent with everyone under it", () => {
           nativeId: "n1",
           workdir: "/w",
           kept: null,
+          until: null,
+          remoteControlUrl: null,
+          remoteControlLink: null,
+          asking: null,
+          ran: null,
         },
       );
       expect(moved.status, JSON.stringify(moved.body)).toBe(204);
@@ -736,6 +746,11 @@ describe("stopping an agent with everyone under it", () => {
           nativeId: "n1",
           workdir: "/w",
           kept: null,
+          until: null,
+          remoteControlUrl: null,
+          remoteControlLink: null,
+          asking: null,
+          ran: null,
         },
       );
       expect(moved.status, JSON.stringify(moved.body)).toBe(204);
@@ -810,6 +825,11 @@ describe("stopping an agent with everyone under it", () => {
           nativeId: "n1",
           workdir: "/w",
           kept: null,
+          until: null,
+          remoteControlUrl: null,
+          remoteControlLink: null,
+          asking: null,
+          ran: null,
         },
       );
       expect(moved.status, JSON.stringify(moved.body)).toBe(204);
@@ -838,6 +858,16 @@ describe("stopping an agent with everyone under it", () => {
     });
     expect(taken.status, JSON.stringify(taken.body)).toBe(200);
     expect(await isStopped(id)).toBe(false);
+    // Its Inbox hears whom it answers to, or what they write would start nothing.
+    for (let i = 0; i < 8; i++)
+      if (!(await runDurableObjectAlarm(stub(id)))) break;
+    const chain = (await sentTo(env.InboxDomain, "i" + String(id))).findLast(
+      (s) => s.path === "/chain",
+    );
+    expect(chain?.body).toMatchObject({
+      owner: ACCOUNTS.org,
+      chain: [ACCOUNTS.stranger],
+    });
     const asked = async (by: number, at: number) =>
       (
         await send(
@@ -929,6 +959,11 @@ describe("stopping an agent with everyone under it", () => {
           nativeId: "n1",
           workdir: "/w",
           kept: null,
+          until: null,
+          remoteControlUrl: null,
+          remoteControlLink: null,
+          asking: null,
+          ran: null,
         },
       );
       expect(moved.status, JSON.stringify(moved.body)).toBe(204);
@@ -1133,6 +1168,78 @@ describe("stopping an agent with everyone under it", () => {
     });
   });
 
+  it("taken over after its computer was removed, starts when whoever it answers to now writes to it (#835)", async () => {
+    const { move, wake, open, take } = await heldByAnother();
+    await move(2, "ended", "its computer was removed");
+    // It isn't started by a message while it answers to the person whose session ended by itself.
+    expect(await wake(ACCOUNTS.person, true)).toMatchObject({ wake: false });
+    expect(await open()).toBeUndefined();
+    await take();
+    // Nor by anything but their word.
+    expect(await wake(ACCOUNTS.org)).toMatchObject({ wake: false });
+    expect(await open()).toBeUndefined();
+    expect(await wake(ACCOUNTS.stranger, true)).toEqual({
+      wake: false,
+      why: "started",
+    });
+    expect(await open()).toMatchObject({
+      state: "starting",
+      resumes: null,
+      startedBy: ACCOUNTS.stranger,
+    });
+  });
+
+  it("taken over and written to at once, starts though its Inbox still names the person before (#835)", async () => {
+    const { id, move, open, take } = await heldByAnother();
+    await as("person", id, "DELETE", "/session");
+    await move(2, "ended", "stopped");
+    const before = Date.now();
+    await take();
+    const at = Date.now() + 1000;
+    const judged = async (
+      wrote: readonly object[],
+      asked?: object,
+    ): Promise<unknown> =>
+      (
+        await send(
+          id,
+          await serviceSeal("auth", "inbox/wake", { for: id }),
+          "POST",
+          "/session/wake-check",
+          {
+            authors: [ACCOUNTS.stranger],
+            at,
+            wrote,
+            ...(asked === undefined ? {} : { asked }),
+          },
+        )
+      ).body;
+    // Only a message to it, and only from someone it answers to now.
+    expect(
+      await judged([
+        { by: ACCOUNTS.stranger, at, on: { repoId: 7, number: 3 } },
+        { by: ACCOUNTS.person, at, on: null },
+      ]),
+    ).toMatchObject({ wake: false });
+    // Nor what the new one wrote before it answered to them.
+    expect(
+      await judged([{ by: ACCOUNTS.stranger, at: before, on: null }]),
+    ).toMatchObject({ wake: false });
+    expect(await open()).toBeUndefined();
+    // Its old person's word, which its Inbox still counts, doesn't hide the new one's.
+    expect(
+      await judged([{ by: ACCOUNTS.stranger, at, on: null }], {
+        by: ACCOUNTS.person,
+        at,
+      }),
+    ).toEqual({ wake: false, why: "started" });
+    expect(await open()).toMatchObject({
+      state: "starting",
+      resumes: null,
+      startedBy: ACCOUNTS.stranger,
+    });
+  });
+
   it("taken over while its computer is gone, starts on another as whoever it answers to now (#835)", async () => {
     const { id, session, move, wake, open, take } = await heldByAnother();
     await move(2, "asleep", "machine-lost: laptop went offline");
@@ -1226,6 +1333,11 @@ describe("stopping an agent with everyone under it", () => {
           nativeId: "n1",
           workdir: "/w",
           kept: null,
+          until: null,
+          remoteControlUrl: null,
+          remoteControlLink: null,
+          asking: null,
+          ran: null,
         },
       );
       expect(moved.status, JSON.stringify(moved.body)).toBe(204);

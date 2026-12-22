@@ -96,12 +96,11 @@ interface RoleAnswer {
   readonly blocked: boolean;
   /**
    * The principal or a link of its chain is an agent kept out of this repository (shut_out): a no that no
-   * pull request's author gets past (repo/can.ts throughPull). Absent in an answer from code that
-   * predates the field: no.
+   * pull request's author gets past (repo/can.ts throughPull).
    */
-  readonly shutOut?: boolean | undefined;
-  /** An organization owns or pays for it. Absent in an answer from code that predates the field: not known. */
-  readonly org?: boolean | undefined;
+  readonly shutOut: boolean;
+  /** An organization owns or pays for it. */
+  readonly org: boolean;
   /**
    * Whom a required review counts the principal as, where that isn't itself: an agent an agent made,
    * holding no role here that somebody gave it, counts as the nearest agent above it that was given
@@ -143,7 +142,7 @@ type AgentState = "live" | "ended" | "denied";
 interface AgentStop {
   readonly at: number;
   readonly by: string;
-  /** Why, in the words of who stopped it ('' when none; absent from an Account before it said). */
+  /** Why, in the words of who stopped it ('' when none). Absent, as `top` is, off this Tenant's own row, which keeps when and who. */
   readonly why?: string;
   /** The agent, or person, it was stopped with, by login; null or absent for a stop of its own. */
   readonly top?: string | null;

@@ -251,14 +251,14 @@ describe("POST /tree/making", () => {
     });
   });
 
-  it("asks for another try, and records nothing, when an older caller doesn't say which token", async () => {
+  it("refuses a making that doesn't say which token it's on, and records nothing", async () => {
     await maker(OWN);
     const answer = await send(await asMaker(), "POST", "/tree/making", {
       childId: CHILD,
       ...NARROWER,
       budget: null,
     });
-    expect(answer.status).toBe(503);
+    expect(answer.status).toBe(422);
     expect((await state()).children).toEqual([]);
   });
 

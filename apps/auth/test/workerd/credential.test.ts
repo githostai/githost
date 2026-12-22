@@ -287,6 +287,7 @@ describe("making a person's full-access token", () => {
     const opened = await stubOf("person").fetch("https://auth/sessions", {
       method: "POST",
       headers: { Authorization: "Bearer " + full },
+      body: "{}",
     });
     const { session } = await opened.json<Credential.SessionOpened>();
     expect(await madeWithId(await makeFull("person", session))).toEqual({
@@ -364,6 +365,7 @@ describe("ending a person's credentials", () => {
     const opened = await stubOf("person").fetch("https://auth/sessions", {
       method: "POST",
       headers: { Authorization: "Bearer " + token },
+      body: "{}",
     });
     expect(opened.status).toBe(201);
     const body: unknown = await opened.json<unknown>();
@@ -885,6 +887,7 @@ describe("a web session in use", () => {
     const opened = await stubOf("person").fetch("https://auth/sessions", {
       method: "POST",
       headers: { Authorization: "Bearer " + token },
+      body: "{}",
     });
     expect(opened.status).toBe(201);
     const body = await opened.json<Credential.SessionOpened>();
@@ -948,6 +951,7 @@ describe("a token's name, on what's done with it (githost#112)", () => {
     const opened = await stubOf("person").fetch("https://auth/sessions", {
       method: "POST",
       headers: { Authorization: "Bearer " + full },
+      body: "{}",
     });
     expect(opened.status).toBe(201);
     const { session } = await opened.json<Credential.SessionOpened>();

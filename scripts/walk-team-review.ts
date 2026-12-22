@@ -221,9 +221,9 @@ export default async function walk(w: Walk): Promise<void> {
     check(`the menu doesn't offer ${x}`, !offered.includes(x), offered);
   await four("menu", "#side-reviewers");
   // Assignees are who can work on it: noor, who can only read, isn't one.
-  const assignees = page.locator("details.side-edit").filter({
-    has: page.getByRole("button", { name: "Apply assignees" }),
-  });
+  const assignees = page
+    .locator("details.side-edit")
+    .filter({ hasText: "Apply assignees" });
   check(
     "noor can't be assigned it",
     (await assignees.locator('input[value="noor"]').count()) === 0,

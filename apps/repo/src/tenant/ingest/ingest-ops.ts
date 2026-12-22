@@ -417,37 +417,27 @@ function parseEvent(v: unknown): StreamEvent | null {
         : null;
     case "account/run": {
       const state = RUN_STATES.find((r) => r === v.state);
-      // Absent from a run its Account wrote before it said what stopped it.
-      const stopped = stoppedOf(v.stopped ?? null);
+      const stopped = stoppedOf(v.stopped);
       return isInt(v.accountId) &&
         stopped !== undefined &&
         state !== undefined &&
         isIntOrNull(v.since) &&
         (v.session === null || (isStr(v.session) && v.session !== "")) &&
-        // Absent from a run its Account wrote before it said so.
-        (v.resting === undefined || isIntOrNull(v.resting)) &&
-        // Absent from a run its Account wrote before it said why it isn't working.
-        (v.cause === undefined || v.cause === null || isStr(v.cause)) &&
-        (v.last === undefined ||
-          v.last === null ||
-          (isStr(v.last) && v.last !== "")) &&
-        // Absent from a run its Account wrote before it said whom it asks.
-        (v.asks === undefined || isIntOrNull(v.asks)) &&
-        (v.asksAt === undefined || isIntOrNull(v.asksAt)) &&
-        (v.answered === undefined || isIntOrNull(v.answered)) &&
-        (v.answeredAt === undefined || isIntOrNull(v.answeredAt)) &&
-        (v.asksOn === undefined ||
-          v.asksOn === null ||
+        isIntOrNull(v.resting) &&
+        (v.cause === null || isStr(v.cause)) &&
+        (v.last === null || (isStr(v.last) && v.last !== "")) &&
+        isIntOrNull(v.asks) &&
+        isIntOrNull(v.asksAt) &&
+        isIntOrNull(v.answered) &&
+        isIntOrNull(v.answeredAt) &&
+        (v.asksOn === null ||
           (isStr(v.asksOn) && v.asksOn.length <= MAX_ASK_PART)) &&
-        (v.asksRepo === undefined || isIntOrNull(v.asksRepo)) &&
-        (v.asksThing === undefined ||
-          v.asksThing === null ||
+        isIntOrNull(v.asksRepo) &&
+        (v.asksThing === null ||
           (isStr(v.asksThing) && v.asksThing.length <= MAX_ASK_PART)) &&
-        (v.asksMachine === undefined ||
-          v.asksMachine === null ||
+        (v.asksMachine === null ||
           (isStr(v.asksMachine) && v.asksMachine.length <= MAX_ASK_PART)) &&
-        (v.asksMachineName === undefined ||
-          v.asksMachineName === null ||
+        (v.asksMachineName === null ||
           (isStr(v.asksMachineName) &&
             v.asksMachineName.length <= MAX_ASK_PART)) &&
         (v.goal === null || (isStr(v.goal) && v.goal.length <= MAX_GOAL))
@@ -458,37 +448,19 @@ function parseEvent(v: unknown): StreamEvent | null {
             state,
             since: v.since,
             session: v.session,
-            resting: v.resting ?? null,
+            resting: v.resting,
             // A cause this table doesn't have yet is read as none.
             cause: causeOfWire(v.cause),
-            last: v.last ?? null,
-            asks: v.asks ?? null,
-            asksAt:
-              v.asks === undefined || v.asks === null
-                ? null
-                : (v.asksAt ?? null),
-            asksOn:
-              v.asks === undefined || v.asks === null
-                ? null
-                : (v.asksOn ?? null),
-            asksRepo:
-              v.asks === undefined || v.asks === null
-                ? null
-                : (v.asksRepo ?? null),
-            asksThing:
-              v.asks === undefined || v.asks === null
-                ? null
-                : (v.asksThing ?? null),
-            asksMachine:
-              v.asks === undefined || v.asks === null
-                ? null
-                : (v.asksMachine ?? null),
-            asksMachineName:
-              v.asks === undefined || v.asks === null
-                ? null
-                : (v.asksMachineName ?? null),
-            answered: v.answered ?? null,
-            answeredAt: v.answeredAt ?? null,
+            last: v.last,
+            asks: v.asks,
+            asksAt: v.asks === null ? null : v.asksAt,
+            asksOn: v.asks === null ? null : v.asksOn,
+            asksRepo: v.asks === null ? null : v.asksRepo,
+            asksThing: v.asks === null ? null : v.asksThing,
+            asksMachine: v.asks === null ? null : v.asksMachine,
+            asksMachineName: v.asks === null ? null : v.asksMachineName,
+            answered: v.answered,
+            answeredAt: v.answeredAt,
             goal: v.goal,
             stopped,
           }
@@ -502,9 +474,9 @@ function parseEvent(v: unknown): StreamEvent | null {
         isInt(v.allotted) &&
         v.allotted >= 0 &&
         isIntOrNull(v.exhaustedAt) &&
-        // Absent from a spend its Account told before it kept its own.
-        (v.own === undefined || (isInt(v.own) && v.own >= 0)) &&
-        (v.ownSince === undefined || isIntOrNull(v.ownSince))
+        isInt(v.own) &&
+        v.own >= 0 &&
+        isIntOrNull(v.ownSince)
         ? {
             ...base,
             type: v.type,
@@ -513,8 +485,8 @@ function parseEvent(v: unknown): StreamEvent | null {
             budget: v.budget,
             allotted: v.allotted,
             exhaustedAt: v.exhaustedAt,
-            own: v.own ?? null,
-            ownSince: v.ownSince ?? null,
+            own: v.own,
+            ownSince: v.ownSince,
           }
         : null;
     case "account/machine": {
@@ -702,22 +674,21 @@ function parseEvent(v: unknown): StreamEvent | null {
     case "repo/facts":
       return isInt(v.repoId) &&
         (v.description === null || isStr(v.description)) &&
-        (v.topics === undefined ||
-          (Array.isArray(v.topics) && v.topics.every(isStr))) &&
+        Array.isArray(v.topics) &&
+        v.topics.every(isStr) &&
         (v.defaultBranch === null || isStr(v.defaultBranch)) &&
         isIntOrNull(v.parentId) &&
         isInt(v.updatedAt) &&
         isIntOrNull(v.pushedAt) &&
-        (v.stored === undefined || isStored(v.stored)) &&
+        isStored(v.stored) &&
         isLastPush(v.lastPush) &&
         isInt(v.refs) &&
         isInt(v.openPulls) &&
-        (v.archived === undefined || typeof v.archived === "boolean") &&
-        (v.publicStatuses === undefined ||
-          typeof v.publicStatuses === "boolean") &&
-        (v.hasWiki === undefined || typeof v.hasWiki === "boolean") &&
-        (v.hasIssues === undefined || typeof v.hasIssues === "boolean") &&
-        (v.isTemplate === undefined || typeof v.isTemplate === "boolean")
+        typeof v.archived === "boolean" &&
+        typeof v.publicStatuses === "boolean" &&
+        typeof v.hasWiki === "boolean" &&
+        typeof v.hasIssues === "boolean" &&
+        typeof v.isTemplate === "boolean"
         ? {
             ...base,
             type: v.type,
@@ -730,15 +701,13 @@ function parseEvent(v: unknown): StreamEvent | null {
             lastPush: v.lastPush,
             refs: v.refs,
             openPulls: v.openPulls,
-            ...(v.stored === undefined ? {} : { stored: v.stored }),
-            ...(v.archived === undefined ? {} : { archived: v.archived }),
-            ...(v.topics === undefined ? {} : { topics: v.topics }),
-            ...(v.publicStatuses === undefined
-              ? {}
-              : { publicStatuses: v.publicStatuses }),
-            ...(v.hasWiki === undefined ? {} : { hasWiki: v.hasWiki }),
-            ...(v.hasIssues === undefined ? {} : { hasIssues: v.hasIssues }),
-            ...(v.isTemplate === undefined ? {} : { isTemplate: v.isTemplate }),
+            stored: v.stored,
+            archived: v.archived,
+            topics: v.topics,
+            publicStatuses: v.publicStatuses,
+            hasWiki: v.hasWiki,
+            hasIssues: v.hasIssues,
+            isTemplate: v.isTemplate,
           }
         : null;
     case "repo/checks": {
@@ -1070,8 +1039,8 @@ function applyEvent(
             budget: e.budget,
             allotted: e.allotted,
             exhaustedAt: e.exhaustedAt,
-            own: e.own ?? null,
-            ownSince: e.ownSince ?? null,
+            own: e.own,
+            ownSince: e.ownSince,
           },
           e.at,
         )
@@ -1267,7 +1236,7 @@ function applyEvent(
         DirectorySql.setFacts(sql, {
           repoId: e.repoId,
           description: e.description,
-          topics: e.topics === undefined ? null : JSON.stringify(e.topics),
+          topics: JSON.stringify(e.topics),
           defaultBranch: e.defaultBranch,
           parentId: e.parentId,
           updatedAt: e.updatedAt,
@@ -1276,13 +1245,12 @@ function applyEvent(
           lastPushId: e.lastPush?.accountId ?? null,
           refs: e.refs,
           openPulls: e.openPulls,
-          archived: e.archived ?? null,
-          publicStatuses: e.publicStatuses ?? null,
-          hasWiki: e.hasWiki ?? null,
-          hasIssues: e.hasIssues ?? null,
-          isTemplate: e.isTemplate ?? null,
-        }) !== undefined &&
-        e.stored !== undefined
+          archived: e.archived,
+          publicStatuses: e.publicStatuses,
+          hasWiki: e.hasWiki,
+          hasIssues: e.hasIssues,
+          isTemplate: e.isTemplate,
+        }) !== undefined
       )
         UsageActor.enqueueCrossing(
           sql,
