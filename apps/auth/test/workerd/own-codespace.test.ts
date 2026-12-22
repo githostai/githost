@@ -232,6 +232,18 @@ describe("how many agents work in a codespace", () => {
     const harbor = await made("harbor");
     const seen = await inPerson(({ sql }) => {
       const id = CodespaceSql.select(sql, harbor)?.id ?? "";
+      // Its runner, as it's made with it.
+      RunnerSql.insert(sql, {
+        accountId: ACCOUNTS.person,
+        id,
+        name: harbor,
+        kind: "codespace",
+        capacity: 4,
+        hash: null,
+        agentId: null,
+        createdBy: ACCOUNTS.person,
+        createdAt: 1,
+      });
       const working = (): number | null | undefined =>
         CodespaceSql.select(sql, harbor)?.working;
       const place = (agentId: number, since: number): void => {
