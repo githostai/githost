@@ -255,6 +255,35 @@ describe("a request that ends what its own caller may know (githost#853)", () =>
     );
   }
 
+  it("is still refused, not missing, to a stranger on a public repository, which anybody may know of", async () => {
+    const w = fakeWorld({
+      publicRepos: [501],
+      repo: (s) =>
+        s.method === "DELETE"
+          ? { status: 403, body: { type: "forbidden", message: "admin only" } }
+          : undefined,
+      tenant: (s) =>
+        s.path === "/projects/standing"
+          ? {
+              status: 200,
+              body: {
+                standing: "outside",
+                cap: null,
+                membersOnly: null,
+                unasked: [],
+                teams: [],
+                // The Tenant counts a public one as read by anybody.
+                readable: field(s.body, "repos"),
+              },
+            }
+          : undefined,
+    });
+    const r = await call(w, "DELETE", PIN, {
+      auth: "Bearer " + w.accounts.person.token,
+    });
+    expect([r.status, field(r.body, "message")]).toEqual([403, "admin only"]);
+  });
+
   it("says it may have gone through where the repository stopped answering", async () => {
     const r = await endingSight("DELETE", PIN, { answers: false });
     expect(r.status).toBe(503);
