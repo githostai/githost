@@ -343,4 +343,17 @@ export default async function walk(w: Walk): Promise<void> {
     { inAll, marked, also },
   );
   await views("needs-question");
+  await page.goto(`${base}/`);
+  await page.getByRole("link", { name: /are waiting for you/ }).click();
+  await page.waitForTimeout(800);
+  const there = await page
+    .locator('section[aria-labelledby="day-asking"]')
+    .innerText();
+  check(
+    "the heading's link leads to everyone it counts, its question too",
+    /Feet or meters in the tide tables/.test(there) &&
+      also.every((name) => there.includes(name)),
+    there.replace(/\s+/g, " ").slice(0, 900),
+  );
+  await shot("everyone-waiting");
 }
