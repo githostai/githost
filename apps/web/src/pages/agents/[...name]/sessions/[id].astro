@@ -186,7 +186,7 @@ const ranOnWords = ranWords(s);
 const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString());
 ---
 <ProfileLayout solo login={name} kind="Bot" title={`${title} · ${name}'s session`} tabs={tabs}>
-  <AgentHeader slot="header" {...head} tokens={null} reaches={false} level={2} />
+  <AgentHeader slot="header" {...head} tokens={null} level={2} />
   <div class="ss">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
     {held !== null && <Flash title={`Asked ${runner ?? "its computer"} to start it.`} focus>{held.line}</Flash>}
