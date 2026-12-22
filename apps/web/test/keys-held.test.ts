@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   type KeyHolder,
   type KeyRepository,
+  notSetText,
   passedText,
   whoHas,
 } from "../src/lib/keys-held.ts";
@@ -17,6 +18,7 @@ const agent = (agentId: number, until: number | null): KeyHolder => ({
   stopped: false,
   runsOn: undefined,
   used: [],
+  there: null,
   passedTo: [],
   instead: [],
 });
@@ -29,6 +31,18 @@ const repository = (agents: number | null, x: Partial<KeyRepository> = {}) => ({
   ours: true,
   agents,
   ...x,
+});
+
+void test("notSetText: only what somebody would act on or wonder at, until the key is used", () => {
+  const at = NOW;
+  assert.equal(notSetText(null, null), undefined);
+  assert.equal(notSetText({ at, notSet: null }, null), undefined);
+  assert.equal(notSetText({ at, notSet: "next-start" }, null), undefined);
+  assert.match(
+    notSetText({ at, notSet: "no-room" }, NOW - 1) ?? "",
+    /Take away one it doesn't need/,
+  );
+  assert.equal(notSetText({ at, notSet: "name-taken" }, NOW + 1), undefined);
 });
 
 void test("whoHas: a key given to nobody", () => {

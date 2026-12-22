@@ -89,4 +89,4 @@ async function sendWords(
   if (!KeysSql.homesHeard(sql)) await by(storage, Date.now());
 }
 
-export { ensureSending, sendWords };
+export { by, ensureSending, sendWords };

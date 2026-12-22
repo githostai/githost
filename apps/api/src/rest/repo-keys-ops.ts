@@ -162,11 +162,17 @@ async function routeAsks(
       : json(await KeysClient.ask(deps.collab, repoId, body), 201);
   }
   if (!/^\d{1,16}$/.test(id)) return notFound();
-  if (method !== "PUT" && method !== "DELETE") return notAllowed();
-  const body = method === "PUT" ? await bodyOf(call.request) : undefined;
+  if (method !== "GET" && method !== "PUT" && method !== "DELETE")
+    return notAllowed();
+  const body =
+    method === "GET" || (method === "DELETE" && call.request.body === null)
+      ? {}
+      : await bodyOf(call.request);
   const repoId = await repoIdOf(deps, owner, repo);
+  if (method === "GET")
+    return json(await KeysClient.askAnswer(deps.collab, repoId, Number(id)));
   if (method === "DELETE") {
-    await KeysClient.decline(deps.collab, repoId, Number(id));
+    await KeysClient.decline(deps.collab, repoId, Number(id), body);
     return new Response(null, { status: 204 });
   }
   return json(await KeysClient.answer(deps.collab, repoId, Number(id), body));

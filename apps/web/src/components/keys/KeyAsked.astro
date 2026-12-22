@@ -1,0 +1,58 @@
+---
+/**
+ * What an agent filled in when it asked for a key, as sentences to read and accept, with the fields themselves (the
+ * slot) under Change…. Only what githost will hold it to: the reason the agent gives stands outside the form, and how
+ * the key is sent is left to the fields, since a wrong one is only refused. Whether a request can change something at
+ * the service is githost's to say, from the request itself.
+ *
+ * It comes open where there's something to put right: more requests than are said here, or a form that came back
+ * changed. An ask for any request filled in nothing, so its fields aren't folded at all.
+ */
+import type * as KeyPlace from "@githost/lib/key-place";
+import { callText, typedOf, type KeyProblems, type KeyTyped } from "../../lib/keys-form";
+
+interface Props {
+  agent: string;
+  place: KeyPlace.Place;
+  typed: KeyTyped;
+  problems: KeyProblems;
+  /** The day its use ends, as typed; "" for none. */
+  until: string;
+}
+/** Requests said in full. With more, the fields are open, so nobody accepts what they weren't shown. */
+const SAID = 4;
+const { agent, place, typed, problems, until } = Astro.props;
+const asked = typedOf(place);
+const calls = place.calls ?? [];
+const changing = calls.filter((c) => c.method !== "GET" && c.method !== "HEAD");
+const asItAsked =
+  typed.how === asked.how && typed.header === asked.header && typed.any === asked.any && typed.requests === asked.requests &&
+  until === "" && problems.header === undefined && problems.requests === undefined && problems.until === undefined;
+const folded = asItAsked && calls.length > 0 && calls.length <= SAID;
+---
+{calls.length === 0 && <p class="key-plain">{agent} asked to make any request there, not only some. You choose, below.</p>}
+{folded && <p class="key-plain ka-held">It asked for only {calls.length === 1 ? "this request" : "these requests"} there, and githost refuses any other: {calls.map((c, i) => <>{i > 0 && ", "}<code>{callText(c)}</code></>)}.{changing.length === 0 && ` ${calls.length === 1 ? "Requests like this" : "Requests like these"} normally only read.`}</p>}
+{changing.length > 0 && <p class="key-plain ka-changes">{changing.slice(0, SAID).map((c, n) => <>{n > 0 && ", "}<code>{callText(c)}</code></>)}{changing.length > SAID && ` and ${String(changing.length - SAID)} more`} can change things there, not only read them.</p>}
+{calls.length === 0 ? <slot /> : (
+  <details class="key-more ka-fold" open={!folded} data-asked>
+    <summary><span class="key-shut">Change…</span><span class="key-open">What it filled in</span></summary>
+    <div class="ka-in"><slot /></div>
+  </details>
+)}
+<script>
+  // Changed fields stay in view: folded, the sentence would still say what the agent asked for. And a field that
+  // stops the form is one somebody can see.
+  for (const fold of document.querySelectorAll<HTMLDetailsElement>("details[data-asked]")) {
+    let changed = false;
+    fold.addEventListener("input", () => { changed = true; });
+    fold.addEventListener("toggle", () => { if (changed) fold.open = true; });
+    fold.addEventListener("invalid", () => { fold.open = true; }, true);
+  }
+</script>
+<style>
+  .ka-changes { font-weight: var(--fw-medium); }
+  /* Open, the fields say it, and may have been changed. */
+  .ka-held:has(~ .ka-fold[open]) { display: none; }
+  .ka-held code { overflow-wrap: anywhere; }
+  .ka-in { display: grid; gap: var(--space-parts); margin-block-start: var(--space-parts); }
+</style>
