@@ -2234,6 +2234,27 @@ const ACCOUNT_ROUTES: readonly Route[] = [
       "A person saved a Claude secret, or gave this agent one (githost-session-moved's claude/saved, githost#744): an agent asleep since before that for want of one, in a container of its own, is woken where it stopped, by them, if its budget has something left and there's a secret it may use. 204 either way: anything else about it stays as it is.",
   },
   {
+    aspect: "session",
+    method: "POST",
+    path: "/session/key-given",
+    accepts: [service(["auth"], "runner-queue/moved")],
+    // Its machine's queue (1), or the agent told (1), or both.
+    subrequests: 2,
+    rows: { read: 10, written: 0 },
+    summary:
+      "The agent was given a saved key (githost-session-moved's key/given, githost#757): where its session's machine is running, a job sets it there (1), and how that went comes back (POST /session/runner-key). Where it isn't, its next start sets it, and an agent that asked is told, which wakes it (1); one on a computer, where no saved key is set, is told so. 204 either way.",
+  },
+  {
+    aspect: "session",
+    method: "POST",
+    path: "/session/runner-key",
+    accepts: [service(["auth"], "runner-queue/moved")],
+    subrequests: 1,
+    rows: { read: 10, written: 0 },
+    summary:
+      "What became of a key given to the agent while its machine ran (githost-session-moved's runner/key): the agent is told it's set, or why not (1). One that asked for it is woken by it.",
+  },
+  {
     aspect: "repo-stands",
     method: "POST",
     path: "/session/repo-stands",

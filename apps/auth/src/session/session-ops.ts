@@ -6813,6 +6813,147 @@ async function claudeSaved(
 }
 
 /**
+ * POST /session/key-given: the agent was given a saved key (repo's key-given-actor.ts, githost#757). In a machine
+ * that's running, a job sets it (1), and runnerKey tells how that went. One that isn't sets it as it next starts:
+ * telling an agent that asked (1) wakes it, so it has the key then. On a computer no saved key is ever set.
+ */
+async function keyGiven(
+  access: Account.ContextAccess,
+  body: Inbound.KeyGivenMessage,
+  now: number,
+): Promise<void> {
+  const { context } = access;
+  requireActingFor(access, context.entity.accountId);
+  if (body.agentId !== context.entity.accountId)
+    throw invalid("agentId: this agent's");
+  const agent = refreshAgent(context);
+  if (agent.retiredAt !== null) return;
+  const { key: id, name, asked } = body;
+  const live = SessionSql.selectLive(context.sql, agent.accountId);
+  let refused: string | undefined = "not-up";
+  if (live !== undefined)
+    try {
+      await RunnerQueueClient.enqueue(
+        await runnerQueueAccess(access, "session"),
+        { runnerId: live.runner },
+        {
+          spec: {
+            kind: "key",
+            agent: jobAgentOf(context, agent),
+            session: live.id,
+            key: { id, name, asked },
+          },
+          agentId: agent.accountId,
+          ownerId: agent.ownerId,
+        },
+      );
+      return;
+    } catch (error) {
+      if (!isFinalRefusal(error)) throw error;
+      refused = error instanceof HttpError ? error.type : undefined;
+    }
+  if (refused === "no-keys-here")
+    await tellKey(
+      access,
+      agent,
+      name +
+        " was given to you, but it can't be used on this computer: a saved key is set only in githost's own machines and in codespaces",
+      asked,
+      "given:" + id,
+      now,
+    );
+  else if (asked)
+    await tellKey(
+      access,
+      agent,
+      "You've been given " +
+        name +
+        ", which you asked for: $" +
+        name +
+        " is set in your machine from its next start",
+      asked,
+      "given:" + id,
+      now,
+    );
+}
+
+/** Up to three by name, and how many more. */
+const listed = (hosts: readonly string[]): string => {
+  const named = hosts.slice(0, 3);
+  const more = hosts.length - named.length;
+  return new Intl.ListFormat("en").format(
+    more === 0 ? named : [...named, String(more) + " more"],
+  );
+};
+
+/** Why a key given to an agent at work isn't in its machine, after "was given to you, but isn't set here". */
+const KEY_NOT_SET: Readonly<Record<Inbound.KeyNotSet, string>> = {
+  "next-start": " yet: your machine sets it when it next starts",
+  "name-taken":
+    ": another key or secret of that name is. Your machine's next start sets the nearer of the two",
+  "no-room":
+    ": your machine has no room for more hosts. Its next start may have, once a key you don't need is taken away",
+  "no-host":
+    ": it's only for githost's own hosts or Claude's, which no saved key is sent to",
+  "not-given":
+    ": it isn't for you where you're working now, or was taken back since",
+};
+
+/** POST /session/runner-key: what became of a key given while its machine ran (repo's answer-actor.ts): told (1). */
+async function runnerKey(
+  access: Account.ContextAccess,
+  body: Inbound.RunnerKeyMessage,
+  now: number,
+): Promise<void> {
+  const { context } = access;
+  requireActingFor(access, context.entity.accountId);
+  if (body.agentId !== context.entity.accountId)
+    throw invalid("agentId: this agent's");
+  const agent = context.entity;
+  if (agent.type !== "Bot") return;
+  const { name, notSet, asked, hosts } = body;
+  await tellKey(
+    access,
+    agent,
+    notSet === null
+      ? "You have " +
+          name +
+          ": $" +
+          name +
+          " is set in each command you run from now on. It's a stand-in, not the key: use it as you would the key, and githost puts the real one in on the way to " +
+          (hosts.length === 0 ? "the hosts it's for" : listed(hosts)) +
+          ", and nowhere else. What you started before doesn't have it"
+      : name + " was given to you, but isn't set here" + KEY_NOT_SET[notSet],
+    asked,
+    body.job,
+    now,
+  );
+}
+
+/**
+ * One line to the agent about a key it was given (1). One that asked is woken by it. Said again for the same `event`,
+ * it's the same line. Must arrive: a failure throws, so the message is tried again.
+ */
+const tellKey = (
+  access: Account.ContextAccess,
+  agent: Account.BotDef,
+  said: string,
+  asked: boolean,
+  event: string,
+  now: number,
+): Promise<void> =>
+  deliverAbout(
+    access,
+    agent,
+    agent.accountId,
+    said,
+    asked ? "key-asked" : "key",
+    now,
+    undefined,
+    event,
+  );
+
+/**
  * POST /session/back: a computer whose going offline stopped the agent is back (repo's link-actor.ts
  * link/back). The line its maker got for that incident (lostFold) says so now, and leaves their list: one
  * delivery, which changes only a line that's there. Each agent the computer stopped is told, so every
@@ -7279,6 +7420,7 @@ const ACT_NEEDED: ReadonlySet<string> = new Set([
   "unheard",
   "machine-limit",
   "repo-deleted",
+  "key-asked",
 ]);
 
 /** One delivery to `to` about the agent (1), its event `kind` at `now`; throws when it fails. */
@@ -7291,7 +7433,7 @@ async function deliverAbout(
   now: number,
   fold?: Fold,
   /** What tells this event from another of its kind: when it's said again, the same one. */
-  key: number = now,
+  key: number | string = now,
   /** What its line said is over: the line is marked done, and none is made where there was none. */
   settled: boolean = false,
 ): Promise<void> {
@@ -10070,6 +10212,8 @@ export {
   runnerMachine,
   runnerRemoved,
   claudeSaved,
+  keyGiven,
+  runnerKey,
   runnerBack,
   machineLimited,
   sessionMoved,

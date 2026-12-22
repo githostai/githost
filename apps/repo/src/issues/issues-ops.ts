@@ -804,6 +804,7 @@ function openIssue(
       author: acting.actor,
       isPull: false,
       authorRelation: acting.relation,
+      act: acting.act,
       milestone: null,
       createdAt: now,
     });
@@ -1376,6 +1377,7 @@ function commentOn(
         issue: post.number,
         author: acting.actor,
         authorRelation: acting.relation,
+        act: acting.act,
         body,
         createdAt: now,
         reach,
