@@ -296,6 +296,8 @@ async function repository(
         }),
       },
       directory: {
+        kin: () =>
+          Promise.resolve({ ids: new Map(), movedFrom: [], parentOwner: null }),
         claimWiki: () => Promise.reject(new Error("unused")),
         settle: () => Promise.reject(new Error("unused")),
         restore: async () => {},

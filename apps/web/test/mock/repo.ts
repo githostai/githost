@@ -1940,6 +1940,7 @@ const ciRun = (runId: number, over: Record<string, unknown>) => ({
   canceled: null,
   approved: null,
   noSecrets: null,
+  called: [],
   dispatch: null,
   pulls: [],
   createdAt: now - 4 * H,
