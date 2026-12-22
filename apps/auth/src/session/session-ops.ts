@@ -1928,49 +1928,49 @@ async function startSession(
       ? limitOf(await AgentsOps.requireStartsAgents(access, by))
       : undefined;
   const key = await startKey(by, body);
-  const again = startedAgain(access, key);
+  const live = SessionSql.selectLive(context.sql, context.entity.accountId);
+  const again = startedAgain(access, key, live);
   if (again !== undefined) return again;
   const budget = await BudgetSpendOps.standing(context, access.rid);
-  const first = begunByMessage(context);
-  if (first !== undefined && first.state !== "starting")
-    throw new HttpError({
-      status: 409,
-      type: "busy",
-      message:
-        context.entity.login +
-        " is at work already: a message to it started it. To give it more to do, set its goal or write to it",
-    });
   // Written to and then started, nothing has run yet: this start takes that one's place, with what it asks.
   // The message waits in the agent's Inbox, so the new session reads it too.
-  const over =
-    first !== undefined &&
-    !body.resume &&
-    (body.runner === null || body.runner === first.runner);
+  const first = !body.fresh && begunByMessage(context, live);
+  if (
+    first &&
+    (live?.state !== "starting" || body.resume || body.runner !== null)
+  )
+    throw begunAsWritten(context.entity.login);
   return await startAs(
     access,
     by,
-    over ? { ...body, fresh: true } : body,
-    { budget, limit, asked: true },
+    first ? { ...body, fresh: true } : body,
+    { budget, limit, asked: true, first },
     null,
     now,
     key,
   );
 }
 
-/** Its live session, where a message to an agent that had never run began it (startByMessage) and nobody has since. */
-function begunByMessage({
-  sql,
-  entity,
-}: Account.Context): Session.Val | undefined {
-  const live = SessionSql.selectLive(sql, entity.accountId);
-  return live !== undefined &&
-    live.state !== "asleep" &&
-    live.wokenFrom?.what === "message" &&
-    SessionSql.selectModStart(sql, entity.accountId, "m" + live.wokenFrom.id)
-      ?.session === live.id
-    ? live
-    : undefined;
-}
+/** Whether a message to an agent that had never run began its live session (startByMessage), still on that. */
+const begunByMessage = (
+  { sql, entity }: Account.Context,
+  live: Session.Val | undefined,
+): boolean =>
+  live !== undefined &&
+  live.state !== "asleep" &&
+  live.wokenFrom?.what === "message" &&
+  SessionSql.selectModStart(sql, entity.accountId, "m" + live.wokenFrom.id)
+    ?.session === live.id;
+
+/** Refused as busy, for whoever may not know that what was written to it began it: nothing here says to stop it. */
+const begunAsWritten = (login: string): HttpError =>
+  new HttpError({
+    status: 409,
+    type: "busy",
+    message:
+      login +
+      " was started already, by a message to it. To give it more to do, set its goal or write to it",
+  });
 
 /**
  * What a start by hand asked, as a key: whoever asked it and the whole body, so only the very same
@@ -2010,9 +2010,9 @@ async function startKey(
 function startedAgain(
   access: Account.ContextAccess,
   key: string,
+  live: Session.Val | undefined,
 ): Session.Started | undefined {
   const { context } = access;
-  const live = SessionSql.selectLive(context.sql, context.entity.accountId);
   if (
     live === undefined ||
     SessionSql.selectStartKey(context.sql, live) !== key
@@ -2063,6 +2063,8 @@ async function startAs(
      * starting it again in their name: only then does it bring their own codespace up (program#474).
      */
     readonly asked: boolean;
+    /** It takes the place of the session a message began, while that one hasn't come up (startSession). */
+    readonly first?: boolean;
   },
   cause: Session.Cause | null,
   now: number,
@@ -2236,6 +2238,9 @@ async function startAs(
     live.runner === movesFrom.runner
       ? live
       : undefined;
+  // Come up meanwhile, it may have the message already: nobody asked to renew one that's at work.
+  if (was.first === true && live?.state !== "starting")
+    throw begunAsWritten(agent.login);
   if (renewed === undefined ? live !== (left ?? lost) : live?.id !== renewed.id)
     throw busy();
   const ref = { accountId, id: newSessionId() };
@@ -3416,7 +3421,11 @@ async function startByProgram(
   };
   const start = await startKey(by, body);
   // Begun, and the invocation died before it was kept.
-  const again = startedAgain(access, start);
+  const again = startedAgain(
+    access,
+    start,
+    SessionSql.selectLive(sql, entity.accountId),
+  );
   const { id } =
     again ??
     (await startAs(

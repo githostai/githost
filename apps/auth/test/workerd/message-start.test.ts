@@ -6,13 +6,14 @@ import {
   runDurableObjectAlarm,
   runInDurableObject,
 } from "cloudflare:test";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import * as Account from "../../src/account/account.ts";
 import * as CredentialSql from "../../src/credential/credential-sql.ts";
 import { ACCOUNT_ROUTES } from "../../src/routes.ts";
 import * as ModStartQueue from "../../src/session/mod-start-queue.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
+import * as BudgetSpendOps from "../../src/budget/budget-spend-ops.ts";
 import * as Money from "./money.ts";
 import {
   makeWorld,
@@ -234,8 +235,51 @@ describe("a first message's start", () => {
     );
     expect(answer.status).toBe(409);
     const said = await answer.text();
-    expect(said).toContain("a message to it started it");
+    expect(said).toContain("was started already, by a message to it");
     expect(said).not.toContain("stop");
+    expect((await sessions()).sessions).toHaveLength(1);
+    // Asked to renew it, that's what somebody means: it's renewed as any other.
+    const renewed = await call(
+      await principalSeal("person", "session"),
+      "POST",
+      "/session",
+      { ...BY_HAND, fresh: true },
+    );
+    expect(renewed.status).toBe(202);
+    expect((await jobs()).at(-1)).toMatchObject({ spec: { kind: "fresh" } });
+  });
+
+  it("isn't replaced by a start that finds it come up meanwhile, or that names where to run", async () => {
+    await world();
+    await budget(false);
+    await ModStartQueue.messageStartOne(env, wrote());
+    const said = async (body: object): Promise<string> => {
+      const answer = await call(
+        await principalSeal("person", "session"),
+        "POST",
+        "/session",
+        { ...BY_HAND, message: "Look at issue 1.", ...body },
+      );
+      expect(answer.status).toBe(409);
+      return await answer.text();
+    };
+    expect(await said({ runner: "laptop" })).toContain("by a message to it");
+    // It comes up while the start asks where it may run.
+    const over = vi
+      .spyOn(BudgetSpendOps, "standing")
+      .mockImplementationOnce(async (context, rid) => {
+        const stands = await BudgetSpendOps.standing(context, rid);
+        context.sql.exec(
+          "UPDATE Session SET state = 'running' WHERE accountId = ?",
+          AGENT,
+        );
+        return stands;
+      });
+    try {
+      expect(await said({})).toContain("by a message to it");
+    } finally {
+      over.mockRestore();
+    }
     expect((await sessions()).sessions).toHaveLength(1);
   });
 
