@@ -3832,7 +3832,14 @@ impl Drop for Contained {
             let said = std::fs::read_to_string(self.person.with_extension("log"));
             eprintln!("--- container log ---\n{}", said.unwrap_or_default());
         }
-        let _ = std::fs::remove_dir_all(&self.person);
+        // What a killed githostd had started can still be writing here, and a file made while the folder is
+        // being removed keeps it.
+        let until = Instant::now() + Duration::from_secs(10);
+        while self.person.exists() && Instant::now() < until {
+            if std::fs::remove_dir_all(&self.person).is_err() {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
     }
 }
 
