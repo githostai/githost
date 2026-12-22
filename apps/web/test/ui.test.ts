@@ -7552,6 +7552,22 @@ void describe("server rendering", () => {
     assert.doesNotMatch(earlier, />More of the conversation</);
     // The end its link names is in the page as it's served, so the browser goes there by itself.
     assert.match(earlier, /<p[^>]*id="tx-end"/);
+    // Opened at a moment (githost#801): marked between what came before it and what came at it or after,
+    // with what the moment is, in the page as it's served. A word githost didn't write isn't said.
+    const moment = Date.parse("2026-12-17T17:50:00.000Z");
+    const opened = async (of: string): Promise<string> =>
+      (
+        await get(`/agents/ada/builder-1/sessions/s3?at=${moment}&of=${of}`)
+      ).text();
+    assert.match(
+      await opened("status"),
+      /Just before\.[^]*<li id="tx-here"[^>]*><span>It said its status about here, Dec 17[^<]*<[^]*Just after\./,
+    );
+    assert.match(await opened("constructor"), /id="tx-here"[^>]*><span>Dec 17/);
+    assert.match(
+      await opened("left"),
+      /href="\/agents\/ada\/builder-1\/sessions\/s3\?before=3000000#tx-end">\s*What came before this\s*</,
+    );
     const tick = (await (
       await get("/-/read/session?agent=ada/builder-1&session=s2")
     ).json()) as {

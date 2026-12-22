@@ -15,7 +15,7 @@
  *
  * @example <OnCard status={a.stream.latest} links={a.links} login="ines/builder-7" short="builder-7" state={agentState(f)} viewer="ines" />
  */
-import { codespaceSecretsPath, issuePath, sessionPath, sessionsPath } from "../../lib/format";
+import { codespaceSecretsPath, issuePath, sessionAtPath, sessionPath, sessionsPath } from "../../lib/format";
 import type { StreamEntry, StreamStatus } from "../../lib/account/profile";
 import { REACH, atRest, notHeard, type AgentState } from "../../lib/account/agent-state";
 import type { SaidTo } from "../../lib/said-to";
@@ -119,7 +119,7 @@ const silent = gone && status === null && lines.length === 0 && box === "";
     <>
       <WithLinks said={status} links={links}><div class="on-text"><StatusText text={status.text} home={status.issue?.repo} links={links} /></div></WithLinks>
       <p class="on-meta" data-at={status.at} data-new-kind="status" data-new-here>
-        {gone && "Last said "}<Time at={status.at} />
+        {gone && "Last said "}{status.session !== null ? <a href={sessionAtPath(login, status.session, status.at, "status")}><Time at={status.at} /></a> : <Time at={status.at} />}
       </p>
     </>
   ) : (

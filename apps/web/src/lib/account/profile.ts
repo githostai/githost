@@ -698,6 +698,8 @@ export interface StreamStatus {
   readonly text: string;
   /** The issue it's on, by its repository's name now; null for none, or one the viewer doesn't read. */
   readonly issue: { readonly repo: string; readonly number: number } | null;
+  /** The session it was said in; null where githost doesn't know, or the viewer doesn't read its sessions. */
+  readonly session: string | null;
 }
 
 /** Most repositories the box offers a new issue in. */
@@ -1342,7 +1344,7 @@ async function profileOf(
     st: Pick<
       NonNullable<Tenant.Timeline.Page["latest"]>,
       "id" | "at" | "text" | "issue"
-    >,
+    > & { readonly session?: string | null },
   ): StreamStatus => {
     const on = namedOn(st.issue);
     return {
@@ -1351,6 +1353,7 @@ async function profileOf(
       at: st.at,
       text: st.text,
       issue: on === null || !reads(on.repo) ? null : on,
+      session: list === null ? null : (st.session ?? null),
     };
   };
   const isPublic = (n: string) => readable.get(n.toLowerCase()) === true;

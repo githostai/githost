@@ -14,7 +14,7 @@
  */
 import * as Ending from "@githost/auth/ending";
 import type { AgentStream, StreamEntry } from "../../lib/account/profile";
-import { sessionPath, viaWords } from "../../lib/format";
+import { sessionAtPath, sessionPath, viaWords } from "../../lib/format";
 import Icon from "../Icon.astro";
 import type { IconName } from "../icons";
 import IdentityMark from "../IdentityMark.astro";
@@ -162,14 +162,14 @@ for (const e of stream.entries) {
         <article class="sx-card sx-status" aria-label={`${short}'s status`}>
           <header class="sx-card-head">
             <span data-new-here><strong>Status</strong></span>
-            <span class="sx-when"><Time at={e.at} /></span>
+            <span class="sx-when">{e.session !== null ? <a href={sessionAtPath(login, e.session, e.at, "status")}><Time at={e.at} /></a> : <Time at={e.at} />}</span>
           </header>
           <div class="sx-words"><WithLinks said={e} links={links}><div class="sx-text"><StatusText text={e.text} home={e.issue?.repo} links={links} /></div></WithLinks></div>
           {earlier.length > 0 && (
             <details class="sx-earlier">
               <summary>{earlier.length === 1 ? "1 before it" : `${earlier.length} before it`}{e.issue !== null ? " on the same issue" : ""}</summary>
               <ol class="sx-earlier-list">
-                {earlier.map((x) => <li><span class="sx-when"><Time at={x.at} /></span> <StatusText text={x.text} home={x.issue?.repo} links={links} /></li>)}
+                {earlier.map((x) => <li><span class="sx-when">{x.session !== null ? <a href={sessionAtPath(login, x.session, x.at, "status")}><Time at={x.at} /></a> : <Time at={x.at} />}</span> <StatusText text={x.text} home={x.issue?.repo} links={links} /></li>)}
               </ol>
             </details>
           )}
@@ -188,7 +188,7 @@ for (const e of stream.entries) {
             {e.heard === null ? (
               <><span class="sx-dot" aria-hidden="true"></span>{notHeard}</>
             ) : (
-              <><Icon name="check" />Read {e.heard.session !== null && <><a href={sessionPath(login, e.heard.session)}>in its session</a> </>}<Time at={e.heard.at} /></>
+              <><Icon name="check" />Read {e.heard.session !== null && <><a href={sessionAtPath(login, e.heard.session, e.heard.at, "message")}>in its session</a> </>}<Time at={e.heard.at} /></>
             )}
           </p>
         </article>

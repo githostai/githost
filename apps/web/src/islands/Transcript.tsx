@@ -48,7 +48,9 @@ import {
   agentNamed,
   agentPath,
   between,
+  dayAndTime,
   moment,
+  momentQuery,
   profilePath,
   timeOfDay,
 } from "../lib/format";
@@ -83,6 +85,8 @@ interface Props {
   resting: boolean;
   /** Opened for its latest words (`?latest=1`): it goes to its end. */
   latest?: boolean;
+  /** Opened at a moment (`?at=`), and what that is to them (lib/format.ts MomentOf); null: not. */
+  moment: { at: number; of: string | null } | null;
   /** The first chunk, read and rendered on the server. */
   first: TranscriptRows;
   /** It starts past the conversation's start. */
@@ -102,6 +106,8 @@ interface Props {
 const PAUSE_AFTER = 6;
 /** The session's state is asked for beside its words at most this often. */
 const STATE_MS = 12_000;
+/** Where a moment it was opened at is, as the link to it names it (lib/format.ts momentQuery). */
+const HERE = "tx-here";
 /** The end of a part read back to, as the link to it names it. */
 const END = "tx-end";
 /** Most of a tool's answer shown; the rest is counted. */
@@ -946,6 +952,25 @@ function Note({ r }: { r: Extract<Row, { kind: "note" }> }) {
   );
 }
 
+/** What a moment is to them, where the link to it says. */
+const MOMENT_WORDS: ReadonlyMap<string | null, string> = new Map([
+  ["status", "It said its status about here"],
+  ["message", "It read the message about here"],
+  ["left", "You left off here"],
+]);
+
+/** The moment the page was opened at: when, and what led there. */
+function Here({ at, of }: { at: number; of: string | null }) {
+  const words = MOMENT_WORDS.get(of);
+  return (
+    <li id={HERE} className="tx-here">
+      <span suppressHydrationWarning>
+        {words === undefined ? dayAndTime(at) : `${words}, ${dayAndTime(at)}`}
+      </span>
+    </li>
+  );
+}
+
 /** Where its machine came back on an older save: the agent goes on from there, not from what's just above. */
 function WentBack({
   r,
@@ -981,6 +1006,35 @@ function answered(rows: Row[], answers: readonly Answer[]): Row[] {
           resultAt: a.at,
         };
   });
+}
+
+/** How long since the reader was last here before it's a new visit, which may want the place it left. */
+const VISIT_MS = 10 * 60_000;
+
+/**
+ * Where the reader left off in session `id`, as this browser kept it: when what they had got to was said.
+ * Null where nothing is kept, or they were here just now.
+ */
+function leftOff(id: string): number | null {
+  try {
+    const [at = NaN, saved = NaN] = (
+      localStorage.getItem(`githost:left:${id}`) ?? ""
+    )
+      .split(" ")
+      .map(Number);
+    return at > 0 && Date.now() - saved > VISIT_MS ? at : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Keep, in this browser, that the reader has got to what was said at `at`. */
+function keepPlace(id: string, at: number): void {
+  try {
+    localStorage.setItem(`githost:left:${id}`, `${at} ${Date.now()}`);
+  } catch {
+    // Private browsing: nothing is kept, and it opens as it would for anybody.
+  }
 }
 
 /** The reader is at the page's end, or near enough to be following it. */
@@ -1029,11 +1083,50 @@ export default function Transcript(p: Props) {
   const root = useRef<HTMLDivElement>(null);
   const live = !isOver(state);
 
+  // Where they left off last time, and where they get to now, kept as they go (in this browser alone).
+  const [left, setLeft] = useState<number | null>(null);
+  const seen = useRef(rows);
+  seen.current = rows;
+  useEffect(() => {
+    if (p.moment?.of !== "left") setLeft(leftOff(p.session));
+    // Only once they've moved through it themselves: a page that opened at its end, and was closed, wasn't read to there.
+    let moved = false;
+    const moves = () => {
+      moved = true;
+    };
+    const MOVES = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
+    for (const m of MOVES) window.addEventListener(m, moves, { passive: true });
+    const leaving = () => {
+      if (!moved) return;
+      const last = [
+        ...(root.current?.querySelectorAll<HTMLElement>('[id^="L"]') ?? []),
+      ].findLast((x) => {
+        const box = x.getBoundingClientRect();
+        return box.height > 0 && box.top < window.innerHeight;
+      });
+      if (last === undefined) return;
+      const line = Number(last.id.slice(1));
+      const at = seen.current.findLast((r) => r.at !== null && r.n <= line)?.at;
+      if (at !== undefined && at !== null) keepPlace(p.session, at);
+    };
+    const hidden = () => {
+      if (document.hidden) leaving();
+    };
+    document.addEventListener("visibilitychange", hidden);
+    window.addEventListener("pagehide", leaving);
+    return () => {
+      for (const m of MOVES) window.removeEventListener(m, moves);
+      document.removeEventListener("visibilitychange", hidden);
+      window.removeEventListener("pagehide", leaving);
+    };
+  }, []);
+
   // Where the reader came for (#L12, or #c-<commit> from the commit's page): go there once it's loaded.
   useEffect(() => {
     setHydrated(true);
     const named = location.hash.slice(1);
-    target.current = named === END ? "" : named;
+    target.current =
+      named === END ? "" : named === "" && p.moment !== null ? HERE : named;
     // A live session opened at its start is read from the top; the tail follows once they reach the
     // end. Opened for its latest words, it goes to them.
     following.current = p.latest === true;
@@ -1060,8 +1153,11 @@ export default function Transcript(p: Props) {
           d = d.parentElement?.closest("details") ?? null
         )
           d.open = true;
-        el.scrollIntoView({ block: "center" });
-        el.classList.add("tx-target");
+        if (el.id === HERE) el.scrollIntoView({ behavior: "instant" });
+        else {
+          el.scrollIntoView({ block: "center" });
+          el.classList.add("tx-target");
+        }
       }
       return;
     }
@@ -1325,6 +1421,13 @@ export default function Transcript(p: Props) {
   const add = (node: React.ReactNode) => out.push({ node, heard: false });
   let run: Step[] = [];
   let runActs: ActRow[] = [];
+  // The moment it was opened at, before the first thing at or after it; at the end where nothing is yet.
+  let here = p.moment;
+  const markHere = () => {
+    if (here === null) return;
+    add(<Here key={HERE} at={here.at} of={here.of} />);
+    here = null;
+  };
   let day = "";
   const flush = () => {
     if (run.length > 0)
@@ -1342,6 +1445,10 @@ export default function Transcript(p: Props) {
   for (const a of placed.first)
     add(<ActView key={a.key} a={a} agent={p.agent} />);
   for (const r of rows) {
+    if (here !== null && r.at !== null && r.at >= here.at) {
+      flush();
+      markHere();
+    }
     if (
       hydrated &&
       r.at !== null &&
@@ -1382,6 +1489,7 @@ export default function Transcript(p: Props) {
       add(<ActView key={a.key} a={a} agent={p.agent} />);
   }
   flush();
+  if (next.current === null || stoppedAt !== null) markHere();
 
   const look = lookOf(state, "session");
   const status =
@@ -1414,6 +1522,26 @@ export default function Transcript(p: Props) {
   // Starting (or being woken) with nothing said yet, the box says so itself: "It worked, and no
   // transcript was received" over "Starting…" read as two states. The bar then only announces it.
   const startingEmpty = rows.length === 0 && state === "starting";
+  const earlier = p.first.before !== null && (
+    <>
+      <a href={`${p.page}?before=${p.first.before}#${END}`}>
+        What came before this
+      </a>{" "}
+      ·{" "}
+    </>
+  );
+  // Not where they had got to the end, and nothing has been said since.
+  const ahead =
+    next.current !== null ||
+    stoppedAt !== null ||
+    (left !== null && lastAt !== null && lastAt > left);
+  const toLeft =
+    left !== null && ahead ? (
+      <a href={`${p.page}${momentQuery(left, "left")}`}>
+        Where you left off, {dayAndTime(left)}
+      </a>
+    ) : null;
+  const offered = toLeft !== null && <>{toLeft} · </>;
   return (
     <PicturesAt.Provider value={p.pictures}>
       <SubagentsAt.Provider value={p.subagents}>
@@ -1425,16 +1553,13 @@ export default function Transcript(p: Props) {
                   {firstAt !== null && lastAt !== null && (
                     <>{between(firstAt, lastAt)} · </>
                   )}
-                  {p.first.before !== null && (
-                    <>
-                      <a href={`${p.page}?before=${p.first.before}#${END}`}>
-                        What came before this
-                      </a>{" "}
-                      ·{" "}
-                    </>
-                  )}
+                  {earlier}
+                  {offered}
                   <a href={p.page}>From the start of the conversation</a>
                 </p>
+              )}
+              {!p.part && toLeft !== null && (
+                <p className="tx-more-page">{toLeft}</p>
               )}
               {/* Waiting for a place, the page above says so: no box saying it again. */}
               {rows.length === 0 && state === "queued" ? null : rows.length ===
@@ -1473,6 +1598,16 @@ export default function Transcript(p: Props) {
                   <a href={`${p.page}?latest=1`}>Its latest words</a>
                 </p>
               )}
+              {/* Opened at its newest words, the reader is here, far from the page's top. */}
+              {p.latest === true &&
+                stoppedAt === null &&
+                (p.first.before !== null || toLeft !== null) && (
+                  <p className="tx-more-page">
+                    {earlier}
+                    {offered}
+                    <a href={p.page}>From the start of the conversation</a>
+                  </p>
+                )}
               {stoppedAt !== null && (
                 <p className="tx-more-page tx-end" id={END} ref={foot}>
                   {until === null && (
@@ -1481,6 +1616,7 @@ export default function Transcript(p: Props) {
                       conversation.{" "}
                     </>
                   )}
+                  {until !== null && earlier}
                   <a href={after(stoppedAt)}>What comes next</a> ·{" "}
                   <a href={`${p.page}?latest=1`}>Its latest words</a>
                 </p>

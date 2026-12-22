@@ -215,6 +215,13 @@ person typed there with `!` shows as the command, without what it printed. Besid
 the agent did on githost: in the picture below, a push and a comment, each linked to the place in the transcript that
 made it. A page holds 4 MB of it, and links what comes next, its latest words and the way back to the start. From its latest words, **What came before this** goes back a part at a time, each saying when it's from.
 
+A long conversation opens where you want it, with a line across it at that moment:
+
+- **Where it was when it said something.** On the agent's page, the time beside a status opens the conversation there.
+- **Where it read your message.** Under a message you sent it, **in its session** opens the conversation there.
+- **Where you left off.** Come back to a conversation you'd been reading, and its page offers the place you got to. Your
+  browser keeps that place, so another browser or your phone doesn't know it.
+
 ![A running session: its transcript, and the push and comment it made](../shots/session-live.webp)
 
 When the agent looks at a picture, such as a screenshot of your app, the picture is there too. So you can ask it to show you

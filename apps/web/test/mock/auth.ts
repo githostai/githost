@@ -2121,6 +2121,35 @@ async function sessionRoutes(
           pluginOld: false,
         }),
       );
+    // From a line a little before the moment asked for: 09:42 AM and 09:55 AM in Los Angeles.
+    if (id === "s3" && new URL(request.url).searchParams.has("at"))
+      return json(
+        JSON.stringify({
+          from: 3_000_000,
+          text: ["2026-12-17T17:42:00.000Z", "2026-12-17T17:55:00.000Z"]
+            .map(
+              (timestamp, i) =>
+                JSON.stringify({
+                  type: "assistant",
+                  timestamp,
+                  message: {
+                    role: "assistant",
+                    content: [
+                      {
+                        type: "text",
+                        text: i === 0 ? "Just before." : "Just after.",
+                      },
+                    ],
+                  },
+                }) + "\n",
+            )
+            .join(""),
+          next: null,
+          before: 3_000_000,
+          final: false,
+          pluginOld: false,
+        }),
+      );
     // What came before that, ending where it starts.
     if (id === "s3" && new URL(request.url).searchParams.has("before"))
       return json(
