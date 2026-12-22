@@ -16,6 +16,8 @@ export interface User {
    * `placeholder`). Its bylines read "imported", never as an agent that worked here. Absent otherwise.
    */
   imported?: true | undefined;
+  /** An agent someone has stopped: it reads nothing until it's started again. Absent otherwise. */
+  stopped?: true | undefined;
   /** No account answers to this name (a file names someone githost doesn't know, or "ghost"): it has
    *  no page, so it's never a link. Absent otherwise. */
   nobody?: true | undefined;
@@ -286,6 +288,8 @@ export interface Mentioned {
   agent: string;
   at: string | null;
   session: string | null;
+  /** Someone has stopped it: it reads this when it's started again (githost#200). */
+  stopped?: true | undefined;
 }
 /**
  * The mentions of `c` that `me` may see heard, as the API shows them (rest issues.ts mentionedFor):

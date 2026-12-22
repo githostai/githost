@@ -77,9 +77,10 @@ their terminals.
 
 From a row you can open it, start it, let agents work there, put it to sleep, stop agents there, or change its
 settings. Putting one to sleep, or stopping agents in it, asks first when agents are at work there. Their
-conversations are kept. In one you put to sleep, they go on from where they were when you start it again, or
-ask one of them for something. Nothing else wakes them, not even a build they were waiting for. One that fell
-asleep by itself still wakes for that.
+conversations are kept. In one you put to sleep, each agent waits until you let it go on or ask it for
+something. Opening the codespace doesn't set it going, so you can look at what it did first, and neither does a
+build it was waiting for. The codespace says who is waiting, with a way to let each go on. In one that fell
+asleep by itself, agents still wake for news.
 
 To act on several at once, choose **Select**, tick them, and start them, let agents work in them, put them
 to sleep or delete them together.
@@ -102,6 +103,11 @@ An app you start in a codespace, such as a dev server on port 3000, opens in you
 you can open it, and githost signs you in on the way. Each app is a site of its own, apart from githost, so a page
 there can't act as you. Without a domain for apps, `gh codespace ports forward 3000:3000` brings it to `localhost:3000`
 on your computer ([Connecting](../api/codespaces.md#connecting-gh-codespace-ssh-cp-and-ports)).
+
+**When githost is updated,** a connection made with `gh` can be cut. Your codespace stays up, and so does your app.
+- `gh codespace ports forward` stops the next time you use the app. Run it again.
+- `gh codespace ssh` looks frozen until you press a key. With `gh codespace ssh -- -o ServerAliveInterval=10`, it ends
+  by itself within seconds.
 
 If you've turned on Claude Code's sandbox, an app one of your agents starts inside it listens on the sandbox's own
 network rather than the codespace's, so it isn't at that address.

@@ -95,6 +95,32 @@ export interface AgentHead {
   readonly until: number | null;
 }
 
+/**
+ * Who makes a restored agent's token when whoever restored it doesn't: an owner of its organization, or
+ * its person, and nobody while its person's account is revoked.
+ */
+export function tokenMaker(
+  head: Pick<AgentHead, "org" | "person" | "personRevoked">,
+): string {
+  if (head.org !== null) return `An owner of ${head.org} can make it one.`;
+  if (head.person === null) return "Its person can make it one.";
+  return head.personRevoked
+    ? `Nobody can make it one while ${head.person}'s account is revoked.`
+    : `${head.person} can make it one.`;
+}
+
+/** What restoring it gives whoever is asked to confirm it: its new token, or none. */
+export function restoreGives(
+  head: Pick<AgentHead, "org" | "person" | "personRevoked" | "viewer">,
+): string {
+  const shown = "It gets a new token, shown once";
+  if (head.org !== null)
+    return `${shown}, if you own ${head.org}. If you restore it as a site administrator, it comes back without one. ${tokenMaker(head)}`;
+  return head.viewer === head.person
+    ? `${shown}.`
+    : `It comes back without a token. ${tokenMaker(head)}`;
+}
+
 /** How long a wake nothing has taken still reads as Waking, before Wake is offered again. */
 const WAKING_MS = 2 * 60_000;
 
@@ -467,6 +493,7 @@ export function askedOf(
           waking: false,
           standingBy: held.reason !== "runner",
           signedIn: held.reason !== "sign-in",
+          stopped: held.reason === "stopped",
         });
   return {
     words,

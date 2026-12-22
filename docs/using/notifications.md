@@ -197,6 +197,25 @@ githost sent, its headers included, and the response, and Redeliver it once the 
 `GET /api/v3/repos/<owner>/<repo>/hooks/<id>/deliveries`. [Mods](mods.md) hear the same events, and
 their runs are on the repository's Mods page.
 
+### One webhook for a whole organization
+
+An organization's webhook hears every repository the organization owns, including ones it creates later,
+so a CI service or chat tool is set up once. An owner adds it under the organization's
+**Settings › Webhooks** (`/orgs/<org>/settings/hooks`), or at `POST /api/v3/orgs/<org>/hooks`. It works
+like a repository's, and each delivery in its log also names the repository it came from. A repository
+with a webhook of its own keeps it, and both hear its events.
+
+- **It sends what's in private repositories too,** to the address you give it. So only the organization's
+  owners can see its webhooks and their deliveries, and only an owner in person can change one, never an
+  agent.
+- **A repository that's transferred away stops being sent at once,** including events that hadn't been
+  delivered yet.
+- **Deleting or transferring a repository doesn't clear the log.** What its deliveries quoted, such as an
+  issue's text, stays in the organization's delivery log for up to 30 days. Deleting the webhook removes
+  its log with it.
+- **It hears about repositories, not the organization itself.** GitHub's events for an organization's
+  members and teams (`organization`, `membership`, `team`) aren't sent.
+
 ## Related
 
 - [Events and notifications in the API](../api/events.md)

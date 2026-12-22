@@ -892,6 +892,7 @@ pub struct Runner {
     unpushed: Mutex<Option<serde_json::Value>>,
     /// In a person's codespace, the agents their Stop holds, as githost last said, and its page there.
     held: Mutex<Vec<String>>,
+    #[cfg(any(unix, test))]
     page: Mutex<Option<String>>,
     /// Held through a look and its report, so an older look never replaces a newer one.
     looking: Mutex<()>,
@@ -1273,6 +1274,16 @@ impl crate::machine_door::Machine for OnDoor {
     }
     fn env(&self, session: Option<&str>) -> Res<Vec<(String, String)>> {
         self.0.door_env(session)
+    }
+    fn computer(&self, session: Option<&str>) -> Option<crate::machine_door::Computer> {
+        if self.0.cfg.container.is_some() {
+            return None;
+        }
+        let owner = self.0.door_owner(session).ok().flatten();
+        Some(crate::machine_door::Computer {
+            name: self.0.cfg.name.clone().unwrap_or_default(),
+            nonce: owner.map(|s| s.nonce).unwrap_or_default(),
+        })
     }
     fn before(&self, shell: &str, first: bool) -> Option<Vec<String>> {
         if !self.0.own.as_ref()?.cloning() {
@@ -1992,16 +2003,10 @@ impl Runner {
             .unwrap_or_default();
         let secrets = crate::secrets::agents(&cfg.pass_env);
         let persons_secrets = crate::secrets::persons(&cfg.pass_env);
-        // On a person's computer and in their codespace, the mode they set, or Claude Code's `auto`,
-        // where its classifier decides what runs with nobody there to ask.
-        let permission_mode = match (cfg.persons(), &cfg.permission_mode) {
-            (true, None) => Some("auto".to_string()),
-            (_, mode) => mode.clone(),
-        };
         let claude = Claude {
             program: cfg.claude.clone(),
             plugin_dir: cfg.plugin_dir.clone(),
-            permission_mode,
+            permission_mode: cfg.permission_mode.clone(),
             model: cfg.model.clone(),
             effort: cfg.effort.clone(),
             setting_sources: cfg.setting_sources.clone(),
@@ -2068,6 +2073,7 @@ impl Runner {
             looked: Mutex::default(),
             unpushed: Mutex::default(),
             held: Mutex::default(),
+            #[cfg(any(unix, test))]
             page: Mutex::default(),
             looking: Mutex::default(),
             transcript_refused: Mutex::default(),
@@ -3598,7 +3604,7 @@ impl Runner {
     /// What a person opening a shell here is told of the agents their Stop holds; none when it holds none.
     #[cfg(any(unix, test))]
     pub(crate) fn held_line(&self) -> Option<String> {
-        crate::standing_by::held_line(
+        crate::own_codespace::held_line(
             &self.held.lock().unwrap(),
             self.page.lock().unwrap().as_deref(),
         )
@@ -4756,6 +4762,11 @@ impl Runner {
     /// The program to run in this one's place, when another version is installed (`read_versions`).
     pub fn switch_to(&self) -> Option<PathBuf> {
         self.switching.lock().unwrap().clone()
+    }
+
+    /// The version installed where this one was run from, as it was last read.
+    pub fn installed(&self) -> Option<String> {
+        self.versions.lock().unwrap().0.installed.clone()
     }
 
     fn owes_answers(&self) -> bool {
@@ -9834,7 +9845,8 @@ mod tests {
             "{hooks}"
         );
         assert!(!sp.with_file_name("walls.json").exists());
-        assert_eq!(r.claude.permission_mode.as_deref(), Some("auto"));
+        // One given here would win over the person's own.
+        assert_eq!(r.claude.permission_mode, None);
         // The model to go on with is given where githost says one, and gives way to the repository's own.
         assert!(v.get("fallbackModel").is_none(), "{v}");
         let mut s = s;
@@ -10480,7 +10492,7 @@ mod tests {
         );
         // What a shell there says of an agent its person's Stop holds, once githost has said so.
         let line = r.held_line().unwrap_or_default();
-        assert!(line.starts_with("scout was in the middle"), "{line}");
+        assert!(line.starts_with("scout is waiting"), "{line}");
         assert!(line.ends_with("/codespaces/harbor-1x"), "{line}");
         // On a disk that's set up, nothing waits for githost to say what it's opened on.
         let woken = Runner::new(d.clone(), cfg, "t", None);

@@ -179,6 +179,23 @@ function machineListed(
 }
 
 /**
+ * Whom an agent waits on, as `reader` hears it, who is already told why it waits (null: a service, which
+ * judges its own readers). A start held on its person names their machine and why, so it's theirs alone
+ * (githost/program#474).
+ */
+function asksHeardBy(
+  asks: Listing.Asks | null,
+  reader: number | null,
+): Listing.Asks | null {
+  return asks !== null &&
+    Listing.isHeldOn(asks.on) &&
+    reader !== null &&
+    reader !== asks.account
+    ? null
+    : asks;
+}
+
+/**
  * Whether `reader` may call the goal the row holds, as auth's GoalOps.mayCall judges it (standsOver),
  * from the row's own path, whose agents run root first: a person stands over anyone; an agent stands
  * over another below it on the path, or one that has left it, and never over a person. A call stands
@@ -313,15 +330,7 @@ async function listedOf(
       // Who stopped it, their words, and what went wrong are for whoever reads its words.
       stop: told ? row.stop : null,
       // Whom it waits on is why it waits: for whoever is told that.
-      // A start held on its person names their machine and why: theirs alone to hear (githost/program#474).
-      asks:
-        !told ||
-        (row.asks !== null &&
-          Listing.isHeldOn(row.asks.on) &&
-          reader !== null &&
-          reader !== row.asks.account)
-          ? null
-          : row.asks,
+      asks: told ? asksHeardBy(row.asks, reader) : null,
       wroteBack: told ? row.wroteBack : null,
       incident: told ? row.incident : null,
       readyForYou: told && row.readyForYou,
@@ -537,6 +546,7 @@ async function rows(
 }
 
 export {
+  asksHeardBy,
   idsOf,
   incidents,
   incidentsOf,

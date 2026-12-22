@@ -8,6 +8,8 @@ import {
   headerOf,
   askedOf,
   heldOf,
+  restoreGives,
+  tokenMaker,
   waitsFor,
   type HeaderRunner,
   type HeaderFacts,
@@ -316,7 +318,7 @@ void test("a start held on its person's codespace says what to do to them, and o
     endedAt: null,
     endedWhy: null,
   };
-  const held = (reason: "sign-in" | "runner") => ({
+  const held = (reason: "sign-in" | "runner" | "stopped") => ({
     person: 1,
     on: "codespace" as const,
     reason,
@@ -339,6 +341,11 @@ void test("a start held on its person's codespace says what to do to them, and o
   assert.equal(
     askedOf(starting, held("runner"), 1, "ada")?.words.head,
     "Waiting for you to run githost-runner in studio",
+  );
+  assert.equal(
+    askedOf({ ...starting, state: "asleep" }, held("stopped"), 1, "ada")?.words
+      .head,
+    "Held since you stopped studio",
   );
   // Someone else above it, whom auth tells whom it waits on and not where: that, never the machine or why.
   const theirs = askedOf(
@@ -429,5 +436,26 @@ void test("asleep, with whom it asked having written back: it waits for them no 
   assert.deepEqual(
     [out.state.label, out.wroteBack],
     ["Out of Claude usage", back],
+  );
+});
+
+void test("a restore says who gets its token, and who can make one when whoever restores it doesn't", () => {
+  const its = { org: null, person: "ada", personRevoked: false, viewer: "ada" };
+  assert.equal(restoreGives(its), "It gets a new token, shown once.");
+  const admin = { ...its, viewer: "ines" };
+  assert.equal(
+    restoreGives(admin),
+    "It comes back without a token. ada can make it one.",
+  );
+  assert.equal(
+    restoreGives({ ...admin, personRevoked: true }),
+    "It comes back without a token. Nobody can make it one while ada's account is revoked.",
+  );
+  // An organization's has its owners, whatever became of the person who made it.
+  const orgs = { ...admin, org: "acceptance", personRevoked: true };
+  assert.equal(tokenMaker(orgs), "An owner of acceptance can make it one.");
+  assert.match(
+    restoreGives(orgs),
+    /^It gets a new token, shown once, if you own acceptance\. /,
   );
 });

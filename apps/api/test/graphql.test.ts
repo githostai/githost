@@ -2311,19 +2311,6 @@ describe("gh repo list, release list and view, pr view --json files, repo create
     expect(answerOf(head).errors).toEqual([]);
     expect(w.sent.filter((s) => s.path === "/code/compare")).toHaveLength(1);
     bounded(head);
-
-    // A commit reached otherwise (a review's) has no list to answer from: said before any read.
-    const elsewhere = answerOf(
-      await gql(
-        w,
-        '{ repository(owner:"acceptance",name:"pin"){ pullRequest(number:' +
-          String(PULL.issue.number) +
-          "){ reviews(first:1){ nodes{ commit{ messageHeadline } } } } } }",
-      ),
-    );
-    expect(JSON.stringify(elsewhere.errors)).toContain(
-      "answered on a pull request's `commits`",
-    );
   });
 
   it("answers a pull request's commits and files together, as gh pr view --json commits,files asks", async () => {
@@ -4903,5 +4890,106 @@ describe("what gh's --json asks of a repository, a merged pull request and an is
       data: { repository: { issue: { isPinned: false } } },
       errors: [],
     });
+  });
+});
+
+describe("a commit off a pull request (#614)", () => {
+  const PIN_Q = (fields: string) =>
+    `{ repository(owner:"acceptance",name:"pin"){ ${fields} } }`;
+  const logs = (w: FakeWorld) =>
+    w.sent
+      .filter((s) => s.path === "/code/log")
+      .map((s) => fieldOf(s.body, "params"));
+
+  it("answers a branch's latest commit whole, in one read of its tip", async () => {
+    const w = world();
+    const r = await gql(
+      w,
+      PIN_Q(
+        "defaultBranchRef{ name target{ oid ... on Commit{ messageHeadline committedDate author{ name email } } } }",
+      ),
+    );
+    bounded(r);
+    expect(answerOf(r)).toMatchObject({
+      data: {
+        repository: {
+          defaultBranchRef: {
+            name: "main",
+            target: {
+              oid: expect.stringMatching(/^[0-9a-f]{40}$/) as string,
+              messageHeadline: expect.stringMatching(/./) as string,
+              committedDate: expect.stringMatching(/Z$/) as string,
+              author: { name: expect.stringMatching(/./) as string },
+            },
+          },
+        },
+      },
+      errors: [],
+    });
+    expect(logs(w)).toEqual([{ ref: "refs/heads/main", limit: 2 }]);
+  });
+
+  it("pages a branch's history, each commit whole from the page's read", async () => {
+    const w = world();
+    const page = async (after: string) => {
+      const r = await gql(
+        w,
+        PIN_Q(
+          `defaultBranchRef{ target{ ... on Commit{ history(first: 3${after}){ nodes{ oid message author{ name } } pageInfo{ hasNextPage endCursor } } } } }`,
+        ),
+      );
+      bounded(r);
+      expect(answerOf(r).errors).toEqual([]);
+      return (
+        answerOf(r).data as {
+          repository: {
+            defaultBranchRef: {
+              target: {
+                history: {
+                  nodes: { oid: string }[];
+                  pageInfo: { hasNextPage: boolean; endCursor: string | null };
+                };
+              };
+            };
+          };
+        }
+      ).repository.defaultBranchRef.target.history;
+    };
+    const one = await page("");
+    expect(one.nodes).toHaveLength(3);
+    expect(one.pageInfo.hasNextPage).toBe(true);
+    // Its tip and the page: two reads, however many commits.
+    expect(logs(w)).toHaveLength(2);
+    const two = await page(`, after: "${String(one.pageInfo.endCursor)}"`);
+    expect(two.nodes).toHaveLength(2);
+    expect(two.pageInfo).toEqual({ hasNextPage: false, endCursor: null });
+    expect(new Set([...one.nodes, ...two.nodes].map((c) => c.oid)).size).toBe(
+      5,
+    );
+  });
+
+  it("reads one commit reached alone (a review's), and refuses a list's, one read each", async () => {
+    const w = world();
+    const one = await gql(
+      w,
+      PIN_Q(
+        `pullRequest(number:${String(PULL.issue.number)}){ reviews(first:1){ nodes{ commit{ messageHeadline } } } }`,
+      ),
+    );
+    bounded(one);
+    expect(answerOf(one).errors).toEqual([]);
+    expect(logs(w)).toHaveLength(1);
+    for (const fields of [
+      'refs(refPrefix:"refs/heads/",first:5){ nodes{ target{ ... on Commit{ message } } } }',
+      // A pull's head has its checks in the pull's view; the commits behind it don't.
+      `pullRequest(number:${String(PULL.issue.number)}){ commits(last:1){ nodes{ commit{ history(first:5){ nodes{ statusCheckRollup{ state } } } } } } }`,
+    ]) {
+      const w2 = world();
+      const r = await gql(w2, PIN_Q(fields));
+      expect(answerOf(r).errors).toMatchObject([
+        { type: "RESOURCE_LIMITS_EXCEEDED" },
+      ]);
+      expect(w2.sent).toEqual([]);
+    }
   });
 });
