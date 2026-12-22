@@ -24,6 +24,17 @@ interface Terminal {
 
 await machineWalk(async (w) => {
   await walkIn(w, w.codespace);
+  // Here the machines share this computer's ports, so one is up at a time.
+  const stopped = await w.cs("stop", "-c", w.codespace);
+  let state = "";
+  for (let i = 0; i < 60 && state !== "Shutdown"; i++) {
+    await new Promise((r) => setTimeout(r, 2000));
+    const now: unknown = JSON.parse(
+      (await w.cs("list", "--json", "state")).out,
+    );
+    state = String(field(Array.isArray(now) ? now[0] : null, "state"));
+  }
+  w.check("the agent's machine stops", stopped, state === "Shutdown");
   await walkIn(w, await ownCodespace(w));
 });
 
