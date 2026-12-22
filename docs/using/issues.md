@@ -45,7 +45,9 @@ labels: bug, triage
 
 When there are templates, **New issue** opens a chooser with each template, by its file's name,
 and what it's for. Choosing one starts the form with its title and description, and, for someone
-with triage, its labels, assignees and type, all of which can still be changed. A `config.yml` in
+with triage, its labels, assignees and type, all of which can still be changed. When anyone else opens
+an issue from it, the repository sets those itself, and the issue's timeline says the template did it.
+Labels and types that don't exist, and people who can't be assigned, are left out. A `config.yml` in
 the same folder can add links in place of an issue (`contact_links`, each with a `name`, `url` and
 `about`). Setting `blank_issues_enabled: false` there leaves out the chooser's **Open a blank
 issue**. Files the chooser leaves out are named, with why, to anyone who can write to the

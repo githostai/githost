@@ -214,8 +214,8 @@ function movedResponse(url: string): Response {
 }
 
 /**
- * What a plan's limit refused (docs/api/billing.md): the sentence, `hint` the page where the plan is
- * raised, and `plan_limit` the same numbers for a program.
+ * What an account's limit refused (docs/api/billing.md): the sentence, `hint` the page where it's
+ * raised (null where only whoever runs this githost can), and `plan_limit` the same numbers for a program.
  */
 function planLimitResponse(
   error: HttpError,
@@ -235,6 +235,9 @@ function planLimitResponse(
         used: limit.used,
         included: limit.included,
         refused_at: limit.refusedAt,
+        set_by: limit.setBy,
+        lifts_at:
+          limit.until === null ? null : new Date(limit.until).toISOString(),
       },
       documentation_url: origin + "/docs/api/billing",
     },
