@@ -9,6 +9,7 @@
 import Button from "../../../components/Button.astro";
 import Confirm from "../../../components/Confirm.astro";
 import Flash from "../../../components/Flash.astro";
+import Follow from "../../../components/Follow.astro";
 import PageHeader from "../../../components/PageHeader.astro";
 import SettingsLayout from "../../../layouts/SettingsLayout.astro";
 import { HttpError } from "@githost/lib/http-error";
@@ -88,9 +89,9 @@ const until = longDate(Date.now() + RESTORE_WINDOW_MS);
   </PageHeader>
   <div class="stack-lg">
     {note && <Flash variant={note.kind === "ok" ? "success" : note.kind === "bad" ? "danger" : "default"} title={note.kind === "ok" ? "Done." : note.kind === "bad" ? "Not done." : "Canceled."} focus>{note.text}</Flash>}
-    {left !== null && (left > 0
-      ? <Flash title="Stopping." focus>{o.login}'s {plural(left, "working agent")}{" "}{left === 1 ? "is pushing its" : "are pushing their"} work and stopping. Reload to see how many are left.</Flash>
-      : <Flash variant="success" title="Done." focus>{o.login}'s agents have stopped.</Flash>)}
+    {left !== null && <Follow on={left > 0} now={left > 0 ? `${plural(left, "agent")} still stopping` : `${o.login}'s agents have stopped`}><div data-live-part="stopping">{left > 0
+      ? <Flash title="Stopping." focus>{o.login}'s {plural(left, "working agent")}{" "}{left === 1 ? "is pushing its" : "are pushing their"} work and stopping.</Flash>
+      : <Flash variant="success" title="Done." focus>{o.login}'s agents have stopped.</Flash>}</div></Follow>}
     <section class="set-sec" aria-labelledby="desc-h">
       <h2 id="desc-h">Description</h2>
       <form method="post" action={here} class="set-sheet">
