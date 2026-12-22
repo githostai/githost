@@ -347,13 +347,13 @@ export function requiredChecksOf(
 }
 
 /** A merge group's required check as the queue page and merge box draw it. */
-function groupCheckOf(c: Merge.RequiredCheck): GroupCheck {
+function groupCheckOf(c: MergeQueue.GroupCheck): GroupCheck {
   return {
     name: c.context,
     state: c.unreported === true ? "missing" : c.state,
-    check_run_id: null,
-    workflow: false,
-    url: null,
+    check_run_id: c.report?.checkId ?? null,
+    workflow: (c.report?.runId ?? null) !== null,
+    url: webUrl(c.report?.url ?? null),
     app_id: c.runner ? RUNNER_APP_ID : null,
     reported_by: null,
   };
@@ -923,6 +923,17 @@ export function eventOf(
         ...base,
         reason: d.code,
         detail: d.detail,
+        ...(d.checks === undefined
+          ? {}
+          : {
+              checks: d.checks.map((c) => ({
+                name: c.context,
+                missing: c.unreported === true,
+                check_run_id: c.checkId,
+                workflow: c.runId !== null,
+                url: webUrl(c.url),
+              })),
+            }),
         ...stopped(d.stopped),
       };
     default:
