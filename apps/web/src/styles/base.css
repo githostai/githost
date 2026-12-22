@@ -200,6 +200,10 @@ hr {
 .stack > * + * {
   margin-top: var(--gap-rows);
 }
+/* A live part (lib/live-page.ts) with nothing in it yet, or any more, takes no room. */
+.stack > [data-live-part]:first-child:not(:has(*)) + * {
+  margin-top: 0;
+}
 .stack-sm > * + * {
   margin-top: var(--space-inline);
 }

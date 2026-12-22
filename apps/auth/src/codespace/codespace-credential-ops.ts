@@ -1,8 +1,10 @@
 // What `git` and `gh` use in a codespace's terminal (githost/program#474): a credential that is its person's,
-// for the codespace's own repository and an hour. githostd asks for one as its runner, and hands it only to
+// for every repository they can reach and an hour. githostd asks for one as its runner, and hands it only to
 // what its person runs; an agent working there has its own (GET /session/token). Whoever uses it is held to
-// what its person may do in that repository then, as any limited token of theirs is, and is refused
-// wherever a limited one is: making a credential, or anything of the person's own account or codespaces.
+// what its person may do in each repository then, as any limited token of theirs is, and is refused
+// wherever a limited one is: making a credential or a repository, or anything of the person's own account or
+// codespaces. An organization's rule on codespaces is about making one on its code (codespace-make-ops.ts), and
+// not where a member clones it, as on a laptop.
 import { HttpError } from "@githost/lib/http-error";
 import type * as Account from "../account/account.ts";
 import * as Credential from "../credential/credential.ts";
@@ -30,8 +32,8 @@ function requireRunnerOf(access: Account.ContextAccess): Codespace.Val {
 }
 
 /**
- * POST /codespaces/credential: one more, where its person may use codespaces on its repository now (2 calls).
- * It fails, and gives none, when that can't be asked. Its text is answered once. Given whether or not its
+ * POST /codespaces/credential: one more, where its person may use codespaces on its repository now (2 calls;
+ * none for one with no repository). It fails, and gives none, when that can't be asked. Its text is answered once. Given whether or not its
  * person's agents may work there.
  */
 async function give(
@@ -39,9 +41,11 @@ async function give(
 ): Promise<Codespace.Credential> {
   const { context, rid } = access;
   const asked = requireRunnerOf(access);
-  if (asked.on === null) return { token: null, why: "no-repository" };
-  const use = await CodespaceToldOps.askUse(context, asked, rid);
-  if (!use.may)
+  const use =
+    asked.on === null
+      ? undefined
+      : await CodespaceToldOps.askUse(context, asked, rid);
+  if (use?.may === false)
     return use.why === "no-access"
       ? { token: null, why: "no-access" }
       : {
