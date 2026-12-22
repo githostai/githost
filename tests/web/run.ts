@@ -4916,7 +4916,7 @@ jobs:
         cutOff.location?.startsWith("/una?") === true &&
           (
             new URL(cutOff.location, BASE).searchParams.get("done") ?? ""
-          ).includes("signed out everywhere"),
+          ).includes("is signed out of every browser"),
         `signing una out at /una: ${cutOff.status} ${cutOff.location}`,
       );
       const audited: [path: string, html: string][] = [
@@ -17644,6 +17644,10 @@ jobs:
         [adaRuns],
       );
       await asked(`/-/read/transcript?${sid}&from=0`, 404, [adaRuns]);
+      // A picture one looked at: the agent, then its Account, which has no such session.
+      await asked(`/-/read/picture?${sid}&picture=${"0".repeat(64)}`, 404, [
+        adaRuns,
+      ]);
       // Add item's # picker at its most: a repository's issues by words (the repository, then them).
       await asked("/-/read/pick?text=acceptance%2Fatlas%23fix", 200);
       // The start form's roles as a repository is typed: whether the viewer reads it, then its roles.
