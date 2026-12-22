@@ -16799,7 +16799,9 @@ describe("the feed and reviews, as a reader sees them", () => {
     );
     expect(asked.status).toBe(200);
     expect(await asked.json()).toEqual({
-      agents: [{ agentId: A.orgAgent, now: null, waitsForPlace: false }],
+      agents: [
+        { agentId: A.orgAgent, now: null, waitsForPlace: false, asks: null },
+      ],
       refused: [],
     });
     // Starting with its machine Queued, it waits for a place among its owner's agents at once (#452).
@@ -16821,7 +16823,9 @@ describe("the feed and reviews, as a reader sees them", () => {
         narrowed,
       ),
     ).toEqual({
-      agents: [{ agentId: A.orgAgent, now: null, waitsForPlace: true }],
+      agents: [
+        { agentId: A.orgAgent, now: null, waitsForPlace: true, asks: null },
+      ],
       refused: [],
     });
     // A member who isn't in its chain reads its statuses no more than this: refused, by name.
@@ -16833,6 +16837,47 @@ describe("the feed and reviews, as a reader sees them", () => {
         as("member"),
       ),
     ).toEqual({ agents: [], refused: [A.orgAgent] });
+    // Whom it can't go on without, whoever they are; a start held on somebody's machine, only to them (#373).
+    const asking = async (on: string, repoId: number | null, thing: string) => {
+      await runInDurableObject(
+        env.TenantDomain.getByName(org),
+        (_d: TenantDomain, state: DurableObjectState) => {
+          state.storage.sql.exec(
+            "UPDATE agent_listing SET run_state = ?, run_asks = ?, run_asks_at = 5, run_asks_on = ?, run_asks_repo = ?, run_asks_thing = ? " +
+              "WHERE account_id = ?",
+            // An ask in words stands while it rests; a held one, while it starts.
+            on === "codespace" ? "starting" : "asleep",
+            A.member,
+            on,
+            repoId,
+            thing,
+            A.orgAgent,
+          );
+        },
+      );
+      return await ok(
+        org,
+        "GET",
+        "/feed/agents/now?ids=" + String(A.orgAgent),
+        narrowed,
+      );
+    };
+    expect(await asking("mention", REPOS.orgRepo, "issue/12")).toMatchObject({
+      agents: [
+        {
+          asks: {
+            account: A.member,
+            at: 5,
+            on: "mention",
+            repoId: REPOS.orgRepo,
+            thing: "issue/12",
+          },
+        },
+      ],
+    });
+    expect(await asking("codespace", null, "sign-in")).toMatchObject({
+      agents: [{ asks: null }],
+    });
   });
 });
 
@@ -17743,6 +17788,7 @@ describe("repository facts, and the updated and pushed orders", () => {
         openPulls: 2,
         archived: true,
         hasWiki: true,
+        hasIssues: false,
       },
     ]);
     const pushed = await page("sort=pushed&limit=1");
@@ -17758,6 +17804,7 @@ describe("repository facts, and the updated and pushed orders", () => {
       openPulls: 2,
       archived: true,
       hasWiki: true,
+      hasIssues: false,
     });
     expect(pushed.next).not.toBeNull();
     const rest = await page(
@@ -17771,6 +17818,8 @@ describe("repository facts, and the updated and pushed orders", () => {
       openPulls: 0,
       archived: false,
       hasWiki: false,
+      // On until its repository says otherwise, as a new one is.
+      hasIssues: true,
     });
     expect((await page("sort=updated")).ids).toEqual([OTHER, REPOS.orgRepo]);
     expect((await page("sort=updated&direction=asc")).ids).toEqual([

@@ -13,6 +13,7 @@
 // Interleaving: requests run during the send. The caller's next word is compared with what's recorded,
 // so two sends of one transition can cross; the second changes nothing at the Account.
 import type * as Inbound from "@githost/lib/inbound";
+import type { MachineCrash } from "@githost/lib/machine-crash";
 import type { MachineSetup } from "@githost/lib/machine-setup";
 import type { MachineState } from "@githost/lib/machine-state";
 import type { MachineUnpushed } from "@githost/lib/machine-unpushed";
@@ -58,6 +59,7 @@ function messageOf(
   idleMinutes: number | null,
   at: number,
   why: string | null,
+  crash: MachineCrash | undefined,
 ): MachineMessage["told"] | undefined {
   const { kind, agentId, ownerId, runnerId } = context.entity;
   if (kind === "codespace") {
@@ -73,6 +75,7 @@ function messageOf(
       signedIn: row?.signedIn ?? null,
       setup: row?.setup ?? null,
       unpushed: row?.unpushed ?? null,
+      ...(crash === undefined ? {} : { crash }),
       sandbox: row?.sandboxRefused ?? null,
       standing: StandingBy.standing(context) ?? { on: false, choice: 0 },
       at,
@@ -99,9 +102,10 @@ async function tell(
   idleMinutes: number | null,
   now: number,
   why: string | null,
+  crash?: MachineCrash,
 ): Promise<void> {
   const { runnerId } = context.entity;
-  const told = messageOf(context, state, idleMinutes, now, why);
+  const told = messageOf(context, state, idleMinutes, now, why, crash);
   if (told === undefined) return;
   let sent = true;
   try {
@@ -270,6 +274,24 @@ async function noteGone(
   );
 }
 
+/** A codespace's stopped with nobody asking. */
+async function noteCrashed(
+  context: Ctx.Context,
+  failed: boolean,
+  now: number,
+  why: string | null,
+  crash: MachineCrash,
+): Promise<void> {
+  await tell(
+    context,
+    failed ? "Failed" : "Shutdown",
+    context.entity.machineIdleMinutes,
+    now,
+    why,
+    crash,
+  );
+}
+
 async function receiveMachineMessage(
   access: Queue.ReceiveAccess<Ctx.Context>,
   message: MachineMessage,
@@ -309,6 +331,7 @@ export {
   isDown,
   machinePolicies as policies,
   noteAsked,
+  noteCrashed,
   noteGone,
   noteQueued,
   noteReport,

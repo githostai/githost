@@ -2381,6 +2381,9 @@ class TenantDomain extends DurableObject<Env> {
         // Not the whole feed (counts, repositories): only where each stands, as its statuses say.
         const ids = agentIdsOf(url);
         if (ids === null) contract("ids is required");
+        const reader = TenantAuth.actsAsPrincipal(access)
+          ? TenantAuth.principalOf(access).id
+          : null;
         const agents: Feed.AgentsNowAnswer["agents"][number][] = [];
         const refused: number[] = [];
         for (const agentId of ids) {
@@ -2399,6 +2402,7 @@ class TenantDomain extends DurableObject<Env> {
             waitsForPlace:
               listed !== undefined &&
               waitsForPlace(listed.run.state, listed.machine?.state ?? null),
+            asks: ListingOps.asksHeardBy(listed?.asks ?? null, reader),
           });
         }
         return json({ agents, refused } satisfies Feed.AgentsNowAnswer);

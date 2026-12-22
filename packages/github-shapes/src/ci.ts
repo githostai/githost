@@ -70,6 +70,11 @@ export interface RunFacts {
   readonly headBranch: string | null;
   readonly actor: ActorFacts;
   readonly triggeringActor: ActorFacts;
+  /** The reusable workflows it calls in repositories on github.com, each at the commit it was read at. */
+  readonly called: readonly {
+    readonly uses: string;
+    readonly commit: string;
+  }[];
   readonly status: CiStatus;
   readonly conclusion: CiConclusion | null;
   readonly suiteId: number;
@@ -298,6 +303,12 @@ export function runShape(s: Shaping, r: RunFacts) {
     head_branch: r.headBranch === null ? null : branchOf(r.headBranch),
     head_sha: r.headOid,
     path: r.workflowPath,
+    // GitHub's list of the called files; ours names those of other repositories, which the commit doesn't have.
+    referenced_workflows: r.called.map((c) => ({
+      path: c.uses,
+      sha: c.commit,
+      ref: c.uses.slice(c.uses.indexOf("@") + 1),
+    })),
     display_title: displayTitle(r),
     run_number: r.runNumber,
     event: r.event,
