@@ -9900,7 +9900,7 @@ void describe("server rendering", () => {
     assert.match(html, /confirm=remove#danger"[^>]*>\s*Remove computer…/);
     assert.doesNotMatch(html, /value="remove"/);
     const asked = await read(`${page}?confirm=remove`);
-    assert.match(asked, /Remove Ada.s laptop\?/);
+    assert.match(asked, /Remove Ada(?:&#39;|.)s laptop\?/);
     assert.match(asked, /githost asks you again/);
     assert.match(asked, /One agent's own answer stays:/);
     assert.match(asked, /Agents there keep their access\./);
