@@ -524,6 +524,10 @@ export interface AgentProfile {
   readonly resting: RestShown | null;
   /** A start held on its person, from its sessions' list (auth's `held`); null for none. */
   readonly machineHeld: Session.ListHeld | null;
+  /** Its computer went offline under it, from the same list (auth's `lost`); null for none. */
+  readonly lost: Session.Lost | null;
+  /** It has never had a session here, one since let go included. */
+  readonly neverRan: boolean;
   /** It was retired: its page reads as it was left, and nothing on it acts. Null while it works. */
   readonly retired: AgentRetired | null;
   /**
@@ -1417,6 +1421,9 @@ async function profileOf(
       return name !== undefined && reads(name) ? name : undefined;
     }),
     machineHeld: list?.held ?? null,
+    lost: list?.lost ?? null,
+    neverRan:
+      list !== null && list.sessions.length === 0 && list.prunedBefore === null,
     unavailable: tree.stopped?.reason === "unavailable",
     halt:
       halted === null
@@ -1729,6 +1736,8 @@ export type AgentAct =
   | {
       readonly kind: "start";
       readonly runner: string | null;
+      /** False: now, wherever else it may, without waiting for a computer that has just gone offline. */
+      readonly wait?: false;
       readonly goal: Goal | null;
       readonly message: string | null;
       /** Chosen in the form; null chooses nothing, undefined leaves each as it is. */
@@ -1976,6 +1985,9 @@ export async function agentAct(
           model: act.model,
           effort: act.effort,
           ...(act.kind === "start" ? { role: act.role } : {}),
+          ...(act.kind === "start" && act.wait === false
+            ? { wait: false }
+            : {}),
           // A renew ends its live session and starts afresh in its folder, on its runner.
           fresh: act.kind === "renew",
           // Starting a stopped agent goes on from where it was.

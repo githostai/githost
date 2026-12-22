@@ -572,6 +572,7 @@ const entry = (
   openPulls: 0,
   archived: false,
   hasWiki: false,
+  hasIssues: true,
   role,
 });
 
@@ -1060,6 +1061,7 @@ function readsHandler(
             : {}),
           archived: f.repo.repoId === ARCHIVED,
           hasWiki: true,
+          hasIssues: true,
         },
       })),
     } satisfies ReadableAnswer;

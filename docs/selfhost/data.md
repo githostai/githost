@@ -78,7 +78,7 @@ An export is one moment in the repository's history, even though it's read out o
 
 ## Make the search index again
 
-Each repository keeps its own issues, pull requests, labels and milestones. Its owner's lists and search read a copy, made from what the repository tells them. Make the copy again when it's missing something or has it wrong: search doesn't find an issue the repository's own list shows, say, or an upgrade taught search a new field, which is empty until then. It adds what's missing and corrects what's there, and removes nothing.
+Each repository keeps its own issues, pull requests, labels and milestones. Its owner's lists and search read a copy, made from what the repository tells them. Make the copy again when it's missing something or has it wrong: search doesn't find an issue the repository's own list shows, a list of repositories says one has issues on when they're off, or an upgrade taught search a new field, which is empty until then. It adds what's missing and corrects what's there, and removes nothing.
 
 This asks every repository to tell its owner's search everything again, one at a time, with an administrator's token:
 

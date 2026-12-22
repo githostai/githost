@@ -17,7 +17,7 @@
  */
 import { issuePath, sessionPath, sessionsPath } from "../../lib/format";
 import type { StreamEntry, StreamStatus } from "../../lib/account/profile";
-import { REACH, notHeard, type AgentState } from "../../lib/account/agent-state";
+import { REACH, atRest, notHeard, type AgentState } from "../../lib/account/agent-state";
 import type { SaidTo } from "../../lib/said-to";
 import { closedThere, linkDown, type AgentSession } from "../../lib/sessions";
 import Button from "../Button.astro";
@@ -81,7 +81,7 @@ const unfunded = shown.next === "fund";
 const waits = shown.next === "wait";
 const closed = closedThere(live);
 // Only between turns is githost bringing it back: working, it's acting already.
-const reaching = pending !== undefined && !stopped && !unfunded && !waits && !closed && (shown.state === "done" || shown.state === "asking" || shown.state === "failed" || (shown.state === "starting" && shown.waiting !== true));
+const reaching = pending !== undefined && !stopped && !unfunded && !waits && !closed && shown.lost === undefined && (atRest(shown) || shown.state === "asking" || shown.state === "failed" || (shown.state === "starting" && shown.waiting !== true));
 const late = reaching && now - pending.at >= REACH.worstMs;
 const awake = live?.state === "running";
 const renew = `${sessionsPath(login, { confirm: "renew" })}#renew`;
@@ -123,7 +123,7 @@ const silent = gone && status === null && lines.length === 0 && box === "";
   ) : (
     <p class="on-none">{short} {gone ? "never said what it was on" : "hasn't said what it's on yet"}.</p>
   )}
-  {whyOwn !== "" ? <p class="on-why" set:html={whyOwn} /> : shown.why !== null && (showState || !unfunded) && <p class="on-why">{shown.why}{shown.whyAt !== undefined && <> <Time at={shown.whyAt} /></>}.{shown.until != null && <> It starts again by itself <Time at={shown.until} />.</>}</p>}
+  {whyOwn !== "" ? <p class="on-why" set:html={whyOwn} /> : shown.why !== null && (showState || (!unfunded && shown.lost === undefined)) && <p class="on-why">{shown.why}{shown.whyAt !== undefined && <> <Time at={shown.whyAt} /></>}.{shown.until != null && <> It starts again by itself <Time at={shown.until} />.</>}</p>}
   {lines.length > 0 && (
     <ul class="on-notes" aria-label={`Said to ${short} lately`}>
       {lines.map((n) => (

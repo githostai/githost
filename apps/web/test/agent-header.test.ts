@@ -42,6 +42,8 @@ const facts = (over: Partial<HeaderFacts>): HeaderFacts => ({
   retired: null,
   resting: null,
   machineHeld: null,
+  lost: null,
+  neverRan: false,
   sessions: null,
   ...over,
 });
@@ -424,7 +426,11 @@ void test("asleep, with whom it asked having written back: it waits for them no 
   );
   const back = { login: "ada", at: 2_000 };
   const wrote = head({ ...rests, wroteBack: back });
-  assert.deepEqual([wrote.state.label, wrote.wroteBack], ["Waiting", back]);
+  assert.deepEqual([wrote.state.state, wrote.wroteBack], ["waiting", back]);
+  assert.equal(
+    waitsFor(wrote),
+    "scout hasn't read that answer yet. It reads this with it.",
+  );
   // What holds it now is said in its state's own words, with theirs still said beside it.
   const out = head({ ...rests, wroteBack: back }, {
     cause: "limit",
@@ -436,6 +442,37 @@ void test("asleep, with whom it asked having written back: it waits for them no 
   assert.deepEqual(
     [out.state.label, out.wroteBack],
     ["Out of Claude usage", back],
+  );
+});
+
+void test("its computer offline, it waits: never waking or failed, and an open page reads itself again as it moves", () => {
+  const s: AgentSession = {
+    ...endedSession,
+    state: "asleep",
+    endedAt: null,
+    endedWhy: null,
+    since: 5,
+    wokenAt: 6,
+    wokenBy: "ada",
+  };
+  const sessions: HeaderFacts["sessions"] = {
+    sessions: [s],
+    compact: { state: "asleep", since: 5, session: s.id },
+    live: s,
+    budget: null,
+    yourLogin: false,
+  };
+  const head = headerOf(
+    facts({ lost: { computer: "studio", since: 5, movesAt: 900 }, sessions }),
+    { id: 1, login: "ada" },
+    { fundedAt: null, now: 9, sentAt: 7 },
+    [],
+  );
+  assert.equal(head.state.state, "waiting");
+  assert.equal(head.until, 900);
+  assert.equal(
+    waitsFor(head),
+    "scout reads this when studio is back, or when it starts somewhere else.",
   );
 });
 
@@ -458,4 +495,20 @@ void test("a restore says who gets its token, and who can make one when whoever 
     restoreGives(orgs),
     /^It gets a new token, shown once, if you own acceptance\. /,
   );
+});
+
+void test("with a goal and never a session, it hasn't started, and says so (githost#583)", () => {
+  const sessions: HeaderFacts["sessions"] = {
+    sessions: [],
+    compact: { state: "none", since: null, session: null },
+    live: undefined,
+    budget: null,
+    yourLogin: false,
+  };
+  assert.equal(
+    seen({ goal: {}, neverRan: true, sessions }).state.label,
+    "Not started",
+  );
+  // Its sessions let go since, it did run.
+  assert.equal(seen({ goal: {}, sessions }).state.label, undefined);
 });

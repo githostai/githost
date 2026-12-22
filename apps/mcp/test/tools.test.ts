@@ -644,6 +644,7 @@ function goalAnswer(s: Sent): Goal.Read & Pick<Goal.SetView, "hears"> {
             setAt: 0,
             version: 2,
             claim: null,
+            started: true,
           },
     lastCall: null,
     met: null,
@@ -1616,6 +1617,7 @@ const KIOSK: Reads.ReadableAnswer["found"][number]["repo"] = {
   openPulls: 0,
   archived: false,
   hasWiki: true,
+  hasIssues: true,
   role: "admin",
 };
 

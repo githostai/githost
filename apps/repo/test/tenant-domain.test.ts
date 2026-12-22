@@ -17700,6 +17700,7 @@ describe("repository facts, and the updated and pushed orders", () => {
         openPulls: 2,
         archived: true,
         hasWiki: true,
+        hasIssues: false,
       },
     ]);
     const pushed = await page("sort=pushed&limit=1");
@@ -17715,6 +17716,7 @@ describe("repository facts, and the updated and pushed orders", () => {
       openPulls: 2,
       archived: true,
       hasWiki: true,
+      hasIssues: false,
     });
     expect(pushed.next).not.toBeNull();
     const rest = await page(
@@ -17728,6 +17730,8 @@ describe("repository facts, and the updated and pushed orders", () => {
       openPulls: 0,
       archived: false,
       hasWiki: false,
+      // On until its repository says otherwise, as a new one is.
+      hasIssues: true,
     });
     expect((await page("sort=updated")).ids).toEqual([OTHER, REPOS.orgRepo]);
     expect((await page("sort=updated&direction=asc")).ids).toEqual([

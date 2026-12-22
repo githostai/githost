@@ -1835,6 +1835,68 @@ describe("starting", () => {
     expect(named.body).toMatchObject({ runner: "r3" });
   });
 
+  it("a start that doesn't wait moves it at once wherever it may go, and says so where that's nowhere (githost#470)", async () => {
+    await world();
+    const lost = await lostOnLaptop(60_000);
+    await laptopGone(false);
+    const bare = { goal: null, message: null, role: undefined, wait: false };
+    const nowhere = await start(bare);
+    expect(nowhere.status).toBe(409);
+    expect(nowhere.body).toMatchObject({ type: "waits-for-computer" });
+    expect(await newest()).toMatchObject({ id: lost, state: "asleep" });
+    await laptopGone(true);
+    const moved = await start(bare);
+    expect(moved.status, JSON.stringify(moved.body)).toBe(202);
+    expect(moved.body).toMatchObject({ runner: "r3", overflowed: "offline" });
+    expect(await newest()).toMatchObject({
+      guide: { role: "lead", program: "mona/program" },
+      goal: { repo: "mona/site", number: 7 },
+    });
+    expect(await lostSaid()).toBeNull();
+  });
+
+  it("an agent on a computer its person stopped stays there, unless a start names somewhere else (githost#237)", async () => {
+    await world();
+    const id = await started({ runner: "r1" });
+    await move(moveOf(id, 1, "running"));
+    await move(
+      moveOf(id, 2, "asleep", { why: "laptop was stopped by its person" }),
+    );
+    await offlineFor(id, 60 * 60_000);
+    await laptopGone(true);
+    const bare = { goal: null, message: null, role: undefined };
+    const woken = { authors: [ACCOUNTS.person] };
+    expect(await wakeCheck(woken)).toMatchObject({ wake: true, runner: "r1" });
+    expect((await start(bare)).body).toMatchObject({ type: "busy" });
+    const back = await start({ ...bare, runner: "r1" });
+    expect(back.body).toMatchObject({ type: "waits-for-computer" });
+    expect(await newest()).toMatchObject({ id, state: "asleep" });
+    const named = await start({ ...bare, runner: "r3" });
+    expect(named.status, JSON.stringify(named.body)).toBe(202);
+    expect(named.body).toMatchObject({ runner: "r3", resumes: null });
+    expect((await jobs()).at(-1)).toMatchObject({
+      spec: { kind: "stop", session: id },
+    });
+  });
+
+  it("a start that doesn't wait leaves a computer its person stopped, for wherever else it may go (githost#470)", async () => {
+    await world();
+    const id = await started({ runner: "r1" });
+    await move(moveOf(id, 1, "running"));
+    await move(
+      moveOf(id, 2, "asleep", { why: "laptop was stopped by its person" }),
+    );
+    await laptopGone(true);
+    const moved = await start({
+      goal: null,
+      message: null,
+      role: undefined,
+      wait: false,
+    });
+    expect(moved.status, JSON.stringify(moved.body)).toBe(202);
+    expect(moved.body).toMatchObject({ runner: "r3", resumes: null });
+  });
+
   it("an agent asleep on a computer that's gone starts on another when started, and its old session stops there once it's back (githost#237)", async () => {
     await world();
     const lost = await lostOnLaptop();

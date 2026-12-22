@@ -473,6 +473,14 @@ function freshOf(b: Record<string, unknown>): boolean {
   throw fail(422, "fresh is true or false");
 }
 
+/** False: it doesn't wait for a computer that has just gone offline; left out, it does. */
+function waitOf(b: Record<string, unknown>): boolean | undefined {
+  const v = b["wait"];
+  if (v === undefined || v === null) return undefined;
+  if (typeof v === "boolean") return v;
+  throw fail(422, "wait is true or false");
+}
+
 /**
  * Whether its sessions run under Remote Control from this start on: only its owner, a person, may say
  * (auth refuses anyone else); left out, it keeps what it has.
@@ -620,6 +628,7 @@ async function start(call: RestCall, login: string): Promise<Response> {
   const message = messageOf(b);
   const runner = runnerOf(b);
   const fresh = freshOf(b);
+  const wait = waitOf(b);
   const role = roleOf(b, goal, undefined);
   const repos = reposOf(b);
   const size = sizeOf(b);
@@ -635,6 +644,7 @@ async function start(call: RestCall, login: string): Promise<Response> {
     repos,
     fresh: false,
     resume: !fresh,
+    ...(wait === undefined ? {} : { wait }),
     ...(size === undefined ? {} : { size }),
     ...(image === undefined ? {} : { image }),
     ...(remoteControl === undefined ? {} : { remoteControl }),

@@ -169,6 +169,8 @@ describe("an agent's goal", () => {
           setBy: ACCOUNTS.person,
           version: 1,
           claim: null,
+          // Set, with nothing working on it yet.
+          started: false,
         },
         mayCall: true,
       },
@@ -182,6 +184,9 @@ describe("an agent's goal", () => {
     expect((await judge("done", "agent")).status).toBe(404);
     await start(null);
     expect((await live())?.goal).toEqual({ text: WORDS.sentence });
+    expect((await call("person", "GET", "/goal")).body).toMatchObject({
+      goal: { started: true },
+    });
   });
 
   it("gives its brief to whoever reads the agent's transcript: its owner's fine-grained token gets the goal without it", async () => {
