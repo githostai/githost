@@ -3806,6 +3806,30 @@ void describe("server rendering", () => {
     assert.equal(home.res.status, 200);
   });
 
+  void test("a repository and its owner's Tenant that both don't answer: signed in, not named and never not found; signed out, not found", async () => {
+    const ask = async (session: string | null) => {
+      const res = await fetch(`${base}/hopper/letters`, {
+        headers:
+          session === null ? {} : { cookie: `githost_session=${session}` },
+      });
+      return { status: res.status, page: await res.text() };
+    };
+    await failRead("t103", "ANY", "*", 0);
+    try {
+      const [reader, stranger] = await Promise.all([ask(SESSION), ask(null)]);
+      assert.equal(reader.status, 503);
+      assert.match(
+        reader.page,
+        /This page isn(’|'|&#39;)t answering right now/,
+      );
+      assert.doesNotMatch(reader.page, /letters isn/);
+      assert.equal(stranger.status, 404);
+      assert.doesNotMatch(stranger.page, /isn(’|'|&#39;)t answering/);
+    } finally {
+      await failRead("t103", "ANY", "*", null);
+    }
+  });
+
   void test("a 404 is the same whatever the reason: its headers name no call and no count", async () => {
     const headersOf = async (path: string, session: string | null) => {
       const res = await fetch(base + path, {
