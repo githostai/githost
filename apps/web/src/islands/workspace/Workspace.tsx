@@ -95,6 +95,8 @@ export interface Beside {
 export interface WorkspaceHandle {
   openFile: (what: Opening) => void;
   showTerminal: () => void;
+  /** The agent's own session, over the whole page: a question of its is there, and has to be read whole. */
+  showSession: () => void;
   /** Put whatever is typed and unsaved into its files, before something that should find it there. */
   saveAll: () => Promise<void>;
   /** Files changed on the machine, open here or not: the tree and the list of changes look again. */
@@ -113,8 +115,13 @@ interface Props {
   beside?: Beside | undefined;
   /** A commit can go out from here as this person: their own codespace, and never an agent's machine. */
   pushes?: boolean | undefined;
-  /** Whether the machine can be reached, and how many times it has come back from a stop: its terminals went with it each time. */
+  /** Whether the machine can be reached. While it's "unheard", the page doesn't say that nothing is there. */
   reach: Reach;
+  /** The agent has a question open for its person. */
+  asking: boolean;
+  /** Whether the agent's session is what's in front. */
+  onSession: (inFront: boolean) => void;
+  /** How many times it has come back, or gone to another machine: its terminals went with it each time. */
   starts: number;
   /** The person opened or typed in something themselves. */
   onTheirOwn?: (() => void) | undefined;
@@ -199,6 +206,8 @@ export default function Workspace({
   beside,
   pushes = false,
   reach,
+  asking,
+  onSession,
   starts,
   onTheirOwn,
   following = false,
@@ -218,6 +227,7 @@ export default function Workspace({
   const [side, setSide] = useState<"files" | "search" | "changes">("files");
   /** The terminals fill the page, with the files behind them. */
   const [onlyTerminal, onOnlyTerminal] = useState(false);
+  const [toSession, setToSession] = useState(0);
   const [clones, setClones] = useState<readonly Clone[] | undefined>();
   /** Files with words this person left unsaved in another window. */
   const [elsewhere, setElsewhere] = useState<ReadonlyMap<string, DraftAt>>(
@@ -544,6 +554,11 @@ export default function Workspace({
     if (got !== undefined) setNames(got);
   }, [whose, names]);
 
+  const showSession = useCallback((): void => {
+    setEverShell(true);
+    onOnlyTerminal(true);
+    setToSession((n) => n + 1);
+  }, []);
   const showTerminal = useCallback((): void => {
     setEverShell(true);
     // Where there's room for one thing at a time, it's the terminal.
@@ -552,13 +567,15 @@ export default function Workspace({
   }, []);
 
   // Arriving with `?view=`: a link that says where to land, such as an agent's page asking its person to type
-  // in the terminal (`terminal`), or to look at what changed (`changes`, `search`, `files`). Read once.
+  // in the terminal (`terminal`), to answer it in its session (`session`), or to look at what changed (`changes`,
+  // `search`, `files`). Read once.
   useEffect(() => {
     const view = new URLSearchParams(window.location.search).get("view");
     if (view === "terminal") showTerminal();
+    else if (view === "session") showSession();
     else if (view === "changes" || view === "search" || view === "files")
       setSide(view);
-  }, [showTerminal]);
+  }, [showTerminal, showSession]);
 
   const saveAll = useCallback(async (): Promise<void> => {
     await Promise.all([...files.current.values()].map((f) => f.save()));
@@ -569,10 +586,11 @@ export default function Workspace({
     () => ({
       openFile,
       showTerminal,
+      showSession,
       saveAll,
       changed: changedHere,
     }),
-    [openFile, showTerminal, saveAll, changedHere],
+    [openFile, showTerminal, showSession, saveAll, changedHere],
   );
 
   const find = useCallback((): void => {
@@ -1071,7 +1089,7 @@ export default function Workspace({
             onDragOver={onDragOver}
             onDrop={onDrop}
           />
-          {nothingYet(listings.get("")) && (
+          {reach !== "unheard" && nothingYet(listings.get("")) && (
             <p className="mc-cut">
               {whose.as !== undefined || whose.agent !== undefined
                 ? `${short} hasn't put any files here yet.`
@@ -1276,6 +1294,9 @@ export default function Workspace({
                 shown={terminalShows}
                 full={onlyTerminal}
                 run={run}
+                asking={asking}
+                toSession={toSession}
+                onSession={onSession}
                 running={<Running whose={whose} />}
                 onFill={() => onOnlyTerminal(true)}
                 onBeside={() => {
