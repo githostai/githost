@@ -23,7 +23,7 @@ own, with no computer of yours. It's the secret GitHub's API and `gh` set:
 gh secret set ANTHROPIC_API_KEY --user < key.txt
 ```
 
-On the web, it's **Settings › Codespaces**, and **Settings › Runners** links to the form, filled in.
+On the web, it's **Settings › Codespaces**, and **Settings › Computers** links to the form, filled in.
 
 - **Which secret:** `ANTHROPIC_API_KEY`, an Anthropic API key from
   [Claude Console](https://console.anthropic.com/settings/keys), billed to that Anthropic account; or
@@ -105,7 +105,7 @@ container, and no container may call Claude, on a key given before or the operat
 ## Add a computer
 
 A computer is added with a code: you, signed in to githost yourself, choose
-**Add a computer** under **Settings › Runners** (an organization's owners, in its settings), and
+**Add a computer** under **Settings › Computers** (an organization's owners, under **Runners** in its settings), and
 run the command it shows on the computer:
 
 ```sh

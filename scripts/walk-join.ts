@@ -248,6 +248,9 @@ export default async function walk(w: Walk): Promise<void> {
   await page.getByLabel(/^The three words on /).fill("not the words");
   await page.getByRole("button", { name: /^Add this computer$/ }).click();
   await page.waitForLoadState("load");
-  await says("a wrong word ends the code", /or was given the wrong words\./);
+  await says(
+    "a wrong word is named, with the computer that answered",
+    new RegExp(`Those weren't the words on ${NAME}`),
+  );
   await four("token-wrong");
 }

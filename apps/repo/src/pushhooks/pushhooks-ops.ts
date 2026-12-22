@@ -40,7 +40,7 @@ function startOf(
   sql: SqlStorage,
   repoId: number,
   pusher: Start["pusher"],
-  gate: { admin: boolean; skip: boolean },
+  gate: Pick<Start, "admin" | "skip" | "isPublic">,
   now: number,
 ): Start {
   return {

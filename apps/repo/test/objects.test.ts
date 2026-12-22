@@ -8,6 +8,7 @@ import type {
   ReceiveAnswer,
 } from "@githost/engine/contract";
 import type { Claims } from "@githost/lib/claims";
+import type { HooksService } from "@githost/hooks/client";
 import { HttpError } from "@githost/lib/http-error";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -22,6 +23,7 @@ import { reachOf } from "../src/objects/objects-own.ts";
 import * as ObjectsSql from "../src/objects/objects-sql.ts";
 import * as ForksSql from "../src/forks/forks-sql.ts";
 import { visibleAmong, visibleQueries } from "../src/packs/readable-ops.ts";
+import * as PushHooksSql from "../src/pushhooks/pushhooks-sql.ts";
 import * as PullsSql from "../src/pulls/pulls-sql.ts";
 import * as PacksSql from "../src/packs/packs-sql.ts";
 import * as RepoSql from "../src/repo/repo-sql.ts";
@@ -34,6 +36,7 @@ import {
   queued,
   withCollab,
 } from "./fixtures/collab-world.ts";
+import { actOf } from "./fixtures/acts.ts";
 import { noEngine } from "./fixtures/engine-fake.ts";
 import { waitingIn } from "./fixtures/queue.ts";
 import { writePacksByHand } from "./fixtures/packs.ts";
@@ -889,6 +892,84 @@ describe("POST /objects/ref", () => {
       expect((await point(rewritten, "refs/heads/new", MAIN)).oid).toBe(MAIN);
       expect(checks).toBe(2);
     });
+  });
+
+  it("judges a branch made from saved work by the push hooks, though its commits were here (#691)", async () => {
+    const out = await withCollab(async (base) => {
+      const w = world(base);
+      const { context } = w.access;
+      const { sql } = context;
+      const reg = {
+        tree: "f".repeat(40),
+        bundle: "e".repeat(40),
+        permissions: null,
+        hooks: [
+          {
+            module: "register.ts",
+            name: "nothing",
+            event: "pre-receive" as const,
+            ref: null,
+            paths: null,
+            content: false,
+            partial: false,
+            work: false,
+            catches: false,
+            from: null,
+          },
+        ],
+      };
+      PushHooksSql.writeRegistration(
+        sql,
+        { ref: "refs/heads/main", registration: reg, code: "export {};" },
+        {
+          act: actOf(OWNER, null, { login: "octo" }),
+          ref: "refs/heads/main",
+          old: MAIN,
+          new: MAIN,
+          pull: null,
+        },
+        0,
+      );
+      const asked: string[] = [];
+      const hooks: HooksService = {
+        fetch: async (_url, init) => {
+          const { input } = JSON.parse(init.body) as {
+            input: { refs: { ref: string }[] };
+          };
+          asked.push(...input.refs.map((x) => x.ref));
+          const result = input.refs.map(({ ref }) => ({
+            ref,
+            verdict: { refuse: "nothing goes in", by: "nothing" },
+            runs: [],
+            logs: [],
+          }));
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ ran: true, result, ms: 1 }),
+          };
+        },
+      };
+      const hooked: World = {
+        ...w,
+        access: {
+          ...w.access,
+          context: { ...context, ports: { ...context.ports, hooks } },
+        },
+      };
+      // An agent's saved work, at a commit only it reaches.
+      sql.exec(
+        "INSERT INTO refs (name, oid, peeled) VALUES (?, ?, NULL)",
+        "refs/heads/ended/octo/wren/20261221T000000Z",
+        STRANGER,
+      );
+      return {
+        why: await refused(point(hooked, "refs/heads/x", STRANGER)),
+        asked,
+      };
+    });
+    expect(out.why).toContain("refused by hook nothing: nothing goes in");
+    expect(out.asked).toEqual(["refs/heads/x"]);
   });
 
   it("records no receive, and leaves no pack to clear when it's refused, since it stores none", async () => {
