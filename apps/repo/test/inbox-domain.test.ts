@@ -2051,6 +2051,8 @@ describe("the Inbox's edge", () => {
       shown: number,
       other: number,
       onItsPage: boolean = false,
+      /** The one message they wrote under, on the agent's row (githost#730). */
+      under?: string,
     ) => {
       const inbox = await fresh("person");
       const agent = await fresh("agent");
@@ -2101,6 +2103,7 @@ describe("the Inbox's edge", () => {
           text: "The first one.",
           repoId: null,
           ...(shownAt === undefined ? {} : { shownAt }),
+          ...(under === undefined ? {} : { answers: under }),
         }),
       );
       const heard = await ownRowsOf(stubOf(inbox), () => settle(agent));
@@ -2113,9 +2116,15 @@ describe("the Inbox's edge", () => {
     // Written on the agent's own page, which showed them what it had sent by then (githost#730).
     const there = await answer(2, 1, true);
     expect(there.left.toSorted()).toEqual(["later", "other0"]);
+    // Written under one question on the agent's row, which showed no other: that one, and what a session was handed.
+    const under = await answer(2, 1, false, "unseen");
+    expect(under.left).toEqual(["other0"]);
+    // Another agent's isn't answered by naming it.
+    const theirs = await answer(2, 1, false, "other0");
+    expect(theirs.left.toSorted()).toEqual(["other0", "unseen"]);
     // Past what one answer looks through, it costs the same however many are left unread.
-    const some = await answer(60, 0);
-    const many = await answer(60, 150);
+    const some = await answer(60, 0, false, "unseen");
+    const many = await answer(60, 150, false, "unseen");
     expect(many.heard).toEqual(some.heard);
     const most = declared(INBOX_ROUTES, "POST", "/answered");
     expect(many.heard.read).toBeLessThanOrEqual(most.read);
