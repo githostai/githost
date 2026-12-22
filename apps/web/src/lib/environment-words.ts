@@ -37,7 +37,7 @@ export function rulesWords(r: RulesSaid): string {
   const asks = [
     ...(r.reviewers.length === 0
       ? []
-      : [`${oneOfThem(r.reviewers)} approves each deployment`]),
+      : [`needs approval from ${oneOfThem(r.reviewers)}`]),
     ...(r.waitMinutes === 0 ? [] : [`waits ${waitFor(r.waitMinutes)}`]),
     ...(refs === null
       ? []

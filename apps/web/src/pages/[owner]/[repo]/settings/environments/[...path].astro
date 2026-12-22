@@ -179,8 +179,10 @@ const teams = view?.teams ?? [];
           )}
           <form method="post" action={here}>
             <div class="set-body stack-sm">
-              <label class="env-check"><input type="checkbox" name="self" checked={rules.preventSelfReview} aria-describedby="env-self-hint" /> Whoever starts a run can't approve it</label>
-              <span class="hint" id="env-self-hint">Nor can their agents, or for a run an agent started, its person and their other agents.</span>
+              <div class="env-self">
+                <label class="env-check"><input type="checkbox" name="self" checked={rules.preventSelfReview} aria-describedby="env-self-hint" /> Whoever starts a run can't approve it</label>
+                <span class="hint" id="env-self-hint">Nor can their agents, or for a run an agent started, its person and their other agents.</span>
+              </div>
               {side !== undefined && (
                 <Flash variant="attention" title={`Nobody could approve what ${side} starts.`}>Everyone who approves here is {side}{reviewers.length > 1 && " or an agent of theirs"}, and so can't approve a run that {side} or one of their agents started. Add someone else, or turn this off.</Flash>
               )}
@@ -311,6 +313,10 @@ const teams = view?.teams ?? [];
     justify-content: space-between;
     gap: var(--space-inline) var(--space-parts);
   }
+  /* On a phone the button stays beside what it acts on, and goes under it only where the words fill the line. */
+  @media (max-width: 33.99rem) {
+    .env-row { flex-flow: row wrap; }
+  }
   .env-row > :first-child { min-width: 0; overflow-wrap: anywhere; }
   .env-team { display: inline-flex; align-items: center; gap: var(--space-inline); font-weight: var(--fw-medium); }
   .env-ref { font-weight: var(--fw-medium); }
@@ -320,6 +326,7 @@ const teams = view?.teams ?? [];
   .env-line > input, .env-line > select { flex: 1 1 auto; min-width: 0; }
   .env-line > .env-kind { flex: 0 0 auto; width: auto; }
   .env-wait > input { flex: 0 1 8rem; }
+  .env-self { display: grid; gap: var(--space-pair); }
   .env-check { display: flex; gap: var(--space-inline); align-items: baseline; }
   .env-names { margin: 0; }
   .env-who { display: flex; flex-wrap: wrap; gap: var(--space-inline) var(--space-parts); margin: 0; }

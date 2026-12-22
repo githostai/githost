@@ -36,7 +36,7 @@ const who = (w: WaitingAt) => oneOfThem(w.rules.reviewers.map((r) => (r.kind ===
   const open = w.jobs.filter((j) => !j.approved);
   return (
     <section class="panel rr" aria-labelledby={`rr-${w.environmentId}`} data-live-key={`review-${w.environmentId}-${w.jobs.map((j) => `${j.id}${j.approved ? "a" : ""}`).join("-")}`}>
-      <h2 id={`rr-${w.environmentId}`}>{asks ? `Approve what goes to ${w.name}?` : `Waiting to go to ${w.name}`}</h2>
+      <h2 id={`rr-${w.environmentId}`}>{asks && w.whyNot === null ? `Approve what goes to ${w.name}?` : `Waiting to go to ${w.name}`}</h2>
       <p>
         {w.jobs.map((j, i) => <>{i > 0 && ", "}<a href={jobPath(repo, j.id)}>{jobName(j.id)}</a></>)} {w.jobs.length === 1 ? "waits" : "wait"}
         {asks ? <> for {who(w)} to approve.</> : <> until <Time at={until(w)} format="day-time" />, as {w.name} asks.</>}
@@ -46,7 +46,7 @@ const who = (w: WaitingAt) => oneOfThem(w.rules.reviewers.map((r) => (r.kind ===
         {out.kind === "first" ? (
           <p>Nothing has been deployed there yet, so all of <Oid oid={head} href={commitPath(repo, head)} /> goes out.</p>
         ) : out.kind === "unknown" ? (
-          <p><a href={comparePath(repo, out.from, head)}>See what would change there</a>.</p>
+          <p class="ink-links"><a href={comparePath(repo, out.from, head)}>See what would change there</a>.</p>
         ) : out.ahead === 0 && out.behind === 0 ? (
           <p>The commit that's there now, <Oid oid={head} href={commitPath(repo, head)} />, again.</p>
         ) : (
@@ -60,7 +60,7 @@ const who = (w: WaitingAt) => oneOfThem(w.rules.reviewers.map((r) => (r.kind ===
                 {out.commits.map((c) => <li><Oid oid={c.oid} href={commitPath(repo, c.oid)} /> <span>{subject(c.message)}</span></li>)}
               </ul>
             )}
-            <p><a href={comparePath(repo, out.from, head)}>See every change</a></p>
+            <p class="ink-links"><a href={comparePath(repo, out.from, head)}>See every change</a></p>
           </>
         )}
       </div>

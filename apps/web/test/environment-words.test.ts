@@ -41,7 +41,7 @@ void test("an environment's rules are a line", () => {
         ],
       },
     }),
-    "Ines or mara approves each deployment; waits 10 minutes; only from main or tag v*.",
+    "Needs approval from ines or mara; waits 10 minutes; only from main or tag v*.",
   );
   strictEqual(
     rulesWords({ ...NONE, refs: { policies: [] } }),
