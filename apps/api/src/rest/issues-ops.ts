@@ -119,6 +119,7 @@ async function listComments(
     n,
     pageQueryOf(call.url),
     bodyMediaOf(call.request),
+    call.url.searchParams.get("since"),
   );
   return pageResponse(deps.origin, call.url, page);
 }

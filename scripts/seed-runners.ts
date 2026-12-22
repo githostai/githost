@@ -17,6 +17,7 @@ import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { joinComputer } from "../tests/runner/join.ts";
+import { stated } from "../tests/runner/stated.ts";
 
 export interface SeedRunnersArgs {
   base: string;
@@ -75,6 +76,7 @@ export async function seedRunners(a: SeedRunnersArgs): Promise<SeedRunnersIds> {
           authorization: `Bearer ${token}`,
           "content-type":
             raw !== undefined ? "application/octet-stream" : "application/json",
+          ...(raw === undefined ? {} : stated(raw)),
         },
         body:
           raw !== undefined
