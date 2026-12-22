@@ -44,6 +44,7 @@ const facts = (over: Partial<HeaderFacts>): HeaderFacts => ({
   machineHeld: null,
   lost: null,
   neverRan: false,
+  unbegun: false,
   sessions: null,
   ...over,
 });
@@ -421,6 +422,8 @@ void test("a start held on its person's codespace says what to do to them, and o
     [],
   );
   assert.equal(head.held?.yours, true);
+  // And what's sent to it isn't said to be on its way: nothing is waking (githost#200).
+  assert.deepEqual(head.state.held, { didnt: false });
 });
 
 void test("asleep, with whom it asked having written back: it waits for them no more, and says when they wrote (githost#666)", () => {
@@ -557,20 +560,50 @@ void test("with a goal and never a session, it hasn't started, and says so (gith
   assert.equal(seen({ goal: {}, sessions }).state.label, undefined);
 });
 
-void test("an agent nobody has started reads what's sent once it's started, and says who can do that (githost#813)", () => {
-  const head = headerOf(
-    facts({ neverRan: true }),
-    { id: 1, login: "ada" },
-    { fundedAt: null, now: 9 },
-    [],
-  );
-  const unbegun = { ...head, state: { ...head.state, unbegun: true as const } };
+void test("writing to an agent that has never been at work starts it, and the box says so before it's sent (githost#813)", () => {
+  const sessions: HeaderFacts["sessions"] = {
+    sessions: [],
+    compact: { state: "none", since: null, session: null },
+    live: undefined,
+    budget: null,
+    yourLogin: false,
+  };
+  const mine = { ...may, start: true, startAsAdmin: false };
+  const said = (over: Partial<HeaderFacts>) =>
+    waitsFor(
+      headerOf(
+        facts({ neverRan: true, unbegun: true, may: mine, sessions, ...over }),
+        { id: 1, login: "ada" },
+        { fundedAt: null, now: 9 },
+        [],
+      ),
+    );
+  assert.equal(said({}), "scout hasn't started yet. Sending this starts it.");
+  // Who may not start it, and an administrator, whose message starts nothing.
+  const waits = "scout hasn't started yet. It reads this once it's started.";
+  assert.equal(said({ may: { ...mine, start: false } }), waits);
+  assert.equal(said({ may: { ...mine, startAsAdmin: true } }), waits);
+  // Where the start would be refused, it isn't promised.
   assert.equal(
-    waitsFor({ ...unbegun, mayStart: true }),
-    "scout hasn't been started yet. It reads this once you start it.",
+    said({
+      sessions: {
+        ...sessions,
+        budget: {
+          budget: 1,
+          spent: 1,
+          allotted: 0,
+          headroom: 0,
+          exhausted: true,
+          exhaustedAt: 5,
+          unpriced: [],
+          low: null,
+        },
+      },
+    }),
+    "scout hasn't started yet, and its budget is spent. It reads this once it's funded and started.",
   );
   assert.equal(
-    waitsFor({ ...unbegun, mayStart: false }),
-    "scout hasn't been started yet. It reads this once it's started.",
+    said({ halt: { at: 5, by: "ada" } }),
+    "scout reads it when it's started again.",
   );
 });

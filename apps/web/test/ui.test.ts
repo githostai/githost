@@ -1941,6 +1941,23 @@ void describe("server rendering", () => {
     assert.match(html, /name="until"[^>]*value="2031-01-02"/);
   });
 
+  void test("an agent nobody has started says, before you write to it, that sending starts it (githost#813)", async () => {
+    const headers = { cookie: `githost_session=${SESSION}` };
+    for (const at of ["/agents/ada/tern", "/agents/ada/tern/messages"]) {
+      const res = await fetch(`${base}${at}`, { headers });
+      assert.equal(res.status, 200, at);
+      const html = await res.text();
+      assert.match(
+        html,
+        /tern hasn(?:'|&#39;)t started yet\. Sending this starts it\./,
+      );
+      assert.match(
+        html,
+        /Not read yet\. It reads this once it(?:'|&#39;)s started\./,
+      );
+    }
+  });
+
   void test("a retired agent's page reads as it was left: who retired it, where its money went, and nothing to press", async () => {
     const headers = { cookie: `githost_session=${SESSION}` };
     const res = await fetch(`${base}/agents/ada/old-scribe`, { headers });
@@ -3013,6 +3030,17 @@ void describe("server rendering", () => {
       await get("/acceptance/atlas/actions?workflow=ci.yml")
     ).text();
     assert.match(byFile, /\.githost\/workflows\/ci\.yml/);
+    // One nothing starts leaves no run, so the list of every run says so, and its own page says why.
+    assert.match(
+      runs,
+      /Nothing starts <a [^>]*>Deploy<\/a>: its file asks only/,
+    );
+    assert.doesNotMatch(byFile, /Nothing starts <a/);
+    const idle = await (
+      await get("/acceptance/atlas/actions?workflow=2")
+    ).text();
+    assert.match(idle, /Nothing starts this workflow\./);
+    assert.match(idle, /workflow_run<\/code> \(another workflow finishing\)/);
     // And one that isn't among the workflows listed, with its runs.
     const beyond = await (
       await get("/acceptance/atlas/actions?workflow=past-the-page.yml")
@@ -9858,6 +9886,15 @@ void describe("server rendering", () => {
         assert.equal([...page.matchAll(lifts)].length, 1, path);
         assert.equal([...page.matchAll(more)].length, 1, path);
       }
+      // No press there that can only be refused.
+      const settings = await (
+        await ask("/codespaces/week-numbers-3333333333333333/settings")
+      ).text();
+      assert.match(
+        settings,
+        /can(?:'|&#39;)t start until this month(?:'|&#39;)s limit lifts\./,
+      );
+      assert.doesNotMatch(settings, /name="action" value="(?:start|stand-by)"/);
       // Her agent waits for the month to turn: whose minutes ran out, until when, and where to get more. Nothing
       // says it failed, or is waking.
       const waits = await (await ask("/agents/ada/builder-1")).text();
