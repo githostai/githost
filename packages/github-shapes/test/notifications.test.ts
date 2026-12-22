@@ -407,6 +407,7 @@ void describe("the summary", () => {
   void it("says work no longer blocked first, so a one-change line keeps it (githost#640)", () => {
     const facts = {
       reason: "assign",
+      type: "Issue",
       change: {
         by: ["ana"],
         items: [
@@ -439,6 +440,7 @@ void describe("the summary", () => {
     const ref = (from: "here" | "public", repoId?: number) =>
       changeWords({
         reason: "subscribed",
+        type: "Issue",
         repoName: (id) => (id === 9 ? "octo/other" : undefined),
         change: {
           by: [],
@@ -467,7 +469,8 @@ void describe("the summary", () => {
       items: Parameters<typeof notificationSummary>[0]["change"]["items"],
       by: readonly string[] = [],
       shown?: string,
-    ) => notificationSummary({ reason, change: { by, items } }, shown);
+      type = "Issue",
+    ) => notificationSummary({ reason, type, change: { by, items } }, shown);
     assert.equal(
       s("assign", [{ kind: "assigned", on: true }]),
       "Assigned to you",
@@ -484,6 +487,8 @@ void describe("the summary", () => {
       s("state_change", [{ kind: "state", to: "closed" }]),
       "You closed or reopened it · closed",
     );
+    // An ask for a key that was answered: nobody closed or reopened anything.
+    assert.equal(s("state_change", [], [], undefined, "KeyAsk"), "");
     assert.equal(
       s("watch", [
         {

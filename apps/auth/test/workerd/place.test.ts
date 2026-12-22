@@ -411,6 +411,20 @@ describe("a start in its person's codespaces (program#474)", () => {
       });
   });
 
+  it("goes to one its person hasn't stopped when somebody else starts it, and to either when they do", async () => {
+    await world();
+    await keep(true);
+    await codespaces({ alder: ready, birch: ready });
+    await choose(on("codespaces"));
+    await runInDurableObject(stubOf("person"), (_i, state) => {
+      const { sql } = state.storage;
+      sql.exec("UPDATE Codespace SET state = 'Shutdown', wantedAt = 5");
+      sql.exec("UPDATE Codespace SET wantedAt = NULL WHERE id = 'alder'");
+    });
+    expect(await pick({ asked: false })).toMatchObject({ id: "birch" });
+    expect(await pick({ asked: true })).toMatchObject({ id: "alder" });
+  });
+
   it("isn't renewed on a computer it was on before, and is renewed in its codespace by whoever may", async () => {
     await world();
     await codespaces({ harbor: ready });
@@ -691,7 +705,7 @@ describe("with nobody having chosen, the page and the start agree", () => {
     });
     await runInDurableObject(stubOf("agent"), (_i, state) => {
       state.storage.sql.exec(
-        "UPDATE Session SET state = 'asleep', wakeRefused = 'machine-lost: laptop went offline' WHERE id = ?",
+        "UPDATE Session SET state = 'asleep', since = since - 15 * 60000, wakeRefused = 'machine-lost: laptop went offline' WHERE id = ?",
         lost,
       );
     });

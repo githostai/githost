@@ -940,6 +940,11 @@ const SESSION_CASES: Readonly<Record<keyof typeof SessionF, Case>> = {
     f: SessionF.back,
     call: (sent) => CALLS["POST /session/back"](SessionF.back, sent),
   },
+  claudeSaved: {
+    f: SessionF.claudeSaved,
+    call: (sent) =>
+      CALLS["POST /session/claude-saved"](SessionF.claudeSaved, sent),
+  },
   removeStranger: {
     f: SessionF.removeStranger,
     call: (sent) => CALLS["POST /remove"](SessionF.removeStranger, sent),
