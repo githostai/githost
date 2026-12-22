@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::atomic::{AtomicU64, AtomicUsize};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::{Duration, Instant, SystemTime};
@@ -1042,6 +1042,8 @@ pub struct Runner {
     saying: Mutex<()>,
     /// It was stopped from its page: the agents at work here are to be put to sleep.
     stopped_elsewhere: AtomicBool,
+    /// When this githostd last had githost, as it asked for a job: in seconds, 0 before the first.
+    reached_at: AtomicI64,
     /// Its whole disk, saved as soon as its person has signed in.
     pub(crate) disk: crate::disk_save::DiskSave,
     /// The terminals a githost-runner is in front in, as the door names them (`GITHOST_TERMINAL`).
@@ -2347,6 +2349,7 @@ impl Runner {
             chose_at: Mutex::default(),
             saying: Mutex::default(),
             stopped_elsewhere: AtomicBool::new(false),
+            reached_at: AtomicI64::new(0),
             disk,
             in_front: Mutex::default(),
             told: Mutex::default(),
@@ -3073,6 +3076,11 @@ impl Runner {
         s.state == "asleep"
             && row.is_some_and(|r| r.alive() && r.status.as_deref() == Some("idle"))
             && !self.has_company(s)
+    }
+
+    /// Whether githostd has had githost lately. A take waits up to 25 seconds, and is asked again at once.
+    fn reaches_githost(&self) -> bool {
+        now() - self.reached_at.load(Ordering::Relaxed) <= 30
     }
 
     /// Whether the plugin says Claude Code has given up on githost's server, since the session last came up: a
@@ -7453,7 +7461,9 @@ impl Runner {
                 // hour; stop it, keeping the conversation, and it's asleep. Cut off from githost, it's idle
                 // sooner: it hears nothing it's sent, and Claude Code doesn't connect again by itself, but
                 // what waits for it wakes it with a new connection (githost#775). By the same rules, so one
-                // set never to sleep is left up, and githost says it isn't getting its messages.
+                // set never to sleep is left up, and githost says it isn't getting its messages. Only while
+                // githostd itself has githost: with the network still away, its work couldn't be saved, nor
+                // could a wake connect it.
                 let idle = if s.state == "running"
                     && alive
                     && !beginning
@@ -7461,7 +7471,7 @@ impl Runner {
                     && !self.has_company(&s)
                     && let Some(idle_after) =
                         idle_secs(s.idle_timeout_minutes, self.cfg.idle_sleep_secs).map(|secs| {
-                            if self.cut_off_from_githost(&s) {
+                            if self.reaches_githost() && self.cut_off_from_githost(&s) {
                                 secs.min(CUT_OFF_QUIET_SECS)
                             } else {
                                 secs
@@ -9129,6 +9139,9 @@ impl Runner {
                     None => take(25),
                 }
             };
+            if next.is_ok() {
+                self.reached_at.store(now(), Ordering::Relaxed);
+            }
             match next {
                 Ok(Some(job)) => {
                     backoff = 1;

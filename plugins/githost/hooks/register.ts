@@ -2865,11 +2865,10 @@ export class Courier {
   /** A take worked: what was said of it not working is taken back, or said to be over. */
   private hears(): void {
     this.failingSince = undefined;
+    // At the first too: a copy of this plugin before a reload may have said it was cut off.
+    if (!this.took || this.saidCutOff) this.onCutOff?.({ since: null });
     this.took = true;
-    if (this.saidCutOff) {
-      this.saidCutOff = false;
-      this.onCutOff?.({ since: null });
-    }
+    this.saidCutOff = false;
     if (this.deaf === undefined) return;
     this.deaf = undefined;
     this.hearing = this.hearing === undefined ? HEARS_TEXT : undefined;

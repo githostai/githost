@@ -1571,6 +1571,8 @@ void describe("delivery, against githost's wire", () => {
     };
     const { c, told } = begin();
     await pass(c, 5);
+    // Whatever a copy before a reload said is over with the first take that works.
+    assert.deepEqual(told.splice(0), [null]);
     // githost answering badly, or refused while Claude Code still tries: nothing for a new process to mend.
     failing = "Error POSTing to endpoint: 503";
     await pass(c, 600);
