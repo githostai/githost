@@ -570,12 +570,12 @@ interface RunnerOther {
   readonly kind: RunnerKind;
 }
 
-/** How a runner stands, as pick answers it. */
 /** What stops every agent from starting on a computer, as it last said; a codespace's own reasons hold it instead. */
 const cannotStartNow = (
   runner: Pick<RunnerVal, "kind" | "cannotStart">,
 ): CannotStart | null => (runner.kind === "local" ? runner.cannotStart : null);
 
+/** How a runner stands, as pick answers it. */
 function pickedOf(
   load: RunnerLoad,
   now: number,
