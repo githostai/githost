@@ -1599,8 +1599,14 @@ pub(crate) fn follow_events(flight: &Flight, from: u32, out: &mut dyn Write) -> 
         loop {
             let (stored, written, parts, done, started) = {
                 let mut s = lock(&flight.state);
-                if s.stored <= next && s.parts.is_none() && !matches!(s.done, Some(Err(_))) {
-                    s = flight.grew.wait_timeout(s, KEEPALIVE).unwrap_or_else(|e| e.into_inner()).0;
+                // Woken by every write, it waits on: a write alone is said once a KEEPALIVE.
+                let asleep = Instant::now();
+                while s.stored <= next && s.parts.is_none() && !matches!(s.done, Some(Err(_))) && !(waited && s.started) {
+                    let left = KEEPALIVE.saturating_sub(asleep.elapsed());
+                    if left.is_zero() {
+                        break;
+                    }
+                    s = flight.grew.wait_timeout(s, left).unwrap_or_else(|e| e.into_inner()).0;
                 }
                 (s.stored, s.written, s.parts.clone(), s.done.clone(), s.started)
             };
@@ -2443,6 +2449,34 @@ mod tests {
             built.join().unwrap().unwrap();
         });
         assert!(counting().is_none());
+    }
+
+    /// A build says how far it is once a KEEPALIVE, however many writes it makes: a line for each would
+    /// be tens of thousands for a large pack.
+    #[test]
+    fn a_follower_hears_of_many_writes_once_a_keepalive() {
+        let repo = format!("r2-{}", crate::unique_id());
+        let kept = Kept::default();
+        let lead = begin(r2_plan(&repo, Some(format!("{repo}\npacks\nwants\n")), 400)).unwrap();
+        let flight = find(&repo, lead.hash()).expect("known");
+        let t = Instant::now();
+        let ev = std::thread::scope(|s| {
+            let follower = s.spawn(|| events(&flight, 0));
+            lead.fly(&kept, part_size(400), |w| {
+                for _ in 0..400 {
+                    w.write_all(&[1u8])?;
+                    w.flush()?;
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                Ok(())
+            })
+            .unwrap();
+            follower.join().unwrap()
+        });
+        let most = t.elapsed().as_millis() / KEEPALIVE.as_millis() + 2;
+        let said = ev.iter().filter(|e| e.get("progress").is_some()).count() as u128;
+        assert!(said <= most, "{said} lines in {:?}, at most {most}", t.elapsed());
+        assert!(ev.last().unwrap().get("total").is_some(), "{ev:?}");
     }
 
     #[test]
