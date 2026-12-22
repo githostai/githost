@@ -2890,7 +2890,7 @@ export class Courier {
       const here = new Set([...this.shown].map((l) => l.slice(0, RING_LENGTH)));
       acked = this.acked.filter((a) => !here.has(a.line));
     } catch (err) {
-      this.rechecked = err instanceof Refused || lacksTool(err);
+      this.rechecked = err instanceof Refused;
       return this.rechecked;
     }
     if (acked.length > 0) {
@@ -2946,8 +2946,6 @@ export class Courier {
         );
       else this.session = s;
     } catch (err) {
-      // Signed in as a person, the connection has none of the plugin's tools.
-      if (/unknown tool/i.test(String(err))) return this.person();
       // Not reachable now: deliveries still go, with the session as last read
       // (each delivery reads it again).
       this.unreadFor = err;
@@ -3626,20 +3624,13 @@ const isGone = (e: Refused): boolean =>
   e.status === 410 || (e.status === 404 && e.type === "no-session");
 
 /**
- * Whether githost itself said it doesn't have the tool. Claude Code seldom lets it: it refuses a tool
- * the server didn't list before githost hears, as `$.mcp.call: no connected MCP tool "<tool>" on a
- * server named "githost"` (seen with 2.1.354, githost#758). That isn't matched here, as it may also be
- * what it says while githost isn't connected yet. So a call that may be missing has to be harmless
- * however it fails, as `recheck` is.
- */
-export const lacksTool = (err: unknown): boolean =>
-  /unknown tool/i.test(String(err));
-
-/**
  * What an error result means: githost's no (Refused), or that it couldn't say now, which may pass. Claude
  * Code hands a plugin both alike, an outage, a rate limit and a cut connection included, with only the
  * text to go by: it leaves out an error's structured content. githost's own no ends in a line of JSON
- * that says what and why (apps/mcp toolResult), or is that this connection has no such tool.
+ * that says what and why (apps/mcp toolResult). Nothing else is read from an error, and never its words:
+ * Claude Code refuses a tool the server didn't list in words of its own, before githost hears, and may
+ * say the same while githost isn't connected yet (githost#287, githost#758). So a call to a tool that may be
+ * missing has to be harmless however it fails, as `recheck` is, and whose session it is comes from `session`.
  */
 export function errorOf(
   tool: string,
@@ -3654,8 +3645,7 @@ export function errorOf(
     } catch {
       no = undefined;
     }
-  if (!isObj(no) || typeof no.error !== "string")
-    return /unknown tool/i.test(text) ? new Refused(said) : new Error(said);
+  if (!isObj(no) || typeof no.error !== "string") return new Error(said);
   const status = typeof no.status === "number" ? no.status : undefined;
   if (status !== undefined && (status === 429 || status >= 500))
     return new Error(said);

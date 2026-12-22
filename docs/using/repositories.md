@@ -208,9 +208,9 @@ with its newest deployment's state, commit, who made it, when, and a link to whe
 **All deployments** lists everything that went out, newest first, and an environment's name lists its
 own. Anyone who can read the repository can see them.
 
-Whatever deploys, a script or a workflow, records each deployment and how it went through the
-[Deployments API](../api/deployments.md), which is GitHub's.
-[Report a deployment](ci.md#report-a-deployment) has an example for a workflow.
+A workflow job records its deployment by naming its `environment`:
+[Report a deployment](ci.md#report-a-deployment) shows how. Anything else that deploys records each deployment
+and how it went through the [Deployments API](../api/deployments.md), which is GitHub's.
 
 ## Settings
 
