@@ -2191,7 +2191,7 @@ async function startAs(
       SessionSql.move(sql, renewed, "stopping", now, { by: by.id });
     if (left !== undefined)
       endMachineSession(context, left, "renewed", now, "renewed");
-    if (lost !== undefined) leaveLost(context, lost, by, now);
+    if (lost !== undefined) leaveLost(context, lost, now);
     if (body.remoteControl !== undefined)
       SessionSql.setRemoteControl(
         sql,
@@ -3538,6 +3538,22 @@ function lostOf(
   };
 }
 
+/** Why a session left on a computer that was offline ended: the agent went on somewhere else (leaveLost). */
+const MOVED_OFF = "moved: its computer was offline";
+
+/**
+ * The end to record for `session`, which `end` says was stopped: left on a computer that was offline
+ * (leaveLost), it moved, and nobody stopped it. Any other end stands as said.
+ */
+function movedOffEnd(
+  session: Session.Val,
+  end: { readonly why: string | null; readonly cause: Cause | null },
+): { readonly why: string | null; readonly cause: Cause | null } {
+  return session.stopsBy !== null && end.cause === "stopped"
+    ? { why: MOVED_OFF, cause: "moved" }
+    : end;
+}
+
 /** How long a session left on a computer that's gone waits for it to come back and push its work. */
 const LOST_STOP_MS = 24 * 3600_000;
 
@@ -3576,16 +3592,16 @@ function requireElsewhere(
 function leaveLost(
   context: Account.Context,
   from: Session.Val,
-  by: Pick<Principal, "id" | "login">,
   now: number,
 ): void {
+  // By nobody: whoever started it elsewhere, or woke it, didn't end it, and neither its page nor its
+  // computer's terminal says they did (movedOffEnd).
   SessionSql.move(context.sql, from, "stopping", now, {
-    by: by.id,
     stopsBy: now + LOST_STOP_MS,
   });
   QueueSql.enqueue(
     context.sql,
-    { type: "session/stop", session: from.id, by: by.login },
+    { type: "session/stop", session: from.id },
     { priority: Queue.PRIORITY_FOREGROUND },
   );
 }
@@ -4085,11 +4101,13 @@ async function queueStop(
     const now = Date.now();
     context.storage.transactionSync(() => {
       SessionSql.move(context.sql, open, "ended", now, {
-        why:
-          "stopped; the runner had nothing to stop (" +
-          (error.type ?? "refused") +
-          ")",
-        cause: "stopped",
+        ...movedOffEnd(open, {
+          why:
+            "stopped; the runner had nothing to stop (" +
+            (error.type ?? "refused") +
+            ")",
+          cause: "stopped",
+        }),
       });
       recompact(context);
       TranscriptOps.scheduleAfterChange(context);
@@ -7188,8 +7206,9 @@ async function sessionMoved(
     )
       SessionSql.setResumed(context.sql, ref, body.why);
     const after = SessionSql.move(context.sql, ref, body.state, now, {
-      why: body.state === "ended" ? body.why : null,
-      cause: body.state === "ended" ? cause : null,
+      ...(body.state === "ended"
+        ? movedOffEnd(session, { why: body.why, cause })
+        : { why: null, cause: null }),
       nativeId: body.nativeId,
       workdir: body.workdir,
       kept: body.kept,
