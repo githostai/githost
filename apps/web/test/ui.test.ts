@@ -9779,7 +9779,7 @@ void describe("server rendering", () => {
     assert.equal(kept.status, 303);
     assert.match(
       said(kept),
-      /done=builder-1.s transcripts from Ada.s laptop, now stay on that computer, whatever you choose for it\. What was sent already stays on githost until it.s deleted\./,
+      /done=builder-1.s transcripts from Ada.s laptop now stay on that computer, whatever you choose for it\. What was sent already stays on githost until it.s deleted\./,
     );
     const after = await (await fetch(page, { headers: { cookie } })).text();
     assert.match(after, /kept only on the computer, for builder-1 alone\./);

@@ -244,7 +244,7 @@ stays on your computer until you say otherwise. Each such computer is listed und
 its page there says what would be sent and who could read it before you choose. A session kept on it links there too.
 While a computer waits for your answer, it asks in your Notifications, and Home has it under **Ready for you**.
 A yes sends what's said from then on. A conversation already under way goes from your next message, and its page
-says the rest stayed on your computer. Earlier conversations, including any from while your answer was no, go only if
+says the rest stayed on your computer. The window says so as its conversation starts going to githost, and as it stops. Earlier conversations, including any from while your answer was no, go only if
 you also tick **Also send earlier conversations still on this computer**. Tick it later and what was kept goes after your next message to the agent, at the
 end of each conversation's page, marked as sent later. The pictures your agent looks at go too, and what its [subagents](#what-its-subagents-did) do, from your next message on, and never
 from earlier conversations. If you said yes before githost asked about these, they stay on your computer until you choose **Send pictures and subagents' work too** on the computer's page. A no sends nothing more. One agent can differ from its computer: on the agent's page, **Its transcripts** lists the computers of
