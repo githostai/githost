@@ -6844,6 +6844,58 @@ describe("the wake check", () => {
     expect(await looks()).toEqual([]);
   });
 
+  it("says an agent hasn't answered once its Inbox gives up waking it, and tells its maker once (#280)", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(moveOf(id, 2, "asleep"));
+    const said = async (body: object): Promise<void> => {
+      const answer = await call(
+        AGENT,
+        await serviceSeal("auth", "inbox/wake", { for: AGENT }),
+        "POST",
+        "/session/heard",
+        body,
+      );
+      expect(answer.status, JSON.stringify(answer.body)).toBe(204);
+    };
+    const gaveUp = (at = Date.now()): Promise<void> =>
+      said({ at, gaveUp: true });
+    const live = (): Promise<Session.Val | undefined> =>
+      inAccount(AGENT, (c) => SessionSql.selectLive(c.sql, AGENT));
+    const told = async (): Promise<unknown[]> =>
+      (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person))).filter(
+        (m) => JSON.stringify(m.body).includes("hasn't answered since"),
+      );
+    // Its wake is still on its way, as in a place that hasn't started: nothing to say yet.
+    await wakeCheck({ at: Date.now() });
+    await gaveUp();
+    expect((await live())?.wakeRefused).toBeNull();
+    // It ran, and slept again without taking anything.
+    await new Promise((r) => setTimeout(r, 5));
+    await move(moveOf(id, 3, "running"));
+    await new Promise((r) => setTimeout(r, 5));
+    await move(moveOf(id, 4, "asleep"));
+    await gaveUp();
+    expect(await live()).toMatchObject({
+      state: "asleep",
+      stopCause: "unanswered",
+    });
+    await gaveUp();
+    expect(await told()).toHaveLength(1);
+    // Woken again, it takes what waits as its Inbox gives up: that word comes late, and isn't so.
+    await wakeCheck({ at: Date.now() });
+    await new Promise((r) => setTimeout(r, 5));
+    await move(moveOf(id, 5, "running"));
+    const late = Date.now();
+    await said({ at: late + 1 });
+    await new Promise((r) => setTimeout(r, 5));
+    await move(moveOf(id, 6, "asleep"));
+    await gaveUp(late);
+    expect((await live())?.wakeRefused).toBeNull();
+    expect(await told()).toHaveLength(1);
+  });
+
   it("writes nothing more for a turn its plugin already reported", async () => {
     await world();
     const id = await started();

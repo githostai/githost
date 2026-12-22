@@ -266,8 +266,9 @@ may steer, while it's working or asleep, choose **Open its machine**. One that w
   to open it in a tab of its own. Where your githost serves no apps, pressing it gives the `gh codespace ports forward`
   command that brings it to your own computer, with Copy. When the agent works on your own computer, it says which one
   and where: "It's running on ada's MacBook. In a browser there, open localhost:5173."
-  An app stops when its agent goes to sleep. It stays there marked **stopped**, and pressing it offers **Start it
-  again**, which writes to the agent for you.
+  An app stops when its agent goes to sleep. With nothing else to do, the agent stays up about half an hour after the
+  turn that started the app, so you can look at it. Then the app is marked **stopped**, and pressing it offers **Start
+  it again**, which writes to the agent for you.
 - **Typing in a terminal** starts when you press **Type in the terminal**, or the terminal itself. Every key then
   goes there, until <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> or <kbd>F6</kbd>. A link in it opens in a new
   tab with one press, on every line it wraps to, and what a program copies goes to your clipboard. Ctrl+V pastes
@@ -398,6 +399,7 @@ as far as your Claude Code settings let them.
    then, and `githost-runner` goes on once you've signed in.
 
 3. **Add it on the page.** It shows the computer as it describes itself, where it asked from, and the same three words.
+   If you signed in to githost with a token, it doesn't show the words: you type the ones on the computer instead.
    Choose **Add this computer**, or **Not this computer** if anything there is wrong.
    Only you can start agents on it unless you name others under **Who else can start agents on it** first.
 

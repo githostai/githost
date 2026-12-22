@@ -39,6 +39,7 @@ import { savedProjects } from "../../../../../lib/projects/repo-projects";
 import SideParticipants from "../../../../../components/collab/SideParticipants.astro";
 import Icon from "../../../../../components/Icon.astro";
 import Layout from "../../../../../layouts/Layout.astro";
+import { checkingMerge } from "../../../../../lib/checking-merge";
 import { abilities, askedToRebase, branchProtected, checksFailing, kindOf, ms, ownersOf, type IssueEvent, type PullReview, type RequiredCheck, type User, heardBy } from "../../../../../lib/collab";
 import * as IssuesClient from "@githost/repo/issues-client";
 import * as MergeClient from "@githost/repo/merge-client";
@@ -376,8 +377,9 @@ const reviewerChoices = [...new Map([...people.items, ...pull.requested_reviewer
 const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENTED" && r.user.login !== pull.user.login && !latest.has(r.user.login)).map((r) => [r.user.login, r.user])).values()].filter((u) => !requested.some((q) => q.login === u.login));
 ---
 <Layout title={`${pull.title} · Pull request #${pull.number} · ${name}`} repo={{ name, tab: "pulls", detail: repo, openPulls: found.openPulls }}>
-  <div class="stack-lg">
-    <PullHeader me={Astro.locals.me?.name} canWeighIn={weighs} repo={name} pull={pull} tab="conversation" note={inBox ? null : note} editHref={can.can_edit.ok ? `${here}?edit=1` : undefined} editing={editing ? { body: pull.body ?? "", here } : undefined} />
+  {/* Until githost knows whether it merges, the page asks for its merge box again (lib/live-ask.ts). */}
+  <div class="stack-lg" data-live-page data-live={checkingMerge(pull) ? "" : undefined}>
+    <PullHeader me={Astro.locals.me?.name} canWeighIn={weighs} canMerge={can.can_merge.ok} repo={name} pull={pull} tab="conversation" note={inBox ? null : note} editHref={can.can_edit.ok ? `${here}?edit=1` : undefined} editing={editing ? { body: pull.body ?? "", here } : undefined} />
 
     <div class="cols">
       <div class="conv-col">
@@ -412,7 +414,7 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
           </ol>
         </section>
         {threadsCut && <div class="gutter-item threads-cut"><span aria-hidden="true"></span><p class="small muted" role="note">The newest {page.threads.items.length} line-comment threads are shown here.{unresolvedCut > 0 && <> <strong>{plural(unresolvedCut, "older thread is", "older threads are")} unresolved.</strong></>} <a href={`${here}/files`}>See every line comment on Files changed</a>.</p></div>}
-        <div class="gutter-item station">
+        <div class="gutter-item station" data-live-part="merge">
           <span class:list={["station-icon", `tone-${tone}`]} aria-hidden="true"><Icon name={pull.merged ? "git-merge" : pull.state === "closed" ? "git-pull-request-closed" : tone === "draft" ? "git-pull-request-draft" : tone === "success" ? "check" : tone === "danger" ? "x" : "git-pull-request"} /></span>
           <div class="station-card">
             <MergeBox framed={false} repo={name} pull={pull} bypass={heldEntries.filter(eventOf).findLast((e) => e.event === "merged")?.bypass} reviews={counting} notCounted={notCounting} can={can.can_merge} note={inBox && !askedNow ? note : null} asked={askedRebase === null ? null : { at: askedRebase.at, href: `#issuecomment-${askedRebase.id}`, now: askedNow }} canComment={can.can_comment.ok} checks={checks?.check_runs ?? []} statuses={status?.statuses ?? []} counts={reviewAct} overlaps={overlaps} overlapsMore={data.overlaps.more} required={requiredChecks} canDraft={mayDraft} archived={repo.archived === true} canUpdate={mayUpdate}>
@@ -506,6 +508,10 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
     </div>
   </div>
 </Layout>
+<script>
+  import { keepAsking } from "../../../../../lib/live-ask";
+  keepAsking(() => "");
+</script>
 <style>
   .threads-cut p { margin: 0; }
   /* A reviewer's state, then its one act (withdraw, or ask again) as a quiet icon button. */

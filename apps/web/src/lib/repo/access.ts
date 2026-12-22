@@ -115,7 +115,7 @@ export async function accessView(
     s.budget.spend("tenant people");
     s.budget.spend("tenant invitations");
     s.budget.spend("tenant repository teams");
-    s.budget.spend("tenant teams");
+    if (r.detail.ownerIsOrg === true) s.budget.spend("tenant teams");
     s.budget.spend("tenant members which");
     const viewer = s.viewerId;
     return Promise.all([
@@ -128,8 +128,10 @@ export async function accessView(
       }),
       orNull(Tenant.invitations(t, ref, { kind: "repo", repoId })),
       orNull(Tenant.repoTeams(t, ref, repoId)),
-      // An org's teams, for the add menu; a person's Tenant has none and refuses.
-      orNull(Tenant.teams(t, ref, { after: 0, limit: ORG_TEAMS })),
+      // An org's teams, for the add menu; a person has none.
+      r.detail.ownerIsOrg === true
+        ? orNull(Tenant.teams(t, ref, { after: 0, limit: ORG_TEAMS }))
+        : Promise.resolve(null),
       viewer === null
         ? Promise.resolve(null)
         : orNull(Tenant.membersWhich(t, ref, { ids: [viewer] })),

@@ -14,6 +14,8 @@ export interface CodespaceFacts {
   readonly standingBy: boolean;
   /** How many agents are there now, asleep or at work. */
   readonly agents: number;
+  /** How many of them run, start or wake there now; null while its runner hasn't said. */
+  readonly working: number | null;
   /** Those its person's Stop cut off there, waiting for them; null: nobody. */
   readonly held: { readonly count: number } | null;
   /** Since when its person's access to its repository has been over; null while it lasts. */
@@ -60,7 +62,9 @@ export function codespaceStanding(c: CodespaceFacts): CodespaceStanding {
     case "Available":
       if (!c.standingBy) return "awake";
       if (c.signedIn === false) return "sign_in";
-      // Any there who aren't waiting for their person may be at work, so it isn't said to be only standing by.
+      if (c.working !== null) return c.working > 0 ? "working" : "standing_by";
+      // Its runner hasn't said. Any there who aren't waiting for their person may be at work, so it isn't said to be
+      // only standing by.
       return c.agents > (c.held?.count ?? 0) ? "awake" : "standing_by";
   }
 }

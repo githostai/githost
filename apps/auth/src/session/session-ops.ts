@@ -366,6 +366,9 @@ function parseHeardBody(body: unknown): Session.HeardBody {
   if (!Session.isRecord(body) || !isTime(body.at)) throw invalid("at: a time");
   if (body.gone !== undefined && body.gone !== true)
     throw invalid("gone: true or absent");
+  if (body.gaveUp !== undefined && body.gaveUp !== true)
+    throw invalid("gaveUp: true or absent");
+  if (body.gaveUp === true) return { at: body.at, gaveUp: true };
   return body.gone === true ? { at: body.at, gone: true } : { at: body.at };
 }
 
@@ -8207,6 +8210,54 @@ async function covered(
 }
 
 /**
+ * POST /session/heard with `gaveUp`: its Inbox woke it for what waits as often as it tries, and nothing
+ * took it (githost#280). Asleep again after each, it was never up long enough to be marked unheard
+ * (lookUnheard), so its page would say it's done for now, and nobody would know. It's asleep as one that
+ * never answered (causes.ts `unanswered`), and whoever made it hears (1). Not where its sleep has a reason of
+ * its own, which was said already, nor while a wake for it is still on its way.
+ * `at`: when its Inbox gave up.
+ */
+async function neverTook(
+  access: Account.ContextAccess,
+  at: number,
+  now: number,
+): Promise<void> {
+  const { context } = access;
+  requireActingFor(access, context.entity.accountId);
+  const agent = context.entity;
+  if (agent.type !== "Bot") return;
+  const cause = "unanswered";
+  const marked = context.storage.transactionSync(() => {
+    const live = SessionSql.selectLive(context.sql, agent.accountId);
+    const state = SessionSql.selectState(context.sql, agent.accountId);
+    if (
+      live?.state !== "asleep" ||
+      Machine.onMachine(live.runner) ||
+      live.wakeRefused !== null ||
+      live.waitsUntil !== null ||
+      live.wokenAt === null ||
+      live.wokenAt >= live.since ||
+      // The word came late: it was woken again since, or took what waited.
+      live.wokenAt >= at ||
+      (state?.heardAt ?? 0) >= live.wokenAt ||
+      StopOps.markOf(context) !== undefined ||
+      heldAskOf(context, live) !== null ||
+      (state?.heldAt ?? null) !== null
+    )
+      return false;
+    SessionSql.setWakeRefused(context.sql, live, NEVER_TOOK, cause);
+    recompact(context);
+    return true;
+  });
+  if (marked)
+    await tellWakeRefused(access, agent, { cause, detail: NEVER_TOOK }, now);
+}
+
+/** Why its sleep goes on, as its runner says it of one that never began (githostd's cause.rs). */
+const NEVER_TOOK =
+  "It hasn't answered since it was last started, though it was tried again.";
+
+/**
  * POST /session/heard (the wake consumer, a took): something takes its deliveries again. The take's
  * time is kept, so a wake from before it, delivered after it, marks nothing; its live session is no
  * longer unheard. A session on a person's own machine has no runner to say whether it's there, so
@@ -9341,6 +9392,7 @@ export {
   putListed,
   relist,
   sessionHeard,
+  neverTook,
   parseRemoveBody,
   removeFolder,
   runnerDisk,
