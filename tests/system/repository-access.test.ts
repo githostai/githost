@@ -756,6 +756,45 @@ void describe("what a credential reaches of a private repository", () => {
       const own = await ask(adaPage, "GET", path(DEN));
       if (own.status === 200) read++;
     }
+    // Those that answer a visitor something else than a 404 or a redirect, asked in ways that keep them
+    // from the cached entrypoint (apps/web/src/lib/stranger-pages.ts).
+    const others = pages.filter((p) =>
+      /^(codespaces\/menu|preview|similar|branches\.json|issues\/.*\/menu)$/.test(
+        p,
+      ),
+    );
+    strictEqual(others.length, 5, others.join(", "));
+    const visitor: Who = { name: "a visitor", token: null };
+    for (const page of others)
+      for (const [method, more] of [
+        ["GET", { cookie: "a=b" }],
+        ["HEAD", {}],
+      ] as const) {
+        const [a, b] = [
+          await ask(
+            visitor,
+            method,
+            `/${OWNER}/${DEN}/${page}`,
+            undefined,
+            more,
+          ),
+          await ask(
+            visitor,
+            method,
+            `/${OWNER}/${NONE}/${page}`,
+            undefined,
+            more,
+          ),
+        ];
+        if (
+          a.status !== b.status ||
+          names(a) !== names(b) ||
+          /server-timing|x-githost-/.test(names(a))
+        )
+          told.push(
+            `${method} ${page}: ${String(a.status)} ${names(a)}, for no repository ${String(b.status)} ${names(b)}`,
+          );
+      }
     ok(told.length === 0, told.join("\n"));
     t.diagnostic(`its owner opens ${String(read)} of ${String(pages.length)}`);
     ok(read > pages.length / 2, String(read));

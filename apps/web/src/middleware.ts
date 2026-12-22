@@ -598,6 +598,8 @@ const handle = async (
   // A repository's page goes to Workers Caching (lib/stranger-pages.ts); a profile to the named cache.
   const repoPage = repositoryRead(ctx.request.method, path);
   if (charged && !rendering) {
+    // However it's asked for: a cookie or a HEAD, which are rendered here, change nothing about it.
+    ctx.locals.unsaid = read && repoPage;
     // A page view is charged to PageLimiter, apart from the address's API calls (AnonLimiter), so
     // many readers behind one address (a phone network, an office) can read together. A raw file is
     // what a page embeds (a README's images): charged on RawLimiter, under its own key, so a
@@ -636,7 +638,6 @@ const handle = async (
       const pages = pagesEntrypoint(
         (await import("cloudflare:workers")).exports,
       );
-      ctx.locals.unsaid = pages !== null;
       const forwarded =
         pages === null
           ? null
