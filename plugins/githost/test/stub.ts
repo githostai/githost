@@ -59,6 +59,10 @@ export interface Stub {
   readonly usage: { session: string; turns: unknown[] }[];
   /** Every ack_delivery, in order. */
   readonly acks: string[];
+  /** What `recheck_deliveries` says the session acknowledged (githost#742): none until set. */
+  setAcknowledged(lines: readonly { line: string; at: string }[]): void;
+  /** Every `recheck_deliveries` that named lines, in order. */
+  readonly lost: string[][];
   /** Every `send`'s arguments, in order. */
   readonly sent: Record<string, unknown>[];
   /** Every delivery handed out, in order, with the window generation it went to. */
@@ -85,6 +89,8 @@ export async function startStub(
   const leaseMs = opts.leaseMs ?? 120_000;
   const slots = new Map<string, Slot>();
   const acks: string[] = [];
+  let acknowledged: readonly { line: string; at: string }[] = [];
+  const lost: string[][] = [];
   const sent: Record<string, unknown>[] = [];
   const usage: { session: string; turns: unknown[] }[] = [];
   let live: Record<string, unknown> | null = null;
@@ -362,6 +368,15 @@ export async function startStub(
       },
     },
     {
+      name: "recheck_deliveries",
+      description:
+        "For githost's plugin: what this session acknowledged last, and what of it its conversation lost.",
+      inputSchema: {
+        type: "object",
+        properties: { lost: { type: "array", items: { type: "string" } } },
+      },
+    },
+    {
       name: "ack_delivery",
       description: "For githost's plugin: the session took this delivery in.",
       inputSchema: {
@@ -422,6 +437,11 @@ export async function startStub(
         }
         if (m.params?.name === "ack_delivery" && typeof a.id === "string")
           return text(ack(a.id));
+        if (m.params?.name === "recheck_deliveries") {
+          if (!Array.isArray(a.lost)) return text({ lines: acknowledged });
+          lost.push(a.lost.map(String));
+          return text({ again: a.lost.length });
+        }
         if (m.params?.name === "session")
           return text(
             person
@@ -547,6 +567,10 @@ export async function startStub(
     },
     ends,
     acks,
+    setAcknowledged(lines) {
+      acknowledged = lines;
+    },
+    lost,
     sent,
     usage,
     taken,

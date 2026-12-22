@@ -12270,7 +12270,10 @@ describe("the feed and reviews, as a reader sees them", () => {
     ).toEqual([
       ["status"],
       ["And then the retries.", null],
-      ["Move the carriers first.", { at: now - 25 * 60_000, session: "s-1" }],
+      [
+        "Move the carriers first.",
+        { at: now - 25 * 60_000, session: "s-1", again: null },
+      ],
     ]);
     expect(first.unheard).toBe(1);
     // Its newest status comes with one agent's whole read, however far back the page reaches.
@@ -12295,6 +12298,26 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(after.unheard).toBe(0);
     expect(after.events[1]).toMatchObject({
       heard: { at: now - 5 * 60_000, session: "s-2" },
+    });
+    // Given again, as its conversation had lost it: said beside when it first heard it (githost#742).
+    await ok(home, "POST", "/timeline/messages", repoSvc("timeline"), {
+      messages: [],
+      heard: [
+        {
+          id: "n3",
+          accountId: A.agent,
+          at: now - 1 * 60_000,
+          session: "s-2",
+          again: true,
+        },
+      ],
+    });
+    expect((await stream()).events[1]).toMatchObject({
+      heard: {
+        at: now - 5 * 60_000,
+        session: "s-2",
+        again: now - 1 * 60_000,
+      },
     });
     // A set of agents has no count: it's one agent's.
     const set = (await ok(
@@ -17628,6 +17651,8 @@ describe("repository facts, and the updated and pushed orders", () => {
         lastPush: { accountId: A.person, ref: "refs/heads/topic" },
         refs: 3,
         openPulls: 2,
+        archived: true,
+        hasWiki: true,
       },
     ]);
     const pushed = await page("sort=pushed&limit=1");
@@ -17641,6 +17666,8 @@ describe("repository facts, and the updated and pushed orders", () => {
       lastPush: { accountId: A.person, ref: "refs/heads/topic" },
       refs: 3,
       openPulls: 2,
+      archived: true,
+      hasWiki: true,
     });
     expect(pushed.next).not.toBeNull();
     const rest = await page(
@@ -17648,7 +17675,13 @@ describe("repository facts, and the updated and pushed orders", () => {
     );
     expect(rest.ids).toEqual([OTHER]);
     // Never pushed by anyone: no last push, and nothing counted.
-    expect(rest.first).toMatchObject({ lastPush: null, refs: 0, openPulls: 0 });
+    expect(rest.first).toMatchObject({
+      lastPush: null,
+      refs: 0,
+      openPulls: 0,
+      archived: false,
+      hasWiki: false,
+    });
     expect((await page("sort=updated")).ids).toEqual([OTHER, REPOS.orgRepo]);
     expect((await page("sort=updated&direction=asc")).ids).toEqual([
       REPOS.orgRepo,
