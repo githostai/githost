@@ -259,16 +259,21 @@ async function until(
   seconds: number,
   done: () => boolean,
 ): Promise<boolean> {
-  const end = Date.now() + seconds * 1000;
-  while (Date.now() < end) {
+  const from = Date.now();
+  // Only a start that fails from here on ends the wait: an earlier part may have had one fail on purpose.
+  const heard = said.length;
+  while (Date.now() - from < seconds * 1000) {
     if (done()) {
       check(what, true);
       return true;
     }
-    if (said.some((l) => l.includes("boot-failed"))) break;
+    if (said.slice(heard).some((l) => l.includes("boot-failed"))) break;
     await sleep(1000);
   }
-  check(`${what}, within ${String(seconds)} s`, false);
+  check(
+    `${what} (waited ${String(Math.round((Date.now() - from) / 1000))} s)`,
+    false,
+  );
   return false;
 }
 
@@ -549,26 +554,53 @@ try {
     );
     step("the person's Inbox", await rest("GET", "/user/notices?all=true"));
 
-    // ---- a start on a key that Claude refuses ----
+    // ---- a key that Claude comes to refuse while its agent is up, and a start on one ----
+    const onRevoked = (): number =>
+      model.filter(
+        (m) => m.path === "POST /v1/messages" && m.key.includes(REVOKED),
+      ).length;
     await set(
       "/user/codespaces/secrets",
       "ANTHROPIC_API_KEY",
       { ...mine, selected_agent_ids: [unlucky.id] },
       REVOKED,
     );
-    revoked = true;
     step(
-      "start_agent, on a key Claude refuses",
+      "start_agent, on a key that still works",
       await tool("start_agent", {
         agent: unlucky.login,
         goal,
         message: "hello",
       }),
     );
+    await until("it runs on that key", 240, () => onRevoked() > 0);
+    await sleep(20_000);
+    revoked = true;
+    step(
+      "the key revoked at Claude, then a message to it",
+      await tool("send", { to: unlucky.login, text: "hello again" }),
+    );
     await sleep(90_000);
     step(
       "its agent page, a minute later",
       await tool("agent", { agent: unlucky.login }),
+    );
+    await rest(
+      "PUT",
+      `/user/codespaces/secrets/ANTHROPIC_API_KEY/agents/${String(unchosen.id)}`,
+    );
+    step(
+      "start_agent, on a key Claude refuses",
+      await tool("start_agent", {
+        agent: unchosen.login,
+        goal,
+        message: "hello",
+      }),
+    );
+    await sleep(90_000);
+    step(
+      "that agent's page, a minute later",
+      await tool("agent", { agent: unchosen.login }),
     );
     step(
       "the person's Inbox then",
