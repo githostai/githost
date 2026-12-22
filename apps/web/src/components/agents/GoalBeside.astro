@@ -45,6 +45,9 @@ interface Props {
 }
 const { goal: g, login, agentId, shown, viewer, mayChange, session, action, acted, links, named: said } = Astro.props;
 const called = acted?.called ?? null;
+// What went takes the focus as the page comes back: the line that says who answered, or the goal set now.
+const setNow = called === "sent" && acted?.verdict === undefined ? { "data-focus-on-load": "" } : {};
+const calledNow = called === "sent" && acted?.verdict !== undefined ? { tabindex: "-1", "data-focus-on-load": "" } : {};
 const owner = login.slice(0, login.indexOf("/"));
 // A goal set as an issue alone has its name for a sentence, which says nothing: its title says what it's for.
 const issueOnly = /^([\w.-]+\/[\w.-]+)#(\d+)$/.exec(g.sentence.trim());
@@ -65,7 +68,7 @@ const Who = (login: string) => (me(login) ? "You" : nameOf(login));
 ---
 {!quiet && (
 <details class:list={["gl", { "gl-asks": asks }]} open={asks || called !== null}>
-  <summary>
+  <summary {...setNow}>
     <Icon name="target" />
     <span class="gl-cut">{g.state === "says_done" ? "Says it's done: " : g.state === "done" ? "Done: " : ""}{sentence}</span>
     <span class="gl-title">{heading}</span>
@@ -74,11 +77,11 @@ const Who = (login: string) => (me(login) ? "You" : nameOf(login));
   <div class="gl-open">
     <p class="gl-sentence">{sentence}</p>
     {g.state === "done" && call?.verdict === "done" ? (
-      <p class="gl-by">{Who(call.by)} said so <Time at={call.at} format="words" />. It finishes anything else it was given, then sleeps until somebody gives it more.</p>
+      <p class="gl-by" {...calledNow}>{Who(call.by)} said so <Time at={call.at} format="words" />. It finishes anything else it was given, then sleeps until somebody gives it more.</p>
     ) : (
       <p class="gl-by">Set by {mine ? "you" : <a href={hrefOf(g.setBy)}>{nameOf(g.setBy)}</a>} <Time at={g.setAt} format="words" />{g.state === "says_done" && g.claimedAt !== null && <>; it said it's done <Time at={g.claimedAt} format="words" /></>}.</p>
     )}
-    {call?.verdict === "not_yet" && g.state !== "done" && <p class="gl-by">{Who(call.by)} said not yet <Time at={call.at} format="words" />: “{call.reason}”</p>}
+    {call?.verdict === "not_yet" && g.state !== "done" && <p class="gl-by" {...calledNow}>{Who(call.by)} said not yet <Time at={call.at} format="words" />: “{call.reason}”</p>}
     <GoalForms goal={{ ...g, body: undefined }} login={login} agentId={agentId} shown={shown} viewer={viewer} mayChange={mayChange} session={session} action={action} acted={acted} />
   </div>
 </details>
