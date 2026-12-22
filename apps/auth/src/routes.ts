@@ -1284,7 +1284,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     rows: { read: 200, written: 260 },
     summary:
-      "{names}, to 20, and evenIfLocked: start each, by its queue after (codespace/ask). A result each, in order: {name, done}, `not-found`, or `access-ended` for one whose person's access to its repository has ended, which doesn't come up, or `locked` for one stopped since the token that made it was revoked, unless `evenIfLocked`, with which its person starts it. 403 `machine-limit` for all of them once the month's machine time is used up (the Tenant, 1). 404 to anyone but the person.",
+      "{names, letGo?}, to 20, and evenIfLocked: start each, by its queue after (codespace/ask). Its agents' work that its person's Stop held stays held; `letGo`: it goes on too. A result each, in order: {name, done}, `not-found`, or `access-ended` for one whose person's access to its repository has ended, which doesn't come up, or `locked` for one stopped since the token that made it was revoked, unless `evenIfLocked`, with which its person starts it. 403 `machine-limit` for all of them once the month's machine time is used up (the Tenant, 1). 404 to anyone but the person.",
   },
   {
     aspect: "codespace",
@@ -1304,7 +1304,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     rows: { read: 200, written: 120 },
     summary:
-      "{names, on}, to 20: whether the person's agents may work in each, by its queue after, which counts each press. A result each, as for start. 404 to anyone but the person.",
+      "{names, on, letGo?}, to 20: whether the person's agents may work in each, and with `letGo` that its agents' work that its person's Stop held goes on, by its queue after, which counts each press. A result each, as for start. 404 to anyone but the person.",
   },
   {
     aspect: "codespace",

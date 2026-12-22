@@ -469,6 +469,93 @@ try {
   // One terminal in a wide window and a narrow one: it's drawn at the size of the last that asked, and the wide
   // one takes its own back when its person turns to it.
   if (CONTAINERS)
+    // Each try is one of the reader's 2,000 pages an hour (#749).
+    await step("a terminal that can't connect", async () => {
+      const c = await context(1440, "light");
+      try {
+        let tries = 0;
+        await c.routeWebSocket(/\/-\/machine\/shell/, (ws) => {
+          tries++;
+          void ws.close({ code: 1011, reason: "dropped" });
+        });
+        const p = await open(c, TERMINALS);
+        const tiles = await p.locator(".tt-tile").count();
+        const see = async (hidden: boolean): Promise<void> => {
+          await p.evaluate((is) => {
+            Object.defineProperty(document, "hidden", {
+              configurable: true,
+              get: () => is,
+            });
+            Object.defineProperty(document, "visibilityState", {
+              configurable: true,
+              get: () => (is ? "hidden" : "visible"),
+            });
+            document.dispatchEvent(new Event("visibilitychange"));
+          }, hidden);
+        };
+        await p.waitForTimeout(6000);
+        const inView = tries;
+        await see(true);
+        await p.waitForTimeout(1000);
+        const hidden = tries;
+        await p.waitForTimeout(20_000);
+        const after = tries;
+        await see(false);
+        await p.waitForTimeout(800);
+        check(
+          "a dropped terminal tries again in view, never in a hidden tab, and at once when it's looked at",
+          tiles > 0 &&
+            inView >= 2 * tiles &&
+            after === hidden &&
+            tries >= after + tiles,
+          { tiles, inView, hidden, after, back: tries },
+        );
+      } finally {
+        await c.close();
+      }
+    });
+  if (CONTAINERS)
+    await step("the hour's pages used up", async () => {
+      for (const [w, scheme] of [
+        [1440, "light"],
+        [390, "dark"],
+      ] as const) {
+        const c = await context(w, scheme);
+        try {
+          const p = await open(c, TERMINALS);
+          let asked = 0;
+          await p.route("**" + TERMINALS, async (r) => {
+            asked++;
+            await r.fulfill({
+              status: 429,
+              headers: { "retry-after": "1200" },
+              body: "Too many requests",
+            });
+          });
+          const line = p.locator("[data-live-page] > .flash-attention");
+          await line.waitFor({ timeout: 20_000 });
+          const said = await line.innerText();
+          const once = asked;
+          await p.locator("h1").first().click();
+          await p.waitForTimeout(8000);
+          check(
+            `refused at ${String(w)}: it says it isn't live, and waits as long as it's told`,
+            once === 1 &&
+              asked === 1 &&
+              /isn't live just now.*by itself at \d/.test(said),
+            { said, asked },
+          );
+          if (OUT !== "" && (await p.locator(".tt-tile").count()) > 0)
+            writeFileSync(
+              join(OUT, `refused-${String(w)}-${scheme}.png`),
+              await frame(p, w, w < 500 ? 844 : 900),
+            );
+        } finally {
+          await c.close();
+        }
+      }
+    });
+  if (CONTAINERS)
     await step("two windows on one terminal", async () => {
       const [wide, narrow] = [
         await context(1440, "light"),

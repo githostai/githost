@@ -26,7 +26,7 @@
 mod support;
 use githostd::util::Real;
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -448,6 +448,10 @@ fn an_agent_works_unattended_in_claude_code_as_it_is() {
     within(15, || rules().contains("clear"));
     println!("data rules: {:?}", rules());
     assert!(settings["sandbox"].get("enabled").is_none(), "{settings}");
+    // It works in the mode the person set for themselves.
+    let modes = modes_in(&base.join("c/projects"));
+    println!("its permission mode: {modes:?}");
+    assert_eq!(modes, BTreeSet::from(["acceptEdits".to_string()]));
     assert!(finished, "the agent didn't finish: something waited");
     assert!(
         m.answers[0]
@@ -496,6 +500,23 @@ fn an_agent_works_unattended_in_claude_code_as_it_is() {
     );
     stop("stop-2", "s-works-2");
     drop(c);
+}
+
+/// The permission modes Claude Code says it worked in, in every conversation under `projects`.
+fn modes_in(projects: &Path) -> BTreeSet<String> {
+    let folders = std::fs::read_dir(projects).unwrap().flatten();
+    folders
+        .filter_map(|d| std::fs::read_dir(d.path()).ok())
+        .flat_map(|files| files.flatten())
+        .filter(|f| f.path().extension().is_some_and(|e| e == "jsonl"))
+        .flat_map(|f| {
+            let text = std::fs::read_to_string(f.path()).unwrap();
+            text.lines()
+                .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+                .filter_map(|l| Some(l["permissionMode"].as_str()?.to_string()))
+                .collect::<Vec<_>>()
+        })
+        .collect()
 }
 
 /// In the person's own settings, beside what they allow (`bare`).
@@ -566,7 +587,11 @@ fn bare(
         );
         write(
             &config.join("settings.json"),
-            &json!({ "permissions": { "allow": ["Bash", "Write", "Edit"] } }).to_string(),
+            // Claude Code's `auto`, which it starts in otherwise, needs a real model for its safety check.
+            &json!({ "permissions": {
+                "allow": ["Bash", "Write", "Edit"], "defaultMode": "acceptEdits"
+            } })
+            .to_string(),
         );
     }
     let githostd = program(&base);
@@ -645,9 +670,6 @@ fn bare_runner(
         &home.join("config.json"),
         &json!({
             "host": fake.url, "capacity": 2, "claude": claude, "min_free_bytes": 0, "tick_secs": 1,
-            // Claude Code's `auto`, which githost-runner leaves it in otherwise, needs a real model for
-            // its safety check; the person's own settings allow the agent's commands.
-            "permission_mode": "acceptEdits",
             "report_secs": 2,
             "pass_env": ["ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "DISABLE_AUTOUPDATER"]
         })
