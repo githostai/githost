@@ -35,11 +35,40 @@ void test("the question says how many codespaces stop and the agents there, and 
   );
 });
 
-void test("a press that put back some of them says how many, and one is named", () => {
-  assert.equal(backWords(1, 1, "harbor"), "harbor is back as it was.");
-  assert.equal(backWords(3, 3, ""), "3 codespaces are back as they were.");
-  assert.equal(
-    backWords(3, 1, ""),
-    "1 of 3 codespaces is back as it was. The rest couldn't be.",
-  );
+void test("a press says which are starting, which stay asleep, and which are still stopping", () => {
+  const up = { name: "harbor", up: true };
+  const asleep = { name: "harbor", up: false };
+  const cases = [
+    [1, 1, 0, up, true, "harbor is starting again."],
+    [1, 1, 0, asleep, true, "harbor is back, asleep as it was."],
+    [1, 0, 1, up, false, "harbor is still stopping. Try again in a moment."],
+    [1, 0, 0, up, false, "That codespace is gone already."],
+    [
+      3,
+      3,
+      0,
+      up,
+      true,
+      "3 codespaces are back. Those that were running are starting again.",
+    ],
+    [3, 1, 0, up, true, "1 of 3 codespaces is back."],
+    [
+      3,
+      2,
+      1,
+      up,
+      true,
+      "2 of 3 codespaces are back. 1 is still stopping: try again in a moment.",
+    ],
+    [
+      2,
+      0,
+      2,
+      up,
+      false,
+      "0 of 2 codespaces are back. 2 are still stopping: try again in a moment.",
+    ],
+  ] as const;
+  for (const [asked, done, stopping, one, ok, said] of cases)
+    assert.deepEqual(backWords(asked, { done, stopping }, one), { ok, said });
 });

@@ -9193,7 +9193,7 @@ void describe("server rendering", () => {
         ["name", `atlas-${"8".repeat(16)}`],
         ["name", `tern-${"10".repeat(8)}`],
       ),
-      /done=2 codespaces are back as they were\./,
+      /done=2 codespaces are back\. Those that were running are starting again\./,
     );
     assert.match(
       await press(
@@ -9201,7 +9201,7 @@ void describe("server rendering", () => {
         ["name", `atlas-${"8".repeat(16)}`],
         ["said", "atlas"],
       ),
-      /done=atlas is back as it was\./,
+      /done=atlas is back, asleep as it was\./,
     );
     // Choosing several, they're in the one list with the rest.
     // Several at once: a box beside each, and what a delete takes from each before it's done.

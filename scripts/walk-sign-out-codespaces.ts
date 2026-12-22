@@ -100,7 +100,7 @@ export default async function walk(w: Walk): Promise<void> {
     .first()
     .click();
   await page.waitForLoadState("load");
-  await says("one is back", /is back as it was\./);
+  await says("one is back", / is (starting again|back, asleep as it was)\./);
   await four("one-left");
   await page.goto(`${base}/codespaces?select=1`);
   await shot("select-1440-light", true);

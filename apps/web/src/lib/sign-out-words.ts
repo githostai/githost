@@ -26,10 +26,46 @@ export function stopsWords(of: WouldStop): string | undefined {
   return `Your ${one ? "codespace stops" : `${String(codespaces)}${more ? "+" : ""} codespaces stop`}${there}. ${one ? "Its" : "Their"} files stay. Once you sign in again, one press on Your codespaces puts ${them} back as ${one ? "it was" : "they were"}.`;
 }
 
-/** What putting them back did: `asked` of them, `done` of those there. `name`: the one's, where one was asked. */
-export function backWords(asked: number, done: number, name: string): string {
-  if (asked === 1) return `${name} is back as it was.`;
-  return done === asked
-    ? `${plural(done, "codespace")} are back as they were.`
-    : `${String(done)} of ${String(asked)} codespaces ${done === 1 ? "is back as it was" : "are back as they were"}. The rest couldn't be.`;
+/** What a press that puts them back found: how many are, and how many were still stopping, so they aren't yet. */
+export interface PutBack {
+  readonly done: number;
+  readonly stopping: number;
+}
+
+/**
+ * What putting `asked` of them back did. One is named, and said to be starting where it was up (`up`): it comes up
+ * once its last machine has ended, so it isn't running yet.
+ */
+export function backWords(
+  asked: number,
+  did: PutBack,
+  one: { readonly name: string; readonly up: boolean },
+): { readonly ok: boolean; readonly said: string } {
+  const { done, stopping } = did;
+  if (asked === 1) {
+    if (stopping > 0)
+      return {
+        ok: false,
+        said: `${one.name} is still stopping. Try again in a moment.`,
+      };
+    if (done === 0)
+      return { ok: false, said: "That codespace is gone already." };
+    return {
+      ok: true,
+      said: one.up
+        ? `${one.name} is starting again.`
+        : `${one.name} is back, asleep as it was.`,
+    };
+  }
+  const said =
+    done === asked
+      ? `${plural(done, "codespace")} are back. Those that were running are starting again.`
+      : `${String(done)} of ${String(asked)} codespaces ${done === 1 ? "is" : "are"} back.`;
+  return {
+    ok: done > 0,
+    said:
+      stopping > 0
+        ? `${said} ${String(stopping)} ${stopping === 1 ? "is" : "are"} still stopping: try again in a moment.`
+        : said,
+  };
 }

@@ -54,9 +54,12 @@ if (Astro.request.method === "POST") {
   if (!puts && !isAct(act)) return back({ failed: "That isn't something this page does." });
   if (names.length === 0) return back({ failed: "Choose at least one codespace.", select: "1" });
   try {
-    const done = puts ? await putBack(services, names) : await actOnOwn(services, act, names, form.get("letGo") === "1");
+    if (puts) {
+      const did = backWords(new Set(names).size, await putBack(services, names), { name: formText(form, "said", "The codespace"), up: form.get("up") === "1" });
+      return back(did.ok ? { done: did.said } : { failed: did.said });
+    }
+    const done = await actOnOwn(services, act, names, form.get("letGo") === "1");
     if (done === 0) return back({ failed: names.length === 1 ? "That codespace is gone already." : "Those codespaces are gone already." });
-    if (puts) return back({ done: backWords(names.length, done, formText(form, "said", "The codespace")) });
     const what = names.length === 1 ? formText(form, "said", "The codespace") : plural(done, "codespace");
     if (act === "start" && form.get("up") === "1") return back({ done: `Agents you stopped in ${what} go on now.` });
     return back({ done: SAID[act](what, done) });

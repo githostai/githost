@@ -19,7 +19,7 @@ import {
 } from "../codespace-words";
 import { type HeldAgents, NOBODY_HELD } from "../held-agents";
 import type { Services } from "../services/request";
-import type { WouldStop } from "../sign-out-words";
+import type { PutBack, WouldStop } from "../sign-out-words";
 import { viewerRef } from "./read";
 
 /** Codespaces a page lists. */
@@ -394,21 +394,23 @@ export function actOnOwn(
 
 /**
  * Puts each named that signing out everywhere stopped back as it was, a page of them at most: up only if it was, with
- * their agents let in only if they were; answers how many (1 call; 2 past 20).
+ * their agents let in only if they were. One still stopping isn't put back yet (1 call; 2 past 20).
  */
 export function putBack(
   s: Services,
   names: readonly string[],
-): Promise<number> {
+): Promise<PutBack> {
   return s.withSeal(async (on) => {
     const at = await access(s, on);
     let done = 0;
+    let stopping = 0;
     for (const some of chunks(names)) {
       s.budget.spend("auth codespaces act");
-      const each = await CodespaceClient.startLocked(at, viewerRef(s), some);
-      done += each.filter((a) => a.done).length;
+      for (const a of await CodespaceClient.startLocked(at, viewerRef(s), some))
+        if (a.done) done++;
+        else if (a.why === "locked") stopping++;
     }
-    return done;
+    return { done, stopping };
   });
 }
 
