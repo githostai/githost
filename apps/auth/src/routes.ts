@@ -2428,6 +2428,13 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // only when the plugin can't reach githost. A person learning their agent can't hear them is
     // worth those rows. A normal append stays within 20 read and 6 written. Measured with the mark:
     // 32 read and 12 written, past the class floor; declared with a fifth over that.
+    // What a piece costs, agreed with architect (#373): 2 rows, its part and its transcript, and about
+    // 3 more as its share of folding small parts together and clearing up after. One piece goes at a
+    // turn's end, and one at most every 30 seconds during a turn while anybody has the session's page
+    // open (LIVE_TAIL_SECS), however many do. So the most an hour of watching costs is 120 pieces: 587
+    // rows and 128 R2 puts, about $0.0012 (transcript.test.ts, "an hour somebody watches"). It's
+    // bounded by the clock, not by what the agent says. Holding pieces in memory until the turn ends
+    // would save little and lose the reader's place whenever the object restarts.
     rows: { read: 40, written: 15 },
   },
   {
