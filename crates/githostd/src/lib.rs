@@ -49,6 +49,7 @@ pub mod socket;
 pub mod ssh_shell;
 #[cfg(unix)]
 pub mod standing_by;
+pub mod subagents;
 pub mod sweep;
 pub mod sys;
 #[cfg(unix)]

@@ -226,6 +226,32 @@ impl Said {
     }
 }
 
+/// What's sent of a line on its own, for a conversation that isn't sent as it grows (subagents.rs).
+pub struct Sent {
+    home: Home,
+}
+
+impl Sent {
+    pub fn from(home: &str) -> Sent {
+        Sent {
+            home: Home::new(home),
+        }
+    }
+
+    /// What goes of `line`, as a line, and whether it's an answer that calls no tool, so nothing was to follow. None where
+    /// nothing goes.
+    pub fn line(&self, line: &[u8]) -> Option<(String, bool)> {
+        let line = parsed(line)?;
+        let goes = masked(conversation(&line)?, &self.home);
+        let answered = goes["type"] == "assistant"
+            && (goes["message"]["content"].as_array()).is_some_and(|parts| {
+                parts.iter().any(|p| p["type"] == "text")
+                    && !parts.iter().any(|p| p["type"] == "tool_use")
+            });
+        Some((format!("{goes}\n"), answered))
+    }
+}
+
 /// Every part of the tool answers in a line, Claude Code's own or what's sent of it.
 fn answered(line: &Value) -> impl Iterator<Item = &Value> {
     let parts = line["message"]["content"].as_array().into_iter().flatten();

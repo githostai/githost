@@ -43,6 +43,11 @@ const RUNNER_CALLS: Door.Place["calls"] = [
     "PUT",
     /^\/api\/runner\/sessions\/[A-Za-z0-9_-]+\/transcript\/pictures\/[0-9a-f]{64}$/,
   ],
+  // What one of its subagents did, by the call that started it (githost#612).
+  [
+    "PUT",
+    /^\/api\/runner\/sessions\/[A-Za-z0-9_-]+\/transcript\/subagents\/[A-Za-z0-9_-]{1,128}$/,
+  ],
 ];
 /**
  * A codespace's as well: what it's opened on and its devcontainer.json as it is now, for its setup, and what its
