@@ -567,3 +567,14 @@ fn a_call_that_cant_be_made_says_why() {
     let mut r = Run::calling("  a:\n    uses: ./.github/workflows/shared.yml\n    secrets: inherit\n", &[(SHARED, SHARED_SRC)]);
     assert!(r.step().end[0].error.as_deref().unwrap().contains("Input 'target' is required"));
 }
+
+#[test]
+fn a_called_jobs_matrix_comes_from_its_inputs_and_says_when_it_cant() {
+    // As GitHub's own basic-validation.yml has it, single quotes and all.
+    let theirs = "on:\n  workflow_call:\n    inputs: {systems: {type: string, default: \"['ubuntu-latest']\"}}\njobs:\n  build:\n    runs-on: ${{matrix.systems}}\n    strategy: {fail-fast: false, matrix: {systems: \"${{fromJson(inputs.systems)}}\"}}\n    steps: [{run: x}]\n";
+    let call = |with: &str| Run::calling(&format!("  c:\n    uses: ./{SHARED}\n{with}"), &[(SHARED, theirs)]);
+    assert_eq!(ready(&call("").step()), ["c / build (ubuntu-latest)"]);
+    let o = call("    with: {systems: nope}\n").step();
+    assert_eq!(ended(&o), [("c / build", "failure")]);
+    assert!(o.end[0].error.as_ref().unwrap().contains("fromJSON: invalid JSON \"nope\""), "{o:?}");
+}

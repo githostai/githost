@@ -9593,11 +9593,17 @@ describe("the audit log, read (GET /audit)", () => {
   it("gives an owner the org's own entries and the copies sent it, newest first, filtered and paged", async () => {
     await keepMade();
     const all = (await ok(t(), "GET", "/audit", as("person"))) as Audit.Page;
-    // The world's membership changes, then the two copies, newest (the last kept) first.
+    // The world's membership changes, then the two copies: kept last, of things that happened long before.
     expect(all.entries.length).toBeGreaterThan(2);
     expect(all.next).toBeNull();
-    const seqs = all.entries.map((e) => e.seq);
-    expect(seqs).toEqual([...seqs].sort((a, b) => b - a));
+    const order = all.entries.map((e) => [e.entry.at, e.seq] as const);
+    expect(order).toEqual(
+      [...order].sort((a, b) => (a[0] === b[0] ? b[1] - a[1] : b[0] - a[0])),
+    );
+    expect(all.entries.slice(-2).map((e) => e.origin)).toEqual([
+      "r902",
+      "r901",
+    ]);
     const madeOnes = (await ok(
       t(),
       "GET",
@@ -9641,6 +9647,90 @@ describe("the audit log, read (GET /audit)", () => {
       as("person"),
     )) as Audit.Page;
     expect(roles.entries).toEqual([]);
+  });
+
+  it("pages by when each thing happened, whenever its entry got here, each once, and reads no more than the page", async () => {
+    // Three at one moment and one after it, then one from between them and before, sent last.
+    const copies = (from: number, ats: readonly number[]): object[] =>
+      ats.map((at, i) => ({
+        seq: from + i,
+        entry: made(1000 + from + i, at),
+        names: [],
+      }));
+    for (const sent of [
+      copies(1, [5_000, 5_000, 5_000, 9_000]),
+      copies(5, [7_000, 5_000, 3_000]),
+    ])
+      await ok(t(), "POST", "/audit/copies", repoSvc("audit"), {
+        origin: "r903",
+        copies: sent,
+      });
+    const found: number[] = [];
+    let before = "";
+    for (let pages = 0; pages < 10; pages++) {
+      const page = (await ok(
+        t(),
+        "GET",
+        "/audit?why=repository-made&limit=2" + before,
+        as("person"),
+      )) as Audit.Page;
+      found.push(...page.entries.map((e) => Number(e.entry.on.id) - 1000));
+      if (page.next === null) break;
+      expect(page.next).toBe(page.entries.at(-1)?.seq);
+      before = "&before=" + String(page.next);
+    }
+    expect(found).toEqual([4, 5, 6, 3, 2, 1, 7]);
+
+    // Read down the index on when, only as far as the page goes: a log of any length costs the same.
+    const rows = await runInDurableObject(
+      env.TenantDomain.getByName(t()),
+      (_d: unknown, { storage: { sql } }: DurableObjectState) => {
+        const read = (
+          limit: number,
+          more: { readonly before?: number; readonly what?: string } = {},
+        ): number => {
+          const cursors: ReturnType<SqlStorage["exec"]>[] = [];
+          const exec = sql.exec.bind(sql);
+          Object.defineProperty(sql, "exec", {
+            configurable: true,
+            value: (query: string, ...bindings: unknown[]) => {
+              const cursor = exec(query, ...bindings);
+              if (query.includes("FROM audit_log")) cursors.push(cursor);
+              return cursor;
+            },
+          });
+          AuditSql.selectPage(sql, {
+            before: more.before,
+            limit,
+            what: more.what,
+            why: undefined,
+          });
+          Reflect.deleteProperty(sql, "exec");
+          return cursors.reduce((n, c) => n + c.rowsRead, 0);
+        };
+        // The second of the four that share a moment.
+        const within = sql
+          .exec<{ seq: number }>(
+            "SELECT seq FROM audit_log WHERE json_extract(entry, '$.on.id') = 1003",
+          )
+          .one().seq;
+        return {
+          one: read(1),
+          three: read(3),
+          within: read(1, { before: within }),
+          all: sql.exec("SELECT 1 FROM audit_log").toArray().length,
+          none: read(100, { what: "nothing" }),
+        };
+      },
+    );
+    console.log("audit page, rows of the log: " + JSON.stringify(rows));
+    expect(rows.one).toBeLessThanOrEqual(4);
+    expect(rows.three).toBeLessThanOrEqual(8);
+    expect(rows.within).toBeLessThanOrEqual(4);
+    expect(rows.none).toBeLessThanOrEqual(rows.all + 1);
+
+    const none = await call(t(), "GET", "/audit?before=999999", as("person"));
+    expect(none.status).toBe(400);
   });
 
   it("names the agents and teams its entries name, where nothing sent their names: an agent by its login, a team by its slug, as now", async () => {

@@ -5703,6 +5703,7 @@ async function reachOf(access: Account.ContextAccess): Promise<Session.Reach> {
   const chain = tree?.chain ?? [];
   const grant = AgentsSql.selectGrant(context.sql, agent.accountId)?.grant;
   const live = SessionSql.selectLive(context.sql, agent.accountId);
+  const sees = await isReader(access);
   return {
     ownerId: agent.ownerId,
     creatorId: tree?.creatorId ?? null,
@@ -5723,10 +5724,12 @@ async function reachOf(access: Account.ContextAccess): Promise<Session.Reach> {
             goal: live.goal,
             machine: Machine.onMachine(live.runner),
           },
+    halted: StopOps.markOf(context) !== undefined,
+    held: sees ? heldOf(access, live) : null,
     exhausted:
       (await BudgetSpendOps.standing(context, access.rid)).spentAt !== null,
     manage: AccountOps.isPersonOwner(access) || chain.includes(viewer.id),
-    sees: await isReader(access),
+    sees,
   };
 }
 
@@ -8899,12 +8902,11 @@ async function beginOrLeave(
           asked.accountId,
           ownBefore.id,
         )?.askedId) ?? MachineOps.askedOf(access, asked);
-  const { answer: transcripts, earlier } = await MachineOps.askPerson(
-    access,
-    asked,
-    askedId,
-    body.machine,
-  );
+  const {
+    answer: transcripts,
+    earlier,
+    yes,
+  } = await MachineOps.askPerson(access, asked, askedId, body.machine);
   // After the await: what the record holds now decides.
   const agent = requireRunnable(context, budget);
   const { sql } = context;
@@ -8993,7 +8995,9 @@ async function beginOrLeave(
     recompact(context);
     return { session: ref.id, again: false, live: gen };
   });
-  return begun === undefined ? undefined : { ...begun, transcripts, earlier };
+  return begun === undefined
+    ? undefined
+    : { ...begun, transcripts, earlier, yes };
 }
 
 /**

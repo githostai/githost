@@ -8532,6 +8532,42 @@ describe("its items follow their issues", () => {
 });
 
 describe("a Project's views", () => {
+  it("moves a view first, last or after another, and still does once many moves have used up the room between two", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Moved views");
+    const P = projectOf(p.id);
+    for (const name of ["Two", "Three", "Four"])
+      await ok(call(P, owner, "POST", "/views", { name, layout: "table" }));
+    const listed = async () =>
+      (
+        await ok(call<Projects.FramedViews>(P, owner, "GET", "/views"))
+      ).views.map((v) => v.number);
+    const stored = () =>
+      runInDurableObject(P, (_o, state: DurableObjectState) =>
+        state.storage.sql
+          .exec<{ number: number }>(
+            "SELECT number FROM views ORDER BY position, view_id",
+          )
+          .toArray()
+          .map((r) => r.number),
+      );
+    let order = [1, 2, 3, 4];
+    const move = async (number: number, after: number | null) => {
+      await ok(call(P, owner, "PATCH", "/views/" + String(number), { after }));
+      const rest = order.filter((n) => n !== number);
+      const at = after === null ? 0 : rest.indexOf(after) + 1;
+      order = [...rest.slice(0, at), number, ...rest.slice(at)];
+      expect(await listed()).toEqual(order);
+      expect(await stored()).toEqual(order);
+    };
+    await move(3, null);
+    await move(1, 4);
+    await move(2, 3);
+    // Each goes between view 3 and the one just put there: half the room is left every time.
+    for (let i = 0; i < 60; i++) await move(i % 2 === 0 ? 4 : 2, 3);
+    await move(1, null);
+  });
+
   it("starts with GitHub's View 1, and keeps tables, boards and roadmaps a writer makes", async () => {
     const owner = await sealOf(OWNER);
     const p = await makeProject(OWNER, "p4801", OWNER, "Views");

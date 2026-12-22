@@ -58,8 +58,10 @@ interface Props {
   inRow?: boolean;
   /** Why the last send didn't go, said in the box. */
   failed?: string | null;
+  /** The page shows what the agent sent the viewer, so writing here answers it: it's read (githost#730). */
+  saidHere?: boolean;
 }
-const { to, title, login, short, action, tab = "message", draft = "", chain = null, viewer = "", writerAgent = false, waits = null, all, inCard = false, quiet = false, inRow = false, failed = null } = Astro.props;
+const { to, title, login, short, action, tab = "message", draft = "", chain = null, viewer = "", writerAgent = false, waits = null, all, inCard = false, quiet = false, inRow = false, failed = null, saidHere = false } = Astro.props;
 const thread = to?.kind === "thread" ? to : null;
 const repos = to?.kind === "open" ? to.repos : [];
 const canComment = to !== null && (thread !== null || repos.length > 0);
@@ -90,6 +92,7 @@ const anyone = thread?.public === true || (thread === null && repos.length > 0 &
   <div id="write-form" role={canComment ? "tabpanel" : undefined} aria-labelledby={canComment ? (isMessage ? "write-tab-message" : "write-tab-comment") : undefined} data-write-panel>
   <form method="post" action={action} class="write-box-form" aria-labelledby="write-h" data-write-form>
     {inRow && <input type="hidden" name="to" value={login} />}
+    {saidHere && <input type="hidden" name="shown" value={Date.now()} />}
     {chain !== null && <input type="hidden" name="readers" value={readersField(chain)} />}
     {failed !== null && <p class="write-failed" role="alert">{failed}</p>}
     {thread !== null && (
