@@ -3271,8 +3271,9 @@ async function actingAsHere(
     if (by === undefined)
       return other === undefined ? p : { ...p, person: other.ownerId };
     if (by === context.entity.tenantId) return { ...p, person: by };
+    // Without what a public repository lets anyone read, which gives an agent no role (repo/can.ts, githost#825).
     const rank = ReachSql.rankOn(sql, repoId, by, {
-      public: true,
+      public: false,
       direct: true,
     });
     if (rank >= ReachSql.rankOf(p.role)) return { ...p, person: by };
