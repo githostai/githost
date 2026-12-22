@@ -467,6 +467,7 @@ impl Door {
         (theirs, Some(c.name))
     }
 
+    #[cfg(unix)]
     pub(crate) fn env(&self, session: Option<&str>) -> Result<Vec<(String, String)>, String> {
         let mut env = self.machine.env(session)?;
         env.retain(|(k, _)| k != KEY_ENV);
