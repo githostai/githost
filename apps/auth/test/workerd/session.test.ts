@@ -8292,10 +8292,26 @@ describe("the wake check", () => {
     expect(await told()).toBe(was);
     await pass(soon);
     expect(await told()).toBe(was + 1);
+    // The next try is judged and comes to no refusal of its own: what follows it is still looked at, at its new time.
+    await wakeCheck({ again: soon });
+    await move(moveOf(id, 9, "asleep", refusal));
+    await wakeCheck({ again: soon + 1 });
+    const looked = await inAccount(AGENT, (c) =>
+      c.sql
+        .exec<{ payload: string; scheduled: number }>(
+          "SELECT payload, scheduled FROM actor_queue WHERE type = 'session/still-refused'",
+        )
+        .toArray()
+        .map((m) => [
+          (JSON.parse(m.payload) as { at: number }).at,
+          m.scheduled,
+        ]),
+    );
+    expect(looked).toContainEqual([soon + 1, soon + 1 + Ending.AGAIN_LATE_MS]);
     // Only a person puts a full disk right, so they hear at the first refusal.
     await wakeCheck({ again: soon });
     await move(
-      moveOf(id, 9, "asleep", { why: "failed: disk", cause: "disk-full" }),
+      moveOf(id, 10, "asleep", { why: "failed: disk", cause: "disk-full" }),
     );
     await owedSent();
     expect(

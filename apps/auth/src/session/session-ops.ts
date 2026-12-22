@@ -8308,15 +8308,7 @@ async function sessionMoved(
         { type: "session/waited", session: ref.id },
         { priority: Queue.PRIORITY_FOREGROUND, scheduled: until },
       );
-    if (again !== null)
-      QueueSql.ensure(
-        context.sql,
-        { type: "session/still-refused", session: ref.id, at: again },
-        {
-          priority: Queue.PRIORITY_FOREGROUND,
-          scheduled: again + Ending.AGAIN_LATE_MS,
-        },
-      );
+    if (again !== null) lookAfterTry(context, ref.id, again);
     // Its machine stopped under its turn: woken to carry on, unless something holds it (tellCut).
     if (after?.state === "asleep" && until === null && body.cut !== undefined)
       QueueSql.enqueue(
@@ -8804,11 +8796,29 @@ function noteAgain(context: Account.Context, at: number | null): void {
     const again = lostAsleep(live) === undefined ? at : null;
     if (again === live.wakeAgainAt) return;
     SessionSql.setWakeAgainAt(context.sql, live, again);
-    // Its home's listing says when, too.
-    if (live.state === "asleep" && live.wakeRefused !== null)
-      recompact(context);
+    if (live.state !== "asleep" || live.wakeRefused === null) return;
+    // Its home's listing says when, too. This try may come to no refusal of its own (its budget spent by then, say),
+    // so what follows the next is asked for here as well.
+    recompact(context);
+    if (again !== null) lookAfterTry(context, live.id, again);
   });
 }
+
+/** In the caller's transaction: just after githost was to try again at `at`, whether it did is looked at (stillRefused). */
+const lookAfterTry = (
+  context: Account.Context,
+  session: string,
+  at: number,
+): void => {
+  QueueSql.ensure(
+    context.sql,
+    { type: "session/still-refused", session, at },
+    {
+      priority: Queue.PRIORITY_FOREGROUND,
+      scheduled: at + Ending.AGAIN_LATE_MS,
+    },
+  );
+};
 
 /**
  * The session/still-refused message: githost was to try again at `message.at` and hasn't, and no newer try was
