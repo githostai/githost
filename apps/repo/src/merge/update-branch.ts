@@ -11,8 +11,8 @@
 // front asks the fork as the same caller (MergeClient.updateBranch), which judges them itself
 // (forks-update.ts). Both land through `takeIn`.
 //
-// Subrequests, a fixed bound: can() ≤2, the paths' dry run ≤1, the Tenant's reserve 1,
-// the directory's login ≤1, the engine's merge 1, the hooks ≤3, and on a githost token found ≤2 more. ≤11.
+// Subrequests, a fixed bound: can() ≤2, the paths' dry runs ≤2 (1 for a base here), the Tenant's reserve 1,
+// the directory's login ≤1, the engine's merge 1, the hooks ≤3, and on a githost token found ≤2 more. ≤12.
 import type { CodeActions } from "@githost/engine/contract";
 import { JOB_USER } from "@githost/github-shapes/users";
 import { HttpError } from "@githost/lib/http-error";
@@ -116,6 +116,7 @@ async function updateBranch(
     theirs,
     method: req.method,
     borrowed: [],
+    judgeBase: false,
     // What another branch brings is held to whoever pushed it, as `addsToHead` holds the head's.
     under:
       baseRef === HEADS + entity.defaultBranch
@@ -137,6 +138,11 @@ interface Take {
    * carried into the update's own pack.
    */
   readonly borrowed: readonly string[];
+  /**
+   * The base is no branch of this repository's, so what it brings is held to the caller's paths too. One
+   * here was judged as it was pushed.
+   */
+  readonly judgeBase: boolean;
   /** Whose limits the new head is held to beside the caller's; null: nobody's. */
   readonly under: Acts.Def | null;
 }
@@ -153,18 +159,20 @@ async function takeIn(
   const rebase = method === "rebase";
   const ref = HEADS + take.branch;
   const carry = borrowed.length > 0;
-  const paths = await pathsRefusal(
-    access,
-    allowed.paths,
+  // The branch's own change; then, for a base elsewhere, the change it brings.
+  const changes = [
     { baseRef: HEADS + take.base, head: ours, tip: theirs },
-    borrowed,
-  );
-  if (paths !== null)
-    fail(
-      paths.status,
-      paths.status === 403 ? "forbidden" : paths.type,
-      paths.message,
-    );
+    ...(take.judgeBase ? [{ baseRef: ref, head: theirs, tip: ours }] : []),
+  ];
+  for (const change of changes) {
+    const paths = await pathsRefusal(access, allowed.paths, change, borrowed);
+    if (paths !== null)
+      fail(
+        paths.status,
+        paths.status === 403 ? "forbidden" : paths.type,
+        paths.message,
+      );
+  }
 
   const { subject } = allowed;
   const id = subject.accountId;

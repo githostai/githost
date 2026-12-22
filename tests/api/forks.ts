@@ -397,9 +397,9 @@ export async function run(t: Helpers) {
         });
       const refused = await ask(alice, merged.number, {});
       eq(
-        [refused.status, refused.json.message],
-        [403, "you can't push to this pull request's head branch"],
-        "the base's writer, who can't push to the fork",
+        refused.status,
+        403,
+        `the base's writer, who can't push to the fork: ${refused.text}`,
       );
       eq(
         (

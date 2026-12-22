@@ -137,14 +137,23 @@ async function standing(
  * readers, who may not read the lender, can fetch none of its other objects (unmerged branches,
  * anything pushed since). Past the engine class's object limit the carry is a 422 before any write.
  * The ledger's borrow ≤1.
+ *
+ * `borrower` is this repository as the loan was asked for: 409 once its visibility is another, since the
+ * lender allowed it for those readers and no more.
  */
 async function takePacks(
   context: Repo.Context,
   networkId: number,
+  borrower: Forks.Borrower,
   lender: Forks.Lent,
   now: number,
 ): Promise<readonly string[]> {
-  if (context.entity.visibility !== "public") return lender.keys;
+  const unchanged = (): void => {
+    if (context.entity.visibility !== borrower.visibility)
+      conflict("this repository's visibility changed meanwhile: try again");
+  };
+  unchanged();
+  if (borrower.visibility !== "public") return lender.keys;
   const listed = new Set(PacksSql.select(context.sql).map((p) => p.key));
   const packs = lender.packs ?? [];
   const fresh = packs.filter((p) => !listed.has(p.key));
@@ -159,6 +168,7 @@ async function takePacks(
     ForksSql.hold(context.sql, repoId, keys),
   );
   await context.ports.forks.borrow(networkId, repoId, keys);
+  unchanged();
   context.storage.transactionSync(() => {
     ForksOps.addPacks(context.sql, packs, now);
     ForksSql.letGo(context.sql, repoId, keys);
@@ -198,9 +208,13 @@ async function mergeUpstream(
   const networkId = ForksSql.selectNetwork(context.sql);
   if (parentId === null || networkId === undefined)
     return invalid("repository", "this repository isn't a fork");
+  const borrower: Forks.Borrower = {
+    repoId: context.entity.repoId,
+    visibility: context.entity.visibility,
+  };
   const upstream = await context.ports.forks.upstream(
     parentId,
-    { repoId: context.entity.repoId, visibility: context.entity.visibility },
+    borrower,
     networkId,
     branch,
     reader,
@@ -226,8 +240,8 @@ async function mergeUpstream(
   if (theirs === ours) return done("none");
 
   // Not public: what the parent's branch brings is carried into the merge's own pack (takePacks).
-  const carry = context.entity.visibility !== "public";
-  const borrowed = await takePacks(context, networkId, upstream, now);
+  const carry = borrower.visibility !== "public";
+  const borrowed = await takePacks(context, networkId, borrower, upstream, now);
   const theirPacks = upstream.packs ?? [];
 
   // A path-limited writer: the change's paths, checked as a push's would be (the parent's packs are

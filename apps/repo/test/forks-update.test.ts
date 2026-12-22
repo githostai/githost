@@ -10,6 +10,7 @@ import type * as Forks from "../src/forks/forks.ts";
 import type * as ForksPort from "../src/forks/forks-port.ts";
 import * as ForksSql from "../src/forks/forks-sql.ts";
 import { updateFromBase } from "../src/forks/forks-update.ts";
+import * as MergeClient from "../src/merge/merge-client.ts";
 import type * as Merge from "../src/merge/merge.ts";
 import * as PacksSql from "../src/packs/packs-sql.ts";
 import * as RefsOps from "../src/refs/refs-ops.ts";
@@ -49,7 +50,7 @@ const person = (
 });
 
 /** A token that writes contents, but only in `repos`. */
-const limitedTo = (repos: number[]): Principal["token"] => ({
+const limitedTo = (repos: number[]): NonNullable<Principal["token"]> => ({
   id: "t-1",
   scopes: { contents: "write" },
   repos,
@@ -65,6 +66,12 @@ interface Given {
   readonly visibility?: Repo.Visibility;
   /** What the base answers the loan with; its branch's tip unless said. */
   readonly upstream?: Awaited<ReturnType<ForksPort.Port["upstream"]>>;
+  /** The fork's parent: the base, unless said. */
+  readonly parentId?: number;
+  /** The paths each side changes, by the head of the dry run that asks. */
+  readonly changes?: Readonly<Record<string, readonly string[]>>;
+  /** The fork is made public while the base answers. */
+  readonly madePublic?: boolean;
   readonly during?: (access: Repo.ContextAccess) => void;
 }
 
@@ -94,6 +101,7 @@ const run = (g: Given = {}) =>
         entity: {
           ...context.entity,
           visibility: g.visibility ?? "private",
+          parentId: g.parentId ?? BASE,
         },
         ports: {
           ...context.ports,
@@ -101,6 +109,11 @@ const run = (g: Given = {}) =>
             ...unusedForks,
             upstream: async (repoId, fork, networkId, branch, _act, caller) => {
               asked.push([repoId, fork, networkId, branch, caller?.id]);
+              if (g.madePublic === true)
+                access.context.entity = {
+                  ...access.context.entity,
+                  visibility: "public",
+                };
               return g.upstream ?? { keys: [LENT], tip: THEIRS, packs };
             },
             borrow: async (_network, _holder, keys) => {
@@ -116,7 +129,12 @@ const run = (g: Given = {}) =>
                   ok: true,
                   value: {
                     refs: [],
-                    paths: { paths: ["src/a.ts"], truncated: false },
+                    paths: {
+                      paths: g.changes?.[String(params["theirs"])] ?? [
+                        "src/a.ts",
+                      ],
+                      truncated: false,
+                    },
                   },
                 } as Engine.Answer<T>;
               merges.push({ ...params });
@@ -252,6 +270,10 @@ describe("a fork's branch brought up to its pull request's base", () => {
     });
     expect(other.work).toBe(MADE);
     expect(other.workflows).toEqual({});
+    // The default branch's name in another fork of the network is no more known.
+    const sameName = await run({ parentId: 3003 });
+    expect(sameName.work).toBe(MADE);
+    expect(sameName.workflows).toEqual({});
   });
 
   it("refuses whoever can't push here, before the base is asked: a reader, or a token that doesn't reach the fork", async () => {
@@ -267,6 +289,36 @@ describe("a fork's branch brought up to its pull request's base", () => {
       claims: person(OWNER, "octo", limitedTo([BASE, FORK])),
     });
     expect(both.out).toEqual({ oid: MADE, method: "merge" });
+  });
+
+  it("holds a writer limited to some paths to what the base brings, not only to the branch's own change", async () => {
+    const claims = person(OWNER, "octo", {
+      ...limitedTo([BASE, FORK]),
+      paths: ["docs/"],
+    });
+    for (const method of ["merge", "rebase"] as const) {
+      const outside = await run({
+        claims,
+        req: { method },
+        changes: { [OURS]: ["docs/a.md"], [THEIRS]: ["src/x.ts"] },
+      });
+      expect(outside.out).toMatchObject({
+        status: 403,
+        message: expect.stringContaining("src/x.ts") as string,
+      });
+      expect(outside).toMatchObject(untouched);
+    }
+    const inside = await run({
+      claims,
+      changes: { [OURS]: ["docs/a.md"], [THEIRS]: ["docs/b.md"] },
+    });
+    expect(inside.work).toBe(MADE);
+  });
+
+  it("refuses when the fork is made public while the base, which allowed fewer readers, answers", async () => {
+    const r = await run({ madePublic: true });
+    expect(r.out).toMatchObject({ status: 409 });
+    expect(r).toMatchObject({ ...untouched, borrowed: [] });
   });
 
   it("refuses a base the caller can't read, and one that fewer people read than the fork", async () => {
@@ -303,5 +355,61 @@ describe("a fork's branch brought up to its pull request's base", () => {
       expect(r.out).toMatchObject({ status: 422 });
       expect(r).toMatchObject(untouched);
     }
+  });
+});
+
+describe("the client asks the fork as the same caller", () => {
+  /** What the base answers, then what the fork does. */
+  const asking = async (fork: Response) => {
+    const sent: { object: string; token: string | null; path: string }[] = [];
+    const update = { branch: "work", method: "merge" };
+    const elsewhere = { repoId: FORK, update };
+    const done = await MergeClient.updateBranch(
+      {
+        token: "the-callers",
+        RepoDomain: {
+          getByName: (object) => ({
+            fetch: async (url, init) => {
+              sent.push({
+                object,
+                token: new Headers(init?.headers).get("authorization"),
+                path: new URL(String(url)).pathname,
+              });
+              return object === `r${String(BASE)}`
+                ? Response.json({ elsewhere })
+                : fork;
+            },
+          }),
+        },
+      },
+      BASE,
+      7,
+      { method: "merge" },
+    ).catch((e: unknown) =>
+      e instanceof HttpError ? [e.status, e.message] : Promise.reject(e),
+    );
+    return { sent, done };
+  };
+
+  it("with their own token, and says nothing of a fork they can't see", async () => {
+    const { sent, done } = await asking(
+      Response.json({ oid: MADE, method: "merge" }),
+    );
+    expect(done).toEqual({ oid: MADE, method: "merge" });
+    expect(sent.map((s) => [s.object, s.path])).toEqual([
+      ["r2002", "/pulls/7/update-branch"],
+      ["r1001", "/forks/update-branch"],
+    ]);
+    expect(new Set(sent.map((s) => s.token)).size).toBe(1);
+    const hidden = await asking(
+      Response.json(
+        { type: "not-found", message: "octo/secret-fork not found" },
+        { status: 404 },
+      ),
+    );
+    expect(hidden.done).toEqual([
+      403,
+      "you can't push to this pull request's head branch",
+    ]);
   });
 });

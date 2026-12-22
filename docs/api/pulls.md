@@ -487,7 +487,7 @@ nor whoever pushed the base when it isn't the default branch.
 
 A head branch in a fork is the fork's: it takes the update from anyone who could push it there and can
 read the base. Write access to the base alone isn't enough (403), and a token has to reach both
-repositories. The fork can't be readable by more people than the base (422), since the update puts the base's
+repositories. A caller limited to some paths may bring in only base changes inside them. The fork can't be readable by more people than the base (422), since the update puts the base's
 commits in it.
 
 422 when `expected_head_sha` isn't the head, when the base has no new commits, when the two
