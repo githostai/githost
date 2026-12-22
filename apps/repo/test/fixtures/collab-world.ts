@@ -83,7 +83,7 @@ const ports: Repo.Ports = {
   tenant: {
     role: () => Promise.reject(new Error("collab ops never ask the Tenant")),
     roles: () => Promise.reject(new Error("no roles batch here")),
-    grant: () => Promise.reject(new Error("no grant reads here")),
+    standing: () => Promise.reject(new Error("no standing reads here")),
     reserve: () => Promise.reject(new Error("collab ops never reserve")),
     countImages: () => Promise.resolve(),
     chargeCi: () => Promise.resolve(),

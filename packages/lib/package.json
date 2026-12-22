@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./held-words": "./src/held-words.ts",
+    "./cannot-start": "./src/cannot-start.ts",
     "./plan-config": "./src/plan-config.ts",
     "./codespace-stop": "./src/codespace-stop.ts",
     "./project-markdown": "./src/project-markdown.ts",
@@ -53,7 +54,8 @@
     "./audit-sql": "./src/audit-sql.ts",
     "./claims": "./src/claims.ts",
     "./creator-path": "./src/creator-path.ts",
-    "./grant": "./src/grant.ts",
+    "./agent-roles": "./src/agent-roles.ts",
+    "./start-limits": "./src/start-limits.ts",
     "./end-day": "./src/end-day.ts",
     "./key-names": "./src/key-names.ts",
     "./app-address": "./src/app-address.ts",

@@ -63,10 +63,15 @@ export default async function walk({
   await page.waitForURL((url) => url.pathname === "/settings/codespaces");
   check(
     "the list says where it goes",
-    /never see it; githost puts it in only on requests to api\.example\.com/.test(
+    /never sees it\. githost puts it in only on requests to api\.example\.com/.test(
       await main(),
     ),
     await main(),
+  );
+  check(
+    "for no repository, it says nobody gets it",
+    (await page.locator("main").innerText()).split("No repository is chosen")
+      .length === 3,
   );
   await views("yours-saved");
   await page.goto(`${base}/settings/codespaces/secrets/WEATHER_API_KEY/edit`);

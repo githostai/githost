@@ -293,7 +293,7 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
     why: "Queued with the revoke or retire, or the stop of an organization's agent whose creator left: nothing else tells the runner, so if this is lost the session goes on working and spending on its computer, cut off from githost. The receiver never throws: a failed send queues its own successor with backoff until the session has ended.",
     cost: 1,
     // Most runs read the session and queue the next look. One that ends an overdue session writes its
-    // end, what its home is told and the agent's grant, and reads each transcript kept with its session
+    // end, what its home is told, and reads each transcript kept with its session
     // for when the next one goes: 200 at most (KEEP_SESSIONS).
     rows: { read: 480, written: 40 },
   },

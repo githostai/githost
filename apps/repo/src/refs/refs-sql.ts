@@ -15,7 +15,7 @@ import * as QueueSql from "@githost/lib/queue-sql";
 import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
 import type * as Repo from "../repo/repo.ts";
 import type * as Refs from "./refs.ts";
-import { ZERO_OID } from "./refs.ts";
+import { ENDED, ENDED_END, ZERO_OID } from "./refs.ts";
 
 const refsMigrations: readonly Migration[] = [
   { aspect: "refs", version: 18, name: "tables", sql: migration0018 },
@@ -157,6 +157,30 @@ function hasBranches(sql: SqlStorage): boolean {
   );
 }
 
+/**
+ * The refs a list reads: all of them, or with `hideSaved` all but saved work (refs.ts isEnded). As two
+ * ranges of the primary key, merged by name, so what's left out is stepped over and never read, however
+ * much of it there is.
+ */
+const listed = (hideSaved: boolean | undefined): string =>
+  hideSaved === true
+    ? `(SELECT name, oid, peeled FROM refs WHERE name < '${ENDED}' UNION ALL ` +
+      `SELECT name, oid, peeled FROM refs WHERE name >= '${ENDED_END}')`
+    : "refs";
+
+/** Whether any saved work is here now: one seek of the primary key. */
+function hasSaved(sql: SqlStorage): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM refs WHERE name >= ? AND name < ? LIMIT 1",
+        ENDED,
+        ENDED_END,
+      )
+      .toArray().length > 0
+  );
+}
+
 /** The highest code point: `prefix + TOP` bounds every name that starts with `prefix` (BINARY order). */
 const TOP = "\u{10FFFF}";
 
@@ -170,7 +194,7 @@ function selectRefs(sql: SqlStorage, q: Refs.ListQuery): Refs.Val[] {
   if (q.descending === true)
     return sql
       .exec<RefRow>(
-        "SELECT name, oid, peeled FROM refs WHERE name >= ?1 AND name < min(?2, ?3) ORDER BY name DESC LIMIT ?4 OFFSET ?5",
+        `SELECT name, oid, peeled FROM ${listed(q.hideSaved)} WHERE name >= ?1 AND name < min(?2, ?3) ORDER BY name DESC LIMIT ?4 OFFSET ?5`,
         q.prefix,
         q.after === "" ? q.prefix + TOP : q.after,
         q.prefix + TOP,
@@ -180,7 +204,7 @@ function selectRefs(sql: SqlStorage, q: Refs.ListQuery): Refs.Val[] {
       .toArray();
   return sql
     .exec<RefRow>(
-      "SELECT name, oid, peeled FROM refs WHERE name >= max(?1, ?2) AND +name > ?2 AND name < ?3 ORDER BY name LIMIT ?4 OFFSET ?5",
+      `SELECT name, oid, peeled FROM ${listed(q.hideSaved)} WHERE name >= max(?1, ?2) AND +name > ?2 AND name < ?3 ORDER BY name LIMIT ?4 OFFSET ?5`,
       q.prefix,
       q.after,
       q.prefix + TOP,
@@ -188,6 +212,30 @@ function selectRefs(sql: SqlStorage, q: Refs.ListQuery): Refs.Val[] {
       q.skip ?? 0,
     )
     .toArray();
+}
+
+/** The branches people and agents made, as ranges of names: all but an agent's saved work and the queue's own. */
+const MADE_RANGES: readonly (readonly [from: string, to: string])[] = [
+  ["refs/heads/", ENDED],
+  // "0" follows "/": just past every name under the prefix.
+  [ENDED.slice(0, -1) + "0", QUEUE_REFS],
+  [QUEUE_REFS.slice(0, -1) + "0", "refs/heads0"],
+];
+
+/** Those branches by name, at most `limit`, reading no other: a range of the primary key for each. */
+function selectMade(sql: SqlStorage, limit: number): Refs.Val[] {
+  const found: Refs.Val[] = [];
+  for (const [from, to] of MADE_RANGES)
+    if (found.length < limit)
+      found.push(
+        ...sql.exec<RefRow>(
+          "SELECT name, oid, peeled FROM refs WHERE name >= ? AND name < ? ORDER BY name LIMIT ?",
+          from,
+          to,
+          limit - found.length,
+        ),
+      );
+  return found;
 }
 
 /** How far back in the ref log selectRecent looks: the rows one picker's list may read. */
@@ -202,10 +250,11 @@ function selectFew(
   prefix: string,
   names: "ASC" | "DESC",
   limit: number,
+  hideSaved: boolean,
 ): Refs.Val[] | undefined {
   const { n } = sql
     .exec<{ n: number }>(
-      "SELECT count(*) AS n FROM (SELECT 1 FROM refs WHERE name >= ?1 AND name < ?2 LIMIT ?3)",
+      `SELECT count(*) AS n FROM (SELECT 1 FROM ${listed(hideSaved)} WHERE name >= ?1 AND name < ?2 LIMIT ?3)`,
       prefix,
       prefix + TOP,
       limit + 1,
@@ -217,7 +266,7 @@ function selectFew(
       `SELECT r.name, r.oid, r.peeled,
          (SELECT l.at FROM ref_log l WHERE l.ref = r.name AND l.seq > (SELECT max(seq) FROM ref_log) - ?1
           ORDER BY l.seq DESC LIMIT 1) AS at
-       FROM refs r WHERE r.name >= ?2 AND r.name < ?3 ORDER BY r.name ${names}`,
+       FROM ${listed(hideSaved)} r WHERE r.name >= ?2 AND r.name < ?3 ORDER BY r.name ${names}`,
       RECENT_MOVES,
       prefix,
       prefix + TOP,
@@ -239,9 +288,10 @@ function selectRecent(
   prefix: string,
   lead: string,
   limit: number,
+  hideSaved = false,
 ): Refs.Val[] {
   const names = prefix === "refs/tags/" ? "DESC" : "ASC";
-  const all = selectFew(sql, prefix, names, limit);
+  const all = selectFew(sql, prefix, names, limit, hideSaved);
   if (all !== undefined)
     return [
       ...all.filter((r) => r.name === lead),
@@ -251,7 +301,7 @@ function selectRecent(
     .exec<RefRow>(
       `SELECT r.name, r.oid, r.peeled
        FROM (SELECT ref, max(at) AS at FROM (SELECT ref, at FROM ref_log ORDER BY seq DESC LIMIT ?1)
-             WHERE ref >= ?2 AND ref < ?3 GROUP BY ref) m
+             WHERE ref >= ?2 AND ref < ?3${hideSaved ? ` AND NOT (ref >= '${ENDED}' AND ref < '${ENDED_END}')` : ""} GROUP BY ref) m
        CROSS JOIN refs r ON r.name = m.ref
        ORDER BY m.at DESC, r.name ${names} LIMIT ?4`,
       RECENT_MOVES,
@@ -266,7 +316,7 @@ function selectRecent(
   for (const r of moved) if (out.size < limit) out.set(r.name, r);
   if (out.size < limit)
     for (const r of sql.exec<RefRow>(
-      `SELECT name, oid, peeled FROM refs WHERE name >= ?1 AND name < ?2 ORDER BY name ${names} LIMIT ?3`,
+      `SELECT name, oid, peeled FROM ${listed(hideSaved)} WHERE name >= ?1 AND name < ?2 ORDER BY name ${names} LIMIT ?3`,
       prefix,
       prefix + TOP,
       limit,
@@ -284,10 +334,11 @@ function selectContaining(
   prefix: string,
   needle: string,
   limit: number,
+  hideSaved = false,
 ): Refs.Val[] {
   return sql
     .exec<RefRow>(
-      "SELECT name, oid, peeled FROM refs WHERE name >= ?1 AND name < ?2 AND instr(lower(substr(name, ?3)), lower(?4)) > 0 ORDER BY name LIMIT ?5",
+      `SELECT name, oid, peeled FROM ${listed(hideSaved)} WHERE name >= ?1 AND name < ?2 AND instr(lower(substr(name, ?3)), lower(?4)) > 0 ORDER BY name LIMIT ?5`,
       prefix,
       prefix + TOP,
       prefix.length + 1,
@@ -306,7 +357,7 @@ function selectNamedLike(
   const end = q.prefix + TOP;
   return sql
     .exec<RefRow>(
-      "SELECT name, oid, peeled FROM refs WHERE name >= ?1 AND name < ?2 AND name <> ?3 " +
+      `SELECT name, oid, peeled FROM ${listed(q.hideSaved)} WHERE name >= ?1 AND name < ?2 AND name <> ?3 ` +
         "AND instr(lower(substr(name, ?4)), lower(?5)) > 0 " +
         `ORDER BY name ${down ? "DESC" : "ASC"} LIMIT ?6 OFFSET ?7`,
       !down && q.after > q.prefix ? q.after : q.prefix,
@@ -325,10 +376,11 @@ function countUnder(
   sql: SqlStorage,
   prefix: string,
   needle: string | undefined,
+  hideSaved = false,
 ): number {
   return sql
     .exec<{ n: number }>(
-      "SELECT count(*) AS n FROM refs WHERE name >= ?1 AND name < ?2 " +
+      `SELECT count(*) AS n FROM ${listed(hideSaved)} WHERE name >= ?1 AND name < ?2 ` +
         "AND (?4 = '' OR instr(lower(substr(name, ?3)), lower(?4)) > 0)",
       prefix,
       prefix + TOP,
@@ -351,9 +403,10 @@ function selectNamed(sql: SqlStorage, names: readonly string[]): Refs.Val[] {
 /** Every branch's full name and tip, by name: one range of the primary key, read as it's iterated. */
 function iterateBranches(
   sql: SqlStorage,
+  hideSaved = false,
 ): Iterable<{ readonly name: string; readonly oid: string }> {
   return sql.exec<{ name: string; oid: string }>(
-    "SELECT name, oid FROM refs WHERE name >= ? AND name < ? ORDER BY name",
+    `SELECT name, oid FROM ${listed(hideSaved)} WHERE name >= ? AND name < ? ORDER BY name`,
     "refs/heads/",
     "refs/heads/" + TOP,
   );
@@ -397,10 +450,10 @@ function selectKeptOids(sql: SqlStorage, limit: number): Repo.Oid[] {
 type RefCountsRow = { readonly branches: number; readonly tags: number };
 
 /** How many branches and tags: two ranges of the primary key. */
-function countRefs(sql: SqlStorage): Refs.Counts {
+function countRefs(sql: SqlStorage, hideSaved = false): Refs.Counts {
   return sql
     .exec<RefCountsRow>(
-      "SELECT (SELECT count(*) FROM refs WHERE name >= 'refs/heads/' AND name < ?) AS branches, " +
+      `SELECT (SELECT count(*) FROM ${listed(hideSaved)} WHERE name >= 'refs/heads/' AND name < ?) AS branches, ` +
         "(SELECT count(*) FROM refs WHERE name >= 'refs/tags/' AND name < ?) AS tags",
       "refs/heads/" + TOP,
       "refs/tags/" + TOP,
@@ -451,6 +504,25 @@ function wasTip(
           oid.slice(0, 7) +
           " hasn't been the tip of a branch or a tag here, so nobody's access to what's in it was checked.",
       };
+}
+
+/**
+ * Whether `ref` still contains `oid`, a tip it had: it's there, or has only been built on since. Not
+ * once the ref was forced past it or deleted, which is how something pushed by mistake is taken back.
+ * One seek of ref_log_replaced, then the ref's moves since, latest first, until the one to `oid`
+ * (`+new`: by its own index, every branch at the same commit would be read).
+ */
+function stillContains(sql: SqlStorage, ref: string, oid: string): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM ref_log WHERE ref = ?2 AND +new = ?1 AND seq >= COALESCE(" +
+          "(SELECT max(seq) FROM ref_log WHERE ref = ?2 AND replaced = 1), 0) ORDER BY seq DESC LIMIT 1",
+        oid,
+        ref,
+      )
+      .toArray().length > 0
+  );
 }
 
 /**
@@ -1266,7 +1338,7 @@ function selectKeptExpiryDue(sql: SqlStorage): number | undefined {
 
 /**
  * HEAD's branch: the default branch when it exists, else main, master, or the first branch by
- * name. Undefined when there are no branches.
+ * name. Never saved work, which nobody chose to show first. Undefined when there are no branches.
  */
 function selectHead(
   sql: SqlStorage,
@@ -1278,8 +1350,12 @@ function selectHead(
     "refs/heads/master",
   ])
     if (selectRef(sql, n) !== undefined) return n;
-  return selectRefs(sql, { prefix: "refs/heads/", after: "", limit: 1 })[0]
-    ?.name;
+  return selectRefs(sql, {
+    prefix: "refs/heads/",
+    after: "",
+    limit: 1,
+    hideSaved: true,
+  })[0]?.name;
 }
 
 export type {
@@ -1402,8 +1478,12 @@ export {
   selectRef as select,
   selectHead,
   hasRefs,
+  hasSaved,
+  listed,
   hasBranches,
+  stillContains,
   selectRefs as selectMany,
+  selectMade,
   selectContaining,
   selectNamedLike,
   countUnder,

@@ -39,6 +39,7 @@ type Mutation {
   "What the viewer says it's on, kept with everything else it said. No message and no emoji clears it."
   changeUserStatus(input: ChangeUserStatusInput!): ChangeUserStatusPayload
   createRepository(input: CreateRepositoryInput!): CreateRepositoryPayload
+  cloneTemplateRepository(input: CloneTemplateRepositoryInput!): CloneTemplateRepositoryPayload
   createIssue(input: CreateIssueInput!): CreateIssuePayload
   addComment(input: AddCommentInput!): AddCommentPayload
   closeIssue(input: CloseIssueInput!): CloseIssuePayload
@@ -1118,6 +1119,17 @@ input CreateRepositoryInput {
   clientMutationId: String
 }
 type CreateRepositoryPayload { clientMutationId: String, repository: Repository }
+
+input CloneTemplateRepositoryInput {
+  repositoryId: ID!
+  name: String!
+  ownerId: ID!
+  description: String
+  visibility: RepositoryVisibility!
+  includeAllBranches: Boolean = false
+  clientMutationId: String
+}
+type CloneTemplateRepositoryPayload { clientMutationId: String, repository: Repository }
 
 input CreateIssueInput {
   repositoryId: ID!

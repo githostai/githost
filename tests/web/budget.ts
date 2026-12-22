@@ -65,6 +65,7 @@ export const CEILINGS: Record<string, number> = {
   "-/read/where.ts": 5, // what a branch an agent pushed to has that the default one lacks (1), and the open pull request from it (2), plus the shell's 2
   "-/read/session.ts": 10, // the agent, its tree, the session, its budget, its activity (4)
   "-/read/transcript.ts": 4, // the agent and one page of the transcript, plus the shell's 2
+  "-/read/picture.ts": 4, // the agent and one picture it looked at, plus the shell's 2
   "-/ui.astro": 2,
   "-/port.astro": 4, // a browser sent by an app's address: the agent's machine (1), then its name where it's asleep or a one-use code where it's up (1), plus the shell's 2; a wake (POST) is 1, then a redirect
   "404.astro": 2,
@@ -134,6 +135,7 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/issues/[n]/projects/[project]/fields/[field].astro": 9, // the repository (2), the Project's fields and the issue's place in it (2), setting it (1), plus the shell's fixed calls
   "[owner]/[repo]/issues/[n]/projects/[project]/fields/[field]/menu.astro": 6, // the repository (2) and the Project's fields and the issue's place in it (2), plus the session's
   "[owner]/[repo]/codespaces/menu.astro": 7, // the repository (2), the viewer's codespaces on it (1) and whether they may make one, with the name of who said no (2), plus the session's
+  "[owner]/[repo]/open.astro": 9, // a web page filling the window: the repository (2), its refs and the file's newest changes, plus the shell's fixed calls; the page itself is frame.ts's
   "[owner]/[repo]/preview.astro": 8, // the repository (2) and the text rendered as a comment's is (at most 3), plus the shell's fixed calls
   "[owner]/[repo]/activity.astro": 9, // 5; a restore's post +1 (…/archived-refs/restore), and +1 more only when it's refused for a taken name (one check that the suggested name is free)
   "[owner]/[repo]/activity/removals/index.astro": 6, // the shell's 2, the repository (2), and on a POST the ask (1) before the redirect
@@ -218,7 +220,7 @@ export const CEILINGS: Record<string, number> = {
   // githost#157, 60). Measured on a program-sized team: 671.
   // Its calls are web's 21 for a site administrator, 20 for anyone else: whatever Home reads next takes a
   // call away first.
-  "index.astro": 22, // a site administrator's security fix waiting (1); the shell's 2; what's ready for you, from your Inbox (your computers' questions among it, githost#481), the repositories it's in and who mentioned you (3, lib/home/ready.ts), when your last visit was (1), and whom you answer for (1); the same owners' agents' newest words and totals (up to HOME_OWNERS each, lib/home/agents.ts) and the owners' names (1, @githost/rest/home); which Projects the issues they name are on (up to ORDER_REPOS) and the orders shown (up to ORDERS_SHOWN, lib/home/order.ts); the people named (1) and which of the repositories the agents and the asks name you read (1, lib/home/read.ts), and what the agents you lead asked you there, in their words (1, only when one did); a first run's 1 comes only with no agents, so never with the orders
+  "index.astro": 22, // a site administrator's security fix waiting (1); the shell's 2; what's ready for you, from your Inbox (your computers' questions among it, githost#481), the repositories it's in and who mentioned you (3, lib/home/ready.ts), when your last visit was (1), and whom you answer for (1); the same owners' agents' newest words and totals (up to HOME_OWNERS each, lib/home/agents.ts) and the owners' names (1, @githost/rest/home); which Projects the issues they name are on (up to ORDER_REPOS) and the orders shown (up to ORDERS_SHOWN, lib/home/order.ts); the people named (1) and which of the repositories the agents and the asks name you read (1, lib/home/read.ts), and what the agents you lead asked you there, in their words (1, only when one did); somebody with no agents has their own pull requests and repositories instead (4, lib/home/mine.ts), so never with the orders
   "new.astro": 6,
   "new/program.astro": 14, // the shell's 2, a proposal (1), whom it may belong to and where it could run (4), whether the lead's name is free (1), a repository they have (3) or whether a new one's name is free (1), and the press (1): what it makes is auth's, from its own queue
   "new/program/[id].astro": 11, // the shell's 2; the proposal (1), then the issue, the session and the budget (3) and the comments' HTML (3); telling the lead names whom it mentions and comments (2), or a stopped start goes on (1)
@@ -357,8 +359,9 @@ export const CEILINGS: Record<string, number> = {
   // The shell's 2 and the sign-in info, then auth's one answer.
   "settings/instance/version.astro": 4,
   // The shell's 2, the person's identities, the enabled providers, the browsers they're signed in on;
-  // and signing out everywhere with no linked account, whether they're a stand-in.
-  "settings/sign-in.astro": 6,
+  // and signing out everywhere with no linked account, whether they're a stand-in;
+  // and their codespaces, which it stops.
+  "settings/sign-in.astro": 7,
   "settings/index.astro": 2,
   // Every watch you keep (one Inbox DO read; the first 100), plus the shell's fixed calls; Unwatch adds its one write.
   "settings/watching.astro": 6, // +1 the repositories watched whole
@@ -417,6 +420,7 @@ export const CEILINGS: Record<string, number> = {
   // Downloads, and deleted repositories to restore: the shell's 2, then what each file's header says.
   "[owner]/[repo]/archive/[...file].ts": 4,
   "[owner]/[repo]/raw.ts": 4,
+  "[owner]/[repo]/frame.ts": 4, // the file, as raw reads it
   "signin.astro": 2,
   // A provider sign-in's own steps: who's asking (2), then the enabled providers.
   "join.astro": 3,

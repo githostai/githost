@@ -27,7 +27,7 @@ import NotPushed from "../../../../components/agents/NotPushed.astro";
 import WaitingWhy from "../../../../components/agents/WaitingWhy.astro";
 import WokenFrom from "../../../../components/agents/WokenFrom.astro";
 import { ranWords } from "../../../../lib/runs-on";
-import { didntStartWords, heldWords, neverTaken } from "@githost/lib/held-words";
+import { didntStartWords, heldWords, isComputerWaits, neverTaken } from "@githost/lib/held-words";
 import { placeInCodespace } from "../../../../lib/machine-view";
 import { overflowWords } from "../../../../lib/where";
 import { agentNamed, agentPath, agentsPath, blobPath, commitPath, orgAgentsPath, loginParam, ownCodespacePath, pageWhere, repoPath, treePath, runnersPath, profilePath, sessionPath, sessionsPath, span } from "../../../../lib/format";
@@ -100,7 +100,7 @@ const linkIsDown = linkDown(s);
 const heldAsked = Astro.url.searchParams.get("held");
 const on = read.runners.find((r) => r.id === s.runner);
 const held =
-  (heldAsked === "offline" || heldAsked === "full") && s.state !== "ended" && read.codespace === undefined
+  isComputerWaits(heldAsked) && s.state !== "ended" && read.codespace === undefined
     ? heldWords({ on: "computer", name: runner ?? "its computer", waits: heldAsked, mine: on !== undefined && on.owner === me?.name, running: on?.sessions.length, capacity: on?.capacity })
     : null;
 const isLive = s.state !== "ended";
@@ -162,6 +162,7 @@ const inWords = s.goal !== null && !("repo" in s.goal) ? s.goal.text : null;
 const goalText = s.goal !== null && "repo" in s.goal ? (s.goal.text ?? null) : null;
 const tabs = tabsUnder(name, "sessions");
 const api = `/-/read/transcript?${new URLSearchParams({ agent: name, session: id, ...(goalFull !== null ? { repo: goalFull } : {}) })}`;
+const pictures = `/-/read/picture?${new URLSearchParams({ agent: name, session: id })}&picture=`;
 /** A login as its reader is told it: themself as "you", as the header has it. */
 const you = (l: string): string => (l === me?.name ? "you" : l);
 const ended = !isLive ? endedWords(s, newer?.startedBy ?? null, me?.name) : null;
@@ -318,7 +319,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
           Its conversation is kept on {keptOn}, and none of it has been sent.
           {mine !== undefined && <> <a href={machinePage}>Choose whether it comes to githost</a>.</>}
         </p>
-      ) : <Transcript client:load agent={name} naming={{ where, me: Astro.locals.me === null ? null : { name: Astro.locals.me.name, kind: Astro.locals.me.kind } }} session={id} page={here} api={api} start={s.startedAt} end={s.endedAt} state={woken === "waking" ? "starting" : s.queued && state !== "exhausted" ? "queued" : state} waking={woken === "waking"} resting={restingSince(s) !== null} first={first} part={offset === "latest" ? first.from > 0 : offset > 0} latest={offset === "latest"} since={since} acts={acts} reported={s.usage !== null} noMore={pluginOld} />}
+      ) : <Transcript client:load agent={name} naming={{ where, me: Astro.locals.me === null ? null : { name: Astro.locals.me.name, kind: Astro.locals.me.kind } }} session={id} page={here} api={api} pictures={pictures} start={s.startedAt} end={s.endedAt} state={woken === "waking" ? "starting" : s.queued && state !== "exhausted" ? "queued" : state} waking={woken === "waking"} resting={restingSince(s) !== null} first={first} part={offset === "latest" ? first.from > 0 : offset > 0} latest={offset === "latest"} since={since} acts={acts} reported={s.usage !== null} noMore={pluginOld} />}
     </section>
 
     {confirmDelete ? (
@@ -454,6 +455,11 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   .tx-step-detail { display: flex; flex-direction: column; gap: var(--space-pair); margin: var(--space-pair) 0 var(--space-parts); }
   .tx-label { margin: 0; font-size: var(--text-xs); font-weight: var(--fw-medium); color: var(--fg-muted); }
   .tx-pre { margin: 0 0 var(--space-inline); padding: var(--space-inline) var(--space-parts); max-height: 24rem; overflow: auto; background: var(--bg-inset); border-radius: var(--radius-control); font-family: var(--font-mono); font-size: var(--text-meta); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fg-default); }
+  .tx-pics { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-inline); margin-top: var(--space-inline); }
+  .tx-pic { display: block; max-width: 100%; border: 1px solid var(--border-muted); border-radius: var(--radius-control); overflow: hidden; }
+  .tx-pic img { display: block; max-width: 100%; height: auto; object-fit: contain; background: var(--bg-inset); }
+  .tx-pic-top img { object-fit: cover; object-position: top; } /* too tall to show whole: its full width, from the top */
+  .tx-pic-none { flex-basis: 100%; font-size: var(--text-meta); color: var(--fg-muted); }
   .tx-more { margin: 0; font-size: var(--text-meta); color: var(--fg-muted); }
   .tx-thought { margin: 0; white-space: pre-wrap; font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
   .tx-note { padding-left: calc(1.75rem + var(--space-parts)); font-size: var(--text-sm); color: var(--fg-muted); font-style: italic; } /* spacing: in line with the words after the mark above */
@@ -475,5 +481,9 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
     .tx-fold > .tx-md, .tx-brief-goal > .tx-md { grid-column: 1; }
     .tx-from .tx-md { padding: var(--space-parts); }
     .tx-steps, .tx-note, .tx-bar { padding-left: 0; }
+    /* Two pictures side by side, and one alone across most of the column. */
+    .tx-pic:not(.tx-pic-alone) { max-width: calc(50% - var(--space-inline)); }
+    .tx-pic-alone { width: min(85%, var(--own)); }
+    .tx-pic-alone img { width: 100%; }
   }
 </style>

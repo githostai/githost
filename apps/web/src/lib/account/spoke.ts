@@ -178,6 +178,10 @@ export function spokeOf(a: Row): Spoke {
               machine: null,
             }
         : null,
+    wroteBack:
+      trouble === null && a.wrote_back !== null
+        ? { id: a.wrote_back.id, at: ms(a.wrote_back.at) ?? 0 }
+        : null,
     retired: a.retired_at !== null,
     trouble,
     goal: goalOf(a),

@@ -199,7 +199,8 @@ async function up(name: string, remoteControl: boolean): Promise<string> {
     field(
       await rest("POST", "/user/agents", {
         name,
-        grant: { permissions: { contents: "write" }, repositories: [SHOP] },
+        repositories: [SHOP],
+        role: "write",
       }),
       "login",
     ),

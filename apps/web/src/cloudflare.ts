@@ -7,6 +7,7 @@ import type { Fetcher } from "@cloudflare/workers-types";
 import type { LimitNamespace } from "@githost/lib/limits";
 import type { D1Like } from "@githost/directory/read";
 import type { DomainStub } from "@githost/lib/domain-fetch";
+import type { DomainStreamStub } from "@githost/lib/domain-fetch-stream";
 import type { AssetStore } from "./lib/image-proxy/serve";
 
 /** A Durable Object namespace as auth's and repo's clients call it. */
@@ -20,12 +21,13 @@ export interface DomainNamespace {
  */
 /**
  * auth's Accounts as the binding is: the typed clients' string bodies, and a machine call's (program#394),
- * whose body is streamed and whose answer may be a WebSocket.
+ * whose body is streamed and whose answer may be a WebSocket. A picture's answer is a stream (githost#764).
  */
 export interface AccountNamespace {
-  getByName(name: string): DomainStub & {
-    fetch(input: string, init?: RequestInit): Promise<Response>;
-  };
+  getByName(name: string): DomainStub &
+    DomainStreamStub & {
+      fetch(input: string, init?: RequestInit): Promise<Response>;
+    };
 }
 
 export interface Service {

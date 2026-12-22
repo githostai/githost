@@ -63,7 +63,7 @@ const note = flash(Astro.url);
           <RecentPushes repo={name} base={repo.defaultBranch} parent={fork?.parent} pushes={pushes} />
           <RefBar create={canAdd ? newBranchPath(name, refName(current)) : undefined} repo={name} current={current} ref={at} branches={branches.map((b) => refName(b.name))} tags={tags.map((t) => shortRef(t.name))} defaultBranch={repo.defaultBranch} href={(r) => treePath(name, r)} all={branchesPath(name)} allTags={tagsPath(name)} capped={capped}>
             {canAdd && <AddFileMenu repo={name} branch={refName(current)} dir="" />}
-            <CodeMenu repo={name} branch={branchOr(current, repo.defaultBranch)} url={url} tarGz={archivePath(name, ref, "tar.gz")} zip={archivePath(name, ref, "zip")} />
+            <CodeMenu quiet={repo.is_template} repo={name} branch={branchOr(current, repo.defaultBranch)} url={url} tarGz={archivePath(name, ref, "tar.gz")} zip={archivePath(name, ref, "zip")} />
           </RefBar>
           <FileList repo={name} ref={ref} at={at} entries={tree.entries} latest={latest} commits={entryCommits} />
           {readme && <RepoReadme name={name} ref={at} readme={readme} />}

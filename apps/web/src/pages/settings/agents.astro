@@ -15,7 +15,7 @@ import { agentsAction, listOwned, newAgentSecrets, type RefusedAgent, type Shown
 import { viewerRef } from "../../lib/account/read";
 import { exactly, keyAt, keyLinks, keyQuery, nameKey } from "../../lib/paging";
 import { myOrgs } from "../../lib/account/orgs";
-import { orgAgentsPath, orgAgentsSettingsPath, settingsPath } from "../../lib/format";
+import { codespacesPath, orgAgentsPath, orgAgentsSettingsPath, settingsPath } from "../../lib/format";
 import { repoTyped } from "../../lib/roles";
 import { flash } from "../../lib/page";
 
@@ -54,7 +54,7 @@ const checking = q.get("check") === "1";
 
   <div class="stack-lg">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
-    {checking && <Flash title="Check your agents.">They keep working after you sign out everywhere. Revoke any you didn't make, and check the tokens of those you keep.</Flash>}
+    {checking && <Flash title="Check your agents.">They keep working after you sign out everywhere, except in your codespaces, which stay stopped until you put them back from <a href={codespacesPath()}>Your codespaces</a>. Revoke any you didn't make, and check the tokens of those you keep.</Flash>}
     <AgentsPanel
       agents={agents.items}
       total={exactly(agents.total)}
@@ -83,7 +83,7 @@ const checking = q.get("check") === "1";
         <ul class="set-sheet set-rows" aria-labelledby="org-agents-h">
           {orgs.map((o) => (
             <li class="set-row">
-              <div class="set-row-main"><p class="set-row-h"><a href={o.role === "owner" ? orgAgentsSettingsPath(o.org) : orgAgentsPath(o.org)} class="set-name">{o.org}'s agents</a></p><p class="set-row-d">{o.role === "owner" ? "You own it: you start, revoke and restore its agents there." : "You're a member: what its agents are doing is on its Agents tab."}</p></div>
+              <div class="set-row-main"><p class="set-row-h"><span class="set-name">{o.org}'s agents</span></p><p class="set-row-d">{o.role === "owner" ? <>You own it. Start, revoke and restore its agents in <a href={orgAgentsSettingsPath(o.org)}>{o.org}'s settings</a>.</> : <>You're a member. See what its agents are doing on <a href={orgAgentsPath(o.org)}>{o.org}'s Agents tab</a>.</>}</p></div>
             </li>
           ))}
         </ul>

@@ -27,7 +27,7 @@ import type * as Service from "../service/service.ts";
  * token, minted for its runner; n: a runner's credential, whose tail is its owner's id (a Runner
  * row's hash, src/runner/); w: an agent's session in its browser, the page cookie (`ghw_`); b: the
  * one-time code a session's token gets to sign a browser in with (`ghb_`, only /signin/session takes
- * it); m: a codespace's terminal's, its person's, for its one repository (src/codespace/). Only p and s are
+ * it); m: a codespace's terminal's, its person's (src/codespace/). Only p and s are
  * Token rows; a, w and b are kept beside their session (credential/0002, 0009), and m beside its codespace.
  */
 type TokenKind = "p" | "s" | "u" | "r" | "c" | "a" | "n" | "w" | "b" | "m";
@@ -490,12 +490,6 @@ interface CredentialVerified {
   readonly rate: Rate.State | null;
   /** What a web session's row says of it; null for every other kind. */
   readonly viewer: CredentialViewer | null;
-  /**
-   * The permissions an agent's grant gives it, whichever credential it presents; absent for anyone else, and
-   * for an agent no grant limits. Beside the seal and never in it: it's for telling the agent what it may do
-   * (api's X-Githost-Token-Permissions). What decides is the grant itself, read at its home on each call.
-   */
-  readonly grantScopes?: Readonly<Record<string, "read" | "write">> | undefined;
 }
 
 /**
@@ -664,7 +658,7 @@ interface CredentialIssueBody extends CredentialTokenCreateBody {
   readonly origin: TokenOrigin | null;
 }
 
-/** An agent a token, or a connected app, made, issued a token for or changed the grant of, and when it first did. A type, so it is a row. */
+/** An agent a token, or a connected app, made or issued a token for, and when it first did. A type, so it is a row. */
 type CredentialTokenAgent = {
   readonly agentId: number;
   readonly at: number;
@@ -693,7 +687,7 @@ interface CredentialTokenLine {
   readonly tokens: readonly string[];
 }
 
-/** POST /tokens/:tokenId/agents: the agent the token made, issued a token for or changed the grant of. */
+/** POST /tokens/:tokenId/agents: the agent the token made or issued a token for. */
 /** The warnings before an agent's tokens run out: a week before, and the day before. */
 type CredentialEndingWarning = "week" | "day";
 
@@ -854,7 +848,7 @@ type CredentialBrowserVal = {
   readonly expiresAt: number;
   /** The agent's own token that made it, for a browser no session made; else null. */
   readonly token: string | null;
-  /** With `token`: the agent's grant version when the code was made, which its browser keeps. */
+  /** With `token`: the agent's version when the code was made, which its browser keeps. */
   readonly grantVersion: number | null;
 };
 

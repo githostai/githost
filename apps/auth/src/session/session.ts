@@ -11,6 +11,11 @@ import {
 import type { AgentImage } from "@githost/lib/agent-image";
 import type { ModelChoice, RanOn, RunsOnFrom } from "@githost/lib/agent-model";
 import type { AgentSize } from "@githost/lib/agent-size";
+import {
+  CANNOT_START,
+  type CannotStart,
+  cannotStartOf,
+} from "@githost/lib/cannot-start";
 import type { MachineState } from "@githost/lib/machine-state";
 import type * as Account from "../account/account.ts";
 import type * as InCodespaces from "../place/in-codespaces.ts";
@@ -444,7 +449,7 @@ interface SessionStartBody {
 }
 
 /**
- * What an agent may start agents on, from its grant (#236): model names matched exactly, and the most
+ * What an agent may start agents on (#236): model names matched exactly, and the most
  * effort; null in either: any.
  */
 interface SessionModelLimit {
@@ -461,8 +466,8 @@ interface SessionModelBody {
 /** What a start or recast still has to do from the agent's queue: its role's guide to read, its runner's job to queue. */
 type SessionPending = "guide" | "runner";
 
-/** Why a computer can't run a session now: it's offline, or runs as many as it may. */
-type SessionShort = "offline" | "full";
+/** Why a computer can't run a session now: it's offline, runs as many as it may, or no agent can start there. */
+type SessionShort = "offline" | "full" | CannotStart;
 
 /**
  * What a start waits for where it went: its computer, or in its person's codespaces (program#474), one there
@@ -473,9 +478,10 @@ type SessionStartWaits = SessionShort | InCodespaces.Waits | "stopped";
 
 /**
  * Why a session is on githost or another computer rather than where it would have gone: its computer
- * was offline or full, or was removed with none left, and nobody chose where it runs (githost#237).
+ * was offline or full or couldn't start any agent (githost#639), or was removed with none left, and nobody
+ * chose where it runs (githost#237). A sign-in under way there is waited for, and never moves it.
  */
-type SessionOverflow = SessionShort | "removed";
+type SessionOverflow = Exclude<SessionShort, "signing-in"> | "removed";
 
 /**
  * POST /session's and PUT /session/role's answer: the session, what's still `pending` for it (none
@@ -524,13 +530,6 @@ interface SessionReach {
   readonly creatorId: number | null;
   /** Its chain, creator first. */
   readonly chain: readonly number[];
-  /** What its grant keeps its work to, whatever its role somewhere; null: no grant limits it. */
-  readonly grant: {
-    /** Repository ids, every one it reaches, or an organization's agent's: where it has a role, whatever its list. */
-    readonly repos: readonly number[] | "all" | "roles";
-    readonly refs: readonly string[] | null;
-    readonly paths: readonly string[] | null;
-  } | null;
   /** Its live session's state and goal, and whether it's on a person's own machine; null when none is live. */
   readonly session: {
     readonly state: SessionState;
@@ -1045,6 +1044,8 @@ type TranscriptCheck =
   | {
       readonly ok: true;
       readonly earlier?: boolean | undefined;
+      /** The pictures its agent looks at there may go too (githost/githost#764). */
+      readonly pictures?: boolean | undefined;
       readonly yes?: string | undefined;
     }
   | { readonly have: number }
@@ -1493,9 +1494,9 @@ function fromSessionRow(row: SessionRow): SessionVal {
 }
 
 function overflowOf(text: string | null): SessionOverflow | null {
-  return text === "offline" || text === "full" || text === "removed"
-    ? text
-    : null;
+  if (text === "offline" || text === "full" || text === "removed") return text;
+  const cannot = cannotStartOf(text);
+  return cannot === "signing-in" ? null : cannot;
 }
 
 /** What a row says woke it; null for none, or for one that doesn't read. */
@@ -1579,16 +1580,22 @@ const isCompactState = (value: unknown): value is SessionCompact["state"] =>
   COMPACT_STATES.some((s) => s === value);
 
 /**
- * Why a start or a wake is held on its person: githost-runner, a sign-in, their computer offline, or that they
- * stopped their codespace and haven't let it go on.
+ * Why a start or a wake is held on its person: githost-runner, a sign-in, their computer offline or where no
+ * agent can start now (githost#639), or that they stopped their codespace and haven't let it go on.
  */
-type MachineAskReason = "runner" | "sign-in" | "offline" | "stopped";
+type MachineAskReason =
+  | "runner"
+  | "sign-in"
+  | "offline"
+  | "stopped"
+  | CannotStart;
 
 const MACHINE_ASK_REASONS: readonly MachineAskReason[] = [
   "runner",
   "sign-in",
   "offline",
   "stopped",
+  ...CANNOT_START,
 ];
 
 /** The longest machine name or display name an ask keeps, as the listing takes it. */
@@ -1637,8 +1644,12 @@ function machineAskOf(v: unknown): SessionMachineAsk | null {
   const name: unknown = Reflect.get(runner, "name");
   const displayName: unknown = Reflect.get(runner, "displayName");
   if (!isMachineName(name) || !isMachineName(displayName)) return null;
-  // Offline is a computer's; the rest are a codespace's.
-  if ((on === "computer") !== (reason === "offline")) return null;
+  // Offline, and what stops agents from starting there, are a computer's; the rest are a codespace's.
+  if (
+    (on === "computer") !==
+    (reason === "offline" || cannotStartOf(reason) !== null)
+  )
+    return null;
   return { account, on, reason, runner: { name, displayName }, at };
 }
 

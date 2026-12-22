@@ -2784,30 +2784,37 @@ export async function ciChecks(t: Helpers) {
     },
   );
 
+  // A person who reads the repository, and forks it.
+  const fern = await mk("ci-fern", "user");
+  await ok(
+    "PUT",
+    `/api/admin/repos/${encodeURIComponent(`acceptance/${R}`)}/grants/${encodeURIComponent(fern.name)}`,
+    { body: { role: "read" } },
+  );
   await check(
     "ci: a pull request from a fork by someone who can't write waits for a writer's approval; nothing runs until then",
     async () => {
-      // rita reads the repository; her fork and her pull request from it are an outside contribution.
+      // fern reads the repository; their fork and their pull request from it are an outside contribution.
       const forkName = `${R}-fork`;
       const made = await call<{ full_name: string }>("POST", `${V3}/forks`, {
-        auth: bearer(rita),
+        auth: bearer(fern),
         body: { name: forkName },
       });
       eq(made.status, 202, `fork ${made.text}`);
       const fork = made.json.full_name;
       const ownerOf = (full: string) => full.slice(0, full.lastIndexOf("/"));
       const fw = join(tmp, "ci-fork");
-      await git(tmp, "clone", "-q", remote(fork, rita), fw);
+      await git(tmp, "clone", "-q", remote(fork, fern), fw);
       await git(fw, "switch", "-q", "-c", "outside");
       // The run of a pull request is its head's workflow: this one runs on pull requests.
       writeFileSync(join(fw, ".github/workflows/ci.yml"), PR_YML);
       writeFileSync(join(fw, "outside.txt"), "from a fork\n");
       await git(fw, "add", ".");
       await git(fw, "commit", "-qm", "outside change");
-      await git(fw, "push", "-q", remote(fork, rita), "outside");
+      await git(fw, "push", "-q", remote(fork, fern), "outside");
       const head = await git(fw, "rev-parse", "HEAD");
       const pr = await call<Pull>("POST", `${V3}/pulls`, {
-        auth: bearer(rita),
+        auth: bearer(fern),
         body: {
           title: "From outside",
           head: `${ownerOf(fork)}:outside`,
@@ -2821,7 +2828,7 @@ export async function ciChecks(t: Helpers) {
           await api<Runs>(
             "GET",
             `/actions/runs?event=pull_request&head_sha=${sha}`,
-            rita,
+            fern,
             undefined,
             200,
           )
@@ -2851,7 +2858,7 @@ export async function ciChecks(t: Helpers) {
         await api<CheckRuns>(
           "GET",
           `/commits/${head}/check-runs`,
-          rita,
+          fern,
           undefined,
           200,
         )
@@ -2882,7 +2889,7 @@ export async function ciChecks(t: Helpers) {
       await api(
         "POST",
         `/actions/runs/${held.id}/approve`,
-        rita,
+        fern,
         undefined,
         403,
       );
@@ -2925,7 +2932,7 @@ export async function ciChecks(t: Helpers) {
         await api<WorkflowRun>(
           "GET",
           `/actions/runs/${held.id}`,
-          rita,
+          fern,
           undefined,
           200,
         )
@@ -2940,7 +2947,7 @@ export async function ciChecks(t: Helpers) {
         await api<CheckRuns>(
           "GET",
           `/commits/${head}/check-runs`,
-          rita,
+          fern,
           undefined,
           200,
         )
@@ -2958,7 +2965,7 @@ export async function ciChecks(t: Helpers) {
 
       // Decided live, not as of the PR's opening: wanda writes, opens a PR from her fork, and her
       // run goes ahead; she loses write, pushes again, and the new run waits.
-      const wanda = await mk("ci-wanda");
+      const wanda = await mk("ci-wanda", "user");
       const grant = (role: string) =>
         ok(
           "PUT",
@@ -5727,17 +5734,23 @@ async function realRunnerChecks(
       "ci: end to end with the real runner: a pull request from a fork runs its workflow with no secrets and a read-only token; its checks show on the PR",
       async () => {
         const A = `/api/v3/repos/acceptance/${E}`;
-        // alice can write here, so her fork's run doesn't wait for approval (that has its own check).
+        // quinn can write here, so their fork's run doesn't wait for approval (that has its own check).
+        const quinn = await mk("ci-quinn", "user");
+        await ok(
+          "PUT",
+          `/api/admin/repos/${encodeURIComponent(`acceptance/${E}`)}/grants/${encodeURIComponent(quinn.name)}`,
+          { body: { role: "write" } },
+        );
         const forkName = `${E}-fork`;
         const made = await call("POST", `${A}/forks`, {
-          auth: bearer(alice),
+          auth: bearer(quinn),
           body: { name: forkName },
         });
         eq(made.status, 202, `fork ${made.text}`);
-        // Where the system put it (an agent's fork goes where its account's repositories go).
+        // Where the system put it.
         const fork = (made.json as { full_name: string }).full_name;
         const fw = join(tmp, "e2e-fork");
-        await git(tmp, "clone", "-q", remote(fork, alice), fw);
+        await git(tmp, "clone", "-q", remote(fork, quinn), fw);
         await git(fw, "switch", "-q", "-c", "from-fork");
         const auth = '-H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}"';
         writeFileSync(
@@ -5761,10 +5774,10 @@ async function realRunnerChecks(
         );
         await git(fw, "add", ".");
         await git(fw, "commit", "-qm", "a fork's workflow");
-        await git(fw, "push", "-q", remote(fork, alice), "from-fork");
+        await git(fw, "push", "-q", remote(fork, quinn), "from-fork");
         const sha = await git(fw, "rev-parse", "HEAD");
         const pr = await call<Pull>("POST", `${A}/pulls`, {
-          auth: bearer(alice),
+          auth: bearer(quinn),
           body: {
             title: "From a fork",
             head: `${fork.slice(0, fork.lastIndexOf("/"))}:from-fork`,

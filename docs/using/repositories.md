@@ -31,6 +31,32 @@ its owner's account, or its organization's, and is their admin.
 
 Its address is `https://<host>/<owner>/<name>`, and git's is the same with `.git`.
 
+### With files already in it
+
+A new repository is empty unless you ask for more. On **New repository**, open **Start with a README, a
+license, a .gitignore or a template**:
+
+- **A README, a .gitignore and a license** go in together, as its first commit. The README has the repository's
+  name and description, and a license that names its holder names the repository's owner.
+- **A template** is another repository whose files yours starts with. They're copied as one new commit, without
+  the template's history. **Copy every branch** brings the others too, each as one commit, for a template
+  with up to 250 branches.
+
+The easiest way to a template is its own page: choose **Use this template** beside its name.
+
+The new repository is yours at once, and its page shows the files when they arrive. If they can't be copied, the page says
+why, with **Try again** and **Start empty**. If somebody pushes first, their push stands and nothing is copied over
+it. Only people who can write to the new repository see which template it's starting from.
+
+A copy is a repository of its own: later changes to the template don't reach it, and it counts toward your storage.
+To keep a tie to where the files came from, fork it instead.
+
+### Make a template
+
+In **Settings › General**, check **Template repository** and save. Whoever can read all of it can then start one of
+their own with its files. A private template's files can go into a public repository, and githost says so before
+that happens.
+
 ## Clone and push
 
 git signs in with your name and a token over HTTP Basic:
@@ -94,6 +120,22 @@ which one it's on. Without JavaScript, an upload is at most 1 MB in all. A large
 git. If someone else changed the file while you were editing, changes
 to other lines are merged, and where you both changed the same lines, the editor shows both so you
 can settle them. Nobody's text is written over.
+
+## Open a web page
+
+An HTML file opens running, not as its source, so a page an agent made for you works from its link. On a phone it fills
+the screen. On a computer it runs under **Preview**, and **Open it** fills the window. **Code** shows its source.
+
+- **Whoever can read the file can open it,** and nobody else. There's nothing to publish.
+- **The line above it says who made it,** as githost recorded the push. The page can look like anything, so check that
+  line before you type anything private into it.
+- **A pull request's page isn't the repository's yet.** Opened from a pull request or by a commit's id, the line says so,
+  since anybody who can open a pull request could have written it.
+- **It can't act as you:** it can't read your githost, or do anything there.
+- **It runs as one file.** Styles, scripts and pictures have to be inside it: nothing is loaded from beside it or from
+  another site, and githost says so when a page asks.
+- **What it remembers stays in the browser you use,** separately for each branch, until you sign out. To clear one page,
+  choose **Start afresh** in its menu.
 
 ## Large pushes
 
@@ -197,7 +239,7 @@ everyone who can read it, and makes the tag if it doesn't exist yet.
   If one fails, the page says which, and the same button sends the rest. `gh release upload` works too.
 
 GitHub's release API works too (`gh release create`, Octokit). However a release makes its tag, that
-counts as your push, so your grant's ref patterns apply to it.
+counts as your push, so the ref patterns you're kept to apply to it.
 
 ![A release](../shots/release.webp)
 

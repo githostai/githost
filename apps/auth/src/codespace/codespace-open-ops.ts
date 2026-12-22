@@ -29,7 +29,8 @@ const REFUSED = new Set(["down", "tunnel"]);
  * Who may be in a codespace of a person's own, by any way in (its page, its apps' ports): its person alone,
  * live, and a full credential of theirs or a front's for them; and not once their access to its repository
  * has ended, whoever pays for it, since its owner took the code back (program#474, 1296), nor while it's locked
- * (Codespace.shutBy). 404 to anyone else, as for one that isn't there. Answers the codespace, and its person.
+ * (Codespace.shutBy), which they're told with where to start it: 409 `locked`. 404 to anyone else, as for one that
+ * isn't there. Answers the codespace, and its person.
  */
 function requireOpener(
   access: Account.ContextAccess,
@@ -37,7 +38,18 @@ function requireOpener(
 ): { readonly codespace: Codespace.Val; readonly person: Account.Val } {
   const codespace = CodespaceOps.requireOwn(access, name);
   const person = CodespaceOps.requireLivePerson(access.context);
-  if (Codespace.shutBy(codespace) !== undefined) throw notFound();
+  const shut = Codespace.shutBy(codespace);
+  if (shut === "locked")
+    throw new HttpError({
+      status: 409,
+      type: "locked",
+      message:
+        "This codespace stays stopped until you start it from its page: " +
+        access.context.env.PUBLIC_ORIGIN +
+        "/codespaces/" +
+        codespace.name,
+    });
+  if (shut !== undefined) throw notFound();
   return { codespace, person };
 }
 

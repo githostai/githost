@@ -14,6 +14,11 @@
 //!   `head[0]`; if not, nothing is stored. With `maxBytes`, a pack that would be larger isn't
 //!   stored either, and `tooLarge` says so. `headMissing`: neither's listed packs hold a head, so
 //!   asking again with the same packs answers the same.
+//!   With `fresh: {name, email, time, message}` (a repository started from a template), each head's
+//!   files are taken without its history: the pack holds, for each head, a new commit with no
+//!   parent and the head's tree, and `fresh` answers those commits in the heads' order. With its
+//!   `without` (paths its maker may not write), a head that has one stores nothing, and `held`
+//!   names it.
 //!
 //! An adopt may run on each push to a fork with an open pull, so on a cold cache it reads both
 //! repositories' packs as a receive does, by range (ranged.rs), never whole. It walks them as one:
@@ -21,6 +26,7 @@
 //! the target's connectivity checks only see packs it lists (the gateway records the adopted pack
 //! even if its ref update loses a race).
 
+use std::collections::HashMap;
 use std::io::{BufReader, Write};
 
 use gix::objs::{Find, FindExt, FindHeader, Kind};
@@ -79,6 +85,116 @@ struct AdoptReq {
     /// Most bytes the new pack may have, if given.
     #[serde(default, rename = "maxBytes")]
     max_bytes: Option<u64>,
+    /// Take each head's files as a new commit with no parent, instead of the head and its history.
+    #[serde(default)]
+    fresh: Option<Fresh>,
+}
+
+/// Who makes the new commits, when (seconds since the epoch), and what they say.
+#[derive(serde::Deserialize)]
+struct Fresh {
+    name: String,
+    email: String,
+    time: i64,
+    message: String,
+    /// Files and folders (`.github/workflows/`) none of the heads may have.
+    #[serde(default)]
+    without: Vec<String>,
+}
+
+/// The packs, and the commits made here that no pack holds yet.
+struct Made<'a, 'b> {
+    store: &'a ranged::Store<'b>,
+    commits: HashMap<gix::ObjectId, Vec<u8>>,
+}
+
+impl Made<'_, '_> {
+    /// The first of `paths` that one of `heads` has.
+    fn held(&self, heads: &[gix::ObjectId], paths: &[String]) -> Res<Option<String>> {
+        let mut buf = Vec::new();
+        for h in heads {
+            let root = self.store.find_commit(h, &mut buf)?.tree();
+            for path in paths {
+                let mut at = Some(root);
+                for name in path.split('/').filter(|n| !n.is_empty()) {
+                    let Some(tree) = at else { break };
+                    // Under a file there's nothing, so the path isn't there.
+                    at = match self.store.try_header(&tree)? {
+                        Some(o) if o.kind == Kind::Tree => self.store.find_tree(&tree, &mut buf)?.entries.iter().find(|e| e.filename == name.as_bytes()).map(|e| e.oid.to_owned()),
+                        _ => None,
+                    };
+                }
+                if at.is_some() {
+                    return Ok(Some(path.clone()));
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    /// For each of `heads`, a commit with its tree and no parent → their ids, in the same order.
+    fn add(&mut self, heads: &[gix::ObjectId], fresh: &Fresh) -> Res<Vec<gix::ObjectId>> {
+        let clean = |s: &str| !s.contains(['<', '>', '\n', '\0']);
+        if fresh.name.trim().is_empty() || !clean(&fresh.name) || !clean(&fresh.email) {
+            return Err("a new commit needs a name and an email, with no <, > or line break in them".into());
+        }
+        let who = gix::actor::Signature { name: fresh.name.trim().into(), email: fresh.email.trim().into(), time: gix::date::Time::new(fresh.time, 0) };
+        let mut buf = Vec::new();
+        let mut ids = Vec::with_capacity(heads.len());
+        for h in heads {
+            let commit = gix::objs::Commit {
+                tree: self.store.find_commit(h, &mut buf)?.tree(),
+                parents: Default::default(),
+                author: who.clone(),
+                committer: who.clone(),
+                encoding: None,
+                message: fresh.message.as_str().into(),
+                extra_headers: Vec::new(),
+            };
+            let mut bytes = Vec::new();
+            gix::objs::WriteTo::write_to(&commit, &mut bytes)?;
+            let id = gix::objs::compute_hash(gix::hash::Kind::Sha1, Kind::Commit, &bytes)?;
+            self.commits.insert(id, bytes);
+            ids.push(id);
+        }
+        Ok(ids)
+    }
+}
+
+impl Find for Made<'_, '_> {
+    fn try_find<'a>(&self, id: &gix::oid, buffer: &'a mut Vec<u8>) -> gix::Result<Option<gix::objs::Data<'a>>> {
+        let Some(bytes) = self.commits.get(id) else { return Live::find(self.store, id, buffer) };
+        buffer.clear();
+        buffer.extend_from_slice(bytes);
+        Ok(Some(gix::objs::Data::new(buffer, Kind::Commit, gix::hash::Kind::Sha1)))
+    }
+}
+
+/// What `write_counts` copies from: a commit made here is in no pack, so it's written whole.
+impl gix_pack::Find for Made<'_, '_> {
+    fn contains(&self, id: &gix::oid) -> bool {
+        self.commits.contains_key(id) || gix_pack::Find::contains(self.store, id)
+    }
+    fn try_find_cached<'b>(
+        &self,
+        id: &gix::oid,
+        buffer: &'b mut Vec<u8>,
+        cache: &mut dyn gix_pack::cache::DecodeEntry,
+    ) -> gix::Result<Option<(gix::objs::Data<'b>, Option<gix_pack::data::entry::Location>)>> {
+        if self.commits.contains_key(id) {
+            return Ok(Find::try_find(self, id, buffer)?.map(|o| (o, None)));
+        }
+        gix_pack::Find::try_find_cached(self.store, id, buffer, cache)
+    }
+    fn location_by_oid(&self, id: &gix::oid, buf: &mut Vec<u8>) -> gix::Result<Option<gix_pack::data::entry::Location>> {
+        gix_pack::Find::location_by_oid(self.store, id, buf)
+    }
+    fn pack_offsets_and_oid(&self, pack_id: u32) -> gix::Result<Option<Vec<(u64, gix::ObjectId)>>> {
+        gix_pack::Find::pack_offsets_and_oid(self.store, pack_id)
+    }
+    fn entry_by_location(&self, l: &gix_pack::data::entry::Location) -> Option<gix_pack::find::Entry> {
+        gix_pack::Find::entry_by_location(self.store, l)
+    }
 }
 
 /// A file that takes `left` more bytes, then fails and says it was `over`.
@@ -128,7 +244,7 @@ pub fn adopt(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<Value> {
     }
     // A fork's branch may be at a commit only its base's packs hold.
     let missing = wants.iter().any(|w| !store.holds(w));
-    let nothing = |fast_forward: bool, too_large: bool| json!({"key": r.key, "objects": 0, "bytes": 0, "duplicates": 0, "commits": [], "fastForward": fast_forward, "tooLarge": too_large, "headMissing": missing});
+    let nothing = |fast_forward: bool, too_large: bool| json!({"key": r.key, "objects": 0, "bytes": 0, "duplicates": 0, "commits": [], "fresh": [], "held": null, "fastForward": fast_forward, "tooLarge": too_large, "headMissing": missing});
     if missing {
         return Ok(nothing(false, false));
     }
@@ -146,14 +262,28 @@ pub fn adopt(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<Value> {
             common.push(h);
         }
     }
-    let mut commits = Vec::new();
-    for c in gix::traverse::commit::Simple::new(wants, db).hide(common)? {
-        commits.push(c?.id);
+    let mut made = Made { store: &store, commits: HashMap::new() };
+    let fresh = match &r.fresh {
+        Some(f) => {
+            if let Some(path) = made.held(&wants, &f.without)? {
+                let mut none = nothing(true, false);
+                none["held"] = json!(path);
+                return Ok(none);
+            }
+            made.add(&wants, f)?
+        }
+        None => Vec::new(),
+    };
+    let mut commits = fresh.clone();
+    if r.fresh.is_none() {
+        for c in gix::traverse::commit::Simple::new(wants, db).hide(common)? {
+            commits.push(c?.id);
+        }
     }
     if commits.is_empty() {
         return Ok(nothing(true, false));
     }
-    let counts = new_objects(&db, &commits, &|ids| store.prefetch(ids))?.into_iter().map(|id| Count { id, entry_pack_location: PackLocation::NotLookedUp }).collect();
+    let counts = new_objects(&made, &commits, &|ids| store.prefetch(ids))?.into_iter().map(|id| Count { id, entry_pack_location: PackLocation::NotLookedUp }).collect();
     let tmp = cfg.data.join("tmp");
     std::fs::create_dir_all(&tmp)?;
     let path = tmp.join(format!("adopt-{}.pack", r.key.replace('/', "_")));
@@ -161,7 +291,7 @@ pub fn adopt(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<Value> {
     {
         let file = std::io::BufWriter::with_capacity(1 << 20, std::fs::File::create(&path)?);
         let mut file = Capped { inner: file, left: r.max_bytes.unwrap_or(u64::MAX), over: false };
-        let written = write_counts(&store, counts, &mut file, &mut Written::default(), None);
+        let written = write_counts(&made, counts, &mut file, &mut Written::default(), None);
         if file.over {
             return Ok(nothing(true, true));
         }
@@ -191,7 +321,7 @@ pub fn adopt(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<Value> {
             commits.push(e.oid.to_string());
         }
     }
-    Ok(json!({"key": r.key, "objects": o.index.num_objects, "bytes": bytes, "duplicates": duplicates, "commits": commits, "fastForward": true, "tooLarge": false, "headMissing": false}))
+    Ok(json!({"key": r.key, "objects": o.index.num_objects, "bytes": bytes, "duplicates": duplicates, "commits": commits, "fresh": fresh.iter().map(ToString::to_string).collect::<Vec<_>>(), "held": null, "fastForward": true, "tooLarge": false, "headMissing": false}))
 }
 
 /// Whether `a` is reachable from `b` (both commits in `db`): a walk over parents, in the engine.

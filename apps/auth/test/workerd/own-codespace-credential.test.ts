@@ -147,7 +147,7 @@ const verify = (token: string): Promise<Answer> =>
   });
 
 describe("a codespace's credential", () => {
-  it("is its person's, for its one repository, an hour, and kept only as a hash", async () => {
+  it("is its person's, for every repository they can reach, an hour, and kept only as a hash", async () => {
     await world();
     const before = Date.now();
     const { status, body } = await ask();
@@ -163,8 +163,8 @@ describe("a codespace's credential", () => {
     expect(verified.body).toMatchObject({
       principal: { accountId: ACCOUNTS.person, login: "mona", type: "User" },
       limits: {
-        repositories: [REPO],
-        permissions: { contents: "write", workflows: "write" },
+        repositories: "all",
+        permissions: Codespace.TOKEN_MAY,
       },
       expiresAt: ends,
     });
@@ -207,7 +207,7 @@ describe("a codespace's credential", () => {
       [
         "POST",
         "/agents",
-        { name: "helper", displayName: null, budget: null, grant: null },
+        { name: "helper", displayName: null, budget: null, given: null },
       ],
     ] as const) {
       const refused = await at("person", seal, method, path, body);
@@ -219,7 +219,7 @@ describe("a codespace's credential", () => {
     expect(await sql((s) => CodespaceSql.select(s, NAME)?.displayName)).toBe(
       "harbor",
     );
-    // Nor what keeps or gives a credential in the repository itself.
+    // Nor what makes a repository, or keeps or gives a credential in one.
     for (const kept of [
       "administration",
       "secrets",
@@ -357,9 +357,21 @@ describe("a codespace's credential", () => {
     expect(await charge()).toBe(401);
   });
 
-  it("is none for a codespace with no repository", async () => {
+  it("is the same for a codespace with no repository, and ends once that's locked", async () => {
     await world(null);
-    expect((await ask()).body).toEqual({ token: null, why: "no-repository" });
+    const token = await given();
+    expect((await verify(token)).body).toMatchObject({
+      principal: { accountId: ACCOUNTS.person },
+      limits: { repositories: "all", permissions: Codespace.TOKEN_MAY },
+    });
+    await sql((s) => {
+      s.exec(
+        "UPDATE Codespace SET lockedAt = 5, lockedWith = '' WHERE id = ?",
+        ID,
+      );
+    });
+    expect((await verify(token)).status).toBe(401);
+    expect((await ask()).status).toBe(409);
   });
 
   it("is refused at its next use once the codespace is deleted, its hour is up, or its person's account ends", async () => {

@@ -1,5 +1,5 @@
 // What an agent is given as another agent makes it (reach/made-copy), in a Tenant whose agents hold
-// rows of their own: what its maker holds, however it holds it, within its own grant, with the limits
+// rows of their own: what its maker holds, however it holds it, on the repositories its making named, with the limits
 // it and the agents above it are held to, so it has no more once they retire.
 import { runInDurableObject } from "cloudflare:test";
 import type { DurableObjectState } from "@cloudflare/workers-types";
@@ -35,7 +35,7 @@ interface World {
   readonly withdrawn?: readonly (readonly [repoId: number, who: number])[];
   /** The other Tenants its maker has a place at, as its home hears. */
   readonly places?: readonly number[];
-  /** The repositories the new agent's grant names. */
+  /** The repositories the new agent is given. */
   readonly names: "all" | readonly number[];
   readonly repos: readonly number[];
 }
@@ -80,16 +80,8 @@ async function world(w: World, owner: "home" | "elsewhere") {
             JSON.stringify(chainOf(who)),
           );
           sql.exec(
-            "INSERT INTO agent_grants (account_id, version, limits) VALUES (?, 1, ?)",
+            "INSERT INTO agent_standing (account_id, version, state) VALUES (?, 1, 'live')",
             who,
-            JSON.stringify({
-              scopes: { administration: "write", contents: "write" },
-              repos: who === NEW ? w.names : "all",
-              refs: null,
-              paths: null,
-              expiresAt: null,
-              makesRepos: false,
-            }),
           );
         }
       for (const row of w.rows ?? [])
@@ -135,12 +127,14 @@ async function world(w: World, owner: "home" | "elsewhere") {
 async function copied(
   instance: TenantDomain,
   state: DurableObjectState,
+  names: World["names"],
 ): Promise<void> {
   const { sql } = state.storage;
   const message: MadeCopyMessage = {
     type: "reach/made-copy",
     agentId: NEW,
-    makerId: MAKER,
+    role: "admin",
+    repos: names,
     tenantId: null,
     after: 0,
     waits: 0,
@@ -187,7 +181,7 @@ async function given(
     async (instance: TenantDomain, state: DurableObjectState) => {
       const { sql } = state.storage;
       if (owner === "home") {
-        await copied(instance, state);
+        await copied(instance, state, w.names);
       }
       return Object.fromEntries(
         w.repos.map((repoId) => {
@@ -332,7 +326,11 @@ it("is given all of another owner's repositories, where that's all its maker has
     { repos: [], names: "all", places: [there.id] },
     "home",
   );
-  await runInDurableObject(home.stub, copied);
+  await runInDurableObject(
+    home.stub,
+    (instance: TenantDomain, state: DurableObjectState) =>
+      copied(instance, state, "all"),
+  );
   const ranks = await runInDurableObject(
     there.stub,
     (_: TenantDomain, state: DurableObjectState) =>

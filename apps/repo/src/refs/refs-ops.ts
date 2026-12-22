@@ -82,6 +82,17 @@ function chooseDefault(
   if (name === undefined || name === was) return;
   const rules = ProtectionSql.list(context.sql).map(protectionSummary);
   if (mostSpecific(HEADS + was, rules) !== null) return;
+  setDefault(context, name, write.act, now);
+}
+
+/** An empty repository's default branch is `name`, by `act`: inside the caller's transaction. */
+function setDefault(
+  context: Repo.Context,
+  name: string,
+  act: Acts.Def,
+  now: number,
+): void {
+  const was = context.entity.defaultBranch;
   const after = RepoSql.update(
     context.sql,
     context.entity,
@@ -93,7 +104,7 @@ function chooseDefault(
     context,
     {
       type: "repo.edited",
-      actor: Acts.actorOf(write.act),
+      actor: Acts.actorOf(act),
       subject: { kind: "repo", id: String(after.repoId) },
       payload: {
         name: after.name,
@@ -105,7 +116,7 @@ function chooseDefault(
       },
     },
     now,
-    { act: ActsSql.put(context.sql, write.act) },
+    { act: ActsSql.put(context.sql, act) },
   );
 }
 
@@ -798,7 +809,11 @@ function protectedOf(sql: SqlStorage): (ref: string) => boolean {
  * whether another follows. The whole list reads its page, one more, and those before it. Only the
  * protected or unprotected ones reads on until it has found that many, or the branches end.
  */
-function branches(sql: SqlStorage, q: Refs.BranchQuery): Refs.BranchPage {
+function branches(
+  sql: SqlStorage,
+  q: Refs.BranchQuery,
+  hideSaved: boolean,
+): Refs.BranchPage {
   const covered = protectedOf(sql);
   const from = (q.page - 1) * q.perPage;
   const found: Refs.Branch[] = [];
@@ -812,12 +827,18 @@ function branches(sql: SqlStorage, q: Refs.BranchQuery): Refs.BranchPage {
     protected: covered(r.name),
   });
   if (q.protected === null) {
-    const page = { prefix: HEADS, after: "", limit: q.perPage + 1, skip: from };
+    const page = {
+      prefix: HEADS,
+      after: "",
+      limit: q.perPage + 1,
+      skip: from,
+      hideSaved,
+    };
     found.push(...RefsSql.selectMany(sql, page).map(shown));
     return pageOf();
   }
   let skipped = 0;
-  for (const r of RefsSql.iterateBranches(sql)) {
+  for (const r of RefsSql.iterateBranches(sql, hideSaved)) {
     const b = shown(r);
     if (b.protected !== q.protected) continue;
     if (skipped < from) skipped += 1;
@@ -851,5 +872,6 @@ export {
   removeAllKept,
   removeKept,
   restoreKept,
+  setDefault,
   withoutTakenBack,
 };

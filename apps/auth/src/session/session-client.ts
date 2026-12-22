@@ -464,16 +464,6 @@ async function wakeCheck(
   return response.json<Session.WakeCheck>();
 }
 
-/** `POST /session/retell`: the agent's standing told again, as it stands (api `standing`, githost#200). */
-async function retellStanding(
-  access: Client.AccountAccess,
-  ref: Account.Ref,
-): Promise<void> {
-  await Client.callAccount(access, ref, "POST", "/session/retell", {
-    json: {},
-  });
-}
-
 /** `POST /session/covered`: whether a budget covers the agent (auth `inbox/wake`). */
 async function covered(
   access: Client.AccountAccess,
@@ -720,12 +710,18 @@ async function putPicture(
   session: string,
   sha256: string,
   bytes: Uint8Array,
+  /** On a person's machine: which yes of its person's it's sent under (MachineAsked's). */
+  yes?: string,
 ): Promise<Session.PictureTaken> {
   const response = await Client.callAccountBytes(
     access,
     ref,
     "PUT",
-    "/transcripts/" + segment(session) + "/pictures/" + segment(sha256),
+    "/transcripts/" +
+      segment(session) +
+      "/pictures/" +
+      segment(sha256) +
+      (yes === undefined ? "" : query({ yes })),
     bytes,
   );
   return response.json<Session.PictureTaken>();
@@ -960,7 +956,6 @@ export {
   startByMod,
   wakeCheck,
   covered,
-  retellStanding,
   sessionHeard,
   putSessionListed,
   reportUsage,
