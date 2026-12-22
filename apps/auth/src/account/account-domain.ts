@@ -802,7 +802,7 @@ class AccountDomain extends DurableObject<Env> {
       case "GET /claude":
         return await ClaudeDomain.getHere(access, url.searchParams);
       case "POST /claude/spend":
-        return await ClaudeDomain.postSpend(access, request);
+        return await ClaudeDomain.postSpend(access, request, url.searchParams);
       case "GET /claude-login":
         return await ClaudeDomain.getLogin(access);
       case "POST /claude-login/standing":

@@ -15,11 +15,12 @@ function account(s: Sent): Answer | undefined {
     return s.authorization === CLAIM
       ? { status: 200, body: { reports: 1, budget: null } }
       : { status: 401, body: { type: "claims-invalid", message: "No" } };
-  if (s.path !== "/runner/container" && s.path !== "/claude/spend")
+  const path = s.path.split("?")[0];
+  if (path !== "/runner/container" && path !== "/claude/spend")
     return undefined;
   if (s.authorization !== CLAIM)
     return { status: 401, body: { type: "claims-invalid", message: "No" } };
-  return s.path === "/claude/spend"
+  return path === "/claude/spend"
     ? {
         status: 200,
         body: {
@@ -93,6 +94,27 @@ describe("the engine's call for a container", () => {
       expect((await call(w, "POST", "/api/runner/claude", sent)).status).toBe(
         404,
       );
+  });
+
+  it("says to auth which ask is a start, with no body, and which call is a message", async () => {
+    for (const [body, path, passed] of [
+      [{ start: true }, "/claude/spend?start=1", null],
+      [undefined, "/claude/spend", null],
+      [
+        { call: "c1", model: "m", effort: "high" },
+        "/claude/spend",
+        { call: "c1", model: "m", effort: "high" },
+      ],
+    ] as const) {
+      const w = world();
+      await call(w, "POST", "/api/runner/claude", {
+        auth: CLAIM,
+        headers: { "x-githost-owner": String(OWNER) },
+        ...(body === undefined ? {} : { body }),
+      });
+      const sent = w.sent.find((s) => s.to === "account");
+      expect([sent?.path, sent?.body ?? null]).toEqual([path, passed]);
+    }
   });
 
   it("is answered the owner's own codespace secret, read at the owner's keys object", async () => {

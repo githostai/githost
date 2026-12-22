@@ -861,10 +861,7 @@ fn keep_inner(
         Some(Err(Refused {
             status: Some(401), ..
         })) if ctx.agents_own && ctx.bundle => {
-            refused = Some(format!(
-                "{} has no access any more, so {NO_ACCESS}",
-                ctx.login
-            ));
+            refused = Some(format!("{} {NO_ACCESS}", ctx.login));
             fetched(&repo)
         }
         Some(Err(r)) => return Err(format!("githost refused reading {url}'s refs: {}", r.why)),
@@ -1219,7 +1216,7 @@ fn basic(ctx: &Ctx) -> Result<String, Refused> {
 }
 
 /// Why githost takes nothing from an agent whose tokens have ended.
-const NO_ACCESS: &str = "it can't push anything any more";
+const NO_ACCESS: &str = "can't push anything any more";
 
 pub fn b64(b: &[u8]) -> String {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";

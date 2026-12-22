@@ -4774,6 +4774,81 @@ fn a_sleeping_agent_stopped_or_retired_keeps_the_work_of_a_clone_not_back_yet() 
     }
 }
 
+/// A revoked agent, retired since (githost#846): githost gives its session no token ever again, so its own machine
+/// bundles what it hadn't pushed for its person to download, and pushes nothing. That's so whether it was asleep as it
+/// was revoked or its session was stopped there first.
+#[test]
+fn what_a_revoked_agent_left_is_its_persons_to_download_once_its_retired() {
+    for stopped in [false, true] {
+        let fake = Fake::start();
+        let person = asleep_with_its_home_saved(&fake, "ivy", once(unpushed()));
+        fake.refuse_tokens();
+        let agent = json!({ "login": "ivy", "name": "ivy" });
+        if stopped {
+            fake.push_job(json!({ "id": "j2", "kind": "stop", "agent": agent, "session": "s-ivy", "by": "owner" }));
+        }
+        let c = Contained::start(&fake, &person);
+        if stopped {
+            assert!(ack_of(&fake, "j2", 60)["kept"][0]["bundle"].is_null());
+        }
+        fake.push_job(json!({ "id": "j3", "kind": "retire", "agent": agent, "session": "s-ivy", "by": "owner" }));
+        let a = ack_of(&fake, "j3", 60);
+        assert_eq!(a["ok"], false, "{a}");
+        let k = &a["kept"][0];
+        assert_eq!(
+            (&k["repo"], &k["result"]),
+            (&json!("work"), &json!("failed")),
+            "{a}"
+        );
+        assert!(
+            k["notes"][0]
+                .as_str()
+                .unwrap()
+                .contains("ivy can't push anything any more"),
+            "{a}"
+        );
+        let name = k["download"]["name"].as_str().unwrap();
+        assert!(
+            fake.state.0.lock().unwrap().disk.contains_key(name),
+            "{name} is in its saved folder"
+        );
+        assert_eq!(ended_in(&fake, "work"), "");
+        drop(c);
+    }
+}
+
+/// githost is away as a retired agent's machine asks for its token. That says nothing of the agent's access, so nothing
+/// is bundled, and the next try pushes.
+#[test]
+fn a_retire_that_finds_githost_away_pushes_at_its_next_try() {
+    let fake = Fake::start();
+    let person = asleep_with_its_home_saved(&fake, "eli", once(unpushed()));
+    fake.state.0.lock().unwrap().tokens_away = true;
+    let retire = |id: &str| json!({ "id": id, "kind": "retire", "agent": { "login": "eli", "name": "eli", "email": "7+a@noreply.githost.test" }, "session": "s-eli", "by": "owner" });
+    // Its session ends with the first, so the second is asked of its folder alone.
+    fake.push_job(retire("j2"));
+    let c = Contained::start(&fake, &person);
+    for id in ["j2", "j3"] {
+        if id == "j3" {
+            fake.push_job(retire(id));
+        }
+        let a = ack_of(&fake, id, 60);
+        assert_eq!(
+            (&a["ok"], &a["work"]),
+            (&json!(false), &json!("later")),
+            "{a}"
+        );
+        assert!(!a.to_string().contains("bundle"), "{a}");
+        assert!(!a.to_string().contains("any more"), "{a}");
+    }
+    fake.state.0.lock().unwrap().tokens_away = false;
+    fake.push_job(retire("j4"));
+    let a = ack_of(&fake, "j4", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    assert_eq!(ended_in(&fake, "work").lines().count(), 1, "{a}");
+    drop(c);
+}
+
 /// A container does its job, and goes before githost hears the answer. The one that comes next has
 /// nothing but what was saved of the home: it gives that answer, and doesn't look for a session that's
 /// already ended.

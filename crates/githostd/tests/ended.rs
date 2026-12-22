@@ -826,7 +826,10 @@ fn what_a_revoked_agent_left_on_its_own_machine_is_bundled_and_nothing_is_pushed
 
         let k = ended::keep(&wd, &repo, &own(true), &http());
         assert_eq!(k.result, "failed", "{k:?}");
-        assert!(k.notes[0].contains("alice has no access any more"), "{k:?}");
+        assert!(
+            k.notes[0].contains("alice can't push anything any more"),
+            "{k:?}"
+        );
         let file = wd.join(k.bundle.as_deref().unwrap());
         let refname = format!("refs/heads/{branch}");
         git(

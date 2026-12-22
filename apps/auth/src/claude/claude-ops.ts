@@ -54,15 +54,16 @@ async function here(
 }
 
 /**
- * Why the agent's container may not start, as its own Account says (1 call); undefined: it
- * may. Revoked, it may only once it's retired too. A spent budget, its own or the one above it spends from, refuses, unless it's stopping or
+ * Why the agent's container may not start (`starts`) or make a call that spends nothing, as its own Account says (1
+ * call); undefined: it may. A spent budget, its own or the one above it spends from, refuses, unless it's stopping or
  * retiring: the container is started to keep its work, and makes no message call (asked). Throws when it can't be read, so the
  * engine says githost is away and Claude Code tries again.
  */
-async function startRefused(
+async function unspentRefused(
   access: Account.ContextAccess,
   ownerId: number,
-  agentId: number,
+  { accountId: agentId, revokedAt }: AgentsSql.Owned,
+  starts: boolean,
 ): Promise<Claude.Spend | undefined> {
   const { context, rid } = access;
   const token = await signService({
@@ -76,8 +77,12 @@ async function startRefused(
     { AccountDomain: context.env.AccountDomain, token },
     { accountId: agentId },
   );
-  // Retired once it was revoked: its machine comes up only to make downloads of what it left (githost#780).
-  if (ends.revokedAt !== null && ends.retiredAt === null)
+  // Retired too, a revoked agent's machine starts to make downloads of what it left, and for nothing else (githost#846).
+  // Either record of the revoke will do, since one may hear of it before the other.
+  if (
+    (revokedAt !== null || ends.revokedAt !== null) &&
+    !(starts && ends.retiredAt !== null)
+  )
     return refused("agent", REVOKED);
   if (
     ends.spentAt === null ||
@@ -129,8 +134,9 @@ async function asked(
   return answer.budgetId;
 }
 
-/** POST /claude/spend's body: a message call, or null (a container's start, a token count). */
-function parseCall(body: unknown): Claude.Call | null {
+/** What POST /claude/spend is asked for (Claude.Ask), from its query and its body. */
+function parseAsk(query: URLSearchParams, body: unknown): Claude.Ask {
+  if (query.get("start") === "1") return { start: true };
   if (body === null) return null;
   const call: unknown = Reflect.get(Object(body), "call");
   if (typeof call !== "string" || call === "" || call.length > MAX_CALL)
@@ -168,7 +174,7 @@ const refused = (why: string, message: string): Claude.Spend => ({
  */
 async function spend(
   access: Account.ContextAccess,
-  call: Claude.Call | null,
+  ask: Claude.Ask,
 ): Promise<Claude.Spend> {
   const { context } = access;
   const agentId = RunnerOps.containerAgentOf(access);
@@ -184,22 +190,23 @@ async function spend(
     owner.retiredAt !== null
   )
     return refused("owner", "The account this agent belongs to is closed");
+  const starts = ask !== null && "start" in ask;
   const agent = AgentsSql.selectOwned(context.sql, agentId);
   const runner = RunnerSql.selectByAgent(context.sql, owner.accountId, agentId);
   if (
     agent === undefined ||
     !agent.made ||
-    (agent.revokedAt !== null && call !== null) ||
+    (agent.revokedAt !== null && !starts) ||
     runner === undefined ||
     runner.revokedAt !== null
   )
     return refused("agent", REVOKED);
   let budgetId: number | null = null;
-  if (call === null) {
-    const no = await startRefused(access, owner.accountId, agentId);
+  if (ask === null || starts) {
+    const no = await unspentRefused(access, owner.accountId, agent, starts);
     if (no !== undefined) return no;
   } else {
-    const answer = await asked(access, owner.accountId, agentId, call);
+    const answer = await asked(access, owner.accountId, agentId, ask);
     if (typeof answer !== "number") return answer;
     budgetId = answer;
   }
@@ -218,4 +225,4 @@ async function spend(
   };
 }
 
-export { here, parseCall, spend };
+export { here, parseAsk, spend };

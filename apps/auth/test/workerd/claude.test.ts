@@ -759,27 +759,56 @@ describe("the engine's claim for a container", () => {
         AgentsSql.selectOwned(state.storage.sql, ACCOUNTS.agent)?.revokedAt,
       ).toBe(1);
     });
-    const ended = (column: "revokedAt" | "retiredAt"): Promise<void> =>
-      runInDurableObject(stubOf("agent"), (_i, state) => {
-        state.storage.sql.exec(`UPDATE Account SET ${column} = 1`);
-      });
-    await ended("revokedAt");
-    const ask = { call: "c1", model: "claude-opus-5-5", maxTokens: 1000 };
-    const calls = async (): Promise<unknown> =>
-      (await call("person", await container(), "POST", "/claude/spend", ask))
-        .body;
-    const refused = { may: false, why: "agent" };
-    expect((await spend(await container())).body).toMatchObject(refused);
-    expect(await calls()).toMatchObject(refused);
-    // Retired too, its container may start, to make downloads of what it left (githost#846), and calls no Claude.
-    await ended("retiredAt");
-    expect((await spend(await container())).body).toMatchObject({ may: true });
-    expect(await calls()).toMatchObject(refused);
+    expect((await spend(await container())).body).toMatchObject({
+      may: false,
+      why: "agent",
+    });
     // Its runner still answers for it, so the engine hears it's revoked and ends the container.
     expect(
       (await call("person", await container(), "POST", "/runner/container"))
         .status,
     ).toBe(200);
+  });
+
+  it("starts a revoked agent's container only once it's retired too, and lets it call Claude for nothing", async () => {
+    await world();
+    await keeps(ACCOUNTS.person);
+    await pick();
+    const asks = async (path: string, body: unknown = null): Promise<unknown> =>
+      (await call("person", await container(), "POST", path, body)).body;
+    const starts = (): Promise<unknown> => asks("/claude/spend?start=1");
+    // A token count, or the list of models: it costs nothing, and goes with the person's credential.
+    const counts = (): Promise<unknown> => asks("/claude/spend");
+    const messages = (): Promise<unknown> =>
+      asks("/claude/spend", { call: "c1", model: "claude-opus-5-5" });
+    const records = {
+      owner: ["person", "UPDATE OwnedAgent SET revokedAt = ?"],
+      agent: ["agent", "UPDATE Account SET revokedAt = ?"],
+    } as const;
+    const set = (of: keyof typeof records, at: number | null) =>
+      runInDurableObject(stubOf(records[of][0]), (_i, state) => {
+        state.storage.sql.exec(records[of][1], at);
+      });
+    const refused = { may: false, why: "agent" };
+    for (const ask of [starts, counts, messages])
+      expect(await ask()).toMatchObject({ may: true });
+    // Its owner's record of the revoke, or its own: whichever hears first.
+    for (const of of ["owner", "agent"] as const) {
+      await set(of, 1);
+      expect(await starts(), of).toMatchObject(refused);
+      expect(await counts(), of).toMatchObject(refused);
+      expect(await messages(), of).toMatchObject({ may: false });
+      await set(of, null);
+    }
+    await set("owner", 1);
+    await set("agent", 1);
+    await runInDurableObject(stubOf("agent"), (_i, state) => {
+      state.storage.sql.exec("UPDATE Account SET retiredAt = 2");
+    });
+    // To make downloads of what it left (githost#846).
+    expect(await starts()).toMatchObject({ may: true });
+    expect(await counts()).toMatchObject(refused);
+    expect(await messages()).toMatchObject(refused);
   });
 
   it("stops when the agent's budget is spent, its own or the one above it spends from", async () => {

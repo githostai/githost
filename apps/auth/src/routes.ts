@@ -1190,7 +1190,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["engine"], "container")],
     subrequests: 1,
     summary:
-      "May the agent the engine's claim names call Claude now. Read at the agent (GET /session/ends, 1). With a message call in the body ({call, model, effort}), the agent asks the budget it spends from instead (POST /budget/ask, 1): `ended` once it was stopped or retired, `model` when what it names lies past its session's limit, `budget` when nothing is left, else `budgetId`, the budget that takes what the call costs (POST /usage/claude).",
+      "May the agent the engine's claim names call Claude now, or with ?start=1 may its container start: a revoked agent's only once it's retired too. Read at the agent (GET /session/ends, 1). With a message call in the body ({call, model, effort}), the agent asks the budget it spends from instead (POST /budget/ask, 1): `ended` once it was stopped or retired, `model` when what it names lies past its session's limit, `budget` when nothing is left, else `budgetId`, the budget that takes what the call costs (POST /usage/claude).",
     // Rows: none of its own past the floor in auth's tests (codespaces.test.ts, claude.test.ts, claude-login.test.ts, GITHOST_ROW_METER); what it asks elsewhere is that route's. With room.
     rows: { read: 10, written: 0 },
   },

@@ -24,14 +24,17 @@ async function here(
 async function spend(
   access: Client.AccountAccess,
   ref: Account.Ref,
-  call: Claude.Call | null = null,
+  ask: Claude.Ask = null,
 ): Promise<Claude.Spend> {
+  // In the address, not the body: a person's object may keep the code from before a deploy for minutes, and that
+  // refuses a body it doesn't know, which would be every start.
+  const starts = ask !== null && "start" in ask;
   const response = await Client.callAccount(
     access,
     ref,
     "POST",
-    "/claude/spend",
-    call === null ? null : { json: call },
+    starts ? "/claude/spend?start=1" : "/claude/spend",
+    ask === null || starts ? null : { json: ask },
   );
   return response.json<Claude.Spend>();
 }

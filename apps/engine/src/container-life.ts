@@ -349,7 +349,9 @@ class ContainerLife {
         message: "githost didn't hear that the last container ended",
       };
     const [asked, seen] = await Promise.allSettled([
-      "agentId" in of ? AgentGithost.spendOf(ports.githost, of) : undefined,
+      "agentId" in of
+        ? AgentGithost.spendOf(ports.githost, of, { start: true })
+        : undefined,
       this.#view(of),
     ]);
     const view = seen.status === "fulfilled" ? seen.value : undefined;

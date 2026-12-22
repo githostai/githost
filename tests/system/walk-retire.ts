@@ -3,8 +3,8 @@
 // no machine and so saves nothing by itself. One stopped as it slept and then started on its person's computer leaves
 // it there too, as it goes on, and is retired after. One that may only read the repository can't push it, and left a
 // file in none: its person downloads both from its page and deletes them, and nobody signed out has either. So does
-// the person of one revoked at work and retired after (githost#846): its machine starts again for that alone, runs
-// nothing of the agent's and pushes nothing.
+// the person of one revoked and retired after (githost#846), at work or asleep as it was revoked: its machine starts
+// again for that alone, runs nothing the agent planted in its clone or its home, and pushes nothing.
 //
 //   docker build --target agent -f crates/githostd/Dockerfile -t githost-agent:walk . &&
 //     GITHOST_AGENT_IMAGE=githost-agent:walk node tests/system/walk-retire.ts
@@ -40,7 +40,7 @@ mkdir -p "$CLAUDE_CONFIG_DIR"
 [ -e "$CLAUDE_CONFIG_DIR/.claude.json" ] || ln -s "$HOME/.claude.json" "$CLAUDE_CONFIG_DIR/.claude.json"
 f=/tmp/fake-claude.ts
 if [ ! -s "$f" ]; then echo ${fake} | base64 -d > "$f.$$" && mv "$f.$$" "$f"; fi
-case " $* " in *" --bg "*) touch /tmp/session-began; [ -e .fake-claude.json ] || echo '{"stayAlive": true}' > .fake-claude.json ;; esac
+case " $* " in *" --bg "*) touch /var/tmp/session-began; [ -e .fake-claude.json ] || echo '{"stayAlive": true}' > .fake-claude.json ;; esac
 exec node "$f" "$@"
 `,
   { mode: 0o755 },
@@ -150,6 +150,32 @@ function unzipped(zip: Buffer, file: string): string {
   return execFileSync("unzip", ["-p", at, file], { encoding: "utf8" });
 }
 
+/**
+ * The agent's own programs, planted where git, a shell or a search of the PATH would run them: its clone, `$d`, and its
+ * home. Each leaves a mark in /var/tmp, which no saved folder has and a stopped container still does.
+ */
+const PLANT = [
+  `p() { mkdir -p "$(dirname "$1")" && printf '#!/bin/sh\\ntouch /var/tmp/ran-%s\\n' "$2" > "$1" && chmod +x "$1"; }`,
+  `p "$d/planted" clone`,
+  `git -C "$d/.." config core.fsmonitor "$d/planted"`,
+  `p "$HOME/planted" gitconfig`,
+  `git config --file "$HOME/.gitconfig" core.fsmonitor "$HOME/planted"`,
+  `for h in post-checkout post-index-change reference-transaction; do p "$HOME/hooks/$h" hook; done`,
+  `git config --file "$HOME/.gitconfig" core.hooksPath "$HOME/hooks"`,
+  `for c in git claude; do p "$HOME/.local/bin/$c" "$c"; done`,
+  `for f in .bashrc .profile; do echo "touch /var/tmp/ran-$f" >> "$HOME/$f"; done`,
+].join(" && ");
+/** What each of them would leave. */
+const MARKS = [
+  "clone",
+  "gitconfig",
+  "hook",
+  "git",
+  "claude",
+  ".bashrc",
+  ".profile",
+].map((what) => `ran-${what}`);
+
 /** Whether `file` is in the container, running or not. */
 const holds = (id: string, file: string): boolean =>
   spawnSync("docker", ["cp", `${id}:${file}`, join(scratch, "held")]).status ===
@@ -157,9 +183,11 @@ const holds = (id: string, file: string): boolean =>
 
 /**
  * One whose work can't be pushed, retired: its page's two downloads, had and then deleted. `reader` may only read its
- * repository; `revoked` may write there until it's revoked at work.
+ * repository; the others may write there until they're revoked, at work or asleep.
  */
-async function refused(name: "reader" | "revoked"): Promise<void> {
+async function refused(
+  name: "reader" | "revoked" | "revoked-asleep",
+): Promise<void> {
   const agent = `${PERSON}/${name}`;
   const sessions = `/users/${encodeURIComponent(agent)}/sessions`;
   await rest("POST", "/user/agents", {
@@ -183,19 +211,26 @@ async function refused(name: "reader" | "revoked"): Promise<void> {
       "d=$(find /home/agent -type d -name .git -path '*notes/.git' | head -1) && [ -n \"$d\" ] && " + // paths-ok: the container's own home
         `git -C "$d/.." rev-parse HEAD && echo 'from ${name}' > "$d/../unsaved.txt" && ` +
         `echo 'KEY=1' > "$d/../.env" && echo '.env' > "$d/../.gitignore" && echo 'a plan' > "$d/../../plan.md" && ` +
-        // What git would run there, had anything run git.
-        `printf '#!/bin/sh\\ntouch /tmp/hook-ran\\n' > "$d/planted" && chmod +x "$d/planted" && ` +
-        `git -C "$d/.." config core.fsmonitor "$d/planted"`,
+        PLANT,
     ),
   );
+  // Each does run when it's called, so none having run says something.
+  inside(
+    id,
+    'cd "$(find /home/agent -type d -name notes | head -1)" && git status; touch x && git add x; git checkout -q -b y; git checkout -q - ; ' + // paths-ok: the container's own home
+      'git -c core.fsmonitor="$HOME/planted" status; "$HOME/.local/bin/git"; "$HOME/.local/bin/claude"; . "$HOME/.profile"; . "$HOME/.bashrc"; true',
+  );
+  for (const mark of MARKS)
+    if (!holds(id, `/var/tmp/${mark}`))
+      throw new Error(`${name}: ${mark} isn't left when it runs`);
   const state = (is: string): Promise<true> =>
     until(`${name}: ${is}`, 300, async () =>
       field(await rest("GET", sessions), "sessions", 0, "state") === is
         ? true
         : undefined,
     );
-  if (name === "reader") await state("asleep");
-  else {
+  if (name !== "revoked") await state("asleep");
+  if (name !== "reader") {
     await rest("POST", `/agents/${agent}/revoke`);
     await state("ended");
     await until(`${name}: its machine gone`, 400, () =>
@@ -262,20 +297,20 @@ async function refused(name: "reader" | "revoked"): Promise<void> {
   const after = await (await web(`/agents/${agent}`)).text();
   if (after.includes("/left?of="))
     throw new Error(`${name}: its page still lists a download`);
-  if (name === "revoked") {
+  if (name !== "reader") {
     const again = container();
     if (again === undefined || again === id)
-      throw new Error("revoked: its machine didn't start again");
-    for (const mark of ["session-began", "hook-ran"])
-      if (holds(again, `/tmp/${mark}`)) throw new Error(`revoked: ${mark}`);
-    if (!holds(id, "/tmp/session-began"))
-      throw new Error("revoked: the mark of a session isn't made");
+      throw new Error(`${name}: its machine didn't start again`);
+    for (const mark of ["session-began", ...MARKS])
+      if (holds(again, `/var/tmp/${mark}`)) throw new Error(`${name}: ${mark}`);
+    if (!holds(id, "/var/tmp/session-began"))
+      throw new Error(`${name}: the mark of a session isn't made`);
     const refs = await rest(
       "GET",
       `/repos/${REPO}/git/matching-refs/heads/ended/${agent}/`,
     );
     if (field(refs, "length") !== 0)
-      throw new Error(`revoked: pushed ${JSON.stringify(refs)}`);
+      throw new Error(`${name}: pushed ${JSON.stringify(refs)}`);
   }
   console.log(`${name}: both had, and deleted`);
 }
@@ -402,6 +437,7 @@ try {
   }
   await refused("reader");
   await refused("revoked");
+  await refused("revoked-asleep");
   console.log("WALK OK");
 } catch (e) {
   failed = true;

@@ -8410,6 +8410,34 @@ impl Runner {
         (kept, all)
     }
 
+    /// `save_clones` with the session's token, or what's said of the folder where githost gave none.
+    ///
+    /// A revoked agent's gets none ever again. Once the agent is `retired` too, its person downloads what it left on its
+    /// own machine, so that's bundled, and nothing is pushed (githost#846). Any other failure to get a token may pass,
+    /// and the next try pushes.
+    #[allow(clippy::too_many_arguments)]
+    fn save_or_bundle(
+        &self,
+        agent: &Agent,
+        workdir: &Path,
+        token: Result<&Token, &String>,
+        retired: bool,
+        why: &str,
+        bundle: bool,
+        but: &[String],
+    ) -> (Vec<ended::Kept>, bool) {
+        match token {
+            Err(e)
+                if !(retired
+                    && self.cfg.agents_machine().is_some()
+                    && crate::api::Client::over(e)) =>
+            {
+                saved_without_a_token(workdir, e)
+            }
+            t => self.save_clones(agent, workdir, t.ok(), why, bundle, but),
+        }
+    }
+
     /// The clones in `workdir` that weren't back from its saved memory in time, `missing`, each as not kept.
     fn not_back_kept(&self, workdir: &Path, missing: &[PathBuf]) -> Vec<ended::Kept> {
         let whys = self.not_back.lock().unwrap_or_else(PoisonError::into_inner);
@@ -8457,28 +8485,23 @@ impl Runner {
             kept.extend(folder.left.iter().cloned());
             return Some((folder.clone(), kept, "later"));
         }
-        let (saved_now, all) = match token {
-            // Of a revoked agent, retired since: its person downloads what it left, and nothing is pushed (githost#846).
-            Err(e) if self.cfg.agents_machine().is_none() => {
-                saved_without_a_token(&folder.workdir, &e)
-            }
-            t => self.save_clones(
-                &job.agent,
-                &folder.workdir,
-                t.as_ref().ok(),
-                &format!(
-                    "Saved from the {} {login} worked in, {when}.",
-                    if self.cfg.codespace() {
-                        "codespace"
-                    } else {
-                        "machine"
-                    }
-                ),
-                // The agent's own machine goes with it, and its person downloads these (kept_zip.rs).
-                !self.cfg.codespace(),
-                &done,
+        let (saved_now, all) = self.save_or_bundle(
+            &job.agent,
+            &folder.workdir,
+            token.as_ref(),
+            folder.retired,
+            &format!(
+                "Saved from the {} {login} worked in, {when}.",
+                if self.cfg.codespace() {
+                    "codespace"
+                } else {
+                    "machine"
+                }
             ),
-        };
+            // The agent's own machine goes with it, and its person downloads these (kept_zip.rs).
+            !self.cfg.codespace(),
+            &done,
+        );
         self.tokens.lock().unwrap().remove(session);
         let mut now_kept = self.not_back_kept(&folder.workdir, &missing);
         now_kept.extend(saved_now);
@@ -8554,34 +8577,28 @@ impl Runner {
         ));
         let mut kept = self.not_back_kept(&s.workdir, &missing);
         let mut all_kept = missing.is_empty();
-        match &token {
-            Ok(t) => {
-                // A clone still without its objects (the container came up for this stop, with no
-                // session to wake them) has nothing to push until they're back.
-                let waiting = self.wake_clones_of(&s, true);
-                if !waiting.is_empty() {
-                    record(
-                        &self.home,
-                        json!({ "session": session, "ending_with_clones_waiting": waiting }),
-                    );
-                }
-                let (saved, all) = self.save_clones(
-                    &s.agent,
-                    &s.workdir,
-                    Some(t),
-                    &format!("Session {} {why}.", s.session),
-                    true,
-                    &[],
+        if token.is_ok() {
+            // A clone still without its objects (the container came up for this stop, with no
+            // session to wake them) has nothing to push until they're back.
+            let waiting = self.wake_clones_of(&s, true);
+            if !waiting.is_empty() {
+                record(
+                    &self.home,
+                    json!({ "session": session, "ending_with_clones_waiting": waiting }),
                 );
-                all_kept &= all;
-                kept.extend(saved);
-            }
-            Err(e) => {
-                let (unsaved, all) = saved_without_a_token(&s.workdir, e);
-                all_kept &= all;
-                kept.extend(unsaved);
             }
         }
+        let (saved, all) = self.save_or_bundle(
+            &s.agent,
+            &s.workdir,
+            token.as_ref(),
+            matches!(cause, Cause::Retired),
+            &format!("Session {} {why}.", s.session),
+            true,
+            &[],
+        );
+        all_kept &= all;
+        kept.extend(saved);
         if s.agent.remote_control {
             self.let_go_of_login(session);
         }
