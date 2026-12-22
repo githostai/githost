@@ -1290,6 +1290,16 @@ const CALLS = {
       arg(f, 0),
       new Uint8Array(),
     ),
+  "GET /transcripts/:session/pictures/:sha256": (f: AnyFixture, sent: Sent[]) =>
+    SessionClient.getPicture(account(f, sent), refOf(f), arg(f, 0), arg(f, 1)),
+  "PUT /transcripts/:session/pictures/:sha256": (f: AnyFixture, sent: Sent[]) =>
+    SessionClient.putPicture(
+      account(f, sent),
+      refOf(f),
+      arg(f, 0),
+      arg(f, 1),
+      new Uint8Array(),
+    ),
   "GET /budget": (f: AnyFixture, sent: Sent[]) => {
     const access = account(f, sent);
     const ref = refOf(f);

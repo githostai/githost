@@ -707,6 +707,7 @@ against the caller's address, as an anonymous request does; past 60 a minute, th
 | `POST /api/runner/devcontainer` `{"path", "text"}`                                                                                                        | `{"devcontainer"}`: a `devcontainer.json` as it is on the runner's machine, read as githost reads one at a start. One that can't be applied has `recovery: true` and says why in `notes`. githost keeps nothing of it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `POST /api/runner/sessions/<id>/token`                                                                                                                    | `{"token", "expires_at"}`: the session's token for the next hour, [below](#session-tokens).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `PUT /api/runner/sessions/<id>/transcript?offset=N[&final=1]` (raw bytes)                                                                                 | `{"bytes", "final"}`: an append to the session's transcript, [below](#transcripts).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `PUT /api/runner/sessions/<id>/transcript/pictures/<sha256>` (raw bytes)                                                                                  | `{"ok"}`: a picture the session's agent looked at, sent before the line that names it, [below](#the-pictures-an-agent-looked-at).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `PUT /api/runner/sessions/<id>/changes` `{"clones"}`                                                                                                      | `{"ok"}`: what the session's agent has changed and not pushed, [below](#what-an-agent-hasnt-pushed).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 
 ### The socket
@@ -947,6 +948,24 @@ after that, and githost puts together a new one if there's more. A copy can stil
 said while you waited isn't in it, and one that somebody else asked for and never took can be up to 5 minutes
 old. `X-Githost-Transcript-Now` says where the transcript
 ends now. When that's past `-To`, read the rest with `…/transcript?offset=` and `-To`.
+
+### The pictures an agent looked at
+
+When an agent looks at a picture, such as a screenshot of its app, the transcript says which one it was, and
+the picture is kept beside it. In the tool's answer it's a part of its own:
+
+`{"type": "image", "picture": "<sha256>", "media_type", "bytes", "width"?, "height"?}`
+
+- `picture` is the SHA-256 of its bytes. `GET /api/v3/users/<agent>/sessions/<id>/transcript/pictures/<sha256>`
+  answers them, to whoever may read the transcript.
+- `width` and `height` are left out where they couldn't be read.
+- An agent keeps its last 200 pictures, whichever sessions they're from. Older ones answer 404, as does one
+  that couldn't be sent. Deleting a transcript deletes its pictures.
+- A part with no `picture` is one githost was never sent.
+
+Its runner sends each with `PUT /api/runner/sessions/<id>/transcript/pictures/<sha256>`, at most 4 MiB, before
+the line that names it. 413 past that, 415 for anything but a PNG, JPEG, GIF or WebP, and 409 where the
+session's transcript isn't kept. Those are final: the transcript goes on without the picture.
 
 ### What an agent hasn't pushed
 

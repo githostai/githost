@@ -907,6 +907,19 @@ class AccountDomain extends DurableObject<Env> {
           params["session"] ?? "",
           request,
         );
+      case "GET /transcripts/:session/pictures/:sha256":
+        return await TranscriptDomain.getPicture(
+          access,
+          params["session"] ?? "",
+          params["sha256"] ?? "",
+        );
+      case "PUT /transcripts/:session/pictures/:sha256":
+        return await TranscriptDomain.putPicture(
+          access,
+          params["session"] ?? "",
+          params["sha256"] ?? "",
+          request,
+        );
       case "DELETE /transcripts/:session":
         return await TranscriptDomain.deleteTranscript(
           access,

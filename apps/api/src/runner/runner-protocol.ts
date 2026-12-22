@@ -27,6 +27,7 @@
 //   POST /api/runner/keep/:id {clones: [{path, repository?|url?, own?, kept: {ref, sha}} | {…, nothing} | {…, failed} | {…, unkept}], failed?}
 //        a codespace's answer to its keep, once its person's access ended → 204 (program#474)
 //   PUT  /api/runner/sessions/:id/transcript?offset=N[&final=1]  (raw bytes, ≤ 4 MiB)
+//   PUT  /api/runner/sessions/:id/transcript/pictures/:sha256  (the picture's bytes, ≤ 4 MiB)
 //   PUT  /api/runner/sessions/:id/changes {clones: [{path, branch, commits, total, unsure, files}]}  (≤ 128 KiB)
 //        Content-Digest: its sha256; 422 and none of it kept when it arrived changed (githost/githost#423)
 //        → {bytes, final}; 409 {have} when offset isn't where it ends; 409 {final: true} once closed
@@ -82,6 +83,7 @@ import { namedByIds, reposByIds, type Reads } from "@githost/directory/read";
 import { machineSetupOf } from "@githost/lib/machine-setup";
 import { machineUnpushedOf } from "@githost/lib/machine-unpushed";
 import { ranOnOf } from "@githost/lib/agent-model";
+import { sessionAskingOf } from "@githost/lib/session-asking";
 import { isCause, type Cause } from "@githost/lib/causes";
 import { BodyChanged } from "@githost/lib/body-changed";
 import { CONTENT_DIGEST, sha256OfDigest } from "@githost/lib/content-digest";
@@ -692,6 +694,7 @@ function reportOf(b: Record<string, unknown>): RunnerQueue.Report {
         remote_control_url: linkOf(o["remote_control_url"]),
         remote_control_link: remoteControlLinkOf(o["remote_control_link"]),
         ran: ranOnOf(o["ran"]),
+        asking: sessionAskingOf(o["asking"]),
         why: str(o["why"], 500),
         cause: causeOf(o["cause"]),
       };
@@ -1051,6 +1054,7 @@ async function state(
   const to = b["state"];
   if (to !== "running" && to !== "asleep")
     throw refuse(422, 'state must be "running" or "asleep"');
+  if (to === "asleep") logKeptUp(session, b["kept_up"]);
   try {
     await RunnerQueueClient.state(
       queueAccess(call, who),
@@ -1083,6 +1087,20 @@ async function state(
     throw error;
   }
   return answer({ session });
+}
+
+/**
+ * A session that stayed up for an app its agent left listening says which and for how long as it falls asleep.
+ * Logged, to see how often that is and what it comes to (githost/program#474), and kept nowhere.
+ */
+function logKeptUp(session: string, said: unknown): void {
+  const port: unknown = Reflect.get(Object(said), "port");
+  const seconds: unknown = Reflect.get(Object(said), "seconds");
+  if (typeof port === "number" && typeof seconds === "number")
+    console.log("session " + session + ": kept up for an app", {
+      port,
+      seconds,
+    });
 }
 
 /**
@@ -1422,6 +1440,31 @@ async function transcript(
   throw refuse(404, "no such session on this runner");
 }
 
+/** PUT /api/runner/sessions/:id/transcript/pictures/:sha256: a picture its agent looked at, its bytes the body. */
+async function picture(
+  call: ProtocolCall,
+  who: Verified,
+  session: string,
+  sha256: string,
+): Promise<Response> {
+  const bytes = await bytesOf(call.request);
+  const agentId = await agentOf(call, who, session);
+  const r = await SessionClient.putPicture(
+    { AccountDomain: call.env.AccountDomain, token: who.seal },
+    { accountId: agentId },
+    session,
+    sha256,
+    bytes,
+  );
+  if ("kept" in r) return answer({ ok: true });
+  // For good, all of them: the conversation goes without it.
+  if (r.refused === "not-a-picture")
+    throw refuse(415, "a picture is a PNG, JPEG, GIF or WebP");
+  if (r.refused === "no-session")
+    throw refuse(404, "no such session on this runner");
+  throw refuse(409, "this session's pictures aren't kept");
+}
+
 /** PUT /api/runner/sessions/:id/changes {clones}: what its agent has changed and not pushed, replaced whole. */
 async function changes(
   call: ProtocolCall,
@@ -1511,6 +1554,17 @@ async function dispatch(
     return await channel(call, who);
   if (parts.length === 2 && p0 === "door" && p1 !== undefined && m === "GET")
     return await door(call, who, p1);
+  const [, , , p3, p4] = parts;
+  if (
+    parts.length === 5 &&
+    p0 === "sessions" &&
+    p1 !== undefined &&
+    p2 === "transcript" &&
+    p3 === "pictures" &&
+    p4 !== undefined &&
+    m === "PUT"
+  )
+    return await picture(call, who, p1, p4);
   if (parts.length === 3 && p0 === "sessions" && p1 !== undefined) {
     if (p2 === "transcript" && m === "PUT")
       return await transcript(call, who, p1);
