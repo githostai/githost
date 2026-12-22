@@ -245,7 +245,8 @@ function editOf(
   const found = common(a, of, b, to, left);
   if (found === null) return null;
   // A scrap kept between two changes is part of them: "hasn't" to "isn't" is one, not two about a "'".
-  const same = runsOf(a, b, found)
+  const runs = runsOf(a, b, found);
+  const same = runs
     .filter(({ run, weight }) => {
       const [first, last] = [run[0], run.at(-1)];
       return (
@@ -274,7 +275,17 @@ function editOf(
       ? likely(shared, x, y) ||
         (alone && (alike >= 0.4 || (pieces === 1 && said(a, same) >= WORDS)))
       : alike >= Math.min(0.8, 0.5 + 0.03 * pieces);
-  return clear ? { alike, same } : null;
+  if (!clear) return null;
+  // Drawn, a sign with a space on both sides stands by itself: in "a = b" to "c = d" the "=" stayed.
+  const signs = runs
+    .filter(({ run, weight }) => {
+      const spaced = [run[0], run.at(-1)].every(
+        (k) => k !== undefined && a.weighs[k[0]] === 0,
+      );
+      return weight > 0 && weight <= SCRAP && spaced && said(a, run) === 0;
+    })
+    .flatMap(({ run }) => run);
+  return { alike, same: [...same, ...signs] };
 }
 
 type Pair = readonly [number, number, Edit];

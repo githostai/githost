@@ -45,6 +45,16 @@ void test("a changed name is marked whole, on both sides", () => {
     "it [hasn]'t come",
     "it [isn]'t come",
   ]);
+  assert.deepEqual(
+    marked(
+      ["const user_name = userName.trim();"],
+      ["const who = person.trim();"],
+    ),
+    [
+      "const [user_name] = [userName].trim();",
+      "const [who] = [person].trim();",
+    ],
+  );
 });
 
 void test("what was only added is marked on the new line alone, without the space beside it", () => {

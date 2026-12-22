@@ -11323,8 +11323,8 @@ void describe("server rendering", () => {
       })
     ).text();
     assert.match(suggested, /Suggested change/);
-    assert.match(suggested, /let <u[^>]*>a = 1<\/u>;/);
-    assert.match(suggested, /let <u[^>]*>b = 2<\/u>;/);
+    assert.match(suggested, /let <u[^>]*>a<\/u> = <u[^>]*>1<\/u>;/);
+    assert.match(suggested, /let <u[^>]*>b<\/u> = <u[^>]*>2<\/u>;/);
     const long = await ask({ text: "x".repeat(65_537) });
     assert.equal(long.status, 422);
     assert.match(await long.text(), /longer than 65,536 characters/);
