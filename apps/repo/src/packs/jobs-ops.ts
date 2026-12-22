@@ -156,9 +156,9 @@ function noteInsert(sql: SqlStorage, now: number): void {
 }
 
 /**
- * The hidden packs a repack may merge among themselves: its own, hidden, and unmarked. Only rewrites
- * list hidden packs (what only kept roots reach: a deleted or moved ref's history, kept for undoing,
- * a removed commit's), one or two a rewrite, and nothing else ever took them out of the list: a busy
+ * The hidden packs a repack may merge among themselves: its own, hidden, and unmarked. A push of saved
+ * work to a public repository lists one, and a rewrite one or two (what only kept roots reach: a deleted
+ * or moved ref's history, kept for undoing, a removed commit's). Nothing else ever took them out: a busy
  * repository that deletes refs all day held hundreds, every one listed in every plan, grant and swap
  * (githost/githost, 2026-12-17: 513 hidden of 520 listed). Merged only with each other, so nothing
  * hidden goes into a pack a clone is given, and the output is hidden as they were. A marked one (a
@@ -519,13 +519,9 @@ function wrongFor(
   if (context.entity.state !== "live") return undefined;
   const after = message.after ?? "";
   // Asked once, at the start, to spare the pages: the swap asks again in its own transaction.
-  if (after === "" && ReclaimOps.rootsChanged(sql, context.entity.repoId))
+  if (after === "" && ReclaimOps.rootsChanged(sql, context.entity))
     return undefined;
-  const { wrong, next } = ReclaimOps.wrongPage(
-    sql,
-    context.entity.repoId,
-    after,
-  );
+  const { wrong, next } = ReclaimOps.wrongPage(sql, context.entity, after);
   if (wrong.length > 0 || next === undefined) return wrong;
   context.storage.transactionSync(() => {
     QueueSql.enqueue<SwapMessage>(
@@ -601,7 +597,7 @@ async function swap(
       if (
         ReclaimOps.swapRewrite(
           sql,
-          context.entity.repoId,
+          context.entity,
           job,
           result.value,
           wrong,

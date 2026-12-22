@@ -14,12 +14,12 @@ const dec = new TextDecoder();
 const SECRET = "A".repeat(20) + "b-c_d" + "9".repeat(18);
 
 function token(kind = "p", accountId = 42, version = 1): string {
-  return `gh${kind}_${SECRET}.${String(version)}.${String(accountId)}`;
+  return `${kind === "fine" ? "github_pat" : `gh${kind}`}_${SECRET}.${String(version)}.${String(accountId)}`;
 }
 
 void describe("findLeaks", () => {
   void it("finds each kind auth mints, with its byte offsets and account", () => {
-    for (const kind of ["p", "o", "u", "r", "c", "a", "n", "w", "b"]) {
+    for (const kind of ["p", "o", "u", "r", "c", "a", "n", "w", "b", "m"]) {
       const text = `export TOKEN=${token(kind, 7)}\n`;
       const { leaks, more } = findLeaks(enc.encode(text));
       assert.equal(more, false);
@@ -32,6 +32,20 @@ void describe("findLeaks", () => {
         },
       ]);
     }
+  });
+
+  void it("finds a fine-grained token, which starts as GitHub's do, and not GitHub's own", () => {
+    const ours = token("fine", 7);
+    const text = `a ${ours} b github_pat_${"A".repeat(22)}_${"b".repeat(59)}`;
+    const { leaks } = findLeaks(enc.encode(text));
+    assert.deepEqual(
+      leaks.map((l) => [l.token, l.accountId]),
+      [[ours, 7]],
+    );
+    assert.equal(
+      dec.decode(redact(enc.encode(ours), findLeaks(enc.encode(ours)).leaks)),
+      `github_pat_${"*".repeat(43)}.1.7`,
+    );
   });
 
   void it("counts offsets in bytes, past multi-byte characters", () => {
@@ -67,7 +81,7 @@ void describe("findLeaks", () => {
   });
 
   void it("takes the longest token whole, and says MAX_TOKEN is its length", () => {
-    const longest = token("p", 1_234_567_890_123_456, 999_999);
+    const longest = token("fine", 1_234_567_890_123_456, 999_999);
     assert.equal(longest.length, MAX_TOKEN);
     assert.equal(findLeaks(enc.encode(longest)).leaks[0]?.token, longest);
   });
@@ -83,7 +97,7 @@ void describe("findLeaks", () => {
 
   void it("finds a token split anywhere across two pieces, given the first's LEAK_TAIL", () => {
     const whole = enc.encode(
-      "say " + token("p", 1_234_567_890_123_456, 999_999),
+      "say " + token("fine", 1_234_567_890_123_456, 999_999),
     );
     for (let cut = 1; cut < whole.length; cut += 1) {
       const first = whole.slice(0, cut);

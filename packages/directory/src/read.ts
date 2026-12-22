@@ -897,6 +897,15 @@ export async function messageEnds(
   return row === undefined ? undefined : { root: row.root };
 }
 
+/** Whether repository `id` is public, of the facts database (`facts`): search's copy, so it can be a little behind. One subrequest. */
+export async function publicRepo(facts: Reads, id: number): Promise<boolean> {
+  const [row] = await query<{ public: number }>(facts, {
+    sql: "SELECT public FROM repo_facts WHERE id = ?",
+    params: [id],
+  });
+  return row?.public === 1;
+}
+
 export function repoTenantQuery(repoId: number): Query<{ tenant: number }[]> {
   return {
     sql: "SELECT tenant FROM repo_tenants WHERE id = ?",

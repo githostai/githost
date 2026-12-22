@@ -178,7 +178,7 @@ function places(tokens: readonly TokensFound[]): string[] {
  * computer's key goes on working until that computer leaves.
  */
 const WHAT_ENDS: readonly string[] = [
-  "If it's a live ghp_, gho_, ghu_, ghr_ or gha_ token, it's being revoked.",
+  "If it's a live ghp_, github_pat_, gho_, ghu_, ghr_ or gha_ token, it's being revoked.",
   "If it's a computer's key (ghn_), it still works: end it by running `githost-runner leave` on that computer.",
 ];
 

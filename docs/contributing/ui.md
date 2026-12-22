@@ -204,6 +204,19 @@ and scripts read the status and not the words.
 **During a deploy** a Worker may briefly answer 503 with a `claims-*` type. A page waits it out once, then says "githost is
 updating" and reloads itself (`lib/changeover.ts`). A form sent then is told it wasn't saved, and isn't reloaded away.
 
+**When part of githost doesn't answer,** the rest still works: now and then the storage under one repository or account is
+silent for a few minutes. A page being opened gives each call a few seconds to begin its answer, and code longer (`lib/unanswered.ts`,
+through `lib/services/timed.ts`) and then says what isn't answering, and opens by itself once it can
+(`pages/-/unanswered.astro`). You needn't do anything for that. Two things are yours:
+
+- **A part the page can do without** is read so that its failure leaves the rest, with `CouldntRead` in its place. Home and
+  Notifications do this.
+- **Never say that something isn't answering to somebody who may not know it's there.** A private repository's address
+  reads "Not found" on any other day, so it does then too, unless the directory or its owner's Tenant says this reader may
+  read it (`lib/unanswered-reader.ts`).
+
+A form's post is never cut short, because what it asked for may have been done.
+
 ### Saves
 
 - **A refused save answers the POST with the page:** status 422, the reason in a `Flash`, and the fields filled from what was
