@@ -293,7 +293,10 @@ function selectForksAfter(
 const GOING_SCAN = 1_000;
 
 /** The forks that go for good if this deleted repository does: how many, and the first `named`, by id. */
-function selectGoing(sql: SqlStorage, named: number): Forks.Going {
+function selectGoing(
+  sql: SqlStorage,
+  named: number,
+): Omit<Forks.Going, "visibility"> {
   const rows = sql
     .exec<{ repoId: number; goes: number }>(
       "SELECT repo_id AS repoId, goes FROM forks ORDER BY repo_id LIMIT ?",

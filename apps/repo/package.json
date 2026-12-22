@@ -90,6 +90,7 @@
     "./repo": "./src/repo/repo.ts",
     "./repo-client": "./src/repo/repo-client.ts",
     "./repo-service-client": "./src/repo/repo-service-client.ts",
+    "./sends": "./src/sends/sends.ts",
     "./said": "./src/said/said.ts",
     "./said-about": "./src/said/said-about.ts",
     "./said-named": "./src/said/said-named.ts",
