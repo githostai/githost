@@ -464,7 +464,11 @@ async function verify(
     token.lastUsedAt === null ||
     params.now - token.lastUsedAt > Credential.TOUCH_MS
   )
-    CredentialSql.touch(context.sql, token, params.now);
+    context.storage.transactionSync(() => {
+      CredentialSql.touch(context.sql, token, params.now);
+      if (entity.type === "Bot" && token.lastUsedAt === null)
+        CredentialSql.markUsed(context.sql, entity.accountId, params.now);
+    });
   const rate =
     params.meter === null
       ? null

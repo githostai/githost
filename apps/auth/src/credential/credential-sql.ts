@@ -12,6 +12,7 @@ import migration0015 from "../../migrations/credential/0015-ending-givers.sql";
 import migration0016 from "../../migrations/credential/0016-made-with-token.sql";
 import migration0017 from "../../migrations/credential/0017-web-session.sql";
 import migration0018 from "../../migrations/credential/0018-token-browsers.sql";
+import migration0019 from "../../migrations/credential/0019-used.sql";
 import { newTokenAppId } from "@githost/lib/claims";
 import type { Migration } from "@githost/lib/migrate";
 import * as Caps from "../caps/caps.ts";
@@ -68,6 +69,7 @@ const credentialMigrations: readonly Migration[] = [
     name: "token-browsers",
     sql: migration0018,
   },
+  { aspect: "credential", version: 19, name: "used", sql: migration0019 },
 ];
 
 const TOKEN_COLUMNS =
@@ -224,6 +226,24 @@ function touchToken(
     )
     .toArray()[0];
   return row === undefined ? undefined : Credential.fromRow(row);
+}
+
+/** The agent's own credential was used at `now`: the first time stays, whatever becomes of the token. */
+function markUsed(sql: SqlStorage, accountId: number, now: number): void {
+  sql.exec(
+    "INSERT INTO CredentialUsed (accountId, at) VALUES (?, ?) ON CONFLICT (accountId) DO NOTHING",
+    accountId,
+    now,
+  );
+}
+
+/** Whether the agent has ever used a credential of its own, one since ended or deleted included. */
+function everUsed(sql: SqlStorage, accountId: number): boolean {
+  return (
+    sql
+      .exec("SELECT 1 FROM CredentialUsed WHERE accountId = ?", accountId)
+      .toArray().length > 0
+  );
 }
 
 /** Whether one of the account's own tokens was used after `at`: not a session's. A row for each token. */
@@ -1194,4 +1214,6 @@ export {
   ENDED_TOKEN_KEEP_MS,
   RETENTION_PAGE,
   usedSince,
+  everUsed,
+  markUsed,
 };

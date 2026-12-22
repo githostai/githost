@@ -723,6 +723,11 @@ interface SessionList {
    * to that person alone; false for anyone else, who reads nothing of whose login it is.
    */
   readonly yourLogin: boolean;
+  /**
+   * Whether it has been at work, here or anywhere else: a session of its is open or began a conversation, or its
+   * own credential has been used. While it hasn't, a message from someone who may start it does (githost#813).
+   */
+  readonly begun: boolean;
   /** What its starting session waits on its person for; null when nothing holds it (program#474). */
   readonly held: SessionListHeld | null;
   readonly next: number | null;

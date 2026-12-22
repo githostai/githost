@@ -2169,6 +2169,18 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   {
     aspect: "session",
     method: "POST",
+    path: "/session/first",
+    accepts: [service(["auth"], "message-start")],
+    // Whether the organization's people may (1), the writer's limits (1), the budget above it (≤ 7), the owner's
+    // runner pick (1) and the runner's queue (1); or, refused, the writer told (1).
+    subrequests: 12,
+    rows: { read: 180, written: 50 },
+    summary:
+      "Someone wrote to this agent, which has never called its Inbox (githost-mod-start's message-start, githost#813): started as the writer, if nothing shows it has ever been at work here or anywhere else, they could start it by hand and it isn't suspended or out of budget; else left as it is, and a writer who could have started it is told why it wasn't. Answered once per key: {key, session, why}.",
+  },
+  {
+    aspect: "session",
+    method: "POST",
     path: "/session/moved",
     accepts: [service(["auth"], "runner-queue/moved")],
     subrequests: 3,

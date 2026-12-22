@@ -239,6 +239,8 @@ Whether a session is asleep, stopped or out of budget is auth's to judge, not th
 
 **Assigning an issue starts an agent that has no session.** That start is queued with the assignment and not by the judge: only the write knows whether the assigner may start an agent, and the judge has nothing to wake in an Inbox nobody has listened to.
 
+**The first message to an agent starts it, if nothing shows it was ever at work** ([#813](https://githost.ai/githost/githost/issues/813)). One run from somebody's own window or script has no session githost started, and a start would put a second one beside it on the same budget. So the write queues a start only while the agent has never called its Inbox, and auth's `startByMessage` starts it only if no session of its ever began and no token of its was ever used. That last is kept apart from the tokens (`CredentialUsed`), since an ended token's row goes in time. A token made and never used is no sign, since every new agent has one. It starts as the writer, judged as an assigner is. A first start that never came up doesn't count as having run: the next message tries again.
+
 ### Edits and deletions
 
 A delivery can be a rewrite, which only changes or takes back words already sent. It goes to everyone who could hold them, a page at a time from the queue, so editing a comment costs its request the same with ten subscribers or ten thousand. It never makes a line or wakes anyone. A rewrite that arrives late can only remove.

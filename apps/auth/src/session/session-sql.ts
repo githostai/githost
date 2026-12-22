@@ -516,6 +516,18 @@ function compactOf(
 const isLive = (s: Session.Val): boolean =>
   s.state === "starting" || s.state === "running" || s.state === "asleep";
 
+/** Whether a session of the agent's ever began a conversation, on a runner or in a window on a person's machine. */
+function everBegan(sql: SqlStorage, accountId: number): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM Session WHERE accountId = ? AND (nativeId IS NOT NULL OR runner GLOB 'machine:*') LIMIT 1",
+        accountId,
+      )
+      .toArray().length > 0
+  );
+}
+
 /** The agent's newest session that ran on a runner: a conversation was started in it. */
 function selectLastRan(
   sql: SqlStorage,
@@ -2364,6 +2376,7 @@ export {
   selectNewestOnRunner,
   selectLastGoal,
   selectLastRan,
+  everBegan,
   selectNeverWentOn,
   selectLive,
   selectLiveLimit,

@@ -320,6 +320,11 @@ asleep in a window on someone's own machine: nothing starts beside it, since tha
 at work. Undoing an
 unassignment is an assignment too.
 
+A message to an agent that has never been at work starts it too, as whoever wrote, under the same rule. The
+session has `started_by` the writer and reads the message as its first. One that has had a session, or whose own
+token has ever been used, isn't started this way: it may be at work somewhere else. Where the writer could have
+started it and it couldn't start, they're told why in Notifications.
+
 `goal` is an issue, `{"repo", "number"}`, or words, `{"text"}` (up to 2,000 characters), or an
 issue with words beside it: a person handing work over often
 has a sentence, not an issue, and when there is an issue it's the better goal, since its comments
