@@ -7,6 +7,7 @@ import {
   heldInOf,
   isOwn,
   isWork,
+  answeredBy,
   limitedAtOf,
   limitLookMs,
   machineUrl,
@@ -53,6 +54,17 @@ void test("a limit's refusal says the server's own reason, as a sentence", () =>
     kind: "limit",
     line: "This account's limit.",
   });
+});
+
+void test("an answer says which computer it came from, and one of githost's machines says none", () => {
+  const by = (name: string) =>
+    answeredBy(new Headers({ "x-computer-id": "r1", "x-computer-name": name }));
+  assert.deepEqual(by(encodeURIComponent("Zoë’s Mac")), {
+    id: "r1",
+    name: "Zoë’s Mac",
+  });
+  assert.deepEqual(by("%"), { id: "r1", name: "your computer" });
+  assert.equal(answeredBy(new Headers()), undefined);
 });
 
 void test("when the month's machine time runs out is read from an answer, and asked again whether or not one is in sight", () => {

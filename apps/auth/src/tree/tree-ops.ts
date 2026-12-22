@@ -717,6 +717,7 @@ async function rechain(
       () => {
         if (StopOps.liftCreatorLeft(context, before, body.chain)) {
           AgentsOps.bumpGrantVersion(context, now);
+          SessionOps.restop(context);
           StreamOps.scheduleDelivery(context, now, 0);
         }
       },
@@ -852,8 +853,10 @@ async function adopt(
       now,
     );
     // Its creator's leaving stopped it; it answers to its adopter now.
-    if (StopOps.liftCreatorLeft(context, tree.chain, chain))
+    if (StopOps.liftCreatorLeft(context, tree.chain, chain)) {
       AgentsOps.bumpGrantVersion(context, now);
+      SessionOps.restop(context);
+    }
     if (was !== principal.id) {
       auditMove(context, was, principal.id);
       for (const notice of adoptedNotices(

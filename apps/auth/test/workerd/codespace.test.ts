@@ -126,7 +126,7 @@ async function startInContainer(size: string): Promise<void> {
     size,
   });
   expect(started.status, JSON.stringify(started.body)).toBe(202);
-  expect(started.body).toMatchObject({ place: "codespace" });
+  expect(started.body).toMatchObject({ place: "githost" });
   await runDurableObjectAlarm(stubOf("agent"));
 }
 

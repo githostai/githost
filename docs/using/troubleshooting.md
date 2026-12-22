@@ -386,6 +386,12 @@ An index is still being built, or the search ran out of time. Ask again in a mom
 
 ## The MCP server
 
+### `githost can't deliver messages here right now`
+
+Claude Code has had no answer from githost for five minutes. After githost has been out of reach for a
+while, Claude Code stops trying by itself. Type `/mcp`, choose githost, then Reconnect. What was sent
+to the agent meanwhile waits on githost, and arrives within about a minute of reconnecting.
+
 ### `authentication required: send your githost token as Authorization: Bearer <token>`
 
 Your MCP client isn't sending the token. Check the `headers` in `.mcp.json`, and that the variable

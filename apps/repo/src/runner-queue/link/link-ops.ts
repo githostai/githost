@@ -214,6 +214,16 @@ function callBack(context: Ctx.Context, now: number): void {
 }
 
 /**
+ * The container ended, and any take its githostd had waiting is nobody's now, though api, which holds
+ * the wait, can't tell. Left open, it would take the next job said to be ready, for nobody, and that
+ * job would wait out LEASE_MS before the next container could have it.
+ */
+function hangUp(context: Ctx.Context): void {
+  for (const ws of context.state.getWebSockets())
+    if (!context.state.getTags(ws).includes(PUSH)) shut(ws, 4004, "ended");
+}
+
+/**
  * Hand `job` to the connected runner now, on its newest socket: a workflow job, taken as it's asked
  * (jobs-ops.ts enqueueWorkflow). Whether it went; if not, a socket that connects within the grace is
  * handed it again with what it holds, and one lost drops it.
@@ -334,6 +344,7 @@ export {
   closed,
   connected,
   give,
+  hangUp,
   knock,
   nextWatch,
   offer,

@@ -119,21 +119,23 @@ function runnerWorld(): FakeWorld {
         ? { status: 200, body: { seal: "seal", runner: "rn-1", ownerId: 9 } }
         : s.path.startsWith("/session/token")
           ? { status: 200, body: { token: "t", expiresAt: 1000 } }
-          : s.path === "/transcripts/s-1/changes"
-            ? { status: 200, body: { at: 1 } }
-            : s.path.startsWith("/transcripts/")
-              ? { status: 200, body: { bytes: 1, final: false } }
-              : s.path === "/session/ends"
-                ? { status: 200, body: {} }
-                : s.path === "/codespaces/credential"
-                  ? // Its worst: refused, with who decided named (the directory, 1).
-                    {
-                      status: 200,
-                      body: { token: null, why: "not-allowed", by: 9 },
-                    }
-                  : s.path === "/codespaces/keep/k-1"
-                    ? { status: 204, body: null }
-                    : undefined,
+          : s.path.startsWith("/transcripts/s-1/pictures/")
+            ? { status: 200, body: { kept: true } }
+            : s.path === "/transcripts/s-1/changes"
+              ? { status: 200, body: { at: 1 } }
+              : s.path.startsWith("/transcripts/")
+                ? { status: 200, body: { bytes: 1, final: false } }
+                : s.path === "/session/ends"
+                  ? { status: 200, body: {} }
+                  : s.path === "/codespaces/credential"
+                    ? // Its worst: refused, with who decided named (the directory, 1).
+                      {
+                        status: 200,
+                        body: { token: null, why: "not-allowed", by: 9 },
+                      }
+                    : s.path === "/codespaces/keep/k-1"
+                      ? { status: 204, body: null }
+                      : undefined,
     runnerQueue: (s) =>
       s.path === "/"
         ? {
@@ -238,6 +240,13 @@ const RUNNER_CALLS: readonly (readonly [
     "PUT",
     "/api/runner/sessions/:id/transcript",
     "/api/runner/sessions/s-1/transcript?offset=0",
+    "x",
+    true,
+  ],
+  [
+    "PUT",
+    "/api/runner/sessions/:id/transcript/pictures/:sha256",
+    "/api/runner/sessions/s-1/transcript/pictures/" + "a".repeat(64),
     "x",
     true,
   ],
@@ -492,6 +501,12 @@ const CODESPACES_CALLS: readonly (readonly [
     "/api/v3/user/codespaces/:codespace_name",
     "/api/v3/user/codespaces/harbor-abcdefgh23456789",
     undefined,
+  ],
+  [
+    "PATCH",
+    "/api/v3/user/codespaces/:codespace_name",
+    "/api/v3/user/codespaces/harbor-abcdefgh23456789",
+    { display_name: "harbor", machine: "standard-2" },
   ],
   [
     "POST",
@@ -4202,7 +4217,7 @@ const CASES: readonly Case[] = [
   {
     method: "POST",
     route: "/api/runner/secrets",
-    name: "a codespace's secrets, the most a start asks: auth, the directory, the repository's Repo, three levels' keys objects, and auth to keep which are the organization's",
+    name: "an agent's in a person's codespace, the most a start asks: the runner's word, whose session it is, auth, the directory, the repository's Repo, three levels' keys objects, and auth to keep which are the organization's",
     exact: true,
     async run() {
       const claim = "Bearer v2.engine-claim.signature";
@@ -4210,17 +4225,34 @@ const CASES: readonly Case[] = [
         account: (s) =>
           s.authorization !== claim
             ? undefined
-            : s.path === "/codespaces/start-secrets"
+            : s.path === "/codespaces/machine"
               ? {
                   status: 200,
-                  body: { start: { personId: 101, repoId: 501 } },
+                  body: { seal: "v2.seal.x", runner: "runner-c", ownerId: 101 },
                 }
-              : s.path === "/codespaces/org-secrets"
-                ? { status: 200, body: { given: true } }
-                : undefined,
+              : s.path === "/codespaces/agent-secrets"
+                ? {
+                    status: 200,
+                    body: {
+                      start: {
+                        agentId: 7,
+                        ownerId: 101,
+                        personId: 101,
+                        chain: [101],
+                        repo: "acceptance/pin",
+                        remoteControl: false,
+                        remoteControlBy: null,
+                        repoOwnerId: 1,
+                      },
+                    },
+                  }
+                : s.path === "/codespaces/org-secrets"
+                  ? { status: 200, body: { given: true } }
+                  : undefined,
+        runnerQueue: () => ({ status: 200, body: { agentId: 7 } }),
         repo: (s) =>
           s.path === "/codespaces/may-write"
-            ? { status: 200, body: { may: true } }
+            ? { status: 200, body: { may: true, private: false } }
             : undefined,
         keys: (s) =>
           s.path === "/codespaces/start"
@@ -4246,6 +4278,7 @@ const CASES: readonly Case[] = [
           "x-githost-owner": "101",
           "x-githost-codespace": "runner-c",
         },
+        body: { session: "s-1" },
       });
       return w;
     },
@@ -4623,6 +4656,13 @@ const CASES: readonly Case[] = [
         "GET",
         "/:session_id/transcript",
         "/" + SESSION + "/transcript",
+        undefined,
+        "person",
+      ],
+      [
+        "GET",
+        "/:session_id/transcript/pictures/:sha256",
+        "/" + SESSION + "/transcript/pictures/" + "a".repeat(64),
         undefined,
         "person",
       ],
@@ -5475,6 +5515,8 @@ describe("each route's subrequest bound", () => {
         CALLER + O.createOwnCodespace,
       "DELETE /api/v3/user/codespaces/:codespace_name":
         CALLER + O.deleteOwnCodespace,
+      "PATCH /api/v3/user/codespaces/:codespace_name":
+        CALLER + O.changeOwnCodespace,
       "GET /api/v3/repos/:owner/:repo/codespaces/machines":
         CALLER + B.repoMachines,
       "GET /api/v3/repos/:owner/:repo/codespaces/devcontainers":
@@ -5491,7 +5533,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/v3/user/codespaces/:codespace_name/stop":
         CALLER + Math.max(B.actOnCodespace, O.actOnOwnCodespace),
       "GET /api/v3/user/codespaces/:codespace_name/machines":
-        CALLER + B.codespaceMachines,
+        CALLER + Math.max(B.codespaceMachines, O.getOwnCodespace),
     });
   });
 
@@ -6222,7 +6264,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/runner/claude": 2,
       "POST /api/runner/claude/used": 2,
       "POST /api/runner/claude-login": 3,
-      "POST /api/runner/secrets": 7,
+      "POST /api/runner/secrets": 9,
       "POST /api/runner/secrets/use": 4,
       "PUT /api/runner/claude-login": 3,
       "POST /api/runner/claude-login/lease": 3,
@@ -6245,6 +6287,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/runner/keys/use": 2,
       "POST /api/runner/sessions/:id/token": 3,
       "PUT /api/runner/sessions/:id/transcript": 3,
+      "PUT /api/runner/sessions/:id/transcript/pictures/:sha256": 3,
       "PUT /api/runner/sessions/:id/changes": 3,
       ...Object.fromEntries(
         [

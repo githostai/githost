@@ -4,25 +4,13 @@
 // streamed by RepoService, never through the object, and counted against someone's storage (payerOf). A body links one as plain Markdown, `![what it shows](…/<owner>/<repo>/images/<id>)`,
 // and every read is checked against the reader's access to the repository at that moment: the id
 // is random so it reveals nothing about how many a repository holds, but it's never a key.
+import type { ImageType } from "@githost/lib/image-type";
 import { rank } from "../repo/actions.ts";
 import type { Role } from "../repo/actions.ts";
 import type * as Repo from "../repo/repo.ts";
 
-/** The kinds an image may be, recognized from its first bytes (sniffType), never from a name. No SVG: it can carry script. */
-const IMAGE_TYPES = [
-  "image/png",
-  "image/jpeg",
-  "image/gif",
-  "image/webp",
-] as const;
-
-type ImageType = (typeof IMAGE_TYPES)[number];
-
 /** The most one image may be: a large screenshot, with room. */
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
-
-/** The bytes sniffType needs: WebP's RIFF header and form. */
-const SNIFF_BYTES = 12;
 
 /** The most images one uploader may put into one repository in UPLOADS_WINDOW_MS. */
 const MAX_UPLOADS_A_DAY = 100;
@@ -112,55 +100,21 @@ function isImageId(id: string): boolean {
   );
 }
 
-function isImageType(v: string): v is ImageType {
-  return (IMAGE_TYPES as readonly string[]).includes(v);
-}
-
-const startsWith = (head: Uint8Array, at: number, bytes: readonly number[]) =>
-  head.length >= at + bytes.length && bytes.every((b, i) => head[at + i] === b);
-
-/** The bytes of an ASCII signature, as the bytes it begins a file with. */
-const ascii = (s: string): number[] =>
-  Array.from({ length: s.length }, (_, i) => s.charCodeAt(i));
-
-/**
- * The image type `head` (a file's first bytes, SNIFF_BYTES or more) begins as, or undefined for
- * anything else. A client's Content-Type and a file's name are only claims; the bytes decide.
- */
-function sniffType(head: Uint8Array): ImageType | undefined {
-  if (startsWith(head, 0, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
-    return "image/png";
-  if (startsWith(head, 0, [0xff, 0xd8, 0xff])) return "image/jpeg";
-  if (
-    startsWith(head, 0, ascii("GIF87a")) ||
-    startsWith(head, 0, ascii("GIF89a"))
-  )
-    return "image/gif";
-  if (startsWith(head, 0, ascii("RIFF")) && startsWith(head, 8, ascii("WEBP")))
-    return "image/webp";
-  return undefined;
-}
-
 export type {
   ImageRef as Ref,
   ImageVal as Val,
-  ImageType as Type,
   ImageReserve as Reserve,
   ImageReserved as Reserved,
   ImageComplete as Complete,
   ImageDownload as Download,
 };
 export {
-  IMAGE_TYPES,
   MAX_IMAGE_BYTES,
   MAX_UPLOADS_A_DAY,
-  SNIFF_BYTES,
   STALE_UPLOAD_MS,
   MAX_DELETABLE,
   UPLOADS_WINDOW_MS,
   imageKey,
   payerOf,
   isImageId,
-  isImageType,
-  sniffType,
 };

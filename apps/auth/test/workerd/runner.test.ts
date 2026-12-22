@@ -911,6 +911,53 @@ describe("pick", () => {
     expect((await pick(null)).body).toMatchObject({ id: a.id, live: 0 });
   });
 
+  it("counts the agents its queue says take its places, and those placed there since, but none asleep", async () => {
+    await world();
+    const { id } = await register("person", "person", "a");
+    // Three agents there, before its queue has said: all of them count.
+    await standing(id, 1000, 3);
+    expect((await pick(null)).body).toMatchObject({ id, live: 3 });
+    const at = Date.now() + 1000;
+    const say = async (taken: number, when: number): Promise<number> =>
+      (
+        await call(
+          "person",
+          await serviceSeal("auth", "runner-queue/moved", {
+            for: ACCOUNTS.person,
+          }),
+          "POST",
+          "/runner/said",
+          {
+            kind: "runner/said",
+            ownerId: ACCOUNTS.person,
+            runner: id,
+            claudeSignedIn: true,
+            conditions: [],
+            capacity: 2,
+            taken,
+            at: when,
+          },
+        )
+      ).status;
+    expect(await say(0, at)).toBe(204);
+    expect((await pick(null)).body).toMatchObject({ id, live: 0, capacity: 2 });
+    // Two started since: they take its room before its queue says so, and aren't counted twice once it has.
+    await inAccount("person", (context) => {
+      for (const agentId of [9_100_001, 9_100_002])
+        RunnerSql.place(context.sql, {
+          accountId: ACCOUNTS.person,
+          agentId,
+          runnerId: id,
+          since: at + 1,
+        });
+    });
+    expect((await pick(null)).body).toMatchObject({ id, live: 2 });
+    expect(await say(2, at + 2)).toBe(204);
+    expect((await pick(null)).body).toMatchObject({ id, live: 2 });
+    expect(await say(1, at + 3)).toBe(204);
+    expect((await pick(null)).body).toMatchObject({ id, live: 1 });
+  });
+
   it("takes the computer whose socket is open over one that only called lately, whatever order it's told in", async () => {
     await world();
     const connected = await register("person", "person", "connected");
@@ -971,6 +1018,7 @@ describe("pick", () => {
           claudeSignedIn,
           conditions,
           capacity,
+          taken: 0,
           at,
         },
       );

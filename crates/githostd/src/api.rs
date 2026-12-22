@@ -304,6 +304,17 @@ impl Client {
         serde_json::from_value(v).map_err(|e| format!("credential: {e}"))
     }
 
+    /// In a person's codespace, the secrets of the agent whose session it is, which the engine opens
+    /// (`POST gateway.internal/agent-secrets/<session>`).
+    pub fn agents_secrets(&self, session: &str) -> Res<crate::secrets::OfAgent> {
+        let v = self
+            .post(&format!("/agent-secrets/{session}"), &serde_json::json!({}))
+            .map_err(|e| format!("its secrets couldn't be read: {e}"))?;
+        // Never with what it holds: only that it isn't of a known form.
+        serde_json::from_value(v)
+            .map_err(|_| "its secrets couldn't be read: an answer of no known form".into())
+    }
+
     /// What this codespace is opened on (`GET /api/runner/codespace`). None where githost has no codespace for
     /// this runner.
     pub fn opened(&self) -> Res<Option<crate::own_codespace::Opened>> {
@@ -626,6 +637,36 @@ impl Client {
                     .ok_or_else(|| format!("transcript: 409 {s}")))
             }
             _ => Err(Err(format!("transcript: githost answered {status}: {s}"))),
+        }
+    }
+
+    /// A picture a session's agent looked at, sent before the line that names it (githost#764). `Err(None)`
+    /// where githost wasn't reached; otherwise what it said, after a second try where that could go better.
+    pub fn picture(
+        &self,
+        session: &str,
+        p: &crate::pictures::Picture,
+    ) -> Result<(), Option<String>> {
+        let url = format!(
+            "{}/api/runner/sessions/{session}/transcript/pictures/{}",
+            self.host, p.sha256
+        );
+        let mut tries = 0;
+        loop {
+            tries += 1;
+            let r = self
+                .http
+                .put(&url)
+                .header("Authorization", format!("Bearer {}", self.token))
+                .header("Content-Type", "application/octet-stream")
+                .send(&p.bytes[..])
+                .map_err(|_| None)?;
+            match r.status().as_u16() {
+                200..=299 => return Ok(()),
+                // 422: it arrived changed.
+                422 | 429 | 500.. if tries < 2 => {}
+                s => return Err(Some(format!("picture: githost answered {s}"))),
+            }
         }
     }
 

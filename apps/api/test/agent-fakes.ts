@@ -27,6 +27,7 @@ const GOAL: Goal.View = {
     setAt: Date.UTC(2026, 11, 17),
     version: 1,
     claim: null,
+    started: true,
   },
   lastCall: null,
   met: null,
@@ -177,7 +178,7 @@ function agentAccount(s: Sent): Answer | undefined {
             stands: {
               login: "mona/scout",
               state: "stopping",
-              ending: { since: 1_700_000_000_000, place: "codespace" },
+              ending: { since: 1_700_000_000_000, place: "githost" },
               working: true,
               outside: false,
               own: null,

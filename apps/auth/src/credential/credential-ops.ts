@@ -48,6 +48,7 @@ import * as CodespaceSql from "../codespace/codespace-sql.ts";
 import * as Codespace from "../codespace/codespace.ts";
 import * as Credential from "./credential.ts";
 import * as CredentialSql from "./credential-sql.ts";
+import * as WebSessionsOps from "./web-sessions-ops.ts";
 import * as EndingOps from "./ending-ops.ts";
 import * as TokenRunnersOps from "./token-runners-ops.ts";
 import type * as CredentialActor from "./credential-actor.ts";
@@ -872,7 +873,7 @@ function parseBrowserSignInBody(body: unknown): Credential.BrowserSignInBody {
     code.length > MAX_CREDENTIAL_LENGTH
   )
     throw invalid("code: the sign-in code");
-  return { code };
+  return { code, from: WebSessionsOps.parseFrom(body) };
 }
 
 const notRunning = (): HttpError =>
@@ -1177,6 +1178,7 @@ function openAgentBrowser(
 async function openPersonBrowser(
   context: Account.Context,
   code: Credential.BrowserVal,
+  from: Credential.SignInFrom,
   now: number,
 ): Promise<Credential.BrowserOpened | undefined> {
   const accountId = context.entity.accountId;
@@ -1196,6 +1198,7 @@ async function openPersonBrowser(
   const opened = await openSession(
     context,
     opener,
+    { from, method: null },
     now,
     {
       by: { kind: "user", id: accountId, owner: null, chain: [] },
@@ -1238,7 +1241,7 @@ async function openBrowser(
     const opened =
       code === undefined || code.expiresAt <= now
         ? undefined
-        : await openPersonBrowser(context, code, now);
+        : await openPersonBrowser(context, code, body.from, now);
     if (opened === undefined) throw codeRefused();
     return opened;
   }
@@ -2054,6 +2057,8 @@ interface CredentialMint
   readonly lastUsedAt?: number | null | undefined;
   /** A session's: it was opened by following a link its opener made. */
   readonly link?: boolean | undefined;
+  /** A session's: the browser, and how it signed in. */
+  readonly signedInAs?: Credential.SignedInAs | undefined;
   /** The act this token is part of (a rotation's, which ends the old one too). Undefined: its own. */
   readonly act?: string | undefined;
   /** Made as a site administrator, for a stand-in. Undefined: not. */
@@ -2172,6 +2177,8 @@ function store(
           ? {}
           : { lastUsedAt: params.lastUsedAt }),
       });
+      if (params.signedInAs !== undefined)
+        CredentialSql.noteSignIn(sql, made, params.signedInAs);
       if (made.kind === "s")
         AuditSql.entry(sql, {
           what: "sign-in",
@@ -2457,6 +2464,7 @@ function expiryAt(
 async function openSession(
   context: Account.Context,
   opener: Pick<Credential.Val, "tokenId" | "expiresAt"> | null,
+  signedInAs: Credential.SignedInAs,
   now: number,
   actor: Audit.Actor = AuditActs.selfActor(context.entity),
   link = false,
@@ -2486,6 +2494,7 @@ async function openSession(
       origin: null,
       ownHands: false,
       link,
+      signedInAs,
     },
     now,
   );
@@ -2501,11 +2510,12 @@ async function openSession(
 async function signIn(
   context: Account.Context,
   credential: string,
+  from: Credential.SignInFrom,
   now: number,
 ): Promise<Credential.SessionOpened> {
   const token = await liveToken(context, credential, now);
   if (token.kind !== "p" || !token.full) throw badCredentials();
-  return await openSession(context, token, now);
+  return await openSession(context, token, { from, method: null }, now);
 }
 
 /** End the web session the caller holds: its own raw token is the authority. Anything else: nothing. */

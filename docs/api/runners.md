@@ -352,14 +352,15 @@ answered with that session and `waits` `offline`, one that brings a `goal` or a 
 `waits-for-computer`, and one that names a `runner` starts there at once. The agent's list of sessions says so meanwhile, in
 `lost`: the `computer`, `since` when it's offline, and `moves_at`, null while nothing has woken the agent. An agent
 asleep because its person stopped `githost-runner` waits for that computer however long it takes, unless a start
-names another `runner`. Failing
+names another `runner`. A start with `"wait": false` waits for neither: it goes now wherever else the agent may run,
+or is refused 409 `waits-for-computer` where that's nowhere. Failing
 those, a helper started by an agent running on one of them starts beside it while that computer is online and
 has room; otherwise githost picks an online one (its githost-runner is connected, or called in
 the last 3 minutes) with room, the most room first, else the one seen most recently, online or not, full or
 not, since its queue holds the start until it has a place. An agent that has never run is refused when its
 owner has neither a computer nor a Claude credential, with both ways to fix it.
 
-The answer says where it went: `place` is `computer`, or `codespace` in githost's own container, and `waits` is `offline` or `full`
+The answer says where it went: `place` is `githost` in githost's own container, `codespace` in a person's own codespace, or `computer`, and `waits` is `offline` or `full`
 when its computer can't run it yet, else null. In a person's codespace it's `full`, `sign-in` while nobody is signed
 in to Claude there, `not-standing-by` where the person has stopped agents, or `stopped` where they stopped the codespace. A session on githost because its computer couldn't take
 it has `overflowed`, `offline` or `full`. So does one on another computer than its conversation's, which was
@@ -622,20 +623,20 @@ container came up within ten minutes, is told the same way: the session stays as
 owner's Claude limit or for a place to run, or refused a wake), `ending` says why as a person reads it:
 `{cause, why, until, detail, next}`. Otherwise it's null.
 
-- `why` is a short sentence: "ended by maya", "lost contact with its codespace", "couldn't fetch its
-  repository", "out of Claude usage" (until `until`, the same instant as the session's `waiting_until`), "no machine was free to run it". Where the session ran is named as its `place` says: "its codespace" in githost's own container (`codespace`), "its computer" on a person's (`computer`), "its machine" where `place` is `null`, as for a session from before githost kept it. It never
+- `why` is a short sentence: "ended by maya", "lost contact with its container", "couldn't fetch its
+  repository", "out of Claude usage" (until `until`, the same instant as the session's `waiting_until`), "no machine was free to run it". Where the session ran is named as its `place` says: "its container" in githost's own (`githost`), "its codespace" in a person's (`codespace`), "its computer" on theirs (`computer`), "its machine" where `place` is `null`, as for a session from before githost kept it. It never
   carries runner ids, session ids or the runner's own text.
 - `detail` is the runner's own text, for whoever asks.
 - `cause` is a fixed key, the same for every agent that one thing stopped: `stopped`,
-  `stop-unconfirmed`, `retired`, `revoked`, `closed` (its person closed it on their own machine), `renewed`, `budget`, `limit` (the model provider's usage
+  `stop-unconfirmed`, `retired`, `revoked`, `closed` (its person closed it on their own machine), `moved` (it went on in another window, or somewhere else since its computer was offline), `renewed`, `budget`, `limit` (the model provider's usage
   or rate limit), `machine-lost`, `computer-removed` (the computer it was on was taken off githost), `machine-stopped` (its machine stopped in the middle of its turn; githost wakes it to carry on), `fetch-failed`, `role-unread`, `no-machine`, `machine-minutes` and `machine-limit` (its account is past its plan's minutes, or the most its machines may cost, for the month: githost starts it at `until`, or once the limit is raised), `no-place` (it's starting or being woken, and as many of its owner's agents are running as may at once: githost starts it when one finishes),
   `never-taken`, `credential` (its machine has no working sign-in for the provider), `key-refused` (the
-  provider refused its key: save a new one before starting it again), `disk-full`,
-  `memory-failed`, `turn-refused`, `unanswered` (it was started or woken, tried again, and never began: wake it or send it a message), `sandbox-failed` (every command failed, since Claude Code's sandbox can't run on its computer: started again once that's put right), `no-model` (there's no model by the name it was started with, or none
+  provider refused its key, as it started, or its key or saved sign-in, as it worked in githost's own container: save a new one, and an asleep one goes on by itself, while one that never started is started again), `disk-full`,
+  `memory-failed`, `turn-refused`, `unanswered` (it was started or woken, tried again, and never began, or was woken six times over half an hour and never took what waits: wake it or send it a message), `sandbox-failed` (every command failed, since Claude Code's sandbox can't run on its computer: started again once that's put right), `no-model` (there's no model by the name it was started with, or none
   it can use: start it again on another), `no-key` (its owner keeps no Claude secret it can use: choose one, then
   start it again or send it a message), `provider-away` (its provider failed, retries included), `harness-failed` (Claude Code kept crashing in the middle of its turn: start it again), `wake-refused`, `start-failed` or `ended`. When one
   cause stops three or more agents of a program within 15 minutes, a list says it once, for all of
-  them. Ends someone asked for (`stopped`, `stop-unconfirmed`, `retired`, `revoked`, `closed`, `renewed`) are
+  them. Ends someone asked for (`stopped`, `stop-unconfirmed`, `retired`, `revoked`, `closed`, `moved`, `renewed`) are
   never grouped.
 - `next` is the act beside it: `restart`, `fund`, `wait` (githost wakes it itself) or `none`.
 
@@ -707,6 +708,7 @@ against the caller's address, as an anonymous request does; past 60 a minute, th
 | `POST /api/runner/devcontainer` `{"path", "text"}`                                                                                       | `{"devcontainer"}`: a `devcontainer.json` as it is on the runner's machine, read as githost reads one at a start. One that can't be applied has `recovery: true` and says why in `notes`. githost keeps nothing of it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `POST /api/runner/sessions/<id>/token`                                                                                                   | `{"token", "expires_at"}`: the session's token for the next hour, [below](#session-tokens).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `PUT /api/runner/sessions/<id>/transcript?offset=N[&final=1]` (raw bytes)                                                                | `{"bytes", "final"}`: an append to the session's transcript, [below](#transcripts).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `PUT /api/runner/sessions/<id>/transcript/pictures/<sha256>` (raw bytes)                                                                 | `{"ok"}`: a picture the session's agent looked at, sent before the line that names it, [below](#the-pictures-an-agent-looked-at).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `PUT /api/runner/sessions/<id>/changes` `{"clones"}`                                                                                     | `{"ok"}`: what the session's agent has changed and not pushed, [below](#what-an-agent-hasnt-pushed).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 
 ### The socket
@@ -947,6 +949,24 @@ after that, and githost puts together a new one if there's more. A copy can stil
 said while you waited isn't in it, and one that somebody else asked for and never took can be up to 5 minutes
 old. `X-Githost-Transcript-Now` says where the transcript
 ends now. When that's past `-To`, read the rest with `…/transcript?offset=` and `-To`.
+
+### The pictures an agent looked at
+
+When an agent looks at a picture, such as a screenshot of its app, the transcript says which one it was, and
+the picture is kept beside it. In the tool's answer it's a part of its own:
+
+`{"type": "image", "picture": "<sha256>", "media_type", "bytes", "width"?, "height"?}`
+
+- `picture` is the SHA-256 of its bytes. `GET /api/v3/users/<agent>/sessions/<id>/transcript/pictures/<sha256>`
+  answers them, to whoever may read the transcript.
+- `width` and `height` are left out where they couldn't be read.
+- An agent keeps its last 200 pictures, whichever sessions they're from. Older ones answer 404, as does one
+  that couldn't be sent. Deleting a transcript deletes its pictures.
+- A part with no `picture` is one githost was never sent.
+
+Its runner sends each with `PUT /api/runner/sessions/<id>/transcript/pictures/<sha256>`, at most 4 MiB, before
+the line that names it. 413 past that, 415 for anything but a PNG, JPEG, GIF or WebP, and 409 where the
+session's transcript isn't kept. Those are final: the transcript goes on without the picture.
 
 ### What an agent hasn't pushed
 

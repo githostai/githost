@@ -2051,6 +2051,8 @@ describe("the Inbox's edge", () => {
       shown: number,
       other: number,
       onItsPage: boolean = false,
+      /** The one message they wrote under, on the agent's row (githost#730). */
+      under?: string,
     ) => {
       const inbox = await fresh("person");
       const agent = await fresh("agent");
@@ -2101,6 +2103,7 @@ describe("the Inbox's edge", () => {
           text: "The first one.",
           repoId: null,
           ...(shownAt === undefined ? {} : { shownAt }),
+          ...(under === undefined ? {} : { answers: under }),
         }),
       );
       const heard = await ownRowsOf(stubOf(inbox), () => settle(agent));
@@ -2113,9 +2116,15 @@ describe("the Inbox's edge", () => {
     // Written on the agent's own page, which showed them what it had sent by then (githost#730).
     const there = await answer(2, 1, true);
     expect(there.left.toSorted()).toEqual(["later", "other0"]);
+    // Written under one question on the agent's row, which showed no other: that one, and what a session was handed.
+    const under = await answer(2, 1, false, "unseen");
+    expect(under.left).toEqual(["other0"]);
+    // Another agent's isn't answered by naming it.
+    const theirs = await answer(2, 1, false, "other0");
+    expect(theirs.left.toSorted()).toEqual(["other0", "unseen"]);
     // Past what one answer looks through, it costs the same however many are left unread.
-    const some = await answer(60, 0);
-    const many = await answer(60, 150);
+    const some = await answer(60, 0, false, "unseen");
+    const many = await answer(60, 150, false, "unseen");
     expect(many.heard).toEqual(some.heard);
     const most = declared(INBOX_ROUTES, "POST", "/answered");
     expect(many.heard.read).toBeLessThanOrEqual(most.read);
@@ -5513,6 +5522,62 @@ describe("the agents' channel and the wake", () => {
     second.ws.close(1000, "bye");
   });
 
+  it("says with a wake what each of them wrote last, and that someone closed it, and never a label (githost#666)", async () => {
+    for (const who of [A.stranger, A.member])
+      fake.roles.set(String(REPOS.personRepo) + ":" + String(who), "write");
+    const name = await fresh("agent");
+    await deliver(name, delivery(1, { event: "w1" }));
+    await settle(name);
+    const first = await openChannel(name);
+    await until(() => first.frames.length >= 2);
+    first.ws.close(1000, "bye");
+    await until(async () => (await openSockets(name)) === 0);
+    const actor = { accountId: A.member, kind: "User", ownerId: null } as const;
+    const words = JSON.stringify({
+      by: A.stranger,
+      at: 5_000,
+      words: "Use the second one.",
+      more: false,
+      passages: [],
+    });
+    // On #2, one wrote and the other then did something with no words. #3 was closed with none.
+    await deliver(
+      name,
+      delivery(2, {
+        event: "w2",
+        state: {
+          v: 1,
+          now: { mention: "a", "wrote:comment:7": words },
+          was: { mention: "", "wrote:comment:7": "" },
+        },
+      }),
+    );
+    await deliver(
+      name,
+      delivery(2, {
+        event: "w3",
+        actor,
+        state: { v: 2, now: { assigned: "1" }, was: { assigned: "0" } },
+        at: 1_700_000_000_500,
+      }),
+    );
+    await deliver(
+      name,
+      delivery(3, {
+        event: "w4",
+        actor,
+        state: { v: 1, now: { state: "closed" }, was: { state: "open" } },
+      }),
+    );
+    await settle(name);
+    const wake = said().at(-1);
+    const on = (number: number) => ({ repoId: REPOS.personRepo, number });
+    expect(wake?.kind === "wake" ? wake.wrote : undefined).toEqual([
+      { by: A.member, at: 1_700_000_000_003, on: on(3) },
+      { by: A.stranger, at: 5_000, on: on(2) },
+    ]);
+  });
+
   it("wakes again, without waiting out its backoff, for a later message from the same person", async () => {
     const name = await fresh("agent");
     await deliver(name, delivery(1, { event: "m1" }));
@@ -5731,6 +5796,18 @@ describe("the agents' channel and the wake", () => {
     const at = woke.map((m) => m.at);
     for (let i = 1; i < at.length; i++)
       expect((at[i] ?? 0) - (at[i - 1] ?? 0)).toBeGreaterThanOrEqual(60_000);
+    // Then auth is told, once, that it gave up, some minutes after the last (githost#280).
+    const gaveUp = (): readonly number[] =>
+      fake.wakes.filter((m) => m.kind === "gave-up").map((m) => m.at);
+    expect(gaveUp()).toHaveLength(1);
+    expect((gaveUp()[0] ?? 0) - (at.at(-1) ?? 0)).toBeGreaterThanOrEqual(
+      5 * 60_000,
+    );
+    // Something new wakes it again, and that too is given up on, once.
+    await deliver(name, delivery(1, { event: "u2", at: 1_700_000_100_000 }));
+    await sleeps(30, 60_000);
+    expect(fake.wakes.filter((m) => m.kind === "wake")).toHaveLength(7);
+    expect(gaveUp()).toHaveLength(2);
   });
 
   it("asks again, slowly and a few times, for a wake the queue lost, until the agent listens (githost#668)", async () => {
