@@ -1161,6 +1161,8 @@ type SubagentTaken =
 const SUBAGENT_STATE = "x-githost-subagent-state";
 /** Its 404's type where it may still come: the subagent hasn't finished. */
 const SUBAGENT_NOT_YET = "subagent-not-yet";
+/** The type of the 404 for one that isn't kept, told only to who may read the conversation. */
+const SUBAGENT_NOT_KEPT = "no-subagent";
 
 /** GET /transcripts/:session?from=: a page of the transcript, as JSON lines. */
 interface TranscriptPage {
@@ -2008,6 +2010,7 @@ export {
   MAX_REST_ON,
   NO_SESSION,
   SUBAGENT_STATE,
+  SUBAGENT_NOT_KEPT,
   SUBAGENT_NOT_YET,
   fromSessionRow as fromRow,
   goalKey,

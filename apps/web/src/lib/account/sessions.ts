@@ -218,9 +218,12 @@ export async function subagentRead(
           : "cut-off",
     };
   } catch (e) {
-    if (!(e instanceof HttpError) || (e.status !== 404 && e.status !== 410))
-      throw e;
-    return e.type === Session.SUBAGENT_NOT_YET ? "not-yet" : "none";
+    if (!(e instanceof HttpError)) throw e;
+    if (e.type === Session.SUBAGENT_NOT_YET) return "not-yet";
+    // 410: the conversation was deleted, its subagents' with it. Any other 404 is of a conversation that isn't
+    // the viewer's to read, or isn't there.
+    if (e.type === Session.SUBAGENT_NOT_KEPT || e.status === 410) return "none";
+    throw e;
   }
 }
 

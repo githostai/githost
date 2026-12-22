@@ -730,7 +730,7 @@ async function readPicture(
 const noSubagent = (yet = false): HttpError =>
   new HttpError({
     status: 404,
-    type: yet ? Session.SUBAGENT_NOT_YET : "no-subagent",
+    type: yet ? Session.SUBAGENT_NOT_YET : Session.SUBAGENT_NOT_KEPT,
     message: yet
       ? "What that subagent did comes once it has finished"
       : "What that subagent did isn't kept",

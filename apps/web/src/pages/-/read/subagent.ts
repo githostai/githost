@@ -1,8 +1,8 @@
 // What one of a session's subagents did, for its conversation (githost/githost#612), same origin:
 // `GET /-/read/subagent?agent=<owner/name>&session=<id>&call=<id>[&repo=<owner/name>]` answers `{rows, cutOff}`
 // (lib/account/transcript-view.ts SubagentRows), read and drawn as /-/read/transcript's chunks are. Where it has
-// none, `{none}`: "not-yet" while the subagent works, "not-kept" where it won't come, or the viewer can't read
-// that conversation, auth's own check.
+// none, `{none}`: "not-yet" while the subagent works, "not-kept" where it won't come. A
+// conversation the viewer can't read is 404, as one that isn't there: auth's own check.
 //
 // Bounds, in subrequests: 2 (the directory's agent by login, auth's subagent, at most 4 MiB of it).
 import { HttpError } from "@githost/lib/http-error";
