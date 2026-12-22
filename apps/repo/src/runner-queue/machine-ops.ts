@@ -205,7 +205,9 @@ async function noteReport(
       );
     return chose;
   }
-  const state = report.machine?.state ?? "Available";
+  const said = report.machine?.state ?? "Available";
+  const state =
+    said === "Available" && isStopping(context) ? "ShuttingDown" : said;
   const idleMinutes = report.machine?.idle_timeout_minutes ?? null;
   // One message says all of it: the Account takes the newest by `at`, so a second at the same moment is dropped.
   const signedIn = signedInMoved(context, report.claude_signed_in);
@@ -239,6 +241,25 @@ function setupMoved(
   if (JSON.stringify(kept) === JSON.stringify(setup)) return false;
   CodespaceSql.setSetup(context.sql, setup);
   return true;
+}
+
+/**
+ * A codespace's person stops it: its githostd goes on answering while its disk is saved, and says it's up, which isn't
+ * so to them. In the caller's transaction (1 W): their Account knows, as it asked.
+ */
+function noteStopping(context: Ctx.Context): void {
+  const { machineState, machineIdleMinutes } = context.entity;
+  if (machineState !== "Available") return;
+  context.entity =
+    RunnerSql.setMachine(context.sql, "ShuttingDown", machineIdleMinutes) ??
+    context.entity;
+}
+
+/** Whether it's still going down for that, and they haven't asked for it back since (1 R). */
+function isStopping(context: Ctx.Context): boolean {
+  if (context.entity.machineState !== "ShuttingDown") return false;
+  const row = CodespaceSql.select(context.sql);
+  return row !== undefined && row.stoppedAt !== null && row.wantedAt === null;
 }
 
 /** Whether a codespace's report changed what's known of its unpushed work; kept if so (1 R, 1 W). */
@@ -343,6 +364,7 @@ export {
   noteGone,
   noteLimited,
   noteQueued,
+  noteStopping,
   noteReport,
   noteStillUp,
   receiveMachineMessage as receive,
