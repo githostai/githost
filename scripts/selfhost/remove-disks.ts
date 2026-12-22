@@ -28,6 +28,7 @@ type Run = (args: string[]) => Promise<CfResult>;
 const WHY: ReadonlyMap<string, string> = new Map([
   ["person", "deleted by its person"],
   ["unused", "deleted once it was unused for as long as it's kept"],
+  ["access", "deleted after its person's access to the repository ended"],
   ["replaced", "a newer save took its place"],
 ]);
 

@@ -124,7 +124,7 @@ class SavedDisk {
     const at = now();
     this.#started = at;
     const { id, size } = await container.snapshotContainer();
-    const forgotten = kv.get<LetGo>(FORGOTTEN);
+    const forgotten = this.#forgotten();
     if (forgotten !== undefined) {
       this.#owe([id], forgotten);
       throw new Error("the codespace was deleted while its disk was saved");
@@ -186,10 +186,25 @@ class SavedDisk {
     );
   }
 
+  /** How the codespace was deleted, once it is. One deleted before this was kept has `true`, and so no reason. */
+  #forgotten(): LetGo | undefined {
+    const { kv, now } = this.#ports;
+    const at = kv.get<LetGo | true>(FORGOTTEN);
+    return at === true ? { why: undefined, at: now() } : at;
+  }
+
+  /** What the list is owed. A disk owed before the reason was kept is its id alone, and so has none. */
+  #owed(): readonly Owed[] {
+    const { kv, now } = this.#ports;
+    return (kv.get<(Owed | string)[]>(OWED) ?? []).map((one) =>
+      typeof one === "string" ? { id: one, why: undefined, at: now() } : one,
+    );
+  }
+
   #owe(ids: readonly string[], { why, at }: LetGo): void {
     const { kv, listSoon } = this.#ports;
     kv.put(OWED, [
-      ...(kv.get<Owed[]>(OWED) ?? []),
+      ...this.#owed(),
       ...ids.map((id): Owed => ({ id, why, at })),
     ]);
     listSoon();
@@ -203,11 +218,11 @@ class SavedDisk {
   /** Put the next few on the list, and whether there are more. Throws when it couldn't: they stay owed. */
   async listNext(): Promise<boolean> {
     const { kv, list } = this.#ports;
-    const next = (kv.get<Owed[]>(OWED) ?? []).slice(0, LISTED_AT_ONCE);
+    const next = this.#owed().slice(0, LISTED_AT_ONCE);
     if (next.length === 0) return false;
     await list(next);
     // Read afresh: more may be owed since.
-    const left = (kv.get<Owed[]>(OWED) ?? []).slice(next.length);
+    const left = this.#owed().slice(next.length);
     if (left.length > 0) {
       kv.put(OWED, left);
       return true;

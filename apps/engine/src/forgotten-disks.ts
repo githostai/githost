@@ -7,8 +7,8 @@
 //
 // Each is an empty object in the folders bucket, `forgotten-disks/<id>`: the same sign-in reads it, and R2 says
 // when it was put there. Its custom metadata says whose it was and why it's here, so a disk let go of by a fault
-// doesn't look like one somebody deleted: `codespace` and `owner`, their ids; `why`, "replaced", "person" or
-// "unused" (saved-disk.ts LetGo); and `at`, when. One that doesn't say why is left for somebody to look at. A container can't write one, as it reaches its own runner's folder alone
+// doesn't look like one somebody deleted: `codespace` and `owner`, their ids; `why`, "replaced", "person",
+// "unused" or "access" (saved-disk.ts LetGo); and `at`, when. One that doesn't say why is left for somebody to look at. A container can't write one, as it reaches its own runner's folder alone
 // (agent-egress.ts prefixOf).
 import type { Owed } from "./saved-disk.ts";
 

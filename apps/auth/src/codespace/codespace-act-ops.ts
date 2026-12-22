@@ -592,7 +592,12 @@ function expire(context: Account.Context, now: number): void {
       },
       () => {
         unkept(context, c, now);
-        removeOne(context, c, now, "unused");
+        removeOne(
+          context,
+          c,
+          now,
+          c.accessEndedAt === null ? "unused" : "access",
+        );
       },
     );
   context.storage.transactionSync(() => {

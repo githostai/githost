@@ -1785,6 +1785,24 @@ describe("deleting one", () => {
     expect(next).toEqual([{ scheduled: now + 61 * 60_000 }]);
   });
 
+  it("tells its queue when it's because its person's access ended, and not that it went unused", async () => {
+    await world();
+    const c = await makeOne(ON_REPO);
+    await settle();
+    await longAgo();
+    await machineSays(c.id, { state: "Shutdown", at: Date.now() });
+    await sql((s) => {
+      s.exec(
+        "UPDATE Codespace SET accessEndedAt = 5, expiresAt = 1 WHERE id = ?",
+        c.id,
+      );
+      s.exec("UPDATE actor_queue SET scheduled = 1");
+    });
+    await settle();
+    expect(await read(c.id)).toBeUndefined();
+    expect(await whyDeleted(c.id)).toEqual({ deleted: "access" });
+  });
+
   it("is said two days before, once, where it's kept for longer", async () => {
     await world();
     const [long, short] = [
