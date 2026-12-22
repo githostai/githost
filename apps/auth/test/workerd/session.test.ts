@@ -6141,7 +6141,7 @@ describe("what a move writes (#373)", () => {
     // columns and the event, and the delivery's message when none waits (2). Asleep, it also reads whether its
     // next wake is held on its person (program#474).
     expect([toldAsleep, toldRunning]).toEqual([
-      { read: 19, written: 5 },
+      { read: 18, written: 5 },
       { read: 18, written: 3 },
     ]);
     // A failed turn, then an end nobody asked for: each its row and its messages. Until timeline_session

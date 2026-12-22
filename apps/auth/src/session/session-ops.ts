@@ -650,10 +650,11 @@ function recompact(
     StopSql.selectMark(sql, accountId) !== undefined;
   const stopped = stoppedOf(context, heldAt, open, marked);
   const said = stopped === null ? null : JSON.stringify(stopped);
+  const ask = SessionSql.machineAskIn(row);
   tellWaitsIfChanged(
     context,
     row,
-    waitsOf(context, stopped, marked, open),
+    waitsOf(context, stopped, marked, standing(ask, open)),
     marked,
     always === "copies",
   );
@@ -696,7 +697,7 @@ function recompact(
   // Whoever stopped it with the agents around it hears that its session ended.
   if (moved && before.state === "stopping") StopOps.tellRoots(context);
   if (moved && next.state === "none") BudgetToldOps.ended(context);
-  recordRun(context, next, stopped, resting, open);
+  recordRun(context, next, stopped, resting, open, ask);
   return true;
 }
 
@@ -704,14 +705,14 @@ function recompact(
  * Why a message to the agent would wait now (githost#200): stopped by someone (a stop mark on it or
  * a tree above it), or what keeps its session from working as its home is told it (`stopped`: a
  * spent budget, its provider's limit, a lost machine...), or else its start held on a person, on their
- * machine (heldAskOf, 1 R while it's starting or asleep). `why` is null while what's sent to it is taken
+ * machine (`held`). `why` is null while what's sent to it is taken
  * up, and for a retired agent, whose messages go to who stands in for it.
  */
 function waitsOf(
   context: Account.Context,
   stopped: Ingest.AgentStopped | null,
   marked: boolean,
-  open: Session.Val | undefined,
+  held: Session.MachineAsk | null,
 ): Waits {
   const { entity } = context;
   if (entity.type !== "Bot" || entity.retiredAt !== null) return { why: null };
@@ -722,7 +723,6 @@ function waitsOf(
     !(isCause(cause) && causeRow(cause).messageWakes === true)
   )
     return { why: cause };
-  const held = heldAskOf(context, open);
   if (held === null) return { why: null };
   return {
     why: HELD_WHY[held.reason],
@@ -990,11 +990,20 @@ function heldAskOf(
   context: Account.Context,
   live: Session.Val | undefined,
 ): Session.MachineAsk | null {
+  return live?.state === "starting" || live?.state === "asleep"
+    ? standing(
+        SessionSql.selectMachineAsk(context.sql, context.entity.accountId),
+        live,
+      )
+    : null;
+}
+
+/** `kept`, where it stands for `live`'s ask (heldAskOf). */
+function standing(
+  kept: Session.MachineAsk | null,
+  live: Session.Val | undefined,
+): Session.MachineAsk | null {
   if (live?.state !== "starting" && live?.state !== "asleep") return null;
-  const kept = SessionSql.selectMachineAsk(
-    context.sql,
-    context.entity.accountId,
-  );
   return kept !== null && kept.at >= live.since - CLOCKS_APART_MS ? kept : null;
 }
 
@@ -1008,6 +1017,7 @@ function recordRun(
   stopped: Ingest.AgentStopped | null,
   resting: number | null,
   open: Session.Val | undefined,
+  ask: Session.MachineAsk | null,
 ): void {
   const agent = context.entity;
   if (agent.type !== "Bot") return;
@@ -1019,7 +1029,7 @@ function recordRun(
   const now = Date.now();
   const rest =
     live === undefined ? null : GoalSql.selectRest(context.sql, live);
-  const held = heldAskOf(context, live);
+  const held = standing(ask, live);
   const asks = held === null ? asksOf(rest) : null;
   StreamOps.record(
     context,
