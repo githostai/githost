@@ -22,6 +22,7 @@ import type {
   DurableObjectStorage,
   SqlStorage,
 } from "@cloudflare/workers-types";
+import { mayRunAgents } from "@githost/lib/secret-names";
 import * as CodespacesClaude from "./codespaces-claude.ts";
 import * as CodespacesClaudeSql from "./codespaces-claude-sql.ts";
 import * as CodespacesSql from "./codespaces-sql.ts";
@@ -41,25 +42,33 @@ const NAME = CodespacesClaude.LOGIN_NAME;
 
 /**
  * The runtime credential at this level for one agent: CLAUDE_CODE_OAUTH_TOKEN, else ANTHROPIC_API_KEY, of those
- * its person chose it for (access.md §5), else none. ≤ 4 R, 0 W.
+ * its person chose it for (access.md §5), else none. One its account limited to other hosts or calls is passed over, so
+ * it's never sent to Claude. ≤ 4 R, 0 W.
  */
 function runtime(context: Context, agentId: number): CodespacesClaude.Runtime {
   let notChosen: CodespacesClaude.RuntimeName | undefined;
+  let elsewhere: CodespacesClaude.RuntimeName | undefined;
   for (const name of CodespacesClaude.RUNTIME_NAMES) {
     const kept = CodespacesSql.selectBoxFor(context.sql, name, agentId);
-    if (kept?.chosen === true) return { runtime: { name, box: kept.box } };
-    if (kept !== undefined) notChosen ??= name;
+    if (kept === undefined) continue;
+    const { box, chosen, place } = kept;
+    // The later name, which its person can put a key under: only a site administrator keeps the first.
+    if (!mayRunAgents(place)) elsewhere = name;
+    else if (chosen) return { runtime: { name, box, place } };
+    else notChosen ??= name;
   }
-  return notChosen === undefined
+  if (notChosen !== undefined) return { runtime: null, notChosen };
+  return elsewhere === undefined
     ? { runtime: null }
-    : { runtime: null, notChosen };
+    : { runtime: null, elsewhere };
 }
 
 /** Whether `runtime` answers this agent one: the same read, so a start and its first model call never disagree. */
 function kept(context: Context, agentId: number): CodespacesClaude.RuntimeKept {
-  const { runtime: found, notChosen } = runtime(context, agentId);
-  if (found !== null) return { kept: true, name: found.name };
-  return notChosen === undefined ? { kept: false } : { kept: false, notChosen };
+  const { runtime: found, ...why } = runtime(context, agentId);
+  return found === null
+    ? { kept: false, ...why }
+    : { kept: true, name: found.name };
 }
 
 /** The lease as it stands, or a free one for `version`. */

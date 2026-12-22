@@ -664,15 +664,21 @@ function selectBox(sql: SqlStorage, name: string): string | undefined {
   return row?.box;
 }
 
-/** One secret's box, and whether `agentId` is among the agents it's for (an organization's is for all). */
+/** One secret's box, where it may go, and whether `agentId` is among the agents it's for (an organization's is for all). */
 function selectBoxFor(
   sql: SqlStorage,
   name: string,
   agentId: number,
-): { readonly box: string; readonly chosen: boolean } | undefined {
+):
+  | {
+      readonly box: string;
+      readonly place: KeyPlace.Place | null;
+      readonly chosen: boolean;
+    }
+  | undefined {
   const [row] = sql
-    .exec<{ box: string; chosen: number }>(
-      `SELECT box, (s.agents = 'all' OR EXISTS (
+    .exec<{ box: string; place: string | null; chosen: number }>(
+      `SELECT box, place, (s.agents = 'all' OR EXISTS (
          SELECT 1 FROM codespaces_agent_givings a WHERE a.name = s.name AND a.agent_id = ?)) AS chosen
        FROM codespaces_secrets s WHERE s.name = ?`,
       agentId,
@@ -681,7 +687,11 @@ function selectBoxFor(
     .toArray();
   return row === undefined
     ? undefined
-    : { box: row.box, chosen: row.chosen === 1 };
+    : {
+        box: row.box,
+        place: placeOf(row.place),
+        chosen: row.chosen === 1,
+      };
 }
 
 interface KeyRow {
