@@ -29,6 +29,7 @@ import milestoneCounts from "../migrations/issues/0028-milestone-counts.sql";
 
 const owner = acting(OWNER, "admin");
 const person = acting(PERSON, "read");
+const AGENT_ID = 1_073_741_900;
 const other = acting(OTHER, "read");
 
 describe("issues: opening", () => {
@@ -1508,6 +1509,91 @@ describe("issues: a comment's reach", () => {
       { text: "@a @b look", truncated: false },
       { text: "🙂".repeat(280), truncated: true },
     ]);
+  });
+
+  it("asks an agent waiting for someone's answer to look now when they write there, naming no one", async () => {
+    const bot = acting(AGENT_ID, "write", OWNER);
+    const out = await withCollab((access) => {
+      const n = IssuesOps.openIssue(
+        access,
+        owner,
+        { create: { title: "T" }, mentions: [] },
+        T0,
+      ).number;
+      let at = T0;
+      const says = (
+        who: Issues.Acting,
+        mentions: readonly number[] = [],
+        asks?: true,
+      ): readonly number[] =>
+        (
+          IssuesOps.commentOn(
+            access,
+            who,
+            { number: n, body: "words", mentions, asks },
+            (at += 1),
+          ).reach ?? []
+        ).map((r) => r.accountId);
+      says(bot, [OWNER], true);
+      const first = { other: says(person), letMeCheck: says(owner) };
+      const answer = says(owner);
+      says(bot);
+      const after = says(owner);
+      // Writing there while it still waits leaves the question open; naming them without asking ends it.
+      says(bot, [OWNER], true);
+      says(bot);
+      const still = says(owner);
+      says(bot, [OWNER], true);
+      says(bot, [OWNER]);
+      const thanks = says(owner);
+      // Someone who can't write here, asked: once a question.
+      says(bot, [PERSON], true);
+      const reader = [says(person), says(person)];
+      // Closing it answers, with no word written; and the agent's own act there puts the answer behind it.
+      says(bot, [OWNER], true);
+      const set = (who: Issues.Acting, state: "open" | "closed"): void => {
+        IssuesOps.editIssue(
+          access,
+          who,
+          { number: n, patch: { state }, mentions: [] },
+          (at += 1),
+        );
+      };
+      set(owner, "closed");
+      set(bot, "open");
+      const acted = says(owner);
+      // What decides a wake is the event: for someone who can't write here, only those who asked look now.
+      const heard = access.context.sql
+        .exec<{ type: string; actor: number; payload: string }>(
+          "SELECT type, actor_id AS actor, payload FROM repo_events WHERE actor_id = ? OR type = 'issues.closed' ORDER BY seq",
+          PERSON,
+        )
+        .toArray()
+        .map((e) => ({
+          type: e.type,
+          reach: (JSON.parse(e.payload) as { reach?: unknown }).reach,
+        }));
+      return { ...first, answer, after, still, thanks, reader, acted, heard };
+    });
+    expect(out).toEqual({
+      other: [],
+      letMeCheck: [AGENT_ID],
+      answer: [AGENT_ID],
+      after: [],
+      still: [AGENT_ID],
+      thanks: [],
+      reader: [[AGENT_ID], []],
+      acted: [],
+      heard: [
+        { type: "issues.comment_created", reach: { "*": "send" } },
+        {
+          type: "issues.comment_created",
+          reach: { "*": "send", [AGENT_ID]: "now" },
+        },
+        { type: "issues.comment_created", reach: { "*": "send" } },
+        { type: "issues.closed", reach: { [AGENT_ID]: "now" } },
+      ],
+    });
   });
 });
 

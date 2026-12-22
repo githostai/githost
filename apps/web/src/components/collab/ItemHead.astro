@@ -18,6 +18,7 @@ import Box from "../Box.astro";
 import Button from "../Button.astro";
 import Flash from "../Flash.astro";
 import TitleText from "../TitleText.astro";
+import { filled } from "../../lib/slots";
 interface Props {
   noun: "issue" | "pull request";
   number: number;
@@ -30,9 +31,8 @@ interface Props {
   class?: string;
 }
 const { noun, number, title, editing, note, class: cls } = Astro.props;
-// Rendered to see whether there are any: a slot whose button isn't shown still counts as filled, and
-// an empty row of actions pushes the title down on a phone.
-const acts = Astro.slots.has("acts") ? (await Astro.slots.render("acts")).trim() : "";
+// An empty row of actions would push the title down on a phone.
+const acts = await filled(Astro.slots, "acts");
 ---
 <header class:list={[cls, "stack"]}>
   {editing !== undefined ? (

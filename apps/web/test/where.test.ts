@@ -93,6 +93,23 @@ void describe("what a form offers", () => {
     );
   });
 
+  void it("says who pays for a start on githost by the credential that's kept, and nothing where that isn't known", () => {
+    const spend = (credential: NonNullable<ClaudeHere["credential"]>) =>
+      offered([], claude(credential)).find((c) => c.value === "githost")?.spend;
+    const plan = `${STOPS} It runs on your Claude plan.`;
+    const billed = `${STOPS} Anthropic bills your Claude API key for what it uses.`;
+    const by = (secret: string) => spend({ state: "kept", secret });
+    assert.equal(by("CLAUDE_CODE_OAUTH_TOKEN"), plan);
+    assert.equal(by("ANTHROPIC_API_KEY"), billed);
+    assert.equal(
+      spend({ state: "not-chosen", secret: "CLAUDE_CODE_OAUTH_TOKEN" }),
+      plan,
+    );
+    assert.equal(spend({ state: "none" }), billed);
+    assert.equal(spend({ state: "kept" }), STOPS);
+    assert.equal(spend({ state: "unsure" }), STOPS);
+  });
+
   void it("says which computers are standing by, and that an offline one starts it later", () => {
     const by = offered([laptop], kept).find((c) => c.value === "r2");
     assert.match(by?.detail ?? "", /Standing by, up to \d+ at once\./);

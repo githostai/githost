@@ -677,6 +677,12 @@ void describe("server rendering", () => {
       issue,
       /href="[^"]*\/history\?thing=comment%2F77[^"]*"[^>]*>Restore it from its history</,
     );
+    // A new title links the titles before it, and a restore says what came back.
+    assert.match(
+      issue,
+      /href="[^"]*\/history\?thing=issue%2F5%2Ftitle[^"]*"[^>]*>Title history</,
+    );
+    assert.match(issue, /restored an earlier description/);
     const done = await fetch(at, {
       method: "POST",
       body: new URLSearchParams({ action: "delete-version", version: "1" }),
@@ -699,6 +705,17 @@ void describe("server rendering", () => {
     ).text();
     assert.match(after, /Version 1 is deleted from the history\./);
     assert.doesNotMatch(after, /Rows with quotes break\./);
+  });
+
+  void test("a label's history shows the label, never the JSON it's kept as (githost#416)", async () => {
+    const page = await (
+      await fetch(`${base}/acceptance/atlas/history?thing=label/4`, {
+        headers: { cookie: `githost_session=${SESSION}` },
+      })
+    ).text();
+    assert.match(page, /Quotes and escapes/);
+    assert.match(page, />\s*quoting\s*</);
+    assert.doesNotMatch(page, /(?:"|&quot;|&#34;)color(?:"|&quot;|&#34;):/);
   });
 
   void test("a discarded review's notice links its history, to restore it (githost#416)", async () => {
@@ -742,6 +759,13 @@ void describe("server rendering", () => {
     assert.match(created, /href="[^"]*atlas\/issues\/5"/);
     assert.match(created, /aria-current="page"[^>]*>(?:<[^>]+>)*Created/);
     assert.doesNotMatch(created, /Parse quoted fields/); // a pull request
+    // Everything counted is on the page, so there's nothing older to go to.
+    assert.doesNotMatch(created, />\s*Older\s*</);
+    // Without a count, nobody can say so, and the way on stays.
+    assert.match(
+      await get("/issues?filter=created&state=closed"),
+      />\s*Older\s*</,
+    );
     const assigned = await get("/issues");
     assert.doesNotMatch(assigned, /Quoted newlines split rows/);
     assert.match(assigned, /No open issues assigned to you/);
@@ -957,7 +981,7 @@ void describe("server rendering", () => {
     // One sent through a program of theirs says so, quietly after them (githost#112).
     assert.match(
       on,
-      /You<\/strong> <span class="on-via"[^>]*>via agent-programs<\/span>, <time[^>]*>[^<]*<\/time>: Is the index still slow to load\?[\s\S]*?Read(?:<\/a>)? <time/,
+      /You<\/strong> <span class="via"[^>]*>via “agent-programs”<\/span>, <time[^>]*>[^<]*<\/time>: Is the index still slow to load\?[\s\S]*?Read(?:<\/a>)? <time/,
     );
     assert.match(
       on,
@@ -1033,6 +1057,8 @@ void describe("server rendering", () => {
       /id="said-l2"[\s\S]*?<strong>What I need from you:<\/strong>/,
     );
     assert.doesNotMatch(ledger, /Waiting for an answer from/);
+    // Never an empty reason: it would stand where the words for why an agent isn't working go (#470).
+    assert.doesNotMatch(ledger, /<p class="on-why"[^>]*>\s*<\/p>/);
     // What may have stopped it is beside what it asks. Its answer is the way on: a wake without one, by hand or as the
     // page opens, would only spend.
     assert.match(
@@ -6806,9 +6832,9 @@ void describe("server rendering", () => {
       headers: { cookie: `githost_session=${SESSION}` },
     });
     assert.equal(res.status, 200);
-    // However many agents (lib/account/spoke.ts), and what's ready for her where a row asked her in a
-    // comment, 3 (lib/account/asked-in.ts).
-    assert.ok(Number(res.headers.get("x-githost-web-subrequests")) <= 21);
+    // However many agents (lib/account/spoke.ts), and what a row asked her in a comment, 2
+    // (lib/account/asked-in.ts).
+    assert.ok(Number(res.headers.get("x-githost-web-subrequests")) <= 20);
     const mine = await res.text();
     // One waiting for her answer first, under its own heading, and not again under its day (githost#653);
     // then what each agent last said, newest first.
@@ -6829,6 +6855,11 @@ void describe("server rendering", () => {
     assert.match(
       inComment,
       /Asked you on <a href="\/acceptance\/atlas\/issues\/3"[^>]*>acceptance\/atlas#3<\/a>/,
+    );
+    // Its question is quoted, though she has read it (githost#666).
+    assert.match(
+      inComment,
+      /<q[^>]*>Which format should the export use\?<\/q>/,
     );
     assert.match(
       inComment,
@@ -6925,7 +6956,7 @@ void describe("server rendering", () => {
     assert.equal(done.status, 303);
     assert.equal(
       done.headers.get("location"),
-      "/agents?answered=ada%2Fbuilder-1#a-builder-1",
+      "/agents?answered=ada%2Fbuilder-1&verdict=done#a-builder-1",
     );
     const bareDone = await answer({
       agent: String(2 ** 40 + 1),
@@ -6935,7 +6966,7 @@ void describe("server rendering", () => {
     assert.equal(bareDone.status, 200);
     assert.match(
       await bareDone.text(),
-      /<details class="gf-open" open[\s\S]*Say what shows it/,
+      /<details class="gf-open" open[\s\S]*<textarea[^>]* data-focus-on-load[\s\S]*Say what shows it/,
     );
     const bare = await answer({
       agent: String(2 ** 40 + 1),

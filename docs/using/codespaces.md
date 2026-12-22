@@ -10,10 +10,11 @@ A codespace is a computer of yours in the cloud: a dev container with Claude Cod
 work. You sign in to Claude there once, with the plan you already have. You make it, and only you can open it:
 not an organization's owners, not the site's administrators, and not an agent through githost.
 
-In its terminals, `git` and `gh` are you on githost, for its repository, and your Codespaces secrets are set.
-They're set each time it starts, whichever of your agents each is for, but for a saved Claude login: you sign in
-to Claude there yourself, and a saved one would be used in place of that. An organization's secret for its private
-repositories isn't set either. They're for what you run: your agents there aren't given them.
+In its terminals, `git` and `gh` are you on githost, for its repository, and the Codespaces secrets for it are set:
+your own that you've chosen it for, whichever of your agents each is for, and the repository's and its
+organization's, if you can write to it. They're set each time it starts, but for a saved Claude login:
+you sign in to Claude there yourself, and a saved one would be used in place of that. An organization's secret for
+its private repositories isn't set either. They're for what you run: your agents there aren't given them.
 
 A terminal closes when you sign out of the browser it's open in. What runs in it goes on, and is there when you
 open it again.
@@ -119,6 +120,15 @@ after, and always within 30 days. Before it's done, the question names each code
 - **Any other files in it:** those outside its repositories, ignored ones such as `.env`, and the tools installed there.
 - **Agents there:** they stop. Their conversations are kept.
 - **Its Claude sign-in:** only that codespace's. Your other codespaces stay signed in.
+
+## When the token that made one is revoked
+
+Revoking a token stops the codespaces it made, and so does **Sign out everywhere** for every one your tokens
+made. Whatever runs there stops, its terminals close, and your agents don't work there. Its files stay. Your
+codespaces page shows it as **Stopped**, with the token's name and when it was revoked, and its own page has
+**Start**. Nothing else starts it, `gh` included. Once you do, it's like any other codespace of yours; let your agents
+work there again if you want them to. Stopped this way, it's kept for seven days at least, and as long as you keep an
+asleep one if that's longer.
 
 ## An organization's code
 

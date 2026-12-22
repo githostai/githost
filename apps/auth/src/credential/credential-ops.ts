@@ -42,6 +42,7 @@ import * as RateLimitOps from "../ratelimit/ratelimit-ops.ts";
 import * as Session from "../session/session.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import * as StopOps from "../stop/stop-ops.ts";
+import * as CodespaceActOps from "../codespace/codespace-act-ops.ts";
 import * as CodespaceSql from "../codespace/codespace-sql.ts";
 import * as Codespace from "../codespace/codespace.ts";
 import * as Credential from "./credential.ts";
@@ -553,7 +554,7 @@ async function verifyCodespaceToken(
     found === undefined ||
     found.expiresAt <= params.now ||
     found.codespace.on === null ||
-    found.codespace.accessEndedAt !== null
+    Codespace.shutBy(found.codespace) !== undefined
   )
     throw badCredentials();
   const { expiresAt, codespace } = found;
@@ -2336,8 +2337,8 @@ const noSuchToken = (): HttpError =>
   });
 
 /**
- * Revoke a personal token; the sessions its sign-in opened end with it, and the computers it added
- * (TokenRunnersOps).
+ * Revoke a personal token; the sessions its sign-in opened end with it, the tokens it made and the apps
+ * it connected, all the way down, and the computers it added (TokenRunnersOps).
  */
 function revokeToken(
   context: Account.Context,
@@ -2353,32 +2354,59 @@ function revokeToken(
     !Credential.isLive(token, now)
   )
     throw noSuchToken();
-  // One act: the token, and the first page of what came from it.
+  // One act: the token, the codespaces that it and all that came from it made, and the first page of what came from
+  // it: tokens, and connected apps.
   const act = crypto.randomUUID();
   const made = AuditActs.act(context, { actor, now, act }, () => {
     CredentialSql.revoke(context.sql, ref, now);
-    return CredentialSql.revokeTokensMadeWith(
-      context.sql,
-      context.entity.accountId,
-      tokenId,
+    CodespaceActOps.lock(
+      context,
+      CredentialSql.selectBelow(context.sql, ref.accountId, tokenId, now),
       now,
-      now,
-      MADE_WITH_PAGE,
     );
+    return revokeMadeWithPage(context, tokenId, now, now);
   });
-  endWithTokens(context, [tokenId, ...made], now);
-  if (made.length === MADE_WITH_PAGE)
-    queueMadeWithEnd(context, tokenId, now, act);
+  endWithTokens(context, [tokenId, ...made.tokens], now);
+  if (made.more) queueMadeWithEnd(context, tokenId, now, act);
   scheduleAfterChange(context);
   return AgentsOps.bumpGrantVersion(context, now);
 }
 
 /**
- * The tokens a revoke ends with the one revoked, a page at a time: what it made, all the way down
- * (revokeTokensMadeWith). The first page is the revoke's own, so what a token made is refused from the
- * next request; a token seldom makes more, and the rest follow from the queue.
+ * The tokens, and the connected apps, a revoke ends with the token revoked, a page of each at a time: what
+ * it made, all the way down (revokeTokensMadeWith, revokeGrantsMadeWith). The first page is the revoke's
+ * own, so what a token made is refused from the next request; a token seldom makes more, and the rest
+ * follow from the queue.
  */
 const MADE_WITH_PAGE = 20;
+
+/** A page of what `tokenId`, revoked at `at`, made: the tokens ended, and whether there may be more of either. */
+function revokeMadeWithPage(
+  { sql, entity: { accountId } }: Account.Context,
+  tokenId: string,
+  at: number,
+  now: number,
+): { readonly tokens: readonly string[]; readonly more: boolean } {
+  const tokens = CredentialSql.revokeTokensMadeWith(
+    sql,
+    accountId,
+    tokenId,
+    at,
+    now,
+    MADE_WITH_PAGE,
+  );
+  const apps = ConnectorSql.revokeGrantsMadeWith(
+    sql,
+    accountId,
+    tokenId,
+    at,
+    MADE_WITH_PAGE,
+  );
+  return {
+    tokens,
+    more: tokens.length === MADE_WITH_PAGE || apps === MADE_WITH_PAGE,
+  };
+}
 
 /** What goes with each ended token: the web sessions it opened, and the computers it added hear of it. */
 function endWithTokens(
@@ -2430,20 +2458,12 @@ function madeWithEndStep(
       now,
       from: { act: message.act, why: "maker-token-revoked" },
     },
-    () =>
-      CredentialSql.revokeTokensMadeWith(
-        context.sql,
-        context.entity.accountId,
-        message.tokenId,
-        message.at,
-        now,
-        MADE_WITH_PAGE,
-      ),
+    () => revokeMadeWithPage(context, message.tokenId, message.at, now),
   );
-  if (made.length === 0) return;
-  endWithTokens(context, made, now);
-  if (made.length === MADE_WITH_PAGE)
+  if (made.more)
     queueMadeWithEnd(context, message.tokenId, message.at, message.act);
+  if (made.tokens.length === 0) return;
+  endWithTokens(context, made.tokens, now);
   scheduleAfterChange(context);
   // An agent's new grant version reaches its home by the stream, as the revoke's would.
   AgentsOps.bumpGrantVersion(context, now);
@@ -2859,7 +2879,7 @@ export type {
 };
 /**
  * End every credential of a person, the account staying live: personal tokens revoked, web
- * sessions deleted, the apps they connected cut off. How many tokens and sessions ended. They sign
+ * sessions deleted, the apps they connected cut off, the codespaces their tokens made locked. How many tokens and sessions ended. They sign
  * in again through their identity; a seal already minted lasts its minute.
  */
 function endCredentials(
@@ -2875,6 +2895,7 @@ function endCredentials(
     );
     ConnectorSql.revokeAll(context.sql, now);
     TokenRunnersOps.queueRunnersEnd(context, null, now);
+    CodespaceActOps.lock(context, ended, now);
     return ended.length;
   });
 }
@@ -2950,7 +2971,7 @@ function standsByHash(
       !retired &&
       codespace.expiresAt > now &&
       codespace.codespace.on !== null &&
-      codespace.codespace.accessEndedAt === null
+      Codespace.shutBy(codespace.codespace) === undefined
     );
   return (
     !retired &&
