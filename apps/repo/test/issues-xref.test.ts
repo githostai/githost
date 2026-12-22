@@ -5,6 +5,7 @@
 import noSourceTitles from "../migrations/issues/0031-no-source-titles.sql";
 import * as ActsSql from "../src/acts/acts-sql.ts";
 import { describe, expect, it } from "vitest";
+import * as IssuesDelete from "../src/issues/issues-delete.ts";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
 import * as IssuesRefs from "../src/issues/issues-refs.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
@@ -443,6 +444,62 @@ describe("cross-references: an edit, out of a public repository and into the tar
       expect(puts.sort()).toEqual(
         [OWNER, AGENT].map((id) => "inbox:" + String(id) + " " + facet).sort(),
       );
+    });
+  });
+  it("says nothing of an issue deleted since: a first naming isn't sent, and an edit goes without its words (githost#551)", async () => {
+    const fake = fakePort({ "acme/api": 900 });
+    await withCollab(async (plain) => {
+      const access = withPorts(plain, fake.port);
+      const { number } = IssuesOps.openIssue(
+        access,
+        owner,
+        { create: { title: "Wire it up" }, mentions: [] },
+        T0,
+      );
+      const out: IssuesXref.OutMessage = {
+        type: "issues/xref-out",
+        by: owner.actor,
+        act: ActsSql.put(access.context.sql, owner.act),
+        refs: [
+          {
+            owner: "acme",
+            name: "api",
+            number: 7,
+            sentence: "It breaks acme/api#7.",
+          },
+        ],
+        source: { number, title: "Wire it up", isPull: false },
+      };
+      const sends = () =>
+        payloads(access, "issues/xref-send") as IssuesXref.SendMessage[];
+      // Both kinds resolved before the deletion, and waiting to be sent.
+      await IssuesXref.outStep(access.context, out, T0);
+      await IssuesXref.outStep(access.context, { ...out, rewrite: true }, T0);
+      const waiting = sends();
+      expect(waiting.map((m) => m.source.said?.title)).toEqual([
+        "Wire it up",
+        "Wire it up",
+      ]);
+      IssuesDelete.deleteIssue(access, owner, number, T0 + 1);
+      const before = sends().length;
+
+      for (const m of waiting) await IssuesXref.sendStep(access.context, m);
+      const blank = { title: "", sentence: "" };
+      expect(fake.told.map(([, , source]) => source)).toMatchObject([
+        { number, rewrite: true, said: blank },
+      ]);
+
+      // And both kinds not resolved yet.
+      await IssuesXref.outStep(access.context, out, T0 + 2);
+      expect(sends()).toHaveLength(before);
+      await IssuesXref.outStep(
+        access.context,
+        { ...out, rewrite: true },
+        T0 + 2,
+      );
+      expect(sends().slice(before)).toMatchObject([
+        { source: { number, rewrite: true, said: blank } },
+      ]);
     });
   });
 });

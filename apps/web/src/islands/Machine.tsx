@@ -1064,16 +1064,22 @@ function Open({
     whose.codespace,
     agents,
     `${String(starts)} ${up.kind}`,
+    whose.as,
   );
+  const itself = here.agents.find((a) => a.session === whose.as);
+  const trouble = itself?.trouble ?? null;
   const held = here.agents.filter(
     (a) => a.held && (whose.as === undefined || a.session === whose.as),
   );
   const workspace = useRef<WorkspaceHandle>(null);
   const root = useRef<HTMLDivElement>(null);
+  const [atSession, setAtSession] = useState(false);
   const following = useFollowing({
     whose,
+    atSession,
     short,
-    to: whose.agent ?? here.agents.find((a) => a.session === whose.as)?.login,
+    to: whose.agent ?? itself?.login,
+    trouble: trouble !== null,
     mark: (
       <span
         className="mark critter square"
@@ -1085,6 +1091,11 @@ function Open({
     workspace,
     root,
   });
+  /**
+   * In an agent's place, how the agent is. What keeps it from working or hearing leads, since the machine doesn't know
+   * it; then as its machine says, or as githost knew it until the machine has said.
+   */
+  const how = trouble ?? following.how ?? itself?.state ?? "";
   const face = (
     <span
       className="mark critter square"
@@ -1118,13 +1129,24 @@ function Open({
             {folderOf(whose, short)}
           </h1>
         )}
+        {/* In an agent's place, how the agent is: its codespace runs, or the page says below that it doesn't. */}
         <span className="mc-state">
           <span
-            className={up.kind === "up" ? "mc-dot" : "mc-dot off"}
+            className={
+              up.kind !== "up"
+                ? "mc-dot off"
+                : trouble !== null
+                  ? "mc-dot trouble"
+                  : whose.as === undefined || how === "awake"
+                    ? "mc-dot"
+                    : "mc-dot off"
+            }
             aria-hidden="true"
           />
           {up.kind === "up"
-            ? "running"
+            ? whose.as === undefined
+              ? "running"
+              : how
             : up.kind === "starting"
               ? "starting"
               : limit?.stopped === true
@@ -1216,6 +1238,9 @@ function Open({
           now={now}
           pushes={pushes === true}
           stopped={up.kind !== "up"}
+          live={stale === undefined}
+          asking={following.asking}
+          onSession={setAtSession}
           starts={starts}
         />
         {following.words}
