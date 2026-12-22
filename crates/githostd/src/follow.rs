@@ -1,6 +1,6 @@
 //! An agent's work as it happens, for a page that follows it (program#489): `GET /follow` on the machine door, one
 //! socket a page. Text frames of JSON to the page, each with `seq`, which counts up on one connection, and `at`,
-//! when it happened, in ms:
+//! when it happened, in ms. For something still running that's now, and it began at `began`:
 //! - `{"step": id, "whole", "kind", …}`: something the agent did. One that takes time comes as `whole: false` when
 //!   it begins and again, by the same id, once it's over. By `kind`: `told`, what somebody wrote to it, and `said`,
 //!   its own words, with `text`, and in `pictures` those it looked at since it last said something, each as the
@@ -226,10 +226,9 @@ impl Record {
                 let mut steps = self.steps(&v, folder);
                 if let Some(at) = at {
                     for s in &mut steps {
-                        s["at"] = at.into();
-                        if s["whole"] == false {
-                            s["began"] = at.into();
-                        }
+                        // One still running is told of as of now (`run`), so a page can say for how long.
+                        let when = if s["whole"] == false { "began" } else { "at" };
+                        s[when] = at.into();
                     }
                 }
                 steps
@@ -349,7 +348,6 @@ impl Now {
                 let tool = c["tool"].as_str().unwrap_or_default();
                 let mut step = call(&id(c), tool, &c["input"], folder);
                 if let Some(at) = c["at"].as_u64() {
-                    step["at"] = at.into();
                     step["began"] = at.into();
                 }
                 out.push(step);
@@ -1068,6 +1066,11 @@ mod tests {
             let v = next();
             assert_eq!(v["step"], "t1");
             assert_eq!((&v["whole"], &v["began"]), (&json!(false), &json!(7)));
+            let told = v["at"].as_u64().unwrap();
+            assert!(
+                told > 7 && millis(SystemTime::now()) - told < 60_000,
+                "as of now, so a page can say how long it has run: {told}"
+            );
             assert_eq!(v["command"], "sed -i s/two/2/ a.txt");
             let v = next();
             assert_eq!(v["now"]["running"], json!(["t1"]));
@@ -1190,6 +1193,30 @@ mod tests {
         steps(looked(390));
         steps(json!({ "type": "user", "uuid": "m", "message": { "content": "Something else" } }));
         assert!(steps(said("Yes?"))[0]["pictures"].is_null());
+    }
+
+    /// One still running says when it began and leaves `at` for `run` to fill, so its time so far isn't nothing.
+    #[test]
+    fn a_call_read_from_the_conversation_says_when_it_began_and_when_it_was_over() {
+        let d = crate::util::TestDir::new("follow-began");
+        let path = d.join("s.jsonl");
+        let call = json!({ "type": "assistant", "uuid": "a", "timestamp": "2026-12-20T00:00:00.000Z", "message":
+            { "content": [{ "type": "tool_use", "id": "t", "name": "Bash", "input": { "command": "make" } }] } });
+        let over = json!({ "type": "user", "uuid": "b", "timestamp": "2026-12-20T00:04:30.000Z", "message":
+            { "content": [{ "type": "tool_result", "tool_use_id": "t", "content": "made" }] } });
+        std::fs::write(&path, format!("{call}\n{over}\n")).unwrap();
+        let mut r = Record::default();
+        r.turn_to(&path);
+        let v = r.look(&d);
+        let began = ms_of("2026-12-20T00:00:00.000Z").unwrap();
+        assert_eq!(
+            (&v[0]["whole"], &v[0]["began"], &v[0]["at"]),
+            (&json!(false), &json!(began), &Value::Null)
+        );
+        assert_eq!(
+            (&v[1]["whole"], &v[1]["at"]),
+            (&json!(true), &json!(began + 270_000))
+        );
     }
 
     #[test]

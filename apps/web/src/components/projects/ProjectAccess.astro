@@ -164,7 +164,7 @@ const crumbs = [
                         )}
                       </div>
                       {unteaming === t && (
-                        <Confirm neutral id="remove-team" title={`Remove the ${t.name} team?`} action={here} value="team-remove" confirm={`Remove ${t.name}`} cancel={here}>
+                        <Confirm neutral id="remove-team" title={`Remove the ${t.name} team from ${project.title}?`} action={here} value="team-remove" confirm={`Remove from ${project.title}`} cancel={here}>
                           Its members lose the role it gives here at once. What their membership of {project.ownerLogin}, or a role of their own, gives stays.
                           <input slot="fields" type="hidden" name="team" value={t.slug} />
                         </Confirm>
