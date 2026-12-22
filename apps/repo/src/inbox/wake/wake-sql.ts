@@ -8,6 +8,7 @@ import migration0005 from "../../../migrations/wake/0005-acks-by-slot.sql";
 import migration0006 from "../../../migrations/wake/0006-lost-wake.sql";
 import migration0007 from "../../../migrations/wake/0007-asleep-session.sql";
 import migration0008 from "../../../migrations/wake/0008-agent-waits.sql";
+import migration0009 from "../../../migrations/wake/0009-given-again.sql";
 import type { Migration } from "@githost/lib/migrate";
 
 const wakeMigrations: readonly Migration[] = [
@@ -24,6 +25,7 @@ const wakeMigrations: readonly Migration[] = [
     sql: migration0007,
   },
   { aspect: "wake", version: 8, name: "agent-waits", sql: migration0008 },
+  { aspect: "wake", version: 9, name: "given-again", sql: migration0009 },
 ];
 
 type WakeRow = {
@@ -310,29 +312,69 @@ type Before = {
   readonly firstAt: number | null;
 };
 
-type SessionAck = {
-  readonly key: string;
+/** One acknowledgment of a slot's ring, and what the slot was before it. */
+type Acked = {
   readonly at: number;
   /** The ring the acknowledgment heard: the slot's `delivered` from then on. */
   readonly fired: string;
   readonly before: Before;
 };
 
+/** A slot's last acknowledgment by a session, with the few that session made of it before, oldest first. */
+type SessionAck = Acked & {
+  readonly key: string;
+  readonly earlier: readonly Acked[];
+  /** How often it was given again before this, its conversation having gone back (githost#742). */
+  readonly times: number;
+};
+
+/** The most acknowledgments kept of a slot before its session's last. */
+const EARLIER_MOST = 4;
+
 /**
- * A session acknowledged a slot's ring at `at`: the slot's last acknowledgment by a session, replacing
- * the one before (a row and its index entry a line).
+ * A session acknowledged a slot's ring at `at`: the slot's last acknowledgment by a session, in place of
+ * the one before, which joins `earlier` when it was the same session's (a row and its index entry a line).
  */
-function insertAck(sql: SqlStorage, session: string, ack: SessionAck): void {
+function insertAck(
+  sql: SqlStorage,
+  session: string,
+  ack: Acked & { readonly key: string; readonly times: number },
+): void {
   sql.exec(
-    "INSERT INTO session_acks (key, session, at, fired, before) VALUES (?, ?, ?, ?, ?) " +
-      "ON CONFLICT (key) DO UPDATE SET session = excluded.session, at = excluded.at, fired = excluded.fired, before = excluded.before",
+    "INSERT INTO session_acks (key, session, at, fired, before, times) VALUES (?, ?, ?, ?, ?, ?) " +
+      "ON CONFLICT (key) DO UPDATE SET earlier = CASE WHEN session_acks.session = excluded.session THEN " +
+      "json_insert(CASE WHEN json_array_length(session_acks.earlier) >= ? THEN json_remove(session_acks.earlier, '$[0]') " +
+      "ELSE session_acks.earlier END, '$[#]', json_object('at', session_acks.at, 'fired', session_acks.fired, " +
+      "'before', json(session_acks.before))) ELSE '[]' END, session = excluded.session, at = excluded.at, " +
+      "fired = excluded.fired, before = excluded.before, times = excluded.times",
     ack.key,
     session,
     ack.at,
     ack.fired,
     JSON.stringify(ack.before),
+    ack.times,
+    EARLIER_MOST,
   );
 }
+
+type AckRow = {
+  key: string;
+  at: number;
+  fired: string;
+  before: string;
+  earlier: string;
+  times: number;
+};
+const ACK_COLUMNS = "key, at, fired, before, earlier, times";
+
+const ackOf = (r: AckRow): SessionAck => ({
+  key: r.key,
+  at: r.at,
+  fired: r.fired,
+  before: JSON.parse(r.before) as Before,
+  earlier: JSON.parse(r.earlier) as Acked[],
+  times: r.times,
+});
 
 /** The most an end puts back: a delivery's worth (inbox-routes.ts DELIVERY_LINES), what a late acknowledgment hears. */
 const PUT_BACK_MOST = 20;
@@ -346,21 +388,35 @@ function takeAcks(
   session: string,
   since: number,
 ): SessionAck[] {
-  const rows = sql
-    .exec<{ key: string; at: number; fired: string; before: string }>(
+  return sql
+    .exec<AckRow>(
       "DELETE FROM session_acks WHERE key IN (SELECT key FROM session_acks INDEXED BY session_acks_session " +
-        "WHERE session = ? AND at >= ? LIMIT ?) RETURNING key, at, fired, before",
+        "WHERE session = ? AND at >= ? LIMIT ?) RETURNING " +
+        ACK_COLUMNS,
       session,
       since,
       PUT_BACK_MOST,
     )
-    .toArray();
-  return rows.map((r) => ({
-    key: r.key,
-    at: r.at,
-    fired: r.fired,
-    before: JSON.parse(r.before) as Before,
-  }));
+    .toArray()
+    .map(ackOf);
+}
+
+/** The newest slots a session acknowledged, newest first, at most `most`, by one seek on the session. */
+function selectAcks(
+  sql: SqlStorage,
+  session: string,
+  most: number,
+): SessionAck[] {
+  return sql
+    .exec<AckRow>(
+      "SELECT " +
+        ACK_COLUMNS +
+        " FROM session_acks INDEXED BY session_acks_session WHERE session = ? ORDER BY at DESC LIMIT ?",
+      session,
+      most,
+    )
+    .toArray()
+    .map(ackOf);
 }
 
 /** The slots went (retention): their last acknowledgments go with them. */
@@ -372,29 +428,45 @@ function forgetAcks(sql: SqlStorage, keys: readonly string[]): void {
     );
 }
 
-/** A slot was put back from a session that ended at `endedAt` (1 W). */
-function putBack(sql: SqlStorage, key: string, endedAt: number): void {
+/** Why a slot was put back, and when: its session ended at `at`, or was given it at `at` and lost it. */
+type PutBack = {
+  readonly at: number;
+  readonly lost: boolean;
+  /** How often it's been given again as lost, this time included. */
+  readonly times: number;
+};
+
+/** A slot was put back (1 W). */
+function putBack(sql: SqlStorage, key: string, back: PutBack): void {
   sql.exec(
-    "INSERT INTO put_back (key, ended_at) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET ended_at = excluded.ended_at",
+    "INSERT INTO put_back (key, ended_at, lost, times) VALUES (?, ?, ?, ?) ON CONFLICT (key) DO UPDATE SET " +
+      "ended_at = excluded.ended_at, lost = excluded.lost, times = excluded.times",
     key,
-    endedAt,
+    back.at,
+    back.lost ? 1 : 0,
+    back.times,
   );
 }
 
-/** When the session the slots were first handed to ended, for those put back from one. */
+/** Whether any slot was put back and not acknowledged since (1 R): hardly ever. */
+function anyPutBack(sql: SqlStorage): boolean {
+  return sql.exec("SELECT 1 FROM put_back LIMIT 1").toArray().length > 0;
+}
+
+/** Of these slots, those put back and not acknowledged since. */
 function selectPutBack(
   sql: SqlStorage,
   keys: readonly string[],
-): Map<string, number> {
+): Map<string, PutBack> {
   if (keys.length === 0) return new Map();
   return new Map(
     sql
-      .exec<{ key: string; endedAt: number }>(
-        "SELECT key, ended_at AS endedAt FROM put_back WHERE key IN (SELECT value FROM json_each(?))",
+      .exec<{ key: string; at: number; lost: number; times: number }>(
+        "SELECT key, ended_at AS at, lost, times FROM put_back WHERE key IN (SELECT value FROM json_each(?))",
         JSON.stringify(keys),
       )
       .toArray()
-      .map((r) => [r.key, r.endedAt]),
+      .map((r) => [r.key, { at: r.at, lost: r.lost === 1, times: r.times }]),
   );
 }
 
@@ -420,9 +492,10 @@ function pruneEnded(sql: SqlStorage, before: number): void {
   );
 }
 
-export type { Before, SessionAck, WakeRow };
+export type { Acked, Before, PutBack, SessionAck, WakeRow };
 export type { AsleepSession };
 export {
+  anyPutBack,
   clearAsleep,
   clearPutBack,
   insertAck,
@@ -432,6 +505,7 @@ export {
   forgetAcks,
   pruneEnded,
   putBack,
+  selectAcks,
   selectAsleep,
   selectWaits,
   selectEnded,

@@ -123,7 +123,7 @@ impl Cause {
             Cause::Stopped => "It was stopped.",
             Cause::Retired => "Its agent was retired.",
             Cause::Renewed => "A new session took its place.",
-            // auth's session.ts waitsOnBudget reads "budget is spent" in it.
+            // auth's ending.ts reads "budget is spent" in it.
             Cause::BudgetSpent => "Its budget is spent: funding it wakes it, with its memory.",
             Cause::Limit => {
                 "The model provider's usage limit was reached: it wakes when the limit resets."

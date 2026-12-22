@@ -14,6 +14,7 @@ import Icon from "../../components/Icon.astro";
 import Outline from "../../components/Outline.astro";
 import OutlineButton from "../../components/OutlineButton.astro";
 import { outline } from "../../lib/doc";
+import { headingLinks } from "../../lib/heading-links";
 import { allPages, nav, type Page } from "../../lib/docs/pages";
 import { SOURCE_REPO } from "../../lib/docs/sections";
 import "../../styles/docs.css";
@@ -66,7 +67,7 @@ const outlined = heads.length >= 3;
           {outlined && <OutlineButton slot="actions" for="docs-outline" words class="outline-btn-narrow" />}
         </PageHeader>
       </div>
-      <div class="markdown docs-prose" set:html={page.html} />
+      <div class="markdown docs-prose" set:html={headingLinks(page.html)} />
       <footer class="docs-foot">
         {(prev !== undefined || next !== undefined) && (
           <nav class="docs-pager" aria-label="Previous and next">

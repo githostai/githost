@@ -1,4 +1,4 @@
-// "In my codespaces" (program#474): which of a person's own codespaces a start goes to, and how such a start
+// "In your codespaces" (program#474): which of a person's own codespaces a start goes to, and how such a start
 // stands now. The start's pick (runner-ops.ts) and the pages that say it beforehand both ask here.
 import type { MachineState } from "@githost/lib/machine-state";
 
