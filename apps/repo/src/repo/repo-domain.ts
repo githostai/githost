@@ -92,6 +92,7 @@ import * as RetentionSql from "../retention/retention-sql.ts";
 import * as StoredSql from "../stored/stored-sql.ts";
 import * as ProtectionSql from "../protection/protection-sql.ts";
 import * as ActsSql from "../acts/acts-sql.ts";
+import * as SendsSql from "../sends/sends-sql.ts";
 import * as PushHooksSql from "../pushhooks/pushhooks-sql.ts";
 import {
   isModCall,
@@ -164,6 +165,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...MergeSql.migrations,
   ...MergeQueueSql.migrations,
   ...SaidSql.migrations,
+  ...SendsSql.migrations,
   ...StartsSql.migrations,
   ...CiSql.migrations,
   ...ReplicationSql.migrations,
@@ -210,6 +212,8 @@ const ASPECT_ROUTES: Readonly<Record<string, AspectRouter>> = {
   // An agent's Inbox telling it heard the comments that mentioned it (issues-routes.ts).
   mentions: routeIssues,
   subscriptions: routeIssues,
+  // What a box sent, by its id (sends/).
+  sends: routeIssues,
   labels: routeIssues,
   milestones: routeIssues,
   "project-items": routeProjectItems,
@@ -609,14 +613,16 @@ class RepoDomain extends DurableObject<Env> {
       );
     // A wiki is what its repository is now (1). Forgetting held roles needs none of it.
     if (segment !== "roles") await WikiOps.follow(context);
-    // A site administrator can export one that can still be undeleted: there's no other way to read it. And an
-    // organization's webhooks hear that it was deleted, which its own log says (WebhooksOps.bodyFor).
+    // A site administrator can export one that can still be undeleted: there's no other way to read it. And its
+    // webhooks and its organization's hear that it was deleted, which its own log says (WebhooksOps.tells).
     if (
       context.entity.state !== "live" &&
       !(
         context.entity.state === "deleted" &&
         ((segment === "export" && isBackup(opened)) ||
           routing.path === "/webhooks/body" ||
+          (routing.request.method === "POST" &&
+            HOOK_DELIVERY.test(routing.path)) ||
           // Its parent's word reaches a deleted fork, and its owner asks which forks go with it.
           routing.path === "/forks/parent-told" ||
           routing.path === "/forks/going")
@@ -973,6 +979,9 @@ export type { AspectRouter };
 meterRows(RepoDomain);
 
 export { RepoDomain, ASPECT_ROUTES, MIGRATIONS };
+
+/** What the delivery consumer asks a repository of its own webhook's delivery: the request, then its record. */
+const HOOK_DELIVERY = /^\/webhooks\/\d+\/(?:prepare|deliveries)$/;
 
 /** What passes between a repository and its wiki (wiki-port.ts), whatever the state of either. */
 const BETWEEN_WIKI: ReadonlySet<string> = new Set([
