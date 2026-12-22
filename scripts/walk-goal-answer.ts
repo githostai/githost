@@ -22,7 +22,7 @@ export default async function walk(w: Walk): Promise<void> {
   const { page, base, shot, check, seed } = w;
   const swept = async (path: string): Promise<void> => {
     const answer = await page.goto(`${base}${path}`);
-    const empty = (await page.evaluate(EMPTY)) as string[];
+    const empty = await page.evaluate<string[]>(EMPTY);
     check(
       `${path} answers, with no wrapper around nothing`,
       answer?.ok() === true && empty.length === 0,
@@ -87,10 +87,7 @@ export default async function walk(w: Walk): Promise<void> {
     await page.waitForTimeout(1200);
   };
   const landed = async (where: string, says: RegExp): Promise<void> => {
-    const at = (await page.evaluate(FOCUSED)) as {
-      said: string;
-      seen: boolean;
-    };
+    const at = await page.evaluate<{ said: string; seen: boolean }>(FOCUSED);
     check(`${where}: the focus is on what came of it`, says.test(at.said), at);
     check(`${where}: and in view`, at.seen, at);
   };
