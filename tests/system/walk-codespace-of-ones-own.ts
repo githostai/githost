@@ -3,11 +3,14 @@
 // sign-in answered by a made-up model), and types githost-runner. The agent put there earlier waits, then runs
 // on that sign-in with nothing more typed. It rests, a message wakes it, and Ctrl-C puts it to sleep.
 //
-//   GITHOST_AGENT_GITHOSTD=$(node scripts/agent-githostd.ts) node tests/system/walk-codespace-of-ones-own.ts
+//   docker build --target agent -f crates/githostd/Dockerfile -t githost-agent:main . &&
+//     node tests/system/walk-codespace-of-ones-own.ts
 //
-// Also GITHOST_AGENT_IMAGE (default githost-agent:main). Starts its own serve with agents' containers on.
+// Also GITHOST_AGENT_IMAGE (default githost-agent:main), and GITHOST_AGENT_GITHOSTD (scripts/agent-githostd.ts), a
+// githostd to run in place of the image's. Starts its own serve with agents' containers on.
 // The model does what tests/runner/container/stand-in.ts says: "RUN <command>" runs one, anything else is
-// answered "ok". Prints each check, and exits 1 if any failed.
+// answered "ok". It isn't Claude Code's own check of a command in auto mode, so one that needs the check never
+// runs here: the walk looks for it to have been asked, where an agent that may run nothing is refused. Prints each check, and exits 1 if any failed.
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
@@ -23,8 +26,6 @@ const ROOT = join(import.meta.dirname, "../..");
 const PERSON = "rhea";
 const AGENT = "fern";
 const REPO = "garden";
-if ((process.env.GITHOST_AGENT_GITHOSTD ?? "") === "")
-  throw new Error("GITHOST_AGENT_GITHOSTD isn't set");
 const BASE = `http://127.0.0.1:${String(await servePort(""))}`;
 const SIGN_IN = "/home/agent/.claude/.credentials.json"; // paths-ok: the image's own user
 /** Where the pictures go, for design-chief to look at; none are taken without a browser to take them in. */
@@ -263,8 +264,10 @@ try {
   // Claude Code goes to the made-up model, by the machine's settings, as it would to Anthropic. Anthropic
   // itself can't be reached: the made-up sign-in never goes there, and its refusal of it isn't read as the
   // person's sign-in ending.
+  // `sleep` is allowed, as its person might: it's in a command below, and auto mode's check can't answer here.
   const settings = JSON.stringify({
     env: { ANTHROPIC_BASE_URL: `http://${MACHINE}:${modelPort}` },
+    permissions: { allow: ["Bash(sleep:*)"] },
   });
   /** The made-up model, and Anthropic out of reach, on whichever container the codespace is in now. */
   const toModel = (): void => {
@@ -396,6 +399,21 @@ try {
         ? true
         : undefined,
     ),
+  );
+  // As on its person's computer, auto mode decides what an agent may run. Anything else has nobody to ask, and
+  // refuses all but reading (program#474, deploy 48).
+  const printed = standIn.answers
+    .flatMap((a) => ("text" in a ? [a.text] : []))
+    .find((t) => t.startsWith("It printed"));
+  check(
+    "the agent's command goes to auto mode's check, and isn't refused for want of somebody to ask",
+    printed !== undefined && /auto mode/i.test(printed),
+    printed,
+  );
+  // What it would have written, for the checks below that it comes back to the same folder.
+  inside(
+    `cd "$(find / -xdev -type d -path '*/agents/${AGENT}' 2>/dev/null | head -1)" && echo hello from the walk > hello.txt`,
+    "agent",
   );
   check(
     "every call was on the person's sign-in",
