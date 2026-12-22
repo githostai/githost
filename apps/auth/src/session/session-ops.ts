@@ -2178,18 +2178,21 @@ async function startAs(
         "computer-removed")
       ? last
       : undefined;
+  // Or it was stopped, and is started on another machine: a new conversation too, which is told the same
+  // of the one it was stopped in (githost#742).
+  const without = resumes === undefined ? last : undefined;
   // Given something new to do, it's no longer what it's doing.
   const toldBefore =
     body.goal === null && body.message === null
-      ? (movedOff?.message ?? null)
+      ? (without?.message ?? null)
       : null;
-  const movedFrom =
-    movedOff === undefined
+  const from =
+    without === undefined
       ? undefined
       : {
-          session: movedOff.id,
-          computer: goneComputer(movedOff),
-          ...(TranscriptOps.transcriptOf(context, movedOff.id).bytes > 0
+          session: without.id,
+          computer: goneComputer(without),
+          ...(TranscriptOps.transcriptOf(context, without.id).bytes > 0
             ? { transcript: true as const }
             : {}),
           message: toldBefore ?? undefined,
@@ -2215,7 +2218,7 @@ async function startAs(
       native_id: resumes?.nativeId ?? undefined,
       goal: goal ?? undefined,
       message: body.message ?? undefined,
-      moved_from: movedFrom,
+      ...(movedOff === undefined ? { stopped_on: from } : { moved_from: from }),
       repos: reposOf(body.repos, goal, origin),
       // Off: the runner uploads none (and an append would be refused).
       ...(keepDays === 0 ? { transcripts: false as const } : {}),
@@ -2267,7 +2270,7 @@ async function startAs(
     requireStartWithin(context, by, was.limit, body);
     const chosen = choose(context, body, by.id, now);
     // Read before this start is recorded: it goes on from the same one.
-    const goesOnFrom = movedOff ?? resumes;
+    const goesOnFrom = without ?? resumes;
     const neverWentOn =
       goesOnFrom === undefined
         ? undefined
@@ -2317,9 +2320,9 @@ async function startAs(
     // What the session before it took in is asked about, or given again where this one can't know of it.
     if (goesOnFrom !== undefined) {
       const next =
-        movedOff === undefined
+        without === undefined
           ? { to: ref.id }
-          : { since: unknownSince(context, movedOff) };
+          : { since: unknownSince(context, without) };
       // One that was to go on from it and never ran holds what it took in, if its Inbox has heard so.
       for (const session of neverWentOn === undefined
         ? [goesOnFrom.id]
@@ -6670,7 +6673,7 @@ function failure(
   brought?: string,
 ): Line {
   // Which cause it is, and what a person is told of it, are the causes table's (ending.ts).
-  const told = Ending.toldOf(ending);
+  const told = Ending.toldOf(ending, what === "wake");
   const page = agentPage(agent.login);
   const url =
     told.act === "login"
@@ -6876,10 +6879,23 @@ function isBack(
 }
 
 /**
+ * Why a move left it not working (causeSaid). In githost's own container there's no sign-in for anyone to
+ * redo: it calls Claude with its person's kept key or sign-in (`metered`), so one Claude turned away is
+ * `key-refused` (githost#470). On Remote Control it runs on a person's own login, which they do redo.
+ */
+function causeOfMove(
+  body: Session.MovedBody,
+  { metered }: Pick<Session.Val, "metered">,
+): Cause | null {
+  const cause = causeSaid(body);
+  return cause === "credential" && metered ? "key-refused" : cause;
+}
+
+/**
  * A move's cause: what its runner named, else (or where that's a general one) what its words say, so the session keeps one whoever
  * its runner is. Null for a move that needs none. One auth's table doesn't have yet is read as none.
  */
-function causeOfMove(body: Session.MovedBody): Cause | null {
+function causeSaid(body: Session.MovedBody): Cause | null {
   const named = causeOfWire(body.cause);
   if (body.state === "ended") return Ending.causeOfEnd(body.why ?? "", named);
   return body.state === "asleep" && body.why !== null
@@ -7208,7 +7224,7 @@ async function sessionMoved(
   const until = waitOf(body, now);
   // Set inside the write below: a property, since a closure's assignment to a `let` isn't seen here.
   const caught = { notRenewed: false, resaid: false };
-  const cause = causeOfMove(body);
+  const cause = causeOfMove(body, session);
   const moved = context.storage.transactionSync(() => {
     if (body.seq <= session.lastMoveSeq) return undefined;
     // A renewal that didn't start: its runner never said it ended the old session, so that one goes
