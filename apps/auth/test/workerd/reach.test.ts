@@ -90,6 +90,8 @@ describe("GET /session/reach", () => {
         creatorId: ACCOUNTS.person,
         chain: [ACCOUNTS.person],
         session: null,
+        halted: false,
+        held: null,
         exhausted: false,
         manage: true,
         sees: true,
