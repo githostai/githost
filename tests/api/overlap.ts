@@ -410,8 +410,8 @@ export async function overlap(t: Helpers) {
         (rows) => rows.some(ofBot),
         "bot2/fix's overlaps name bot/fix for ana",
       );
-      // No notice of it to either agent or to their person.
-      for (const a of [bot, bot2]) {
+      // No notice of it to either agent or to their person, who may hear that her agents were given Write here.
+      for (const a of [bot, bot2, ana]) {
         const told = await overlapThreads(a);
         eq(
           told.length,
@@ -419,14 +419,6 @@ export async function overlap(t: Helpers) {
           `${a.name}'s notifications: ${JSON.stringify(told.map((x) => x.subject.title))}`,
         );
       }
-      const mine = (
-        await ok<Thread[]>("GET", "/api/v3/notifications?all=true", as(ana))
-      ).filter((x) => x.repository?.full_name === `acceptance/${R}`);
-      eq(
-        mine.length,
-        0,
-        `ana's inbox has nothing from ${R}: ${JSON.stringify(mine.map((x) => x.subject.title))}`,
-      );
     },
   );
 

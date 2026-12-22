@@ -3479,13 +3479,21 @@ impl Runner {
     /// wouldn't start: asked again for `within` first, as that machine's start is. Answers those it isn't given.
     /// Before the launch, and before what it's told is noted, since how long it takes to begin is counted from
     /// then (`stuck`).
-    fn agents_secrets(&self, s: &Session, within: Duration) -> Res<crate::secrets::Told> {
+    fn agents_secrets(
+        &self,
+        s: &Session,
+        within: Duration,
+        over: &AtomicBool,
+    ) -> Res<crate::secrets::Told> {
         if self.cfg.container.is_none() {
             return Ok(crate::secrets::Told::default());
         }
         // Nor does a codespace going to sleep wait for it (`rest`).
-        let live =
-            || !self.stopping.load(Ordering::Relaxed) && !self.resting.load(Ordering::SeqCst);
+        let live = || {
+            !self.stopping.load(Ordering::Relaxed)
+                && !self.resting.load(Ordering::SeqCst)
+                && !over.load(Ordering::Relaxed)
+        };
         let whose = self.given_as(&s.session).to_string();
         let mut tries = 0;
         loop {
@@ -3503,6 +3511,22 @@ impl Runner {
             all.insert(whose, given);
             return Ok(answer.told);
         }
+    }
+
+    /// What each launch waits for githost to say, asked side by side since none needs another's answer: the
+    /// session's token, its agent's secrets (`agents_secrets`), and whether its MCP server answers. In a row they
+    /// took about twice as long as the slowest (githost#856). Once one is refused, none is asked
+    /// again, though an ask already under way is waited for.
+    fn ready_to_launch(&self, s: &Session, within: Duration) -> Res<crate::secrets::Told> {
+        let over = AtomicBool::new(false);
+        let ends = |_: &String| over.store(true, Ordering::Relaxed);
+        std::thread::scope(|side| {
+            let token = side.spawn(|| self.token_for(&s.session).inspect_err(ends));
+            side.spawn(|| self.mcp_answers(s, &over));
+            let told = self.agents_secrets(s, within, &over).inspect_err(ends);
+            token.join().unwrap()?;
+            told
+        })
     }
 
     /// `prompt`, and in a new conversation what to do about a codespace's repository whose history couldn't be
@@ -4125,10 +4149,13 @@ impl Runner {
     /// or what's sent to it (githost#470). A computer waking from sleep, or changing networks, can
     /// start one before its network is back. Past MCP_WAIT, Claude Code starts anyway, and
     /// githost's page says what's sent to it isn't getting through.
-    fn mcp_answers(&self, s: &Session) {
+    /// `over`: the launch it's for won't be, so there's nothing to wait for.
+    fn mcp_answers(&self, s: &Session, over: &AtomicBool) {
         let Ok(url) = self.mcp_url() else { return };
         let api = &self.api;
-        if !wait_until(MCP_WAIT, || api.answers(&url, MCP_ASK)) {
+        if !wait_until(MCP_WAIT, || {
+            over.load(Ordering::Relaxed) || api.answers(&url, MCP_ASK)
+        }) {
             record(
                 &self.home,
                 json!({ "session": s.session, "warning": format!("githost's MCP server didn't answer at {url} in {} seconds: Claude Code starts without it", MCP_WAIT.as_secs()) }),
@@ -4181,7 +4208,8 @@ impl Runner {
         Ok(d)
     }
 
-    /// `told`: what it's told of its secrets (`agents_secrets`).
+    /// `told`: what it's told of its secrets. The caller has it from `ready_to_launch`, which is also the wait for what
+    /// Claude Code needs of githost.
     fn launch(&self, s: &Session, prompt: String, told: &crate::secrets::Told) -> Res<Launch> {
         // Launched again: a stop from before is no longer what its process being gone would mean,
         // and no turn of this launch has ended yet.
@@ -4216,7 +4244,6 @@ impl Runner {
             }
         }
         let (settings, mcp) = self.files(s)?;
-        self.mcp_answers(s);
         // Trusting the agents' root covers a folder only while it isn't a git repository: one that
         // has become a clone takes its trust from itself, and `claude` refuses it ("Workspace not
         // trusted"), as a resume did on run.githost.ai. So such a folder is trusted itself, looked at
@@ -5265,7 +5292,7 @@ impl Runner {
         );
         for s in &running {
             match self
-                .agents_secrets(s, SECRETS_WAIT_TICK)
+                .ready_to_launch(s, SECRETS_WAIT_TICK)
                 .and_then(|told| self.launch(s, String::new(), &told))
                 .and_then(|l| self.claude.wake(&s.native, &l))
             {
@@ -5447,7 +5474,6 @@ impl Runner {
         self.told(&s.session, &w.text, true);
         self.stop_and_wait(&s, env)?;
         sweep::sweep(&s.nonce, &s.workdir, &[], Duration::from_secs(5));
-        self.token_for(&s.session)?;
         let (behind, waiting) = self.plan_behind(&s, &[])?;
         let told = match self.begun(&s, w) {
             Begun::No => w.text.clone(),
@@ -5463,7 +5489,7 @@ impl Runner {
         if s.agent.budget && !plugin {
             return Err("it has a budget, and nothing would count what it spends".into());
         }
-        let secrets = self.agents_secrets(&s, SECRETS_WAIT_TICK)?;
+        let secrets = self.ready_to_launch(&s, SECRETS_WAIT_TICK)?;
         let l = self.launch(&s, told, &secrets)?;
         // Again, as it's launched: what its last process wrote as it ended isn't this one's.
         self.told(&s.session, &w.text, true);
@@ -6474,10 +6500,9 @@ impl Runner {
             Ok(st.ended.remove(&job.agent.login))
         })?;
         let r = (|| {
-            self.token_for(&session)?;
+            let secrets = self.ready_to_launch(&s, SECRETS_WAIT)?;
             self.keep_devcontainer(job, &workdir);
             let (behind, note) = self.plan_behind(&s, &job.repos)?;
-            let secrets = self.agents_secrets(&s, SECRETS_WAIT)?;
             let l = self.launch(
                 &s,
                 self.telling(&session, self.prompt(job)) + &note,
@@ -7414,10 +7439,9 @@ impl Runner {
             Ok(())
         })?;
         let r = (|| {
-            self.token_for(&session)?;
+            let secrets = self.ready_to_launch(&s, SECRETS_WAIT)?;
             self.keep_devcontainer(job, &workdir);
             let (behind, note) = self.plan_behind(&s, &job.repos)?;
-            let secrets = self.agents_secrets(&s, SECRETS_WAIT)?;
             let mut l = self.launch(
                 &s,
                 self.telling(&session, self.prompt(job)) + &note,
@@ -7538,8 +7562,7 @@ impl Runner {
         }
         self.at_capacity_besides(&session)?;
         self.check_disk()?;
-        self.token_for(&session)?;
-        let secrets = self.agents_secrets(&s, SECRETS_WAIT)?;
+        let secrets = self.ready_to_launch(&s, SECRETS_WAIT)?;
         // Said after what's unheard is noted: it's worked out again at each wake, never repeated.
         let (behind, waiting) = self.plan_behind(&s, &[])?;
         // A copy that never took a turn (a wake with nothing to say makes one) wrote no file, and

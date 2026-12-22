@@ -27,6 +27,9 @@
 //                  container's is (SIGTERM: it saves and exits); auth sends it only for an asleep agent. A
 //                  codespace stops whatever runs in it
 //
+// What follows is called by this Worker's own classes alone, so it's methods and not routes: both sides are compiled
+// together, and TypeScript checks each call.
+//
 //   owe(of, used)   ContainerEgress, by RPC: what one of the agent's calls to Claude used, kept here until
 //                  githost has counted it (spend-outbox.ts)
 //

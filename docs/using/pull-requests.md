@@ -76,11 +76,12 @@ and the page says so when nothing in the pull request itself changed.
 
 On **Files changed**, press a line's number to comment on that line, or **Comment** at the head of a file
 to comment on the whole of it: that it belongs in another folder, say, or what's wrong with a picture.
+A comment on a line follows it when a push moves it. It's marked **outdated** once a push changes the lines it's on.
 Later pushes to the file leave a comment on the whole of it in place. It's marked **outdated** once the pull
 request no longer changes that file.
 
 Comments on lines can carry a ` ```suggestion ` block, which anyone who can push to the pull request's branch can
-apply as a commit. The comment then says which commit it went in as.
+apply as a commit. The comment then says which commit it went in as, and the others on the file can still be applied.
 Once a conversation on a line or a file is settled, the pull request's author, or anyone who can write to the
 repository, can press **Resolve conversation**: it folds away behind a line saying who resolved it,
 and **Unresolve** brings it back.
