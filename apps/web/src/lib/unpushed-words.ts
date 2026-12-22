@@ -10,7 +10,7 @@ import {
 import { counted, plural } from "./format.ts";
 
 export const NOT_LOOKED =
-  "githost hasn't been able to look, so there may be work here that's nowhere else.";
+  "githost hasn't been able to look, so there may be work here that's saved nowhere else.";
 
 export const ALL_PUSHED = "Everything in its repositories is pushed.";
 
@@ -60,13 +60,13 @@ export function unpushedLines(
     lines.push(
       found.length > 0
         ? `githost couldn't look in ${String(unseen)} more.`
-        : `githost couldn't look in ${plural(unseen, "repository", "repositories")}, so there may be work there that's nowhere else.`,
+        : `githost couldn't look in ${plural(unseen, "repository", "repositories")}, so there may be work there that's saved nowhere else.`,
     );
   if (u.cut)
     lines.push(
       found.length > 0 || unseen > 0
         ? "githost couldn't look everywhere, so there may be more."
-        : "githost couldn't look everywhere, so there may be work here that's nowhere else.",
+        : "githost couldn't look everywhere, so there may be work here that's saved nowhere else.",
     );
   return lines;
 }

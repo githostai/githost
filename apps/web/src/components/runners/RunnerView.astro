@@ -132,7 +132,7 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
                   {!asking && <span class="rv-off"><Button size="sm" href={`${here}?confirm=allowed-${a.id}#take-off`} aria-label={`Remove ${who}`}>Remove…</Button></span>}
                 </div>
                 {asking && (
-                  <Confirm id="take-off" title={`Remove ${who}?`} action={here} value="disallow" confirm={`Remove ${who}`} cancel={`${here}#allowed`}>
+                  <Confirm neutral id="take-off" title={`Remove ${who}?`} action={here} value="disallow" confirm={`Remove ${who}`} cancel={`${here}#allowed`}>
                     <Fragment slot="fields"><input type="hidden" name="id" value={r.id} /><input type="hidden" name="allowed" value={String(a.id)} />{a.login !== null && <input type="hidden" name="login" value={a.login} />}</Fragment>
                     {who} can't start anything more on this computer. What they already started here keeps running: stop those sessions to end them.
                   </Confirm>
@@ -187,9 +187,9 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
                     </div>
                     <p class="rv-small rv-words">{w.gone ? "This repository was deleted, so none of its jobs come here. Remove it to free its place on the list." : offerWords(w.fullName)}</p>
                     {removing && (
-                      <Confirm id="take-off-repo" neutral title={`Stop running ${w.fullName}'s workflows here?`} action={here} value="workflows-withdraw" confirm={`Take ${w.fullName} off`} cancel={`${here}#workflows`}>
+                      <Confirm id="take-off-repo" neutral title={`Take ${w.fullName} off ${r.name}?`} action={here} value="workflows-withdraw" confirm={`Take ${w.fullName} off`} cancel={`${here}#workflows`}>
                         <Fragment slot="fields"><input type="hidden" name="id" value={r.id} /><input type="hidden" name="repoId" value={String(w.repoId)} /><input type="hidden" name="repo" value={w.fullName} /></Fragment>
-                        Its jobs won't come to this computer from now on, and one running here is cancelled. What it has already changed on the computer stays changed.
+                        Its workflows' jobs won't come to this computer from now on, and one running here is canceled. What it has already changed on the computer stays changed.
                       </Confirm>
                     )}
                   </li>

@@ -11,6 +11,7 @@ import * as Account from "../../src/account/account.ts";
 import * as CredentialSql from "../../src/credential/credential-sql.ts";
 import { ACCOUNT_ROUTES } from "../../src/routes.ts";
 import * as RunnerSql from "../../src/runner/runner-sql.ts";
+import * as PlaceSql from "../../src/place/place-sql.ts";
 import * as ModStartQueue from "../../src/session/mod-start-queue.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
@@ -283,10 +284,52 @@ describe("a first message's start", () => {
     const elsewhere = await start("desk");
     expect([elsewhere.status, await elsewhere.text()]).toEqual([
       409,
-      expect.stringContaining("by a message to it") as unknown,
+      expect.stringContaining(
+        "cancel that start, then start it there",
+      ) as unknown,
     ]);
     expect((await start("laptop")).status).toBe(202);
     expect((await sessions()).sessions).toHaveLength(2);
+  });
+
+  it("isn't replaced by one that stays there, once a person has chosen another place for the agent", async () => {
+    await world();
+    await budget(false);
+    await ModStartQueue.messageStartOne(env, wrote());
+    // githost can run it: its person keeps a Claude secret.
+    await runInDurableObject(
+      env.KeysDomain.getByName("a" + String(ACCOUNTS.person)),
+      async (_instance, state) => {
+        await state.storage.put("kept", { kept: true });
+      },
+    );
+    // The Start form keeps the choice, and then starts the agent naming none.
+    await runInDurableObject(
+      env.AccountDomain.getByName(
+        Account.objectName({ accountId: ACCOUNTS.person }),
+      ),
+      (_instance, state) => {
+        PlaceSql.set(
+          state.storage.sql,
+          AGENT,
+          { place: "githost", runner: null },
+          { id: ACCOUNTS.person, at: Date.now() },
+        );
+      },
+    );
+    const answer = await call(
+      await principalSeal("person", "session"),
+      "POST",
+      "/session",
+      { ...BY_HAND, message: "Look at issue 1." },
+    );
+    expect([answer.status, await answer.text()]).toEqual([
+      409,
+      expect.stringContaining(
+        "cancel that start, then start it there",
+      ) as unknown,
+    ]);
+    expect((await sessions()).sessions).toHaveLength(1);
   });
 
   it("isn't replaced once it has come up, or another start has taken its place, while this one asks where to run", async () => {

@@ -92,10 +92,31 @@ sessions first", which pushes their work, with Remove still there. The confirmat
 first act, the act that can't be undone is the red outline, and once there's nothing for the first act to do, it's
 filled red again.
 
-Red is for what can't be undone. If the person can undo it themselves in one step, it isn't red: Stop, revoking one
-agent and archiving are `neutral`, with a quiet head and the default button. Signing out everywhere, revoking a token or
-an agent with the agents it made, and deleting a repository stay red. A deleted repository can be restored for 90 days,
-but everybody loses it at once, and nothing brings it back after that.
+Red is for what can't be undone. If the person can undo it themselves in one step, it isn't red: Stop, revoking one agent,
+archiving, and taking a key or a team away are `neutral`, with a quiet head and the default button. These are red, and why:
+
+- **Every Delete,** even where a branch, a label or a repository can be brought back for 90 days: after that nothing does,
+  and everybody loses it at once.
+- **What giving back doesn't restore:** signing out everywhere, revoking or renewing a token (its old value stops at once),
+  revoking an agent with the agents it made, and taking a repository or a key from an agent that passed it on.
+- **What somebody else has to undo:** leaving, removing yourself, and removing a person from a repository, who'd have to
+  accept again.
+- **What happens meanwhile and stays after it's taken back:** showing everyone what was written for a few, or running a
+  repository's workflows on somebody's computer. Letting workflows use a key isn't, since taking it back ends its use.
+
+### Work that would be lost
+
+Work that's on one machine alone is "saved nowhere else", on every page: "3 files found that are saved nowhere else".
+"Never pushed" is for commits and changes in a repository, since that's what somebody would do about them. A sentence that
+finds nothing says "Nothing found that's only here", because "nothing that's saved nowhere else" has to be read twice.
+
+### Why something isn't working
+
+Say what's so, what's safe, what brings it back and when, in that order, then the one button that helps, if one does. A
+limit's words come from `limitWords` (`lib/limit-words.ts`) wherever they're shown. Where they stand differs with the
+page: a page of settings or a list says it once in a `Flash` above what it holds up; an agent's header says it in the line
+under its state, because there it's the agent's state; and a machine's page says it in a strip over the files (`.mc-note`),
+so that what's open stays open.
 
 ### Slots that may be empty
 

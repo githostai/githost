@@ -6,6 +6,8 @@
  * only to who may restore them: the owner, or an org's owners. Restore is neutral, since it can be
  * deleted again; deleting for good is the danger one, and asks for the name typed, as a delete does.
  *
+ * The `note` slot goes under the heading: how long they're kept, where the page's own title doesn't say it.
+ *
  * @example <DeletedRepos owner="ada" rows={rows} here="/settings/repositories" confirming={null} />
  */
 import Button from "./Button.astro";
@@ -34,6 +36,7 @@ const { owner, rows, here, confirming, going = null, returning = null, titled = 
 ---
 <section class="set-sec" aria-labelledby="deleted-h">
   <h2 id="deleted-h" class:list={{ "sr-only": titled }}>Deleted repositories</h2>
+  <slot name="note" />
   <div class="set-sheet">
     {rows.length === 0 ? (
       <p class="set-empty"><Icon name="repo" /> No deleted repositories.</p>
