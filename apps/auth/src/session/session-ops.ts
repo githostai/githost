@@ -2269,11 +2269,31 @@ async function startAs(
   const without = resumes === undefined ? last : undefined;
   // Given something new to do, it's no longer what it's doing.
   // A start that was to go on from it and never ran leaves what it was given to do for this one.
-  const toldBefore =
+  const toldLast =
     body.goal === null && body.message === null && without !== undefined
-      ? (SessionSql.selectNeverWentOn(sql, accountId, without)?.message ??
-        without.message)
-      : null;
+      ? [SessionSql.selectNeverWentOn(sql, accountId, without), without].find(
+          (s) => typeof s?.message === "string",
+        )
+      : undefined;
+  // A Not yet that conversation may not have heard, or that this one, beginning anew, can't know of.
+  const notYet =
+    agentGoal !== undefined &&
+    goal !== null &&
+    Session.goalKey(Goal.toSession(agentGoal)) === Session.goalKey(goal)
+      ? Goal.standingNotYet(agentGoal)
+      : undefined;
+  const tellsNotYet =
+    notYet !== undefined &&
+    (resumes === undefined || !heardSince(resumes, notYet.at));
+  // Words a goal or an answer brought are only as good as that goal: what it says now is told in their place.
+  const toldBefore =
+    toldLast === undefined
+      ? null
+      : agentGoal === undefined || toldLast.goalVersion === 0
+        ? toldLast.message
+        : tellsNotYet || !Goal.isHeld(agentGoal.state)
+          ? null
+          : Goal.briefOf(agentGoal.body);
   const from =
     without === undefined
       ? undefined
@@ -2392,6 +2412,17 @@ async function startAs(
       },
       now,
     );
+    // Set as its caller's words after the start's own, so githost's plugin says them as the session begins.
+    if (tellsNotYet && agentGoal !== undefined)
+      SessionSql.setGoal(sql, ref, {
+        goal,
+        message: Goal.notYetWords(
+          notYet.reason,
+          resumes === undefined ? Goal.briefOf(agentGoal.body) : null,
+        ),
+        by: notYet.by,
+        now,
+      });
     // Its machine, as its codespace shows it (program#394): a container keeps its size until a start
     // names another; a computer is no machine of githost's.
     SessionSql.setMachineSize(
@@ -4466,8 +4497,15 @@ async function queueStop(
   // On a person's own machine there's no runner to tell: it's over here, and the stop that stands
   // refuses what its plugin asks of githost from now on.
   if (Machine.onMachine(open.runner)) {
+    const ended = by !== undefined && StopOps.markOf(context) === undefined;
     context.storage.transactionSync(() =>
-      endMachineSession(context, open, "stopped", Date.now(), "stopped"),
+      endMachineSession(
+        context,
+        open,
+        ended ? ENDED_BY_HAND : "stopped",
+        Date.now(),
+        "stopped",
+      ),
     );
     return;
   }
@@ -4866,7 +4904,8 @@ async function tellRetire(
 
 /**
  * PUT /session/goal: its live session's goal (and words) set anew, an act recorded as when and by
- * whom. An asleep session is woken to hear it (1); a running one reads it at its next turn.
+ * whom. An asleep session is woken to hear it (1), unless its goal was only taken away; a running one
+ * reads it at its next turn.
  */
 async function setGoal(
   access: Account.ContextAccess,
@@ -4913,9 +4952,21 @@ async function setGoal(
     return set;
   });
   if (after === undefined) throw noSession();
-  await wakeIfAsleep(access, after, by);
+  if (!leavesNothing(body)) await wakeIfAsleep(access, after, by);
   return viewFor(access, after);
 }
+
+/** Whether a goal's change gives its agent nothing to do: it has none now, and nobody said anything with it. */
+const leavesNothing = (to: Session.GoalBody): boolean =>
+  to.goal === null && (to.message ?? "").trim() === "";
+
+/**
+ * Whether a turn of its began or ended after `at`, so what was said then should have reached its
+ * conversation: the plugin says a goal between turns. One stopped just as that turn ended may not have
+ * heard. Not known, no: said twice is better than never.
+ */
+const heardSince = (session: Session.Val, at: number): boolean =>
+  session.doing !== null && session.doing.activitySince > at;
 
 /** What the live session is told of its agent's goal. */
 interface GoalFollowed extends Session.GoalBody {
@@ -4954,6 +5005,7 @@ function followGoal(
       version: set.goalVersion,
       now: to.said ?? Session.goalKey(set.goal),
       was: Session.goalKey(live.goal),
+      ...(leavesNothing(to) ? { over: true as const } : {}),
       by: to.by,
       at: to.now,
     });
@@ -5092,11 +5144,18 @@ function lineDelivery(
   if (line.kind === "goal")
     return {
       ...common,
+      // `goal` is ready for the agent, and wakes it; a change of state waits for its next turn.
+      reason: line.over === true ? "state_change" : "goal",
       event: "goal:" + line.session + ":" + String(line.version),
       subject: {
         type: "Session",
         id: line.session,
-        title: line.now === "" ? "Goal cleared" : "Goal: " + line.now,
+        title:
+          line.now === ""
+            ? "Goal cleared"
+            : line.over === true
+              ? "Goal " + line.now
+              : "Goal: " + line.now,
         url: page,
       },
       state: {
@@ -9939,6 +9998,14 @@ const ENDED_THERE = "ended on its machine";
  * conversation may still be working, and a person's prompt there brings the same session back.
  */
 const MOVED_THERE = "moved to another window";
+/**
+ * Why a run on a person's machine ended, where somebody pressed End session: they wanted it over, so its
+ * window doesn't begin it again by itself (backOnMachine). A stopped agent's isn't this: starting it
+ * again is the word that it may. Sessions are stored with these words and a rule reads them, so they stay
+ * as they are: reworded, a session already ended would begin again. ending.ts
+ * reads the cause from "stopped" at their start, too.
+ */
+const ENDED_BY_HAND = "stopped; its session was ended on githost";
 
 /** A session left asleep on a machine is there again. Call it in a transaction. */
 function wokenOnMachine(
@@ -10001,19 +10068,29 @@ async function beginOnMachine(
  * plugin gone, which any start takes over. Another window still heard, or a runner's session, running
  * or asleep, keeps it where it is: answered `{back: false}`, with nothing written or asked. A window
  * the agent has left asks once a turn, so that answer costs a read of the live session and the budget.
+ * Nor does it begin again where somebody ended this window's own session on githost (githost#818): it's
+ * left until its person types there, which begins it as a start does.
  */
 async function backOnMachine(
   access: Account.ContextAccess,
   body: Machine.BeginBody,
   now: number,
 ): Promise<Machine.Back> {
-  const begun = await beginOrLeave(access, body, now, true);
+  const { context } = access;
+  const over = SessionSql.selectNewestEndedAs(
+    context.sql,
+    context.entity.accountId,
+    body.nativeId,
+    Machine.runnerOf(body.machine.id),
+    ENDED_BY_HAND,
+  );
+  const begun =
+    over === undefined || !AccountOps.isSelf(access)
+      ? await beginOrLeave(access, body, now, true)
+      : undefined;
   if (begun !== undefined) return { back: true, ...begun };
   // What holds it, so the window can say where (read again: the begin's own read is inside it).
-  const live = SessionSql.selectLive(
-    access.context.sql,
-    access.context.entity.accountId,
-  );
+  const live = SessionSql.selectLive(context.sql, context.entity.accountId);
   return {
     back: false,
     held: {
@@ -10021,6 +10098,7 @@ async function backOnMachine(
       state: live?.state ?? "ended",
       since: live?.since ?? now,
     },
+    endedBy: over?.endedBy ?? null,
   };
 }
 

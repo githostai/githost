@@ -1448,6 +1448,11 @@ void describe("server rendering", () => {
     assert.match(retiring, /Retire builder-1\?/);
     assert.match(retiring, /nobody can start it again: retiring is for good/);
     assert.match(retiring, /and so do the 2 agents it made\./);
+    // What's saved is said as it's so where its session is: this one is at work on a computer.
+    assert.match(
+      retiring,
+      /Its session ends, after saving what it hadn&#39;t pushed from its repositories\./,
+    );
     const retired = await fetch(`${base}/agents/ada/builder-1`, {
       method: "POST",
       body: new URLSearchParams({ action: "retire", why: "Its work is done" }),
@@ -1939,6 +1944,16 @@ void describe("server rendering", () => {
     );
     // What was filled in stays.
     assert.match(html, /name="until"[^>]*value="2031-01-02"/);
+  });
+
+  void test("under what an agent spent, its page says how long machines were up and how much CI it set going (githost#456)", async () => {
+    const headers = { cookie: `githost_session=${SESSION}` };
+    const res = await fetch(`${base}/agents/ada/builder-1`, { headers });
+    assert.equal(res.status, 200);
+    assert.match(
+      await res.text(),
+      /<p class="ah-time"[^>]*><a href="\/agents\/tree\?under=ada%2Fbuilder-1"[^>]*>Machines up 31 hours in all<\/a> · 42 CI minutes, with the agents below it, since <time[^>]*>Dec 22<\/time><\/p>/,
+    );
   });
 
   void test("a live agent's page says what an earlier session left in a codespace, and opens it", async () => {
@@ -8688,7 +8703,7 @@ void describe("server rendering", () => {
     // it: that leads, in place of the role it was given.
     assert.match(
       page,
-      /label-attention[^>]*>no access<\/span><\/p>\s*<p[^>]*>Made by <a href="[^"]*scout"[^>]*>acceptance\/scout<\/a> for <a href="\/hopper"[^>]*>hopper<\/a>, who has no access here, so it can't use the Write it was given\./,
+      /label-attention[^>]*>no access<\/span><\/p>\s*<p[^>]*>Made by <a href="[^"]*scout"[^>]*>acceptance\/scout<\/a> for <a href="\/hopper"[^>]*>hopper<\/a>, and given Write\. acceptance\/lookout can(?:'|&#39;)t open this repository until hopper has a role here too\. <a href="[^"]*add=1&(?:amp;|#38;)?login=hopper"[^>]*>Add hopper<\/a>/,
     );
     // Sent here for one agent: its login is in the form, or its access is there to change if it has some.
     assert.match(
@@ -8714,7 +8729,7 @@ void describe("server rendering", () => {
       decodeURIComponent(
         (invitedAgent.headers.get("location") ?? "").replaceAll("+", " "),
       ),
-      /done=ada\/builder-1 is invited as Triage\. It can reach the repository once ada accepts for it\./,
+      /done=ada\/builder-1 is invited as Triage\. ada accepts for it\./,
     );
     // One its person brought, writing here: who, and that it's held to them; changing it makes it an
     // administrator's, and removing it holds.
@@ -8777,10 +8792,10 @@ void describe("server rendering", () => {
     assert.doesNotMatch(page, /grace<\/a>/);
     assert.match(page, /2 waiting to accept/);
     assert.match(page, /hopper/);
-    // builder-1 is ada's: whatever it's offered, ada's own access holds it once it's in.
+    // builder-1 is ada's, who has no role here: it can do nothing until they have, and here's how to give one.
     assert.match(
       page,
-      /Once ada accepts for it, it can do no more here than ada can, whatever its role\./,
+      /ada\/builder-1 can(?:'|&#39;)t open this repository until ada has a role here too\. <a href="[^"]*add=1&(?:amp;|#38;)?login=ada"[^>]*>Add ada<\/a>/,
     );
     // The stand-in's invitations are dated past their expiry: said as attention, not "Expires".
     assert.match(page, /label-attention[^>]*>Expired</);
@@ -9618,7 +9633,9 @@ void describe("server rendering", () => {
     const cookie = `githost_session=${SESSION}`;
     const html = await (await fetch(page, { headers: { cookie } })).text();
     assert.match(html, /Keep transcripts from Ada.s laptop on githost\?/);
-    assert.match(html, /None has been sent/);
+    assert.match(html, /Until you choose, they stay on the computer\./);
+    // One agent's own answer can have sent some already, so it never says none was.
+    assert.match(html, /An agent you.ve chosen for by itself/);
     assert.match(
       html,
       /<strong[^>]*>Another kind of secret, or your name in a file, can still get through\.<\/strong>/,
@@ -9829,7 +9846,7 @@ void describe("server rendering", () => {
     assert.equal(kept.status, 303);
     assert.match(
       said(kept),
-      /done=builder-1.s transcripts from Ada.s laptop, now stay on that computer, whatever you choose for it\. What was sent already stays on githost until it.s deleted\./,
+      /done=builder-1.s transcripts from Ada.s laptop now stay on that computer, whatever you choose for it\. What was sent already stays on githost until it.s deleted\./,
     );
     const after = await (await fetch(page, { headers: { cookie } })).text();
     assert.match(after, /kept only on the computer, for builder-1 alone\./);
@@ -9918,6 +9935,7 @@ void describe("server rendering", () => {
       const more = /href="\/settings\/billing\/plan"[^>]*>\s*Get more minutes/g;
       for (const path of [
         "/codespaces",
+        "/codespaces/terminals",
         "/codespaces/new?repo=acceptance/atlas",
         "/codespaces/week-numbers-3333333333333333/settings",
       ]) {
@@ -9925,6 +9943,58 @@ void describe("server rendering", () => {
         assert.equal([...page.matchAll(lifts)].length, 1, path);
         assert.equal([...page.matchAll(more)].length, 1, path);
       }
+      // One asleep can't be signed in to or woken now, so it's only asleep. One that's up still asks (githost#163).
+      const rowOf = (page: string, name: string): string => {
+        const from = page.indexOf(`data-live-part="about:${name}-`);
+        assert.notEqual(from, -1, name);
+        return page.slice(from, page.indexOf("</li>", from));
+      };
+      const list = await (await ask("/codespaces")).text();
+      for (const name of ["wren", "plover"]) {
+        const row = rowOf(list, name);
+        assert.match(row, /data-standing="asleep"/);
+        assert.match(row, />\s*Open\s*</);
+        assert.doesNotMatch(row, /Sign in|sign in|Standing by|Wakes when/);
+      }
+      assert.match(rowOf(list, "harbor-2"), /Waiting for you to sign in/);
+      // Those signing out everywhere stopped come back, but none starts.
+      assert.match(list, /They come back asleep, with agents let in/);
+      assert.match(list, />\s*Put them back\s*</);
+      assert.match(list, /aria-label="Put atlas back"/);
+      const put = await fetch(at + "/codespaces", {
+        method: "POST",
+        headers: { cookie: `githost_session=${SESSION}`, origin: at },
+        redirect: "manual",
+        body: new URLSearchParams([
+          ["action", "put-back"],
+          ["name", "atlas-8888888888888888"],
+          ["name", "tern-10101010101010101010101010101010"],
+        ]),
+      });
+      assert.match(
+        decodeURIComponent(
+          (put.headers.get("location") ?? "").replaceAll("+", " "),
+        ),
+        /done=2 codespaces are back, asleep\. They can start once this month's limit lifts\./,
+      );
+      const terminals = await (await ask("/codespaces/terminals")).text();
+      assert.match(rowOf(terminals, "wren"), /data-standing="asleep"/);
+      assert.match(terminals, /1 codespace is waiting for you to sign in/);
+      assert.doesNotMatch(terminals, />\s*Wake/);
+      // Nothing that would start one is offered. One that's up stays up while it's used, so its agents may go on.
+      const starts =
+        /value="start"(?![^>]*Let )[^>]*>|>\s*Start(?: again|, and [^<]*)?\s*</;
+      assert.doesNotMatch(list, starts);
+      assert.match(list, />\s*Let scout go on\s*</);
+      assert.match(terminals, />\s*Let scout go on\s*</);
+      assert.doesNotMatch(
+        await (await ask("/codespaces?select=1")).text(),
+        starts,
+      );
+      assert.match(
+        await (await ask("/codespaces/wren-1111111111111111/settings")).text(),
+        />\s*Asleep\s*</,
+      );
       // No press there that can only be refused.
       const settings = await (
         await ask("/codespaces/week-numbers-3333333333333333/settings")
@@ -9965,6 +10035,33 @@ void describe("server rendering", () => {
       assert.equal(start.headers.get("location"), "/codespaces?limit=1");
     } finally {
       await limited.dispose();
+    }
+    // At a limit on cost what's up sleeps within minutes, so nothing asks for a sign-in or lets an agent in there.
+    const cost = await startWorkers({
+      workers: [
+        { dir: app, text: { SERVICE_KEYS: makeKeys().service.web ?? "" } },
+        mockAuth(SIGN_IN, true, false, "cost"),
+        mockRepo(),
+      ],
+      port: 0,
+      persist: join(state, "cost"),
+      onLog: () => undefined,
+    });
+    try {
+      const at = (await cost.ready).origin;
+      await seedDirectory(cost);
+      for (const path of ["/codespaces", "/codespaces/terminals"]) {
+        const page = await (
+          await fetch(at + path, {
+            headers: { cookie: `githost_session=${SESSION}` },
+          })
+        ).text();
+        assert.match(page, /need while it(?:'|&#39;)s asleep\./, path);
+        assert.doesNotMatch(page, /[Ww]aiting for you to sign in/, path);
+        assert.doesNotMatch(page, />\s*(?:Let scout go on|Wake)/, path);
+      }
+    } finally {
+      await cost.dispose();
     }
     // With none reached, nothing is said of one.
     const free = await fetch(`${base}/codespaces`, {
@@ -10431,7 +10528,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       page,
-      /Never pushed: acceptance\/harbor: 2 commits and 1 changed file\./,
+      /In acceptance\/harbor, 2 commits and 1 changed file were never pushed\./,
     );
     assert.match(page, /githost couldn't look in it/);
     assert.match(page, /githost is about to look in it\./);
@@ -10441,6 +10538,17 @@ void describe("server rendering", () => {
     assert.equal(
       [...page.matchAll(/aria-label="Delete ada\/[\w-]+'s folder/g)].length,
       3,
+    );
+    // Each opens in the workspace, but the one that still has a session there.
+    assert.deepEqual(
+      [...page.matchAll(/aria-label="Open (ada\/[\w-]+)'s folder/g)].map(
+        (m) => m[1],
+      ),
+      ["ada/old-scribe", "ada/indexer", "ada/fixer"],
+    );
+    assert.match(
+      page,
+      /href="\/codespaces\/harbor-2{16}\?agent=ada\/old-scribe"/,
     );
     const ask = await get(`${at}?folder=ada/indexer`);
     assert.match(ask, /Delete indexer's folder\?/);
@@ -10535,17 +10643,19 @@ void describe("server rendering", () => {
       /href="\/codespaces\/harbor-2{16}\?agent=acceptance\/scout"/,
     );
     assert.match(left.html, /Started in harbor again, it goes on from there/);
-    // Retired, it can't be started again, and the page says only what's true of it.
-    const retired = await read(`${C}?agent=ada/old-scribe`);
+    // Retired, the folder it left opens in the workspace, by its login, with what's only there and where it can go.
+    const retired = await read(`${C}?agent=Ada/old-scribe`);
+    assert.match(retired.html, /<title>old-scribe's folder in harbor\b/);
+    assert.match(retired.html, /"as":\[0,"ada\/old-scribe"\]/);
+    assert.match(retired.html, /"ended":\[0,"retired"\]/);
     assert.match(
       retired.html,
-      /It's retired\. Its folder is still there\. Never pushed: acceptance\/harbor: 2 commits and 1 changed file\. 4 files found that aren't saved anywhere else/,
+      /In acceptance\/harbor, 2 commits and 1 changed file were never pushed\./,
     );
     assert.match(
       retired.html,
-      /href="\/codespaces\/harbor-2{16}\/settings#folder-ada\/old-scribe"/,
+      /\/codespaces\/harbor-2{16}\/settings#folder-ada\/old-scribe"/,
     );
-    assert.doesNotMatch(retired.html, /it goes on from there/);
     const nobody = await read(`${C}?agent=acceptance/tide`);
     assert.match(nobody.html, /No agent is called acceptance\/tide now/);
     assert.doesNotMatch(nobody.html, /its folder is still there/);

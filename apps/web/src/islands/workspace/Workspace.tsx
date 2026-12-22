@@ -19,6 +19,7 @@ import {
   type Ref,
 } from "react";
 import {
+  isPersons,
   contentDigest,
   isWork,
   joinPath,
@@ -1122,7 +1123,7 @@ export default function Workspace({
           />
           {reach !== "unheard" && nothingYet(listings.get("")) && (
             <p className="mc-cut">
-              {whose.as !== undefined || whose.agent !== undefined
+              {!isPersons(whose)
                 ? `${short} hasn't put any files here yet.`
                 : "No files here yet."}
             </p>

@@ -94,6 +94,13 @@ describe("POST /credential/leaked", () => {
     await makeWorld(CREDENTIAL_FIXTURES.aLeakedHashThatNamesNothingIsCounted);
     const token = await rawToken("person", "personal", "person");
     const session = await rawToken("person", "session", "person");
+    // An account from before any browser kept how it came to be, this one among them.
+    await runInDurableObject(stubOf("person"), (_i, { storage: { sql } }) => {
+      sql.exec(
+        "INSERT INTO MadeFromBegan (k, at) VALUES (1, ?)",
+        Date.now() + 1,
+      );
+    });
     const seal = await principalSeal("person", "session");
     const ended = await stubOf("person").fetch(
       "https://auth/tokens/t-personal",
