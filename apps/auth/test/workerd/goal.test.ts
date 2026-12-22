@@ -575,7 +575,7 @@ describe("an agent's goal", () => {
     expect((await judge("done", "lead")).status).toBe(403);
   });
 
-  it("called done, tells the Inbox of whoever called it that what the agent asked on its issue is answered", async () => {
+  it("called done or not yet, tells the Inbox of whoever called it which issue, by when and which", async () => {
     const issue = { repository: "mona/done-here", number: 7 };
     await env.directory
       .prepare(
@@ -587,19 +587,23 @@ describe("an agent's goal", () => {
       await runDurableObjectAlarm(stubOf("agent"));
       return (
         await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person))
-      ).filter((s) => s.path.endsWith("/subjects/answered"));
+      ).filter((s) => s.path.endsWith("/subjects/judged"));
     };
     await set({ ...WORDS, issue });
+    const on = { repoId: 90_793, number: 7, from: AGENT };
     expect((await judge("not_yet")).status).toBe(201);
-    expect(await told()).toEqual([]);
+    expect((await told()).map((s) => s.body)).toMatchObject([
+      { ...on, done: false },
+    ]);
     expect((await judge("done")).status).toBe(201);
-    const [one, ...more] = await told();
-    expect(more).toEqual([]);
-    expect(one?.body).toMatchObject({ repoId: 90_793, number: 7, from: AGENT });
+    expect((await told()).map((s) => s.body)).toMatchObject([
+      { ...on, done: false },
+      { ...on, done: true },
+    ]);
     // One with no issue asked nothing on one.
     await set();
     await judge("done");
-    expect(await told()).toHaveLength(1);
+    expect(await told()).toHaveLength(2);
   });
 
   it("ranks who may call by the chain: a setter gone from it holds nobody back", () => {

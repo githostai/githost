@@ -937,14 +937,16 @@ interface AnsweredBody {
 }
 
 /**
- * `POST /subjects/answered`: this Inbox's owner answered, elsewhere, what `from` had asked them on an issue or
- * a pull request by `at` (they called its goal done). What it asks after that stands, and so does what anyone else asks there.
+ * `POST /subjects/judged`: this Inbox's owner called `from`'s goal done, or not yet, at `at`. What it had
+ * written to them on the goal's issue or pull request by then is read, and done answers what it had asked
+ * there. What it writes after that stands, and so does what anyone else writes there.
  */
-interface AnsweredOnBody {
+interface JudgedBody {
   readonly repoId: number;
   readonly number: number;
   readonly from: number;
   readonly at: number;
+  readonly done: boolean;
 }
 
 /** `PUT /retired`. */
@@ -1086,7 +1088,7 @@ export type {
   Sender,
   ForwardedDeliveries,
   AnsweredBody,
-  AnsweredOnBody,
+  JudgedBody,
   ForwardedMessage,
   RetiredBody,
   InboxDomainAccess as DomainAccess,

@@ -44,6 +44,15 @@ void test("a place as typed: the address from a pasted URL, the header, and each
       ],
     },
   });
+  // As an agent writes it in a message: the whole URL, at an address above.
+  deepStrictEqual(
+    readWhere({
+      ...typed,
+      requests:
+        "GET https://API.example.com/v1/deliveries/**\nPOST https://api.example.com/v1/pins",
+    }),
+    readWhere(typed),
+  );
   deepStrictEqual(
     readWhere({ ...typed, any: true, how: "header", header: "X-Api-Key" }),
     {
@@ -87,6 +96,9 @@ void test("what's wrong is said by field, every field at once", () => {
     "GET /v1?x=1",
     "GET /a/../b",
     "GET /a/**/b",
+    "GET https://other.example.com/v1/x",
+    "GET https://api.example.com/v1/x?y=1",
+    "GET http://api.example.com/v1/x",
   ])
     deepStrictEqual(
       problemsOf({ any: false, requests }),
