@@ -8496,6 +8496,15 @@ void describe("server rendering", () => {
     );
     const rename = (name: string) =>
       post("/ada/notes/settings", { action: "rename", name });
+    /** The page a post's redirect opens, in the browser that sent it. */
+    const landed = async (r: Response) =>
+      (
+        await fetch(new URL(r.headers.get("location") ?? "", base), {
+          headers: {
+            cookie: `${cookie}; ${(r.headers.get("set-cookie") ?? "").split(";")[0] ?? ""}`,
+          },
+        })
+      ).text();
     assert.match(
       where(await rename("field-notes")),
       /^\/ada\/field-notes\/settings\?done=ada\/notes is now ada\/field-notes\. The old name leads here\./,
@@ -8507,6 +8516,16 @@ void describe("server rendering", () => {
       /ada already has a repository named old-notes, or had one deleted/,
     );
     assert.match(taken, /id="repo-name"[^>]*value="old-notes"/);
+    // No answer came: it may be renamed, so it never says it wasn't (githost#858).
+    const lost = await rename("lost-notes");
+    assert.match(
+      where(lost),
+      /^\/ada\/notes\/settings\?unsure=githost didn't answer, so ada\/notes may be ada\/lost-notes now\./,
+    );
+    assert.match(
+      await landed(lost),
+      /Not sure yet\.[\s\S]*may be ada\/lost-notes now/,
+    );
     assert.match(await (await rename("my notes")).text(), /letters, digits/);
     assert.match(
       await (await rename("notes.wiki")).text(),
@@ -8641,13 +8660,17 @@ void describe("server rendering", () => {
       ),
       /confirm=delete&failed=Type ada\/notes exactly/,
     );
+    const gone = await post("/ada/notes/settings", {
+      action: "delete",
+      verify: "ada/notes",
+    });
+    // The page it lands on says so, and where it's restored.
     assert.match(
-      where(
-        await post("/ada/notes/settings", {
-          action: "delete",
-          verify: "ada/notes",
-        }),
-      ),
+      await landed(gone),
+      /ada\/notes is deleted\. For 90 days it can be restored from/,
+    );
+    assert.match(
+      where(gone),
       /^\/repos\?done=ada\/notes is deleted\. For 90 days it can be restored from Settings › Repositories, its name stays taken, and it counts toward storage until it's gone for good\./,
     );
   });

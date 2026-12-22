@@ -1995,6 +1995,9 @@ async function notesRepo(request: Request): Promise<Response> {
   if (url.pathname === "/" && request.method === "PATCH") {
     // ada has an old-notes already (the directory's, deleted and restorable).
     const { name } = (await request.clone().json()) as { name?: string };
+    // Renamed or not, the answer never came (githost#858).
+    if (name === "lost-notes")
+      return json({ type: "unavailable", message: "Not answering." }, 503);
     return name === "old-notes"
       ? json(
           {
