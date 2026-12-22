@@ -14,7 +14,7 @@
 .gutter-item { display: grid; grid-template-columns: 2rem minmax(0, 1fr); gap: var(--gap-rows); align-items: start; }
 .gutter-item > * { position: relative; }
 /* What an open page says of itself (lib/live-ask.ts) stands with the cards, clear of the rail. */
-.conv-col > .live-off { margin-inline-start: calc(2rem + var(--gap-rows)); }
+.conv-col > .live-off { margin-inline-start: calc(2rem + var(--gap-rows)); /* spacing: the gutter's own columns, as .gutter-item's */ }
 .gutter-item:last-child { position: relative; }
 .gutter-item:last-child::before { content: ""; position: absolute; left: 0; top: calc(-1 * var(--gap-rows)); bottom: 0; width: 2rem; background: var(--bg-page); }
 .gutter-mark { padding-top: var(--space-3); /* spacing: centers the 32px mark on a sheet's head line, as Comment's */ }
