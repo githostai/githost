@@ -897,6 +897,15 @@ mod tests {
         })
     }
 
+    /// The web reads tags in this HTML by their text (apps/web/src/lib: heading-links, nest, doc), which
+    /// is only safe while nothing inside an attribute can look like one.
+    #[test]
+    fn an_attribute_never_holds_a_bare_tag() {
+        let html = render("<img alt='</h2><script>x</script>\"' src='a.png'>\n\n## T\n\n[a](b \"<h1 id=x>\")\n", &res);
+        assert!(html.contains("&lt;/h2&gt;&lt;script&gt;x&lt;/script&gt;&quot;"), "{html}");
+        assert!(!html.contains("<script") && !html.contains("<h1"), "{html}");
+    }
+
     #[test]
     fn renders_and_sanitizes() {
         let html = render("# Hello, World!\n\n## Hello, World!\n\n[a](guide.md#setup) [b](#hello-world) [c](https://x.org/) [d](javascript:alert(1))\n\n![i](<../img/a b.png>)\n\n<script>alert(1)</script><img src=x onerror=alert(1)>\n\n- [x] done\n\n| a |\n|:-:|\n| 1 |\n\n```rust\nfn main() {}\n```\n", &res);

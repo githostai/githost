@@ -374,6 +374,8 @@ export interface LineFacts extends ThreadFacts {
   readonly relation: "person" | "tree" | "teammate" | "reader" | null;
   /** It went to a session of the agent's that had ended first, which ended then (githost#279). */
   readonly handedToEnded?: { readonly endedAt: number } | undefined;
+  /** This session was given it at `at`, and its conversation has gone back to before then (githost#742). */
+  readonly givenBefore?: { readonly at: number } | undefined;
 }
 
 /** A leased delivery as the Inbox answers it (Inbox.Taken). */
@@ -810,6 +812,10 @@ function lineShape(t: LineFacts, repo: string, s: DeliveryShaping) {
       : {
           handed_to_ended_session: { ended_at: iso(t.handedToEnded.endedAt) },
         }),
+    /** This session was given it before, and its conversation went back to before then (githost#742). */
+    ...(t.givenBefore === undefined
+      ? {}
+      : { given_before: { at: iso(t.givenBefore.at) } }),
     ...(t.watch === null
       ? {}
       : {

@@ -1075,8 +1075,23 @@ async function runnerRoutes(
                 },
               ]
             : [],
-        // A person's own codespaces (program#474): ada has none here.
-        codespaces: [],
+        // A person's own codespaces (program#474): ada's, where ledger-bot works.
+        codespaces:
+          at.name === "a101"
+            ? [
+                {
+                  id: "cs1",
+                  name: "harbor-2222222222222222",
+                  displayName: "harbor",
+                  capacity: 3,
+                  live: 1,
+                  standingBy: true,
+                  state: "Available",
+                  signedIn: true,
+                  sandboxRefused: null,
+                },
+              ]
+            : [],
       }),
     );
   // A code to add a computer, and the one computer that answered it, ready for the page's yes.
