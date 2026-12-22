@@ -147,6 +147,7 @@ const CHECK: Ci.CheckVal = {
   cause: null,
   waitsFor: null,
   ranOn: null,
+  environment: null,
   createdAt: 0,
   updatedAt: 0,
 };

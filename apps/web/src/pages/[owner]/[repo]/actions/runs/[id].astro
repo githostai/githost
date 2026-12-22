@@ -21,7 +21,7 @@ import Time from "../../../../../components/Time.astro";
 import Who from "../../../../../components/Who.astro";
 import Layout from "../../../../../layouts/Layout.astro";
 import type { CiJob } from "../../../../../lib/api";
-import { actionsPath, artifactPath, bytes, ciApiPath, ciState, ciWord, settledSteps, commitPath, jobPath, ms, runPath, took as tookOf, DIDNT_START, repoParam } from "../../../../../lib/format";
+import { actionsPath, artifactPath, bytes, ciApiPath, ciState, ciWord, settledSteps, commitPath, environmentPath, jobPath, ms, runPath, took as tookOf, DIDNT_START, repoParam } from "../../../../../lib/format";
 import { viewerCan } from "../../../../../lib/can";
 import { flash, load } from "../../../../../lib/page";
 import Counter from "../../../../../components/Counter.astro";
@@ -31,7 +31,7 @@ import { controlRun, runPage, type RunControl } from "../../../../../lib/ci/read
 import { readRepo } from "../../../../../lib/repo/read";
 import { HttpError } from "@githost/lib/http-error";
 import { repoPage } from "../../../../../lib/repo/page";
-import { waitWhy, waitWord } from "../../../../../lib/ci";
+import { siteOf, waitWhy, waitWord } from "../../../../../lib/ci";
 
 const name = repoParam(Astro.params);
 const id = Astro.params.id!;
@@ -222,6 +222,7 @@ const apiUrl = `${Astro.url.origin}${ciApiPath(name)}/actions/runs/${run.id}`;
                         <a class="job-name" href={jobPath(name, j.id)}>{j.name}</a>
                         <span class="small muted" title={j.waits_for ? waitWhy(j.waits_for) : undefined}>{j.waits_for ? waitWord(j.waits_for) : j.status === "queued" ? "queued" : j.conclusion === "skipped" ? "" : tookOf(j.started_at, j.completed_at, j.status === "completed", j.conclusion)}</span>
                         {j.ran_on !== null && j.status !== "queued" && <span class="small muted jc-on">on {j.ran_on}</span>}
+                        {j.environment !== null && <span class="small muted jc-on">to <a href={environmentPath(name, j.environment.name)}>{j.environment.name}</a>{siteOf(j.environment.url) !== undefined && <> · <a href={j.environment.url}>{siteOf(j.environment.url)}</a></>}</span>}
                         {(() => {
                           // Where it failed: the first step that didn't succeed (the job's steps are on the response).
                           const at = js === "failure" || js === "timed_out" || js === "cancelled" ? settledSteps(j).find((x) => x.conclusion === "failure" || x.conclusion === "timed_out" || x.conclusion === "cancelled") : null;

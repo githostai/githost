@@ -17,6 +17,7 @@ import migration0036 from "../../migrations/ci/0036-secrets-audit.sql";
 import migration0039 from "../../migrations/ci/0039-calls.sql";
 import migration0040 from "../../migrations/ci/0040-called.sql";
 import migration0041 from "../../migrations/ci/0041-lends.sql";
+import migration0042 from "../../migrations/ci/0042-environments.sql";
 import * as AuditStart from "../audit/audit-start.ts";
 import type * as Merge from "../merge/merge.ts";
 import type * as Repo from "../repo/repo.ts";
@@ -48,6 +49,7 @@ const ciMigrations: readonly Migration[] = [
   { aspect: "ci", version: 39, name: "calls", sql: migration0039 },
   { aspect: "ci", version: 40, name: "called", sql: migration0040 },
   { aspect: "ci", version: 41, name: "lends", sql: migration0041 },
+  { aspect: "ci", version: 42, name: "environments", sql: migration0042 },
 ];
 
 /** The most failing contexts besides the required ones that one read reports (GitHub's checks box). */
@@ -128,6 +130,9 @@ type CheckRow = {
   readonly held: number | null;
   readonly computerName: string | null;
   readonly computerAsks: string | null;
+  readonly environment: string | null;
+  readonly environmentUrl: string | null;
+  readonly deploymentId: number | null;
 };
 
 const CHECK_COLUMNS =
@@ -140,7 +145,8 @@ const CHECK_COLUMNS =
   "c.cause AS cause, c.annotations AS annotations, c.annotations_dropped AS annotationsDropped, c.version AS version, " +
   "c.created_at AS createdAt, c.updated_at AS updatedAt, c.log_bytes AS logBytes, c.log_at AS logAt, " +
   "c.annotations_at AS annotationsAt, c.annotations_gone_at AS annotationsGoneAt, " +
-  "c.log_gone_at AS logGoneAt, c.log_parts AS logParts, w.name AS workflowName, r.event AS runEvent, " +
+  "c.log_gone_at AS logGoneAt, c.log_parts AS logParts, c.environment AS environment, " +
+  "c.environment_url AS environmentUrl, c.deployment_id AS deploymentId, w.name AS workflowName, r.event AS runEvent, " +
   "(SELECT s.bytes FROM ci_summaries s WHERE s.job_id = c.check_id) AS summaryBytes, " +
   "p.phase AS phase, p.tries AS tries, p.error AS startError, p.computer_asks IS NOT NULL AS onComputer, " +
   "CASE WHEN c.status = 'queued' THEN (SELECT n.held FROM ci_plans n WHERE n.run_id = p.run_id) END AS held, " +
@@ -254,6 +260,14 @@ function fromCheckRow(
     summaryBytes: r.summaryBytes,
     waitsFor: waitOf(r),
     ranOn: ranOnOf(r),
+    environment:
+      r.environment === null
+        ? null
+        : {
+            name: r.environment,
+            url: r.environmentUrl,
+            deploymentId: r.deploymentId,
+          },
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,
   };

@@ -1210,7 +1210,7 @@ function insertJob(
     outputs: carried?.plan?.outputs ?? {},
   });
   if (carried === undefined) CiJobsOps.recordQueued(context, run, check, now);
-  else CiRunsSql.carryJobLog(sql, check.checkId, carried.check.checkId);
+  else CiRunsSql.carryJob(sql, check.checkId, carried.check.checkId);
 }
 
 /**

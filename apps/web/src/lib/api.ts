@@ -522,6 +522,8 @@ export interface CiJob {
   waits_for: Wait | null;
   /** The person's computer a `self-hosted` job was sent to (repo's Ci.RanOn); null in a Container. */
   ran_on: string | null;
+  /** The environment it deploys to, and where that is served once it has; null when it names none. */
+  environment: { name: string; url: string | null } | null;
   /**
    * Why a finished job ended, when its steps didn't decide it (its machine stuck or lost, never
    * started, a stop unconfirmed): the check run's words and the cause's name. Null otherwise.
