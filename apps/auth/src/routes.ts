@@ -2394,7 +2394,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // Measured in auth's own tests (rows-from-units.ts): at most 0 read and 0 written past the floor.
     rows: { read: 10, written: 0 },
     summary:
-      "Check where a transcript part starts: the session's runner, or the agent itself for its own session on a person's machine while its person says its transcripts go to githost (else refused `not-chosen`).",
+      "Check where a transcript part starts: the session's runner, or the agent itself for its own session on a person's machine while its person says its transcripts go to githost (else refused `not-chosen`), and then which yes that is, for its parts to name.",
   },
   {
     aspect: "transcript",
@@ -2406,7 +2406,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // A machine's session: its person still in the organization (1), and their answer (1), first.
     subrequests: 8,
     summary:
-      "Append a transcript part (R2 put): the session's runner, or the agent itself for its own session on a person's machine while its person says its transcripts go to githost (else refused `not-chosen`, nothing put). githost credentials in it are redacted before it's stored; those outside the agent's chain, or split across appends, are ended (≤4 accounts called, the rest queued).",
+      "Append a transcript part (R2 put): the session's runner, or the agent itself for its own session on a person's machine while its person says its transcripts go to githost (else refused `not-chosen`, nothing put) and only under the yes that stands, as `yes` names it (else `changed`, nothing put). githost credentials in it are redacted before it's stored; those outside the agent's chain, or split across appends, are ended (≤4 accounts called, the rest queued).",
     // A runner's turn whose plugin hasn't reported since the session came up marks it unheard
     // (session-ops.ts turnUnheard, #470): the session row, the agent's state, its home told and
     // the unheard message queued, about 12 rows read and 6 written. That happens once per run, and
