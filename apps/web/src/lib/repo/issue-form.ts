@@ -155,8 +155,9 @@ function answerText(f: Asked, given: readonly string[]): string {
   if (f.type === "dropdown")
     return given.length === 0 ? NOTHING : given.join(", ");
   const text = given[0] ?? "";
-  // Left empty, one shown as code is an empty block, as GitHub's own form writes it.
-  if (f.type === "textarea" && f.render !== "")
+  // Left empty, one shown as code says so like any other. GitHub's form writes that or an empty block, and an empty
+  // block reads as something that failed to load.
+  if (f.type === "textarea" && f.render !== "" && text.trim() !== "")
     return fenced(text.replace(/\s+$/, ""), f.render);
   return text.trim() === "" ? NOTHING : text.trim();
 }
