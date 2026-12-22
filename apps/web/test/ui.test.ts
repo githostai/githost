@@ -848,6 +848,21 @@ void describe("server rendering", () => {
     );
   });
 
+  void test("what an agent said or read links to that moment in its conversation (githost#801)", async () => {
+    const page = await (
+      await fetch(`${base}/agents/ada/builder-1`, {
+        headers: { cookie: `githost_session=${SESSION}` },
+      })
+    ).text();
+    const links = [
+      ...page.matchAll(
+        /href="\/agents\/ada\/builder-1\/sessions\/(\w+)\?at=\d+&(?:#38;|amp;)?of=(\w+)#tx-here"/g,
+      ),
+    ].map((m) => `${m[1] ?? ""} ${m[2] ?? ""}`);
+    assert.ok(links.includes("s2 status"), links.join());
+    assert.ok(links.includes("s2 message"), links.join());
+  });
+
   void test("following a link to sessions you can't see says so, not that there are none", async () => {
     const page = await (
       await fetch(`${base}/agents/ada/x-sync?tab=sessions`, {
@@ -1561,6 +1576,12 @@ void describe("server rendering", () => {
       old,
       /href="\/agents\/ada\/old-bot\?confirm=restore#restore"[^>]*>[\s\S]*?Restore…/,
     );
+    // Revoked, nothing it left is saved anymore: its page says where that is, and opens the folder.
+    assert.match(
+      old,
+      /Anything old-bot hadn(?:'|&#39;)t pushed is only in its folder in the codespace harbor, and is lost if that codespace is deleted\.\s*<a href="\/codespaces\/harbor-2222222222222222\?agent=ada\/old-bot"[^>]*>Open old-bot(?:'|&#39;)s folder<\/a>/,
+    );
+    assert.doesNotMatch(old, /isn(?:'|&#39;)t saved until/);
     const toRestore = await (
       await get("/agents/ada/old-bot?confirm=restore")
     ).text();

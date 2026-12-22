@@ -460,6 +460,11 @@ function sessions(
         },
       },
     },
+    // old-bot's, last in ada's codespace too, and its access was revoked since: that save never comes.
+    [`a${String(AGENT + 3)}`]: {
+      byId: { s18: { ...s17, id: "s18", nativeId: "n18" } },
+      budget: SESSION_FIXTURES.budgetView.answer,
+    },
     // ledger-bot's, in ada's codespace, asleep since it wrote to ada for something it can't go on without.
     [`a${String(AGENT + 5)}`]: {
       byId: {
