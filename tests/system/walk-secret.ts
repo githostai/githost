@@ -554,59 +554,6 @@ try {
     );
     step("the person's Inbox", await rest("GET", "/user/notices?all=true"));
 
-    // ---- a key that Claude comes to refuse while its agent is up, and a start on one ----
-    const onRevoked = (): number =>
-      model.filter(
-        (m) => m.path === "POST /v1/messages" && m.key.includes(REVOKED),
-      ).length;
-    await set(
-      "/user/codespaces/secrets",
-      "ANTHROPIC_API_KEY",
-      { ...mine, selected_agent_ids: [unlucky.id] },
-      REVOKED,
-    );
-    step(
-      "start_agent, on a key that still works",
-      await tool("start_agent", {
-        agent: unlucky.login,
-        goal,
-        message: "hello",
-      }),
-    );
-    await until("it runs on that key", 240, () => onRevoked() > 0);
-    await sleep(20_000);
-    revoked = true;
-    step(
-      "the key revoked at Claude, then a message to it",
-      await tool("send", { to: unlucky.login, text: "hello again" }),
-    );
-    await sleep(90_000);
-    step(
-      "its agent page, a minute later",
-      await tool("agent", { agent: unlucky.login }),
-    );
-    await rest(
-      "PUT",
-      `/user/codespaces/secrets/ANTHROPIC_API_KEY/agents/${String(unchosen.id)}`,
-    );
-    step(
-      "start_agent, on a key Claude refuses",
-      await tool("start_agent", {
-        agent: unchosen.login,
-        goal,
-        message: "hello",
-      }),
-    );
-    await sleep(90_000);
-    step(
-      "that agent's page, a minute later",
-      await tool("agent", { agent: unchosen.login }),
-    );
-    step(
-      "the person's Inbox then",
-      await rest("GET", "/user/notices?all=true"),
-    );
-
     // ---- setting it again is enough (githost#744): nobody presses Start or writes to them ----
     const newest = async (login: string): Promise<unknown> => {
       const list = field(
@@ -649,22 +596,101 @@ try {
         ending: field(now, "ending"),
       });
     };
+    /** Stop an agent and see its container go: the stand-ins for containers can only be up one at a time. */
+    const stop = async (login: string): Promise<void> => {
+      await tool("suspend_agent", { agent: login, reason: "walked" });
+      await until(`${login}'s container ends`, 90, () => container() === "");
+    };
+    await until("its container has ended", 90, () => container() === "");
+    await goesOn("the secret given back to the agent", chosen.login, () =>
+      rest(
+        "PUT",
+        `/user/codespaces/secrets/ANTHROPIC_API_KEY/agents/${String(chosen.id)}`,
+      ),
+    );
+    await stop(chosen.login);
+
+    // ---- a key that Claude comes to refuse while its agent is up ----
+    const onRevoked = (): number =>
+      model.filter(
+        (m) => m.path === "POST /v1/messages" && m.key.includes(REVOKED),
+      ).length;
+    await set(
+      "/user/codespaces/secrets",
+      "ANTHROPIC_API_KEY",
+      { ...mine, selected_agent_ids: [unlucky.id] },
+      REVOKED,
+    );
+    step(
+      "start_agent, on a key that still works",
+      await tool("start_agent", {
+        agent: unlucky.login,
+        goal,
+        message: "hello",
+      }),
+    );
+    await until("it runs on that key", 240, () => onRevoked() > 0);
+    await sleep(20_000);
+    revoked = true;
+    const spentBefore = model.length;
+    step(
+      "the key revoked at Claude, then a message to it",
+      await tool("send", { to: unlucky.login, text: "hello again" }),
+    );
+    await sleep(90_000);
+    step(
+      "model calls since",
+      model
+        .slice(spentBefore)
+        .map((m) => `${m.path} ${m.key.includes(REVOKED) ? "revoked" : m.key}`)
+        .join("\n"),
+    );
+    step(
+      "its agent page, a minute later",
+      await tool("agent", { agent: unlucky.login }),
+    );
+    await until(
+      "the refused agent's container ends",
+      120,
+      () => container() === "",
+    );
     await goesOn("the refused key replaced", unlucky.login, () =>
       set("/user/codespaces/secrets", "ANTHROPIC_API_KEY", {
         ...mine,
         selected_agent_ids: [unlucky.id],
       }),
     );
-    await sleep(30_000);
     check(
-      "the agent the secret still isn't for stays asleep",
-      field(await newest(chosen.login), "state") === "asleep",
+      "an agent its person stopped stays stopped",
+      field(await newest(chosen.login), "state") === "ended",
     );
-    await goesOn("the secret given to the other agent", chosen.login, () =>
-      rest(
-        "PUT",
-        `/user/codespaces/secrets/ANTHROPIC_API_KEY/agents/${String(chosen.id)}`,
-      ),
+    await stop(unlucky.login);
+
+    // ---- a start on a key that Claude refuses ----
+    revoked = false;
+    await set(
+      "/user/codespaces/secrets",
+      "ANTHROPIC_API_KEY",
+      { ...mine, selected_agent_ids: [unchosen.id] },
+      REVOKED,
+    );
+    revoked = true;
+    step(
+      "start_agent, on a key Claude refuses",
+      await tool("start_agent", {
+        agent: unchosen.login,
+        goal,
+        message: "hello",
+      }),
+    );
+    await sleep(90_000);
+    step(
+      "that agent's page, a minute later",
+      await tool("agent", { agent: unchosen.login }),
+    );
+    step(
+      "the person's Inbox then",
+      await rest("GET", "/user/notices?all=true"),
     );
   }
 } catch (e) {
