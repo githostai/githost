@@ -85,8 +85,11 @@ const repos = (
     )
     .join(", ");
 
-/** The actor's events, each [seq, repository]. */
-const events = (rows: readonly (readonly [number, number])[]): string[] => {
+/** Events, each [seq, repository], the actor's unless they're somebody else's. */
+const events = (
+  rows: readonly (readonly [number, number])[],
+  actor = ACTOR,
+): string[] => {
   const queries: string[] = [];
   for (let i = 0; i < rows.length; i += 500)
     queries.push(
@@ -95,7 +98,7 @@ const events = (rows: readonly (readonly [number, number])[]): string[] => {
           .slice(i, i + 500)
           .map(
             ([seq, repo]) =>
-              `(${String(seq)}, ${String(seq)}, ${String(repo)}, ${String(ACTOR)}, 'issues.opened', '{"number":1}', '[]', 'issue', '1')`,
+              `(${String(seq)}, ${String(seq)}, ${String(repo)}, ${String(actor)}, 'issues.opened', '{"number":1}', '[]', 'issue', '1')`,
           )
           .join(", "),
     );
@@ -240,6 +243,40 @@ it("pages through every event the reader reads, in the feed's order, both ways",
   const one = await read(seal, "older", null, 5, "&repoId=" + String(OPEN[0]));
   expect(one.events.every((e) => e.repoId === OPEN[0])).toBe(true);
   expect(one.events).toHaveLength(5);
+});
+
+it("reads one actor's events for the same with thousands of somebody else's between them", async () => {
+  // Ten by turns in two repositories, 500 apart, and then everybody else's in every place between.
+  const theirs = span(1, 10).map(
+    (k) => [k * 500, OPEN[k % 2 === 0 ? 0 : 1]] as const,
+  );
+  await put(...events(theirs));
+  const seal = await outsider();
+  const uses = async () => {
+    const out: Record<string, number> = {};
+    for (const way of ["older", "newer"] as const)
+      for (const limit of [3, 100])
+        out[`${way}, ${String(limit)}`] = (
+          await rowsOf(stub(), async () => {
+            const page = await read(seal, way, null, limit);
+            expect(page.events).toHaveLength(Math.min(limit, 10));
+          })
+        ).read;
+    return out;
+  };
+  const alone = await uses();
+  await put(
+    ...events(
+      span(1, 5_499)
+        .filter((seq) => seq % 500 !== 0)
+        .map((seq) => [seq, OPEN[seq % 2 === 0 ? 0 : 1]] as const),
+      OWNER,
+    ),
+  );
+  const among = await uses();
+  console.info(JSON.stringify({ alone, among }));
+  for (const [name, rows] of Object.entries(among))
+    expect.soft(rows, name).toBeLessThanOrEqual((alone[name] ?? 0) + 5);
 });
 
 it("reads at most 500 of the actor's repositories, says so, and keeps to its declared rows", async () => {

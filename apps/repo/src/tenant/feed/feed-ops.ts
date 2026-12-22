@@ -30,7 +30,9 @@ const MAX_SCAN = 1000;
 const MAX_RANKED = 50;
 /**
  * Most repositories an actor's events are read from: the newest made of those they acted in. Past them the
- * answer is `incomplete`. Each is a seek, and a few rows of the reader's access read.
+ * answer is `incomplete`. Each is a seek, and a few rows of the reader's access read. Those the reader
+ * doesn't read are among the 500 too. Should anybody come near it: walk on until 500 that the reader reads
+ * are found, with a higher limit on all of them.
  */
 const MAX_ACTED = 500;
 /** Rows read per scan step. */

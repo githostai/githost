@@ -218,12 +218,22 @@ function eventsAfter(
     .toArray();
 }
 
+/**
+ * Named in each read of one actor's: given both ends of a run, SQLite would take the repository's index
+ * and walk everybody's events between them.
+ */
+const BY_ACTOR = " INDEXED BY feed_events_actor_repo ";
+
 /** The repositories an actor has events in here, newest made first, at most `limit`: a seek each. */
 function actorRepos(sql: SqlStorage, actorId: number, limit: number): number[] {
   return sql
     .exec<{ readonly repoId: number }>(
-      "WITH RECURSIVE acted (id) AS (SELECT MAX(repo_id) FROM feed_events WHERE actor_id = ?1 " +
-        "UNION ALL SELECT (SELECT MAX(repo_id) FROM feed_events WHERE actor_id = ?1 AND repo_id < acted.id) " +
+      "WITH RECURSIVE acted (id) AS (SELECT MAX(repo_id) FROM feed_events" +
+        BY_ACTOR +
+        "WHERE actor_id = ?1 " +
+        "UNION ALL SELECT (SELECT MAX(repo_id) FROM feed_events" +
+        BY_ACTOR +
+        "WHERE actor_id = ?1 AND repo_id < acted.id) " +
         "FROM acted WHERE acted.id IS NOT NULL) " +
         "SELECT id AS repoId FROM acted WHERE id IS NOT NULL LIMIT ?2",
       actorId,
@@ -251,7 +261,9 @@ function actorHeads(
     .exec<{ readonly repoId: number; readonly seq: number | null }>(
       "SELECT j.value AS repoId, (SELECT " +
         (older ? "MAX" : "MIN") +
-        "(seq) FROM feed_events WHERE actor_id = ? AND repo_id = j.value" +
+        "(seq) FROM feed_events" +
+        BY_ACTOR +
+        "WHERE actor_id = ? AND repo_id = j.value" +
         (q.from === null ? "" : " AND seq " + (older ? "<" : ">") + " ?") +
         ") AS seq FROM json_each(?) AS j",
       q.actorId,
@@ -279,7 +291,9 @@ function actorRun(
     .exec<FeedRow>(
       "SELECT " +
         FEED_COLUMNS +
-        " FROM feed_events AS f WHERE f.actor_id = ? AND f.repo_id = ? AND f.seq " +
+        " FROM feed_events AS f" +
+        BY_ACTOR +
+        "WHERE f.actor_id = ? AND f.repo_id = ? AND f.seq " +
         (older ? "<=" : ">=") +
         " ?" +
         (q.until === null ? "" : " AND f.seq " + (older ? ">" : "<") + " ?") +
