@@ -50,7 +50,8 @@ import {
 } from "../lib/machine-view";
 import { notLive, paceMs, refusedMs } from "../lib/live-page";
 import { Ago } from "./Ago.tsx";
-import { useFollowing } from "./Following.tsx";
+import { ENDING, useFollowing } from "./Following.tsx";
+import { HistoryLine } from "./workspace/HistoryLine.tsx";
 import StandingIn from "./workspace/Starting.tsx";
 import { CrashLine } from "./workspace/CrashLine.tsx";
 import { HeldLine } from "./workspace/HeldLine.tsx";
@@ -1254,6 +1255,20 @@ function Open({
    * it; then as its machine says, or as githost knew it until the machine has said.
    */
   const how = trouble ?? following.how ?? itself?.state ?? "";
+  // Its machine says its session is gone: githost is asked until it says so too, and the page can say what that means.
+  const ending = how === ENDING;
+  const { look } = here;
+  useEffect(() => {
+    if (!ending) return;
+    look();
+    const t = window.setInterval(look, 3000);
+    // A session that's only between two of them is there again by then, or the list's own pace finds out.
+    const enough = window.setTimeout(() => window.clearInterval(t), 60_000);
+    return () => {
+      window.clearInterval(t);
+      window.clearTimeout(enough);
+    };
+  }, [ending, look]);
   const face = (
     <span
       className="mark critter square"
@@ -1367,6 +1382,9 @@ function Open({
             />
           )}
       </div>
+      {isOwn(whose) && up.kind === "up" && (
+        <HistoryLine whose={whose} first={folder.history} />
+      )}
       {isOwn(whose) && (
         <div role="status">
           <CrashLine

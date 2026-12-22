@@ -1,0 +1,13 @@
+---
+/**
+ * A form's id, so what it sends is posted once however often it's sent (lib/sent.ts): in each form
+ * that posts a comment, a review or a new issue. A page that draws its form again after a post keeps
+ * the id it was sent with, unless that one can't post anymore.
+ *
+ * @example <form method="post"><SendId />…</form>
+ */
+import { newSendId, SEND_ID } from "../lib/sent";
+const { sending } = Astro.locals;
+const id = sending !== undefined && Astro.locals.services.sendSaid !== "spent" ? sending : newSendId();
+---
+<input type="hidden" name={SEND_ID} value={id} autocomplete="off" />

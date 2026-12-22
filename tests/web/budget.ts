@@ -76,6 +76,8 @@ export const CEILINGS: Record<string, number> = {
   "404.astro": 2,
   "-/deleted-org/[org].astro": 6, // a deleted organization's page, rewritten to from [org].astro and counted there: the deleted organization (lib/account/org-deletion.ts deletedOrg, 3), and Restore (1), plus the shell's 2
   "-/kept.astro": 2, // a save that wasn't made, with its words: counted in the page it stands for; asked for directly, the shell's alone
+  "-/unsure.astro": 2, // something sent that nobody can say was posted: counted in the page it stands for; asked for directly, the shell's alone
+  "-/sent.astro": 6, // what became of it (a post): the repository (2), its standing with the reader and the send (1), or an edit of what it posted (2); asked for directly, the shell's alone
   "-/refused.astro": 2, // a 403 the middleware rewrites to, counted in the page it stands for; requested directly, the shell's alone
   "-/unanswered.astro": 2, // a page part of githost didn't answer: counted in the page it stands for; asked for directly, the shell's alone
   "-/edit-conflict.astro": 2, // an edit refused because its text changed since, with both versions: counted in the page it stands for; asked for directly, the shell's alone
@@ -677,6 +679,8 @@ export function budgetRecorder(pagesDir: string) {
           f !== "-/unanswered.astro" &&
           f !== LATE_FRONT_FILE && // only when a README is slow, which this suite can't make one (ui.test.ts does)
           f !== "-/kept.astro" &&
+          f !== "-/unsure.astro" &&
+          f !== "-/sent.astro" &&
           f !== "-/deleted-org/[org].astro" &&
           f !== "-/edit-conflict.astro" &&
           f !== "-/issue-deleted.astro"

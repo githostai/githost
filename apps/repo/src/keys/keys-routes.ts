@@ -1,5 +1,5 @@
-// The keys Domain's routes, within its object `r<repoId>`, and Repo's at `/keys`, which decide who may and
-// pass the call on.
+// The keys Domain's routes, within its object `r<repoId>` or an account's `a<id>`, and Repo's at `/keys`, which decide
+// who may and pass the call on (an account's Tenant does for its own: tenant/account-keys).
 import {
   FRONTS,
   principal,
@@ -71,8 +71,8 @@ const KEYS_ROUTES: readonly Route[] = [
     path: "/keys/:number(\\d+)/uses",
     accepts: [MANAGE],
     subrequests: 0,
-    // Rows: A page of its record of use: 3 read, at any size. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
-    rows: { read: 4, written: 0 },
+    // Rows: A page of its record of use: 3 read, at any size. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220) An account's says where each row's agent was working, a few rows more for each of a page's 100: 8 read for a page of one row, so the ceiling is worked out and not measured. (account-keys.test.ts "rows at two sizes", githost#757)
+    rows: { read: 500, written: 0 },
     summary:
       "The record of use, latest first, a page of Keys.USED_PAGE (?after= from the last page): Keys.UsedAnswer.",
   },
@@ -93,9 +93,10 @@ const KEYS_ROUTES: readonly Route[] = [
     path: "/",
     accepts: [MANAGE],
     subrequests: 0,
-    // Rows: Every key and giving goes with its entry: 101,102 read and 90,619 written at MAX_KEYS keys of MAX_USERS agents; the record of use stays. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
-    rows: { read: 126_400, written: 113_300 },
-    summary: "At the repository's purge: everything here, for good. 204.",
+    // Rows: Every key and giving goes with its entry: 101,102 read and 90,619 written at MAX_KEYS keys of MAX_USERS agents; the record of use stays. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220) An account's has MAX_REPOS repositories a key besides, and what each agent's home is to hear: 187,195 read and 177,267 written at every cap. (account-keys.test.ts "rows at two sizes", githost#757)
+    rows: { read: 235_000, written: 222_000 },
+    summary:
+      "At the repository's purge, and there for an account's once accounts are purged, which nothing does yet (its Codespaces secrets with its keys; an organization's Actions secrets, in `o<id>`): everything here, for good. 204; 409 audit-not-sent until every copy of the log, and each agent's home, has heard.",
   },
   {
     aspect: "keys",
@@ -103,8 +104,8 @@ const KEYS_ROUTES: readonly Route[] = [
     path: "/keys",
     accepts: [MANAGE],
     subrequests: 0,
-    // Rows: Every key (MAX_KEYS) with its count of agents and its first LISTED_USERS of them, by index: 1,101 read with 100 keys of 100 agents. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
-    rows: { read: 1_400, written: 0 },
+    // Rows: Every key (MAX_KEYS) with its count of agents and its first LISTED_USERS of them, by index: 1,101 read with 100 keys of 100 agents. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220) An account's with each key given to MAX_REPOS repositories: 10,906 read with 100 keys. (account-keys.test.ts "rows at two sizes", githost#757)
+    rows: { read: 13_700, written: 0 },
     summary:
       "Every key here, with the first few who may use each: Keys.Answer. Never a key.",
   },
@@ -114,8 +115,8 @@ const KEYS_ROUTES: readonly Route[] = [
     path: "/keys",
     accepts: [MANAGE],
     subrequests: 0,
-    // Rows: The names of the keys there are (MAX_KEYS): 227 read and 15 written beside 99. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
-    rows: { read: 285, written: 19 },
+    // Rows: The names of the keys there are (MAX_KEYS): 227 read and 15 written beside 99. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220) An account's is given as it's saved, about 12 rows written for each agent and repository: 71 written with 2 and 3. A hundred of each would be about 2,400, which no test does. (account-keys.test.ts "rows at two sizes", githost#757)
+    rows: { read: 360, written: 3_000 },
     summary: "Save a key and where it may go: Keys.SaveBody, 201 Keys.View.",
   },
   {
@@ -145,8 +146,8 @@ const KEYS_ROUTES: readonly Route[] = [
     path: "/keys/:number(\\d+)",
     accepts: [MANAGE],
     subrequests: 0,
-    // Rows: The key, each giving and its record of use, each with its audit entry: 940 read and 831 written with 100 agents; more with more use (tests/system/rows.json). A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
-    rows: { read: 1_175, written: 1_040 },
+    // Rows: The key, each giving and its record of use, each with its audit entry: 940 read and 831 written with 100 agents; more with more use (tests/system/rows.json). A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220) An account's given to MAX_USERS agents and MAX_REPOS repositories: 1,921 read and 1,799 written. (account-keys.test.ts "rows at two sizes", githost#757)
+    rows: { read: 2_400, written: 2_250 },
     summary: "Forget the key and everyone's use of it. 204.",
   },
   {
@@ -272,10 +273,11 @@ const KEYS_ROUTES: readonly Route[] = [
     aspect: "keys",
     method: "GET",
     path: "/held",
-    accepts: [service(["engine"], "key")],
+    // api asks for a start's list, on its own claim for the agent auth named (its start-keys.ts).
+    accepts: [service(["engine", "api"], "key")],
     subrequests: 1,
-    // Rows: The agent's keys, at most MAX_KEYS: 100 read with 100. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
-    rows: { read: 125, written: 0 },
+    // Rows: The agent's keys, at most MAX_KEYS: 100 read with 100. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220) An organization's, with those given to the repository besides: 305 read with 100 keys. (account-keys.test.ts "rows at two sizes", githost#757)
+    rows: { read: 385, written: 0 },
     summary:
       "The keys this agent may use now, for its container's stand-ins: Keys.HeldAnswer. Asks the Tenant (1); a key an agent saved only while this one is below it.",
   },
@@ -284,14 +286,15 @@ const KEYS_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/use",
     // The engine names the agent from how it started the container, never from what the container says.
+    // api's is for an agent's session in its person's own codespace, once auth has said whose it is.
     accepts: [
-      service(["engine"], "key"),
+      service(["engine", "api"], "key"),
       service(["engine"], "job-key"),
       service(["engine"], "mirror-key"),
     ],
     subrequests: 1,
-    // Rows: MAX_USES uses at once, each a row of its record: 259 read and 32 written with 32. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
-    rows: { read: 325, written: 40 },
+    // Rows: MAX_USES uses at once, each a row of its record: 259 read and 32 written with 32. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220) An organization's, asked of the agent and of the repository it works in: 356 read and 34 written with 32, the same at 3 agents and at 100. (account-keys.test.ts "rows at two sizes", githost#757)
+    rows: { read: 445, written: 45 },
     summary:
       "May each of these requests of an agent's (at most 32) carry its key now: Keys.UseBody to Keys.UseAnswer, in order. Asks the Tenant once (1), whose chain for the agent must include the saver of a key an agent saved. On the engine's job-key claim, a CI job's: Keys.JobUseBody, judged by the job's row here, with no call. On its mirror-key claim, the repository's mirror's: Keys.MirrorUseBody, only this repository's keys given to the mirror, with no call.",
   },
@@ -316,6 +319,47 @@ const KEYS_ROUTES: readonly Route[] = [
     rows: { read: 124, written: 42 },
     summary:
       "The job is over or stopped: its next use fails. 204, also when there was no such job.",
+  },
+  {
+    aspect: "keys",
+    method: "PUT",
+    path: "/keys/:number(\\d+)/repositories/:repoId(\\d+)",
+    accepts: [MANAGE],
+    subrequests: 0,
+    rows: { read: 3_300, written: 14 },
+    summary:
+      "An organization's key given to a repository of its own, from its Tenant: Keys.GiveRepoBody. Any agent that may write there has it while it works there. Keys.View. 422 repositories-full.",
+  },
+  {
+    aspect: "keys",
+    method: "DELETE",
+    path: "/keys/:number(\\d+)/repositories/:repoId(\\d+)",
+    accepts: [MANAGE],
+    subrequests: 0,
+    rows: { read: 24, written: 14 },
+    summary:
+      "Taken from the repository: the next request by an agent that has it only there is refused. 204.",
+  },
+  {
+    aspect: "keys",
+    method: "PUT",
+    path: "/keys/:number(\\d+)/passed/:agentId(\\d+)",
+    accepts: [MANAGE],
+    subrequests: 3,
+    // Rows: 18 written, and the uses its own came through read, at most MAX_USERS with a step each. (account-keys.test.ts "rows at two sizes", githost#757)
+    rows: { read: 1_000, written: 23 },
+    summary:
+      "The agent the claim is for lets one below it use a key it was given and may pass on, for no longer than it may: Keys.PassBody, from its home. Whether its own use stands (1), whether the other may use it (1), and that one's home (1). 204. 403 not-yours-to-pass, 422 not-below, 422 came-from-it for an agent its own use came through.",
+  },
+  {
+    aspect: "keys",
+    method: "DELETE",
+    path: "/keys/:number(\\d+)/passed/:agentId(\\d+)",
+    accepts: [MANAGE],
+    subrequests: 0,
+    rows: { read: 720, written: 3_000 },
+    summary:
+      "What the agent the claim is for passed to that one, taken back, and what that one passed on in turn. 204.",
   },
 ];
 

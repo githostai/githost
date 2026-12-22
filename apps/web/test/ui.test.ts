@@ -4034,6 +4034,136 @@ void describe("server rendering", () => {
     assert.doesNotMatch(saved.headers.get("location") ?? "", /failed=/);
   });
 
+  void test("a comment nobody can say was posted is sent again as it was, and posted once (githost#787)", async () => {
+    if (server === undefined) throw new Error("the workers aren't up");
+    const ns = await server.getDurableObjectNamespace(
+      "RepoDomain",
+      "githost-web",
+    );
+    const going = async (how: "silent" | "lost" | null): Promise<unknown> => {
+      const res = await ns
+        .get(ns.idFromName("r7"))
+        .fetch("https://repo/__going", {
+          method: "PUT",
+          body: JSON.stringify({ going: how }),
+        });
+      return ((await res.json()) as { made: unknown }).made;
+    };
+    const from = "/acceptance/atlas/issues/5";
+    const send = async (to: string, fields: Record<string, string>) => {
+      const res = await fetch(base + to, {
+        method: "POST",
+        redirect: "manual",
+        headers: {
+          cookie: `githost_session=${SESSION}`,
+          origin: base,
+          referer: base + from,
+          "sec-fetch-dest": "document",
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams(fields).toString(),
+      });
+      return {
+        status: res.status,
+        to: decodeURIComponent(res.headers.get("location") ?? "").replaceAll(
+          "+",
+          " ",
+        ),
+        page: await res.text(),
+      };
+    };
+    const comment = (id: string, body: string) => ({
+      sent_id: id,
+      action: "comment",
+      body,
+      kept_typed: JSON.stringify([["body", "Comment", "textarea"]]),
+    });
+    // The form carries an id of its own.
+    const form = await (
+      await fetch(base + from, {
+        headers: { cookie: `githost_session=${SESSION}` },
+      })
+    ).text();
+    const id = /name="sent_id" value="([0-9a-f-]{36})"/.exec(form)?.[1] ?? "";
+    assert.notEqual(id, "");
+    const first = comment(id, "Seen in Lyon");
+    try {
+      // Posted, and the answer lost.
+      await going("lost");
+      const lost = await send(from, first);
+      assert.equal(lost.status, 503);
+      assert.match(
+        lost.page,
+        /We can(’|'|&#39;)t tell yet whether this was posted/,
+      );
+      assert.match(lost.page, /acceptance\/atlas didn(’|'|&#39;)t answer/);
+      assert.match(lost.page, /<dd[^>]*>Seen in Lyon</);
+      assert.match(lost.page, new RegExp(`name="sent_id" value="${id}"`));
+      assert.match(lost.page, /name="sent_tries" value="1"/);
+      assert.doesNotMatch(lost.page, /Not saved|wasn(’|'|&#39;)t saved/);
+      // Told to stop while nothing answers: it says so, and goes on asking that.
+      await going("silent");
+      const stop = { ...first, sent_to: from, sent_tries: "1" };
+      const stopping = await send("/-/sent", { ...stop, sent_do: "stop" });
+      assert.equal(stopping.status, 503);
+      assert.match(stopping.page, /You asked not to post it/);
+      assert.match(stopping.page, /<h1[^>]*>Checking whether this was posted</);
+      // It answers again: sent again it's posted once, and stopping it says that it's there.
+      await going(null);
+      const again = await send(from, { ...first, sent_tries: "1" });
+      assert.equal(again.status, 303);
+      assert.match(again.to, /done=Comment posted\..*#issuecomment-52$/);
+      const late = await send("/-/sent", { ...stop, sent_do: "stop" });
+      assert.equal(late.status, 303);
+      assert.match(
+        late.to,
+        /issues\/5\?done=This had already been posted\.#issuecomment-52$/,
+      );
+      assert.deepEqual(await going(null), [
+        { said: "Seen in Lyon", path: "/issues/5/comments" },
+      ]);
+      // Changed since it was posted: nothing's dropped, and the new words can replace it.
+      const other = await send(from, { ...first, body: "Seen in Nice" });
+      assert.equal(other.status, 409);
+      assert.match(other.page, /<h1[^>]*>Already posted<\/h1>/);
+      assert.match(other.page, /Seen in Nice/);
+      assert.match(other.page, /name="sent_made" value="comment:52"/);
+      assert.doesNotMatch(other.page, new RegExp(`value="${id}"`));
+      const replaced = await send("/-/sent", {
+        ...first,
+        body: "Seen in Nice",
+        sent_to: from,
+        sent_made: "comment:52",
+        sent_do: "update",
+      });
+      assert.equal(replaced.status, 303);
+      assert.match(
+        replaced.to,
+        /issues\/5\?done=Updated with your new words\.#issuecomment-52$/,
+      );
+      assert.deepEqual(await going(null), [
+        { said: "Seen in Nice", path: "/issues/5/comments" },
+      ]);
+      // Stopped before it was posted: its words are there with an id of their own, and the first can't come late.
+      const second = comment(id.replace(/^.{8}/, "00000000"), "Not this one");
+      const stopped = await send("/-/sent", {
+        ...second,
+        sent_to: from,
+        sent_tries: "1",
+        sent_do: "stop",
+      });
+      assert.equal(stopped.status, 200);
+      assert.match(stopped.page, /<h1[^>]*>Not posted<\/h1>/);
+      assert.match(stopped.page, /Not this one/);
+      const tooLate = await send(from, second);
+      assert.equal(tooLate.status, 422);
+      assert.match(tooLate.page, /You stopped this one/);
+      assert.doesNotMatch(tooLate.page, new RegExp(second.sent_id));
+    } finally {
+      await going(null);
+    }
+  });
+
   void test("a session past its limit gets the 429 page, its header drawn, asking auth nothing more", async () => {
     const res = await fetch(`${base}/acceptance/atlas`, {
       headers: { cookie: `githost_session=${LIMITED_SESSION}` },
