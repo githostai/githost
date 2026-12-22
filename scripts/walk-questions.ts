@@ -90,6 +90,22 @@ export default async function walk(w: Walk): Promise<void> {
     `/api/accounts/harbor/keys/CHART_KEY/repositories/${encodeURIComponent("harbor/host")}`,
     {},
   );
+  // lead passes its key on, so taking it is asked of both.
+  await ready("lead passes CHART_KEY on to team-pages", async () => {
+    const r = await fetch(
+      `${base}/api/keys/CHART_KEY/agents/${encodeURIComponent("harbor/team-pages")}`,
+      {
+        method: "PUT",
+        headers: {
+          authorization: `Bearer ${seed.agents["harbor/lead"] ?? ""}`,
+          "content-type": "application/json",
+        },
+        body: "{}",
+      },
+    );
+    if (!r.ok)
+      throw new Error(`${String(r.status)} ${(await r.text()).slice(0, 200)}`);
+  });
   await ready("tomas is invited to harbor", async () => {
     await page.goto(`${base}/orgs/harbor/people`);
     await page.getByLabel("Login").fill("tomas");
@@ -192,13 +208,20 @@ export default async function walk(w: Walk): Promise<void> {
       .filter((u) => u.searchParams.get("confirm") !== "transfer");
     console.log(`page ${path}: ${String(asks.length)} questions linked`);
     for (const ask of asks) {
-      // One of each kind a page has: the second label asks as the first did.
-      const kind = `${ask.pathname} ${ask.searchParams.get("confirm") ?? ""}`;
+      // One of each kind a page has: the second label asks as the first did. Each agent's key is its own question,
+      // since it says who else loses it.
+      const kind = `${ask.pathname} ${ask.searchParams.get("confirm") ?? ""} ${ask.searchParams.get("agent") ?? ""}`;
       if (seen.has(kind)) continue;
       seen.add(kind);
       await question(ask, `q${String(seen.size).padStart(2, "0")}`);
     }
   }
+  // An agent's budget: one with some left, and one that has spent it all.
+  for (const who of ["lead", "runner-pool"])
+    await question(
+      new URL(`/agents/harbor/${who}?tab=sessions&confirm=unbudget`, base),
+      `budget-${who}`,
+    );
   check("a page's worth of questions was read", seen.size > 15, seen.size);
 
   async function question(ask: URL, n: string): Promise<void> {
@@ -256,8 +279,12 @@ export default async function walk(w: Walk): Promise<void> {
         const cut = await page.evaluate<string[]>(
           `[...document.querySelectorAll("main .confirm *")].filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== "visible" && !e.matches("input, select")).map((e) => e.className)`,
         );
-        if (wide > 0 || cut.length > 0)
-          check(`${n} fits ${String(width)}`, false, { wide, cut });
+        // The card clips what runs over its edge, so a button that does is looked for by where it ends.
+        const over = await page.evaluate<number>(
+          `[...document.querySelectorAll("main .confirm-acts .btn")].filter((b) => b.getBoundingClientRect().right > b.closest(".confirm").getBoundingClientRect().right).length`,
+        );
+        if (wide > 0 || cut.length > 0 || over > 0)
+          check(`${n} fits ${String(width)}`, false, { wide, cut, over });
         await shot(`${n}-${String(width)}-${colorScheme}`);
       }
     await page.emulateMedia({ colorScheme: "light" });

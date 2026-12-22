@@ -466,6 +466,38 @@ body:
     );
   });
 
+  await part("a line's changed words", async () => {
+    const at = "docs/visiting.md";
+    const was = `# Visiting the harbor
+
+The gate opens at seven and closes at sunset.
+Dogs are welcome on the north pier.
+Park beside the boathouse, not on the grass.
+`;
+    await put("mara", at, "main", was, "Say when to visit");
+    await put(
+      "mara",
+      at,
+      "main",
+      was
+        .replace("seven", "eight")
+        .replace("the north pier", "both piers, on a leash"),
+      "The gate opens later in winter",
+    );
+    const [last] = await api<{ sha: string }[]>(
+      "GET",
+      `${HOST}/commits?per_page=1`,
+    );
+    await cut(
+      "diff-words",
+      `/harbor/host/commit/${last?.sha ?? ""}?diff=unified`,
+      {
+        el: "section.file",
+        window: 780,
+      },
+    );
+  });
+
   await part("a changed picture", async () => {
     const at = `${HOST}/contents/docs/tides.png`;
     const draw = async (message: string, content: string, sha?: string) =>

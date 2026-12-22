@@ -213,6 +213,13 @@ A draft's text is the project's own.
   review approved**, **Code changes requested** and **Pull request linked to issue** (In Progress),
   **Auto-close issue**, which closes an issue when its item's Status is set to its option (Done), and
   **Auto-add sub-issues to project**, which adds an item's new sub-issues.
+- When a write sets the Status **Auto-close issue** acts on, the answer says what became of the issue in
+  `x-githost-auto-close`, over REST and GraphQL: `closed`; `refused`, when you can't close issues in its
+  repository; or `failed`, when that repository didn't answer, so the issue may still be open. The Status
+  is set either way.
+- A draft becomes one issue however often it's asked: tried again after an error, or an answer that never
+  came, `convertProjectV2DraftIssueItemToIssue` finishes with the issue the first try opened, unless the
+  draft's words changed since.
 - **Auto-archive** archives the items its filter matches (`is:closed updated:<@today-2w` until someone
   changes it), looking every 6 hours and within a minute of a change. **Auto-add**, at most 20 per
   project, adds a repository's issues and pull requests its filter matches as they open or change.

@@ -23,6 +23,8 @@
 // - await testDevice's send: the device is re-read after it, by id, before its outcome is written.
 // - The alarm's receivers: see each (slots-ops.ts, wake-ops.ts, push-ops.ts).
 // - Every write is one transactionSync, so nothing interleaves inside a write.
+//
+// Unasked calls: none. The channel hibernates; a message on it is a ping, and its close is written here.
 import { countItems } from "@githost/lib/row-meter-part";
 import { DurableObject } from "cloudflare:workers";
 import type {

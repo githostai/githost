@@ -26,6 +26,12 @@ const SOON_HOURS = 0.75;
 /** How long after an agent above could cover a day before they're asked again. */
 const ASK_AGAIN_MS = 3_600_000;
 
+/**
+ * The most accounts one question is passed on to: each is one that has changed whose budget it spends
+ * from since the last time it was asked, so it's nearly always one, and two just after a change.
+ */
+const MAX_PASSES = 6;
+
 interface BudgetState {
   /** Micro-dollars; null: no budget of its own (it spends from one above it, or has no limit). */
   readonly budget: number | null;
@@ -610,6 +616,7 @@ export {
   LEDGER_PAGE,
   MAX_AMOUNT,
   MAX_LEDGER_PAGE,
+  MAX_PASSES,
   MAX_READERS,
   MAX_UNPRICED,
   NONE,

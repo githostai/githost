@@ -23,6 +23,9 @@
 //
 // Where no Container runs (local development, tests), the native runner at RUNNER_URL stands in. It
 // calls githost itself, so it's given the job's report claims to call with.
+//
+// Unasked calls: a job's start goes on after its answer, within what POST /job declares; when its Container ends
+// under it, however much later, githost is told once.
 import type { Container, Fetcher } from "@cloudflare/workers-types";
 import { DurableObject } from "cloudflare:workers";
 import { isNamed, noteUnnamed } from "@githost/lib/object-name";

@@ -51,7 +51,7 @@ GraphQL points an hour, and a secondary limit on writes. Git requests count too.
 
 **Each request costs a small, fixed number of subrequests,** never a number that grows with the
 repository, its history or the number of anything. githost runs on Cloudflare Workers, where
-every call to a Durable Object, R2 or another service counts, and production enforces the limit.
+every call to a Durable Object, R2 or another service counts.
 So every route is held to a budget of 16, and most use far fewer:
 
 - reference pages give each route's count where it matters;

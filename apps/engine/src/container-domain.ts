@@ -56,6 +56,9 @@
 //
 // The container is on the internet, as its agent would be on a person's computer, and holds no
 // lasting secret: what needs one goes through ContainerEgress (agent-egress.ts).
+//
+// Unasked calls: after a report of what an agent used, at most a page of them is sent to githost (spend-outbox.ts
+// PAGE); the rest are the alarm's.
 import type { DurableObjectState, Fetcher } from "@cloudflare/workers-types";
 import { DurableObject } from "cloudflare:workers";
 import { isNamed, noteUnnamed } from "@githost/lib/object-name";
