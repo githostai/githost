@@ -32,10 +32,12 @@ interface Props {
   short?: (text: string) => string;
   /** What asked something of the reader there, where they've read it and the thread holds its words no more. */
   asked?: string | undefined;
+  /** The time it says, in ms, where its place in a list goes by something other than its newest news. */
+  since?: number | undefined;
   /** Its repository has since been archived: it says so, and asks nothing. */
   archived?: boolean;
 }
-const { thread: t, back, whose, mutable = false, also = [], short = (x: string) => x, archived = false, asked } = Astro.props;
+const { thread: t, back, whose, mutable = false, also = [], short = (x: string) => x, archived = false, asked, since } = Astro.props;
 /** Done takes this many of a folded line's threads at once, newest first: a fixed number of calls. */
 const DONE_AT_ONCE = 6;
 const times = also.length + 1;
@@ -161,7 +163,7 @@ const label =
       ? short(t.subject.title)
       : t.subject.title;
 const ids = [t, ...also].slice(0, DONE_AT_ONCE).map((x) => x.id).join(",");
-const at = t.updated_at === null ? 0 : Date.parse(t.updated_at);
+const at = since ?? (t.updated_at === null ? 0 : Date.parse(t.updated_at));
 /**
  * Ready for you from someone (a review, a mention, an assignment): said as /agents says it, the
  * sender, the verb, then the item ("builder-7 requested your review on Fix sign-in"), with the same
