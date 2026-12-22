@@ -461,7 +461,7 @@ void test("a sign-in saved for Remote Control is the reader's own to save again,
   };
   const [title, detail] = [
     "scout can't use the Claude sign-in saved for Remote Control",
-    "Save a new one, and it goes on by itself.",
+    "Save a new one, and the agent goes on by itself.",
   ];
   assert.deepEqual(act("harbor"), [title, detail, "sign-in"]);
   assert.deepEqual(act("mara"), [title, detail, "agents"]);

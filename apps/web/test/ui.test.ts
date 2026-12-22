@@ -7064,7 +7064,7 @@ void describe("server rendering", () => {
       get(`${P}?${new URLSearchParams({ confirm: "remove-member", login })}`);
     assert.match(
       await removing("grace"),
-      /They lose every role they have here, and so does the agent they made\. Agents of acceptance(?:'|&#39;)s that they made stop until an owner adopts them\.[\s\S]*name="keep"[^>]*> Keep the 3 repositories they were given directly: acceptance\/atlas, acceptance\/site and 1 more/,
+      /They lose every role they have here, and so does the agent they made\. acceptance(?:'|&#39;)s agents that grace made will stop until an owner takes the agents over\. That owner gets the agents(?:'|&#39;) files, and can ask the agents what grace told them\.[\s\S]*name="keep"[^>]*> Keep the 3 repositories they were given directly: acceptance\/atlas, acceptance\/site and 1 more/,
     );
     assert.match(
       await removing("acceptance/scout"),
@@ -8629,6 +8629,10 @@ void describe("server rendering", () => {
       const leaving = words(await get("/orgs/acceptance/people?confirm=leave"));
       assert.match(leaving, /Leave acceptance\?/);
       assert.match(leaving, /Your codespaces on its private and internal/);
+      assert.match(
+        leaving,
+        /acceptance's agents that you made will stop until an owner takes the agents over\. That owner gets the agents' files, and can ask the agents what you told them\./,
+      );
     } finally {
       await put("/__grace-owns", false);
     }

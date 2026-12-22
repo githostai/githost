@@ -5,6 +5,8 @@ import * as Ending from "./ending.ts";
 export const causeOfMany = (cause: string, asleep?: boolean): string =>
   causeWords(cause, undefined, asleep)
     .replaceAll(/\bit goes on\b/g, "they go on")
+    .replaceAll(/\bthe agent goes on\b/g, "the agents go on")
+    .replaceAll(/\bthe agent\b/g, "the agents")
     .replaceAll(/\bits\b/g, "their")
     .replaceAll(/\bitself\b/g, "themselves")
     .replaceAll(/\bit worked\b/g, "they worked")
