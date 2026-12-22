@@ -2259,6 +2259,26 @@ describe("what a merge got done, for Home (githost#218)", () => {
     expect(issues(await doneFor("person"))).toEqual([1]);
   });
 
+  it("leaves out an issue deleted since (githost#551)", async () => {
+    const ledger = { kind: "repo", id: REPOS.orgRepo } as const;
+    const gone: Ingest.StreamEvent = {
+      type: "review/removed",
+      // Past the closings' (`issue` adds 10).
+      seq: 20,
+      at: now,
+      repoId: REPOS.orgRepo,
+      number: 2,
+      purged: false,
+    };
+    await deliver(A.org, ledger, [
+      closed(1, REPOS.orgRepo, 1, 5),
+      closed(2, REPOS.orgRepo, 2, 6),
+    ]);
+    expect(issues(await doneFor("person"))).toEqual([2, 1]);
+    await deliver(A.org, ledger, [gone]);
+    expect(issues(await doneFor("person"))).toEqual([1]);
+  });
+
   it("shows only what's still here, counting toward the shown only those, and says there's more", async () => {
     const open = 2_000_001;
     await addRepo(A.org, open, "open-ledger", "public");

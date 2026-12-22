@@ -8,6 +8,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import { HttpError } from "@githost/lib/http-error";
 import { ZERO_OID } from "../../refs/refs.ts";
 import { isAgentId } from "@githost/directory/read";
+import * as DeletedIssuesSql from "../deleted-issues/deleted-issues-sql.ts";
 import * as DirectoryOps from "../directory/directory-ops.ts";
 import * as DirectorySql from "../directory/directory-sql.ts";
 import type * as Directory from "../directory/directory.ts";
@@ -205,10 +206,12 @@ function events(
       limit: STEP,
     });
     const { rows, cut } = ranked(context.sql, step, rank, ranks);
+    const there = new Set(DeletedIssuesSql.without(context.sql, rows));
     for (const r of rows) {
       scanned++;
       before = r.seq;
-      const item = shown(context.sql, r, granted, lacks);
+      // One about a deleted issue is passed over, as one the reader can't see is.
+      const item = there.has(r) ? shown(context.sql, r, granted, lacks) : null;
       if (item !== null) out.push(item);
       if (out.length === q.limit) break;
     }
@@ -261,10 +264,12 @@ function tail(
       limit: STEP,
     });
     const { rows, cut } = ranked(context.sql, step, rank, ranks);
+    const there = new Set(DeletedIssuesSql.without(context.sql, rows));
     for (const r of rows) {
       scanned++;
       head = r.seq;
-      const item = shown(context.sql, r, granted, lacks);
+      // One about a deleted issue is passed over, as one the reader can't see is.
+      const item = there.has(r) ? shown(context.sql, r, granted, lacks) : null;
       if (item !== null) out.push(item);
       if (out.length === q.limit)
         return { events: out, cursor: String(head), head };

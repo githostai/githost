@@ -4,6 +4,8 @@ import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
 import { test } from "node:test";
 import { agentsFile, firstMessage } from "@githost/auth/proposal-words";
 import {
+  anotherName,
+  leadNameWrong,
   nameFrom,
   repoNameWrong,
   titleFrom,
@@ -24,6 +26,18 @@ void test("a name comes from what they want, and there's none where nothing make
   for (const n of ["a", "old.names_1-2"]) strictEqual(repoNameWrong(n), null);
   for (const n of ["", ".", "..", "two words", "x".repeat(101)])
     ok(repoNameWrong(n) !== null, n);
+});
+
+void test("a lead whose name is taken is offered another it can have, never the same one", () => {
+  const names = [
+    anotherName("lead", "valley-birds"),
+    anotherName("valley-birds-lead", "valley-birds"),
+    anotherName("x".repeat(39), "..."),
+    anotherName("lead", "y".repeat(100)),
+  ];
+  for (const n of names) strictEqual(leadNameWrong(n), null, n);
+  strictEqual(names[0], "valley-birds-lead");
+  strictEqual(names[1], "valley-birds-lead-2");
 });
 
 void test("a title is their first sentence, cut at a word", () => {

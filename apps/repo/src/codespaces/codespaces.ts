@@ -161,6 +161,8 @@ interface StartQuery {
   readonly private: boolean;
   /** The agent starting, for a person's secrets selected by agent; null (or absent): only those for "all". */
   readonly agentId?: number | null;
+  /** The person themself, in a codespace of their own: whichever of their agents a secret is for, it's theirs. */
+  readonly person?: true | undefined;
 }
 
 /** POST /codespaces/use: may this start use this held-back secret now (the key door, per request). */

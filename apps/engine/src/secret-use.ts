@@ -53,7 +53,7 @@ interface Cached {
   readonly use: Use;
 }
 
-/** Per isolate: the key door's entrypoints share it. Keyed by machine (the agent's container) and secret. */
+/** Per isolate: the key door's entrypoints share it. Keyed by machine (the agent's container, or the codespace) and secret. */
 const cache = new Map<string, Cached>();
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
@@ -109,17 +109,22 @@ function keep(id: string, use: Use, now: number): void {
 }
 
 /**
- * May the agent's machine `of` use this held-back secret for this call now: the key door's question (key-egress.ts),
+ * May the machine `of` use this held-back secret for this call now: the key door's question (key-egress.ts),
  * answered from the cache or one call to githost. Throws when githost doesn't answer, which says nothing about
  * the secret: the door refuses the call, and asks again on the next.
  */
 async function askSecretUse(
-  of: AgentGithost.Of,
+  of: AgentGithost.MachineOf,
   question: KeyEgress.Question,
   call: (secret: string) => Promise<unknown>,
   now: number = Date.now(),
 ): Promise<KeyEgress.Answer> {
-  const id = "agent/" + String(of.agentId) + "/" + question.key;
+  const id =
+    ("agentId" in of
+      ? "agent/" + String(of.agentId)
+      : "codespace/" + of.runnerId) +
+    "/" +
+    question.key;
   const had = cache.get(id);
   let use: Use;
   if (had !== undefined && had.until > now) use = had.use;
