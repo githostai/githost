@@ -193,6 +193,9 @@ pub struct Report {
     pub after_turn: bool,
     /// Asleep after it stayed up for an app its agent left listening: which, and for how long.
     pub kept_up: Option<KeptUp>,
+    /// Asleep with nothing else to say of it, its last turn ended while its plugin couldn't ask githost about
+    /// its goal: githost wakes it, and its plugin asks (githost#777).
+    pub goal_unasked: bool,
 }
 
 /// How long a session stayed up past its idle time for an app its agent left listening.
@@ -213,6 +216,7 @@ impl Report {
             message: None,
             after_turn: false,
             kept_up: None,
+            goal_unasked: false,
         }
     }
 
@@ -226,6 +230,7 @@ impl Report {
             message: cause.map(|c| c.sentence().to_string()),
             after_turn: false,
             kept_up: None,
+            goal_unasked: false,
         }
     }
 
@@ -239,6 +244,7 @@ impl Report {
             message: Some(message),
             after_turn: false,
             kept_up: None,
+            goal_unasked: false,
         }
     }
 
@@ -259,6 +265,9 @@ impl Report {
         }
         if self.after_turn {
             v["after_turn"] = json!(true);
+        }
+        if self.goal_unasked {
+            v["goal_unasked"] = json!(true);
         }
         if let Some(k) = &self.kept_up {
             v["kept_up"] = json!(k);
