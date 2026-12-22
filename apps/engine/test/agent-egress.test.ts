@@ -269,6 +269,7 @@ void describe("ContainerEgress", () => {
       ["POST", "/api/runner/sessions/s-1/token"],
       ["PUT", "/api/runner/sessions/s-1/transcript"],
       ["PUT", "/api/runner/sessions/s-1/changes"],
+      ["PUT", "/api/runner/sessions/s-1/apps"],
       [
         "PUT",
         "/api/runner/sessions/s-1/transcript/pictures/" + "ab".repeat(32),

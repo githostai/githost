@@ -9678,6 +9678,7 @@ export {
   portsAnswered,
   wakeMachine,
   codespaceOf,
+  requireMachineOpener,
   requireMachineOpenerFor,
   tunnelOf,
   startCodespace,

@@ -60,6 +60,25 @@ pub struct LeftUp {
     pub since: i64,
 }
 
+/// What githost was told a session has listening.
+#[derive(Default, Clone)]
+struct AppsTold {
+    /// When it was last looked at, in seconds.
+    at: i64,
+    /// None until githost has heard, or refused, a first list.
+    has: Option<serde_json::Value>,
+}
+
+/// How long between two looks at what a session has listening while nothing else changes, in seconds: a look asks
+/// every process.
+const APPS_LOOK_SECS: i64 = 60;
+
+/// Whether to look: as a session comes up, whatever it has, since githost may hold what it had before; then
+/// between its turns, when an app is there to be looked at.
+fn apps_due(told: Option<&AppsTold>, in_turn: bool, now: i64) -> bool {
+    told.is_none_or(|t| now - t.at >= APPS_LOOK_SECS && (!in_turn || t.has.is_none()))
+}
+
 /// A command an agent left running after its turn that was stopped, having had as long as one may (program#474).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct CommandStopped {
@@ -1046,6 +1065,8 @@ pub struct Runner {
     ran_read: Mutex<HashMap<String, u64>>,
     /// Per session: when what it left listening was last looked at (`app_left_up`).
     apps_looked: Mutex<HashMap<String, i64>>,
+    /// Per running session: what githost was told it has listening (`tell_apps`).
+    apps_told: Mutex<HashMap<String, AppsTold>>,
     /// Per session: since when it has stayed up only for an app its agent left listening, until its next turn.
     up_since: Mutex<HashMap<String, i64>>,
     /// Per sleeping session: the app it stayed up for before that, until it's woken.
@@ -2539,6 +2560,7 @@ impl Runner {
             transcript_at: Mutex::default(),
             ran_read: Mutex::default(),
             apps_looked: Mutex::default(),
+            apps_told: Mutex::default(),
             up_since: Mutex::default(),
             stayed_up: Mutex::default(),
             save_now: AtomicBool::new(false),
@@ -5609,6 +5631,70 @@ impl Runner {
         up
     }
 
+    /// Tell githost what a running session has listening, where that's not what it was last told, beside the tick. Its
+    /// person's choice about its conversation covers this too: neither goes where it isn't kept.
+    fn tell_apps(self: &Arc<Self>, s: &Session, in_turn: bool) {
+        if !self.cfg.transcripts || !s.transcripts {
+            return;
+        }
+        {
+            let mut told = self
+                .apps_told
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if !apps_due(told.get(&s.session), in_turn, now()) {
+                return;
+            }
+            // Before the look, so no other tick starts one.
+            told.entry(s.session.clone()).or_default().at = now();
+        }
+        let (me, s) = (self.clone(), s.clone());
+        std::thread::spawn(move || {
+            #[cfg(unix)]
+            let there = crate::ports::of_session(&s.nonce, &s.workdir);
+            // Which are a session's isn't known on Windows.
+            #[cfg(windows)]
+            let there = vec![];
+            me.say_apps(&s, crate::ports::told(&there));
+        });
+    }
+
+    fn say_apps(&self, s: &Session, report: serde_json::Value) {
+        let has = |has: Option<serde_json::Value>| {
+            if let Some(t) = self
+                .apps_told
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .get_mut(&s.session)
+            {
+                t.has = has;
+            }
+        };
+        let before = self
+            .apps_told
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&s.session)
+            .cloned();
+        // Asleep since: what it had stopped with it, and the last list says what that was.
+        if before.is_none_or(|t| t.has.as_ref() == Some(&report)) {
+            return;
+        }
+        match self.api.apps(&s.session, &report) {
+            Ok(()) => has(Some(report)),
+            Err((again, m)) => {
+                record(
+                    &self.home,
+                    json!({ "session": s.session, "warning": m, "again": again }),
+                );
+                // Refused for good: the same list isn't sent again.
+                if !again {
+                    has(Some(report));
+                }
+            }
+        }
+    }
+
     /// The session is asleep: which app it stayed up for, if one, for githost to hear with that.
     fn note_stayed_up(&self, s: &Session) {
         let since = self
@@ -5617,6 +5703,10 @@ impl Runner {
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&s.session);
         self.apps_looked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&s.session);
+        self.apps_told
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&s.session);
@@ -8071,6 +8161,10 @@ impl Runner {
         // Before its conversation is closed. What was kept on a branch of its own is still listed: `kept` says where.
         self.say_unpushed(&s);
         self.looked.lock().unwrap().remove(session);
+        self.apps_told
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(session);
         if self.cfg.persons() {
             // What of it may leave this machine is known once it's all been looked at.
             self.upload_transcript(&s, false);
@@ -8547,6 +8641,7 @@ impl Runner {
                 self.upload_transcript_at_turn_end(&s, in_turn);
                 self.send_subagents(&s, false);
                 self.look_at_unpushed(&s, in_turn);
+                self.tell_apps(&s, in_turn);
                 let _ = self.token_for(&s.session);
                 // Asked after it was counted as missed (below): it was only slow.
                 if s.missed > 0
@@ -12554,6 +12649,19 @@ mod tests {
         assert!(!clone_may_pass(
             "fatal: unable to access 'https://githost.ai/x/y.git/': The requested URL returned error: 403"
         ));
+    }
+
+    #[test]
+    fn what_a_session_has_listening_is_looked_at_as_it_comes_up_and_between_its_turns() {
+        let told = |at, has: Option<serde_json::Value>| AppsTold { at, has };
+        assert!(apps_due(None, true, 1000));
+        // githost couldn't be told: again in a minute, whatever the session is doing.
+        assert!(!apps_due(Some(&told(1000, None)), true, 1059));
+        assert!(apps_due(Some(&told(1000, None)), true, 1060));
+        let has = told(1000, Some(json!({ "apps": [] })));
+        assert!(!apps_due(Some(&has), true, 9000));
+        assert!(apps_due(Some(&has), false, 9000));
+        assert!(!apps_due(Some(&has), false, 1030));
     }
 
     #[test]

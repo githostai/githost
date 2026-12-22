@@ -707,20 +707,39 @@ impl Client {
     /// What a session's agent has changed and not pushed, in place of what githost had. `Err(true)` where trying
     /// again could go better: githost wasn't reached, or couldn't answer.
     pub fn changes(&self, session: &str, report: &serde_json::Value) -> Result<(), (bool, String)> {
+        self.replace(
+            &format!("/api/runner/sessions/{session}/changes"),
+            "changes",
+            report,
+        )
+    }
+
+    /// What a session has listening here, in place of what githost had. `Err` as `changes` says it.
+    pub fn apps(&self, session: &str, report: &serde_json::Value) -> Result<(), (bool, String)> {
+        self.replace(
+            &format!("/api/runner/sessions/{session}/apps"),
+            "apps",
+            report,
+        )
+    }
+
+    fn replace(
+        &self,
+        path: &str,
+        what: &str,
+        report: &serde_json::Value,
+    ) -> Result<(), (bool, String)> {
         let r = self
             .http
-            .put(format!(
-                "{}/api/runner/sessions/{session}/changes",
-                self.host
-            ))
+            .put(format!("{}{path}", self.host))
             .header("Authorization", format!("Bearer {}", self.token))
             .send_json(report)
-            .map_err(|e| (true, format!("changes: {e}")))?;
+            .map_err(|e| (true, format!("{what}: {e}")))?;
         match r.status().as_u16() {
             200..=299 => Ok(()),
             s => Err((
                 s >= 500 || s == 429,
-                format!("changes: githost answered {s}"),
+                format!("{what}: githost answered {s}"),
             )),
         }
     }

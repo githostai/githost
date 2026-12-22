@@ -2343,6 +2343,13 @@ fn what_an_agent_hasnt_pushed_reaches_githost_when_it_changes() {
     // Several ticks on, it has still been said once.
     std::thread::sleep(std::time::Duration::from_secs(4));
     assert_eq!(said(&fake), [clone(vec![file("draft.txt", 2)])]);
+    // Nothing listens here, and githost hears that once too, since it may hold what an earlier start had.
+    let apps: Vec<_> = fake
+        .calls("/api/runner/sessions/s-finn-1/apps")
+        .into_iter()
+        .map(|c| c.2)
+        .collect();
+    assert_eq!(apps, [json!({ "apps": [] })]);
     std::fs::remove_file(app.join("draft.txt")).unwrap();
     std::fs::write(app.join("later.txt"), "x\n").unwrap();
     fake.push_job(json!({ "id": "f2", "kind": "stop", "agent": agent, "session": "s-finn-1" }));

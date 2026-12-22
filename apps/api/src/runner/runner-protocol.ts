@@ -33,6 +33,7 @@
 //   PUT  /api/runner/sessions/:id/changes {clones: [{path, branch, commits, total, unsure, files}]}  (≤ 128 KiB)
 //        Content-Digest: its sha256; 422 and none of it kept when it arrived changed (githost/githost#423)
 //        → {bytes, final}; 409 {have} when offset isn't where it ends; 409 {final: true} once closed
+//   PUT  /api/runner/sessions/:id/apps {apps: [{port, program}]}: what it has listening on its machine (program#474)
 //   POST /api/runner/claude                  → may this container's agent call Claude, and with what key
 //   POST /api/runner/claude/used {agent, stream, seq, call, at, usage} → what one of its calls used: its spend,
 //        counted once by its number; or {agent, over: stream}: every report of that container's is answered
@@ -79,6 +80,7 @@ import * as CodespaceClient from "@githost/auth/codespace-client";
 import * as ClaudeClient from "@githost/auth/claude-client";
 import * as CodespacesClaudeClient from "@githost/repo/codespaces-claude-client";
 import * as RunnerClient from "@githost/auth/runner-client";
+import * as SessionAppsClient from "@githost/auth/session-apps-client";
 import * as SessionClient from "@githost/auth/session-client";
 import * as Credential from "@githost/auth/credential";
 import { namedByIds, reposByIds, type Reads } from "@githost/directory/read";
@@ -1634,6 +1636,24 @@ async function changes(
   throw refuse(409, "this session's conversation isn't kept");
 }
 
+/** PUT /api/runner/sessions/:id/apps {apps}: what it has listening on its machine, replaced whole. */
+async function apps(
+  call: ProtocolCall,
+  who: Verified,
+  session: string,
+): Promise<Response> {
+  const bytes = await bytesOf(call.request);
+  const agentId = await agentOf(call, who, session);
+  const r = await SessionAppsClient.put(
+    { AccountDomain: call.env.AccountDomain, token: who.seal },
+    { accountId: agentId },
+    session,
+    bytes,
+  );
+  if ("refused" in r) throw refuse(404, "no such session on this runner");
+  return answer({ ok: true });
+}
+
 async function dispatch(
   call: ProtocolCall,
   parts: readonly string[],
@@ -1734,6 +1754,7 @@ async function dispatch(
     if (p2 === "transcript" && m === "PUT")
       return await transcript(call, who, p1);
     if (p2 === "changes" && m === "PUT") return await changes(call, who, p1);
+    if (p2 === "apps" && m === "PUT") return await apps(call, who, p1);
     if (p2 === "state" && m === "POST") return await state(call, who, p1);
     if (p2 === "token" && m === "POST") return await token(call, who, p1);
   }

@@ -1560,6 +1560,28 @@ const ACCOUNT_ROUTES: readonly Route[] = [
       "Choose where an owned agent runs: {place: computer | codespaces | githost | computer-or-githost, runner: a computer of the owner's, or null for any}, or null to take the choice back. Who may change a runner (whichMembers, 1). One row, read at each start. Answers as GET (1).",
   },
   {
+    aspect: "session-apps",
+    method: "GET",
+    path: "/session/apps",
+    accepts: [principal, service(FRONTS, "machine")],
+    subrequests: 2,
+    // Read from the code: GET /codespace's rule, and one row.
+    rows: { read: 14, written: 0 },
+    summary:
+      "What the agent's open session has listening on its machine, as its runner last said (program#474): {session, running, apps: [{port, program}], at}, or null where nothing was said. By GET /codespace's rule (chain membership 1; whose login, only on a refusal, 1): 404 or 403 to anyone else. Its machine isn't asked.",
+  },
+  {
+    aspect: "session-apps",
+    method: "PUT",
+    path: "/session/:id/apps",
+    accepts: [runner],
+    subrequests: 0,
+    // Read from the code: the open session, and one row, written only where the list differs.
+    rows: { read: 8, written: 1 },
+    summary:
+      "{apps: [{port, program}]}, at most MAX_APPS, in place of what was there: from the open session's own runner alone, {refused: no-session} to any other. 422 for a program that's a path or a command line.",
+  },
+  {
     aspect: "port",
     method: "POST",
     path: "/ports/code",

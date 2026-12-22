@@ -6985,6 +6985,15 @@ const RUNNER_ROUTES: readonly Route[] = [
   {
     aspect: "runner",
     method: "PUT",
+    path: "/api/runner/sessions/:id/apps",
+    accepts: [raw],
+    subrequests: 3,
+    summary:
+      "{apps: [{port, program}]}: what a session has listening on its machine, replacing what was there (program#474): verify (1), the session's agent (1), the agent's PUT /session/:id/apps (1). 404 for a session this runner doesn't have open.",
+  },
+  {
+    aspect: "runner",
+    method: "PUT",
     path: "/api/runner/sessions/:id/transcript/pictures/:sha256",
     accepts: [raw],
     subrequests: 3,
