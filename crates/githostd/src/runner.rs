@@ -1379,6 +1379,12 @@ pub fn exports(vars: &[(String, String)]) -> String {
         .collect()
 }
 
+/// A line that runs what `file` has in it as it's run, and is no failure when the file is gone.
+fn sourcing(file: &Path) -> String {
+    let quoted = file.display().to_string().replace('\'', "'\\''");
+    format!("if [ -r '{quoted}' ]; then . '{quoted}'; fi\n")
+}
+
 /// Why a job isn't answered (its result's `unanswered`, which only the record sees): this githostd was
 /// told to stop while the job waited for a clone. Any answer is the last word to githost, which would
 /// take an agent as retired and delete its saved folder in time, its work never pushed. Unanswered, the
@@ -3491,12 +3497,25 @@ impl Runner {
         // the daemon's environment is everybody's.
         let mut sourced = self.sign_in_secrets();
         sourced.extend(self.given_to(&s.session));
-        let f = self.secrets_dir(s, &tmp).join("secrets.sh");
-        if sourced.is_empty() {
-            let _ = std::fs::remove_file(&f);
+        // In a container the file is there from the first launch, whatever it has, and reads another each
+        // time: a key given to the agent while it works goes in that one. Claude Code may keep what it read
+        // of the first, so that one never changes.
+        let dir = self.secrets_dir(s, &tmp);
+        let f = dir.join("secrets.sh");
+        let written = |f: &Path, text: &str| {
+            crate::util::write_private(f, text.as_bytes())
+                .map_err(|e| format!("the session's secrets file: {e}"))
+        };
+        if self.cfg.container.is_some() {
+            let now = dir.join("secrets-now.sh");
+            written(&now, &exports(&sourced))?;
+            written(&f, &sourcing(&now))?;
+        } else if !sourced.is_empty() {
+            written(&f, &exports(&sourced))?;
         } else {
-            crate::util::write_private(&f, exports(&sourced).as_bytes())
-                .map_err(|e| format!("the session's secrets file: {e}"))?;
+            let _ = std::fs::remove_file(&f);
+        }
+        if self.cfg.container.is_some() || !sourced.is_empty() {
             env.insert("CLAUDE_ENV_FILE".into(), f.display().to_string().into());
         }
         // Whether Claude Code's sandbox is on is the person's setting, as in their own sessions, or in an
@@ -11321,6 +11340,24 @@ mod tests {
         let (sp, _) = r.files(&s).unwrap();
         let settings: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&sp).unwrap()).unwrap();
+        // In a container its commands read a second file as each runs, there with nothing in it yet.
+        let envf = PathBuf::from(settings["env"]["CLAUDE_ENV_FILE"].as_str().unwrap());
+        let read = || {
+            let out = std::process::Command::new("sh")
+                .arg("-ec")
+                .arg(format!(". '{}'; echo \"$LATER\"", envf.display()))
+                .env_remove("LATER")
+                .output()
+                .unwrap();
+            assert!(out.status.success());
+            String::from_utf8(out.stdout).unwrap()
+        };
+        assert_eq!(read(), "\n");
+        let now = envf.with_file_name("secrets-now.sh");
+        std::fs::write(&now, exports(&[("LATER".into(), "it's here".into())])).unwrap();
+        assert_eq!(read(), "it's here\n");
+        std::fs::remove_file(&now).unwrap();
+        assert_eq!(read(), "\n");
         for k in ["DB_URL", "GH_TOKEN"] {
             assert_eq!(settings["env"][k], "", "{k}");
         }

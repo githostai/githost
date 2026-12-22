@@ -584,15 +584,24 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     const { secrets, keys } = finishing
       ? { secrets: CodespaceSecrets.NONE, keys: AgentKeys.NONE }
       : await this.secretsFor({ kind: "agent", of });
-    // Before the start, so no call goes out before its host is the key door's.
-    await this.openKeyDoor(container, { kind: "agent", of }, keys);
+    // Before the start, so no call goes out before its host is the key door's. One host always, and programs told to
+    // trust the door: Cloudflare makes its certificate only for a container that starts with one, and a key given
+    // while this one runs needs it (as a codespace's does: openThere).
+    const door = env.KEYS_PRIVATE_KEYS !== undefined && !finishing;
+    await this.openKeyDoor(
+      container,
+      { kind: "agent", of },
+      door
+        ? { ...keys, hosts: new Map([[GATEWAY_HOST, []], ...keys.hosts]) }
+        : keys,
+    );
     if (secrets.userOf === null) kv.delete(SECRETS_OF);
     else kv.put(SECRETS_OF, secrets.userOf);
     return agentStart(
       this.nextImage(container),
       env.RUNNER_GATEWAY,
       claude,
-      keys.env,
+      door ? { ...AgentKeys.TRUST_ENV, ...keys.env } : keys.env,
       this.nextSize(),
       {
         ...CodespaceSecrets.besides(secrets, keys.env),
