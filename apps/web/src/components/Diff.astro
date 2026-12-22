@@ -31,11 +31,11 @@ interface Props {
   /** Old beside new (DiffOptions' Split). */
   split?: boolean;
   /** Whitespace changes are hidden (DiffOptions). */
-  hidden?: boolean;
+  spacesHidden?: boolean;
   /** Where this diff can be read again with its syntax colors, when some weren't ready (lib/late-colors.ts). */
   colors?: string | undefined;
 }
-const { files, comments = [], idPrefix = "f", tree = false, total, totalNote = "", summary = true, load, sides, split = false, hidden = false, colors } = Astro.props;
+const { files, comments = [], idPrefix = "f", tree = false, total, totalNote = "", summary = true, load, sides, split = false, spacesHidden = false, colors } = Astro.props;
 const adds = files.reduce((s, f) => s + (f.additions ?? 0), 0);
 const dels = files.reduce((s, f) => s + (f.deletions ?? 0), 0);
 // The diff budget (docs/api/repositories.md): why a file's patch isn't here, in the reader's words.
@@ -130,7 +130,7 @@ const blocks = (f: DiffFile) => { const t = (f.additions ?? 0) + (f.deletions ??
             </p>
           );
         })() : (
-          <DiffTable file={f} rows={parsed[i] ?? []} notes={comments.filter((c) => c.path === f.path && c.line !== null)} split={split} hidden={hidden} />
+          <DiffTable file={f} rows={parsed[i] ?? []} notes={comments.filter((c) => c.path === f.path && c.line !== null)} split={split} spacesHidden={spacesHidden} />
         )}
       </div>
       </details>

@@ -24,10 +24,10 @@ interface Props {
   /** Old beside new. */
   split?: boolean;
   /** Whitespace changes are hidden: a difference in spaces within a line isn't marked either. */
-  hidden?: boolean;
+  spacesHidden?: boolean;
 }
-const { file: f, rows, notes, split = false, hidden = false } = Astro.props;
-const { marks, became } = editsOf(rows, { spaces: !hidden });
+const { file: f, rows, notes, split = false, spacesHidden = false } = Astro.props;
+const { marks, became } = editsOf(rows, { spaces: !spacesHidden });
 const pairs = split ? splitRows(rows, became) : [];
 /** A side of a pair: its line, or nothing. */
 const sideOf = (i: number | null) => {

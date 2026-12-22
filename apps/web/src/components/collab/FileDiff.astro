@@ -60,14 +60,14 @@ interface Props {
   /** Old beside new (DiffOptions' Split). */
   split?: boolean;
   /** Whitespace changes are hidden (DiffOptions). */
-  hidden?: boolean;
+  spacesHidden?: boolean;
 }
-const { file: f, index, threads, here, can, head, author, open, annotations = [], pending = null, change, owners, load, moreOf, reach, sides, split = false, hidden = false } = Astro.props;
+const { file: f, index, threads, here, can, head, author, open, annotations = [], pending = null, change, owners, load, moreOf, reach, sides, split = false, spacesHidden = false } = Astro.props;
 const lines = f.patch ? parsePatch(f.patch) : [];
 // Highlighting (the Files tab asks for hl=1): per line, plain text when absent or not matching.
 const tok = tokenLookup(lines, f.hl);
 // What changed within each edited line.
-const { marks, became } = editsOf(lines, { spaces: !hidden });
+const { marks, became } = editsOf(lines, { spaces: !spacesHidden });
 const at = (side: "LEFT" | "RIGHT", line: number | null) => (line === null ? [] : threads.filter((t) => !t.outdated && !t.file && t.side === side && t.line === line));
 const placed = new Set<number>();
 for (const l of lines) if (l.t !== "hunk" && l.t !== "meta") for (const t of [...at("RIGHT", l.new), ...at("LEFT", l.old)]) placed.add(t.id);

@@ -85,7 +85,7 @@ const loadDiff = parent === undefined || from !== undefined ? undefined : (path:
     {c.files.length > 0 && <DiffOptions choice={dv} back={Astro.url.pathname + Astro.url.search} />}
     {/* Beside a file tree, as Files changed and compare show theirs: one summary, in the tree's card,
         rather than a loose line and list of its own. */}
-    {c.files.length === 0 ? <p class="empty">No file changes.</p> : <Diff split={dv.split} hidden={dv.hidden} files={c.files} tree total={c.totalFiles} load={loadDiff} sides={sides} colors={c.hlLate === true ? withView(commitColorsPath(name, c.oid, from), dv) : undefined} />}
+    {c.files.length === 0 ? <p class="empty">No file changes.</p> : <Diff split={dv.split} spacesHidden={dv.hidden} files={c.files} tree total={c.totalFiles} load={loadDiff} sides={sides} colors={c.hlLate === true ? withView(commitColorsPath(name, c.oid, from), dv) : undefined} />}
   </section>
 </div>
 <style>
