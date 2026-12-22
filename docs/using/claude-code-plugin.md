@@ -169,9 +169,10 @@ This is what githost's does:
   write it so Claude Code can run it. The command stays refused.
 - **Its own calls to githost don't ask you.** They go through the connection you set up. They fetch what's
   waiting for you, and say that the session is open, with your computer's name and the conversation's id. In an
-  agent's session they also say when it's working, what each turn used, and what it's waiting on when it stops.
-- **What's said in your session goes to githost only if you've said yes** to
-  [sharing it from this computer](agents.md#read-its-conversation).
+  agent's session they also say when it's working, the tokens each turn used, what it's waiting on when it stops,
+  and how many commands or helpers are still running, never what they are.
+- **What's said in a session you open goes to githost only if it's an agent's session and you've said yes** to
+  [sharing it from this computer](agents.md#read-its-conversation). Signed in as yourself, it never goes.
 
 It also adds messages to your prompts, and in an agent's session it can start a turn, keep one going until its
 goal is met, and stop it when its budget is spent. The rest of this page has each. The code is
