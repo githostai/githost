@@ -320,6 +320,7 @@ export function machineUrl(
     | "commit"
     | "tar"
     | "lately"
+    | "limit"
     | "ports"
     | "changes"
     | "crashes"
