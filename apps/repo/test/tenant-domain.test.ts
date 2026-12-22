@@ -5294,6 +5294,50 @@ describe("lists", () => {
     }
   });
 
+  it("says who gets access back with a deleted repository, to its owners alone, as the grants hold now", async () => {
+    const o = tenantName("org");
+    const repo = String(REPOS.orgRepo);
+    const at = "/reach/repos/" + repo + "/returning";
+    const access = "/reach/access/" + repo + "/";
+    await grantByInvitation(o, REPOS.orgRepo, "stranger", { role: "maintain" });
+    await ok(o, "PUT", access + String(A.orgAgent), as("person"), {
+      role: "write",
+      refs: null,
+      paths: null,
+    });
+    // One that's there has nothing to come back: its People page says who has access.
+    expect((await call(o, "GET", at, as("person"))).status).toBe(404);
+    await deliver(o, { kind: "repo", id: REPOS.orgRepo }, [
+      { type: "repo/deleted", seq: 2, at: 1, repoId: REPOS.orgRepo },
+    ]);
+    const answer = await ok(o, "GET", at, as("person"));
+    expect(answer).toMatchObject({
+      accounts: [
+        { accountId: A.stranger, role: "maintain" },
+        { accountId: A.orgAgent, role: "write" },
+      ],
+      more: false,
+    });
+    expect(answer).toMatchObject({ base: expect.anything() });
+    // Whoever had a role there still hears nothing of it while it's deleted, nor does another member.
+    expect((await call(o, "GET", at, as("stranger"))).status).toBe(404);
+    expect((await call(o, "GET", at, as("member"))).status).toBe(403);
+    // What was taken away since isn't said to come back.
+    await runInDurableObject(
+      env.TenantDomain.getByName(o),
+      (_i: unknown, state: DurableObjectState) =>
+        state.storage.sql
+          .exec(
+            "DELETE FROM access WHERE account_id = ? RETURNING account_id",
+            A.orgAgent,
+          )
+          .toArray(),
+    );
+    expect(await ok(o, "GET", at, as("person"))).toMatchObject({
+      accounts: [{ accountId: A.stranger, role: "maintain" }],
+    });
+  });
+
   it("sends an invitation's notice in a lane of its own, and one waiting under the older name too", async () => {
     const o = tenantName("org");
     const told = vi

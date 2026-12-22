@@ -3490,6 +3490,25 @@ async function actedForHere(
   return out;
 }
 
+/** The person each of `agents` acts for here, whose role holds it; one no person started is left out. At most one call. */
+async function personsOf(
+  context: Tenant.Context,
+  agents: readonly number[],
+): Promise<Map<number, number>> {
+  const out = new Map<number, number>();
+  for (const id of agents) {
+    const person = topOf(context.sql, id);
+    if (person !== undefined) out.set(id, person);
+  }
+  const others = await actedForHere(
+    context,
+    agents.filter((id) => !out.has(id)),
+  );
+  for (const [id, { person }] of others)
+    if (person !== undefined) out.set(id, person);
+  return out;
+}
+
 /** Repositories one Users row names above its standing, at most. */
 const USERS_REPOS = 5;
 /** Logins a Users page reads at a time within its window (and accounts it names in one read). */
@@ -4324,6 +4343,7 @@ export {
   nameOwner,
   people,
   peopleByRole,
+  personsOf,
   users,
   putAccess,
   putBase,

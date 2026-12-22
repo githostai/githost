@@ -762,6 +762,16 @@ const TENANT_ROUTES: readonly Route[] = [
   {
     aspect: "reach",
     method: "GET",
+    path: "/reach/repos/:repoId/returning",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "Who gets access back when a deleted repository is restored, for the question before it: {accounts: [{accountId, role}], teams: [{slug, name, role}], base, all, more}, at most 100 of each, as the grants hold now. Its owner's, or an organization's owners'; 404 for one that isn't deleted. The directory, for whom agents act where their chain isn't kept here (1).",
+    rows: { read: 4_000, written: 0 },
+  },
+  {
+    aspect: "reach",
+    method: "GET",
     path: "/reach/repos/:repoId/shut-out",
     // api asks for its caller on their seal (reach), or for a site administrator (admin).
     accepts: [principal, service(["api"], "reach"), service(["api"], "admin")],

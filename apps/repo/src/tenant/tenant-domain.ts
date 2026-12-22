@@ -144,6 +144,7 @@ import * as OrgCodespacesList from "./org-codespaces/org-codespaces-list.ts";
 import * as OrgCodespacesListOps from "./org-codespaces/org-codespaces-list-ops.ts";
 import * as OrgCodespacesOps from "./org-codespaces/org-codespaces-ops.ts";
 import * as OrgCodespacesSql from "./org-codespaces/org-codespaces-sql.ts";
+import * as ReturningOps from "./reach/returning-ops.ts";
 import * as WaitingListOps from "./reach/waiting-list-ops.ts";
 import * as MachineTimeActor from "./machine-time/machine-time-actor.ts";
 import * as MachineTimeOps from "./machine-time/machine-time-ops.ts";
@@ -1778,6 +1779,10 @@ class TenantDomain extends DurableObject<Env> {
             limitParam(url, PAGE),
             deletedParam(url),
           ),
+        );
+      case "GET /reach/repos/:repoId/returning":
+        return json(
+          await ReturningOps.returning(access, param(params, "repoId")),
         );
       case "GET /reach/repos/:repoId/shut-out":
         return json(

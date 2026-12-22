@@ -7748,10 +7748,22 @@ void describe("server rendering", () => {
     assert.match(mine, /ada\/old-notes/);
     assert.match(mine, /Restorable until<\/dt><dd[^>]*><time/);
     assert.doesNotMatch(mine, /acceptance\/retired/);
+    // It says who gets access back before anybody presses, by role.
+    const question = await get("/settings/repositories?confirm=restore&id=11");
+    assert.match(question, /Restore ada\/old-notes\?/);
+    const said = question.replace(/<[^>]*>/g, "").replace(/&#39;/g, "'");
+    assert.match(said, /These get their access back:/);
+    assert.match(said, /Write: grace and [^.]*scout[^.]*\./);
+    assert.match(said, /Read: hopper\./);
     assert.match(
-      await get("/settings/repositories?confirm=restore&id=11"),
-      /Restore ada\/old-notes\?/,
+      said,
+      /Agents: the 2 with a role on all of ada's repositories\./,
     );
+    const orgs = (
+      await get("/orgs/acceptance/settings/repositories?confirm=restore&id=12")
+    ).replace(/<[^>]*>/g, "");
+    assert.match(orgs, /Maintain: the Core team\./);
+    assert.match(orgs, /Read: every member of acceptance\./);
     const back = await post("/settings/repositories", {
       action: "restore",
       id: "11",

@@ -4,11 +4,12 @@
 // them only to the owner or an org's owners. Restoring, and deleting for good, are the repository's
 // own (RepoClient.restore and purge, with the viewer's seal), which check again who may.
 //
-// Bounds, in subrequests: deletedOf 1 (the directory); goingWith 2 (the Repo object, the directory); restoreRepository 1 and purgeRepository 1
+// Bounds, in subrequests: deletedOf 1 (the directory); goingWith 2 (the Repo object, the directory); returningWith 2 (the Tenant, the directory); restoreRepository 1 and purgeRepository 1
 // (the Repo object).
 
 import {
   deletedRepos,
+  namedByIds,
   restorableReposByIds,
   type DeletedCursor,
 } from "@githost/directory/read";
@@ -16,6 +17,8 @@ import * as ForksClient from "@githost/repo/forks-client";
 import { HttpError } from "@githost/lib/http-error";
 import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
 import * as RepoClient from "@githost/repo/repo-client";
+import * as Tenant from "@githost/repo/tenant";
+import { ROLE_NAME } from "../people";
 import type { Services } from "../services/request";
 
 /** Deleted repositories a page lists. */
@@ -135,6 +138,97 @@ export function goingAlso({ count, more }: Going): string {
   return count === 1 && !more
     ? "Its owner is told. Any private forks of it go too."
     : "Their owners are told. Any private forks of those go too.";
+}
+
+/** Who gets access back with a repository, as the question before a restore says it: a line for each kind. */
+export interface Returning {
+  readonly lead: string;
+  readonly names: string;
+}
+
+/** Names one role's line says before it counts the rest. */
+const NAMED = 5;
+
+/**
+ * Who gets access back when `repoId` is restored, by role, highest first; empty where nobody but its owners does.
+ * Null where the Tenant won't say, as when it's restored already: the page then says only that access comes back.
+ */
+export async function returningWith(
+  s: Services,
+  owner: { readonly id: number; readonly login: string },
+  repoId: number,
+): Promise<Returning[] | null> {
+  let answer: Tenant.Reach.ReturningAnswer;
+  try {
+    answer = await s.withSeal(async (on) => {
+      s.budget.spend("tenant returning");
+      return Tenant.returning(
+        { TenantDomain: (await s.env()).TenantDomain, token: on ?? undefined },
+        { tenantId: owner.id },
+        repoId,
+      );
+    });
+  } catch (error) {
+    if (error instanceof HttpError && error.status < 500) return null;
+    throw error;
+  }
+  const { accounts, teams, base, all, more } = answer;
+  if (accounts.length > 0) s.budget.spend("directory names by id");
+  const named = await namedByIds(
+    await s.directory(),
+    accounts.map((a) => a.accountId),
+  );
+  const loginOf = (id: number): string | undefined => {
+    const agent = named.agents.get(id);
+    // A retired agent reaches nothing again.
+    return agent === undefined
+      ? named.accounts.get(id)?.login
+      : agent.retiredAt === undefined
+        ? agent.login
+        : undefined;
+  };
+  const out: Returning[] = [];
+  for (const role of [
+    "admin",
+    "maintain",
+    "write",
+    "triage",
+    "read",
+  ] as const) {
+    const names = [
+      ...accounts.flatMap((a) =>
+        a.role === role ? (loginOf(a.accountId) ?? []) : [],
+      ),
+      ...teams.flatMap((t) => (t.role === role ? `the ${t.name} team` : [])),
+    ];
+    if (names.length === 0) continue;
+    // One more than fits is named too, rather than counted alone.
+    const shown = names.length === NAMED + 1 ? names : names.slice(0, NAMED);
+    const rest = names.length - shown.length;
+    out.push({
+      lead: ROLE_NAME[role],
+      names: new Intl.ListFormat("en-US").format([
+        ...shown,
+        ...(rest === 0 ? [] : [`${String(rest)} more`]),
+      ]),
+    });
+  }
+  if (more)
+    out.push({
+      lead: "More",
+      names: "its People page has everyone once it's restored",
+    });
+  if (base !== null)
+    out.push({
+      lead: ROLE_NAME[base],
+      names: `every member of ${owner.login}`,
+    });
+  if (all > 0)
+    out.push({
+      lead: "Agents",
+      names: `${all === 1 ? "the one" : `the ${more ? "many" : String(all)}`} with a role on all of ${owner.login}'s repositories`,
+    });
+  return out;
 }
 
 /**

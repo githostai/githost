@@ -5062,6 +5062,15 @@ const TENANTS: Record<
     if (method === "GET" && url.pathname === "/audit")
       return json(auditPage(now));
     // The teams granted atlas: core, to write.
+    // Who gets access back with its deleted retired: Core, and every member.
+    if (method === "GET" && url.pathname === "/reach/repos/12/returning")
+      return json({
+        accounts: [],
+        teams: [{ slug: "core", name: "Core", role: "maintain" }],
+        base: "read",
+        all: 0,
+        more: false,
+      });
     if (method === "GET" && url.pathname === "/reach/repos/7/teams")
       return json({
         teams: [
@@ -5301,6 +5310,19 @@ const TENANTS: Record<
   t101: (method, url, _body, agent) => {
     const blocked = blocksOf(method, url);
     if (blocked !== undefined) return blocked;
+    // Who gets access back with her deleted old-notes.
+    if (method === "GET" && url.pathname === "/reach/repos/11/returning")
+      return json({
+        accounts: [
+          { accountId: 102, role: "write" },
+          { accountId: SCOUT, role: "write" },
+          { accountId: 103, role: "read" },
+        ],
+        teams: [],
+        base: null,
+        all: 2,
+        more: false,
+      });
     // Her month's machine time, at Cloudflare's own prices (repo machine-time-ops.ts).
     if (
       method === "GET" &&
