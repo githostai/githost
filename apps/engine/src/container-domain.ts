@@ -13,6 +13,7 @@
 //     422            it can't be started, and asking again won't help: why
 //     501            this githost runs no containers
 //     503            not now: why
+//   POST /left, the same body and {name, drop?}: a download of what a retired agent's machine couldn't save
 //   POST /forget, the same body    the agent is retired, or the codespace deleted, which its body says
 //                  (`deleted: true`): end it for good and delete its saved folder
 //     202            taken; the alarm does it, a page of the folder at a time
@@ -65,6 +66,7 @@ import {
   type AgentSize,
 } from "@githost/lib/agent-size";
 import { openPortGrant } from "@githost/lib/port-grant";
+import * as Inbound from "@githost/lib/inbound";
 import { HttpError } from "@githost/lib/http-error";
 import { toHttpErrorResponse } from "@githost/lib/http-error-response";
 import { prefixOf } from "./agent-egress.ts";
@@ -103,6 +105,7 @@ import { meterRows } from "@githost/lib/row-meter";
 /** repo's seal on a boot, acting for the agent (routes.ts CONTAINER_ROUTES). */
 const BOOT = { iss: ["repo"], purpose: "container.boot" } as const;
 const FORGET = { iss: ["repo"], purpose: "container.forget" } as const;
+const LEFT = { iss: ["repo"], purpose: "container.left" } as const;
 const IDLE_LIMIT = { iss: ["repo"], purpose: "container.idle" } as const;
 const MACHINE = { iss: ["repo"], purpose: "container.machine" } as const;
 /** The machine door's key for the container running now (machine-door.ts). */
@@ -361,13 +364,13 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     container: ContainerOf,
     of: AgentGithost.CodespaceOf,
   ): Promise<ContainerStartupOptions> {
-    const { secrets, heldBack } = await this.secretsFor({
+    const { secrets, keys } = await this.secretsFor({
       kind: "codespace",
       of,
     });
     const holds = this.env.KEYS_PRIVATE_KEYS !== undefined;
-    if (holds) await this.openThere(container, of, heldBack);
-    const env = CodespaceSecrets.ofPerson(secrets, heldBack);
+    if (holds) await this.openThere(container, of, keys);
+    const env = CodespaceSecrets.ofPerson(secrets, keys);
     // First, as the disk is asked for only as the container starts.
     const tools =
       this.disk?.newest() === undefined
@@ -412,7 +415,7 @@ class ContainerDomain extends DurableObject<EngineEnv> {
   }
 
   /**
-   * A stand-in, by name, for each held-back secret of an agent whose session is launched in this codespace. None for
+   * A stand-in, by name, for each saved key and held-back secret of an agent whose session is launched in this codespace. None for
    * one that can't have it: its hosts are githost's own or don't fit, or this codespace started without a key door.
    */
   async hold(
@@ -460,35 +463,39 @@ class ContainerDomain extends DurableObject<EngineEnv> {
   }
 
   /**
-   * The Codespaces secrets of a start, and a stand-in for each held back (the wiki's
-   * How-an-agent-uses-a-key-it-never-sees), its hosts on the key door. Only githost's own hosts (all of them:
-   * githostHosts) are kept from them: a person may hold their model login back toward Anthropic's API, which the
+   * The Codespaces secrets of a start, and a stand-in for each saved key and each held back (the wiki's
+   * How-an-agent-uses-a-key-it-never-sees), its hosts on the key door. Saved keys are kept from Claude's hosts as
+   * they're read. Only githost's own (all of them: githostHosts) are kept from a held-back secret: a person may hold their model login back toward Anthropic's API, which the
    * agent's commands call directly (Claude Code's own calls go to the gateway, never there).
    */
   private async secretsFor(
     caller: Extract<AgentKeys.KeyCaller, { kind: "agent" | "codespace" }>,
   ): Promise<{
     readonly secrets: CodespaceSecrets.StartSecrets;
-    readonly heldBack: AgentKeys.AgentKeys;
+    readonly keys: AgentKeys.AgentKeys;
   }> {
     const { env } = this;
     const secrets = await CodespaceSecrets.forStart(
       githostOf(env),
       caller.of,
       env.KEYS_PRIVATE_KEYS,
+      AgentKeys.answeredElsewhere(env, env.CLAUDE_API),
     );
     if (secrets.held.length === 0 || env.KEYS_PRIVATE_KEYS === undefined)
-      return { secrets, heldBack: AgentKeys.NONE };
-    const heldBack = await AgentKeys.keysFor(
+      return { secrets, keys: AgentKeys.NONE };
+    const keys = await AgentKeys.keysFor(
       env.KEYS_PRIVATE_KEYS,
       caller,
       secrets.held,
       AgentKeys.githostHosts(env),
     ).catch((error: unknown) => {
-      console.error("held-back secrets: left out", error);
-      return AgentKeys.NONE;
+      console.error("keys and held-back secrets: left out", error);
+      return undefined;
     });
-    return { secrets, heldBack };
+    return {
+      secrets: CodespaceSecrets.naming(secrets, keys),
+      keys: keys ?? AgentKeys.NONE,
+    };
   }
 
   /** Each host of `keys` on the key door, before the container runs. */
@@ -572,22 +579,15 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     container: ContainerOf,
     of: AgentGithost.Of,
     claude: "key" | "token",
-    /** Only keeping a stopping or retiring agent's work: no secrets are asked for (githost#712). */
+    /** Only keeping a stopping or retiring agent's work: no secrets or keys are asked for (githost#712). */
     finishing: boolean,
   ): Promise<ContainerStartupOptions> {
     const { env } = this;
     const { kv } = this.ctx.storage;
-    // Before the start, so no call goes out before its host is the key door's.
-    const saved = await AgentKeys.agentKeys(
-      githostOf(env),
-      of,
-      env.KEYS_PRIVATE_KEYS,
-      AgentKeys.answeredElsewhere(env, env.CLAUDE_API),
-    );
-    const { secrets, heldBack } = finishing
-      ? { secrets: CodespaceSecrets.NONE, heldBack: AgentKeys.NONE }
+    const { secrets, keys } = finishing
+      ? { secrets: CodespaceSecrets.NONE, keys: AgentKeys.NONE }
       : await this.secretsFor({ kind: "agent", of });
-    const keys = AgentKeys.together(saved, heldBack);
+    // Before the start, so no call goes out before its host is the key door's.
     await this.openKeyDoor(container, { kind: "agent", of }, keys);
     if (secrets.userOf === null) kv.delete(SECRETS_OF);
     else kv.put(SECRETS_OF, secrets.userOf);
@@ -629,12 +629,14 @@ class ContainerDomain extends DurableObject<EngineEnv> {
       if (
         pathname !== "/boot" &&
         pathname !== "/forget" &&
-        pathname !== "/idle"
+        pathname !== "/idle" &&
+        pathname !== "/left"
       )
         throw new HttpError({ status: 404, message: "Not found" });
       if (request.method !== "POST")
         throw new HttpError({ status: 405, message: "POST only" });
       if (pathname === "/idle") return await this.idleLimit(request);
+      if (pathname === "/left") return await this.left(request);
       return pathname === "/boot"
         ? await this.boot(request)
         : await this.forget(request);
@@ -764,6 +766,41 @@ class ContainerDomain extends DurableObject<EngineEnv> {
       });
     this.ctx.storage.kv.put(IDLE, idle);
     return new Response(null, { status: 204 });
+  }
+
+  /** A download of what a retired agent's machine couldn't save, or its deletion (one R2 call). It starts nothing. */
+  private async left(request: Request): Promise<Response> {
+    const { of, body } = await this.sealed(request, LEFT);
+    const name: unknown = Reflect.get(Object(body), "name");
+    if (
+      !("agentId" in of) ||
+      typeof name !== "string" ||
+      !Inbound.LEFT_NAME.test(name)
+    )
+      throw new HttpError({
+        status: 400,
+        type: "contract",
+        message: "A download is an agent's, by name",
+      });
+    const key = prefixOf(of.runnerId) + name;
+    const { folders } = this.env;
+    if (Reflect.get(Object(body), "drop") === true) {
+      await folders.delete(key);
+      return new Response(null, { status: 204 });
+    }
+    const found = await folders.get(key);
+    if (found === null)
+      throw new HttpError({
+        status: 404,
+        type: "not-found",
+        message: "There's no such download",
+      });
+    return new Response(found.body, {
+      headers: {
+        "content-length": String(found.size),
+        "content-type": "application/zip",
+      },
+    });
   }
 
   /** Its container ends now, and its folder goes after: 202 {ran}, the end of its run githost hasn't heard of. */
@@ -978,7 +1015,7 @@ class ContainerDomain extends DurableObject<EngineEnv> {
   /** Whose container the call is about, its seal checked for this call and whose it is, and the body. */
   private async sealed(
     request: Request,
-    call: typeof BOOT | typeof FORGET | typeof IDLE_LIMIT,
+    call: typeof BOOT | typeof FORGET | typeof IDLE_LIMIT | typeof LEFT,
   ): Promise<{
     readonly of: AgentGithost.MachineOf;
     readonly body: unknown;
@@ -1059,7 +1096,7 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     const booted = await this.life.boot(of, pressed === true);
     switch (booted.kind) {
       case "up":
-        return Response.json({ failed: booted.failed });
+        return Response.json({ failed: booted.failed, stays: booted.stays });
       case "refused":
       case "retry":
         return Response.json(

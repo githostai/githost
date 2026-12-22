@@ -24,6 +24,17 @@ export function askOf(subject: {
   return undefined;
 }
 
+/** The agent an account's notice is about, by login, lowercase, from the page it opens; undefined for any other. */
+export function agentOf(subject: {
+  readonly type: string;
+  readonly html_url: string;
+}): string | undefined {
+  if (subject.type !== "AccountNotice" && subject.type !== "Incident")
+    return undefined;
+  const { pathname } = new URL(subject.html_url, "https://githost.invalid");
+  return /^\/agents\/([^/]+\/[^/]+)$/.exec(pathname)?.[1]?.toLowerCase();
+}
+
 /** A page on this host from a full URL: its path and fragment, so it opens here whatever the origin. */
 export const localOf = (url: string): string =>
   url.startsWith("http")

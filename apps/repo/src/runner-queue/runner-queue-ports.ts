@@ -57,8 +57,9 @@ async function refusalOf(
 /** Ask the engine about one runner's container, under repo's seal for its agent, or its person. */
 async function ask(
   env: Env,
-  path: "boot" | "forget" | "idle",
+  path: "boot" | "forget" | "idle" | "left",
   runner: Ctx.Boot,
+  more: { readonly name?: string; readonly drop?: boolean } = {},
 ): Promise<Response> {
   const seal = await mintRepoSeal(env.SERVICE_KEYS, {
     sub: {
@@ -80,6 +81,7 @@ async function ask(
       body: JSON.stringify({
         kind: "agentId" in runner ? "agent" : "codespace",
         ...runner,
+        ...more,
       }),
     },
   );
@@ -123,10 +125,12 @@ async function boot(env: Env, runner: Ctx.Boot): Promise<Ctx.Booted> {
   try {
     const res = await ask(env, "boot", runner);
     if (res.ok) {
-      const failed: unknown = Reflect.get(Object(await res.json()), "failed");
+      const said: unknown = await res.json();
+      const failed: unknown = Reflect.get(Object(said), "failed");
       return {
         kind: "up",
         error: typeof failed === "string" ? failed.slice(0, 300) : null,
+        ...(Reflect.get(Object(said), "stays") === true ? { stays: true } : {}),
       };
     }
     const { error, cause } = await refusalOf(res);
@@ -185,6 +189,8 @@ function portsFromEnv(env: Env): Ctx.Ports {
     machine: (runner, op, request) => machine(env, runner, op, request),
     forget: (runner) => forget(env, runner),
     idle: async (runner) => (await taken(env, "idle", runner)) !== undefined,
+    left: (runner, name) => ask(env, "left", runner, { name }),
+    dropLeft: (runner, name) => ask(env, "left", runner, { name, drop: true }),
     async sendMoves(messages) {
       await env.SessionMovedQueue.sendBatch(messages.map((body) => ({ body })));
     },

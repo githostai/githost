@@ -36,6 +36,16 @@ function looseLine({ files, named, whole }: LooseFiles): string | null {
 export const notLooked = (f: AgentFolder): boolean =>
   f.loose === null && f.unpushed === null;
 
+/** Whether deleting a retired agent's folder could lose work: some was found only there, or nobody could look for it all. */
+export function mayLoseWork(f: AgentFolder): boolean {
+  if (!f.retired || f.session) return false;
+  const { loose, unpushed: u } = f;
+  if (loose === null || loose.files > 0 || !loose.whole || u === null)
+    return true;
+  const clones = u.clones.filter((c) => c.saved === undefined);
+  return !nothingUnpushed({ ...u, clones });
+}
+
 /** What's only there, that nothing was found, or why nobody knows. Never empty. */
 export function folderLines(f: AgentFolder, on: FolderOn): readonly string[] {
   const agent = shortAgent(f.agent);
@@ -68,15 +78,16 @@ export function folderLines(f: AgentFolder, on: FolderOn): readonly string[] {
       foundWork(left) ? `Never pushed: ${said.join(" ")}` : said.join(" "),
     );
   }
-  for (const c of saved)
-    lines.push(
-      `What it hadn't pushed to ${c.repository ?? c.path} is saved there, on ${(c.saved ?? "").replace(/^refs\/heads\//, "")}.`,
-    );
   const loose =
     f.loose === null
       ? "githost couldn't look for files outside its repositories."
       : looseLine(f.loose);
   if (loose !== null) lines.push(loose);
+  // Last: the warning mark stands beside the first line, and this is work that's safe.
+  for (const c of saved)
+    lines.push(
+      `What it hadn't pushed to ${c.repository ?? c.path} is saved there, on ${(c.saved ?? "").replace(/^refs\/heads\//, "")}.`,
+    );
   return lines.length > 0 ? lines : [NOTHING_FOUND];
 }
 

@@ -2,6 +2,7 @@
 // that it's lifted, because it was raised or the month turned. A page at a time, each taken off the
 // list once it has heard, so however many wait no run makes more than PAGE calls. And taking out the
 // machines whose places ran out, where more ran out together than one call takes (places-ops.ts LAPSE).
+import type { SqlStorage } from "@cloudflare/workers-types";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -10,6 +11,7 @@ import * as RunnerQueueClient from "../../runner-queue/runner-queue-client.ts";
 import * as PlanConfig from "@githost/lib/plan-config";
 import * as PlacesOps from "../places/places-ops.ts";
 import type * as Tenant from "../tenant.ts";
+import type * as UsageActor from "../usage/usage-actor.ts";
 import * as UsageOps from "../usage/usage-ops.ts";
 import * as MachineTimeOps from "./machine-time-ops.ts";
 import * as MachineTimeSql from "./machine-time-sql.ts";
@@ -69,6 +71,21 @@ function released(
 function lapse(context: Tenant.Context, now: number): void {
   const { gone, more } = PlacesOps.lapse(context.sql, "session", now);
   released(context, gone, more, now);
+}
+
+/** Its people hear that the month is near its limit, or at it, once each (noticeDue). In the caller's transaction. */
+function queueNotice(
+  sql: SqlStorage,
+  rates: MachineTime.Rates,
+  now: number,
+): void {
+  const due = MachineTimeOps.noticeDue(sql, rates, now);
+  if (due === null) return;
+  QueueSql.enqueue<UsageActor.Message>(
+    sql,
+    { type: "usage/notice", metric: "machine", ...due, plan: "", at: now },
+    { priority: Queue.PRIORITY_BACKGROUND },
+  );
 }
 
 /** Look again at `at`: sooner than one that waits already, or with it. In the caller's transaction. */
@@ -215,6 +232,7 @@ export {
   lapse,
   machineTimePolicies as policies,
   queueLifted,
+  queueNotice,
   refusedNow,
   released,
   receiveMachineTimeMessage as receive,

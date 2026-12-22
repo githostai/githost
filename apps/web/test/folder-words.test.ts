@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { AgentFolder } from "@githost/lib/agent-folders";
 import { machineUnpushedOf } from "@githost/lib/machine-unpushed";
-import { folderLines } from "../src/lib/folder-words.ts";
+import { folderLines, mayLoseWork } from "../src/lib/folder-words.ts";
 
 const FOLDER: AgentFolder = {
   agent: "ada/scout",
@@ -74,6 +74,41 @@ void describe("what's only in an ended agent's folder", () => {
       "Never pushed: acme/tide: 1 commit and 2 changed files.",
       there,
     ]);
+  });
+
+  void it("says what's only there before what's saved", () => {
+    const clone = {
+      path: "harbor",
+      repository: "acme/harbor",
+      own: false,
+      branch: "main",
+      commits: 1,
+      behind: 0,
+      files: 2,
+      stashes: 0,
+      unsure: false,
+      saved: "refs/heads/ended/ada/scout/1",
+    };
+    const unpushed =
+      machineUnpushedOf({ ...FOLDER.unpushed, clones: [clone] }) ?? null;
+    const loose = { files: 1, named: ["plan.md"], whole: true };
+    const lines = folderLines({ ...FOLDER, loose, unpushed }, "computer");
+    assert.deepEqual(
+      lines.map((l) => l.includes("plan.md")),
+      [true, false],
+    );
+  });
+
+  void it("warns of a retired agent's folder where work was found or nobody could look", () => {
+    const one = { files: 1, named: ["a.md"], whole: true };
+    assert.equal(mayLoseWork(FOLDER), false);
+    assert.equal(mayLoseWork({ ...FOLDER, loose: one }), true);
+    assert.equal(
+      mayLoseWork({ ...FOLDER, loose: { ...one, files: 0, whole: false } }),
+      true,
+    );
+    assert.equal(mayLoseWork({ ...FOLDER, unpushed: null }), true);
+    assert.equal(mayLoseWork({ ...FOLDER, loose: one, retired: false }), false);
   });
 
   void it("says when nobody has looked, and when githost will", () => {

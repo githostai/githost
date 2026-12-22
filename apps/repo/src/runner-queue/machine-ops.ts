@@ -151,6 +151,19 @@ async function noteAsked(context: Ctx.Context, now: number): Promise<void> {
 }
 
 /**
+ * Their start called off the stop before its machine went down: it's up, and its githostd, which never stopped,
+ * may not say so for minutes.
+ */
+async function noteStays(context: Ctx.Context, now: number): Promise<void> {
+  await noteMachine(
+    context,
+    "Available",
+    context.entity.machineIdleMinutes,
+    now,
+  );
+}
+
+/**
  * Its person asked for it up, and it is: said again, as their Account says it's waiting from that press on,
  * and an older word of its being up changes nothing there.
  */
@@ -396,6 +409,7 @@ export {
   noteQueued,
   noteStopping,
   noteReport,
+  noteStays,
   noteStillUp,
   receiveMachineMessage as receive,
 };

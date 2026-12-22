@@ -114,6 +114,8 @@ type Script = {
   };
   /** Folders (relative to the session's) to wait for before anything else, as an agent waits for a clone githostd makes after launch. */
   waitFor?: string[];
+  /** This file is deleted once it's read, so it isn't among the agent's own. */
+  once?: boolean;
   write?: Record<string, string>;
   git?: string[][];
   leave?: string[];
@@ -565,6 +567,7 @@ async function session(id: string): Promise<void> {
         now: "clear",
         file: row.sessionId,
         spans: [[0, Number.MAX_SAFE_INTEGER]],
+        times: [[0, Number.MAX_SAFE_INTEGER]],
       }),
     );
   // Connecting to MCP servers runs each one's headersHelper.
@@ -603,6 +606,8 @@ async function session(id: string): Promise<void> {
     }
   }
   const script = readJson<Script>(join(row.cwd, ".fake-claude.json"), {});
+  // A file in no repository, which a retire would leave its person as a download.
+  if (script.once === true) rmSync(join(row.cwd, ".fake-claude.json"));
   for (const p of script.waitFor ?? []) {
     const until = Date.now() + 60_000;
     while (!existsSync(join(row.cwd, p)) && Date.now() < until)

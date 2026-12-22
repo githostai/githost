@@ -2455,9 +2455,14 @@ jobs:
         `a page from before the mention read it: ${before.status}`,
       );
       const looked = await opened(page);
-      const left = (JSON.parse(looked.html) as { unread: unknown }).unread;
+      const left = JSON.parse(looked.html) as {
+        unread: unknown;
+        thread: unknown;
+      };
       expect(
-        looked.status === 200 && typeof left === "number",
+        looked.status === 200 &&
+          typeof left.unread === "number" &&
+          typeof left.thread === "number",
         `opened: ${looked.status} ${looked.html}`,
       );
       const t = await until(
@@ -2489,6 +2494,34 @@ jobs:
       });
       expect(back.status === 303, `mark as unread: ${back.status}`);
       await unread("unread again");
+      // On the page itself: by the id it was answered with, and then the page, closing, leaves it unread.
+      const again = await opened(await read());
+      const { thread: id } = JSON.parse(again.html) as { thread: number };
+      expect(
+        String(id) === t.id,
+        `the page was told of ${String(id)}, not ${t.id}`,
+      );
+      const marked = async (body: unknown): Promise<number> =>
+        (
+          await b.send(
+            "/-/read/unread",
+            new TextEncoder().encode(JSON.stringify(body)),
+          )
+        ).status;
+      expect(
+        (await marked({ thread: id })) === 200,
+        "the page couldn't mark it",
+      );
+      await unread("unread again from its page");
+      await opened({ ...page, at: 1, leaving: true });
+      expect(
+        (await thread())?.unread === true,
+        "closing the page read it again",
+      );
+      expect(
+        (await marked({ thread: "1" })) === 400,
+        "a thread that's no number",
+      );
       // Signed out, a public page has nobody to tell of.
       const out = await browser().get(path);
       expect(
@@ -7765,6 +7798,13 @@ jobs:
       );
       const v = await audit(path, page.html);
       expect(v.length === 0, v.join("\n    "));
+      // Nothing was left behind, and asking for some makes every call a download does: the agent's name, then its
+      // object, which is what answers.
+      const none = await hb.get("/agents/hale/porter/left?of=1");
+      expect(
+        none.status === 404 && none.html.includes("404: Not Found"),
+        `a download that isn't there: ${none.status} ${none.html.slice(0, 80)}`,
+      );
     },
   );
 
@@ -18011,6 +18051,8 @@ jobs:
       await asked(`/-/read/picture?${sid}&picture=${"0".repeat(64)}`, 404, [
         adaRuns,
       ]);
+      // What a subagent of one did: the same.
+      await asked(`/-/read/subagent?${sid}&call=1`, 404, [adaRuns]);
       // Add item's # picker at its most: a repository's issues by words (the repository, then them).
       await asked("/-/read/pick?text=acceptance%2Fatlas%23fix", 200);
       // The start form's roles as a repository is typed: whether the viewer reads it, then its roles.

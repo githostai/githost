@@ -2260,8 +2260,47 @@ fn a_running_sessions_transcript_reaches_githost_once_its_turn_goes_quiet() {
         "it went to sleep first"
     );
     assert_eq!(fake.state.0.lock().unwrap().change_pieces, 0);
+    // What its subagents did goes too: one that's done while the session runs, and the other as it's ended.
+    let conversation = std::fs::read_dir(r.home.join("claude/projects"))
+        .unwrap()
+        .flatten()
+        .flat_map(|d| std::fs::read_dir(d.path()).into_iter().flatten().flatten())
+        .map(|f| f.path())
+        .find(|p| p.extension().is_some_and(|x| x == "jsonl"))
+        .unwrap();
+    let beside = conversation.with_extension("").join("subagents");
+    std::fs::create_dir_all(&beside).unwrap();
+    for (call, kind, done) in [("toolu_a", "assistant", true), ("toolu_b", "user", false)] {
+        let line = json!({
+            "type": kind, "timestamp": "2026-12-22T10:00:00.500Z",
+            "message": { "content": [{ "type": "text", "text": "x" }] }
+        });
+        std::fs::write(
+            beside.join(format!("agent-{call}.jsonl")),
+            format!("{line}\n"),
+        )
+        .unwrap();
+        let about = json!({ "toolUseId": call, "finished": done }).to_string();
+        std::fs::write(beside.join(format!("agent-{call}.meta.json")), about).unwrap();
+    }
+    let sent = |c: &(String, String, serde_json::Value), call: &str, query: &str| {
+        c.1.ends_with(&format!("/s-finn-1/transcript/subagents/{call}")) && c.2["query"] == query
+    };
+    fake.wait_call(20, |c| sent(c, "toolu_a", "state=finished"));
     fake.push_job(json!({ "id": "f2", "kind": "stop", "agent": { "login": "finn", "name": "Finn", "email": "9+finn@noreply.githost.test" }, "session": "s-finn-1" }));
     assert_eq!(ack_of(&fake, "f2", 60)["ok"], true);
+    let calls = fake.calls("/api/runner/sessions/s-finn-1/transcript");
+    let subagents = calls.iter().filter(|c| c.1.contains("/subagents/"));
+    assert_eq!(subagents.count(), 2, "{calls:?}");
+    // Before its conversation is closed.
+    let at = |found: &dyn Fn(&(String, String, serde_json::Value)) -> bool| {
+        calls
+            .iter()
+            .position(found)
+            .unwrap_or_else(|| panic!("{calls:?}"))
+    };
+    let closed = at(&|c| c.2["query"].as_str().is_some_and(|q| q.contains("final=1")));
+    assert!(at(&|c| sent(c, "toolu_b", "state=cut-off")) < closed);
 }
 
 /// What an agent hasn't pushed reaches githost as its turn ends, by name and not by what it says; the same again isn't
@@ -3902,6 +3941,101 @@ fn a_persons_secrets_are_for_what_runs_as_them_and_an_agent_there_has_its_own() 
     assert!(!of_person.contains("its-own"), "{of_person}");
 }
 
+/// A person's codespace has its repository's files first and its history after, before the repository's own setup
+/// (program#489): over HTTP, with the person's own credential, as from githost.
+#[test]
+fn a_codespaces_files_come_first_and_its_history_before_its_setup() {
+    let said = a_codespace_on(&["two", "three"]);
+    assert!(
+        said.contains("Bringing the rest of harbor's history"),
+        "{said}"
+    );
+    assert!(said.contains("Its history is all here"), "{said}");
+}
+
+/// One whose branch is all there at once still has its other branches and its tags.
+#[test]
+fn a_codespace_on_a_short_branch_has_the_others_too() {
+    let said = a_codespace_on(&[]);
+    assert!(!said.contains("Bringing the rest"), "{said}");
+}
+
+/// Opened on `harbor`, with these commits after its first, which is tagged, and a branch `tide` of one more commit;
+/// checked once its setup is done. Its log.
+fn a_codespace_on(commits: &[&str]) -> String {
+    let fake = Fake::start();
+    fake.repo("harbor");
+    fake.agent("ada", "ghm_theirs");
+    let seed = fake.bare("seed");
+    let origin = fake.bare("harbor");
+    git(
+        origin.parent().unwrap(),
+        &[
+            "clone",
+            "-q",
+            origin.to_str().unwrap(),
+            seed.to_str().unwrap(),
+        ],
+    );
+    git(&seed, &["tag", "v1"]);
+    for n in commits {
+        std::fs::write(seed.join("README.md"), n).unwrap();
+        git(&seed, &["commit", "-qam", n]);
+    }
+    git(&seed, &["checkout", "-q", "-b", "tide"]);
+    std::fs::write(seed.join("tide.txt"), "in").unwrap();
+    git(&seed, &["add", "."]);
+    git(&seed, &["commit", "-qm", "tide"]);
+    git(&seed, &["push", "-q", "origin", "main", "tide", "v1"]);
+    {
+        let mut g = fake.state.0.lock().unwrap();
+        g.persons_credential =
+            Some(json!({ "token": "ghm_theirs", "expires_at": 4_000_000_000_u64, "login": "ada" }));
+        g.codespace = Some(json!({
+            "name": "cs1", "login": "ada", "repository": { "name": "harbor", "ref": "main" },
+            "devcontainer": { "onCreateCommand": "git log --format=%s > ../seen && git branch -r >> ../seen && git tag >> ../seen" }
+        }));
+    }
+    let person = home();
+    let root = person.join("workspaces");
+    let at = root.display().to_string();
+    let _c = Contained::start_as(
+        &fake,
+        &person,
+        &[
+            ("GITHOST_MACHINE", "codespace"),
+            ("GITHOSTD_WORKSPACES", &at),
+            ("GITHOSTD_IDLE_SECS", "600"),
+        ],
+    );
+    let kept = || -> serde_json::Value {
+        std::fs::read(person.join(".githostd/own-codespace.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
+    };
+    let log =
+        || std::fs::read_to_string(person.join(".githostd/own-codespace.log")).unwrap_or_default();
+    let until = Instant::now() + Duration::from_secs(60);
+    while kept()["setup"]["state"] != "done" {
+        assert!(Instant::now() < until, "{}\n{}", kept(), log());
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let seen = std::fs::read_to_string(root.join("seen")).unwrap();
+    for line in commits
+        .iter()
+        .copied()
+        .chain(["seed", "  origin/main", "  origin/tide", "v1"])
+    {
+        assert!(seen.lines().any(|l| l == line), "{seen}\n{}", log());
+    }
+    let work = root.join("harbor");
+    assert!(!work.join(".git/shallow").exists());
+    assert!(!root.join(".codespaces/history").exists());
+    git(&work, &["fsck", "--connectivity-only"]);
+    log()
+}
+
 /// A closed codespace woken for its work alone (program#474): the person's clones, two of one
 /// repository among them, go to the ref githost gave and the ones beside it, with the credential it
 /// gave; a refused one is left on the disk with no bundle; and githostd takes no other job.
@@ -4064,6 +4198,12 @@ fn unpushed() -> serde_json::Value {
         "git": [["-C", "work", "add", "new.txt"], ["-C", "work", "commit", "-qm", "unpushed"]],
         "idleMs": 500
     })
+}
+
+/// `script`, gone from the agent's folder once it's read, so all that's there is the agent's work.
+fn once(mut script: serde_json::Value) -> serde_json::Value {
+    script["once"] = json!(true);
+    script
 }
 
 /// Kim, asleep in Ada's codespace with uncommitted work in each of `clones`.
@@ -4240,7 +4380,7 @@ fn all_taken(fake: &Fake) {
 fn a_sleeping_agent_stopped_or_retired_keeps_the_work_of_a_clone_not_back_yet() {
     for kind in ["stop", "retire"] {
         let fake = Fake::start();
-        let person = asleep_with_its_home_saved(&fake, "kim", unpushed());
+        let person = asleep_with_its_home_saved(&fake, "kim", once(unpushed()));
         let folder = person.join(".githostd/agents/kim");
         fake.hold_disk(Some(folder.join(".work.githost-restoring")));
         // The container comes up for this alone.
@@ -4309,7 +4449,7 @@ fn a_sleeping_agent_stopped_or_retired_keeps_the_work_of_a_clone_not_back_yet() 
 fn an_answer_lost_with_its_container_is_given_by_the_next_one() {
     for kind in ["stop", "retire"] {
         let fake = Fake::start();
-        let person = asleep_with_its_home_saved(&fake, "ona", unpushed());
+        let person = asleep_with_its_home_saved(&fake, "ona", once(unpushed()));
         let ack = "/api/runner/jobs/j2/ack";
         let job = json!({ "id": "j2", "kind": kind, "agent": { "login": "ona", "name": "ona" }, "session": "s-ona", "by": "owner" });
         fake.state.0.lock().unwrap().lose_acks.insert("j2".into());
@@ -4527,7 +4667,7 @@ fn a_codespace_keeps_its_agents_conversation_as_each_turn_ends() {
 #[test]
 fn a_retire_cut_off_by_its_containers_stop_is_left_to_the_next_one() {
     let fake = Fake::start();
-    let person = asleep_with_its_home_saved(&fake, "pia", unpushed());
+    let person = asleep_with_its_home_saved(&fake, "pia", once(unpushed()));
     let folder = person.join(".githostd/agents/pia");
     fake.hold_disk(Some(folder.join(".work.githost-restoring")));
     let job = json!({ "id": "j2", "kind": "retire", "agent": { "login": "pia", "name": "pia" }, "session": "s-pia", "by": "owner" });

@@ -126,6 +126,8 @@ async function askUse(
   // Ended, what wasn't pushed is to be kept (codespace-keep-ops.ts); back, nothing is, and the next end keeps afresh.
   context.storage.transactionSync(() => {
     CodespaceSql.setAccess(sql, c.id, { may: use.may, ownerId }, now);
+    CodespaceActor.queueLook(sql);
+    CodespaceActor.queueExpiry(sql);
     if (use.may) {
       CodespaceSql.dropKeep(sql, c.id);
       // Locked while its access had ended, when it was left up to have its work kept.
@@ -153,6 +155,37 @@ async function askAccess(
   return (await askUse(context, c, rid)).may;
 }
 
+/** How long one that couldn't be asked about waits. */
+const LOOK_AGAIN_MS = 10 * 60_000;
+
+/**
+ * Whether one that's to be deleted since its person's access ended still goes: asked once more (2 calls), so what
+ * nobody told this object costs them nothing. One that can't be asked about is left for LOOK_AGAIN_MS.
+ */
+async function goesStill(
+  context: Account.Context,
+  c: Codespace.Val,
+): Promise<boolean> {
+  try {
+    return !(await askAccess(context, c, crypto.randomUUID()));
+  } catch (error) {
+    console.error("codespace/expire: asking", c.id, error);
+    CodespaceSql.postpone(context.sql, c, Date.now() + LOOK_AGAIN_MS);
+    return false;
+  }
+}
+
+/** Ask about the one that has waited longest, if it's due (2 calls). Never throws. */
+async function lookNext(context: Account.Context, now: number): Promise<void> {
+  const c = CodespaceSql.takeLook(context.sql, now, now + LOOK_AGAIN_MS);
+  if (c === undefined) return;
+  try {
+    await askAccess(context, c, crypto.randomUUID());
+  } catch (error) {
+    console.error("codespace/look: asking", c.id, error);
+  }
+}
+
 /** `POST /codespaces/:id/look` (S(auth, codespace-look), for this person): ask the rule again. */
 async function look(access: Account.ContextAccess, id: string): Promise<void> {
   const { context, caller, rid } = access;
@@ -178,4 +211,4 @@ async function look(access: Account.ContextAccess, id: string): Promise<void> {
   await askAccess(context, c, rid);
 }
 
-export { askAccess, askUse, look, tell, tenantAs };
+export { askAccess, askUse, goesStill, look, lookNext, tell, tenantAs };

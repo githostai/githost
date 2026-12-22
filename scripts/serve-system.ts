@@ -66,6 +66,7 @@ import { copyOutputs, missingFrom } from "./prebuild.ts";
 import { vapidKeysIn } from "./vapid-keys.ts";
 import { listenFree } from "../tests/port.ts";
 import { takeTurn } from "./turns.ts";
+import { silenceable } from "./silence.ts";
 import { ghLocalWorker, startWorkers, testReceivers } from "./workers.ts";
 
 const port = Number(env("PORT") ?? 8787);
@@ -442,7 +443,7 @@ const projects = systemProjects({
         },
       }
     : p.dir.endsWith("/apps/auth") || p.dir.endsWith("/apps/repo")
-      ? { ...p, outbound: testReceivers() }
+      ? silenceable({ ...p, outbound: testReceivers() }, env("GITHOST_SILENCE"))
       : p,
 );
 try {

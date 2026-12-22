@@ -1,16 +1,16 @@
 // A codespace's record: its names, and its rows and what reading them costs, on SQLite as its person's
 // object keeps them.
 import { deepStrictEqual, ok, strictEqual, throws } from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, it } from "node:test";
 import * as Codespace from "../src/codespace/codespace.ts";
 
-const MIGRATION = readFileSync(
-  join(import.meta.dirname, "../migrations/codespace/0001-initial.sql"),
-  "utf8",
-);
+const MIGRATIONS = join(import.meta.dirname, "../migrations/codespace");
+const migration = (file: string): string =>
+  readFileSync(join(MIGRATIONS, file), "utf8");
+const MIGRATION = migration("0001-initial.sql");
 
 void describe("a codespace's name", () => {
   void it("reads as its display name, and never as an agent's machine", () => {
@@ -182,5 +182,44 @@ void describe("why a start waits in a codespace", () => {
       displayName: "wren",
       held: "not-standing-by",
     });
+  });
+});
+
+void describe("a codespace from before it was asked about by the clock", () => {
+  void it("is asked about within the hour, up or down, and not on no repository", () => {
+    const db = made();
+    // What a codespace was made with is kept as either of these goes.
+    db.exec(
+      "CREATE TABLE Token (tokenId, kind, revokedAt, madeWithId); CREATE TABLE ConnectorGrant (id, revokedAt, madeWithId)",
+    );
+    for (const file of readdirSync(MIGRATIONS).toSorted())
+      if (file > "0002" && file < "0019") db.exec(migration(file));
+    add(db, 1);
+    add(db, 2, "state = 'Shutdown', stateAt = 5");
+    add(db, 3, "state = 'Shutdown', accessEndedAt = 7");
+    add(
+      db,
+      4,
+      "repoId = NULL, repoOwnerId = NULL, ref = NULL, setupCommit = NULL",
+    );
+    const before = Date.now() - 1000;
+    db.exec(migration("0019-look.sql"));
+    const at = db
+      .prepare("SELECT lookAt, backAt FROM Codespace ORDER BY number")
+      .all();
+    for (const row of at.slice(0, 3)) {
+      const look = Number(row["lookAt"]);
+      ok(look >= before && look <= Date.now() + 3_600_000, String(look));
+      strictEqual(row["backAt"], null);
+    }
+    strictEqual(at[3]?.["lookAt"], null);
+    const plan = db
+      .prepare(
+        "EXPLAIN QUERY PLAN SELECT id FROM Codespace WHERE lookAt IS NOT NULL AND lookAt <= 5 ORDER BY lookAt LIMIT 1",
+      )
+      .all()
+      .map((row) => String(row["detail"]))
+      .join();
+    ok(plan.includes("INDEX CodespaceLook") && !plan.includes("B-TREE"), plan);
   });
 });

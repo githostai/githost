@@ -67,6 +67,7 @@ void test("a first answer within the minute covers what this launch wrote, and i
     now: "unknown",
     file: "n1",
     spans: [],
+    times: [],
   });
   await s.look("clear", { wrote: 10 });
   assert.deepEqual(s.told()?.spans, [[110, 130]]);
@@ -107,19 +108,26 @@ void test("what was said while Claude Code didn't say stays out, however soon it
 
 void test("the next launch keeps what was covered, and covers nothing else from before it", async () => {
   // The one before never had an answer.
-  const s = session(80, { now: "unknown", file: "n1", spans: [] });
+  const s = session(80, {
+    now: "unknown",
+    file: "n1",
+    spans: [],
+    times: [],
+  });
   await s.look("clear");
   await s.look("clear", { wrote: 10 });
   assert.deepEqual(s.told(), {
     now: "clear",
     file: "n1",
     spans: [[80, 90]],
+    times: [[1_001_000, 1_002_000]],
   });
   // Covered to its end: one span.
   const t = session(80, {
     now: "clear",
     file: "n1",
     spans: [[0, 80]],
+    times: [],
   });
   await t.look("clear", { wrote: 0 });
   await t.look("clear", { wrote: 10 });
@@ -132,6 +140,7 @@ void test("the next launch keeps what was covered, and covers nothing else from 
       [0, 30],
       [40, 80],
     ],
+    times: [],
   });
   await u.look("unknown");
   assert.deepEqual(u.told()?.spans, [
@@ -148,6 +157,7 @@ void test("once held it stays held, in the next launch too", async () => {
   const held = await s.look("clear", { wrote: 10 });
   assert.deepEqual([held?.now, held?.spans], ["held", [[10, 20]]]);
   const t = session(40, held);
+  t.at.now += 60_000;
   await t.look("clear", { wrote: 10 });
   await t.look("clear", { wrote: 10 });
   assert.deepEqual([t.at.size, t.told() ?? held], [60, held]);
@@ -221,6 +231,7 @@ void test("held, a conversation that came back shorter is covered no further tha
       [0, 20],
       [25, 90],
     ],
+    times: [],
   });
   await s.look("clear");
   await s.look("clear", { wrote: 100 });
@@ -231,6 +242,7 @@ void test("held, a conversation that came back shorter is covered no further tha
       [0, 20],
       [25, 30],
     ],
+    times: [],
   });
 });
 
@@ -253,12 +265,99 @@ void test("another conversation in the same process is covered from its start if
     now: "clear",
     file: "n2",
     spans: [[0, 30]],
+    times: [[1_001_000, 1_002_000]],
   });
   // One from before isn't.
   Object.assign(s.at, { name: "n3", size: 300, first: 5 });
   await s.look("clear");
   await s.look("clear", { wrote: 10 });
   assert.deepEqual(s.told()?.spans, [[300, 310]]);
+});
+
+void test("it says when Claude Code said none applied, each stretch from one answer to another", async () => {
+  const s = session();
+  /** Its stretches after a look, in seconds from the start. */
+  const after = async (
+    answer: Rules | Error,
+    how: { wrote?: number; ms?: number } = {},
+  ) => {
+    await s.look(answer, { wrote: 1, ...how });
+    return s
+      .told()
+      ?.times.map(([a, b]) => [(a - 1_000_000) / 1000, (b - 1_000_000) / 1000]);
+  };
+  // One answer says nothing of the time before it.
+  assert.deepEqual(await after("unknown"), []);
+  assert.deepEqual(await after("clear"), []);
+  assert.deepEqual(await after("clear"), [[2, 3]]);
+  assert.deepEqual(await after("clear"), [[2, 4]]);
+  // Not said, or not answered: from the next clear answer on.
+  assert.deepEqual(await after("unknown"), [[2, 4]]);
+  assert.deepEqual(await after("clear"), [[2, 4]]);
+  const two = [
+    [2, 4],
+    [6, 7],
+  ];
+  assert.deepEqual(await after("clear"), two);
+  assert.deepEqual(await after(new Error("away")), two);
+  assert.deepEqual(await after("clear"), two);
+  // The computer slept: nobody asked meanwhile.
+  assert.deepEqual(await after("clear", { ms: 60_000 }), two);
+  assert.deepEqual(await after("clear"), [...two, [69, 70]]);
+  // Its clock went back: what's written now could pass for something from then.
+  assert.deepEqual(await after("clear", { ms: -30_000 }), []);
+  assert.deepEqual(await after("clear"), [[40, 41]]);
+  // Held, no more is added.
+  assert.deepEqual(await after("held"), [[40, 41]]);
+  assert.deepEqual(await after("clear"), [[40, 41]]);
+  assert.deepEqual(await after("clear"), [[40, 41]]);
+});
+
+void test("a time between asking and the answer is in a stretch only between two clear ones", async () => {
+  let now = 0;
+  let told: RulesNote | undefined;
+  const answers: Rules[] = ["clear", "clear", "unknown", "clear", "clear"];
+  const it = new RulesSaid(
+    {
+      file: async () => ({ name: "n1", size: now, first: async () => 0 }),
+      rules: async () => {
+        now += 300;
+        return answers.shift() ?? "unknown";
+      },
+      now: () => now,
+    },
+    undefined,
+    async (note) => void (told = note),
+  );
+  for (let at = 0; at < 5; at++) {
+    now = at * 1000;
+    await it.look();
+  }
+  assert.deepEqual(told?.times, [
+    [300, 1000],
+    [3300, 4000],
+  ]);
+});
+
+void test("where only the time moves on, it's told every ten seconds and as the session ends", async () => {
+  let now = 1_000_000;
+  const told: number[] = [];
+  const it = new RulesSaid(
+    {
+      file: async () => ({ name: "n1", size: 5, first: async () => now }),
+      rules: async () => "clear",
+      now: () => now,
+    },
+    undefined,
+    async (note) => void told.push(note.times.at(-1)?.[1] ?? 0),
+  );
+  for (let i = 0; i < 25; i++) {
+    await it.look();
+    now += 1000;
+  }
+  assert.deepEqual(told, [0, 1_010_000, 1_020_000]);
+  await it.lastLook();
+  assert.equal(told.at(-1), 1_025_000);
 });
 
 void test("a session writes it where its runner named, as it starts", async () => {
@@ -271,6 +370,7 @@ void test("a session writes it where its runner named, as it starts", async () =
     now: "clear",
     file: "n1",
     spans: [[0, 7]],
+    times: [[5, 9]],
   };
   const files = new Map([["/s/rules.json", JSON.stringify(before)]]);
   const bare = bareHost();
@@ -301,4 +401,7 @@ void test("a session writes it where its runner named, as it starts", async () =
     now: "held",
   });
   assert.equal(rulesNote('{"now":"clear"}'), undefined);
+  // From a plugin that kept no times.
+  const older = { now: "clear", file: "n1", spans: [[0, 7]] };
+  assert.deepEqual(rulesNote(JSON.stringify(older)), { ...before, times: [] });
 });

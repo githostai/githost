@@ -8,7 +8,7 @@ import { joinComputer } from "../tests/runner/join.ts";
 import type { Walk } from "./look.ts";
 
 const WAITS =
-  /Waiting for room on attic(: 1 of 1 are running)?\. It starts by itself when one finishes or goes to sleep\./;
+  /Waiting for room on attic(: 1 of 1 are running)?\. It starts by itself when another agent there finishes or goes to sleep\./;
 const NEVER = /\b(working|starting)\b|Waiting for you/i;
 
 const plain = (t: string): string =>

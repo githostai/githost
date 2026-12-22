@@ -31,6 +31,8 @@ export type Limited =
   /** `sleepsAt`: when a cost limit puts it to sleep. */
   | { readonly as: "running"; readonly sleepsAt: number | null }
   | { readonly as: "agent" }
+  /** An agent's start, held in a sleeping codespace that needs something else of its person too once it's up. */
+  | { readonly as: "held"; readonly name: string }
   /** Every codespace of theirs, on the page that lists them. */
   | { readonly as: "all" }
   /** One about to be made. */
@@ -121,6 +123,8 @@ function lineOf(
       return `${on.name} is asleep. ${spent}, so it can't start until ${lift}. Its files are safe.`;
     case "agent":
       return `${spent}. It carries on by itself on ${lift}, or ${sooner(l)}.`;
+    case "held":
+      return `${on.name} can't start. ${spent}. It can start on ${lift}, or ${sooner(l)}.`;
     case "all":
       return `${spent}, so a codespace that's asleep can't start until ${lift}. Your files are safe. ${l.kind === "minutes" ? "One that's running keeps running while you use it, so push anything you'll need before it sleeps." : "One that's running saves its files and goes to sleep within about 20 minutes, so push anything you'll need."}`;
     case "new":
