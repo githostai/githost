@@ -25,7 +25,6 @@ describe("REST v3 agent sessions", () => {
     expect(r.body).toMatchObject({
       state: "asleep",
       session: SESSION,
-      pruned_before: null,
       sessions: [
         {
           id: SESSION,

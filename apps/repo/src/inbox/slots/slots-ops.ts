@@ -425,6 +425,18 @@ function noteAsk(
 /** The facets that say something is asked of the principal until it's answered or withdrawn: "1" or "0". */
 const STANDING: ReadonlySet<string> = new Set(["review", "assigned"]);
 
+/** A facet as `now` holds it, with whose act set it where an ask is read from it (asks.ts). */
+const heldBy = (
+  k: string,
+  value: string,
+  v: number,
+  tag: string,
+  actor: Inbox.ActorRef | null,
+): Held[string] =>
+  actor !== null && Asks.asks(k)
+    ? [value, v, tag, actor.accountId]
+    : [value, v, tag];
+
 /** In `now`, the tag of a review nobody asked for by name: the author's answer to theirs asks it (answered). */
 const BY_ANSWER = "answer";
 
@@ -494,7 +506,7 @@ function deliverSlot(
     if (n0 === undefined || n0[1] < st.v) {
       if (askedAnew(k, value, st.v, seen[k], n0, row?.askDone ?? 0))
         seen[k] = ["0", st.v - 1, "r"];
-      now[k] = [value, st.v, reason];
+      now[k] = heldBy(k, value, st.v, reason, d.actor);
       moved = true;
     }
   }
@@ -735,7 +747,7 @@ function quietSlot(context: Ctx.Context, d: Inbox.Delivery, t: number): void {
     )
       continue;
     seen[k] = [value, st.v, "r"];
-    now[k] = [value, st.v, row.reason];
+    now[k] = heldBy(k, value, st.v, row.reason, d.actor);
     moved = true;
   }
   if (!moved) return;

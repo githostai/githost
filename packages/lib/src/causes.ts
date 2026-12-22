@@ -59,6 +59,8 @@ const CAUSE_TABLE = {
   stopped: asked,
   /** Stopped, but its machine never confirmed the stop. */
   "stop-unconfirmed": asked,
+  /** The repository it worked in was deleted: a restore brings it back (githost#628). */
+  "repo-deleted": asked,
   /** The agent was retired. */
   retired: { ...asked, audited: true },
   /** Its access was revoked. */

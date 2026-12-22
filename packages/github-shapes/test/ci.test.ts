@@ -115,6 +115,7 @@ const job = (
   name,
   key: name,
   needs: name === "test" ? ["lint"] : [],
+  waitsFor: null,
   status: "completed",
   conclusion,
   steps: [

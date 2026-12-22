@@ -177,6 +177,16 @@ export default async function walk(w: Walk): Promise<void> {
     "and the page says it has changed",
     /has changed since you opened it/,
   );
+  const past = await station.innerText();
+  check(
+    "its merge box reads as past, in one line of words",
+    /When you opened this: Ready to merge/.test(past),
+    past.slice(0, 200),
+  );
+  const pressable = await station
+    .locator("button[type=submit]:enabled")
+    .allInnerTexts();
+  check("with nothing there to press", pressable.length === 0, pressable);
   await page.locator(".live-off").scrollIntoViewIfNeeded();
   await everywhere("pushed-to");
 

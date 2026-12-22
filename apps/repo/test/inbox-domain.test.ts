@@ -9244,6 +9244,52 @@ describe("what's ready (GET /ready)", () => {
     expect(kinds(await ready(name))).toEqual([]);
   });
 
+  it("says who asked, whoever moved it since (githost#388)", async () => {
+    const name = await fresh("person");
+    const by = async (): Promise<unknown[]> =>
+      (await ready(name)).groups.flatMap((g) =>
+        g.asks.map((x) => [x.kind, x.by]),
+      );
+    const said = (
+      v: number,
+      reason: Inbox.Reason,
+      now: Record<string, string>,
+      who: number | null,
+      quiet = false,
+    ): Inbox.Delivery => ({
+      ...on(REPOS.personRepo, 1, v, reason, now),
+      actor:
+        who === null ? null : { accountId: who, kind: "User", ownerId: null },
+      ...(quiet ? { reason: null, quiet: true } : {}),
+    });
+    await deliver(
+      name,
+      said(10, "review_requested", { review: "1" }, A.stranger),
+    );
+    expect(await by()).toEqual([["review", A.stranger]]);
+    // Someone else's words, and its turn passing to its author and back, change nothing of who asked.
+    await deliver(name, said(11, "comment", { comments: "c-1" }, A.member));
+    await deliver(name, said(12, "comment", { turn: "0" }, null, true));
+    expect(await by()).toEqual([]);
+    await deliver(name, said(13, "comment", { turn: "1" }, null, true));
+    expect(await by()).toEqual([["review", A.stranger]]);
+    // Asked again by someone else, it's theirs.
+    await deliver(
+      name,
+      said(14, "review_requested", { review: "1" }, A.member),
+    );
+    expect(await by()).toEqual([["review", A.member]]);
+    // Their own pull request: whose review stands, told quietly, as a second one takes over from the first.
+    await deliver(name, said(15, "review_requested", { review: "0" }, null));
+    for (const [v, who] of [
+      [16, A.stranger],
+      [17, A.member],
+    ] as const) {
+      await deliver(name, said(v, "author", { yours: "changes" }, who, true));
+      expect(await by()).toEqual([["changes", who]]);
+    }
+  });
+
   it("lists what went wrong first, then what asks by name, and nothing they're only in", async () => {
     const name = await fresh("person");
     await deliver(

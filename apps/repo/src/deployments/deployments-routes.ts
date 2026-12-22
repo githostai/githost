@@ -40,6 +40,17 @@ const PAGE_ROWS = {
   each: { read: 2, written: 0, most: MAX_SKIP + 100 },
 };
 
+/** The most jobs that wait before one environment (ci-reviews-ops.ts), and the most secrets it has. */
+const MAX_WAITING = 250;
+const MAX_SECRETS = 100;
+
+/** An environment's rules written, with the audit entry, and each job waiting there and its run's step. */
+const RULES_ROWS = {
+  read: 20,
+  written: 10,
+  each: { read: 6, written: 6, most: MAX_WAITING },
+};
+
 const DEPLOYMENTS_ROUTES: readonly Route[] = [
   {
     aspect: "deployments",
@@ -147,11 +158,40 @@ const DEPLOYMENTS_ROUTES: readonly Route[] = [
     method: "PUT",
     path: "/environments/:name",
     accepts: callers,
+    subrequests: 2,
+    summary:
+      "Deployments.EnvironmentPut → EnvironmentVal, made when new, its rules these from now on (members:admin): can(), and the roles of the reviewers it adds. 422 for one with no role here. The jobs waiting there are looked at again.",
+    rows: RULES_ROWS,
+  },
+  {
+    aspect: "deployments",
+    method: "POST",
+    path: "/environments/:name/refs",
+    accepts: callers,
     subrequests: 1,
     summary:
-      "{rules: string[]} → EnvironmentVal, made or touched (members:admin). 422 for a protection rule asked for: none is enforced yet.",
-    // Measured at 8 read and 3 written, made.
-    rows: { read: 10, written: 4 },
+      "{name, type: branch|tag} → 201 EnvironmentVal: a name or pattern that may deploy there (members:admin). 422 for an environment not kept to them, 409 for one it has.",
+    rows: RULES_ROWS,
+  },
+  {
+    aspect: "deployments",
+    method: "PUT",
+    path: "/environments/:name/refs/:id(\\d+)",
+    accepts: callers,
+    subrequests: 1,
+    summary:
+      "{name} → EnvironmentVal: that one's name or pattern from now on (members:admin).",
+    rows: RULES_ROWS,
+  },
+  {
+    aspect: "deployments",
+    method: "DELETE",
+    path: "/environments/:name/refs/:id(\\d+)",
+    accepts: callers,
+    subrequests: 1,
+    summary:
+      "The EnvironmentVal without that name or pattern (members:admin). 404 when it has none of that number.",
+    rows: RULES_ROWS,
   },
   {
     aspect: "deployments",
@@ -160,10 +200,14 @@ const DEPLOYMENTS_ROUTES: readonly Route[] = [
     accepts: callers,
     subrequests: 1,
     summary:
-      "Delete an environment (members:admin): 204; its deployments stay. 404 when there's none.",
-    // Measured at 3 read and 1 written.
-    rows: { read: 4, written: 2 },
+      "Delete an environment, its rules and secrets (members:admin): 204; its deployments stay, and a job waiting there fails. 404 when there's none.",
+    // A secret is a row, its audit entry and that one's index; a job waiting, as RULES_ROWS has it.
+    rows: {
+      read: 20,
+      written: 10,
+      each: { read: 6, written: 6, most: MAX_SECRETS + MAX_WAITING },
+    },
   },
 ];
 
-export { DEPLOYMENTS_ROUTES, MAX_STATUSES };
+export { DEPLOYMENTS_ROUTES, MAX_SECRETS, MAX_STATUSES, MAX_WAITING };

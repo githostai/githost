@@ -6,9 +6,8 @@
 //! A look costs a walk of the whole folder, so githostd makes one when a folder may have changed: as its agent's
 //! session ends, after its retire, as githostd starts, and as a codespace goes to sleep. Between those it says nothing.
 
-use crate::ended::{Kept, Loose, loose, says_left_out};
+use crate::ended::{Loose, loose, says_left_out};
 use crate::left_here;
-use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -40,29 +39,6 @@ pub struct Found {
     loose: Loose,
     /// As `left_here::look` says it.
     unpushed: Value,
-}
-
-/// A clone whose unpushed work githost took as its agent's session ended.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub struct Saved {
-    /// From the agent's folder, `.` for the folder itself.
-    pub clone: PathBuf,
-    /// The branch it was pushed to, `ended/<agent>/<time>`.
-    pub branch: String,
-    /// When that save began, ms.
-    pub at: i64,
-}
-
-impl Saved {
-    /// None unless githost took all of it: not a push it refused, nor one that left files out.
-    pub fn of(kept: &Kept, at: i64) -> Option<Saved> {
-        let all = kept.result == "kept" && !kept.notes.iter().any(|n| says_left_out(n));
-        Some(Saved {
-            clone: PathBuf::from(&kept.repo),
-            branch: kept.ref_name.clone().filter(|_| all)?,
-            at,
-        })
-    }
 }
 
 /// How far behind the clock a file's time may be: Linux stamps files by its last tick.
@@ -122,20 +98,30 @@ fn unchanged_since(clone: &Path, at: i64, until: Instant) -> bool {
     true
 }
 
+/// The branch githost took all of a clone's work on, by one of the `saved` answers (runner.rs `EndedFolder`),
+/// unless the clone changed since that save began. One that left files out doesn't count.
+fn saved_on(saved: &[Value], folder: &Path, clone: &str, until: Instant) -> Option<String> {
+    let of = |s: &&Value| match s["repo"].as_str() {
+        Some(".") => folder.to_string_lossy() == clone,
+        Some(repo) => folder.join(repo).to_string_lossy() == clone,
+        None => false,
+    };
+    let s = saved.iter().rfind(of)?;
+    let notes = s["notes"].as_array().into_iter().flatten();
+    let all = s["result"] == "kept" && !notes.filter_map(Value::as_str).any(says_left_out);
+    let on = s["ref"].as_str().filter(|_| all)?;
+    let began = s["began"].as_i64()?;
+    unchanged_since(Path::new(clone), began, until).then(|| on.to_string())
+}
+
 /// What's in `path` that's saved nowhere else, looked for until `until`. Each clone says the branch its work was
 /// `saved` to, or null once it has changed since, so newer work never passes for saved.
-pub fn look(path: &Path, host: &str, saved: &[Saved], at: i64, until: Instant) -> Found {
+pub fn look(path: &Path, host: &str, saved: &[Value], at: i64, until: Instant) -> Found {
     let mut unpushed = left_here::look(&[(path.to_path_buf(), Vec::new())], host, None, at, until);
     for c in unpushed["clones"].as_array_mut().into_iter().flatten() {
-        let on = saved.iter().find_map(|s| {
-            let dir = if s.clone == Path::new(".") {
-                path.to_path_buf()
-            } else {
-                path.join(&s.clone)
-            };
-            let same = c["path"].as_str() == Some(&*dir.to_string_lossy());
-            (same && unchanged_since(&dir, s.at, until)).then_some(&s.branch)
-        });
+        let on = c["path"]
+            .as_str()
+            .and_then(|p| saved_on(saved, path, p, until));
         c["saved"] = json!(on);
     }
     // Those with work only here are named first.
@@ -327,22 +313,21 @@ mod tests {
         git(&["init", "-q"]);
         std::fs::write(clone.join("a"), "1").unwrap();
         let rest = || std::thread::sleep(Duration::from_millis(100));
-        let kept = |result: &'static str, notes: Vec<String>| {
-            let mut k = Kept::folder_failed(String::new());
-            (k.repo, k.result, k.notes) = ("work".into(), result, notes);
-            k.ref_name = Some("ended/ann/scout/1".into());
+        // As an end answers for a clone.
+        let kept = |result: &str, notes: &[&str]| {
             rest();
-            Saved::of(&k, crate::util::now_ms())
+            json!({ "repo": "work", "result": result, "ref": "ended/ann/scout/1", "notes": notes,
+                    "began": crate::util::now_ms() })
         };
-        assert_eq!(kept("failed", vec![]), None);
-        assert_eq!(kept("kept", vec!["1 file(s) left out: big".into()]), None);
-        let said = |s: &Saved| {
+        let said = |s: &Value| {
             let until = Instant::now() + Duration::from_secs(20);
             let all = std::slice::from_ref(s);
             let found = look(&d, "https://githost.example", all, 7, until);
             found.unpushed["clones"][0]["saved"].clone()
         };
-        let first = kept("kept", vec![]).unwrap();
+        assert!(said(&kept("failed", &[])).is_null());
+        assert!(said(&kept("kept", &["1 file(s) left out: big"])).is_null());
+        let first = kept("kept", &[]);
         assert_eq!(said(&first), "ended/ann/scout/1");
         // Looking changes nothing.
         assert_eq!(said(&first), "ended/ann/scout/1");
@@ -350,7 +335,7 @@ mod tests {
         std::fs::write(clone.join("a"), "2").unwrap();
         assert!(said(&first).is_null());
         // A commit changes no file outside `.git`.
-        let next = kept("kept", vec![]).unwrap();
+        let next = kept("kept", &[]);
         assert!(!said(&next).is_null());
         rest();
         git(&["add", "a"]);
