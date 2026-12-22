@@ -2947,9 +2947,9 @@ export class RepoDomain {
             : url.searchParams.get("thing") === "label/4"
               ? [
                   {
-                    version: 1,
+                    version: 3,
                     actor: 101,
-                    reason: "edit",
+                    reason: "restore v2",
                     at: Date.now() - 3600_000,
                     bytes: 70,
                     prior: JSON.stringify({
@@ -4357,6 +4357,7 @@ const SPOKEN: readonly Listing.Listed[] = [
       last: null,
       next: null,
       asked: {
+        id: "a5ced00000000001",
         at: now - H,
         text: "I can't push to acceptance/atlas: I have no role there. Could you give me one that can write?",
         cut: false,
