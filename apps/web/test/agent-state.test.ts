@@ -480,11 +480,6 @@ void test("a message it hasn't heard says it's on its way while it wakes", () =>
     "Not read before it retired",
   );
   // Held for its computer or codespace, nothing is waking: the header says what it waits for (githost#200).
-  // Its session said it was working, and its start still waited for a sign-in (githost#200).
-  assert.equal(
-    notHeard({ ...st, state: "running", held: { didnt: false } }),
-    "Not read yet. It reads this once it starts.",
-  );
   assert.equal(
     notHeard({ ...st, held: { didnt: false } }),
     "Not read yet. It reads this once it starts.",
@@ -492,6 +487,11 @@ void test("a message it hasn't heard says it's on its way while it wakes", () =>
   assert.equal(
     notHeard({ ...st, held: { didnt: true } }),
     "Not read yet. It reads this when it's started again.",
+  );
+  // Its session is the live one meanwhile, and it's on no step (githost#163).
+  assert.equal(
+    notHeard({ ...st, state: "running", held: { didnt: false } }),
+    "Not read yet. It reads this once it starts.",
   );
   // Waiting for a place says why beside it, so the line doesn't promise a start.
   assert.equal(

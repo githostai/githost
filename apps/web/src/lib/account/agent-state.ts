@@ -308,7 +308,7 @@ export function notHeard(st: AgentState): string {
     return "Not read yet: nothing is taking its messages.";
   if (st.limited === true)
     return "Not read yet. It reads this when it carries on.";
-  // Before running: its session may say it's working while the start still waits, on no step yet.
+  // Held before it could start: on no step yet, though its session is the live one.
   if (st.held !== undefined)
     return st.held.didnt
       ? "Not read yet. It reads this when it's started again."
