@@ -77,7 +77,13 @@ const asking = (what: string, name: string): string => {
   u.searchParams.set("name", name);
   return u.pathname + u.search;
 };
-const theirs = busy === 1 ? "The agent working there stops now, and its conversation is kept. It can carry on" : `The ${String(busy)} agents working there stop now, and their conversations are kept. They can carry on`;
+/** What stopping does to the agents at work there, and what sets them going again. */
+const theirs = ((): string => {
+  const stops = busy === 1 ? "The agent working there stops now, and its conversation is kept." : `The ${String(busy)} agents working there stop now, and their conversations are kept.`;
+  if (ask !== "stop") return `${stops} ${busy === 1 ? "It" : "They"} can carry on when you let agents work here again.`;
+  const again = `when you start ${of.length === 1 ? (only?.displayName ?? "it") : busy === 1 ? "its codespace" : "their codespaces"} again`;
+  return busy === 1 ? `${stops} It goes on from where it was ${again}, or ask it for something. Nothing else wakes it.` : `${stops} They go on from where they were ${again}, or ask them for something. Nothing else wakes them.`;
+})();
 const said = (c: Codespace.Count): string => `${String(c.count)}${c.more ? "+" : ""}`;
 const waiting = page.waiting.count;
 /** How many stand by when none waits and none is at work, where this page has them all: what's next is an agent. */
@@ -100,7 +106,7 @@ const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page
     {ask === "delete" && of.length > 0 && <DeleteCodespaces of={of} action={here} cancel={here} />}
     {(ask === "stop" || ask === "stop-agents") && only !== undefined && (
       <Confirm neutral level={2} title={ask === "stop" ? `Put ${of.length === 1 ? only.displayName : `${String(of.length)} codespaces`} to sleep?` : `Stop agents in ${only.displayName}?`} action={here} value={ask} confirm={ask === "stop" ? "Put to sleep" : "Stop agents here"} cancel={here}>
-        {busy > 0 && <>{theirs} when {ask === "stop" ? "you message them, or start them again" : "you let agents work here again"}.{" "}</>}{ask === "stop" && "Every file stays as it is."}
+        {busy > 0 && <>{theirs}{" "}</>}{ask === "stop" && "Every file stays as it is."}
         <Fragment slot="fields">
           {of.map((c) => <input type="hidden" name="name" value={c.name} />)}
           <input type="hidden" name="said" value={only.displayName} />

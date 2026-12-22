@@ -1424,7 +1424,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 2,
     rows: { read: 60, written: 0 },
     summary:
-      "Where an owned agent runs: {chosen, holds, next}, each {place, runner}, the first two null while nobody chose. `chosen` is its own; `holds` is its own within what the agents above it have; `next` is where its next start goes, or `no-computer` where it runs on a computer and its owner has none now. The runners' readers (whichMembers, 1); where it last ran is its own record's (GET /session/ran, 1).",
+      "Where an owned agent runs: {chosen, holds, next, codespaces}, the first three each {place, runner}, and `chosen` and `holds` null while nobody chose. `chosen` is its own; `holds` is its own within what the agents above it have; `next` is where its next start goes, or `no-computer` where it runs on a computer and its owner has none now. `codespaces` is how a start in its person's codespaces stands, to that person alone. The runners' readers (whichMembers, 1); where it last ran is its own record's (GET /session/ran, 1).",
   },
   {
     aspect: "place",
@@ -1434,7 +1434,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 2,
     rows: { read: 70, written: 1 },
     summary:
-      "Choose where an owned agent runs: {place: computer | githost | computer-or-githost, runner: a computer of the owner's, or null for any}, or null to take the choice back. Who may change a runner (whichMembers, 1). One row, read at each start. Answers as GET (1).",
+      "Choose where an owned agent runs: {place: computer | codespaces | githost | computer-or-githost, runner: a computer of the owner's, or null for any}, or null to take the choice back. Who may change a runner (whichMembers, 1). One row, read at each start. Answers as GET (1).",
   },
   {
     aspect: "port",
