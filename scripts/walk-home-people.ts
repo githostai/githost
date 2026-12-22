@@ -142,12 +142,17 @@ export default async function walk(w: Walk): Promise<void> {
   );
   const back = await says(
     "changes requested: it's hers to answer",
-    /Changes requested: yours to answer|yours, with changes asked for/,
+    /Ready for you.*Add the spring tides changes requested on your pull request/,
   );
   check(
     "and Home says so first",
     back.includes("Something's waiting for you."),
     back.slice(0, 300),
+  );
+  check(
+    "and it's said once",
+    back.split("Add the spring tides").length === 3,
+    back.slice(0, 900),
   );
   await shots("changes");
 }
