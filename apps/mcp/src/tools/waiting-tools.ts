@@ -232,12 +232,14 @@ const HELD_WORDS: Readonly<Record<string, string>> = {
   runner: "run githost-runner in",
   sandbox: "fix Claude Code's sandbox, which can't start in",
   offline: "start",
+  stopped: "start",
 };
 
 const asksYouLine = (w: AsksYou, name: Naming): string =>
   w.held !== undefined
     ? name(w.agent) +
-      " can't start until you " +
+      (w.held.reason === "stopped" ? " can't go on" : " can't start") +
+      " until you " +
       (HELD_WORDS[w.held.reason] ?? "look at") +
       " " +
       w.held.machine +

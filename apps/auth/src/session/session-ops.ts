@@ -942,14 +942,15 @@ function aboutOf(
 const CLOCKS_APART_MS = 5_000;
 
 /**
- * A start held on its person stands for its ask while its live session is starting: it can't run to ask.
+ * A start or a wake held on its person stands for its ask while its live session is starting or asleep: it
+ * can't run to ask.
  * One kept from an earlier start, held before this one began, isn't about it (1 R).
  */
 function heldAskOf(
   context: Account.Context,
   live: Session.Val | undefined,
 ): Session.MachineAsk | null {
-  if (live?.state !== "starting") return null;
+  if (live?.state !== "starting" && live?.state !== "asleep") return null;
   const kept = SessionSql.selectMachineAsk(
     context.sql,
     context.entity.accountId,
@@ -1438,12 +1439,18 @@ async function keptDays(
   return kept.days;
 }
 
-/** Queue a wake for `session` on its runner, by `by` (the agent itself, for one githost wakes). */
+/**
+ * Queue a wake for `session` on its runner, by `by` (the agent itself, for one githost wakes). `asked`:
+ * it's `by`'s own act just now, not githost's in their name, so in a codespace they stopped it goes on.
+ */
 async function enqueueWake(
   access: RunnerAccess,
   session: Session.Val,
   by: Pick<Principal, "id" | "login">,
-  cut?: string,
+  {
+    asked,
+    cut,
+  }: { readonly asked: boolean; readonly cut?: string | undefined },
 ): Promise<void> {
   const { context } = access;
   // A session on a person's own machine has no runner githost can ask: it wakes when they resume it.
@@ -1465,9 +1472,7 @@ async function enqueueWake(
       },
       agentId: agent.accountId,
       ownerId: agent.ownerId,
-      ...(by.id === agent.accountId
-        ? {}
-        : { asked: { by: by.id, at: Date.now() } }),
+      ...(asked ? { asked: { by: by.id, at: Date.now() } } : {}),
     },
   );
   // Queued: the session says who woke it ("Woken by …"). Unless it was refused already, which can come
@@ -1495,7 +1500,9 @@ async function wakeIfAsleep(
   const { spentAt } = await BudgetSpendOps.standing(access.context, access.rid);
   if (spentAt !== null) return;
   try {
-    await enqueueWake(access, session, by);
+    await enqueueWake(access, session, by, {
+      asked: by.id !== access.context.entity.accountId,
+    });
   } catch (error) {
     if (!(error instanceof HttpError) || error.status !== 409) throw error;
   }
@@ -1900,11 +1907,11 @@ async function startAs(
     // Asleep only for want of budget, and funded since (requireRunnable refused it otherwise): it's
     // woken where it stopped, with its memory, rather than refused as busy (githost#126).
     if (live !== undefined && Session.waitsOnBudget(live))
-      return await wakeHeld(access, live, by);
+      return await wakeHeld(access, live, by, was);
     // Failed because its Claude Code kept crashing: started again where it stopped, with its memory,
     // as its page's Start it again does (githost#240).
     if (live !== undefined && Session.keptCrashing(live))
-      return await wakeHeld(access, live, by);
+      return await wakeHeld(access, live, by, was);
     // Asleep only for want of a Claude secret or sign-in that works: the same, once its owner keeps one
     // it can use. Until then the pick refuses, saying which to choose (1 call).
     if (live !== undefined && Session.waitsOnKey(live)) {
@@ -1914,7 +1921,7 @@ async function startAs(
         resumes: null,
         asked: false,
       });
-      return await wakeHeld(access, live, by);
+      return await wakeHeld(access, live, by, was);
     }
     if (
       live !== undefined &&
@@ -1926,7 +1933,7 @@ async function startAs(
       if (body.runner === null && now < movesAt(live)) {
         if (body.goal !== null || body.message !== null) throw waitsFirst(live);
         moveLater(context, live);
-        return { ...(await wakeHeld(access, live, by)), waits: "offline" };
+        return { ...(await wakeHeld(access, live, by, was)), waits: "offline" };
       }
       movesFrom = live;
     } else if (live !== undefined) throw busy();
@@ -2093,6 +2100,9 @@ async function startAs(
     },
     agentId: accountId,
     ownerId: agent.ownerId,
+    // Only their own act lets an agent go on in a codespace they stopped: a hook's start, or githost
+    // starting it again in their name, waits there.
+    ...(was.asked ? { asked: { by: by.id, at: now } } : {}),
     ...(container === null
       ? {}
       : {
@@ -3332,8 +3342,9 @@ async function wakeHeld(
   access: Account.ContextAccess,
   live: Session.Val,
   by: Pick<Principal, "id" | "login">,
+  was: { readonly asked: boolean },
 ): Promise<Session.Started> {
-  await enqueueWake(access, live, by);
+  await enqueueWake(access, live, by, was);
   const woken = SessionSql.select(access.context.sql, live) ?? live;
   return {
     ...viewFor(access, woken),
@@ -4540,7 +4551,7 @@ async function wakeSession(
     if (moved !== undefined) return;
   }
   try {
-    await enqueueWake(access, live, by);
+    await enqueueWake(access, live, by, { asked: true });
   } catch (error) {
     throw refusalOf(error);
   }
@@ -5745,7 +5756,7 @@ async function listSessions(
 }
 
 /**
- * What its starting session waits on its person for (program#474), as a reader of its sessions may see
+ * What its starting or asleep session waits on its person for (program#474), as a reader of its sessions may see
  * it: which codespace or computer only to that person, whose machine it is to anyone else (1 R).
  */
 function heldOf(
@@ -6108,7 +6119,9 @@ async function claudeSaved(
   }
   // After the awaits: its session as it stands now.
   const live = waits();
-  if (live?.id === asleep.id) await enqueueWake(access, live, body.by);
+  // Saving a secret asks nothing of this agent: githost wakes it in their name.
+  if (live?.id === asleep.id)
+    await enqueueWake(access, live, body.by, { asked: false });
 }
 
 /**
@@ -6845,7 +6858,7 @@ async function wakeFromQueue(
       { context, rid: crypto.randomUUID() },
       live,
       { id: agent.accountId, login: agent.login },
-      cut,
+      { asked: false, cut },
     );
     return "woken";
   } catch (error) {
@@ -7394,6 +7407,21 @@ async function wakeCheck(
     const live = SessionSql.selectLive(context.sql, agent.accountId);
     return live?.state === "starting" ? undefined : live;
   };
+  // Its start waits in a codespace its person stopped, and they've written to it: their word lets it go on,
+  // as it does an agent stopped in the middle of its turn (repo's codespace-ops.ts, asked).
+  const waits = SessionSql.selectLive(context.sql, agent.accountId);
+  if (
+    waits?.state === "starting" &&
+    body.asked?.by === agent.ownerId &&
+    heldAskOf(context, waits)?.reason === "stopped"
+  )
+    return {
+      wake: true,
+      runner: waits.runner,
+      session: waits.id,
+      ownerId: agent.ownerId,
+      agent: jobAgentOf(context, agent),
+    };
   if (up() === undefined) return await wakeCanceled(access, body, now);
   const budget = await BudgetSpendOps.standing(context, access.rid);
   // After the await: its session as it stands now.

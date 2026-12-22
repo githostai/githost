@@ -4,16 +4,24 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../../migrations/runner-queue/held/0001-tables.sql";
+import migration0002 from "../../../migrations/runner-queue/held/0002-stopped.sql";
 
 const heldMigrations: readonly Migration[] = [
   { aspect: "held", version: 1, name: "tables", sql: migration0001 },
+  { aspect: "held", version: 2, name: "stopped", sql: migration0002 },
 ];
 
-/** What holds a start on the runner's person: a codespace's two reasons, or a computer that's offline. */
-type HeldReason = "runner" | "sign-in" | "offline";
+/** What holds every start on the runner's person: a codespace's two reasons, or a computer that's offline. */
+type HeldRunnerReason = "runner" | "sign-in" | "offline";
+
+/** What holds one start: what holds them all, or that its person stopped their codespace on it. */
+type HeldReason = HeldRunnerReason | "stopped";
+
+const isRunnerReason = (v: unknown): v is HeldRunnerReason =>
+  v === "runner" || v === "sign-in" || v === "offline";
 
 const isReason = (v: unknown): v is HeldReason =>
-  v === "runner" || v === "sign-in" || v === "offline";
+  isRunnerReason(v) || v === "stopped";
 
 /** A start to tell its agent's Account of: `reason` null says it's no longer held. */
 interface HeldUntold {
@@ -24,17 +32,17 @@ interface HeldUntold {
 }
 
 /** What holds the runner's starts, as last noted (1 R). */
-function selectState(sql: SqlStorage): HeldReason | null {
+function selectState(sql: SqlStorage): HeldRunnerReason | null {
   const reason = sql
     .exec<{ reason: string | null }>(
       "SELECT reason FROM held_state WHERE k = 1",
     )
     .toArray()[0]?.reason;
-  return isReason(reason) ? reason : null;
+  return isRunnerReason(reason) ? reason : null;
 }
 
 /** It holds them for `reason` now, or nothing does (1 W). */
-function setState(sql: SqlStorage, reason: HeldReason | null): void {
+function setState(sql: SqlStorage, reason: HeldRunnerReason | null): void {
   sql.exec("UPDATE held_state SET reason = ? WHERE k = 1", reason);
 }
 
@@ -134,7 +142,11 @@ function told(sql: SqlStorage, sent: readonly HeldUntold[]): void {
   }
 }
 
-export type { HeldReason as Reason, HeldUntold as Untold };
+export type {
+  HeldReason as Reason,
+  HeldRunnerReason as RunnerReason,
+  HeldUntold as Untold,
+};
 export {
   anyUntold,
   heldMigrations as migrations,

@@ -6063,9 +6063,10 @@ describe("what a move writes (#373)", () => {
     expect([asleep.read, running.read, again.read]).toEqual([8, 7, 7]);
     // The pass, off the request: it reads the open session, the untold ends, the state row, what stops
     // it, the stream's cursor and the queue. It writes the moved session's flag, the state row's told
-    // columns and the event, and the delivery's message when none waits (2).
+    // columns and the event, and the delivery's message when none waits (2). Asleep, it also reads whether its
+    // next wake is held on its person (program#474).
     expect([toldAsleep, toldRunning]).toEqual([
-      { read: 18, written: 5 },
+      { read: 19, written: 5 },
       { read: 18, written: 3 },
     ]);
     // A failed turn, then an end nobody asked for: each its row and its messages. Until timeline_session
@@ -7961,11 +7962,39 @@ describe("the owner's list", () => {
     // Freed: nobody.
     await held(null);
     expect(await lastRun()).toMatchObject({ state: "starting", asks: null });
+    // Held since its person stopped the codespace, their word lets it go on; nobody else's does, nor theirs for
+    // a start that waits for something else.
+    const asked = { by: ACCOUNTS.person, at: Date.now() };
+    const no = { wake: false, why: "no-session" };
+    expect(await wakeCheck({ asked })).toEqual(no);
+    await held({ ...ask, reason: "stopped" });
+    expect(await wakeCheck({})).toEqual(no);
+    expect(
+      await wakeCheck({ asked: { ...asked, by: ACCOUNTS.stranger } }),
+    ).toEqual(no);
+    expect(await wakeCheck({ asked })).toMatchObject({
+      wake: true,
+      session: id,
+    });
+    await held(null);
     // Running, a hold said now isn't about it.
     await held(ask);
     await move(moveOf(id, 1, "running"));
     expect(await lastRun()).toMatchObject({ state: "running", asks: null });
     expect(await heldIn("person")).toBeNull();
+    // Asleep, its next wake held since its person stopped the codespace, it says so; one from before doesn't.
+    await move(moveOf(id, 2, "asleep"));
+    await held(null);
+    await held({ ...ask, reason: "stopped", at: Date.now() });
+    expect(await lastRun()).toMatchObject({
+      state: "asleep",
+      asks: ACCOUNTS.person,
+      asksOn: "codespace",
+      asksThing: "stopped",
+    });
+    expect(await heldIn("person")).toMatchObject({ reason: "stopped" });
+    await held(null);
+    expect(await lastRun()).toMatchObject({ state: "asleep", asks: null });
   });
 
   it("is told why its run isn't working: a refused wake's cause, and with none live, the run that ended and its cause (#209)", async () => {

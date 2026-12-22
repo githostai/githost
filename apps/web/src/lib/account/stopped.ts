@@ -20,6 +20,7 @@ const STOPPED_PAGE = 30;
 
 /** An agent that isn't at work. */
 export interface StoppedRow {
+  /** `owner/name`. */
   readonly login: string;
   /** Why, as a person reads it: "Stopped by you: too slow", "Ran out of budget". */
   readonly why: string;
@@ -74,13 +75,16 @@ export async function stoppedPage(
   if (page === null) return null;
   const reads = await goalsRead(s, page.agents);
   return {
-    rows: page.agents.map((a) => rowOf(a, reads, viewer, s.viewerId)),
+    rows: page.agents.map((a) =>
+      rowOf(a, owner.login, reads, viewer, s.viewerId),
+    ),
     next: page.next,
   };
 }
 
 function rowOf(
   a: Tenant.Listing.Listed,
+  owner: string,
   reads: ReadonlySet<string>,
   viewer: string | null,
   viewerId: number | null,
@@ -92,7 +96,8 @@ function rowOf(
   const until = a.stop === null ? (a.incident?.until ?? null) : null;
   const passes = until !== null;
   return {
-    login: a.login,
+    // The listing keeps an agent's name; its login is its owner's and that.
+    login: `${owner}/${a.login}`,
     why: whyWords(a, viewer),
     failed: c.state === "stopped" && !c.chosen && !a.creatorLeft && !passes,
     since: c.since,
