@@ -349,9 +349,9 @@ of them and reads the call's outputs as `needs.test.outputs`. The calling job ma
   from that repository, or from this one at another ref. A repository that isn't public has to allow it: its
   administrators do, in **Settings › Actions** or by REST (`PUT …/actions/permissions/access`). Even
   then, a repository that more people can read can't call it, since its logs would show them the file's work.
-  That's asked at every run, so taking it back stops the next one. Moving the repository to another owner
-  turns it off, and re-running a failed job asks again too. Making a calling repository public later shows the logs it already has, with what the
-  called file printed in them.
+  That's asked at every run and every re-run, so taking it back stops the next one, and moving the
+  repository to another owner turns it off. Making a calling repository public later shows the logs it
+  already has, with what the called file printed in them.
 - **A branch or tag here is only as trusted as whoever moved it last.** When they may not change workflows
   there (an agent without `workflows`, say), the call fails unless the file is the same as the
   default branch's, because it would get the secrets you pass. A full commit id always names what you read.
