@@ -1425,6 +1425,19 @@ void describe("a principal seal carries no authority", () => {
     assert.deepEqual(Reflect.get(Object(read), "credential"), keep);
   });
 
+  void it("reads a retired agent's as one with no repository of its own, naming the agent", async () => {
+    at(T0);
+    const auth = await principalKey();
+    const keep = {
+      kind: "keep",
+      codespace: "cs-1",
+      repo: null,
+      agent: "ada/fixer",
+    } as const;
+    const read = await open(await sign(auth, { ...user, credential: keep }));
+    assert.deepEqual(Reflect.get(Object(read), "credential"), keep);
+  });
+
   void it("knows every key a principal's parsers read: a wrong value at any of them is refused outright, never a later release's", async () => {
     at(T0);
     const auth = await principalKey();
@@ -1567,6 +1580,11 @@ void describe("a principal seal carries no authority", () => {
       { ...user, credential: { kind: "keep", codespace: "" } },
       { ...user, credential: { kind: "keep", codespace: "cs-1" } },
       { ...user, credential: { kind: "keep", codespace: "cs-1", repo: 0 } },
+      { ...user, credential: { kind: "keep", codespace: "cs-1", repo: null } },
+      {
+        ...user,
+        credential: { kind: "keep", codespace: "cs-1", repo: 33, agent: "a/b" },
+      },
     ])
       assert.deepEqual(
         await refusalOf(open(await signRaw(auth, payloadOf(auth, sub)))),

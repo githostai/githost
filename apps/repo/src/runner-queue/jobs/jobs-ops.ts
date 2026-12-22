@@ -812,25 +812,37 @@ function finish(
       // No session moves: whoever asked hears how it went, and the agent too.
       AnswerActor.queueAnswer(context, j, result, now);
       break;
-    case "retire":
-      moved.push(
-        move(context, j.session, "ended", now, {
-          kept: leftOf(result),
-          cause: "retired",
-          why: result.ok
-            ? "retired"
-            : context.entity.kind === "codespace" &&
-                context.entity.revokedAt !== null
-              ? "retired; its codespace was deleted"
-              : "retired; its folder was kept: " +
-                (result.error ?? "the runner couldn't keep its work"),
-        }),
-      );
+    case "retire": {
+      const codespace = context.entity.kind === "codespace";
+      const gone = codespace && context.entity.revokedAt !== null;
+      const said = {
+        kept: leftOf(result),
+        cause: "retired" as const,
+        why: result.ok
+          ? "retired"
+          : gone
+            ? "retired; its codespace was deleted"
+            : "retired; its folder was kept: " +
+              (result.error ?? "the runner couldn't keep its work"),
+        // A clone left out by design (`skipped`) is never saved, so there's nothing left to try for.
+        saved:
+          codespace && !gone
+            ? result.ok ||
+              (result.kept !== undefined &&
+                result.kept.length > 0 &&
+                !result.kept.some((k) => k.result === "failed"))
+            : undefined,
+      };
+      const after = move(context, j.session, "ended", now, said);
+      if (after === undefined && codespace)
+        SessionsOps.tellRetired(context, j.session, said, now);
+      moved.push(after);
       if (result.ok) SessionsSql.removeFolder(sql, j.agentLogin);
       // The container was the agent's alone, and goes with it. A codespace is its person's.
       if (context.entity.kind === "container")
         ForgetActor.queueForget(context, result.ok, now);
       break;
+    }
   }
   JobsSql.pruneDone(sql, j.seq);
   SessionsSql.pruneEnded(sql, now);

@@ -7,7 +7,7 @@
 // its limits as they were given (branches, folders, a key's hosts). A name goes in audit_names, and
 // free text (what something is for) and secrets go nowhere.
 import type { AuditedCause } from "./causes.ts";
-import type { Claims, OpenedClaims } from "./claims.ts";
+import { keepIdOf, type Claims, type OpenedClaims } from "./claims.ts";
 
 /** Who acted, as their seal has it. `account`: known by id alone (a service acting for someone). */
 interface AuditBy {
@@ -506,7 +506,7 @@ function actorOfClaims(outer: Claims | undefined): AuditActor {
         c.credential.kind === "token"
           ? c.credential.id
           : c.credential.kind === "keep"
-            ? c.credential.codespace
+            ? keepIdOf(c.credential)
             : c.credential.kind === "connector"
               ? (c.credential.connection ?? null)
               : null,

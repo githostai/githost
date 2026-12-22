@@ -52,6 +52,8 @@ import * as Session from "../../src/session/session.ts";
 import * as Ending from "../../src/session/ending.ts";
 import * as SessionClient from "../../src/session/session-client.ts";
 import * as GoalSql from "../../src/goal/goal-sql.ts";
+import * as CodespaceSql from "../../src/codespace/codespace-sql.ts";
+import * as Codespace from "../../src/codespace/codespace.ts";
 import * as SessionOps from "../../src/session/session-ops.ts";
 import * as SessionQueue from "../../src/session/session-queue.ts";
 import * as PlaceSql from "../../src/place/place-sql.ts";
@@ -2665,6 +2667,237 @@ describe("an agent revoked or retired while its session runs", () => {
     expect(await stands(held)).toBe(false);
     await runDurableObjectAlarm(stubOf("agent"));
     expect(await grantTold()).toMatchObject({ grant: { repos: [] } });
+  });
+
+  /** It ran in a codespace of its person's, was retired while that slept, and an hour has passed. */
+  const retiredAsleep = async (): Promise<{ id: string; held: string }> => {
+    const { id, held } = await running();
+    await runInDurableObject(stubOf("person"), (_i, state) => {
+      CodespaceSql.insert(
+        state.storage.sql,
+        {
+          id: "r1",
+          number: Codespace.newNumber(),
+          name: "harbor-" + "a".repeat(16),
+          displayName: "harbor",
+          on: null,
+          size: "standard-1",
+          idleMinutes: 30,
+          retentionMinutes: 60,
+          standingBy: true,
+          key: null,
+          madeWith: "signed-in",
+          madeWithId: null,
+        },
+        1000,
+      );
+    });
+    await inAccount(AGENT, (c) => {
+      c.sql.exec("UPDATE Session SET place = 'codespace' WHERE id = ?", id);
+    });
+    await call(AGENT, await seal("person"), "POST", "/retire", {});
+    await runDurableObjectAlarm(stubOf("agent"));
+    await inAccount(AGENT, async (c) => {
+      c.sql.exec(
+        "UPDATE Session SET since = ? WHERE id = ?",
+        Date.now() - Session.LAST_HOUR_MS,
+        id,
+      );
+      await SessionOps.tellStop(c, { session: id });
+    });
+    return { id, held };
+  };
+  /** What git's front gets for `token` at its person's object, or another front's. */
+  const front = (token: string, via = "git") =>
+    serviceSeal("auth", "verify", { anonymous: true }).then((bearer) =>
+      call(ACCOUNTS.person, bearer, "POST", "/verify/front", {
+        credential: token,
+        aud: ["repo", "auth"],
+        rid: "test",
+        meter: null,
+        via,
+      }),
+    );
+  const personSql = (query: string): Promise<void> =>
+    runInDurableObject(stubOf("person"), (_i, state) => {
+      state.storage.sql.exec(query);
+    });
+  const retires = (): Promise<unknown[]> =>
+    inAccount(AGENT, (c) =>
+      c.sql
+        .exec("SELECT scheduled FROM actor_queue WHERE type = 'session/retire'")
+        .toArray(),
+    );
+
+  it("retired while its codespace sleeps, ends with its work still to save, and is told of as retired", async () => {
+    const { id, held } = await retiredAsleep();
+    expect(await newest()).toMatchObject({
+      id,
+      state: "ended",
+      savesLater: true,
+      stopCause: "retired",
+      endedWhy:
+        "retired; what it hadn't pushed is saved when its codespace next starts",
+    });
+    expect(await stands(held)).toBe(false);
+    await runDurableObjectAlarm(stubOf("agent"));
+    expect(await grantTold()).toMatchObject({ grant: { repos: [] } });
+    expect(
+      (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person))).filter(
+        (s) => JSON.stringify(s.body).includes("may still be running"),
+      ),
+    ).toEqual([]);
+  });
+
+  it("its codespace is given what saves that work weeks later, as its person, at one ref and for git alone", async () => {
+    const { id } = await retiredAsleep();
+    await inAccount(AGENT, (c) => {
+      const agent = AccountSql.select(c.sql);
+      AccountSql.update(c.sql, {
+        accountId: AGENT,
+        retiredAt: (agent?.retiredAt ?? 0) - 21 * 24 * 3600_000,
+      });
+    });
+    const given = await runnersToken(id);
+    const ref = text(given, "ref");
+    expect(ref).toMatch(/^refs\/heads\/ended\/mona\/scout\/\d{8}T\d{6}Z$/);
+    const token = text(given, "token");
+    const taken = await front(token);
+    expect(taken.status, JSON.stringify(taken.body)).toBe(200);
+    const sealed = await getAuthClaims(
+      text(taken.body, "seal"),
+      await importIssuerKeys(env.PRINCIPAL_PUBLIC_KEYS, env.SERVICE_PUBLIC_KEYS),
+      ["repo"],
+    );
+    expect(sealed).toMatchObject({
+      kind: "user",
+      id: ACCOUNTS.person,
+      credential: {
+        kind: "keep",
+        codespace: "r1",
+        repo: null,
+        agent: "mona/scout",
+      },
+      token: {
+        scopes: { contents: "write" },
+        refs: [ref, ref + "-*"],
+      },
+    });
+    for (const via of ["api", "mcp", "web"])
+      expect((await front(token, via)).status, via).toBe(401);
+    // The newest is the one that works.
+    const next = text(await runnersToken(id), "token");
+    expect((await front(token)).status).toBe(401);
+    expect((await front(next)).status).toBe(200);
+    // Locked, or its repository lost: not while that stands.
+    for (const [shut, open] of [
+      ["accessEndedAt = 5", "accessEndedAt = NULL"],
+      [
+        "lockedAt = 5, lockedWith = 'signed-in'",
+        "lockedAt = NULL, lockedWith = NULL",
+      ],
+    ] as const) {
+      await personSql("UPDATE Codespace SET " + shut);
+      expect((await front(next)).status, shut).toBe(401);
+      expect(await runnersToken(id), shut).toEqual({ refused: "ended" });
+      await personSql("UPDATE Codespace SET " + open);
+    }
+    // Another machine of theirs isn't given it, nor is one of an agent revoked since.
+    expect(
+      (
+        await call(
+          AGENT,
+          await runnerSeal("r2", "person"),
+          "GET",
+          "/session/token?session=" + id,
+          null,
+        )
+      ).body,
+    ).toEqual({ refused: "no-session" });
+    await personSql("UPDATE CodespaceSave SET expiresAt = 1");
+    expect((await front(next)).status).toBe(401);
+    expect(
+      (await call(AGENT, await seal("person"), "POST", "/revoke", {})).status,
+    ).toBeLessThan(300);
+    expect(await runnersToken(id)).toEqual({ refused: "ended" });
+  });
+
+  it("asks again a day after a try that left some of it, and is done once it's saved", async () => {
+    const { id } = await retiredAsleep();
+    const kept = (result: "failed" | "kept"): readonly Inbound.KeptWork[] => [
+      {
+        repo: "work",
+        repository: "mona/work",
+        ref: null,
+        sha: null,
+        result,
+        notes: ["refused"],
+      },
+    ];
+    const why = "retired; its folder was kept: it wasn't all kept";
+    expect(await retires()).toEqual([]);
+    const before = Date.now();
+    await move(
+      moveOf(id, 2, "ended", {
+        why,
+        cause: "retired",
+        saved: false,
+        kept: kept("failed"),
+      }),
+    );
+    expect(await newest()).toMatchObject({
+      savesLater: true,
+      endedWhy: why,
+      kept: [{ result: "failed" }],
+    });
+    const [again] = await retires();
+    expect(Number(field(again, "scheduled"))).toBeGreaterThanOrEqual(
+      before + 24 * 3600_000,
+    );
+    expect(await retires()).toHaveLength(1);
+    // The same answer told twice asks once.
+    await move(moveOf(id, 2, "ended", { why, cause: "retired", saved: false }));
+    expect(await retires()).toHaveLength(1);
+    await move(
+      moveOf(id, 3, "ended", {
+        why: "retired",
+        cause: "retired",
+        saved: true,
+        kept: kept("nothing"),
+      }),
+    );
+    expect(await newest()).toMatchObject({
+      savesLater: false,
+      endedWhy: "retired",
+      kept: [{ result: "nothing" }],
+    });
+    expect(await runnersToken(id)).toEqual({ refused: "ended" });
+  });
+
+  it("says its work went with its codespace, when that's deleted first", async () => {
+    const { id } = await retiredAsleep();
+    await inAccount(AGENT, async (c) => {
+      await SessionOps.tellRetire(
+        {
+          ...c,
+          env: {
+            ...c.env,
+            RunnerQueueDomain: answering(
+              c.env.RunnerQueueDomain,
+              409,
+              "revoked",
+            ),
+          },
+        },
+        { session: id },
+      );
+    });
+    expect(await newest()).toMatchObject({
+      savesLater: false,
+      endedWhy:
+        "retired; its codespace was deleted before what it hadn't pushed was saved",
+    });
+    expect(await retires()).toEqual([]);
   });
 
   it("retired, ends at once when its runner has nothing to stop, and its home hears", async () => {

@@ -298,6 +298,11 @@ interface SessionView {
   readonly guide: SessionGuide | null;
   /** Where it runs: githost's own container, a person's codespace or their computer; null where it isn't known. */
   readonly place: Place | null;
+  /**
+   * Its agent is retired, and something it hadn't pushed is still only on the disk of the codespace it ran in: it's
+   * saved as that codespace next starts, and its `endedWhy` says so, or why the last try couldn't.
+   */
+  readonly savesLater: boolean;
 }
 
 /** The runner's own words, cut to MAX_DETAIL; null when there are none. */
@@ -689,7 +694,12 @@ interface SessionList {
 
 /** GET /session/token's answer, to the session's runner. */
 type SessionToken =
-  | { readonly token: string; readonly expiresAt: number }
+  | {
+      readonly token: string;
+      readonly expiresAt: number;
+      /** The one ref it creates, for one that saves a retired agent's work from a codespace. */
+      readonly ref?: string | undefined;
+    }
   | { readonly refused: "no-session" | "ended" };
 
 /**
@@ -1222,6 +1232,7 @@ type SessionRow = {
   readonly ranModel: string | null;
   readonly ranEffort: string | null;
   readonly place: string | null;
+  readonly savesLater: number | null;
   readonly gRole: string | null;
   readonly gProgram: string | null;
   readonly gCommit: string | null;
@@ -1488,6 +1499,7 @@ function fromSessionRow(row: SessionRow): SessionVal {
         : null,
     metered: row.metered === 1,
     place: isPlace(row.place) ? row.place : null,
+    savesLater: row.savesLater !== null,
     cause: row.cause === null ? null : (JSON.parse(row.cause) as SessionCause),
   };
 }
@@ -1561,6 +1573,7 @@ function viewOfSession(session: SessionVal): SessionView {
     guide: session.guide,
     cause: session.cause,
     place: session.place,
+    savesLater: session.savesLater,
   };
 }
 

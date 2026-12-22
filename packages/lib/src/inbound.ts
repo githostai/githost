@@ -285,6 +285,12 @@ interface InboundSessionMovedMessage {
    * as it does a stop asked of the agent. Absent for any other move.
    */
   readonly by?: number | undefined;
+  /**
+   * A retire's answer in a person's codespace: whether all of the agent's work was saved, or some is still only on
+   * the codespace's disk. It's said of a session that had ended already, too. Absent for any other move, and once
+   * that codespace is deleted.
+   */
+  readonly saved?: boolean | undefined;
 }
 
 /**
@@ -1101,7 +1107,8 @@ function isSessionMovedMessage(v: unknown): v is InboundSessionMovedMessage {
       (typeof v["cut"] === "string" &&
         v["cut"] !== "" &&
         v["cut"].length <= INCIDENT_MAX)) &&
-    (v["by"] === undefined || isId(v["by"]))
+    (v["by"] === undefined || isId(v["by"])) &&
+    (v["saved"] === undefined || typeof v["saved"] === "boolean")
   );
 }
 

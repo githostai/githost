@@ -14,6 +14,7 @@ import * as CodespaceOpenOps from "./codespace-open-ops.ts";
 import * as CodespaceOpenedOps from "./codespace-opened-ops.ts";
 import * as CodespaceSecretsOps from "./codespace-secrets-ops.ts";
 import * as CodespaceOps from "./codespace-ops.ts";
+import * as CodespaceSaveOps from "./codespace-save-ops.ts";
 import * as CodespaceToldOps from "./codespace-told-ops.ts";
 import * as Codespace from "./codespace.ts";
 
@@ -382,6 +383,22 @@ async function postOrgSecrets(
   });
 }
 
+/** POST /codespaces/save. */
+async function postSave(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const body = await AccountOps.readJson(request);
+  const { codespace, agent } = (body ?? {}) as Record<string, unknown>;
+  if (typeof codespace !== "string" || codespace === "")
+    throw invalid("codespace: its id");
+  if (typeof agent !== "string" || agent === "")
+    throw invalid("agent: its login");
+  return AccountOps.json(
+    await CodespaceSaveOps.give(access, codespace, agent, Date.now()),
+  );
+}
+
 /** GET /codespaces/held/:id. */
 function getHeld(access: Account.ContextAccess, id: string): Response {
   return AccountOps.json(CodespaceOps.held(access, id));
@@ -433,6 +450,7 @@ export {
   postAgentSecrets,
   postOwnerStop as ownerStop,
   postOpened,
+  postSave,
   postTold,
   postTunnel as tunnel,
 };

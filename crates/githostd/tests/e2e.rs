@@ -3753,6 +3753,78 @@ fn unpushed() -> serde_json::Value {
     })
 }
 
+/// A retired agent's work in its person's codespace: one clone's push is refused, so its folder stays; asked again,
+/// that clone goes to the ref githost gives with what saves it, the other isn't pushed twice, and the folder goes.
+#[test]
+fn a_retired_agents_work_left_in_a_codespace_is_saved_when_asked_again() {
+    let fake = Fake::start();
+    fake.agent("kim", "x");
+    let urls = [fake.repo("work"), fake.repo("other")];
+    fake.state.0.lock().unwrap().standing_by = Some(json!({ "on": true, "choice": 1 }));
+    fake.state.0.lock().unwrap().codespace = Some(json!({
+        "name": "cs1", "login": "ada", "repository": null, "devcontainer": null,
+        "git": { "name": "Ada", "email": "1+ada@noreply.githost.test" }
+    }));
+    let c = Contained::start_as(&fake, &home(), &[("GITHOST_MACHINE", "codespace")]);
+    let folder = c.folder("kim");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join(".fake-claude.json"),
+        json!({
+            "waitFor": ["work", "other"],
+            "write": { "work/a.txt": "a\n", "other/b.txt": "b\n" },
+            "idleMs": 500
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let agent = json!({ "login": "kim", "name": "kim", "email": "7+a@noreply.githost.test" });
+    let repos: Vec<_> = urls.iter().map(|u| json!({ "url": u })).collect();
+    fake.push_job(
+        json!({ "id": "j1", "kind": "start", "agent": agent, "session": "s-kim", "repos": repos }),
+    );
+    let a = ack_of(&fake, "j1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    fake.wait_call(60, |c| {
+        c.1 == "/api/runner/sessions/s-kim/state" && c.2["state"] == "asleep"
+    });
+    fake.refuse_pushes("other");
+    let retire = |id: &str| json!({ "id": id, "kind": "retire", "agent": agent, "session": "s-kim", "by": "ada" });
+    fake.push_job(retire("j2"));
+    let first = ack_of(&fake, "j2", 60);
+    assert_eq!(first["ok"], false, "{first}");
+    assert!(folder.join("other/b.txt").exists(), "{first}");
+    let ended = |name: &str| {
+        git(
+            &fake.bare(name),
+            &["for-each-ref", "--format=%(refname)", "refs/heads/ended"],
+        )
+    };
+    let work = ended("work");
+    assert_eq!(work.lines().count(), 1, "{work}");
+    assert_eq!(ended("other"), "");
+
+    let to = "refs/heads/ended/kim/20270101T000000Z";
+    {
+        let mut g = fake.state.0.lock().unwrap();
+        g.too_large.clear();
+        g.saves_to = Some(to.into());
+    }
+    fake.push_job(retire("j3"));
+    let again = ack_of(&fake, "j3", 60);
+    assert_eq!(again["ok"], true, "{again}");
+    assert_eq!(ended("other").trim(), to, "{again}");
+    assert_eq!(
+        git(&fake.bare("other"), &["show", &format!("{to}:b.txt")]),
+        "b"
+    );
+    assert_eq!(ended("work"), work, "saved already, and not pushed again");
+    let kept = again["kept"].as_array().unwrap();
+    assert_eq!(kept.len(), 2, "{again}");
+    assert!(kept.iter().all(|k| k["result"] == "kept"), "{again}");
+    assert!(!folder.exists(), "{again}");
+}
+
 /// The clone `work` of `login` half way back: its folder beside is there, and its packs are held.
 fn half_way(c: &Contained, login: &str) {
     let staging = c.folder(login).join(".work.githost-restoring");

@@ -399,6 +399,13 @@ function shutBy(
   return c.locked === null ? undefined : "locked";
 }
 
+/** POST /codespaces/save: what saves a retired agent's work, the one ref it creates, and when it ends. */
+interface CodespaceSaveCredential {
+  readonly token: string;
+  readonly expiresAt: number;
+  readonly ref: string;
+}
+
 /** What an organization's owner is told of one they stopped. */
 interface CodespaceStopped {
   readonly state: MachineState;
@@ -743,6 +750,7 @@ export type {
   CodespaceOn as On,
   CodespaceOpened as Opened,
   CodespaceKeepAnswer as KeepAnswer,
+  CodespaceSaveCredential as SaveCredential,
   CodespaceKeepClone as KeepClone,
   CodespaceKeepWhere as KeepWhere,
   CodespaceSave as Save,

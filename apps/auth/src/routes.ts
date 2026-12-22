@@ -1428,6 +1428,17 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "codespace",
+    method: "POST",
+    path: "/codespaces/save",
+    accepts: [service(["auth"], "retired-work")],
+    subrequests: 0,
+    // Read from the code: the person and the codespace; the agent's row, replaced, with its index.
+    rows: { read: 10, written: 6 },
+    summary:
+      "{codespace, agent}: what saves a retired agent's work from one of this person's own codespaces, as it next starts (program#474): {token, expiresAt, ref}, half an hour, which creates that ref, or one beginning with it and `-`, where the person may push, and does nothing else. Asked only by the agent's own object, for its own session's runner. 404 for one that isn't theirs, or is locked, or whose repository they lost.",
+  },
+  {
+    aspect: "codespace",
     method: "GET",
     path: "/codespaces/held/:id",
     accepts: [service(["auth"], "codespace-held")],
@@ -2037,8 +2048,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/session/token",
     accepts: [runner],
-    subrequests: 0,
-    summary: "The live session's token, for the runner that holds it.",
+    subrequests: 1,
+    summary:
+      "The live session's token, for the runner that holds it. For a retired agent whose work in a person's codespace isn't saved yet, what saves it instead, with its `ref`: that person's object is asked (1).",
     rows: { read: 10, written: 7 },
   },
   {

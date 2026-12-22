@@ -457,7 +457,27 @@ async function heldIn(
   return response.json<Codespace.Held>();
 }
 
+/**
+ * `POST /codespaces/save` (S(auth, retired-work), acting for the retired agent): what saves its work from the
+ * person's codespace `codespace`; 404 when that isn't theirs, or nothing opens it now.
+ */
+async function saveCredential(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+  body: { readonly codespace: string; readonly agent: string },
+): Promise<Codespace.SaveCredential> {
+  const response = await Client.callAccount(
+    access,
+    person,
+    "POST",
+    "/codespaces/save",
+    { json: body },
+  );
+  return response.json<Codespace.SaveCredential>();
+}
+
 export {
+  saveCredential,
   actOnCodespaces as act,
   changeCodespace as change,
   codespaceCredential as credential,

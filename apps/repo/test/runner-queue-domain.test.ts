@@ -5444,15 +5444,31 @@ describe("a person's own codespace", () => {
     expect(f.boots).toHaveLength(boots + 1);
     const retire = await takeOne();
     expect(retire).toMatchObject({ kind: "retire", session: "a-1" });
-    await ok(
-      CS,
-      "POST",
-      `/jobs/${String(Reflect.get(Object(retire), "id"))}/ack`,
-      seal,
-      { ok: true },
-    );
+    const answer = (j: unknown, body: unknown): Promise<unknown> =>
+      ok(
+        CS,
+        "POST",
+        `/jobs/${String(Reflect.get(Object(j), "id"))}/ack`,
+        seal,
+        body,
+      );
+    const failed = { repo: "work", result: "failed", notes: ["refused"] };
+    await answer(retire, {
+      ok: false,
+      error: "it wasn't all kept",
+      kept: [failed],
+    });
     await later(0);
-    expect(gone("a-1")).toMatchObject([{ why: "retired" }]);
+    expect(gone("a-1")).toMatchObject([
+      { why: "retired; its folder was kept: it wasn't all kept", saved: false },
+    ]);
+    // Asked again, its agent's record hears what became of it, though the session ended before.
+    await end("retire", "a-1", 901);
+    await later(0);
+    await answer(await takeOne(), { ok: true });
+    await later(0);
+    expect(gone("a-1").at(-1)).toMatchObject({ why: "retired", saved: true });
+    expect(gone("a-1")).toHaveLength(2);
   });
 
   it("opened after a Stop, comes up with its agents' work still held, and lets one go or all (program#474)", async () => {

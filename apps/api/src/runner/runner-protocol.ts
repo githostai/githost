@@ -1269,7 +1269,10 @@ async function agentOf(
   }
 }
 
-/** POST /api/runner/sessions/:id/token: an hour-long token for a session on this runner. */
+/**
+ * POST /api/runner/sessions/:id/token: an hour-long token for a session on this runner; or, for a retired agent's
+ * that has ended with work still to save in a codespace, what creates `ref` alone, half an hour.
+ */
 async function token(
   call: ProtocolCall,
   who: Verified,
@@ -1286,7 +1289,11 @@ async function token(
       ? refuse(409, "the session has ended")
       : refuse(404, "no such session on this runner");
   // Unix seconds, as githostd reads it.
-  return answer({ token: t.token, expires_at: Math.floor(t.expiresAt / 1000) });
+  return answer({
+    token: t.token,
+    expires_at: Math.floor(t.expiresAt / 1000),
+    ...(t.ref === undefined ? {} : { ref: t.ref }),
+  });
 }
 
 /**
