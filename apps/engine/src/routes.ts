@@ -366,7 +366,7 @@ const CONTAINER_ROUTES: readonly Route[] = [
   ),
 ];
 
-/** ContainerEgress (agent-egress.ts): an agent's Container's calls to gateway.internal; a codespace's are /api/runner's alone. */
+/** ContainerEgress (agent-egress.ts): an agent's Container's calls to gateway.internal; a codespace's are /api/runner's and /disk's. */
 const CONTAINER_EGRESS_PATHS: readonly (readonly [
   Method,
   string,
@@ -383,9 +383,9 @@ const CONTAINER_EGRESS_PATHS: readonly (readonly [
     "May the agent spend (1), then Claude's API (1); then what the call used, handed to the container's object (1), once more if that fails (1).",
   ],
   ["GET", "/claude/*", 2, "May the agent spend (1), then Claude's models (1)."],
-  ["GET", "/disk/:name", 1, "One R2 call, in the agent's own folder."],
-  ["PUT", "/disk/:name", 1, "One R2 call, in the agent's own folder."],
-  ["DELETE", "/disk/:name", 1, "One R2 call, in the agent's own folder."],
+  ["GET", "/disk/:name", 1, "One R2 call, in this container's own folder."],
+  ["PUT", "/disk/:name", 1, "One R2 call, in this container's own folder."],
+  ["DELETE", "/disk/:name", 1, "One R2 call, in this container's own folder."],
   // login.internal, the owner's sign-in under Remote Control (agent-login.ts).
   [
     "GET",
