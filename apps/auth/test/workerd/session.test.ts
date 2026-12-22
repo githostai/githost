@@ -2555,6 +2555,37 @@ describe("starting", () => {
       { id: second, state: "ended", endedWhy: "the queue didn't answer" },
     ]);
   });
+
+  it("leaves the timers its renewal's Claude Code holds to that one when the old session ends", async () => {
+    await world();
+    const first = await started({ runner: "r1" });
+    await move(moveOf(first, 1, "running"));
+    const second = text((await start({ fresh: true, goal: null })).body, "id");
+    const kept = await call(AGENT, await seal("agent"), "PUT", "/timers", {
+      process: "p2",
+      session: second,
+      live: null,
+      timers: [
+        {
+          id: "one",
+          words: "Read the tide tables.",
+          cron: "53 * * * *",
+          every: "Every hour",
+          repeats: true,
+          dueAt: Date.now() + 3_600_000,
+        },
+      ],
+      gone: [],
+    });
+    expect(kept).toMatchObject({ status: 200, body: { moved: false } });
+    await move(moveOf(first, 2, "ended", { why: "renewed" }));
+    await move(moveOf(second, 1, "running"));
+    expect(
+      await inAccount(AGENT, (c) =>
+        c.sql.exec<{ held: number }>("SELECT held FROM Timer").toArray(),
+      ),
+    ).toEqual([{ held: 1 }]);
+  });
 });
 
 describe("stopping", () => {
@@ -8302,7 +8333,8 @@ describe("what a move writes (#373)", () => {
     // route pays for the codespace check, so 7 running and 8 asleep. Neither that row nor the
     // ensure's read is worth an in-memory mark: an object goes cold within seconds idle, and a mark
     // is one more state that could disagree with the rows.
-    expect([asleep.read, running.read, again.read]).toEqual([8, 7, 7]);
+    // A move to asleep looks once more, for a timer the agent set itself that came due unrun (githost#861): 9.
+    expect([asleep.read, running.read, again.read]).toEqual([9, 7, 7]);
     // The pass, off the request: it reads the open session, the untold ends, the state row, what stops
     // it, the stream's cursor and the queue. It writes the moved session's flag, the state row's told
     // columns and the event, and the delivery's message when none waits (2). Asleep, it also reads whether its
@@ -8315,7 +8347,8 @@ describe("what a move writes (#373)", () => {
     // went, each also recorded a moment's event: 13 R / 6 W and 16 R / 8 W, and a row at its home (#373).
     // An end looks for a transcript to let go only when its own has days set (#765): 12 R before.
     // Each keeps what its maker has to put right, and queues the word of it, in the same step (#821): 9 R / 5 W
-    // and 11 R / 7 W before, with the word sent from the request, and lost where that failed.
+    // and 11 R / 7 W before, with the word sent from the request, and lost where that failed. 1 R of each looks for
+    // a timer the agent set itself (githost#861).
     await told();
     await delivered();
     const failed = await rowsOf(
@@ -8327,8 +8360,8 @@ describe("what a move writes (#373)", () => {
       moveOf(id, 7, "ended", { why: "ended on the runner" }),
     );
     expect([failed, ended].map((m) => [m.read, m.written])).toEqual([
-      [13, 8],
-      [15, 8],
+      [14, 8],
+      [16, 8],
     ]);
   });
 

@@ -14,7 +14,7 @@ import {
   StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
 import { Courier, type Host, mark, port } from "../hooks/register.ts";
-import { NO_FILES, NO_PROCESS, NO_TRANSCRIPT } from "./stub.ts";
+import { NO_FILES, NO_PROCESS, NO_TRANSCRIPT, noTimers } from "./stub.ts";
 
 /**
  * An agent's Claude Code session, reduced to what the plugin uses: its MCP
@@ -32,6 +32,7 @@ export async function session(base: string, token: string) {
   const logs: string[] = [];
   const kept = new Map<string, unknown>();
   const host: Host = {
+    tool: noTimers,
     // Nothing here names a journal (GITHOST_UNCOUNTED), so nothing is written.
     fs: {
       write: async () => undefined,
