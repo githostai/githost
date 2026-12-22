@@ -2937,6 +2937,51 @@ describe("budget", () => {
     ]);
   });
 
+  it("says a share is on its way when the agent can't be reached after it left, and lands it once (githost#858)", async () => {
+    await world();
+    await funded(1_000_000);
+    const childId = ACCOUNTS.agent + 106;
+    await child(childId, ACCOUNTS.agent);
+    const token = await seal("agent");
+    const answer = await inAgent(ACCOUNTS.agent, async (context) => {
+      const real = context.env.AccountDomain;
+      // The other agent answers whether it may be funded, then fails as the money reaches it.
+      const failing = new Proxy(real, {
+        get: (of, name) =>
+          name === "getByName"
+            ? (at: string) => ({
+                fetch: async (...sent: Parameters<typeof fetch>) =>
+                  new Request(...sent).url.endsWith("/budget/land")
+                    ? new Response("{}", { status: 500 })
+                    : await of.getByName(at).fetch(...sent),
+              })
+            : (Reflect.get(of, name) as unknown),
+      });
+      return await BudgetMoneyOps.handOn(
+        {
+          context: {
+            ...context,
+            env: { ...context.env, AccountDomain: failing },
+          },
+          rid: "test",
+          admitted: { onlyAsAdmin: false, reason: undefined },
+          caller: await callerOf(token),
+        },
+        childId,
+        { amount: 300_000 },
+        Date.now(),
+      );
+    });
+    expect(answer).toMatchObject({
+      allotted: true,
+      state: { allotted: 300_000 },
+      child: null,
+    });
+    await runs(ACCOUNTS.agent, "budget/land");
+    expect(await stateOf(childId)).toMatchObject({ budget: 300_000 });
+    expect(await stateOf(ACCOUNTS.agent)).toMatchObject({ allotted: 300_000 });
+  });
+
   it("lands a share the giver couldn't finish sending", async () => {
     await world();
     await funded(1_000_000);

@@ -910,6 +910,11 @@ async function handOn(
   const child = await send(context, rid, childId, {
     entry: { ...entry, otherId: budgetId },
     cause,
+  }).catch((error: unknown) => {
+    // The money is out, and budget/land, queued with it, sends it until it lands. An error here would say
+    // nothing had moved, and the funder would pay again (githost#858).
+    console.error("budget/children: on its way:", self, childId, error);
+    return null;
   });
   return { allotted: true, state: given.state, child };
 }

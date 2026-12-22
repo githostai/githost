@@ -278,8 +278,11 @@ type BudgetAllotted =
       readonly allotted: true;
       /** The giver's budget after it. */
       readonly state: BudgetState;
-      /** The agent as its funding left it. */
-      readonly child: BudgetFunded;
+      /**
+       * The agent as its funding left it. Null: the money has left the giver's budget and is still on its way (the
+       * queue sends it until it lands), so asking again under no key would hand on as much again.
+       */
+      readonly child: BudgetFunded | null;
     }
   | BudgetShort;
 
