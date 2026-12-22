@@ -229,6 +229,8 @@ interface AccountContextAccess {
   readonly asked?: Map<string, Promise<unknown>>;
   /** The press a program's start follows from, where that start is the caller: what it changes joins that act. */
   readonly press?: Audit.Cause | undefined;
+  /** How the caller was let in, and why they came: noted by AccountOps.letInAsAdmin, read as an act is written. */
+  readonly admitted: Audit.Admitted;
 }
 
 /** Whether this account is a site administrator: PUT /site-admin's body. */

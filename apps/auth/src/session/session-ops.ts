@@ -436,7 +436,7 @@ async function requireMayRun(
   if (AccountOps.isPersonOwner(access)) return principal;
   if (await AccountOps.isChainMember(access, chainOf(context)))
     return principal;
-  if (await AccountOps.isSiteAdmin(access)) return principal;
+  if (await AccountOps.letInAsAdmin(access)) return principal;
   throw notFound();
 }
 
@@ -7794,6 +7794,7 @@ async function goOnAfterStop(
     context,
     caller: { kind: "anonymous" },
     rid,
+    admitted: { onlyAsAdmin: false, reason: undefined },
   };
   const budget = await BudgetSpendOps.standing(context, rid);
   if (budget.spentAt !== null) return { refused: "its budget is spent" };

@@ -53,6 +53,8 @@ interface TenantDomainAccess {
   /** The namespace binding, as far as the client uses it (env.TenantDomain satisfies it). */
   readonly TenantDomain: { getByName(name: string): DomainStub };
   readonly token: string | undefined;
+  /** Why a site administrator does it, in their words, where the call is theirs and they said. */
+  readonly reason?: string | undefined;
 }
 
 /**
@@ -99,6 +101,8 @@ interface TenantContextAccess {
   readonly opened: OpenedClaims | undefined;
   /** The acting agent's grant, read at its home on this call; null: no agent acts, or it's unrestricted. */
   readonly grant: Reach.ServedGrant | null;
+  /** Why a site administrator does it, in their words, as the front that let them in passed it on. */
+  readonly reason?: string | undefined;
 }
 
 /** `GET /`: the entity, and an org's base role (null: none, and always for a person). */

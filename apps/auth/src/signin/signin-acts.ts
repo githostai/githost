@@ -2,8 +2,10 @@
 // signin-changes.ts, which takes the change on to an Account, since every sign-in makes one of these.
 import type * as Audit from "@githost/lib/audit";
 
-/** An audit act, but for its version. */
-type SignInAct = Omit<Audit.Act, "v">;
+/** An audit act, but for its version, and why a site administrator did it, in their words (githost#766). */
+type SignInAct = Omit<Audit.Act, "v"> & {
+  readonly reason?: string | undefined;
+};
 
 /**
  * An act by a person, on their own account: signed in themselves, or in a browser their full-access token
@@ -31,9 +33,11 @@ const byAdmin = (
   actor: Audit.Actor,
   now: number,
   why: Audit.Why | null = null,
+  reason?: string | undefined,
 ): SignInAct => ({
   act: crypto.randomUUID(),
   at: now,
+  reason,
   by: actor.by,
   admin: true,
   through: actor.through,

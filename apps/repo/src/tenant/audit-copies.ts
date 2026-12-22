@@ -6,6 +6,7 @@ import { HttpError } from "@githost/lib/http-error";
 import { countItems } from "@githost/lib/row-meter-part";
 import * as ClaudeSavedOps from "./claude-saved/claude-saved-ops.ts";
 import * as DirectorySql from "./directory/directory-sql.ts";
+import * as SteppedInOps from "./stepped-in/stepped-in-ops.ts";
 import type * as Tenant from "./tenant.ts";
 import { contract, isInt, isObject, isStr, type Json } from "./tenant-parse.ts";
 
@@ -20,16 +21,17 @@ const isSignIn = (v: unknown): v is Audit.NamedSignIn =>
 
 function parseCopy(v: unknown): Audit.CopiesBody["copies"][number] {
   if (!isObject(v)) return contract("A copy is {seq, entry, names}");
-  const { seq, entry, names, signIn } = v;
+  const { seq, entry, names, signIn, reason } = v;
   if (
     !isInt(seq) ||
     !isStr(entry) ||
     !Array.isArray(names) ||
     !names.every(isNamed) ||
-    !(signIn === undefined || isSignIn(signIn))
+    !(signIn === undefined || isSignIn(signIn)) ||
+    !(reason === undefined || isStr(reason))
   )
     return contract("A copy is {seq, entry, names}");
-  return { seq, entry, names, signIn };
+  return { seq, entry, names, signIn, reason };
 }
 
 const forbidden = (message: string): never => {
@@ -95,6 +97,12 @@ function keep(access: Tenant.ContextAccess, body: Json, now: number): void {
     // An agent's wake hangs on these: a saved Claude secret starts those asleep for want of one (githost#744).
     ClaudeSavedOps.hear(context, origin, parsed);
     countItems(AuditSql.insertCopies(context.sql, origin, parsed, now));
+    SteppedInOps.queue(
+      context,
+      // Each was written by an Audit act in the object it comes from.
+      parsed.map((c) => JSON.parse(c.entry) as Audit.Entry),
+      now,
+    );
   });
 }
 

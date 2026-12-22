@@ -110,7 +110,7 @@ async function remove(
   now: number,
 ): Promise<boolean> {
   AccountOps.requireNotSession(access);
-  if (!(await AccountOps.isSiteAdmin(access))) throw notFound();
+  if (!(await AccountOps.letInAsAdmin(access))) throw notFound();
   AccountOps.requireFullCredential(access);
   const { context } = access;
   if (context.entity.type !== "User")
@@ -133,28 +133,23 @@ async function remove(
  */
 function mark(access: Account.ContextAccess, now: number): string {
   const { context } = access;
-  return AuditActs.byCaller(
-    access,
-    now,
-    () => {
-      const used = useOf(context);
-      if (used !== undefined) throw refused(used);
-      if (context.entity.revokedAt === null)
-        AccountOps.endAccountIn(context, { revokedAt: now }, now);
-      const cause = AuditSql.currentCause(context.sql);
-      if (cause === null) throw new Error("removal: no act in force");
-      RemovalSql.insert(
-        context.sql,
-        context.entity.accountId,
-        "directory",
-        cause,
-        now,
-      );
-      queue(context, cause.act, now + REQUEST_MS, 0);
-      return cause.act;
-    },
-    { admin: true, why: null },
-  );
+  return AuditActs.byCaller(access, now, () => {
+    const used = useOf(context);
+    if (used !== undefined) throw refused(used);
+    if (context.entity.revokedAt === null)
+      AccountOps.endAccountIn(context, { revokedAt: now }, now);
+    const cause = AuditSql.currentCause(context.sql);
+    if (cause === null) throw new Error("removal: no act in force");
+    RemovalSql.insert(
+      context.sql,
+      context.entity.accountId,
+      "directory",
+      cause,
+      now,
+    );
+    queue(context, cause.act, now + REQUEST_MS, 0);
+    return cause.act;
+  });
 }
 
 function queue(

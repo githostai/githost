@@ -31,6 +31,7 @@ import {
 import { waitsForPlace } from "@githost/lib/machine-state";
 import { isAgentSize } from "@githost/lib/agent-size";
 import { HttpError } from "@githost/lib/http-error";
+import { readReason } from "@githost/lib/reason";
 import { MAX_MERGED_SKIP, skipParam } from "@githost/lib/page-skip";
 import { toHttpErrorResponse } from "@githost/lib/http-error-response";
 import { type Migration, Schema } from "@githost/lib/migrate";
@@ -957,7 +958,12 @@ class TenantDomain extends DurableObject<Env> {
     // Re-read the entity after the await: another request may have changed it meanwhile.
     const context = this.initContext(directory);
     if (context === undefined) return notFound();
-    const access: Tenant.ContextAccess = { context, opened, grant };
+    const access: Tenant.ContextAccess = {
+      context,
+      opened,
+      grant,
+      reason: readReason(request.headers),
+    };
     // A deleted organization is found by nobody (githost/githost#362): only githost's own objects
     // reach it, which its agents' stopping, its owners' standing and the purge are made of.
     if (context.entity.deletion !== undefined && !TenantAuth.isGithost(access))

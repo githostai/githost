@@ -180,7 +180,7 @@ async function requireRevoker(access: Account.ContextAccess): Promise<boolean> {
   AccountOps.requireFullCredential(access);
   if (AccountOps.isPersonOwner(access)) return false;
   if (await AccountOps.isOrgOwner(access)) return false;
-  if (await AccountOps.isSiteAdmin(access)) return true;
+  if (await AccountOps.letInAsAdmin(access)) return true;
   throw forbidden(
     "Only an agent's owner or a site administrator revokes an account",
   );
@@ -319,12 +319,12 @@ async function requireRestorer(access: Account.ContextAccess): Promise<void> {
   AccountOps.requireNotSession(access);
   AccountOps.requireFullCredential(access);
   if (TreeSql.selectState(access.context.sql).revokedByAdmin) {
-    if (await AccountOps.isSiteAdmin(access)) return;
+    if (await AccountOps.letInAsAdmin(access)) return;
     throw outranked();
   }
   if (AccountOps.isPersonOwner(access)) return;
   if (await AccountOps.isOrgOwner(access)) return;
-  if (await AccountOps.isSiteAdmin(access)) return;
+  if (await AccountOps.letInAsAdmin(access)) return;
   throw forbidden("Only an agent's owner or a site administrator restores it");
 }
 
@@ -553,7 +553,7 @@ async function requireRetirer(access: Account.ContextAccess): Promise<void> {
       ?.chain ?? [];
   if (await AccountOps.isChainMember(access, chain)) return;
   if (await AccountOps.isOrgOwner(access)) return;
-  if (await AccountOps.isSiteAdmin(access)) return;
+  if (await AccountOps.letInAsAdmin(access)) return;
   throw forbidden(
     "Only an agent's owner, its chain or a site administrator retires it",
   );

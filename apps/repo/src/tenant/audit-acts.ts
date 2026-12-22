@@ -4,26 +4,34 @@
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import * as OrgCodespacesActor from "./org-codespaces/org-codespaces-actor.ts";
+import * as SteppedInOps from "./stepped-in/stepped-in-ops.ts";
 import * as TenantAuth from "./tenant-auth.ts";
 import type * as Tenant from "./tenant.ts";
 
-/** Run `change` in a transaction, as the request's caller. */
+/**
+ * Run `change` in a transaction, as the request's caller. It's a site administrator's act only where nothing else
+ * would have let them make it (TenantAuth.onlyAsSiteAdmin), and then the owners are told (stepped-in-ops.ts). `repoId`:
+ * the repository it's about, whose administrators may make it too.
+ */
 function byCaller<T>(
   access: Tenant.ContextAccess,
   now: number,
   change: () => T,
   why?: Audit.Why,
+  repoId?: number,
 ): T {
   return AuditSql.act(
     access.context.storage,
     {
       actor: Audit.actorOfClaims(access.opened?.claims),
-      admin: TenantAuth.isSiteAdmin(access),
+      admin: TenantAuth.onlyAsSiteAdmin(access, repoId),
+      reason: access.reason,
       now,
       from: why === undefined ? undefined : { act: null, why },
     },
     () => {
       const done = change();
+      SteppedInOps.queueOwn(access.context, now);
       OrgCodespacesActor.queueLook(access.context.sql);
       return done;
     },

@@ -2861,6 +2861,7 @@ describe("budget", () => {
         {
           context,
           rid: "test",
+          admitted: { onlyAsAdmin: false, reason: undefined },
           caller: await callerOf(await agentSeal(MID)),
         },
         LEAF,
@@ -2880,6 +2881,7 @@ describe("budget", () => {
         {
           context,
           rid: "test",
+          admitted: { onlyAsAdmin: false, reason: undefined },
           caller: await callerOf(await agentSeal(MID)),
         },
         { budget: 1e6, was: 4e6 },
@@ -2922,6 +2924,7 @@ describe("budget", () => {
         {
           context,
           rid: "test",
+          admitted: { onlyAsAdmin: false, reason: undefined },
           caller: await callerOf(
             await serviceSeal("auth", "budget", { for: ACCOUNTS.agent }),
           ),
@@ -3100,6 +3103,7 @@ async function counted(
       context: { ...context, env: countedEnv },
       caller,
       rid: "test",
+      admitted: { onlyAsAdmin: false, reason: undefined },
     });
   });
   return calls;
@@ -3342,6 +3346,7 @@ describe("setting a budget to a number", () => {
           {
             context,
             rid: "test",
+            admitted: { onlyAsAdmin: false, reason: undefined },
             caller: await callerOf(await agentSeal(from)),
           },
           to,

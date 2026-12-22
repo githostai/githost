@@ -585,7 +585,7 @@ async function requireFunder(access: Account.ContextAccess): Promise<number> {
   if (
     AccountOps.isPersonOwner(access) ||
     (await isInChainOrOrgOwner(access, tree)) ||
-    (await AccountOps.isSiteAdmin(access))
+    (await AccountOps.letInAsAdmin(access))
   )
     return principal.id;
   throw forbidden();

@@ -6,6 +6,8 @@
 // and Repo's streams, the base role, and an invitation accepted. Nothing is written behind its back
 // except in the cross-test, which writes the rule's rows directly to reach worlds no route builds
 // in a few calls.
+import { reasonHeader } from "@githost/lib/reason";
+import * as SteppedInOps from "../src/tenant/stepped-in/stepped-in-ops.ts";
 import type { Cause } from "@githost/lib/causes";
 import checkedMigration from "../migrations/audit-checked/0001-names.sql";
 import feedNoTitles from "../migrations/feed/0010-no-titles.sql";
@@ -8735,6 +8737,251 @@ describe("a grant a site administrator gives", () => {
       (await call(t, "PUT", path, { ...api, purpose: "acceptance" }, grant))
         .status,
     ).toBe(401);
+  });
+});
+
+describe("a site administrator's step into somebody's own, told to them (githost#766)", () => {
+  beforeEach(async () => {
+    await buildWorld();
+    await applyDirectory(env.directory);
+    await addAccount(env.directory, { id: A.stranger, login: "chris" });
+    await addAccount(env.directory, { id: A.person, login: "mona" });
+    await addAccount(env.directory, { id: A.member, login: "lisa" });
+    for (const id of [A.person, A.stranger, A.member]) {
+      const seal = await sealFor(auth("construct"));
+      await env.InboxDomain.getByName("i" + String(id)).fetch(
+        "https://inbox.local/",
+        {
+          method: "POST",
+          headers: {
+            Authorization: "Bearer " + String(seal),
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ accountId: id }),
+        },
+      );
+      // An Inbox outlives a test, so each starts with none of the last one's lines.
+      await runInDurableObject(
+        env.InboxDomain.getByName("i" + String(id)),
+        (_i: unknown, state: DurableObjectState) => {
+          state.storage.sql.exec("DELETE FROM slots");
+          state.storage.sql.exec("DELETE FROM threads");
+        },
+      );
+    }
+  });
+
+  /** An administrator of the site, who has no role in the organization. */
+  const outside: Caller = { ...ADMIN, for: "stranger" };
+  const access =
+    "/reach/by-admin/access/" + String(REPOS.orgRepo) + "/" + String(A.member);
+  const write = { role: "write", refs: null, paths: null };
+
+  const put = async (
+    path: string,
+    caller: Caller,
+    body: unknown,
+    reason?: string,
+  ): Promise<void> => {
+    const res = await env.TenantDomain.getByName(tenantName("org")).fetch(
+      "https://tenant.local" + path,
+      {
+        method: "PUT",
+        headers: {
+          Authorization: "Bearer " + String(await sealFor(caller)),
+          "Content-Type": "application/json",
+          ...reasonHeader(reason),
+        },
+        body: JSON.stringify(body),
+      },
+    );
+    expect(res.status, await res.text()).toBeLessThan(300);
+  };
+
+  /** Run every telling queued in `as`'s Tenant, twice, as a drain that failed after sending would: how many. */
+  const tellAll = async (as: Account): Promise<number> =>
+    await runInDurableObject(
+      env.TenantDomain.getByName(tenantName(as)),
+      async (instance: TenantDomain, state: DurableObjectState) => {
+        const context = instance.initContext(directoryReads(env.directory));
+        if (context === undefined) throw new Error("no context");
+        let told = 0;
+        for (;;) {
+          const row = state.storage.sql
+            .exec<{ payload: string }>(
+              "DELETE FROM actor_queue WHERE messageId = (SELECT messageId FROM actor_queue " +
+                "WHERE type = 'told/stepped-in' LIMIT 1) RETURNING payload",
+            )
+            .toArray()[0];
+          if (row === undefined) return told;
+          const message = JSON.parse(row.payload) as SteppedInOps.Message;
+          await SteppedInOps.tell(context, message);
+          await SteppedInOps.tell(context, message);
+          told += 1;
+        }
+      },
+    );
+
+  /** The lines in `as`'s Inbox. */
+  const lines = async (as: Account): Promise<string[]> =>
+    await runInDurableObject(
+      env.InboxDomain.getByName("i" + String(A[as])),
+      (_i: unknown, state: DurableObjectState) =>
+        state.storage.sql
+          .exec<{ title: string }>(
+            "SELECT subject ->> 'title' AS title FROM slots UNION ALL " +
+              "SELECT subject ->> 'title' AS title FROM threads",
+          )
+          .toArray()
+          .map((r) => r.title),
+    );
+
+  it("tells the organization's owner who gave whom what, and why, and keeps the reason in the log", async () => {
+    await put(access, outside, write, "  mona asked me to\n let lisa in ");
+    expect(await tellAll("org")).toBe(1);
+    expect(await lines("person")).toEqual([
+      "chris, a site administrator, gave lisa Write in acme/vault. Their reason: “mona asked me to let lisa in”",
+    ]);
+    // Not whoever did it, and not whoever it was given to: this line is the owners'.
+    expect(await lines("stranger")).toEqual([]);
+    const page = await ok(
+      tenantName("org"),
+      "GET",
+      "/audit?what=role&limit=1",
+      as("person"),
+    );
+    expect(page).toMatchObject({
+      entries: [
+        { entry: { admin: true }, reason: "mona asked me to let lisa in" },
+      ],
+    });
+  });
+
+  it("says so when no reason was given", async () => {
+    await put(access, outside, write);
+    await tellAll("org");
+    expect(await lines("person")).toEqual([
+      "chris, a site administrator, gave lisa Write in acme/vault. They gave no reason.",
+    ]);
+  });
+
+  it("tells nobody of an owner's own work, though they run the site too, and doesn't mark it", async () => {
+    await put(access, ADMIN, write, "never kept");
+    expect(await tellAll("org")).toBe(0);
+    expect(
+      await ok(
+        tenantName("org"),
+        "GET",
+        "/audit?what=role&limit=1",
+        as("person"),
+      ),
+    ).toMatchObject({ entries: [{ entry: { admin: false }, reason: null }] });
+  });
+
+  it("tells of an act that arrives as a copy, once however many entries and deliveries it has", async () => {
+    const act = {
+      v: 1,
+      act: "act-1",
+      at: 5,
+      by: { kind: "user", id: A.stranger, owner: null, chain: [] },
+      admin: true,
+      through: null,
+      from: null,
+    };
+    const me = { kind: "account", id: A.person };
+    const entry = (what: string) =>
+      JSON.stringify({
+        ...act,
+        what,
+        who: me,
+        on: me,
+        before: null,
+        after: {},
+      });
+    const fromAuth: Caller = {
+      kind: "service",
+      iss: "auth",
+      purpose: "audit",
+      for: "person",
+    };
+    const send = (seq: number, what: string) =>
+      ok(tenantName("person"), "POST", "/audit/copies", fromAuth, {
+        origin: "a" + String(A.person),
+        copies: [
+          { seq, entry: entry(what), names: [], reason: "you were locked out" },
+        ],
+      });
+    await send(1, "sign-in");
+    await send(2, "a-kind-nobody-wrote-words-for");
+    await tellAll("person");
+    expect(await lines("person")).toEqual([
+      "chris, a site administrator, made a link that signs in to your account. Their reason: “you were locked out”",
+    ]);
+
+    // The link used, by whoever had it: an act of its own that names the link's.
+    await ok(tenantName("person"), "POST", "/audit/copies", fromAuth, {
+      origin: "a" + String(A.person),
+      copies: [
+        {
+          seq: 3,
+          entry: JSON.stringify({
+            ...act,
+            act: "act-2",
+            admin: false,
+            by: { kind: "user", id: A.person, owner: null, chain: [] },
+            from: { act: "act-1", why: "sign-in-link" },
+            what: "sign-in",
+            who: me,
+            on: me,
+            before: { link: "made" },
+            after: null,
+          }),
+          names: [],
+        },
+      ],
+    });
+    await tellAll("person");
+    expect(await lines("person")).toContain(
+      "Somebody signed in to your account with the link chris, a site administrator, made. Their reason: “you were locked out” If that wasn't you, sign out everywhere.",
+    );
+    expect(await lines("person")).toHaveLength(2);
+  });
+
+  it("tells of a kind of act nobody wrote words for", async () => {
+    const me = { kind: "account", id: A.person };
+    await ok(
+      tenantName("person"),
+      "POST",
+      "/audit/copies",
+      { kind: "service", iss: "auth", purpose: "audit", for: "person" },
+      {
+        origin: "a" + String(A.person),
+        copies: [
+          {
+            seq: 1,
+            entry: JSON.stringify({
+              v: 1,
+              act: "act-3",
+              at: 5,
+              by: { kind: "user", id: A.stranger, owner: null, chain: [] },
+              admin: true,
+              through: null,
+              from: null,
+              what: "something-new",
+              who: null,
+              on: me,
+              before: null,
+              after: {},
+            }),
+            names: [],
+          },
+        ],
+      },
+    );
+    await tellAll("person");
+    expect(await lines("person")).toEqual([
+      "chris, a site administrator, made a change to your account. They gave no reason.",
+    ]);
   });
 });
 

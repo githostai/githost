@@ -159,7 +159,7 @@ async function deleteCredentials(
 ): Promise<Response> {
   AccountOps.requireNotSession(access);
   AccountOps.requireFullCredential(access);
-  if (!AccountOps.isSelf(access) && !(await AccountOps.isSiteAdmin(access)))
+  if (!AccountOps.isSelf(access) && !(await AccountOps.letInAsAdmin(access)))
     throw new HttpError({
       status: 403,
       type: "forbidden",

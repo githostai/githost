@@ -17,6 +17,7 @@ import {
   type DomainResponse,
   type DomainStub,
 } from "@githost/lib/domain-fetch";
+import { reasonHeader } from "@githost/lib/reason";
 import {
   fetchDomainStream,
   type DomainStreamStub,
@@ -29,6 +30,8 @@ interface ClientAccountAccess {
   readonly AccountDomain: { getByName(name: string): DomainStub };
   /** The seal (or, on the exchange routes, the raw credential); undefined for an anonymous call. */
   readonly token: string | undefined;
+  /** Why a site administrator makes the call, in their words, where they said (githost#766). */
+  readonly reason?: string | undefined;
 }
 
 /** The same, for the call whose body is bytes: the namespace as Workers types it. */
@@ -41,6 +44,8 @@ interface ClientAccountStreamAccess {
 interface ClientServiceAccess {
   readonly AuthService: DomainStub;
   readonly token: string | undefined;
+  /** Why a site administrator makes the call, in their words, where they said (githost#766). */
+  readonly reason?: string | undefined;
 }
 
 type ClientMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -65,16 +70,22 @@ function query(params: Readonly<Record<string, ClientQueryValue>>): string {
 }
 
 function requestInit(
-  token: string | undefined,
+  access: {
+    readonly token: string | undefined;
+    readonly reason?: string | undefined;
+  },
   method: ClientMethod,
   body: ClientBody,
 ): DomainRequestInit {
-  if (body === null)
-    return { method, headers: { ...formatAuthorization(token) } };
+  const headers = {
+    ...formatAuthorization(access.token),
+    ...reasonHeader(access.reason),
+  };
+  if (body === null) return { method, headers };
   return {
     method,
     headers: {
-      ...formatAuthorization(token),
+      ...headers,
       "Content-Type": "application/json",
     },
     body: JSON.stringify(body.json),
@@ -93,7 +104,7 @@ async function callAccount(
   const response = await fetchDomain(
     stub,
     "https://account.local" + path,
-    requestInit(access.token, method, body),
+    requestInit(access, method, body),
   );
   if (!response.ok) throw await fromHttpErrorResponse(response);
   return response;
@@ -179,7 +190,7 @@ async function callService(
   const response = await fetchDomain(
     access.AuthService,
     "https://auth.local" + path,
-    requestInit(access.token, method, body),
+    requestInit(access, method, body),
   );
   if (!response.ok) throw await fromHttpErrorResponse(response);
   return response;
