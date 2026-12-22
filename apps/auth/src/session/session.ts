@@ -459,9 +459,10 @@ type SessionShort = "offline" | "full";
 
 /**
  * What a start waits for where it went: its computer, or in its person's codespaces (program#474), one there
- * to finish, a sign-in to Claude, or its person to let agents work there again.
+ * to finish, a sign-in to Claude, or its person: to let agents work there again, or, where they stopped the
+ * codespace, to let this one go on.
  */
-type SessionStartWaits = SessionShort | InCodespaces.Waits;
+type SessionStartWaits = SessionShort | InCodespaces.Waits | "stopped";
 
 /**
  * Why a session is on githost or another computer rather than where it would have gone: its computer
@@ -1080,6 +1081,11 @@ interface TranscriptPage {
   /** The `from` for the next page; null: the end so far. */
   readonly next: number | null;
   readonly final: boolean;
+  /**
+   * The rest isn't here because githost's plugin, on the person's computer it ran on, is too old for
+   * githost to take what it sends (githost/githost#752).
+   */
+  readonly pluginOld: boolean;
 }
 
 /**
@@ -1641,6 +1647,8 @@ type SessionStateRow = {
   readonly toldWaits: string | null;
   /** The down Remote Control link its person was told of (JSON), until they hear it's over. */
   readonly linkTold: string | null;
+  /** The start or wake held on its person (SessionMachineAsk, JSON); null for none. */
+  readonly machineAsk: string | null;
 };
 
 /**

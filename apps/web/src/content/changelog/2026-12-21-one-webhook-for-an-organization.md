@@ -1,7 +1,7 @@
 ---
 title: "One webhook for a whole organization"
 date: "2026-12-21"
-order: 14
+order: 18
 added: "2026-12-21T23:08:00Z"
 docs:
   label: "One webhook for a whole organization"

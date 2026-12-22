@@ -452,9 +452,12 @@ function message(
   // why it won't be taken up now, if it won't (githost#200). Its own handover waits for its next session.
   if (SlotsOps.mayWait(context, sender, how.home))
     return { messageId: id, uncertain: true };
-  const waits =
-    sender.id === context.entity.accountId ? undefined : WakeOps.waits(context);
-  return { messageId: id, ...(waits === undefined ? {} : { waits }) };
+  return {
+    messageId: id,
+    ...(sender.id === context.entity.accountId
+      ? {}
+      : WakeOps.waits(context, sender.id)),
+  };
 }
 
 /**

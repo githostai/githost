@@ -2565,6 +2565,66 @@ describe("usage notices", () => {
     expect(await state()).toEqual({ waits: [], queued: [] });
   });
 
+  it("holds machines past the plan's minutes, says why, and tells what waits once a plan has more", async () => {
+    const tenant = env.TenantDomain.getByName(t());
+    const refused = async (): Promise<unknown> =>
+      Reflect.get(
+        Object(await ok(t(), "GET", "/usage/machines", as("person"))),
+        "refused",
+      );
+    const admit = async (runnerId: string): Promise<number> => {
+      const res = await call(
+        t(),
+        "POST",
+        "/usage/minutes/admit",
+        repoSvc("admit"),
+        { runnerId },
+      );
+      await res.text();
+      return res.status;
+    };
+    expect(await refused()).toBeNull();
+    expect(await admit("before")).toBe(204);
+    await ok(t(), "POST", "/usage/ci/charge", repoSvc("usage"), {
+      chargeKey: "run:over",
+      period: new Date().toISOString().slice(0, 7),
+      seconds: 200_000,
+    });
+    const now = new Date();
+    expect(await refused()).toMatchObject({
+      message: expect.stringContaining(
+        "no agent or codespace starts",
+      ) as unknown,
+      limit: {
+        code: "ci_minutes_limit",
+        account: "mona",
+        setBy: "plan",
+        until: Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1),
+        page: "http://127.0.0.1:8787/settings/billing",
+      },
+    });
+    expect(await admit("held")).toBe(403);
+    const waits = () =>
+      runInDurableObject(tenant, (_i: unknown, s: DurableObjectState) =>
+        s.storage.sql.exec("SELECT runner_id FROM machine_waits").toArray(),
+      );
+    expect(await waits()).toHaveLength(1);
+    await deliver(t(), { kind: "account", id: A.person }, [
+      {
+        type: "account/plan",
+        seq: 3,
+        at: 0,
+        accountId: A.person,
+        assigned: "open",
+        limits,
+      },
+    ]);
+    for (let i = 0; i < 8; i++) await runDurableObjectAlarm(tenant);
+    expect(await waits()).toEqual([]);
+    expect(await refused()).toBeNull();
+    expect(await admit("held")).toBe(204);
+  });
+
   it("admits a container and records engine time within their rows, the same beside few machines running and many (#220)", async () => {
     const tenant = env.TenantDomain.getByName(t());
     const limit = async (limitMicros: number | null) => {
@@ -2614,7 +2674,7 @@ describe("usage notices", () => {
             repoSvc("admit"),
             { runnerId: "admitted-" + String(machines) },
           );
-          expect(res.status).toBe(limitMicros === null ? 200 : 403);
+          expect(res.status).toBe(limitMicros === null ? 204 : 403);
           await res.text();
         });
         expect(used.read, "admit " + String(machines)).toBeLessThanOrEqual(

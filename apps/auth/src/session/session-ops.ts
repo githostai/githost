@@ -26,6 +26,7 @@ import {
   causeRow,
   isCause,
   type Cause,
+  type HeldOnPerson,
 } from "@githost/lib/causes";
 import { agentImagesSaid, isAgentImage } from "@githost/lib/agent-image";
 import {
@@ -113,6 +114,7 @@ import * as TenantClient from "@githost/repo/tenant";
 import * as TranscriptOps from "../transcript/transcript-ops.ts";
 import * as UsageOps from "../usage/usage-ops.ts";
 import * as Machine from "../machine/machine.ts";
+import * as MachineLimitOps from "../plan/machine-limit-ops.ts";
 import * as MachineOps from "../machine/machine-ops.ts";
 import * as MachineSql from "../machine/machine-sql.ts";
 import { failedWhy } from "@githost/lib/failed-turn";
@@ -649,7 +651,14 @@ function recompact(
     StopSql.selectMark(sql, accountId) !== undefined;
   const stopped = stoppedOf(context, heldAt, open, marked);
   const said = stopped === null ? null : JSON.stringify(stopped);
-  tellWaitsIfChanged(context, row, stopped, marked, always === "copies");
+  const ask = SessionSql.machineAskIn(row);
+  tellWaitsIfChanged(
+    context,
+    row,
+    waitsOf(context, stopped, marked, standing(ask, open)),
+    marked,
+    always === "copies",
+  );
   // No session for a Remote Control link to be of, or none wanted: the line that said it was down is
   // over. Not at a sleep, or one that can't come up would be news again after each wake.
   if (
@@ -689,28 +698,52 @@ function recompact(
   // Whoever stopped it with the agents around it hears that its session ended.
   if (moved && before.state === "stopping") StopOps.tellRoots(context);
   if (moved && next.state === "none") BudgetToldOps.ended(context);
-  recordRun(context, next, stopped, resting, open);
+  recordRun(context, next, stopped, resting, open, ask);
   return true;
 }
 
 /**
  * Why a message to the agent would wait now (githost#200): stopped by someone (a stop mark on it or
  * a tree above it), or what keeps its session from working as its home is told it (`stopped`: a
- * spent budget, its provider's limit, a lost machine...). Null while what's sent to it is taken up,
- * and for a retired agent, whose messages go to who stands in for it. A cause key throughout.
+ * spent budget, its provider's limit, a lost machine...), or else its start held on a person, on their
+ * machine (`held`). `why` is null while what's sent to it is taken
+ * up, and for a retired agent, whose messages go to who stands in for it.
  */
 function waitsOf(
   context: Account.Context,
   stopped: Ingest.AgentStopped | null,
   marked: boolean,
-): string | null {
+  held: Session.MachineAsk | null,
+): Waits {
   const { entity } = context;
-  if (entity.type !== "Bot" || entity.retiredAt !== null) return null;
-  if (marked) return "stopped";
+  if (entity.type !== "Bot" || entity.retiredAt !== null) return { why: null };
+  if (marked) return { why: "stopped" };
   const cause = stopped?.cause;
-  if (cause === undefined) return null;
-  return isCause(cause) && causeRow(cause).messageWakes === true ? null : cause;
+  if (
+    cause !== undefined &&
+    !(isCause(cause) && causeRow(cause).messageWakes === true)
+  )
+    return { why: cause };
+  if (held === null) return { why: null };
+  return {
+    why: HELD_WHY[held.reason],
+    on: { machine: held.runner.displayName, personId: held.account },
+  };
 }
+
+/** Why a message to an agent would wait, and the person's machine that holds it, where one does. */
+interface Waits {
+  readonly why: string | null;
+  readonly on?: { readonly machine: string; readonly personId: number };
+}
+
+/** A hold on a person as what's said to whoever writes to the agent names it (waitWords). */
+const HELD_WHY: Readonly<Record<Session.MachineAskReason, HeldOnPerson>> = {
+  stopped: "codespace-stopped",
+  "sign-in": "codespace-sign-in",
+  runner: "codespace-runner",
+  offline: "computer-offline",
+};
 
 /**
  * In recompact's transaction: when why a message would wait changed from what the agent's Inbox was
@@ -720,13 +753,12 @@ function waitsOf(
 function tellWaitsIfChanged(
   context: Account.Context,
   row: Session.StateRow,
-  stopped: Ingest.AgentStopped | null,
+  { why: waits, on }: Waits,
   marked: boolean,
   /** Told as it stands, changed or not: an operator's retell (retellStanding). */
   always: boolean,
 ): void {
   if (context.entity.type !== "Bot") return;
-  const waits = waitsOf(context, stopped, marked);
   if (!always && waits === row.toldWaits) return;
   const now = Date.now();
   SessionSql.setToldWaits(context.sql, context.entity.accountId, waits);
@@ -734,7 +766,12 @@ function tellWaitsIfChanged(
   if (marked) BudgetOps.settleAsk(context);
   QueueSql.enqueue(
     context.sql,
-    { type: "session/waits", waits, at: now },
+    {
+      type: "session/waits",
+      waits,
+      ...(on === undefined ? {} : { on }),
+      at: now,
+    },
     { priority: Queue.PRIORITY_FOREGROUND, scheduled: now },
   );
   // Stopped or started again, which is as seldom as a revoke: a comment that mentions it says so too,
@@ -933,6 +970,7 @@ function aboutOf(
         : { kind: "runner", id: session.runner };
     case "no-machine":
     case "machine-minutes":
+    case "machine-limit":
     case "never-taken":
     // One outage stops every agent of its owner's: one line for them all.
     case "provider-away":
@@ -954,11 +992,20 @@ function heldAskOf(
   context: Account.Context,
   live: Session.Val | undefined,
 ): Session.MachineAsk | null {
+  return live?.state === "starting" || live?.state === "asleep"
+    ? standing(
+        SessionSql.selectMachineAsk(context.sql, context.entity.accountId),
+        live,
+      )
+    : null;
+}
+
+/** `kept`, where it stands for `live`'s ask (heldAskOf). */
+function standing(
+  kept: Session.MachineAsk | null,
+  live: Session.Val | undefined,
+): Session.MachineAsk | null {
   if (live?.state !== "starting" && live?.state !== "asleep") return null;
-  const kept = SessionSql.selectMachineAsk(
-    context.sql,
-    context.entity.accountId,
-  );
   return kept !== null && kept.at >= live.since - CLOCKS_APART_MS ? kept : null;
 }
 
@@ -972,6 +1019,7 @@ function recordRun(
   stopped: Ingest.AgentStopped | null,
   resting: number | null,
   open: Session.Val | undefined,
+  ask: Session.MachineAsk | null,
 ): void {
   const agent = context.entity;
   if (agent.type !== "Bot") return;
@@ -983,7 +1031,7 @@ function recordRun(
   const now = Date.now();
   const rest =
     live === undefined ? null : GoalSql.selectRest(context.sql, live);
-  const held = heldAskOf(context, live);
+  const held = standing(ask, live);
   const asks = held === null ? asksOf(rest) : null;
   StreamOps.record(
     context,
@@ -4739,6 +4787,7 @@ async function wakeFor(
       message: "It has no machine to wake: start it first",
     });
   if (live.state === "running") return;
+  await MachineLimitOps.requireRoomToWake(access, agent.ownerId);
   const queue = await runnerQueueAccess(access, "machine");
   try {
     await RunnerQueueClient.enqueue(
@@ -8680,6 +8729,7 @@ async function tellWaits(
   message: {
     readonly type: "session/waits";
     readonly waits: string | null;
+    readonly on?: { readonly machine: string; readonly personId: number };
     readonly at: number;
     readonly attempt?: number | undefined;
   },
@@ -8699,7 +8749,7 @@ async function tellWaits(
     await InboxClient.waits(
       { InboxDomain: context.env.InboxDomain, token },
       { accountId: agent.accountId },
-      { waits: message.waits, at: message.at },
+      { waits: message.waits, on: message.on, at: message.at },
     );
     done = true;
   } catch (error) {

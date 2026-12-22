@@ -17,11 +17,11 @@ import * as RunnerQueueClient from "@githost/repo/runner-queue";
 import type * as Account from "../account/account.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
 import * as NoticeOps from "../notice/notice-ops.ts";
+import * as MachineLimitOps from "../plan/machine-limit-ops.ts";
 import * as RunnerOps from "../runner/runner-ops.ts";
 import { signService } from "../sign.ts";
 import * as CodespaceActor from "./codespace-actor.ts";
 import * as CodespaceKeepOps from "./codespace-keep-ops.ts";
-import * as CodespaceMakeOps from "./codespace-make-ops.ts";
 import * as CodespaceOps from "./codespace-ops.ts";
 import * as CodespaceSql from "./codespace-sql.ts";
 import * as Codespace from "./codespace.ts";
@@ -74,7 +74,7 @@ function askUp(
 /**
  * POST /codespaces/start: up, each that isn't, but one whose person's access to its repository ended, which
  * can't be opened, and one that's locked unless `evenIfLocked`: its person was shown that it is, and said to start it.
- * 403 `machine-limit` for all of them (1 call). `letGo`: what their Stop held there goes on too; otherwise each only
+ * 403 `over-limit` for all of them (1 call). `letGo`: what their Stop held there goes on too; otherwise each only
  * comes up.
  */
 async function start(
@@ -84,7 +84,7 @@ async function start(
 ): Promise<readonly Codespace.Acted[]> {
   const { context, rid } = access;
   CodespaceOps.requirePerson(access);
-  await CodespaceMakeOps.requireMachineTime(context, rid);
+  await MachineLimitOps.requireRoom(context, rid);
   const now = Date.now();
   return context.storage.transactionSync(() =>
     each(access, names, (c) => {
@@ -139,7 +139,7 @@ function stop(
 /**
  * What the tokens `tokenIds`, revoked now, made is locked: its terminals' credentials end, it stops (stopLocked), and
  * nobody is in it until its person starts it (`start`). In the revoke's own act. One whose person's access has ended
- * is only marked, as nobody is in it already and it may be up to have its work kept: it stops if that comes back.
+ * is only marked, and its queue told, as nobody is in it already and it may be up to have its work kept: it stops if that comes back.
  */
 function lock(
   context: Account.Context,
@@ -149,8 +149,9 @@ function lock(
   const { sql, entity } = context;
   for (const id of CodespaceSql.lock(sql, entity.accountId, tokenIds, now)) {
     const c = CodespaceSql.selectById(sql, id);
-    if (c !== undefined && Codespace.shutBy(c) === "locked")
-      stopLocked(context, c, now);
+    if (c === undefined) continue;
+    if (Codespace.shutBy(c) === "locked") stopLocked(context, c, now);
+    else CodespaceActor.ask(sql, id, {}, now);
   }
   CodespaceActor.queueExpiry(sql);
 }
@@ -392,6 +393,7 @@ async function put(
       idleMinutes: c.idleMinutes,
       start: asked.start,
       ...(asked.letGo === true ? { letGo: true } : {}),
+      locked: c.locked !== null,
       standing: { on: c.standingBy, choice: c.choice },
       ...(asked.press === null ? {} : { press: asked.press }),
     },
@@ -445,7 +447,7 @@ async function hear(context: Account.Context, id: string): Promise<boolean> {
   if (asked === undefined || c === undefined) return true;
   try {
     if (asked.up !== false || asked.standing !== null)
-      await putOrFail(context, c, asked);
+      await putOrSleep(context, c, asked);
     if (asked.up === false && !(await down(context, c)))
       settle(context, id, asked, stateNow("Shutdown", Date.now()));
   } catch (error) {
@@ -459,8 +461,11 @@ async function hear(context: Account.Context, id: string): Promise<boolean> {
   return true;
 }
 
-/** A start its month's limit refuses fails with the reason; what they pressed stands all the same. */
-async function putOrFail(
+/**
+ * A start its month's limit refuses leaves it asleep: its page asks the limit now for why
+ * (`GET /machines/limit`). What they pressed stands all the same.
+ */
+async function putOrSleep(
   context: Account.Context,
   c: Codespace.Val,
   asked: Codespace.Ask,
@@ -475,7 +480,7 @@ async function putOrFail(
   } catch (error) {
     if (!(error instanceof HttpError && error.type === "over-limit"))
       throw error;
-    settle(context, c.id, asked, stateNow("Failed", Date.now(), error.message));
+    settle(context, c.id, asked, stateNow("Shutdown", Date.now()));
     // The queue took the press before it refused the start, so it isn't pressed twice.
     await put(context, c, { start: false, press: null });
   }
