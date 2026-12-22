@@ -1162,6 +1162,7 @@ describe("an administrator's read of an account (GET /api/admin/accounts/:name)"
       rateLimit: {
         core: 9000,
         graphql: null,
+        web: null,
         writesPerMinute: null,
         writesPerHour: null,
       },
@@ -1441,6 +1442,7 @@ describe("an administrator's read of an account (GET /api/admin/accounts/:name)"
       rate_limit: {
         core: 10,
         graphql: null,
+        pages: null,
         writes_per_minute: null,
         writes_per_hour: null,
       },
@@ -1449,7 +1451,11 @@ describe("an administrator's read of an account (GET /api/admin/accounts/:name)"
     const lifted = await call(w, "PATCH", "/api/admin/users/mona/rate_limit", {
       auth,
       body: {
-        rate_limit: { writes_per_minute: 1000, writes_per_hour: 5000 },
+        rate_limit: {
+          pages: 20_000,
+          writes_per_minute: 1000,
+          writes_per_hour: 5000,
+        },
       },
     });
     expect(lifted.status).toBe(200);
@@ -1457,9 +1463,16 @@ describe("an administrator's read of an account (GET /api/admin/accounts/:name)"
       caps: {
         core: null,
         graphql: null,
+        web: 20_000,
         writesPerMinute: 1000,
         writesPerHour: 5000,
       },
+    });
+    // Free: an administrator whose own requests or writes are used up can still raise a limit.
+    expect(
+      w.sent.find((s) => s.path === "/service/credentials/verify")?.body,
+    ).toMatchObject({
+      meter: { cost: 0, write: false },
     });
     // A misspelled cap is refused, never the default without a word.
     const typo = await call(w, "PATCH", "/api/admin/users/mona/rate_limit", {

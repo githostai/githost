@@ -61,6 +61,16 @@ const ADMIN_METER: Meter = {
   conditional: false,
 };
 const ADMIN_READ_METER: Meter = { ...ADMIN_METER, write: false };
+/**
+ * Setting an account's limits: free, as GET /rate_limit is, so an administrator whose own requests or
+ * writes are used up can still raise them, their own included.
+ */
+const LIMITS_METER: Meter = { ...ADMIN_READ_METER, cost: 0 };
+
+const meterOf = (request: Request): Meter =>
+  request.method === "GET" || request.method === "HEAD"
+    ? ADMIN_READ_METER
+    : ADMIN_METER;
 
 const unauthenticated = (): never => {
   throw new HttpError({
@@ -78,7 +88,10 @@ const badRequest = (message: string): never => {
  * Who is calling, a person on their own full credential: 401 for no credential or a refused one,
  * 429 when shed, 403 for an agent or a fine-grained token.
  */
-async function adminCaller(call: AdminCall): Promise<AdminWho> {
+async function adminCaller(
+  call: AdminCall,
+  meter: Meter = meterOf(call.request),
+): Promise<AdminWho> {
   const { env, request } = call;
   const ip = request.headers.get("cf-connecting-ip");
   const credential = bearerOf(request.headers.get("authorization"));
@@ -96,10 +109,7 @@ async function adminCaller(call: AdminCall): Promise<AdminWho> {
   const req: CallerRequest = {
     ip,
     rid: request.headers.get("cf-ray") ?? crypto.randomUUID(),
-    meter:
-      request.method === "GET" || request.method === "HEAD"
-        ? ADMIN_READ_METER
-        : ADMIN_METER,
+    meter,
     now: Date.now(),
   };
   const who = await authenticate(env, credential, req);
@@ -207,8 +217,11 @@ async function adminAccessOn(
  * administrator's route another Worker serves, which takes api's purpose seal on this check's
  * strength. One auth call, after the caller's own.
  */
-async function siteAdmin(call: AdminCall): Promise<AdminWho> {
-  const who = await adminCaller(call);
+async function siteAdmin(
+  call: AdminCall,
+  meter: Meter = meterOf(call.request),
+): Promise<AdminWho> {
+  const who = await adminCaller(call, meter);
   await checkSiteAdmin(await adminAccess(call.env, who.caller, who.req));
   return who;
 }
@@ -275,6 +288,7 @@ async function deleteSignInLinkOf(
 
 export type { AdminCall, AdminWho };
 export {
+  LIMITS_METER,
   adminAccess,
   adminAccessOn,
   adminCaller,
