@@ -11,7 +11,8 @@ import * as SignInChanges from "../../src/signin/signin-changes.ts";
 import * as SignInOps from "../../src/signin/signin-ops.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
 import { SERVICE_FIXTURES } from "../fixtures/service.ts";
-import { makeWorld, stubOf } from "./replay.ts";
+import { post, verifies, world } from "./as-person.ts";
+import { makeWorld, serviceSeal, stubOf } from "./replay.ts";
 import { countRowsAt, expectWithinRoute } from "./rows-at.ts";
 
 const NOW = 1_800_000_000_000;
@@ -106,6 +107,47 @@ describe("a way to sign in", () => {
       { id: identity, name: "mona@example.com" },
       { id: identity, name: "mona@example.com" },
     ]);
+  });
+
+  it("signs out the browsers signed in with it as it's removed, and no others", async () => {
+    await world();
+    const [mine, theirs] = [external("1", null), external("2", null)];
+    for (const [i, method] of [mine, theirs].entries())
+      await SignInOps.link(signin(), ACCOUNTS.person, method, null, NOW + i);
+    const seal = await serviceSeal("auth", "sign-in", { for: ACCOUNTS.person });
+    const cookies: string[] = [];
+    for (const method of [mine, theirs, theirs]) {
+      const { status, body } = await post("/sessions/oidc", seal, {
+        from: { agent: null, near: null },
+        method: {
+          provider: "github",
+          identity: await SignInChanges.identityId(method),
+          link: false,
+        },
+      });
+      expect(status).toBe(201);
+      cookies.push(String(body["session"]));
+    }
+    const [kept = "", ...ended] = cookies;
+    const standing = async () =>
+      await Promise.all([kept, ...ended].map(async (c) => await verifies(c)));
+    expect(await standing()).toEqual([200, 200, 200]);
+    await SignInOps.unlink(
+      signin(),
+      ACCOUNTS.person,
+      { provider: "github", subject: "2" },
+      [{ provider: "github", issuer: GITHUB }],
+      null,
+      NOW + 2,
+    );
+    await SignInChanges.deliverChangesOf(
+      env,
+      signin(),
+      ACCOUNTS.person,
+      NOW + 2,
+    );
+    expect(await standing()).toEqual([200, 401, 401]);
+    expect(await waiting()).toBe(0);
   });
 
   it("writes nothing when nothing changed, and leaves nobody acting", async () => {

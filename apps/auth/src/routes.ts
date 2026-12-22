@@ -2895,12 +2895,13 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "audit",
     method: "POST",
     path: "/audit/sign-ins",
-    // Each change's entry with its email's name, its copy, and the look for one that's here already.
+    // Each change's entry with its email's name, its copy, and the look for one that's here already. A method
+    // removed also reads the browsers they signed in to, by TokenSignedIn, about 2 rows each, and writes those that end.
     rows: { read: 15, written: 5, each: { read: 25, written: 20, most: 100 } },
     accepts: [service(["auth"], "sign-in-changes")],
     subrequests: 0,
     summary:
-      "{changes: [≤100 {act, what, made, ...}]}: ways to sign in this person added or removed, and an administrator's sign-in links made, revoked or used, from auth's sweep, each recorded in their audit log once, as it was made. 204.",
+      "{changes: [≤100 {act, what, made, ...}]}: ways to sign in this person added or removed, and an administrator's sign-in links made, revoked or used, from auth's sweep, or at once as they unlink one, each recorded in their audit log once, as it was made. A way removed signs out the browsers signed in with it. 204.",
   },
   {
     aspect: "credential",
@@ -3386,9 +3387,10 @@ const SERVICE_ROUTES: readonly Route[] = [
     method: "DELETE",
     path: "/service/signin/identities/:provider/:subject",
     accepts: [service(["web"], "identities")],
-    subrequests: 1,
+    // The person's identities, the unlink, the changes to tell, their Account, and what it took.
+    subrequests: 5,
     summary:
-      "Unlink an identity, unless it's the last way in (409): the person themselves (signed in, their full-access token, or a browser it opened) (403 for a fine-grained token).",
+      "Unlink an identity, unless it's the last way in (409), and sign out the browsers signed in with it: the person themselves (signed in, their full-access token, or a browser it opened) (403 for a fine-grained token).",
   },
   {
     aspect: "agents",
