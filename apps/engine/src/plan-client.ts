@@ -1,4 +1,4 @@
-// EngineService's planning calls (plan-route.ts), as repo makes them: one subrequest each, under
+// EngineService's planning calls (plan-route.ts, called-files.ts), as repo makes them: one subrequest each, under
 // repo's `ci.plan` seal. The answer is made from a file that may be hostile, by our own code: its
 // shape is the module's, and what it asks for is the caller's to check.
 import { fromHttpErrorResponse } from "@githost/lib/http-error";
@@ -12,9 +12,9 @@ interface PlanAccess extends ServiceAccess {
 
 async function call<T>(
   access: PlanAccess,
-  route: "start" | "step",
-  input: Plan.Start | Plan.Step,
-): Promise<Plan.Planned<T>> {
+  route: "start" | "step" | "called",
+  input: Plan.Start | Plan.Step | Plan.CallsAsked,
+): Promise<T> {
   const res = await access.EngineService.fetch("https://engine/plan/" + route, {
     method: "POST",
     headers: {
@@ -24,7 +24,7 @@ async function call<T>(
     body: JSON.stringify(input),
   });
   if (!res.ok) throw await fromHttpErrorResponse(res);
-  return res.json<Plan.Planned<T>>();
+  return res.json<T>();
 }
 
 /** Which of a commit's workflows an event starts, each with its jobs. */
@@ -39,5 +39,11 @@ const step = (
   input: Plan.Step,
 ): Promise<Plan.Planned<Plan.Stepped>> => call(access, "step", input);
 
+/** The workflows a run calls in repositories on github.com, at most MAX_CALLED (called-files.ts). */
+const called = (
+  access: PlanAccess,
+  input: Plan.CallsAsked,
+): Promise<Plan.Called> => call(access, "called", input);
+
 export type { PlanAccess as Access };
-export { start, step };
+export { called, start, step };
