@@ -304,7 +304,7 @@ void test("a start queued on its person's own computer that's off waits for them
   assert.equal(back?.elsewhere, "githost");
   assert.equal(
     back.words.line,
-    "Waiting for room on laptop, where its conversation is: 2 of 2 are running. It starts by itself when one finishes or goes to sleep.",
+    "Waiting for room on laptop, where its conversation is: 2 of 2 are running. It starts by itself when another agent there finishes or goes to sleep.",
   );
   // On, with room, but no agent can start there: its person's to put right.
   const cannot = heldOf(
