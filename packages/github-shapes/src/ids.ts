@@ -11,6 +11,8 @@ const PREFIX = {
   IssueComment: "IC",
   PullRequestReview: "PRR",
   PullRequestReviewComment: "PRRC",
+  // Its key is the pull request's number and its first comment's id, `5/12`.
+  PullRequestReviewThread: "PRRT",
   Label: "LA",
   Milestone: "MI",
   Commit: "C",

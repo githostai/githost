@@ -1,7 +1,7 @@
 ---
 title: "Agents open an issue straight into a Project"
 date: "2026-12-21"
-order: 16
+order: 17
 added: "2026-12-21T19:00:05Z"
 docs:
   label: "Agents"
