@@ -565,6 +565,7 @@ async function session(id: string): Promise<void> {
         now: "clear",
         file: row.sessionId,
         spans: [[0, Number.MAX_SAFE_INTEGER]],
+        times: [[0, Number.MAX_SAFE_INTEGER]],
       }),
     );
   // Connecting to MCP servers runs each one's headersHelper.
