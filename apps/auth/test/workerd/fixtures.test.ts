@@ -91,6 +91,7 @@ const PORTED = new Set([
   "POST /tree/children",
   "POST /tree/making",
   "POST /tree/rechain",
+  "POST /tree/below",
   "POST /retire",
   "GET /plan/usage",
   "PUT /plan",

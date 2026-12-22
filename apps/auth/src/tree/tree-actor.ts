@@ -2,6 +2,7 @@
 // account's mark and revokes its children a page at a time, under TreeState's queued mark.
 import * as Queue from "@githost/lib/queue";
 import type * as Account from "../account/account.ts";
+import * as BelowOps from "./below-ops.ts";
 import * as TreeOps from "./tree-ops.ts";
 
 /** One step of what a revoke or a restore owes: the listing, then a page of the cascade. */
@@ -14,7 +15,7 @@ interface TreeNoticeMessage extends TreeOps.TreeNotice {
   readonly type: "tree/notice";
 }
 
-type TreeMessage = TreeStepMessage | TreeNoticeMessage;
+type TreeMessage = TreeStepMessage | TreeNoticeMessage | BelowOps.Message;
 
 const treePolicies: Queue.Policies<TreeMessage> = {
   "tree/step": {
@@ -27,7 +28,14 @@ const treePolicies: Queue.Policies<TreeMessage> = {
     kind: "must-not-be-lost",
     why: "The one line that says what a retirement left its creator, and what it couldn't (nothing else counts the items left unassigned), or that someone adopted their agent. Queued with the hand-back's last page, or with the adoption. The receiver never throws: a failure queues its own successor with backoff, and one refused for good is let go.",
     cost: 1,
-    rows: { read: 20, written: 4 },
+    // Those that stopped below one somebody took over, besides: a page of them, read and then dropped.
+    rows: { read: 20 + BelowOps.PAGE, written: 4 + BelowOps.PAGE },
+  },
+  "tree/below": {
+    kind: "must-not-be-lost",
+    why: "Whoever an agent answered to would never hear that it stopped as somebody took over one above it: nothing else says so. Queued with the change of its chain. The receiver never throws: a failure queues its own successor with backoff, for about 25 minutes.",
+    cost: 1,
+    rows: { read: 10, written: 4 },
   },
 };
 
@@ -40,6 +48,8 @@ async function receiveTreeMessage(
       return await TreeOps.step(access.context);
     case "tree/notice":
       return await TreeOps.tellNotice(access.context, message);
+    case "tree/below":
+      return await BelowOps.say(access.context, message);
     default:
       return Queue.unknownMessage(message);
   }

@@ -897,6 +897,17 @@ const stepDue = (id: number): Promise<void> =>
   });
 
 /** Run `id`'s alarms until its saga owes nothing (or `max` runs). */
+/** What waits to be said at `id` is said now. */
+async function sayNow(id: number): Promise<void> {
+  await runInDurableObject(agentStub(id), async (_i, state) => {
+    state.storage.sql.exec(
+      "UPDATE actor_queue SET scheduled = 0 WHERE type = 'tree/notice'",
+    );
+    await state.storage.setAlarm(Date.now());
+  });
+  await settle(id, 16);
+}
+
 async function settle(id: number, max = 8): Promise<void> {
   for (let i = 0; i < max; i++) {
     await stepDue(id);
@@ -2465,6 +2476,7 @@ describe("an agent's tokens, as another person takes it over", () => {
     await adopt(lead, "person");
     await settle(lead, 16);
     expect(await live(helper)).toEqual(["mine"]);
+    await sayNow(lead);
     const titles = (
       await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.stranger))
     )
@@ -2475,6 +2487,99 @@ describe("an agent's tokens, as another person takes it over", () => {
       expect.stringMatching(
         /This token of octo-org\/lead's has ended: first\. Any token of the agents below octo-org\/lead that mona didn't make ends too$/,
       ),
+    ]);
+  });
+
+  it("comes with one line that names every agent below that stopped, and one more for those that answer late (githost#847)", async () => {
+    await world();
+    const lead = await make("lead");
+    /** Below `above`, its maker first, with a session on the stranger's Claude sign-in in `state`. */
+    const below = async (
+      name: string,
+      above: readonly number[],
+      state: "running" | "asleep" | undefined,
+    ): Promise<number> => {
+      const id = await make(name);
+      const [maker = lead] = above;
+      await under(id, maker);
+      await runInDurableObject(agentStub(id), (_i, s) => {
+        const { sql } = s.storage;
+        const at = Date.now();
+        sql.exec(
+          "UPDATE AgentTree SET chain = ? WHERE accountId = ?",
+          JSON.stringify([...above, ACCOUNTS.stranger]),
+          id,
+        );
+        if (state === undefined) return;
+        SessionSql.setRemoteControl(sql, id, { by: ACCOUNTS.stranger, at });
+        SessionSql.insert(
+          sql,
+          {
+            accountId: id,
+            id: "s-1",
+            runner: "r1",
+            runnerOwnerId: ACCOUNTS.org,
+            startedBy: ACCOUNTS.stranger,
+            goal: null,
+            message: null,
+            renews: null,
+            resumes: null,
+            metered: false,
+            place: "githost",
+          },
+          at,
+        );
+        SessionSql.move(sql, { accountId: id, id: "s-1" }, state, at, {});
+      });
+      return id;
+    };
+    const helper = await below("helper", [lead], "running");
+    const asleep = await below("asleep", [lead], "asleep");
+    const idle = await below("idle", [lead], undefined);
+    const deep = await below("deep", [helper, lead], "running");
+    const titles = async () =>
+      (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.stranger)))
+        .map((s) => s.body)
+        .filter((b) => field(b, "subject", "type") === "AccountNotice")
+        .map((b) => field(b, "subject", "title"));
+
+    await adopt(lead, "person");
+    // A level at a time, each from its own queue.
+    for (const id of [lead, helper, asleep, idle, deep]) await settle(id, 16);
+    expect(await titles(), "it waits for those below").toEqual([]);
+    await sayNow(lead);
+    const [first, ...more] = await titles();
+    expect(more).toEqual([]);
+    expect(first).toContain("mona took over octo-org/lead. ");
+    expect(first).toContain(
+      ". These agents below octo-org/lead stopped too: octo-org/helper and octo-org/deep. Remote Control is off for these agents below octo-org/lead, which don't run on your Claude sign-in anymore: octo-org/helper, octo-org/asleep, and octo-org/deep",
+    );
+    expect(first).not.toContain("octo-org/idle");
+
+    // One whose word came after that: a line of its own, once, however often it's said.
+    const late = async () => {
+      const said = await agentStub(lead).fetch("https://auth/tree/below", {
+        method: "POST",
+        headers: {
+          Authorization:
+            "Bearer " + (await serviceSeal("auth", "tree", { for: idle })),
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          to: ACCOUNTS.stranger,
+          login: "octo-org/idle",
+          stopped: true,
+          remote: false,
+          at: 5,
+        }),
+      });
+      expect(said.status, await said.text()).toBe(204);
+    };
+    await late();
+    await late();
+    await sayNow(lead);
+    expect((await titles()).slice(1)).toEqual([
+      "Somebody took over octo-org/lead. This agent below octo-org/lead stopped too: octo-org/idle",
     ]);
   });
 

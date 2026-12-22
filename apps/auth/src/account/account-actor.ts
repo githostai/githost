@@ -178,6 +178,7 @@ async function receiveAccountMessage(
       return await StreamActor.receive(access, message);
     case "tree/step":
     case "tree/notice":
+    case "tree/below":
       return await TreeActor.receive(access, message);
     case "usage/goal":
     case "usage/cause":

@@ -6957,7 +6957,7 @@ const RUNNER_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: 3,
     summary:
-      "The login's holder lets its lease go ({boot}): auth's standing (1), then the person's keys object (1). Or the limiter (1).",
+      "The login's holder lets its lease go ({boot, personId}: whose login is in that machine, which stays theirs when somebody else takes the agent over): auth's standing (1), then that person's keys object (1). Or the limiter (1).",
   },
   {
     aspect: "runner",

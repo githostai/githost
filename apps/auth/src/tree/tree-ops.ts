@@ -60,6 +60,8 @@ import { signService } from "../sign.ts";
 import * as StopOps from "../stop/stop-ops.ts";
 import * as StreamOps from "../stream/stream-ops.ts";
 import * as StopWalkOps from "../stop/stop-walk-ops.ts";
+import * as BelowOps from "./below-ops.ts";
+import * as BelowSql from "./below-sql.ts";
 import { CHILD_MOVED_ON, REPO_GONE, logRefused } from "./step-log.ts";
 import * as TreeSql from "./tree-sql.ts";
 
@@ -724,11 +726,13 @@ async function rechain(
     // One above it was adopted by another person: whose Claude sign-in and computer it may use, and whose tokens it
     // goes on with, changed with that.
     if (before !== undefined) endOthersTokens(context, before, body.chain, now);
-    SessionOps.handOver(
+    const handed = SessionOps.handOver(
       context,
       { was: before?.at(-1), by: undefined, there },
       now,
     );
+    if (before !== undefined)
+      BelowOps.owe(context, before, body.chain, handed, now);
     if (from === body.to)
       BudgetMoneyOps.followChain(context, body.to, body.chain, now);
     else
@@ -965,7 +969,11 @@ async function adopt(
         tree.chain.at(-1) !== chain.at(-1) && TreeSql.hasChildren(context.sql),
         now,
       ))
-        enqueueNotice(context, notice);
+        enqueueNotice(
+          context,
+          notice,
+          notice.below === undefined ? now : now + BelowOps.WAIT_MS,
+        );
     }
     if (was === principal.id)
       BudgetMoneyOps.followChain(context, principal.id, chain, now);
@@ -1191,6 +1199,53 @@ function parseRechain(body: unknown): Agents.RechainBody {
     ? Audit.parseCause(move["cause"])
     : null;
   return { to, chain: ids, move: { kind, byId, from, cause } };
+}
+
+/** POST /tree/below's body. */
+function parseBelow(body: unknown): Agents.BelowBody {
+  const to = AccountOps.isRecord(body) ? body["to"] : undefined;
+  const at = AccountOps.isRecord(body) ? body["at"] : undefined;
+  const login = AccountOps.isRecord(body) ? body["login"] : undefined;
+  if (
+    typeof to !== "number" ||
+    !Number.isSafeInteger(to) ||
+    to <= 0 ||
+    typeof at !== "number" ||
+    !Number.isSafeInteger(at) ||
+    typeof login !== "string" ||
+    login === ""
+  )
+    throw invalid("to: a person's id; login: the agent's; at: when, ms");
+  return {
+    to,
+    login,
+    at,
+    stopped: Reflect.get(Object(body), "stopped") === true,
+    remote: Reflect.get(Object(body), "remote") === true,
+  };
+}
+
+/**
+ * POST /tree/below: an agent below this one, which somebody took over, stopped. Whoever they answered to hears from
+ * this one's own notice while that waits (BelowOps.WAIT_MS), else from the one this queues, with any others by then.
+ */
+function addBelow(
+  access: Account.ContextAccess,
+  body: Agents.BelowBody,
+  now: number,
+): void {
+  const agentId = actingFor(access, "tree");
+  const { context } = access;
+  if (agentId === undefined)
+    throw forbidden("Only auth says what stopped below an agent");
+  context.storage.transactionSync(() => {
+    BelowSql.put(context.sql, { ...body, agentId });
+    enqueueNotice(
+      context,
+      { to: body.to, title: "", below: "alone", at: now },
+      now + BelowOps.WAIT_MS,
+    );
+  });
 }
 
 /** The creator is auth acting for this account, for the tree. 403 otherwise. */
@@ -1937,6 +1992,11 @@ interface TreeNotice {
   readonly read?: boolean | undefined;
   /** It says how many files the agent left in no repository, too: the retirement's line to its maker. */
   readonly files?: boolean | undefined;
+  /**
+   * It says which agents below stopped with it, too: a takeover's line to whoever headed them all. `alone`: it says
+   * nothing else, and isn't sent when they've been told of already.
+   */
+  readonly below?: "too" | "alone" | undefined;
   readonly at: number;
   /** Failures before it. */
   readonly attempt?: number | undefined;
@@ -1953,7 +2013,7 @@ function adoptedNotices(
   was: readonly number[],
   chain: readonly number[],
   /** What came of the session it had (SessionOps.handOver). */
-  { loginOf, stoppedOn }: SessionOps.HandedOver,
+  { loginOf, stopped, stoppedOn }: SessionOps.HandedOver,
   /** Its tokens that ended with it (endOthersTokens). */
   endedTokens: readonly Agents.EndedToken[],
   /** It made agents, whose tokens end too. */
@@ -1978,11 +2038,16 @@ function adoptedNotices(
       to === loginOf
         ? `Remote Control is off for ${login}, so ${login} doesn't run on your Claude sign-in anymore`
         : undefined,
+      stopped && stoppedOn === undefined
+        ? `${login} was at work, so githost stopped ${login}`
+        : undefined,
       stoppedOn === undefined ? undefined : stoppedWords(login, by, stoppedOn),
       ended,
     ]
       .filter((line) => line !== undefined)
       .join(". "),
+    // Those below answered to that person, and not to an agent that made it.
+    ...(below && to === was.at(-1) ? { below: "too" as const } : {}),
     at: now,
   }));
 }
@@ -2098,8 +2163,14 @@ async function tellNotice(
 ): Promise<void> {
   const { entity, env } = context;
   if (entity.type !== "Bot") return;
+  const below =
+    notice.below === undefined
+      ? undefined
+      : BelowOps.untold(context, notice.to);
+  if (notice.below === "alone" && below === undefined) return;
   const event =
     notice.event ??
+    (notice.below === "alone" ? below?.event : undefined) ??
     (entity.retiredAt === null
       ? undefined
       : "retired:" + String(entity.accountId) + ":" + String(entity.retiredAt));
@@ -2116,7 +2187,15 @@ async function tellNotice(
   }
   const { title, url } = isItsMakers
     ? withFilesLeft(context, notice)
-    : { title: notice.title, url: undefined };
+    : {
+        title:
+          below === undefined
+            ? notice.title
+            : notice.below === "alone"
+              ? below.alone
+              : notice.title + ". " + below.words,
+        url: undefined,
+      };
   try {
     const token = await claimFor(
       context,
@@ -2152,6 +2231,7 @@ async function tellNotice(
         at: notice.at,
       },
     );
+    below?.done();
   } catch (error) {
     console.error("tree/notice: telling", notice.to, error);
     if (isFinal(error)) return;
@@ -2408,6 +2488,8 @@ export {
   requireRevoker,
   STEP_COST,
   tellNotice,
+  addBelow,
+  parseBelow,
   addChild,
   parseChild,
   cancelMaking,

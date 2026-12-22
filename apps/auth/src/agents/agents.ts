@@ -328,6 +328,21 @@ interface TreeRechainAnswer {
   readonly live: boolean;
 }
 
+/**
+ * POST /tree/below, at an agent somebody took over, from one below it: what stopped there as its chain came to be
+ * headed by another person.
+ */
+interface TreeBelowBody {
+  /** Whoever headed their chain before, who's told. */
+  readonly to: number;
+  readonly login: string;
+  /** It had a session, which stopped. */
+  readonly stopped: boolean;
+  /** Its Remote Control, on that person's Claude sign-in, went off. */
+  readonly remote: boolean;
+  readonly at: number;
+}
+
 /** A child's move other than by its creator's retirement, as the child records it (TreeRechainBody). */
 interface TreeRechainMove {
   readonly kind: TreeMoveKind;
@@ -648,6 +663,7 @@ export type {
   TreeListedMark as ListedMark,
   TreeRechainBody as RechainBody,
   TreeRechainAnswer as RechainAnswer,
+  TreeBelowBody as BelowBody,
   TreeListedMarked as ListedMarked,
 };
 export {
