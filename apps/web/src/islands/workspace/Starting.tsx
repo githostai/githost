@@ -2,9 +2,16 @@
 // layout fills in at once from what githost knows without the machine: its repository's files at the branch its
 // clone was on, read through the repository as its pages read them (`tree.json`, `raw`), and the files the person
 // had open in this tab, those with something unsaved saying it waits for the machine. Nothing here writes: once
-// the machine answers, islands/Machine.tsx puts the workspace itself in its place, which reopens those tabs.
-import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { keptOpen, unsavedIn } from "../../lib/workspace/unsaved";
+// the machine answers with the repository cloned there, islands/Machine.tsx puts the workspace itself in its place, which reopens those tabs.
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useState,
+  type ReactNode,
+} from "react";
+import { keepOpen, keptOpen, unsavedIn } from "../../lib/workspace/unsaved";
 import {
   type MachineListing,
   type StandIn,
@@ -15,13 +22,17 @@ import type { LimitWords } from "../../lib/limit-words";
 import { Tree, treeKeys } from "./Tree.tsx";
 import { Ico } from "./Ico.tsx";
 
+const MachineShell = lazy(() => import("../MachineShell.tsx"));
+
 interface Props {
   whose: Whose;
   short: string;
   login: string;
   standIn: StandIn;
-  /** Seconds since it was asked to start. */
+  /** Seconds since it was asked to start, or was first seen cloning. */
   secs: number;
+  /** It's up, and its repository is being cloned there: a terminal can be used, and its files are on their way. */
+  cloning: boolean;
   /** It didn't come up, or starting it was refused: say so, and offer to start it again. */
   down: boolean;
   /** Starting it was refused for a limit reached this month: that, in place of "isn't running". */
@@ -42,7 +53,7 @@ const NONE: ReadonlySet<string> = new Set();
 const UNCHANGED: ReadonlyMap<string, boolean> = new Map();
 
 export default function Starting(props: Props): ReactNode {
-  const { whose, short, login, standIn, secs, down, limit } = props;
+  const { whose, short, login, standIn, secs, cloning, down, limit } = props;
   const base = `/${standIn.repo}`;
   // A tab the workspace kept may name the clone's own folder first, where the machine's folder holds the clone.
   const clone = `${standIn.repo.slice(standIn.repo.indexOf("/") + 1)}/`;
@@ -148,22 +159,37 @@ export default function Starting(props: Props): ReactNode {
     if (!shut && !listings.has(path)) void list(path);
   };
   const choose = (path: string): void => {
-    setTabs((t) => (t.includes(path) ? t : [...t, path]));
+    const all = tabs.includes(path) ? tabs : [...tabs, path];
+    setTabs(all);
     setOn(path);
+    // Open there too, once its own files are.
+    const was = keptOpen(sessionStorage, whoseKey(whose), login);
+    keepOpen(sessionStorage, whoseKey(whose), login, {
+      paths: all,
+      on: path,
+      mine: [...new Set([...(was?.mine ?? []), path])],
+    });
   };
+  /** The terminal, over the whole page or beside the files. On a phone the files come first, and it's one press away. */
+  const [terminal, setTerminal] = useState<"beside" | "full" | "away">(() =>
+    window.matchMedia("(max-width: 40rem)").matches ? "away" : "beside",
+  );
+  const ready = cloning ? `${standIn.repo} is there` : `${short} is up`;
 
   const shown = on === undefined ? undefined : texts.get(on);
   const time = `${String(Math.floor(secs / 60))}:${String(secs % 60).padStart(2, "0")}`;
   return (
     <div
-      className={`ws ws-standin${on === undefined ? "" : " ws-reading"}`}
+      className={`ws ws-standin${on === undefined ? "" : " ws-reading"}${cloning && terminal === "full" ? " ws-terminal" : ""}`}
       data-workspace=""
     >
       <aside className="ws-side" aria-label="Files">
         <p className="ws-from">
-          {standIn.unpushed
-            ? `From ${standIn.ref} in ${standIn.repo}. ${short} may hold work that isn't there yet, and shows it once it's up.`
-            : `From ${standIn.ref} in ${standIn.repo}, as ${short} has it.`}
+          {cloning
+            ? `From ${standIn.ref} in ${standIn.repo}, which is being cloned to ${short} now.`
+            : standIn.unpushed
+              ? `From ${standIn.ref} in ${standIn.repo}. ${short} may hold work that isn't there yet, and shows it once it's up.`
+              : `From ${standIn.ref} in ${standIn.repo}, as ${short} has it.`}
         </p>
         <nav className="ws-tree" aria-label="Files" onKeyDown={treeKeys}>
           <Tree
@@ -226,10 +252,12 @@ export default function Starting(props: Props): ReactNode {
         <div className="ws-standin-body">
           {shown === undefined ? (
             <p className="ws-note">
-              {limit === undefined
-                ? `Open a file to read it while ${short} starts.`
-                : "Open a file to read it."}{" "}
-              You can change it once {short} is up.
+              {cloning
+                ? `Open a file to read it while ${standIn.repo} is cloned.`
+                : limit === undefined
+                  ? `Open a file to read it while ${short} starts.`
+                  : "Open a file to read it."}{" "}
+              You can change it once {ready}.
             </p>
           ) : shown.kind === "reading" ? (
             <p className="ws-note">Reading {on}…</p>
@@ -239,14 +267,14 @@ export default function Starting(props: Props): ReactNode {
             <>
               {tried && (
                 <p className="ws-standin-hint" role="status">
-                  You can change it once {short} is up.
+                  You can change it once {ready}.
                 </p>
               )}
               <pre
                 className="ws-standin-text"
                 tabIndex={0}
                 aria-label={on}
-                aria-description={`Read-only until ${short} is up`}
+                aria-description={`Read-only until ${ready}`}
                 onPointerDown={() => setTried(true)}
                 onKeyDown={(e) => {
                   if (e.key.length === 1 && !e.metaKey && !e.ctrlKey)
@@ -258,6 +286,32 @@ export default function Starting(props: Props): ReactNode {
             </>
           )}
         </div>
+        {cloning && terminal !== "away" && (
+          <div
+            className="ws-dock"
+            style={terminal === "full" ? undefined : { height: 260 }}
+          >
+            <Suspense fallback={<p className="ws-note">Opening a terminal…</p>}>
+              <MachineShell
+                whose={whose}
+                short={short}
+                stopped={false}
+                shown
+                full={terminal === "full"}
+                run={undefined}
+                running={null}
+                onFill={() => setTerminal("full")}
+                onBeside={() =>
+                  setTerminal(
+                    window.matchMedia("(max-width: 40rem)").matches
+                      ? "away"
+                      : "beside",
+                  )
+                }
+              />
+            </Suspense>
+          </div>
+        )}
       </div>
       <div
         className={`ws-dockbar ws-starting${limit === undefined ? "" : " ws-limited"}`}
@@ -287,10 +341,21 @@ export default function Starting(props: Props): ReactNode {
           </>
         ) : (
           <>
-            <b role="status">Starting {short}…</b>
+            <b role="status">
+              {cloning ? `Cloning ${standIn.repo}…` : `Starting ${short}…`}
+            </b>
             <span className="ws-starting-t" aria-hidden="true">
               {time}
             </span>
+            {cloning && terminal === "away" && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => setTerminal("full")}
+              >
+                Terminal
+              </button>
+            )}
           </>
         )}
       </div>

@@ -44,6 +44,8 @@ export interface MachineListing {
   readonly truncated: boolean;
   /** Tells its names from another listing's, for the watch; not on one cut short. */
   readonly names?: string | undefined;
+  /** One's own codespace while its repository is on its way: this is one's home, until it's there. */
+  readonly cloning?: boolean | undefined;
 }
 
 /** One file that changed lately, by its path in the agent's folder. */

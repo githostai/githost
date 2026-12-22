@@ -1324,6 +1324,9 @@ impl crate::machine_door::Machine for OnDoor {
             nonce: owner.map(|s| s.nonce).unwrap_or_default(),
         })
     }
+    fn cloning(&self) -> bool {
+        self.0.own.as_ref().is_some_and(|o| o.cloning())
+    }
     fn before(&self, shell: &str, first: bool) -> Option<Vec<String>> {
         if !self.0.own.as_ref()?.cloning() {
             return None;
