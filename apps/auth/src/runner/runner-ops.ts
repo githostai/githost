@@ -339,7 +339,8 @@ async function getRunner(
 /**
  * POST /runner/link: a computer's socket opened or closed, as its RunnerQueue says. None removed since.
  * Gone with agents on it, or back after that, its person hears (tellComputersPerson): the one who can
- * turn it on again (githost#229).
+ * turn it on again (githost#229). A failure to tell them throws, so the queue it came by sends it again, and the
+ * same word again tells them: one line however often, by its event (githost#858).
  */
 async function linkRunner(
   access: Account.ContextAccess,
@@ -352,15 +353,14 @@ async function linkRunner(
     at: message.at,
   });
   const { stopped } = message;
-  if (!kept || stopped === undefined) return;
+  if (stopped === undefined) return;
   const runner = RunnerSql.select(context.sql, ref);
+  const again =
+    runner?.link?.at === message.at && runner.link.open === message.online;
+  if (!kept && !again) return;
   // A person's computer or their own codespace: a container is its agent's, and never goes this way.
   if (runner === undefined || runner.kind === "container") return;
-  try {
-    await tellComputersPerson(access, runner, message.online, stopped);
-  } catch (error) {
-    console.error("runner " + runner.id + ": telling its person", error);
-  }
+  await tellComputersPerson(access, runner, message.online, stopped);
 }
 
 /**

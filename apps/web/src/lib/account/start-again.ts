@@ -3,7 +3,7 @@
 // who may do each.
 import { HttpError } from "@githost/lib/http-error";
 import type { Services } from "../services/request";
-import { agentAct } from "./profile";
+import { agentAct, type Acted } from "./profile";
 import { claudeHere, startedWords } from "./start";
 import { agentNamed } from "./sessions";
 
@@ -96,7 +96,7 @@ export async function moveNow(
 /**
  * Start `login` on githost now, in place of the start that waits for room on the computer its conversation is on: that
  * start is taken back first, so it can't begin later, once githost has a Claude credential to run it on. Where it is
- * now, or why it still waits. Bounds: 6 subrequests.
+ * now, or why not: it still waits, or its wait is over and it didn't start here. Bounds: 6 subrequests.
  */
 export async function onGithostNow(
   s: Services,
@@ -123,13 +123,28 @@ export async function onGithostNow(
       why: `${short} still waits where it is: it isn't one of the agents that may use ${claude.credential.secret}`,
     };
   await agentAct(s, login, { kind: "end" });
-  const r = await agentAct(s, login, {
-    kind: "start",
-    runner: "githost",
-    goal: null,
-    message: null,
-    model: undefined,
-    effort: undefined,
-  });
+  let r: Acted;
+  try {
+    r = await agentAct(s, login, {
+      kind: "start",
+      runner: "githost",
+      goal: null,
+      message: null,
+      model: undefined,
+      effort: undefined,
+    });
+  } catch (e) {
+    // Its wait is over by now, so nothing starts it but another press.
+    if (e instanceof HttpError && e.status < 500)
+      return {
+        started: false,
+        why: `${short} isn't waiting for its computer anymore, but it didn't start on githost: ${e.message}. Start it again from here`,
+      };
+    console.error("a waiting start taken back, and githost's not answered", e);
+    return {
+      started: false,
+      why: `${short} isn't waiting for its computer anymore, and githost didn't say whether it started here. If it isn't running in a minute, start it again from here`,
+    };
+  }
   return { started: true, session: r.session, said: startedWords(short, r) };
 }
