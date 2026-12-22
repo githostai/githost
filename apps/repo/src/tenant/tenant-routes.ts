@@ -202,7 +202,7 @@ const TENANT_ROUTES: readonly Route[] = [
       // The day's check of the names, queued with the first (audit-names.ts), and the word that a Claude
       // secret was saved (claude-saved-actor.ts).
       written: 8,
-      each: { read: 3, written: 6, most: 3 * AUDIT_COPIES },
+      each: { read: 3, written: 7, most: 3 * AUDIT_COPIES },
     },
   },
   {
@@ -216,7 +216,7 @@ const TENANT_ROUTES: readonly Route[] = [
     // own tests (rows-from-units.ts), on a short log.
     rows: { read: 1020, written: 0 },
     summary:
-      "The audit log, newest first (?before=<seq>&limit=≤100&what=&why=): this Tenant's own entries and the copies its objects sent, each with where it was written and the names it needs as they were then. Reads at most 1000 rows a page, so a narrow filter answers a short page and `next`. The person whose Tenant it is or an org owner (administration:read on a token and grant for every repository), or a site administrator; 404 outside, 403 for a member.",
+      "The audit log, the latest to happen first (?before=<seq of the last entry read>&limit=≤100&what=&why=): this Tenant's own entries and the copies its objects sent, each with where it was written and the names it needs as they were then. Reads at most 1000 rows a page, so a narrow filter answers a short page and `next`. The person whose Tenant it is or an org owner (administration:read on a token and grant for every repository), or a site administrator; 404 outside, 403 for a member.",
   },
   {
     aspect: "directory",

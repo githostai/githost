@@ -242,7 +242,7 @@ const MAX_PAGE = 100;
 const PAGE_SCAN = 1000;
 
 interface AuditPageQuery {
-  /** Entries before this seq; undefined: from the newest. */
+  /** Entries that happened before the one of this seq; undefined: from the newest. */
   readonly before: number | undefined;
   readonly limit: number;
   /** Only this kind of change. */
@@ -251,26 +251,65 @@ interface AuditPageQuery {
   readonly why: string | undefined;
 }
 
+type AuditPageRow = {
+  readonly seq: number;
+  readonly origin: string | null;
+  readonly entry: string;
+};
+
 /**
- * A page of entries, newest first, with the names each needs. It reads at most PAGE_SCAN rows, so a
- * filter that matches few answers a short page, and `next` says where to read on.
+ * Entries by when they happened, latest first, each read only as it's asked for: those of `after`'s own
+ * moment and a lower seq, then every earlier one. Two seeks of the Tenant's index on when (repo's
+ * audit-read/0001), as many entries can share one moment and a single range would read them all again.
  */
-function selectAuditPage(sql: SqlStorage, q: AuditPageQuery): Audit.Page {
+function* latestFirst(
+  sql: SqlStorage,
+  after: { readonly at: number; readonly seq: number } | undefined,
+): Generator<AuditPageRow> {
+  if (after !== undefined)
+    yield* sql.exec<AuditPageRow>(
+      "SELECT seq, origin, entry FROM audit_log WHERE json_extract(entry, '$.at') = ? AND seq < ? " +
+        "ORDER BY seq DESC LIMIT ?",
+      after.at,
+      after.seq,
+      PAGE_SCAN + 1,
+    );
+  yield* sql.exec<AuditPageRow>(
+    "SELECT seq, origin, entry FROM audit_log WHERE json_extract(entry, '$.at') < ? " +
+      "ORDER BY json_extract(entry, '$.at') DESC, seq DESC LIMIT ?",
+    after?.at ?? Number.MAX_SAFE_INTEGER,
+    PAGE_SCAN + 1,
+  );
+}
+
+/**
+ * A page of a Tenant's entries, the latest to happen first, with the names each needs; null when `before`
+ * is no entry of its. It reads at most PAGE_SCAN rows and one more, so a filter that matches few answers
+ * a short page, and `next` says where to read on.
+ */
+function selectAuditPage(
+  sql: SqlStorage,
+  q: AuditPageQuery,
+): Audit.Page | null {
   const limit = Math.max(1, Math.min(q.limit, MAX_PAGE));
-  const rows = sql
-    .exec<{
-      readonly seq: number;
-      readonly origin: string | null;
-      readonly entry: string;
-    }>(
-      "SELECT seq, origin, entry FROM audit_log WHERE seq < ? ORDER BY seq DESC LIMIT ?",
-      q.before ?? Number.MAX_SAFE_INTEGER,
-      PAGE_SCAN,
-    )
-    .toArray();
+  const after =
+    q.before === undefined
+      ? undefined
+      : sql
+          .exec<{ readonly at: number; readonly seq: number }>(
+            "SELECT json_extract(entry, '$.at') AS at, seq FROM audit_log WHERE seq = ?",
+            q.before,
+          )
+          .toArray()[0];
+  if (q.before !== undefined && after === undefined) return null;
   const entries: Audit.Listed[] = [];
   let last: number | undefined;
-  for (const r of rows) {
+  let read = 0;
+  for (const r of latestFirst(sql, after)) {
+    // One more than the page: there's more to read.
+    if (last !== undefined && (entries.length === limit || read === PAGE_SCAN))
+      return { entries, next: last };
+    read += 1;
     last = r.seq;
     // Written by the audit_entry trigger, or kept as sent by insertCopies.
     const entry = JSON.parse(r.entry) as Audit.Entry;
@@ -295,14 +334,9 @@ function selectAuditPage(sql: SqlStorage, q: AuditPageQuery): Audit.Page {
             : selectAuditName(sql, "repository", repoId, entry.at),
         signIn: signInNamed(sql, entry)?.name ?? null,
       });
-      if (entries.length === limit) break;
     }
   }
-  if (last === undefined) return { entries, next: null };
-  const more =
-    sql.exec("SELECT 1 FROM audit_log WHERE seq < ? LIMIT 1", last).toArray()
-      .length > 0;
-  return { entries, next: more ? last : null };
+  return { entries, next: null };
 }
 
 /** Copies one call carries, at most. */
@@ -340,13 +374,14 @@ function auditAccountIds(entry: Audit.Entry): number[] {
     entry.on.kind === "account" || entry.on.kind === "agent"
       ? Number(entry.on.id)
       : undefined,
-    // Who gave or saved what stood (a key's `givenBy`, `savedBy`): an account's id. And a page of agents
-    // below (`accounts`, role-below).
+    // Who gave or saved what stood (a key's `givenBy`, `savedBy`): an account's id. A page of agents
+    // below (`accounts`, role-below). And whose budget money moved between (`from`, funds).
     ...[entry.before, entry.after].flatMap((state) =>
       state === null
         ? []
         : Object.entries(state).flatMap(([k, v]) =>
-            k.endsWith("By") && typeof v === "number"
+            (k.endsWith("By") || (entry.what === "funds" && k === "from")) &&
+            typeof v === "number"
               ? [v]
               : k === "accounts" && Array.isArray(v)
                 ? v.filter((id): id is number => typeof id === "number")
