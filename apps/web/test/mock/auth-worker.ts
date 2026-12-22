@@ -216,6 +216,23 @@ function tokens(): {
       },
       // old-bot's: revoked, so none live; ada may still read the list.
       [`a${String(AGENT + 3)}`]: { tokens: [], more: false },
+      // acceptance/tidy's, which hopper made before leaving, and one of ada's own.
+      [`a${String(AGENT + 60)}`]: {
+        tokens: [
+          ["t20", "deploy-script", 103] as const,
+          ["t21", "ada-made", 101] as const,
+        ].map(([tokenId, name, madeBy]) => ({
+          ...made.view,
+          accountId: AGENT + 60,
+          tokenId,
+          name,
+          madeBy,
+          createdAt: at,
+          lastUsedAt: at,
+          expiresAt: null,
+        })),
+        more: false,
+      },
       // x-sync's one token ended yesterday: it's paused.
       [`a${String(AGENT + 9)}`]: {
         tokens: [

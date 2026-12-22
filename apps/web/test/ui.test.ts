@@ -1041,6 +1041,12 @@ void describe("server rendering", () => {
       asked,
       /You can(?:'|&#39;)t open tidy(?:'|&#39;)s earlier conversations on githost, but tidy can still look them up/,
     );
+    // Its tokens that ada didn't make end with it, by name.
+    assert.match(
+      asked,
+      /This token ends:<\/strong> deploy-script \(last used <time[\s\S]*?Anything that uses (?:one|that token) stops until you give it a new token\./,
+    );
+    assert.doesNotMatch(asked, /ada-made/);
     const took = await fetch(`${base}${at}`, {
       method: "POST",
       body: new URLSearchParams({ action: "take" }),
@@ -1054,7 +1060,7 @@ void describe("server rendering", () => {
     assert.equal(took.status, 303);
     assert.match(
       new URL(took.headers.get("location")!, base).searchParams.get("done")!,
-      /^tidy answers to you now\. /,
+      /^tidy answers to you now\. .* Ended: deploy-script\.$/,
     );
     const mine = await (await get(at)).text();
     assert.doesNotMatch(mine, /no longer in acceptance/);
@@ -11400,7 +11406,7 @@ void describe("server rendering", () => {
       await (await ask({ text: " \n" })).text(),
       /Nothing to preview/,
     );
-    // A suggestion is drawn over the lines it would replace.
+    // A suggestion is drawn over the lines it would replace, what it changes in them marked.
     const suggested = await (
       await ask({
         text: "```suggestion\nlet b = 2;\n```",
@@ -11408,8 +11414,8 @@ void describe("server rendering", () => {
       })
     ).text();
     assert.match(suggested, /Suggested change/);
-    assert.match(suggested, /let a = 1;/);
-    assert.match(suggested, /let b = 2;/);
+    assert.match(suggested, /let <u[^>]*>a<\/u> = <u[^>]*>1<\/u>;/);
+    assert.match(suggested, /let <u[^>]*>b<\/u> = <u[^>]*>2<\/u>;/);
     const long = await ask({ text: "x".repeat(65_537) });
     assert.equal(long.status, 422);
     assert.match(await long.text(), /longer than 65,536 characters/);
