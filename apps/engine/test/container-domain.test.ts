@@ -16,6 +16,7 @@ import {
   isMissing,
 } from "../src/agent-start.ts";
 import * as MachineTools from "../src/machine-tools.ts";
+import { engineMaxSubrequests } from "../src/routes.ts";
 import { builtWorker } from "./built-worker.ts";
 
 const keys = makeKeys();
@@ -422,11 +423,13 @@ void describe("ContainerDomain", () => {
     assert.equal(MachineTools.digestOf("githost-agent:main"), undefined);
     const did: string[] = [];
     let notYet = 2;
+    let asked = 0;
     let exitCode = 0;
     const container: MachineTools.MakerContainer = {
       running: false,
       start: (o) => did.push(`start ${o.image} ${String(o.enableInternet)}`),
       exec: (cmd) => {
+        asked++;
         if (notYet-- > 0) return Promise.reject(new Error("not running"));
         did.push(cmd.slice(0, 3).join(" "));
         const stdout = new TextEncoder().encode("set").buffer;
@@ -444,6 +447,12 @@ void describe("ContainerDomain", () => {
       MachineTools.makeTools(container, folders, image, digest, () =>
         Promise.resolve(),
       );
+    // One that never comes up is given up on after a fixed number of asks, well within what the engine may make.
+    notYet = Infinity;
+    await assert.rejects(make(), /not running/);
+    assert.equal(asked, MachineTools.MAKE_ASKS);
+    assert.ok(asked < engineMaxSubrequests());
+    notYet = 0;
     exitCode = 2;
     await assert.rejects(make(), /tar exited 2/);
     assert.equal(await MachineTools.toolsOf(folders, digest), undefined);

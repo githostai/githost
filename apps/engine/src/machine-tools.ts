@@ -94,6 +94,13 @@ interface MakerContainer {
 /** How long the image has to come up: a cold pull takes tens of seconds. */
 const MAKE_MS = 3 * 60_000;
 
+/**
+ * How long between asks of an image that isn't up, and how many: a fixed number, since each may count toward the
+ * Worker's limit. Half a second apart, as they were, a slow pull took 360, over twice what the engine may make.
+ */
+const MAKE_ASK_MS = 2_000;
+const MAKE_ASKS = MAKE_MS / MAKE_ASK_MS;
+
 /** Read the set out of `image` and keep it. */
 async function makeTools(
   container: MakerContainer,
@@ -123,8 +130,7 @@ async function read(
   container: MakerContainer,
   wait: (ms: number) => Promise<void>,
 ): Promise<ArrayBuffer> {
-  const until = Date.now() + MAKE_MS;
-  for (;;) {
+  for (let ask = 1; ; ask++) {
     let ran: { readonly stdout: ArrayBuffer; readonly exitCode: number };
     try {
       const tar = await container.exec(["tar", "-czC", "/", ...TOOLS], {
@@ -134,8 +140,8 @@ async function read(
       ran = await tar.output();
     } catch (error) {
       // Not up yet.
-      if (Date.now() > until) throw error;
-      await wait(500);
+      if (ask >= MAKE_ASKS) throw error;
+      await wait(MAKE_ASK_MS);
       continue;
     }
     if (ran.exitCode !== 0)
@@ -208,6 +214,7 @@ export {
   TOOLS_PATH,
   digestOf,
   keyOf,
+  MAKE_ASKS,
   makeTools,
   startCommand,
   toolsOf,
