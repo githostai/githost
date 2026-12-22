@@ -4576,9 +4576,59 @@ function insertMentioned(
     );
 }
 
+/** `mention_heard`'s subject_kind for an assignment: its subject_id is the issue's or pull request's number. */
+const ASSIGNED = "assigned";
+
 /**
- * Keep when each agent heard the comments that mentioned it: the first time only. An event that
- * told the account of no mention keeps nothing. Returns how many were kept.
+ * Agent `agentId` was assigned issue or pull request `number` by the event `toldSeq`, and hasn't heard
+ * it. One row for the two of them: assigned again, it's the newest that counts.
+ */
+function upsertAssigned(
+  sql: SqlStorage,
+  number: string,
+  agentId: number,
+  toldSeq: number,
+): void {
+  sql.exec(
+    "INSERT INTO mention_heard (subject_kind, subject_id, account_id, told_seq) VALUES (?, ?, ?, ?) " +
+      "ON CONFLICT (subject_kind, subject_id, account_id) DO UPDATE SET " +
+      "told_seq = excluded.told_seq, heard_at = NULL, heard_in = NULL",
+    ASSIGNED,
+    number,
+    agentId,
+    toldSeq,
+  );
+}
+
+/**
+ * Whether `agentId` heard its newest assignment to `number`, and when; undefined where none was kept (it
+ * took it itself, or it was assigned before this was kept).
+ */
+function selectAssignedHeard(
+  sql: SqlStorage,
+  number: number,
+  agentId: number,
+): Issues.MentionHeard | undefined {
+  const r = sql
+    .exec<{ readonly at: number | null; readonly session: string | null }>(
+      "SELECT heard_at AS at, heard_in AS session FROM mention_heard " +
+        "WHERE subject_kind = ? AND subject_id = ? AND account_id = ?",
+      ASSIGNED,
+      String(number),
+      agentId,
+    )
+    .toArray()[0];
+  return r === undefined
+    ? undefined
+    : {
+        accountId: agentId,
+        heard: r.at === null ? null : { at: r.at, session: r.session },
+      };
+}
+
+/**
+ * Keep when each agent heard the comments that mentioned it, and its assignments: the first time only.
+ * An event that told the account of neither keeps nothing. Returns how many were kept.
  */
 function insertMentionsHeard(
   sql: SqlStorage,
@@ -4692,6 +4742,8 @@ export {
   selectSubscribedOf,
   selectSubscriptionsOf,
   insertMentionsHeard,
+  selectAssignedHeard,
+  upsertAssigned,
   withMentioned,
   withMentionedPage,
   selectMentionsHeard,
