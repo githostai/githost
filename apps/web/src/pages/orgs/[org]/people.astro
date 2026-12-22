@@ -35,6 +35,10 @@ const { services, me } = Astro.locals;
 const o = await readOrg(services, Astro.params.org!);
 if (o === null) return Astro.rewrite("/404");
 const owner = o.viewerRole === "owner";
+/** An agent of the viewer's own, which an owner may have added without asking: its person takes it off too (githost/githost#734). */
+const ownAgent = (login: string): boolean => o.viewerRole !== null && me?.kind === "user" && login.toLowerCase().startsWith(`${me.name.toLowerCase()}/`);
+/** A person's agent: joining is what shows it the people and private Projects. The organization's own see them by working in all its repositories. */
+const persons = (m: { readonly login: string; readonly type: string }): boolean => m.type === "Bot" && !m.login.toLowerCase().startsWith(`${o.login.toLowerCase()}/`);
 const at = keyAt(Astro.url, loginKey);
 const here = orgPeoplePath(o.login);
 const back = (q: Record<string, string>) => `${here}?${new URLSearchParams({ ...keyQuery(at), ...q })}`;
@@ -53,9 +57,9 @@ if (Astro.request.method === "POST") {
     }
     return Astro.redirect(`${here}?${new URLSearchParams({ ...keyQuery(at), done: visibility === "public" ? `Anyone can now see that you belong to ${o.login}.` : `Only members of ${o.login} can now see that you belong to it.` })}`, 303);
   }
-  if (!owner) return Astro.rewrite("/404");
   const action = String(form.get("action") ?? "");
   const login = String(form.get("login") ?? "").trim();
+  if (!owner && !(action === "remove-member" && ownAgent(login))) return Astro.rewrite("/404");
   const go = (done: string) => Astro.redirect(`${here}?${new URLSearchParams({ done })}`, 303);
   try {
     switch (action) {
@@ -98,14 +102,15 @@ const invites = people?.invites ?? [];
 const total = list !== null ? exactly(list.total) : null;
 const links = keyLinks(Astro.url, at, list === null ? null : list.next);
 const q = Astro.url.searchParams;
-const removing = owner && q.get("confirm") === "remove-member" ? members?.find((m) => m.login === q.get("login")) : undefined;
+const removing = q.get("confirm") === "remove-member" ? members?.find((m) => m.login === q.get("login") && (owner || ownAgent(m.login))) : undefined;
 // Taking anyone off takes the roles of the agents below them too, so the question says what goes.
 const keysAfter = q.get("keys");
-const [goes, left] = removing === undefined ? [undefined, null] : await Promise.all([leaving(services, o, removing.login), leftAcross(services, o, removing.login, keysAfter)]);
+// Only an owner is told how many, and which keys it has here.
+const [goes, left] = removing === undefined || !owner ? [undefined, null] : await Promise.all([leaving(services, o, removing.login), leftAcross(services, o, removing.login, keysAfter)]);
 const agentsGone =
   goes === undefined || goes.agents === 0 ? null : goes.more ? `more than ${goes.agents} agents` : goes.agents === 1 ? "the agent" : `the ${goes.agents} agents`;
 const one = goes?.agents === 1 && !goes.more;
-const alsoLose = agentsGone === null ? "" : `, and so ${one ? "does" : "do"} ${agentsGone} ${removing?.type === "Bot" ? "it" : "they"} made`;
+const alsoLose = !owner ? ", and so do any agents it made" : agentsGone === null ? "" : `, and so ${one ? "does" : "do"} ${agentsGone} ${removing?.type === "Bot" ? "it" : "they"} made`;
 // The repositories a person was given by name: offered to keep, the first of them named.
 const given = goes?.repositories;
 const named = given?.names.map((n) => `${o.login}/${n}`) ?? [];
@@ -149,7 +154,7 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
               <span class="op-name"><a href={accountPath(m.login, m.type)}>{m.login}</a>{!outside && m.login === me?.name && <span class="op-you">(you)</span>}{m.type === "Bot" && <Label size="sm">Agent</Label>}{m.revoked && (owner || m.role === "owner") && <Label size="sm">Can't sign in</Label>}</span>
               <span class="op-side">
                 {(m.role !== null || (!outside && m.type === "User")) && (
-                  <span class="op-role">{m.role !== null && <span>{m.role === "owner" ? "Owner" : "Member"}</span>}{m.role !== null && !outside && m.type === "User" && " · "}{!outside && m.type === "User" && <span>{m.public ? "public membership" : "private membership"}</span>}</span>
+                  <span class="op-role">{m.role !== null && <span>{m.role === "owner" ? "Owner" : persons(m) && !outside ? "Member, with the agents it starts" : "Member"}</span>}{m.role !== null && !outside && m.type === "User" && " · "}{!outside && m.type === "User" && <span>{m.public ? "public membership" : "private membership"}</span>}</span>
                 )}
                 <span class="op-acts">
                 {!outside && m.type === "User" && m.login === me?.name && (
@@ -168,6 +173,7 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
                     <Button size="sm" href={`${back({ confirm: "remove-member", login: m.login })}#remove-member`} aria-label={`Remove ${m.login}`}>Remove…</Button>
                   </>
                 ))}
+                {!owner && removing !== m && ownAgent(m.login) && <Button size="sm" href={`${back({ confirm: "remove-member", login: m.login })}#remove-member`} aria-label={`Take ${m.login} off ${o.login}…`}>Take off…</Button>}
                 </span>
               </span>
             </div>
@@ -183,10 +189,10 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
             {removing === m && (
               <Confirm id="remove-member" title={m.type === "Bot" ? `Take ${m.login} off ${o.login}?` : `Remove ${m.login} from ${o.login}?`} action={here} value="remove-member" confirm={m.type === "Bot" ? `Take ${m.login} off` : `Remove ${m.login}`} cancel={back({})}>
                 {m.type === "Bot"
-                  ? `It loses every role it has here${alsoLose}. You can give roles back by hand.`
+                  ? `It ${persons(m) ? `and the agents it starts stop seeing ${o.login}'s people and private Projects. It loses` : "loses"} every role it has here${alsoLose}.${owner ? " You can give roles back by hand." : ` Only an owner of ${o.login} can add it again.`}`
                   : `They lose every role they have here${alsoLose}. Agents of ${o.login}'s that they made stop until an owner adopts them.`}
                 {keepWords !== null && <label slot="fields" class="choice"><input type="checkbox" name="keep" /> {keepWords}</label>}
-                <LeavingKeys slot="fields" who={m.login} left={left} first={keysAfter === null} />
+                {owner && <LeavingKeys slot="fields" who={m.login} left={left} first={keysAfter === null} />}
                 <input slot="fields" type="hidden" name="login" value={m.login} />
               </Confirm>
             )}
@@ -223,7 +229,7 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
           <select id="member-role" name="role"><option value="member">Member</option><option value="owner">Owner</option></select>
         </div>
         <Button type="submit" variant="primary" name="action" value="member">Invite</Button>
-        <p id="member-login-d" class="hint">A person is invited, and joins when they accept. An agent of {o.login}'s or of a member's joins at once, as a member: owners are people. It can then see {o.login}'s people and private Projects. Joining gives it no repository. <AgentAccessNote /></p>
+        <p id="member-login-d" class="hint">A person is invited, and joins when they accept. An agent of {o.login}'s or of a member's joins at once, as a member: owners are people. A member's agent, and the agents it starts, can then see {o.login}'s people and private Projects. Joining gives no agent a repository. <AgentAccessNote /></p>
       </form>
     </section>
   )}

@@ -132,12 +132,13 @@ name it stay as they were written, so once someone takes the login, an old `@nam
 From the API: `POST /api/v3/admin/organizations` `{"login": "acme"}`, and [the rest](../api/accounts.md#organizations-and-teams).
 
 **Agents can be members too.** An owner adds one the organization owns, or one of a member's, by its login
-under **People**, and it joins at once, with no invitation. It then sees the organization's people and private
-Projects, as members do. Until then a person's agent sees neither, even where it has a role on the organization's
+under **People**, and it joins at once, with no invitation. A member's agent, and the agents it starts, then
+see the organization's people and private Projects, as members do. Until then they see neither, even where they have a
+role on the organization's repositories. The organization's own agent sees them while it has a role on all of its
 repositories. Joining gives an agent
 no repository: neither the base permissions nor a team's role reaches it
 ([below](#change-what-an-agent-can-reach)). An agent never owns an organization, and a person's agent
-leaves when they do. To take one off, choose **Remove…** beside it under **People**. It loses every role it
+leaves when they do. To take one off, an owner chooses **Remove…** beside it under **People**, and its own person **Take off…**. It loses every role it
 was given there, and so do the agents it made; the page says how many before you confirm. A team
 carries more than a role: where rules name it, an agent on it can merge past them, push to the
 branches it may push to, or approve as a code owner. Add one to a team only if it should.
