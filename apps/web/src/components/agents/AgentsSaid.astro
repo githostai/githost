@@ -197,7 +197,7 @@ const upperFirst = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1)
         {asking.length > 0 && <ol class="said-list">
           {asking.map((a) => <AgentStatus agent={a} inboxAsk={inboxAskOf(a)} viewer={self} selfId={selfId} askedIn={askedIn} links={links} whose={whoseAgent(a)} mention={mentioned(a)} mayAct={mayActOn(ownerOf(a.login))} goals={goalsOf(a)} steer={steerOf(a)} />)}
         </ol>}
-        {elsewhere.length > 0 && <p class="ags-note ink-links">{asking.length > 0 ? "Also: " : ""}{elsewhere.slice(0, NAMED).map((x, i) => <>{i > 0 && "; "}<a href={accountPath(x.login, "agent")}>{agentShown(x.login, ownerOf(x.login))}</a> asked you on <a href={x.href}>{x.title}</a></>)}{elsewhere.length > NAMED && <>, and <a href="/notifications">{elsewhere.length - NAMED} more</a></>}.</p>}
+        {elsewhere.length > 0 && <p class="ags-note ags-also ink-links">{asking.length > 0 ? "Also: " : ""}{elsewhere.slice(0, NAMED).map((x, i) => <>{i > 0 && "; "}<a href={accountPath(x.login, "agent")}>{agentShown(x.login, ownerOf(x.login))}</a> asked you on <a href={x.href}>{x.title}</a></>)}{elsewhere.length > NAMED && <>, and <a href="/notifications">{elsewhere.length - NAMED} more</a></>}.</p>}
       </section>
     )}
     {days.map((d, i) => (
@@ -225,8 +225,9 @@ const upperFirst = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1)
   .ags-live { display: flex; flex-direction: column; gap: var(--gap-rows); min-width: 0; }
   .ags-day { margin: 0 0 var(--space-inline); font-size: var(--text-sm); font-weight: var(--fw-semibold); color: var(--fg-muted); }
   /* A head over the sheet starts where its rows do: past its border, at its inset. On a phone the sheet meets the screen's edges, and the page's own padding is that inset. */
-  @media (min-width: 40.0625rem) { .ags-day { padding-inline-start: var(--head-inset); } }
+  @media (min-width: 40.0625rem) { :is(.ags-day, .ags-also) { padding-inline-start: var(--head-inset); } }
   .ags-note { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
+  .said-list + .ags-also { margin-block-start: var(--space-parts); }
   .ags-failed { display: flex; flex-wrap: wrap; gap: var(--space-parts); align-items: flex-start; padding: var(--pad-sheet); border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); }
   .ags-failed > :global(.octicon) { margin-top: 4px; color: var(--fg-attention); } /* spacing: sets it on the line beside it by eye */
   .ags-failed > div { flex: 1; min-width: 12rem; }
