@@ -6,7 +6,7 @@
 //! they name would run as githostd. It's all read with gix, which runs none of them. A tracked file is read only
 //! when its size or time isn't what the index has, so a look at a large clone costs its index and its folders.
 
-use crate::ended::{RUNNERS_OWN, contained, find_repos};
+use crate::ended::{RUNNERS_OWN, contained, find_repos, githost_url};
 use gix::ObjectId;
 use gix::bstr::ByteSlice;
 use gix::objs::Kind;
@@ -476,6 +476,135 @@ fn one(root: &Path, dir: &Path, reader: &mut Reader) -> Res<serde_json::Value> {
     }))
 }
 
+/// The work in a clone that no remote had when it was last fetched (left_here.rs).
+pub(crate) struct Pending {
+    /// `owner/name` on this githost; none for one from elsewhere, or with no remote.
+    pub repository: Option<String>,
+    pub branch: Option<String>,
+    /// On any branch here, not only the one it's on.
+    pub commits: usize,
+    /// What its branch lacks of the same one at `origin`.
+    pub behind: usize,
+    /// Changed, new or gone since its last commit.
+    pub files: usize,
+    pub stashes: usize,
+    /// There was too much to compare or to count, so these are about right.
+    pub unsure: bool,
+}
+
+/// How many commits `tips` have that `hidden` don't, at most `MAX_UNPUSHED`. A history that can't be read is an error,
+/// never none.
+fn count(repo: &gix::Repository, tips: Vec<ObjectId>, hidden: Vec<ObjectId>) -> Res<usize> {
+    if tips.is_empty() {
+        return Ok(0);
+    }
+    let mut n = 0;
+    for c in repo
+        .rev_walk(tips)
+        .with_hidden(hidden)
+        .all()
+        .map_err(e)?
+        .take(MAX_UNPUSHED)
+    {
+        c.map_err(e)?;
+        n += 1;
+    }
+    Ok(n)
+}
+
+/// What `dir`'s clone has that no remote does. Its branches and stashes are counted for the first folder that shares
+/// them (`counted`), as linked worktrees do.
+pub(crate) fn pending(
+    root: &Path,
+    dir: &Path,
+    host: &str,
+    counted: &mut HashSet<std::path::PathBuf>,
+) -> Res<Pending> {
+    contained(root, dir)?;
+    let mut repo = gix::open_opts(dir, gix::open::Options::isolated()).map_err(e)?;
+    repo.object_cache_size_if_unset(8 << 20);
+    let head = repo.head_id().ok().map(|i| i.detach());
+    let name = repo.head_name().map_err(e)?;
+    let branch = name.map(|n| n.shorten().to_string());
+    let (mut local, mut remote) = (vec![], vec![]);
+    {
+        let refs = repo.references().map_err(e)?;
+        for r in refs.local_branches().map_err(e)? {
+            local.push(r.map_err(e)?.peel_to_id().map_err(e)?.detach());
+        }
+        for r in refs.remote_branches().map_err(e)? {
+            // One whose commit was never fetched says nothing of what's here.
+            if let Ok(id) = r.map_err(e)?.peel_to_id() {
+                remote.push(id.detach());
+            }
+        }
+    }
+    let common = repo.common_dir().canonicalize().map_err(e)?;
+    let first = counted.insert(common.clone());
+    let mut tips = if first { local } else { vec![] };
+    if first || branch.is_none() {
+        tips.extend(head);
+    }
+    let commits = count(&repo, tips, remote)?;
+    let behind = match (
+        head,
+        branch.as_ref().and_then(|b| {
+            repo.find_reference(&format!("refs/remotes/origin/{b}"))
+                .ok()?
+                .peel_to_id()
+                .ok()
+                .map(|i| i.detach())
+        }),
+    ) {
+        (Some(h), Some(there)) => count(&repo, vec![there], vec![h])?,
+        _ => 0,
+    };
+    let stashes = if first && common.join("logs/refs/stash").exists() {
+        std::fs::read(common.join("logs/refs/stash"))
+            .map_err(e)?
+            .iter()
+            .filter(|b| **b == b'\n')
+            .count()
+    } else {
+        usize::from(first && repo.find_reference("refs/stash").is_ok())
+    };
+    let was = head.map_or(Ok(HashMap::new()), |h| files_of(&repo, h))?;
+    let repository = githost_url(&repo, host).and_then(|u| {
+        let path = u.strip_prefix(host.trim_end_matches('/'))?;
+        Some(
+            path.trim_start_matches('/')
+                .trim_end_matches(".git")
+                .to_string(),
+        )
+    });
+    let mut reader = Reader {
+        left: MAX_LOOK,
+        cut: false,
+    };
+    let mut new = HashSet::new();
+    let c = Clone {
+        repo,
+        against: None,
+        fork: None,
+        base: HashMap::new(),
+    };
+    let is = now(&c, dir, &mut new, &mut reader)?;
+    let changed = is
+        .iter()
+        .filter(|(p, h)| h.is_none() || was.get(*p).copied() != **h)
+        .count();
+    let gone = was.keys().filter(|p| !is.contains_key(*p)).count();
+    Ok(Pending {
+        repository,
+        branch,
+        commits,
+        behind,
+        files: changed + gone,
+        stashes,
+        unsure: reader.cut || new.len() >= MAX_NEW || commits >= MAX_UNPUSHED,
+    })
+}
+
 /// How many lines a file gained and lost.
 fn lines(c: &Clone, was: Option<ObjectId>, is: Option<&Path>) -> Option<(u32, u32)> {
     let (a, b) = texts(c, was, is)?;
@@ -581,10 +710,7 @@ impl Watched {
     pub fn path_in(&self, folder: &Path, path: &str) -> String {
         let root = folder.canonicalize().unwrap_or_else(|_| folder.into());
         let at = self.dir.join(path);
-        at.strip_prefix(&root)
-            .unwrap_or(&at)
-            .to_string_lossy()
-            .into_owned()
+        crate::follow::in_folder(&at.to_string_lossy(), &root)
     }
 
     /// `f` with a way to tell whether git is told to ignore a path, which holds only for paths it doesn't have.

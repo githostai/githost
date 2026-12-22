@@ -67,6 +67,9 @@ interface Fakes {
   readonly reads: string[];
   readonly boots: Ctx.Boot[];
   readonly forgets: Ctx.Boot[];
+  readonly idles: Ctx.Boot[];
+  /** Whether the engine takes the next idle limits. */
+  idleTaken: boolean;
   /** Whether the engine takes the next forgets. */
   forgot: boolean;
   /** What the next boots answer. */
@@ -104,6 +107,8 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
     reads: [],
     boots: [],
     forgets: [],
+    idles: [],
+    idleTaken: true,
     booted: { kind: "up", error: null },
     forgot: true,
     failSends: false,
@@ -131,6 +136,12 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
     },
     set forgot(v: boolean) {
       f.forgot = v;
+    },
+    get idleTaken() {
+      return f.idleTaken;
+    },
+    set idleTaken(v: boolean) {
+      f.idleTaken = v;
     },
     get booted() {
       return f.booted;
@@ -178,6 +189,10 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
       async forget(runner) {
         f.forgets.push(runner);
         return f.forgot;
+      },
+      async idle(runner) {
+        f.idles.push(runner);
+        return f.idleTaken;
       },
       async boot(runner) {
         f.boots.push(runner);
@@ -4314,6 +4329,25 @@ describe("a person's own codespace", () => {
     ]);
   });
 
+  it("tells what's unpushed there from its rest until it's up again, the machine's stop included", async () => {
+    const f = await fresh(CS);
+    await putOk({ start: true });
+    await later(0);
+    await takeOne();
+    const unpushed = { at: 7, clones: [], more: 0, unread: 1, cut: false };
+    const last = (): unknown =>
+      Reflect.get(Object(f.machines.at(-1)), "unpushed");
+    await report({ unpushed: null });
+    expect(last()).toBeNull();
+    await report({ unpushed, machine: { state: "ShuttingDown" } });
+    expect(last()).toEqual(unpushed);
+    // Nothing said is no word of it; what can't be read is no longer known.
+    await report({ machine: { state: "ShuttingDown" } });
+    expect(last()).toEqual(unpushed);
+    await report({ unpushed: "nothing", machine: { state: "ShuttingDown" } });
+    expect(last()).toBeNull();
+  });
+
   const enqueue = (id: string, agentId: number) =>
     ok(CS, "POST", "/jobs", session("session"), job(id, agentId));
   /** What was last told to its person's Account of it. */
@@ -4701,6 +4735,87 @@ describe("a person's own codespace", () => {
     f.placesFull = false;
     await later(60_000);
     expect(f.boots).toEqual([]);
+  });
+
+  it("stays stopped through what its agent had under way, and starts for its person alone (program#474)", async () => {
+    const wake = (asked?: RunnerQueue.EnqueueBody["asked"]): Promise<unknown> =>
+      ok(CS, "POST", "/jobs", session("wake"), {
+        ...job("a-1", 901),
+        spec: { ...job("a-1", 901).spec, kind: "wake" },
+        ...(asked === undefined ? {} : { asked }),
+      });
+    /** Up, with its agent asleep in the middle of what it was asked, and its person's Stop pressed. */
+    const stopped = async (): Promise<{ f: Fakes; at: number }> => {
+      const f = await fresh(CS);
+      await ready();
+      await enqueue("a-1", 901);
+      await later(0);
+      const taken = await takeOne();
+      await ok(
+        CS,
+        "POST",
+        `/jobs/${String(Reflect.get(Object(taken), "id"))}/ack`,
+        seal,
+        {
+          ok: true,
+          native_id: "n-1",
+        },
+      );
+      expect((await enter("down", A.person, A.person)).status).toBe(200);
+      await report();
+      const at = Date.now();
+      f.boots.length = 0;
+      // Its cut turn, what they had sent it before the Stop, and another agent's message since.
+      await wake();
+      await wake({ by: A.person, at: at - 60_000 });
+      await wake({ by: 902, at: at + 1000 });
+      await later(24 * 60 * 60_000);
+      expect(f.boots).toEqual([]);
+      expect(await takeOne()).toBeNull();
+      return { f, at };
+    };
+    const pressed = await stopped();
+    await putOk({ start: true });
+    await later(0);
+    expect(pressed.f.boots).toHaveLength(1);
+    // Nothing was lost: it goes on where it was.
+    expect(await takeOne()).toMatchObject({ kind: "wake", session: "a-1" });
+
+    const asked = await stopped();
+    await wake({ by: A.person, at: asked.at + 1000 });
+    await later(0);
+    expect(asked.f.boots).toHaveLength(1);
+    expect(await takeOne()).toMatchObject({ kind: "wake", session: "a-1" });
+
+    const another = await stopped();
+    await enqueue("b-1", 902);
+    await later(0);
+    expect(another.f.boots).toHaveLength(1);
+  });
+
+  it("tells its machine a new idle limit at once while it's up, and keeps the old one if that isn't taken", async () => {
+    const f = await fresh(CS);
+    await putOk();
+    // Down: its next start says it.
+    await putOk({ idleMinutes: 20 });
+    expect(f.idles).toEqual([]);
+    await putOk({ start: true, idleMinutes: 20 });
+    await later(0);
+    expect(f.boots.at(-1)).toMatchObject({ idleMinutes: 20 });
+    await takeOne();
+    await putOk({ idleMinutes: 20 });
+    expect(f.idles).toEqual([]);
+    f.idleTaken = false;
+    expect((await put({ idleMinutes: 5 })).status).toBe(503);
+    f.idleTaken = true;
+    await putOk({ idleMinutes: 5 });
+    const told = {
+      runnerId: "cs-1",
+      ownerId: A.person,
+      codespace: "harbor-3",
+      idleMinutes: 5,
+    };
+    expect(f.idles).toEqual([told, told]);
   });
 
   it("counts its minutes under its name, and the last of them after it's deleted", async () => {

@@ -6,13 +6,14 @@
 // it (issue/12/body, comment/40, review/40, …) and `back` is the page it's on.
 //
 // Who reads it is who may make the change, as the repository judges: anyone else gets its 404.
-// Subrequests: the repository (1), its history (1), the people it names (1); a restore or a delete 1.
+// Subrequests: tests/web/budget.ts has them. They don't grow with the history: its people are one read.
 import Button from "../../../components/Button.astro";
 import Confirm from "../../../components/Confirm.astro";
 import Flash from "../../../components/Flash.astro";
 import PageHeader from "../../../components/PageHeader.astro";
 import Time from "../../../components/Time.astro";
 import Who from "../../../components/Who.astro";
+import IssueLabel from "../../../components/collab/IssueLabel.astro";
 import Layout from "../../../layouts/Layout.astro";
 import { HttpError } from "@githost/lib/http-error";
 import * as IssuesClient from "@githost/repo/issues-client";
@@ -20,6 +21,7 @@ import * as PullsClient from "@githost/repo/pulls-client";
 import { repoParam, repoPath } from "../../../lib/format";
 import { flash, loadFound } from "../../../lib/page";
 import { onRepo, people } from "../../../lib/repo/collab";
+import { keptOf } from "../../../lib/repo/history-words";
 import { repoPage } from "../../../lib/repo/page";
 
 const { services: s, me } = Astro.locals;
@@ -82,24 +84,13 @@ const WHAT: Record<string, string> = {
   pull: `#${id}'s ${part === "base" ? "base branch" : part ?? "state"}`,
 };
 const what = WHAT[kind ?? ""] ?? thing;
-// A kept value is the repository's JSON: a text as a string, anything else as it was stored.
-const shown = (prior: string): string => {
-  try {
-    const v: unknown = JSON.parse(prior);
-    if (typeof v === "string") return v;
-    if (typeof v === "object" && v !== null && "body" in v && typeof v.body === "string") return v.body;
-    return JSON.stringify(v, null, 2);
-  } catch {
-    return prior;
-  }
-};
 const reasonOf = (r: string) => (r === "edit" ? "edited" : r === "delete" ? "deleted" : r.startsWith("restore v") ? `restored version ${r.slice(9)}` : r);
 ---
 <Layout title={`History of ${what} · ${name}`} repo={{ name, tab: kind === "pull" || kind?.startsWith("review") === true || kind === "thread" ? "pulls" : "issues", detail: found.detail, openPulls: found.openPulls }}>
   <div class="stack-lg">
     <PageHeader title={`History of ${what}`} description="What each edit or delete replaced, newest first, kept for 90 days. Restoring one makes it current again, as a new edit." />
     {note && <Flash variant={note.kind === "ok" ? "success" : "attention"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
-    <p><a href={back}>Back</a></p>
+    <p class="history-back"><a href={back}>Back</a></p>
     {versions.length === 0 ? (
       <p class="hint">Nothing is kept: it hasn't been changed in the last 90 days, or its earlier versions were deleted.</p>
     ) : (
@@ -112,7 +103,12 @@ const reasonOf = (r: string) => (r === "edit" ? "edited" : r === "delete" ? "del
                 <strong>Version {v.version}</strong>, before it was {reasonOf(v.reason)}
                 {by !== undefined && <> by <Who name={by.login} kind={by.type} size={16} forWhom={by.agent_owner?.login} /></>} <Time at={v.at} />
               </p>
-              <pre class="history-text">{shown(v.prior)}</pre>
+              {((k) => k.kind === "text" ? <>
+                {(k.text !== "" || k.lines.length === 0) && <pre class="history-text">{k.text}</pre>}
+                {k.lines.map((l) => <div class="history-line"><p class="mono">{l.where}</p><pre class="history-text">{l.text}</pre></div>)}
+              </> : k.kind === "label" ? <p class="history-label"><IssueLabel label={k.label} />{k.description !== null && <span>{k.description}</span>}</p> : (
+                <dl class="history-facts">{k.facts.map((f) => <div><dt>{f.name}</dt><dd>{f.value}</dd></div>)}</dl>
+              ))(keptOf(thing, v.prior))}
               {asking === v.version ? (
                 <Confirm id={`v${v.version}-delete`} title={`Delete version ${v.version} from the history?`} action={here} value="delete-version" confirm="Delete this version" cancel={`${here}#v${v.version}`}>
                   Nobody can read or restore it afterward. The current text, and the other versions, stay as they are.
@@ -138,10 +134,18 @@ const reasonOf = (r: string) => (r === "edit" ? "edited" : r === "delete" ? "del
   </div>
 </Layout>
 <style>
-  .history { display: grid; gap: var(--space-line); margin: 0; padding: 0; list-style: none; }
+  .history-back { margin: 0; }
+  .history { display: grid; gap: var(--space-line); margin-bottom: 0; padding: 0; list-style: none; }
   .history-version { display: grid; gap: var(--space-inline); padding: var(--pad-sheet); border: 1px solid var(--border-default); border-radius: var(--radius-container); }
   .history-head { margin: 0; color: var(--fg-muted); font-size: var(--text-sm); }
   .history-head strong { color: var(--fg-default); }
   .history-text { margin: 0; padding: var(--space-inline); overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg-subtle); border-radius: var(--radius-control); font-size: var(--text-sm); }
+  .history-line { display: grid; gap: var(--space-pair); }
+  .history-line p { margin: 0; color: var(--fg-muted); font-size: var(--text-xs); overflow-wrap: anywhere; }
+  .history-label { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline); margin: 0; font-size: var(--text-sm); }
+  .history-facts { display: grid; gap: var(--space-pair); margin: 0; font-size: var(--text-sm); }
+  .history-facts div { display: flex; flex-wrap: wrap; gap: 0 var(--space-inline); }
+  .history-facts dt { min-width: 7rem; color: var(--fg-muted); }
+  .history-facts dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
   .history-acts { display: flex; flex-wrap: wrap; gap: var(--space-inline); }
 </style>

@@ -113,8 +113,13 @@ const list = {
   caller: { kind: "seal", as: "person", token: "session" },
   body: null,
   status: 200,
-  answer: { runners: [runnerView], removed: [], codespaces: [] },
-  match: ["runners", "removed", "codespaces"],
+  answer: {
+    runners: [runnerView],
+    removed: [],
+    codespaces: [],
+    inCodespaces: { state: "none" },
+  },
+  match: ["runners", "removed", "codespaces", "inCodespaces"],
 } satisfies Fixture<null, Runner.List>;
 
 const get = {
@@ -322,6 +327,8 @@ const picked = {
     picked: true,
     id: "r1",
     name: "laptop",
+    kind: "local",
+    others: [],
     capacity: 4,
     live: 0,
     seenAt: null,
@@ -416,8 +423,9 @@ const placeSet = {
     chosen: { place: "computer", runner: "r1" },
     holds: { place: "computer", runner: "r1" },
     next: { place: "computer", runner: "r1" },
+    codespaces: { state: "none", back: false, left: null },
   },
-  match: ["chosen", "holds", "next"],
+  match: ["chosen", "holds", "next", "codespaces"],
 } satisfies Fixture<Place.Choice, Place.View>;
 
 const placeNotOwned = {

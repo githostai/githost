@@ -70,6 +70,7 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
   milestones: { creator_id: "account", creator_owner_id: "account" },
   issue_assignees: { account_id: "account", assigned_by: "account" },
   issue_mentions: { account_id: "account" },
+  issue_asks: { account_id: "account", asker_id: "account" },
   issue_subscriptions: { account_id: "account" },
   // ? heard_in is a session of this instance's: kept as words, as a status's session is.
   mention_heard: { account_id: "account" },
@@ -431,6 +432,8 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   ci_registrations: "CI work in flight",
   ci_plans:
     "CI work in flight: what an unfinished run goes on with; a restore must not start its jobs",
+  ci_plan_calls:
+    "CI work in flight: the reusable workflows an unfinished run calls",
   ci_job_plans:
     "CI work in flight: where each job of an unfinished run is, its container included",
   ci_pump: "CI work in flight: the one queued pump's mark",

@@ -4,7 +4,7 @@
 // WebCrypto are easier to read, count and test than a client built for Node. Every call is one
 // subrequest, made inside the payer's Account, never in a loop.
 import type { Env } from "../cloudflare.ts";
-import * as PlanConfig from "../plan/plan-config.ts";
+import * as PlanConfig from "@githost/lib/plan-config";
 
 /** The API version githost is written against; sent on every call, and the webhook endpoint's. */
 const STRIPE_API_VERSION = "2026-11-18.endive";

@@ -336,6 +336,8 @@ export interface IssueEvent {
   milestone?: { number: number; title?: string };
   /** comment_deleted: the comment, and who wrote it (its author may restore it from its history). */
   comment?: { id: number; author: User };
+  /** restored: what was brought back from its history, as the repository names it (`issue/12/title`). */
+  restored?: string;
   /** The other issue: a sub-issue, the parent, one that blocks this, or one this blocks. */
   related?: {
     number: number;

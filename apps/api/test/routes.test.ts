@@ -275,7 +275,7 @@ const pullsRoute = (path: string): boolean =>
 
 /** A write of the accounts and repositories area: its key is `METHOD path`. */
 const accountRoute = (key: string): boolean =>
-  /^(POST \/api\/v3\/(user|orgs\/:org)\/repos|(PATCH|DELETE) \/api\/v3\/repos\/:owner\/:repo|PATCH \/api\/v3\/user|\w+ \/api\/v3\/users\/:username\/site_admin|(PUT|DELETE) \/api\/v3\/repos\/:owner\/:repo\/collaborators\/:username|GET \/api\/v3\/repos\/:owner\/:repo\/collaborators|\w+ \/api\/v3\/user\/repository_invitations(\/:invitation_id)?|GET \/api\/v3\/repos\/:owner\/:repo\/(activity|events)|\w+ \/api\/v3\/repos\/:owner\/:repo\/(forks|merge-upstream|transfer)|\w+ \/api\/v3\/repos\/:owner\/:repo\/archived-refs(\/(restore|removed|removals|removals\/:id|removals\/:id\/confirm))?|DELETE \/api\/v3\/repos\/:owner\/:repo\/git\/refs\/\*ref|POST \/api\/v3\/repos\/:owner\/:repo\/provenance\/sessions|GET \/api\/v3\/repos\/:owner\/:repo\/push-hooks|GET \/api\/v3\/repos\/:owner\/:repo\/(commits|provenance)\/:ref|POST \/api\/v3\/repos\/:owner\/:repo\/files|GET \/api\/v3\/repos\/:owner\/:repo\/(commits|compare\/\*basehead|blame\/\*path|tarball\/\*ref|zipball\/\*ref|contents\/\*path|readme|readme\/\*dir|git\/trees\/:sha|git\/blobs\/:sha|tags|git\/refs|git\/(refs|matching-refs|ref)\/\*ref|git\/(tags|commits)\/:sha)|POST \/api\/v3\/repos\/:owner\/:repo\/git\/\w+|PATCH \/api\/v3\/repos\/:owner\/:repo\/git\/refs\/\*ref|(PUT|DELETE) \/api\/v3\/repos\/:owner\/:repo\/contents\/\*path)$/.test(
+  /^(POST \/api\/v3\/(user|orgs\/:org)\/repos|(PATCH|DELETE) \/api\/v3\/repos\/:owner\/:repo|PATCH \/api\/v3\/user|\w+ \/api\/v3\/users\/:username\/site_admin|GET \/api\/v3\/users\/:username\/received_events|(PUT|DELETE) \/api\/v3\/repos\/:owner\/:repo\/collaborators\/:username|GET \/api\/v3\/repos\/:owner\/:repo\/collaborators|\w+ \/api\/v3\/user\/repository_invitations(\/:invitation_id)?|GET \/api\/v3\/repos\/:owner\/:repo\/(activity|events)|\w+ \/api\/v3\/repos\/:owner\/:repo\/(forks|merge-upstream|transfer)|\w+ \/api\/v3\/repos\/:owner\/:repo\/archived-refs(\/(restore|removed|removals|removals\/:id|removals\/:id\/confirm))?|DELETE \/api\/v3\/repos\/:owner\/:repo\/git\/refs\/\*ref|POST \/api\/v3\/repos\/:owner\/:repo\/provenance\/sessions|GET \/api\/v3\/repos\/:owner\/:repo\/push-hooks|GET \/api\/v3\/repos\/:owner\/:repo\/(commits|provenance)\/:ref|POST \/api\/v3\/repos\/:owner\/:repo\/files|GET \/api\/v3\/repos\/:owner\/:repo\/(commits|compare\/\*basehead|blame\/\*path|tarball\/\*ref|zipball\/\*ref|contents\/\*path|readme|readme\/\*dir|git\/trees\/:sha|git\/blobs\/:sha|tags|git\/refs|git\/(refs|matching-refs|ref)\/\*ref|git\/(tags|commits)\/:sha)|POST \/api\/v3\/repos\/:owner\/:repo\/git\/\w+|PATCH \/api\/v3\/repos\/:owner\/:repo\/git\/refs\/\*ref|(PUT|DELETE) \/api\/v3\/repos\/:owner\/:repo\/contents\/\*path)$/.test(
     key,
   );
 
@@ -3424,6 +3424,64 @@ const CASES: readonly Case[] = [
   },
   {
     method: "GET",
+    route: "/api/v3/users/:username/received_events",
+    name: "what others did, as gh status asks it, and never another's",
+    exact: false,
+    async run() {
+      const event = (seq: number, actorId: number, kind: string) => ({
+        tenantId: 1,
+        seq,
+        at: Date.now(),
+        repoId: 501,
+        actorId,
+        kind,
+        payload: { action: "opened", number: 5 },
+        subject: { kind: "issue", id: "5" },
+        title: "It breaks",
+      });
+      const w = fakeWorld({
+        service: (s) =>
+          s.path.startsWith("/reads/events?")
+            ? {
+                status: 200,
+                body: {
+                  events: [
+                    event(9, 1, "issues.opened"),
+                    event(8, 101, "issues.opened"),
+                  ],
+                  cursor: null,
+                },
+              }
+            : undefined,
+      });
+      const auth = "Bearer " + w.accounts.admin.token;
+
+      const ask = (who: string) =>
+        call(w, "GET", "/api/v3/users/" + who + "/received_events", { auth });
+      expect((await ask("somebody-else")).status).toBe(404);
+      w.sent.length = 0;
+      const r = await ask("mona");
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      // Their own isn't received.
+      expect(r.body).toMatchObject([
+        {
+          id: "1:9",
+          type: "IssuesEvent",
+          // What gh status --org keeps by.
+          org: { id: 1, login: "acceptance" },
+          repo: { name: "acceptance/pin" },
+          payload: {
+            action: "opened",
+            issue: { number: 5, title: "It breaks" },
+          },
+        },
+      ]);
+      expect(r.body).toHaveLength(1);
+      return w;
+    },
+  },
+  {
+    method: "GET",
     route: "/api/events",
     name: "one actor's events in one repository, from a cursor",
     exact: false,
@@ -4096,38 +4154,50 @@ const CASES: readonly Case[] = [
   {
     method: "POST",
     route: "/api/runner/secrets",
-    name: "a container start's codespace secrets: auth, the directory, the repository's Repo, and three levels' keys objects",
+    name: "a codespace's secrets, the most a start asks: auth, the directory, the repository's Repo, three levels' keys objects, and auth to keep which are the organization's",
     exact: true,
     async run() {
       const claim = "Bearer v2.engine-claim.signature";
       const w = fakeWorld({
         account: (s) =>
-          s.path === "/runner/start-secrets" && s.authorization === claim
-            ? {
-                status: 200,
-                body: {
-                  agentId: 2 ** 40 + 77,
-                  ownerId: 9,
-                  personId: 101,
-                  chain: [101],
-                  repo: "acceptance/pin",
-                  remoteControl: false,
-                  remoteControlBy: null,
-                },
-              }
-            : undefined,
+          s.authorization !== claim
+            ? undefined
+            : s.path === "/codespaces/start-secrets"
+              ? {
+                  status: 200,
+                  body: { start: { personId: 101, repoId: 501 } },
+                }
+              : s.path === "/codespaces/org-secrets"
+                ? { status: 200, body: { given: true } }
+                : undefined,
         repo: (s) =>
           s.path === "/codespaces/may-write"
             ? { status: 200, body: { may: true } }
             : undefined,
         keys: (s) =>
           s.path === "/codespaces/start"
-            ? { status: 200, body: { secrets: [] } }
+            ? {
+                status: 200,
+                body: {
+                  secrets: [
+                    {
+                      name: s.name === "a1" ? "ORG" : "MINE",
+                      box: "b1.x",
+                      place: null,
+                      shape: null,
+                      updatedAt: 1,
+                    },
+                  ],
+                },
+              }
             : undefined,
       });
       await call(w, "POST", "/api/runner/secrets", {
         auth: claim,
-        headers: { "x-githost-owner": "9" },
+        headers: {
+          "x-githost-owner": "101",
+          "x-githost-codespace": "runner-c",
+        },
       });
       return w;
     },
@@ -4250,6 +4320,7 @@ const CASES: readonly Case[] = [
                   status: 200,
                   body: {
                     name: "harbor",
+                    page: "https://githost.example/codespaces/harbor-1x",
                     git: { name: "Mara", email: "9+mara@noreply.example" },
                     on: { repoId: 501, ref: "main" },
                     refused: null,
@@ -5789,6 +5860,8 @@ describe("each route's subrequest bound", () => {
         CALLER + Activity.BOUNDS.listActivity,
       "GET /api/v3/repos/:owner/:repo/events":
         CALLER + Events.BOUNDS.listRepoEvents,
+      "GET /api/v3/users/:username/received_events":
+        CALLER + Events.BOUNDS.listReceivedEvents,
       "POST /api/v3/repos/:owner/:repo/forks": CALLER + Forks.BOUNDS.createFork,
       "GET /api/v3/repos/:owner/:repo/forks": CALLER + Forks.BOUNDS.listForks,
       "POST /api/v3/repos/:owner/:repo/merge-upstream":
@@ -6086,7 +6159,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/runner/claude": 2,
       "POST /api/runner/claude/used": 2,
       "POST /api/runner/claude-login": 3,
-      "POST /api/runner/secrets": 6,
+      "POST /api/runner/secrets": 7,
       "POST /api/runner/secrets/use": 4,
       "PUT /api/runner/claude-login": 3,
       "POST /api/runner/claude-login/lease": 3,

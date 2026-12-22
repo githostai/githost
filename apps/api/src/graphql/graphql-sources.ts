@@ -166,6 +166,11 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
     1,
     "Repo GET /issues/:n/closing: what a pull request's description closes, or the pull requests that close an issue",
   ),
+  S(
+    "ownOrgs",
+    2,
+    "the caller's home Tenant GET /views/sources, the directory's accounts by id",
+  ),
   S("issueTypeList", 1, "the owner's Tenant GET /issue-types, at most 25"),
   S("rulesetList", 1, "Repo GET /rules, every protected pattern's rule"),
   S(
@@ -395,7 +400,7 @@ const ITEM_REPO_PARENTS: ReadonlySet<string> = new Set([
 ]);
 
 const FORK_VIEW_FIELDS: ReadonlySet<string> = new Set(
-  "isPrivate visibility isArchived hasIssuesEnabled hasWikiEnabled hasProjectsEnabled mergeCommitAllowed rebaseMergeAllowed squashMergeAllowed viewerPermission description defaultBranchRef updatedAt pushedAt".split(
+  "isPrivate visibility isArchived hasIssuesEnabled hasWikiEnabled hasProjectsEnabled mergeCommitAllowed rebaseMergeAllowed squashMergeAllowed viewerPermission description defaultBranchRef updatedAt pushedAt viewerCanAdminister repositoryTopics archivedAt deleteBranchOnMerge homepageUrl isEmpty forkCount watchers viewerSubscription".split(
     " ",
   ),
 );
@@ -437,7 +442,7 @@ const NEEDS: ReadonlyMap<string, string> = new Map([
   ...fields("PullRequest", SHARED + " comments userContentEdits", "issue"),
   ...fields(
     "PullRequest",
-    "merged mergedAt mergedBy isDraft maintainerCanModify baseRef baseRefName headRefName headRefOid baseRefOid isCrossRepository headRepository headRepositoryOwner mergeable additions deletions changedFiles reviewRequests",
+    "merged mergedAt mergedBy mergeCommit isDraft maintainerCanModify baseRef baseRefName headRefName headRefOid baseRefOid isCrossRepository headRepository headRepositoryOwner mergeable additions deletions changedFiles reviewRequests",
     "pullBase",
   ),
   ...fields(
@@ -633,6 +638,7 @@ const CALLS: ReadonlyMap<string, string> = new Map([
   ["Mutation.changeUserStatus", "changeUserStatus"],
   ["Query.repositoryOwner", "account"],
   ["User.repositories", "ownerRepos"],
+  ["User.organizations", "ownOrgs"],
   ["Organization.repositories", "ownerRepos"],
   ["Query.organization", "account"],
   ["Query.resource", "issue"],

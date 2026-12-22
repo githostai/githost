@@ -13,6 +13,7 @@ import * as NoticeActor from "../notice/notice-actor.ts";
 import * as RunnerActor from "../runner/runner-actor.ts";
 import * as CredentialActor from "../credential/credential-actor.ts";
 import * as DeletionActor from "../deletion/deletion-actor.ts";
+import * as ProposalActor from "../proposal/proposal-actor.ts";
 import * as RemovalActor from "../removal/removal-actor.ts";
 import * as SessionActor from "../session/session-actor.ts";
 import * as StopActor from "../stop/stop-actor.ts";
@@ -35,6 +36,7 @@ type AccountMessage =
   | RunnerActor.Message
   | CredentialActor.Message
   | DeletionActor.Message
+  | ProposalActor.Message
   | RemovalActor.Message
   | SessionActor.Message
   | StopActor.Message
@@ -56,6 +58,7 @@ const accountPolicies: Queue.Policies<AccountMessage> = {
   ...RunnerActor.policies,
   ...CredentialActor.policies,
   ...DeletionActor.policies,
+  ...ProposalActor.policies,
   ...RemovalActor.policies,
   ...SessionActor.policies,
   ...StopActor.policies,
@@ -109,6 +112,7 @@ async function receiveAccountMessage(
     case "runner/adder-gone":
     case "runner/adder-gone-org":
       return await RunnerActor.receive(access, message);
+    case "credential/made-with-end":
     case "credential/runners-end":
     case "credential/retention":
     case "credential/carry":
@@ -118,11 +122,15 @@ async function receiveAccountMessage(
     case "deletion/told":
     case "deletion/agents":
       return await DeletionActor.receive(access, message);
+    case "proposal/step":
+      return await ProposalActor.receive(access, message);
     case "removal/step":
       return await RemovalActor.receive(access, message);
     case "session/resting":
     case "session/prepare":
     case "session/unheard":
+    case "session/link":
+    case "session/coming-up":
     case "session/listed":
     case "session/told":
     case "session/line":
@@ -130,6 +138,7 @@ async function receiveAccountMessage(
     case "session/waits":
     case "session/stop":
     case "session/waited":
+    case "session/move":
     case "session/cut":
     case "session/rested":
     case "session/retire":

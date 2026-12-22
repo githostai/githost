@@ -205,6 +205,21 @@ it deletes nothing. It also deletes nothing while something in use has no tag in
 only githost's own tags. Run one at a time, and never with `--delete` while a deploy is running.
 Deploying an older githost builds its images again, as a first deploy does.
 
+## Deleted codespaces' disks
+
+When someone deletes a codespace, githost lets go of its saved disk at once: nothing can start it again. Only the
+sign-in you deploy with can delete it from Cloudflare, so every deploy does that as its last step and says how many went.
+A disk let go of in the last ten minutes waits for the next deploy, and one that's never removed goes by itself 30 days
+after it was saved or last started.
+
+If you deploy less often than you'd like those files gone, run the same step on a schedule:
+
+```sh
+CLOUDFLARE_ACCOUNT_ID=<the account's id> node scripts/selfhost/remove-disks.ts --bucket <prefix>-folders --delete
+```
+
+Without `--delete` it says what it would remove. It removes only the disks githost has let go of.
+
 ## A trial instance
 
 To try a deploy without touching the instance people use, put a second one beside it:
@@ -571,7 +586,7 @@ An instance has no plans, no limits and no metering until you set `PLANS`. Set i
 others, or to share out your own instance fairly with no billing. Every account, a person's or an
 organization's, has one plan: the `default` until it's changed.
 
-`PLANS` is a setting of the `auth` Worker, as JSON. With `pnpm selfhost`, it's a string in
+`PLANS` is a setting of the `auth` and `repo` Workers, as JSON, the same for both. With `pnpm selfhost`, it's a string in
 `githost.config.jsonc`'s `vars`, and the next run applies it:
 
 ```json
@@ -600,7 +615,9 @@ organization's, has one plan: the `default` until it's changed.
 - **Your own organization is limited too.** It starts on the default plan like every other account.
   Before you move repositories in, put it on an unlisted plan with no limits, or pushes are refused
   once it's past the default plan's storage.
-- **A mistake in `PLANS` fails requests** rather than quietly running with no limits.
+- **A change to `PLANS` applies to every account on that plan,** and so does a change of `default` to
+  every account that was never given one.
+- **A mistake in `PLANS` stops the deploy** rather than quietly running with no limits.
 
 A site administrator sets an account's plan with
 `PUT /api/admin/accounts/<login>/plan {"plan": "paid"}`.

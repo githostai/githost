@@ -5,8 +5,10 @@
 //   node --test plugins/githost/test/transcript.test.ts
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
 import { findLeaks } from "../../../packages/lib/src/leaked.ts";
+import { keepConversation } from "../../../packages/lib/src/conversation.ts";
 import { KNOWN_KEYS } from "../../../packages/lib/src/known-keys.ts";
 import { parse, sentOut } from "../../../apps/web/src/lib/transcript.ts";
 
@@ -291,6 +293,12 @@ function world(opts: {
   const dock: Dock = {
     append: async (session, offset, text, last) => {
       sent.push({ session, text });
+      // What's sent is what githost keeps of it, byte for byte: its copy of the rule is this one's.
+      const bytes = enc.encode(text);
+      assert.equal(
+        new TextDecoder().decode(keepConversation(bytes, false)),
+        text,
+      );
       if (state.refuse !== undefined) return { refused: state.refuse };
       if (state.answer !== "githost") return { refused: "not-chosen" };
       // Closed by its last piece: more only of what was kept here, once that's chosen too.
@@ -883,6 +891,11 @@ void describe("sending a session's transcript", () => {
             ],
           },
         }),
+        user("Stop hook feedback:\ngithost: a message waits.", {
+          isMeta: true,
+          hookText: true,
+        }),
+        user("Stop hook feedback:\nSTAYS", { isMeta: true, hookText: true }),
         line("system", { subtype: "api_error", error: { headers: "STAYS" } }),
         line("system", { subtype: "compact_boundary", x: "STAYS" }),
         ...["and this", "<task-notification>STAYS</task-notification>"].map(
@@ -901,11 +914,78 @@ void describe("sending a session's transcript", () => {
     };
     const whole = new TextDecoder().decode(await w.dock.read(PATH, 0, 1 << 20));
     assert.deepEqual(page(w.githost()), page(whole));
-    assert.equal(parse(w.githost()).rows.length, 18);
+    assert.equal(parse(w.githost()).rows.length, 19);
     assert.match(
       JSON.stringify(page(w.githost())),
       /"! sign-in --now".*"\(What it printed isn't shown\. Claude's answer may repeat it\.\)"/,
     );
+  });
+
+  void test("what leaves is what githost-runner sends of the same lines", async () => {
+    const stars = (n: number): string => "*".repeat(n);
+    const filled = [
+      ["$MASKEDTOKEN", `ghp_${stars(43)}.1.4242`],
+      ["$MASKEDKEY", "sk-ant-api03-" + stars(90)],
+      ["$MASKEDSTANDIN", stars(54)],
+      ["$TOKEN", TOKEN],
+      ["$KEY", ANTHROPIC],
+      ["$STANDIN", "githostStandIn" + "x7Q2".repeat(10)],
+      ["$HOME", "/Users/ada"],
+    ].reduce(
+      (text, [name = "", value = ""]) => text.replaceAll(name, value),
+      readFileSync(
+        new URL(
+          "../../../crates/githostd/src/said-cases.json",
+          import.meta.url,
+        ),
+        "utf8",
+      ),
+    );
+    const { cases } = JSON.parse(filled) as {
+      cases: {
+        what: string;
+        lines?: unknown[];
+        sends?: unknown[];
+        texts?: [string, string | null][];
+      }[];
+    };
+    const isObject = (l: unknown): l is object =>
+      typeof l === "object" && l !== null && !Array.isArray(l);
+    const untimed = (l: unknown): unknown =>
+      isObject(l) ? { ...l, timestamp: undefined } : l;
+    const sent = async (lines: unknown[]): Promise<unknown[]> => {
+      const w = world({ answer: "githost" });
+      const ship = new Shipper(w.dock);
+      await begin(w, ship, "n1", RUN);
+      // Said now, as a line from before the session, or that doesn't say when, is held here.
+      const now = { timestamp: new Date(NOW).toISOString() };
+      w.write(
+        lines
+          .map((l) => (isObject(l) ? { ...l, ...now } : l))
+          .map((l) => JSON.stringify(l) + "\n")
+          .join(""),
+      );
+      await ship.ship(N1);
+      return w
+        .githost()
+        .split("\n")
+        .filter((l) => l !== "")
+        .map((l) => untimed(JSON.parse(l)));
+    };
+    const user = (content: unknown): object => ({
+      type: "user",
+      message: { content },
+    });
+    for (const { what, lines, sends, texts = [] } of cases) {
+      if (lines !== undefined)
+        assert.deepEqual(await sent(lines), sends?.map(untimed), what);
+      for (const [given, text] of texts)
+        assert.deepEqual(
+          await sent([user(given)]),
+          text === null ? [] : [untimed(user([{ type: "text", text }]))],
+          `${what}: ${given}`,
+        );
+    }
   });
 
   void test("the person's home folder goes as ~, in a path and in a project folder's name", async () => {

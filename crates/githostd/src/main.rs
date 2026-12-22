@@ -32,8 +32,6 @@
 //! - `githostd credential <get|store|erase> --socket <path>`: git's credential helper for the session
 //!   whose nonce is in GITHOST_SESSION (the session's settings name both), or with none, a codespace's
 //!   person.
-//! - `githostd guard --rules <file>`: asked before each tool call of a session on a person's computer
-//!   (walls.rs); exits 2 to refuse it.
 //! - `githostd token --socket <path>`: the session's MCP `headersHelper`, the same way.
 //!
 //! `--home <dir>` (or `$GITHOSTD_HOME`, default `~/.githost-runner`, and `~/.githostd` in a container)
@@ -439,7 +437,7 @@ const NO_SIGN_IN_FOUND: &str = "Couldn't find a Claude Code sign-in on this comp
                                 since agents don't get it.";
 
 fn signed_out(cfg: &config::Config) -> bool {
-    githostd::walls::signed_out(&cfg.claude, &runner::env_kept(&cfg.pass_env))
+    githostd::claude_code::signed_out(&cfg.claude, &runner::env_kept(&cfg.pass_env))
 }
 
 /// Nobody is signed in to Claude Code: its own sign-in, opened here at the person's terminal, and then
@@ -518,9 +516,7 @@ fn run(home: PathBuf, in_container: bool) {
         std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_secs(15));
             if !said.load(Ordering::SeqCst) && !STOP.load(Ordering::Relaxed) {
-                println!(
-                    "githost-runner can't reach {site} yet. It stands by for your agents once it can."
-                );
+                println!("Still connecting to {site}. Your agents can work here once it says so.");
             }
         });
     }
@@ -546,7 +542,8 @@ fn run(home: PathBuf, in_container: bool) {
         githostd::helper::close();
         switch(&exe);
     }
-    if !in_container {
+    // Taken off githost, it has said how to add this computer again: running it wouldn't.
+    if !in_container && !r.was_removed() {
         said_stopped(&home);
     }
 }
@@ -592,7 +589,8 @@ fn internal(cmd: &str, mut args: Vec<String>) {
     let socket = opt("--socket");
     // The flag is what sessions started by an earlier githostd still run.
     let nonce = opt("--session").or_else(|| std::env::var("GITHOST_SESSION").ok());
-    let rules = opt("--rules").map(PathBuf::from);
+    #[cfg(unix)]
+    let shell = opt("--shell");
     match cmd {
         "credential" => {
             // With no session, it asks as none: in a codespace, its person's.
@@ -625,17 +623,16 @@ fn internal(cmd: &str, mut args: Vec<String>) {
                 std::process::exit(2);
             }
         }
-        "guard" => {
-            let Some(rules) = rules else {
-                die("guard needs --rules")
+        #[cfg(unix)]
+        "held" => githostd::standing_by::say_held(&config::home(None, true)),
+        #[cfg(unix)]
+        "first-shell" => {
+            let (Some(home), Some(shell)) = (home, shell) else {
+                die("first-shell needs --home and --shell")
             };
-            let mut call = Vec::new();
-            let said = std::io::Read::read_to_end(&mut std::io::stdin().lock(), &mut call)
-                .map_err(|e| e.to_string())
-                .and_then(|_| githostd::walls::guard(&rules, &call));
-            if let Err(why) = said {
-                die(format!("refused: {why}"));
-            }
+            let at_once = args.iter().any(|a| a == "--at-once");
+            let root = std::path::Path::new(runner::WORKSPACES);
+            die(githostd::first_shell::run(&home, root, at_once, &shell).to_string())
         }
         _ => run(whole(config::home(home, true)), true),
     }
@@ -662,15 +659,11 @@ fn join(
         return;
     }
     let host = host.unwrap_or_else(|| "https://githost.ai".into());
-    // Where Claude Code's sandbox can't run, the question says why and what working without it means,
-    // and the yes covers that. Claude Code missing or too old doesn't stop the join: it's said at the
-    // end, as what's left before an agent can work here.
+    // Claude Code missing or too old doesn't stop the join: it's said at the end, as what's left
+    // before an agent can work here.
     let env: Vec<_> = std::env::vars().collect();
     let claude = config::Config::load(home).unwrap_or_default().claude;
-    let ready = githostd::walls::claude_ready(&claude, &env);
-    let no_sandbox = githostd::walls::sandbox_runs(&env, githostd::caps::Caps::Kept)
-        .err()
-        .map(|n| n.why().to_string());
+    let ready = githostd::claude_code::claude_ready(&claude, &env);
     // A project's own home is for the folder it was joined in, which may be above this one
     // (config::joins_for).
     let project = config::person_of(home).map(|_| {
@@ -685,15 +678,8 @@ fn join(
         folder,
         theirs: theirs.as_ref(),
     });
-    let joined = githostd::join::join(
-        home,
-        &host,
-        &code,
-        trust,
-        no_sandbox.as_deref(),
-        project.as_ref(),
-    )
-    .unwrap_or_else(|e| die(e));
+    let joined = githostd::join::join(home, &host, &code, trust, project.as_ref())
+        .unwrap_or_else(|e| die(e));
     let Some(cfg) = joined else {
         return;
     };

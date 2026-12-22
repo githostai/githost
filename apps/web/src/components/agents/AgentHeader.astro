@@ -31,6 +31,7 @@ import Label from "../Label.astro";
 import Menu from "../Menu.astro";
 import StateLabel from "../StateLabel.astro";
 import Time from "../Time.astro";
+import { filled } from "../../lib/slots";
 
 interface Props {
   /** `owner/name`. */
@@ -105,12 +106,6 @@ interface Props {
 }
 const { login, short, name = null, state, viewer, creator, newest, uses = null, nextOnYourLogin, person, org, budget, live, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, resting = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, noRole = [], reaches = true, personRevoked = false, level = 1, outran = null } = Astro.props;
 const here = agentPath(login);
-// The state says whose answer it waits for; with its words under it, the rest needn't say that again.
-const waits: RestShown | null = (() => {
-  if (resting === null || resting.kind !== "waiting" || resting.asking === null) return resting;
-  const clauses = resting.clauses.filter((c) => c.from?.text !== resting.asking);
-  return clauses.length === 0 ? null : { ...resting, clauses };
-})();
 const Title = `h${level}` as const;
 const who = (l: string) => (l === viewer ? "you" : l);
 const whoHref = (l: string) => (l.includes("/") ? agentPath(l) : profilePath(l));
@@ -132,6 +127,14 @@ const steer = canAct && !gone;
 // came back for. Nothing needed is said only while it's in a turn, never between turns or once it's gone quiet,
 // which may be stuck without saying.
 const waitsOnGoal = goalWaits !== null && steer && !halted && state.live;
+// The state says whose answer it waits for, with its words under it, and a goal that waits on them has its own line:
+// the rest says neither again.
+const waits: RestShown | null = (() => {
+  if (resting === null || resting.kind !== "waiting") return resting;
+  const { asking } = resting;
+  const clauses = resting.clauses.filter((c) => !(waitsOnGoal && c.kind === "call") && (asking === null || c.from?.text !== asking));
+  return clauses.length === 0 ? null : { ...resting, clauses };
+})();
 // A start held on a computer that's off or full, or one that gave up waiting: said in place of Working, with
 // settings-pages' line under it. Amber only where it waits on the viewer, their own computer off.
 const heldHere = !waitsOnGoal && held !== null ? held : null;
@@ -195,7 +198,7 @@ const usesLine = named.length > 0 ? `Uses ${named.join(" and ")}${restWords}.` :
 const sameHand = state.label === "Session ended" && state.by !== null && newest !== undefined && newest.cause === null && newest.startedBy === state.by;
 const left = budget !== null ? Math.max(0, budget.headroom ?? (budget.budget ?? 0) - budget.spent - budget.allotted) : 0;
 // A slot the page fills with a conditional is "there" even when it renders nothing: count what it renders.
-const actsSlot = Astro.slots.has("acts") ? (await Astro.slots.render("acts")).trim() : "";
+const actsSlot = await filled(Astro.slots, "acts");
 // More only with something in it: a reader who may do nothing here sees no menu at all.
 const hasMore = (steer && !halted) || (canFund && limited) || (tokens !== null && !gone) || (mayRevoke && !gone) || (!gone && (keys !== null || holds || willHold));
 const hasActs = steer || mayRestore || hasMore || actsSlot !== "";

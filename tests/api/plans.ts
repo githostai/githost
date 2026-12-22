@@ -195,7 +195,7 @@ async function main(system: System): Promise<void> {
   };
   /**
    * Delete a repository, restore it, delete it again, then for good: until the last it counts, once,
-   * since it can be restored; a token can't finish it, and its owner signed in does, by its id.
+   * since it can be restored; its owner finishes it by its id, on their full-access token as signed in.
    */
   const deleteForGood = async (who: Person, name: string): Promise<void> => {
     const before = await settled(who);
@@ -225,10 +225,8 @@ async function main(system: System): Promise<void> {
     await remove();
     await deleted();
     eq(await settled(who), before, "deleted again, the same");
-    const token = await send(who.token, "DELETE", path);
-    eq(token.status, 403, `a token deletes it for good: ${token.text}`);
-    const done = await send(who.session, "DELETE", path);
-    eq(done.status, 202, `its owner, signed in: ${done.text}`);
+    const done = await send(who.token, "DELETE", path);
+    eq(done.status, 202, `its owner, on their token: ${done.text}`);
     eq(
       await until(listed, (r) => r === undefined),
       undefined,

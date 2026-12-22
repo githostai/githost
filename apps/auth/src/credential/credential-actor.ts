@@ -54,7 +54,19 @@ interface CredentialRunnersEndMessage {
   readonly missed: boolean;
 }
 
+/**
+ * A page more of what token `tokenId`, revoked at `at` by the press `act`, made ends: those it made,
+ * all the way down, past the page its revoke ended (credential-ops.ts revokeToken).
+ */
+interface CredentialMadeWithEndMessage {
+  readonly type: "credential/made-with-end";
+  readonly tokenId: string;
+  readonly at: number;
+  readonly act: string;
+}
+
 type CredentialMessage =
+  | CredentialMadeWithEndMessage
   | CredentialRunnersEndMessage
   | CredentialCarryMessage
   | CredentialRetentionMessage
@@ -62,6 +74,15 @@ type CredentialMessage =
   | CredentialEndingNoticeMessage;
 
 const credentialPolicies: Queue.Policies<CredentialMessage> = {
+  "credential/made-with-end": {
+    kind: "must-not-be-lost",
+    why: "Queued with a token's revoke when what it made filled the revoke's own page: nothing else ends the rest, so a lost message would leave a token working that its maker's revoke should have ended. Its own writes only, and it queues its successor while a page comes back full.",
+    cost: 0,
+    // A page of MADE_WITH_PAGE (20) tokens revoked, each with its audit entry and the sessions it
+    // opened, and one of as many connected apps, as the revoke's own page (DELETE /tokens/:tokenId), and the walk to them by
+    // TokenMadeWithId through the ones this revoke already ended.
+    rows: { read: 900, written: 500 },
+  },
   "credential/runners-end": {
     kind: "must-not-be-lost",
     why: "Queued with a token's revoke, or the account's end: a computer the token added in an organization is in another object, and only this tells it, so a lost message would leave the computer taking work after its token ended. The receiver never throws, and queues its own successor while there's more, or a new pass later when an owner didn't answer.",
@@ -75,10 +96,11 @@ const credentialPolicies: Queue.Policies<CredentialMessage> = {
     kind: "may-be-dropped",
     why: "Scheduled for when ended tokens fall due. It clears its mark first, so a dropped message's work is redone by the next revocation or expiring token, which sets the mark again.",
     cost: 0,
-    // A full page of RETENTION_PAGE (2,000) ended tokens deleted, measured at 10,007 read and 2,004
-    // written (token-rows.test.ts): about 5 read a token, for the ended index and the indexes a delete
-    // touches, and 1 written. Every one is a token that's gone, and the page is fixed.
-    rows: { read: 12_000, written: 2_400 },
+    // A full page of RETENTION_PAGE (2,000) ended tokens deleted, measured at 12,008 read and 2,004
+    // written (token-rows.test.ts): about 6 read a token, for the ended index, the indexes a delete
+    // touches and what it made (token_line_kept), and 1 written. Every one is a token that's gone, and
+    // the page is fixed.
+    rows: { read: 14_400, written: 2_400 },
   },
   "credential/carry": {
     kind: "must-not-be-lost",
@@ -115,6 +137,9 @@ async function receiveCredentialMessage(
   const { context } = access;
   const now = Date.now();
   switch (message.type) {
+    case "credential/made-with-end":
+      CredentialOps.madeWithEndStep(context, message, now);
+      return;
     case "credential/runners-end":
       await TokenRunnersOps.runnersEndStep(context, message, now);
       return;
@@ -142,6 +167,7 @@ async function receiveCredentialMessage(
 }
 
 export type {
+  CredentialMadeWithEndMessage as MadeWithEndMessage,
   CredentialMessage as Message,
   CredentialRetentionMessage as RetentionMessage,
   CredentialRunnersEndMessage as RunnersEndMessage,

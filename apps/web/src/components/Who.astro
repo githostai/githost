@@ -16,7 +16,7 @@
  * "ines/builder-7" anywhere else. Whom it acts for follows ("for rhea") only when it's someone
  * other than the owner its login names, and isn't obvious.
  *
- * A program a person acted through follows their name, quiet and unlinked ("mona via agent-programs",
+ * A program a person acted through follows their name, quiet and unlinked ("mona via “agent-programs”",
  * githost#112): the person answers for it, so the mark and the link stay theirs, and a via is never a
  * name of its own, so it can't pass for an agent.
  *
@@ -33,6 +33,7 @@ import { accountPath, agentNamed, profilePath, pageWhere } from "../lib/format";
 import IdentityMark from "./IdentityMark.astro";
 import Label from "./Label.astro";
 import Login from "./Login.astro";
+import Via from "./Via.astro";
 interface Props {
   name: string;
   kind?: Kind | "User" | "Bot" | "Organization" | "unknown" | "imported" | undefined;
@@ -45,7 +46,7 @@ interface Props {
   forWhom?: string | undefined;
   /** More owners this whole page makes unmistakable, beyond `where` and the viewer: their agents read by their short names. The same set for every name on the page. */
   obvious?: ReadonlySet<string> | undefined;
-  /** The program a person acted through, their token's name (githost#112): "mona via agent-programs". */
+  /** The program a person acted through, their token's name (githost#112): "mona via “agent-programs”". */
   via?: string | undefined;
   /** Draw the mark. Off where the row already leads with the identity's critter (People). Default true. */
   mark?: boolean;
@@ -86,12 +87,10 @@ const wraps = agent && !truncate;
   {imported && <Label size="sm" class="kind-label" title="Wrote this before githost, brought in with the record.">imported</Label>}
   {agent && (showKind ? <Label size="sm" class="kind-label">agent</Label> : <span class="sr-only"> (agent)</span>)}
   {forWhom !== undefined && <span class="who-for">for {link ? <a href={profilePath(forWhom)}>{forWhom}</a> : forWhom}</span>}
-  {!agent && via !== undefined && <span class="who-via" title={`named by ${name}'s token`}>via {via}</span>}
+  {!agent && via !== undefined && <Via name={via} of={name} />}
 </span>
 <style>
   /* For whom an agent acts: part of who it is, said quietly after its name. */
   .who-for { color: var(--fg-muted); font-weight: var(--fw-normal); white-space: nowrap; }
   .who-for a { color: var(--fg-default); font-weight: var(--fw-medium); }
-  /* The program a person acted through: quieter than the person, never a link. */
-  .who-via { color: var(--fg-muted); font-weight: var(--fw-normal); white-space: nowrap; }
 </style>

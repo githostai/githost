@@ -57,7 +57,9 @@ function whyOf(s: Settled): string {
         : "A hook in this repository";
     }
     case "state_change":
-      return "You closed or reopened it";
+      return s.subject.type === "Issue" || s.subject.type === "PullRequest"
+        ? "You closed or reopened it"
+        : "";
     case "delegated":
       return "An agent you made";
     case "watch": {
@@ -201,7 +203,9 @@ function bodyOf(s: Settled): string {
       whyOf(s),
       ...(all.length > 0 ? [all.join(", ")] : []),
       ...(quote === undefined ? [] : [quote]),
-    ].join(" · "),
+    ]
+      .filter((part) => part !== "")
+      .join(" · "),
     BODY_MAX,
   );
 }

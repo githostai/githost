@@ -9,12 +9,18 @@ import migration0012 from "../../migrations/credential/0012-session-index.sql";
 import migration0013 from "../../migrations/credential/0013-token-changed.sql";
 import migration0014 from "../../migrations/credential/0014-token-replaced.sql";
 import migration0015 from "../../migrations/credential/0015-ending-givers.sql";
+import migration0016 from "../../migrations/credential/0016-made-with-token.sql";
 import { newTokenAppId } from "@githost/lib/claims";
 import type { Migration } from "@githost/lib/migrate";
 import * as Caps from "../caps/caps.ts";
 import * as Credential from "./credential.ts";
 
-/** The credential aspect's migrations, spread into the Domain's list. Append only. */
+/**
+ * The credential aspect's migrations, spread into the Domain's list. Append only. One that rebuilds Token
+ * must make other aspects' triggers on it again, since SQLite drops them with the table: connector/0006's
+ * connector_line_kept and codespace's codespace_line_kept (its made-with migration). A new account runs
+ * theirs after these, so a test on a new object passes without them.
+ */
 const credentialMigrations: readonly Migration[] = [
   { aspect: "credential", version: 10, name: "tables", sql: migration0010 },
   { aspect: "credential", version: 11, name: "origin", sql: migration0011 },
@@ -42,11 +48,17 @@ const credentialMigrations: readonly Migration[] = [
     name: "ending-givers",
     sql: migration0015,
   },
+  {
+    aspect: "credential",
+    version: 16,
+    name: "made-with-token",
+    sql: migration0016,
+  },
 ];
 
 const TOKEN_COLUMNS =
   "accountId, tokenId, kind, name, hash, full, permissions, repositories, refs, paths, " +
-  "expiresAt, lastUsedAt, revokedAt, createdAt, openedBy, agentsOrg, madeBy, madeWith, ownHands, appId, originBy, originAt";
+  "expiresAt, lastUsedAt, revokedAt, createdAt, openedBy, agentsOrg, madeBy, madeWith, ownHands, appId, originBy, originAt, madeWithId";
 
 /** When a token ended: the earlier of its revocation and its expiry (TokenEnded's expression). */
 const ENDED =
@@ -115,7 +127,7 @@ function insertToken(
     .exec<Credential.Row>(
       "INSERT INTO Token (" +
         TOKEN_COLUMNS +
-        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING " +
+        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING " +
         TOKEN_COLUMNS,
       params.accountId,
       params.tokenId,
@@ -141,6 +153,7 @@ function insertToken(
         : (params.appId ?? null),
       params.originBy ?? null,
       params.originAt ?? null,
+      params.madeWithId ?? null,
     )
     .one();
   return Credential.fromRow(row);
@@ -352,6 +365,73 @@ function revokeTokensMadeBy(
     .map((r) => r.tokenId);
 }
 
+/**
+ * `below`: the token ?2 of the account ?1, revoked at ?3, and every one that came from it. How it walks is
+ * revokeTokensMadeWith's note.
+ */
+const MADE_WITH_BELOW =
+  "WITH RECURSIVE below(tokenId) AS (SELECT ?2 UNION " +
+  "SELECT t.tokenId FROM below CROSS JOIN Token t INDEXED BY TokenMadeWithId ON t.accountId = ?1 AND t.madeWithId = below.tokenId " +
+  "WHERE t.kind = 'p' AND (t.revokedAt = ?3 OR t.revokedAt IS NULL)) ";
+
+/** revokeTokensMadeWith's statement: the account, the root, when it was revoked, now, and the page. */
+const REVOKE_MADE_WITH =
+  MADE_WITH_BELOW +
+  "UPDATE Token SET revokedAt = ?3 WHERE accountId = ?1 AND tokenId IN (" +
+  "SELECT b.tokenId FROM below b CROSS JOIN Token x ON x.accountId = ?1 AND x.tokenId = b.tokenId " +
+  "WHERE x.revokedAt IS NULL AND (x.expiresAt IS NULL OR x.expiresAt > ?4) LIMIT ?5) RETURNING tokenId";
+
+/**
+ * Revoke, at `at`, up to `limit` live personal tokens that came from `root` (revoked at `at`): those it
+ * made (madeWithId), those they made, all the way down. Their ids. The walk goes by TokenMadeWithId
+ * through every one that wasn't revoked, ended by time or not, and those this revoke already ended
+ * (revoked at `at`), so a later page goes past what an earlier one ended. One that ran out is gone
+ * through because what it made may still work: its own end can be moved earlier after it made them. It
+ * stops at one revoked otherwise, since that revoke ended what it made. Same account only: madeWithId
+ * names a token in its maker's account. Another token revoked in the same millisecond is walked through
+ * too, which is harmless: what it made, its own revoke ended. The walk reads the whole line below `root`
+ * before the page's limit, so a page's reads grow with how many tokens came from it, those kept 90 days
+ * past their end included; a real line is a few.
+ */
+function revokeTokensMadeWith(
+  sql: SqlStorage,
+  accountId: number,
+  root: string,
+  at: number,
+  now: number,
+  limit: number,
+): readonly string[] {
+  return sql
+    .exec<{ tokenId: string }>(
+      REVOKE_MADE_WITH,
+      accountId,
+      root,
+      at,
+      now,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.tokenId);
+}
+
+/**
+ * What the token `from` made, live, is `to`'s now (a rotation's new token in its place): its revoke
+ * ends them. As many as it made, by TokenMadeWithId.
+ */
+function moveTokensMadeWith(
+  sql: SqlStorage,
+  accountId: number,
+  from: string,
+  to: string,
+): void {
+  sql.exec(
+    "UPDATE Token INDEXED BY TokenMadeWithId SET madeWithId = ? WHERE accountId = ? AND madeWithId = ? AND revokedAt IS NULL",
+    to,
+    accountId,
+    from,
+  );
+}
+
 /** End every credential of the account: personal tokens revoked, sessions deleted. Returns the ids ended. */
 function revokeAllTokens(
   sql: SqlStorage,
@@ -481,6 +561,36 @@ function deleteTokenRunner(
     row.tokenId,
     row.runnerId,
   );
+}
+
+/**
+ * Whether this account's token has ended by `now`: revoked, or past its expiry. Ended tokens are kept 90
+ * days, so one that isn't here ended long ago.
+ */
+function isEnded(sql: SqlStorage, ref: Credential.Ref, now: number): boolean {
+  const token = selectToken(sql, ref);
+  return token === undefined || !Credential.isLive(token, now);
+}
+
+/** The most of a token's line kept with what it made. */
+const LINE_MAX = 100;
+
+/**
+ * A token's line at this account: itself, what made it (madeWithId), and so on up, at most LINE_MAX. By
+ * primary key, a row a step.
+ */
+function selectLine(sql: SqlStorage, ref: Credential.Ref): readonly string[] {
+  return sql
+    .exec<{ id: string }>(
+      "WITH RECURSIVE up(id, n) AS (SELECT ?2, 1 UNION ALL " +
+        "SELECT t.madeWithId, up.n + 1 FROM up CROSS JOIN Token t ON t.accountId = ?1 AND t.tokenId = up.id " +
+        "WHERE t.madeWithId IS NOT NULL AND up.n < ?3) SELECT id FROM up ORDER BY n",
+      ref.accountId,
+      ref.tokenId,
+      LINE_MAX,
+    )
+    .toArray()
+    .map((r) => r.id);
 }
 
 /** Delete the web session with this hash, if there is one. */
@@ -817,6 +927,10 @@ export {
   selectToken as select,
   insertToken as insert,
   revokeTokensMadeBy,
+  MADE_WITH_BELOW,
+  revokeTokensMadeWith,
+  REVOKE_MADE_WITH,
+  moveTokensMadeWith,
   touchToken as touch,
   slideSession as slide,
   countLiveTokens as countLive,
@@ -831,6 +945,8 @@ export {
   pageTokenRunners,
   deleteTokenRunner,
   pageTokenAgents,
+  selectLine,
+  isEnded,
   deleteTokenSession as deleteSession,
   deleteSessionTokenByHash,
   deleteSessionsOpenedBy,

@@ -7,6 +7,10 @@
 // its person; those with no terminal are grouped by why, said once with one press for all of them, since this
 // page exists for doing ten at once.
 //
+// While one is starting, stopping or waiting for its sign-in, the page asks for itself again (lib/live-ask.ts)
+// and what it says of each moves on by itself. A terminal is never touched by that, and nothing changes place
+// under somebody working down the page: one that's signed in stays where it is, saying so, until the next load.
+//
 // Calls: a page of them and their repositories (3, lib/account/codespaces.ts), beside the shell's; a press 1 (2
 // past 20), then a redirect. Each terminal is a WebSocket of its own (`/-/machine/shell?codespace=`), its own request.
 import { HttpError } from "@githost/lib/http-error";
@@ -14,16 +18,16 @@ import * as Codespace from "@githost/auth/codespace";
 import BackLink from "../../components/BackLink.astro";
 import Blankslate from "../../components/Blankslate.astro";
 import Button from "../../components/Button.astro";
-import CodespaceFactsLine from "../../components/codespaces/CodespaceFactsLine.astro";
+import CodespaceAbout from "../../components/codespaces/CodespaceAbout.astro";
+import CodespaceActs from "../../components/codespaces/CodespaceActs.astro";
 import Flash from "../../components/Flash.astro";
 import PageHeader from "../../components/PageHeader.astro";
 import Pagination from "../../components/Pagination.astro";
-import StateLabel from "../../components/StateLabel.astro";
 import CodespaceTerminal from "../../islands/CodespaceTerminal";
 import Layout from "../../layouts/Layout.astro";
 import { actOnOwn, ownCodespaces, type OwnCodespace } from "../../lib/account/codespaces";
 import { formText } from "../../lib/form";
-import { codespacesPath, newCodespacePath, ownCodespacePath, plural, terminalsPath } from "../../lib/format";
+import { codespacesPath, newCodespacePath, plural, terminalsPath } from "../../lib/format";
 import { flash } from "../../lib/page";
 import { machineUrl } from "../../lib/machine-view";
 import { keyAt, keyLinks } from "../../lib/paging";
@@ -85,11 +89,13 @@ const live = (c: OwnCodespace) => c.state === "Available" || c.state === "Starti
 /** Signed in and standing by: nothing waits on its person, so it folds to its line and the page leads with those that do. */
 const ready = (c: OwnCodespace) => c.standing === "standing_by" || c.standing === "working";
 const tiles = shown.filter((c) => live(c) && !ready(c));
-/** Those folded to a line, alike in what they are and why: ready for agents, asleep, or couldn't start for one reason. */
+/** Those folded to a line, alike in what they are and why: ready for agents, asleep, asleep before their sign-in, or couldn't start for one reason. */
 interface Quiet {
   readonly key: string;
   readonly ready: boolean;
   readonly failed: boolean;
+  /** Asleep, and still to be signed in to: a group of its own, so waking those wakes none that's done with. */
+  readonly signIn: boolean;
   readonly why: string | null;
   readonly rows: OwnCodespace[];
 }
@@ -97,9 +103,10 @@ const quiet: Quiet[] = [];
 for (const c of shown.filter((c) => !live(c) || ready(c))) {
   const isReady = live(c) && ready(c);
   const failed = c.state === "Failed";
-  const key = isReady ? "ready" : failed ? `failed:${c.why ?? ""}` : "asleep";
+  const signIn = c.standing === "sign_in";
+  const key = isReady ? "ready" : failed ? `failed:${c.why ?? ""}` : signIn ? "sign-in" : "asleep";
   const into = quiet.find((q) => q.key === key);
-  if (into === undefined) quiet.push({ key, ready: isReady, failed, why: failed ? c.why : null, rows: [c] });
+  if (into === undefined) quiet.push({ key, ready: isReady, failed, signIn, why: failed ? c.why : null, rows: [c] });
   else into.rows.push(c);
 }
 /** What a group says once, above its rows. */
@@ -107,19 +114,37 @@ const headOf = (q: Quiet): string => {
   const n = q.rows.length;
   if (q.ready) return `${n === 1 ? "One is" : `${String(n)} are`} signed in, and agents can work there.`;
   if (q.failed) return `${n === 1 ? "One" : String(n)} couldn't start. ${q.why ?? ""}`.trim();
+  if (q.signIn) return `${n === 1 ? "One is" : `${String(n)} are`} asleep before you've signed in. Wake ${n === 1 ? "it, and its link opens" : "them, and their links open"} here.`;
   return `${n === 1 ? "One is" : `${String(n)} are`} asleep. Wake ${n === 1 ? "it" : "them"} to see ${n === 1 ? "its terminal" : "their terminals"}; until then nothing runs.`;
 };
+/** The words on the button for a whole group, which shows only for more than one. */
+const pressOf = (q: Quiet): string => {
+  const them = q.rows.length === 2 ? "both" : `all ${String(q.rows.length)}`;
+  return q.failed ? `Start ${them} again` : `Wake ${them}`;
+};
+/** The rest of its name, for somebody who hears the buttons without the groups they're in. */
+const pressFor = (q: Quiet): string => (q.failed ? (q.why === null ? "" : `. ${q.why}`) : q.signIn ? ", to sign in to Claude" : ", to see their terminals");
 const waiting = page.waiting.count;
+const one = waiting === 1 && !page.waiting.more;
+/** A link to open shows only in one that's up. Those asleep say how to get theirs. */
+const open = tiles.filter((c) => c.standing === "sign_in").length;
+const which = one ? "it" : open === waiting && !page.waiting.more ? "each" : open === 1 ? "the one that's awake" : "each one that's awake";
+const next = open > 0 ? ` Open the link in ${which}, and paste the code back.` : "";
+const lead =
+  waiting > 0
+    ? `${plural(waiting, "codespace")}${page.waiting.more ? "+" : ""} ${one ? "is" : "are"} waiting for you to sign in to Claude.${next}`
+    : "Every codespace of yours, live, side by side.";
+/** Whether what the page says of one is about to change. */
+const MOVING: ReadonlySet<OwnCodespace["standing"]> = new Set(["queued", "starting", "stopping", "sign_in"]);
+const moving = shown.some((c) => MOVING.has(c.standing) && c.state !== "Shutdown");
 ---
 <Layout title="Terminals · Your codespaces">
   <BackLink href={codespacesPath()} to="Your codespaces" />
+  <div data-live-page data-live={moving ? "" : undefined}>
   <PageHeader title="Terminals">
-    <Fragment slot="description">
-      {waiting > 0
-        ? `${plural(waiting, "codespace")}${page.waiting.more ? "+" : ""} ${waiting === 1 && !page.waiting.more ? "is" : "are"} waiting for you to sign in to Claude. Open the link in each, and paste the code back.`
-        : "Every codespace of yours, live, side by side."}
-    </Fragment>
+    <span slot="description" data-live-part="lead" data-state={lead}>{lead}</span>
   </PageHeader>
+  <p class="sr-only" role="status" data-live-say></p>
   <div class="stack">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} focus>{note.text}</Flash>}
     {shown.length === 0 ? (
@@ -136,25 +161,15 @@ const waiting = page.waiting.count;
       )
     ) : (
       <Pagination label="Terminals pages" newest={at.trail.length > 0 ? here : undefined} newer={links.previous} older={links.next}>
-        <div class="stack">
+        <div class="tt-parts">
           {tiles.length > 0 && (
             <ul class="tt-grid" aria-label="Terminals">
               {tiles.map((c) => (
-                <li class="sheet padded tt-tile" id={c.name} data-standing={c.standing}>
+                <li class="sheet padded tt-tile" id={c.name}>
                   <div class="tt-head">
-                    <p class="tt-title"><a href={ownCodespacePath(c.name)} class="tt-name">{c.displayName}</a> <StateLabel kind="codespace" state={c.standing} size="sm" /></p>
-                    <div class="tt-acts">
-                      {!c.standingBy && c.state === "Available" && (
-                        <form method="post" action={here}>
-                          <input type="hidden" name="name" value={c.name} />
-                          <input type="hidden" name="said" value={c.displayName} />
-                          <Button type="submit" size="sm" name="action" value="stand-by" aria-label={`Let agents work in ${c.displayName}`}>Let agents work here</Button>
-                        </form>
-                      )}
-                      <Button href={ownCodespacePath(c.name)} size="sm" variant="invisible" aria-label={`Open ${c.displayName} full screen`}>Open</Button>
-                    </div>
+                    <CodespaceAbout c={c} />
+                    <CodespaceActs c={c} here={here} />
                   </div>
-                  <CodespaceFactsLine c={c} />
                   <div class="tt-term">
                     <CodespaceTerminal client:only="react" url={machineUrl({ codespace: c.name }, "shell")} place={c.displayName} />
                   </div>
@@ -169,26 +184,15 @@ const waiting = page.waiting.count;
                 {q.rows.length > 1 && !q.ready && (
                   <form method="post" action={here}>
                     {q.rows.map((c) => <input type="hidden" name="name" value={c.name} />)}
-                    <Button type="submit" size="sm" name="action" value="start">{q.failed ? `Start all ${String(q.rows.length)} again` : `Wake all ${String(q.rows.length)}`}</Button>
+                    <Button type="submit" size="sm" name="action" value="start">{pressOf(q)}<span class="sr-only">{pressFor(q)}</span></Button>
                   </form>
                 )}
               </div>
               <ul class="sheet-rows">
                 {q.rows.map((c) => (
                   <li class="tt-q-row" id={c.name}>
-                    <div class="tt-q-main">
-                      <p class="tt-title"><a href={ownCodespacePath(c.name)} class="tt-name">{c.displayName}</a>{c.state === "ShuttingDown" && <StateLabel kind="codespace" state={c.standing} size="sm" />}</p>
-                      <CodespaceFactsLine c={c} why={false} />
-                    </div>
-                    {q.ready ? (
-                      <Button href={ownCodespacePath(c.name)} size="sm" variant="invisible" aria-label={`Open ${c.displayName} full screen`}>Open</Button>
-                    ) : c.state !== "ShuttingDown" && (
-                      <form method="post" action={here}>
-                        <input type="hidden" name="name" value={c.name} />
-                        <input type="hidden" name="said" value={c.displayName} />
-                        <Button type="submit" size="sm" name="action" value="start" aria-label={`${q.failed ? "Start again" : "Wake"} ${c.displayName}`}>{q.failed ? "Start again" : "Wake"}</Button>
-                      </form>
-                    )}
+                    <CodespaceAbout c={c} said />
+                    <CodespaceActs c={c} here={here} />
                   </li>
                 ))}
               </ul>
@@ -198,24 +202,25 @@ const waiting = page.waiting.count;
       </Pagination>
     )}
   </div>
+  </div>
 </Layout>
+<script>
+  import { keepAsking } from "../../lib/live-ask";
+  keepAsking((lead) => lead);
+</script>
 <style>
+  .tt-parts { display: grid; gap: var(--gap-rows); }
   .tt-grid { list-style: none; margin: 0; padding: 0; display: grid; align-items: start; grid-template-columns: repeat(auto-fill, minmax(min(100%, 34rem), 1fr)); gap: var(--space-parts); }
   .tt-tile { display: flex; flex-direction: column; gap: var(--space-pair); min-width: 0; scroll-margin-top: var(--space-parts); }
-  .tt-tile[data-standing="sign_in"] { border-color: color-mix(in oklab, var(--fg-attention) 45%, var(--border-default)); }
   .tt-tile:target, .tt-q-row:target { outline: var(--focus-width) solid var(--focus-color); outline-offset: var(--focus-offset); }
-  .tt-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-pair) var(--space-inline); }
-  .tt-title { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-pair) var(--space-inline); min-width: 0; }
-  .tt-name { font-weight: var(--fw-semibold); color: var(--fg-default); overflow-wrap: anywhere; }
-  .tt-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-pair); }
-  .tt-acts form, .tt-q-head form, .tt-q-row form { display: contents; }
+  .tt-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-pair) var(--space-inline); }
+  .tt-q-head form { display: contents; }
   /* spacing: a terminal of about 24 rows at 13px, whatever the tile's width */
   .tt-term { display: flex; flex-direction: column; height: 26rem; min-height: 0; }
   .tt-q-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-pair) var(--space-inline); padding: var(--pad-sheet); border-bottom: 1px solid var(--border-default); }
   .tt-q-h { margin: 0; font-size: var(--text-body); font-weight: var(--fw-semibold); min-width: 0; overflow-wrap: anywhere; }
-  .tt-q-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-pair) var(--space-inline); padding: var(--space-inline) var(--pad-sheet); scroll-margin-top: var(--space-parts); }
+  .tt-q-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-pair) var(--space-inline); padding: var(--space-inline) var(--pad-inline); scroll-margin-top: var(--space-parts); }
   .tt-q-row + .tt-q-row { border-top: 1px solid var(--border-default); }
-  .tt-q-main { display: flex; flex-direction: column; gap: var(--space-line); min-width: 0; }
   @media (max-width: 40rem) {
     /* spacing: Claude's sign-in (about 14 rows) and the foot under it, and no more: Open gives the rest */
     .tt-term { height: 19rem; }

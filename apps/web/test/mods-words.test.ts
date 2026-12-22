@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import type { Listing } from "@githost/repo/pushhooks";
 import {
   canOf,
+  linesNaming,
   modsOf,
   saidOf,
   scheduledOf,
@@ -376,11 +377,13 @@ void test("no hook is registered with something the page doesn't know of", () =>
   assert.equal(KNOWN.start, true);
 });
 
-void test("a mod that calls githost's API says so, and what it can do then", () => {
+void test("a mod that calls githost's API or addresses outside it says so, and what it can do then", () => {
   const { mods } = modsOf(
     listing({}, [
       hook("triage", { event: "issues.opened", fetch: ["githost"] }),
       hook("quiet", { event: "issues.opened" }),
+      hook("chat", { event: "issues.opened", fetch: ["https"] }),
+      hook("both", { event: "issues.opened", fetch: ["githost", "https"] }),
     ]),
     [],
     null,
@@ -388,7 +391,11 @@ void test("a mod that calls githost's API says so, and what it can do then", () 
   );
   assert.deepEqual(
     mods.map((m) => m.calls),
-    [true, false],
+    [true, false, false, true],
+  );
+  assert.deepEqual(
+    mods.map((m) => m.outside),
+    [false, false, true, true],
   );
   const both = canOf({ issues: "write", pull_requests: "write" }, true);
   assert.equal(
@@ -453,4 +460,16 @@ void test("a run waiting or running, one that stopped partway, and one that fail
     writer?.last?.why,
     "githost answered 422. It may have changed something before it failed",
   );
+});
+
+void test("a secret is named where register.ts writes its placeholder, not where a comment says its name", () => {
+  const source = [
+    "// CHAT_TOKEN goes to the chat",
+    'const a = "Bearer ${{ secrets.CHAT_TOKEN }}";',
+    'const b = "${{secrets.CHAT_TOKEN}} ${{ secrets.OTHER }}";',
+    'const c = "${{ secrets.CHAT_TOKEN_OLD }} ${{ secrets.chat_token }}";',
+  ].join("\n");
+  assert.deepEqual(linesNaming(source, "CHAT_TOKEN"), [2, 3]);
+  assert.deepEqual(linesNaming(source, "OTHER"), [3]);
+  assert.deepEqual(linesNaming(source, "GONE"), []);
 });

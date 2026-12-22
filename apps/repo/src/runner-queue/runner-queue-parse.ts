@@ -2,6 +2,7 @@
 // fit is a 400 `contract`, and a report past its caps a 413. The runner's own wire (specs, results,
 // reports) is checked field by field, since crates/runner and githost's callers both send it.
 import { machineSetupOf } from "@githost/lib/machine-setup";
+import { machineUnpushedOf } from "@githost/lib/machine-unpushed";
 import { agentImagesSaid, isAgentImage } from "@githost/lib/agent-image";
 import { isEffortName, isModelName, ranOnOf } from "@githost/lib/agent-model";
 import { remoteControlLinkOf } from "@githost/lib/remote-control";
@@ -229,6 +230,18 @@ function goalOf(v: unknown): Goal | undefined {
   return contract("goal must carry a number");
 }
 
+function movedFromOf(v: unknown): JobSpec["moved_from"] {
+  if (v === undefined) return undefined;
+  if (!isObject(v) || !isText(v.session))
+    return contract("moved_from must name a session");
+  return {
+    session: v.session,
+    computer: optStr(v, "computer"),
+    transcript: v.transcript === true ? true : undefined,
+    message: optStr(v, "message"),
+  };
+}
+
 function reposOf(
   v: unknown,
 ):
@@ -331,6 +344,7 @@ function specOf(v: unknown): JobSpec {
     native_id: optStr(v, "native_id"),
     goal: goalOf(v.goal),
     message: optStr(v, "message"),
+    moved_from: movedFromOf(v.moved_from),
     repos: reposOf(v.repos),
     by: optStr(v, "by"),
     transcripts: v.transcripts === false ? false : undefined,
@@ -438,6 +452,12 @@ function parseWorkflowOffer(body: Json): WorkflowOfferBody {
   return { fullName: body.fullName };
 }
 
+/** Who asked for a wake, and when; undefined for anything else. */
+const askedOf = (v: unknown): EnqueueBody["asked"] =>
+  isObject(v) && isInt(v.by) && isInt(v.at)
+    ? { by: v.by, at: v.at }
+    : undefined;
+
 function parseEnqueue(body: Json): EnqueueBody {
   if (!isInt(body.agentId)) return contract("agentId must be an id");
   if (!isInt(body.ownerId)) return contract("ownerId must be an id");
@@ -449,6 +469,7 @@ function parseEnqueue(body: Json): EnqueueBody {
     spec,
     agentId: body.agentId,
     ownerId: body.ownerId,
+    asked: askedOf(body.asked),
     container: containerOf(body.container),
   };
 }
@@ -671,6 +692,11 @@ function parseReport(body: Json): Report {
         : undefined,
     // Never refused, as with versions: a setup nobody can read is no word of one.
     setup: machineSetupOf(body.setup),
+    // What can't be read is no longer known, and an older word mustn't stand for it.
+    unpushed:
+      body.unpushed === undefined
+        ? undefined
+        : (machineUnpushedOf(body.unpushed) ?? null),
     sandbox_refused: cutStr(body, "sandbox_refused", MAX_WHY),
     standing_by: choiceSaid(body.standing_by),
     // Never refused: a number out of range leaves it as it is.

@@ -122,12 +122,23 @@ one thing is done, such as its commit's builds
 3. **Start Claude Code** in that folder. The plugin starts with the session, and what's waiting for
    the agent arrives within a minute.
 
+**To update it later,** run both of these, then start Claude Code again, or run `/reload-plugins` in a
+session that's open. Where a repository enables the plugin, run them in its folder:
+
+```sh
+claude plugin marketplace update githost
+claude plugin update githost@githost
+```
+
+Claude Code doesn't update plugins like this one by itself unless you turn that on: `/plugin`, then
+**Marketplaces**, `githost`, and auto-update.
+
 **For a session githost starts, you don't need these steps:** it loads none of your own plugins, and
 githost brings this one, in its containers and on a computer of yours.
 
 Some tools on githost's MCP server are the plugin's own, and it hides them from the model:
-`take_delivery`, `waiting_delivery`, `ack_delivery`, `session`, `begin_session`, `come_back`, `append_transcript`,
-`end_session`, `report_usage`, `status_since`, `turn_end` and `turn_rest`.
+`take_delivery`, `waiting_delivery`, `ack_delivery`, `recheck_deliveries`, `session`, `begin_session`, `come_back`,
+`append_transcript`, `end_session`, `report_usage`, `status_since`, `turn_end` and `turn_rest`.
 
 ## An agent started on a runner knows its goal
 
@@ -319,6 +330,9 @@ it in. What waits in the plugin's inbox isn't acknowledged until the session see
 that ends with something waiting loses nothing. A plugin that restarts, a second copy in one session, or a session that ends mid-delivery
 loses nothing: a delivery not acknowledged within two minutes is offered again. The message
 carries the delivery's id, so a copy offered one the session already holds only acknowledges it.
+When a machine dies, a session can come back in an older copy of its conversation. As it starts, the
+plugin checks that what the session took in last is still there, and githost gives it again whatever
+isn't, saying it was given before.
 If the person has stopped the session, the plugin holds the delivery and offers it again when a
 turn ends.
 

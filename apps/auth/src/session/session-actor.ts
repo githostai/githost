@@ -71,6 +71,12 @@ interface SessionWaitedMessage {
   readonly attempt?: number | undefined;
 }
 
+/** Something woke a session asleep on a computer that's offline: it has waited long enough for it, and may move. */
+interface SessionMoveMessage {
+  readonly type: "session/move";
+  readonly session: string;
+}
+
 /**
  * Wake a session its machine stopped under, in the middle of its turn, to carry on, unless something
  * holds the agent; `how`: what its runner said; `attempt`: failures before it.
@@ -124,6 +130,27 @@ interface SessionUnheardMessage {
 }
 
 /**
+ * Look at the agent's Remote Control link: the down one that began at `since`, once it has lasted, or,
+ * null, whether the one its person was told of is over (SessionOps.tellLink). `attempt`: failures before it.
+ */
+interface SessionLinkMessage {
+  readonly type: "session/link";
+  readonly since: number | null;
+  readonly attempt?: number | undefined;
+}
+
+/**
+ * Look at a session that nothing took for while it was still coming up, once it's had COMING_UP_MS
+ * (SessionOps.lookUnheard). `wake`: when what waits for it was said to, or null for a turn its plugin
+ * never reported.
+ */
+interface SessionComingUpMessage {
+  readonly type: "session/coming-up";
+  readonly session: string;
+  readonly wake: number | null;
+}
+
+/**
  * Tell its home a session is between turns once that has lasted, so lists say it's done for now
  * (SessionOps.tellResting). One waits for a session at most: when it's due is read from the session.
  */
@@ -136,6 +163,8 @@ type SessionMessage =
   | SessionRestingMessage
   | SessionPrepareMessage
   | SessionUnheardMessage
+  | SessionLinkMessage
+  | SessionComingUpMessage
   | SessionListedMessage
   | SessionToldMessage
   | SessionLineMessage
@@ -143,6 +172,7 @@ type SessionMessage =
   | SessionWaitsMessage
   | SessionStopMessage
   | SessionWaitedMessage
+  | SessionMoveMessage
   | SessionCutMessage
   | SessionRestedMessage
   | SessionRetireMessage;
@@ -160,6 +190,20 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
     why: "An agent that runs but takes none of its messages looks at work on every page, and only this tells anyone otherwise: lost, it can sit so for good. Scheduled for a while after the mark, so a session that was only slow to listen says nothing. The receiver never throws: a send that may pass later queues its own successor with backoff; one refused for good is logged and let go. Its event is the mark's own time, so a repeat lands once.",
     cost: 2,
     rows: { read: 6, written: 4 },
+  },
+  "session/link": {
+    kind: "must-not-be-lost",
+    why: "A person who works with an agent in the Claude app can't see that its link is down until they try it, and only this tells them. Lost, they aren't told; or, once told, the line stays when the link is back. Scheduled for a while after the link went down, so one that comes back by itself says nothing. The receiver never throws: a send that may pass later queues its own successor with backoff; one refused for good is logged and let go. Its event is the link's own time, so a repeat lands once.",
+    cost: 1,
+    // The open session, the agent's state and stop read; the told mark, or a successor, written.
+    rows: { read: 6, written: 4 },
+  },
+  "session/coming-up": {
+    kind: "must-not-be-lost",
+    why: "Nothing took what was sent to a session that had only just come up, and it's looked at once it has had a minute. For a turn its plugin never reported, or the last message sent to it, nothing else may look again: lost, an agent whose plugin never reaches githost looks at work on every page. It reads the session as it stands and marks it only if nothing has taken for it since, so a repeat changes nothing.",
+    cost: 0,
+    // The open session and the agent's state read; the mark, its home's record and session/unheard written.
+    rows: { read: 26, written: 10 },
   },
   "session/prepare": {
     kind: "must-not-be-lost",
@@ -222,6 +266,13 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
     // ended, the hold and what its home is told.
     rows: { read: 45, written: 10 },
   },
+  "session/move": {
+    kind: "must-not-be-lost",
+    why: "Scheduled for when an agent something woke has waited long enough for its computer: the wake it has is held there until the computer is back, so without this it stays put for as long as that takes. A send that fails throws, and is tried again.",
+    cost: 1,
+    // Its session read; the wake is sent on.
+    rows: { read: 6, written: 0 },
+  },
   "session/cut": {
     kind: "must-not-be-lost",
     why: "Queued as a session its machine stopped under goes to sleep: nothing new waits for it, so nothing else wakes it, and its person sees an agent asleep mid-task. The receiver never throws: a wake that may pass later queues its own successor with backoff; one refused for good is let go.",
@@ -257,6 +308,11 @@ async function receiveSessionMessage(
       return await SessionOps.tellPrepare(access.context, message);
     case "session/unheard":
       return await SessionOps.tellUnheard(access.context, message);
+    case "session/link":
+      return await SessionOps.tellLink(access.context, message);
+    case "session/coming-up":
+      SessionOps.lookUnheard(access.context, message, Date.now());
+      return;
     case "session/listed":
       return await SessionOps.tellListed(access.context, message.attempt ?? 0);
     case "session/told":
@@ -276,6 +332,8 @@ async function receiveSessionMessage(
       return await SessionOps.tellStop(access.context, message);
     case "session/waited":
       return await SessionOps.tellWaited(access.context, message);
+    case "session/move":
+      return await SessionOps.askMove(access.context, message);
     case "session/cut":
       return await SessionOps.tellCut(access.context, message);
     case "session/rested":
@@ -298,6 +356,8 @@ export type {
   SessionWaitsMessage as WaitsMessage,
   SessionStopMessage as StopMessage,
   SessionUnheardMessage as UnheardMessage,
+  SessionLinkMessage as LinkMessage,
+  SessionComingUpMessage as ComingUpMessage,
   SessionWaitedMessage as WaitedMessage,
   SessionCutMessage as CutMessage,
   SessionRestedMessage as RestedMessage,

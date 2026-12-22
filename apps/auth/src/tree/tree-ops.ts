@@ -58,6 +58,7 @@ import { signService } from "../sign.ts";
 import * as StopOps from "../stop/stop-ops.ts";
 import * as StreamOps from "../stream/stream-ops.ts";
 import * as StopWalkOps from "../stop/stop-walk-ops.ts";
+import { CHILD_MOVED_ON, REPO_GONE, logRefused } from "./step-log.ts";
 import * as TreeSql from "./tree-sql.ts";
 
 /** Children revoked per tree/step: with the listing's call, its cost fits any invocation's budget. */
@@ -596,6 +597,7 @@ async function retire(
       );
       bumped = AgentsOps.bumpGrantVersion(context, now);
       BudgetMoneyOps.close(context, by?.id ?? null, now);
+      BudgetOps.settleAsk(context);
       TreeSql.markListed(context.sql, now);
       // Once, with the retirement: a repeat would hand back, and tell its maker, again.
       TreeSql.startRetire(context.sql);
@@ -1365,7 +1367,7 @@ async function tellListing(
       );
     return true;
   } catch (error) {
-    console.error("tree/step: the listing", entity.accountId, error);
+    logRefused(`telling the listing of ${entity.accountId}`, error);
     return isFinal(error);
   }
 }
@@ -1393,7 +1395,7 @@ async function revokeChild(
     );
     return true;
   } catch (error) {
-    console.error("tree/step: child", childId, error);
+    logRefused(`child ${childId}`, error);
     return isFinal(error);
   }
 }
@@ -1483,7 +1485,7 @@ async function moveChild(
     );
     return live ? "live" : "ended";
   } catch (error) {
-    console.error("tree/step: moving child", childId, error);
+    logRefused(`moving child ${childId}`, error);
     return isFinal(error) ? "ended" : false;
   }
 }
@@ -1578,7 +1580,7 @@ async function handPage(
           );
           return true;
         } catch (error) {
-          console.error("tree/step: handing back repo", r.repoId, error);
+          logRefused(`handing back repo ${r.repoId}`, error, REPO_GONE);
           return isFinal(error);
         }
       }),
@@ -1586,7 +1588,7 @@ async function handPage(
     if (done.some((d) => !d)) return undefined;
     return { next: page.next, handed: page.repos.length };
   } catch (error) {
-    console.error("tree/step: listing repos for", entity.accountId, error);
+    logRefused(`listing repos for ${entity.accountId}`, error);
     return undefined;
   }
 }
@@ -1682,7 +1684,7 @@ async function workPage(
             failed: false,
           };
         } catch (error) {
-          console.error("tree/step: handing back work in", repoId, error);
+          logRefused(`handing back work in ${repoId}`, error, REPO_GONE);
           if (isFinal(error))
             return {
               done: true,
@@ -1726,7 +1728,7 @@ async function workPage(
       failed: visits.some((v) => v.failed),
     };
   } catch (error) {
-    console.error("tree/step: reading open work of", entity.accountId, error);
+    logRefused(`reading open work of ${entity.accountId}`, error);
     return undefined;
   }
 }
@@ -2038,7 +2040,7 @@ async function rechainPage(
         );
         return true;
       } catch (error) {
-        console.error("tree/step: rechaining child", childId, error);
+        logRefused(`rechaining child ${childId}`, error, CHILD_MOVED_ON);
         return isFinal(error);
       }
     }),
@@ -2157,7 +2159,7 @@ async function narrowPage(
         );
         return true;
       } catch (error) {
-        console.error("tree/step: narrowing child", childId, error);
+        logRefused(`narrowing child ${childId}`, error);
         return isFinal(error);
       }
     }),

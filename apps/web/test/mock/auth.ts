@@ -99,6 +99,7 @@ function ownCodespaces(
       savedAs: null,
       save: null,
       git: null,
+      unpushed: null,
       ...rest,
     };
   };
@@ -108,6 +109,25 @@ function ownCodespaces(
     behind: 0,
     uncommitted: false,
     at: now - HOUR,
+  };
+  /** A clone with nothing to push, and what githost looked at an hour ago. */
+  const clone = {
+    path: "harbor",
+    repository: "acceptance/harbor",
+    own: true,
+    branch: "main",
+    commits: 0,
+    behind: 0,
+    files: 0,
+    stashes: 0,
+    unsure: false,
+  };
+  const looked = {
+    at: now - HOUR,
+    clones: [clone],
+    more: 0,
+    unread: 0,
+    cut: false,
   };
   const all = none
     ? []
@@ -132,6 +152,28 @@ function ownCodespaces(
           on: on(7, "week-numbers"),
           size: "standard-3",
           git: { ...clean, ref: "week-numbers", ahead: 3, uncommitted: true },
+          // Work in its own repository and in another cloned beside it, and one githost couldn't read.
+          unpushed: {
+            ...looked,
+            clones: [
+              {
+                ...clone,
+                path: "week-numbers",
+                repository: "ada/week-numbers",
+                branch: "week-numbers",
+                commits: 3,
+                files: 1,
+              },
+              {
+                ...clone,
+                path: "scratch-notes",
+                repository: "grace/scratch-notes",
+                own: false,
+                stashes: 1,
+              },
+            ],
+            unread: 1,
+          },
         }),
         one(4, "notes", {
           state: "Failed",
@@ -163,6 +205,7 @@ function ownCodespaces(
           used: 300,
           on: null,
           standingBy: true,
+          unpushed: { ...looked, clones: [] },
         }),
         one(7, "docs", {
           state: "Available",
@@ -191,6 +234,22 @@ function ownCodespaces(
       }),
     );
   }
+  // A fresh look at one that's up: harbor has work, harbor-2 none, and docs doesn't answer.
+  const asked = /^\/codespaces\/([^/]+)\/machine\/unpushed$/.exec(path)?.[1];
+  if (asked !== undefined)
+    return asked.startsWith("docs")
+      ? json(JSON.stringify({ message: "It didn't answer" }), 503)
+      : json(
+          JSON.stringify({
+            ...looked,
+            at: now,
+            clones: [
+              asked.startsWith("harbor-2-")
+                ? clone
+                : { ...clone, commits: 2, files: 1 },
+            ],
+          }),
+        );
   const name = decodeURIComponent(path.slice("/codespaces/".length));
   const found = all.find((c) => c.name === name);
   return found === undefined
@@ -894,7 +953,59 @@ async function runnerRoutes(
         holder: { agentId: 2 ** 40 + 1, until: Date.now() + 5 * 60_000 },
       }),
     );
-  // A start pressed whose hold another request has taken by the time the first thing it made is written down.
+  // A start in each state its page has before the lead is there, by its id's one digit repeated: 1 nothing made
+  // yet, 2 its repository made, 3 stopped on a protected branch, 4 stopped on the lead's name.
+  const start = /^\/proposals\/([1-4])\1{31}$/.exec(path);
+  if (method === "GET" && start !== null) {
+    const which = Number(start[1]);
+    const had = which === 3;
+    const why =
+      which === 3
+        ? "The files couldn't be added to ada/field-guide, because its default branch takes changes only by pull request. Let yourself commit to it under Settings \u203a Branches, then go on from here."
+        : "There's an agent named ada/lead already. Give this one another name.";
+    return json(
+      JSON.stringify({
+        id: path.split("/")[2],
+        words:
+          "I want a field guide to our valley's birds.\nMy walking group is mostly over seventy, so large type.",
+        understood: null,
+        repository: null,
+        lead: null,
+        budget: null,
+        client: null,
+        version: 2,
+        createdAt: Date.now(),
+        expiresAt: Date.now() + 86_400_000,
+        plan: {
+          words:
+            "I want a field guide to our valley's birds.\nMy walking group is mostly over seventy, so large type.",
+          understood: null,
+          repository: {
+            ownerId: 101,
+            owner: "ada",
+            name: had ? "field-guide" : "valley-birds",
+            visibility: "private",
+            repoId: had ? 7 : null,
+          },
+          files: [
+            "AGENTS.md",
+            "roles/program-lead.md",
+            "roles/worker.md",
+            "roles/project-lead.md",
+          ],
+          lead: "lead",
+          budget: 20_000_000,
+          place: { place: "githost", runner: null },
+        },
+        pressedAt: Date.now(),
+        made: which === 2 || which === 4 ? { repoId: 8, commit: "none" } : {},
+        stopped: which < 3 ? null : { at: which === 3 ? "files" : "lead", why },
+        doneAt: null,
+        state: which < 3 ? "starting" : "stopped",
+      }),
+    );
+  }
+  // A start pressed: kept, with its steps still to run.
   if (method === "PUT" && /^\/proposals\/[0-9a-f]{32}\/plan$/.test(path)) {
     const sent: unknown = await request.json();
     const plan: unknown =
@@ -903,28 +1014,21 @@ async function runnerRoutes(
         : null;
     return json(
       JSON.stringify({
-        hold: "held",
-        proposal: {
-          ...(typeof plan === "object" ? plan : {}),
-          id: path.split("/")[2],
-          client: null,
-          version: 1,
-          createdAt: Date.now(),
-          expiresAt: Date.now() + 86_400_000,
-          plan,
-          pressedAt: Date.now(),
-          made: {},
-          doneAt: null,
-          state: "starting",
-        },
+        ...(typeof plan === "object" ? plan : {}),
+        id: path.split("/")[2],
+        client: null,
+        version: 1,
+        createdAt: Date.now(),
+        expiresAt: Date.now() + 86_400_000,
+        plan,
+        pressedAt: Date.now(),
+        made: {},
+        stopped: null,
+        doneAt: null,
+        state: "starting",
       }),
     );
   }
-  if (method === "POST" && /^\/proposals\/[0-9a-f]{32}\/made$/.test(path))
-    return json(
-      JSON.stringify({ type: "not-held", message: "Another request has it" }),
-      409,
-    );
   // Runners asks whether this instance runs containers, and the start form whether the agent could run in
   // one: it does, and no Claude credential is kept.
   if (method === "GET" && path === "/claude")
@@ -971,8 +1075,23 @@ async function runnerRoutes(
                 },
               ]
             : [],
-        // A person's own codespaces (program#474): ada has none here.
-        codespaces: [],
+        // A person's own codespaces (program#474): ada's, where ledger-bot works.
+        codespaces:
+          at.name === "a101"
+            ? [
+                {
+                  id: "cs1",
+                  name: "harbor-2222222222222222",
+                  displayName: "harbor",
+                  capacity: 3,
+                  live: 1,
+                  standingBy: true,
+                  state: "Available",
+                  signedIn: true,
+                  sandboxRefused: null,
+                },
+              ]
+            : [],
       }),
     );
   // A code to add a computer, and the one computer that answered it, ready for the page's yes.
@@ -1167,6 +1286,9 @@ async function tokenRoutes(
           ...record(record(fixture.created).view),
           name: `renewed ${String(expires.kind)}`,
           tokenId: "t11",
+          // Given in a browser a token opened that ends in five days, so this does too.
+          createdAt: Date.now(),
+          expiresAt: Date.now() + 5 * 86_400_000,
         },
         ended: { tokenId: path.split("/")[2], sessions: 0 },
       }),
@@ -1669,6 +1791,16 @@ async function sessionRoutes(
       return new Response(null, { status: 204 });
     }
   }
+  // Started again, it's on its way (nothing here goes on to run it). ada's laptop takes no start here.
+  if (
+    method === "POST" &&
+    path === "/session" &&
+    record(await request.clone().json()).runner !== "r1"
+  )
+    return new Response(
+      JSON.stringify({ id: "s9", state: "starting", place: "codespace" }),
+      { status: 202, headers: { "content-type": "application/json" } },
+    );
   const fixture = record(record(JSON.parse(at.env.SESSIONS))[at.name]);
   if (Object.keys(fixture).length === 0) return undefined;
   const byId = record(fixture.byId);

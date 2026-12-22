@@ -58,7 +58,7 @@ function verified(): Credential.Verified {
     ...f.answer,
     seal: "v2.seal",
     principal: { ...f.answer.principal, login: "ada" },
-    viewer: { siteAdmin: true, signedIn: true },
+    viewer: { siteAdmin: true, signedIn: true, openedBy: null },
   };
 }
 
@@ -76,7 +76,7 @@ function verifiedAgent(): Credential.Verified {
       type: "Bot",
       ownerId: 101,
     },
-    viewer: { siteAdmin: false, signedIn: false }, // only a person signs in: an agent's browser a token opened
+    viewer: { siteAdmin: false, signedIn: false, openedBy: null }, // only a person signs in: an agent's browser a token opened
   };
 }
 
@@ -255,6 +255,7 @@ function sessions(): Record<
     goalSetAt: at - 7_200_000,
     endedAt: at - 3_600_000,
     endedWhy: "renewed",
+    stopCause: "renewed",
     endedBy: 101,
     renewedBy: { id: "s2", startedAt: at - 3_600_000, startedBy: 101 },
     kept: [
@@ -298,6 +299,12 @@ function sessions(): Record<
     goalSetAt: at - 3_600_000,
     renews: "s1",
     guide: guide("worker", "acceptance/atlas"),
+    // The Claude app lost it twenty minutes ago.
+    remoteControlLink: {
+      live: false,
+      since: at - 1_200_000,
+      cause: "disconnected",
+    },
     usage: {
       activity: "working",
       activitySince: at - 60_000,
@@ -326,6 +333,7 @@ function sessions(): Record<
     renews: null,
     guide: null,
     usage: null,
+    remoteControlLink: null,
     goal: { repo: "acceptance/atlas", number: Number(id.slice(1)) + 10 },
     ...extra,
   });
@@ -345,6 +353,7 @@ function sessions(): Record<
   const s6 = waiting("s6", {
     state: "asleep",
     wakeRefused: "its last turn failed: API Error: 529 overloaded",
+    stopCause: "turn-refused",
     waitsUntil: null,
   });
   const s7 = waiting("s7", {
@@ -366,6 +375,7 @@ function sessions(): Record<
     message: "Say hello, then wait.\nNothing else.",
     endedAt: at - 1_700_000,
     endedWhy: `failed: claude --bg exited 1: Workspace not trusted. Run \`claude\` in /srv/ada/${"work/".repeat(30)}scribe once and accept the trust prompt, then start it again.`,
+    stopCause: "start-failed",
   });
   // Another conversation ada started on her machine, after s8's.
   const s12 = waiting("s12", {
@@ -388,6 +398,7 @@ function sessions(): Record<
     state: "asleep",
     runner: "r3",
     wakeRefused: "studio was stopped by its person",
+    stopCause: "wake-refused",
     waitsUntil: null,
   });
   const s4 = waiting("s4", { unheardAt: at - 900_000 });
@@ -405,11 +416,12 @@ function sessions(): Record<
       byId: { s1, s2, s3, s4, s6, s7, s8, s10, s11, s12, s13 },
       budget: SESSION_FIXTURES.budgetView.answer,
     },
-    // ledger-bot's, asleep since it wrote to ada for something it can't go on without.
+    // ledger-bot's, in ada's codespace, asleep since it wrote to ada for something it can't go on without.
     [`a${String(AGENT + 5)}`]: {
       byId: {
         s14: waiting("s14", {
           state: "asleep",
+          runner: "cs1",
           since: at - 300_000,
           wakeRefused: null,
           waitsUntil: null,
@@ -596,7 +608,7 @@ export function mockAuth(
           type: "text",
           value: JSON.stringify({
             ...verified(),
-            viewer: { siteAdmin: true, signedIn: false },
+            viewer: { siteAdmin: true, signedIn: false, openedBy: null },
           }),
         },
         VERIFIED_AGENT: {

@@ -328,6 +328,14 @@ void describe("the claims seal", () => {
       [auth, signedIn, "repo"],
       [auth, agent, "repo"],
       [auth, connector, "repo"],
+      [
+        auth,
+        {
+          ...connector,
+          credential: { kind: "connector", app: "Claude", connection: "g-1" },
+        },
+        "repo",
+      ],
       [auth, runner, "repo"],
       [repo, job, "repo"],
       [repo, mod, "repo"],
@@ -1547,6 +1555,10 @@ void describe("a principal seal carries no authority", () => {
       { ...user, credential: { kind: "password" } },
       { ...connector, credential: { kind: "connector" } },
       { ...connector, credential: { kind: "connector", app: "" } },
+      {
+        ...connector,
+        credential: { kind: "connector", app: "Claude", connection: "" },
+      },
       // A connected app is its person, kind user (githost#583): no seal of its own kind.
       { ...connector, kind: "connector" },
       // A keep names its codespace: without one it's refused, as a release that doesn't know the kind

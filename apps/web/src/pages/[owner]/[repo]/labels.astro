@@ -14,6 +14,7 @@ import Flash from "../../../components/Flash.astro";
 import PageHeader from "../../../components/PageHeader.astro";
 import Pagination from "../../../components/Pagination.astro";
 import IssueLabel from "../../../components/collab/IssueLabel.astro";
+import LabelColor from "../../../components/collab/LabelColor.astro";
 import RecentlyDeleted from "../../../components/collab/RecentlyDeleted.astro";
 import Layout from "../../../layouts/Layout.astro";
 import { viewerCan } from "../../../lib/can";
@@ -131,7 +132,7 @@ const preview = form === undefined ? undefined : { name: form.name === "" ? "Lab
         <div class="lb-fields">
           <div class="field"><label for="lb-name">Name</label><input type="text" id="lb-name" name="name" required maxlength="50" value={form.name} autocomplete="off" /></div>
           <div class="field lb-grow"><label for="lb-desc">Description <span class="hint">(optional)</span></label><input type="text" id="lb-desc" name="description" maxlength="100" value={form.description} autocomplete="off" /></div>
-          <div class="field"><label for="lb-color">Color</label><input type="text" id="lb-color" name="color" required value={form.color.startsWith("#") || form.color === "" ? form.color : `#${form.color}`} pattern="#?[0-9a-fA-F]{6}" maxlength="7" class="mono lb-color" autocomplete="off" aria-describedby="lb-color-hint" /><span class="hint" id="lb-color-hint">Six hex digits, such as #1d76db.</span></div>
+          <LabelColor value={form.color} hint />
         </div>
         <div class="set-foot">
           <Button href={here}>Cancel</Button>
@@ -166,7 +167,7 @@ const preview = form === undefined ? undefined : { name: form.name === "" ? "Lab
                     <div class="lb-fields">
                       <div class="field"><label for="lb-name">Name</label><input type="text" id="lb-name" name="name" required maxlength="50" value={form.name} autocomplete="off" /></div>
                       <div class="field lb-grow"><label for="lb-desc">Description <span class="hint">(optional)</span></label><input type="text" id="lb-desc" name="description" maxlength="100" value={form.description} autocomplete="off" /></div>
-                      <div class="field"><label for="lb-color">Color</label><input type="text" id="lb-color" name="color" required value={`#${form.color.replace(/^#/, "")}`} pattern="#?[0-9a-fA-F]{6}" maxlength="7" class="mono lb-color" autocomplete="off" /></div>
+                      <LabelColor value={form.color} />
                     </div>
                     <div class="lb-actions">
                       <Button href={here} size="sm">Cancel</Button>
@@ -189,10 +190,10 @@ const preview = form === undefined ? undefined : { name: form.name === "" ? "Lab
                   </>
                 )}
                 {confirming === l.name && (
-                  <Confirm id="delete" title={`Delete ${l.name}?`} action={here} value="delete" confirm={`Delete ${l.name}`} cancel={here}>
+                  <div class="lb-ask"><Confirm id="delete" title={`Delete ${l.name}?`} action={here} value="delete" confirm={`Delete ${l.name}`} cancel={here}>
                     It comes off every issue and pull request it's on. Someone with triage can bring it back, with what it was on, for 90 days.
                     <Fragment slot="fields"><input type="hidden" name="was" value={l.name} /></Fragment>
-                  </Confirm>
+                  </Confirm></div>
                 )}
               </li>
             ))}
@@ -215,12 +216,11 @@ const preview = form === undefined ? undefined : { name: form.name === "" ? "Lab
   .lb-desc { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
   .lb-on { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   .lb-actions { display: flex; gap: var(--space-inline); margin-inline-start: auto; }
-  .lb-row :global(.confirm) { flex-basis: 100%; } /* global: Confirm's own box, which takes the row's whole width */
+  .lb-ask { flex-basis: 100%; }
   .lb-form { display: flex; flex-direction: column; gap: var(--space-parts); flex-basis: 100%; }
   form.lb-form.set-sheet { padding: var(--pad-sheet); }
   .lb-preview { margin: 0; }
   .lb-fields { display: flex; flex-wrap: wrap; gap: var(--space-parts) var(--gap-columns); align-items: flex-start; }
   .lb-fields .field { flex: 0 1 14rem; }
   .lb-fields .lb-grow { flex: 1 1 18rem; }
-  .lb-color { width: 8rem; }
 </style>

@@ -620,11 +620,7 @@ type IssueEventData =
       /** The issue or pull request that mentioned this one, here or in another repository. */
       readonly sourceRepoId: number;
       readonly sourceNumber: number;
-      /**
-       * Another repository's source as it was when it mentioned this one (issues-xref.ts): the
-       * front shows it only to a viewer who reads that repository. Absent for one here.
-       */
-      readonly sourceTitle?: string;
+      /** Whether another repository's source is a pull request; absent for one here. */
       readonly sourceIsPull?: boolean;
       /**
        * The comment here that named this one; absent when the source's own body did, and for a source
@@ -780,10 +776,9 @@ type QueueRemoval =
 
 /**
  * A cross-reference's source as the page shows it. One here is read in the same object (title,
- * whether it's a pull, state, draft, mergedAt). One in another repository carries its title and
- * whether it's a pull as it was when it mentioned this one (state, draft and mergedAt null): the
- * front names it, and shows it at all, only when its one readable read says the viewer reads that
- * repository (cross-repo-titles).
+ * whether it's a pull, state, draft, mergedAt). One in another repository carries which it is, its
+ * other fields null: a front shows it only where its one named read (`POST /reads/named`) finds it for
+ * the viewer, with the title it has now. So a deleted one shows nowhere.
  */
 interface IssueSource {
   readonly repoId: number;

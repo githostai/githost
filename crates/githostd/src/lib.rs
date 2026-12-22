@@ -2,13 +2,13 @@
 //! docs/contributing/runners.md for why.
 
 pub mod api;
-pub mod caps;
 // The machine door's `/port`: only githost's containers serve it.
 #[cfg(unix)]
 mod app_port;
 pub mod cause;
 pub mod changes;
 pub mod choice;
+pub mod claude_code;
 pub mod claude_login;
 pub mod cli;
 pub mod clones;
@@ -20,11 +20,14 @@ pub mod disk_save;
 pub mod door_bridge;
 pub mod ended;
 mod find;
+#[cfg(unix)]
+pub mod first_shell;
 pub mod follow;
 pub mod harness;
 pub mod helper;
 pub mod join;
 pub mod kit;
+mod left_here;
 pub mod machine_door;
 pub mod memory;
 pub mod own_codespace;
@@ -33,6 +36,7 @@ pub mod plugin;
 #[cfg(unix)]
 pub mod ports;
 pub mod runner;
+pub mod said;
 #[cfg(unix)]
 pub mod screen;
 pub mod secrets;
@@ -56,7 +60,6 @@ pub mod tunnel_sshd;
 pub mod unpushed;
 pub mod unsaved;
 pub mod util;
-pub mod walls;
 pub mod watch;
 pub mod web_door;
 #[cfg_attr(windows, path = "workflows_windows.rs")]

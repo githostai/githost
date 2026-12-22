@@ -18,6 +18,7 @@ import * as PullsSql from "../pulls/pulls-sql.ts";
 import { actingOf, actingWithJob, readerOf } from "../repo/acting.ts";
 import type { Action } from "../repo/actions.ts";
 import { allows, can, canNow } from "../repo/can.ts";
+import { canOrProgram, programPerson } from "../repo/program.ts";
 import { MAX_PAGE } from "../repo/repo.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as IssuesClosing from "./issues-closing.ts";
@@ -331,8 +332,9 @@ async function routeIssues(
       );
     }
     case "POST /issues": {
-      const open = Parse.parseIssueOpen(await readBody(request));
-      const answer = await can(access, "issues:write");
+      const body = await readBody(request);
+      const open = Parse.parseIssueOpen(body);
+      const answer = await canOrProgram(access, "issues:write");
       const acting = actingWithJob(access, answer);
       await mustAssign(access, "assignees", open.create.assignees);
       await IssuesTypes.typesFor(access, open.create.type, now);
@@ -341,6 +343,18 @@ async function routeIssues(
         open.teams,
         acting.actor.accountId,
       );
+      // A program's start whose answer was lost asks again: the one it opened, not a second. Nothing is
+      // awaited from here to the write.
+      if (programPerson(openedOf(access)) !== undefined) {
+        const held = IssuesSql.selectOpenedSince(sql, {
+          author: acting.actor.accountId,
+          title: open.create.title,
+          body: open.create.body ?? "",
+          since: Parse.parseSince(body),
+        });
+        if (held !== undefined)
+          return json(IssuesOps.mustIssue(access, held), 201);
+      }
       return json(
         IssuesOps.openIssue(
           access,

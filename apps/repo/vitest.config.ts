@@ -80,6 +80,8 @@ export default defineConfig({
           UsageNoticeQueue: "githost-usage-notice",
           // githost tokens a refused push held (git-receive.ts sendLeaked), consumed in auth.
           CredentialLeakedQueue: "githost-credential-leaked",
+          // What the Tenant tells agents' Accounts of a saved Claude secret, consumed in auth.
+          SessionMovedQueue: "githost-session-moved",
           // Webhook deliveries (webhooks-port.ts): webhooks.test.ts counts sends through a fake port.
           HookDeliveriesQueue: "githost-hook-deliveries",
           // Hooks that may call out (pushhooks-runs.ts): the tests take each run from a fake port.
@@ -101,6 +103,17 @@ export default defineConfig({
           SERVICE_PUBLIC_KEYS: TEST_KEYS.servicePublic,
           KEYS_PUBLIC_KEYS: TEST_KEYS.boxPublic,
           PUBLIC_ORIGIN: "http://127.0.0.1:8787",
+          // The default is past what any test uses: one that means to reach a limit gives the account "free".
+          PLANS: JSON.stringify({
+            default: "open",
+            plans: {
+              open: { label: "Open", limits: { repositories: 100_000 } },
+              free: {
+                label: "Free",
+                limits: { ciMinutes: 2000, storage: 1e9, repositories: 100 },
+              },
+            },
+          }),
           // The fixtures' push service (test/fixtures/inbox.ts); the Inbox's push port is a fake.
           CLAUDE_API,
           PUSH_ORIGINS: "https://push.example.test",

@@ -284,6 +284,21 @@ void describe("ContainerDomain", () => {
     assert.match(again.text, /deleted/);
   });
 
+  void it("takes a codespace's new idle limit on repo's seal for its person, and only a codespace's", async () => {
+    for (const [seals, body, status] of [
+      [await seal("repo", "container.idle", 102), OWN, 403],
+      [await seal("repo", "container.boot", 101), OWN, 403],
+      [
+        await seal("repo", "container.idle", 101),
+        { ...OWN, idleMinutes: 0 },
+        400,
+      ],
+      [await seal("repo", "container.idle", 7), BODY, 400],
+      [await seal("repo", "container.idle", 101), OWN, 204],
+    ] as const)
+      assert.equal((await boot(body, seals, "idle")).status, status);
+  });
+
   void it("starts a codespace with nothing secret but its own door's key", () => {
     assert.deepEqual(
       codespaceStart(
@@ -305,6 +320,24 @@ void describe("ContainerDomain", () => {
         },
       },
     );
+  });
+
+  void it("starts a codespace with its person's secrets, never over a name of githost's own", () => {
+    const { env } = codespaceStart(
+      { image: "image" },
+      "https://githost.example",
+      "standard-1",
+      "door",
+      undefined,
+      { MINE: "v", GITHOST_URL: "x", GITHOST_PERSONS_SECRET_ENV: "MINE" },
+      { SSL_CERT_FILE: "/ca" },
+    );
+    assert.equal(env?.["MINE"], "v");
+    assert.equal(env["GITHOST_PERSONS_SECRET_ENV"], "MINE");
+    assert.equal(env["GITHOST_URL"], "https://githost.example");
+    // What every session there is passed is the key door's certificates alone.
+    assert.equal(env["GITHOST_PASS_ENV"], "SSL_CERT_FILE");
+    assert.equal(env["GITHOST_INTERCEPT"], "1");
   });
 
   void it("starts a codespace that has a saved disk from it, never from the image too, with the current programs", () => {

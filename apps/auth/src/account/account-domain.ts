@@ -75,9 +75,11 @@ import * as PlaceDomain from "../place/place-domain.ts";
 import * as PlaceSql from "../place/place-sql.ts";
 import * as PortDomain from "../port/port-domain.ts";
 import * as PortSql from "../port/port-sql.ts";
+import * as ProposalLead from "../proposal/proposal-lead.ts";
 import * as ProposalOps from "../proposal/proposal-ops.ts";
 import * as ProposalSql from "../proposal/proposal-sql.ts";
 import * as SessionSql from "../session/session-sql.ts";
+import * as ShellRelay from "../session/shell-relay.ts";
 import * as GoalDomain from "../goal/goal-domain.ts";
 import * as PageDomain from "../page/page-domain.ts";
 import * as GoalSql from "../goal/goal-sql.ts";
@@ -212,6 +214,8 @@ class AccountDomain extends DurableObject<Env> {
     } catch (error) {
       return errorResponse(error);
     } finally {
+      // First, before anything here waits: what this ended closes what it had opened.
+      ShellRelay.askAll(this.ctx.storage);
       if (!request.bodyUsed) await request.body?.pipeTo(new WritableStream());
       if (this.context !== undefined) {
         if (mayWrite(request))
@@ -254,6 +258,7 @@ class AccountDomain extends DurableObject<Env> {
           Math.min(retry.baseMs * 2 ** Math.max(0, attempts - 1), retry.capMs),
       });
     } finally {
+      ShellRelay.askAll(this.ctx.storage);
       CodespaceActor.queueTell(context.sql, Date.now());
       await QueueOps.scheduleNextAlarm(context, Date.now());
     }
@@ -422,6 +427,8 @@ class AccountDomain extends DurableObject<Env> {
           params["tokenId"] ?? "",
           url.searchParams,
         );
+      case "GET /tokens/:tokenId/line":
+        return CredentialDomain.getTokenLine(access, params["tokenId"] ?? "");
       case "POST /tokens/:tokenId/runners":
         return await CredentialDomain.postTokenRunner(
           access,
@@ -448,6 +455,8 @@ class AccountDomain extends DurableObject<Env> {
         return await CredentialDomain.postTokensEnding(access, request);
       case "POST /audit/sign-ins":
         return await AuditSignIns.postSignInChanges(access, request);
+      case "POST /tokens/stands":
+        return await CredentialDomain.postTokensStands(access, request);
       case "POST /tokens/made-with":
         return await CredentialDomain.postTokensMadeWith(access, request);
       case "POST /credential/leaked":
@@ -655,6 +664,10 @@ class AccountDomain extends DurableObject<Env> {
         );
       case "POST /codespaces/machine":
         return await CodespaceDomain.postMachine(access, request);
+      case "POST /codespaces/start-secrets":
+        return await CodespaceDomain.postStartSecrets(access, request);
+      case "POST /codespaces/org-secrets":
+        return await CodespaceDomain.postOrgSecrets(access, request);
       case "GET /codespaces/held/:id":
         return CodespaceDomain.held(access, params["id"] ?? "");
       case "POST /codespaces/owner-stop":
@@ -713,12 +726,11 @@ class AccountDomain extends DurableObject<Env> {
             Date.now(),
           ),
         );
-      case "POST /proposals/:id/made":
+      case "POST /proposals/lead":
         return AccountOps.json(
-          ProposalOps.made(
+          await ProposalLead.makeLead(
             access,
-            params["id"] ?? "",
-            ProposalOps.parseMade(await AccountOps.readJson(request)),
+            await AccountOps.readJson(request),
             Date.now(),
           ),
         );
@@ -832,6 +844,8 @@ class AccountDomain extends DurableObject<Env> {
         return await SessionDomain.postMod(access, request);
       case "POST /session/assign":
         return await SessionDomain.postAssign(access, request);
+      case "POST /session/program":
+        return await SessionDomain.postProgram(access, request);
       case "GET /session/ends":
         return SessionDomain.getEnds(access);
       case "POST /session/limited":
@@ -848,6 +862,8 @@ class AccountDomain extends DurableObject<Env> {
         return await SessionDomain.postRemoved(access, request);
       case "POST /session/back":
         return await SessionDomain.postBack(access, request);
+      case "POST /session/claude-saved":
+        return await SessionDomain.postClaudeSaved(access, request);
       case "POST /remove":
         return await SessionDomain.postRemove(access, request);
       case "POST /session/wake-check":
