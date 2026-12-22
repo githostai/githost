@@ -4,6 +4,7 @@
 // at it has ended, and its machine says it here sooner, so it's asked for until it's there.
 import { type ReactNode, useEffect, useLayoutEffect, useState } from "react";
 import type { Picture } from "../../lib/transcript";
+import { PictureOver } from "../PictureOver.tsx";
 
 /** Between looks for one that isn't there yet, and how many: a turn can go on a while after a picture. */
 const AGAIN_MS = 4_000;
@@ -80,7 +81,7 @@ function One({
       </p>
     );
   return (
-    <a className="fw-pic" href={src} target="_blank" rel="noopener">
+    <PictureOver className="fw-pic" src={src} alt="What it looked at">
       <img
         src={src}
         alt="What it looked at"
@@ -88,6 +89,6 @@ function One({
         {...(size ?? {})}
         onError={() => setThere("no")}
       />
-    </a>
+    </PictureOver>
   );
 }
