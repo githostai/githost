@@ -4,6 +4,7 @@ import * as Acts from "../src/acts/acts.ts";
 import { actOf } from "./fixtures/acts.ts";
 import { RESTORE_WINDOW_MS, listVersions } from "@githost/lib/versions";
 import { describe, expect, it } from "vitest";
+import * as IssuesDelete from "../src/issues/issues-delete.ts";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
 import { HttpError } from "@githost/lib/http-error";
 import { actingOf } from "../src/repo/acting.ts";
@@ -1730,5 +1731,76 @@ describe("the milestone picker", () => {
     });
     expect(out.first).toEqual({ titles: ["Other", "Soon"], total: 6 });
     expect(out.named).toEqual({ titles: ["Soon", "Also soon"], total: 2 });
+  });
+});
+
+describe("a restored issue (githost#551)", () => {
+  it("tells its owner's search everyone who commented on it and whom it mentioned, and nobody of another issue", async () => {
+    await withCollab((access) => {
+      const { sql } = access.context;
+      const open = (title: string, mentions: number[]) =>
+        IssuesOps.openIssue(access, owner, { create: { title }, mentions }, T0)
+          .number;
+      const issue = open("Billing", [PERSON]);
+      const after = open("Cron", [PERSON]);
+      // More than a page of commenters, and another issue's right behind them.
+      const comment = (number: number, id: number): void => {
+        IssuesOps.commentOn(
+          access,
+          acting(id, "write"),
+          { number, body: "Seen", mentions: [] },
+          T0 + 1,
+        );
+      };
+      const many = Array.from(
+        { length: ReplicationOps.RETELL_PAGE + 5 },
+        (_, i) => 7000 + i,
+      );
+      for (const id of many) comment(issue, id);
+      comment(after, 9000);
+      IssuesDelete.deleteIssue(access, owner, issue, T0 + 2);
+      IssuesDelete.restoreIssue(access, owner, issue, T0 + 3);
+      const from = sql
+        .exec<{ seq: number }>("SELECT MAX(seq) AS seq FROM repo_events")
+        .one().seq;
+      let steps = 0;
+      for (;;) {
+        const [next] = sql
+          .exec<{ payload: string }>(
+            "DELETE FROM actor_queue WHERE type = 'replication/retell' RETURNING payload",
+          )
+          .toArray();
+        if (next === undefined) break;
+        steps++;
+        ReplicationOps.retellQueued(
+          access.context,
+          JSON.parse(next.payload) as ReplicationOps.RetellMessage,
+        );
+      }
+      const told = sql
+        .exec<{ sends: string }>(
+          "SELECT sends FROM repo_events WHERE seq > ? ORDER BY seq",
+          from,
+        )
+        .toArray()
+        .flatMap(
+          (r) =>
+            JSON.parse(r.sends) as {
+              item: {
+                type: string;
+                number: number;
+                mentioned: number[];
+                commenters: number[];
+              };
+            }[],
+        )
+        .map((s) => s.item);
+      expect(new Set(told.map((i) => i.type + " " + String(i.number)))).toEqual(
+        new Set(["review/people " + String(issue)]),
+      );
+      expect(told.flatMap((i) => i.commenters)).toEqual(many);
+      expect(told.flatMap((i) => i.mentioned)).toEqual([PERSON]);
+      expect(steps).toBe(3);
+    });
   });
 });
