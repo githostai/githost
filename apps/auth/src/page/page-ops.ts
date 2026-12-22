@@ -10,6 +10,7 @@ import * as BudgetOps from "../budget/budget-ops.ts";
 import * as CredentialOps from "../credential/credential-ops.ts";
 import * as GoalOps from "../goal/goal-ops.ts";
 import * as MachineOps from "../machine/machine-ops.ts";
+import * as SessionAppsOps from "../session-apps/session-apps-ops.ts";
 import * as SessionOps from "../session/session-ops.ts";
 import * as StopOps from "../stop/stop-ops.ts";
 import * as TreeOps from "../tree/tree-ops.ts";
@@ -126,22 +127,33 @@ async function read(
   const access: Account.ContextAccess = { ...given, asked: new Map() };
   const limited = (limit: number) =>
     new URLSearchParams({ limit: String(limit) });
-  const [account, tree, starts, goal, sessions, budget, machines, tokens, may] =
-    await Promise.all([
-      part(async () => {
-        const whole = await AccountOps.readsWhole(access);
-        const { entity } = access.context;
-        return whole ? entity : AccountOps.publicView(entity);
-      }),
-      part(() => AgentsOps.getTree(access)),
-      part(() => AgentsOps.getStarts(access)),
-      part(() => GoalOps.read(access)),
-      part(() => SessionOps.listSessions(access, limited(q.sessions))),
-      part(() => BudgetOps.getBudget(access, limited(q.ledger))),
-      part(() => MachineOps.listChoices(access)),
-      q.tokens ? part(() => CredentialOps.tokensOf(access)) : null,
-      mayOf(access),
-    ]);
+  const [
+    account,
+    tree,
+    starts,
+    goal,
+    sessions,
+    budget,
+    machines,
+    apps,
+    tokens,
+    may,
+  ] = await Promise.all([
+    part(async () => {
+      const whole = await AccountOps.readsWhole(access);
+      const { entity } = access.context;
+      return whole ? entity : AccountOps.publicView(entity);
+    }),
+    part(() => AgentsOps.getTree(access)),
+    part(() => AgentsOps.getStarts(access)),
+    part(() => GoalOps.read(access)),
+    part(() => SessionOps.listSessions(access, limited(q.sessions))),
+    part(() => BudgetOps.getBudget(access, limited(q.ledger))),
+    part(() => MachineOps.listChoices(access)),
+    part(() => SessionAppsOps.read(access)),
+    q.tokens ? part(() => CredentialOps.tokensOf(access)) : null,
+    mayOf(access),
+  ]);
   return {
     account,
     tree,
@@ -150,6 +162,7 @@ async function read(
     sessions,
     budget,
     machines,
+    apps,
     tokens,
     may,
   };

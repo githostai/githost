@@ -29,6 +29,7 @@ const PARTS = {
   sessions: "/session/list?limit=10",
   budget: "/budget?limit=1",
   machines: "/machine-choices",
+  apps: "/session/apps",
   tokens: "/tokens",
 } as const satisfies Record<Exclude<keyof Page.View, "may">, string>;
 
@@ -128,23 +129,24 @@ describe("GET /page", () => {
         await principalSeal("person", "session"),
         [],
       ],
+      // Its machine is a person's to open, and so is what it has listening.
       // Which of its computers' transcripts go where is a person's: the one whose computer it is.
-      ["itself", await sealOf(agent), ["machines"]],
+      ["itself", await sealOf(agent), ["machines", "apps"]],
       // Its organization's: the goal's sentence, as its status on the organization's Agents tab.
       [
         "an agent beside it",
         await sealOf(sibling),
-        ["starts", "sessions", "budget", "machines", "tokens"],
+        ["starts", "sessions", "budget", "machines", "apps", "tokens"],
       ],
       [
         "an administrator",
         await principalSeal("admin", "session"),
-        ["goal", "sessions", "budget", "machines"],
+        ["goal", "sessions", "budget", "machines", "apps"],
       ],
       [
         "a stranger",
         await principalSeal("stranger", "session"),
-        ["starts", "goal", "sessions", "budget", "machines", "tokens"],
+        ["starts", "goal", "sessions", "budget", "machines", "apps", "tokens"],
       ],
     ];
     for (const [who, seal, refused] of callers) {
@@ -289,6 +291,7 @@ describe("GET /page", () => {
       "sessions",
       "budget",
       "machines",
+      "apps",
       "tokens",
     ]);
   });

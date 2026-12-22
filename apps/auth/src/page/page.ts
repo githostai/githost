@@ -5,6 +5,7 @@ import type * as Budget from "../budget/budget.ts";
 import type * as Credential from "../credential/credential.ts";
 import type * as Goal from "../goal/goal.ts";
 import type * as Machine from "../machine/machine.ts";
+import type * as SessionApps from "../session-apps/session-apps.ts";
 import type * as Session from "../session/session.ts";
 
 /**
@@ -31,6 +32,11 @@ interface PageView {
    * their choice for this agent alone. Refused, or empty, for anyone whose computer it never ran on.
    */
   readonly machines: PagePart<Machine.Choices>;
+  /**
+   * GET /session/apps: what its open session has listening, or null where nothing was said. Refused for anyone who
+   * may not open its machine.
+   */
+  readonly apps: PagePart<SessionApps.Held | null>;
   /** GET /tokens; null when not asked for. */
   readonly tokens: PagePart<Credential.TokenList> | null;
   /** What the caller may do to the agent. */
