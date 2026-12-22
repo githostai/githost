@@ -104,7 +104,7 @@ const taken = held.taken?.agent !== undefined && held.taken.agent !== null && !h
         })}
       </ul>
     )}
-    {giving ? <slot /> : <div class="set-foot key-foot"><Button size="sm" variant={has.nobody ? "primary" : undefined} href={`${here}?give=1#give`}>{!has.nobody ? "Give it to another" : "Give it to an agent"}</Button></div>}
+    {giving ? <slot /> : <div class="set-foot key-foot"><Button size="sm" variant={has.nobody ? "primary" : "default"} href={`${here}?give=1#give`}>{!has.nobody ? "Give it to another" : "Give it to an agent"}</Button></div>}
   </div>
   {has.had.length > 0 && (
     <div class="set-sheet kh-had">
