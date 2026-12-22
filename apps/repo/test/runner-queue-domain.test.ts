@@ -4357,6 +4357,49 @@ describe("a person's own codespace", () => {
     expect(await ok(CS, "GET", "/", seal)).toMatchObject({ openJobs: 0 });
   });
 
+  it("ends an agent there after its person's Stop, at the month's limit, and what the Stop held goes on only when they say", async () => {
+    const f = await fresh(CS);
+    await ready();
+    await ok(CS, "POST", "/jobs", session("session"), job("a-1", 901));
+    expect((await enter("down", A.person, A.person)).status).toBe(200);
+    await report();
+    f.boots.length = 0;
+    f.minutesRefused = "The month's minutes are used up";
+    const b = job("b-1", 902);
+    await ok(CS, "POST", "/jobs", session("session"), {
+      ...b,
+      spec: { kind: "retire", agent: b.spec.agent, session: "b-1" },
+    });
+    await later(0);
+    expect(f.boots).toHaveLength(1);
+    const first = await takeOne();
+    expect(first).toMatchObject({ kind: "retire" });
+    await ok(
+      CS,
+      "POST",
+      "/jobs/" + String(Reflect.get(Object(first), "id")) + "/ack",
+      seal,
+      { ok: true },
+    );
+    await later(0);
+    expect(await takeOne()).toBeNull();
+    expect(await ok(CS, "GET", "/", seal)).toMatchObject({ openJobs: 0 });
+    // The limit lifting isn't its person's word.
+    f.minutesRefused = null;
+    await ok(
+      CS,
+      "POST",
+      "/limit/lifted",
+      { kind: "service", iss: "repo", purpose: "places", for: null },
+      {},
+    );
+    await later(60_000);
+    expect(await takeOne()).toBeNull();
+    await putOk({ start: true, letGo: true });
+    await later(0);
+    expect(await takeOne()).toMatchObject({ kind: "start", session: "a-1" });
+  });
+
   it("tells a githostd waiting for work once the limits let a held start go", async () => {
     const f = await fresh(CS);
     await ready();
