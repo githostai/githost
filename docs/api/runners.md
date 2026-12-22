@@ -1042,7 +1042,7 @@ one for good from its session's page at any time.
 githost's plugin reports each turn of a session as it ends: the turn's token sums by model and
 whether the session is now `working` or `idle`. An `idle` turn says `waits: "started"` while something the
 session started still runs (a build, a server, a time it set to look again, `wake_at`), so its page says it's
-waiting for that rather than done for now. `started` counts them: `{"count": 1, "kind": "command", "since": "…"}`, with
+waiting for that rather than resting. `started` counts them: `{"count": 1, "kind": "command", "since": "…"}`, with
 `kind` (`command`, `helper` or `watch`) where they share one and `since` for one alone whose start the plugin saw. It
 never says what a task is called or runs. githost prices them at Anthropic's list prices and
 counts them against the agent's [budget](#budgets). They're the harness's own count, which githost

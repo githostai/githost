@@ -170,7 +170,7 @@ void test("the box says when the agent reads it, by what it's doing", () => {
   );
   assert.equal(
     whenRead({ ...a, asleep: true }, "mara"),
-    "It's done for now. This brings it back.",
+    "It's resting. This brings it back.",
   );
   // Asleep because it asked someone (githost#653): never "done".
   assert.equal(

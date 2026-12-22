@@ -2,7 +2,7 @@
 /**
  * A repository's README, rendered, in a box titled by its file name, cut where the engine cut it.
  * `fold`: on the Overview a long README stops at about a screen and a half, fading out, with "Show
- * the whole README" (Layout's script opens it): a marketing README was 5,500 px at 390 before
+ * the whole README" (the script below opens it): a marketing README was 5,500 px at 390 before
  * anything else the page had. Without the script it stops there, and View file has it whole.
  *
  * @example <RepoReadme name={name} ref={ref} readme={readme} />
@@ -22,10 +22,23 @@ const { name, ref, readme, fold = false } = Astro.props;
 ---
 <Box title={readme.name} id="readme" flush>
   <Fragment slot="actions"><a class="small" href={blobPath(name, ref, readme.path)}>View file</a></Fragment>
-  <article class:list={["markdown readme-body", { "readme-fold": fold }]} {...(fold ? { "data-fold": "" } : {})} set:html={headingLinks(nested(readme.html))} />
+  <article class:list={["markdown readme-body", { "readme-fold": fold }]} set:html={headingLinks(nested(readme.html))} />
   {fold && <p class="readme-open"><button type="button" class="btn btn-sm" data-unfold>Show the whole README</button></p>}
   {readme.truncated && <p class="small muted readme-cut">This README is longer than the part shown. <a href={blobPath(name, ref, readme.path)}>Read the whole file</a>.</p>}
 </Box>
+<script>
+  // Runs with the page, or with the README when it comes after it (LateFront.astro).
+  for (const f of document.querySelectorAll<HTMLElement>(".readme-fold")) {
+    if (f.scrollHeight <= f.clientHeight + 1) continue;
+    f.dataset.long = "";
+    const open = f.parentElement?.querySelector<HTMLButtonElement>("[data-unfold]");
+    open?.addEventListener("click", () => {
+      f.classList.remove("readme-fold");
+      delete f.dataset.long;
+      open.closest("p")?.remove();
+    });
+  }
+</script>
 <style>
   .readme-body { padding: var(--pad-sheet); overflow-wrap: anywhere; }
   .readme-cut { padding: 0 var(--pad-inline) var(--gap-rows); }
