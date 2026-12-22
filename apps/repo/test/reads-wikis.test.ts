@@ -6,8 +6,10 @@ import { env } from "cloudflare:workers";
 import type { DurableObjectState } from "@cloudflare/workers-types";
 import { reads } from "@githost/directory/d1";
 import type { Principal } from "@githost/lib/claims";
+import { applyAspectMigrations } from "@githost/lib/migrate";
 import { beforeEach, describe, expect, it } from "vitest";
 import type * as Reads from "../src/reads/reads.ts";
+import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import { handleRepoService } from "../src/service.ts";
 import type * as Directory from "../src/tenant/directory/directory.ts";
 import type * as Ingest from "../src/tenant/ingest/ingest.ts";
@@ -670,6 +672,84 @@ describe("the search across wikis", () => {
     expect(more).toMatchObject({ found: 100, incomplete: true });
     console.log("wiki search rows, some of its wikis: " + JSON.stringify(more));
     expect(more.read).toBeLessThanOrEqual(6_000);
+  });
+
+  it("carries every page into the index that has its repository, and finds it there", async () => {
+    await runInDurableObject(
+      env.RepoDomain.getByName("wiki-words"),
+      (_instance: RepoDomain, state: DurableObjectState) => {
+        const { sql } = state.storage;
+        applyAspectMigrations(
+          state.storage,
+          WikiTextSql.migrations.filter((m) => m.version === 1),
+        );
+        // As version 1 wrote them, one replaced and one gone since, so rowids have gaps.
+        for (const [id, repoId, path, text] of [
+          [1, 7, "Home.md", "the first draft"],
+          [3, 7, "Müller.md", "straße 'quoted' text"],
+          [9, 71, "Home.md", ""],
+        ] as const) {
+          sql.exec(
+            "INSERT INTO wiki_text (id, repo_id, path, title, updated_at, updated_by) VALUES (?, ?, ?, ?, 5, 6)",
+            id,
+            repoId,
+            path,
+            "Title " + String(id),
+          );
+          sql.exec(
+            "INSERT INTO wiki_text_fts (rowid, title, text) VALUES (?, ?, ?)",
+            id,
+            "Title " + String(id),
+            text,
+          );
+        }
+        const pagesOf = (repoId: number) =>
+          WikiTextSql.selectPagesAfter(sql, repoId, "", 10);
+        applyAspectMigrations(state.storage, WikiTextSql.migrations);
+        expect(pagesOf(7)).toEqual([
+          {
+            path: "Home.md",
+            title: "Title 1",
+            text: "the first draft",
+            updatedAt: 5,
+            updatedBy: 6,
+          },
+          {
+            path: "Müller.md",
+            title: "Title 3",
+            text: "straße 'quoted' text",
+            updatedAt: 5,
+            updatedBy: 6,
+          },
+        ]);
+        expect(pagesOf(71)).toHaveLength(1);
+        const matching = (match: string): number[] =>
+          sql
+            .exec<{ id: number }>(
+              "SELECT rowid AS id FROM wiki_words WHERE wiki_words MATCH ? ORDER BY rowid",
+              match,
+            )
+            .toArray()
+            .map((r) => r.id);
+        // One repository's word is no start of another's.
+        expect(matching("{repo} : (r7)")).toEqual([1, 3]);
+        expect(matching("{repo} : (r71) AND ({title} : (title))")).toEqual([9]);
+        expect(matching("muller OR quoted")).toEqual([3]);
+        // What it held is written, replaced and removed as before.
+        WikiTextSql.upsertPage(sql, {
+          repoId: 7,
+          path: "Home.md",
+          title: "Home",
+          text: "the second",
+          updatedAt: null,
+          updatedBy: null,
+        });
+        expect(matching("draft")).toEqual([]);
+        expect(matching("second")).toEqual([1]);
+        WikiTextSql.removeRepoPages(sql, 7);
+        expect(matching("{repo} : (r7 OR r71)")).toEqual([9]);
+      },
+    );
   });
 
   it("reads rows for the matches it ranks, and no more past the newest 5,000", async () => {
