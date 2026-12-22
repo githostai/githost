@@ -337,6 +337,7 @@ describe("reading", () => {
       from: 0,
       text: LINE1,
       next: LINE1.length,
+      before: null,
       final: true,
       pluginOld: false,
     });
@@ -345,6 +346,7 @@ describe("reading", () => {
       from: LINE1.length,
       text: LINE2,
       next: null,
+      before: LINE1.length,
       final: true,
       pluginOld: false,
     });
@@ -357,6 +359,7 @@ describe("reading", () => {
       from: 1000,
       text: "",
       next: null,
+      before: 1000,
       final: true,
       pluginOld: false,
     });
@@ -521,10 +524,19 @@ describe("reading", () => {
     let reads = 1;
     while (page.before !== null) {
       const earlier = await get("before=" + String(page.before));
-      // It ends where the one after it starts, and is never more than a page.
-      expect(earlier.next).toBe(page.from);
       expect(bytes(earlier.text)).toBeLessThanOrEqual(Transcript.PAGE_BYTES);
-      all = earlier.text + all;
+      // Kept in pieces, it may stop at one's end: read on, it reaches where the one after it starts.
+      let text = earlier.text;
+      let next = earlier.next;
+      while (next !== null && next < page.from) {
+        const on = await get(
+          "from=" + String(next) + "&limit=" + String(page.from - next),
+        );
+        text += on.text;
+        next = on.next;
+      }
+      expect(next).toBe(page.from);
+      all = text + all;
       page = earlier;
       reads++;
     }
