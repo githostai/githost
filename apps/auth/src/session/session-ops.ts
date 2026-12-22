@@ -8052,7 +8052,8 @@ async function neverTook(
       live.wokenAt >= live.since ||
       StopOps.markOf(context) !== undefined ||
       heldAskOf(context, live) !== null ||
-      SessionSql.selectState(context.sql, agent.accountId)?.heldAt != null
+      (SessionSql.selectState(context.sql, agent.accountId)?.heldAt ?? null) !==
+        null
     )
       return false;
     SessionSql.setWakeRefused(context.sql, live, NEVER_TOOK, cause);
