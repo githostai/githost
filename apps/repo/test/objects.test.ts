@@ -11,6 +11,9 @@ import type { Claims } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import * as Acts from "../src/acts/acts.ts";
+import * as CiRunsSql from "../src/ci/ci-runs-sql.ts";
+import * as CiSql from "../src/ci/ci-sql.ts";
 import type * as Objects from "../src/objects/objects.ts";
 import { MADE_KEPT_MS, MAX_UNUSED_OBJECTS } from "../src/objects/objects.ts";
 import * as ObjectsActor from "../src/objects/objects-actor.ts";
@@ -933,6 +936,89 @@ describe("POST /objects/ref", () => {
       ];
     });
     expect(said).toEqual(["422 branch must point to a commit", "blob"]);
+  });
+
+  it("lets a job's token make a branch or tag where its workflow gives contents: write, and make no object", async () => {
+    const said = await withCollab(async (base) => {
+      const w = world(base);
+      const { sql, entity } = w.access.context;
+      // A job's token is good only while its job runs.
+      const by = { accountId: OWNER, ownerId: null };
+      const { workflowId } = CiRunsSql.registerWorkflow(
+        sql,
+        entity.repoId,
+        { path: ".github/workflows/release.yml", name: "Release" },
+        0,
+      );
+      const run = CiRunsSql.insertRun(
+        sql,
+        entity.repoId,
+        {
+          workflowId,
+          title: null,
+          event: "push",
+          headOid: MAIN,
+          headBranch: "main",
+          actor: by,
+          triggeringActor: by,
+          status: "in_progress",
+          pulls: [],
+          act: Acts.NOBODY,
+          noSecrets: null,
+        },
+        0,
+      );
+      const { checkId } = CiSql.insertCheck(
+        sql,
+        entity.repoId,
+        {
+          kind: "job",
+          headOid: MAIN,
+          headBranch: "main",
+          name: "release",
+          creator: by,
+          status: "in_progress",
+          conclusion: null,
+          detailsUrl: null,
+          externalId: null,
+          startedAt: 0,
+          completedAt: null,
+          output: null,
+          job: {
+            runId: run.runId,
+            suiteId: run.suiteId,
+            attempt: 1,
+            key: "release",
+            needs: [],
+          },
+        },
+        0,
+      );
+      const as = (contents: "read" | "write"): World => ({
+        ...w,
+        access: {
+          ...w.access,
+          claims: {
+            kind: "job",
+            repoId: entity.repoId,
+            run: run.runId,
+            job: checkId,
+            attempt: 1,
+            perms: { contents },
+          },
+        },
+      });
+      return [
+        (await point(as("write"), "refs/tags/v1", MAIN)).oid,
+        await refused(point(as("read"), "refs/tags/v2", MAIN)),
+        await refused(make(as("write"), blob)),
+      ];
+    });
+    expect(said).toEqual([
+      MAIN,
+      expect.stringMatching(/^403 .*contents:write/),
+      "403 making an object needs an account",
+    ]);
   });
 
   it("says which refusal it is, as git is told", async () => {
