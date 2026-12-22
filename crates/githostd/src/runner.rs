@@ -466,6 +466,40 @@ fn running_in(st: &State) -> usize {
         .count()
 }
 
+/// How long a job waits for githost to say what an agent in a person's codespace has of its secrets: past the
+/// five minutes or so a busy object keeps the version before a deploy.
+const SECRETS_WAIT: Duration = Duration::from_secs(6 * 60);
+/// The same where every session here waits on it (the tick).
+const SECRETS_WAIT_TICK: Duration = Duration::from_secs(15);
+
+/// `ask`, again while githost doesn't answer or is briefly unable to (a 5xx), until `within` has passed or
+/// `live` says no: after a second, then twice as long each time, up to thirty. A refusal is final.
+fn ask_again<T>(
+    within: Duration,
+    live: impl Fn() -> bool,
+    mut ask: impl FnMut() -> Res<T>,
+) -> Res<T> {
+    let end = Instant::now() + within;
+    let mut wait = Duration::from_secs(1);
+    loop {
+        let e = match ask() {
+            Ok(v) => return Ok(v),
+            Err(e) => e,
+        };
+        let next = Instant::now() + wait;
+        if crate::api::Client::refused(&e) || next > end {
+            return Err(e);
+        }
+        while Instant::now() < next {
+            if !live() {
+                return Err(e);
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        wait = (wait * 2).min(Duration::from_secs(30));
+    }
+}
+
 /// Whether a session may take its token to the MCP address its githost names: never in the clear,
 /// unless githost itself is spoken to that way (a local one).
 /// How long a session's start waits for githost's MCP server to answer (`mcp_answers`), and each
@@ -765,12 +799,12 @@ const UNANSWERED: usize = 6;
 /// is left for its last records to land before it's put to sleep for it.
 const HELD_SECS: i64 = 5;
 
-/// The plugin's file, in the session's folder, while Claude Code has given up on githost's server
-/// (`GITHOST_CUT_OFF`). Kept over a sleep: the plugin reads its own `goal_unasked` as the session wakes.
+/// The plugin's file, in the session's folder, while Claude Code has lost githost's server: 2.1.354 gives up on
+/// it for good, and 2.1.355 tries again about two minutes apart, so a wake is quicker (`GITHOST_CUT_OFF`). Kept over a sleep: the plugin reads its own `goal_unasked` as the session wakes.
 const CUT_OFF_NOTE: &str = "cut-off.json";
 #[derive(serde::Deserialize)]
 struct CutOffNote {
-    /// When Claude Code gave up on it (ms); null while it's connected.
+    /// When Claude Code lost it (ms); null while it's connected.
     since: Option<i64>,
     /// Its last turn ended while githost couldn't be asked about its goal, and it hasn't been since.
     #[serde(default)]
@@ -1527,7 +1561,7 @@ impl crate::machine_door::Machine for OnDoor {
         self.0.own.as_ref().is_some_and(|o| o.cloning())
     }
     fn history(&self) -> Option<&'static str> {
-        self.0.own.as_ref()?.history().map(|h| h.name())
+        self.0.own.as_ref()?.history_said().map(|h| h.name())
     }
     fn stopped(&self, session: Option<&str>) -> Vec<(String, sweep::Stopped)> {
         self.0.of_door_sessions(session, |s| s.apps_stopped)
@@ -3325,13 +3359,17 @@ impl Runner {
 
     /// In a person's codespace, ask githost for the agent's own secrets, at each launch: the machine
     /// wasn't started for it, so they aren't in the runner's environment as they are on its own. One
-    /// that can't be read fails the launch, as a machine of its own wouldn't start. Answers those it
-    /// isn't given there.
-    fn agents_secrets(&self, s: &Session) -> Res<crate::secrets::Told> {
+    /// that can't be read fails the launch, as a machine of its own wouldn't start: asked again for
+    /// `within` first, as that machine's start is. Answers those it isn't given there. Before the launch, and
+    /// before what it's told is noted, since how long it takes to begin is counted from then (`stuck`).
+    fn agents_secrets(&self, s: &Session, within: Duration) -> Res<crate::secrets::Told> {
         if !self.cfg.codespace() {
             return Ok(crate::secrets::told());
         }
-        let answer = self.api.agents_secrets(&s.session)?;
+        // Nor does a codespace going to sleep wait for it (`rest`).
+        let live =
+            || !self.stopping.load(Ordering::Relaxed) && !self.resting.load(Ordering::SeqCst);
+        let answer = ask_again(within, live, || self.api.agents_secrets(&s.session))?;
         let given = answer.secrets.into_iter().collect();
         let given = crate::secrets::usable(&given, &self.cfg.pass_env);
         self.given
@@ -3473,7 +3511,7 @@ impl Runner {
         now() - self.reached_at.load(Ordering::Relaxed) <= 30
     }
 
-    /// Whether the plugin says Claude Code has given up on githost's server, since the session last came up: a
+    /// Whether the plugin says Claude Code has lost githost's server, since the session last came up: a
     /// note from before (a machine that stopped under it) is of a process that's gone.
     fn cut_off_from_githost(&self, s: &Session) -> bool {
         self.cut_off_note(s)
@@ -3673,7 +3711,7 @@ impl Runner {
                 "GITHOST_NOW",
                 dir.join(crate::follow::NOW).display().to_string(),
             ),
-            // Where it says that Claude Code has lost githost's server for good (`cut_off_from_githost`).
+            // Where it says that Claude Code has lost githost's server (`cut_off_from_githost`).
             (
                 "GITHOST_CUT_OFF",
                 dir.join(CUT_OFF_NOTE).display().to_string(),
@@ -3984,7 +4022,8 @@ impl Runner {
         Ok(d)
     }
 
-    fn launch(&self, s: &Session, prompt: String) -> Res<Launch> {
+    /// `told`: what it's told of its secrets (`agents_secrets`).
+    fn launch(&self, s: &Session, prompt: String, told: &crate::secrets::Told) -> Res<Launch> {
         // Launched again: a stop from before is no longer what its process being gone would mean,
         // and no turn of this launch has ended yet.
         let size = self
@@ -4017,7 +4056,6 @@ impl Runner {
                 self.set_login(|l| l.others = true);
             }
         }
-        let told = self.agents_secrets(s)?;
         let (settings, mcp) = self.files(s)?;
         self.mcp_answers(s);
         // Trusting the agents' root covers a folder only while it isn't a git repository: one that
@@ -4058,7 +4096,7 @@ impl Runner {
         }
         // Last, once nothing above can fail: what's marked as told has been.
         let prompt = self.telling_history(s, prompt);
-        let prompt = self.telling_secrets(s, prompt, &told);
+        let prompt = self.telling_secrets(s, prompt, told);
         Ok(Launch {
             workdir: s.workdir.clone(),
             prompt,
@@ -4498,8 +4536,9 @@ impl Runner {
         }
     }
 
-    /// `githost-runner retry-setup`: the setup that failed, run again for its person, or for the agent whose
-    /// session's nonce this is, with that one's own access. Says each step, then how it ended; true once set up.
+    /// `githost-runner retry-setup`: the setup that failed, or ran without its history, run again for its person,
+    /// or for the agent whose session's nonce this is, with that one's own access. Says each step, then how it
+    /// ended; true once set up.
     pub fn retry_setup(&self, nonce: Option<&str>, say: &dyn Fn(&str)) -> bool {
         use crate::own_codespace::Setup;
         let run = || -> Res<bool> {
@@ -5051,7 +5090,8 @@ impl Runner {
         );
         for s in &running {
             match self
-                .launch(s, String::new())
+                .agents_secrets(s, SECRETS_WAIT_TICK)
+                .and_then(|told| self.launch(s, String::new(), &told))
                 .and_then(|l| self.claude.wake(&s.native, &l))
             {
                 Ok(native) => self.with_state(|st| {
@@ -5248,7 +5288,8 @@ impl Runner {
         if s.agent.budget && !plugin {
             return Err("it has a budget, and nothing would count what it spends".into());
         }
-        let l = self.launch(&s, told)?;
+        let secrets = self.agents_secrets(&s, SECRETS_WAIT_TICK)?;
+        let l = self.launch(&s, told, &secrets)?;
         // Again, as it's launched: what its last process wrote as it ended isn't this one's.
         self.told(&s.session, &w.text, true);
         let native = if there {
@@ -6170,7 +6211,12 @@ impl Runner {
             self.token_for(&session)?;
             self.keep_devcontainer(job, &workdir);
             let (behind, note) = self.plan_behind(&s, &job.repos)?;
-            let l = self.launch(&s, self.telling(&session, self.prompt(job)) + &note)?;
+            let secrets = self.agents_secrets(&s, SECRETS_WAIT)?;
+            let l = self.launch(
+                &s,
+                self.telling(&session, self.prompt(job)) + &note,
+                &secrets,
+            )?;
             record(
                 &self.home,
                 json!({ "session": session, "launching": "claude --bg" }),
@@ -7099,7 +7145,12 @@ impl Runner {
             self.token_for(&session)?;
             self.keep_devcontainer(job, &workdir);
             let (behind, note) = self.plan_behind(&s, &job.repos)?;
-            let mut l = self.launch(&s, self.telling(&session, self.prompt(job)) + &note)?;
+            let secrets = self.agents_secrets(&s, SECRETS_WAIT)?;
+            let mut l = self.launch(
+                &s,
+                self.telling(&session, self.prompt(job)) + &note,
+                &secrets,
+            )?;
             l.rechosen = rechosen;
             let native = self.claude.wake(&s.native, &l)?;
             self.leave_behind(&session, behind);
@@ -7216,6 +7267,7 @@ impl Runner {
         self.at_capacity_besides(&session)?;
         self.check_disk()?;
         self.token_for(&session)?;
+        let secrets = self.agents_secrets(&s, SECRETS_WAIT)?;
         // Said after what's unheard is noted: it's worked out again at each wake, never repeated.
         let (behind, waiting) = self.plan_behind(&s, &[])?;
         // A copy that never took a turn (a wake with nothing to say makes one) wrote no file, and
@@ -7278,7 +7330,7 @@ impl Runner {
         if never_spoke {
             s.native.session_id = crate::util::uuid();
         }
-        let l = self.launch(&s, told.trim_start().to_string())?;
+        let l = self.launch(&s, told.trim_start().to_string(), &secrets)?;
         let began = now();
         let native = if never_spoke {
             self.claude.start(&l)?
@@ -8606,8 +8658,8 @@ impl Runner {
                     });
                 // Idle, as Row::may_sleep says. Claude Code would keep the finished process for an
                 // hour; stop it, keeping the conversation, and it's asleep. Cut off from githost, it's idle
-                // sooner: it hears nothing it's sent, and Claude Code doesn't connect again by itself, but
-                // what waits for it wakes it with a new connection (githost#775). By the same rules, so one
+                // sooner: it hears nothing it's sent until Claude Code connects again, which can be minutes or never
+                // (CUT_OFF_NOTE), but what waits for it wakes it with a new connection (githost#775). By the same rules, so one
                 // set never to sleep is left up, and githost says it isn't getting its messages. Only while
                 // githostd itself has githost: with the network still away, its work couldn't be saved, nor
                 // could a wake connect it.
@@ -11072,6 +11124,35 @@ mod tests {
     }
 
     #[test]
+    fn what_githost_cant_answer_now_is_asked_again_and_a_refusal_is_not() {
+        let asks = |within, live: bool, answers: &[&str]| {
+            let n = std::cell::Cell::new(0);
+            let r = ask_again(
+                Duration::from_secs(within),
+                || live,
+                || {
+                    n.set(n.get() + 1);
+                    match answers.get(n.get() - 1) {
+                        Some(e) => Err((*e).to_string()),
+                        None => Ok(()),
+                    }
+                },
+            );
+            (r.is_ok(), n.get())
+        };
+        let busy = "/x: githost answered 503: busy";
+        assert_eq!(asks(60, true, &[busy]), (true, 2));
+        assert_eq!(asks(60, true, &["/x: connection refused"]), (true, 2));
+        assert_eq!(
+            asks(60, true, &["/x: githost answered 409: no"]),
+            (false, 1)
+        );
+        // Out of time, or githostd stopping.
+        assert_eq!(asks(0, true, &[busy]), (false, 1));
+        assert_eq!(asks(60, false, &[busy]), (false, 1));
+    }
+
+    #[test]
     fn an_answer_is_settled_by_a_refusal_and_not_by_no_answer() {
         let refused = crate::api::Client::refused;
         assert!(credential_refused(
@@ -11832,11 +11913,12 @@ mod tests {
             .unwrap()
         };
         // A session not under Remote Control runs first in this container start.
-        let _ = r.launch(&session(false), String::new());
+        let _ = r.launch(&session(false), String::new(), &crate::secrets::told());
         assert!(r.login.lock().unwrap().others);
         // Then its owner turns Remote Control on: refused here, down the spent path.
         assert_eq!(
-            r.launch(&session(true), String::new()).err(),
+            r.launch(&session(true), String::new(), &crate::secrets::told())
+                .err(),
             Some(SPENT.to_string())
         );
         let job: Job = serde_json::from_value(json!({
@@ -12263,7 +12345,8 @@ mod tests {
         // A session under Remote Control held the login; its owner turned it off, and it wakes.
         held(&r);
         assert_eq!(
-            r.launch(&session, String::new()).err(),
+            r.launch(&session, String::new(), &crate::secrets::told())
+                .err(),
             Some(SPENT.to_string())
         );
         // The file was gone before the launch returned, and nothing is held.
@@ -12319,7 +12402,8 @@ mod tests {
             }))
             .unwrap();
             assert_ne!(
-                r.launch(&session, String::new()).err(),
+                r.launch(&session, String::new(), &crate::secrets::told())
+                    .err(),
                 Some(SPENT.to_string())
             );
             let job: Job = serde_json::from_value(json!({

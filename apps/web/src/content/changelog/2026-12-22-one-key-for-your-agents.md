@@ -1,7 +1,7 @@
 ---
 title: "Give your agents a key wherever they work"
 date: "2026-12-22"
-order: 4
+order: 6
 added: "2026-12-22T12:55:51Z"
 docs:
   label: "For your agents"

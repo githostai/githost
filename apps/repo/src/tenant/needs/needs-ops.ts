@@ -67,6 +67,37 @@ function agentOf(row: NeedsSql.Row, need: Needs.Need): Needs.Agent {
   };
 }
 
+/**
+ * Who could put it right, as `person` may know it: themselves, or the agent that made this one, which is in the
+ * chain they head. Anybody else who funds it, or whose machine it's on, isn't theirs to be told of here.
+ */
+function aboutOf(row: NeedsSql.Row, person: number): number | null {
+  if (row.about === `account:${person}`) return person;
+  return row.creatorId !== null && row.about === `account:${row.creatorId}`
+    ? row.creatorId
+    : null;
+}
+
+/** One agent, as a group of its own. */
+const alone = (
+  row: NeedsSql.Row,
+  agent: Needs.Agent,
+  person: number,
+): Needs.Group => {
+  const caused = agent.need === "stuck" || agent.need === "waits";
+  return {
+    need: agent.need,
+    cause:
+      caused && row.cause !== null && isCause(row.cause) ? row.cause : null,
+    count: 1,
+    since: agent.since,
+    firstUntil: agent.until,
+    lastUntil: agent.until,
+    about: caused ? aboutOf(row, person) : null,
+    lead: agent.lead,
+  };
+};
+
 /** How things stand here for `person`: at most two pages of rows, and the agents whose move it might be. */
 function standing(
   sql: SqlStorage,
@@ -97,25 +128,23 @@ function standing(
       .filter(Needs.canAct)
       .map((a) => a.accountId),
   );
-  const counts = { ...Needs.NO_COUNTS };
+  const groups: Needs.Group[] = [];
   const theirs: Needs.Agent[] = [];
   for (const row of rows.values()) {
     if (!Needs.isNeed(row.needs)) continue;
     const agent = agentOf(row, row.needs);
     if (agent.lead !== null && acting.has(agent.lead)) continue;
     if (personOf(entity, row) !== person) continue;
-    counts[agent.need]++;
+    groups.push(alone(row, agent, person));
     theirs.push(agent);
   }
   const rank = (a: Needs.Agent): number => Needs.NEEDS.indexOf(a.need);
   const before = (a: Needs.Agent, b: Needs.Agent): number =>
     a.since === b.since ? a.agentId - b.agentId : a.since - b.since;
   theirs.sort((a, b) => (a.need === b.need ? before(a, b) : rank(a) - rank(b)));
-  const untils = theirs.flatMap((a) => (a.until === null ? [] : [a.until]));
   return {
     agents: theirs.slice(0, Needs.MAX_NAMED),
-    counts,
-    waitsUntil: untils.length === 0 ? null : Math.min(...untils),
+    groups: Needs.groupsOf(groups),
     more:
       below.length === most ||
       unplaced.length === most ||

@@ -9,8 +9,13 @@
  */
 export const ANSWER_WITHIN_MS = 4_000;
 
-/** The same for code, which a Container may have to work out: a commit's page has taken 20 s and come. */
+/**
+ * The same for code, which a Container may have to work out: a commit's page has taken 20 s and come. How a
+ * fork stands beside its parent is code too: the Repo compares the two branches.
+ */
 export const CODE_WITHIN_MS = 30_000;
+const isCode = (path: string): boolean =>
+  path.startsWith("/code/") || path.startsWith("/forks/upstream");
 
 /**
  * How long a post that's made once however often it's sent (lib/sent.ts) waits for each call. Longer than a page
@@ -24,7 +29,7 @@ export const DOT_WITHIN_MS = 2_000;
 
 /** How long the call to `path` is waited for. */
 export const answerWithin = (path: string): number =>
-  path.startsWith("/code/") ? CODE_WITHIN_MS : ANSWER_WITHIN_MS;
+  isCode(path) ? CODE_WITHIN_MS : ANSWER_WITHIN_MS;
 
 /** How long the others are given to say whether its reader may know what's silent (lib/unanswered-reader.ts), or whether it's public. */
 export const KNOWN_WITHIN_MS = 2_000;
