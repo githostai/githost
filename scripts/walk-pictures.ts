@@ -76,6 +76,7 @@ export default async function ({
   const image = (picture: string, width: number, height: number) => ({
     type: "image",
     picture,
+    media_type: "image/png",
     bytes: 1,
     width,
     height,
