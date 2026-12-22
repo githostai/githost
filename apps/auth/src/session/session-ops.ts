@@ -6553,7 +6553,7 @@ function failure(
   brought?: string,
 ): Line {
   // Which cause it is, and what a person is told of it, are the causes table's (ending.ts).
-  const told = Ending.toldOf(ending);
+  const told = Ending.toldOf(ending, what === "wake");
   const page = agentPage(agent.login);
   const url =
     told.act === "login"
@@ -6762,7 +6762,18 @@ function isBack(
  * A move's cause: what its runner named, else (or where that's a general one) what its words say, so the session keeps one whoever
  * its runner is. Null for a move that needs none. One auth's table doesn't have yet is read as none.
  */
+/**
+ * Why a move left it not working. In githost's own container there's no sign-in for anyone to redo: it
+ * calls Claude with its owner's kept secret, so one Claude turned away is a refused key (githost#470).
+ */
 function causeOfMove(body: Session.MovedBody): Cause | null {
+  const cause = causeSaid(body);
+  return cause === "credential" && body.runner === Runner.CONTAINER_RUNNER
+    ? "key-refused"
+    : cause;
+}
+
+function causeSaid(body: Session.MovedBody): Cause | null {
   const named = causeOfWire(body.cause);
   if (body.state === "ended") return Ending.causeOfEnd(body.why ?? "", named);
   return body.state === "asleep" && body.why !== null

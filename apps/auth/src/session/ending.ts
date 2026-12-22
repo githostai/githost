@@ -136,13 +136,18 @@ const by = (who: string | null): string =>
  */
 type Place = "codespace" | "computer";
 
-/** The sentence for a cause, with who asked, whether githost is starting it again, and where it ran. */
+/**
+ * The sentence for a cause, with who asked, whether githost is starting it again, and where it ran. `asleep`:
+ * its session is kept, so what it lacked wakes it once it's there (githost#744), where an ended one is started
+ * again; left out where the reader doesn't know which.
+ */
 function sentence(
   cause: Cause,
   who: string | null,
   text: string,
   waking: boolean,
   place: Place | null,
+  asleep?: boolean,
 ): string {
   const its = "its " + (place ?? "machine");
   switch (cause) {
@@ -191,7 +196,14 @@ function sentence(
     case "credential":
       return its + " isn't signed in to Claude";
     case "key-refused":
-      return "Claude refused its key: save a new one, then start it again";
+      return (
+        "Claude refused its key: save a new one" +
+        (asleep === undefined
+          ? ""
+          : asleep
+            ? ", and it goes on by itself"
+            : ", then start it again")
+      );
     case "disk-full":
       return its + "'s disk is full";
     case "memory-failed":
@@ -360,13 +372,31 @@ const TOLD: Readonly<Record<Cause, Told>> = {
   ended: { words: null, act: "start" },
 };
 
+/** What's told of an agent asleep for want of what it calls Claude with: given it, it goes on by itself (githost#744). */
+const TOLD_ASLEEP: Readonly<Partial<Record<Cause, Told>>> = {
+  "key-refused": {
+    words:
+      "stopped: Claude refused its key. Save a new one, and it goes on by itself",
+    act: "login",
+  },
+  "no-key": {
+    words:
+      "has no Claude secret it can use. Choose one for it in Settings › Codespaces, and it goes on by itself",
+    act: "start",
+  },
+};
+
 /**
- * What a person is told of an agent that stopped without being asked, from the table. The runner's
- * text never reaches the line; the name of a model nobody has does, since that's what they have to
- * put right.
+ * What a person is told of an agent that stopped without being asked, from the table; `asleep`, its session
+ * kept. The runner's text never reaches the line; the name of a model nobody has does, since that's what
+ * they have to put right.
  */
-function toldOf(ending: Pick<Ending, "cause" | "detail">): Told {
-  const told = TOLD[ending.cause];
+function toldOf(
+  ending: Pick<Ending, "cause" | "detail">,
+  asleep: boolean = false,
+): Told {
+  const told =
+    (asleep ? TOLD_ASLEEP[ending.cause] : undefined) ?? TOLD[ending.cause];
   const named =
     ending.cause === "no-model" ? noModel(ending.detail ?? "") : null;
   return named === null
@@ -387,10 +417,11 @@ function endingAt(
   text: string,
   until: number | null,
   waking: boolean,
+  asleep: boolean,
 ): Ending {
   return {
     cause,
-    why: sentence(cause, who, text, waking, place),
+    why: sentence(cause, who, text, waking, place, asleep),
     until: cause === "limit" && waking ? until : null,
     detail: causeRow(cause).asked && text === "" ? null : detailOf(text),
     next: nextOf(cause, waking),
@@ -503,15 +534,16 @@ function endingOf(f: EndingFacts): Ending | null {
       causeRow(cause).asked ? tail(why) : why.replace(/^failed: /, ""),
       null,
       false,
+      false,
     );
   }
   if (f.exhausted && f.state !== "running")
-    return ending("budget", null, "", null, false);
+    return ending("budget", null, "", null, false, f.state === "asleep");
   if (f.queued === true && (f.state === "starting" || f.state === "asleep"))
-    return ending("no-place", null, "", null, true);
+    return ending("no-place", null, "", null, true, f.state === "asleep");
   if (f.state !== "asleep") return null;
   if (f.waitsUntil !== null)
-    return ending("limit", null, "", f.waitsUntil, true);
+    return ending("limit", null, "", f.waitsUntil, true, true);
   if (f.wakeRefused === null) return null;
   return ending(
     isCause(f.cause) ? f.cause : "wake-refused",
@@ -519,6 +551,7 @@ function endingOf(f: EndingFacts): Ending | null {
     f.wakeRefused.replace(/^failed: /, "").replace(LAST_TURN, ""),
     null,
     false,
+    true,
   );
 }
 

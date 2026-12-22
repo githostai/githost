@@ -4368,7 +4368,14 @@ describe("a sign-in Claude turned away", () => {
       }),
     );
     const now = await newest();
-    expect(now).toMatchObject({ state: "asleep", stopCause: "credential" });
+    // In githost's own container it's the owner's kept secret that was turned away: nobody can sign in there (#470).
+    expect(now).toMatchObject({ state: "asleep", stopCause: "key-refused" });
+    const heard = JSON.stringify(
+      await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)),
+    );
+    expect(heard).toContain(
+      "Claude refused its key. Save a new one, and it goes on by itself",
+    );
     const again = await start();
     expect(again.status, JSON.stringify(again.body)).toBe(202);
     expect(again.body).toMatchObject({ id, again: false });

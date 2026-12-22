@@ -101,7 +101,10 @@ const CAUSE_TABLE = {
   "never-taken": failed,
   /** Its machine has no working credential for its model provider. */
   credential: failed,
-  /** Its provider refused the key it was given: a new one is saved first, or it fails the same way again. */
+  /**
+   * Its provider refused the key it was given, as it started or in the middle of its work: a new one is saved
+   * first, or it fails the same way again. Asleep, it goes on once there is one.
+   */
   "key-refused": failed,
   /** Its machine's disk is full. */
   "disk-full": failed,
