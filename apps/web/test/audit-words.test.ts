@@ -25,6 +25,7 @@ const listed = (
   projects: [],
   repository: null,
   signIn: null,
+  reason: null,
   ...l,
   entry: {
     v: 1,
@@ -629,6 +630,55 @@ void test("money moved between agents' budgets names the other one, and says whe
   deepStrictEqual(funds(1e6, { allotted: 3e6, from: null }), [
     money("$1.00", "$3.00"),
   ]);
+});
+
+void test("a sign-in, a sign-in link and a restore each say what they are, with an administrator's reason", () => {
+  const mine = {
+    who: { kind: "account", id: 101 },
+    on: { kind: "account", id: 101 },
+  } as const;
+  const row = (
+    entry: Partial<Audit.Entry>,
+    l: Partial<Audit.Listed> = {},
+  ): ReturnType<typeof rowOf> =>
+    rowOf("mona", listed({ ...mine, ...entry }, l));
+  // A browser signed in, by a provider or a token: no link was made.
+  const signedIn = row({ what: "sign-in", after: { session: "s1" } });
+  ok(signedIn.sentence.endsWith(" signed in on the web"), signedIn.sentence);
+  strictEqual(signedIn.reason, null);
+  const link = row(
+    {
+      what: "sign-in",
+      admin: true,
+      by: { kind: "user", id: 102, owner: null, chain: [] },
+      after: { link: "made", expiresAt: 5 },
+    },
+    {
+      names: [
+        { id: 101, name: "mona" },
+        { id: 102, name: "chris" },
+      ],
+      reason: "Mona lost her phone",
+    },
+  );
+  ok(link.sentence.includes("made a link to sign in to"), link.sentence);
+  strictEqual(link.reason, "Mona lost her phone");
+  // Used, by whoever had it: nobody knows who until they're in.
+  const used = row({
+    what: "sign-in",
+    by: null,
+    from: { act: "act-1", why: "sign-in-link" },
+    before: { link: "made", expiresAt: 5 },
+  });
+  strictEqual(used.sentence, "Somebody signed in to mona's account");
+  strictEqual(used.whyWords, "with an administrator's sign-in link");
+  const restore = row({
+    what: "restore",
+    who: null,
+    admin: true,
+    after: { wasAt: 5 },
+  });
+  ok(restore.sentence.includes("back as it was"), restore.sentence);
 });
 
 void test("money moved says so in words, and never that githost did it where nobody kept who", () => {

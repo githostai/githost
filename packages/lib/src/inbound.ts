@@ -15,6 +15,7 @@
 // below are what auth's consumers accept, and repo's producer tests use them too.
 
 import { type CannotStart, cannotStartOf } from "./cannot-start.ts";
+import { type AgentFolders, agentFoldersOf } from "./agent-folders.ts";
 import { type SessionAsking, sessionAskingOf } from "./session-asking.ts";
 import { machineCrashOf, type MachineCrash } from "./machine-crash.ts";
 import { machineSetupOf, type MachineSetup } from "./machine-setup.ts";
@@ -365,6 +366,8 @@ interface InboundRunnerCodespaceMessage {
   readonly setup: MachineSetup | null;
   /** The work there that no remote has, as it came to rest; null: it's up, or nobody has looked. Absent: not said. */
   readonly unpushed?: MachineUnpushed | null | undefined;
+  /** The folders agents have there, as last said (agent-folders.ts). Absent: never said. */
+  readonly folders?: AgentFolders | undefined;
   /** It just stopped with nobody asking: said once. */
   readonly crash?: MachineCrash | undefined;
   /** Whether it stands by for its person's agents, and the number of that choice: the highest is the newest. */
@@ -946,6 +949,8 @@ function isRunnerCodespaceMessage(
     (v["unpushed"] === undefined ||
       v["unpushed"] === null ||
       machineUnpushedOf(v["unpushed"]) !== undefined) &&
+    (v["folders"] === undefined ||
+      agentFoldersOf(v["folders"]) !== undefined) &&
     (v["crash"] === undefined || machineCrashOf(v["crash"]) !== undefined) &&
     isRecord(v["standing"]) &&
     typeof v["standing"]["on"] === "boolean" &&

@@ -135,6 +135,7 @@ function constructRepo(
     },
     admin: cause?.admin,
     act: cause?.act,
+    reason: cause?.reason,
     now,
     homes: [def.tenantId],
   };

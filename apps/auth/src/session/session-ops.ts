@@ -62,6 +62,7 @@ import * as GoalSql from "../goal/goal-sql.ts";
 import * as GoalToldOps from "../goal/goal-told-ops.ts";
 import { gitIdentity } from "@githost/lib/git-identity";
 import { HttpError } from "@githost/lib/http-error";
+import { reasonOf } from "@githost/lib/reason";
 import * as QueueSql from "@githost/lib/queue-sql";
 import {
   remoteControlLinkOf,
@@ -448,7 +449,7 @@ async function requireMayRun(
   if (AccountOps.isPersonOwner(access)) return principal;
   if (await AccountOps.isChainMember(access, chainOf(context)))
     return principal;
-  if (await AccountOps.isSiteAdmin(access)) return principal;
+  if (await AccountOps.letInAsAdmin(access)) return principal;
   throw notFound();
 }
 
@@ -4057,6 +4058,7 @@ async function stopAgent(
   const open = SessionSql.selectOpen(context.sql, agent.accountId);
   // Past the hour (its tokens are done), it's ended here, as when the runner has nothing to stop.
   const overdue = open !== undefined && Session.isOverdue(open, now);
+  access.admitted.reason ??= reasonOf(params.why);
   const changed = AuditActs.byCaller(access, now, () => {
     const stopped = StopOps.putStop(context, by, params.why, now);
     const stopping = open !== undefined && open.state !== "stopping";
@@ -8301,6 +8303,7 @@ async function goOnAfterStop(
     context,
     caller: { kind: "anonymous" },
     rid,
+    admitted: { onlyAsAdmin: false, reason: undefined },
   };
   const budget = await BudgetSpendOps.standing(context, rid);
   if (budget.spentAt !== null) return { refused: "its budget is spent" };

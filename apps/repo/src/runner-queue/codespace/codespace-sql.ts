@@ -1,5 +1,6 @@
 // The codespace aspect's one row: what a person's own codespace has beside its runner row. Only this
 // module writes it, and only for a runner of kind `codespace`.
+import { type AgentFolders, agentFoldersOf } from "@githost/lib/agent-folders";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../../migrations/runner-queue/codespace/0001-tables.sql";
@@ -14,6 +15,7 @@ import migration0009 from "../../../migrations/runner-queue/codespace/0009-crash
 import migration0010 from "../../../migrations/runner-queue/codespace/0010-locked.sql";
 import migration0011 from "../../../migrations/runner-queue/codespace/0011-ending.sql";
 import migration0012 from "../../../migrations/runner-queue/codespace/0012-up.sql";
+import migration0013 from "../../../migrations/runner-queue/codespace/0013-folders.sql";
 import { machineSetupOf, type MachineSetup } from "@githost/lib/machine-setup";
 import {
   machineUnpushedOf,
@@ -34,6 +36,7 @@ const codespaceMigrations: readonly Migration[] = [
   { aspect: "codespace", version: 10, name: "locked", sql: migration0010 },
   { aspect: "codespace", version: 11, name: "ending", sql: migration0011 },
   { aspect: "codespace", version: 12, name: "up", sql: migration0012 },
+  { aspect: "codespace", version: 13, name: "folders", sql: migration0013 },
 ];
 
 interface CodespaceVal {
@@ -209,6 +212,23 @@ function setUnpushed(sql: SqlStorage, unpushed: MachineUnpushed | null): void {
   );
 }
 
+/** The folders agents have there, as githostd last said (1 R); undefined: it never has. */
+function selectFolders(sql: SqlStorage): AgentFolders | undefined {
+  const kept = sql
+    .exec<{ readonly folders: string | null }>(
+      "SELECT folders FROM codespace WHERE k = 1",
+    )
+    .toArray()[0]?.folders;
+  return kept == null ? undefined : agentFoldersOf(JSON.parse(kept));
+}
+
+function setFolders(sql: SqlStorage, folders: AgentFolders): void {
+  sql.exec(
+    "UPDATE codespace SET folders = ? WHERE k = 1",
+    JSON.stringify(folders),
+  );
+}
+
 /** What it's to keep, as its githostd takes it; undefined: nothing (1 R). */
 function selectKeep(sql: SqlStorage): RunnerQueue.KeepJob | undefined {
   const row = sql
@@ -257,6 +277,8 @@ export {
   selectCodespace as select,
   setSetup,
   setUnpushed,
+  selectFolders,
+  setFolders,
   selectCrashes,
   selectKeep,
   setCrashes,
