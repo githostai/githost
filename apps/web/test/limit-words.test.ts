@@ -61,7 +61,7 @@ void test("one that's running goes on at the minutes, and sleeps soon at the cos
 void test("an agent waits and carries on by itself", () => {
   strictEqual(
     limitWords(mine, { as: "agent" }).line,
-    "Waiting: you've used November's machine minutes. It carries on by itself on Nov 30 at 4:00 PM, or as soon as there's more.",
+    "You've used November's machine minutes. It carries on by itself on Nov 30 at 4:00 PM, or as soon as there's more.",
   );
 });
 

@@ -86,7 +86,7 @@ function lineOf(
     case "asleep":
       return `${on.name} is asleep. ${spent}, so it can't start until ${lift}. Its files are safe.`;
     case "agent":
-      return `Waiting: ${spent.charAt(0).toLowerCase()}${spent.slice(1)}. It carries on by itself on ${lift}, or as soon as there's more.`;
+      return `${spent}. It carries on by itself on ${lift}, or as soon as there's more.`;
     case "all":
       return `${spent}, so a codespace that's asleep can't start until ${lift}. Your files are safe. ${l.kind === "minutes" ? "One that's running keeps running while you use it, so push anything you'll need before it sleeps." : "One that's running saves its files and goes to sleep within minutes, so push anything you'll need."}`;
     case "new":

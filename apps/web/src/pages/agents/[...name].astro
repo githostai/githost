@@ -83,6 +83,7 @@ import { nextRunsOn, nextWithoutRole, postedRunsOn, roleUnsaid } from "../../lib
 import { countUnder } from "../../lib/account/stopped-together";
 import { agentsStopped, ownsAlone, revokePerson } from "../../lib/account/orgs-without-owner";
 import { staleLine, untouched, wasOf } from "../../lib/edit-conflict";
+import { machineLimitOf } from "../../lib/account/machine-limit";
 import { BIO_MAX, STARTED_SHOWN, accountTokens, actorActivity, agentAct, agentProfile, agentPublicRead, budgetLeft, giveBudget, nextBudget, personCutOff, personRead, personRepoRows, placesOf, setStartsAgents, takeBudgetAway, type AgentProfile, type ProfileTab, type StreamEntry, type StreamStatus } from "../../lib/account/profile";
 
 const name = loginParam(Astro.params.name);
@@ -480,6 +481,8 @@ const now = Date.now();
 // The newest message to it not read yet: sent to it asleep, it's a wake the page knows of itself.
 const sentAt = Math.max(-Infinity, ...(a?.stream?.entries ?? []).flatMap((e) => (e.kind === "note" && e.heard === null ? [e.at] : [])));
 const head = a === null ? null : headerOf(a, { id: s.viewerId, login: me.name }, { fundedAt, now, sentAt: Number.isFinite(sentAt) ? sentAt : null }, a.runners);
+// Waiting on a limit for the month: which, and who can raise it (1, never with a stop's or a wait for a place).
+const limit = a !== null && head?.state.limited === true ? await machineLimitOf(s, { accountId: a.agent.id }) : undefined;
 const canAct = head?.canAct === true;
 const runners = a?.runners ?? [];
 const codespaces = a?.codespaces ?? [];
@@ -730,7 +733,7 @@ const haltRunner = live === undefined ? null : (() => {
     {a && a.chain.some((l) => l !== agentPerson) && <><dt>Limited to</dt><dd>what {a.chain.map((l, i) => <>{i > 0 && ", "}<a href={profilePath(l)}>{l}</a></>)} can do</dd></>}
   </Fragment>
   {a !== null && head !== null && !imported && (
-    <AgentHeader slot="header" {...head} wrote={tab === "overview" ? wrote : null} answerAt={tab === "overview" && mayWrite ? "#write-text" : null} goalWaits={a?.goal?.state === "says_done" && a.goal.mayCall ? { at: a.goal.claimedAt } : null} reviews={tab === "overview" ? reviewsAsked : []} noRole={a?.mayDo?.noRole ?? []} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
+    <AgentHeader slot="header" {...head} wrote={tab === "overview" ? wrote : null} answerAt={tab === "overview" && mayWrite ? "#write-text" : null} limit={limit} goalWaits={a?.goal?.state === "says_done" && a.goal.mayCall ? { at: a.goal.claimedAt } : null} reviews={tab === "overview" ? reviewsAsked : []} noRole={a?.mayDo?.noRole ?? []} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
       {codespace && <Button slot="acts" href={codespacePath(login)} icon="terminal">Open its machine</Button>}
     </AgentHeader>
   )}

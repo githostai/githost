@@ -16,6 +16,7 @@ import {
   offOf,
   restingSince,
   type AgentState,
+  MONTHLY,
 } from "./agent-state.ts";
 import type { AgentKeys } from "./agent-keys";
 import type { RestShown } from "./rest-words";
@@ -107,6 +108,8 @@ function waking(
   sentAt: number | null,
 ): AgentState | null {
   if (live === undefined || live.state !== "asleep") return null;
+  // Nothing wakes it until its account's limit for the month lifts (githost#739).
+  if (live.asleepWhy !== null && MONTHLY.has(live.asleepWhy.cause)) return null;
   // A message sent to it since it fell asleep wakes it, whether or not the wake is recorded yet: right
   // after you've written to it, it never reads as done for now.
   const wokenAt =

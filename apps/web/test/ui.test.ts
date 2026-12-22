@@ -8773,6 +8773,18 @@ void describe("server rendering", () => {
         assert.equal([...page.matchAll(lifts)].length, 1, path);
         assert.equal([...page.matchAll(more)].length, 1, path);
       }
+      // Her agent waits for the month to turn: whose minutes ran out, until when, and where to get more. Nothing
+      // says it failed, or is waking.
+      const waits = await (await ask("/agents/ada/builder-1")).text();
+      assert.match(waits, /id="ah-state"[\s\S]{0,1500}?Waiting</);
+      assert.match(
+        waits,
+        /<p class="ah-need[^>]*>\s*You(?:'|&#39;)ve used December(?:'|&#39;)s machine minutes\. It carries on by itself on <time[^>]*>Dec 31 at 4:00.PM<\/time>, or as soon as there(?:'|&#39;)s more\.\s*<a href="\/settings\/billing\/plan"[^>]*>Get more minutes<\/a>/,
+      );
+      assert.doesNotMatch(
+        waits,
+        />(?:Failed|Waking)<|<form[^>]*data-wake-on-open|value="wake"/,
+      );
       // A form that can't make one counts down nothing beside the note.
       const form = await (await ask("/codespaces/new")).text();
       assert.doesNotMatch(form, /is left\.|data-left=|nobody charges you/);

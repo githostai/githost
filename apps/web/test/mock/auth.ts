@@ -633,6 +633,9 @@ export class AccountDomain {
         }),
       );
     }
+    // builder-1's: its owner's limit, ada's.
+    if (path === "/machines/limit" && this.name === `a${2 ** 40 + 1}`)
+      return json(JSON.stringify({ limit: limitOf(this.env.LIMIT) }));
     // ledger-bot's: given one repository to change code in, where nobody has given it a role (githost#653).
     if (
       request.method === "GET" &&

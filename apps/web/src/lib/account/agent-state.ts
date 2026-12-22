@@ -38,7 +38,18 @@ export interface AgentState {
   readonly keptFailing?: true;
   /** It waits for a place among its owner's agents running at once: its page says how many run (WaitingWhy). */
   readonly waiting?: true;
+  /**
+   * Its account reached a limit for the month on githost's machines (githost#739): nothing broke, and it carries on
+   * by itself when that lifts. Its page says which limit, and who can raise it (LimitLine).
+   */
+  readonly limited?: true;
 }
+
+/** The causes that wait for the month to turn, or for the limit to be raised. */
+export const MONTHLY: ReadonlySet<string> = new Set([
+  "machine-minutes",
+  "machine-limit",
+]);
 
 /** The causes githost wakes a session from by itself until they come too often in a row (cut-ops.ts). */
 const KEPT_FAILING: ReadonlySet<string> = new Set([
@@ -182,6 +193,8 @@ const sentence = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 export function notHeard(st: AgentState): string {
   if (st.unheard !== undefined)
     return "Not read yet: nothing is taking its messages.";
+  if (st.limited === true)
+    return "Not read yet. It reads this when it carries on.";
   if (st.state === "running")
     return "Not read yet. It reads this after the step it's on.";
   // Waking or starting, with nothing in its way: on its way, which a person waits through gladly (githost#230).
@@ -340,7 +353,13 @@ export function agentState(f: AgentStateFacts): AgentState {
         : null;
     if (against !== null)
       return {
-        ...AGAINST[against.next],
+        ...(MONTHLY.has(against.cause)
+          ? {
+              state: "asleep" as const,
+              label: "Waiting",
+              limited: true as const,
+            }
+          : AGAINST[against.next]),
         at: compact.since,
         live: true,
         by: null,
