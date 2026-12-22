@@ -19,6 +19,7 @@ import { actingOf } from "../repo/acting.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import type { Answer as CanAnswer } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
+import type * as Pulls from "./pulls.ts";
 import * as PullsSql from "./pulls-sql.ts";
 
 /** Comments one apply takes, at most; older revisions they may be on, besides the head. */
@@ -26,13 +27,6 @@ const SUGGEST_MAX = 50;
 const SUGGEST_REVISIONS = 3;
 /** A commit message's length, at most, in characters. */
 const SUGGEST_MESSAGE_MAX = 10_000;
-
-/** What an apply made: the head's new commit, the comments applied, and the pull's revision. */
-interface Applied {
-  readonly sha: Repo.Oid;
-  readonly applied: readonly number[];
-  readonly revision: number;
-}
 
 function fail(status: number, type: string, message: string): never {
   throw new HttpError({ status, type, message });
@@ -105,9 +99,9 @@ function spliced(
 
 /**
  * POST /pulls/:n/suggestions: apply the suggestions in review comments `ids` as one commit on the
- * pull's head branch. `answer` is the caller's contents:write on that branch. The head must be a
- * branch of this repository, and each comment on the new side of a line the head still has, its
- * file unchanged since the comment's revision.
+ * pull's head branch. `answer` is the caller's contents:write on that branch, or for one in a fork
+ * their read here: that's answered with the commit to ask the fork for. Each comment must be on the new
+ * side of a line the head still has, its file unchanged since the comment's revision.
  */
 async function applySuggestions(
   access: Repo.ContextAccess,
@@ -117,7 +111,7 @@ async function applySuggestions(
     readonly ids: readonly number[];
     readonly message?: string | undefined;
   },
-): Promise<Applied> {
+): Promise<Pulls.Applied | Pulls.AppliedElsewhere> {
   const { context } = access;
   const { sql, entity } = context;
   const ids = [...new Set(asked.ids)];
@@ -140,17 +134,15 @@ async function applySuggestions(
   const issue = IssuesSql.selectRow(sql, number);
   if (pull.mergedAt !== null || issue?.state === "closed")
     fail(422, "validation", "the pull request is closed");
-  if (pull.headRepoId !== entity.repoId)
-    fail(
-      422,
-      "validation",
-      "the head branch is in another repository: apply the suggestion there and push",
-    );
+  const here = pull.headRepoId === entity.repoId;
+  if (!here && pull.headGoneAt !== null)
+    fail(422, "validation", "the head branch doesn't exist");
   // A proposal (refs/for) has no head branch: the commit becomes its next revision, as the author's
   // next push to refs/for would (git-propose.ts).
   const proposal = pull.topic !== null;
   const head = pull.headOid;
   if (
+    here &&
     !proposal &&
     RefsSql.select(sql, "refs/heads/" + pull.headRef)?.oid !== head
   )
@@ -199,7 +191,12 @@ async function applySuggestions(
       "validation",
       `these comments are on ${String(older.length)} earlier revisions: apply at most ${String(SUGGEST_REVISIONS)} revisions' at once`,
     );
-  const grant = await codeGrant(context, answer.subject.accountId);
+  const grant = await codeGrant(
+    context,
+    answer.subject.accountId,
+    "code",
+    here ? null : number,
+  );
   const read = async (commit: Repo.Oid, paths: readonly string[]) => {
     const r = await context.ports.engine.code<CodeActions["blobs"]["answer"]>(
       grant,
@@ -223,7 +220,7 @@ async function applySuggestions(
           `${c.path} has changed since comment ${String(c.id)}: apply it by hand`,
         );
   }
-  const edits: Commits.Edit[] = paths.map((path) => {
+  const edits = paths.map((path) => {
     const f = atHead.get(path);
     if (f === undefined || f.oid === null)
       fail(422, "validation", `${path} isn't on the head branch`);
@@ -231,12 +228,10 @@ async function applySuggestions(
       f.text ?? fail(422, "validation", `${path} is too large to change here`);
     return {
       path,
-      content: new TextEncoder().encode(
-        spliced(
-          path,
-          text,
-          comments.filter((c) => c.path === path),
-        ),
+      content: spliced(
+        path,
+        text,
+        comments.filter((c) => c.path === path),
       ),
       // No base: the commit is checked against `expect` on every try, so it lands only on the head
       // these files were read at (an unmoved head means unmoved files).
@@ -280,6 +275,19 @@ async function applySuggestions(
       : ids.length === 1
         ? "Apply suggestion from code review"
         : "Apply suggestions from code review";
+  const message =
+    trailers.length === 0 ? subject : subject + "\n\n" + trailers.join("\n");
+  // A fork's branch is the fork's to move: the commit to ask it for, made only while the branch is
+  // where these files were read. The pull follows it as its next revision.
+  if (!here)
+    return {
+      elsewhere: {
+        repoId: pull.headRepoId,
+        commit: { branch: pull.headRef, expect: head, message, edits },
+      },
+      applied: ids,
+      revision: pull.revision + 1,
+    };
   const onto: CommitsOps.Onto | null = proposal
     ? {
         ref: "refs/pull/" + String(number) + "/head",
@@ -302,11 +310,11 @@ async function applySuggestions(
       // A proposal's commit names its base only to check the request; it lands on the pull.
       branch: proposal ? pull.baseRef : pull.headRef,
       expect: head,
-      message:
-        trailers.length === 0
-          ? subject
-          : subject + "\n\n" + trailers.join("\n"),
-      edits,
+      message,
+      edits: edits.map(({ path, content }): Commits.Edit => ({
+        path,
+        content: new TextEncoder().encode(content),
+      })),
     },
     onto,
   );
@@ -319,7 +327,6 @@ async function applySuggestions(
   };
 }
 
-export type { Applied };
 export {
   SUGGEST_MAX,
   SUGGEST_REVISIONS,

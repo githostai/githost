@@ -375,11 +375,11 @@ void describe("heldWords", () => {
         running: 4,
         capacity: 4,
       }).line,
-      "Waiting for room on studio: 4 of 4 are running. It starts by itself when one finishes.",
+      "Waiting for room on studio: 4 of 4 are running. It starts by itself when one finishes or goes to sleep.",
     );
     assert.equal(
       heldWords({ on: "computer", name: "studio", waits: "full" }).line,
-      "Waiting for room on studio. It starts by itself when one finishes.",
+      "Waiting for room on studio. It starts by itself when one finishes or goes to sleep.",
     );
     assert.equal(
       heldWords({ ...cs, waking: true, standingBy: false }).head,
