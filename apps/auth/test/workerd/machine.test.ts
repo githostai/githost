@@ -323,7 +323,7 @@ describe("an agent's session on a person's own machine", () => {
       expect(r.status).toBe(200);
     };
     await answer("machine");
-    expect(await append(first.session, 8, '{"b":2}\n')).toEqual({
+    expect(await append(first.session, LINE.length, LINE)).toEqual({
       refused: "not-chosen",
     });
     const check = await call(
@@ -332,14 +332,14 @@ describe("an agent's session on a person's own machine", () => {
       "PUT",
       "/transcripts/" + first.session,
       {
-        start: 8,
-        length: 8,
+        start: LINE.length,
+        length: LINE.length,
       },
     );
     expect(check.body).toEqual({ refused: "not-chosen" });
     await answer("githost");
-    expect(await append(first.session, 8, '{"b":2}\n')).toEqual({
-      bytes: 16,
+    expect(await append(first.session, LINE.length, LINE)).toEqual({
+      bytes: 2 * LINE.length,
       final: false,
     });
     // A yes says whether what was said before it may go too: off unless chosen with it, and
@@ -352,7 +352,7 @@ describe("an agent's session on a person's own machine", () => {
           "PUT",
           "/transcripts/" + first.session,
           {
-            start: 16,
+            start: 2 * LINE.length,
             length: 0,
           },
         )
@@ -394,36 +394,36 @@ describe("an agent's session on a person's own machine", () => {
 
     // Closed by its last piece, it takes what was kept on the machine only while the person's
     // yes sends earlier conversations too, and stays closed (githost/githost#479).
-    expect(await append(first.session, 16, "", true)).toEqual({
-      bytes: 16,
+    expect(await append(first.session, 2 * LINE.length, "", true)).toEqual({
+      bytes: 2 * LINE.length,
       final: true,
     });
-    expect(await append(first.session, 16, '{"c":3}\n')).toEqual({
+    expect(await append(first.session, 2 * LINE.length, LINE)).toEqual({
       refused: "closed",
     });
     await call(PERSON, await person(), "PUT", "/machines/" + MACHINE.id, {
       answer: "githost",
       earlier: true,
     });
-    expect(await append(first.session, 16, '{"c":3}\n')).toEqual({
-      bytes: 24,
+    expect(await append(first.session, 2 * LINE.length, LINE)).toEqual({
+      bytes: 3 * LINE.length,
       final: true,
     });
     const after = await call(
       AGENT,
       await person(),
       "GET",
-      "/transcripts/" + first.session + "?from=16",
+      "/transcripts/" + first.session + `?from=${2 * LINE.length}`,
       null,
     );
     expect(after.body).toMatchObject({
-      from: 16,
-      text: '{"c":3}\n',
+      from: 2 * LINE.length,
+      text: LINE,
       next: null,
       final: true,
     });
     await answer("githost");
-    expect(await append(first.session, 24, '{"d":4}\n')).toEqual({
+    expect(await append(first.session, 3 * LINE.length, LINE)).toEqual({
       refused: "closed",
     });
 
@@ -433,7 +433,7 @@ describe("an agent's session on a person's own machine", () => {
       AGENT,
       await runnerSeal("r1", "person"),
       "POST",
-      "/transcripts/" + first.session + "?start=24",
+      "/transcripts/" + first.session + `?start=${3 * LINE.length}`,
       "x\n",
     );
     expect(byRunner.body).toEqual({ refused: "no-session" });
