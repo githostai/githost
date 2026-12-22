@@ -121,6 +121,9 @@
   /* ---- Diffs: add, delete and hover are three distinguishable backgrounds in both themes. */
   --diff-add-bg: light-dark(#e6f4e3, #17271a);
   --diff-del-bg: light-dark(#fbe7e2, #2e1c1a);
+  /* What changed within an edited line, on its line's own color. */
+  --diff-add-mark: light-dark(#bfe6b9, #1e3d25);
+  --diff-del-mark: light-dark(#f9d6cd, #55292a);
   --diff-hunk-bg: light-dark(#f1eee9, #1c1f26);
 
   /* ---- Identity marks: square for agents, round for people (shared decision 1). */
