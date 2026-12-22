@@ -1685,25 +1685,45 @@ describe("what its machine says of it", () => {
         "folders",
       );
     expect(await own()).toBeUndefined();
-    const folders = {
-      folders: [
-        {
-          agent: "mona/scout",
-          path: "/work/mona/scout",
-          bytes: 4096,
-          last_used_at: 5,
-          looked_at: 7,
-          session: false,
-          retired: true,
-          loose: { files: 1, named: ["notes.txt"], whole: true },
-          unpushed: null,
-        },
-      ],
-      more: 1,
+    const first = {
+      agent: "mona/scout",
+      path: "/work/mona/scout",
+      bytes: 4096,
+      last_used_at: 5,
+      looked_at: 7,
+      session: false,
+      retired: true,
+      loose: { files: 1, named: ["notes.txt"], whole: true },
+      unpushed: null,
     };
+    const folders = { folders: [first], more: 1 };
     await machineSays(c.id, { folders, at: at + 5 });
     await machineSays(c.id, { state: "Shutdown", at: at + 6 });
     expect(await own()).toEqual(folders);
+    // One retired while it sleeps: its machine hasn't heard, and the answer says so.
+    const login = await sql(
+      (s) => s.exec<{ login: string }>("SELECT login FROM Account").one().login,
+    );
+    const asleep = [`${login}/kite`, `${login}/wren`].map((agent) => ({
+      ...first,
+      agent,
+      session: true,
+      retired: false,
+    }));
+    await sql((s) => {
+      s.exec(
+        "INSERT INTO OwnedAgent (accountId, name, nameLc, displayName, creatorId, createdAt, made, retiredAt) " +
+          "VALUES (990001, 'kite', 'kite', 'kite', 1, 1, 1, 9), (990002, 'wren', 'wren', 'wren', 1, 1, 1, NULL)",
+      );
+    });
+    await machineSays(c.id, {
+      folders: { folders: asleep, more: 0 },
+      at: at + 7,
+    });
+    expect(await own()).toEqual({
+      folders: asleep.map((f, i) => ({ ...f, retired: i === 0 })),
+      more: 0,
+    });
     const listed = await send("GET", "/codespaces", undefined);
     expect(listed.status).toBe(200);
     expect(JSON.stringify(listed.body)).toContain(c.name);

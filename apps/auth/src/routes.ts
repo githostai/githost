@@ -1238,7 +1238,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/codespaces/:name",
     accepts: [principal],
     subrequests: 0,
-    rows: { read: 10, written: 0 },
+    rows: { read: 50, written: 0 },
     summary:
       "One of this person's own codespaces: its settings, repository, state, sign-in and what git last said of its clone. ?internal=1 adds its tunnel tokens (tunnel-token.ts, signed, not stored), for gh's `connection`, while it's theirs to be in. 404 to anyone but the person, whatever their role elsewhere, as for one that doesn't exist.",
   },

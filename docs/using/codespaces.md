@@ -121,6 +121,10 @@ top. Each works in a folder of its own, apart from your files. Choose one to ope
 its folder, what it's doing as it does it, and its session as a terminal. What you type in its session is its
 next message. A commit you make in its folder is under your name, and goes out when the agent pushes.
 
+**When you retire an agent,** what it hadn't pushed goes to a branch of its repository whose name begins with `ended/`,
+and its folder stays on the codespace's disk until you delete it. The codespace's settings list these folders, with the
+files found that are saved nowhere else. If the codespace is asleep, the work is saved the next time it starts.
+
 ## Apps you run there
 
 An app you start in a codespace, such as a dev server on port 3000, opens in your browser at an address of its own:

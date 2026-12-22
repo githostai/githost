@@ -16,7 +16,6 @@ import * as CodespaceSecretsOps from "./codespace-secrets-ops.ts";
 import * as CodespaceOps from "./codespace-ops.ts";
 import * as CodespaceSaveOps from "./codespace-save-ops.ts";
 import * as CodespaceToldOps from "./codespace-told-ops.ts";
-import * as CodespaceSql from "./codespace-sql.ts";
 import * as Codespace from "./codespace.ts";
 
 const MAX_LIMIT = 100;
@@ -74,7 +73,7 @@ async function getCodespace(
   if (url.searchParams.get("internal") === "1")
     return AccountOps.json(await CodespaceOpenOps.withTunnel(access, name));
   const c = CodespaceOps.requireOwn(access, name);
-  const folders = CodespaceSql.selectFolders(access.context.sql, c.id);
+  const folders = CodespaceOps.folders(access.context, c.id);
   return AccountOps.json({ ...c, folders } satisfies Codespace.Val);
 }
 
