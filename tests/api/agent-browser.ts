@@ -105,13 +105,6 @@ export async function run(t: Helpers): Promise<void> {
           ...as(person.token),
           body: {
             name: `ab-agent-${R}`,
-            grant: {
-              permissions: {
-                contents: "read",
-                metadata: "read",
-              },
-              repositories: "all",
-            },
           },
         },
       );

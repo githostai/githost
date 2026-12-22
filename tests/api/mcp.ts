@@ -100,6 +100,7 @@ const TOOLS = [
   "come_back",
   "end_session",
   "append_transcript",
+  "append_picture",
   "turn_end",
   "turn_rest",
   "start_agent",
@@ -114,7 +115,7 @@ const TOOLS = [
   "suspend_agent",
   "unsuspend_agent",
   "remove_folder",
-  "set_grant",
+  "set_access",
   "renew_agent",
   "retire_agent",
   "reassign",
@@ -161,6 +162,7 @@ const WRITES = [
   "come_back",
   "end_session",
   "append_transcript",
+  "append_picture",
   "turn_end",
   "turn_rest",
   "start_agent",
@@ -171,7 +173,7 @@ const WRITES = [
   "suspend_agent",
   "unsuspend_agent",
   "remove_folder",
-  "set_grant",
+  "set_access",
   "renew_agent",
   "retire_agent",
   "reassign",
@@ -881,17 +883,23 @@ export async function run(t: Helpers): Promise<void> {
         `names from: ${missing.structuredContent.error}`,
       );
       const forkName = `mcp-fork-${base}`;
+      // A person forks it, and commits to the fork.
+      const fern = await mk("mcp-fern", "user");
+      await ok(
+        "PUT",
+        `/api/admin/repos/${encodeURIComponent(repo)}/grants/${encodeURIComponent(fern.name)}`,
+        { body: { role: "read" } },
+      );
       const forked = await call("POST", `${V}/forks`, {
-        auth: bearer(rd),
+        auth: bearer(fern),
         body: { name: forkName },
       });
       eq(forked.status, 202, `fork: ${forked.text}`);
-      // The fork's name, as the answer gives it (an agent's is its owner's: acceptance-agents/…).
       const forkRepo = (forked.json as { full_name: string }).full_name;
       let only: string | undefined;
       let lastError = "";
       for (let i = 0; i < 100 && only === undefined; i++) {
-        const { out } = await tool<Made>(rd, "commit_files", {
+        const { out } = await tool<Made>(fern, "commit_files", {
           repo: forkRepo,
           message: "only in the fork",
           edits: [{ path: "fork-only.md", content: "fork\n", base: null }],
@@ -2120,11 +2128,9 @@ export async function run(t: Helpers): Promise<void> {
         .slice(1, 3)
         .join("/")
         .replace(/\.wiki$/i, "");
-      // The battery's repositories, and its agents' (a fork an agent made is acceptance-agents/…).
+      // The battery's repositories, and the fork somebody made of one.
       if (
-        !(
-          rp.startsWith("acceptance/") || rp.startsWith("acceptance-agents/")
-        ) ||
+        !(rp.startsWith("acceptance/") || rp.includes("/mcp-fork-")) ||
         granted.has(rp)
       )
         continue;

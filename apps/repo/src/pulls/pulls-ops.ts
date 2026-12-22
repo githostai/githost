@@ -36,6 +36,7 @@ import * as PullsChecks from "./pulls-checks.ts";
 import * as OverlapsOps from "../overlaps/overlaps-ops.ts";
 import * as PullsSql from "./pulls-sql.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
+import { isEnded } from "../refs/refs.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import * as Reach from "../tenant/reach/reach.ts";
 
@@ -276,24 +277,60 @@ function turnAt(
   return Math.max(clock, latest + 1);
 }
 
+/** The relations that may usually write in a repository, and so merge there. */
+const WRITERS: ReadonlySet<string> = new Set([
+  "owner",
+  "member",
+  "collaborator",
+]);
+
+/**
+ * What `row`'s author has to do next, now that it `waits`: null while it's somebody else's move, or
+ * nobody has reviewed it. An agent's is null: a review wakes it by itself, and it isn't woken twice.
+ * Whether the author may merge is taken from how they stood as they opened it, not asked for now.
+ */
+function authorsMove(
+  access: Repo.ContextAccess,
+  row: PullsSql.PullRow,
+  waits: Pulls.WaitingOn,
+): Pulls.AuthorsMove | null {
+  if (waits.kind === "nobody" || row.draft !== 0) return null;
+  const issue = mustIssueRow(access, row.number);
+  if (isAgentId(issue.authorId)) return null;
+  if (row.decision === "changes_requested")
+    return waits.kind === "author" ? "changes" : null;
+  return row.decision === "approved" && WRITERS.has(issue.authorRelation)
+    ? "approved"
+    : null;
+}
+
 /**
  * `row`'s waiting-on as it now stands, for the caller to store, when that isn't what it holds.
  * Everyone asked to review hears whether it's the author's move when that changes, and one just
  * `asked` while it is, so what's ready for them follows (NotifyRecord.recordTurn). So do those whose
  * review the author's answer hands back to them (selectAnswerable), though not when it passes to
- * whoever merges it.
+ * whoever merges it. Its author hears when what they have to do next changes (authorsMove).
  */
 function nextWaiting(
   access: Repo.ContextAccess,
   row: PullsSql.PullRow,
   asked: readonly Repo.AccountId[] = [],
-): Pulls.WaitingOn | undefined {
+): Pulls.StoredWaitingOn | undefined {
   const { context } = access;
   const { number } = row;
-  const next = waitingOn(access, row, {
+  const waits = waitingOn(access, row, {
     requiredChecksFailing:
       PullsChecks.failingRequired(context.sql, row).length > 0,
   });
+  const yours = authorsMove(access, row, waits);
+  const next: Pulls.StoredWaitingOn =
+    yours === null ? waits : { ...waits, yours };
+  if (yours !== PullsSql.authorsMoveOf(row.waitingOn)) {
+    const now = Date.now();
+    ReplicationOps.batched(context, now, (outbox) => {
+      NotifyRecord.recordYours(context, number, yours, outbox, now);
+    });
+  }
   const onAuthor = next.kind === "author";
   const turned =
     onAuthor !== (PullsSql.waitingOnOf(row.waitingOn).kind === "author");
@@ -578,6 +615,9 @@ function openProposal(
   const title = IssuesOps.checkTitle(proposal.title);
   const body = IssuesOps.checkBody(proposal.body);
   const here = context.entity.repoId;
+  // Saved work can't be merged into, and its difference would show it: for everyone, as no branch.
+  if (isEnded("refs/heads/" + proposal.base))
+    invalid("base branch " + proposal.base + " doesn't exist");
   return context.storage.transactionSync(() => {
     const base = tipOf(
       context.sql,

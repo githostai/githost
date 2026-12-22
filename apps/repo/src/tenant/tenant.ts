@@ -97,8 +97,6 @@ interface TenantContext extends TenantKept {
 interface TenantContextAccess {
   readonly context: TenantContext;
   readonly opened: OpenedClaims | undefined;
-  /** The acting agent's grant, read at its home on this call; null: no agent acts, or it's unrestricted. */
-  readonly grant: Reach.ServedGrant | null;
 }
 
 /** `GET /`: the entity, and an org's base role (null: none, and always for a person). */

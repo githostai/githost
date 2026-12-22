@@ -28,6 +28,7 @@ import {
 } from "./contract.ts";
 import { openDoor, type Door } from "./door.ts";
 import type { HooksEnv } from "./env.ts";
+import { saidOf } from "./failure.ts";
 import { mainModule, RUNTIME_VERSION } from "./sandbox.ts";
 import { isFetchTarget, type DoorAnswer, type FetchTarget } from "./types.ts";
 
@@ -50,10 +51,11 @@ const isolate = (loader: WorkerLoader, b: HooksBundle): WorkerStub =>
     }),
   );
 
-/** What `run` came to, raced against `wallMs`. */
+/** What `run`, allowed `cpuMs` of CPU, came to, raced against `wallMs`. */
 async function timed(
   run: () => Promise<unknown>,
   wallMs: number,
+  cpuMs: number,
 ): Promise<HooksAnswer> {
   const t = Date.now();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -72,7 +74,7 @@ async function timed(
       why: timedOut ? "timeout" : "threw",
       message: timedOut
         ? `timed out after ${wallMs / 1000} s`
-        : `couldn't run: ${e instanceof Error ? e.message : String(e)}`,
+        : saidOf(e, cpuMs),
       ms: Date.now() - t,
     };
   } finally {
@@ -90,15 +92,19 @@ function call(
   const entry = isolate(loader, b).getEntrypoint(undefined, {
     limits: HOOK_LIMITS,
   });
-  return timed(async () => {
-    const res = await entry.fetch(`https://hook${path}`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(input ?? null),
-    });
-    if (!res.ok) throw new Error(`the runtime answered ${res.status}`);
-    return res.json();
-  }, HOOKS_WALL_MS);
+  return timed(
+    async () => {
+      const res = await entry.fetch(`https://hook${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(input ?? null),
+      });
+      if (!res.ok) throw new Error(`the runtime answered ${res.status}`);
+      return res.json();
+    },
+    HOOKS_WALL_MS,
+    HOOK_LIMITS.cpuMs,
+  );
 }
 
 /** The door as the isolate is handed it: `fetch` and nothing else, the rest being private to this side. */
@@ -139,15 +145,19 @@ async function callOut(
   // The Loader types an entrypoint by its class, which is source here: this is its one method.
   const calls: unknown = isolate(env.HookLoader, b).getEntrypoint("Calls");
   try {
-    return await timed(async () => {
-      const said = await (calls as Calls).event(
-        JSON.stringify(input ?? null),
-        new RunDoor(door),
-      );
-      if (typeof said !== "string")
-        throw new Error("the runtime answered no JSON");
-      return JSON.parse(said) as unknown;
-    }, CALLS_WALL_MS);
+    return await timed(
+      async () => {
+        const said = await (calls as Calls).event(
+          JSON.stringify(input ?? null),
+          new RunDoor(door),
+        );
+        if (typeof said !== "string")
+          throw new Error("the runtime answered no JSON");
+        return JSON.parse(said) as unknown;
+      },
+      CALLS_WALL_MS,
+      CALLS_LIMITS.cpuMs,
+    );
   } finally {
     door.shut();
   }

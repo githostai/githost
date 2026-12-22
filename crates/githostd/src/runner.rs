@@ -281,6 +281,9 @@ pub struct Leaving {
     pub ended: Vec<(String, serde_json::Value)>,
     /// What isn't saved, a sentence each that says where it is. Empty when everything is.
     pub unsaved: Vec<String>,
+    /// What no end saves and only this computer has, a line each that says where: files in no
+    /// repository, and files too large.
+    pub only_here: Vec<String>,
     /// Whether githost heard the report that ended them.
     pub told: Res<()>,
 }
@@ -303,6 +306,9 @@ pub struct EndedFolder {
     pub model: Option<String>,
     #[serde(default)]
     pub effort: Option<String>,
+    /// The agent was retired: it never comes back to its folder, which its person may delete (`clear`).
+    #[serde(default)]
+    pub retired: bool,
 }
 
 #[derive(Serialize, Deserialize, Default, Debug)]
@@ -1346,9 +1352,6 @@ const LEFT_TO_NEXT: &str = "this githost-runner was stopped before the agent's c
 /// Why githost gives a codespace's person no credential, in words.
 fn persons_refusal(why: &str, by: Option<&str>) -> String {
     match (why, by) {
-        ("no-repository", _) => {
-            "this codespace's repository is gone, or you can no longer read it".into()
-        }
         ("no-access", _) => "you no longer have access to this codespace's repository".into(),
         ("not-allowed", Some(by)) => format!("{by} doesn't allow codespaces on this repository"),
         ("not-allowed", None) => "the repository's owner doesn't allow codespaces on it".into(),
@@ -1485,6 +1488,22 @@ impl crate::machine_door::Machine for OnDoor {
                 OfCodespace::Unpushed => return Ok(r.unpushed_here()),
             }
             Ok(r.codespace_state())
+        })
+    }
+    fn clear(&self, agent: &str, looked: i64) -> Option<crate::machine_door::Cleared> {
+        let r = &self.0;
+        r.cfg.codespace().then(|| {
+            let cleared = r.clear(agent, looked);
+            // The folder's row goes with the next report, so that's now.
+            if cleared.is_ok() {
+                let r = r.clone();
+                std::thread::spawn(move || {
+                    if let Err(e) = r.report() {
+                        record(&r.home, json!({ "warning": format!("report: {e}") }));
+                    }
+                });
+            }
+            cleared
         })
     }
     fn agent(&self, session: Option<&str>) -> Res<crate::machine_door::Agent> {
@@ -4990,17 +5009,63 @@ impl Runner {
             self.reclaim(true);
             let free = disk::free(&root);
             if free < self.cfg.min_free_bytes {
+                // Whoever may read this agent reads why it didn't start, so the folders, which name the
+                // person's other agents, are said only here (githost#778).
+                let theirs = self.ended_folders();
+                if let Some((_, folders)) = &theirs {
+                    eprintln!(
+                        "githost-runner: the disk is nearly full, so no agent starts here. Agents that \
+                         ended left folders you can delete once you've kept what you want: {folders}"
+                    );
+                }
                 return Err(crate::cause::tag(
                     Cause::DiskFull,
                     format!(
-                        "the disk is nearly full: {} free, the runner keeps {} free",
+                        "the disk is nearly full: {} free, the runner keeps {} free{}",
                         disk::gib(free),
-                        disk::gib(self.cfg.min_free_bytes)
+                        disk::gib(self.cfg.min_free_bytes),
+                        theirs.map_or(String::new(), |(bytes, _)| format!(
+                            ". The folders of agents that ended take {} there: githost-runner names the \
+                             largest where it runs",
+                            disk::human(bytes)
+                        ))
                     ),
                 ));
             }
         }
         Ok(())
+    }
+
+    /// For a person whose disk is nearly full: the folders of agents that ended here, largest first, which
+    /// only they delete, and what they take in all. None where there are none.
+    fn ended_folders(&self) -> Option<(u64, String)> {
+        if !self.cfg.persons() {
+            return None;
+        }
+        let ended: Vec<PathBuf> = {
+            let st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            st.ended.values().map(|f| f.workdir.clone()).collect()
+        };
+        let mut folders: Vec<(u64, PathBuf)> = ended
+            .into_iter()
+            .filter(|d| d.is_dir())
+            .map(|d| (disk::size(&d), d))
+            .collect();
+        if folders.is_empty() {
+            return None;
+        }
+        folders.sort_by(|a, b| b.cmp(a));
+        let named: Vec<String> = folders
+            .iter()
+            .take(3)
+            .map(|(n, d)| format!("{} ({})", crate::trust::shown(d), disk::human(*n)))
+            .collect();
+        let more = match folders.len() - named.len() {
+            0 => String::new(),
+            n => format!(" and {n} more"),
+        };
+        let bytes = folders.iter().map(|(n, _)| n).sum();
+        Some((bytes, format!("{}{more}", named.join(", "))))
     }
 
     /// Can this runner keep a budget, and if not, why? Only githost's plugin, inside the session,
@@ -5630,6 +5695,7 @@ impl Runner {
                             plugin: false,
                             model: None,
                             effort: None,
+                            retired: false,
                         }),
                     );
                 });
@@ -6892,6 +6958,11 @@ impl Runner {
             v["note"] = json!("no folder on this runner");
             return Ok(v);
         };
+        self.with_state(|st| {
+            if let Some(f) = st.ended.get_mut(login) {
+                f.retired = true;
+            }
+        });
         if !f.kept {
             v["ok"] = json!(false);
             v["error"] = json!(format!(
@@ -6913,6 +6984,15 @@ impl Runner {
             ));
             return Ok(v);
         }
+        // On a person's computer, what's in it is theirs to delete: an end saves only what's in its
+        // repositories, and they may have worked there since (githost#778).
+        if self.cfg.persons() {
+            v["note"] = json!(format!(
+                "its folder stays at {}, for its person to delete",
+                f.workdir.display()
+            ));
+            return Ok(v);
+        }
         let bytes = disk::remove(&self.root(), &f.workdir)?;
         self.with_state(|st| {
             st.ended.remove(login);
@@ -6924,6 +7004,62 @@ impl Runner {
             json!({ "reclaimed": f.workdir, "bytes": bytes, "agent": login, "why": "retired" }),
         );
         Ok(v)
+    }
+
+    /// In a person's codespace: delete the folder a retired agent left, which they saw as it was at `looked`
+    /// (milliseconds, a report's look). Nothing goes if anything in it has changed since: they said yes to
+    /// something else (githost#778).
+    fn clear(
+        &self,
+        login: &str,
+        looked: i64,
+    ) -> Result<serde_json::Value, (u16, &'static str, String)> {
+        let lock = self.agent_lock(login);
+        let Ok(_one) = lock.try_lock() else {
+            return Err((
+                409,
+                "busy",
+                format!("{login} is being ended here: try again in a moment"),
+            ));
+        };
+        let (works, folder) = {
+            let st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            (
+                st.sessions.values().any(|s| s.agent.login == login),
+                st.ended.get(login).cloned(),
+            )
+        };
+        let Some(f) = folder.filter(|f| f.workdir.is_dir()) else {
+            return Err(if works {
+                (409, "not-retired", format!("{login} works here"))
+            } else {
+                (404, "no-folder", format!("{login} left no folder here"))
+            });
+        };
+        if works || !f.retired {
+            return Err((
+                409,
+                "not-retired",
+                format!("{login} isn't retired here yet, and may come back to its folder"),
+            ));
+        }
+        if disk::changed_since(&f.workdir, looked) {
+            return Err((
+                409,
+                "changed",
+                format!("something in {login}'s folder has changed since it was looked at"),
+            ));
+        }
+        let bytes = disk::remove(&self.root(), &f.workdir).map_err(|e| (500, "failed", e))?;
+        self.with_state(|st| {
+            st.ended.remove(login);
+            st.ended_at.remove(login);
+        });
+        record(
+            &self.home,
+            json!({ "reclaimed": f.workdir, "bytes": bytes, "agent": login, "why": "deleted by its person" }),
+        );
+        Ok(json!({ "bytes": bytes }))
     }
 
     /// A closed codespace's work (program#474): githost woke it from its saved disk for this alone.
@@ -7227,6 +7363,7 @@ impl Runner {
                     plugin: s.has_plugin(),
                     model: s.agent.model.clone(),
                     effort: s.agent.effort.clone(),
+                    retired: false,
                 },
             );
         });
@@ -7728,8 +7865,12 @@ impl Runner {
     }
 
     /// Under disk pressure (or `force`), remove ended agents' folders whose work is kept and that
-    /// have been idle past the grace period, with a record.
+    /// have been idle past the grace period, with a record. Never on a person's computer, where
+    /// they're the person's to delete (githost#778): `check_disk` names them.
     fn reclaim(&self, force: bool) {
+        if self.cfg.persons() {
+            return;
+        }
         let root = self.root();
         if !force && disk::free(&root) >= self.cfg.min_free_bytes {
             return;
@@ -8938,6 +9079,37 @@ impl Runner {
             }
             ended.push((login.clone(), v));
         }
+        let mut only_here = Vec::new();
+        if save {
+            for (login, v) in &ended {
+                for k in v["kept"].as_array().into_iter().flatten() {
+                    let notes = k["notes"].as_array().into_iter().flatten();
+                    for n in notes.filter_map(|n| n.as_str()) {
+                        if ended::says_left_out(n) {
+                            let repo = k["repo"].as_str().unwrap_or(".");
+                            only_here.push(format!("{login}: in {repo}, {n}"));
+                        }
+                    }
+                }
+            }
+            // Agents that ended before this too: their folders are here as well.
+            let folders: Vec<(String, PathBuf)> = self.with_state(|st| {
+                st.ended
+                    .iter()
+                    .map(|(login, f)| (login.clone(), f.workdir.clone()))
+                    .collect()
+            });
+            for (login, folder) in folders.iter().filter(|(_, f)| f.is_dir()) {
+                let loose = ended::loose(folder);
+                if !loose.none() {
+                    only_here.push(format!(
+                        "{login}: {}, in {}",
+                        loose.said(),
+                        crate::trust::shown(folder)
+                    ));
+                }
+            }
+        }
         // What githost lists here that this computer doesn't hold (a start it never took, a session
         // a lost state file forgot) ends too: once the computer is off, nothing would end it.
         let held: std::collections::HashSet<String> =
@@ -8966,6 +9138,7 @@ impl Runner {
         Leaving {
             ended,
             unsaved,
+            only_here,
             told,
         }
     }
@@ -11543,6 +11716,51 @@ mod tests {
             three.contains("githost can't stop them while githost-runner is stopped. To end them,"),
             "{three}"
         );
+    }
+
+    #[test]
+    fn a_retired_agents_folder_goes_only_as_its_person_saw_it() {
+        let home = std::env::temp_dir().join(format!("githostd-clear-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let r = Runner::new(home.clone(), Config::default(), "t", None);
+        let folder = r.root().join("ann/fay");
+        std::fs::create_dir_all(folder.join("notes")).unwrap();
+        std::fs::write(folder.join("notes/a.txt"), "1").unwrap();
+        r.with_state(|st| {
+            let left = serde_json::from_value(json!({ "workdir": folder, "at": 1, "kept": true }));
+            st.ended.insert("ann/fay".into(), left.unwrap());
+        });
+        let looked = || {
+            std::thread::sleep(Duration::from_millis(20));
+            SystemTime::now()
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .unwrap()
+                .as_millis() as i64
+        };
+        let why = |login: &str, at: i64| r.clear(login, at).unwrap_err().1;
+        // Stopped, it may come back to it.
+        assert_eq!(why("ann/fay", looked()), "not-retired");
+        assert_eq!(why("ann/nobody", looked()), "no-folder");
+        let retire: Job = serde_json::from_value(json!({
+            "id": "j", "kind": "retire", "agent": { "login": "ann/fay", "name": "fay", "email": "f@x.example" }
+        }))
+        .unwrap();
+        assert_eq!(r.retire(&retire).unwrap()["ok"], true);
+        assert!(folder.join("notes/a.txt").exists());
+
+        // Something in it changed after they looked, even where it kept an older date.
+        let saw = looked();
+        std::fs::write(home.join("old"), "2").unwrap();
+        let old = std::fs::File::options().write(true).open(home.join("old"));
+        old.unwrap().set_modified(SystemTime::UNIX_EPOCH).unwrap();
+        std::fs::rename(home.join("old"), folder.join("notes/b.txt")).unwrap();
+        assert_eq!(why("ann/fay", saw), "changed");
+        assert!(folder.join("notes/a.txt").exists());
+
+        r.clear("ann/fay", looked()).unwrap();
+        assert!(!folder.exists());
+        assert_eq!(why("ann/fay", looked()), "no-folder");
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]

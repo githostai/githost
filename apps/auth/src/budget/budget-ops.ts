@@ -130,14 +130,6 @@ async function requireBudgetReader(
 ): Promise<void> {
   const tree = treeOf(access.context);
   if (AccountOps.isSelf(access) || AccountOps.isPersonOwner(access)) return;
-  // auth finishing a half-made agent, to compare what it was made with (agents-ops requireMadeWith).
-  const { caller } = access;
-  if (
-    caller.kind === "claims" &&
-    caller.opened.iss === "auth" &&
-    caller.opened.claims.kind === "service"
-  )
-    return;
   if (await isInChainOrOrgOwner(access, tree)) return;
   throw forbidden();
 }

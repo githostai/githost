@@ -40,8 +40,16 @@ const isLocked = (context: Ctx.Context): boolean =>
   context.entity.kind === "codespace" &&
   CodespaceSql.select(context.sql)?.locked === true;
 
+/**
+ * Whether the machine asked to stop as it was locked hasn't ended yet. Everything that ran there ends with it, so a
+ * start meanwhile neither calls its stop off nor hands it work: it's for the machine after (1 R).
+ */
+const isEnding = (context: Ctx.Context): boolean =>
+  context.entity.kind === "codespace" &&
+  CodespaceSql.select(context.sql)?.ending === true;
+
 const isHeld = (context: Ctx.Context): boolean =>
-  heldBy(context).length > 0 || isLocked(context);
+  heldBy(context).length > 0 || isLocked(context) || isEnding(context);
 
 /** The choice as it stands, as its githostd is told it; undefined for any other runner (1 R). */
 function standing(context: Ctx.Context): RunnerQueue.StandingBy | undefined {
@@ -86,4 +94,13 @@ function press(
   if (next.choice !== now.choice) CodespaceSql.setStanding(context.sql, next);
 }
 
-export { cannotStart, choose, heldBy, isHeld, isLocked, press, standing };
+export {
+  cannotStart,
+  choose,
+  heldBy,
+  isEnding,
+  isHeld,
+  isLocked,
+  press,
+  standing,
+};

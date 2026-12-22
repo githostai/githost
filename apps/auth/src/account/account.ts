@@ -13,6 +13,7 @@ import type {
   DurableObjectStorage,
   SqlStorage,
 } from "@cloudflare/workers-types";
+import type { Given } from "@githost/lib/agent-roles";
 import type * as Budget from "../budget/budget.ts";
 import type { Env } from "../cloudflare.ts";
 import type * as RateLimitMemory from "../ratelimit/ratelimit-memory.ts";
@@ -132,10 +133,11 @@ type AccountCreateBody =
       readonly type: "Bot";
       readonly name: string;
       readonly ownerId: number;
-      /** The agent's grant (null: unrestricted), delivered to its home at version 0. */
-      readonly grant: Agents.Grant | null;
-      /** A person's choice it's held to (#105): its maker's, or its person's grant; null or absent: none. */
-      readonly chosen?: Agents.Chosen | null | undefined;
+      /** What it's given at its home, delivered there at version 0; null: nothing. */
+      readonly given: Given | null;
+      /** What it may start agents on; null: any. */
+      readonly models: readonly string[] | null;
+      readonly effort: string | null;
       /** Whether it may make and start agents (githost#530). */
       readonly mayStart: boolean;
       /** Who made it: its person owner, or another of the owner's agents. */
@@ -146,7 +148,7 @@ type AccountCreateBody =
       readonly budget?: number | null | undefined;
       /** The budget it spends from without one of its own: its maker's, when an agent made it. */
       readonly budgetId?: number | undefined;
-      /** A placeholder's (its owner's POST /agents/placeholders): no grant, no budget, retired at once. */
+      /** A placeholder's (its owner's POST /agents/placeholders): nothing given, no budget, retired at once. */
       readonly placeholder?: AccountPlaceholder | undefined;
     };
 
@@ -178,10 +180,10 @@ interface AccountWhoAmI {
   /** An agent's budget; null for a person. */
   readonly budget: Budget.State | null;
   /**
-   * An agent's grant, the most it may do wherever it acts: `grant` null is its whole reach. Null for
-   * a person, who has none. So an agent sees the wall before it meets it.
+   * Whether an agent may start agents, and on what, so it sees the wall before it meets it. Null for a
+   * person.
    */
-  readonly grant: Agents.GrantView | null;
+  readonly starts: Agents.Starts | null;
 }
 
 /**

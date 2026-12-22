@@ -352,6 +352,11 @@ export const teamPath = (org: string, slug?: string) =>
 export const newOrgPath = () => "/organizations/new";
 export const newRepoPath = (owner?: string) =>
   `/new${owner !== undefined && owner !== "" ? `?${new URLSearchParams({ owner })}` : ""}`;
+/** Create a repository from the template `name` (owner/name), at GitHub's address. */
+export const fromTemplatePath = (name: string) => {
+  const [template_owner = "", template_name = ""] = name.split("/");
+  return `/new?${new URLSearchParams({ template_owner, template_name })}`;
+};
 /** The organizations the signed-in account belongs to (GitHub: /settings/organizations). */
 export const yourOrgsPath = () => "/orgs";
 /** Target: `/orgs/<org>/people`. */
@@ -916,6 +921,15 @@ export function archivePath(
 /** The raw bytes of a file at `ref`, next to the repository's pages (pages/[owner]/[repo]/raw.ts). */
 export function rawPath(repo: string, ref: string, path: string): string {
   return `${repoPath(repo)}/raw?${fileQuery(ref, path)}`;
+}
+
+/** An HTML file filling the window, running (pages/[owner]/[repo]/open.astro). */
+export function openPath(repo: string, ref: string, path: string): string {
+  return `${repoPath(repo)}/open?${fileQuery(ref, path)}`;
+}
+/** What the frame on an HTML file's page loads (pages/[owner]/[repo]/frame.ts): nothing links it. */
+export function framePath(repo: string, ref: string, path: string): string {
+  return `${repoPath(repo)}/frame?${fileQuery(ref, path)}`;
 }
 
 /** A branch's merge queue page (GitHub's /<owner>/<repo>/queue/<branch>). */

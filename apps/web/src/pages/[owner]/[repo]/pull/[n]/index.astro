@@ -26,6 +26,7 @@ import { assignedAgents } from "../../../../../lib/repo/assigned";
 import MergeBox from "../../../../../components/collab/MergeBox.astro";
 import { viewerCan, viewerCanPushRef } from "../../../../../lib/can";
 import ChecksSummary from "../../../../../components/ChecksSummary.astro";
+import Follow from "../../../../../components/Follow.astro";
 import PullHeader from "../../../../../components/collab/PullHeader.astro";
 import ReviewForm from "../../../../../components/collab/ReviewForm.astro";
 import ReviewThread from "../../../../../components/collab/ReviewThread.astro";
@@ -51,7 +52,7 @@ import { repoIssueWrites } from "../../../../../lib/repo/collab-writes";
 import { repoPage } from "../../../../../lib/repo/page";
 import { repoPullWrites } from "../../../../../lib/repo/pull-writes";
 import Session from "../../../../../components/Session.astro";
-import { after, COMMENT_POSTED, failure, issueAction, MERGE_BOX, mergeFailure, pullAction } from "../../../../../lib/collab-forms";
+import { after, COMMENT_POSTED, failure, issueAction, MERGE_BOX, mergeFailure, ordinal, pullAction } from "../../../../../lib/collab-forms";
 import { agentNamed, pageWhere, historyPath, commitPath, pullCommitPath, pullCommitsPath, pullFilesPath, pullPath, plural, short, repoParam } from "../../../../../lib/format";
 import { editConflict } from "../../../../../lib/edit-conflict";
 import { storedTexts } from "../../../../../lib/repo/stored-texts";
@@ -344,6 +345,18 @@ const queueReady = !!pull.merge_queue_required && !pull.draft && pull.mergeable 
 const met = can.can_merge.ok && (pull.merge_bypass ?? []).length === 0;
 // Nothing about the pull request holds it, whoever may merge it (MergeBox's `free`).
 const clear = met || (repo.archived !== true && !pull.draft && pull.mergeable === true && pull.merge_blockers?.length === 0);
+// The roll-up is there only where there are more checks than one page of them.
+const running = checksRollup?.state === "pending" || (checks?.check_runs ?? []).some((r) => r.status !== "completed") || (status?.statuses ?? []).some((x) => x.state === "pending");
+const failed = checksRollup?.state === "failure" || (checks?.check_runs ?? []).some((r) => r.status === "completed" && !["success", "neutral", "skipped"].includes(r.conclusion ?? "")) || (status?.statuses ?? []).some((x) => x.state === "failure" || x.state === "error");
+const reported = (checks?.check_runs.length ?? 0) + (status?.statuses.length ?? 0) > 0;
+// What was pressed in the merge box often lands later (its checks end, its turn in the queue comes), so the page
+// follows while any of that is on its way. The merge box is named for the base and head it was drawn for: once
+// somebody pushes, the page stays as it was read and says so, and Merge is refused for the older head rather than
+// taking commits nobody here has seen.
+const follows = pull.state === "open" && !pull.merged && ((qe ?? null) !== null || (pull.auto_merge ?? null) !== null || checkingMerge(pull) || running);
+const stands = pull.merged ? "Merged" : pull.state === "closed" ? "Closed" : qe ? `In the merge queue, ${ordinal(qe.position)} in line` : running ? "Checks running" : failed ? "Checks failed" : reported ? "Checks passed" : "Open";
+// "It joins the queue" isn't so any more once it has merged.
+const boxNote = pull.merged && note?.kind === "ok" && !note.text.startsWith("Merged") ? null : note;
 const tone = pull.merged ? "done" : pull.state === "closed" ? "danger" : pull.draft ? "draft" : counting.some((r) => r.state === "CHANGES_REQUESTED") || pull.mergeable === false || checksFailing(pull) || qe?.checks?.state === "failure" ? "danger" : clear || (qe ? qe.state === "MERGEABLE" || qe.state === "LOCKED" : queueReady && !pull.auto_merge) ? "success" : "attention";
 // The merge station leads to the act: a reviewer who could unblock it is sent to the review form.
 const reviewAct = !!me && pull.state === "open" && !pull.merged && !met && weighs;
@@ -377,9 +390,9 @@ const reviewerChoices = [...new Map([...people.items, ...pull.requested_reviewer
 const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENTED" && r.user.login !== pull.user.login && !latest.has(r.user.login)).map((r) => [r.user.login, r.user])).values()].filter((u) => !requested.some((q) => q.login === u.login));
 ---
 <Layout title={`${pull.title} · Pull request #${pull.number} · ${name}`} repo={{ name, tab: "pulls", detail: repo, openPulls: found.openPulls }}>
-  {/* Until githost knows whether it merges, the page asks for its merge box again (lib/live-ask.ts). */}
-  <div class="stack-lg" data-live-page data-live={checkingMerge(pull) ? "" : undefined}>
-    <PullHeader me={Astro.locals.me?.name} canWeighIn={weighs} canMerge={can.can_merge.ok} repo={name} pull={pull} tab="conversation" note={inBox ? null : note} editHref={can.can_edit.ok ? `${here}?edit=1` : undefined} editing={editing ? { body: pull.body ?? "", here } : undefined} />
+  <Follow on={follows} now={stands}>
+  <div class="stack-lg">
+    <PullHeader live={editing ? undefined : "head"} me={Astro.locals.me?.name} canWeighIn={weighs} canMerge={can.can_merge.ok} repo={name} pull={pull} tab="conversation" note={inBox ? null : note} editHref={can.can_edit.ok ? `${here}?edit=1` : undefined} editing={editing ? { body: pull.body ?? "", here } : undefined} />
 
     <div class="cols">
       <div class="conv-col">
@@ -414,10 +427,10 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
           </ol>
         </section>
         {threadsCut && <div class="gutter-item threads-cut"><span aria-hidden="true"></span><p class="small muted" role="note">The newest {page.threads.items.length} line-comment threads are shown here.{unresolvedCut > 0 && <> <strong>{plural(unresolvedCut, "older thread is", "older threads are")} unresolved.</strong></>} <a href={`${here}/files`}>See every line comment on Files changed</a>.</p></div>}
-        <div class="gutter-item station" data-live-part="merge">
+        <div class="gutter-item station" data-live-part={`merge:${pull.base.ref}:${head}`} data-live-gone="This pull request has changed since you opened it: somebody pushed to it, or changed the branch it merges into. Reload to see it as it is now.">
           <span class:list={["station-icon", `tone-${tone}`]} aria-hidden="true"><Icon name={pull.merged ? "git-merge" : pull.state === "closed" ? "git-pull-request-closed" : tone === "draft" ? "git-pull-request-draft" : tone === "success" ? "check" : tone === "danger" ? "x" : "git-pull-request"} /></span>
           <div class="station-card">
-            <MergeBox framed={false} repo={name} pull={pull} bypass={heldEntries.filter(eventOf).findLast((e) => e.event === "merged")?.bypass} reviews={counting} notCounted={notCounting} can={can.can_merge} note={inBox && !askedNow ? note : null} asked={askedRebase === null ? null : { at: askedRebase.at, href: `#issuecomment-${askedRebase.id}`, now: askedNow }} canComment={can.can_comment.ok} checks={checks?.check_runs ?? []} statuses={status?.statuses ?? []} counts={reviewAct} overlaps={overlaps} overlapsMore={data.overlaps.more} required={requiredChecks} canDraft={mayDraft} archived={repo.archived === true} canUpdate={mayUpdate}>
+            <MergeBox framed={false} repo={name} pull={pull} bypass={heldEntries.filter(eventOf).findLast((e) => e.event === "merged")?.bypass} reviews={counting} notCounted={notCounting} can={can.can_merge} note={inBox && !askedNow ? boxNote : null} asked={askedRebase === null ? null : { at: askedRebase.at, href: `#issuecomment-${askedRebase.id}`, now: askedNow }} canComment={can.can_comment.ok} checks={checks?.check_runs ?? []} statuses={status?.statuses ?? []} counts={reviewAct} overlaps={overlaps} overlapsMore={data.overlaps.more} required={requiredChecks} canDraft={mayDraft} archived={repo.archived === true} canUpdate={mayUpdate}>
               {pull.state === "open" && !pull.merged && ((checks?.check_runs.length ?? 0) + (status?.statuses.length ?? 0)) > 0 && <ChecksSummary slot="checks" row repo={name} checks={checks?.check_runs ?? []} more={checksMore} rollup={checksRollup} fold={{ href: `${pullCommitPath(name, pull, head)}#checks` }} statuses={status?.statuses ?? []} required={requiredChecks} canApprove={!!me && viewerCan(repo, "actions:write")} />}
             </MergeBox>
             {(pull.state !== "open" || pull.merged) && <ChecksSummary repo={name} plain title={headTitle} checks={checks?.check_runs ?? []} more={checksMore} rollup={checksRollup} fold={{ href: `${pullCommitPath(name, pull, head)}#checks` }} statuses={status?.statuses ?? []} canApprove={!!me && viewerCan(repo, "actions:write")} />}
@@ -427,7 +440,7 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
         {me && <div class="gutter-item">
           <span class="gutter-mark"><IdentityMark name={me.name} kind={me.kind} size={32} /></span>
           <div class="stack">
-            <ReviewForm pull={pull} can={can} counts={weighs} me={me?.name} here={{ kind: "pull", repo: name, number: pull.number }} reviewers={reviewerChoices.map((u) => u.login)} pending={pending === null ? null : { id: pending.review.id, comments: pending.comments.length }} approved={mine !== undefined && mine.state === "APPROVED" && mine.revision === pull.revision ? { at: ms(mine.submitted_at), href: pullCommitPath(name, pull, head) } : undefined} />
+            <div data-live-part="review"><ReviewForm pull={pull} can={can} counts={weighs} me={me?.name} here={{ kind: "pull", repo: name, number: pull.number }} reviewers={reviewerChoices.map((u) => u.login)} pending={pending === null ? null : { id: pending.review.id, comments: pending.comments.length }} approved={mine !== undefined && mine.state === "APPROVED" && mine.revision === pull.revision ? { at: ms(mine.submitted_at), href: pullCommitPath(name, pull, head) } : undefined} /></div>
             <Locked locked={pull.locked} reason={pull.active_lock_reason} gutter={false} />
             {composes && <Composer noun="pull request" state={pull.state} merged={pull.merged} can={can} here={{ kind: "pull", repo: name, number: pull.number }} gutter={false} />}
           </div>
@@ -452,7 +465,7 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
             {pull.provenance?.truncated && <p class="muted small">The newest {sessions.length} are shown.</p>}
           </section>
         )}
-        <section class="side-sec" aria-labelledby="side-reviewers">
+        <section class="side-sec" aria-labelledby="side-reviewers" data-live-part="reviewers">
           <h2 id="side-reviewers" class="side-h">Reviewers</h2>
           {latest.size === 0 && requested.length === 0 && commenters.length === 0 ? <p class="muted small">No reviews</p> : (
             <ul class="side-list">
@@ -478,7 +491,7 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
             </ul>
           )}
           {mayRequest && reviewerChoices.length > 0 && (
-            <details class="side-edit">
+            <details class="side-edit" data-live-key="request">
               <summary>Request<span class="sr-only"> reviews</span></summary>
               <form method="post" class="stack-sm">
                 <input type="hidden" name="action" value="reviewers" />
@@ -494,7 +507,7 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
           {pull.code_owners?.error && <p class="small" role="note"><span class="mono">{pull.code_owners.file ?? "CODEOWNERS"}</span> can't be read ({pull.code_owners.error}), so no code owners were asked to review.</p>}
           {/* GitHub's place for it: still in progress, it leaves the reviewers' queue until it's ready again. */}
           {mayDraft && !pull.draft && (
-            <form method="post" class="to-draft muted small">
+            <form method="post" class="to-draft muted small" data-live-key="draft">
               <input type="hidden" name="action" value="draft" />
               <span class="lead-in">Still in progress?</span> <button type="submit" class="btn btn-link">Convert to draft</button>
             </form>
@@ -507,11 +520,8 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
       </Sidebar>
     </div>
   </div>
+  </Follow>
 </Layout>
-<script>
-  import { keepAsking } from "../../../../../lib/live-ask";
-  keepAsking(() => "");
-</script>
 <style>
   .threads-cut p { margin: 0; }
   /* A reviewer's state, then its one act (withdraw, or ask again) as a quiet icon button. */

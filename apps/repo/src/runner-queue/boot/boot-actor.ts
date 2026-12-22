@@ -31,7 +31,7 @@ import * as MachineOps from "../machine-ops.ts";
 import type * as Ctx from "../runner-queue-context.ts";
 import type * as MachineTime from "../../tenant/machine-time/machine-time.ts";
 import * as CodespaceSql from "../codespace/codespace-sql.ts";
-import { isHeld, isLocked } from "../codespace/standing-by.ts";
+import { isEnding, isHeld, isLocked } from "../codespace/standing-by.ts";
 import { unwant, userOf, wanted } from "../codespace/wanted.ts";
 import * as RunnerQueue from "../runner-queue.ts";
 import * as BootSql from "./boot-sql.ts";
@@ -154,7 +154,8 @@ async function hold(
     unwant(context);
     if (goesOn) return;
     BootSql.settle(context.sql);
-    if (keeping(context) || endsAsk(context, now)) queueAsk(context, now);
+    if (keeping(context) || JobsSql.anyQueuedEnd(context.sql, now))
+      queueAsk(context, now);
   });
   await MachineOps.noteLimited(context, now);
 }
@@ -208,10 +209,6 @@ const keeping = (context: Ctx.Context): boolean =>
   context.entity.kind === "codespace" &&
   CodespaceSql.selectKeep(context.sql) !== undefined;
 
-/** Whether what ends a session brings the container up: never a codespace that's resting. */
-const endsAsk = (context: Ctx.Context, now: number): boolean =>
-  !MachineOps.isResting(context) && JobsSql.anyQueuedEnd(context.sql, now);
-
 async function receiveAsk(context: Ctx.Context): Promise<void> {
   const { sql, storage } = context;
   const now = Date.now();
@@ -229,19 +226,13 @@ async function receiveAsk(context: Ctx.Context): Promise<void> {
       return undefined;
     }
     // What's held (codespace/standing-by.ts) starts no container: only its person's wanting it does, or an end.
-    const waits =
-      endsAsk(context, now) ||
-      (!isHeld(context) && JobsSql.anyQueuedRun(sql, now));
+    const waits = isHeld(context)
+      ? JobsSql.anyQueuedEnd(sql, now)
+      : JobsSql.anyQueued(sql, now);
     if (waits || wanted(context) || keeping(context))
       return BootSql.countAsk(sql, now);
     // None to take: the container holds what's open, and is asked for again if its lease lapses.
     BootSql.settle(sql);
-    // A resting codespace isn't brought up for its ends: a stop has nothing left to stop, and a retire waits.
-    if (MachineOps.isResting(context)) {
-      if (MachineOps.isOff(context) && JobsOps.stopsDone(context, now))
-        queueAsk(context, now);
-      return undefined;
-    }
     const lapses = JobsSql.selectNextLapse(sql);
     if (lapses !== undefined) queueAsk(context, lapses);
     return undefined;
@@ -252,7 +243,13 @@ async function receiveAsk(context: Ctx.Context): Promise<void> {
       await MachineOps.noteGone(context, false, now);
     return;
   }
-  if (asked.since !== null && now - asked.since >= GIVE_UP_MS) {
+  // The machine before is still saving its disk, however long that takes.
+  const ending = isEnding(context);
+  if (ending)
+    storage.transactionSync(() => {
+      BootSql.restartWait(sql, now);
+    });
+  else if (asked.since !== null && now - asked.since >= GIVE_UP_MS) {
     await giveUp(context, asked.lastError ?? NEVER_ASKED, false, now);
     return;
   }
@@ -262,7 +259,7 @@ async function receiveAsk(context: Ctx.Context): Promise<void> {
   // A stop or a retire is never held up for its owner's minutes or for a place, nor is a codespace's keep: it's
   // its repository's owner's code going back to them. A container that isn't up is asked up for that alone, and
   // handed nothing else: what would start a session is asked about once the end is taken.
-  const ends = keeping(context) || endsAsk(context, now);
+  const ends = keeping(context) || JobsSql.anyQueuedEnd(sql, now);
   // What would start a session needs its owner's minutes, asked once a wait (its first ask) and as long as
   // the container may be handed only ends, then a place among its owner's agents running at once.
   let refused: HttpError | null = null;
@@ -291,7 +288,7 @@ async function receiveAsk(context: Ctx.Context): Promise<void> {
     ...user,
     ...(size === null ? {} : { size }),
     ...(image === null ? {} : { image }),
-    ...(presses ? { pressed: presses } : {}),
+    ...(presses && !ending ? { pressed: presses } : {}),
   });
   const after = Date.now();
   if (answer.kind === "refused") {
@@ -299,7 +296,8 @@ async function receiveAsk(context: Ctx.Context): Promise<void> {
     await giveUp(context, answer.error, true, after, answer.cause);
     return;
   }
-  if (answer.kind === "up") await MachineOps.noteAsked(context, after);
+  if (answer.kind === "up" && !ending)
+    await MachineOps.noteAsked(context, after);
   storage.transactionSync(() => {
     if (!JobsSql.anyOpen(sql) && !wanted(context) && !keeping(context)) return;
     BootSql.recordAnswer(sql, answer.error);
@@ -470,7 +468,7 @@ const bootPolicies: Queue.Policies<BootMessage> = {
     // At the month's limit: may it start, its place, why it has none, the place back, and its
     // machine's state. An ordinary start is 4: may it start, its place, the boot and the state.
     cost: 5,
-    // An ask reads a row or two of the jobs however many are open (JobsSql.anyQueuedRun, anyQueuedEnd):
+    // An ask reads a row or two of the jobs however many are open (JobsSql.anyQueued, anyQueuedEnd):
     // 24 read and 6 written for a wait's first ask, 19 and 4 for the next, with 20 jobs open or 900
     // (measured 2026-12-20). Giving up costs most: it fails at most 20 waiting jobs a pass
     // (JobsSql.selectTakeable), each pruning as an answer does, at most 20 done jobs and 20 ended

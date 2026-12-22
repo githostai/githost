@@ -1211,8 +1211,13 @@ fn theirs(fake: &Fake, login: &str, first: bool) -> Vec<String> {
     }
     fake.push_job(json!({ "id": format!("retire-{login}"), "kind": "retire", "session": again, "agent": { "login": login }, "by": "owner" }));
     let gone = answer(fake, &format!("retire-{login}"), || ());
-    if gone["ok"] != true || home.join("agents").join(login).exists() {
-        wrong.push(format!("{login}: the agent's folder is removed: {gone}"));
+    // What's in its folder is its person's to delete, as they do here.
+    let folder = home.join("agents").join(login);
+    if gone["ok"] != true || !folder.exists() {
+        wrong.push(format!("{login}: a retired agent's folder stays: {gone}"));
+    }
+    if let Err(e) = std::fs::remove_dir_all(&folder) {
+        wrong.push(format!("{login}: deleting its folder: {e}"));
     }
     same("the agent removed", &mut wrong);
     if std::fs::read(&theirs).unwrap() != settings {

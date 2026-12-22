@@ -116,6 +116,8 @@ async function tell(
   }
   context.storage.transactionSync(() => {
     const entity = RunnerSql.setMachine(context.sql, state, idleMinutes);
+    if (context.entity.kind === "codespace" && isDown(state))
+      CodespaceSql.setEnded(context.sql);
     if (entity !== undefined)
       context.entity = {
         ...context.entity,
@@ -177,16 +179,6 @@ const isOff = ({ entity }: Ctx.Context): boolean =>
   entity.machineState === null ||
   entity.machineState === "Shutdown" ||
   entity.machineState === "Queued";
-
-/**
- * Whether it's a codespace that's asleep, going to sleep, or didn't come up. A retire waits there for its next
- * start, however long that is: nobody's machine is brought up, or paid for, because they retired an agent.
- */
-const isResting = ({ entity }: Ctx.Context): boolean =>
-  entity.kind === "codespace" &&
-  (entity.machineState === "ShuttingDown" ||
-    entity.machineState === null ||
-    isDown(entity.machineState));
 
 /**
  * Its githostd reported: what it says of its machine, or that it's up. Once its container is gone
@@ -368,7 +360,6 @@ export type { MachineMessage as Message };
 export {
   isDown,
   isOff,
-  isResting,
   machinePolicies as policies,
   noteAsked,
   noteCrashed,

@@ -18,6 +18,7 @@ import {
   wakeMachine,
 } from "../../../lib/machine";
 import { changeOwn } from "../../../lib/account/codespaces";
+import { ownMachineLimit } from "../../../lib/account/machine-limit";
 import { writeToAgent } from "../../../lib/account/write-to";
 import {
   agentsThere,
@@ -184,6 +185,24 @@ async function crashes(
   }
 }
 
+/**
+ * `GET /-/machine/limit?codespace=`: the month's limit the viewer's own account has reached, for the open page of one of
+ * their codespaces; `{"limit": null}` where it hasn't. Bounds: 1.
+ */
+async function limit(
+  url: URL,
+  request: Request,
+  locals: App.Locals,
+): Promise<Response> {
+  if (!sameOrigin(request, url.origin))
+    return refuse(403, "Only githost's own pages ask this");
+  if (locals.me === null) return refuse(401, "Sign in first");
+  return Response.json(
+    { limit: (await ownMachineLimit(locals.services)) ?? null },
+    { headers: { "cache-control": "no-store" } },
+  );
+}
+
 /** An agent held in the viewer's own codespace goes on, or its session ends. Bounds: 4. */
 async function settle(
   what: "go-on" | "end",
@@ -220,6 +239,8 @@ const handle: APIRoute = async ({ params, url, request, locals }) => {
   const op = params.op ?? "";
   if (op === "crashes" && request.method === "GET")
     return await crashes(url, request, locals);
+  if (op === "limit" && request.method === "GET")
+    return await limit(url, request, locals);
   if (op === "agents" && request.method === "GET")
     return await agents(url, request, locals);
   if (op === "tunnel") return await relay(url, request, locals);

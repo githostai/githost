@@ -101,7 +101,7 @@ interface World {
   /** An agent's grant version at its home, by account; none: unversioned. */
   readonly versions: Map<number, number>;
   /** What an agent's home answers when it isn't simply going: stopped, retired, or no answer (null). */
-  readonly homes: Map<number, Partial<Reach.GrantAnswer> | null>;
+  readonly homes: Map<number, Partial<Reach.StandingAnswer> | null>;
   /** The homes' reads, by account. */
   readonly homeReads: number[];
   readonly repoId: number;
@@ -243,13 +243,13 @@ async function world(): Promise<World> {
                 hooks: false,
                 countsAs: null,
                 cappedBy: null,
-                grantVersion: w.versions.get(q.accountId) ?? null,
-                grant: null,
+                version: w.versions.get(q.accountId) ?? null,
+                ended: false,
                 stopped: null,
                 teams: [],
               })
             : Promise.reject(new Error("no role reads here")),
-        grant: (_home, accountId) => {
+        standing: (_home, accountId) => {
           w.homeReads.push(accountId);
           const home = w.homes.get(accountId);
           return home === null
@@ -257,7 +257,7 @@ async function world(): Promise<World> {
             : Promise.resolve({
                 accountId,
                 version: 1,
-                grant: null,
+                ended: false,
                 stopped: null,
                 stoppedBy: null,
                 resumedAt: null,

@@ -320,6 +320,7 @@ export function machineUrl(
     | "commit"
     | "tar"
     | "lately"
+    | "limit"
     | "ports"
     | "changes"
     | "crashes"
@@ -329,6 +330,7 @@ export function machineUrl(
     | "watch"
     | "follow"
     | "unpushed"
+    | "clear"
     | "shell"
     | "wake",
   query: Readonly<Record<string, string>> = {},

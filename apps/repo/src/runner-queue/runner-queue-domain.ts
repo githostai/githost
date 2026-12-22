@@ -874,7 +874,10 @@ class RunnerQueueDomain extends DurableObject<Env> {
         return json({ stopping: false });
       const answer = await this.carried(context, row.ownerId, op, request);
       // It goes on, so nothing there is held; their Account asks again.
-      if (op === "down" && !answer.ok) CodespaceOps.notStopped(context, now);
+      if (op === "down") {
+        if (answer.ok) await CodespaceOps.stopHeard(context, answer);
+        else CodespaceOps.notStopped(context, now);
+      }
       return answer;
     }
     if (
