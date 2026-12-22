@@ -85,6 +85,8 @@ function fakes(
             refs: [],
             paths: [],
             countsAs: null,
+            named: false,
+            blocked: false,
             cappedBy: null,
             version: 0,
             ended: false,

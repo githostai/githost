@@ -72,7 +72,7 @@ const COMMITS_FIXTURES = {
     },
     status: 404,
     answer: {
-      type: "not-found",
+      type: "no-branch",
       message:
         "no branch nowhere: start it with from (a branch or commit to start at)",
     },

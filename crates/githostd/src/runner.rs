@@ -12218,10 +12218,12 @@ mod tests {
         r.look_again("ann/fay");
         let told = r.folders_owed().unwrap();
         assert_eq!(told["folders"][0]["agent"], "ann/fay", "{told}");
+        // Perhaps in the same millisecond as they looked: what it lists says which look this is.
         assert!(
-            told["folders"][0]["looked_at"].as_i64() > Some(saw),
+            told["folders"][0]["looked_at"].as_i64() >= Some(saw),
             "{told}"
         );
+        assert!(told.to_string().contains("notes/b.txt"), "{told}");
 
         r.clear("ann/fay", looked()).unwrap();
         assert!(!folder.exists());
