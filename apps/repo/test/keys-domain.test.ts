@@ -30,7 +30,6 @@ import { TEST_KEYS } from "./keys.ts";
 import { ownRowsOf } from "./rows-of.ts";
 import { testSeal } from "./seal.ts";
 import {
-  BEARER,
   HOST,
   ORG,
   OWNER,
@@ -757,24 +756,28 @@ describe("who may", () => {
     ).toBe(404);
   });
 
-  it("ask to use one: only the engine", async () => {
+  it("ask to use one: only the engine, and api for a session in a codespace", async () => {
     const { repoId, agent, key } = await ready();
-    const body = {
-      key: key.id,
-      host: HOST,
-      method: "PUT",
-      path: "/sites/maps",
-      headers: [BEARER],
-    };
+    const body = { uses: [useOf(key)] };
     const from = (iss: "repo" | "api", ring: string) =>
       testSeal({
         iss,
         key: ring,
         sub: { kind: "service", purpose: "key", for: agent.id },
       });
+    const asked = await call(
+      keysOf(repoId),
+      await from("api", TEST_KEYS.apiPrivate),
+      "POST",
+      "/use",
+      body,
+    );
+    expect(asked).toMatchObject({
+      status: 200,
+      body: { answers: [{ may: true }] },
+    });
     const tokens = [
       await from("repo", TEST_KEYS.repoPrivate),
-      await from("api", TEST_KEYS.apiPrivate),
       await sealOf({
         ...person(agent.id),
         kind: "agent",
@@ -1169,8 +1172,8 @@ describe("what a use of a key and reading its record cost in rows", () => {
     expect(costs.list.read).toBeLessThanOrEqual(30);
     expect(costs.page.read).toBeLessThanOrEqual(30);
     expect(costs.start.read).toBeLessThanOrEqual(5);
-    // A page of 100, and one to see whether there's another.
-    expect(costs.record.read).toBeLessThanOrEqual(102);
+    // A page of 100, one to see whether there's another, and a look for each on where its agent was working.
+    expect(costs.record.read).toBeLessThanOrEqual(202);
   });
 });
 
