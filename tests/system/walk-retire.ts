@@ -2,7 +2,9 @@
 // branch (githost#780), however it was when it was retired: at work, asleep, or stopped as it slept, which starts
 // no machine and so saves nothing by itself. One stopped as it slept and then started on its person's computer leaves
 // it there too, as it goes on, and is retired after. One that may only read the repository can't push it, and left a
-// file in none: its person downloads both from its page and deletes them, and nobody signed out has either.
+// file in none: its person downloads both from its page and deletes them, and nobody signed out has either. So does
+// the person of one revoked at work and retired after (githost#846): its machine starts again for that alone, runs
+// nothing of the agent's and pushes nothing.
 //
 //   docker build --target agent -f crates/githostd/Dockerfile -t githost-agent:walk . &&
 //     GITHOST_AGENT_IMAGE=githost-agent:walk node tests/system/walk-retire.ts
@@ -38,7 +40,7 @@ mkdir -p "$CLAUDE_CONFIG_DIR"
 [ -e "$CLAUDE_CONFIG_DIR/.claude.json" ] || ln -s "$HOME/.claude.json" "$CLAUDE_CONFIG_DIR/.claude.json"
 f=/tmp/fake-claude.ts
 if [ ! -s "$f" ]; then echo ${fake} | base64 -d > "$f.$$" && mv "$f.$$" "$f"; fi
-case " $* " in *" --bg "*) [ -e .fake-claude.json ] || echo '{"stayAlive": true}' > .fake-claude.json ;; esac
+case " $* " in *" --bg "*) touch /tmp/session-began; [ -e .fake-claude.json ] || echo '{"stayAlive": true}' > .fake-claude.json ;; esac
 exec node "$f" "$@"
 `,
   { mode: 0o755 },
@@ -148,14 +150,22 @@ function unzipped(zip: Buffer, file: string): string {
   return execFileSync("unzip", ["-p", at, file], { encoding: "utf8" });
 }
 
-/** An agent that may only read its repository, retired: its page's two downloads, had and then deleted. */
-async function refused(): Promise<void> {
-  const agent = `${PERSON}/reader`;
+/** Whether `file` is in the container, running or not. */
+const holds = (id: string, file: string): boolean =>
+  spawnSync("docker", ["cp", `${id}:${file}`, join(scratch, "held")]).status ===
+  0;
+
+/**
+ * One whose work can't be pushed, retired: its page's two downloads, had and then deleted. `reader` may only read its
+ * repository; `revoked` may write there until it's revoked at work.
+ */
+async function refused(name: "reader" | "revoked"): Promise<void> {
+  const agent = `${PERSON}/${name}`;
   const sessions = `/users/${encodeURIComponent(agent)}/sessions`;
   await rest("POST", "/user/agents", {
-    name: "reader",
+    name,
     repositories: [REPO],
-    role: "read",
+    role: name === "reader" ? "read" : "write",
   });
   const before = container();
   await rest("POST", sessions, {
@@ -163,25 +173,37 @@ async function refused(): Promise<void> {
     repos: [REPO],
     message: "Read the notes",
   });
-  const id = await until("reader: container", 300, () => {
+  const id = await until(`${name}: container`, 300, () => {
     const now = container();
     return now === before ? undefined : now;
   });
-  await until("reader: its files", 300, () =>
+  await until(`${name}: its files`, 300, () =>
     inside(
       id,
       "d=$(find /home/agent -type d -name .git -path '*notes/.git' | head -1) && [ -n \"$d\" ] && " + // paths-ok: the container's own home
-        `git -C "$d/.." rev-parse HEAD && echo 'from reader' > "$d/../unsaved.txt" && ` +
-        `echo 'KEY=1' > "$d/../.env" && echo '.env' > "$d/../.gitignore" && echo 'a plan' > "$d/../../plan.md"`,
+        `git -C "$d/.." rev-parse HEAD && echo 'from ${name}' > "$d/../unsaved.txt" && ` +
+        `echo 'KEY=1' > "$d/../.env" && echo '.env' > "$d/../.gitignore" && echo 'a plan' > "$d/../../plan.md" && ` +
+        // What git would run there, had anything run git.
+        `printf '#!/bin/sh\\ntouch /tmp/hook-ran\\n' > "$d/planted" && chmod +x "$d/planted" && ` +
+        `git -C "$d/.." config core.fsmonitor "$d/planted"`,
     ),
   );
-  await until("reader: asleep", 300, async () =>
-    field(await rest("GET", sessions), "sessions", 0, "state") === "asleep"
-      ? true
-      : undefined,
-  );
+  const state = (is: string): Promise<true> =>
+    until(`${name}: ${is}`, 300, async () =>
+      field(await rest("GET", sessions), "sessions", 0, "state") === is
+        ? true
+        : undefined,
+    );
+  if (name === "reader") await state("asleep");
+  else {
+    await rest("POST", `/agents/${agent}/revoke`);
+    await state("ended");
+    await until(`${name}: its machine gone`, 400, () =>
+      inside(id, "true") === undefined ? true : undefined,
+    );
+  }
   await rest("POST", `/users/${encodeURIComponent(agent)}/retire`);
-  const page = await until("reader: its page's downloads", 300, async () => {
+  const page = await until(`${name}: its page's downloads`, 300, async () => {
     const html = await (await web(`/agents/${agent}`)).text();
     return html.includes("couldn't save") || html.includes("couldn&#39;t save")
       ? html
@@ -191,16 +213,16 @@ async function refused(): Promise<void> {
     String(m[1]).replaceAll("&amp;", "&"),
   );
   if (links.length !== 2)
-    throw new Error(`reader: ${String(links.length)} downloads, not 2`);
+    throw new Error(`${name}: ${String(links.length)} downloads, not 2`);
   const zips: Buffer[] = [];
   for (const link of links) {
     if ((await web(link, false)).status === 200)
-      throw new Error(`reader: ${link} opens signed out`);
+      throw new Error(`${name}: ${link} opens signed out`);
     const res = await web(link);
     if (res.status !== 200)
-      throw new Error(`reader: ${link}: ${String(res.status)}`);
+      throw new Error(`${name}: ${link}: ${String(res.status)}`);
     console.log(
-      `reader: ${link}: ${String(res.headers.get("content-disposition"))}`,
+      `${name}: ${link}: ${String(res.headers.get("content-disposition"))}`,
     );
     zips.push(Buffer.from(await res.arrayBuffer()));
   }
@@ -209,20 +231,20 @@ async function refused(): Promise<void> {
     writeFileSync(at, z);
     return execFileSync("unzip", ["-Z1", at], { encoding: "utf8" });
   });
-  console.log(`reader: ${JSON.stringify(names)}`);
+  console.log(`${name}: ${JSON.stringify(names)}`);
   const [site, files] = zips;
   if (site === undefined || files === undefined)
-    throw new Error("reader: zips");
-  if (unzipped(site, "files/unsaved.txt").trim() !== "from reader")
-    throw new Error("reader: unsaved.txt isn't as it was");
+    throw new Error(`${name}: zips`);
+  if (unzipped(site, "files/unsaved.txt").trim() !== `from ${name}`)
+    throw new Error(`${name}: unsaved.txt isn't as it was`);
   if (names[0]?.includes("files/.env") === true)
-    throw new Error("reader: an ignored file is in the download");
+    throw new Error(`${name}: an ignored file is in the download`);
   const note = unzipped(site, "About these files.txt");
-  console.log("reader: the note\n" + note);
+  console.log(`${name}: the note\n` + note);
   if (!note.includes(".env"))
-    throw new Error("reader: the note doesn't name .env");
+    throw new Error(`${name}: the note doesn't name .env`);
   if (names[1]?.includes("plan.md") !== true)
-    throw new Error("reader: plan.md isn't in the other download");
+    throw new Error(`${name}: plan.md isn't in the other download`);
   for (const link of links) {
     const of = new URL(link, BASE).searchParams.get("of") ?? "";
     const res = await fetch(`${BASE}/agents/${agent}`, {
@@ -233,14 +255,29 @@ async function refused(): Promise<void> {
     });
     const to = String(res.headers.get("location"));
     if (!to.includes("done="))
-      throw new Error(`reader: Delete: ${String(res.status)} ${to}`);
+      throw new Error(`${name}: Delete: ${String(res.status)} ${to}`);
     if ((await web(link)).status !== 404)
-      throw new Error(`reader: ${link} is there after Delete`);
+      throw new Error(`${name}: ${link} is there after Delete`);
   }
   const after = await (await web(`/agents/${agent}`)).text();
   if (after.includes("/left?of="))
-    throw new Error("reader: its page still lists a download");
-  console.log("reader: both had, and deleted");
+    throw new Error(`${name}: its page still lists a download`);
+  if (name === "revoked") {
+    const again = container();
+    if (again === undefined || again === id)
+      throw new Error("revoked: its machine didn't start again");
+    for (const mark of ["session-began", "hook-ran"])
+      if (holds(again, `/tmp/${mark}`)) throw new Error(`revoked: ${mark}`);
+    if (!holds(id, "/tmp/session-began"))
+      throw new Error("revoked: the mark of a session isn't made");
+    const refs = await rest(
+      "GET",
+      `/repos/${REPO}/git/matching-refs/heads/ended/${agent}/`,
+    );
+    if (field(refs, "length") !== 0)
+      throw new Error(`revoked: pushed ${JSON.stringify(refs)}`);
+  }
+  console.log(`${name}: both had, and deleted`);
 }
 
 let failed = false;
@@ -363,7 +400,8 @@ try {
       `${how}: saved on ${ref}; ${String(field(await session(), "ended_why"))}`,
     );
   }
-  await refused();
+  await refused("reader");
+  await refused("revoked");
   console.log("WALK OK");
 } catch (e) {
   failed = true;

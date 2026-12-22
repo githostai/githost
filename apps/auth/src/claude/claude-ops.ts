@@ -54,16 +54,16 @@ async function here(
 }
 
 /**
- * Why the agent's container may not start, from its budget at its own Account (1 call); undefined: it
- * may. A spent budget, its own or the one above it spends from, refuses, unless it's stopping or
+ * Why the agent's container may not start, as its own Account says (1 call); undefined: it
+ * may. Revoked, it may only once it's retired too. A spent budget, its own or the one above it spends from, refuses, unless it's stopping or
  * retiring: the container is started to keep its work, and makes no message call (asked). Throws when it can't be read, so the
  * engine says githost is away and Claude Code tries again.
  */
-async function budgetSpent(
+async function startRefused(
   access: Account.ContextAccess,
   ownerId: number,
   agentId: number,
-): Promise<string | undefined> {
+): Promise<Claude.Spend | undefined> {
   const { context, rid } = access;
   const token = await signService({
     keys: context.env.SERVICE_KEYS,
@@ -76,14 +76,20 @@ async function budgetSpent(
     { AccountDomain: context.env.AccountDomain, token },
     { accountId: agentId },
   );
+  // Retired once it was revoked: its machine comes up only to make downloads of what it left (githost#780).
+  if (ends.revokedAt !== null && ends.retiredAt === null)
+    return refused("agent", REVOKED);
   if (
     ends.spentAt === null ||
     ends.stoppedAt !== null ||
     ends.retiredAt !== null
   )
     return undefined;
-  return SPENT;
+  return refused("budget", SPENT);
 }
+
+/** Said too of an agent that isn't this owner's, or never ran here. */
+const REVOKED = "This agent is revoked, or has no container here";
 
 const SPENT =
   "This agent's budget is spent, so the call wasn't made: whoever is above it can raise it";
@@ -183,15 +189,15 @@ async function spend(
   if (
     agent === undefined ||
     !agent.made ||
-    agent.revokedAt !== null ||
+    (agent.revokedAt !== null && call !== null) ||
     runner === undefined ||
     runner.revokedAt !== null
   )
-    return refused("agent", "This agent is revoked, or has no container here");
+    return refused("agent", REVOKED);
   let budgetId: number | null = null;
   if (call === null) {
-    const spent = await budgetSpent(access, owner.accountId, agentId);
-    if (spent !== undefined) return refused("budget", spent);
+    const no = await startRefused(access, owner.accountId, agentId);
+    if (no !== undefined) return no;
   } else {
     const answer = await asked(access, owner.accountId, agentId, call);
     if (typeof answer !== "number") return answer;

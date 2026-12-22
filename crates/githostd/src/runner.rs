@@ -8291,7 +8291,7 @@ impl Runner {
             login: &author.name,
             name: &author.name,
             email: &author.email,
-            token: &token.0,
+            token: Some(&token.0),
             branch,
             why: "Kept when the codespace closed.",
             now: now(),
@@ -8350,14 +8350,13 @@ impl Runner {
         &self,
         agent: &Agent,
         workdir: &Path,
-        token: &Token,
+        token: Option<&Token>,
         why: &str,
         bundle: bool,
         but: &[String],
     ) -> (Vec<ended::Kept>, bool) {
         let branch = match token
-            .ref_name
-            .as_deref()
+            .and_then(|t| t.ref_name.as_deref())
             .and_then(|r| r.strip_prefix("refs/heads/"))
         {
             Some(given) => given.to_string(),
@@ -8376,7 +8375,7 @@ impl Runner {
             login: &agent.login,
             name: &agent.name,
             email: &agent.email,
-            token: &token.token,
+            token: token.map(|t| t.token.as_str()),
             branch: &branch,
             why,
             now: now(),
@@ -8459,10 +8458,14 @@ impl Runner {
             return Some((folder.clone(), kept, "later"));
         }
         let (saved_now, all) = match token {
-            Ok(t) => self.save_clones(
+            // Of a revoked agent, retired since: its person downloads what it left, and nothing is pushed (githost#846).
+            Err(e) if self.cfg.agents_machine().is_none() => {
+                saved_without_a_token(&folder.workdir, &e)
+            }
+            t => self.save_clones(
                 &job.agent,
                 &folder.workdir,
-                &t,
+                t.as_ref().ok(),
                 &format!(
                     "Saved from the {} {login} worked in, {when}.",
                     if self.cfg.codespace() {
@@ -8475,7 +8478,6 @@ impl Runner {
                 !self.cfg.codespace(),
                 &done,
             ),
-            Err(e) => saved_without_a_token(&folder.workdir, &e),
         };
         self.tokens.lock().unwrap().remove(session);
         let mut now_kept = self.not_back_kept(&folder.workdir, &missing);
@@ -8566,7 +8568,7 @@ impl Runner {
                 let (saved, all) = self.save_clones(
                     &s.agent,
                     &s.workdir,
-                    t,
+                    Some(t),
                     &format!("Session {} {why}.", s.session),
                     true,
                     &[],

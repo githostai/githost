@@ -759,10 +759,22 @@ describe("the engine's claim for a container", () => {
         AgentsSql.selectOwned(state.storage.sql, ACCOUNTS.agent)?.revokedAt,
       ).toBe(1);
     });
-    expect((await spend(await container())).body).toMatchObject({
-      may: false,
-      why: "agent",
-    });
+    const ended = (column: "revokedAt" | "retiredAt"): Promise<void> =>
+      runInDurableObject(stubOf("agent"), (_i, state) => {
+        state.storage.sql.exec(`UPDATE Account SET ${column} = 1`);
+      });
+    await ended("revokedAt");
+    const ask = { call: "c1", model: "claude-opus-5-5", maxTokens: 1000 };
+    const calls = async (): Promise<unknown> =>
+      (await call("person", await container(), "POST", "/claude/spend", ask))
+        .body;
+    const refused = { may: false, why: "agent" };
+    expect((await spend(await container())).body).toMatchObject(refused);
+    expect(await calls()).toMatchObject(refused);
+    // Retired too, its container may start, to make downloads of what it left (githost#846), and calls no Claude.
+    await ended("retiredAt");
+    expect((await spend(await container())).body).toMatchObject({ may: true });
+    expect(await calls()).toMatchObject(refused);
     // Its runner still answers for it, so the engine hears it's revoked and ends the container.
     expect(
       (await call("person", await container(), "POST", "/runner/container"))
