@@ -6,8 +6,9 @@
 //! A look costs a walk of the whole folder, so githostd makes one when a folder may have changed: as its agent's
 //! session ends, after its retire, as githostd starts, and as a codespace goes to sleep. Between those it says nothing.
 
-use crate::ended::{Loose, loose};
+use crate::ended::{Kept, Loose, loose, says_left_out};
 use crate::left_here;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -41,9 +42,106 @@ pub struct Found {
     unpushed: Value,
 }
 
-/// What's in `path` that's saved nowhere else, looked for until `until`.
-pub fn look(path: &Path, host: &str, at: i64, until: Instant) -> Found {
-    let unpushed = left_here::look(&[(path.to_path_buf(), Vec::new())], host, None, at, until);
+/// A clone whose unpushed work githost took as its agent's session ended.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Saved {
+    /// From the agent's folder, `.` for the folder itself.
+    pub clone: PathBuf,
+    /// The branch it was pushed to, `ended/<agent>/<time>`.
+    pub branch: String,
+    /// When that save began, ms.
+    pub at: i64,
+}
+
+impl Saved {
+    /// None unless githost took all of it: not a push it refused, nor one that left files out.
+    pub fn of(kept: &Kept, at: i64) -> Option<Saved> {
+        let all = kept.result == "kept" && !kept.notes.iter().any(|n| says_left_out(n));
+        Some(Saved {
+            clone: PathBuf::from(&kept.repo),
+            branch: kept.ref_name.clone().filter(|_| all)?,
+            at,
+        })
+    }
+}
+
+/// How far behind the clock a file's time may be: Linux stamps files by its last tick.
+const TICK_MS: i64 = 20;
+
+/// When this was last changed, ms: its contents, its name or its mode, where the system keeps that.
+fn changed_at(m: &std::fs::Metadata) -> Option<i64> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Some(m.ctime() * 1000 + m.ctime_nsec() / 1_000_000)
+    }
+    #[cfg(not(unix))]
+    {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let ms = |t: SystemTime| {
+            t.duration_since(UNIX_EPOCH)
+                .ok()?
+                .as_millis()
+                .try_into()
+                .ok()
+        };
+        // One copied in keeps the time it was changed elsewhere, so when it came counts too.
+        Some(ms(m.modified().ok()?)?.max(ms(m.created().ok()?)?))
+    }
+}
+
+/// Whether nothing in the clone changed since `at`, its branches, stashes and index included. False where it
+/// can't tell. git's objects aren't looked at: a fetch adds some, and none counts until something names it.
+fn unchanged_since(clone: &Path, at: i64, until: Instant) -> bool {
+    let objects = clone.join(".git").join("objects");
+    let before = |p: &Path| {
+        let m = std::fs::symlink_metadata(p).ok()?;
+        (changed_at(&m)? < at - TICK_MS).then_some(m.is_dir())
+    };
+    let mut next = vec![clone.to_path_buf()];
+    while let Some(p) = next.pop() {
+        if Instant::now() > until {
+            return false;
+        }
+        match before(&p) {
+            None => return false,
+            Some(false) => continue,
+            Some(true) => {}
+        }
+        let Ok(entries) = std::fs::read_dir(&p) else {
+            return false;
+        };
+        for x in entries {
+            match x {
+                Ok(x) if x.path() == objects => {}
+                Ok(x) => next.push(x.path()),
+                Err(_) => return false,
+            }
+        }
+    }
+    true
+}
+
+/// What's in `path` that's saved nowhere else, looked for until `until`. Each clone says the branch its work was
+/// `saved` to, or null once it has changed since, so newer work never passes for saved.
+pub fn look(path: &Path, host: &str, saved: &[Saved], at: i64, until: Instant) -> Found {
+    let mut unpushed = left_here::look(&[(path.to_path_buf(), Vec::new())], host, None, at, until);
+    for c in unpushed["clones"].as_array_mut().into_iter().flatten() {
+        let on = saved.iter().find_map(|s| {
+            let dir = if s.clone == Path::new(".") {
+                path.to_path_buf()
+            } else {
+                path.join(&s.clone)
+            };
+            let same = c["path"].as_str() == Some(&*dir.to_string_lossy());
+            (same && unchanged_since(&dir, s.at, until)).then_some(&s.branch)
+        });
+        c["saved"] = json!(on);
+    }
+    // Those with work only here are named first.
+    if let Some(all) = unpushed["clones"].as_array_mut() {
+        all.sort_by_key(|c| !c["saved"].is_null());
+    }
     Found {
         loose: loose(path, until),
         unpushed,
@@ -58,7 +156,7 @@ impl Folder {
             !f.loose.none()
                 || f.unpushed["clones"]
                     .as_array()
-                    .is_none_or(|c| !c.is_empty())
+                    .is_none_or(|c| c.iter().any(|c| c["saved"].is_null()))
                 || some("more")
                 || some("unread")
                 || f.unpushed["cut"] != json!(false)
@@ -199,13 +297,64 @@ mod tests {
         let found = look(
             &d,
             "https://githost.example",
+            &[],
             7,
             Instant::now() + Duration::from_secs(20),
         );
         assert_eq!((found.loose.files, found.loose.whole), (1, true));
-        let late = look(&d, "https://githost.example", 7, Instant::now());
+        let late = look(&d, "https://githost.example", &[], 7, Instant::now());
         assert!(!late.loose.whole);
         assert_eq!(late.unpushed["cut"], true);
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_clone_is_saved_until_it_changes() {
+        let d = crate::util::TestDir::new("folders-saved");
+        let clone = d.join("work");
+        std::fs::create_dir_all(&clone).unwrap();
+        let git = |args: &[&str]| {
+            let ok = std::process::Command::new("git")
+                .args(["-c", "user.name=t", "-c", "user.email=t@x"])
+                .args(args)
+                .current_dir(&clone)
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .output()
+                .unwrap();
+            assert!(ok.status.success(), "git {args:?}");
+        };
+        git(&["init", "-q"]);
+        std::fs::write(clone.join("a"), "1").unwrap();
+        let rest = || std::thread::sleep(Duration::from_millis(100));
+        let kept = |result: &'static str, notes: Vec<String>| {
+            let mut k = Kept::folder_failed(String::new());
+            (k.repo, k.result, k.notes) = ("work".into(), result, notes);
+            k.ref_name = Some("ended/ann/scout/1".into());
+            rest();
+            Saved::of(&k, crate::util::now_ms())
+        };
+        assert_eq!(kept("failed", vec![]), None);
+        assert_eq!(kept("kept", vec!["1 file(s) left out: big".into()]), None);
+        let said = |s: &Saved| {
+            let until = Instant::now() + Duration::from_secs(20);
+            let all = std::slice::from_ref(s);
+            let found = look(&d, "https://githost.example", all, 7, until);
+            found.unpushed["clones"][0]["saved"].clone()
+        };
+        let first = kept("kept", vec![]).unwrap();
+        assert_eq!(said(&first), "ended/ann/scout/1");
+        // Looking changes nothing.
+        assert_eq!(said(&first), "ended/ann/scout/1");
+        rest();
+        std::fs::write(clone.join("a"), "2").unwrap();
+        assert!(said(&first).is_null());
+        // A commit changes no file outside `.git`.
+        let next = kept("kept", vec![]).unwrap();
+        assert!(!said(&next).is_null());
+        rest();
+        git(&["add", "a"]);
+        git(&["commit", "-qm", "one"]);
+        assert!(said(&next).is_null());
     }
 }

@@ -294,6 +294,9 @@ pub struct EndedFolder {
     pub at: i64,
     /// Every repository's work was kept (pushed, or nothing to push), so the folder may be reclaimed.
     pub kept: bool,
+    /// The clones whose work githost took at that end.
+    #[serde(default)]
+    pub saved: Vec<agent_folders::Saved>,
     /// The session whose files its conversation was launched with. Claude Code starts it with those
     /// paths however many sessions continue it, so each has to write its own there.
     #[serde(default)]
@@ -5647,6 +5650,7 @@ impl Runner {
                             workdir,
                             at: now(),
                             kept: true,
+                            saved: Vec::new(),
                             files_of: None,
                             plugin: false,
                             model: None,
@@ -7144,9 +7148,12 @@ impl Runner {
                 continue;
             }
             let looked_at = now_ms();
+            let saved = self.with_state(|st| st.ended.get(&agent).map(|f| f.saved.clone()));
             // One its agent has a session in may be changing, so nobody looks.
-            let found =
-                last_used_at.map(|_| agent_folders::look(&path, self.cfg.host(), looked_at, until));
+            let found = last_used_at.map(|_| {
+                let saved = saved.unwrap_or_default();
+                agent_folders::look(&path, self.cfg.host(), &saved, looked_at, until)
+            });
             let f = agent_folders::Folder {
                 agent: agent.clone(),
                 bytes: disk::size(&path),
@@ -7338,6 +7345,7 @@ impl Runner {
                 remote: None,
             });
         }
+        let mut saved = Vec::new();
         match &token {
             Ok(t) => {
                 let at = self.with_state(|st| {
@@ -7372,8 +7380,10 @@ impl Runner {
                 }
                 let found = ended::search(&s.workdir, &[], ended::Reach::FAR);
                 for repo in &found.repos {
+                    let from = now_ms();
                     let k = ended::keep(&s.workdir, repo, &ctx, &self.git_http);
                     all_kept &= k.result == "kept" || k.result == "nothing";
+                    saved.extend(agent_folders::Saved::of(&k, from));
                     kept.push(k);
                 }
                 // What wasn't looked in may hold work: the folder stays, and its person hears.
@@ -7404,6 +7414,7 @@ impl Runner {
                     workdir: s.workdir.clone(),
                     at: now(),
                     kept: all_kept,
+                    saved,
                     files_of: Some(s.files_of.clone().unwrap_or(s.session.clone())),
                     plugin: s.has_plugin(),
                     model: s.agent.model.clone(),

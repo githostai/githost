@@ -615,7 +615,12 @@ fn an_agent_starts_sleeps_wakes_stops_and_retires() {
         (&json!(false), &json!(true)),
         "{f}"
     );
-    assert!(f["unpushed"]["clones"].is_array(), "{f}");
+    // What it never pushed itself is on the branch its last stop made, and says so.
+    let clone = &f["unpushed"]["clones"][0];
+    let on = clone["saved"].as_str().unwrap_or_default();
+    let pushed = fake.calls("/api/runner/jobs/j3y/ack")[0].2["kept"][0]["ref"].clone();
+    assert!(on.starts_with("ended/alice/20"), "{f}");
+    assert_eq!(pushed, on, "{f}");
     assert!(
         f["looked_at"].as_i64() > f["last_used_at"].as_i64() && f["bytes"].as_u64().unwrap() > 0,
         "{f}"
