@@ -7984,7 +7984,7 @@ void describe("server rendering", () => {
     // administrator's, and removing it holds.
     assert.match(
       page,
-      /ada\/ledger-bot<\/a>[\s\S]*?Brought here by <a[^>]*>ada<\/a>, who can write here\. It(?:'|&#39;)s held to what they may do here, and its reviews count as ada(?:'|&#39;)s, so ada(?:'|&#39;)s approval of its work doesn(?:'|&#39;)t count\./,
+      /ada\/ledger-bot<\/a>[\s\S]*?Brought here by <a[^>]*>ada<\/a>, who can write here\. It(?:'|&#39;)s held to what they may do here\. Its reviews count as ada(?:'|&#39;)s, so neither(?:'|&#39;)s approval counts on the other(?:'|&#39;)s work\./,
     );
     assert.match(
       await get("/acceptance/atlas/settings/access?edit=ada%2Fledger-bot"),
@@ -8032,7 +8032,7 @@ void describe("server rendering", () => {
           login: "acceptance/lookout",
         }),
       ),
-      /done=acceptance\/lookout no longer has direct access\./,
+      /done=acceptance\/lookout can't work here any more\./,
     );
     assert.match(
       await get("/acceptance/atlas/settings/access?edit=acceptance%2Fcourier"),
@@ -8110,7 +8110,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       where(await post({ action: "remove", login: "acceptance/scout" })),
-      /done=acceptance\/scout no longer has direct access\./,
+      /done=acceptance\/scout can't work here any more\./,
     );
     assert.match(
       where(await post({ action: "cancel-invite", id: "11", login: "hopper" })),
@@ -9119,12 +9119,23 @@ void describe("server rendering", () => {
       redirect: "manual",
     });
     assert.equal(press.status, 303);
+    const to = press.headers.get("location") ?? "";
     assert.match(
-      decodeURIComponent(
-        (press.headers.get("location") ?? "").replaceAll("+", " "),
-      ),
+      decodeURIComponent(to.replaceAll("+", " ")),
       /done=Agents you stopped in harbor go on now\./,
     );
+    // Its queue hasn't heard yet, and the row answers the press where it was, with nothing left to press twice.
+    const stamped = press.headers.getSetCookie().map((c) => c.split(";")[0]);
+    const after = await fetch(new URL(to, base), {
+      headers: {
+        cookie: [`githost_session=${SESSION}`, ...stamped].join("; "),
+      },
+    });
+    const landed = (await after.text()).replaceAll("&#39;", "'");
+    const from = landed.search(/id="harbor-\d{16}"/);
+    const answered = landed.slice(from, landed.indexOf("</li>", from));
+    assert.match(answered, /The agents you stopped here go on now\./);
+    assert.doesNotMatch(answered, /scout waits|value="let-go"/);
   });
 
   void test("the Code menu clones, downloads and opens a codespace; the viewer's own here come as it opens", async () => {

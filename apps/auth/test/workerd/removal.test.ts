@@ -243,6 +243,14 @@ describe("removing a person nobody ever used", () => {
     expect(await inDirectory()).toBe(1);
   });
 
+  it("refuses one taken back to an earlier moment: its log went back with it", async () => {
+    await runInDurableObject(stubOf("stranger"), (_instance, state) => {
+      state.storage.sql.exec("UPDATE StreamCursor SET epoch = ?", Date.now());
+    });
+    expect((await removeAs("admin")).status).toBe(422);
+    expect(await inDirectory()).toBe(1);
+  });
+
   it("clears a sign-in linked while it was being removed", async () => {
     expect((await removeAs("admin")).status).toBe(200);
     await seedSignIn([

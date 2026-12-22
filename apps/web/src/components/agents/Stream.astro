@@ -36,7 +36,7 @@ interface Props {
   /** Who's reading, so their own notes read "You". */
   viewer: string;
   /** Where each of its sessions ran, by id, where the page knows; "its machine" otherwise. */
-  places?: Readonly<Record<string, "computer" | "codespace" | null>>;
+  places?: Readonly<Record<string, Ending.Place | null>>;
   /** A note it hasn't read yet, in the "On" card's words (agent-state.ts notHeard). */
   notHeard?: string;
 }
