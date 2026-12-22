@@ -3530,7 +3530,7 @@ void describe("server rendering", () => {
     assert.ok(line !== undefined, String(theirs.status));
     assert.match(
       line,
-      /^ ?class="rp-who"[^>]*> Not a githost page From pull request #9, not part of atlas\. Pushed by your agent builder-1\. The commit names “Builder One”\. /,
+      /^ ?class="rp-who"[^>]*> Not a githost page From pull request #9, not part of atlas\. Put here by your agent builder-1\. The commit names “Builder One”\. /,
     );
     // Opened by itself, or framed by another site, it's the file's page.
     for (const other of [
@@ -11460,7 +11460,9 @@ void describe("in a browser", () => {
       // Whose it is stays in sight, and on a phone nothing else of the file's page does.
       assert.match(
         (await page.locator(".rp-who").innerText()).replace(/\s+/g, " "),
-        /^From your agent builder-1 atlas ?· Saved in this browser$/,
+        width > 767
+          ? /^From your agent builder-1 atlas ?· Saved in this browser, not on githost$/
+          : /^From your agent builder-1 Saved in this browser, not on githost$/,
       );
       assert.equal(
         await page.locator("[data-file-bar]").isVisible(),
