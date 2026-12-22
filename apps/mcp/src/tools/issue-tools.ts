@@ -27,7 +27,9 @@ import { projectByNumber } from "@githost/directory/project-reads";
 import type * as Projects from "@githost/repo/projects";
 import * as ProjectsClient from "@githost/repo/projects-client";
 import {
+  MAX_NAMED,
   MAX_READABLE,
+  named as readNamed,
   readable,
   reviews as readReviews,
 } from "@githost/repo/reads";
@@ -276,7 +278,15 @@ interface Sources {
   readonly here: { readonly id: number; readonly name: string };
   /** Of the others, those the caller reads: owner/name by id. */
   readonly read: ReadonlyMap<number, string>;
+  /** The mentions from the others that the caller may see, by sourceKey, as they stand. */
+  readonly named: ReadonlyMap<
+    string,
+    { readonly repo: string; readonly title: string | null }
+  >;
 }
+
+const sourceKey = (s: { readonly repoId: number; readonly number: number }) =>
+  `${s.repoId}#${s.number}`;
 
 function itemView(
   item: Issues.TimelineItem,
@@ -291,8 +301,8 @@ function itemView(
     source === null
       ? undefined
       : source.repoId === sources.here.id
-        ? sources.here.name
-        : sources.read.get(source.repoId);
+        ? { repo: sources.here.name, title: source.title }
+        : sources.named.get(sourceKey(source));
   return {
     kind: "event",
     event: data.event,
@@ -306,12 +316,12 @@ function itemView(
     ...(source === null
       ? {}
       : from === undefined
-        ? { source: "in a repository you can't read" }
+        ? { source: "in a repository you can't read, or deleted" }
         : {
             source: {
-              repo: from,
+              repo: from.repo,
               number: source.number,
-              title: source.title,
+              title: from.title,
               pull_request: source.isPull,
               // The sentence that named this issue there: what a correction said, not only where.
               ...(source.sentence === null
@@ -322,7 +332,6 @@ function itemView(
   };
 }
 
-/** The other repositories the window's cross-references come from, at most MAX_READABLE. */
 /**
  * A side's links to issues in other repositories, as the caller may see them: by repository and number
  * where they read it, and how many more they can't see (counted in `open` and `total` all the same).
@@ -390,15 +399,14 @@ function parentView(
     : { repository, number: p.number };
 }
 
-function sourceRepos(
+/** The other repositories the window's links go to, at most MAX_READABLE. */
+function linkRepos(
   items: readonly Issues.TimelineItem[],
   here: number,
 ): number[] {
   const ids = new Set<number>();
   for (const i of items)
     if (i.kind === "event") {
-      if (i.event.source !== null && i.event.source.repoId !== here)
-        ids.add(i.event.source.repoId);
       const d = i.event.data;
       if ("issue" in d && "repoId" in d && d.repoId !== here) ids.add(d.repoId);
     }
@@ -416,7 +424,24 @@ function itemIds(item: Issues.TimelineItem): number[] {
       : [item.event.actor.accountId];
 }
 
-/** The purpose of the readable read that names a cross-reference's source. */
+/** The window's mentions from other repositories, each once: the newest MAX_NAMED. */
+function sourceRefs(
+  items: readonly Issues.TimelineItem[],
+  here: number,
+): { readonly repoId: number; readonly number: number }[] {
+  const refs = new Map<string, { repoId: number; number: number }>();
+  for (const i of items) {
+    const source = i.kind === "event" ? i.event.source : null;
+    if (source !== null && source.repoId !== here)
+      refs.set(sourceKey(source), {
+        repoId: source.repoId,
+        number: source.number,
+      });
+  }
+  return [...refs.values()].slice(-MAX_NAMED);
+}
+
+/** The purpose of the reads that name what's in other repositories. */
 const READS_PURPOSE = "reads";
 
 /** Open issues and pull requests titled like `title`, but `except`, best match first (at most 5): possible duplicates. */
@@ -786,12 +811,11 @@ const issue: Tool = {
       ...items.flatMap(itemIds),
       ...(said ?? []).map((s) => s.agentId),
     ]);
-    // The other repositories its cross-references come from, and those its links across name: which
-    // the caller reads, in the one batch.
+    // The other repositories its links across name: which the caller reads, in the one batch.
     const away = page.dependencies.away ?? { blockedBy: [], blocking: [] };
     const others = [
       ...new Set([
-        ...sourceRepos(items, repoId),
+        ...linkRepos(items, repoId),
         ...[...away.blockedBy, ...away.blocking, ...familyAway(family)]
           .map((k) => k.repoId)
           .filter((id) => id !== repoId),
@@ -816,9 +840,35 @@ const issue: Tool = {
               f.repo.ownerLogin + "/" + f.repo.name,
             ]),
           );
+    // Its mentions from other repositories, as they stand: one the caller can't read, or that's
+    // deleted, isn't there.
+    const refs = sourceRefs(items, repoId);
+    const now =
+      refs.length === 0
+        ? { found: [], unread: [] }
+        : await ctx.call(
+            "repo",
+            (token) =>
+              readNamed(
+                { RepoService: ctx.bindings.RepoService, token },
+                { refs },
+              ),
+            READS_PURPOSE,
+          );
     const sources: Sources = {
       here: { id: repoId, name: r.owner + "/" + r.name },
       read,
+      named: new Map(
+        [
+          ...now.found,
+          ...now.unread.map((u) => ({ ...u, title: null })),
+        ].flatMap(({ ref, repo, title }) => {
+          const at = refs[ref];
+          return at === undefined
+            ? []
+            : [[sourceKey(at), { repo, title }] as const];
+        }),
+      ),
     };
     // Read to its end: the whole issue, or a slice from `from` that reaches its newest item (or starts
     // past it), which is how an agent reads what's new. Only an earlier slice leaves it unread.

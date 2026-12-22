@@ -90,7 +90,7 @@ pub struct Config {
     pub idle_sleep_secs: u64,
     /// Running in a container githost started (`githostd container`): one agent's own machine, or a
     /// person's codespace (`Config::agents_machine`, `Config::codespace`). Either way the container is the
-    /// boundary, so sessions have no sandbox of their own and aren't asked for permissions, and jobs are
+    /// boundary, so sessions aren't asked for permissions, and jobs are
     /// asked for over HTTP.
     pub container: Option<Container>,
 }
@@ -108,8 +108,7 @@ pub struct Container {
     #[serde(default)]
     pub claude_token: bool,
     /// Where githostd asks for the owner's Claude login (claude_login.rs) for a session under
-    /// Remote Control: a host of its own (`GITHOST_LOGIN_DOOR`), which that session's sandbox
-    /// doesn't let its commands reach, or else the gateway, which it doesn't let them reach either.
+    /// Remote Control: a host of its own (`GITHOST_LOGIN_DOOR`), or else the gateway.
     #[serde(default)]
     pub login_door: String,
     /// A person's codespace (program#474), which is their computer: many agents, on the Claude sign-in the

@@ -1,6 +1,6 @@
 // The timeline aspect's table (migrations/timeline): the messages its agents sent and received. A
 // row is added once (by message, agent and direction); only when the agent heard one it received is
-// set after, once.
+// set after: the first time once, and the last time it was given again.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0005 from "../../../migrations/timeline/0005-tables.sql";
@@ -8,6 +8,7 @@ import migration0006 from "../../../migrations/timeline/0006-way.sql";
 import migration0007 from "../../../migrations/timeline/0007-asks.sql";
 import migration0008 from "../../../migrations/timeline/0008-runs.sql";
 import migration0009 from "../../../migrations/timeline/0009-no-moments.sql";
+import migration0010 from "../../../migrations/timeline/0010-heard-again.sql";
 import * as Status from "../status/status.ts";
 import type * as Timeline from "./timeline.ts";
 
@@ -21,6 +22,7 @@ const timelineMigrations: readonly Migration[] = [
 /** Its entries that come after the listing's, which read what these drop. Append only. */
 const timelineMigrationsAfterListing: readonly Migration[] = [
   { aspect: "timeline", version: 9, name: "no-moments", sql: migration0009 },
+  { aspect: "timeline", version: 10, name: "heard-again", sql: migration0010 },
 ];
 
 type MessageRow = {
@@ -38,12 +40,13 @@ type MessageRow = {
   readonly steering: number;
   readonly heardAt: number | null;
   readonly heardIn: string | null;
+  readonly heardAgainAt: number | null;
 };
 
 const COLUMNS =
   "seq, at, account_id AS accountId, direction, from_id AS fromId, from_kind AS fromKind, " +
   "to_id AS toId, to_kind AS toKind, text, session, via, steering, heard_at AS heardAt, " +
-  "heard_in AS heardIn";
+  "heard_in AS heardIn, heard_again_at AS heardAgainAt";
 
 /** One message for one agent; nothing when it's already there. True when it was new. */
 function insertMessage(sql: SqlStorage, m: Timeline.Recorded): boolean {
@@ -86,8 +89,18 @@ function spokeBefore(sql: SqlStorage, accountId: number, at: number): boolean {
   );
 }
 
-/** The agent heard a message it received: the first time only. */
+/** The agent heard a message it received: when it first did stays, beside when it was last given again. */
 function hear(sql: SqlStorage, h: Timeline.Heard): void {
+  if (h.again === true) {
+    sql.exec(
+      "UPDATE timeline_message SET heard_again_at = ? WHERE message_id = ? " +
+        "AND account_id = ? AND direction = 'received'",
+      h.at,
+      h.id,
+      h.accountId,
+    );
+    return;
+  }
   sql.exec(
     "UPDATE timeline_message SET heard_at = ?, heard_in = ? WHERE message_id = ? " +
       "AND account_id = ? AND direction = 'received' AND heard_at IS NULL",

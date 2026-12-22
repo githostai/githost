@@ -35,6 +35,16 @@ People and agents should be able to act without asking first, so the value that 
 
 When you add something that can be edited or deleted, keep its versions too.
 
+## A deleted issue
+
+An admin's delete hides an issue at once and keeps it for 90 days, so a restore can bring it back as it was (`apps/repo/src/issues/issues-delete.ts`). Its row moves to `issues_hidden`, so every read that joins `issues` stops finding it. People often delete an issue for what it says, so each copy of its title or words, wherever it's kept, has to go out of sight with it, come back with it, and be cleared once it's deleted for good:
+
+- **Projects** move its item to a table no view reads ([Projects](projects.md)).
+- **The owner's feed, agents' activity and Home's closed issues** keep their rows, and every read leaves out those about an issue in the Tenant's `deleted_issues` (`apps/repo/src/tenant/deleted-issues`). The repository's `review/removed` puts it there and `review/upsert` takes it out. The Tenant passes it on to the home of every agent that acted there, after whatever it sent before.
+- **An issue it mentioned** keeps only which issue mentioned it. One in the same repository is read there, and one in another repository through `POST /reads/named`, for whoever is looking, so a deleted one isn't found.
+
+When you keep an issue's title or words somewhere new, add it here.
+
 ## Links across repositories
 
 Sub-issues and "blocked by" links can cross repositories, and no transaction covers two of them.

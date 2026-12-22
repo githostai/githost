@@ -97,10 +97,17 @@ function heardOf(v: unknown): Timeline.Heard {
     v.id === "" ||
     !isInt(v.accountId) ||
     !isInt(v.at) ||
-    (v.session !== null && !isStr(v.session))
+    (v.session !== null && !isStr(v.session)) ||
+    (v.again !== undefined && v.again !== true)
   )
-    return contract("each heard is {id, accountId, at, session}");
-  return { id: v.id, accountId: v.accountId, at: v.at, session: v.session };
+    return contract("each heard is {id, accountId, at, session, again?}");
+  return {
+    id: v.id,
+    accountId: v.accountId,
+    at: v.at,
+    session: v.session,
+    ...(v.again === true ? { again: true } : {}),
+  };
 }
 
 /** `POST /timeline/messages`'s body: at most MAX_RECORD of each. */
@@ -435,7 +442,9 @@ function list(
           via: m.via,
           steering: m.steering === 1,
           heard:
-            m.heardAt === null ? null : { at: m.heardAt, session: m.heardIn },
+            m.heardAt === null
+              ? null
+              : { at: m.heardAt, session: m.heardIn, again: m.heardAgainAt },
         },
       });
   }
