@@ -34,13 +34,12 @@ pub(crate) fn held_line(held: &[String], page: Option<&str>) -> Option<String> {
         .iter()
         .map(|l| l.rsplit('/').next().unwrap_or(l))
         .collect();
-    let (who, was, waits, them) = match names.as_slice() {
+    let (who, wait, them) = match names.as_slice() {
         [] => return None,
-        [one] => ((*one).to_string(), "was", "waits", "it"),
+        [one] => ((*one).to_string(), "is waiting", "it"),
         [most @ .., last] => (
             format!("{} and {last}", most.join(", ")),
-            "were",
-            "wait",
+            "are waiting",
             "one",
         ),
     };
@@ -48,9 +47,10 @@ pub(crate) fn held_line(held: &[String], page: Option<&str>) -> Option<String> {
         || "on this codespace's page".to_string(),
         |p| format!("at {p}"),
     );
+    // One may have been at work, or not have started yet: this is true of both.
     Some(format!(
-        "{who} {was} in the middle of something when you stopped this codespace, and {waits}. To let \
-         {them} go on, write to it, or choose Let it go on {at}"
+        "{who} {wait}, since you stopped this codespace. To let {them} go on, write to it, or choose Let it \
+         go on {at}"
     ))
 }
 
@@ -340,16 +340,12 @@ mod tests {
         assert_eq!(held(&[]), None);
         assert_eq!(
             held(&["ada/scout"]).unwrap(),
-            "scout was in the middle of something when you stopped this codespace, and waits. To let it \
-             go on, write to it, or choose Let it go on at https://githost.example/codespaces/harbor-3"
+            "scout is waiting, since you stopped this codespace. To let it go on, write to it, or choose Let it go on at https://githost.example/codespaces/harbor-3"
         );
         let two = held(&["ada/scout", "ada/tide"]).unwrap();
-        assert!(
-            two.starts_with("scout and tide were in the middle"),
-            "{two}"
-        );
-        assert!(two.contains("and wait. To let one go on"), "{two}");
+        assert!(two.starts_with("scout and tide are waiting"), "{two}");
+        assert!(two.contains("codespace. To let one go on"), "{two}");
         let three = held(&["ada/scout", "ada/tide", "ada/wren"]).unwrap();
-        assert!(three.starts_with("scout, tide and wren were"), "{three}");
+        assert!(three.starts_with("scout, tide and wren are"), "{three}");
     }
 }

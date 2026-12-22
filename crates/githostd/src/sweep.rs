@@ -33,6 +33,42 @@ struct Proc {
     tty: bool,
 }
 
+/// How a process is known as the session's: it carries its `marker`, works in its folder, or names it.
+fn known(p: &Proc, marker: &str, folder: &Path) -> Option<&'static str> {
+    if p.env.iter().any(|e| e == marker) {
+        Some("env")
+    } else if p
+        .cwd
+        .as_deref()
+        .is_some_and(|c| Path::new(c).starts_with(folder))
+    {
+        Some("cwd")
+    } else if p
+        .args
+        .iter()
+        .skip(1)
+        .any(|a| Path::new(a).is_absolute() && Path::new(a).starts_with(folder))
+    {
+        Some("args")
+    } else {
+        None
+    }
+}
+
+/// The processes at work for a session now, each with its command line, a person's own in its folder among
+/// them. Only looked at.
+#[cfg(unix)]
+pub(crate) fn at_work(nonce: &str, folder: &Path) -> Vec<(i32, Vec<String>)> {
+    let me = std::process::id() as i32;
+    let marker = format!("GITHOST_SESSION={nonce}");
+    let folder = folder.real().unwrap_or_else(|_| folder.to_path_buf());
+    processes()
+        .into_iter()
+        .filter(|p| p.pid != me && p.pid > 1 && known(p, &marker, &folder).is_some())
+        .map(|p| (p.pid, p.args))
+        .collect()
+}
+
 /// Find and stop the session's leftover processes. `keep` are pids never touched (the session's
 /// own process while it still runs).
 pub fn sweep(nonce: &str, folder: &Path, keep: &[i32], grace: Duration) -> Vec<Swept> {
@@ -44,28 +80,12 @@ pub fn sweep(nonce: &str, folder: &Path, keep: &[i32], grace: Duration) -> Vec<S
         if p.pid == me || p.pid <= 1 || keep.contains(&p.pid) {
             continue;
         }
-        let by = if p.env.iter().any(|e| e == &marker) {
-            "env"
-        } else if p.tty {
+        let by = match known(&p, &marker, &folder) {
+            None => continue,
             // A process with a terminal working in the folder is a person's (a shell that cd'd
             // there), not the session's: only the nonce marks those.
-            continue;
-        } else if p
-            .cwd
-            .as_deref()
-            .map(|c| Path::new(c).starts_with(&folder))
-            .unwrap_or(false)
-        {
-            "cwd"
-        } else if p
-            .args
-            .iter()
-            .skip(1)
-            .any(|a| Path::new(a).is_absolute() && Path::new(a).starts_with(&folder))
-        {
-            "args"
-        } else {
-            continue;
+            Some(by) if by != "env" && p.tty => continue,
+            Some(by) => by,
         };
         found.push(Swept {
             pid: p.pid,
