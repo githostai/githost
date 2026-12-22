@@ -149,6 +149,20 @@ export default async function walk(w: Walk): Promise<void> {
     (await question.innerText()).includes("Shall we go by the south one?"),
     await question.innerText(),
   );
+  // The newest first, whatever each line is: hers, just asked, above failures and reviews from before it.
+  const times = await page.evaluate<number[]>(
+    `[...document.querySelectorAll(".nt-ready .nt-row")].map((r) => Date.parse(r.querySelector("time")?.getAttribute("datetime") ?? ""))`,
+  );
+  check(
+    "the newest comes first",
+    times.length > 2 && times.every((t, i) => i === 0 || t <= times[i - 1]!),
+    times,
+  );
+  check(
+    "her question is at the top",
+    (await ready.first().innerText()).includes(TITLE),
+    await ready.first().innerText(),
+  );
   await question.scrollIntoViewIfNeeded();
   await four("question-read");
   await page.getByRole("link", { name: "All", exact: true }).click();

@@ -529,8 +529,7 @@ async function postHeard(
   request: Request,
 ): Promise<Response> {
   const body = SessionOps.parseHeardBody(await AccountOps.readJson(request));
-  if (body.gaveUp === true)
-    await SessionOps.neverTook(access, body.at, Date.now());
+  if (body.gaveUp === true) SessionOps.neverTook(access, body.at, Date.now());
   else SessionOps.sessionHeard(access, body);
   return new Response(null, { status: 204 });
 }

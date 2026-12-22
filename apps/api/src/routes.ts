@@ -2176,7 +2176,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "?limit=&kinds=&since=: githost's own, what's ready for the caller, a person or an agent, in groups of one kind in one repository: gone wrong first, then what asks them by name, the longest waiting first; a repository they no longer read drops out, and an archived one keeps only an invitation or a key: rest listReady (Inbox ready 1, reads readable 1, names 1).",
+      "?limit=&kinds=&since=: githost's own, what's ready for the caller, a person or an agent, in groups of one kind in one repository, the newest asked first; a repository they no longer read drops out, and an archived one keeps only an invitation or a key: rest listReady (Inbox ready 1, reads readable 1, names 1).",
   },
   {
     aspect: "rest",
@@ -2428,7 +2428,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "The direct grant withdrawn at once (204) by the owner's Tenant on the caller's seal, a repository admin's: rest deleteCollaborator (≤2).",
+      "The direct grant withdrawn at once (204) by the owner's Tenant on the caller's seal, a repository admin's or, to leave, the person's own: rest deleteCollaborator (≤2).",
   },
   {
     aspect: "rest",
