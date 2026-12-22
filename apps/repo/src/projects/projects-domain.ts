@@ -1075,6 +1075,13 @@ class ProjectDomain extends DurableObject<Env> {
             ProjectsParse.parseFactsTold(await readObject(request)),
           ),
         );
+      case "PUT /items/held":
+        return json(
+          await ProjectsOps.held(
+            ctx,
+            ProjectsParse.parseHeldAsk(await readObject(request)),
+          ),
+        );
       case "PUT /items/deleted":
         await ProjectsOps.contentDeleted(
           ctx,

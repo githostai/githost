@@ -14,6 +14,11 @@ interface Held {
   readonly revokedAt: number | null;
 }
 
+/** An incident a row counts in, and whether its agent is asleep: its session kept, for what it lacked to bring back. */
+interface Standing extends Listing.Incident {
+  readonly asleep: boolean;
+}
+
 /** The incident a row counts in: none while someone's own stop or revocation stands on its agent. */
 function countedOf(row: Held): Listing.Incident | null {
   return row.incidentCause === null ||
@@ -29,6 +34,16 @@ function countedOf(row: Held): Listing.Incident | null {
       };
 }
 
+/** The same, with how its agent stands in it. */
+function standingOf(
+  row: Held & { readonly runState: string },
+): Standing | null {
+  const counted = countedOf(row);
+  return counted === null
+    ? null
+    : { ...counted, asleep: row.runState === "asleep" };
+}
+
 function addTotal(sql: SqlStorage, incidents: number, agents: number): void {
   if (incidents === 0 && agents === 0) return;
   sql
@@ -41,11 +56,12 @@ function addTotal(sql: SqlStorage, incidents: number, agents: number): void {
 }
 
 /** One more agent: 1 when that's a new incident. */
-function enter(sql: SqlStorage, i: Listing.Incident): number {
+function enter(sql: SqlStorage, i: Standing): number {
   const { agents } = sql
     .exec<{ agents: number }>(
-      "INSERT INTO agent_incident (cause, about, since, until, agents) VALUES (?, ?, ?, ?, 1) " +
+      "INSERT INTO agent_incident (cause, about, since, until, agents, asleep) VALUES (?, ?, ?, ?, 1, ?) " +
         "ON CONFLICT (cause, about) DO UPDATE SET agents = agents + 1, " +
+        "asleep = asleep + excluded.asleep, " +
         "since = min(since, excluded.since), " +
         "until = max(coalesce(until, excluded.until), coalesce(excluded.until, until)) " +
         "RETURNING agents",
@@ -53,17 +69,19 @@ function enter(sql: SqlStorage, i: Listing.Incident): number {
       i.about,
       i.since,
       i.until,
+      i.asleep ? 1 : 0,
     )
     .one();
   return agents === 1 ? 1 : 0;
 }
 
 /** One agent fewer: -1 when it was the last. */
-function leave(sql: SqlStorage, i: Listing.Incident): number {
+function leave(sql: SqlStorage, i: Standing): number {
   const left = sql
     .exec(
-      "UPDATE agent_incident SET agents = agents - 1 WHERE cause = ? AND about = ? AND agents > 1 " +
-        "RETURNING cause",
+      "UPDATE agent_incident SET agents = agents - 1, asleep = asleep - ? " +
+        "WHERE cause = ? AND about = ? AND agents > 1 RETURNING cause",
+      i.asleep ? 1 : 0,
       i.cause,
       i.about,
     )
@@ -82,8 +100,8 @@ function leave(sql: SqlStorage, i: Listing.Incident): number {
 /** An agent's row went from `before` to `after` (null: it counts in none). */
 function move(
   sql: SqlStorage,
-  before: Listing.Incident | null,
-  after: Listing.Incident | null,
+  before: Standing | null,
+  after: Standing | null,
 ): void {
   if (
     before !== null &&
@@ -102,6 +120,15 @@ function move(
           after.until,
         )
         .toArray();
+    if (after.asleep !== before.asleep)
+      sql
+        .exec(
+          "UPDATE agent_incident SET asleep = asleep + ? WHERE cause = ? AND about = ? RETURNING cause",
+          after.asleep ? 1 : -1,
+          after.cause,
+          after.about,
+        )
+        .toArray();
     return;
   }
   const gone = before === null ? 0 : leave(sql, before);
@@ -115,7 +142,8 @@ function move(
 
 /**
  * The `limit` with the most agents, the oldest first among equals; one that stopped a single agent
- * with its name (the listing's name part, an index lookup), so a page can say which.
+ * with its name (the listing's name part, an index lookup), so a page can say which. `asleep`: all of
+ * them are (true), none is (false), or some (null).
  */
 function most(
   sql: SqlStorage,
@@ -123,6 +151,7 @@ function most(
 ): (Listing.Incident & {
   readonly agents: number;
   readonly agent: string | null;
+  readonly asleep: boolean | null;
 })[] {
   return sql
     .exec<{
@@ -132,15 +161,20 @@ function most(
       until: number | null;
       agents: number;
       agent: string | null;
+      asleep: number;
     }>(
-      "SELECT i.cause, i.about, i.since, i.until, i.agents, " +
+      "SELECT i.cause, i.about, i.since, i.until, i.agents, i.asleep, " +
         "CASE WHEN i.agents = 1 THEN (SELECT l.login FROM agent_listing l INDEXED BY agent_listing_incident " +
         "WHERE l.incident_cause = i.cause AND l.incident_about = i.about " +
         "AND l.stopped_at IS NULL AND l.revoked_at IS NULL LIMIT 1) END AS agent " +
         "FROM agent_incident i INDEXED BY agent_incident_most ORDER BY i.agents DESC, i.since LIMIT ?",
       limit,
     )
-    .toArray();
+    .toArray()
+    .map((i) => ({
+      ...i,
+      asleep: i.asleep === i.agents ? true : i.asleep === 0 ? false : null,
+    }));
 }
 
 /** How many incidents there are, and how many agents they stopped. */
@@ -155,4 +189,4 @@ function total(sql: SqlStorage): {
     .one();
 }
 
-export { countedOf, most, move, total };
+export { countedOf, most, move, standingOf, total };

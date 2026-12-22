@@ -1,6 +1,7 @@
 // The page's half of lib/box-draft.ts: every box marked `data-keep` is filled with what its reader
 // left in it, and kept as they type.
 import * as Box from "./box-draft";
+import { WRITTEN } from "./live-page";
 
 type Field = HTMLTextAreaElement | HTMLInputElement;
 
@@ -34,7 +35,7 @@ export function keepBoxes(store: Storage, login: string): void {
       'input[type="radio"][name="event"]',
     ) ?? []),
   ];
-  for (const box of document.querySelectorAll<Field>("[data-keep]")) {
+  const keepOne = (box: Field): void => {
     const at = Box.boxAt(location.pathname, box.dataset["keep"] ?? "");
     const was = box.form?.querySelector<HTMLInputElement>(
       `input[type="hidden"][name="${box.name}_was"]`,
@@ -85,5 +86,16 @@ export function keepBoxes(store: Storage, login: string): void {
       a.addEventListener("click", () => {
         Box.drop(store, at);
       });
-  }
+  };
+  const held = new WeakSet<Field>();
+  const keepAll = (): void => {
+    for (const box of document.querySelectorAll<Field>("[data-keep]")) {
+      if (held.has(box)) continue;
+      held.add(box);
+      keepOne(box);
+    }
+  };
+  keepAll();
+  // A box can come later, on a page that keeps up by itself: a merge box's form, once it can merge.
+  document.addEventListener(WRITTEN, keepAll);
 }
