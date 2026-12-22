@@ -5425,7 +5425,7 @@ describe("the supervisor tools", () => {
       since,
     });
     expect(stopped.text).toContain(
-      "You stopped codespace garden, so what it had under way waits. It goes on when you start the codespace again, or write to it.",
+      "You stopped codespace garden, so what it was to do there waits. Starting the codespace leaves it waiting: it goes on when you let it from the codespaces page, or write to it.",
     );
     // Someone else's codespace: whose, and not which.
     const theirs = await said({

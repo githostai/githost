@@ -186,12 +186,16 @@ export interface RawSet {
  * held as it was drawn, `was:<fieldId>`: a value posted unchanged is left out, so the write and its
  * outcome name only what the person changed (unless nothing changed, when every value stays). A
  * multi-select's options come as `pick:<fieldId>`, one for each, and an empty one so that none clears it.
+ * What they held is also what the write is checked against, in place of `expect`: another field of the
+ * item changed since, by anyone, is no reason to refuse this one.
  */
 export interface SetForm {
   readonly op: "set";
   readonly item: number;
   readonly expect: number | undefined;
   readonly values: readonly RawSet[];
+  /** What each of `values` held as the form was drawn; empty where it doesn't say so of every one. */
+  readonly was: readonly RawSet[];
   /** As MoveForm's. */
   readonly again: boolean;
 }
@@ -787,20 +791,26 @@ export function writeFormOf(
     if (sets.length === 0) return { bad: "the form sets nothing" };
     const was = (fieldId: number): string | undefined => {
       const w = form.get(`was:${fieldId}`);
-      return typeof w === "string" ? w.trim() : undefined;
+      return typeof w === "string" ? w : undefined;
     };
     const changed = clear
       ? sets
-      : sets.filter((x) => was(x.fieldId) !== (x.raw ?? ""));
+      : sets.filter((x) => was(x.fieldId)?.trim() !== (x.raw ?? ""));
     if (changed.length > 0 && changed.length < sets.length)
       sets.splice(0, sets.length, ...changed);
     if (sets.length > MAX_VALUES)
       return { bad: "the form sets too many values" };
+    const values = [...new Map(sets.map((x) => [x.fieldId, x])).values()];
+    const held = values.flatMap(({ fieldId }) => {
+      const w = was(fieldId);
+      return w === undefined ? [] : [{ fieldId, raw: w === "" ? null : w }];
+    });
     return {
       op,
       item,
       expect,
-      values: [...new Map(sets.map((x) => [x.fieldId, x])).values()],
+      values,
+      was: held.length === values.length ? held : [],
       again: get("again") === "1",
     };
   }
@@ -871,6 +881,18 @@ export type OutcomeKind =
   | "checked"
   | "refused";
 
+/** What someone typed that wasn't saved, beside what the item holds now, which saving it replaces. */
+export interface Yours {
+  /** In words: "Dec 18", or "Start Dec 18, Target Jan 4" for several. */
+  readonly said: string;
+  readonly sets: readonly {
+    readonly fieldId: number;
+    readonly raw: string;
+    /** What it holds now: "" for nothing. */
+    readonly was: string;
+  }[];
+}
+
 export interface Outcome {
   readonly kind: OutcomeKind;
   /** The item it's about, marked on the board; undefined when there's none to mark. */
@@ -880,6 +902,8 @@ export interface Outcome {
   readonly undo: UndoState | undefined;
   /** The items it archived, which its own Undo brings back. */
   readonly archived?: readonly number[];
+  /** A set refused for someone's change since: what was typed, for its own button to save after all. */
+  readonly yours?: Yours | undefined;
   /** A paste's: what each cell held before, which its own Undo puts back (`op=paste`, `undo=1`). */
   readonly pasted?: Omit<PasteForm, "undo" | "moved"> | undefined;
 }
@@ -910,6 +934,14 @@ export function outcomeParam(o: Outcome): string {
   const p = new URLSearchParams({ k: o.kind, said: o.said.slice(0, MAX_SAID) });
   if (o.item !== undefined) p.set("item", String(o.item));
   if (o.archived !== undefined) p.set("ar", o.archived.join("."));
+  if (o.yours !== undefined) {
+    p.set("ys", o.yours.said);
+    for (const x of o.yours.sets) {
+      p.append("yf", String(x.fieldId));
+      p.append("yr", x.raw);
+      p.append("yw", x.was);
+    }
+  }
   if (o.pasted !== undefined) {
     p.set("pf", String(o.pasted.fieldId));
     for (const x of o.pasted.sets) {
@@ -971,6 +1003,16 @@ export function outcomeOf(url: URLSearchParams): Outcome | undefined {
   const named = archiveFormOf("restore", (q.get("ar") ?? "").split("."));
   if (kind === "archived" && !("bad" in named))
     return { kind, item, said, undo, archived: named.items };
+  const [raws, held] = [q.getAll("yr"), q.getAll("yw")];
+  const sets = q.getAll("yf").flatMap((f, i) => {
+    const fieldId = id(f);
+    const [raw, was] = [raws[i], held[i]];
+    return fieldId === undefined || raw === undefined || was === undefined
+      ? []
+      : [{ fieldId, raw, was }];
+  });
+  if (kind === "conflict" && item !== undefined && sets.length > 0)
+    return { kind, item, said, undo, yours: { said: q.get("ys") ?? "", sets } };
   const pasted = pasteFormOf(
     id(q.get("pf") ?? ""),
     {

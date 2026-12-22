@@ -467,6 +467,7 @@ impl Door {
         (theirs, Some(c.name))
     }
 
+    #[cfg(unix)]
     pub(crate) fn env(&self, session: Option<&str>) -> Result<Vec<(String, String)>, String> {
         let mut env = self.machine.env(session)?;
         env.retain(|(k, _)| k != KEY_ENV);
@@ -3500,15 +3501,27 @@ mod tests {
         }
 
         /// Read until `done`, or fail after ten seconds.
+        /// What it was sent, for a test that fails to say.
+        fn shown(&self) -> String {
+            String::from_utf8_lossy(&self.seen).into_owned()
+        }
         fn until(&mut self, what: &str, done: impl Fn(&Win) -> bool) {
             let deadline = Instant::now() + Duration::from_secs(10);
             while !done(self) {
                 let left = deadline.saturating_duration_since(Instant::now());
-                let shown = String::from_utf8_lossy(&self.seen).to_string();
-                assert!(!left.is_zero(), "{what}: {:?} {shown:?}", self.told);
+                assert!(
+                    !left.is_zero(),
+                    "{what}: {:?} {:?}",
+                    self.told,
+                    self.shown()
+                );
                 self.s.set_read_timeout(Some(left)).unwrap();
                 let Some((op, p)) = server_frame(&mut self.r) else {
-                    panic!("{what}: the socket ended: {:?} {shown:?}", self.told);
+                    panic!(
+                        "{what}: the socket ended: {:?} {:?}",
+                        self.told,
+                        self.shown()
+                    );
                 };
                 match op {
                     1 => self.told.push(serde_json::from_slice(&p).unwrap()),
@@ -3821,9 +3834,9 @@ mod tests {
         slow.id();
         slow.acks = false;
         let mut quick = Win::open(port, "7", "");
-        slow.types("seq 1 400000; echo all-\"\"done\r");
+        slow.types("seq -f %070g 1 13000; echo all-\"\"done\r");
         quick.shows("all-done");
-        // It was sent its share, and no more waits for it anywhere.
+        // It was sent its share, of about 0.9 MB, and no more waits for it anywhere.
         slow.s
             .set_read_timeout(Some(Duration::from_millis(500)))
             .unwrap();

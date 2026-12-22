@@ -13,6 +13,7 @@ import type * as Repo from "../repo/repo.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
 import type * as Webhooks from "./webhooks.ts";
 import { MAX_DELIVERY_PAGE } from "./webhooks.ts";
+import * as Keep from "./webhooks-keep.ts";
 import * as WebhooksOps from "./webhooks-ops.ts";
 import { HOOK_DELIVERIES, WEBHOOKS_ROUTES } from "./webhooks-routes.ts";
 import * as WebhooksSql from "./webhooks-sql.ts";
@@ -104,37 +105,61 @@ function headers(v: unknown, field: string): Record<string, string> {
   return out;
 }
 
-/** A githost-hook-deliveries message, for this hook of this repository. */
-function parseMessage(
-  v: unknown,
-  repoId: number,
+/** What a githost-hook-deliveries message says of its delivery, for hook `webhookId`. */
+function parsePart(
+  b: Readonly<Record<string, unknown>>,
   webhookId: number,
-): Webhooks.DeliveryMessage {
-  const b = Parse.record(v);
-  const m: Webhooks.DeliveryMessage = {
-    repoId: int(b["repoId"], "repoId"),
-    webhookId: int(b["webhookId"], "webhookId"),
+): Webhooks.DeliveryPart {
+  if (int(b["webhookId"], "webhookId") !== webhookId)
+    Parse.contract("the message names another hook");
+  return {
+    webhookId,
     event: str(b["event"], "event"),
     action: nullableStr(b["action"], "action"),
     eventSeq: nullableInt(b["eventSeq"], "eventSeq"),
     guid: str(b["guid"], "guid"),
     redeliver: nullableInt(b["redeliver"], "redeliver"),
   };
-  if (m.repoId !== repoId || m.webhookId !== webhookId)
+}
+
+/** A message for a hook of this repository's own. */
+function parseMessage(
+  v: unknown,
+  repoId: number,
+  webhookId: number,
+): Webhooks.RepoDelivery {
+  const b = Parse.record(v);
+  if (int(b["repoId"], "repoId") !== repoId || b["tenantId"] !== undefined)
     Parse.contract("the message names another hook");
-  return m;
+  return { ...parsePart(b, webhookId), repoId };
+}
+
+/** A message for a hook of the organization `tenantId`. */
+function parseOrgMessage(
+  v: unknown,
+  tenantId: number,
+  webhookId: number,
+): Webhooks.OrgDelivery {
+  const b = Parse.record(v);
+  if (int(b["tenantId"], "tenantId") !== tenantId)
+    Parse.contract("the message names another hook");
+  return {
+    ...parsePart(b, webhookId),
+    tenantId,
+    repoId: nullableInt(b["repoId"], "repoId"),
+    build: Parse.optBool(b["build"], "build") === true,
+  };
 }
 
 function parseResult(
   v: unknown,
-  repoId: number,
-  webhookId: number,
+  message: (m: unknown) => Webhooks.DeliveryMessage,
 ): Webhooks.DeliveryResult {
   const b = Parse.record(v);
   const request = Parse.record(b["request"]);
   const response = Parse.record(b["response"]);
   return {
-    message: parseMessage(b["message"], repoId, webhookId),
+    message: message(b["message"]),
     attempt: int(b["attempt"], "attempt"),
     statusCode: int(b["statusCode"], "statusCode"),
     status: str(b["status"], "status"),
@@ -167,76 +192,54 @@ function pageOf(url: URL): { limit: number; before: number | null } {
   return { limit, before: c === null ? null : Number(c) };
 }
 
-function hookOr404(
-  access: Repo.ContextAccess,
-  webhookId: number,
-): Webhooks.Val {
-  return (
-    WebhooksSql.select(
-      access.context.sql,
-      access.context.entity.repoId,
-      webhookId,
-    )?.val ?? notFound()
-  );
-}
-
-async function routeWebhooks(
-  access: Repo.ContextAccess,
-  routing: Routing<Env>,
-): Promise<Response> {
-  const { request, url } = routing;
-  const { route, params } = matchRoute(
-    WEBHOOKS_ROUTES,
-    request.method,
-    url.pathname,
-  );
-  requireAccepted(route, openedOf(access));
-  const { sql, entity } = access.context;
+/**
+ * The routes anyone who keeps hooks has, a repository or an organization: `key` as its table writes it.
+ * `keep` answers the keeper for a caller who may, and throws the refusal of one who mayn't. Undefined:
+ * none of these.
+ */
+async function routeKept(
+  keep: (level: "read" | "write") => Keep.Keeper | Promise<Keep.Keeper>,
+  key: string,
+  params: Readonly<Record<string, string>>,
+  request: Request,
+  url: URL,
+): Promise<Response | undefined> {
   const now = Date.now();
-  switch (route.method + " " + route.path) {
+  switch (key) {
     case "GET /webhooks": {
-      await admin(access);
-      return json(WebhooksSql.list(sql, entity.repoId).map((h) => h.val));
+      const { storage } = await keep("read");
+      return json(WebhooksSql.list(storage.sql).map((h) => h.val));
     }
     case "POST /webhooks": {
       const write = parseWrite(await readBody(request));
-      const acting = await admin(access);
-      return json(
-        await WebhooksOps.createHook(access, acting, write, now),
-        201,
-      );
+      return json(await Keep.create(await keep("write"), write, now), 201);
     }
     case "GET /webhooks/:webhook_id(\\d+)": {
       const id = idParam(params, "webhook_id");
-      await admin(access);
-      return json(hookOr404(access, id));
+      return json(Keep.stored(await keep("read"), id));
     }
     case "PATCH /webhooks/:webhook_id(\\d+)": {
       const id = idParam(params, "webhook_id");
       const write = parseWrite(await readBody(request));
-      const acting = await admin(access);
-      return json(await WebhooksOps.updateHook(access, acting, id, write, now));
+      return json(await Keep.update(await keep("write"), id, write, now));
     }
     case "DELETE /webhooks/:webhook_id(\\d+)": {
       const id = idParam(params, "webhook_id");
-      const acting = await admin(access);
-      WebhooksOps.deleteHook(access, acting, id, now);
+      Keep.remove(await keep("write"), id, now);
       return new Response(null, { status: 204 });
     }
     case "POST /webhooks/:webhook_id(\\d+)/pings": {
       const id = idParam(params, "webhook_id");
-      await admin(access);
-      await WebhooksOps.ping(access, hookOr404(access, id));
+      await Keep.ping(await keep("write"), id);
       return new Response(null, { status: 204 });
     }
     case "GET /webhooks/:webhook_id(\\d+)/deliveries": {
       const id = idParam(params, "webhook_id");
       const page = pageOf(url);
-      await admin(access);
-      hookOr404(access, id);
+      const k = await keep("read");
+      Keep.stored(k, id);
       const items = WebhooksSql.listDeliveries(
-        sql,
-        entity.repoId,
+        k.storage.sql,
         id,
         page.before,
         page.limit,
@@ -255,42 +258,100 @@ async function routeWebhooks(
     case "GET /webhooks/:webhook_id(\\d+)/deliveries/:delivery_id(\\d+)": {
       const id = idParam(params, "webhook_id");
       const deliveryId = idParam(params, "delivery_id");
-      await admin(access);
-      hookOr404(access, id);
-      return json(WebhooksOps.delivery(access, id, deliveryId, now));
+      return json(Keep.delivery(await keep("read"), id, deliveryId, now));
     }
     case "POST /webhooks/:webhook_id(\\d+)/deliveries/:delivery_id(\\d+)/attempts": {
       const id = idParam(params, "webhook_id");
       const deliveryId = idParam(params, "delivery_id");
-      await admin(access);
-      await WebhooksOps.redeliver(access, id, deliveryId, now);
+      await Keep.redeliver(await keep("write"), id, deliveryId, now);
       return json({}, 202);
     }
+    default:
+      return undefined;
+  }
+}
+
+/** What the consumer saw of a delivery, recorded: 201 with its id, or 204 when the hook has gone. */
+function recorded(
+  storage: Keep.Keeper["storage"],
+  result: Webhooks.DeliveryResult,
+): Response {
+  const deliveryId = Keep.record({ storage }, result, Date.now());
+  return deliveryId === null
+    ? new Response(null, { status: 204 })
+    : json({ deliveryId }, 201);
+}
+
+async function routeWebhooks(
+  access: Repo.ContextAccess,
+  routing: Routing<Env>,
+): Promise<Response> {
+  const { request, url } = routing;
+  const { route, params } = matchRoute(
+    WEBHOOKS_ROUTES,
+    request.method,
+    url.pathname,
+  );
+  requireAccepted(route, openedOf(access));
+  const { storage, entity } = access.context;
+  const key = route.method + " " + route.path;
+  switch (key) {
     case "POST /webhooks/:webhook_id(\\d+)/prepare": {
       requireService(openedOf(access), HOOK_DELIVERIES);
       const id = idParam(params, "webhook_id");
       const m = parseMessage(await readBody(request), entity.repoId, id);
-      const prepared = await WebhooksOps.prepare(access, m, now);
+      const prepared = await WebhooksOps.prepare(access, m, Date.now());
       return prepared === null
         ? new Response(null, { status: 204 })
         : json(prepared);
     }
+    case "POST /webhooks/body": {
+      requireService(openedOf(access), HOOK_DELIVERIES);
+      const b = Parse.record(await readBody(request));
+      const body = await WebhooksOps.bodyFor(access, {
+        tenantId: int(b["tenantId"], "tenantId"),
+        eventSeq: int(b["eventSeq"], "eventSeq"),
+        event: str(b["event"], "event"),
+        action: nullableStr(b["action"], "action"),
+      });
+      return body === null
+        ? new Response(null, { status: 204 })
+        : json({ body });
+    }
     case "POST /webhooks/:webhook_id(\\d+)/deliveries": {
       requireService(openedOf(access), HOOK_DELIVERIES);
       const id = idParam(params, "webhook_id");
-      const result = parseResult(await readBody(request), entity.repoId, id);
-      const deliveryId = WebhooksOps.recordDelivery(access, result, now);
-      return deliveryId === null
-        ? new Response(null, { status: 204 })
-        : json({ deliveryId }, 201);
+      return recorded(
+        storage,
+        parseResult(await readBody(request), (m) =>
+          parseMessage(m, entity.repoId, id),
+        ),
+      );
     }
-    default:
+    default: {
+      const answer = await routeKept(
+        async () => WebhooksOps.keeper(access, await admin(access)),
+        key,
+        params,
+        request,
+        url,
+      );
+      if (answer !== undefined) return answer;
       throw new HttpError({
         status: 501,
         type: "not-implemented",
-        message: route.method + " " + route.path + " has no handler",
+        message: key + " has no handler",
       });
+    }
   }
 }
 
-export { routeWebhooks, parseWrite };
+export {
+  idParam,
+  parseOrgMessage,
+  parseResult,
+  parseWrite,
+  recorded,
+  routeKept,
+  routeWebhooks,
+};

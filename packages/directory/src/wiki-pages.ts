@@ -8,8 +8,15 @@
 import { batch, write, type Query, type Reads, type Writer } from "./d1.ts";
 import { tokenCount, tokenize } from "./tokens.ts";
 
-/** Pages syncWikiPages takes at once: with 16,000 characters each, under D1's 2 MB a value. */
-export const WIKI_PAGES_SENT = 20;
+/**
+ * A page's first characters kept for a search across wikis: its title and these are all it finds words
+ * in, where one wiki's own search reads the whole page. Four times an issue's (SEARCH_TEXT), since a
+ * page is a document: of the 25 in githost's own wiki, three were longer than 16,000.
+ */
+export const WIKI_PAGE_TEXT = 64_000;
+/** Pages syncWikiPages takes at once: with WIKI_PAGE_TEXT characters each, three bytes a character, under
+ * D1's 2 MB a value. */
+export const WIKI_PAGES_SENT = 5;
 /** Rows dropWikiPages deletes at once. */
 export const WIKI_PAGES_DROPPED = 100;
 /** Matching pages a search looks at, the newest first; past them, older ones aren't found. */

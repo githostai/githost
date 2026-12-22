@@ -672,12 +672,23 @@ describe("pages handed to the repository for searches across wikis", () => {
     ).toContain("Releasing");
   });
 
-  it("hands over a large wiki twenty pages a call, queuing the next", async () => {
+  it("hands over a long page's first 64,000 characters", async () => {
+    const w = await wiki();
+    const text = "word ".repeat(12_000) + "narwhal " + "word ".repeat(2_000);
+    await commit(w, { "Long.md": text });
+    await search(w, "narwhal");
+    await share(w);
+    const sentText = w.shared[0]?.pages[0]?.page?.text ?? "";
+    expect(sentText).toHaveLength(64_000);
+    expect(sentText).toContain("narwhal");
+  });
+
+  it("hands over a large wiki five pages a call, queuing the next", async () => {
     const w = await wiki();
     await commit(
       w,
       Object.fromEntries(
-        Array.from({ length: 45 }, (_, i) => [
+        Array.from({ length: 13 }, (_, i) => [
           "P" + String(i) + ".md",
           "page " + String(i),
         ]),
@@ -687,7 +698,7 @@ describe("pages handed to the repository for searches across wikis", () => {
     expect(await share(w)).toBe(true);
     expect(await share(w)).toBe(true);
     expect(await share(w)).toBe(false);
-    expect(w.shared.map((s) => s.pages.length)).toEqual([20, 20, 5]);
-    expect(new Set(sent(w)).size).toBe(45);
+    expect(w.shared.map((s) => s.pages.length)).toEqual([5, 5, 3]);
+    expect(new Set(sent(w)).size).toBe(13);
   });
 });
