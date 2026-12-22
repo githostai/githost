@@ -63,6 +63,8 @@ export interface Services {
   chargeAddress(): Promise<boolean>;
   /** The directory's reads (names for ids, display only). */
   directory(): Promise<Reads>;
+  /** The repository this page has read, which its reader may see: `owner/name` (lib/repo/read.ts readRepo). */
+  readRepo: string | null;
   /**
    * What @githost/rest's functions take, for this viewer, on the seal `on` (withSeal's, so a grant
    * refusal's retry builds them on the fresh one): auth's and repo's objects with that seal, repo's
@@ -122,6 +124,7 @@ export function services(init: ServicesInit): Services {
     claimOn(aud, purpose, held.seal);
   return {
     env,
+    readRepo: null,
     get seal() {
       return held.seal;
     },

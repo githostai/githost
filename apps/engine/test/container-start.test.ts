@@ -13,6 +13,7 @@ import {
   type StartPlan,
   type Startable,
 } from "../src/container-start.ts";
+import { HEALTH_WAITS_MS } from "../src/routes.ts";
 
 /**
  * A Container as the platform behaves: `running` only once `start()` has been called (or, with
@@ -91,6 +92,58 @@ function outlived(image: string | null, fails = false) {
     },
   };
 }
+
+void describe("a start's waits between its asks (HEALTH_WAITS_MS)", () => {
+  /** When a Container ready at `readyMs` is noticed: the first ask at or after it. */
+  const noticed = (readyMs: number): number | undefined => {
+    let at = 0;
+    for (const wait of HEALTH_WAITS_MS) {
+      if (at >= readyMs) return at;
+      at += wait;
+    }
+    return undefined;
+  };
+
+  void it("notice a Container within a fifth of the time it took, or 100 ms, for 25 s", () => {
+    for (let ready = 0; ready <= 25_000; ready += 50) {
+      const at = noticed(ready);
+      assert.ok(at !== undefined, `ready at ${String(ready)} ms, never asked`);
+      // 25 more: the waits are rounded to 50 ms.
+      assert.ok(
+        at - ready <= Math.max(100, ready / 5 + 25),
+        `ready at ${String(ready)} ms, noticed at ${String(at)}`,
+      );
+    }
+  });
+
+  void it("are a fixed few, about half a minute in all", () => {
+    assert.ok(HEALTH_WAITS_MS.length <= 30);
+    const all = HEALTH_WAITS_MS.reduce((a, b) => a + b, 0);
+    assert.ok(all >= 30_000 && all <= 35_000, String(all));
+  });
+});
+
+void describe("a start's end, told to its plan (up)", () => {
+  void it("says on which ask the Container answered, and nothing for one already running", async () => {
+    const c = new FakeContainer();
+    let asks = 0;
+    const told: number[] = [];
+    const third: StartPlan<string> = {
+      ...plan(c),
+      healthy: async () => {
+        await tick();
+        return ++asks >= 3;
+      },
+      up: (ms, ask) => {
+        assert.ok(ms >= 0);
+        told.push(ask);
+      },
+    };
+    await startContainer(c, third);
+    await startContainer(c, third);
+    assert.deepEqual(told, [3]);
+  });
+});
 
 void describe("a Container's egress (startContainer)", () => {
   void it("is made once a start, for every host, and never for a Container already running", async () => {
