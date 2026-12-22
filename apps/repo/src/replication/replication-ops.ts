@@ -47,6 +47,7 @@ import type * as Notify from "../notify/notify.ts";
 import { GHOST_ID } from "../export/export-named.ts";
 import { isEnded } from "../refs/refs.ts";
 import type * as Repo from "../repo/repo.ts";
+import * as WebhooksEvents from "../webhooks/webhooks-events.ts";
 import type * as Wiki from "../wiki/wiki.ts";
 import { MAX_PEOPLE } from "../tenant/ingest/ingest.ts";
 import type * as Ingest from "../tenant/ingest/ingest.ts";
@@ -228,6 +229,20 @@ function sendsOf(
   for (const item of translate(sql, repo, event))
     sends.push({ to: "tenant", item });
   if (savedWork(event)) return sends;
+  // An organization's webhooks hear every repository it owns (tenant/org-hooks): what they'd be told
+  // of, never the content, which the repository gives when a delivery is built. A repository doesn't know
+  // what kind of owner it has, or whether it keeps any hooks: the Tenant does, and drops what none takes.
+  const told = WebhooksEvents.githubEvents(event);
+  if (told.length > 0)
+    sends.push({
+      to: "tenant",
+      item: {
+        type: "repo/hooks",
+        repoId: repo.repoId,
+        eventSeq: event.seq,
+        events: told,
+      },
+    });
   NotifyRecord.record({ sql, entity: repo }, event, {
     put(dest, item) {
       const to = inboxAccount(dest);
@@ -577,7 +592,7 @@ function retellQueued(context: Repo.Context, message: RetellMessage): void {
 /**
  * Pages of the repository's wiki as its wiki handed them over (program#442): each as it stands, or
  * gone, after whatever the repository recorded before. A put a page, so each log row holds one page's
- * text (at most Ingest.SEARCH_TEXT characters). At most Wiki.MAX_SHARED a call.
+ * text (at most WikiPages.WIKI_PAGE_TEXT characters). At most Wiki.MAX_SHARED a call.
  */
 function recordWikiPages(
   context: Recording,

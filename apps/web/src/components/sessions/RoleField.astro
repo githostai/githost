@@ -113,10 +113,14 @@ const said = why ?? (here !== null && role !== "" ? (roleWrong(here, role) ?? un
       } else if (byHand) say(body !== null && "message" in body ? body.message : `${repo} couldn't be read just now.`);
     };
     select.addEventListener("change", picked);
+    // While it's typed in, an answer on its way to an earlier question isn't written over it.
+    program.addEventListener("input", () => {
+      theirs = true;
+      asked++;
+    });
     program.addEventListener("change", () => {
       const repo = repoTyped(program.value);
       if (repo === null) return say("A repository is owner/repo.");
-      theirs = true;
       void ask(repo, true);
     });
     const follow = () => {

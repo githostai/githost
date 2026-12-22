@@ -118,6 +118,8 @@ export interface Line {
   reach: "now" | "send" | undefined;
   /** The retired agent it was meant for: this one is its nearest active ancestor. */
   meantFor: string | undefined;
+  /** When it was written, where it was passed on from a retired agent later than that. */
+  writtenAt: number | undefined;
   /** How soon the agent hears it (githost's `tier`, or the plugin's own from the reason). */
   tier: Tier;
   /** What was written, oldest first (githost's `said`); empty when nothing was. */
@@ -294,6 +296,9 @@ function parseLine(x: unknown): Line | undefined {
     reach: x.reach === "now" || x.reach === "send" ? x.reach : undefined,
     meantFor: isObj(x.retired_mention)
       ? str(x.retired_mention, "login")
+      : undefined,
+    writtenAt: isObj(x.retired_mention)
+      ? timeOf(x.retired_mention, "at")
       : undefined,
     tier: tierOf(x, reason),
     said: parseSaid(x.said),
@@ -535,7 +540,13 @@ export function renderLine(l: Line, now = Date.now()): string {
 }
 
 function lineOf(l: Line, now: number): string {
-  const when = l.at === undefined ? "" : dated(l.at, now);
+  // Passed on later than it was written: when it was written comes first, as that's how old it is.
+  const when =
+    l.at === undefined
+      ? ""
+      : l.writtenAt === undefined
+        ? dated(l.at, now)
+        : `${dated(l.writtenAt, now)}, passed on ${ago(l.at, now)}`;
   if (l.message !== undefined)
     return renderMessage(l.message, l.meantFor, when);
   // A watch's answer carries the agent's own reason, which it may have forgotten: kept whole.
@@ -556,8 +567,9 @@ function lineOf(l: Line, now: number): string {
   const meant = l.meantFor === undefined ? "" : ` ${forRetired(l.meantFor)}`;
   const at = readAt(l);
   const head = `- ${subjectRef(l.subject)}: ${said}${meant}${when === "" ? "" : `, ${when}`}.${at === "" ? "" : ` Read: ${at}`}`;
-  // The line's time is its latest; a quote from another time says its own.
-  const told = l.at === undefined ? "" : ago(l.at, now);
+  // The line's time is its latest, or when it was written; a quote from another time says its own.
+  const shown = l.writtenAt ?? l.at;
+  const told = shown === undefined ? "" : ago(shown, now);
   const quoteTime = (t: number): string =>
     ago(t, now) === told ? "" : ago(t, now);
   return [
