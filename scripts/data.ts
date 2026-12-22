@@ -6,7 +6,7 @@
 //
 //   export <owner/name> <dir>       one repository into <dir> (made, or emptied first)
 //   verify <dir>                    check an export's files against its contents.json
-//   back   <repo|account> <name> --at <ISO time> | --bookmark <undo>
+//   back   <repo|account> <name> --at <ISO time> | --bookmark <undo> [--reason <why>]
 //                                   that Durable Object as it was then (Cloudflare keeps 30 days);
 //                                   prints the bookmark that undoes it. The directory is D1:
 //                                   `cf d1 time-travel restore` recovers it.
@@ -1024,7 +1024,13 @@ async function takeBack(
     return at < 0 ? undefined : flags[at + 1];
   };
   const r = await c.json<TakenBack>("POST", "/api/admin/pitr", {
-    body: { object, name, at: flag("--at"), bookmark: flag("--bookmark") },
+    body: {
+      object,
+      name,
+      at: flag("--at"),
+      bookmark: flag("--bookmark"),
+      reason: flag("--reason"),
+    },
   });
   log(JSON.stringify(r, null, 2));
   const undo = `pnpm data back ${object} ${name} --bookmark ${r.undo}`;
@@ -1038,7 +1044,7 @@ async function takeBack(
 }
 
 const USAGE =
-  "usage: data export <owner/name> <dir> | verify <dir> | back <repo|account> <name> --at <time> | --bookmark <undo>";
+  "usage: data export <owner/name> <dir> | verify <dir> | back <repo|account> <name> --at <time> | --bookmark <undo> [--reason <why>]";
 
 async function main(): Promise<void> {
   // The command and its operands; an empty one ("") reads as missing, as does an unset variable.

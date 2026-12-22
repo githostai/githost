@@ -244,7 +244,7 @@ async function getAuditLog(call: RestCall, org: string): Promise<Response> {
     },
   );
   const rows = page.entries.map(
-    ({ seq, origin, entry, names, teams, repository }) => {
+    ({ seq, origin, entry, names, teams, repository, reason }) => {
       const nameOf = (id: number | undefined): string | null =>
         id === undefined
           ? null
@@ -267,6 +267,8 @@ async function getAuditLog(call: RestCall, org: string): Promise<Response> {
         _document_id: String(seq),
         action: entry.what,
         why: entry.from?.why ?? null,
+        // A site administrator's own words, where they gave any.
+        reason,
         actor: nameOf(entry.by?.id),
         actor_id: entry.by?.id ?? null,
         org: o.org.login,

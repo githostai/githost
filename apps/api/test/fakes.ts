@@ -20,6 +20,7 @@ import { CREDENTIAL_FIXTURES } from "@githost/auth/fixtures/credential";
 import { SESSION_FIXTURES } from "@githost/auth/fixtures/session";
 import type * as Credential from "@githost/auth/credential";
 import type { PitrAnswer } from "@githost/lib/pitr";
+import { REASON_HEADER } from "@githost/lib/reason";
 import { limitsOf, type Limiter } from "@githost/lib/limits";
 import type * as Pitr from "@githost/repo/pitr";
 import type * as Rate from "@githost/lib/ratelimit";
@@ -110,6 +111,8 @@ interface Sent {
   readonly method: string;
   readonly path: string;
   readonly authorization: string | null;
+  /** Why a site administrator does it, where the call says (githost#766). */
+  readonly reason?: string;
   readonly body: unknown;
 }
 
@@ -128,6 +131,9 @@ interface FakeInit {
   readonly headers?: unknown;
   readonly body?: unknown;
 }
+
+const reasonSent = (value: string | null): Pick<Sent, "reason"> =>
+  value === null ? {} : { reason: decodeURIComponent(value) };
 
 function headerOf(headers: unknown, name: string): string | null {
   if (typeof headers !== "object" || headers === null) return null;
@@ -173,6 +179,7 @@ function fakeStub(
         method: init?.method ?? "GET",
         path: url.pathname + url.search,
         authorization: headerOf(init?.headers, "Authorization"),
+        ...reasonSent(headerOf(init?.headers, REASON_HEADER)),
         body: text === null ? null : JSON.parse(text),
       };
       sent.push(s);
@@ -2437,6 +2444,8 @@ async function fakeTenant(
   failures: { left: number },
   granted: readonly number[] = [],
 ): Promise<Answer> {
+  if (s.method === "POST" && s.path === "/audit/restores")
+    return { status: 204, body: null };
   // What the owner's agents spent (Home, read 2): $3 today, $1 the day before; scout leads.
   if (s.method === "GET" && s.path.startsWith("/agents/spend?at="))
     return {
