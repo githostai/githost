@@ -22580,11 +22580,32 @@ describe("the record of who was given access", () => {
     expect(await name(A.orgAgent, before)).toBe("octo-bot");
     expect(await name(A.orgAgent, Date.now() + 1000)).toBe("octo-two");
     const entries = await log(t());
+    // A page of the log says who it can name, and who was deleted: never neither (githost#435).
+    const listed = async (): Promise<readonly Audit.Listed[]> => {
+      const page = (await ok(t(), "GET", "/audit", as("person"))) as Audit.Page;
+      return page.entries.filter(
+        (l) =>
+          l.entry.who?.kind === "account" &&
+          Number(l.entry.who.id) === A.orgAgent,
+      );
+    };
+    const named = await listed();
+    expect(named.length).toBeGreaterThan(0);
+    for (const l of named) {
+      expect(l.names.map((n) => n.id)).toContain(A.orgAgent);
+      expect(l.deleted).toEqual([]);
+    }
     await deliver(t(), { kind: "account", id: A.orgAgent }, [
       { type: "account/deleted", seq: 4, at: 0, accountId: A.orgAgent },
     ]);
     expect(await name(A.orgAgent, before)).toBeNull();
     expect(await log(t())).toEqual(entries);
+    const gone = await listed();
+    expect(gone.map((l) => l.seq)).toEqual(named.map((l) => l.seq));
+    for (const l of gone) {
+      expect(l.names.map((n) => n.id)).not.toContain(A.orgAgent);
+      expect(l.deleted).toEqual([A.orgAgent]);
+    }
     // Both names left a mark, and a login heard late doesn't bring one back.
     await runInDurableObject(
       env.TenantDomain.getByName(t()),

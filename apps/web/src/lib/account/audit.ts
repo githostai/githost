@@ -9,6 +9,7 @@
 //
 // Bounds, in subrequests: auditOf 1 (the Tenant).
 
+import { isAgentId } from "@githost/directory/read";
 import { modelLabel } from "@githost/lib/agent-model";
 import type * as Audit from "@githost/lib/audit";
 import * as Tenant from "@githost/repo/tenant";
@@ -863,11 +864,11 @@ function sentenceOf(
     case "account": {
       // Made (by itself, as it signed up, or by whoever made it), removed, an organization deleted or
       // brought back, or suspended, retired or restored.
-      // A removed account's name is free again, so the log names it by its id ("account 8"), which
-      // is already an account's: "Account 8 was removed", not "account 8's account".
+      // A deleted account's name is free again, so the log names it by its id ("deleted account 8"), which
+      // is already an account's: "Deleted account 8 was removed", not "deleted account 8's account".
       const its = me(r.on)
         ? "your account"
-        : r.on.startsWith("account ")
+        : /^(?:deleted )?(?:account|agent) \d+$/.test(r.on)
           ? r.on
           : `${r.on}'s account`;
       const deleted = after?.["deleted"];
@@ -976,7 +977,10 @@ export function rowOf(
 ): AuditRow {
   const { entry: e } = l;
   const named = (id: number | string): string =>
-    l.names.find((n) => n.id === Number(id))?.name ?? `account ${String(id)}`;
+    l.names.find((n) => n.id === Number(id))?.name ??
+    (l.deleted.includes(Number(id))
+      ? `deleted ${isAgentId(Number(id)) ? "agent" : "account"} ${String(id)}`
+      : `account ${String(id)}`);
   const team = (id: number | string): string =>
     `team ${l.teams.find((n) => n.id === Number(id))?.name ?? String(id)}`;
   const why = e.from?.why ?? null;
