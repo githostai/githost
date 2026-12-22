@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest]
+        os: [macos-15, ubuntu-latest]
     env:
       VERSION: ${{ inputs.version }}
       LINUXBREW: /home/linuxbrew/.linuxbrew/bin/brew # paths-ok

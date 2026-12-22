@@ -63,8 +63,9 @@ jobs:
         include:
           # Each kind built on its own kind of machine, so each is started where it was built, and its
           # trials (`try`) run there too.
+          # The Mac is named by its version: macos-latest had none free for hours when macos-15 did (2026-12-22).
           - name: mac, arm64
-            os: macos-latest
+            os: macos-15
             targets: aarch64-apple-darwin
             trials: true
           - name: mac, x86-64
@@ -291,7 +292,7 @@ jobs:
       fail-fast: false
       matrix:
         # Every kind of computer it's built for (githost#559).
-        os: [macos-latest, macos-15-intel, ubuntu-latest, ubuntu-24.04-arm]
+        os: [macos-15, macos-15-intel, ubuntu-latest, ubuntu-24.04-arm]
     env:
       GITHOST_SKIP_PREBUILD: "1"
       HOMEBREW_NO_ENV_HINTS: "1"
@@ -399,7 +400,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { leg: macOS, os: macos-latest }
+          - { leg: macOS, os: macos-15 }
           - { leg: Linux, os: ubuntu-latest }
     env:
       GITHOST_SKIP_PREBUILD: "1"
