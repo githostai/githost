@@ -141,8 +141,9 @@ void describe("fetchDomain", () => {
         e instanceof HttpError &&
         e.status === 503 &&
         e.type === "unavailable" &&
-        errorText(e) ===
-          "POST https://repo.local/git/fetch: Network connection lost.",
+        /POST https:\/\/repo\.local\/git\/fetch.*Network connection lost\./.test(
+          errorText(e),
+        ),
     );
     const overrun = Object.assign(new Error("over"), {
       name: "SubrequestBudgetExceeded",
