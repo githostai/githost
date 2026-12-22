@@ -827,6 +827,8 @@ goes to sleep. Left out, nothing was looked at since the last one.
   whether every folder was looked in. The git bundles of work githost didn't take count too, and are named first.
 - `unpushed` is `{"at", "clones", "more", "unread", "cut"}`, with at most three clones. A clone's `saved` is the
   `ended/…` branch githost took its work on, or `null` once anything in the clone has changed since.
+  New times on the files alone, as after a codespace has slept, change nothing, and nor does what a build or an install
+  makes again where git ignores it. `null` also when it can't be told, as in a clone with more than 512 MB to compare.
 - What git ignores is never counted, so an empty answer isn't proof that a folder holds nothing.
 - githost keeps what a computer said last until it says again, or is removed.
 - All of it is for the person who added the computer or whose codespace it is, and nobody else, an organization's

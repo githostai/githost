@@ -35,6 +35,7 @@ fn ctx<'a>(fake: &'a Fake, token: &'a str, branch: &'a str) -> Ctx<'a> {
         bundle: true,
         agents_own: false,
         taken: Box::leak(Box::default()),
+        looked_at_again: true,
     }
 }
 
@@ -101,6 +102,9 @@ fn unpushed_commits_branches_and_worktree_are_kept() {
     let branch = "ended/alice/20261213T231512Z";
     let k = ended::keep(&wd, &repo, &ctx(&fake, "t1", branch), &http());
     assert_eq!(k.result, "kept", "{k:?}");
+    // Its digest is of files no save has, such as `.env`, so no answer carries it.
+    let held = k.holds.clone().unwrap();
+    assert!(!serde_json::to_string(&k).unwrap().contains(&held));
     let bare = fake.bare("r2");
     let sha = git(&bare, &["rev-parse", &format!("refs/heads/{branch}")]);
     assert_eq!(Some(sha.clone()), k.sha);

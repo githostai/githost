@@ -87,6 +87,8 @@ pub struct Ctx<'a> {
     /// The branches already pushed to in each repository, one for all of it: a second clone of the
     /// same repository gets a branch of its own, named for its folder, and doesn't replace the first.
     pub taken: &'a std::sync::Mutex<HashSet<String>>,
+    /// The folder stays, and githost says later whether what's saved still is all of it (agent_folders.rs).
+    pub looked_at_again: bool,
 }
 
 /// What happened to one repository.
@@ -121,6 +123,9 @@ pub struct Kept {
     /// Where such a clone's remote is, its credentials left out.
     #[serde(skip)]
     pub remote: Option<String>,
+    /// What the clone held as this save began (clone_state.rs), where its answer is looked at again. Never sent.
+    #[serde(skip)]
+    pub holds: Option<String>,
 }
 
 /// What became of a retired agent's work, as githost hears it (inbound.ts RetiredWork): `saved`, `left` where all that
@@ -157,6 +162,7 @@ impl Kept {
             bundle_bytes: None,
             elsewhere: false,
             remote: None,
+            holds: None,
         }
     }
 }
@@ -208,7 +214,7 @@ const MADE_AGAIN: &[&str] = &[
     "venv",
 ];
 
-fn made_again(name: &str) -> bool {
+pub(crate) fn made_again(name: &str) -> bool {
     MADE_AGAIN.contains(&name)
         || [".log", ".o", ".pyc", ".tsbuildinfo"]
             .iter()
@@ -613,6 +619,15 @@ pub fn keep(workdir: &Path, repo_dir: &Path, ctx: &Ctx, http: &ureq::Agent) -> K
         bundle_bytes: None,
         elsewhere: false,
         remote: None,
+        // Before anything is read to save: what changes meanwhile then differs from it.
+        holds: ctx
+            .looked_at_again
+            .then(|| {
+                // Pushing comes first: past this, the save goes ahead without it.
+                let soon = Instant::now() + crate::left_here::LOOK;
+                crate::clone_state::digest(workdir, repo_dir, soon.min(ctx.until))
+            })
+            .flatten(),
     };
     match keep_inner(workdir, repo_dir, ctx, http, &mut k) {
         Ok(()) => {}
@@ -1573,21 +1588,7 @@ fn snapshot(
             };
             #[cfg(windows)]
             let mode = 0o100644;
-            // Not through a link put there since it was looked at.
-            let mut o = std::fs::OpenOptions::new();
-            o.read(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt;
-                o.custom_flags(libc::O_NOFOLLOW);
-            }
-            #[cfg(windows)]
-            {
-                use std::os::windows::fs::OpenOptionsExt;
-                use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
-                o.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
-            }
-            let mut f = o.open(&path).map_err(e)?;
+            let mut f = open_itself(&path).map_err(e)?;
             let mut data = Vec::new();
             f.read_to_end(&mut data).map_err(e)?;
             (mode, data)
@@ -1692,6 +1693,24 @@ fn snapshot(
         ));
     }
     Ok(snap)
+}
+
+/// Open a file to read, and not through a link put there since it was looked at.
+pub(crate) fn open_itself(path: &Path) -> std::io::Result<std::fs::File> {
+    let mut o = std::fs::OpenOptions::new();
+    o.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.custom_flags(libc::O_NOFOLLOW);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
+        o.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    o.open(path)
 }
 
 /// Build the tree for directory `prefix` (`""` for the root) from the snapshot, pushing the new
