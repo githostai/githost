@@ -4526,6 +4526,114 @@ const REST_ROUTES: readonly Route[] = [
   {
     aspect: "rest",
     method: "GET",
+    path: "/api/accounts/:login/keys",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "The keys this person or organization keeps for their agents, by name (the person themself, or an owner of the organization, on a full credential; as every route here): {canSave, keys}, each with the first 3 agents and repositories that have it and how many there are, by name, and never its value: the account (1), its Tenant (1), the names in the answer (1).",
+  },
+  {
+    aspect: "rest",
+    method: "POST",
+    path: "/api/accounts/:login/keys",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 5,
+    summary:
+      "Save a key and give it in the same write: {name, value, where: {hosts, headers, calls (null for any)}, about?, agents?: [login], repositories?: [name] (an organization's own)}. All or nothing: 422 with `errors` names each agent that couldn't use it. 201 the key as stored, with who has it. The agents (1) and the repositories (1): the account (1), its Tenant (1), the names in the answer (1).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/accounts/:login/keys/:name",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "One key, and everyone who has it: the account (1), its Tenant (1), the names in the answer (1).",
+  },
+  {
+    aspect: "rest",
+    method: "PUT",
+    path: "/api/accounts/:login/keys/:name",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "Another value, place or line of what it's for: {value?, where?, about?}. A new host or header takes the value again: the account (1), its Tenant (1), the names in the answer (1).",
+  },
+  {
+    aspect: "rest",
+    method: "DELETE",
+    path: "/api/accounts/:login/keys/:name",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "Remove a key, and every use of it. 204: the account (1), its Tenant (1).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/accounts/:login/keys/:name/uses",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "Who used it and when, latest first (?after=), each row with the repositories the agent was working in, by name: the account (1), its Tenant (1), the names in the answer (1).",
+  },
+  {
+    aspect: "rest",
+    method: "PUT",
+    path: "/api/accounts/:login/keys/:name/agents/:agent",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "Let an agent use it, wherever it works: {until? (ms; null until it's taken away), mayPassOn? (true unless said: whether it may let agents below it)}. The agent (1): the account (1), its Tenant (1), the names in the answer (1).",
+  },
+  {
+    aspect: "rest",
+    method: "DELETE",
+    path: "/api/accounts/:login/keys/:name/agents/:agent",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "Take it from an agent, and from those it passed it to: the next request is refused. 204. The agent (1): the account (1), its Tenant (1).",
+  },
+  {
+    aspect: "rest",
+    method: "PUT",
+    path: "/api/accounts/:login/keys/:name/repositories/:repo",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "Give an organization's key to a repository of its own: {until?}. Any agent that may write there has it while it works there. The repository (1): the account (1), its Tenant (1), the names in the answer (1).",
+  },
+  {
+    aspect: "rest",
+    method: "DELETE",
+    path: "/api/accounts/:login/keys/:name/repositories/:repo",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "Take it from a repository. 204. The repository (1): the account (1), its Tenant (1).",
+  },
+  {
+    aspect: "rest",
+    method: "PUT",
+    path: "/api/keys/:name/agents/:agent",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "An agent, on its own token, lets one below it use a key it has by this name, for no longer than it may itself: {until?, of?}, `of` (`r12`, `a5`) for one of several of that name (409 lists them). 204; 403 where whoever gave it said it may not pass it on: the agent (1), its home (1).",
+  },
+  {
+    aspect: "rest",
+    method: "DELETE",
+    path: "/api/keys/:name/agents/:agent",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "And takes back what it passed on (?of=). 204: the agent (1), its home (1).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
     path: "/api/repos/:owner/:repo/keys/:name",
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,

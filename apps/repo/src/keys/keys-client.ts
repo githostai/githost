@@ -402,10 +402,13 @@ async function takeBack(
   );
 }
 
+/** Each use as its asker wrote it: the object checks the whole (KeysParse.parseUse). */
 const use = async (
   access: KeysAccess,
   home: Keys.Home,
-  body: Keys.UseBody,
+  body: Omit<Keys.UseBody, "uses"> & {
+    readonly uses: readonly { readonly key: string }[];
+  },
 ): Promise<Keys.UseAnswer> =>
   (await call(access, home, "POST", "/use", body)).json<Keys.UseAnswer>();
 

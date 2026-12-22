@@ -2538,7 +2538,6 @@ class TenantDomain extends DurableObject<Env> {
     }
   }
 
-  /** Who may use codespaces here: the rule's answer to a service, and the setting to its owners. */
   /** The keys a person or an organization keeps for their agents, and an agent's passing one on. */
   private async accountKeys(
     access: Tenant.ContextAccess,
@@ -2547,7 +2546,7 @@ class TenantDomain extends DurableObject<Env> {
     url: URL,
     request: Request,
   ): Promise<Response> {
-    const ref = { number: Number(params["number"]) };
+    const named = params["key"] ?? "";
     switch (key) {
       case "GET /account-keys":
         return json(await AccountKeysOps.list(access));
@@ -2559,46 +2558,46 @@ class TenantDomain extends DurableObject<Env> {
           ),
           201,
         );
-      case "GET /account-keys/:number":
-        return json(await AccountKeysOps.view(access, ref));
-      case "GET /account-keys/:number/uses":
+      case "GET /account-keys/:key":
+        return json(await AccountKeysOps.view(access, named));
+      case "GET /account-keys/:key/uses":
         return json(
-          await AccountKeysOps.used(access, ref, url.searchParams.get("after")),
-        );
-      case "PUT /account-keys/:number":
-        return json(
-          await AccountKeysOps.change(
+          await AccountKeysOps.used(
             access,
-            ref,
-            KeysParse.readChange(await readObject(request)),
+            named,
+            url.searchParams.get("after"),
           ),
         );
-      case "DELETE /account-keys/:number":
-        await AccountKeysOps.remove(access, ref);
+      case "PUT /account-keys/:key":
+        return json(
+          await AccountKeysOps.change(access, named, await readObject(request)),
+        );
+      case "DELETE /account-keys/:key":
+        await AccountKeysOps.remove(access, named);
         return noContent();
-      case "PUT /account-keys/:number/agents/:agentId":
+      case "PUT /account-keys/:key/agents/:agentId":
         return json(
           await AccountKeysOps.give(
             access,
-            ref,
+            named,
             param(params, "agentId"),
             KeysParse.readGive(await readObject(request)),
           ),
         );
-      case "DELETE /account-keys/:number/agents/:agentId":
-        await AccountKeysOps.takeAway(access, ref, param(params, "agentId"));
+      case "DELETE /account-keys/:key/agents/:agentId":
+        await AccountKeysOps.takeAway(access, named, param(params, "agentId"));
         return noContent();
-      case "PUT /account-keys/:number/repositories/:repoId":
+      case "PUT /account-keys/:key/repositories/:repoId":
         return json(
           await AccountKeysOps.giveRepo(
             access,
-            ref,
+            named,
             param(params, "repoId"),
             KeysParse.readGiveRepo(await readObject(request)),
           ),
         );
-      case "DELETE /account-keys/:number/repositories/:repoId":
-        await AccountKeysOps.takeRepo(access, ref, param(params, "repoId"));
+      case "DELETE /account-keys/:key/repositories/:repoId":
+        await AccountKeysOps.takeRepo(access, named, param(params, "repoId"));
         return noContent();
       case "PUT /account-keys/passed/:name/agents/:agentId": {
         const body = await readObject(request);

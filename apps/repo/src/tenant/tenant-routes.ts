@@ -1577,10 +1577,11 @@ const TENANT_ROUTES: readonly Route[] = [
   {
     aspect: "account-keys",
     method: "GET",
-    path: "/account-keys/:number",
+    path: "/account-keys/:key",
     accepts: [principal],
-    subrequests: 6,
-    summary: "One key, and everyone who has it: AccountKeys.View.",
+    subrequests: 7,
+    summary:
+      "One key, by its number or (1 call more, as below) its name, and everyone who has it: AccountKeys.View.",
     // Rows: Who has the keys, by their homes here, and how many agents may write in each repository (at most
     // reach-sql COUNTED_ROWS rows of each table, then it says it doesn't know): 223 read at 100 keys, agents and
     // repositories with three real agents, and up to 15,000 more with the most agents it counts.
@@ -1589,9 +1590,9 @@ const TENANT_ROUTES: readonly Route[] = [
   {
     aspect: "account-keys",
     method: "GET",
-    path: "/account-keys/:number/uses",
+    path: "/account-keys/:key/uses",
     accepts: [principal],
-    subrequests: 1,
+    subrequests: 2,
     summary:
       "Its record of use, latest first (?after=): Keys.UsedAnswer, each row with the repositories the agent worked in.",
     rows: { read: 10, written: 0 },
@@ -1599,11 +1600,11 @@ const TENANT_ROUTES: readonly Route[] = [
   {
     aspect: "account-keys",
     method: "PUT",
-    path: "/account-keys/:number",
+    path: "/account-keys/:key",
     accepts: [principal],
-    subrequests: 6,
+    subrequests: 7,
     summary:
-      "Another value, place or line of what it's for: KeysParse.readChange. AccountKeys.View.",
+      "Another value, place or line of what it's for: KeysParse.readChange, whose `version` may be left out when it's said by its name. AccountKeys.View.",
     // Rows: Who has the keys, by their homes here, and how many agents may write in each repository (at most
     // reach-sql COUNTED_ROWS rows of each table, then it says it doesn't know): 223 read at 100 keys, agents and
     // repositories with three real agents, and up to 15,000 more with the most agents it counts.
@@ -1612,18 +1613,18 @@ const TENANT_ROUTES: readonly Route[] = [
   {
     aspect: "account-keys",
     method: "DELETE",
-    path: "/account-keys/:number",
+    path: "/account-keys/:key",
     accepts: [principal],
-    subrequests: 1,
+    subrequests: 2,
     summary: "The key and every use of it. 204.",
     rows: { read: 10, written: 0 },
   },
   {
     aspect: "account-keys",
     method: "PUT",
-    path: "/account-keys/:number/agents/:agentId",
+    path: "/account-keys/:key/agents/:agentId",
     accepts: [principal],
-    subrequests: 6,
+    subrequests: 7,
     summary:
       "Give it to an agent: {ownerId, until?, mayPassOn?}. AccountKeys.View.",
     // Rows: Who has the keys, by their homes here, and how many agents may write in each repository (at most
@@ -1634,9 +1635,9 @@ const TENANT_ROUTES: readonly Route[] = [
   {
     aspect: "account-keys",
     method: "DELETE",
-    path: "/account-keys/:number/agents/:agentId",
+    path: "/account-keys/:key/agents/:agentId",
     accepts: [principal],
-    subrequests: 1,
+    subrequests: 2,
     summary:
       "Take it from an agent, and from those it passed it to: the next request is refused. 204.",
     rows: { read: 10, written: 0 },
@@ -1644,9 +1645,9 @@ const TENANT_ROUTES: readonly Route[] = [
   {
     aspect: "account-keys",
     method: "PUT",
-    path: "/account-keys/:number/repositories/:repoId",
+    path: "/account-keys/:key/repositories/:repoId",
     accepts: [principal],
-    subrequests: 6,
+    subrequests: 7,
     summary:
       "Give an organization's key to a repository of its own: {until?}. Any agent that may write there has it while it works there. AccountKeys.View.",
     // Rows: Who has the keys, by their homes here, and how many agents may write in each repository (at most
@@ -1657,9 +1658,9 @@ const TENANT_ROUTES: readonly Route[] = [
   {
     aspect: "account-keys",
     method: "DELETE",
-    path: "/account-keys/:number/repositories/:repoId",
+    path: "/account-keys/:key/repositories/:repoId",
     accepts: [principal],
-    subrequests: 1,
+    subrequests: 2,
     summary: "Take it from a repository. 204.",
     rows: { read: 10, written: 0 },
   },
@@ -1667,7 +1668,7 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "account-keys",
     method: "PUT",
     path: "/account-keys/passed/:name/agents/:agentId",
-    accepts: [principal],
+    accepts: [principal, service(["mcp"], "keys")],
     subrequests: 1,
     summary:
       "At an agent's home, by that agent on its own token: let one below it use the key it has by this name, {ownerId, until?, scope?}, for no longer than it may. 204. 404 no-such-key, 409 several-keys without `scope`.",
@@ -1678,7 +1679,7 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "account-keys",
     method: "DELETE",
     path: "/account-keys/passed/:name/agents/:agentId",
-    accepts: [principal],
+    accepts: [principal, service(["mcp"], "keys")],
     subrequests: 1,
     summary: "And take back what it passed on (?scope=). 204.",
     rows: { read: 20, written: 0 },

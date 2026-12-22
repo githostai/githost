@@ -2913,6 +2913,66 @@ const CASES: readonly Case[] = [
       return w;
     },
   })),
+  // An account's keys for its agents, by name, each with the names its answer is given.
+  ...(
+    [
+      ["GET", "", ""],
+      ["POST", "", ""],
+      ["GET", "/:name", "/SITE"],
+      ["PUT", "/:name", "/SITE"],
+      ["DELETE", "/:name", "/SITE"],
+      ["GET", "/:name/uses", "/SITE/uses"],
+      ["PUT", "/:name/agents/:agent", "/SITE/agents/mona%2Fscout"],
+      ["DELETE", "/:name/agents/:agent", "/SITE/agents/mona%2Fscout"],
+      ["PUT", "/:name/repositories/:repo", "/SITE/repositories/pin"],
+      ["DELETE", "/:name/repositories/:repo", "/SITE/repositories/pin"],
+    ] as const
+  ).map(([method, below, path]): Case => ({
+    method,
+    route: "/api/accounts/:login/keys" + below,
+    name: "an account's key, by name: " + method + below,
+    exact: false,
+    async run() {
+      const key = {
+        users: [{ agentId: 2 ** 40 + 1025, givenBy: 101, fromId: null }],
+        repositories: [{ repoId: 501 }],
+        uses: [{ by: { kind: "agent", id: 2 ** 40 + 1025 }, in: [501] }],
+      };
+      const w = fakeWorld({
+        tenant: (s) =>
+          s.path.startsWith("/account-keys")
+            ? s.method === "DELETE"
+              ? { status: 204, body: null }
+              : { status: 200, body: { ...key, keys: [key] } }
+            : undefined,
+      });
+      const r = await call(w, method, "/api/accounts/acceptance/keys" + path, {
+        auth: "Bearer " + w.accounts.person.token,
+        ...(method === "POST"
+          ? { body: { agents: ["mona/scout"], repositories: ["pin"] } }
+          : method === "PUT"
+            ? { body: {} }
+            : {}),
+      });
+      expect(r.status, JSON.stringify(r.body)).toBeLessThan(300);
+      return w;
+    },
+  })),
+  ...(["PUT", "DELETE"] as const).map((method): Case => ({
+    method,
+    route: "/api/keys/:name/agents/:agent",
+    name: "a key an agent passes on: " + method,
+    exact: false,
+    async run() {
+      const w = fakeWorld({ tenant: () => ({ status: 204, body: null }) });
+      const r = await call(w, method, "/api/keys/SITE/agents/mona%2Fscout", {
+        auth: "Bearer " + w.accounts.agent.token,
+        ...(method === "PUT" ? { body: {} } : {}),
+      });
+      expect(r.status, JSON.stringify(r.body)).toBe(204);
+      return w;
+    },
+  })),
   ...(
     [
       ["GET", "", undefined],
@@ -5888,6 +5948,13 @@ describe("each route's subrequest bound", () => {
       "/api/v3/search/wikis": CALLER + Search.BOUNDS.searchWikis,
       // The path's last method, POST: the directory, then the Repo.
       "/api/v3/search/index/:owner/:repo": CALLER + 2,
+      // A path's last method, as the table has them: the list's is POST, and each other's DELETE.
+      "/api/accounts/:login/keys": CALLER + 5,
+      "/api/accounts/:login/keys/:name": CALLER + 2,
+      "/api/accounts/:login/keys/:name/uses": CALLER + 3,
+      "/api/accounts/:login/keys/:name/agents/:agent": CALLER + 3,
+      "/api/accounts/:login/keys/:name/repositories/:repo": CALLER + 3,
+      "/api/keys/:name/agents/:agent": CALLER + 2,
       "/api/repos/:owner/:repo/keys/:name": CALLER + 2,
       "/api/repos/:owner/:repo/keys/:name/uses": CALLER + 2,
       "/api/repos/:owner/:repo/keys/asks": CALLER + 2,
@@ -6399,6 +6466,18 @@ describe("each route's subrequest bound", () => {
       ),
     ).toEqual({
       "POST /acceptance/agents": 1,
+      "GET /api/accounts/:login/keys": 6,
+      "POST /api/accounts/:login/keys": 8,
+      "GET /api/accounts/:login/keys/:name": 6,
+      "PUT /api/accounts/:login/keys/:name": 6,
+      "DELETE /api/accounts/:login/keys/:name": 5,
+      "GET /api/accounts/:login/keys/:name/uses": 6,
+      "PUT /api/accounts/:login/keys/:name/agents/:agent": 7,
+      "DELETE /api/accounts/:login/keys/:name/agents/:agent": 6,
+      "PUT /api/accounts/:login/keys/:name/repositories/:repo": 7,
+      "DELETE /api/accounts/:login/keys/:name/repositories/:repo": 6,
+      "PUT /api/keys/:name/agents/:agent": 5,
+      "DELETE /api/keys/:name/agents/:agent": 5,
       "POST /acceptance/repos": 4,
       "GET /tunnels/:tunnel_id": TunnelsRest.BOUNDS.tunnelCall,
       "GET /tunnels/:tunnel_id/ports": 1,

@@ -13,6 +13,7 @@
 // Subrequests, at most 17: its home for where it was given one (1), and the keys objects of SESSION_REPOS repositories
 // and MAX_ACCOUNTS accounts (1 each).
 import type { DirectoryRepo } from "@githost/directory/read";
+import { HttpError } from "@githost/lib/http-error";
 import type * as Keys from "@githost/repo/keys";
 import * as KeysClient from "@githost/repo/keys-client";
 import * as TenantClient from "@githost/repo/tenant";
@@ -58,6 +59,19 @@ const keyClaim = (env: Bindings, agentId: number): Promise<string> =>
       rid: crypto.randomUUID(),
     },
     Date.now(),
+  );
+
+/**
+ * A keys object on the version before a deploy takes these questions from the engine alone, or for a repository's keys
+ * alone: a 403 to api's own claim, or a 404, is that, and passes (SecretsReach.orAgain).
+ */
+const keysAgain = <T>(asked: Promise<T>): Promise<T> =>
+  SecretsReach.orAgain(
+    asked.catch((error: unknown) => {
+      if (error instanceof HttpError && error.status === 403)
+        throw new HttpError({ status: 404, message: "not on its version yet" });
+      throw error;
+    }),
   );
 
 async function of(env: Bindings, agent: For): Promise<StartKeys> {
@@ -115,11 +129,11 @@ async function of(env: Bindings, agent: For): Promise<StartKeys> {
   const answers = await Promise.all([
     ...repoIds.slice(0, SESSION_REPOS).map(async (repoId) => ({
       scope: "r" + String(repoId),
-      held: await KeysClient.held(keys, { repoId }),
+      held: await keysAgain(KeysClient.held(keys, { repoId })),
     })),
     ...accountIds.slice(0, MAX_ACCOUNTS).map(async (accountId) => ({
       scope: "a" + String(accountId),
-      held: await SecretsReach.orAgain(
+      held: await keysAgain(
         KeysClient.held(
           keys,
           { accountId },
@@ -162,4 +176,4 @@ async function of(env: Bindings, agent: For): Promise<StartKeys> {
 }
 
 export type { StartKey };
-export { keyClaim, of };
+export { keyClaim, keysAgain, of };
