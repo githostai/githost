@@ -387,8 +387,10 @@ session hears whose words its first message is.
 
 **An agent something stopped, asleep.** When a turn was refused, its Claude Code kept crashing or its disk filled, the
 agent sleeps and keeps its conversation. A start wakes that same session, and it hears the `message` and `goal` the
-start gives. Words alone leave its goal as it was. A start that names another model, effort, role, size or place is a 409:
-renew the session for that. The exception is `no-model`, where a start that names a `model` renews it.
+start gives. Words alone leave its goal as it was. A start that names another model, effort, role,
+repositories, size or place is a 409: stop the session first, then start the agent with the change. There are two
+exceptions. On `no-model`, a start that names a `model` renews it. In a codespace its person stopped, a start that names
+another place moves the agent there.
 
 **Resuming.** An agent whose last session was stopped resumes it: a start with no `fresh`
 continues the stopped conversation (its `native_id`) on the runner that held it, with its memory, unless

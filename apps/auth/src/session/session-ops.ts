@@ -1968,6 +1968,7 @@ async function startSession(
     live !== undefined &&
     Session.stoppedAsleep(live) &&
     live.stopCause === "no-model" &&
+    !Machine.onMachine(live.runner) &&
     typeof body.model === "string";
   return await startAs(
     access,
@@ -2167,11 +2168,13 @@ async function startAs(
       return await goOn(access, live, by, body, was, now);
     }
     // Stopped by anything else, such as a turn Claude refused or a Claude Code that kept crashing: the same, as its
-    // page's Wake does (githost#240, #821). Its computer gone, what's below decides where it goes.
+    // page's Wake does (githost#240, #821). Its computer gone, or its codespace and the start names somewhere else,
+    // what's below decides where it goes.
     if (
       live !== undefined &&
       Session.stoppedAsleep(live) &&
-      goneAsleep(live) === undefined
+      goneAsleep(live) === undefined &&
+      (live.place !== "codespace" || startsHere(live, body.runner))
     ) {
       if (asksAnother(live, body)) throw goesOnAsItWas(agent.login);
       return await goOn(access, live, by, body, was, now);
@@ -3874,24 +3877,27 @@ function requireUnspent(
   });
 }
 
+/** Whether a start that names `runner`, or nowhere, leaves a session where it is. */
+const startsHere = (live: Session.Val, runner: string | null): boolean =>
+  runner === null ||
+  runner === live.runner ||
+  (runner === Runner.CONTAINER_RUNNER && live.place === "githost") ||
+  (runner === Runner.CODESPACES_RUNNER && live.place === "codespace");
+
 /** Whether a start asks for something a sleeping session's wake can't change: where it runs, or what it runs as. */
 function asksAnother(live: Session.Val, body: Session.StartBody): boolean {
-  const { runner, role } = body;
-  const here =
-    runner === null ||
-    runner === live.runner ||
-    (runner === Runner.CONTAINER_RUNNER && live.place === "githost") ||
-    (runner === Runner.CODESPACES_RUNNER && live.place === "codespace");
+  const { role } = body;
   const sameRole =
     role === undefined ||
     (role === null
       ? live.guide === null
       : live.guide?.role === role.role && live.guide.program === role.program);
   return (
-    !here ||
+    !startsHere(live, body.runner) ||
     !sameRole ||
     typeof body.model === "string" ||
     typeof body.effort === "string" ||
+    body.repos !== undefined ||
     body.size !== undefined ||
     body.image !== undefined ||
     body.remoteControl !== undefined
@@ -3904,7 +3910,7 @@ const goesOnAsItWas = (login: string): HttpError =>
     type: "busy",
     message:
       login +
-      " is asleep, and a start goes on with its conversation as it was. To change its model, its role or where it runs, renew it",
+      " is asleep, and a start goes on with its conversation as it was. To change its model, its role or where it runs, stop its session first, then start it",
   });
 
 /**

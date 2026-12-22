@@ -5246,14 +5246,66 @@ describe("an agent something stopped, started again by hand (githost#821)", () =
     });
   });
 
-  it("is told to renew it where the start asks for another model, and nothing is woken", async () => {
+  it("is told to stop its session where the start asks for another model, and stopped, takes it with its conversation", async () => {
     const id = await stoppedOn("turn-refused");
     const queued = (await jobs()).length;
     const again = await start({ ...AGAIN, model: "claude-haiku-5-5" });
     expect(again.status).toBe(409);
-    expect(JSON.stringify(again.body)).toContain("renew it");
+    expect(JSON.stringify(again.body)).toContain("stop its session first");
     expect(await newest()).toMatchObject({ id });
     expect((await jobs()).length).toBe(queued);
+    const stop = await call(
+      AGENT,
+      await seal("person"),
+      "DELETE",
+      "/session",
+      null,
+    );
+    expect(stop.status).toBe(204);
+    await runDurableObjectAlarm(stubOf("agent"));
+    await move(moveOf(id, 3, "ended", { why: "stopped", cause: "stopped" }));
+    const then = await start({ ...AGAIN, model: "claude-haiku-5-5" });
+    expect(then.status, JSON.stringify(then.body)).toBe(202);
+    expect(then.body).toMatchObject({ resumes: id, runner: "r1" });
+    expect(await newest()).toMatchObject({ model: "claude-haiku-5-5" });
+  });
+
+  it("in a codespace its person stopped since, leaves it for the computer the start names", async () => {
+    const id = await stoppedOn("turn-refused");
+    await runInDurableObject(stubOf("person"), (_i, state) => {
+      const { sql } = state.storage;
+      CodespaceSql.insert(
+        sql,
+        {
+          id: "c1",
+          number: Codespace.newNumber(),
+          name: "harbor-" + "a".repeat(16),
+          displayName: "harbor",
+          on: null,
+          size: "standard-1",
+          idleMinutes: 30,
+          retentionMinutes: 60,
+          standingBy: true,
+          key: null,
+          madeWith: "signed-in",
+          madeWithId: null,
+        },
+        1000,
+      );
+      sql.exec(
+        "UPDATE Codespace SET state = 'Shutdown', wantedAt = NULL WHERE id = 'c1'",
+      );
+    });
+    await inAccount(AGENT, (c) => {
+      c.sql.exec(
+        "UPDATE Session SET place = 'codespace', runner = 'c1' WHERE id = ?",
+        id,
+      );
+    });
+    const again = await start({ ...AGAIN, runner: "r1" });
+    expect(again.status, JSON.stringify(again.body)).toBe(202);
+    expect(again.body).toMatchObject({ runner: "r1" });
+    expect(field(again.body, "id")).not.toBe(id);
   });
 
   it("whose model isn't there, starts afresh on the one the start names", async () => {
