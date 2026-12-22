@@ -936,9 +936,10 @@ first puts it together as one object, a few seconds per 5 MiB. Until then the an
 link that opens it without a credential: MCP's `transcript` with `save: true` gives a `curl` command
 for the same download that signs in as you.
 
-While a session goes on, each copy is given out once, and asking again puts together a new one if there's more.
-A copy can still stop short: what the agent said while you waited isn't in it, and one that somebody else
-asked for and never took can be up to 5 minutes old. `X-Githost-Transcript-Now` says where the transcript
+While a session goes on, you can get the same copy again for 30 seconds, in case a download breaks off. Ask
+after that, and githost puts together a new one if there's more. A copy can still stop short: what the agent
+said while you waited isn't in it, and one that somebody else asked for and never took can be up to 5 minutes
+old. `X-Githost-Transcript-Now` says where the transcript
 ends now. When that's past `-To`, read the rest with `…/transcript?offset=` and `-To`.
 
 ### What an agent hasn't pushed

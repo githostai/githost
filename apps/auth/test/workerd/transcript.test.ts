@@ -1544,7 +1544,7 @@ describe("the whole transcript (program#390)", () => {
     expect(head?.etag).toMatch(/-3$/);
   });
 
-  it("is given once while its session writes on, says when it stops short, and is assembled again for the next to ask", async () => {
+  it("is given for a moment while its session writes on, says when it stops short, and is assembled again for the next to ask", async () => {
     await world();
     await emptyBucket();
     await append(0, LINE1);
@@ -1561,7 +1561,15 @@ describe("the whole transcript (program#390)", () => {
       String(LINE1.length + LINE2.length),
     );
     expect(fresh.headers.get("x-githost-transcript-complete")).toBe("false");
-    // The next to ask gets what came since, not the same copy again.
+    // Asked for again at once, as when a download breaks off, it's the same one.
+    expect((await whole()).status).toBe(200);
+    // The next to ask, after that, gets what came since.
+    await inAgent((c) => {
+      c.sql.exec(
+        "UPDATE TranscriptWhole SET givenAt = givenAt - ?",
+        Transcript.WHOLE_GIVEN_MS,
+      );
+    });
     expect((await whole()).status).toBe(202);
     await drainWholes();
     expect(new TextDecoder().decode((await whole()).bytes)).toBe(LINE1 + LINE2);

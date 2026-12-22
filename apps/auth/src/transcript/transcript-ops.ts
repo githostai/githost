@@ -937,11 +937,11 @@ function scheduleWhole(context: Account.Context): void {
 
 /**
  * GET /transcripts/:session/whole: where the session's whole transcript stands. Ready when its
- * assembly reached where the transcript ends now, or, for a session still writing, when nobody has been
- * given it yet and it's within WHOLE_FRESH_MS of being assembled (so a reader of a live one isn't chased by
- * its appends, and the next to ask gets what came since, githost/program#474). A
- * stale or failed one is assembled again, from where the transcript is kept to its end now; one
- * being assembled says how far it is. No subrequest past the reader's check.
+ * assembly reached where the transcript ends now, or, for a session still writing, for a while after it's
+ * assembled (WHOLE_FRESH_MS until somebody is given it, so a reader isn't chased by its appends, then
+ * WHOLE_GIVEN_MS, so the next to ask gets what came since, githost/program#474). A stale or failed one is
+ * assembled again, from where the transcript is kept to its end now; one being assembled says how far it is.
+ * No subrequest past the reader's check.
  */
 async function askWhole(
   access: Account.ContextAccess,
@@ -970,8 +970,9 @@ async function askWhole(
         w.readyAt !== null &&
         (w.upTo === t.bytes ||
           (!final &&
-            w.givenAt === null &&
-            now - w.readyAt < Transcript.WHOLE_FRESH_MS))
+            (w.givenAt === null
+              ? now - w.readyAt < Transcript.WHOLE_FRESH_MS
+              : now - w.givenAt < Transcript.WHOLE_GIVEN_MS)))
       ) {
         if (!final && w.givenAt === null)
           TranscriptSql.giveWhole(context.sql, ref, now);
