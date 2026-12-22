@@ -674,6 +674,15 @@ describe("an agent's goal", () => {
       const body = "Mine now: only the web.";
       await set({ ...WORDS, body });
       expect(await begin()).toMatchObject({ message: body, job: body });
+      // Nor is the brief lost where that person has said Not yet since.
+      await inAgent((c) => {
+        c.sql.exec("UPDATE Session SET startedAt = 1");
+      });
+      await ended();
+      expect((await judge("not_yet")).status).toBe(201);
+      expect(await begin({ resume: true })).toMatchObject({
+        message: "Not yet: Because." + AFTER + body,
+      });
     });
 
     it("with no brief, nothing is added", async () => {

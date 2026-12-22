@@ -2617,7 +2617,7 @@ async function startAs(
         goal,
         message: Goal.notYetWords(
           notYet.reason,
-          resumes === undefined && !theirs
+          resumes === undefined && !beforeItsPerson(context, agentGoal.setAt)
             ? Goal.briefOf(agentGoal.body, context.entity.login)
             : null,
         ),
