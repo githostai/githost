@@ -1881,7 +1881,7 @@ describe("an agent asks for a key it lacks", () => {
     expect(settled?.unread).toBe(false);
   });
 
-  it("tells the agent a key given works from its next start; a person who may not give it isn't told", async () => {
+  it("settles the line of a key given, and leaves telling the agent to its account; a person who may not give it isn't told", async () => {
     const repoId = await makeRepo();
     // Made by WRITER, who holds no role here, and owned by OWNER: WRITER is nearest, and isn't told.
     const agent = await makeAgent(repoId, { madeBy: WRITER });
@@ -1899,15 +1899,8 @@ describe("an agent asks for a key it lacks", () => {
         where: WHERE,
       }),
     );
-    expect(await waitingOf(agent.id, repoId)).toEqual([
-      {
-        reason: "state_change",
-        title:
-          "MAPS_TOKEN given by p" +
-          String(OWNER) +
-          ": it works from your container's next start",
-      },
-    ]);
+    // Its own account tells it, once it has the key (auth's POST /session/key-given).
+    expect(await waitingOf(agent.id, repoId)).toEqual([]);
     expect((await keyAsksOf(person(OWNER), repoId))[0]?.unread).toBe(false);
   });
 

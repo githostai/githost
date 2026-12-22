@@ -319,6 +319,7 @@ describe("GET /page", () => {
       give: false,
       revoke: true,
       restore: true,
+      startAsAdmin: false,
       revokeAsAdmin: false,
       restoreAsAdmin: false,
       retire: true,
@@ -335,6 +336,7 @@ describe("GET /page", () => {
       give: false,
       revoke: false,
       restore: false,
+      startAsAdmin: false,
       revokeAsAdmin: false,
       restoreAsAdmin: false,
       retire: false,
@@ -357,6 +359,7 @@ describe("GET /page", () => {
         // Revoking and restoring it are an administrator's, so its page asks them why (githost#766).
         {
           ...all,
+          startAsAdmin: true,
           revokeAsAdmin: true,
           restoreAsAdmin: true,
           manages: false,

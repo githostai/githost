@@ -409,9 +409,23 @@ describe("the client asks the fork as the same caller", () => {
         { status: 404 },
       ),
     );
-    expect(hidden.done).toEqual([
+    const refused = [
       403,
-      "you can't push to this pull request's head branch",
-    ]);
+      "you can't push to this pull request's branch, in a fork (ask its author to make the change, or to allow maintainers' edits)",
+    ];
+    expect(hidden.done).toEqual(refused);
+    // The fork's own words name "this repository", which would read as the pull request's.
+    const reader = await asking(
+      Response.json(
+        {
+          type: "forbidden",
+          message:
+            "pushing to this repository needs the write role (you have read)",
+          code: "role_required",
+        },
+        { status: 403 },
+      ),
+    );
+    expect(reader.done).toEqual(refused);
   });
 });

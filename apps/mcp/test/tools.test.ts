@@ -742,6 +742,7 @@ function accountAnswer(s: Sent): Answer {
         next: null,
         chosen: { model: null, effort: null },
         yourLogin: false,
+        begun: true,
         held: null,
         lost: null,
       } satisfies Session.List,
@@ -3072,6 +3073,72 @@ describe("the issue tools", () => {
       from: 0,
       items: [at(out, "timeline", "items", 0)],
     });
+  });
+
+  it("issue answers from a comment on, without the body its reader has (githost#98)", async () => {
+    // 60 comments, 101 to 160: the page carries its first and last 20.
+    const comments = (from: number, to: number): unknown[] => {
+      const page = repoAnswer({
+        to: "repo",
+        name: "r501",
+        method: "GET",
+        path: "/issues/7/page",
+      } as Sent).body;
+      const one: unknown = at(page, "timeline", "head", 0);
+      const comment: unknown = at(one, "comment");
+      return Array.from({ length: to - from + 1 }, (_, i) => ({
+        ...(one as object),
+        comment: { ...(comment as object), commentId: from + i },
+      }));
+    };
+    const long = (s: Sent): Answer => {
+      const a = repoAnswer(s);
+      const page: unknown = a.body;
+      return typeof page === "object" && page !== null && "timeline" in page
+        ? {
+            ...a,
+            body: {
+              ...page,
+              timeline: {
+                total: 60,
+                head: comments(101, 120),
+                headNext: null,
+                middle: null,
+                tailFrom: 40,
+                tail: comments(141, 160),
+              },
+            },
+          }
+        : a;
+    };
+    const read = async (args: object): Promise<unknown> => {
+      const w = fakeWorld({ repo: long });
+      const r = await callTool(w, w.accounts.person.token, "issue", {
+        repo: "mona/kiosk",
+        number: 7,
+        ...args,
+      });
+      return at(r.body, "result", "structuredContent");
+    };
+    const ids = (out: unknown): unknown[] =>
+      (at(out, "timeline", "items") as unknown[]).map((i) => at(i, "id"));
+    const whole = await read({});
+    expect(at(whole, "issue")).toHaveProperty("body");
+    const late = await read({ from_comment: 158 });
+    expect(ids(late)).toEqual([158, 159, 160]);
+    expect(at(late, "timeline", "from")).toBe(57);
+    expect(at(late, "timeline")).not.toHaveProperty("omitted");
+    expect(at(late, "issue")).not.toHaveProperty("body");
+    // Among the first: what's between them and the last is said to be left out.
+    const early = await read({ from_comment: 119 });
+    expect(ids(early).slice(0, 3)).toEqual([119, 120, 141]);
+    expect(at(early, "timeline", "omitted")).toEqual({ from: 20, to: 40 });
+    // Between them, or not on this issue: the whole answer, as without it.
+    expect(await read({ from_comment: 130 })).toEqual(whole);
+    expect(await read({ from: 40 })).not.toHaveProperty("issue.body");
+    expect(at(await read({ from: 40, from_comment: 158 }), "error")).toBe(
+      "Pass from or from_comment, not both",
+    );
   });
 
   it("issue says why a locked conversation was locked, as GitHub's active_lock_reason", async () => {
@@ -5657,6 +5724,7 @@ describe("the supervisor tools", () => {
                 next: null,
                 chosen: { model: null, effort: null },
                 yourLogin: false,
+                begun: true,
                 held: null,
                 lost: null,
               } satisfies Session.List,
@@ -5735,6 +5803,7 @@ describe("the supervisor tools", () => {
                   next: null,
                   chosen: { model: null, effort: null },
                   yourLogin: false,
+                  begun: true,
                   held: null,
                   lost: null,
                 } satisfies Session.List,
@@ -5801,6 +5870,7 @@ describe("the supervisor tools", () => {
                   next: null,
                   chosen: { model: null, effort: null },
                   yourLogin: false,
+                  begun: true,
                   held,
                   lost: null,
                 } satisfies Session.List,
@@ -6726,6 +6796,26 @@ describe("send", () => {
       text: "hi",
     });
     expect(at(many.body, "result", "isError")).toBe(true);
+  });
+
+  it("says a message sent on a fine-grained token goes only up, and not that the token's other acts are refused", async () => {
+    const held: Inbox.Held = {
+      state: "narrowed",
+      why: "it's on a fine-grained token, which can message only whoever answers for it",
+    };
+    const w = fakeWorld({
+      inbox: () => ({
+        status: 201,
+        body: { messageId: "m-1", held } satisfies Inbox.MessageAnswer,
+      }),
+    });
+    const r = await callTool(w, w.accounts.agent.token, "send", {
+      to: "mona",
+      text: "stuck: I can't push",
+    });
+    expect(at(r.body, "result", "structuredContent", "says")).toBe(
+      "sent to mona. On your fine-grained token you may message only your person and the agents above you; each message says so",
+    );
   });
 
   it("says when a message went through though the agent's other acts are refused, and keeps one whose version is on its way home to one recipient's refusal", async () => {

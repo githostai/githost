@@ -1,7 +1,7 @@
 ---
 title: "A token in a push is refused"
 date: "2026-12-19"
-order: 3
+order: 5
 added: "2026-12-19T09:17:09Z"
 docs:
   label: "When githost finds one of its own tokens"
