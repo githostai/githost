@@ -10,6 +10,7 @@ import type { Principal } from "@githost/lib/claims";
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import type * as Reads from "../src/reads/reads.ts";
+import * as DirectoryOps from "../src/tenant/directory/directory-ops.ts";
 import type * as Directory from "../src/tenant/directory/directory.ts";
 import * as ReviewsOps from "../src/tenant/reviews/reviews-ops.ts";
 import type * as Reviews from "../src/tenant/reviews/reviews.ts";
@@ -2277,6 +2278,203 @@ describe("a reader who doesn't read every repository here", () => {
       expect((after["all"] ?? []).flatMap((p) => p.reviews)).toHaveLength(1310);
     },
   );
+
+  /**
+   * `n` more of the org's repositories from id `from`, of every kind: a third public, some archived, without a
+   * wiki or never pushed to. Each of three teams and each person and agent below is given a few of `given`.
+   */
+  function many(
+    { sql }: Tenant.Context,
+    storage: DurableObjectState["storage"],
+    from: number,
+    n: number,
+    given: boolean,
+  ): void {
+    AuditSql.act(storage, { actor: Audit.NOBODY, now: 1 }, () => {
+      sql.exec(
+        "WITH RECURSIVE c(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM c WHERE i + 1 < ?1) " +
+          "INSERT INTO repos (repo_id, name, owner_id, visibility, archived, has_wiki, pushed_at, created_at, updated_at) " +
+          "SELECT ?2 + i, 'm-' || (?2 + i), CASE WHEN ?5 = 1 AND i % 41 = 0 THEN ?4 ELSE ?3 END, " +
+          "CASE WHEN i % 3 = 0 THEN 'public' ELSE 'private' END, i % 7 = 0, i % 5 <> 0, " +
+          "CASE WHEN i % 11 = 0 THEN 0 ELSE 1000 + (i * 7919) % 500 END, 0, 0 FROM c",
+        n,
+        from,
+        A.org,
+        MACHINE,
+        given ? 1 : 0,
+      );
+      if (!given) return;
+      sql.exec(
+        "INSERT INTO accounts (account_id, login, kind, name, owner_id) VALUES (?, 'keeps-one', 'User', '', NULL), (?, 'machine', 'Bot', '', ?)",
+        MAKER,
+        MACHINE,
+        MAKER,
+      );
+      for (const [k, id] of [IN_TEAMS, MAKER, SCOUT, KEEPER].entries())
+        sql.exec(
+          "INSERT INTO access (repo_id, account_id, role) SELECT repo_id, ?, 'read' FROM repos WHERE repo_id >= ? AND repo_id % 13 = ?",
+          id,
+          from,
+          k,
+        );
+      sql.exec(
+        "INSERT INTO shut_out (repo_id, account_id) SELECT repo_id, ? FROM repos WHERE repo_id >= ? AND repo_id % 17 = 0",
+        KEEPER,
+        from,
+      );
+      for (const [k, team] of [81, 82, 83].entries()) {
+        sql.exec(
+          "INSERT INTO teams (team_id, slug, name) VALUES (?1, 't' || ?1, 't')",
+          team,
+        );
+        sql.exec(
+          "INSERT INTO team_grants (repo_id, team_id, role) SELECT repo_id, ?, 'read' FROM repos WHERE repo_id >= ? AND repo_id % 19 = ?",
+          team,
+          from,
+          k,
+        );
+        // The third is somebody else's.
+        const who = k === 2 ? 8009 : IN_TEAMS;
+        sql.exec(
+          "INSERT INTO team_members (team_id, account_id, added_at) VALUES (?, ?, 0)",
+          team,
+          who,
+        );
+        sql.exec(
+          "INSERT INTO team_ranks (account_id, repo_id, rank, team_id) SELECT ?, repo_id, 1, team_id FROM team_grants WHERE team_id = ?",
+          who,
+          team,
+        );
+      }
+    });
+  }
+  const [IN_TEAMS, MAKER, MACHINE] = [8001, 8002, 2 ** 30 + 9];
+  const LISTERS: Readonly<Record<string, Directory.Reader>> = {
+    ...READERS,
+    "somebody in two teams": account(IN_TEAMS),
+    "the maker of an agent with repositories": account(MAKER),
+    "that agent": account(MACHINE, { accounts: [MACHINE, MAKER] }),
+    "an agent given all, its person two teams' worth": account(KEEPER, {
+      accounts: [KEEPER, IN_TEAMS],
+    }),
+    "a token held to a few": account(IN_TEAMS, {
+      tokenRepos: [30_000, 30_001, 30_002, 30_014, 30_019],
+    }),
+  };
+
+  it("lists the repositories each reader reads, newest first: all that their role reaches, and no other", async () => {
+    await setUp();
+    await inOrg((context, storage) => {
+      many(context, storage, 30_000, 600, true);
+      const { sql } = context;
+      let some = 0;
+      for (const [name, reader] of Object.entries(LISTERS))
+        for (const visits of [true, false])
+          for (const archived of [null, true, false])
+            for (const isPublic of [null, true, false])
+              for (const wikiOf of [undefined, { owner: undefined }])
+                for (const limit of [7, 1000]) {
+                  // The rule itself, asked of every repository there is.
+                  const rank = DirectoryOps.readerRank(reader, visits);
+                  const token = DirectoryOps.readerGrants(reader);
+                  const all = sql
+                    .exec<{ repoId: number; isPublic: number }>(
+                      "SELECT r.repo_id AS repoId, r.visibility = 'public' AS isPublic FROM repos r WHERE (" +
+                        rank.sql +
+                        ") > 0" +
+                        (archived === null
+                          ? ""
+                          : " AND r.archived = " + (archived ? "1" : "0")) +
+                        (isPublic === null
+                          ? ""
+                          : " AND r.visibility " +
+                            (isPublic ? "=" : "<>") +
+                            " 'public'") +
+                        (wikiOf === undefined ? "" : " AND r.has_wiki = 1") +
+                        " ORDER BY r.pushed_at DESC, r.repo_id DESC",
+                      ...rank.args,
+                    )
+                    .toArray()
+                    .map((r) => ({ ...r, isPublic: r.isPublic === 1 }))
+                    .filter(
+                      (r) =>
+                        token === null ||
+                        token.includes(r.repoId) ||
+                        (visits && r.isPublic),
+                    )
+                    .slice(0, limit);
+                  some += all.length;
+                  expect(
+                    DirectoryOps.readable(context, reader, {
+                      visits,
+                      archived,
+                      isPublic,
+                      wikiOf,
+                      limit,
+                    }),
+                    JSON.stringify([name, visits, archived, isPublic, limit]),
+                  ).toEqual(all);
+                }
+      expect(some).toBeGreaterThan(10_000);
+    });
+  });
+
+  it("reads no more for them however many repositories the owner has", async () => {
+    await setUp();
+    const rowsOf = (context: Tenant.Context): Record<string, number> =>
+      Object.fromEntries(
+        Object.entries(LISTERS).flatMap(([name, reader]) =>
+          [true, false].map((visits) => {
+            const cursors: { readonly rowsRead: number }[] = [];
+            const sql = new Proxy(context.sql, {
+              get(target, key) {
+                if (key !== "exec") return Reflect.get(target, key) as unknown;
+                return (query: string, ...bindings: unknown[]) => {
+                  const cursor = target.exec(query, ...bindings);
+                  cursors.push(cursor);
+                  return cursor;
+                };
+              },
+            });
+            DirectoryOps.readable({ ...context, sql }, reader, {
+              visits,
+              archived: false,
+              isPublic: null,
+              limit: 51,
+            });
+            return [
+              name + (visits ? ", visiting" : ""),
+              cursors.reduce((n, c) => n + c.rowsRead, 0),
+            ];
+          }),
+        ),
+      );
+    const [few, lots] = await inOrg((context, storage) => {
+      many(context, storage, 30_000, 600, true);
+      const before = rowsOf(context);
+      many(context, storage, 40_000, 6_000, false);
+      return [before, rowsOf(context)] as const;
+    });
+    console.log("readable rows: " + JSON.stringify({ few, lots }));
+    for (const [name, n] of Object.entries(few))
+      expect.soft(lots[name], name).toBeLessThanOrEqual(n + 60);
+    // One of the teams is given 1,000 of them too.
+    const teamed = await inOrg((context, storage) => {
+      const { sql } = context;
+      AuditSql.act(storage, { actor: Audit.NOBODY, now: 1 }, () => {
+        sql.exec(
+          "INSERT INTO team_grants (repo_id, team_id, role) SELECT repo_id, 81, 'read' FROM repos WHERE repo_id >= 40000 AND repo_id < 41000",
+        );
+        sql.exec(
+          "INSERT INTO team_ranks (account_id, repo_id, rank, team_id) SELECT ?, repo_id, 1, 81 FROM repos WHERE repo_id >= 40000 AND repo_id < 41000",
+          IN_TEAMS,
+        );
+      });
+      return rowsOf(context)["somebody in two teams, visiting"] ?? 0;
+    });
+    console.log("a team given 1,000: " + String(teamed));
+    expect(teamed).toBeLessThan(5_000);
+  });
 
   it("finds an owner's public entries for anyone who names it, with their own role there or none", async () => {
     await setUp();
