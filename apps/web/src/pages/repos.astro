@@ -45,8 +45,8 @@ const ROLE: Record<string, string> = { read: "read", triage: "triage", write: "w
 ---
 <Layout title="Repositories" section="repos">
   <PageHeader title="Repositories">{repos.length > 0 && <Fragment slot="description"><Count n={count} one="repository" many="repositories" why="Counted to this page: the rest are on the pages after it" /> you can see, most recently pushed first.</Fragment>}</PageHeader>
-  {maybe && <Flash variant="attention" title="Not sure yet." focus class="rp-flash">{maybe}</Flash>}
-  {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus class="rp-flash">{note.text}</Flash>}
+  {maybe && <div class="rp-said"><Flash variant="attention" title="Not sure yet." focus>{maybe}</Flash></div>}
+  {note && <div class="rp-said"><Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash></div>}
   <div class="rp">
     <section aria-labelledby="repos-h" class="rp-main">
       <h2 id="repos-h" class="sr-only">All repositories</h2>
@@ -88,7 +88,7 @@ const ROLE: Record<string, string> = { read: "read", triage: "triage", write: "w
   </div>
 </Layout>
 <style>
-  :global(.rp-flash) { margin-bottom: var(--gap-rows); } /* global: a class this page gives a component (a Flash) */
+  .rp-said { margin-bottom: var(--gap-rows); }
   .rp {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 24rem;
