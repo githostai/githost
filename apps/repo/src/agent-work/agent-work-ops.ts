@@ -217,7 +217,7 @@ async function handBack(
     }
     // What it asked of others on its own pull requests: nobody is asking any more, so the request
     // ends (by githost itself) and stops reaching whoever it was asked of. `to`, now assigned the pull
-    // request, asks again if it wants the review.
+    // request, asks again if it wants the review. What somebody else asked for there stays asked (#842).
     const asked = PullsSql.selectOpenRequestsOn(sql, agentId, limit);
     for (const { number, reviewerId } of asked)
       each(
