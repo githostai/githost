@@ -23,6 +23,7 @@ import * as RunnerOps from "../runner/runner-ops.ts";
 import * as Session from "../session/session.ts";
 import * as SessionOps from "../session/session-ops.ts";
 import * as SessionSql from "../session/session-sql.ts";
+import * as TimerOps from "../timer/timer-ops.ts";
 import * as Started from "../session/started.ts";
 import * as UsageCauseOps from "./usage-cause-ops.ts";
 import { type Spend, spendOfCall, spendsOf } from "./usage.ts";
@@ -309,7 +310,10 @@ function noteTurn(
     // A turn's end or start: its home hears, as SessionOps.activityMoved says when.
     if (written === "moved")
       SessionOps.activityMoved(context, ref, turn.state, now);
-    if (turn.answered) SessionOps.turnRan(context, ref, turn.at);
+    if (turn.answered) {
+      SessionOps.turnRan(context, ref, turn.at);
+      TimerOps.answered(context);
+    }
   });
 }
 

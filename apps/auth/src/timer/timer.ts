@@ -23,8 +23,12 @@ interface TimerListed {
 interface TimerVal extends TimerListed {
   readonly setAt: number;
   readonly process: string;
-  readonly listedAt: number;
+  /** That process has it still: its session hasn't slept or ended since it said so. */
+  readonly held: boolean;
+  /** githost has said the round at dueAt. */
   readonly said: boolean;
+  /** A round githost said may be unread: no turn has been answered since. */
+  readonly waits: boolean;
 }
 
 /** PUT /timers: what one Claude Code process holds now. */

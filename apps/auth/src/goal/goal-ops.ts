@@ -893,6 +893,13 @@ async function tellMessage(
 ): Promise<void> {
   const agent = context.entity;
   if (agent.type !== "Bot") return;
+  // Its own timer's words, said before somebody took it over: they're from a conversation that isn't theirs to read
+  // (githost#835). The Inbox lets go of those it has as it hears who the agent answers to.
+  if (
+    message.from === message.to &&
+    SessionOps.beforeItsPerson(context, message.at)
+  )
+    return;
   const byAgent = isAgentId(message.from);
   try {
     const token = await signService({

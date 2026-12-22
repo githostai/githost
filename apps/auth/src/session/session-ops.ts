@@ -10043,6 +10043,7 @@ export {
   LOST_WHY,
   goneComputer,
   beforeItsPerson,
+  beganUnderAnother,
   busy,
   endSeals,
   forbidden,

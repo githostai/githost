@@ -11,9 +11,11 @@ CREATE TABLE Timer (
   -- When it was first said to githost, and when it's next due, ms.
   setAt INTEGER NOT NULL,
   dueAt INTEGER NOT NULL,
-  -- The Claude Code process that last listed it, and since when that one has.
+  -- The Claude Code process that last listed it, and 1 until that one's session slept or ended.
   process TEXT NOT NULL,
-  listedAt INTEGER NOT NULL,
+  held INTEGER NOT NULL,
   -- 1 once githost has said the round at dueAt: a repeating one waits for its next.
-  said INTEGER NOT NULL DEFAULT 0
+  said INTEGER NOT NULL,
+  -- 1 from githost's saying a round until a turn of the agent's is answered: meanwhile no other is said.
+  waits INTEGER NOT NULL
 ) STRICT;

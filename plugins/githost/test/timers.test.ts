@@ -2,9 +2,12 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
+  byPlugin,
   type HeldTimer,
   heldTimers,
   type LostTimer,
+  type Next,
+  type TimerCall,
   Timers,
 } from "../hooks/register.ts";
 
@@ -42,6 +45,11 @@ function dock(...answers: (object | Error)[]) {
         held.push(timer(id, { words: lost.words, repeats: lost.repeats }));
         return Promise.resolve(id);
       },
+      end: (id) => {
+        const at = held.findIndex((t) => t.id === id);
+        if (at >= 0) held.splice(at, 1);
+        return Promise.resolve();
+      },
       keep: (args) => {
         kept.push(args as Kept);
         const answer = answers.shift() ?? {
@@ -56,6 +64,9 @@ function dock(...answers: (object | Error)[]) {
     }),
   };
 }
+
+const sets = (words: string): TimerCall => ({ tool: "CronCreate", words });
+const made = (id: string) => ({ result: { id } });
 
 void describe("an agent's own timers", () => {
   void test("are told as the session starts, and after that only where they changed", async () => {
@@ -76,9 +87,9 @@ void describe("an agent's own timers", () => {
     const words = "x".repeat(3000);
     const { result, note } = await d.timers.around(() => {
       d.held.push(timer("a", { words: "x… [+2999 chars]" }));
-      return Promise.resolve("set");
-    }, words);
-    assert.equal(result, "set");
+      return Promise.resolve(made("a"));
+    }, sets(words));
+    assert.deepEqual(result, made("a"));
     assert.equal(note, undefined);
     assert.equal(d.kept[0]?.timers[0]?.words, words);
   });
@@ -86,10 +97,13 @@ void describe("an agent's own timers", () => {
   void test("deleted ones are named, so githost doesn't take them for lost", async () => {
     const d = dock();
     d.held.push(timer("a"), timer("b"));
-    await d.timers.around(() => {
-      d.held.shift();
-      return Promise.resolve();
-    }, undefined);
+    await d.timers.around(
+      () => {
+        d.held.shift();
+        return Promise.resolve({ result: {} });
+      },
+      { tool: "CronDelete", id: "a" },
+    );
     assert.deepEqual(d.kept[0]?.gone, ["a"]);
     await d.timers.look();
     assert.equal(d.kept.length, 1);
@@ -130,25 +144,48 @@ void describe("an agent's own timers", () => {
   });
 
   void test("the agent hears at once of one githost couldn't keep, and of one it can't wake it for", async () => {
-    const sets = async (answer: object | Error) => {
+    const noteOf = async (answer: object | Error) => {
       const d = dock(answer);
       return await d.timers.around(() => {
         d.held.push(timer("a"));
-        return Promise.resolve();
-      }, "Check a");
+        return Promise.resolve(made("a"));
+      }, sets("Check a"));
     };
     assert.match(
-      (await sets(new Error("down"))).note ?? "",
+      (await noteOf(new Error("down"))).note ?? "",
       /couldn't be kept on githost just now/,
     );
     assert.match(
-      (await sets({ restore: [], refused: ["a"], wakes: true })).note ?? "",
+      (await noteOf({ restore: [], refused: ["a"], wakes: true })).note ?? "",
       /can't keep this timer/,
     );
     assert.match(
-      (await sets({ restore: [], refused: [], wakes: false })).note ?? "",
+      (await noteOf({ restore: [], refused: [], wakes: false })).note ?? "",
       /on a person's own computer/,
     );
+  });
+
+  void test("end in the window the agent left, and are told anew once it's back", async () => {
+    const d = dock();
+    d.held.push(timer("a"));
+    await d.timers.look();
+    d.timers.left();
+    await d.timers.look();
+    assert.deepEqual(d.held, []);
+    assert.equal(d.kept.length, 1);
+    d.timers.back();
+    await d.timers.look();
+    assert.equal(d.kept.length, 2);
+    assert.deepEqual(d.kept[1]?.timers, []);
+    assert.equal(d.kept[1].gone, undefined);
+  });
+
+  void test("a call that a plugin made isn't taken for the agent's", () => {
+    const next = (origin?: object): Next =>
+      Object.assign(() => Promise.resolve(undefined), { origin });
+    assert.equal(byPlugin(next({ plugin: "githost", tier: "user" })), true);
+    assert.equal(byPlugin(next({ plugin: "engine", tier: "core" })), false);
+    assert.equal(byPlugin(next()), false);
   });
 
   void test("one githost didn't hear of is told again at the next look", async () => {

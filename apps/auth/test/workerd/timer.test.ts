@@ -63,11 +63,16 @@ const hourly = (more: Partial<Timer.Listed> = {}): Timer.Listed =>
     ...more,
   });
 /** What a Claude Code process says it holds. */
-const holds = (
+const holds = async (
   process: string,
   timers: readonly Timer.Listed[],
   gone: readonly string[] = [],
-) => put({ process, timers, gone });
+) => {
+  const session = await inAgent(
+    (c) => SessionSql.selectLive(c.sql, AGENT)?.id ?? null,
+  );
+  return await put({ process, session, timers, gone });
+};
 
 const kept = () => inAgent((c) => TimerSql.selectAll(c.sql));
 /** What it was said, each a message to itself waiting to go to its Inbox. */
@@ -80,7 +85,12 @@ const said = () =>
       .toArray()
       .map((r): unknown => JSON.parse(r.payload)),
   );
-const look = (at: number) => inAgent((c) => TimerOps.look(c, at));
+/** timer/look runs at `at`: its own message is off the queue by then. */
+const look = (at: number) =>
+  inAgent((c) => {
+    c.sql.exec("DELETE FROM actor_queue WHERE type = 'timer/look'");
+    TimerOps.look(c, at);
+  });
 const looksAt = () =>
   inAgent((c) =>
     c.sql
@@ -95,7 +105,17 @@ const moveTo = (state: "running" | "asleep", at: number) =>
     const session = SessionSql.selectLive(c.sql, AGENT);
     if (session === undefined) throw new Error("no live session");
     SessionSql.move(c.sql, session, state, at, {});
+    if (state === "asleep") TimerOps.lookAfter(c, at);
   });
+/** The person the agent answers to took it over at `at`. */
+const takenOver = (at: number) =>
+  inAgent((c) =>
+    c.sql.exec(
+      "INSERT OR REPLACE INTO ChainSince (accountId, since) VALUES (?, ?)",
+      AGENT,
+      ChainSince.encode(new Map([[ACCOUNTS.person, at]])),
+    ),
+  );
 
 beforeEach(async () => {
   await makeWorld(SESSION_FIXTURES.start);
@@ -125,7 +145,7 @@ describe("an agent's own timers", () => {
     const t = timer({ words });
     expect(await holds("p1", [t])).toEqual({
       status: 200,
-      body: { restore: [], refused: [], wakes: true },
+      body: { moved: false, restore: [], refused: [], wakes: true },
     });
     expect(await looksAt()).toEqual([t.dueAt]);
     await moveTo("asleep", Date.now());
@@ -152,7 +172,6 @@ describe("an agent's own timers", () => {
     expect(await kept()).toHaveLength(1);
     // Asleep before it ran: the move asks for a look, which says it.
     await moveTo("asleep", t.dueAt + 1000);
-    await inAgent((c) => TimerOps.lookAfter(c, t.dueAt + 1000));
     expect(await looksAt()).toEqual([t.dueAt + 1000]);
     await look(t.dueAt + 1000);
     expect(await said()).toHaveLength(1);
@@ -161,6 +180,7 @@ describe("an agent's own timers", () => {
   it("gives an agent that just woke a moment to say what it holds, then says what it doesn't", async () => {
     const t = timer({ dueAt: Date.now() + 1000 });
     await holds("p1", [t]);
+    await moveTo("asleep", Date.now());
     await moveTo("running", t.dueAt - 500);
     await look(t.dueAt);
     expect(await said()).toEqual([]);
@@ -246,13 +266,7 @@ describe("an agent's own timers", () => {
 
   it("lets go of what was set before somebody took the agent over", async () => {
     await holds("p1", [timer()]);
-    await inAgent((c) =>
-      c.sql.exec(
-        "INSERT OR REPLACE INTO ChainSince (accountId, since) VALUES (?, ?)",
-        AGENT,
-        ChainSince.encode(new Map([[ACCOUNTS.person, Date.now() + 1000]])),
-      ),
-    );
+    await takenOver(Date.now() + 1000);
     await look(Date.now() + 2 * HOUR);
     expect(await said()).toEqual([]);
     expect(await kept()).toEqual([]);
@@ -270,6 +284,77 @@ describe("an agent's own timers", () => {
     expect((await put({ process: "p1", timers: [] }, "person")).status).toBe(
       403,
     );
+  });
+
+  it("doesn't keep what the conversation before still lists after a takeover", async () => {
+    await holds("p1", [hourly()]);
+    await takenOver(Date.now() + 5);
+    await new Promise((r) => setTimeout(r, 20));
+    const due = Date.now() + 2 * HOUR;
+    await holds("p1", [hourly({ dueAt: due })]);
+    expect(await kept()).toEqual([]);
+    await moveTo("asleep", Date.now());
+    await look(due);
+    expect(await said()).toEqual([]);
+  });
+
+  it("leaves one message for a night of turns Claude refused, and says the next once a turn was answered", async () => {
+    let id = "hourly";
+    const from = Date.now() - 8 * HOUR;
+    await holds("p0", [hourly({ dueAt: from })]);
+    await moveTo("asleep", from - 1000);
+    const round = async (i: number) => {
+      const due = from + i * HOUR;
+      await look(due);
+      await moveTo("running", due + 1000);
+      const p = "p" + String(i + 1);
+      await holds(p, []);
+      const again = "hourly-" + String(i);
+      await holds(p, [hourly({ id: again, dueAt: due + HOUR })], [id]);
+      id = again;
+    };
+    for (let i = 0; i < 4; i++) {
+      await round(i);
+      await moveTo("asleep", from + i * HOUR + 60_000);
+    }
+    expect(await said()).toHaveLength(1);
+    await round(4);
+    await inAgent((c) => TimerOps.answered(c));
+    await moveTo("asleep", from + 4 * HOUR + 60_000);
+    await round(5);
+    expect(await said()).toHaveLength(2);
+    expect(await kept()).toHaveLength(1);
+  });
+
+  it("leaves a timer to a Claude Code that listed it just before its session was said to run", async () => {
+    const t = timer();
+    await moveTo("asleep", Date.now() - 1000);
+    await holds("p1", [t]);
+    await moveTo("running", Date.now() + 500);
+    await look(t.dueAt);
+    expect(await said()).toEqual([]);
+  });
+
+  it("hears only the window the agent is live in, and keeps one timer as two take turns", async () => {
+    await holds("p1", [hourly(), timer()]);
+    const elsewhere = await put({
+      process: "p9",
+      session: "0123456789abcdef0123",
+      timers: [timer({ id: "other", words: "Not mine." })],
+    });
+    expect(elsewhere.body).toMatchObject({ moved: true, restore: [] });
+    expect((await kept()).map((t) => t.id).sort()).toEqual(["hourly", "one"]);
+    // The second sets them again under ids of its own; back in the first, which still holds them, they're the same two.
+    await holds("p2", []);
+    await holds(
+      "p2",
+      [hourly({ id: "hourly-b" }), timer({ id: "one-b" })],
+      ["hourly", "one"],
+    );
+    const back = await holds("p1", [hourly(), timer()]);
+    expect(back.body).toMatchObject({ restore: [] });
+    expect((await kept()).map((t) => t.id).sort()).toEqual(["hourly", "one"]);
+    expect(await said()).toEqual([]);
   });
 
   it("writes nothing when nothing changed", async () => {

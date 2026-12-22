@@ -115,16 +115,21 @@ const wordsOf = (timer: Timer.Val): string =>
   " What you set it to say:\n\n" +
   timer.words;
 
-/** Say one to the agent, once for the round it's due: kept if it repeats, else gone. In a transaction. */
+/**
+ * Say one to the agent, once for the round it's due: kept if it repeats, else gone. While the last round's words
+ * may be unread, as through a night of turns Claude refused, they stand for this one too. In a transaction.
+ */
 function say(context: Account.Context, timer: Timer.Val): void {
   const self = context.entity.accountId;
-  GoalOps.enqueueMessage(context, {
-    to: self,
-    from: self,
-    at: timer.dueAt,
-    text: wordsOf(timer),
-  });
-  if (timer.repeats) TimerSql.put(context.sql, { ...timer, said: true });
+  if (!timer.waits)
+    GoalOps.enqueueMessage(context, {
+      to: self,
+      from: self,
+      at: timer.dueAt,
+      text: wordsOf(timer),
+    });
+  if (timer.repeats)
+    TimerSql.put(context.sql, { ...timer, said: true, waits: true });
   else TimerSql.remove(context.sql, timer.id);
 }
 
@@ -156,9 +161,17 @@ function isLive(
           MachineSql.selectLive(context.sql, context.entity.accountId, live.id);
 }
 
-/** The timers a new process lists that it was given again, or that the agent set anew: by what they say and when. */
+/** How far apart a one-time timer's two times may be: Claude Code runs each a little off its minute. */
+const SAME_TIME_MS = 2 * 60_000;
+
+/**
+ * Whether two are one timer under two ids, by what they say and when. A one-time timer's cron is in its
+ * computer's own time, so its moment is compared.
+ */
 const alike = (a: Timer.Listed, b: Timer.Listed): boolean =>
-  a.words === b.words && a.cron === b.cron && a.repeats === b.repeats;
+  a.words === b.words &&
+  a.repeats === b.repeats &&
+  (a.repeats ? a.cron === b.cron : Math.abs(a.dueAt - b.dueAt) <= SAME_TIME_MS);
 
 /**
  * PUT /timers: what the agent's Claude Code holds now, as its session starts, as a timer is set or deleted, and
@@ -177,6 +190,13 @@ function sync(
   const live = SessionSql.selectLive(sql, context.entity.accountId);
   if (live === undefined || !isLive(context, live, body))
     return { moved: true, restore: [], refused: [], wakes: false };
+  const wakes = !Machine.onMachine(live.runner);
+  // Somebody took the agent over in the middle of this conversation: what it holds was set under the person
+  // before, and goes with it (githost#835).
+  if (SessionOps.beganUnderAnother(context, live)) {
+    context.storage.transactionSync(() => standing(context));
+    return { moved: false, restore: [], refused: [], wakes };
+  }
   const restore: Timer.Listed[] = [];
   const refused: string[] = [];
   context.storage.transactionSync(() => {
@@ -188,8 +208,11 @@ function sync(
     for (const row of rows) {
       let timer = row;
       let is = listed.get(timer.id);
-      // The same timer under another id: a window the agent came back to may still hold it.
-      if (is === undefined && row.process !== body.process) {
+      // The same timer under another id: set again for the agent, or still held by a window it came back to.
+      if (
+        is === undefined &&
+        (row.process !== body.process || gone.has(row.id))
+      ) {
         is = [...listed.values()].find((t) => !ids.has(t.id) && alike(t, row));
         if (is !== undefined) {
           TimerSql.remove(sql, row.id);
@@ -222,19 +245,14 @@ function sync(
       const dueAt =
         !timer.repeats && timer.dueAt <= now ? timer.dueAt : is.dueAt;
       const said = (timer.said || missed) && dueAt <= timer.dueAt;
-      if (
-        same &&
-        dueAt === timer.dueAt &&
-        said === timer.said &&
-        timer.listedAt >= live.since
-      )
+      if (same && dueAt === timer.dueAt && said === timer.said && timer.held)
         continue;
       TimerSql.put(sql, {
         ...timer,
         dueAt,
         said,
         process: body.process,
-        listedAt: now,
+        held: true,
       });
     }
     for (const timer of listed.values()) {
@@ -251,8 +269,9 @@ function sync(
         ...timer,
         setAt: now,
         process: body.process,
-        listedAt: now,
+        held: true,
         said: false,
+        waits: false,
       });
     }
     scheduleNext(context, TimerSql.selectAll(sql), now);
@@ -261,9 +280,18 @@ function sync(
     moved: false,
     restore,
     refused,
-    wakes: !Machine.onMachine(live.runner),
+    wakes,
   };
 }
+
+/**
+ * Whether githost can say a timer to the agent now: not as it starts, in a window on a person's computer, or
+ * asleep while the repository it works in is deleted, which it goes on from once that's restored.
+ */
+const mayHear = (context: Account.Context, live: Session.Val): boolean =>
+  live.state !== "starting" &&
+  !Machine.onMachine(live.runner) &&
+  !(live.state === "asleep" && RepoStandsSql.holdsBack(context.sql, live.id));
 
 /**
  * timer/look: say each that's due, but for one the running Claude Code holds, which runs it itself. An agent
@@ -274,38 +302,36 @@ function sync(
 function look(context: Account.Context, now: number): void {
   const { sql, entity } = context;
   context.storage.transactionSync(() => {
-    const live = SessionSql.selectLive(sql, entity.accountId);
     const due = standing(context).filter((t) => !t.said && t.dueAt <= now);
-    const wakes =
-      live !== undefined &&
-      live.state !== "starting" &&
-      !Machine.onMachine(live.runner);
-    // The repository it works in is deleted: left asleep, it goes on once that's restored, and hears then (sync).
-    const held =
-      due.length > 0 &&
-      live?.state === "asleep" &&
-      RepoStandsSql.holdsBack(sql, live.id);
-    for (const timer of wakes && !held ? due : []) {
-      if (live.state === "running") {
-        if (timer.listedAt >= live.since) continue;
-        if (now < live.since + Timer.GRACE_MS) {
-          schedule(context, live.since + Timer.GRACE_MS);
-          continue;
+    const live = SessionSql.selectLive(sql, entity.accountId);
+    if (due.length > 0 && live !== undefined && mayHear(context, live))
+      for (const timer of due) {
+        if (live.state === "running") {
+          if (timer.held) continue;
+          if (now < live.since + Timer.GRACE_MS) {
+            schedule(context, live.since + Timer.GRACE_MS);
+            continue;
+          }
         }
+        say(context, timer);
       }
-      say(context, timer);
-    }
     scheduleNext(context, TimerSql.selectAll(sql), now);
   });
 }
 
 /**
- * The session went to sleep, or ended: what came due as it ran and wasn't run is to be said. In the
- * transaction of the move.
+ * The session went to sleep, or ended, and its Claude Code with it: what came due as it ran and wasn't run is
+ * to be said. In the transaction of the move.
  */
 function lookAfter(context: Account.Context, now: number): void {
+  TimerSql.letGo(context.sql);
   if (TimerSql.selectAll(context.sql).some((t) => !t.said && t.dueAt <= now))
     schedule(context, now);
 }
 
-export { look, lookAfter, parseSyncBody, sync };
+/** Claude answered a turn of the agent's: it has read what githost said, so the next round is said anew. */
+function answered(context: Account.Context): void {
+  TimerSql.setRead(context.sql);
+}
+
+export { answered, look, lookAfter, parseSyncBody, sync };

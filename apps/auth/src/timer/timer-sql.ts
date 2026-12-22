@@ -18,21 +18,24 @@ type TimerRow = {
   setAt: number;
   dueAt: number;
   process: string;
-  listedAt: number;
+  held: number;
   said: number;
+  waits: number;
 };
 
 /** All of them, the soonest due first. */
 function selectAll(sql: SqlStorage): readonly Timer.Val[] {
   return sql
     .exec<TimerRow>(
-      "SELECT id, words, cron, every, repeats, setAt, dueAt, process, listedAt, said FROM Timer",
+      "SELECT id, words, cron, every, repeats, setAt, dueAt, process, held, said, waits FROM Timer",
     )
     .toArray()
     .map((row) => ({
       ...row,
       repeats: row.repeats === 1,
+      held: row.held === 1,
       said: row.said === 1,
+      waits: row.waits === 1,
     }))
     .toSorted((a, b) => a.dueAt - b.dueAt);
 }
@@ -40,7 +43,7 @@ function selectAll(sql: SqlStorage): readonly Timer.Val[] {
 /** Keep one, in place of what was kept under its id. */
 function put(sql: SqlStorage, timer: Timer.Val): void {
   sql.exec(
-    "INSERT OR REPLACE INTO Timer (id, words, cron, every, repeats, setAt, dueAt, process, listedAt, said) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT OR REPLACE INTO Timer (id, words, cron, every, repeats, setAt, dueAt, process, held, said, waits) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     timer.id,
     timer.words,
     timer.cron,
@@ -49,8 +52,9 @@ function put(sql: SqlStorage, timer: Timer.Val): void {
     timer.setAt,
     timer.dueAt,
     timer.process,
-    timer.listedAt,
+    timer.held ? 1 : 0,
     timer.said ? 1 : 0,
+    timer.waits ? 1 : 0,
   );
 }
 
@@ -58,4 +62,21 @@ function remove(sql: SqlStorage, id: string): void {
   sql.exec("DELETE FROM Timer WHERE id = ?", id);
 }
 
-export { timerMigrations as migrations, put, remove, selectAll };
+/** The process that held them is gone. */
+function letGo(sql: SqlStorage): void {
+  sql.exec("UPDATE Timer SET held = 0 WHERE held = 1");
+}
+
+/** A turn was answered: what githost said has been read. */
+function setRead(sql: SqlStorage): void {
+  sql.exec("UPDATE Timer SET waits = 0 WHERE waits = 1");
+}
+
+export {
+  letGo,
+  setRead,
+  timerMigrations as migrations,
+  put,
+  remove,
+  selectAll,
+};

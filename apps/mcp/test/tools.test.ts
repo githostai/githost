@@ -698,7 +698,10 @@ function accountAnswer(s: Sent): Answer {
     };
   if (s.path === "/goal/rest") return { status: 204, body: null };
   if (s.path === "/timers")
-    return { status: 200, body: { restore: [], refused: [], wakes: true } };
+    return {
+      status: 200,
+      body: { moved: false, restore: [], refused: [], wakes: true },
+    };
   if (s.path === "/whoami") return { status: 200, body: WHO };
   if (s.path === "/" && s.method === "PATCH")
     return { status: 200, body: s.body };
@@ -8166,7 +8169,12 @@ describe("keep_timers", () => {
     const w = fakeWorld({
       account: () => ({
         status: 200,
-        body: { restore: [{ ...timer, dueAt }], refused: [], wakes: true },
+        body: {
+          moved: false,
+          restore: [{ ...timer, dueAt }],
+          refused: [],
+          wakes: true,
+        },
       }),
     });
     const args = {
@@ -8176,6 +8184,7 @@ describe("keep_timers", () => {
     };
     const r = await callTool(w, w.accounts.agent.token, "keep_timers", args);
     expect(at(r.body, "result", "structuredContent")).toEqual({
+      moved: false,
       restore: [
         {
           id: timer.id,
@@ -8193,7 +8202,13 @@ describe("keep_timers", () => {
         "account",
         "PUT",
         "/timers",
-        { process: "p1", timers: [{ ...timer, dueAt }], gone: ["cd34"] },
+        {
+          process: "p1",
+          session: null,
+          live: null,
+          timers: [{ ...timer, dueAt }],
+          gone: ["cd34"],
+        },
       ],
     ]);
     for (const bad of [

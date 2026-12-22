@@ -4032,7 +4032,14 @@ export interface Store {
   keys(): Promise<string[]>;
 }
 
-export type Next = (e: unknown) => Promise<unknown>;
+export interface Next {
+  (e: unknown): Promise<unknown>;
+  /** Who raised the event: `plugin` is "engine" where that's Claude Code itself, as for the agent's own calls. */
+  readonly origin?: unknown;
+}
+/** Whether a plugin raised it, this one among them, by `$`: not the agent or its person. */
+export const byPlugin = ({ origin }: Next): boolean =>
+  isObj(origin) && origin.plugin !== "engine";
 export type Hook = ($: Host, e: unknown, next: Next) => Promise<unknown>;
 /** A model request: its events stream through, and its result comes last. */
 export type Step = AsyncGenerator<unknown, unknown, unknown>;
@@ -9037,12 +9044,14 @@ export function register(on: On): void {
   );
 
   // A timer the agent sets or deletes is told to githost in the same call, so the agent hears at once of one
-  // githost can't keep. The plugin's own calls (timerDock) don't come through here.
+  // githost can't keep. The plugin's own calls (timerDock) come through here too, and pass: they're made within a
+  // look, which `around` would wait for.
   on("tool.call", { tool: TIMER_TOOLS }, async (_$, e, next) => {
     if (
       timers === undefined ||
       courier === undefined ||
       courier.moved ||
+      byPlugin(next) ||
       !isMain(e)
     )
       return await next(e);
@@ -9053,7 +9062,11 @@ export function register(on: On): void {
       id: str(o, "id"),
     });
     // A person's session that githost hasn't placed yet reads nothing of agents' timers.
-    if (note === undefined || !isObj(result) || (!runs && !courier.isAgent))
+    if (
+      note === undefined ||
+      !isObj(result) ||
+      (runs !== true && !courier.isAgent)
+    )
       return result;
     const context: readonly unknown[] = Array.isArray(result.context)
       ? result.context
