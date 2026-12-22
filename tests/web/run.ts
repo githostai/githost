@@ -4949,7 +4949,10 @@ jobs:
           ask.html.includes("Sign una out everywhere"),
         "the sign-out confirmation doesn't post to /una",
       );
-      const cutOff = await b.post("/una", { action: "cut-off" });
+      const cutOff = await b.post("/una", {
+        action: "cut-off",
+        step_in_why: "Una asked for it",
+      });
       expect(
         cutOff.location?.startsWith("/una?") === true &&
           (
@@ -10308,7 +10311,12 @@ jobs:
         `policy: ${saved.status} ${saved.location}`,
       );
       // A session ada's full-access token opened is ada: it makes a link, as one she signed in to does.
-      const ask = { action: "link", login: "ada", hours: "1" };
+      const ask = {
+        action: "link",
+        login: "ada",
+        hours: "1",
+        step_in_why: "Ada lost her phone",
+      };
       const t = browser();
       await t.post("/signin", { name: "ada", token: adaClaimed.token });
       const byToken = await t.post("/settings/instance/sign-in", ask);
@@ -10329,6 +10337,7 @@ jobs:
       const unlink = await b.post("/settings/instance/sign-in", {
         action: "unlink",
         login: "ada",
+        step_in_why: "Ada found her phone",
       });
       expect(
         (unlink.location ?? "").includes("done="),

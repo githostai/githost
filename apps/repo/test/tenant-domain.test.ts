@@ -9012,6 +9012,41 @@ describe("a site administrator's step into somebody's own, told to them (githost
     expect(await lines("person")).toHaveLength(2);
   });
 
+  it("doesn't tell an administrator of their own act, which their log has too", async () => {
+    // A stand-in's token has an entry in the stand-in's log and in its maker's (auth's createStandInToken).
+    await ok(
+      tenantName("person"),
+      "POST",
+      "/audit/copies",
+      { kind: "service", iss: "auth", purpose: "audit", for: "person" },
+      {
+        origin: "a" + String(A.person),
+        copies: [
+          {
+            seq: 1,
+            entry: JSON.stringify({
+              v: 1,
+              act: "act-token",
+              at: 5,
+              by: { kind: "user", id: A.person, owner: null, chain: [] },
+              admin: true,
+              through: null,
+              from: null,
+              what: "token",
+              who: { kind: "account", id: A.stranger },
+              on: { kind: "account", id: A.stranger },
+              before: null,
+              after: {},
+            }),
+            names: [],
+          },
+        ],
+      },
+    );
+    await tellAll("person");
+    expect(await lines("person")).toEqual([]);
+  });
+
   it("tells of a kind of act nobody wrote words for", async () => {
     const me = { kind: "account", id: A.person };
     await ok(
