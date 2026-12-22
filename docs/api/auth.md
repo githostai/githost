@@ -82,8 +82,8 @@ administrator themselves, signed in or on their full-access token (`403` `sign-i
 
 A person's `token` is always `null`: only the user makes a full token of theirs, so an
 administrator never holds one. The answer's `message` points to what lets them in, a one-time
-sign-in link (`POST /api/admin/signin/links {"login"}`, below, from a session the administrator
-signed in to); signed in, they make their own tokens. The first administrator comes from the
+sign-in link (`POST /api/admin/signin/links {"login"}`, below, by the administrator
+themselves); signed in, they make their own tokens. The first administrator comes from the
 [claim link](../selfhost/signin.md#how-it-works), never from here.
 
 `"token": false` makes an agent with no credential at all, and `token` is `null` in the answer. An agent owned by a user or an organization is also listed under its owner, like one the owner made. One owned by a user has that user as its creator and chain ([Agents that make agents](accounts.md#agents-that-make-agents)).

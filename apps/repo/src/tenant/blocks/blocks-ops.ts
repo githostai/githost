@@ -18,6 +18,23 @@ function refuse(status: number, type: string, message: string): never {
   throw new HttpError({ status, type, message });
 }
 
+/** They have a standing here: which, for a page to lead to where it's taken away. */
+function hasStanding(
+  where: { readonly member: true } | { readonly repo: string | undefined },
+  message: string,
+): never {
+  throw new HttpError({
+    status: 422,
+    type: "has-standing",
+    message,
+    errors: [
+      "member" in where
+        ? { resource: "Member", field: "role", code: "custom" }
+        : { resource: "Repository", field: where.repo ?? "", code: "custom" },
+    ],
+  });
+}
+
 /** `GET /blocks`: whom it blocks, newest first (its owners). */
 function list(access: Tenant.ContextAccess): Blocks.Val[] {
   TenantAuth.requireOwner(access, "read");
@@ -48,19 +65,21 @@ function put(access: Tenant.ContextAccess, accountId: number): void {
   if (BlocksSql.selectOne(sql, accountId) !== undefined) return;
   const member = ReachSql.selectMember(sql, accountId);
   if (member !== undefined)
-    refuse(
-      422,
-      "has-standing",
+    hasStanding(
+      { member: true },
       "They're " +
         (member.role === "owner" ? "an owner" : "a member") +
         " of this organization: remove them first, then block them",
     );
-  if (ReachSql.hasAccess(sql, accountId))
-    refuse(
-      422,
-      "has-standing",
-      "They have a role on one of these repositories: remove it first, then block them",
+  if (ReachSql.hasAccess(sql, accountId)) {
+    const repo = ReachSql.selectAccessName(sql, accountId);
+    hasStanding(
+      { repo },
+      "They have a role on " +
+        (repo ?? "all of these repositories") +
+        ": remove it first, then block them",
     );
+  }
   if (BlocksSql.count(sql) >= Blocks.MAX_BLOCKS)
     refuse(
       422,
