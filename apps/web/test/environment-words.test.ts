@@ -14,7 +14,10 @@ const NONE = { waitMinutes: 0, reviewers: [], refs: null } as const;
 void test("names reviewers, whichever number there are", () => {
   strictEqual(oneOfThem(["ines"]), "ines");
   strictEqual(oneOfThem(["ines", "mara"]), "ines or mara");
-  strictEqual(oneOfThem(["ines", "mara", "@geo/ops"]), "ines, mara or @geo/ops");
+  strictEqual(
+    oneOfThem(["ines", "mara", "@geo/ops"]),
+    "ines, mara or @geo/ops",
+  );
 });
 
 void test("a wait is in the largest unit it's whole in", () => {
