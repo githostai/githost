@@ -303,6 +303,20 @@ function seesAll(context: Tenant.Context, accountId: number): boolean {
   );
 }
 
+/** What an account that reads is to this owner; undefined for a reader that isn't one. */
+function affiliationOf(
+  context: Tenant.Context,
+  reader: Directory.Reader,
+): Directory.Affiliation | undefined {
+  if (reader.kind !== "account") return undefined;
+  if (reader.accounts.includes(context.entity.tenantId)) return "owner";
+  return reader.accounts.some(
+    (a) => ReachSql.selectMember(context.sql, a) !== undefined,
+  )
+    ? "organization_member"
+    : "collaborator";
+}
+
 /**
  * Whether the reader reads every repository here, whatever they are: decided from who they are, never from
  * what's here, so the answer says nothing of either. Unlike seesAll, an agent does only by its own rows.
@@ -762,6 +776,7 @@ function accounts(
 }
 
 export {
+  affiliationOf,
   accounts,
   byName,
   agentsWithRole,

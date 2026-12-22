@@ -31,7 +31,7 @@ import * as RemovalOps from "../packs/removal-ops.ts";
 import { allows, can } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
 import { MAX_PAGE } from "../repo/repo.ts";
-import type * as Refs from "./refs.ts";
+import * as Refs from "./refs.ts";
 import {
   isEnded,
   isRefName,
@@ -155,6 +155,40 @@ function logQuery(url: URL): Refs.LogQuery {
       };
 }
 
+/** GET /log's filters, or null for a page that asks for none. */
+function filteredQuery(
+  url: URL,
+  q: Refs.LogQuery,
+): Refs.FilteredLogQuery | null {
+  const actorId = intParam(url, "actor", null) ?? undefined;
+  const since = intParam(url, "since", null) ?? undefined;
+  const asked = url.searchParams.get("move");
+  const move = Refs.MOVES.find((m) => m === asked);
+  if (asked !== null && move === undefined)
+    throw new HttpError({
+      status: 400,
+      type: "contract",
+      message: "move must be one of " + Refs.MOVES.join(", "),
+    });
+  if (actorId === undefined && since === undefined && move === undefined)
+    return null;
+  if ("after" in q || q.work === true)
+    throw new HttpError({
+      status: 400,
+      type: "contract",
+      message: "actor, move and since filter the log newest first",
+    });
+  return {
+    before: q.before,
+    limit: q.limit,
+    skip: q.skip ?? 0,
+    ref: q.ref,
+    actorId,
+    move,
+    since,
+  };
+}
+
 /** `GET /log`. */
 async function routeLog(
   access: Repo.ContextAccess,
@@ -185,8 +219,20 @@ async function routeLog(
     return acceptanceLog(access.context.sql);
   }
   const q = logQuery(routing.url);
-  countItems(q.limit);
-  const found = RefsSql.selectLog(access.context.sql, q);
+  const filtered = filteredQuery(routing.url, q);
+  countItems(filtered === null ? q.limit : RefsSql.LOG_WINDOW);
+  const kept =
+    filtered === null
+      ? undefined
+      : RefsSql.selectFilteredLog(access.context.sql, filtered);
+  const found = kept?.items ?? RefsSql.selectLog(access.context.sql, q);
+  const last = found.at(-1);
+  const next =
+    kept !== undefined
+      ? kept.next
+      : found.length === q.limit && last !== undefined
+        ? last.seq
+        : null;
   // The page goes on from the last update read, so a page of saves is an empty one with a next. One
   // ref's own log, when that's a save, ends there: a next would say there's something to hide.
   const hidden =
@@ -206,7 +252,6 @@ async function routeLog(
     without === undefined || (await RefsOps.mayWrite(access))
       ? updates
       : without;
-  const last = found.at(-1);
   const proposed = PullsSql.selectProposedAt(
     access.context.sql,
     items.map((u) => u.new),
@@ -217,10 +262,8 @@ async function routeLog(
       return pull === undefined ? u : { ...u, pull };
     }),
     next:
-      found.length === q.limit &&
-      last !== undefined &&
-      !(hidden && "ref" in q && q.ref !== undefined)
-        ? String(last.seq)
+      next !== null && !(hidden && "ref" in q && q.ref !== undefined)
+        ? String(next)
         : null,
   };
   return Response.json(page);
