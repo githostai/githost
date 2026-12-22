@@ -58,8 +58,7 @@ GITHOST_WALK_TOKEN="$(cat <file>)" node scripts/live.ts --stand-in <login> <walk
 A walk is the module `look.ts --walk` takes, with `step` to say what it's doing and `api` for the REST API. The script's
 header has an example. It does the parts that went wrong when everybody wrote their own:
 
-- **It signs out and checks that it did,** when the walk fails, times out or is killed too. Walks written by hand had left 18
-  browsers signed in. Closing a browser doesn't end its sign-in. The check uses the old cookie, since a browser
+- **It signs out and checks that it did,** when the walk fails, times out or is killed too. Closing a browser doesn't end its sign-in. The check uses the old cookie, since a browser
   that has only lost its cookie also looks signed out.
 - **It prints no secret.** An error from Playwright or `fetch` quotes the request it was making, with its cookie, so a failure
   is told as the step, the page, its status and the walk's line. What a walk prints is masked for the secrets the script
@@ -67,7 +66,8 @@ header has an example. It does the parts that went wrong when everybody wrote th
 - **It makes the test account's token, for a day, and ends only that one.** The call that ends all of an account's tokens
   cuts off everybody else's walk.
 
-If it says `FAIL NOT signed out`, end that browser by hand, on Settings › Sign-in methods.
+If it says `FAIL NOT signed out`, end that browser by hand, on Settings › Sign-in methods. Look there too after a walk on a
+person's own account that was killed just as it signed in, before the script knew what to end.
 
 **What isn't yours to touch.** githost.ai holds real people's work, and a walk there is a guest.
 
@@ -75,7 +75,8 @@ If it says `FAIL NOT signed out`, end that browser by hand, on Settings › Sign
   for what only they can see.
 - **On a real person's account, never open their Home, Notifications, issues or changelog,** by page or by script, or an issue
   or pull request that wasn't made for the walk. Opening one marks it as seen, and they'd never learn it was new. The script
-  refuses the first four, but it can't tell whose issue it is.
+  refuses the first four, through a redirect too. If a new tab gets to one first, it fails and says so. It doesn't see
+  what you ask for with `page.request`, and it can't tell whose issue it is.
 - **Work only in repositories, agents and issues you made for the walk,** and delete them when you've written down what you saw.
 - **Before you start an agent, look at what pays for it.** A start can be billed to an API key saved on the account.
 

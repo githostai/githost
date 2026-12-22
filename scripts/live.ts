@@ -22,7 +22,10 @@
 // - A failure prints the step, the page's path and status, the kind of error and the walk's line, and never the error's
 //   own words, since Playwright's and fetch's quote the request. What a walk prints itself is masked, but a picture isn't.
 // - It goes through the machine's proxy by itself.
-// - On somebody's own account, it won't open the pages that mark things as seen for them (SEEN).
+// - On somebody's own account, it won't open the pages that mark things as seen for them (SEEN), through a redirect
+//   either, and `api` won't read what's waiting for them. It doesn't see `page.request` or `context.request`.
+// - One gap: killed in the second between signing in and reading the browser's cookie, it leaves that browser signed in.
+//   A test account's ends with its token. On somebody's own account, look at Settings › Sign-in methods.
 //
 // Read "Walking a deployed githost" in docs/contributing/checking-pages.md first: it says what's not yours to touch.
 import { spawn } from "node:child_process";
@@ -61,6 +64,9 @@ export interface LiveWalk extends Pick<
 /** Pages that mark things as seen for whoever is signed in, or show them their own unread things. */
 export const SEEN =
   /^\/(?:$|notifications(?:\/|$)|changelog(?:\/|$)|issues(?:\/|$)|user\/ready(?:\/|$))/;
+
+/** The same over the REST API: what's waiting for whoever's token it is. */
+const THEIRS = /^\/(?:notifications|user\/(?:notices|ready))(?:[/?]|$)/;
 
 const SESSION = /^(?:__Host-)?githost_session$/;
 /** The longest one walk may take, unless its `minutes` says it needs longer. */
@@ -205,10 +211,16 @@ async function main(): Promise<void> {
             (t) => t.name === note,
           )
         : undefined;
-      if (mine !== undefined)
-        await call(token, "PATCH", `/user/tokens/${String(mine.id)}`, {
-          expires_at: new Date(Date.now() + 86_400_000).toISOString(),
-        });
+      const shortened =
+        mine === undefined
+          ? list
+          : await call(token, "PATCH", `/user/tokens/${String(mine.id)}`, {
+              expires_at: new Date(Date.now() + 86_400_000).toISOString(),
+            });
+      if (mine === undefined || shortened.status >= 400)
+        console.log(
+          `live: couldn't shorten the token to a day (${String(shortened.status)}); it's still ended with the walk`,
+        );
     }
 
     const endpoint = env("PROGRAM_BROWSER");
@@ -229,13 +241,8 @@ async function main(): Promise<void> {
     console.log(
       `live: signed in${standIn === undefined ? "" : ` as ${standIn}`}`,
     );
-    if (standIn === undefined)
-      await context.route(
-        (url) => url.origin === origin && SEEN.test(url.pathname),
-        async (route) => {
-          await route.abort("blockedbyclient");
-        },
-      );
+    const guarded =
+      standIn === undefined ? await keepUnseen(context, origin) : undefined;
 
     const { capture } = (await import(captureModule)) as Capture;
     const dir = env("LOOK_OUT") ?? mkdtempSync(join(tmpdir(), "live-"));
@@ -251,7 +258,14 @@ async function main(): Promise<void> {
             saw,
           );
         },
-        api: (method, path, body) => call(token, method, path, body),
+        guarded,
+        api: async (method, path, body) => {
+          if (standIn === undefined && THEIRS.test(path))
+            throw new Said(
+              `${path} is somebody's own to read, so it isn't asked for`,
+            );
+          return await call(token, method, path, body);
+        },
         keep: async (name, full, of) => {
           const png = await capture(of, { full }).catch(() =>
             capture(of, { full }),
@@ -269,6 +283,66 @@ async function main(): Promise<void> {
   }
   console.log(`live: ${String(bad)} failed`);
   process.exit(bad === 0 ? 0 : 1);
+}
+
+/**
+ * Stops this browser opening a page of SEEN, before githost is asked for it. Answers what to wait for once a page is
+ * made, for the guard to be on it.
+ */
+async function keepUnseen(
+  context: BrowserContext,
+  origin: string,
+): Promise<() => Promise<void>> {
+  const isSeen = (address: string): boolean => {
+    const url = new URL(address);
+    return url.origin === origin && SEEN.test(url.pathname);
+  };
+  await context.route(
+    (url) => isSeen(url.href),
+    async (route) => {
+      await route.abort("blockedbyclient");
+    },
+  );
+  // Playwright's route is asked about a request's first address only. Chrome also asks about each one a redirect
+  // leads to, before sending it.
+  const guard = async (page: Page): Promise<void> => {
+    const chrome = await context.newCDPSession(page);
+    chrome.on("Fetch.requestPaused", ({ requestId, request }) => {
+      void (
+        isSeen(request.url)
+          ? chrome.send("Fetch.failRequest", {
+              requestId,
+              errorReason: "BlockedByClient",
+            })
+          : chrome.send("Fetch.continueRequest", { requestId })
+      ).catch(() => undefined);
+    });
+    await chrome.send("Fetch.enable", {
+      patterns: [
+        "/",
+        "/\\?*",
+        "/notifications*",
+        "/changelog*",
+        "/issues*",
+        "/user/ready*",
+      ].map((path) => ({ urlPattern: origin + path })),
+    });
+  };
+  // A page the walk's page opens may be on its way before this reaches it, so what did open is told.
+  let last = Promise.resolve();
+  context.on("page", (page) => {
+    last = guard(page);
+    // One that closed first needs none. The walk's own page is waited for, and fails there.
+    last.catch(() => undefined);
+  });
+  context.on("response", (r) => {
+    if (isSeen(r.url()) && r.request().isNavigationRequest())
+      check(
+        `a redirect opened ${new URL(r.url()).pathname} on somebody's own account, which marks things as seen. Tell them`,
+        false,
+      );
+  });
+  return () => last;
 }
 
 /** Opens a sign-in link in the browser, once more after a minute if githost says there were too many. */
@@ -330,9 +404,11 @@ async function run(
   context: BrowserContext,
   given: Pick<LiveWalk, "base" | "check" | "api"> & {
     keep: (name: string, full: boolean, of: Page) => Promise<void>;
+    guarded: (() => Promise<void>) | undefined;
   },
 ): Promise<void> {
   const page = await context.newPage();
+  await given.guarded?.();
   page.setDefaultTimeout(30_000);
   let step = "its start";
   let status: number | undefined;
@@ -358,7 +434,11 @@ async function run(
         context,
         base: given.base,
         check: says,
-        api: given.api,
+        api: async (method, path, body) => {
+          // One that ran out of time may still be going.
+          if (over) throw new Said("the walk is over");
+          return await given.api(method, path, body);
+        },
         step: (what) => {
           step = what;
         },

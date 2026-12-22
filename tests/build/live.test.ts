@@ -9,7 +9,9 @@ import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { inspect } from "node:util";
 import { after, afterEach, before, beforeEach, describe, it } from "node:test";
+import { masked } from "../../scripts/live-secrets.ts";
 import { SEEN } from "../../scripts/live.ts";
 
 const LIVE = join(import.meta.dirname, "../../scripts/live.ts");
@@ -100,7 +102,9 @@ before(async () => {
         if (request.headers.origin === origin && broken !== "sign-out")
           signedIn = false;
         go("/");
-      } else if (url.pathname === "/breaks") request.socket.destroy();
+      } else if (url.pathname === "/to-home") go("/on-to-home");
+      else if (url.pathname === "/on-to-home") go("/");
+      else if (url.pathname === "/breaks") request.socket.destroy();
       else if (url.pathname.startsWith("/api/")) json(200, {});
       else if (act === "GET /settings/profile" && !inBrowser)
         go("/signin?next=%2Fsettings%2Fprofile");
@@ -329,5 +333,54 @@ void describe("a walk of a deployed githost", () => {
       assert.match(path, SEEN);
     for (const path of ["/ada/app/issues/1", "/settings/notifications"])
       assert.doesNotMatch(path, SEEN);
+  });
+
+  void it("never asks for somebody's own Home where a redirect, a form or a link leads there", async () => {
+    const { code, out } = await live(`
+      for (const how of ["page", "form", "link"]) {
+        await page.goto(base + "/settings/profile");
+        await page.evaluate((how) => {
+          document.body.innerHTML = how === "form"
+            ? '<form method="post" action="/to-home"><button>go</button></form>'
+            : '<a href="/to-home"><button>go</button></a>';
+        }, how);
+        if (how === "page") await page.goto(base + "/to-home").catch(() => undefined);
+        else await page.click("button", { noWaitAfter: true });
+        // Chrome puts its own page in the refused one's place a moment later.
+        await page.waitForTimeout(700);
+        check(how, true);
+      }
+      await page.goto(base + "/settings/profile?after");
+      check("still walks on", new URL(page.url()).pathname === "/settings/profile");
+      await api("GET", "/notifications?all=true");`);
+    assert.equal(code, 1);
+    assert.match(out, /ok {3}still walks on/);
+    assert.match(out, /stopped at .*somebody's own to read/);
+    assert.equal(asked.filter((a) => a.endsWith("/on-to-home")).length, 3);
+    assert.ok(!asked.includes("GET /"), "githost was asked for Home");
+    assert.ok(!asked.includes("GET /api/v3/notifications"));
+    signedOut();
+  });
+
+  void it("masks the shape of a secret nobody named", () => {
+    const value = made("x");
+    const cookie = { name: "__Host-githost_session", value };
+    for (const text of [
+      `ghp_${value}.1.22`,
+      `github_pat_${value}`,
+      `sk-ant-oat01-${value}`,
+      JSON.stringify([cookie]),
+      inspect(cookie),
+      inspect([{ ...cookie, domain: "githost.ai", path: "/", secure: true }]),
+      `cookie: a=b; githost_session=${value}; c=d`,
+      `Authorization: Bearer ${value}`,
+      `{"authorization":"Basic ${value}"}`,
+      `https://githost.ai/signin/session?code=${value}`,
+      `https://githost.ai/signin/link?code=${value}`,
+      inspect(["authorization", `Bearer ${value}`]),
+      `wss://127.0.0.1/${value}`,
+      `http://me:${value}@proxy.example:80`,
+    ])
+      assert.ok(!masked(text).includes(value), text.replace(value, "…"));
   });
 });

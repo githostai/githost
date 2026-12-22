@@ -34,13 +34,16 @@ export function hideProxies(): void {
   }
 }
 
-/** Shapes that are always secret, for one nobody named: githost's tokens, its cookie, a sign-in code, a header. */
+/** Shapes that are always secret, for one nobody named: tokens and Claude's keys, githost's cookie, a sign-in code, a header. */
 const SHAPES: [RegExp, string][] = [
   [/\b(?:gh[a-z]_|github_pat_)[\w.-]+/g, "<token>"],
+  [/\bsk-ant-[\w-]+/g, "<key>"],
+  // As Playwright lists a cookie, printed as JSON or by console.log.
+  [/(githost_session["'],\s*["']?value["']?:\s*["'])[^"']+/g, "$1<cookie>"],
   [/(githost_session=)[^;\s"'\\]+/g, "$1<cookie>"],
-  [/(\/signin\/session\?code=)[^\s"'&\\]+/g, "$1<code>"],
+  [/(\/signin\/(?:session|link)\?code=)[^\s"'&\\]+/g, "$1<code>"],
   [
-    /((?:proxy-)?authorization["']?\s*[:=]\s*["']?(?:\w+ )?)[^\s"',]+/gi,
+    /((?:proxy-)?authorization(?:["']?\s*[:=]|["'],)\s*["']?(?:(?:Basic|Bearer|token) )?)[^\s"',]+/gi,
     "$1<hidden>",
   ],
   [/\bwss?:\/\/\S+/g, "<browser>"],
