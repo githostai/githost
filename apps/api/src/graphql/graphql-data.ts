@@ -304,6 +304,7 @@ class GraphqlData {
     Awaited<ReturnType<typeof RestCommits.listPullFiles>>
   >();
   private readonly commitLists = new Memo<GraphqlPullCommits>();
+  private readonly logs = new Memo<GraphqlLog>();
   private readonly releasePages = new Memo<Releases.List>();
   private readonly releaseReads = new Memo<Releases.Val | null>();
   private readonly ownerRepoPages = new Memo<Directory.ListReposAnswer>();
@@ -576,6 +577,36 @@ class GraphqlData {
           { page: 1, perPage: RestCommits.PULL_COMMITS_MAX },
           false,
         ),
+    );
+  }
+
+  /**
+   * `commitLog` source: a page of commits, newest first, from a commit or a ref by its full name,
+   * past the commit `after`, with their authors' accounts (3).
+   */
+  commitLog(
+    r: GraphqlRepo,
+    q: {
+      readonly from: string;
+      readonly path: string | undefined;
+      readonly first: number;
+      readonly after: string | undefined;
+    },
+  ): Promise<GraphqlLog> {
+    return this.logs.once("log " + r.dir.id + " " + JSON.stringify(q), () =>
+      RestCommits.listCommits(
+        this.deps,
+        r.dir.owner,
+        r.dir.name,
+        {
+          sha: q.from,
+          path: q.path,
+          perPage: q.first,
+          page: 1,
+          cursor: q.after,
+        },
+        false,
+      ),
     );
   }
 
@@ -1729,6 +1760,8 @@ class GraphqlData {
 type GraphqlPullCommits = Awaited<
   ReturnType<typeof RestCommits.listPullCommits>
 >;
+/** A page of commits as REST's list has them (rest listCommits). */
+type GraphqlLog = Awaited<ReturnType<typeof RestCommits.listCommits>>;
 /** One of them. */
 type GraphqlPullCommit = GraphqlPullCommits["items"][number];
 

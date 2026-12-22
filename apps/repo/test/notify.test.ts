@@ -639,6 +639,7 @@ describe("notify at ingest: the rule", () => {
     authorId: PERSON,
     assignees: [OTHER],
     mentions: [],
+    answers: [],
     participants: [],
     unsubscribed: new Set(),
     teamMentions: [],
@@ -670,6 +671,27 @@ describe("notify at ingest: the rule", () => {
     expect(
       NotifyRecipients.recipients({ ...quiet, mentions: [PERSON] }).get(PERSON),
     ).toBe("mention");
+  });
+
+  it("tells an agent that waited for the actor's answer that they answered it, ahead of being in the thread", () => {
+    const answered = {
+      ...base,
+      type: "issues.comment_created" as const,
+      named: null,
+      actorId: 99,
+      participants: [{ accountId: AGENT, reason: "comment" as const }],
+      answers: [AGENT],
+    };
+    const reason = (input: NotifyRecipients.Input) =>
+      NotifyRecipients.recipients(input).get(AGENT);
+    expect(reason(answered)).toBe("answered_you");
+    expect(reason({ ...answered, type: "issues.closed" })).toBe("answered_you");
+    // It unsubscribed: what it asked for reaches it all the same.
+    expect(reason({ ...answered, unsubscribed: new Set([AGENT]) })).toBe(
+      "answered_you",
+    );
+    // Named as well, it reads as the mention it is.
+    expect(reason({ ...answered, mentions: [AGENT] })).toBe("mention");
   });
 
   it("tells who commented before of a reply and a close, not of an edit, and never the actor", () => {

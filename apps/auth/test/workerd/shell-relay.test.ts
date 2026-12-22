@@ -147,13 +147,17 @@ const later = (account: Named, ms: number): Promise<void> =>
   });
 
 describe("in a codespace of one's own", () => {
-  async function world(): Promise<Codespace.Val> {
+  async function world(
+    madeBy: "session" | "token" = "session",
+  ): Promise<Codespace.Val> {
     await makeWorld(SESSION_FIXTURES.start);
     const made = await call(
       "person",
       "POST",
       "/codespaces",
-      await principalSeal("person", "session"),
+      madeBy === "token"
+        ? await tokenSeal("person")
+        : await principalSeal("person", "session"),
       {
         displayName: "harbor",
         count: 1,
@@ -194,6 +198,14 @@ describe("in a codespace of one's own", () => {
       tokenId,
       expiresAt,
     });
+
+  it("closes everything in one as the token that made it is revoked, whatever opened it", async () => {
+    const c = await world("token");
+    const terminal = hold(await shell(c, await browser("one")));
+    await isOpen(terminal);
+    await revokeToken("person");
+    await isShut(terminal, ShellRelay.NOT_YOURS);
+  });
 
   it("closes what a browser opened as it signs out, and nothing else's", async () => {
     const c = await world();

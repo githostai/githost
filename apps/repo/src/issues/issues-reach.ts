@@ -3,11 +3,14 @@
 // one that's asleep wakes for it. Judged at submit, from what the request already knows, with no call
 // of its own:
 //
-// - Only a writer's comment asks anyone (docs/contributing/access.md, "A mention wakes only from a
+// - Only a writer's comment asks those it mentions (docs/contributing/access.md, "A mention wakes only from a
 //   writer"). Anyone else's is delivered and waits for the agent's next turn: anyone may write to an
 //   agent, and mustn't start its work, or spend its budget, by that.
 // - Only accounts the comment mentions count, the first MAX_REACH of them. A mention past them is
 //   ready for its agent all the same (github-shapes' tiers); only the mark leaves it out.
+// - An agent that said it can't go on until this writer answers (a comment's `asks`) counts as if it
+//   were mentioned: a person answers under the question, without naming who asked (githost#746). It chose
+//   whom to ask, so they needn't be able to write here. One who can't wakes it once a question.
 // - A mod's comment waits for everyone but the agents its hook may still wake (waitingReach).
 //
 // What's kept is the judged choices, by account id: on the comment's row (issue_comments.reach), and on
@@ -21,14 +24,16 @@ const MAX_REACH = 5;
 const ID = /^[1-9][0-9]{0,15}$/;
 
 /**
- * Who a comment asks to look now: the first MAX_REACH accounts it mentions, in mention order, where its
- * writer can write here (`writes`); else no one.
+ * Who a comment asks to look now: every agent it answers, since each asked for it, then, where its writer
+ * can write here (`writes`), the first MAX_REACH accounts it mentions, in mention order.
  */
 function judgeReach(
   mentions: readonly Repo.AccountId[],
   writes: boolean,
+  answers: readonly Repo.AccountId[] = [],
 ): Issues.ReachChoices {
   const out = new Map<Repo.AccountId, Issues.ReachChoice>();
+  for (const id of answers) out.set(id, "now");
   if (!writes) return out;
   for (const id of [...new Set(mentions)].slice(0, MAX_REACH))
     out.set(id, "now");
