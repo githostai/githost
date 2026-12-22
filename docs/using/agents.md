@@ -294,7 +294,8 @@ may steer, while it's working or asleep, choose **Open its machine**. One that w
 - **Typing in a terminal** starts when you press **Type in the terminal**, or the terminal itself. Every key then
   goes there, until <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> or <kbd>F6</kbd>. A link in it opens in a new
   tab with one press, on every line it wraps to, and what a program copies goes to your clipboard. Ctrl+V pastes
-  (⌘V on a Mac); on a phone, press **Paste** in the row under it.
+  (⌘V on a Mac); on a phone, press **Paste** in the row under it. What you type while a terminal is still connecting
+  goes in whole once it has. If that takes more than ten seconds, none of it does, and the page says so.
 - **If it's asleep,** **Wake its machine** brings its folder back, in about a minute. The agent itself stays
   asleep and spends nothing from its budget. It starts working only when something reaches it, such as a comment,
   a message or an assignment.
