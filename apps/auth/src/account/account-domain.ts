@@ -927,6 +927,20 @@ class AccountDomain extends DurableObject<Env> {
           params["session"] ?? "",
           params["sha256"] ?? "",
         );
+      case "GET /transcripts/:session/subagents/:call":
+        return await TranscriptDomain.getSubagent(
+          access,
+          params["session"] ?? "",
+          params["call"] ?? "",
+        );
+      case "PUT /transcripts/:session/subagents/:call":
+        return await TranscriptDomain.putSubagent(
+          access,
+          params["session"] ?? "",
+          params["call"] ?? "",
+          url,
+          request,
+        );
       case "PUT /transcripts/:session/pictures/:sha256":
         return await TranscriptDomain.putPicture(
           access,

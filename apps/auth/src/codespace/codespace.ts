@@ -21,6 +21,7 @@ import {
   machineUnpushedOf,
   type MachineUnpushed,
 } from "@githost/lib/machine-unpushed";
+import { isRefName } from "@githost/repo/refs";
 import type { OrgCodespaces } from "@githost/repo/tenant";
 import type { AgentFolders } from "@githost/lib/agent-folders";
 import { isMachineState, type MachineState } from "@githost/lib/machine-state";
@@ -115,8 +116,11 @@ function unkeptOf(stored: string | null): readonly string[] {
   return [...new Set(names)];
 }
 
-/** What its repository's owners are told of a codespace whose work couldn't be kept: as it first couldn't, soon before it goes, as it goes. */
-type CodespaceSaveKind = "failed" | "soon" | "deleted";
+/**
+ * What its repository's owners are told of a codespace's work: that it was kept there; or that it couldn't be, as
+ * it first couldn't, soon before the codespace goes, and as it goes.
+ */
+type CodespaceSaveKind = "saved" | "failed" | "soon" | "deleted";
 
 /**
  * POST /notices/codespace-save at the repository's owner: whose work, where it was to go, and when its disk
@@ -128,14 +132,30 @@ interface CodespaceSaveNotice {
   readonly login: string;
   /** Where it's kept, `refs/heads/ended/…`. */
   readonly ref: string;
-  /** When it's deleted, with that work; for "deleted", when it was. */
+  /** When it's deleted, with that work; for "deleted", when it was; for "saved", when it was kept. */
   readonly at: number;
+  /** The repository's name, while it's still that owner's. */
+  readonly name?: string | undefined;
+  /** For "saved", how many branches beside `ref` its work is on: a clone or a worktree each. */
+  readonly more?: number | undefined;
 }
 
-const SAVE_KINDS: readonly CodespaceSaveKind[] = ["failed", "soon", "deleted"];
+const SAVE_KINDS: readonly CodespaceSaveKind[] = [
+  "saved",
+  "failed",
+  "soon",
+  "deleted",
+];
 
 /** The longest reason kept for a keep that failed, in its githostd's words. */
 const SAVE_WHY_MAX = 300;
+
+/** Whether it's a branch under ended/ that git would take, of a length a notice can say. */
+const isEndedRef = (v: unknown): v is string =>
+  typeof v === "string" &&
+  v.startsWith("refs/heads/ended/") &&
+  v.length <= 512 &&
+  isRefName(v);
 
 /** A notice's body as it came, or undefined. */
 function saveNoticeOf(body: unknown): CodespaceSaveNotice | undefined {
@@ -144,20 +164,31 @@ function saveNoticeOf(body: unknown): CodespaceSaveNotice | undefined {
   const login: unknown = Reflect.get(body, "login");
   const ref: unknown = Reflect.get(body, "ref");
   const at: unknown = Reflect.get(body, "at");
+  const name: unknown = Reflect.get(body, "name");
+  const more: unknown = Reflect.get(body, "more");
   const known = SAVE_KINDS.find((k) => k === kind);
   if (
     known === undefined ||
     typeof login !== "string" ||
     login === "" ||
     login.length > 64 ||
-    typeof ref !== "string" ||
-    !ref.startsWith("refs/heads/ended/") ||
-    ref.length > 512 ||
+    !isEndedRef(ref) ||
     typeof at !== "number" ||
-    !Number.isSafeInteger(at)
+    !Number.isSafeInteger(at) ||
+    (name !== undefined &&
+      (typeof name !== "string" || name === "" || name.length > 100)) ||
+    (more !== undefined &&
+      (typeof more !== "number" || !Number.isSafeInteger(more) || more < 1))
   )
     return undefined;
-  return { kind: known, login, ref, at };
+  return {
+    kind: known,
+    login,
+    ref,
+    at,
+    ...(name === undefined ? {} : { name }),
+    ...(more === undefined ? {} : { more }),
+  };
 }
 
 /** How long it's kept once its person's access to its repository ended, as GitHub keeps one: after its work is saved. */
@@ -802,6 +833,7 @@ export type {
 export {
   SAVE_WHY_MAX,
   keepCloneName,
+  isEndedRef,
   saveNoticeOf,
   COUNTED,
   ENDED_KEPT_MS,

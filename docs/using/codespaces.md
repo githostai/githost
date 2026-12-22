@@ -121,6 +121,10 @@ top. Each works in a folder of its own, apart from your files. Choose one to ope
 its folder, what it's doing as it does it, and its session as a terminal. What you type in its session is its
 next message. A commit you make in its folder is under your name, and goes out when the agent pushes.
 
+**When you retire an agent,** what it hadn't pushed goes to a branch of its repository whose name begins with `ended/`,
+and its folder stays on the codespace's disk until you delete it. The codespace's settings list these folders, with the
+files found that are saved nowhere else. If the codespace is asleep, the work is saved the next time it starts.
+
 ## Apps you run there
 
 An app you start in a codespace, such as a dev server on port 3000, opens in your browser at an address of its own:
@@ -180,7 +184,8 @@ codespace on a public repository.
 list, your codespace on that repository stops opening for you. That happens at once if you lose the
 repository, and within the hour otherwise. Its agents stop too, whoever pays for it. Your codespaces page
 shows it as **Access ended**, with nothing that would open it. What you hadn't pushed is saved to the
-repository, for its owners, on a branch under `ended/<your login>/`, and the page names it: commits on every branch,
+repository, for its owners, on a branch under `ended/<your login>/`, and the page names it. Its owners get a
+notification that links to the branch. It holds commits on every branch,
 changes you hadn't committed, and stashes, but not files git ignores or files outside a clone. Work in a clone githost
 can't push to for you, such as a repository you can't write to or a remote elsewhere, isn't saved, and the page
 says which. Given access again within 7 days, you find it as you left it: at once when you're

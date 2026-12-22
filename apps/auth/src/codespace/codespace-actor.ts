@@ -53,10 +53,15 @@ interface CodespaceLookMessage {
   readonly type: "codespace/look";
 }
 
-/** Tell the repository's owner `ownerId` of a codespace whose work couldn't be kept; `attempt`: failures before it. */
-interface CodespaceSaveNoticeMessage {
-  readonly type: "codespace/save-notice";
+/** Whom a save's notice is for: the owner of the codespace's repository, and which it is. */
+interface CodespaceSaveNoticeTo {
   readonly ownerId: number;
+  readonly repoId: number;
+}
+
+/** Tell the repository's owner what became of a codespace's work; `attempt`: failures before it. */
+interface CodespaceSaveNoticeMessage extends CodespaceSaveNoticeTo {
+  readonly type: "codespace/save-notice";
   readonly notice: Codespace.SaveNotice;
   readonly attempt?: number | undefined;
 }
@@ -96,9 +101,9 @@ const codespacePolicies: Queue.Policies<CodespaceMessage> = {
   },
   "codespace/save-notice": {
     kind: "must-not-be-lost",
-    why: "Queued as a codespace's work couldn't be kept in its repository, two days before it goes, and as it goes: how the repository's owners hear of it, who can act while its disk is there. The message carries the whole notice, since a deleted codespace's rows are gone. The receiver never throws: a call that fails queues its own successor with backoff, and an owner that's gone or refuses it ends it.",
-    // The owner's Account.
-    cost: 1,
+    why: "Queued as a codespace's work is kept in its repository, or as it couldn't be, two days before it goes, and as it goes: how the repository's owners hear of it, who can act while its disk is there. The message carries the whole notice, since a deleted codespace's rows are gone. The receiver never throws: a call that fails queues its own successor with backoff, and an owner that's gone or refuses it ends it.",
+    // The repository's name, twice where a copy of the directory hasn't heard of it, and the owner's Account.
+    cost: 3,
     rows: { read: 5, written: 4 },
   },
   "codespace/expire": {
@@ -166,10 +171,10 @@ function queueKeep(
   );
 }
 
-/** Tell owner `ownerId` of `notice`, in the caller's transaction. */
+/** Tell the owner `to` names of `notice`, in the caller's transaction. */
 function queueSaveNotice(
   sql: SqlStorage,
-  ownerId: number,
+  { ownerId, repoId }: CodespaceSaveNoticeTo,
   notice: Codespace.SaveNotice,
   scheduled: number,
   attempt?: number,
@@ -179,6 +184,7 @@ function queueSaveNotice(
     {
       type: "codespace/save-notice",
       ownerId,
+      repoId,
       notice,
       ...(attempt === undefined ? {} : { attempt }),
     },
@@ -304,11 +310,7 @@ async function receiveCodespaceMessage(
     }
     case "codespace/save-notice": {
       try {
-        await CodespaceKeepOps.tellOwner(
-          context,
-          message.ownerId,
-          message.notice,
-        );
+        await CodespaceKeepOps.tellOwner(context, message, message.notice);
       } catch (error) {
         // One gone, or refusing what this says, isn't asked again.
         if (
@@ -326,7 +328,7 @@ async function receiveCodespaceMessage(
         const now = Date.now();
         queueSaveNotice(
           context.sql,
-          message.ownerId,
+          message,
           message.notice,
           now + Runner.removedRetryMs(attempt),
           attempt + 1,
@@ -343,7 +345,10 @@ async function receiveCodespaceMessage(
   }
 }
 
-export type { CodespaceMessage as Message };
+export type {
+  CodespaceMessage as Message,
+  CodespaceSaveNoticeTo as SaveNoticeTo,
+};
 export {
   ask,
   codespacePolicies as policies,
