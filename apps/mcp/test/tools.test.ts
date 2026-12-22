@@ -5645,6 +5645,17 @@ describe("the supervisor tools", () => {
     expect(standing.text).toContain(
       "githost-runner isn't standing by in your codespace garden.",
     );
+    // Asleep at a limit: what has to change first, and not what it needs once it's up.
+    const limited = await said({
+      person: 101,
+      on: "codespace",
+      reason: "limit",
+      machine,
+      since,
+    });
+    expect(limited.text).toContain(
+      "It hasn't started: codespace garden can't start, since your cloud machines have reached a limit for the month. It can once that's raised or the month turns.",
+    );
     // Stopped with it in the middle of something: what lets it go on.
     const stopped = await said({
       person: 101,

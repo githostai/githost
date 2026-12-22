@@ -3113,6 +3113,13 @@ const topOf = (sql: SqlStorage, accountId: number): number | undefined =>
     (id) => !isAgentId(id),
   );
 
+/** Whether an agent homed here has retired and not ended yet: its last session keeps its roles to save its work. */
+function savingHere(sql: SqlStorage, accountId: number): boolean {
+  if (DirectorySql.selectRetiredAt(sql, accountId) === null) return false;
+  const standing = ReachSql.selectStanding(sql, accountId);
+  return standing !== undefined && standing.state !== "ended";
+}
+
 /**
  * An agent's row (personHere): it holds what its own rows give, as withdrawal marks leave them
  * (docs/contributing/access.md), never a team's role, the base role or the agents' above it. An administrator is
@@ -3165,7 +3172,9 @@ function agentHere(
     ? undefined
     : AccessSetOps.makerOf(sql, repoId, accountId);
   const broughtBy = trimmed || row === undefined ? null : row.broughtBy;
+  const saving = !trimmed && savingHere(sql, accountId);
   return {
+    ...(saving ? { saving } : {}),
     ...(maker === undefined ? {} : { maker }),
     ...(broughtBy === null ? {} : { broughtBy }),
     ...(above === undefined
