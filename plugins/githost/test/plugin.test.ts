@@ -1969,10 +1969,23 @@ void describe("the goal", () => {
         session.transcript[1] ?? "",
         /githost goal s1#2: .*\nFrom maya:\n> No, the index\.$/,
       );
+      // Called done or cleared with no words: no prompt of its own, since the line about it says so
+      // with whatever comes next (githost#819). With words, they're said.
+      const { goal: _, ...none } = sessionAt(started);
+      s.setSession({ ...none, goal_version: 3 });
+      assert.equal(await new Courier(port(host(s, session))).begin(), true);
+      assert.equal(session.submitted, 2);
+      s.setSession({ ...none, message: "Stop there.", goal_version: 4 });
+      assert.equal(await new Courier(port(host(s, session))).begin(), true);
+      assert.equal(session.submitted, 3);
+      assert.match(
+        session.transcript[2] ?? "",
+        /githost goal s1#4: your session's goal was cleared by maya\nFrom maya:\n> Stop there\.$/,
+      );
       // The start's own goal, counted 0, says nothing.
       s.setSession({ ...sessionAt(started), id: "s2", goal_version: 0 });
       assert.equal(await new Courier(port(host(s, session))).begin(), true);
-      assert.equal(session.submitted, 2);
+      assert.equal(session.submitted, 3);
     } finally {
       await s.close();
     }

@@ -50,7 +50,7 @@ One object walks the tree and keeps the list: the **top**, which is the agent it
 Retiring and handing on are one saga at the agent's object (`tree-ops.ts`), a page at a time on its queue, because an agent may have made any number of others and hold work in any number of repositories.
 
 - The agents it made move up to its creator. Its issues, pull requests and review requests are handed back, each with an event that names the agent they came from. What can't be handed to anyone is counted and said (`HandBack`), so the notice never claims more than happened.
-- **Its creator hears even when they retired it themselves.** Notifications skip their own actor, so a hand-back is told to the account it names.
+- **Its creator hears what it left them even when they retired it themselves.** Notifications skip their own actor, so a hand-back is told to the account it names. When it left a person nothing to do, one who retired it themselves is told nothing, and one whose agent retired it finds the line already read.
 - **Its scheduled workflows go on.** A schedule belongs to the repository and uses the repository's token, so stopping it would surprise whoever relies on it and keep nothing from the agent.
 - **An organization's agent whose person leaves is stopped by the organization,** since nobody answers for it. Adopting it, or one above it, lifts that stop.
 
@@ -176,6 +176,21 @@ An agent's own page reads that agent's object, in one call (`GET /page`), so it'
 
 **Stops nobody chose are counted as incidents.** A row keeps the cause and what it's about, the one thing that would put it right, and rows with the same two are one incident in a small table of counts. So Home says "21 agents are out of budget" without reading an agent. An agent someone stopped isn't counted.
 
+**Whether an agent needs somebody is told to its person, wherever it is** (githost/githost#157). A person's agents can
+be in any number of organizations, and a page can't ask each one. So each owner's Tenant tells the person's own Tenant
+how things stand there, and Home reads one place (`GET /views/needs`, `GET /user/home/needs` in REST):
+
+- The row's `needs` says it, worked out by `needOf` (`tenant/needs/needs.ts`) as the row changes: `stuck` until
+  somebody acts, `asks` for somebody's word, `waits` until a time and then goes on by itself, or `unheard`, when nobody
+  knows. Nothing for an agent somebody stopped.
+- Whose move it is isn't kept. It's judged from the rows as the person is told (`needs/tell`): each cause names who can
+  put it right (`move` in lib's `causes.ts`), and what the agent's maker can do is the maker's while it can act itself.
+  So a lead that stops makes the agents it was looking after its person's, with one telling.
+- What's told is the whole standing, at most 20 agents by name, the counts, and when the first that waits should have gone on, so the last one to arrive is the truth.
+  It goes through the views outbox, which tries again until it's taken, and it's sent only when it changed. Nobody can
+  clear it, which is why "none is stuck" is read from here and not from notifications.
+- A new cause needs a `move`, and the types ask for it. A new way of waiting needs a line in `needOf`.
+
 **Why an agent can't run is told by the same rule, in three steps.** Whoever may read its sessions reads who stopped it, their words, its budget and what went wrong. Whoever only sees it in its owner's list reads `unavailable`, which is the same for a stop, a spent budget, a fault and a creator who left, with no name or time. Anyone further away reads nothing of it, and the agent's own answer leaves `stopped` out for them, whether it's stopped or not. The reason is free text written for the people who run the agent, and a budget says what somebody pays. So the counts of incidents, and the agents in one, are the Tenant's owners' alone.
 
 **Whom it asks** (`asks`: the account, since when, and on what, meaning `message` or a `mention` with its repository
@@ -269,6 +284,13 @@ A delivery can be a rewrite, which only changes or takes back words already sent
 - **A session that runs but isn't taking its messages is `unheard`.** One that has just come up gets a minute first (`COMING_UP_MS`, `lookUnheard`): a mark while its plugin is still starting offers a restart to someone who only has to wait. Ten minutes after it's marked, one account is told: the nearest above it that's hearing, else the person (`tellUnheard`).
 - **One incident is one notification.** If a lost machine leaves forty agents unheard, their person gets one thread that counts them (`foldNotice`).
 - **A line that asks someone to act wakes them, and one that only informs doesn't.** The first has the reason `delegated` and the second `state_change`.
+
+**What somebody has to put right is told until it's over** (`session/owed-ops.ts`, githost#821): a start that failed, an end nobody asked for, a wake refused, a disk filling, a move off a removed computer. Usually it's the agent's maker who hears.
+
+- **What's owed is kept, and the queue holds only whom to tell.** `SessionState.owed` is written in the step that wrote what went wrong. The message reads it as it runs, so a send tried again says how things stand then, and a restart loses nothing.
+- **A person has one line for each agent.** It says the latest, unread again for each new thing. Once it's over (the agent is at work again, was started again, was retired or revoked, or answers to somebody else) the line says so and is read. `recompact` looks for that at every change of the run.
+- **It's settled with whoever was told,** not whoever is the maker by then. A new maker is told what still stands.
+- **Agents stopped by one cause share a line** (`many`). Each one that's over takes itself off, so the line counts who's left and the last settles it. A cause that's over, such as a computer back online, settles it whole.
 
 **Saving a Claude secret again starts the agents that stopped for want of one** (githost#744). The account's keys object keeps an audit entry with each such change and sends it to the account's Tenant until it's taken, so that entry is the only word needed (`tenant/claude-saved`). The Tenant finds who waits by an index of the listing, a page at a time, and tells each agent's Account through `githost-session-moved`. The Account decides from its own rows: asleep since before the save, for want of a secret (`Session.waitsOnKey`), on githost's own machine, and not suspended. An agent in a codespace or on a computer uses the Claude signed in there, which no secret changes. Two cases are left to **Start** or a message: an agent whose start failed and left no session, and an organization's agent on a person's own Remote Control sign-in, which that person's Tenant doesn't list.
 

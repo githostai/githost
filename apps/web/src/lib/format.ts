@@ -481,6 +481,13 @@ export const pullCommitPath = (
 ) =>
   commitPath(repo, oid) +
   (pull.head.fork === true ? `?pull=${pull.number}` : "");
+/** A commit's changes alone, once their syntax colors are ready (pages/[owner]/[repo]/commit/[oid]/colors.astro). */
+export const commitColorsPath = (
+  repo: string,
+  oid: string,
+  pull: number | undefined,
+) =>
+  `${commitPath(repo, oid)}/colors${pull === undefined ? "" : `?pull=${String(pull)}`}`;
 /** Target: `/<owner>/<repo>/commits/<ref>`. */
 export function commitsPath(
   repo: string,
