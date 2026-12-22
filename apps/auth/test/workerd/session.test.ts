@@ -8169,7 +8169,8 @@ describe("what a move writes (#373)", () => {
     // route pays for the codespace check, so 7 running and 8 asleep. Neither that row nor the
     // ensure's read is worth an in-memory mark: an object goes cold within seconds idle, and a mark
     // is one more state that could disagree with the rows.
-    expect([asleep.read, running.read, again.read]).toEqual([8, 7, 7]);
+    // A move to asleep looks once more, for a timer the agent set itself that came due unrun (githost#861): 9.
+    expect([asleep.read, running.read, again.read]).toEqual([9, 7, 7]);
     // The pass, off the request: it reads the open session, the untold ends, the state row, what stops
     // it, the stream's cursor and the queue. It writes the moved session's flag, the state row's told
     // columns and the event, and the delivery's message when none waits (2). Asleep, it also reads whether its
