@@ -4,8 +4,12 @@ import { callRepo, type CollabAccess } from "../issues/issues-client.ts";
 import type * as Keys from "./keys.ts";
 
 /** What a person sends: the same bodies, less whose the repository is, which Repo adds. */
-/** `workflows` and `sure` may be left out: then it isn't given to workflows, and isn't sure. */
-type Save = Omit<Keys.SaveBody, keyof Keys.Write | "workflows" | "sure"> & {
+/** `workflows` and `sure` may be left out: then it isn't given to workflows, and isn't sure. A repository's own
+ * key is given to nobody as it's saved, so who gets it is only an account's to send. */
+type Save = Omit<
+  Keys.SaveBody,
+  keyof Keys.Write | "workflows" | "sure" | "agents" | "repoIds"
+> & {
   readonly workflows?: boolean;
   readonly sure?: boolean;
 };
