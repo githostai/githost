@@ -3,6 +3,7 @@
 // names them (Tenant.Reach.RoleAnswer). Code inside the repo Worker imports the layer files directly.
 export * from "./tenant.ts";
 export * from "./tenant-client.ts";
+export * as AgentTime from "./agent-time/agent-time.ts";
 export * as Directory from "./directory/directory.ts";
 export * as Feed from "./feed/feed.ts";
 export * as Listing from "./listing/listing.ts";
