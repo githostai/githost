@@ -1031,8 +1031,10 @@ function Open({
   );
   const workspace = useRef<WorkspaceHandle>(null);
   const root = useRef<HTMLDivElement>(null);
+  const [atSession, setAtSession] = useState(false);
   const following = useFollowing({
     whose,
+    atSession,
     short,
     to: whose.agent ?? here.agents.find((a) => a.session === whose.as)?.login,
     mark: (
@@ -1177,6 +1179,7 @@ function Open({
           stopped={up.kind !== "up"}
           live={stale === undefined}
           asking={following.asking}
+          onSession={setAtSession}
           starts={starts}
         />
         {following.words}

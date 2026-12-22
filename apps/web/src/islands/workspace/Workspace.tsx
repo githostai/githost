@@ -120,6 +120,8 @@ interface Props {
   live: boolean;
   /** The agent has a question open for its person. */
   asking: boolean;
+  /** Whether the agent's session is what's in front. */
+  onSession: (inFront: boolean) => void;
   starts: number;
   /** The person opened or typed in something themselves. */
   onTheirOwn?: (() => void) | undefined;
@@ -206,6 +208,7 @@ export default function Workspace({
   stopped,
   live,
   asking,
+  onSession,
   starts,
   onTheirOwn,
   following = false,
@@ -1294,6 +1297,7 @@ export default function Workspace({
                 run={run}
                 asking={asking}
                 toSession={toSession}
+                onSession={onSession}
                 running={<Running whose={whose} />}
                 onFill={() => onOnlyTerminal(true)}
                 onBeside={() => {

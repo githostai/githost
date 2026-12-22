@@ -27,6 +27,8 @@ interface Props {
   asking?: boolean | undefined;
   /** Counts the times the page asked for the agent's session in front: each brings it there. */
   toSession?: number | undefined;
+  /** Whether the agent's session is what's in front. */
+  onSession?: ((inFront: boolean) => void) | undefined;
   onFill: () => void;
   onBeside: () => void;
   /** What's listening in the machine, as links to open it (workspace/Running.tsx). */
@@ -71,6 +73,7 @@ export default function MachineShell({
   run,
   asking = false,
   toSession = 0,
+  onSession,
   onFill,
   onBeside,
   running,
@@ -125,6 +128,10 @@ export default function MachineShell({
     setEnd("no");
     setAsked((a) => ({ n: a.n + 1, join, take }));
   };
+  const inFront = shown && !onRun && inSession;
+  useEffect(() => {
+    onSession?.(inFront);
+  }, [onSession, inFront]);
   const toIt = useRef(() => {});
   toIt.current = () => {
     chose.current = true;
@@ -239,11 +246,13 @@ export default function MachineShell({
         id="mc-term-as"
         hidden={onRun && run !== undefined}
       >
-        {inSession
-          ? `This is ${short}'s own session. What you type is its next message, and closing this doesn't stop it.`
-          : isOwn(whose)
-            ? "Commands here run in your codespace. They go on when you close this page."
-            : `Commands here act as ${short}, with its keys and secrets. They go on when you close this page.`}
+        {inSession && asking
+          ? `${short} waits for your answer to its question here. What you press now answers it, so read it first.`
+          : inSession
+            ? `This is ${short}'s own session. What you type is its next message, and closing this doesn't stop it.`
+            : isOwn(whose)
+              ? "Commands here run in your codespace. They go on when you close this page."
+              : `Commands here act as ${short}, with its keys and secrets. They go on when you close this page.`}
       </p>
       {end === "asking" && (
         <div className="mc-said" role="group" aria-label="End this terminal">
@@ -278,11 +287,17 @@ export default function MachineShell({
         take={asked.take}
         end={end === "yes"}
         typeWords={
-          inSession ? `Type in ${short}'s session` : "Type in the terminal"
+          inSession
+            ? asking
+              ? `Answer ${short}`
+              : `Type in ${short}'s session`
+            : "Type in the terminal"
         }
         typingWords={
           inSession
-            ? `Esc interrupts ${short}.`
+            ? asking
+              ? "Esc says no."
+              : `Esc interrupts ${short}.`
             : "Every key goes to the terminal."
         }
         onHere={setHere}

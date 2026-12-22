@@ -92,6 +92,7 @@ export interface Following {
 
 export function useFollowing({
   whose,
+  atSession,
   short,
   to,
   mark,
@@ -99,6 +100,8 @@ export function useFollowing({
   root,
 }: {
   whose: Whose;
+  /** Its session is in front of its person, and so is any question it has open. */
+  atSession: boolean;
   short: string;
   /** The agent, `owner/name`: undefined in one's own files, and for one that has left. */
   to: string | undefined;
@@ -385,7 +388,7 @@ export function useFollowing({
       ) : (
         <Words doing={doing} short={short} />
       )}
-      {doing.kind === "asking" && (
+      {doing.kind === "asking" && !atSession && (
         <button
           type="button"
           className="btn btn-sm btn-primary"
