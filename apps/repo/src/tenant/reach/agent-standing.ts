@@ -59,46 +59,6 @@ function standingOf(v: Readonly<Record<string, unknown>>): {
   };
 }
 
-/**
- * The same from an `account/grant` event, as auth said it until githost#734: for the minutes of the deploy
- * that brings this, while repo is new and auth isn't (githost#369 takes it out). A grant of nothing is an
- * end, and an agent's first gave it its roles: the role that permits no more than it did, so one that wrote
- * issues alone doesn't push. With no grant it's given none, and its owner gives it one.
- */
-function standingOfGrant(
-  v: Readonly<Record<string, unknown>>,
-): ReturnType<typeof standingOf> {
-  const { grant } = v;
-  if (grant !== null && !(isObject(grant) && isObject(grant.scopes)))
-    return standingOf({ ...v, state: undefined });
-  const scopes: object = grant === null ? {} : (grant.scopes as object);
-  const repos = grant === null ? "all" : grant.repos;
-  const nothing =
-    grant !== null &&
-    Object.keys(scopes).length === 0 &&
-    Array.isArray(repos) &&
-    repos.length === 0;
-  const writes = (name: string): boolean =>
-    Reflect.get(scopes, name) === "write";
-  return standingOf({
-    ...v,
-    state: nothing ? "ended" : "live",
-    given:
-      v.version !== 0 || nothing || grant === null
-        ? null
-        : {
-            role: writes("administration")
-              ? "admin"
-              : writes("contents")
-                ? "write"
-                : writes("issues") && writes("pull_requests")
-                  ? "triage"
-                  : "read",
-            repos,
-          },
-  });
-}
-
 /** May the agent do nothing but save its work: stopped, revoked, retired or denied. */
 function isCutOff(held: {
   readonly state: Reach.AgentState;
@@ -134,11 +94,4 @@ function agentEnded(): never {
 const AGENT_ENDED =
   "this agent was revoked or retired, so it does nothing more";
 
-export {
-  AGENT_ENDED,
-  agentEnded,
-  isCutOff,
-  noStanding,
-  standingOf,
-  standingOfGrant,
-};
+export { AGENT_ENDED, agentEnded, isCutOff, noStanding, standingOf };

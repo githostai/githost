@@ -9009,7 +9009,7 @@ const isFinalRefusal = (error: unknown): boolean =>
 /**
  * The session/listed message, at the agent: tell its owner its compact state and the computer its live
  * session is on (computerOf), as they stand when this runs (1), for the owner's RunnerPlacement alone: its
- * state for the owner's lists is the home Tenant's (account/run, account/spend, account/grant). Must
+ * state for the owner's lists is the home Tenant's (account/run, account/spend, account/standing). Must
  * not be lost: the listed mark stays set until the owner has the generation
  * this told, so a push that fails stays pending. The mark clears only when the PUT landed (or was
  * refused for good, as a 404 for an owner that doesn't list it) and the generation is still the one
