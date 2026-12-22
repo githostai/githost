@@ -13,7 +13,8 @@
 // At most two subrequests a request: the call itself, both ways streamed (a redirect is handed back,
 // never followed), and, when it was one of the job's own and githost accepted it, telling JobDomain,
 // which keeps the Container from being stopped as idle while the job runs (runner-start.ts
-// RUNNER_IDLE_MS). Nothing else counts. A job's code can call this address too: were a refused call or
+// RUNNER_IDLE_MS). So does the job's own report answered that githost is away (`AWAY`), which isn't the
+// job being idle. Nothing else counts. A job's code can call this address too: were a refused call or
 // a public repository's checkout enough, a process it left behind could keep its machine for ever.
 // A body its runner states the sha256 of (Content-Digest) is checked as it streams: one that arrived
 // changed (githost/githost#423) fails before its end, so githost keeps none of it, and the runner is
@@ -47,6 +48,12 @@ const CI_METHODS: ReadonlySet<string> = new Set(["GET", "POST", "PUT"]);
 /** What may follow a job's own address: the same plain segments, and none at all for its report. */
 const OWN = /^(?:\/[A-Za-z0-9-]+)*$/;
 const FETCH = /^\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\/git-upload-pack$/;
+
+/**
+ * From here up, an answer says githost couldn't be reached (502, 503, 504, Cloudflare's own 52x). A 500
+ * is a call it failed on, which what's in the call might bring about.
+ */
+const AWAY = 502;
 
 /** A call that isn't sent on, and why: 403 for one that isn't a job's own. */
 async function refuse(
@@ -165,7 +172,7 @@ async function jobEgress(
     gateway: string;
     /** The job's report claims, for a minute. */
     mint: (job: EgressJob) => Promise<string>;
-    /** The job made a call of its own, and githost accepted it. */
+    /** The job made a call of its own, and githost accepted it, or was away when the job reported. */
     heard: (job: EgressJob) => Promise<void>;
     send: (req: Request) => Promise<Response>;
     check: Check;
@@ -210,7 +217,8 @@ async function jobEgress(
         await answer.body?.cancel();
         return resend(req, rest, changed);
       }
-      if (answer.ok) await said(to.heard(job));
+      if (answer.ok || (rest === "" && answer.status >= AWAY))
+        await said(to.heard(job));
       return answer;
     }
   }
