@@ -13,12 +13,14 @@ import {
 } from "react";
 import { keepOpen, keptOpen, unsavedIn } from "../../lib/workspace/unsaved";
 import {
+  lookOf,
   readmeOf,
   type MachineListing,
   type StandIn,
   type Whose,
   whoseKey,
 } from "../../lib/machine-view";
+import { safeMarkdown } from "../../lib/workspace/safe-markdown";
 import type { LimitWords } from "../../lib/limit-words";
 import { Tree, treeKeys } from "./Tree.tsx";
 import { Ico } from "./Ico.tsx";
@@ -281,6 +283,12 @@ export default function Starting(props: Props): ReactNode {
             <p className="ws-note">Reading {on}…</p>
           ) : shown.kind === "waits" ? (
             <p className="ws-note">{shown.why}</p>
+          ) : on !== undefined && lookOf(on) === "markdown" ? (
+            <article
+              className="markdown ws-md"
+              aria-label={on}
+              dangerouslySetInnerHTML={{ __html: safeMarkdown(shown.text) }}
+            />
           ) : (
             <>
               {tried && (
