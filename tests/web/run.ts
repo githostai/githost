@@ -728,6 +728,11 @@ try {
   }).catch((e: Error) =>
     console.log(`INFO ada's rate limit not lifted: ${e.message}`),
   );
+  // She makes every organization the checks use, more than the 10 one person may by default.
+  await api("PUT", "/api/admin/accounts/ada/caps", {
+    auth: `Bearer ${ada.token}`,
+    body: { organizations: 50, reason: "the web suite's organizations" },
+  });
   const builder = await api<Principal>("POST", "/acceptance/agents", {
     body: { name: "builder" },
   });
@@ -5019,7 +5024,9 @@ jobs:
       const mods = `export function register(on) {
   // Each day, whoever watches the tables hears what's late.
   on("schedule", { every: "day", at: "07:00" }, function lateTables($, e) {});
-  on("issues.opened", function whichTable($, e) { throw new Error("no table named"); });
+  on("issues.opened", function whichTable($, e) {
+    if (e.issue.title.includes("wrong")) throw new Error("no table named");
+  });
   on("pre-receive", { paths: ["data/**"] }, function wholeRows($, e, next) { return next(e); });
 }
 `;
@@ -5065,6 +5072,25 @@ jobs:
       expect(
         told.includes("last failed") && !told.includes("no table named"),
         "a reader is told more than that it failed",
+      );
+      // One that goes well after it doesn't hide it.
+      await api("POST", `${V}/issues`, {
+        auth: `Bearer ${builder.token}`,
+        body: { title: "Thank you" },
+      });
+      for (let i = 0; i < 40 && !seen.includes("last ran"); i++) {
+        if (i > 0) await new Promise((done) => setTimeout(done, 500));
+        seen = (await w.get(`${M}/mods`)).html;
+      }
+      expect(
+        seen.includes("last ran") &&
+          seen.includes("no table named") &&
+          seen.includes("Its runs since went well"),
+        "a later run hides the failure",
+      );
+      expect(
+        !(await c.get(`${M}/mods`)).html.includes("no table named"),
+        "a reader is told why an earlier run failed",
       );
       const v = await audit(`${M}/mods`, r.html);
       expect(v.length === 0, v.join("\n    "));
@@ -14795,7 +14821,7 @@ jobs:
         shows(clash.html, "Someone changed this meanwhile.") &&
           shows(
             clash.html,
-            "“Sketch the onboarding” wasn&#39;t moved. Its Status is Todo now.",
+            "“Sketch the onboarding” wasn&#39;t moved. Status is now Todo.",
           ) &&
           columnOf(clash.html, "Sketch the onboarding") === "Todo",
         "a stale expect wasn't a conflict that left the item as it is",

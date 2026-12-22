@@ -1757,7 +1757,7 @@ const milestones = [
     number: 2,
     title: "v0.9",
     description: null,
-    dueOn: null,
+    dueOn: Date.UTC(2031, 0, 15),
     state: "closed",
     creator: { accountId: ADA, ownerId: null },
     openIssues: 1,
