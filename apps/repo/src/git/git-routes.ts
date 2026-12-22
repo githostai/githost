@@ -37,6 +37,7 @@ import {
 } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
+import * as SavedOps from "../refs/saved-ops.ts";
 import * as CoverOps from "../packs/cover-ops.ts";
 import { LINES } from "./git-lines.ts";
 import {
@@ -367,6 +368,7 @@ async function refs(
           req.refPrefixes,
           req.peel,
           true,
+          await SavedOps.hidesSaved(access),
         ),
     capabilities: push ? [...RECEIVE_CAPABILITIES] : [],
   };

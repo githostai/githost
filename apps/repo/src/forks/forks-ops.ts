@@ -53,12 +53,16 @@ const invalid = (field: string, message: string): never => {
   });
 };
 
-/** A page of heads and tags after `after`: ≤ MAX_REFS_PAGE names looked at, and the last of them. */
+/**
+ * A page of heads and tags after `after`: ≤ MAX_REFS_PAGE names looked at, and the last of them. Never
+ * saved work: it stays where it was saved, and a fork would show it as its own.
+ */
 function refsAfter(sql: SqlStorage, after: string): Forks.RefsPage {
   const rows = RefsSql.selectMany(sql, {
     prefix: "refs/",
     after,
     limit: Forks.MAX_REFS_PAGE,
+    hideSaved: true,
   });
   const refs = rows.filter(
     (r) => r.name.startsWith(HEADS) || r.name.startsWith(TAGS),

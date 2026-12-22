@@ -70,7 +70,8 @@ function commitOf(
   if (HEX40.test(ref)) return { commit: ref, ref: null };
   if (ref.length > MAX_REF) return undefined;
   for (const name of ["refs/tags/" + ref, "refs/heads/" + ref]) {
-    const found = RefsSql.select(sql, name);
+    // Saved work runs nothing, a workflow of its included.
+    const found = isEnded(name) ? undefined : RefsSql.select(sql, name);
     if (found !== undefined)
       return { commit: found.peeled ?? found.oid, ref: name };
   }
