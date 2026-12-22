@@ -5,6 +5,8 @@
 // - pulls/outdate, a push's follow-up. The push moved its pulls' heads in its own transaction
 //   (MergeQueueOps.pushedHead) but can't read the engine there, so this reads the paths the push
 //   changed and outdates the review comments on them.
+// - pulls/files, a moved head's or base's follow-up: comments on whole files that have left the
+//   pull request (pulls-files.ts).
 // - pulls/commits, a merge's follow-up: the commits it brought in (pulls-commits.ts).
 import type { CodeActions } from "@githost/engine/contract";
 import * as Queue from "@githost/lib/queue";
@@ -15,6 +17,7 @@ import * as IssuesClosing from "../issues/issues-closing.ts";
 import { ZERO_OID } from "../refs/refs.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as PullsCommits from "./pulls-commits.ts";
+import * as PullsFiles from "./pulls-files.ts";
 import * as PullsOps from "./pulls-ops.ts";
 import * as PullsSql from "./pulls-sql.ts";
 
@@ -49,6 +52,7 @@ interface PullsOutdateMessage extends PullsOutdateAsk {
 type PullsMessage =
   | PullsSweepMessage
   | PullsOutdateMessage
+  | PullsFiles.Message
   | PullsCommits.Message;
 
 /** Queue the outdate for a push that moved pulls' heads: one insert, inside the push's transaction. */
@@ -177,6 +181,9 @@ async function receivePullsMessage(
     case "pulls/outdate":
       await receivePullsOutdate(access.context, message);
       return;
+    case "pulls/files":
+      await PullsFiles.step(access.context, message);
+      return;
     case "pulls/commits":
       await PullsCommits.step(access.context, message);
       return;
@@ -199,6 +206,13 @@ const pullsPolicies: Queue.Policies<PullsMessage> = {
     why: "Queued because the push's transaction can't read the engine. Lost, review comments would keep lines the push changed and show them against the wrong text; nothing else would outdate them. A failed read schedules its own retry, and the last one outdates every earlier comment.",
     // Two mergeability calls on a rewrite (each side's paths), and a fork head's loan.
     cost: 3,
+    rows: { read: 16, written: 2 },
+  },
+  "pulls/files": {
+    kind: "must-not-be-lost",
+    why: "Queued because the transaction that moves a pull's head or base can't read the engine. Lost, a comment on a whole file would read as current after the file left the pull request, until the next push. A failed read schedules its own retry.",
+    // The mergeability call that reads the pull's paths, and a fork head's loan.
+    cost: 2,
     rows: { read: 16, written: 2 },
   },
   "pulls/commits": {

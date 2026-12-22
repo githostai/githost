@@ -17,6 +17,8 @@ import type * as DeletedIssues from "../deleted-issues/deleted-issues.ts";
 import * as DirectorySql from "../directory/directory-sql.ts";
 import * as AccessSetOps from "../reach/access-set-ops.ts";
 import * as AccessSetSql from "../reach/access-set-sql.ts";
+import * as NeedsSql from "../needs/needs-sql.ts";
+import * as Needs from "../needs/needs.ts";
 import * as MadeOps from "../reach/made-ops.ts";
 import * as ReachAskersOps from "../reach/reach-askers-ops.ts";
 import * as ReachInvitedOps from "../reach/reach-invited-ops.ts";
@@ -269,6 +271,21 @@ function issueStands(
   scheduleDelivery(context, home, Date.now(), 0);
 }
 
+/** How `person`'s agents here stand, to their own Tenant, in the caller's transaction. */
+function needsTold(
+  context: Tenant.Context,
+  person: number,
+  standing: Needs.Standing,
+  now: number,
+): void {
+  ViewsSql.append(context.sql, person, {
+    kind: "needs",
+    accountId: person,
+    standing,
+  });
+  scheduleDelivery(context, person, now, 0);
+}
+
 const isInt = (v: unknown): v is number =>
   typeof v === "number" && Number.isSafeInteger(v);
 const MEMBER_ROLES: readonly string[] = ["owner", "member"];
@@ -444,6 +461,10 @@ function parseItem(v: unknown): Views.Item | null {
     case "acted": {
       const event = feedItemOf(Reflect.get(v, "event"));
       return event === null ? null : { kind, accountId, event };
+    }
+    case "needs": {
+      const standing = Needs.standingOf(Reflect.get(v, "standing"));
+      return standing === null ? null : { kind, accountId, standing };
     }
     case "reworded": {
       const repoId: unknown = Reflect.get(v, "repoId");
@@ -718,6 +739,18 @@ function receive(
           ViewsSql.putActed(sql, item.accountId, body.from, item.event);
           ViewsSql.putElsewhere(sql, item.accountId, body.from, item.event.at);
           RetentionOps.written(context, Date.now());
+          break;
+        case "needs":
+          // Only its own account's: a person's Tenant keeps nobody else's.
+          if (item.accountId === context.entity.tenantId)
+            NeedsSql.putTold(
+              sql,
+              item.accountId,
+              body.from,
+              Needs.isNone(item.standing)
+                ? null
+                : JSON.stringify(item.standing),
+            );
           break;
         case "reworded":
           ViewsSql.rewordActed(sql, item);
@@ -1153,6 +1186,7 @@ export {
   tellDeletion,
   MAX_SOURCES,
   acted,
+  needsTold,
   reworded,
   activity,
   agentRepos,

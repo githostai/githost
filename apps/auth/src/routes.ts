@@ -1335,7 +1335,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     rows: { read: 200, written: 260 },
     summary:
-      "{names, letGo?}, to 20, evenIfLocked and asBefore: start each, by its queue after (codespace/ask). Its agents' work that its person's Stop held stays held; `letGo`: it goes on too. A result each, in order: {name, done}, `not-found`, or `access-ended` for one whose person's access to its repository has ended, which doesn't come up, or `locked` for one stopped since the token that made it was revoked or its person signed out everywhere, unless `evenIfLocked`, with which its person starts it; `asBefore`: one that was locked is as it was until then, asleep if it was, with their agents let in if they were. 401 for a seal from before that sign-out, or of a token since ended. 403 `over-limit` for all of them once the account is past a limit for the month (the Tenant, 1). 404 to anyone but the person.",
+      "{names, letGo?}, to 20, evenIfLocked and asBefore: start each, by its queue after (codespace/ask). Its agents' work that its person's Stop held stays held; `letGo`: it goes on too. A result each, in order: {name, done}, `not-found`, or `access-ended` for one whose person's access to its repository has ended, which doesn't come up, or `locked` for one stopped since the token that made it was revoked or its person signed out everywhere, unless `evenIfLocked`, with which its person starts it; `asBefore`: one that was locked is as it was until then, asleep if it was, with their agents let in if they were, and `asleep: true` for one that was up and that a limit for the month keeps from starting. 401 for a seal from before that sign-out, or of a token since ended. 403 `over-limit` for all of them once the account is past a limit for the month (the Tenant, 1), but not `asBefore`. 404 to anyone but the person.",
   },
   {
     aspect: "codespace",
@@ -1862,7 +1862,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 0,
     summary:
-      "{nudged?: {usedTool}}: the agent itself, as a turn of its ended: its goal as it stands, or null with none. A nudge is counted on its live session. A goal it's idle on stays so.",
+      "{nudged?: {usedTool}, live?}: the agent itself, as a turn of its ended: its goal as it stands, or null with none. With `live`, the generation of the window that asks, `moved` is true when the agent's live session isn't that window's, and no goal is said. A nudge is counted on its live session. A goal it's idle on stays so.",
     rows: { read: 10, written: 1 },
   },
   {
@@ -2232,6 +2232,27 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 30, written: 4 },
     summary:
       "A person saved a Claude secret, or gave this agent one (githost-session-moved's claude/saved, githost#744): an agent asleep since before that for want of one, in a container of its own, is woken where it stopped, by them, if its budget has something left and there's a secret it may use. 204 either way: anything else about it stays as it is.",
+  },
+  {
+    aspect: "session",
+    method: "POST",
+    path: "/session/key-given",
+    accepts: [service(["auth"], "runner-queue/moved")],
+    // Its machine's queue (1), or the agent told (1), or both.
+    subrequests: 2,
+    rows: { read: 10, written: 0 },
+    summary:
+      "The agent was given a saved key (githost-session-moved's key/given, githost#757): where its session's machine is running, a job sets it there (1), and how that went comes back (POST /session/runner-key). Where it isn't, its next start sets it, and an agent that asked is told, which wakes it (1); one on a computer, where no saved key is set, is told so. 204 either way.",
+  },
+  {
+    aspect: "session",
+    method: "POST",
+    path: "/session/runner-key",
+    accepts: [service(["auth"], "runner-queue/moved")],
+    subrequests: 1,
+    rows: { read: 10, written: 0 },
+    summary:
+      "What became of a key given to the agent while its machine ran (githost-session-moved's runner/key): the agent is told it's set, or why not (1). One that asked for it is woken by it.",
   },
   {
     aspect: "repo-stands",

@@ -222,6 +222,9 @@ through `lib/services/timed.ts`) and then says what isn't answering, and opens b
   Where nothing on the page follows the slow part, it needs no island: a commit's page (`LateCommit.astro`) sends the rest,
   then the commit's message, then the commit, in the same answer as each comes, signed out too. Its status and title have gone by then, so what fails
   is said in its place, and it goes out with `no-transform`, since compressing can hold the first part back.
+  A commit's syntax colors aren't waited for at all: the diff goes out with those that are ready, and when some aren't, the page asks
+  once for the same diff with the rest (`commit/[oid]/colors.astro`) and colors the lines where they are (`lib/late-colors.ts`).
+  That's a request of its own, because holding the page's answer open would hold back every script on it.
 
 A form's post isn't cut short, because what it asked for may have been done. The exception is **what's posted once however
 often it's sent:** a comment, a review and a new issue carry an id of their own (`<SendId />` in the form, `sendIdOf(form)` to the
@@ -274,6 +277,9 @@ have to reload to learn what became of it, or meet a page still saying what was 
   one asks under 100 times an hour, and only while it's in front ([Rate limits](../api/rate-limits.md)).
 - **An act on what they read says so when that's no longer the newest.** Approve is kept on the commit the page showed, so
   after a push its answer is "Approved, but at an earlier commit" and what has come since, never "Approved" alone.
+- **An answer goes once it isn't so.** It's in the page's address (`?done=`), so a page that follows, or is reloaded, draws it
+  again each time. Where it says how things stand, such as "1st in line", check it against how they stand now
+  (`queueAnswerHolds` in `lib/left-queue.ts`), or it sits above "Taken out of the merge queue".
 - **What somebody acts on stays what they read.** A pull request's merge box is named for its head and base, so when somebody
   pushes, the page stops there and `data-live-gone` says why. A form further down says it again beside its button, in a line
   that's hidden until then (`data-live-gone-too`), with a link to what came since (`data-live-from`) and Reload. The box then reads as past (`data-live-past`) with its buttons

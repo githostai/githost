@@ -40,6 +40,7 @@ import {
   startSystem,
 } from "../../../tests/api/system.ts";
 import { arr, num, obj, str } from "../../../tests/api/types.ts";
+import { joinComputer } from "../../../tests/runner/join.ts";
 import { listenFree, servePort } from "../../../tests/port.ts";
 import { session as connect } from "./live.ts";
 import { startModel } from "./made-up-model.ts";
@@ -752,6 +753,97 @@ const checks: Record<string, () => Promise<Wrong>> = {
     } finally {
       f.close();
     }
+    return wrong;
+  },
+
+  // A session is started from githost for an agent whose window works on, then ended there: the window
+  // hears so at its next turn's end and begins again, so the agent doesn't look stopped. Ended itself, by
+  // somebody who wanted it over, it stays so (githost/githost#818).
+  async ended() {
+    const wrong: Wrong = [];
+    const agent = await system.agentOf(pia, "ended");
+    const runner = await joinComputer(system.base, {
+      session: pia.session,
+      name: "ended",
+      capacity: 1,
+    });
+    const api = async (
+      token: string,
+      path: string,
+      body?: object,
+    ): Promise<Record<string, unknown>> => {
+      const r = await fetch(system.base + path, {
+        method: body === undefined ? "GET" : "POST",
+        headers: { authorization: `Bearer ${token}` },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      const text = await r.text();
+      if (!r.ok) throw new Error(`${path}: ${String(r.status)} ${text}`);
+      return text === "" ? {} : obj(JSON.parse(text));
+    };
+    const at = `/api/v3/users/${encodeURIComponent(agent.login)}/sessions`;
+    const live = async (): Promise<string | undefined> => {
+      const s = arr((await api(pia.token, at))["sessions"])
+        .map((x) => obj(x))
+        .find((x) => x["state"] !== "ended");
+      return s === undefined ? undefined : str(s["id"], "a session's id");
+    };
+    /** The runner does what it's next asked, as githost's own would. */
+    const does = async (): Promise<string> => {
+      const { job } = await api(runner.token, "/api/runner/jobs/take", {
+        wait: 30,
+      });
+      const { id, kind } = obj(job);
+      await api(runner.token, `/api/runner/jobs/${str(id, "a job")}/ack`, {
+        ok: true,
+      });
+      return str(kind, "a job's kind");
+    };
+    const w = open("ended", system.base, agent);
+    await w.say("Reply with the one word HERON.");
+    if (!(await until(async () => (await live()) !== undefined, 20_000)))
+      return ["its session never showed as live"];
+    // A start from githost takes over only a window it thinks has gone quiet, as one is after its computer
+    // slept: said here as the plugin says it, until the start gets in before the window's next take.
+    const quiet = await as(agent);
+    let other: string | undefined;
+    await until(async () => {
+      const session = await live();
+      await tool(quiet, "end_session", { session, how: "away" });
+      other = await api(pia.token, at, { runner: runner.id }).then(
+        (s) => str(s["id"], "the started session's id"),
+        (error: unknown) => {
+          if (String(error).includes('"busy"')) return undefined;
+          throw error;
+        },
+      );
+      return other !== undefined;
+    }, 20_000);
+    if (other === undefined)
+      return ["no session could be started from githost over the window's"];
+    await does();
+    if ((await live()) !== other)
+      wrong.push("the session started from githost never took its place");
+    await api(pia.token, `${at}/${other}/cancel`, {});
+    await does();
+    if (!(await until(async () => (await live()) === undefined, 20_000)))
+      wrong.push("the session started from githost was never ended");
+    await w.say("Reply with the one word EGRET.");
+    if (!(await until(async () => (await live()) !== undefined, 20_000)))
+      wrong.push("the window works on, and githost shows no session");
+    const own = await live();
+    if (own !== undefined) {
+      await api(pia.token, `${at}/${own}/cancel`, {});
+      await w.say("Reply with the one word PLOVER.");
+      await w.say("Reply with the one word DUNLIN.");
+      await sleep(5_000);
+      if ((await live()) !== undefined)
+        wrong.push("somebody ended its session, and it began again by itself");
+      const told = w.record() + (model?.asked.join("\n") ?? "");
+      if (!told.includes(`${pia.login} ended `))
+        wrong.push("the session was never told who ended it");
+    }
+    await w.end();
     return wrong;
   },
 

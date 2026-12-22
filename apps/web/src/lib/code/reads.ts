@@ -261,12 +261,18 @@ export function codeReads(d: CodeReadDeps) {
     },
     /**
      * A commit. `pull`: the pull request it's read from, whose fork may be where it is. `w`:
-     * whitespace changes hidden (lib/diff-view.ts), sent only then.
+     * whitespace changes hidden (lib/diff-view.ts), sent only then. `hlWait`: how long to wait for
+     * syntax colors that aren't ready, in ms; `hlLate` on the answer says some weren't.
      */
     commit: (
       r: string,
       oid: string,
-      q?: { hl?: 1; pull?: number | undefined; w?: boolean },
+      q?: {
+        hl?: 1;
+        hlWait?: number;
+        pull?: number | undefined;
+        w?: boolean;
+      },
     ) =>
       json(
         d,
@@ -275,6 +281,7 @@ export function codeReads(d: CodeReadDeps) {
         {
           oid,
           ...(q?.hl === 1 ? { hl: true } : {}),
+          ...(q?.hlWait === undefined ? {} : { hlWait: q.hlWait }),
           ...(q?.w === true ? { ignoreWhitespace: true } : {}),
         },
         q?.pull,

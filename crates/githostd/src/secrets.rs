@@ -19,6 +19,9 @@ const PERSONS_ENV: &str = "GITHOST_PERSONS_SECRET_ENV";
 /// What the agent isn't given and is told of, as JSON (`Left`).
 const LEFT_ENV: &str = "GITHOST_SECRETS_LEFT";
 
+/// Which of what it's given are stand-ins, as JSON (`StandIn`).
+const STAND_INS_ENV: &str = "GITHOST_STAND_INS";
+
 /// Secrets by name, in the order named.
 type Secrets = Vec<(String, String)>;
 
@@ -41,8 +44,8 @@ const RESERVED: &[&str] = &[
 /// The secrets `take` read: the agent's, and its person's.
 static TAKEN: std::sync::OnceLock<(Secrets, Secrets)> = std::sync::OnceLock::new();
 
-/// What `take` read of those the agent isn't given.
-static LEFT: std::sync::OnceLock<Vec<Left>> = std::sync::OnceLock::new();
+/// What `take` read of what the agent is told.
+static TOLD: std::sync::OnceLock<Told> = std::sync::OnceLock::new();
 
 /// Whether `name` is a shell variable's name, as GitHub requires a secret's to be.
 pub fn valid(name: &str) -> bool {
@@ -66,15 +69,21 @@ pub fn reserved(name: &str, pass_env: &[String]) -> bool {
 /// sound.
 pub fn take() {
     let _ = TAKEN.set((take_named(AGENTS_ENV), take_named(PERSONS_ENV)));
-    let left = std::env::var(LEFT_ENV).unwrap_or_default();
-    let _ = LEFT.set(serde_json::from_str(&left).unwrap_or_default());
+    let read = |name: &str| std::env::var(name).unwrap_or_default();
+    let _ = TOLD.set(Told {
+        left: serde_json::from_str(&read(LEFT_ENV)).unwrap_or_default(),
+        stand_ins: serde_json::from_str(&read(STAND_INS_ENV)).unwrap_or_default(),
+    });
     // SAFETY: as in `take_named`.
-    unsafe { std::env::remove_var(LEFT_ENV) };
+    unsafe {
+        std::env::remove_var(LEFT_ENV);
+        std::env::remove_var(STAND_INS_ENV);
+    }
 }
 
-/// What the agent whose own machine this is isn't given.
-pub fn left() -> Vec<Left> {
-    LEFT.get().cloned().unwrap_or_default()
+/// What the agent whose own machine this is is told of its secrets.
+pub fn told() -> Told {
+    TOLD.get().cloned().unwrap_or_default()
 }
 
 /// The secrets `list` names, taken out of the environment with it. A name that isn't a variable's is
@@ -122,9 +131,65 @@ pub fn persons(pass_env: &[String]) -> Secrets {
 #[derive(serde::Deserialize)]
 pub struct OfAgent {
     pub secrets: std::collections::BTreeMap<String, String>,
-    /// Those it isn't given there.
+    #[serde(flatten)]
+    pub told: Told,
+}
+
+/// What an agent is told of its secrets as it starts.
+#[derive(Clone, Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Told {
+    /// Those it isn't given.
     #[serde(default)]
     pub left: Vec<Left>,
+    /// Those it's given a stand-in for.
+    #[serde(default)]
+    pub stand_ins: Vec<StandIn>,
+}
+
+/// A stand-in in a secret's place, and the hosts where githost puts the real one in.
+#[derive(Clone, serde::Deserialize)]
+pub struct StandIn {
+    pub name: String,
+    pub hosts: Vec<String>,
+}
+
+impl Told {
+    /// What it's about, to tell whether an agent has been told the same: each name, a stand-in's with its hosts.
+    pub fn names(&self) -> Vec<String> {
+        let stand_ins = self
+            .stand_ins
+            .iter()
+            .map(|s| format!("{}={}", s.name, s.hosts.join(" ")));
+        self.left
+            .iter()
+            .map(|l| l.name.clone())
+            .chain(stand_ins)
+            .collect()
+    }
+
+    /// In words; None when it has every secret, and each as it is.
+    pub fn words(&self) -> Option<String> {
+        let said: Vec<String> = [stand_in_words(&self.stand_ins), left_words(&self.left)]
+            .into_iter()
+            .flatten()
+            .collect();
+        (!said.is_empty()).then(|| said.join("\n\n"))
+    }
+}
+
+/// So an agent doesn't take a stand-in for a broken key, and can say why sending it is safe.
+fn stand_in_words(stand_ins: &[StandIn]) -> Option<String> {
+    let each: Vec<String> = stand_ins
+        .iter()
+        .map(|s| format!("- `{}`: {}", s.name, s.hosts.join(", ")))
+        .collect();
+    (!each.is_empty()).then(|| {
+        format!(
+            "Some variables here hold a stand-in, not the real key. Use one as you would the key: githost puts the real one in on the way to the hosts it's for, and nowhere else.\n{}",
+            each.join("\n")
+        )
+    })
 }
 
 /// A secret an agent isn't given, and why, as githost says it (api's secrets-ops.ts `LeftSecret`), or
@@ -139,7 +204,7 @@ pub struct Left {
 
 /// What an agent is told of the secrets it isn't given, so it doesn't look for them or take one for
 /// missing by mistake. None when it has them all.
-pub fn left_words(left: &[Left]) -> Option<String> {
+fn left_words(left: &[Left]) -> Option<String> {
     let of = |why: &[&str]| {
         let names: Vec<String> = left
             .iter()
@@ -270,6 +335,27 @@ mod tests {
              repository or an organization whose owner isn't this codespace's repository's, so not given here: `ORG`. \
              These couldn't be read to set them, so setting them again may help: `OLD`."
         );
+    }
+
+    #[test]
+    fn an_agent_is_told_which_are_stand_ins_and_where_each_goes() {
+        let told: Told = serde_json::from_str(
+            r#"{"left":[{"name":"OLD","why":"unreadable"}],
+                "standIns":[{"name":"SHIP_KEY","hosts":["api.example.com","up.example.com"]}]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            told.names(),
+            ["OLD", "SHIP_KEY=api.example.com up.example.com"]
+        );
+        let words = told.words().unwrap();
+        assert!(
+            words.contains(
+                "- `SHIP_KEY`: api.example.com, up.example.com\n\nSome secrets aren't set"
+            ),
+            "{words}"
+        );
+        assert!(Told::default().words().is_none());
     }
 
     #[test]
