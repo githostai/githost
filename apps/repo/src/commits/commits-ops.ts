@@ -324,11 +324,16 @@ function alreadyThere(
 ): { tree: Repo.Oid; blobs: Record<string, Repo.Oid> } | null {
   if (committer === undefined) return null;
   const now = new Map(conflicts.map((c) => [c.path, c.blob]));
+  // A file to delete that isn't there now is as asked too (githost#33).
+  const edits = req.edits.filter(
+    (e) => e.content !== null || now.get(e.path) !== null,
+  );
+  if (edits.length === 0) return null;
   const rebuilt = committer.files(
     {
       parent: tip,
       dirs,
-      edits: req.edits.map((e) => ({
+      edits: edits.map((e) => ({
         path: e.path,
         ...(e.mode !== undefined ? { mode: e.mode } : {}),
         base: now.has(e.path) ? (now.get(e.path) ?? null) : (e.base ?? null),
@@ -338,7 +343,7 @@ function alreadyThere(
       committer: who,
       message: req.message,
     },
-    req.edits.map((e) => e.content),
+    edits.map((e) => e.content),
   );
   if (!("out" in rebuilt) || rebuilt.out.removes.length > 0) return null;
   const held = (dir: string, name: string, mode: number, oid: string) =>
@@ -608,7 +613,13 @@ async function commitFiles(
         }
         const named = built.conflicts.map((c) => c.path).join(", ");
         if (built.conflicts.every((c) => c.blob === null))
-          fail(409, "gone", "no file there now: " + named);
+          fail(
+            409,
+            "gone",
+            "no file there now: " +
+              named +
+              ". If you asked to delete it a moment ago, that worked",
+          );
         fail(409, "changed", "changed since you read it: " + named);
       }
       if ("refused" in built) fail(422, "validation", built.refused);

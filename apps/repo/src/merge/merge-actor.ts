@@ -9,8 +9,8 @@
 // - merge/sweep: auto-merge's kept versions past the restore window, a bounded page a step.
 //
 // The engine fails two ways (engine-port.ts): a refusal is an answer, recorded and shown; a
-// transient failure throws, and the queue retries it. A throw records nothing, so the pull's facts
-// stay empty ("checking…") rather than guessed.
+// transient failure throws, and is tried again later, for as long as it takes (again). A throw records
+// nothing, so the pull's facts stay empty ("checking…") rather than guessed.
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Repo from "../repo/repo.ts";
@@ -32,11 +32,17 @@ import * as MergeReviewers from "./merge-reviewers.ts";
 /** Retry a failed sweep after an hour: nothing is lost meanwhile, versions only wait longer. */
 const SWEEP_RETRY_MS = 3_600_000;
 
+/** The wait before a compute or an attempt that failed goes again, doubling up to the most. */
+const AGAIN_MS = 5_000;
+const AGAIN_MOST_MS = 3_600_000;
+
 interface MergeComputeMessage {
   readonly type: "merge/compute";
   readonly number: number;
   /** Compute even when the stored check is for this head and base tip (MergeOps.requestCompute). */
   readonly fresh?: boolean;
+  /** How often it has failed; absent for none. */
+  readonly tries?: number;
 }
 
 interface MergeBaseMessage {
@@ -47,6 +53,8 @@ interface MergeBaseMessage {
 interface MergeAutoMessage {
   readonly type: "merge/auto";
   readonly number: number;
+  /** How often it has failed; absent for none. */
+  readonly tries?: number;
 }
 
 interface MergeSweepMessage {
@@ -60,9 +68,33 @@ type MergeMessage =
   | MergeSweepMessage;
 
 /**
- * merge/compute. May be dropped: the next cause (a push, a base move) queues another, one that comes
- * while it runs included, and a throw (the engine unreachable) leaves the facts unknown.
+ * `message` once more, later. Nobody is there to try it for them: a pull request would say it's checking, or
+ * that auto-merge is on, and wait for a push that may never come (githost#858). Scheduled rather than thrown,
+ * so one pull request's failure doesn't hold the others' in this lane.
  */
+function again(
+  access: Repo.ContextAccess,
+  message: MergeComputeMessage | MergeAutoMessage,
+  error: unknown,
+): void {
+  const tries = (message.tries ?? 0) + 1;
+  console.error(
+    `${message.type}: pull ${String(message.number)} failed ${String(tries)} times; again later:`,
+    error,
+  );
+  QueueSql.enqueue<MergeMessage>(
+    access.context.sql,
+    { ...message, tries },
+    {
+      priority: Queue.PRIORITY_BACKGROUND,
+      scheduled:
+        Date.now() +
+        Math.min(AGAIN_MOST_MS, AGAIN_MS * 2 ** Math.min(tries - 1, 12)),
+    },
+  );
+}
+
+/** merge/compute. A throw (the engine unreachable) leaves the facts unknown, and it's tried again (again). */
 async function receiveMergeCompute(
   access: Repo.ContextAccess,
   message: MergeComputeMessage,
@@ -127,8 +159,7 @@ function enablerLost(error: HttpError): string | null {
  * judged as they stand now (canStill: their role, their grant, the base's protection), with no
  * bypass: auto-merge waits for the rule, as GitHub's does. A refusal the enabler can't wait out
  * (their path grants, their access gone) turns auto-merge off with why; a moved head or base, or a
- * gate that closed again, waits for the next cause. A transient failure throws and is dropped (the
- * next cause queues another attempt).
+ * gate that closed again, waits for the next cause. A transient failure throws, and is tried again (again).
  */
 async function receiveMergeAuto(
   access: Repo.ContextAccess,
@@ -265,11 +296,24 @@ async function receiveMergeMessage(
   };
   switch (message.type) {
     case "merge/compute":
-      return receiveMergeCompute(access, message);
+      try {
+        await receiveMergeCompute(access, message);
+      } catch (error) {
+        again(access, message, error);
+      }
+      return;
     case "merge/base":
       return walkStep(access, message.baseRef, Date.now());
     case "merge/auto":
-      return receiveMergeAuto(access, message);
+      // Before anything that can fail: a mark left by an attempt that failed would keep every later cause from
+      // queuing one, and auto-merge would never go again.
+      MergeSql.clearAttempt(access.context.sql, message.number);
+      try {
+        await receiveMergeAuto(access, message);
+      } catch (error) {
+        again(access, message, error);
+      }
+      return;
     case "merge/sweep":
       receiveMergeSweep(access, message);
       return;
@@ -280,8 +324,8 @@ async function receiveMergeMessage(
 
 const mergePolicies: Queue.Policies<MergeMessage> = {
   "merge/compute": {
-    kind: "may-be-dropped",
-    why: "Ordered behind the push that queued it and coalesced per pull by its mark, which clears as it starts: a lost compute leaves the pull's mergeability unknown until the next push or base move queues another. Engine, directory batch, Tenant team lookup, a fork head's loan of its packs (forks/lend), and the Tenant's roles of the code owners it asks to review, once per head (merge-compute.ts askOwners).",
+    kind: "must-not-be-lost",
+    why: "Ordered behind the push that queued it and coalesced per pull: lost, the pull request would say it's checking until the next push or base move, so one that fails goes again later, by its own message (again). Engine, directory batch, Tenant team lookup, a fork head's loan of its packs (forks/lend), and the Tenant's roles of the code owners it asks to review, once per head (merge-compute.ts askOwners).",
     cost: 5,
     // Rows: at most 119 R / 24 W in the rows and system suites, and 585 R / 79 W in one api suite run
     // (2026-12-20), and a quarter more. That run put 31 items on the event log's streams (124 R /
@@ -296,8 +340,8 @@ const mergePolicies: Queue.Policies<MergeMessage> = {
     rows: { read: 700, written: 420 },
   },
   "merge/auto": {
-    kind: "may-be-dropped",
-    why: "Queued when a pull with auto-merge may have become mergeable (a check, a review, a compute), coalesced by its mark: a lost attempt waits for the next such cause. can() as the enabler 1, the reviewers' roles ≤1 (merge-reviewers.ts), then MergePath's ≤12 (merge-path.ts), or on a queue's base the path check's ≤2 (forks/lend, the dry run).",
+    kind: "must-not-be-lost",
+    why: "Queued when a pull with auto-merge may have become mergeable (a check, a review, a compute), coalesced by its mark, which clears first: lost, auto-merge would stay on and do nothing, so one that fails goes again later, by its own message (again). can() as the enabler 1, the reviewers' roles ≤1 (merge-reviewers.ts), then MergePath's ≤12 (merge-path.ts), or on a queue's base the path check's ≤2 (forks/lend, the dry run).",
     cost: 14,
     // One pull's merge, or its entry in a queue: 348 read and 96 written merging, 118 and 32 entering,
     // the same beside 100 other open pulls, measured. `each`: a commit a rebase replays, as PUT

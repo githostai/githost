@@ -988,7 +988,7 @@ export function rowOf(
   const { entry: e } = l;
   const named = (id: number | string): string =>
     l.names.find((n) => n.id === Number(id))?.name ??
-    `account ${String(id)}${l.deleted?.includes(Number(id)) === true ? SINCE_DELETED : ""}`;
+    `account ${String(id)}${l.deleted.includes(Number(id)) ? SINCE_DELETED : ""}`;
   const team = (id: number | string): string =>
     `team ${l.teams.find((n) => n.id === Number(id))?.name ?? String(id)}`;
   const why = e.from?.why ?? null;
