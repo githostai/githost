@@ -135,7 +135,9 @@ export function whyWords(
       return c.chosen ? `Stopped ${c.why ?? ""}` : `Stopped: ${c.why ?? ""}`;
     default: {
       const words =
-        a.run.cause === null ? "its session ended" : causeWords(a.run.cause);
+        a.run.cause === null
+          ? "its session ended"
+          : causeWords(a.run.cause, undefined, a.run.state === "asleep");
       return words.charAt(0).toUpperCase() + words.slice(1);
     }
   }

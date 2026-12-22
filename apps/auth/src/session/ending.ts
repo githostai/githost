@@ -628,5 +628,6 @@ export {
   isPlace,
   nextOf,
   placeNoun,
+  sentence,
   toldOf,
 };
