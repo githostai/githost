@@ -5016,7 +5016,7 @@ describe("lists", () => {
     expect(await agentRow()).toMatchObject({ limitedBy: null });
   });
 
-  it("caps an organization's agent by no one, as GET /reach/role doesn't: an organization holds no role of its own (githost#694)", async () => {
+  it("holds an organization's agent to the member who started it, as GET /reach/role does, and to no one where nobody did (githost#694, #698)", async () => {
     const o = tenantName("org");
     const repo = String(REPOS.orgRepo);
     // An agent of another organization, as the directory has it: this Tenant holds no row for it, nor its chain.
@@ -5055,22 +5055,43 @@ describe("lists", () => {
         "/accept",
       as("stranger"),
     );
-    const answer = await ok(
-      o,
-      "GET",
-      "/reach/people?repoId=" + repo,
-      as("person"),
-    );
-    const people: unknown = Reflect.get(Object(answer), "people");
-    // The organization has no role here, and takes nothing away: the agent writes, as its requests do.
-    expect(
-      Array.isArray(people)
+    const row = async (): Promise<unknown> => {
+      const answer = await ok(
+        o,
+        "GET",
+        "/reach/people?repoId=" + repo,
+        as("person"),
+      );
+      const people: unknown = Reflect.get(Object(answer), "people");
+      return Array.isArray(people)
         ? people.find((p) => Reflect.get(Object(p), "accountId") === A.agent)
-        : undefined,
-    ).toMatchObject({
+        : undefined;
+    };
+    // The organization has no role here, and takes nothing away: the agent writes, as its requests do.
+    expect(await row()).toMatchObject({
       role: "write",
       sources: [{ kind: "direct", role: "write" }],
       limitedBy: null,
+    });
+    // One a member of that organization started is held to them, though nothing in this Tenant names them: with no
+    // role on a private repository they leave it none, as its own requests find (githost#698).
+    const STARTER = 88_123;
+    await addAccount(env.directory, { id: STARTER, login: "starter" });
+    onTestFinished(async () => {
+      await env.directory
+        .prepare("UPDATE agents SET maker_id = NULL WHERE id = ?")
+        .bind(A.agent)
+        .run();
+    });
+    await env.directory
+      .prepare("UPDATE agents SET maker_id = ? WHERE id = ?")
+      .bind(STARTER, A.agent)
+      .run();
+    expect(await row()).toMatchObject({
+      role: null,
+      sources: [{ kind: "direct", role: "write" }],
+      person: STARTER,
+      limitedBy: { accountId: STARTER, role: null },
     });
   });
 
@@ -19104,6 +19125,48 @@ describe("a person's agent that retires", () => {
     ]);
     await drain(home, org);
     expect(await isMember()).toEqual([]);
+  });
+
+  it("leaves an organization's repository it had a role on, though it's no member there (githost#698)", async () => {
+    const org = tenantName("org");
+    const home = tenantName("person");
+    await ownedBy(mine, A.person);
+    await deliver(home, { kind: "account", id: mine }, [
+      {
+        type: "account/created",
+        seq: 1,
+        at: 0,
+        accountId: mine,
+        login: "mine",
+        kind: "Bot",
+        ownerId: A.person,
+        name: "mine",
+      },
+      standingEvent(2, mine, 0),
+    ]);
+    await ok(
+      org,
+      "PUT",
+      "/reach/access/" + String(REPOS.orgRepo) + "/" + String(mine),
+      as("person"),
+      { role: "write", refs: null, paths: null },
+    );
+    await drain(org, home);
+    const rows = () =>
+      runInDurableObject(
+        env.TenantDomain.getByName(org),
+        (_i: unknown, state: DurableObjectState) =>
+          state.storage.sql
+            .exec("SELECT role FROM access WHERE account_id = ?", mine)
+            .toArray(),
+      );
+    expect(await rows()).toEqual([{ role: "write" }]);
+    await deliver(home, { kind: "account", id: mine }, [
+      { type: "account/retired", seq: 3, at: 0, accountId: mine },
+      standingEvent(4, mine, 1, "ended"),
+    ]);
+    await drain(home, org);
+    expect(await rows()).toEqual([]);
   });
 });
 
