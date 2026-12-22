@@ -1,6 +1,8 @@
 // A person's own connection's versions of the agents' tools that read differently to a person
 // (program#379, githost#583): the handlers are the agents' own; what differs is who they're said to,
 // a person, told plainly who else reads what they send, and stopping and starting in their words.
+import type * as Session from "@githost/auth/session";
+import { heldWords } from "@githost/lib/held-words";
 import { HttpError } from "@githost/lib/http-error";
 import { agentWords, agoWords } from "./collab-kit.ts";
 import { MAX_TO, send } from "./inbox-tools.ts";
@@ -37,32 +39,66 @@ type On = {
 const isOn = (v: unknown): v is On =>
   typeof v === "object" && v !== null && "kind" in v && "others" in v;
 
+type Waits = Session.StartWaits;
+
+const WAITS: ReadonlySet<unknown> = new Set<Waits>([
+  "offline",
+  "full",
+  "sign-in",
+  "not-standing-by",
+]);
+
+const isWaits = (v: unknown): v is Waits => WAITS.has(v);
+
+/** What a start waits for where it went, as the pages say it to its person (held-words). */
+function waitsWords(on: On, waits: Waits): string {
+  if (on.kind === "codespace")
+    return heldWords({
+      on: "codespace",
+      name: on.name ?? "their codespace",
+      // Their own start brings their codespace up (program#474).
+      waking: waits === "offline",
+      standingBy: waits !== "not-standing-by",
+      signedIn: waits !== "sign-in",
+      full: waits === "full",
+    }).line;
+  return heldWords({
+    on: "computer",
+    name: on.name ?? "its computer",
+    waits: waits === "full" ? "full" : "offline",
+  }).line;
+}
+
 /** Where a start went, in a person's words, and when it waits, where else it could go (githost#583). */
 function whereWords(on: On, waits: unknown): string {
-  const codespace = on.kind === "codespace";
-  const named = on.name === null ? "" : " " + on.name;
   if (on.kind === "githost")
     return "It's in githost's own container, on the Claude credential they keep there.";
-  const place = (codespace ? "their codespace" : "the computer") + named;
-  // Their own start brings their codespace up (program#474), so it isn't one to choose again for.
-  if (codespace && waits === "offline")
-    return "That's " + place + ", which is coming up for it now.";
-  if (waits !== "offline" && waits !== "full")
-    return "It's on " + place + ", as the Claude signed in there.";
+  const codespace = on.kind === "codespace";
+  const named = on.name === null ? "" : " " + on.name;
+  if (!isWaits(waits))
+    return codespace
+      ? `It's in their codespace${named}, as the Claude signed in there. One that's asleep wakes for it.`
+      : `It's on the computer${named}, as the Claude signed in there.`;
+  const tell = `Tell them: "${waitsWords(on, waits)}"`;
+  // It's coming up for this start, so there's nothing to choose again.
+  if (codespace && waits === "offline") return tell;
   const others = [
     ...on.others.map((o) =>
       o.kind === "codespace" ? "their codespace " + o.name : o.name,
     ),
-    'githost\'s own container (`runner` "githost"), which uses the Claude credential they keep there, if they keep one: an API key there is billed for what it uses',
+    // Waiting in a codespace may be because they chose only those, so githost isn't offered over it.
+    ...(codespace
+      ? []
+      : [
+          'githost\'s own container (`runner` "githost"), which uses the Claude credential they keep there, if they keep one: an API key there is billed for what it uses',
+        ]),
   ];
-  return (
-    "That's " +
-    place +
-    (waits === "offline" ? ", which is off" : ", which is full") +
-    ". Tell them, and ask whether to wait or start it somewhere else now: " +
-    others.join(", or ") +
-    ". To move it, on their word: `cancel_session` first, which takes this start back so it can't begin when that computer returns, then `start_agent` with that `runner` and the same goal and message."
-  );
+  return others.length === 0
+    ? tell
+    : tell +
+        " Ask whether to wait or start it somewhere else now: " +
+        others.join(", or ") +
+        ". To move it, on their word: `cancel_session` first, which takes this start back so it can't begin later, then `start_agent` with that `runner` and the same goal and message.";
 }
 
 /**
@@ -76,7 +112,7 @@ const personStart: Tool = {
   async handler(a, ctx) {
     try {
       const r = await startAgent.handler(a, ctx);
-      const { on, waits } = r.structuredContent;
+      const { on, waits, kept } = r.structuredContent;
       return r.isError === true || !isOn(on)
         ? r
         : toolResult(
@@ -85,7 +121,12 @@ const personStart: Tool = {
             // The answer's own first line, which says what was made and started.
             (r.content[0]?.text.split("\n", 1)[0] ?? "") +
               " " +
-              whereWords(on, waits),
+              whereWords(on, waits) +
+              (kept === true
+                ? " It's kept to their codespaces from now on: they can change that on its page."
+                : kept === false
+                  ? " This start is in their codespaces, but that couldn't be kept for its next ones: they can choose it on its page."
+                  : ""),
           );
     } catch (error) {
       if (!(error instanceof HttpError) || error.type !== "suspended")

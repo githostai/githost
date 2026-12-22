@@ -337,6 +337,21 @@ describe("a start in its person's codespaces (program#474)", () => {
       });
   });
 
+  it("is kept from a chat they connected, which is them (githost#583)", async () => {
+    await world();
+    await codespaces({ harbor: ready });
+    const chat = await principalSeal("person", "session", true);
+    const kept = await call(
+      "person",
+      chat,
+      "PUT",
+      "/places/" + String(ACCOUNTS.agent),
+      on("codespaces"),
+    );
+    expect(kept.status, JSON.stringify(kept.body)).toBe(200);
+    expect(await pick()).toMatchObject({ picked: true, id: "harbor" });
+  });
+
   it("tells an agent the same of a codespace's name as of one that isn't there, and never lands it on a computer of that name", async () => {
     await world();
     await codespaces({ harbor: ready });
