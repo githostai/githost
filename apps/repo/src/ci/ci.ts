@@ -197,6 +197,15 @@ interface CiRanOn {
   readonly labels: readonly string[];
 }
 
+/** The environment a job deploys to, once its turn has come (ci-environment-ops.ts). */
+interface CiJobEnvironment {
+  readonly name: string;
+  /** Where it deployed to, as its runner worked it out at its end; null when it said none. */
+  readonly url: string | null;
+  /** The deployment that records it; null when its file asks for none. */
+  readonly deploymentId: number | null;
+}
+
 interface CheckVal extends CheckRef, Repo.Versioned {
   readonly kind: "job" | "check";
   readonly runId: number | null;
@@ -235,6 +244,8 @@ interface CheckVal extends CheckRef, Repo.Versioned {
   readonly waitsFor: CiWait | null;
   /** The computer it was sent to, once one was. */
   readonly ranOn: CiRanOn | null;
+  /** Where it deploys; null when it names no environment, and for a check run. */
+  readonly environment: CiJobEnvironment | null;
   readonly createdAt: Repo.Millis;
   readonly updatedAt: Repo.Millis;
 }
@@ -510,6 +521,8 @@ interface CiJobReport {
   readonly annotations?: readonly AnnotationWrite[] | undefined;
   /** Its `outputs:`, in the report that ends it, for the jobs that need it. */
   readonly outputs?: { readonly [name: string]: string } | undefined;
+  /** Where it deployed to, in the report that ends it: its `environment.url`, worked out. */
+  readonly environmentUrl?: string | undefined;
   /** With a conclusion the runner reached for a reason of its own (its work stuck): why. */
   readonly cause?: CiCause | undefined;
 }
@@ -711,6 +724,7 @@ export type {
   CiCalledFrom as CalledFrom,
   CiWait as Wait,
   CiRanOn as RanOn,
+  CiJobEnvironment as JobEnvironment,
   WorkflowState,
   CiWorkflowDispatchAsk as WorkflowDispatchAsk,
   CiWorkflowDispatched as WorkflowDispatched,

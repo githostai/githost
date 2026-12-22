@@ -256,6 +256,22 @@ function newerRun(
     .toArray()[0]?.runId;
 }
 
+/**
+ * Issue `issue` is deleted for good: up to `limit` of the dispatches its events made lose its text and its
+ * title. How many did.
+ */
+function forgetIssue(sql: SqlStorage, issue: number, limit: number): number {
+  return sql
+    .exec(
+      "UPDATE ci_dispatches SET body = json_remove(body, '$.payload', '$.headTitle') WHERE dispatch_id IN (" +
+        "SELECT dispatch_id FROM ci_dispatches WHERE json_extract(body, '$.payload.issue.number') = ? LIMIT ?) " +
+        "RETURNING dispatch_id",
+      issue,
+      limit,
+    )
+    .toArray().length;
+}
+
 /** The dispatch that first registered run `runId`: its first registration's. */
 function firstDispatchOf(
   sql: SqlStorage,
@@ -361,6 +377,7 @@ function selectActOf(
 }
 
 export {
+  forgetIssue,
   selectActOf,
   isGroupRef,
   selectGroup,

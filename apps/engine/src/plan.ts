@@ -193,6 +193,14 @@ interface PlanReady {
    * runs_on.rs Computer). Absent: it runs in one of githost's Containers.
    */
   readonly computer?: PlanComputer | undefined;
+  /** The environment it deploys to; absent for none. */
+  readonly environment?: PlanDeploys | undefined;
+}
+
+/** A job's `environment:`, worked out: its name, and whether a deployment records it. */
+interface PlanDeploys {
+  readonly name: string;
+  readonly deployment: boolean;
 }
 
 /** What a `self-hosted` job asks of a computer: its system and processor, each absent for any. */
@@ -233,6 +241,7 @@ export type {
   PlanGroup as Group,
   PlanInstance as Instance,
   PlanComputer as Computer,
+  PlanDeploys as Deploys,
   PlanJob as Job,
   PlanJobNow as JobNow,
   PlanPull as Pull,

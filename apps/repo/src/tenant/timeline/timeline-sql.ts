@@ -279,6 +279,7 @@ function selectRuns(
 }
 
 type WithRow = {
+  readonly id: string;
   readonly at: number;
   readonly seq: number;
   readonly text: string;
@@ -287,7 +288,7 @@ type WithRow = {
 };
 
 const WITH_COLUMNS =
-  "SELECT at, seq, substr(text, 1, ?) AS text, length(text) > ? AS cut, heard_at AS heardAt " +
+  "SELECT message_id AS id, at, seq, substr(text, 1, ?) AS text, length(text) > ? AS cut, heard_at AS heardAt " +
   "FROM timeline_message INDEXED BY timeline_message_way " +
   "WHERE account_id = ? AND other_id = ? AND direction = ";
 

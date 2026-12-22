@@ -6,6 +6,7 @@ import { machineUnpushedOf } from "@githost/lib/machine-unpushed";
 import { agentImagesSaid, isAgentImage } from "@githost/lib/agent-image";
 import { isEffortName, isModelName, ranOnOf } from "@githost/lib/agent-model";
 import { remoteControlLinkOf } from "@githost/lib/remote-control";
+import { sessionAskingOf } from "@githost/lib/session-asking";
 import { versionsOf } from "@githost/lib/runner-versions";
 import { agentSizesSaid, isAgentSize } from "@githost/lib/agent-size";
 import {
@@ -347,6 +348,7 @@ function specOf(v: unknown): JobSpec {
     goal: goalOf(v.goal),
     message: optStr(v, "message"),
     moved_from: movedFromOf(v.moved_from),
+    stopped_on: movedFromOf(v.stopped_on),
     repos: reposOf(v.repos),
     by: optStr(v, "by"),
     transcripts: v.transcripts === false ? false : undefined,
@@ -663,6 +665,7 @@ function parseReport(body: Json): Report {
         remote_control_url: linkOf(s.remote_control_url),
         remote_control_link: remoteControlLinkOf(s.remote_control_link),
         ran: ranOnOf(s.ran),
+        asking: sessionAskingOf(s.asking),
         state: s.state,
         why: cutStr(s, "why", MAX_WHY),
         cause: causeOfWire(s.cause) ?? undefined,

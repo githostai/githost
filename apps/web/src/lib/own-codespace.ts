@@ -2,7 +2,7 @@
 // person, admins and the organization's owners included, so the page is a 404 to them too.
 //
 // Bounds, in subrequests: ownCodespace 1; standInOf 2, and none for one that's running or has no repository;
-// agentsThere 2, and 1 when nobody is there.
+// agentsThere 2, 3 in an agent's place, and 1 when nobody is there.
 import { nothingUnpushed } from "@githost/lib/machine-unpushed";
 import type * as Codespace from "@githost/auth/codespace";
 import * as CodespaceClient from "@githost/auth/codespace-client";
@@ -10,7 +10,10 @@ import * as SessionClient from "@githost/auth/session-client";
 import { HttpError } from "@githost/lib/http-error";
 import { namedByIds } from "@githost/directory/read";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
+import * as Tenant from "@githost/repo/tenant";
 import { reposWith } from "@githost/rest/names";
+import { conditionOf, troubleWords } from "./account/condition";
+import { onTenant } from "./account/on-tenant";
 import { critter } from "./critters";
 import type { AgentThere, StandIn } from "./machine-view";
 import type { Services } from "./services/request";
@@ -77,13 +80,32 @@ const MOST_AGENTS = 50;
 
 /**
  * The agents with a session in the viewer's codespace `c`, awake ones first: its queue's list, which hears of a
- * start or a sleep as it happens, and of a session that stops by itself with the machine's next report.
+ * start or a sleep as it happens, and of a session that stops by itself with the machine's next report. In the place
+ * of one of them, `placeOf` (its `owner/name`), that one's trouble too: one call more, however many are there.
  */
 export async function agentsThere(
   s: Services,
   c: Pick<Codespace.Val, "id" | "state" | "standingBy" | "signedIn">,
+  placeOf: string | null,
 ): Promise<readonly AgentThere[]> {
-  return (await sessionsThere(s, c)).map((x) => x.there);
+  const there = await sessionsThere(s, c);
+  const its = there.find(
+    (x) => x.there.login.toLowerCase() === placeOf?.toLowerCase(),
+  );
+  const trouble = its === undefined ? null : await troubleOf(s, its);
+  return there.map((x) => (x === its ? { ...x.there, trouble } : x.there));
+}
+
+/** What keeps an agent from working or hearing, in the words its own page and the lists use. Its home's row: 1 call. */
+async function troubleOf(
+  s: Services,
+  a: { readonly agentId: number; readonly ownerId: number },
+): Promise<string | null> {
+  const page = await onTenant(s, "tenant agent row", (access) =>
+    Tenant.listingRows(access, { tenantId: a.ownerId }, [a.agentId], false),
+  );
+  const row = page?.agents[0];
+  return row === undefined ? null : troubleWords(conditionOf(row, null));
 }
 
 /**
@@ -134,7 +156,11 @@ async function sessionsThere(
   s: Services,
   c: Pick<Codespace.Val, "id" | "state" | "standingBy" | "signedIn">,
 ): Promise<
-  readonly { readonly agentId: number; readonly there: AgentThere }[]
+  readonly {
+    readonly agentId: number;
+    readonly ownerId: number;
+    readonly there: AgentThere;
+  }[]
 > {
   const e = await s.env();
   let view: Awaited<ReturnType<typeof RunnerQueueClient.view>>;
@@ -159,11 +185,13 @@ async function sessionsThere(
   ]);
   return sessions
     .flatMap((x) => {
-      const login = named.agents.get(x.agentId)?.login;
-      if (login === undefined || x.state === "ended") return [];
+      const agent = named.agents.get(x.agentId);
+      if (agent === undefined || x.state === "ended") return [];
+      const { login, ownerId } = agent;
       return [
         {
           agentId: x.agentId,
+          ownerId,
           there: {
             session: x.id,
             login,
@@ -171,6 +199,7 @@ async function sessionsThere(
             state: x.state === "running" ? ("awake" as const) : x.state,
             held: x.held,
             needs: x.state === "starting" ? needsOf(c) : null,
+            trouble: null,
             mark: critter(login, false, 20, `cr-${x.id}`),
           },
         },

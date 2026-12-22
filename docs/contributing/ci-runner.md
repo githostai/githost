@@ -127,6 +127,19 @@ end: `needs.<call>.result` is their worst, and its outputs are worked out from t
   and so that a re-run of some of its jobs reads the same file.
 - **A call that can't be made fails its own job,** saying why, and the rest of the run goes on.
 
+## Where a job deploys
+
+A job's `environment:` is worked out by the planner as its turn comes, as its concurrency group is, and `ci/step`
+records it (`ci-environment-ops.ts`): the environment on the job's own row (`ci_checks`), and a deployment of the
+run's commit in the deployments aspect.
+
+- **`putJob` moves the deployment,** in the transaction that moves the job, whoever moved it: its runner, a cancel or
+  the pump. So a deployment never says something else than its job does.
+- **The address is the runner's to work out,** since only it has the steps' outputs. It comes with the last report, as
+  the job's outputs do (`environmentUrl`).
+- **A run that isn't trusted records none.** It would be a stranger's word for what's in production, and a success
+  marks the real one inactive.
+
 ## A fork's pull request
 
 When its author can't write here, its run waits until someone who can approves it: never the author, nor an agent of theirs. Those who administer the repository are told, up to 20 and never an agent, and they're kept on the run, so that the approval clears the line for the same people. Closing the pull request clears it too.

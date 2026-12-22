@@ -240,6 +240,8 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
     "recorded in the manifest (each aspect's version), checked against the target's",
   actor_queue:
     "the actor queue: work in flight; a restore must not run the source's messages",
+  inboxes_told:
+    "whose Inboxes on this instance were told of an issue here (notify/told-sql.ts): the target tells its own",
   // Project items: which of this instance's Projects hold each issue. Projects are the owner's, not
   // the repository's, and aren't in the export; the target's Projects add their items again.
   project_items:

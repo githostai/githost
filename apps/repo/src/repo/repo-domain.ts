@@ -44,6 +44,7 @@ import * as ReleasesSql from "../releases/releases-sql.ts";
 import * as SearchSql from "../search/search-sql.ts";
 import { routeSubscriptions } from "../subscriptions/subscriptions-http.ts";
 import * as SubscriptionsSql from "../subscriptions/subscriptions-sql.ts";
+import * as ToldSql from "../notify/told-sql.ts";
 import { routeWatches } from "../watches/watches-http.ts";
 import { routeForks } from "../forks/forks-http.ts";
 import { routeWiki } from "../wiki/wiki-http.ts";
@@ -170,6 +171,8 @@ const MIGRATIONS: readonly Migration[] = [
   ...DeploymentsSql.migrations,
   ...WatchesSql.migrations,
   ...SubscriptionsSql.migrations,
+  // After the issues, the watches and the subscriptions, whose rows it starts from.
+  ...ToldSql.migrations,
   ...OverlapsSql.migrations,
   ...DefaultChecksSql.migrations,
   ...ForksSql.migrations,
@@ -569,6 +572,7 @@ class RepoDomain extends DurableObject<Env> {
       const set = await setPitr(
         this.ctx,
         routing.request,
+        AuditSql.waitingSince,
         PitrOps.handover(sql),
       );
       return json({ ...set, was } satisfies Pitr.Set);

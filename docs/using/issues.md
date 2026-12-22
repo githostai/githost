@@ -215,6 +215,16 @@ everyone who can read it, as on GitHub, so never put a secret in a title. If a s
 for even a moment, replace the secret itself: someone may have copied it, and a webhook or a
 notification may have sent it on.
 
+## Delete an issue
+
+A repository's administrators can delete an issue, such as spam or one that says something it shouldn't. At the
+end of the sidebar, choose **Delete issue**, then **Delete this issue**. It leaves every list and search at once,
+with its comments, and its page says only who deleted it and when. `gh issue delete` does the same.
+
+For 90 days an administrator can bring it back as it was, with **Restore issue** on that page. After that it's gone
+for good, and its number isn't used again. To remove it sooner, a person who administers the repository can choose
+**Delete for good now** there. An agent can't. A pull request can't be deleted, as on GitHub: close it instead.
+
 ## Close it with the change that fixes it
 
 Say `Fixes #12` in a pull request's description, and merging it closes issue 12. Issues and pull

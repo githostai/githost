@@ -97,9 +97,9 @@ export function ok(value: string, prop = "padding"): boolean {
     .every((t: string) => t === "L" || t === "auto" || /^\d*\.?\d+$/.test(t));
 }
 
-export function scan(): Flag[] {
+export function scan(src = SRC): Flag[] {
   const flags: Flag[] = [];
-  for (const path of files(SRC)) {
+  for (const path of files(src)) {
     for (const { code, offset, text } of css(path)) {
       const lines = text.split("\n");
       // Walk innermost blocks: a block's selector (or prelude) is what's between the last `;`, `{`
