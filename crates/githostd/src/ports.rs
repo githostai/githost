@@ -17,6 +17,10 @@
 //! when Claude Code waits on a port for a browser to finish signing in. They're told by the program that's
 //! running, since it renames its processes. What it starts for somebody is another program, and is listed.
 //!
+//! **On a person's own computer** most of what listens has nothing to do with an agent, so there it's only what
+//! listens for the agent's session: started by it, or at work in its folder (sweep.rs `at_work`). The
+//! rest still opens by its number, as it would from a terminal there.
+//!
 //! A program of another user's (one started with `sudo`) holds a socket this process can't look into: it's
 //! listed, with no program's name. None of githost's run as another user.
 
@@ -303,12 +307,114 @@ pub fn list() -> Vec<Listening> {
 }
 
 /// Every port that opens by its number, lowest first: all but githost's own.
+#[cfg(not(target_os = "linux"))]
+pub fn open() -> Vec<u16> {
+    let me = std::process::id();
+    let ports: BTreeSet<u16> = lsof(None)
+        .into_iter()
+        .filter(|(pid, _)| u32::try_from(*pid) != Ok(me))
+        .map(|(_, port)| port)
+        .collect();
+    ports.into_iter().collect()
+}
+
+/// Every port that opens by its number, lowest first: all but githost's own.
+#[cfg(target_os = "linux")]
 pub fn open() -> Vec<u16> {
     holders(&sockets())
         .into_iter()
         .filter(|(_, h)| !matches!(h, Holder::Githost))
         .map(|(port, _)| port)
         .collect()
+}
+
+/// The ports the agent's session has open on a person's own computer, lowest first.
+pub fn of_session(nonce: &str, folder: &Path) -> Vec<Listening> {
+    let at_work = crate::sweep::at_work(nonce, folder);
+    let mut out: BTreeMap<u16, Listening> = BTreeMap::new();
+    for (pid, port) in listeners(&at_work.iter().map(|(pid, _)| *pid).collect::<Vec<_>>()) {
+        let Some((_, args)) = at_work.iter().find(|(p, _)| *p == pid) else {
+            continue;
+        };
+        let args: Vec<&[u8]> = args.iter().map(String::as_bytes).collect();
+        let program = name_of(&args, "");
+        // Its Claude Code: named so whatever it renames its processes to.
+        if program.split(' ').next() == Some("claude")
+            || args
+                .first()
+                .is_some_and(|a| is_claude_code(Path::new(&*String::from_utf8_lossy(a))))
+        {
+            continue;
+        }
+        out.entry(port).or_insert(Listening {
+            port,
+            program: Some(program).filter(|p| !p.is_empty()),
+            since: None,
+        });
+    }
+    out.into_values().collect()
+}
+
+/// Each port these processes listen on at this computer's own address, with whose it is.
+#[cfg(target_os = "linux")]
+fn listeners(pids: &[i32]) -> Vec<(i32, u16)> {
+    let sockets = sockets();
+    pids.iter()
+        .filter_map(|p| u32::try_from(*p).ok().map(|u| (*p, held(u))))
+        .flat_map(|(pid, held)| {
+            sockets
+                .iter()
+                .filter(|(_, inodes)| inodes.iter().any(|i| held.contains(i)))
+                .map(|(port, _)| (pid, *port))
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// The same on a Mac, which has no `/proc`: its own `lsof` says.
+#[cfg(not(target_os = "linux"))]
+fn listeners(pids: &[i32]) -> Vec<(i32, u16)> {
+    if pids.is_empty() {
+        return Vec::new();
+    }
+    lsof(Some(pids))
+}
+
+/// What these processes listen on, or every one this user may look into.
+#[cfg(not(target_os = "linux"))]
+fn lsof(pids: Option<&[i32]>) -> Vec<(i32, u16)> {
+    let mut lsof = std::process::Command::new("/usr/sbin/lsof");
+    lsof.args(["-nP", "-a", "-iTCP", "-sTCP:LISTEN", "-Fpn"]);
+    if let Some(pids) = pids {
+        let these: Vec<String> = pids.iter().map(ToString::to_string).collect();
+        lsof.arg("-p").arg(these.join(","));
+    }
+    // Its status says whether every one of these listens, which few do, so only what it prints counts.
+    let said = lsof
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .unwrap_or_default();
+    said_by_lsof(&said)
+}
+
+/// `lsof -Fpn`: a process's `p<pid>`, then an `n<address>:<port>` for each of its sockets.
+#[cfg(any(test, not(target_os = "linux")))]
+fn said_by_lsof(said: &str) -> Vec<(i32, u16)> {
+    let mut pid = None;
+    let mut out = Vec::new();
+    for line in said.lines() {
+        if let Some(p) = line.strip_prefix('p') {
+            pid = p.parse().ok();
+        } else if let Some((address, port)) =
+            line.strip_prefix('n').and_then(|n| n.rsplit_once(':'))
+            && matches!(address, "*" | "127.0.0.1" | "[::1]" | "[::ffff:127.0.0.1]")
+            && let (Some(pid), Ok(port)) = (pid, port.parse())
+        {
+            out.push((pid, port));
+        }
+    }
+    out
 }
 
 /// Whether `port` is one of githost's own, which nobody opens from outside by its number.
@@ -319,8 +425,8 @@ pub fn is_githosts(port: u16) -> bool {
 }
 
 /// The ports as the door says them: `{ports: [{port, program, since}]}`.
-pub fn json() -> serde_json::Value {
-    let ports: Vec<serde_json::Value> = list()
+pub fn json(ports: Vec<Listening>) -> serde_json::Value {
+    let ports: Vec<serde_json::Value> = ports
         .into_iter()
         .map(|l| serde_json::json!({ "port": l.port, "program": l.program, "since": l.since }))
         .collect();
@@ -350,6 +456,54 @@ mod tests {
         assert_eq!(at("020011AC:1435"), None);
         assert_eq!(listening(&line("0100007F:1435", "01")), None);
         assert_eq!(listening("nonsense"), None);
+    }
+
+    #[test]
+    fn a_mac_says_which_process_listens_where() {
+        let said = "p812\nf3\nn127.0.0.1:5199\nf4\nn[::1]:5199\np900\nf7\nn*:3000\nf9\nn192.168.1.4:8080\n";
+        assert_eq!(
+            said_by_lsof(said),
+            vec![(812, 5199), (812, 5199), (900, 3000)]
+        );
+        assert_eq!(said_by_lsof(""), vec![]);
+    }
+
+    /// Run on whichever this is: a Mac, or Linux.
+    #[test]
+    fn on_a_computer_only_the_agents_own_apps_are_listed() {
+        let d = std::env::temp_dir().join(format!("ports-session-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let app = |folder: &Path| {
+            let mut app = std::process::Command::new("python3")
+                .args([
+                    "-u",
+                    "-c",
+                    "import socket,time\ns=socket.socket();s.bind(('127.0.0.1',0));s.listen()\nprint(s.getsockname()[1]);time.sleep(60)",
+                ])
+                .current_dir(folder)
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            let mut said = String::new();
+            std::io::BufRead::read_line(
+                &mut std::io::BufReader::new(app.stdout.take().unwrap()),
+                &mut said,
+            )
+            .unwrap();
+            (app, said.trim().parse::<u16>().unwrap())
+        };
+        let (mut theirs, port) = app(&d);
+        let (mut other, elsewhere) = app(Path::new("/"));
+        let listed: Vec<u16> = of_session("no-such-nonce", &d)
+            .iter()
+            .map(|l| l.port)
+            .collect();
+        for p in [&mut theirs, &mut other] {
+            let _ = p.kill();
+            let _ = p.wait();
+        }
+        let _ = std::fs::remove_dir_all(&d);
+        assert_eq!(listed, vec![port], "and not {elsewhere}");
     }
 
     #[test]

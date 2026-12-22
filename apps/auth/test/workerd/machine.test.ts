@@ -100,13 +100,27 @@ async function liveCount(): Promise<number> {
   return (await sessions()).filter((s) => s.state !== "ended").length;
 }
 
-/** Which yes the person's answer is now, as the plugin asks: with no text. Undefined with no yes. */
+/** The yes last heard: a closed transcript's ask says only that it's closed. */
+let lastYes: string | undefined;
+
+/** Which yes the person's answer is now, as the plugin asks: with no text, where githost's copy ends. */
 async function yesNow(session: string): Promise<string | undefined> {
-  const r = await call(AGENT, await agent(), "PUT", "/transcripts/" + session, {
-    start: 0,
-    length: 0,
-  });
-  return (r.body as { yes?: string }).yes;
+  let start = 0;
+  for (;;) {
+    const r = await call(
+      AGENT,
+      await agent(),
+      "PUT",
+      "/transcripts/" + session,
+      { start, length: 0 },
+    );
+    const said = r.body as { yes?: string; have?: number; refused?: string };
+    if (said.have === undefined) {
+      if (said.refused !== "closed") lastYes = said.yes;
+      return lastYes;
+    }
+    start = said.have;
+  }
 }
 
 /** A piece, under the yes that stands unless `yes` names another. */
