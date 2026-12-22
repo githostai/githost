@@ -688,10 +688,10 @@ describe("an agent's goal", () => {
     await rest({});
     expect(await heard()).toBe(1);
     // Waiting on work of its own says it was: the next stop with nothing pending is a new one.
-    for (const on of ["review", "check", "merge", "watch"]) {
+    for (const on of ["review", "check", "merge", "watch", "agent"]) {
       await rest({ as: "waiting", on: ["message", on] });
       expect(await goalState(), on).toBe("working");
-      if (on !== "watch")
+      if (on !== "agent")
         await inAgent((c) =>
           GoalSql.setState(c.sql, AGENT, "idle", Date.now()),
         );

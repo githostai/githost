@@ -418,6 +418,7 @@ others asleep for the same reason. One you suspended stays suspended. **Start** 
 - **If you limited a secret to other hosts or calls,** such as a key for a gateway kept under `ANTHROPIC_API_KEY`,
   githost never sends it to Claude, and the agent uses the other secret. With no other, it doesn't start, and says why.
   A key limited to some of Claude's calls is sent with those only.
+  An `ANTHROPIC_API_KEY` with no limits goes to Claude only if it begins with `sk-ant-`, as Anthropic's keys do.
 - **If Anthropic refuses the credential in use,** githost doesn't go on to the next. The agent's
   session shows what Anthropic said.
 - **A repository's `ANTHROPIC_API_KEY` secret** isn't used for this: it's for the tools that run there.
@@ -622,7 +623,7 @@ else to do.
 ### Take a computer off githost
 
 **To take a computer off githost,** run `githost-runner leave` on it. If `githost-runner` is running, stop it
-first. It ends each
+first; `leave` waits up to a minute for it to finish stopping. `leave` ends each
 agent's session there and saves anything not yet pushed to an `ended/<agent>/<time>` branch in its
 repository. Then it removes the computer from githost and takes off what `githost-runner` added: its
 credential, its settings, and what `~/.claude.json` holds about the agents' folders. Your computer list shows it
@@ -1083,7 +1084,9 @@ until the change is in force: it never keeps its old reach in the meantime.
   The agent then answers to that owner, and starts working when they start it or write to it, not before. It starts a
   fresh conversation, on the same goal and in the same folder. The new person reads the agent's messages and
   conversations from then on. They can't open the earlier conversations on githost, but the agent can still look them up
-  and tell them what was said. Whoever made it is told, and reads its transcripts no more. The owners get a notice, and the organization's agents list says which stopped.
+  and tell them what was said. An agent that was working or asleep when somebody took it over finishes its turn first, and
+  begins the fresh conversation the next time it wakes. Its new conversation begins by telling it whom it answers to now, and where
+  its unpushed work is if it moved to another machine. Whoever made it is told, and reads its transcripts no more. The owners get a notice, and the organization's agents list says which stopped.
   Taking an agent over ends none of its tokens, since it may be running on one. The answer lists the ones that
   work, with who made each, and so does **Its tokens…** in the agent's menu. If someone else may hold
   one, replace the agent's token.

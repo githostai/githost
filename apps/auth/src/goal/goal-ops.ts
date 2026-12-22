@@ -733,7 +733,7 @@ function turn(access: Account.ContextAccess, body: Goal.TurnBody): Goal.Turn {
 
 /**
  * What an agent waits on that only work of its own brings: a review it asked for, a check on its pull
- * request, its place in the merge queue, a watch that answers once. A mention or a message isn't one,
+ * request, its place in the merge queue, a watch that answers once, an agent at work on a goal it set. A mention or a message isn't one,
  * since a "thanks" counts as waiting too.
  */
 const OWN_WORK: ReadonlySet<string> = new Set([
@@ -741,6 +741,7 @@ const OWN_WORK: ReadonlySet<string> = new Set([
   "check",
   "merge",
   "watch",
+  "agent",
 ]);
 const isOwnWork = (on: string): boolean => OWN_WORK.has(on);
 
