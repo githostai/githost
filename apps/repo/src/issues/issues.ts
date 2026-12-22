@@ -166,6 +166,8 @@ interface IssueVal extends IssueDef, Repo.Versioned {
   readonly dependencies: IssueDependencyCounts;
   /** Its type (GitHub's issue types), null for none. */
   readonly type: IssueTypeVal | null;
+  /** The session its author wrote it in, absent unless the reader may open that session (acts-sessions.ts). */
+  readonly session?: string;
 }
 
 /** An issue type as a write names it: by name (REST's `type`) or by its id (GraphQL's `issueTypeId`). */
@@ -497,6 +499,8 @@ interface CommentVal extends CommentRef, CommentDef, Repo.Versioned {
    * mentions none. The API shows them to the comment's author, and each to its agent's owner.
    */
   readonly mentioned?: readonly MentionHeard[];
+  /** The session its author wrote it in, absent unless the reader may open that session (acts-sessions.ts). */
+  readonly session?: string;
 }
 
 interface LabelRef extends Repo.Ref {

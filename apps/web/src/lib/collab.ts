@@ -210,6 +210,8 @@ export interface Issue {
   user: User;
   /** Ours: the program its author did it through, their token's name (githost#112); null or absent for their own. */
   via?: string | null | undefined;
+  /** Ours: the session its author wrote it in, only where the viewer may open it (githost#127). */
+  session?: string | undefined;
   labels: Label[];
   assignees: User[];
   milestone: Milestone | null;
@@ -273,6 +275,8 @@ export interface IssueComment {
   user: User;
   /** Ours: the program its author did it through, their token's name (githost#112); null or absent for their own. */
   via?: string | null | undefined;
+  /** Ours: the session its author wrote it in, only where the viewer may open it (githost#127). */
+  session?: string | undefined;
   created_at: string | null; // null: not known yet (an import githost couldn't date)
   updated_at: string | null; // null: not known yet (an import githost couldn't date)
   reactions: Reactions;
@@ -402,6 +406,8 @@ export interface Pull {
   user: User;
   /** Ours: the program its author did it through, their token's name (githost#112); null or absent for their own. */
   via?: string | null | undefined;
+  /** Ours: the session its author wrote it in, only where the viewer may open it (githost#127). */
+  session?: string | undefined;
   labels: Label[];
   milestone: Milestone | null;
   assignees: User[];
@@ -546,6 +552,8 @@ export interface PullReview {
   user: User;
   /** Ours: the program its author did it through, their token's name (githost#112); null or absent for their own. */
   via?: string | null | undefined;
+  /** Ours: the session its author wrote it in, only where the viewer may open it (githost#127). */
+  session?: string | undefined;
   body: string | null;
   /** The body's Markdown as HTML; absent where it isn't rendered. */
   body_html?: string | undefined;
@@ -572,6 +580,8 @@ export interface ReviewComment {
   user: User;
   /** Ours: the program its author did it through, their token's name (githost#112); null or absent for their own. */
   via?: string | null | undefined;
+  /** Ours: the session its author wrote it in, only where the viewer may open it (githost#127). */
+  session?: string | undefined;
   body: string;
   /** The body's Markdown as HTML; absent where it isn't rendered. */
   body_html?: string | undefined;

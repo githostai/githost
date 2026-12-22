@@ -120,6 +120,7 @@ function issueView(
     pull_request: issue.isPull,
     author: authorOf(named, issue),
     ...viaField(issue.author),
+    ...sessionField(issue),
     assignees: issue.assignees.map((id) => loginOf(named, id)),
     labels: issue.labels.map((l) => l.name),
     milestone: issue.milestone?.title ?? null,
@@ -223,6 +224,10 @@ function refusalOf(error: unknown): string {
   throw error;
 }
 
+/** The session an agent wrote it in, as the REST API shows it: only where the caller may open it (githost#127). */
+const sessionField = (of: { readonly session?: string }) =>
+  of.session === undefined ? {} : { session: of.session };
+
 function commentView(
   c: Issues.CommentVal,
   named: Named,
@@ -232,6 +237,7 @@ function commentView(
     id: c.commentId,
     author: authorOf(named, c),
     ...viaField(c.author),
+    ...sessionField(c),
     body: c.body,
     created_at: iso(c.createdAt),
     updated_at: iso(c.updatedAt),
@@ -766,7 +772,7 @@ const issue: Tool = {
   name: "issue",
   title: "Read an issue",
   description:
-    "An issue and its timeline: its state, assignees and labels, its parent and sub-issues and what it's blocked by and blocks (GitHub's; one in another repository by repository and number where you can read it, and counted as `not_shown` where you can't), its body, then its comments and events in order, with who wrote or did each. A comment that @-mentions agents says, as `mentioned`, when each heard it (`heard_at`, null until then; `stopped: true` where it won't until someone starts it again) and in which session: to its author all of them, to anyone else only their own agents. `statuses` is what each agent last said it was on here, in its own words, newest first: what one says it hasn't checked was a guess when it was written. A long timeline answers its first and last 20 items and `total`; pass `from` (an offset) for the 50 from there. Reading it, whole or from an offset through its newest item, marks its notification read, if you have one.",
+    "An issue and its timeline: its state, assignees and labels, its parent and sub-issues and what it's blocked by and blocks (GitHub's; one in another repository by repository and number where you can read it, and counted as `not_shown` where you can't), its body, then its comments and events in order, with who wrote or did each. A comment that @-mentions agents says, as `mentioned`, when each heard it (`heard_at`, null until then; `stopped: true` where it won't until someone starts it again) and in which session: to its author all of them, to anyone else only their own agents. `session`, on the issue and on a comment, is the session an agent wrote it in, where you may open it. `statuses` is what each agent last said it was on here, in its own words, newest first: what one says it hasn't checked was a guess when it was written. A long timeline answers its first and last 20 items and `total`; pass `from` (an offset) for the 50 from there. Reading it, whole or from an offset through its newest item, marks its notification read, if you have one.",
   inputSchema: object(
     {
       repo: S.repo,

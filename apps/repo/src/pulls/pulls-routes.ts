@@ -106,7 +106,8 @@ const PULLS_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/pulls/:number(\\d+)/page",
     accepts: read,
-    subrequests: 3,
+    // One more than its own for whose sessions the reader may open (acts-sessions.ts).
+    subrequests: 4,
     summary:
       "The pull page's one read (Pulls.PageRead): the pull, the viewer's allowances (the issue's and the review controls'), the issue part's timeline window with the reviews it names (`timeline_from` for a middle slice), each reviewer's standing review (≤100, newest first, with the total), the first threads, the caller's own pending review, and the label and milestone pickers. An agent's auto-merge or place in a merge queue, once it's stopped, is put down first (its home asked, ≤2).",
     rows: { read: 70, written: 0 },

@@ -36,6 +36,7 @@ import * as SendsOps from "../sends/sends-ops.ts";
 import * as IssuesOps from "./issues-ops.ts";
 import * as Parse from "./issues-parse.ts";
 import { ISSUES_ROUTES } from "./issues-routes.ts";
+import * as IssuesSessions from "./issues-sessions.ts";
 import * as IssuesSql from "./issues-sql.ts";
 import * as IssuesSubs from "./issues-subs.ts";
 import * as IssuesTypes from "./issues-types.ts";
@@ -292,6 +293,16 @@ function versionsOf(
   });
 }
 
+/** `comments` as a read shows them: whom each mentions, and the session it was written in where the reader may open it. */
+const commentsShown = (
+  access: Repo.ContextAccess,
+  comments: readonly Issues.CommentVal[],
+): Promise<Issues.CommentVal[]> =>
+  IssuesSessions.comments(
+    access,
+    IssuesSql.withMentioned(access.context.sql, comments),
+  );
+
 /** GET …/page's parameters, checked here (400) and read again by the window. */
 function pageParams(url: URL): Issues.PageParams {
   return {
@@ -477,7 +488,12 @@ async function routeIssues(
     case "GET /issues/:number(\\d+)": {
       await can(access, issueAction("issues:read", "pulls:read"));
       await IssuesTypes.freshTypes(access, now);
-      return json(IssuesOps.mustIssue(access, number()));
+      return json(
+        await IssuesSessions.issue(
+          access,
+          IssuesOps.mustIssue(access, number()),
+        ),
+      );
     }
     case "GET /issues/:number(\\d+)/page": {
       const answer = await can(
@@ -486,16 +502,19 @@ async function routeIssues(
       );
       await IssuesTypes.pickerTypes(access, now);
       return json(
-        IssuesSql.withMentionedPage(
-          sql,
-          IssuesOps.withholdPage(
-            access,
-            answer.withheld,
-            PullsOps.readIssuePage(
+        await IssuesSessions.page(
+          access,
+          IssuesSql.withMentionedPage(
+            sql,
+            IssuesOps.withholdPage(
               access,
-              readerOf(access, answer),
-              number(),
-              pageParams(url),
+              answer.withheld,
+              PullsOps.readIssuePage(
+                access,
+                readerOf(access, answer),
+                number(),
+                pageParams(url),
+              ),
             ),
           ),
         ),
@@ -990,8 +1009,8 @@ async function routeIssues(
       const last = lastOf(url);
       if (last !== undefined) {
         return json({
-          items: IssuesSql.withMentioned(
-            sql,
+          items: await commentsShown(
+            access,
             IssuesSql.selectLastComments(sql, repoId, number(), last),
           ),
           next: null,
@@ -1005,7 +1024,10 @@ async function routeIssues(
         Parse.queryLimit(url, DEFAULT_LIMIT),
         skipParam(url),
       );
-      return json({ ...page, items: IssuesSql.withMentioned(sql, page.items) });
+      return json({
+        ...page,
+        items: await commentsShown(access, page.items),
+      });
     }
     case "POST /issues/:number(\\d+)/comments": {
       const posting = await readBody(request);
@@ -1129,7 +1151,10 @@ async function routeIssues(
         skipParam(url),
         Parse.queryInt(url, "since") ?? 0,
       );
-      return json({ ...page, items: IssuesSql.withMentioned(sql, page.items) });
+      return json({
+        ...page,
+        items: await commentsShown(access, page.items),
+      });
     }
     case "GET /issues/:number(\\d+)/events": {
       const { withheld } = await can(
@@ -1153,12 +1178,14 @@ async function routeIssues(
     case "GET /issues/comments/:commentId(\\d+)": {
       await allows(access, "issues:read");
       return json(
-        IssuesSql.withMentioned(sql, [
-          (IssuesSql.selectShownCommentRow(sql, commentId()) === undefined
-            ? undefined
-            : IssuesSql.selectComment(sql, repoId, commentId())) ??
-            IssuesOps.notFound("comment not found"),
-        ])[0],
+        (
+          await commentsShown(access, [
+            (IssuesSql.selectShownCommentRow(sql, commentId()) === undefined
+              ? undefined
+              : IssuesSql.selectComment(sql, repoId, commentId())) ??
+              IssuesOps.notFound("comment not found"),
+          ])
+        )[0],
       );
     }
     case "PATCH /issues/comments/:commentId(\\d+)": {
