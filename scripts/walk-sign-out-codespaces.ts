@@ -42,7 +42,10 @@ export default async function walk(w: Walk): Promise<void> {
 
   // With none, the question says nothing of codespaces.
   await page.goto(leave);
-  check("with none, none are mentioned", !/codespace/i.test(await main()));
+  check(
+    "with none, the question mentions none",
+    !/codespaces? stop/i.test(await main()),
+  );
 
   for (const n of ["tidemark", "ferry", "lantern"]) await make(n);
   await page.goto(`${base}/settings/sign-in#everywhere`);

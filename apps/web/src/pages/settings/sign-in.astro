@@ -186,7 +186,7 @@ const describe = (i: Linked) => i.email ?? `${i.providerName} account ${i.subjec
             {identities.length > 1 && <p>{mayLink ? "Unlink any account above that isn't yours first, or whoever has it can sign in again." : "If an account above isn't yours, whoever has it can sign in again: sign in with your own and unlink it first."}</p>}
             {!wayBack && <p><strong>You have no linked account to sign in with, so you can't get back in by yourself.</strong> Ask an administrator for a sign-in link first.</p>}
             {stops !== undefined && <p>{stops}</p>}
-            <p>Your {stops === undefined ? "agents" : "other agents"} keep working. Once you sign in again you'll see {stops === undefined ? "them" : "all your agents"}, to revoke any you didn't make and check the tokens of those you keep.</p>
+            <p>Your agents{stops !== undefined && " elsewhere"} keep working. Once you sign in again you'll see {stops === undefined ? "them" : "all your agents"}, to revoke any you didn't make and check the tokens of those you keep.</p>
           </Confirm>
         ) : (
           <div class="set-row">

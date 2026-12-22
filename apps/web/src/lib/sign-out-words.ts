@@ -7,7 +7,7 @@ export interface WouldStop {
   readonly codespaces: number;
   /** More than were counted: the number is said with a "+". */
   readonly more: boolean;
-  /** Agents with a place in one of them, at work or asleep; null: more codespaces than were read, so not counted. */
+  /** Agents with a live session in one of them; null: more codespaces than were read, so not counted. */
   readonly agents: number | null;
 }
 

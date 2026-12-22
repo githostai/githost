@@ -26,34 +26,42 @@ const does = `${up === 0 ? "They stay asleep" : up === n ? "They start" : `The $
 ---
 <section aria-labelledby="cs-out-h" class="set-sec">
   <h2 id="cs-out-h">Stopped when you were signed out everywhere</h2>
-  <p class="cs-out-say">{n === 1 ? "Its files are as they were, and nothing runs there until you put it back." : `Their files are as they were, and nothing runs there until you put them back. ${does}`} If someone else got into your account, first delete any you didn't make.</p>
-  {n > 1 && (
-    <form method="post" action={action}>
-      {of.map((c) => <input type="hidden" name="name" value={c.name} />)}
-      <Button type="submit" variant="primary" name="action" value="put-back">Put them back as they were</Button>
-    </form>
-  )}
-  <ul class="set-sheet set-rows">
-    {of.map((c) => (
-      <li class="set-row cs-out-row">
-        <div class="set-row-main cs-out-main">
-          <p class="cs-out-title"><a href={ownCodespacePath(c.name)} class="cs-out-name">{c.displayName}</a></p>
-          <CodespaceFactsLine c={c} lock={false} />
-        </div>
-        <div class="cs-out-acts">
+  <div class="set-sheet">
+    <div class="set-row">
+      <div class="set-row-main cs-out-first">
+        <p class="cs-out-say">{n === 1 ? "Its files are as they were, and nothing runs there until you put it back." : `Their files are as they were, and nothing runs there until you put them back. ${does}`} If someone else got into your account, first delete any you didn't make.</p>
+        {n > 1 && (
           <form method="post" action={action}>
-            <input type="hidden" name="name" value={c.name} />
-            <input type="hidden" name="said" value={c.displayName} />
-            <Button type="submit" size="sm" variant={n === 1 ? "primary" : "default"} name="action" value="put-back" aria-label={`Put ${c.displayName} back as it was`}>Put back</Button>
+            {of.map((c) => <input type="hidden" name="name" value={c.name} />)}
+            <Button type="submit" variant="primary" name="action" value="put-back">Put them back as they were</Button>
           </form>
-          <Button href={asking(c.name)} size="sm" variant="outline-danger" aria-label={`Delete ${c.displayName}…`}>Delete…</Button>
-        </div>
-      </li>
-    ))}
-  </ul>
+        )}
+      </div>
+    </div>
+    <ul class="set-rows cs-out-list">
+      {of.map((c) => (
+        <li class="set-row cs-out-row">
+          <div class="set-row-main cs-out-main">
+            <p class="cs-out-title"><a href={ownCodespacePath(c.name)} class="cs-out-name">{c.displayName}</a></p>
+            <CodespaceFactsLine c={c} lock={false} />
+          </div>
+          <div class="cs-out-acts">
+            <form method="post" action={action}>
+              <input type="hidden" name="name" value={c.name} />
+              <input type="hidden" name="said" value={c.displayName} />
+              <Button type="submit" size="sm" variant={n === 1 ? "primary" : "default"} name="action" value="put-back" aria-label={`Put ${c.displayName} back as it was`}>Put back</Button>
+            </form>
+            <Button href={asking(c.name)} size="sm" variant="outline-danger" aria-label={`Delete ${c.displayName}…`}>Delete…</Button>
+          </div>
+        </li>
+      ))}
+    </ul>
+  </div>
 </section>
 <style>
   .cs-out-say { margin: 0; font-size: var(--text-sm); }
+  .cs-out-first { align-items: flex-start; gap: var(--space-parts); }
+  .cs-out-list { border-top: 1px solid var(--border-muted); }
   .cs-out-row { align-items: center; }
   .cs-out-main { flex: 1; gap: var(--space-pair); }
   .cs-out-title { margin: 0; }
