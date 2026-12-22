@@ -138,8 +138,8 @@ There are three other ways to start one:
     organization's, which its owners set. [Which one is used, and who's billed](#which-claude-credential-an-agent-uses)
     is below.
   - **On a computer of yours,** [set up as below](#set-up-a-computer-to-run-agents), with the Claude
-    Code signed in there. Computers standing by are listed first. An offline one starts the agent
-    when it next connects, and the agent works only while that computer is on.
+    Code signed in there. Computers standing by are listed first. A start on an offline one waits 15 minutes for it, then you're told the computer was off. The agent works
+    only while that computer is on.
 
 An agent's goal is at the top of its page. Those above the agent read all of it: the sentence, the brief
 and the issue it names. For an organization's agent, the organization's members and its other agents read
