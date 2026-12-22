@@ -7659,11 +7659,16 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
   };
 
   /** The org's queued deliveries, run now. */
-  async function drainOrg(): Promise<void> {
+  async function drainOrg(ranOut = false): Promise<void> {
     await runInDurableObject(
       env.TenantDomain.getByName(org()),
       async (instance: TenantDomain, state: DurableObjectState) => {
-        state.storage.sql.exec("UPDATE actor_queue SET scheduled = 0");
+        state.storage.sql.exec(
+          "UPDATE actor_queue SET scheduled = 0 WHERE scheduled < ? OR ?",
+          // Not what waits for an invitation to run out, a week on, unless that's `ranOut`.
+          Date.now() + 86_400_000,
+          ranOut ? 1 : 0,
+        );
         await instance.alarm();
       },
     );
@@ -8118,7 +8123,7 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
       { role: "member" },
     );
     // The notices wait behind what else the invitations queued.
-    for (let i = 0; i < 4; i += 1) await drainOrg();
+    for (let i = 0; i < 8; i += 1) await drainOrg();
     // Each Inbox holds the line: a repository's as a slot, to settle on its own queue
     // (inbox-domain.test.ts settles one); an organization's, with no repository, as its own thread.
     const held = async (id: number): Promise<string[][]> =>
@@ -8160,8 +8165,8 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
       { role: "member" },
     );
     for (let i = 0; i < 4; i += 1) await drainOrg();
+    // The same line, asking again.
     expect(await held(A.stranger)).toEqual([
-      ["invitation", "Invitation to join octo-org"],
       ["invitation", "Invitation to join octo-org"],
       ["invitation", "Invitation to join octo-org/vault"],
     ]);
@@ -8169,6 +8174,42 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
     expect(await held(A.person)).toEqual([
       ["invitation", "Invitation for your agent to join octo-org/vault"],
     ]);
+    // Ready for them until it's answered (githost#388): then nothing asks any more.
+    const asks = (id: number): Promise<(string | null)[]> =>
+      runInDurableObject(
+        inbox(id),
+        async (_i: unknown, state: DurableObjectState) =>
+          state.storage.sql
+            .exec<{ ask: string | null }>(
+              "SELECT json_extract(now_facets, '$.ask[0]') AS ask FROM slots ORDER BY subject ->> 'title'",
+            )
+            .toArray()
+            .map((r) => r.ask),
+      );
+    expect(await asks(A.stranger)).toEqual(["1", "1"]);
+    const mine = await runInDurableObject(
+      env.TenantDomain.getByName(org()),
+      async (_i: unknown, state: DurableObjectState) =>
+        state.storage.sql
+          .exec<{ id: number }>(
+            "SELECT invite_id AS id FROM invitations WHERE invitee_id = ?",
+            A.stranger,
+          )
+          .toArray(),
+    );
+    for (const { id } of mine)
+      await ok(
+        org(),
+        "DELETE",
+        "/reach/invitations/" + String(id),
+        as("stranger"),
+      );
+    for (let i = 0; i < 8; i += 1) await drainOrg();
+    expect(await asks(A.stranger)).toEqual(["0", "0"]);
+    expect(await asks(A.person)).toEqual(["1"]);
+    // Nobody answered the agent's: it runs out, and stops asking.
+    for (let i = 0; i < 4; i += 1) await drainOrg(true);
+    expect(await asks(A.person)).toEqual(["0"]);
   });
 
   it("tells another owner's agent's home of an invitation, its home read from the directory", async () => {

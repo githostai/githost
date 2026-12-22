@@ -62,7 +62,7 @@ interface McpBindings {
   readonly SessionDomain: { getByName(name: string): DomainStub };
   /** auth's clients take the server-side stub (a transcript part's body is bytes). */
   readonly AuthService: DomainStreamStub;
-  readonly AccountDomain: { getByName(name: string): DomainStub };
+  readonly AccountDomain: { getByName(name: string): DomainStreamStub };
   readonly RepoDomain: { getByName(name: string): DomainStub };
   readonly TenantDomain: { getByName(name: string): DomainStub };
   readonly InboxDomain: InboxAccess["InboxDomain"];

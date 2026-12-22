@@ -414,8 +414,8 @@ function step(context: Tenant.Context, now: number): StepDone {
             mark.at,
             CASCADE_PAGE,
           );
-          for (const id of invites)
-            ViewsOps.uninvited(context, person, id, now);
+          for (const ended of invites)
+            ViewsOps.uninvited(context, person, ended, now);
           if (invites.length < CASCADE_PAGE)
             AccessSetSql.setCursor(sql, mark, mark.path, 0);
         }

@@ -67,6 +67,7 @@ type ReachMessage =
   | TeamRanksOps.Message
   | ReachOwnersMessage
   | ReachInvitedOps.InvitedMessage
+  | ReachInvitedOps.InviteOverMessage
   | ReachToldOps.ToldMessage
   | ReachAgentToldOps.AgentMemberMessage
   | ReachAgentToldOps.AgentRoleMessage
@@ -206,6 +207,13 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
     // At most six rows, each by its key, and the queue's own. Worked out from the code, not measured.
     rows: { read: 12, written: 2 },
   },
+  "told/invite-over": {
+    kind: "must-not-be-lost",
+    why: "Queued in the transaction that ends an invitation, and as one is made for when it runs out: without it the invitation stays ready for whoever answers it. A failed call throws, and the drain tries it again; the Inbox keeps the newest.",
+    cost: 1,
+    // The invitation, by its key, and the queue's own. Worked out from the code, not measured.
+    rows: { read: 5, written: 2 },
+  },
   "told/role": {
     kind: "must-not-be-lost",
     why: "Queued in a direct grant's transaction: the only way the repository's webhooks hear that a collaborator was added, changed or removed. A failed call throws, and the drain tries it again; the repository records one.",
@@ -295,6 +303,9 @@ async function receiveReachMessage(
       return;
     case "told/invited":
       await ReachInvitedOps.tell(access.context, message);
+      return;
+    case "told/invite-over":
+      await ReachInvitedOps.tellOver(access.context, message);
       return;
     case "told/role":
       await ReachToldOps.tell(access.context, message);

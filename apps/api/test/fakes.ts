@@ -3547,6 +3547,7 @@ function fakeWebhooks(s: Sent): Answer | undefined {
       hasSecret: typeof field(asked, "secret") === "string",
     },
     lastResponse: { code: null, status: "unused", message: null },
+    lastFailedAt: null,
     createdAt: 0,
     updatedAt: 0,
     version: "1",

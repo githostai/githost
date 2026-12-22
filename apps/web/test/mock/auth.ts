@@ -597,6 +597,7 @@ export class AccountDomain {
       builderChoice =
         answer === "githost" || answer === "machine" ? answer : null;
       builderEarlier = answer === "githost" && body["earlier"] === true;
+      builderPictures = answer === "githost" && body["pictures"] === true;
       return json(JSON.stringify(builderOnLaptop()));
     }
     // Whether builder-1 starts agents, as ada reads it: on Sonnet 5.5 and Haiku 5.5, up to high effort
@@ -971,6 +972,7 @@ function planRoutes(
 /** ada's choice for builder-1 alone on her laptop; null follows the laptop's answer. */
 let builderChoice: "githost" | "machine" | null = null;
 let builderEarlier = false;
+let builderPictures = false;
 /** Whether the wrong words were just typed for the computer that answered a code. */
 let joinEnded = false;
 const builderOnLaptop = () => ({
@@ -979,6 +981,7 @@ const builderOnLaptop = () => ({
   transcripts: builderChoice ?? "githost",
   choice: builderChoice,
   earlier: builderEarlier,
+  pictures: builderPictures,
 });
 
 /** A JSON value as an object's fields; anything else, none. */
@@ -1000,11 +1003,22 @@ async function runnerRoutes(
     name: "Ada's laptop",
     answer: "unasked",
     earlier: false,
+    pictures: false,
     askedAt: 1,
     answeredAt: null,
   };
+  // And one she said yes for before the question named pictures (githost#764).
+  const desktop = {
+    machineId: "desktop-0001",
+    name: "Ada's desktop",
+    answer: "githost",
+    earlier: true,
+    pictures: false,
+    askedAt: 1,
+    answeredAt: 2,
+  };
   if (at.name === "a101" && method === "GET" && path === "/machines")
-    return json(JSON.stringify({ machines: [laptop] }));
+    return json(JSON.stringify({ machines: [laptop, desktop] }));
   if (
     at.name === "a101" &&
     method === "PUT" &&
