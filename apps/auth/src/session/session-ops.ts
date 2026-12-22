@@ -719,6 +719,14 @@ function waitsOf(
   if (entity.type !== "Bot" || entity.retiredAt !== null) return { why: null };
   if (marked) return { why: "stopped" };
   const cause = stopped?.cause;
+  // Its session was stopped and nothing holds the agent: a message from whom it answers to starts it
+  // again with its conversation, where it has one (goesOnAfter).
+  if (
+    cause === "stopped" &&
+    (resumable(context.sql, entity.accountId, { resume: true })?.endedBy ??
+      null) !== null
+  )
+    return { why: null };
   if (
     cause !== undefined &&
     !(isCause(cause) && causeRow(cause).messageWakes === true)
@@ -4007,7 +4015,11 @@ async function liftStop(
     for (const root of roots) StopOps.liftTree(context, root);
     const lifted = StopOps.lift(context, "") || roots.length > 0;
     if (roots.length > 0) StopOps.tellRoots(context, roots);
-    if (lifted) AgentsOps.bumpGrantVersion(context, now);
+    if (lifted) {
+      AgentsOps.bumpGrantVersion(context, now);
+      // Its run didn't move, and a message to it needn't wait any more.
+      recompact(context);
+    }
     return lifted;
   });
   if (lifted && (await StreamOps.deliverNow(context, access.rid)) === "failed")
