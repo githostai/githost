@@ -2,9 +2,12 @@
 // each, for its row and for the question before it's deleted. Files git ignores aren't looked for, so where nothing was
 // found it says that too: a row never says that everything is saved.
 import type { AgentFolder, LooseFiles } from "@githost/lib/agent-folders";
-import { nothingUnpushed } from "@githost/lib/machine-unpushed";
+import {
+  nothingUnpushed,
+  type UnpushedClone,
+} from "@githost/lib/machine-unpushed";
 import { counted, plural } from "./format.ts";
-import { foundWork, unpushedLines } from "./unpushed-words.ts";
+import { unpushedLines } from "./unpushed-words.ts";
 
 /** Whose machine it is: a codespace, by name and whether it's running, or a person's own computer. */
 export type FolderOn =
@@ -39,12 +42,41 @@ export const notLooked = (f: AgentFolder): boolean =>
 /** Whether deleting a retired agent's folder could lose work: some was found only there, or nobody could look for it all. */
 export function mayLoseWork(f: AgentFolder): boolean {
   if (!f.retired || f.session) return false;
-  const { loose, unpushed: u } = f;
+  const { loose, unpushed: u } = onlyThere(f);
   if (loose === null || loose.files > 0 || !loose.whole || u === null)
     return true;
-  const clones = u.clones.filter((c) => c.saved === undefined);
-  return !nothingUnpushed({ ...u, clones });
+  return !nothingUnpushed(u);
 }
+
+/** Work that was saved on githost as the agent ended: still in its folder, but no longer only there. */
+export interface SavedWork {
+  /** The repository it's in, `owner/name`; null where it isn't known, and then its path in the folder. */
+  readonly repository: string | null;
+  readonly path: string;
+  readonly branch: string;
+}
+
+const clonesOf = (f: AgentFolder): readonly UnpushedClone[] =>
+  f.unpushed?.clones ?? [];
+
+export const savedIn = (f: AgentFolder): readonly SavedWork[] =>
+  clonesOf(f).flatMap(({ saved, repository, path }) =>
+    saved === undefined
+      ? []
+      : [{ repository, path, branch: saved.replace(/^refs\/heads\//, "") }],
+  );
+
+/** The folder with what's saved elsewhere left out, for a page that says where that is by itself. */
+export const onlyThere = (f: AgentFolder): AgentFolder =>
+  f.unpushed === null
+    ? f
+    : {
+        ...f,
+        unpushed: {
+          ...f.unpushed,
+          clones: clonesOf(f).filter((c) => c.saved === undefined),
+        },
+      };
 
 /** What's only there, that nothing was found, or why nobody knows. Never empty. */
 export function folderLines(f: AgentFolder, on: FolderOn): readonly string[] {
@@ -64,29 +96,19 @@ export function folderLines(f: AgentFolder, on: FolderOn): readonly string[] {
       "githost couldn't look in it, so it may have work that's nowhere else.",
     ];
   const lines: string[] = [];
-  const u = f.unpushed;
-  // Work saved as the agent ended is still in the clone, but it's no longer only there.
-  const saved = u?.clones.filter((c) => c.saved !== undefined) ?? [];
-  const left =
-    u === null
-      ? null
-      : { ...u, clones: u.clones.filter((c) => c.saved === undefined) };
+  const left = onlyThere(f).unpushed;
   if (left === null) lines.push("githost couldn't look in its repositories.");
-  else if (!nothingUnpushed(left)) {
-    const said = unpushedLines(left);
-    lines.push(
-      foundWork(left) ? `Never pushed: ${said.join(" ")}` : said.join(" "),
-    );
-  }
+  else if (!nothingUnpushed(left))
+    lines.push(unpushedLines(left, "alone").join(" "));
   const loose =
     f.loose === null
       ? "githost couldn't look for files outside its repositories."
       : looseLine(f.loose);
   if (loose !== null) lines.push(loose);
   // Last: the warning mark stands beside the first line, and this is work that's safe.
-  for (const c of saved)
+  for (const s of savedIn(f))
     lines.push(
-      `What it hadn't pushed to ${c.repository ?? c.path} is saved there, on ${(c.saved ?? "").replace(/^refs\/heads\//, "")}.`,
+      `What it hadn't pushed to ${s.repository ?? s.path} is saved there, on ${s.branch}.`,
     );
   return lines.length > 0 ? lines : [NOTHING_FOUND];
 }

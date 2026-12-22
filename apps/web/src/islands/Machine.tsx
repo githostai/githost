@@ -17,6 +17,7 @@ import {
 } from "react";
 import {
   agentPath,
+  treePath,
   ownCodespacePath,
   runnersPath,
   sessionsPath,
@@ -36,6 +37,7 @@ import {
   type Computer,
   folderOf,
   isOwn,
+  isPersons,
   limitedAtOf,
   limitLookMs,
   machineUrl,
@@ -57,6 +59,7 @@ import { CrashLine } from "./workspace/CrashLine.tsx";
 import { HeldLine } from "./workspace/HeldLine.tsx";
 import { useLimit } from "./workspace/useLimit.ts";
 import { useWhoIsHere, WhoIsHere } from "./workspace/WhoIsHere.tsx";
+import type { SavedWork } from "../lib/folder-words.ts";
 import { ImageLine } from "./workspace/ImageLine.tsx";
 import { useSeen } from "./workspace/useSeen.ts";
 import Workspace, { type WorkspaceHandle } from "./workspace/Workspace.tsx";
@@ -95,6 +98,21 @@ interface Props {
   agents?: readonly AgentThere[] | undefined;
   /** In an agent's place in a codespace of one's own (`whose.as`): what the codespace is called. */
   codespaceName?: string | undefined;
+  /** In the folder an agent left there (`isLeft`): what's known of it. */
+  left?: Left | undefined;
+}
+
+/** An agent's folder with no session of its in the codespace, as githost last looked. */
+interface Left {
+  readonly login: string;
+  /** One that's neither can be started there again, and goes on from its folder. */
+  readonly ended: "retired" | "revoked" | undefined;
+  /** What's only there, or that nobody could look: a sentence each. */
+  readonly only: readonly string[];
+  /** What it hadn't pushed and githost has. */
+  readonly saved: readonly SavedWork[];
+  /** Where in the codespace's settings the folder can be deleted. */
+  readonly settings: string;
 }
 
 /** A limit reached for the month, on a codespace that's still running. */
@@ -1199,6 +1217,7 @@ function Open({
   codespaceName,
   limitedAt: limitedAtFirst,
   computer: arrivedOn,
+  left,
   onShut,
 }: Props &
   Opened & { onShut: (kind: "access-ended" | "locked") => void }): ReactNode {
@@ -1323,18 +1342,20 @@ function Open({
             aria-hidden="true"
           />
           {up.kind === "up"
-            ? whose.as !== undefined
-              ? how
-              : stale === undefined
-                ? "running"
-                : "last seen running"
+            ? left !== undefined
+              ? (left.ended ?? "not at work")
+              : whose.as !== undefined
+                ? how
+                : stale === undefined
+                  ? "running"
+                  : "last seen running"
             : up.kind === "starting" || up.kind === "offline"
               ? up.kind
               : limit?.stopped === true
                 ? "stopped"
                 : "not running"}
         </span>
-        {!isOwn(whose) && following.line}
+        {!isPersons(whose) && following.line}
         {whose.codespace !== undefined && (
           <WhoIsHere
             codespace={whose.codespace}
@@ -1413,6 +1434,49 @@ function Open({
           <a href={agentPath(over.login)}>its page</a>, and it goes on from
           there.
         </p>
+      )}
+      {left !== undefined && (
+        <div className="mc-note">
+          {left.ended === "revoked" ? (
+            <>
+              <b>
+                {short}'s access was revoked, and this is the folder it left.
+              </b>{" "}
+              What you do here is yours.
+            </>
+          ) : left.ended === "retired" ? (
+            <>
+              <b>{short} is retired, and this is the folder it left.</b> What
+              you do here is yours. You can delete the folder in{" "}
+              <a href={left.settings}>{codespaceName ?? "its"} settings</a>.
+            </>
+          ) : (
+            <>
+              <b>{short} isn't at work here, and this is the folder it left.</b>{" "}
+              What you do here is yours. Start it in{" "}
+              {codespaceName ?? "this codespace"} again from{" "}
+              <a href={agentPath(left.login)}>its page</a>, and it goes on from
+              there.
+            </>
+          )}
+          <details className="mc-left">
+            <summary>What's only here</summary>
+            {left.only.map((line) => (
+              <p key={line}>{line}</p>
+            ))}
+            {left.saved.map(({ repository, path, branch }) => (
+              <p key={path}>
+                What it hadn't pushed to {repository ?? path} is saved there, on{" "}
+                {repository === null ? (
+                  branch
+                ) : (
+                  <a href={treePath(repository, branch)}>{branch}</a>
+                )}
+                .
+              </p>
+            ))}
+          </details>
+        </div>
       )}
       {whose.agent === undefined &&
         isOwn(whose) &&

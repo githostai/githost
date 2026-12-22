@@ -71,7 +71,7 @@ void describe("what's only in an ended agent's folder", () => {
       "What it hadn't pushed to acme/harbor is saved there, on ended/ada/scout/2026-12-22T08-00Z.";
     assert.deepEqual(unpushed([saved]), [there]);
     assert.deepEqual(unpushed([saved, { ...clone, repository: "acme/tide" }]), [
-      "Never pushed: acme/tide: 1 commit and 2 changed files.",
+      "In acme/tide, 1 commit and 2 changed files were never pushed.",
       there,
     ]);
   });

@@ -1468,8 +1468,30 @@ fn codespace_capacity(file: &Path, size: &str) -> usize {
         .unwrap_or(room)
 }
 
+/// Whose folder the door is asked for, where it's one an agent left: named by its login, `owner/name`. A session's id
+/// has no slash.
+fn left_by(asked: Option<&str>) -> Option<&str> {
+    asked.filter(|a| a.contains('/'))
+}
+
 /// The runner's machine, as its door opens it.
 struct OnDoor(Arc<Runner>);
+
+impl OnDoor {
+    /// Look at the folder this agent left again and tell githost, beside whatever asked. Heard of once it's told.
+    fn tell_of(&self, login: &str) -> std::sync::mpsc::Receiver<()> {
+        let (r, login) = (self.0.clone(), login.to_string());
+        let (said, heard) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            r.look_again(&login);
+            if let Err(e) = r.report() {
+                record(&r.home, json!({ "warning": format!("report: {e}") }));
+            }
+            let _ = said.send(());
+        });
+        heard
+    }
+}
 
 impl crate::machine_door::Machine for OnDoor {
     fn keeps(&self) -> Option<PathBuf> {
@@ -1584,19 +1606,19 @@ impl crate::machine_door::Machine for OnDoor {
             // The page reads what's here from the last report, so it hears of this before the answer: the folder gone,
             // or what's in it now. An answer never waits on githost for long.
             if matches!(&cleared, Ok(_) | Err((_, "changed" | "no-folder", _))) {
-                let (r, login) = (r.clone(), agent.to_string());
-                let (said, heard) = std::sync::mpsc::channel();
-                std::thread::spawn(move || {
-                    r.look_again(&login);
-                    if let Err(e) = r.report() {
-                        record(&r.home, json!({ "warning": format!("report: {e}") }));
-                    }
-                    let _ = said.send(());
-                });
-                let _ = heard.recv_timeout(CLEAR_SAID);
+                let _ = self.tell_of(agent).recv_timeout(CLEAR_SAID);
             }
             cleared
         })
+    }
+    fn closed(&self, session: Option<&str>) {
+        let Some(login) = left_by(session) else {
+            return;
+        };
+        let seen = self.0.folders.lock().unwrap().0.get(login).cloned();
+        if seen.is_none_or(|f| disk::changed_since(&f.path, f.looked_at)) {
+            drop(self.tell_of(login));
+        }
     }
     fn agent(&self, session: Option<&str>) -> Res<crate::machine_door::Agent> {
         self.0.door_agent(session)
@@ -3149,9 +3171,27 @@ impl Runner {
             .collect()
     }
 
-    /// The folder the machine door shows (`door_owner`): a session's, in a person's codespace its
+    /// In a person's codespace, the folder an agent with no session there left, retired or not. Looked up by its login
+    /// among those kept here, and never made of it.
+    fn left_folder(&self, login: &str) -> Res<PathBuf> {
+        let gone = || format!("{login} left no folder here");
+        if !self.cfg.codespace() {
+            return Err(gone());
+        }
+        let st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        if st.sessions.values().any(|s| s.agent.login == login) {
+            return Err(format!("{login} has a session here"));
+        }
+        let left = st.ended.get(login).map(|f| f.workdir.clone());
+        left.filter(|f| f.is_dir()).ok_or_else(gone)
+    }
+
+    /// The folder the machine door shows (`door_owner`): one an agent left (`left_folder`), a session's, in a person's codespace its
     /// repository (their home until that's cloned), or, with no session in an agent's machine, the folder of the agent a visit came for.
     fn door_folder(&self, asked: Option<&str>) -> Res<PathBuf> {
+        if let Some(login) = left_by(asked) {
+            return self.left_folder(login);
+        }
         if let Some(s) = self.door_owner(asked)? {
             return Ok(s.workdir);
         }
@@ -3247,6 +3287,11 @@ impl Runner {
     /// settings' `env` over the runner's plain environment) when it works as one (`door_owner`), or the
     /// plain one.
     fn door_env(&self, asked: Option<&str>) -> Res<Vec<(String, String)>> {
+        // In a folder an agent left nobody works but its codespace's person, so it's as in their own.
+        let asked = match left_by(asked) {
+            Some(login) => self.left_folder(login).map(|_| None)?,
+            None => asked,
+        };
         let mut env = self.base_env();
         let owner = self.door_owner(asked)?;
         let given = owner.as_ref().map(|s| self.given_to(&s.session));
@@ -12760,6 +12805,59 @@ mod tests {
         r.look_again("ann/fay");
         assert_eq!(r.folders_owed().unwrap()["folders"], json!([]));
         assert_eq!(why("ann/fay", looked()), "no-folder");
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_folder_an_agent_left_opens_for_its_codespaces_person_and_as_them() {
+        let home = std::env::temp_dir().join(format!("githostd-left-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let own = Config {
+            container: Some(crate::config::Container {
+                codespace: true,
+                gateway: "http://127.0.0.1:9".into(),
+                save_secs: 60,
+                claude_token: false,
+                login_door: "127.0.0.1:0".into(),
+            }),
+            ..Config::default()
+        };
+        let r = Runner::new(home.clone(), own, "t", None);
+        let folder = r.root().join("ann/fay");
+        std::fs::create_dir_all(&folder).unwrap();
+        r.with_state(|st| {
+            let left = serde_json::from_value(json!({ "workdir": folder, "at": 1, "kept": true }));
+            st.ended.insert("ann/fay".into(), left.unwrap());
+        });
+        assert_eq!(r.door_folder(Some("ann/fay")).unwrap(), folder);
+        // With their name and access, and nothing of the agent's.
+        assert_eq!(
+            r.door_env(Some("ann/fay")).unwrap(),
+            r.door_env(None).unwrap()
+        );
+        // Only one that's kept here: a login is never made into a path.
+        for other in ["ann/nobody", "ann/..", "../ann/fay", "/ann/fay", "/"] {
+            assert!(r.door_folder(Some(other)).is_err(), "{other}");
+            assert!(r.door_env(Some(other)).is_err(), "{other}");
+        }
+        // Started again, the folder is the agent's, and its session is asked for by its own name.
+        r.with_state(|st| {
+            let s = serde_json::from_value(json!({
+                "session": "s1", "agent": { "login": "ann/fay", "name": "fay", "email": "f@x.example" },
+                "native": { "id": "", "session_id": "n1" }, "nonce": "n", "workdir": folder,
+                "state": "running", "started": 0
+            }));
+            st.sessions.insert("s1".into(), s.unwrap());
+        });
+        assert!(r.door_folder(Some("ann/fay")).is_err() && r.door_env(Some("ann/fay")).is_err());
+
+        // On a person's own computer nobody asks for one.
+        let r = Runner::new(home.join("computer"), Config::default(), "t", None);
+        r.with_state(|st| {
+            let left = serde_json::from_value(json!({ "workdir": folder, "at": 1, "kept": true }));
+            st.ended.insert("ann/fay".into(), left.unwrap());
+        });
+        assert!(r.door_folder(Some("ann/fay")).is_err());
         let _ = std::fs::remove_dir_all(&home);
     }
 

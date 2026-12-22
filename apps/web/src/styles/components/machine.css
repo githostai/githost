@@ -167,6 +167,17 @@
   color: var(--fg-default);
 }
 
+/* What's only in the folder an agent left, for whoever wants it. */
+.mc-left summary {
+  width: fit-content;
+  padding-block: var(--space-pair);
+  cursor: pointer;
+}
+.mc-left p {
+  margin: 0 0 var(--space-pair);
+  overflow-wrap: anywhere;
+}
+
 /* What a codespace was asked to run on and isn't, until it's put away. */
 .mc-note.mc-image {
   display: flex;

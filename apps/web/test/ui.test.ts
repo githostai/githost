@@ -10282,7 +10282,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       page,
-      /Never pushed: acceptance\/harbor: 2 commits and 1 changed file\./,
+      /In acceptance\/harbor, 2 commits and 1 changed file were never pushed\./,
     );
     assert.match(page, /githost couldn't look in it/);
     assert.match(page, /githost is about to look in it\./);
@@ -10386,17 +10386,19 @@ void describe("server rendering", () => {
       /href="\/codespaces\/harbor-2{16}\?agent=acceptance\/scout"/,
     );
     assert.match(left.html, /Started in harbor again, it goes on from there/);
-    // Retired, it can't be started again, and the page says only what's true of it.
-    const retired = await read(`${C}?agent=ada/old-scribe`);
+    // Retired, the folder it left opens in the workspace, by its login, with what's only there and where it can go.
+    const retired = await read(`${C}?agent=Ada/old-scribe`);
+    assert.match(retired.html, /<title>old-scribe's folder in harbor\b/);
+    assert.match(retired.html, /"as":\[0,"ada\/old-scribe"\]/);
+    assert.match(retired.html, /"ended":\[0,"retired"\]/);
     assert.match(
       retired.html,
-      /It's retired\. Its folder is still there\. Never pushed: acceptance\/harbor: 2 commits and 1 changed file\. 4 files found that aren't saved anywhere else/,
+      /In acceptance\/harbor, 2 commits and 1 changed file were never pushed\./,
     );
     assert.match(
       retired.html,
-      /href="\/codespaces\/harbor-2{16}\/settings#folder-ada\/old-scribe"/,
+      /\/codespaces\/harbor-2{16}\/settings#folder-ada\/old-scribe"/,
     );
-    assert.doesNotMatch(retired.html, /it goes on from there/);
     const nobody = await read(`${C}?agent=acceptance/tide`);
     assert.match(nobody.html, /No agent is called acceptance\/tide now/);
     assert.doesNotMatch(nobody.html, /its folder is still there/);
