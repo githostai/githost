@@ -2269,11 +2269,28 @@ async function startAs(
   const without = resumes === undefined ? last : undefined;
   // Given something new to do, it's no longer what it's doing.
   // A start that was to go on from it and never ran leaves what it was given to do for this one.
-  const toldBefore =
+  const toldLast =
     body.goal === null && body.message === null && without !== undefined
-      ? (SessionSql.selectNeverWentOn(sql, accountId, without)?.message ??
-        without.message)
-      : null;
+      ? [SessionSql.selectNeverWentOn(sql, accountId, without), without].find(
+          (s) => typeof s?.message === "string",
+        )
+      : undefined;
+  // A Not yet that conversation may not have heard, or that this one, beginning anew, can't know of.
+  const notYet =
+    agentGoal !== undefined &&
+    goal !== null &&
+    Session.goalKey(Goal.toSession(agentGoal)) === Session.goalKey(goal)
+      ? Goal.standingNotYet(agentGoal)
+      : undefined;
+  const tellsNotYet =
+    notYet !== undefined &&
+    (resumes === undefined || !heardSince(resumes, notYet.at));
+  // Those words are the Not yet's own where it was told there: they're said once, as its caller's.
+  const toldBefore =
+    toldLast === undefined ||
+    (tellsNotYet && toldLast.goalVersion > 0 && toldLast.goalSetAt >= notYet.at)
+      ? null
+      : toldLast.message;
   const from =
     without === undefined
       ? undefined
@@ -2392,6 +2409,17 @@ async function startAs(
       },
       now,
     );
+    // Set as its caller's words after the start's own, so githost's plugin says them as the session begins.
+    if (tellsNotYet && agentGoal !== undefined)
+      SessionSql.setGoal(sql, ref, {
+        goal,
+        message: Goal.notYetWords(
+          notYet.reason,
+          resumes === undefined ? Goal.briefOf(agentGoal.body) : null,
+        ),
+        by: notYet.by,
+        now,
+      });
     // Its machine, as its codespace shows it (program#394): a container keeps its size until a start
     // names another; a computer is no machine of githost's.
     SessionSql.setMachineSize(
@@ -4928,6 +4956,13 @@ async function setGoal(
 /** Whether a goal's change gives its agent nothing to do: it has none now, and nobody said anything with it. */
 const leavesNothing = (to: Session.GoalBody): boolean =>
   to.goal === null && (to.message ?? "").trim() === "";
+
+/**
+ * Whether a turn of its began or ended after `at`, so what was said then reached its conversation: the
+ * plugin says a goal between turns. Not known, no: said twice is better than never.
+ */
+const heardSince = (session: Session.Val, at: number): boolean =>
+  session.doing !== null && session.doing.activitySince > at;
 
 /** What the live session is told of its agent's goal. */
 interface GoalFollowed extends Session.GoalBody {
