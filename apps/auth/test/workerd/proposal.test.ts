@@ -593,6 +593,11 @@ describe("the press", () => {
         expect(body).toContain("#15");
         expect(body).not.toContain("$");
       }
+      // Lines of their own stay as they were.
+      const list = "A shop:\n\n- bread\n  - rye\n- cheese";
+      expect(pullWords({ ...of, words: list }).body).toContain(
+        "```text\n" + list + "\n```",
+      );
       const long = "word ".repeat(60).trim();
       const { body } = pullWords({ ...of, words: long });
       const shown = /```text\n([\s\S]*?)\n```/.exec(body)?.[1] ?? "";

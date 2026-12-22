@@ -92,8 +92,7 @@ const fenced = (words: string): string => {
   const lines = words
     .trim()
     .replace(/`{3,}/g, "``")
-    .replace(/(?=\S)(.{1,72})(?: +|$)/gm, "$1\n")
-    .trimEnd();
+    .replace(/(?=\S)(?=.{73})(.{1,72}) +/g, "$1\n");
   return "```text\n" + lines + "\n```";
 };
 
