@@ -13,17 +13,27 @@ export type Browser = Credential.WebSession;
 export interface Browsers {
   /** Those they signed in to: this browser first, then the last used. */
   readonly signedIn: readonly Browser[];
-  /** A page of those their tokens opened, newest first. */
-  readonly opened: readonly Browser[];
-  readonly next: string | null;
+  /** Those their tokens opened, a page: the tokens, or one token's browsers. */
+  readonly opened: Credential.WebSessionList["opened"];
 }
 
 /** The list's own page parameters, `openedafter` and `openedtrail`. */
 const LIST = "opened";
-const key = (k: string): boolean => /^\d{1,15}\.[0-9a-f-]{36}$/.test(k);
+/** A token's id, after which the tokens go on; one token's browsers go on after a time and an id. */
+const TOKEN = /^[0-9a-f-]{36}$/;
+const BROWSER = /^\d{1,15}\.[0-9a-f-]{36}$/;
 
-/** The page of the browsers tokens opened that `url` asks for. */
-export const browsersPage = (url: URL): KeyAt => keyAt(url, key, LIST);
+/** The token whose browsers `url` asks for; null for the tokens. */
+export function browsersBy(url: URL): string | null {
+  const by = url.searchParams.get("by");
+  return by !== null && TOKEN.test(by) ? by : null;
+}
+
+/** The page `url` asks for, of the tokens or of one's browsers. */
+export function browsersPage(url: URL): KeyAt {
+  const key = browsersBy(url) === null ? TOKEN : BROWSER;
+  return keyAt(url, (k) => key.test(k), LIST);
+}
 
 export const browsersLinks = (url: URL, at: KeyAt, next: string | null) =>
   keyLinks(url, at, next, LIST);
@@ -32,6 +42,7 @@ export const browsersLinks = (url: URL, at: KeyAt, next: string | null) =>
 export async function browsersOf(
   s: Services,
   session: string | null,
+  by: string | null,
   at: KeyAt,
 ): Promise<Browsers | null> {
   const ref = viewerRef(s);
@@ -43,6 +54,7 @@ export async function browsersOf(
         { AccountDomain, token: on ?? undefined },
         ref,
         session,
+        by,
         at.after,
       );
     });

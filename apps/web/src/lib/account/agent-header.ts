@@ -19,6 +19,7 @@ import {
   offOf,
   restingSince,
   type AgentState,
+  MONTHLY,
 } from "./agent-state.ts";
 import type { AgentKeys } from "./agent-keys";
 import type { RestShown } from "./rest-words";
@@ -142,6 +143,8 @@ function waking(
   sentAt: number | null,
 ): AgentState | null {
   if (live === undefined || live.state !== "asleep") return null;
+  // Nothing wakes it until its account's limit for the month lifts (githost#739).
+  if (live.asleepWhy !== null && MONTHLY.has(live.asleepWhy.cause)) return null;
   // On a person's own machine with no runner, nothing githost does wakes it: what's sent waits there.
   if (onMachine(live.runner)) return null;
   // A message sent to it since it fell asleep wakes it, whether or not the wake is recorded yet: right
@@ -495,7 +498,8 @@ export function heldOf(
  * A start held on its person, from the hold its sessions' list carries (githost/program#474): their codespace
  * not ready for it, or their computer off where the page has no runners to read. To that person, settings-pages'
  * words, with what to do; auth names the machine to them alone. To anyone else above it, only that it waits on
- * them: the machine and why are theirs.
+ * them: the machine and why are theirs. An organization's computer auth names to them all, and it's nobody's in
+ * particular (githost#763).
  */
 export function askedOf(
   live: AgentSession | undefined,
@@ -504,18 +508,20 @@ export function askedOf(
   person: string | null,
 ): HeldShown | null {
   if (live === undefined || held === null) return null;
-  const machine = held.person === viewerId ? held.machine : null;
+  const mine = held.person === viewerId;
+  const machine = mine || held.on === "computer" ? held.machine : null;
   const words = heldOnWords({
     on: held.on,
     reason: held.reason,
     name: machine?.displayName ?? null,
     person,
+    mine,
   });
   if (machine === null) return { words, yours: false, didnt: false };
   const name = machine.displayName;
   return {
     words,
-    yours: true,
+    yours: mine,
     didnt: false,
     ...(held.on === "codespace"
       ? {

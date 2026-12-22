@@ -2,7 +2,8 @@
 // (its home, as views-ops homeOf reads it), with GitHub's `invitation` reason and a
 // RepositoryInvitation subject, or an OrganizationInvitation one with no repository (only a person is
 // invited to an organization). Queued in the invitation's transaction (`told/invited`, a lane of its
-// own, after the Tenant's other work) and sent from the drain: one call. The Inbox keeps one per event, so a send tried again is one notification.
+// own, after the Tenant's other work) and sent from the drain: one call. The Inbox keeps one per event, so a send tried again is one
+// notification, and somebody invited again hears it again.
 //
 // It's ready for them until it's answered, taken back or runs out (inbox slots/asks.ts, its `ask` facet):
 // `told/invite-over` says so, queued where it ends, and from the start for when it would run out, since
@@ -159,8 +160,8 @@ function deliveryOf(
   const url = urlOf(context, row.inviteId, row.repoId);
   if (url === null) return null;
   const common: Omit<Inbox.Delivery, "repo" | "subject"> = {
-    // One for each time it's made or renewed: renewed while it stands, nothing of it changes, and nobody hears.
-    event: eventOf(context, row.inviteId) + ":" + String(message.at),
+    // With when it was made: the newest invitation's number is given again once it's withdrawn or declined.
+    event: eventOf(context, row.inviteId) + "-" + String(row.createdAt),
     reason: "invitation",
     involved: null,
     actor: {

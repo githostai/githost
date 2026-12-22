@@ -5796,6 +5796,18 @@ describe("the agents' channel and the wake", () => {
     const at = woke.map((m) => m.at);
     for (let i = 1; i < at.length; i++)
       expect((at[i] ?? 0) - (at[i - 1] ?? 0)).toBeGreaterThanOrEqual(60_000);
+    // Then auth is told, once, that it gave up, some minutes after the last (githost#280).
+    const gaveUp = (): readonly number[] =>
+      fake.wakes.filter((m) => m.kind === "gave-up").map((m) => m.at);
+    expect(gaveUp()).toHaveLength(1);
+    expect((gaveUp()[0] ?? 0) - (at.at(-1) ?? 0)).toBeGreaterThanOrEqual(
+      5 * 60_000,
+    );
+    // Something new wakes it again, and that too is given up on, once.
+    await deliver(name, delivery(1, { event: "u2", at: 1_700_000_100_000 }));
+    await sleeps(30, 60_000);
+    expect(fake.wakes.filter((m) => m.kind === "wake")).toHaveLength(7);
+    expect(gaveUp()).toHaveLength(2);
   });
 
   it("asks again, slowly and a few times, for a wake the queue lost, until the agent listens (githost#668)", async () => {
@@ -9125,6 +9137,46 @@ describe("what's ready (GET /ready)", () => {
     expect(
       (await call(name, "GET", "/asked?on=1.Commit.2", as("person"))).status,
     ).toBe(400);
+  });
+
+  it("asks an organization's invitation by name, not as something gone wrong", async () => {
+    const name = await fresh("person");
+    const own = (
+      event: string,
+      reason: Inbox.Delivery["reason"],
+      type: Inbox.Delivery["subject"]["type"],
+      at: number,
+    ) =>
+      deliver(name, {
+        ...delivery(0, { event }),
+        reason,
+        repo: null,
+        subject: { type, title: event, url: "https://githost.test/x" },
+        at,
+      });
+    await own("notice", "budget", "AccountNotice", 1_700_000_000_000);
+    await own(
+      "invited",
+      "invitation",
+      "OrganizationInvitation",
+      1_700_000_000_001,
+    );
+    await settle(name);
+    const said = async (query = "") =>
+      (await ready(name, query)).groups.map((g) => [
+        g.kind,
+        g.asks.map((x) => x.subject.title),
+        g.more,
+      ]);
+    expect(await said()).toEqual([
+      ["failed", ["notice"], false],
+      ["invitation", ["invited"], false],
+    ]);
+    expect(await said("?kinds=invitation")).toEqual([
+      ["invitation", ["invited"], false],
+    ]);
+    expect(await said("?limit=1")).toEqual([["failed", ["notice"], false]]);
+    expect((await ready(name, "?limit=1")).more).toBe(true);
   });
 
   it("holds a computer's question about its transcripts until it's answered, read or not (githost#481)", async () => {

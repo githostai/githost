@@ -37,9 +37,11 @@ export const heldLine = (
  * nobody is held.
  */
 const goesOn = (press: string, held: HeldAgents): string =>
-  held.count === 0
-    ? press
-    : `${press}, and ${who(held)} ${held.count === 1 ? "goes" : "go"} on`;
+  held.count === 0 ? press : `${press}, and ${goOn(held)}`;
+
+/** "scout goes on", "2 agents go on": what a press that names them did, for the line that answers it. */
+export const goOn = (held: HeldAgents): string =>
+  `${who(held)} ${held.count === 1 ? "goes" : "go"} on`;
 
 export const startWords = (held: HeldAgents): string => goesOn("Start", held);
 
