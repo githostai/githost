@@ -385,6 +385,19 @@ interface InboundRunnerBackMessage {
 }
 
 /**
+ * A person saved a Claude secret, or gave this agent one, and its home lists it asleep for want of one (repo's
+ * claude-saved-actor.ts, githost#744). The agent's Account decides whether it goes on.
+ */
+interface InboundClaudeSavedMessage {
+  readonly kind: "claude/saved";
+  readonly agentId: number;
+  /** Who saved it. */
+  readonly by: { readonly id: number; readonly login: string };
+  /** When, ms: an agent that fell asleep since had the new one. */
+  readonly at: number;
+}
+
+/**
  * A start waits on its runner's person (program#474; RunnerQueue's held/): in their codespace, while
  * githost-runner isn't standing by or nobody is signed in to Claude; or on their own computer while it's offline. Or it no longer does (`ask` null). The agent's
  * Account records it as an ask of that person (session's setMachineAsk), so every list says what the
@@ -890,6 +903,19 @@ function isRunnerBackMessage(v: unknown): v is InboundRunnerBackMessage {
   );
 }
 
+/** Is `v` a saved Claude secret, told to an agent that waits, which auth's `githost-session-moved` consumer accepts too? */
+function isClaudeSavedMessage(v: unknown): v is InboundClaudeSavedMessage {
+  return (
+    isRecord(v) &&
+    v["kind"] === "claude/saved" &&
+    isId(v["agentId"]) &&
+    isRecord(v["by"]) &&
+    isId(v["by"]["id"]) &&
+    typeof v["by"]["login"] === "string" &&
+    isBytes(v["at"])
+  );
+}
+
 /** Is `v` a held start's ask, or its end, which auth's `githost-session-moved` consumer accepts too? */
 function isRunnerHeldMessage(v: unknown): v is InboundRunnerHeldMessage {
   if (
@@ -1033,6 +1059,7 @@ export type {
   RunnerLinkStopped,
   InboundRunnerSaidMessage as RunnerSaidMessage,
   InboundRunnerBackMessage as RunnerBackMessage,
+  InboundClaudeSavedMessage as ClaudeSavedMessage,
   InboundRunnerHeldMessage as RunnerHeldMessage,
   InboundRunnerHeldAsk as RunnerHeldAsk,
   InboundRunnerRemovedMessage as RunnerRemovedMessage,
@@ -1076,6 +1103,7 @@ export {
   isRunnerLinkMessage,
   isRunnerSaidMessage,
   isRunnerBackMessage,
+  isClaudeSavedMessage,
   isRunnerHeldMessage,
   isRunnerRemovedMessage,
   isSessionMovedMessage,

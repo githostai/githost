@@ -7,12 +7,13 @@
 // Each section's read stands alone: one that fails leaves its section saying so (githost#135), and
 // the rest of Home still shows. Only a spent subrequest budget fails the page, since that's a bug.
 //
-// Bounds, in subrequests, 18 (and 1 for a site administrator: whether a security fix is waiting) and the shell's 2: 5 first (what's ready, 3, the visit, and whose agents
+// Bounds, in subrequests, 19 (and 1 for a site administrator: whether a security fix is waiting) and the shell's 2: 5 first (what's ready, 3, the visit, and whose agents
 // they answer for); then for the same owners, at most HOME_OWNERS, their
 // agents' newest words and their totals (3 and 3), beside the owners' names (1); then which Projects
 // the named issues are on (at most ORDER_REPOS) and the orders shown (at most ORDERS_SHOWN), 4
-// together, beside the people (1) and which of the repositories the agents and the asks name the
-// viewer reads (1). A first run asks 1 more (the viewer's repositories), only with no agents, so never
+// together, beside the people (1), which of the repositories the agents and the asks name the
+// viewer reads (1), and what the agents they lead asked them, in their words (1, only when one did). A
+// first run asks 1 more (the viewer's repositories), only with no agents, so never
 // with the orders.
 
 import * as ReadsClient from "@githost/repo/reads";
@@ -26,6 +27,8 @@ import { readReady, type ReadyLine } from "./ready";
 import { visitSince } from "../inbox/read";
 import { sinceWhen, type Back } from "./back";
 import { people, type People } from "../repo/collab";
+import { onOf, type AskedThere } from "../account/ask-words.ts";
+import { askedThere } from "../account/asked-there.ts";
 import { currentZone } from "../format";
 import { readVersion } from "../instance-version";
 import * as HomeRest from "@githost/rest/home";
@@ -74,6 +77,8 @@ export interface Home {
     readonly quiet: number;
     /** The repositories their asks name that the viewer reads, by id: where each asked them. */
     readonly askedIn: ReadonlyMap<number, string>;
+    /** What the viewer's Inbox holds of what was asked of them there, read or not (../account/asked-there.ts). */
+    readonly asked: readonly AskedThere[];
   };
   /** A read of the viewer's agents they're entitled to failed: Home says so, never that they're silent. */
   readonly agentsUnread: boolean;
@@ -188,7 +193,7 @@ export async function readHome(
   const owners =
     answering === null ? [] : [...answering.ids, ...answering.past];
   const lines = ready === UNREAD ? [] : ready.lines;
-  const [orders, who, readable] = await Promise.all([
+  const [orders, who, readable, asked] = await Promise.all([
     orUnread(readOrders(s, named)),
     people(s, [...owners, ...told.map((a) => a.agentId)]),
     // The repositories the work is in: those the agents' words name, then those of what's ready. One
@@ -207,6 +212,14 @@ export async function readHome(
         ]),
       ]),
     ),
+    // What those agents asked them, in their words: 1, and none where none did. Without it, a row still
+    // says where it asked.
+    askedThere(
+      s,
+      saying.led.agents.flatMap(
+        (a) => onOf(a.ask?.repoId ?? null, a.ask?.thing ?? null) ?? [],
+      ),
+    ).catch(() => []),
   ]);
   // Unread, no issue is named: the words still show.
   const names =
@@ -227,6 +240,7 @@ export async function readHome(
       ...saying.led,
       agents: issuesReadable(saying.led.agents, names),
       askedIn: names,
+      asked,
     },
     agentsUnread: saying.unread,
     readBackTo: saying.readBackTo,

@@ -30,6 +30,9 @@ use crate::devcontainer::{self, Devcontainer, Env, Log, Phase, Place, Registry, 
 pub struct Opened {
     /// What its person calls it.
     pub name: String,
+    /// Its page on githost, in full.
+    #[serde(default)]
+    pub page: Option<String>,
     /// Its person's own login.
     #[serde(default)]
     pub login: Option<String>,
