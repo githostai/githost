@@ -1514,6 +1514,13 @@ export default {
       return action === "blob"
         ? legacyBlob(body.params)
         : legacyCode(action, body.params);
+    // ada's fork of atlas has its README, for the front page.
+    if (
+      body.repo.owner === "ada" &&
+      body.repo.name === "notes" &&
+      action === "readme"
+    )
+      return code(action, body.params);
     if (body.repo.owner !== "acceptance" || body.repo.name !== "atlas")
       return json({ refused: "not-found", message: "repository not found" });
     // The test's switch for atlas's code (`__fail` on the object "code"): an answer this many ms late, or a
@@ -1869,6 +1876,9 @@ function listed<T>(
  * ada's own notes (10): the repository her settings change and delete. Its view, a PATCH answering
  * the row as edited, a DELETE, and its one branch.
  */
+/** How long ada's fork takes to be compared with atlas; below zero, it fails. */
+let standingMs = 0;
+
 async function notesRepo(request: Request): Promise<Response> {
   if (request.headers.get("authorization") === null)
     return json({ type: "not-found", message: "Not Found" }, 404);
@@ -1893,6 +1903,19 @@ async function notesRepo(request: Request): Promise<Response> {
       },
       201,
     );
+  // How it stands beside atlas: at once, or as slow as `__standing` last said; a negative one fails.
+  if (url.pathname === "/__standing") {
+    standingMs = Number(await request.text());
+    return new Response(null, { status: 204 });
+  }
+  if (url.pathname === "/forks/upstream") {
+    if (standingMs < 0) return json({ type: "internal", message: "no" }, 500);
+    await new Promise((r) => setTimeout(r, standingMs));
+    return json({
+      branch: url.searchParams.get("branch"),
+      counts: { ahead: 2, behind: 1 },
+    });
+  }
   const row = {
     repoId: 10,
     ownerId: 101,
@@ -6337,6 +6360,14 @@ export class TenantDomain {
           Number(url.searchParams.get("limit") ?? "50"),
         ),
       );
+    // Nobody is added directly to ada's own notes.
+    if (
+      request.method === "GET" &&
+      url.pathname === "/reach/people" &&
+      request.headers.get("authorization") !== null &&
+      this.name === "t101"
+    )
+      return json({ people: [], shutOut: [], next: null, trimmed: false });
     // A stranger lists an owner's public repositories and the acceptance org's public members (ada's), and nothing else.
     if (request.headers.get("authorization") === null) {
       if (this.name === "t1" && url.pathname === "/reach/public-members")

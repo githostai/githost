@@ -3661,6 +3661,56 @@ void describe("server rendering", () => {
     );
   });
 
+  void test("how a fork stands beside its parent comes after its page when it takes too long", async () => {
+    if (server === undefined) throw new Error("the workers aren't up");
+    const ns = await server.getDurableObjectNamespace(
+      "RepoDomain",
+      "githost-web",
+    );
+    /** The comparison answers after `ms`; below zero, it fails. */
+    const standing = async (ms: number): Promise<void> => {
+      await ns.get(ns.idFromName("r10")).fetch("https://repo/__standing", {
+        method: "PUT",
+        headers: { authorization: "Bearer test" },
+        body: String(ms),
+      });
+    };
+    const get = (path: string): Promise<Response> =>
+      fetch(base + path, { headers: { cookie: `githost_session=${SESSION}` } });
+    const island = async (page: string): Promise<string> => {
+      const at =
+        /fetch\("(\/_server-islands\/LateFork\?[^"]+)"/.exec(page)?.[1] ?? "";
+      assert.notEqual(at, "", "the page asks how it stands");
+      const res = await get(at);
+      assert.equal(res.status, 200);
+      return await res.text();
+    };
+    const stands = /2 commits ahead of<\/a>[\s\S]*?1 commit behind<\/a>/;
+    try {
+      const now = await (await get("/ada/notes")).text();
+      assert.match(now, stands);
+      assert.doesNotMatch(now, /LateFork|Comparing/);
+      await standing(2_500);
+      const began = Date.now();
+      const res = await get("/ada/notes");
+      const page = await res.text();
+      assert.equal(res.status, 200);
+      assert.ok(Date.now() - began < 2_400, "the page waited for it");
+      assert.match(page, /Comparing [\s\S]*?acceptance\/atlas<\/a>…/);
+      assert.doesNotMatch(page, stands);
+      const card = await island(page);
+      assert.match(card, stands);
+      assert.match(card, /name="back" value="\/ada\/notes"/);
+      await standing(-1);
+      assert.match(
+        await island(page),
+        /Couldn&#39;t read how main compares with acceptance\/atlas just now\.|Couldn't read how main compares with acceptance\/atlas just now\./,
+      );
+    } finally {
+      await standing(0);
+    }
+  });
+
   void test("a commit that takes too long is said to be coming, and comes in the same answer", async () => {
     const read = "/code/commit";
     const get = async (
