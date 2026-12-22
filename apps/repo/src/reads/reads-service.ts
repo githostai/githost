@@ -376,6 +376,8 @@ async function mergedPage<T, R>(
     readonly narrow: Reviews.Narrow | null;
     /** Search only: its qualifiers. */
     readonly search?: Directory.SearchNarrow | undefined;
+    /** Search only: the account `search.owner` names, whose Tenant alone is read. */
+    readonly ownerId?: number | undefined;
   },
   kind: Kind<T, R>,
 ): Promise<{
@@ -398,7 +400,7 @@ async function mergedPage<T, R>(
   const { ids, omitted, sigs } = await sourcesOf(
     env,
     reader,
-    q.narrow?.ownerId,
+    q.narrow?.ownerId ?? q.ownerId,
   );
   const sources: Reads.SourceRef[] = ids
     .filter((id) => before.get(id) !== Merge.END)
@@ -660,8 +662,9 @@ async function sourcesOf(
   env: Env,
   reader: Reader,
   /**
-   * user: or org: an owner whose own Tenant is among the reader's: its repositories are there and
-   * nowhere else, so only it is read. (An agent's are in its maker's Tenant, which isn't its own.)
+   * user: or org: the owner's repositories are all in its own Tenant, which answers anyone with what
+   * they read there, so it alone is read, whether or not the reader's home knows it (0 calls). An
+   * agent owns none.
    */
   owner?: number,
 ): Promise<{
@@ -673,6 +676,12 @@ async function sourcesOf(
     { readonly sig: string | null; readonly epoch: number }
   >;
 }> {
+  if (owner !== undefined)
+    return {
+      ids: DirectoryRead.isAgentId(owner) ? [] : [owner],
+      omitted: 0,
+      sigs: new Map(),
+    };
   const held = await TenantClient.viewSources(
     {
       TenantDomain: env.TenantDomain,
@@ -688,12 +697,6 @@ async function sourcesOf(
   // is left out, and the answer says how many.
   const others =
     held.total - (held.sources.some((s) => s.sourceId === reader.home) ? 1 : 0);
-  if (owner !== undefined && all.includes(owner))
-    return {
-      ids: [owner],
-      omitted: 0,
-      sigs: new Map(held.sources.map((s) => [s.sourceId, s])),
-    };
   return {
     ids: all.slice(0, MAX_SOURCES),
     omitted: Math.max(0, 1 + others - MAX_SOURCES),
@@ -1624,7 +1627,8 @@ async function ownWikis(
   narrow: WikiText.Narrow,
 ): Promise<{
   readonly found: readonly WikiText.Found[];
-  readonly failed: boolean;
+  /** Whether an owner didn't answer, or its search stopped before the last of what the reader may read. */
+  readonly incomplete: boolean;
   readonly said: Pick<Reads.WikisAnswer, "withheld" | "omitted">;
 }> {
   const { ids, omitted, sigs } = await sourcesOf(env, reader);
@@ -1651,7 +1655,9 @@ async function ownWikis(
   );
   return {
     found: pages.flatMap((p) => p.page?.wikis ?? []),
-    failed: pages.some((p) => p.page === null),
+    incomplete: pages.some(
+      (p) => p.page === null || p.page.incomplete === true,
+    ),
     said: { ...withheldOf(pages.map((p) => p.page)), ...omittedOf(omitted) },
   };
 }
@@ -1718,7 +1724,7 @@ async function searchWikis(
   const end = page * perPage;
   const incomplete =
     answers.length < stores.length ||
-    own?.failed === true ||
+    own?.incomplete === true ||
     open.unread.ids.length > 0;
   return {
     pages: pages.slice(end - perPage, end),
@@ -1939,13 +1945,29 @@ async function routeReadsService(
             sort === "updated" ? "updated" : "best",
           ),
         );
+      const cursor = url.searchParams.get("cursor");
+      const owner =
+        narrow.owner === undefined
+          ? undefined
+          : await DirectoryRead.accountByLogin(directory, narrow.owner);
+      // An owner nobody has: nothing, not everything the reader reads.
+      if (narrow.owner !== undefined && owner === undefined) {
+        const none: Reads.SearchAnswer = {
+          repos: [],
+          cursor: null,
+          ...(narrow.count === true && cursor === null
+            ? { total: { count: 0, capped: false } }
+            : {}),
+        };
+        return json(none);
+      }
       const page = await mergedPage(
         env,
         ports,
         reader,
         {
           kind: "search",
-          cursor: url.searchParams.get("cursor"),
+          cursor,
           limit: limitOf(url),
           filter: null,
           state: null,
@@ -1954,7 +1976,10 @@ async function routeReadsService(
           repoId: null,
           actorId: null,
           narrow: null,
-          search: narrow,
+          // As it's called now, though it was asked for by an old login.
+          search:
+            owner === undefined ? narrow : { ...narrow, owner: owner.login },
+          ownerId: owner?.id,
         },
         searchKind(q),
       );
