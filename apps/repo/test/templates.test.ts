@@ -229,6 +229,8 @@ async function copy(
   repoId: number,
   answer: Partial<AdoptResult> = {},
   during: (context: Repo.Context) => void = () => {},
+  /** Bytes its owner's plan has left. */
+  left = 1_000,
 ): Promise<Copied> {
   return inside(repoId, async (_, instance) => {
     const real = instance.portsOf(reads(env.directory));
@@ -238,7 +240,14 @@ async function copy(
       ...real,
       tenant: {
         ...real.tenant,
-        reserve: async () => ({ ok: true, reservationId: "copy" }),
+        reserve: async (_tenant, body) =>
+          body.bytes > left
+            ? {
+                ok: false,
+                reason: "over-limit",
+                message: "This pack doesn't fit in what's left",
+              }
+            : { ok: true, reservationId: "copy" },
       },
       engine: {
         ...real.engine,
@@ -357,6 +366,76 @@ describe("a repository started from a template", () => {
     const after = await copy(id);
     expect(after.asks[0]?.head).toEqual([NEXT, MAIN]);
     expect(after.branches).toEqual({ docs: oid(0xf0), trunk: oid(0xf1) });
+  });
+
+  it("has none of the work stopped agents left in the template, however much there is", async () => {
+    const owner = await account(71_013);
+    const from = await template(owner);
+    // Between `docs` and `trunk` by name, and more than a template may have branches.
+    await inside(from, (context) => {
+      context.sql.exec(
+        "WITH RECURSIVE k(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM k WHERE i < 300) " +
+          "INSERT INTO refs (name, oid) SELECT 'refs/heads/ended/robin/' || i, ? FROM k",
+        MAIN,
+      );
+    });
+    const after = await copy(await made(owner, ask(from, true)));
+    expect(after.asks[0]?.head).toEqual([NEXT, MAIN]);
+    expect(Object.keys(after.branches)).toEqual(["docs", "trunk"]);
+  });
+
+  it("is refused, and keeps nothing, when the files don't fit in what its owner has left", async () => {
+    const owner = await account(71_014);
+    const id = await made(owner, ask(await template(owner)));
+    const after = await copy(id, {}, () => {}, 499);
+    expect(after).toMatchObject({ branches: {}, packs: 0, garbage: 1 });
+    expect(after.row?.why).toContain("doesn't fit in what's left");
+  });
+
+  it("has the template's default branch as its own when that was renamed before another try", async () => {
+    const owner = await account(71_015);
+    const from = await template(owner);
+    const id = await made(owner, ask(from));
+    await copy(id, { tooLarge: true, objects: 0, fresh: [] });
+    // Renamed behind the edit, which would ask the engine for the new branch's hooks.
+    await inside(from, (context) => {
+      point(context.sql, "refs/heads/stem", oid(0xa6));
+      context.sql.exec("UPDATE repo SET default_branch = 'stem'");
+    });
+    const again = await stubOf(id).fetch("https://repo/template/start", {
+      method: "POST",
+      headers: {
+        authorization:
+          "Bearer " +
+          (await testSeal({
+            iss: "auth",
+            key: TEST_KEYS.authPrivate,
+            sub: owner,
+          })),
+      },
+    });
+    expect(again.status, await again.clone().text()).toBe(200);
+    // Before the files are there, so they're judged and announced as the default branch's.
+    expect((await view(owner, id)).repo.defaultBranch).toBe("stem");
+    const after = await copy(id);
+    expect(after).toMatchObject({
+      defaultBranch: "stem",
+      branches: { stem: oid(0xf0) },
+    });
+  });
+
+  it("isn't given a branch its maker may not write", async () => {
+    const owner = await account(71_016);
+    const id = await made(owner, ask(await template(owner), true));
+    // As a token held to its default branch would have made it.
+    await inside(id, (context) => {
+      context.sql.exec(
+        "UPDATE acts SET credential = json_set(credential, '$.kind', 'token', '$.refs', json('[[\"trunk\"]]'))",
+      );
+    });
+    const after = await copy(id);
+    expect(after.asks).toHaveLength(0);
+    expect(after.row?.why).toContain("can't write the branch docs");
   });
 
   it("isn't made from one its maker can't read, or that isn't a template: nothing takes the name", async () => {

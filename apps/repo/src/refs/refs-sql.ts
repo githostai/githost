@@ -15,7 +15,7 @@ import * as QueueSql from "@githost/lib/queue-sql";
 import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
 import type * as Repo from "../repo/repo.ts";
 import type * as Refs from "./refs.ts";
-import { ZERO_OID } from "./refs.ts";
+import { ENDED, ZERO_OID } from "./refs.ts";
 
 const refsMigrations: readonly Migration[] = [
   { aspect: "refs", version: 18, name: "tables", sql: migration0018 },
@@ -188,6 +188,30 @@ function selectRefs(sql: SqlStorage, q: Refs.ListQuery): Refs.Val[] {
       q.skip ?? 0,
     )
     .toArray();
+}
+
+/** The branches people and agents made, as ranges of names: all but an agent's saved work and the queue's own. */
+const MADE_RANGES: readonly (readonly [from: string, to: string])[] = [
+  ["refs/heads/", ENDED],
+  // "0" follows "/": just past every name under the prefix.
+  [ENDED.slice(0, -1) + "0", QUEUE_REFS],
+  [QUEUE_REFS.slice(0, -1) + "0", "refs/heads0"],
+];
+
+/** Those branches by name, at most `limit`, reading no other: a range of the primary key for each. */
+function selectMade(sql: SqlStorage, limit: number): Refs.Val[] {
+  const found: Refs.Val[] = [];
+  for (const [from, to] of MADE_RANGES)
+    if (found.length < limit)
+      found.push(
+        ...sql.exec<RefRow>(
+          "SELECT name, oid, peeled FROM refs WHERE name >= ? AND name < ? ORDER BY name LIMIT ?",
+          from,
+          to,
+          limit - found.length,
+        ),
+      );
+  return found;
 }
 
 /** How far back in the ref log selectRecent looks: the rows one picker's list may read. */
@@ -456,14 +480,15 @@ function wasTip(
 /**
  * Whether `ref` still contains `oid`, a tip it had: it's there, or has only been built on since. Not
  * once the ref was forced past it or deleted, which is how something pushed by mistake is taken back.
- * Two seeks (ref_log_new, ref_log_replaced).
+ * One seek of ref_log_replaced, then the ref's moves since, latest first, until the one to `oid`
+ * (`+new`: by its own index, every branch at the same commit would be read).
  */
 function stillContains(sql: SqlStorage, ref: string, oid: string): boolean {
   return (
     sql
       .exec(
-        "SELECT 1 FROM ref_log AS l WHERE l.new = ?1 AND l.ref = ?2 AND NOT EXISTS " +
-          "(SELECT 1 FROM ref_log AS r WHERE r.ref = ?2 AND r.replaced = 1 AND r.seq > l.seq) LIMIT 1",
+        "SELECT 1 FROM ref_log WHERE ref = ?2 AND +new = ?1 AND seq >= COALESCE(" +
+          "(SELECT max(seq) FROM ref_log WHERE ref = ?2 AND replaced = 1), 0) ORDER BY seq DESC LIMIT 1",
         oid,
         ref,
       )
@@ -1423,6 +1448,7 @@ export {
   hasBranches,
   stillContains,
   selectRefs as selectMany,
+  selectMade,
   selectContaining,
   selectNamedLike,
   countUnder,

@@ -3108,6 +3108,7 @@ function editedRepo(asked: unknown): Repo.Val {
         : was.visibility,
     settings: {
       hasIssues: flag("hasIssues"),
+      isTemplate: flag("isTemplate"),
       hasProjects: flag("hasProjects"),
       hasWiki: flag("hasWiki"),
       archived: flag("archived"),

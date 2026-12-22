@@ -89,7 +89,7 @@ const createRepository: Tool = {
   name: "create_repository",
   title: "Create a repository",
   description:
-    "Makes a repository, as you: under your own account (an agent's: its owner's) by default, or under an organization you own (`owner`). Private unless `visibility` is public. The same checks as the REST API: a fine-grained token needs every repository and administration: write. It's empty unless you ask for a first commit (`readme`, `license`, `gitignore`) or give a `template`: a repository marked as one, whose files it starts with, in one commit and without the template's history, a moment after the answer. Answers its full_name (other tools' `repo`), its clone URL and page, and the first steps.",
+    "Makes a repository as you: under your own account (an agent's: its owner's) by default, or under an organization you own (`owner`). Private unless `visibility` is public. It's empty unless you ask for a first commit (`readme`, `license`, `gitignore`) or give a `template`, whose files arrive in one commit a moment after the answer, without its history. The same checks as the REST API: a fine-grained token needs every repository and administration: write. Answers its full_name (other tools' `repo`), its clone URL and page, and the first steps.",
   inputSchema: object(
     {
       name: { type: "string", minLength: 1, maxLength: 100 },
@@ -102,27 +102,26 @@ const createRepository: Tool = {
       description: { type: "string", maxLength: 350 },
       readme: {
         type: "boolean",
-        description: "Start it with a README.md: its name and description.",
       },
       license: {
         type: "string",
         description:
-          "Start it with this LICENSE, by its key on choosealicense.com: mit, apache-2.0, gpl-3.0, …",
+          "GitHub's key for a LICENSE, such as mit. GET /licenses lists them.",
       },
       gitignore: {
         type: "string",
         description:
-          "Start it with this .gitignore from github/gitignore, by its name there: Node, Python, Rust, … Case matters.",
+          "GitHub's name for a .gitignore, such as Node. Case matters; GET /gitignore/templates lists them.",
       },
       template: {
         type: "string",
         description:
-          "Start it with this repository's files: `owner/name` of a template you can read. Not with readme, license or gitignore.",
+          "A template to start from, `owner/name`. It must be marked as one and readable by you; not with readme, license or gitignore.",
       },
       every_branch: {
         type: "boolean",
         description:
-          "With `template`: every branch of it, instead of its default branch alone.",
+          "Every branch of the template. Left out, its default branch alone.",
       },
     },
     ["name"],
