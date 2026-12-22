@@ -751,7 +751,7 @@ export function failure(e: unknown): string {
     if (byRule !== undefined) return byRule;
     return notAllowed(e.message);
   }
-  if (e.status === 404) return "It isn't there any more, or you can't see it.";
+  if (e.status === 404) return "It isn't there anymore, or you can't see it.";
   return e.message.endsWith(".") ? e.message : `${e.message}.`;
 }
 

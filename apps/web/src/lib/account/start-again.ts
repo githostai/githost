@@ -38,7 +38,7 @@ export async function startAgain(
   if (how.by === null)
     return {
       started: true,
-      text: `${short} isn't stopped any more, and can act on githost again. It hasn't run on githost yet.`,
+      text: `${short} isn't stopped anymore, and can act on githost again. It hasn't run on githost yet.`,
     };
   try {
     await agentAct(
@@ -59,7 +59,7 @@ export async function startAgain(
     if (!how.stopped || !(e instanceof HttpError) || e.status >= 500) throw e;
     return {
       started: false,
-      text: `${short} isn't stopped any more, so a message can start it, but it didn't start now: ${e.message}.`,
+      text: `${short} isn't stopped anymore, so a message can start it, but it didn't start now: ${e.message}.`,
     };
   }
   return {

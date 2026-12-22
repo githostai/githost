@@ -126,7 +126,7 @@ if (posted) {
           gone = true;
           base = "";
         } else if (done.reason === "binary" || done.current === null) {
-          error = `${asked} isn't a text file any more, so your edit can't be added to it. Commit it under another name, or copy your text.`;
+          error = `${asked} isn't a text file anymore, so your edit can't be added to it. Commit it under another name, or copy your text.`;
         } else {
           // The editor reopens on both edits over the file as it is now, so the next commit writes
           // exactly what was reviewed.

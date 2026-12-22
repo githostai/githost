@@ -171,6 +171,16 @@ const forStart = async (
     await call(access, scope, "POST", "/start", query)
   ).json<Codespaces.StartAnswer>();
 
+/** A person's secrets for an agent that its repository doesn't give it: api's `codespaces-start` claim. */
+const chosenFor = async (
+  access: Access,
+  scope: Codespaces.Scope,
+  query: Codespaces.ChosenQuery,
+): Promise<Codespaces.ChosenAnswer> =>
+  (
+    await call(access, scope, "POST", "/chosen", query)
+  ).json<Codespaces.ChosenAnswer>();
+
 /** The key door's per-use ask of a held-back secret, at the level it's kept: api's `codespaces-start` claim. */
 const useFor = async (
   access: Access,
@@ -285,6 +295,7 @@ export {
   selectedAgents,
   setSelectedAgents,
   useFor,
+  chosenFor,
   forStart,
   get,
   list,
