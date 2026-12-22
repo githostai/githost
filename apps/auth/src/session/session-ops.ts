@@ -1320,7 +1320,7 @@ function activityMoved(
 
 /**
  * The check after a turn's end (session/resting): if the session is still between turns and has been
- * for RESTING_TOLD_MS by `now`, its home is told so, and lists say it's done for now. The session's own
+ * for RESTING_TOLD_MS by `now`, its home is told so, and lists say it's resting. The session's own
  * page said so already. Between turns for less, the check waits again until that's lasted; in a turn,
  * or past it in its state, it's nothing.
  */
@@ -8442,7 +8442,7 @@ async function covered(
 /**
  * POST /session/heard with `gaveUp`: its Inbox woke it for what waits as often as it tries, and nothing
  * took it (githost#280). Asleep again after each, it was never up long enough to be marked unheard
- * (lookUnheard), so its page would say it's done for now, and nobody would know. It's asleep as one that
+ * (lookUnheard), so its page would say it's resting, and nobody would know. It's asleep as one that
  * never answered (causes.ts `unanswered`), and whoever made it hears (1). Not where its sleep has a reason of
  * its own, which was said already, nor while a wake for it is still on its way.
  * `at`: when its Inbox gave up.
