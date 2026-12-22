@@ -12,7 +12,7 @@
 import type { CheckRun, CommitStatus } from "../../lib/api";
 import type { Blocker, Can, Pull, PullOverlap, PullReview, RequiredCheck } from "../../lib/collab";
 import { checkingMerge } from "../../lib/checking-merge";
-import { blockerChecks, checksFailing, headBranch, kindOf, ms, names, queueAbilities, rebaseNote, sentenceName, type PageNaming } from "../../lib/collab";
+import { blockerChecks, checksFailing, headBranch, kindOf, ms, names, queueAbilities, rebaseNote, sentence, sentenceName, type PageNaming } from "../../lib/collab";
 import { ordinal } from "../../lib/collab-forms";
 import { checkHref, commitPath, jobPath, pageWhere, pullCommitPath, queuePath, repoSettingsPath, short, treePath } from "../../lib/format";
 import type { IconName } from "../icons";
@@ -41,6 +41,8 @@ interface Props {
   note?: { kind: "ok" | "bad"; text: string } | null;
   /** Merged: what of the base's rule its merger skipped, when they did. */
   bypass?: Issues.Bypass | undefined;
+  /** Why the merge queue put it out, when it has and nothing has changed since (lib/left-queue.ts). */
+  putOut?: string | undefined;
   /** Offer "Ask the author to rebase" on a conflict. */
   canComment?: boolean;
   /** The viewer asked for a rebase of this very head (lib/collab.ts askedToRebase): said in the button's place. */
@@ -63,7 +65,7 @@ interface Props {
   /** The viewer may push to the head branch: behind its base, it offers "Update branch". */
   canUpdate?: boolean;
 }
-const { repo, framed = true, pull, reviews, notCounted = [], can, note = null, canComment = false, asked = null, bypass, checks = [], statuses = [], counts = false, overlaps = [], overlapsMore = false, required = [], canDraft = false, archived = false, canUpdate = false } = Astro.props;
+const { repo, framed = true, pull, reviews, notCounted = [], can, note = null, canComment = false, asked = null, bypass, putOut, checks = [], statuses = [], counts = false, overlaps = [], overlapsMore = false, required = [], canDraft = false, archived = false, canUpdate = false } = Astro.props;
 const checkRows = await filled(Astro.slots, "checks");
 // The base branch inside a sentence built as a string (headlines, sublines, a row's tail): REF marks
 // where it goes, and the template sets it there as code (parts), so a branch called `next` reads as a name.
@@ -238,6 +240,8 @@ const q = entry
         : { tone: "wait", headline: `Queued: ${ordinal(entry.position)} in line for ${REF}`, sub: "It's merged with the pull requests ahead of it when its turn comes." }
   : waiting
     ? { tone: "wait", headline: "Merge when ready", sub: `Joins ${REF}'s merge queue once it's ready.` }
+    : qa && ready && putOut !== undefined
+      ? { tone: "wait", headline: "Taken out of the merge queue", sub: `${sentence(putOut)} It can be added again as it is. If this change is the cause, it needs a fix first.` }
     : qa && ready
       ? { tone: "ok", headline: "Ready for the merge queue", sub: `${REF} requires a merge queue: each pull request is tested on top of those ahead of it, then merged in order.` }
       : null;
