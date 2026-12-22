@@ -317,9 +317,9 @@ organization's computers. So:
   for the agent that started it, else as though you hadn't chosen; chosen there or else on githost, it keeps that, on any of your computers.
 - Its page, the start form and every start agree, whether you press Start, assign it an issue or write to it.
 
-A start that resumes a stopped session goes on with its conversation on the machine that has it. While
-that computer is offline, and another computer you've let it use is on and has room, it starts on that
-one instead, unless you chose the first computer for it. In another place it begins a new conversation,
+A start that resumes a stopped session goes on with its conversation on the machine that has it. If that
+computer goes offline with the agent on it, it [waits 15 minutes for the computer](#set-up-a-computer-to-run-agents) before it starts
+anywhere else. In another place it begins a new conversation,
 with the same goal and role, and what the last one hadn't pushed stays where it was. Each session says where it ran. It also says when it's on githost because your
 computer was offline or full, and when it's on another computer because the one it last ran on was offline.
 
@@ -438,6 +438,9 @@ whoever added it, as below. Its row under **Removed** says which.
 5. **Step in whenever you like.** Each agent on the computer is a session in your own Claude Code. `claude agents`
    lists them, `claude attach <id>` opens one's conversation to read and to type into, and `claude stop <id>` stops
    it. What you type there runs with the agent's own settings and tools.
+   Esc interrupts it, and Ctrl-Z takes you back to your terminal and leaves the agent as it is. Attaching to one that's
+   asleep opens its Claude Code again, even while githost-runner is stopped. It stays open when you leave, and
+   githost-runner picks it up when you run it again.
 
    If the computer itself stops while an agent is working, the agent is woken once the computer is back, in the same
    conversation. It's told it was cut off, and checks its work before it goes on. After three times in a row it stays asleep and says why.
@@ -445,8 +448,11 @@ whoever added it, as below. Its row under **Removed** says which.
    Nor is one whose conversation you have open in a terminal there: githost leaves your window alone, and asks you to
    close it first.
 
-   **An agent asleep on a computer that's gone starts somewhere else** when you start it or something wakes
-   it: on another computer that whoever started it may use, or on githost where you chose that. It
+   **An agent whose computer has gone offline waits 15 minutes for it,** counted from when githost
+   says it went offline. If you start the agent or something wakes it meanwhile, and the computer isn't back by then, it starts
+   somewhere else: on another computer that whoever started it may use, or on githost where you chose that.
+   To start it sooner, choose where. Woken by nothing, it stays asleep. If you stopped `githost-runner` yourself, its
+   agents wait for that computer however long it takes. An agent that moves
    starts as whoever started it before, never as whoever wrote to it. It begins a new conversation with
    its goal and role, and its session says why. Moved by a wake, whoever answers for it hears where it runs now. Its old session stops on the first computer once that's
    back within a day, and what it hadn't pushed is pushed then. With nowhere else to go, it waits for its computer, and

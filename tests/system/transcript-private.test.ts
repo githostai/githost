@@ -423,7 +423,9 @@ void describe("an agent's transcript, read from outside its chain", () => {
     for (const who of [asSam(), asAgent()]) {
       const r = await ask(who, page);
       strictEqual(r.status, 200, `${who.name}: ${r.text.slice(0, 300)}`);
-      ok(r.text.includes(`${MARK}-result`), who.name);
+      // Every part is stored, so that nobody else finding the marker says something.
+      for (const part of ["told", "thought", "said", "ran", "result"])
+        ok(r.text.includes(`${MARK}-${part}`), `${who.name}: ${part}`);
     }
     const shown = await ask(
       { name: OWNER, token: null, cookie: sam.session },

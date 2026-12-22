@@ -368,6 +368,7 @@ describe("the repositories a person names for an agent that's made", () => {
       repos: [601, 602],
       role: "triage",
       agentId: null,
+      making: false,
     });
   });
 });

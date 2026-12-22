@@ -88,6 +88,7 @@ const TOOLS = [
   "take_delivery",
   "waiting_delivery",
   "ack_delivery",
+  "recheck_deliveries",
   "send",
   "receipts",
   "session",

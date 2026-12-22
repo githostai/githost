@@ -5,6 +5,7 @@
 // group by group as repo's and auth's routes land, in the gateway's order.
 import {
   ackDelivery,
+  recheckDeliveries,
   notifications,
   readNotification,
   receipts,
@@ -145,6 +146,7 @@ const AGENT_TOOLS: readonly Tool[] = [
   takeDelivery,
   waitingDelivery,
   ackDelivery,
+  recheckDeliveries,
   send,
   receipts,
   session,
@@ -204,6 +206,7 @@ const AGENT_ONLY: ReadonlySet<Tool> = new Set([
   takeDelivery,
   waitingDelivery,
   ackDelivery,
+  recheckDeliveries,
   goalDone,
   askForKey,
 ]);

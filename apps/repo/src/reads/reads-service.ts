@@ -286,8 +286,8 @@ interface Kind<T, R> {
 /** Repositories in `order`. */
 const reposKind = (
   order: Feed.RepoOrder,
-): Kind<Directory.RepoEntry, Directory.RepoEntry> => {
-  const merge = Merge.repoOrder(order);
+): Kind<Directory.OwnedEntry, Directory.OwnedEntry> => {
+  const merge = Merge.repoOrder<Directory.OwnedEntry>(order);
   return {
     pick: (p) => p.repos,
     merge: (pages, before, limit) =>
@@ -1050,19 +1050,23 @@ async function named(
   const keyOf = (r: { readonly owner: string; readonly name: string }) =>
     (r.owner + "/" + r.name).toLowerCase();
   const names = new Map(
-    refs.map((r) => [keyOf(r), { owner: r.owner, name: r.name }]),
+    refs.flatMap((r) =>
+      "repoId" in r ? [] : [[keyOf(r), { owner: r.owner, name: r.name }]],
+    ),
   );
   const { found } = await readable(env, directory, ports, reader, {
     names: [...names.values()],
+    ids: refs.flatMap((r) => ("repoId" in r ? [r.repoId] : [])),
   });
-  const repos = new Map(found.map((f) => [f.asked.toLowerCase(), f.repo]));
+  const byName = new Map(found.map((f) => [f.asked.toLowerCase(), f.repo]));
+  const byId = new Map(found.map((f) => [f.repo.repoId, f.repo]));
   // By id, since two names may be one repository's: its old one and its new one.
   const asks = new Map<
     number,
     { readonly repo: string; readonly refs: number[] }
   >();
   refs.forEach((r, i) => {
-    const repo = repos.get(keyOf(r));
+    const repo = "repoId" in r ? byId.get(r.repoId) : byName.get(keyOf(r));
     if (repo === undefined) return;
     const ask = asks.get(repo.repoId);
     if (ask === undefined)
@@ -1128,6 +1132,9 @@ async function named(
   };
 }
 
+const idOf = (v: unknown): number | undefined =>
+  typeof v === "number" && Number.isSafeInteger(v) && v > 0 ? v : undefined;
+
 function namedBodyOf(v: unknown): Reads.NamedBody {
   const refs: unknown =
     typeof v === "object" && v !== null ? Reflect.get(v, "refs") : undefined;
@@ -1139,19 +1146,18 @@ function namedBodyOf(v: unknown): Reads.NamedBody {
         typeof r === "object" && r !== null ? Reflect.get(r, k) : undefined;
       const owner = get("owner");
       const name = get("name");
-      const number = get("number");
-      if (
-        typeof owner !== "string" ||
-        typeof name !== "string" ||
-        owner === "" ||
-        name === ""
-      )
-        return contract("each reference is {owner, name, number}");
-      return typeof number === "number" &&
-        Number.isSafeInteger(number) &&
-        number > 0
+      const [number, repoId] = [idOf(get("number")), idOf(get("repoId"))];
+      if (number !== undefined && repoId !== undefined)
+        return { repoId, number };
+      return number !== undefined &&
+        typeof owner === "string" &&
+        typeof name === "string" &&
+        owner !== "" &&
+        name !== ""
         ? { owner, name, number }
-        : contract("each reference is {owner, name, number}");
+        : contract(
+            "each reference is {owner, name, number} or {repoId, number}",
+          );
     }),
   };
 }

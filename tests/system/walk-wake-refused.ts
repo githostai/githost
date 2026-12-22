@@ -215,7 +215,7 @@ try {
   check(
     "the agent ran in its container and went to sleep",
     slept !== null,
-    `container up after ${String(came)} s; ${String(field(s0, "state"))} after ${String(slept ?? "never")} s more, failed ${JSON.stringify(field(s0, "failed"))}`,
+    `container up after ${String(came)} s; ${String(field(s0, "state"))} after ${String(slept ?? "never")} s more, ending ${JSON.stringify(field(s0, "ending"))}`,
   );
   if (slept === null) throw new Error("the rest would prove nothing");
   const id = String(field(s0, "id"));
@@ -226,15 +226,14 @@ try {
   let s1: unknown = null;
   const refused = await until(SAID_SECS, async () => {
     s1 = await sessionOf(login);
-    return field(s1, "failed") !== null;
+    return field(s1, "ending") !== null;
   });
   check(
     "a wake whose container can't start leaves the session asleep, saying why",
     refused !== null &&
       field(s1, "state") === "asleep" &&
-      field(s1, "failed", "why") === "wake-refused" &&
       field(s1, "ending", "cause") === "key-refused",
-    `after ${String(refused ?? SAID_SECS)} s: ${String(field(s1, "state"))}, failed ${JSON.stringify(field(s1, "failed"))}, ending ${JSON.stringify(field(s1, "ending"))}`,
+    `after ${String(refused ?? SAID_SECS)} s: ${String(field(s1, "state"))}, ending ${JSON.stringify(field(s1, "ending"))}`,
   );
   check(
     "no container started for it",
@@ -326,8 +325,8 @@ try {
   });
   check(
     "it runs again, and no longer says it was refused",
-    back !== null && field(s2, "failed") === null,
-    `after ${String(back ?? UP_SECS)} s: ${String(field(s2, "state"))}, failed ${JSON.stringify(field(s2, "failed"))}, ${String(containers().length)} container(s)`,
+    back !== null && field(s2, "ending") === null,
+    `after ${String(back ?? UP_SECS)} s: ${String(field(s2, "state"))}, ending ${JSON.stringify(field(s2, "ending"))}, ${String(containers().length)} container(s)`,
   );
 } catch (e) {
   failures.push("the walk itself");

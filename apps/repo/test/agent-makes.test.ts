@@ -413,7 +413,7 @@ describe("an agent that makes a repository", () => {
     // A seal from before something was taken from it.
     await fromAuth(PERSON, "/replication/deliver", "replication", {
       stream: { kind: "account", id: NARROW },
-      events: [standing(NARROW, 3, 1, "live")],
+      events: [standing(NARROW, 4, 1, "live")],
     });
     expect(await create(0)).toMatchObject({ status: 401, type: "grant-stale" });
     // Nothing holds the name: its owner takes it.
@@ -457,7 +457,7 @@ describe("an agent that makes a repository", () => {
     ]);
     await fromAuth(PERSON, "/replication/deliver", "replication", {
       stream: { kind: "account", id: LISTED },
-      events: [standing(LISTED, 3, 1, "ended"), standing(LISTED, 4, 2, "live")],
+      events: [standing(LISTED, 4, 1, "ended"), standing(LISTED, 5, 2, "live")],
     });
     // The admin role making it gave it is gone (#105): what's left is its role on all of them.
     expect(await rolesOf(LISTED)).toEqual([]);
