@@ -2791,10 +2791,10 @@ function lastRan(access: Pick<Account.ContextAccess, "context">): {
     ran:
       last === undefined
         ? null
-        : Runner.sentRan(
-            last.runner,
-            last.place === null ? null : last.place === "githost",
-          ),
+        : {
+            runner: last.runner,
+            onGithost: last.place === null ? null : last.place === "githost",
+          },
   };
 }
 
