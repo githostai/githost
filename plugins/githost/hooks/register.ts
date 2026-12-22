@@ -3983,6 +3983,12 @@ export interface RulesNote {
   readonly file: string;
   /** Where Claude Code said none applied, each from a place in the file to another, in order. */
   readonly spans: readonly (readonly [number, number])[];
+  /**
+   * When Claude Code said none applied, each from one answer to another with no other answer, or none, in
+   * between: ms since the epoch, in order. For what's written elsewhere than in `file`, as a subagent's
+   * conversation is (crates/githostd/src/subagents.rs).
+   */
+  readonly times: readonly (readonly [number, number])[];
 }
 
 /** `text` as a RulesNote, where it is one. */
@@ -3994,20 +4000,31 @@ export function rulesNote(text: string): RulesNote | undefined {
     return undefined;
   }
   const at = (n: unknown): n is number => typeof n === "number" && n >= 0;
+  const pairs = (all: unknown): [number, number][] | undefined => {
+    if (!Array.isArray(all)) return undefined;
+    const out: [number, number][] = [];
+    for (const s of all as unknown[]) {
+      if (!Array.isArray(s) || !at(s[0]) || !at(s[1])) return undefined;
+      out.push([s[0], s[1]]);
+    }
+    return out;
+  };
   if (
     !isObj(v) ||
     (v.now !== "clear" && v.now !== "held" && v.now !== "unknown") ||
-    typeof v.file !== "string" ||
-    !Array.isArray(v.spans)
+    typeof v.file !== "string"
   )
     return undefined;
-  const spans: (readonly [number, number])[] = [];
-  for (const s of v.spans as unknown[]) {
-    if (!Array.isArray(s) || !at(s[0]) || !at(s[1])) return undefined;
-    spans.push([s[0], s[1]]);
-  }
-  return { now: v.now, file: v.file, spans };
+  const spans = pairs(v.spans);
+  if (spans === undefined) return undefined;
+  return { now: v.now, file: v.file, spans, times: pairs(v.times) ?? [] };
 }
+
+/** The longest from one answer to the next that still counts as one stretch of `times`: they're a second apart. */
+const ANSWERS_APART_MS = 10_000;
+/** How often `times` is told where nothing else changed, and how many stretches of it are kept. */
+const TIMES_TOLD_MS = 10_000;
+const MOST_TIMES = 200;
 
 /** What RulesSaid needs of the session. */
 export interface RulesDock {
@@ -4038,6 +4055,13 @@ export class RulesSaid {
   /** How long the file was at the last look. */
   private size = 0;
   private running: Promise<void> | undefined;
+  private times: readonly (readonly [number, number])[];
+  /** When the last answer came, where it was clear. */
+  private clearAt: number | undefined;
+  /** Whether the last of `times` ends with that answer. */
+  private goesOn = false;
+  /** When the runner was last told. */
+  private toldAt = 0;
   private readonly dock: RulesDock;
   private readonly say: (note: RulesNote) => Promise<void>;
 
@@ -4051,6 +4075,7 @@ export class RulesSaid {
     this.launched = dock.now();
     this.note = before;
     this.held = before?.now === "held";
+    this.times = before?.times ?? [];
     this.say = say;
   }
 
@@ -4067,6 +4092,7 @@ export class RulesSaid {
   /** A look that begins now, as the session ends. */
   async lastLook(): Promise<void> {
     await this.running;
+    this.toldAt = 0;
     await this.look();
   }
 
@@ -4077,6 +4103,7 @@ export class RulesSaid {
     const answer = await this.dock.rules().catch(() => undefined);
     // What Claude Code answers counts, whether or not the file could be read.
     if (answer === "held") this.held = true;
+    this.timed(at, answer === "clear" && !this.held);
     if (
       this.answered
         ? answer === "unknown"
@@ -4116,10 +4143,35 @@ export class RulesSaid {
     const now = this.held
       ? "held"
       : (answer ?? (this.answered ? this.note?.now : undefined) ?? "unknown");
-    const note: RulesNote = { now, file: name, spans };
-    if (JSON.stringify(note) === JSON.stringify(this.note)) return;
+    const note: RulesNote = { now, file: name, spans, times: this.times };
+    const was = this.note;
+    const onlyTimes =
+      was !== undefined &&
+      JSON.stringify({ ...note, times: was.times }) === JSON.stringify(was);
+    const news = JSON.stringify(note.times) !== JSON.stringify(was?.times);
+    if (onlyTimes && (!news || at - this.toldAt < TIMES_TOLD_MS)) return;
     this.note = note;
+    this.toldAt = at;
     await this.say(note);
+  }
+
+  /** An answer asked for at `asked`, which has just come: a stretch runs from a clear one to the next. */
+  private timed(asked: number, clear: boolean): void {
+    // The clock was set back: what's written now could pass for something from then.
+    if (asked < (this.times.at(-1)?.[1] ?? 0)) this.times = [];
+    const from = this.clearAt;
+    this.clearAt = clear ? this.dock.now() : undefined;
+    const last = this.times.at(-1);
+    const joined = this.goesOn && last !== undefined;
+    this.goesOn =
+      clear &&
+      from !== undefined &&
+      asked >= from &&
+      asked - from <= ANSWERS_APART_MS;
+    if (!this.goesOn || from === undefined) return;
+    this.times = joined
+      ? [...this.times.slice(0, -1), [last[0], asked]]
+      : [...this.times, [from, asked] as const].slice(-MOST_TIMES);
   }
 }
 
