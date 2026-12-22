@@ -111,7 +111,7 @@ export function repoPullWrites(
     const now = await onRepo(s, "repo pull head", (a) =>
       PullsClient.get(a, repoId, number),
     ).catch(() => undefined);
-    if (now === undefined || r.commitOid === null) return undefined;
+    if (now === undefined) return undefined;
     const since = pushedSince(
       { commit: r.commitOid, revision: r.revision },
       { head: now.head.oid, revision: now.revision },
