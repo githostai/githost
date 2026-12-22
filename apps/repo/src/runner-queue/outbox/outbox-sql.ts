@@ -12,7 +12,12 @@ import migration0005 from "../../../migrations/runner-queue/outbox/0005-link.sql
 import cut0001 from "../../../migrations/runner-queue/outbox-cut/0001-cut.sql";
 import stop0001 from "../../../migrations/runner-queue/outbox-stop/0001-by.sql";
 import cause0001 from "../../../migrations/runner-queue/outbox-cause/0001-cause.sql";
+import deleted0001 from "../../../migrations/runner-queue/outbox-deleted/0001-deleted.sql";
 import work0001 from "../../../migrations/runner-queue/outbox-work/0001-work.sql";
+import {
+  type DeletedWith,
+  deletedWithOf,
+} from "@githost/lib/codespace-deleted";
 import type { Migration } from "@githost/lib/migrate";
 import type { RemoteControlLink } from "@githost/lib/remote-control";
 import { linkOfRow } from "../sessions/sessions-sql.ts";
@@ -42,6 +47,11 @@ const causeMigrations: readonly Migration[] = [
 /** The outbox's `work`, in an aspect of its own. */
 const workMigrations: readonly Migration[] = [
   { aspect: "outbox-work", version: 1, name: "work", sql: work0001 },
+];
+
+/** The outbox's `deleted`, in an aspect of its own. */
+const deletedMigrations: readonly Migration[] = [
+  { aspect: "outbox-deleted", version: 1, name: "deleted", sql: deleted0001 },
 ];
 
 /** A move as the outbox holds it, before the runner's id is added on the way out. */
@@ -74,6 +84,8 @@ interface OutboxMove {
   readonly by?: number | null | undefined;
   /** A retire's end in a codespace: what became of the agent's work there; null for any other. */
   readonly work: string | null;
+  /** Its codespace was deleted, and what went with it; null for any other move. */
+  readonly deleted: DeletedWith | null;
 }
 
 type OutboxRow = {
@@ -96,17 +108,18 @@ type OutboxRow = {
   readonly cut: string | null;
   readonly by: number | null;
   readonly work: string | null;
+  readonly deleted: string | null;
 };
 
 const COLUMNS =
   "seq, session, agent_id AS agentId, state, why, cause, native_id AS nativeId, workdir, kept, until, " +
-  "remote_control_url AS remoteControlUrl, remote_control_link AS remoteControlLink, ran, asking, incident, cut, by_id AS by, work";
+  "remote_control_url AS remoteControlUrl, remote_control_link AS remoteControlLink, ran, asking, incident, cut, by_id AS by, work, deleted";
 
 function insertMove(sql: SqlStorage, move: Omit<OutboxMove, "seq">): number {
   return sql
     .exec<{ readonly seq: number }>(
-      "INSERT INTO outbox (session, agent_id, state, why, cause, native_id, workdir, kept, until, remote_control_url, remote_control_link, ran, asking, incident, cut, by_id, work) " +
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING seq",
+      "INSERT INTO outbox (session, agent_id, state, why, cause, native_id, workdir, kept, until, remote_control_url, remote_control_link, ran, asking, incident, cut, by_id, work, deleted) " +
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING seq",
       move.session,
       move.agentId,
       move.state,
@@ -128,6 +141,7 @@ function insertMove(sql: SqlStorage, move: Omit<OutboxMove, "seq">): number {
       move.cut ?? null,
       move.by ?? null,
       move.work,
+      move.deleted === null ? null : JSON.stringify(move.deleted),
     )
     .one().seq;
 }
@@ -146,6 +160,10 @@ function selectUnsent(sql: SqlStorage, limit: number): OutboxMove[] {
       remoteControlLink: linkOfRow(r.remoteControlLink),
       ran: r.ran === null ? null : (ranOnOf(JSON.parse(r.ran)) ?? null),
       asking: sessionAskingOfRow(r.asking),
+      deleted:
+        r.deleted === null
+          ? null
+          : (deletedWithOf(JSON.parse(r.deleted)) ?? null),
     }));
 }
 
@@ -233,6 +251,7 @@ export {
   stopMigrations,
   causeMigrations,
   workMigrations,
+  deletedMigrations,
   outboxMigrations as migrations,
   clearSend,
   deleteThrough,

@@ -79,12 +79,12 @@ async function getPull(
   ).json<Pulls.Val>();
 }
 
-/** `GET /pulls/:n/page`: the conversation tab's one read. */
+/** `GET /pulls/:n/page`: the conversation tab's one read. `placed`: for a page that draws its threads on the diff at its head. */
 async function readPullPage(
   access: CollabAccess,
   repoId: number,
   number: number,
-  params: Issues.PageParams = {},
+  params: Issues.PageParams & { readonly placed?: boolean | undefined } = {},
 ): Promise<Pulls.PageRead> {
   return (
     await callRepo(
@@ -96,6 +96,7 @@ async function readPullPage(
         query({
           timeline_after: params.timelineAfter ?? null,
           timeline_from: params.timelineFrom ?? null,
+          placed: params.placed === true ? "1" : null,
         }),
     )
   ).json<Pulls.PageRead>();
@@ -159,12 +160,16 @@ type OrderedPage = Repo.PageParams & {
   readonly order?: Pulls.PageOrder | undefined;
 };
 
-const orderedQuery = (page: OrderedPage): string =>
+const orderedQuery = (
+  page: OrderedPage,
+  more: Parameters<typeof query>[0] = {},
+): string =>
   query({
     cursor: page.cursor ?? null,
     limit: page.limit ?? null,
     order: page.order ?? null,
     skip: skipOf(page),
+    ...more,
   });
 
 /** `GET /pulls/:n/reviews`: submitted reviews, of `states` alone when given. */
@@ -470,19 +475,21 @@ async function commentOnLine(
   ).json<Sends.Answered<Pulls.ReviewCommentVal>>();
 }
 
-/** `GET /pulls/:n/threads`. */
+/** `GET /pulls/:n/threads`; with `placedAt`, the head a page draws, each where its lines are there. */
 async function listThreads(
   access: CollabAccess,
   repoId: number,
   number: number,
-  page: OrderedPage = {},
+  page: OrderedPage & { readonly placedAt?: string | undefined } = {},
 ): Promise<Pulls.ReviewThreadsPage> {
   return (
     await callRepo(
       access,
       repoId,
       "GET",
-      pullPath(number) + "/threads" + orderedQuery(page),
+      pullPath(number) +
+        "/threads" +
+        orderedQuery(page, { placed_at: page.placedAt ?? null }),
     )
   ).json<Pulls.ReviewThreadsPage>();
 }

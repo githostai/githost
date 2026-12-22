@@ -467,6 +467,7 @@ void describe("ending: one cause over many agents", () => {
         "closed",
         "renewed",
         "moved",
+        "codespace-deleted",
       ],
     );
   });

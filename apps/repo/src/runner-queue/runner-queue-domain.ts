@@ -107,6 +107,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...BootSql.migrations,
   ...CodespaceSql.migrations,
   ...HeldSql.migrations,
+  ...OutboxSql.deletedMigrations,
 ];
 
 /** The Domain's messages: the outbox's send, and a `container` runner's boot. */
@@ -426,7 +427,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
         LinkOps.removed(context, now);
         this.doors.closeAll();
         storage.transactionSync(() => {
-          RemovedOps.endAll(context, now);
+          RemovedOps.endAll(context, now, why);
           RunnerSql.deleteFolders(context.sql);
           // It's deleted: its container ends and its disk goes, now.
           if (context.entity.kind === "codespace") {

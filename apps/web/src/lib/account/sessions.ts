@@ -320,6 +320,7 @@ export function sessionFrom(
     endedAt: d.endedAt,
     endedWhy: d.endedWhy,
     stopCause: d.stopCause,
+    deletedWith: d.deletedWith,
     endedBy: d.endedBy === null ? null : who(d.endedBy),
     unheardSince: d.unheardAt,
     queued: d.queued === true,
