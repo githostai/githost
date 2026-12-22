@@ -144,6 +144,29 @@ describe("REST v3 messages", () => {
     expect(sent?.body).toEqual({ text: "hello", repoId: null });
   });
 
+  it("passes on the key it's sent with, and says when it had arrived before", async () => {
+    const w = world((s) =>
+      s.path === "/messages"
+        ? {
+            status: 201,
+            body: { messageId: "m-1", sentBefore: { same: true } },
+          }
+        : undefined,
+    );
+    const r = await call(w, "POST", "/api/v3/users/mona/messages", {
+      auth: "Bearer " + w.accounts.person.token,
+      body: { text: "hello" },
+      headers: { "idempotency-key": "one" },
+    });
+    expect(r.status, JSON.stringify(r.body)).toBe(201);
+    expect(r.body).toMatchObject({ id: "m-1", sent_before: { same: true } });
+    expect(w.sent.find((s) => s.path === "/messages")?.body).toEqual({
+      text: "hello",
+      repoId: null,
+      sentId: "one",
+    });
+  });
+
   it("sends one to the caller themself, a handover to their next session, to their own Inbox", async () => {
     const w = world();
     // mona (101) to mona: no longer refused (githost#105); the Inbox takes it.

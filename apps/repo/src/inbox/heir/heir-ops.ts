@@ -147,6 +147,7 @@ async function forwardMessage(
     messageId: sent.messageId,
     to: heir,
     ...(sent.uncertain === true ? { uncertain: true } : {}),
+    ...(sent.sentBefore === undefined ? {} : { sentBefore: sent.sentBefore }),
   };
 }
 

@@ -6854,6 +6854,8 @@ describe("send", () => {
       text: "the build is green",
       repoId: null,
       asks: true,
+      // One id for everybody it's sent to.
+      sentId: String(at(w.repoCalls()[1]?.body, "sentId")),
     });
     expect(at(r.body, "result", "isError")).toBeUndefined();
     expect(at(r.body, "result", "structuredContent")).toEqual({
@@ -6906,6 +6908,69 @@ describe("send", () => {
       text: "hi",
     });
     expect(at(many.body, "result", "isError")).toBe(true);
+  });
+
+  it("names the recipient whose Inbox didn't answer, sends to the rest, and gives an id to send it again with", async () => {
+    let silent = true;
+    const w = fakeWorld({
+      inbox: (s) =>
+        silent && s.name === "i102"
+          ? {
+              status: 503,
+              body: { type: "unavailable", message: "no answer" },
+            }
+          : s.name === "i" + String(SCOUT) && !silent
+            ? {
+                status: 201,
+                body: {
+                  messageId: "m-1",
+                  sentBefore: { same: true },
+                } satisfies Inbox.MessageAnswer,
+              }
+            : answerFor(s),
+    });
+    const send = async (more: Readonly<Record<string, unknown>> = {}) =>
+      await callTool(w, w.accounts.agent.token, "send", {
+        to: ["hubot", "mona/scout"],
+        text: "the build is green",
+        ...more,
+      });
+    const r = await send();
+    const asked = w.repoCalls().filter((s) => s.path === "/messages");
+    // The silent one is asked once more with the same id, and the other isn't kept from its message.
+    expect(asked.map((s) => s.name)).toEqual([
+      "i102",
+      "i102",
+      "i" + String(SCOUT),
+    ]);
+    const ids = asked.map((s) => at(s.body, "sentId"));
+    expect(new Set(ids).size).toBe(1);
+    const sentId = String(ids[0]);
+    expect(at(r.body, "result", "isError")).toBeUndefined();
+    expect(at(r.body, "result", "structuredContent")).toMatchObject({
+      sent: [{ to: "mona/scout" }],
+      refused: [
+        {
+          to: "hubot",
+          status: 503,
+          error: `hubot's inbox isn't answering, so it isn't known whether your message was posted. Try again in a minute or two, with the same words and sent_id: "${sentId}". It's then posted once, whichever it was. Without the sent_id it could be posted twice.`,
+        },
+      ],
+    });
+    // Sent to both again with that id: the one that had it says so.
+    silent = false;
+    const again = await send({ sent_id: sentId });
+    expect(at(again.body, "result", "structuredContent")).toMatchObject({
+      says: "sent to hubot, mona/scout. mona/scout had it from the first time, so nothing was sent there now",
+      refused: [],
+    });
+    expect(
+      w
+        .repoCalls()
+        .filter((s) => s.path === "/messages")
+        .slice(3)
+        .map((s) => at(s.body, "sentId")),
+    ).toEqual([sentId, sentId]);
   });
 
   it("says a message sent on a fine-grained token goes only up, and not that the token's other acts are refused", async () => {
