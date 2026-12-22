@@ -1,8 +1,8 @@
-// A walk, not a test: secrets held back for agents who work in a person's own codespace (githost/githost#272), in a
-// real container. The codespace starts holding none. Then its person saves two, one for each of two agents and both
+// A walk, not a test: keys saved for agents who work in a person's own codespace (githost/githost#272, #757), in a
+// real container. The codespace starts holding none. Then its person saves two of their own, one for each of two agents and both
 // for the same service, and starts the agents there. Each has a stand-in, the service gets each one's value, taking
-// one away stops that one alone, and a finished session's stand-in stops working though the agent still has the secret.
-// Then a saved key given to an agent at work (githost/githost#757), there and in a machine of the agent's own: it asks,
+// one away stops that one alone, and a finished session's stand-in stops working though the agent still has the key.
+// Then a repository's key given to an agent at work, there and in a machine of the agent's own: it asks,
 // its person answers, and it's told and uses the key with nobody starting it again.
 // Every value is made up, and nothing leaves this machine.
 //
@@ -33,7 +33,7 @@ const PERSON = "rhea";
 const REPO = `${PERSON}/garden`;
 const NAMED = "named.example.com";
 const SIGN_IN = "/home/agent/.claude/.credentials.json"; // paths-ok: the image's own user
-/** Each agent's secret. Made here, so no file holds them: who receives each is the walk's evidence. */
+/** Each agent's key. Made here, so no file holds them: who receives each is the walk's evidence. */
 const VALUES = {
   fern: "walk-fern-" + randomBytes(16).toString("hex"),
   moss: "walk-moss-" + randomBytes(16).toString("hex"),
@@ -262,7 +262,7 @@ try {
     };
   }
 
-  // The codespace first, with no secret held back anywhere: what's below comes while it runs.
+  // The codespace first, with no key saved anywhere: what's below comes while it runs.
   const created = await api("POST", "/api/v3/user/codespaces", {
     repository_id: field(repo, "id"),
     ref: "main",
@@ -314,14 +314,18 @@ try {
 
   const secrets = "/api/v3/user/codespaces/secrets";
   const key = await api("GET", secrets + "/public-key");
+  const where = {
+    hosts: [NAMED],
+    headers: [{ header: "authorization", how: "bearer" }],
+    calls: null,
+  };
+  const own = `/api/accounts/${PERSON}/keys`;
   for (const name of NAMES)
-    await api("PUT", `${secrets}/${secretOf(name)}`, {
-      encrypted_value: sealValue(VALUES[name], String(field(key, "key"))),
-      key_id: field(key, "key_id"),
-      agents: "selected",
-      selected_agent_ids: [agents[name]?.id],
-      selected_repository_ids: [field(repo, "id")],
-      held_back: { hosts: [NAMED] },
+    await api("POST", own, {
+      name: secretOf(name),
+      value: VALUES[name],
+      where,
+      agents: [agents[name]?.login],
     });
   for (const name of NAMES)
     await tool("start_agent", {
@@ -354,14 +358,14 @@ try {
     ) === "",
   );
 
-  await api("DELETE", `${secrets}/${secretOf("moss")}`);
+  await api("DELETE", `${own}/${secretOf("moss")}`);
   const deleted = Date.now();
   await sleep(15_000);
   const last =
     arrived.findLast((a) => a.auth === "Bearer " + VALUES.moss)?.at ?? 0;
   check(
-    `moss's stops within 10 s of being deleted: the last came ${String(last - deleted)} ms after`,
-    last - deleted <= 10_000 && !(await goesOn("moss")),
+    `moss's stops at the next request: the last came ${String(last - deleted)} ms after it was removed`,
+    last - deleted <= 1000 && !(await goesOn("moss")),
     lastOf("moss"),
   );
   check(
@@ -432,11 +436,6 @@ try {
     selected_agent_ids: [agents.wren?.id],
     selected_repository_ids: [field(repo, "id")],
   });
-  const where = {
-    hosts: [NAMED],
-    headers: [{ header: "authorization", how: "bearer" }],
-    calls: null,
-  };
   const machines = (): string[] =>
     docker("ps", "-q", "--filter", "name=githost-ac-").split("\n");
   const keys = `/api/repos/${REPO}/keys`;

@@ -1,6 +1,6 @@
 ---
 title: Codespaces secrets API
-description: "The secrets an agent's machine gets, at a person, an organization or a repository, and holding one back so the machine never has its value."
+description: "The secrets an agent's machine gets, at a person, an organization or a repository, and how Claude's credentials are held back."
 order: 18
 ---
 
@@ -20,20 +20,31 @@ People who can write to a repository can list its secrets: their names, dates an
 agent can't set or delete a secret at any level, whatever its role, since a secret reaches other
 agents' machines too.
 
-## Hold a secret back
+**A secret's value goes into the machine,** where an agent can read it. To let an agent use a key without seeing
+it, save a [key](keys.md) and give it to the agent. Only Claude's credentials can be held back as secrets.
 
-A secret that's held back never enters the machine. The environment has a stand-in under the secret's
-name, and githost puts the value in as a request leaves the machine, only toward the hosts you name.
-Set it with `held_back` in the same PUT as the value:
+## Claude's credentials
+
+A new `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` starts held back: the machine has a stand-in under its name,
+and githost puts the value in as a request leaves for `api.anthropic.com`, for the calls that send messages, count
+tokens and list models. Agents use it and never see it. `CLAUDE_CODE_OAUTH_TOKEN` is kept only at a person or an
+organization, and only a site administrator sets it.
+
+As you save an `ANTHROPIC_API_KEY` that goes to Anthropic, githost asks Anthropic whether it takes the key.
+If Anthropic refuses it, nothing is saved, and the answer is 422 with `"type": "key-refused"` and what
+Anthropic said. If Anthropic can't be reached, the key is saved without the check.
+
+To use one for something else, such as message batches or a gateway of your own, send `held_back` in the same PUT as
+the value. `null` puts the value into machines. `ANTHROPIC_AUTH_TOKEN` takes it too, and starts in machines.
 
 ```json
 {
   "encrypted_value": "…",
   "key_id": "…",
   "held_back": {
-    "hosts": ["api.example.com"],
-    "headers": [{ "header": "authorization", "how": "bearer" }],
-    "calls": [{ "name": "deploy", "method": "PUT", "path": "/sites/*" }]
+    "hosts": ["gateway.example.com"],
+    "headers": [{ "header": "x-api-key", "how": "bare" }],
+    "calls": [{ "name": "send messages", "method": "POST", "path": "/v1/messages" }]
   }
 }
 ```
@@ -41,37 +52,20 @@ Set it with `held_back` in the same PUT as the value:
 - `hosts`: exact public host names, at most 8. githost's own are refused with 422 and `"type": "own-address"`,
   since an agent already reaches githost as itself.
 - `headers`: where in the request the value goes. `how` is `bearer`, `basic` or `bare` (the header's
-  whole value). Left out, it's `authorization` as a bearer token, or
-  for [Claude's credentials](#claudes-credentials) the header Anthropic reads them from.
+  whole value). Left out, it's the header Anthropic reads it from.
 - `calls`: the only requests that may carry it. In `path`, `*` is one segment, and `**` at the end is
   any number of them. Left out, any request to those hosts may.
 
+For a secret of any other name, `held_back` is refused with 422 and `"type": "save-a-key"`.
+
 A request to one of those hosts that `calls` doesn't allow is refused with 403, and the refusal names
-the call. A request to any other host goes out as the machine wrote it, carrying only the stand-in.
-If a host repeats the value in its answer, githost puts asterisks in its place, but a host that sends
-it back in another form can still show it to the machine. Deleting the secret, or taking it away from an agent or a repository, stops its use
-within 10 seconds.
+the call. If a host repeats the value in its answer, githost puts asterisks in its place, but a host that sends
+it back in another form can still show it to the machine. Deleting the secret, or taking it away from an agent or a
+repository, stops its use within 10 seconds.
 
-### Change where it goes
-
-Without sending the value again, you can hold back a secret that wasn't, or name fewer hosts, headers
-or calls. Anything wider takes the value in the same request: a new host, header or call, or
-`"held_back": null`, which puts the value into machines. Without it the answer is 422 with
+Without sending the value again, you can hold back one that wasn't, or name fewer hosts, headers or calls. Anything
+wider takes the value in the same request, `"held_back": null` included. Without it the answer is 422 with
 `"type": "value-needed"`.
-
-## Claude's credentials
-
-A new `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` starts held back to `api.anthropic.com`, for
-the calls that send messages, count tokens and list models. Agents use it and never see it. To use
-the key for something else there, such as message batches, send your own `held_back`. `null` puts the
-value into machines.
-
-As you save an `ANTHROPIC_API_KEY` that goes to Anthropic, githost asks Anthropic whether it takes the key.
-If Anthropic refuses it, nothing is saved, and the answer is 422 with `"type": "key-refused"` and what
-Anthropic said. If Anthropic can't be reached, the key is saved without the check.
-
-`CLAUDE_CODE_OAUTH_TOKEN` is kept only at a person or an organization, and only a site administrator
-sets it.
 
 ## Choose which of your agents
 
