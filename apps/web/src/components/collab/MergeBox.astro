@@ -17,6 +17,7 @@ import { checkHref, commitPath, jobPath, pageWhere, pullCommitPath, queuePath, r
 import type { IconName } from "../icons";
 import MergeNote from "./MergeNote.astro";
 import Bypassed from "./Bypassed.astro";
+import { filled } from "../../lib/slots";
 import type * as Issues from "@githost/repo/issues";
 import Icon from "../Icon.astro";
 import Oid from "../Oid.astro";
@@ -60,6 +61,7 @@ interface Props {
   canUpdate?: boolean;
 }
 const { repo, framed = true, pull, reviews, notCounted = [], can, note = null, canComment = false, asked = null, bypass, checks = [], statuses = [], counts = false, overlaps = [], overlapsMore = false, required = [], canDraft = false, archived = false, canUpdate = false } = Astro.props;
+const checkRows = await filled(Astro.slots, "checks");
 // The base branch inside a sentence built as a string (headlines, sublines, a row's tail): REF marks
 // where it goes, and the template sets it there as code (parts), so a branch called `next` reads as a name.
 const REF = "\u0000";
@@ -265,7 +267,6 @@ const reviewHead = q === null && !met && !pull.draft && !conflict && !failing &&
         <h2 id="merge-h" class="mb-title">{parts(hd.headline).map((p, i) => <>{i > 0 && <span class="ref"><span class="ref-t">{pull.base.ref}</span></span>}{p}</>)}</h2>
         <p class="mb-sub">{parts(hd.sub).map((p, i) => <>{i > 0 && <span class="ref"><span class="ref-t">{pull.base.ref}</span></span>}{p}</>)}{counts && reviewHead ? " Your approval would count." : ""}</p>
       </div>
-      {Astro.slots.has("act") && <div class="mb-act"><slot name="act" /></div>}
     </div>
     <ul class="mb-checks">
       {entry && (
@@ -389,7 +390,7 @@ const reviewHead = q === null && !met && !pull.draft && !conflict && !failing &&
           </div>
         </li>
       )}
-      {Astro.slots.has("checks") && <li class="mb-checkrow"><slot name="checks" /></li>}
+      {checkRows !== "" && <li class="mb-checkrow" set:html={checkRows} />}
     </ul>
     {qa && (entry || waiting) ? (
         <div class="mb-form mb-queue ink-links">
@@ -500,7 +501,6 @@ const reviewHead = q === null && !met && !pull.draft && !conflict && !failing &&
   .also-more { color: var(--fg-subtle); }
   .mb-head { flex-direction: row; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-parts) var(--gap-rows); }
   .mb-head-text { display: flex; flex-direction: column; gap: var(--space-line); min-width: 0; }
-  .mb-act { flex-shrink: 0; }
   .mb-title { display: flex; align-items: baseline; gap: var(--space-inline); font-size: var(--text-md); font-weight: var(--fw-semibold); margin: 0; }
   .mb-title > :global(svg) { align-self: baseline; position: relative; top: calc((16px - 1cap) / 2); margin-block-start: calc(1cap - 16px); flex-shrink: 0; } /* an icon among words: on their baseline, dropped so its middle is their cap height's; its margin keeps it from making the line taller */ /* spacing: centers on its line, whatever the type's size */
   .merged .mb-title { color: var(--fg-done); }

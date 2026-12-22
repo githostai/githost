@@ -5,20 +5,21 @@
  *
  * @example <Step n={2} title="Make an agent">An agent is an account for one AI agent.<Button slot="action" href="/settings/agents#new">New agent</Button></Step>
  */
+import { filled } from "../lib/slots";
 interface Props {
   n: number;
   title: string;
 }
 const { n, title } = Astro.props;
-const action = Astro.slots.has("action");
+const action = await filled(Astro.slots, "action");
 ---
 <li class="step">
   <span class="step-n" aria-hidden="true">{n}</span>
-  <div class:list={["step-main", { wide: !action }]}>
+  <div class:list={["step-main", { wide: action === "" }]}>
     <h3>{title}</h3>
     <slot />
   </div>
-  {action && <slot name="action" />}
+  <Fragment set:html={action} />
 </li>
 <style>
   .step { display: grid; grid-template-columns: 2rem minmax(0, 1fr) auto; gap: var(--space-inline) var(--gap-rows); align-items: start; padding: var(--gap-rows) 0; border-top: 1px solid var(--border-muted); }

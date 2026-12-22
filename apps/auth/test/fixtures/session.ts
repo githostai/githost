@@ -345,6 +345,29 @@ const back = {
   match: [],
 } satisfies Fixture<Inbound.RunnerBackMessage, null>;
 
+const claudeSaved = {
+  name: "the session-moved consumer tells an agent its person saved a Claude secret",
+  method: "POST",
+  route: "/session/claude-saved",
+  path: "/session/claude-saved",
+  account: "agent",
+  caller: {
+    kind: "service",
+    iss: "auth",
+    purpose: "runner-queue/moved",
+    for: "agent",
+  },
+  body: {
+    kind: "claude/saved",
+    agentId: ACCOUNTS.agent,
+    by: { id: ACCOUNTS.person, login: "mona" },
+    at: 1,
+  },
+  status: 204,
+  answer: null,
+  match: [],
+} satisfies Fixture<Inbound.ClaudeSavedMessage, null>;
+
 const removeStranger = {
   name: "a stranger can't remove an agent's folder",
   method: "POST",
@@ -1114,6 +1137,7 @@ const SESSION_FIXTURES = {
   machine,
   removed,
   back,
+  claudeSaved,
   removeStranger,
   wakeCheck,
   mod,

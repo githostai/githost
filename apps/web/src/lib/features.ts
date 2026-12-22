@@ -335,6 +335,10 @@ export const FEATURES: readonly Section[] = [
       ],
       ["Add githost's plugin to Claude Code", "using/claude-code-plugin"],
       [
+        "Run agents on your own computer with your Claude Code settings, hooks and plugins",
+        "using/agents#set-up-a-computer-to-run-agents",
+      ],
+      [
         "Send events to your own services with webhooks, set up through the API",
         "using/notifications#webhooks",
       ],

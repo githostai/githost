@@ -18,6 +18,7 @@ import listingRetired0001 from "../../../migrations/listing-retired/0001-tables.
 import listingResting0001 from "../../../migrations/listing-resting/0001-since.sql";
 import listingRunCause0001 from "../../../migrations/listing-run-cause/0001-cause.sql";
 import listingRunCause0002 from "../../../migrations/listing-run-cause/0002-fill.sql";
+import listingClaudeWaits0001 from "../../../migrations/listing-claude-waits/0001-index.sql";
 import listingAsks0001 from "../../../migrations/listing-asks/0001-asks.sql";
 import listingAsks0002 from "../../../migrations/listing-asks/0002-machine.sql";
 import listingCounts0001 from "../../../migrations/listing-counts/0001-tables.sql";
@@ -76,6 +77,13 @@ const listingMigrations: readonly Migration[] = [
     name: "fill",
     sql: listingRunCause0002,
   },
+  // Those asleep for want of a Claude secret: an index of agent_listing's run_cause, so after it.
+  {
+    aspect: "listing-claude-waits",
+    version: 1,
+    name: "index",
+    sql: listingClaudeWaits0001,
+  },
   // Whom its live session asks, since when, and on what: columns of agent_listing, an aspect of its own.
   {
     aspect: "listing-asks",
@@ -130,6 +138,30 @@ function nameOf(login: string): string {
  * as it's written there, or SQLite doesn't use the index.
  */
 const MADE_FROM = 1_073_741_824;
+
+/**
+ * The agents asleep for want of a Claude secret or sign-in that works, past `after`; `agent`: that one alone, if it
+ * is. The conditions are the index's own (migrations/listing-claude-waits), as it's written there, or SQLite
+ * doesn't use it.
+ */
+function selectClaudeWaits(
+  sql: SqlStorage,
+  agent: number | null,
+  after: number,
+  limit: number,
+): readonly number[] {
+  return sql
+    .exec<{ readonly id: number }>(
+      "SELECT account_id AS id FROM agent_listing INDEXED BY agent_listing_claude_waits " +
+        "WHERE run_state = 'asleep' AND run_cause IN ('no-key', 'key-refused', 'credential') " +
+        "AND account_id > ? AND account_id <= ? AND revoked_at IS NULL ORDER BY account_id LIMIT ?",
+      agent === null ? after : agent - 1,
+      agent ?? Number.MAX_SAFE_INTEGER,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.id);
+}
 
 /**
  * An agent that ran here, or was stopped, and isn't at work: the condition of agent_listing_stopped and
@@ -1218,6 +1250,7 @@ function moveCounted(sql: SqlStorage, before: Counted, after: Counted): void {
 }
 
 export {
+  selectClaudeWaits,
   beforeOf,
   deletionCounts,
   bumpCreated,

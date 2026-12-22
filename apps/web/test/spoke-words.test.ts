@@ -296,7 +296,7 @@ void test("heldAsk: a start held on the viewer's codespace or computer, in heldW
   });
   assert.deepEqual(heldAsk(held("codespace", "sign-in")), {
     head: "Waiting for you to sign in to Claude in garden",
-    line: "Waiting for you to sign in to Claude in garden. Type githost-runner in its terminal, which opens the sign-in. It starts by itself then.",
+    line: "Waiting for you to sign in to Claude in garden. Finish the sign-in in its terminal, or type githost-runner there to open it again. It starts by itself then.",
     href: "/codespaces/fuzzy-garden-7x9",
     place: "garden",
   });

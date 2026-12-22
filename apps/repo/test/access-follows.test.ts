@@ -1673,7 +1673,14 @@ it("a program's start gives its person's own new lead its role, and nobody else 
   // A press by somebody else, and a person rather than a lead.
   expect(await start(PERSON, R1, MAKER, PLAIN)).toBeGreaterThanOrEqual(400);
   expect(await start(PERSON, R1, PLAIN)).toBe(403);
+  await rows("DELETE FROM actor_queue WHERE type LIKE 'told/%'");
   expect(await start(PERSON, R1, MAKER)).toBe(200);
+  // The lead isn't told: its first session is, and the news would wake it before that.
+  expect(
+    await rows(
+      "SELECT type FROM actor_queue WHERE type LIKE 'told/%role' ORDER BY type",
+    ),
+  ).toEqual([{ type: "told/role" }]);
   // Write, whatever was asked, and the entry follows the press, never as an administrator's.
   expect(await role(MAKER, R1)).toBe("write");
   const entries = (

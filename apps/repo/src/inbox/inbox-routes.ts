@@ -319,6 +319,16 @@ const INBOX_ROUTES: readonly Route[] = [
   {
     aspect: "slots",
     method: "GET",
+    path: "/asked",
+    accepts: [principal, service(FRONTS, "inbox")],
+    subrequests: 0,
+    summary:
+      "What was written on the issues and pull requests in ?on= (`<repoId>.<Issue|PullRequest>.<number>`, commas between, at most 50) that @mentions someone, newest first, whether or not the owner has read it: what a list of agents waiting for them quotes (githost#666). Within a narrowed token's repositories.",
+    rows: { read: 50, written: 0 },
+  },
+  {
+    aspect: "slots",
+    method: "GET",
     path: "/deliveries/waiting",
     accepts: [principal, service(FRONTS, "inbox")],
     subrequests: 0,

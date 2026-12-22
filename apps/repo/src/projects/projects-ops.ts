@@ -1942,15 +1942,21 @@ async function addItem(
   roomForItem(ctx.sql);
   // Its id first, so its Repo records which item it is.
   const itemId = ProjectsSql.takeItemId(ctx.sql);
-  const { issue, extras } = await ctx.ports.join(add.repoId, add.number, {
-    projectId: project.id,
-    itemId,
-  });
+  const { issue, extras, readAt } = await ctx.ports.join(
+    add.repoId,
+    add.number,
+    { projectId: project.id, itemId },
+  );
   const facts = await factsOf(ctx, add, issue, extras);
-  // Added by another call meanwhile: that one's the item (its Repo learns its id at the next facts).
+  if (deletedSince(ctx, facts, readAt)) return notFound();
+  // Added by another call meanwhile, or back from a delete: that one's the item, and its Repo, which
+  // recorded the id taken above, is told so.
   const raced = ProjectsSql.itemOfContent(ctx.sql, add.repoId, add.number);
-  if (raced !== undefined) return withItem(ctx, raced, reads);
-  if (deletedThere(ctx, add.repoId, add.number)) return notFound();
+  if (raced !== undefined) {
+    await recount(ctx);
+    await tellStatus(ctx, facts, raced);
+    return withItem(ctx, raced, reads);
+  }
   ProjectsSql.insertItem(
     ctx.sql,
     itemId,
@@ -1971,7 +1977,8 @@ async function addItem(
  * column or group). One already here stays as it is; one that isn't there, or the caller can't read,
  * is left out, the two together. A value that doesn't fit its field, or more items than the Project
  * holds, refuses the whole batch before anything is written. Subrequests, whatever the batch: the
- * Tenant (1), the Repo once (1), the directory's logins (1), its counts (1).
+ * Tenant (1), the Repo once (1), the directory's logins (1), its counts (1), and the Repo again when one
+ * was an item by then (1).
  */
 async function addItems(
   ctx: ProjectContext,
@@ -2040,29 +2047,28 @@ async function addItems(
       .filter((j) => had.has(j.issue.number))
       .map((j) => j.issue.number),
   );
-  // Added by another call meanwhile (the Repo and the directory were asked since): that one's the item,
-  // and its Repo learns its id at the next facts.
+  const there = joining.flatMap((j) => {
+    const of = { ...add, number: j.issue.number };
+    const facts = factsNamed(of, j.issue, j.extras, named);
+    return deletedSince(ctx, facts, j.readAt) ? [] : [{ ...j, facts }];
+  });
+  // Added by another call meanwhile (the Repo and the directory were asked since), or back from a
+  // delete: that one's the item, and its Repo, which recorded the id and Status a new one would have,
+  // is told so.
   const meanwhile = ProjectsSql.itemsOfContent(
     ctx.sql,
     add.repoId,
-    joining.map((j) => j.issue.number),
+    there.map((j) => j.issue.number),
   );
-  for (const j of joining) {
-    const facts = factsNamed(
-      { ...add, number: j.issue.number },
-      j.issue,
-      j.extras,
-      named,
-    );
+  for (const j of there) {
     if (meanwhile.has(j.issue.number)) {
       already.add(j.issue.number);
       continue;
     }
-    if (deletedThere(ctx, add.repoId, j.issue.number)) continue;
     ProjectsSql.insertItem(
       ctx.sql,
       j.itemId,
-      { type: j.issue.isPull ? "PullRequest" : "Issue", facts },
+      { type: j.issue.isPull ? "PullRequest" : "Issue", facts: j.facts },
       creator,
       ctx.now,
     );
@@ -2071,10 +2077,20 @@ async function addItems(
       ProjectsSql.setValue(ctx.sql, j.itemId, v.fieldId, v.stored, ctx.now);
     made.push(j.itemId);
   }
-  if (made.length > 0) {
-    ProjectsSql.touchProject(ctx.sql, ctx.now);
-    await recount(ctx);
-  }
+  if (made.length > 0) ProjectsSql.touchProject(ctx.sql, ctx.now);
+  if (made.length > 0 || meanwhile.size > 0) await recount(ctx);
+  if (meanwhile.size > 0)
+    await tellStatuses(
+      ctx,
+      add.repoId,
+      [...meanwhile].map(([number, itemId]) => ({
+        number,
+        itemId,
+        status: statusOf(ctx, itemId),
+        close: false,
+        reopen: null,
+      })),
+    );
   const unreadable = new Set(got.unreadable);
   const reads: Readable = new Set([add.repoId]);
   const addedItems = made.map((id) =>
@@ -2111,7 +2127,17 @@ async function contentChanged(
   const { repoId } = told;
   const { number } = told.issue;
   const before = find();
+  // Another issue under a deleted one's number, joined by an add that then failed: it's no item here, and
+  // the old one's item isn't its own. Its Repo forgets it, and it can be added again.
+  const another = (kept: ProjectsSql.DeletedItem): boolean =>
+    kept.item !== undefined &&
+    told.readAt > kept.deletedAt &&
+    factsKept(kept.item).createdAt !== told.issue.createdAt;
   const aside = ProjectsSql.selectDeleted(ctx.sql, repoId, number);
+  if (aside !== undefined && another(aside)) {
+    ProjectsSql.dropDeleted(ctx.sql, repoId, number, aside.deletedAt);
+    if (before === undefined) return notFound();
+  }
   // Read before the issue was deleted, and here after: the Repo has told the delete since.
   if (aside?.item !== undefined && told.readAt <= aside.deletedAt)
     return { itemId: aside.item.item.item_id, status: null };
@@ -2126,7 +2152,9 @@ async function contentChanged(
       repoId,
       owner:
         (before === undefined
-          ? keptOwner(aside)
+          ? aside?.item === undefined
+            ? undefined
+            : factsKept(aside.item).owner
           : Projects.contentFacts(before.content)?.owner) ?? notFound(),
       repo: told.repo,
       number: told.issue.number,
@@ -2137,7 +2165,9 @@ async function contentChanged(
   );
   // Restored in its repository: its item goes back as it was, then takes what changed meanwhile.
   const kept = ProjectsSql.selectDeleted(ctx.sql, repoId, number);
-  if (kept?.item !== undefined) {
+  if (kept !== undefined && another(kept))
+    ProjectsSql.dropDeleted(ctx.sql, repoId, number, kept.deletedAt);
+  else if (kept?.item !== undefined) {
     const { item } = kept;
     // Deleted during that wait: kept for the restore, as above.
     if (told.readAt <= kept.deletedAt)
@@ -2193,15 +2223,9 @@ async function contentChanged(
   return { itemId: now.itemId, status: statusOf(ctx, now.itemId) };
 }
 
-/** The owner's login a deleted issue's kept item names. */
-function keptOwner(
-  aside: ProjectsSql.DeletedItem | undefined,
-): string | undefined {
-  // Written only by insertItem and setFacts, from checked values.
-  return aside?.item === undefined
-    ? undefined
-    : (JSON.parse(aside.item.item.facts) as Projects.ContentFacts).owner;
-}
+/** A deleted issue's kept item's copy of it. Written only by insertItem and setFacts, from checked values. */
+const factsKept = ({ item }: ProjectsSql.KeptItem): Projects.ContentFacts =>
+  JSON.parse(item.facts) as Projects.ContentFacts;
 
 /**
  * The item's issue was deleted in its repository (PUT /items/deleted): the item leaves the Project,
@@ -2223,12 +2247,30 @@ async function contentDeleted(
   await recount(ctx);
 }
 
-/** Whether the issue is deleted in its repository, as far as this Project was told. */
-const deletedThere = (
+/**
+ * Whether the issue was deleted since its repository read it at `readAt`, to add it here. Read after the
+ * delete, its repository has it, whether or not it has said so: restored, or brought back to an earlier
+ * time. Its kept item goes back; another issue under the same number takes nothing from the old one.
+ */
+function deletedSince(
   ctx: ProjectContext,
-  repoId: number,
-  number: number,
-): boolean => ProjectsSql.selectDeleted(ctx.sql, repoId, number) !== undefined;
+  facts: Projects.ContentFacts,
+  readAt: number,
+): boolean {
+  const { repoId, number } = facts;
+  const kept = ProjectsSql.selectDeleted(ctx.sql, repoId, number);
+  if (kept === undefined) return false;
+  if (readAt <= kept.deletedAt) return true;
+  const { item } = kept;
+  ctx.storage.transactionSync(() => {
+    if (item !== undefined && factsKept(item).createdAt === facts.createdAt) {
+      ProjectsSql.takeBack(ctx.sql, item);
+      ProjectsSql.setFacts(ctx.sql, item.item.item_id, facts, ctx.now);
+    }
+    ProjectsSql.dropDeleted(ctx.sql, repoId, number, kept.deletedAt);
+  });
+  return false;
+}
 
 /**
  * Each workflow as the Project runs it now: GitHub's nine, as someone changed them or as GitHub has
@@ -2638,7 +2680,6 @@ async function offered(
   const had = ProjectsSql.itemOfContent(ctx.sql, told.repoId, number);
   if (had !== undefined) return answer(had);
   if (project.closedAt !== null) return none;
-  if (deletedThere(ctx, told.repoId, number)) return none;
   const rows = (): Projects.AutoAddVal[] =>
     ProjectsSql.selectAutoAdds(ctx.sql).filter(
       (a) => a.enabled && a.repoId === told.repoId,
@@ -2675,10 +2716,14 @@ async function offered(
     told.extras,
     told.ownerId,
   );
-  // As it is after the read: added by another call, or the workflows changed, meanwhile.
+  if (deletedSince(ctx, facts, told.readAt)) return none;
+  // As it is after the read: added by another call, back from a delete, or the workflows changed,
+  // meanwhile.
   const raced = ProjectsSql.itemOfContent(ctx.sql, told.repoId, number);
-  if (raced !== undefined) return answer(raced);
-  if (deletedThere(ctx, told.repoId, number)) return none;
+  if (raced !== undefined) {
+    await recount(ctx);
+    return answer(raced);
+  }
   const content: Projects.ItemContent = {
     type: told.issue.isPull ? "PullRequest" : "Issue",
     facts,
@@ -2900,10 +2945,11 @@ async function convertDraft(
     body: draft.body,
     assignees: draft.assignees.map((a) => a.id),
   });
-  const { issue, extras } = await ctx.ports.join(to.repoId, opened.number, {
-    projectId: project.id,
-    itemId,
-  });
+  const { issue, extras, readAt } = await ctx.ports.join(
+    to.repoId,
+    opened.number,
+    { projectId: project.id, itemId },
+  );
   const facts = await factsOf(
     ctx,
     { repoId: to.repoId, owner: to.owner, repo: to.repo, number: issue.number },
@@ -2913,7 +2959,7 @@ async function convertDraft(
   // Deleted meanwhile: the issue stays in its repository, as any issue removed from a Project does.
   if (
     ProjectsSql.selectItem(ctx.sql, itemId) === undefined ||
-    deletedThere(ctx, to.repoId, issue.number)
+    deletedSince(ctx, facts, readAt)
   )
     return notFound();
   ProjectsSql.convertItem(ctx.sql, itemId, facts, ctx.now);

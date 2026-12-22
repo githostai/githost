@@ -635,6 +635,7 @@ function rateCaps(caps: unknown): Rate.Caps | null {
   return {
     core: cap("core"),
     graphql: cap("graphql"),
+    web: cap("web"),
     writesPerMinute: cap("writesPerMinute"),
     writesPerHour: cap("writesPerHour"),
   };
@@ -1073,6 +1074,7 @@ function fakeAdminAccount(s: Sent): Answer | undefined {
         caps: {
           core: 9000,
           graphql: null,
+          web: null,
           writesPerMinute: null,
           writesPerHour: null,
         },

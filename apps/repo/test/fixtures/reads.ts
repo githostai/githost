@@ -93,6 +93,8 @@ const READS_FIXTURES = {
           lastPush: null,
           refs: 0,
           openPulls: 0,
+          archived: false,
+          hasWiki: false,
           role: "read",
         },
       ],

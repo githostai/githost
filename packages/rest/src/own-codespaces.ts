@@ -331,6 +331,16 @@ async function act(
       message:
         "Your access to this codespace's repository has ended, so it can't be started",
     });
+  if (acted !== undefined && !acted.done && acted.why === "locked")
+    throw new HttpError({
+      status: 409,
+      type: "locked",
+      message:
+        "The token that made this codespace was revoked, so it's stopped. Start it from its page: " +
+        deps.origin +
+        "/codespaces/" +
+        encodeURIComponent(name),
+    });
   if (acted === undefined || !acted.done) throw notFound();
 }
 

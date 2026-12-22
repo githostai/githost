@@ -7182,19 +7182,28 @@ describe("who's asking", () => {
     await settle(sent);
     expect(fake.wakes.filter((m) => m.kind === "wake")).toEqual([]);
     // Nor is it kept as what was asked, to ride along when a writer's word on it wakes it.
-    const askedBy = (reach: "now" | "send"): Promise<unknown> =>
+    const askedBy = (
+      reach: "now" | "send",
+      reason: "mention" | "answered_you" | "comment" = "mention",
+    ): Promise<unknown> =>
       runInDurableObject(stubOf(sent), (d: InboxDomain) => {
         const context = d.initContext(reads(env.directory));
         if (context === undefined) throw new Error("no context");
         return SlotsOps.addressedBy(
           context,
           delivery(1, { event: "o2", actor: owner, reach }),
-          "mention",
+          reason,
           null,
         );
       });
     expect(await askedBy("now")).toMatchObject({ by: A.person });
     expect(await askedBy("send")).toBe(null);
+    // Its person's answer to what it asked counts as their naming it does, and what they only say there
+    // doesn't (githost#746).
+    expect(await askedBy("now", "answered_you")).toMatchObject({
+      by: A.person,
+    });
+    expect(await askedBy("now", "comment")).toBe(null);
 
     // Before its agent ever called, so with no chain known: its own person's message still asks, by
     // the home the directory gave it, and no one else's does (githost#653's 2277).
@@ -8765,10 +8774,59 @@ describe("what's ready (GET /ready)", () => {
     await ok(name, "POST", "/threads/" + String(id) + "/read", as("person"));
     expect(await mentions()).toEqual([]);
     expect(kinds(await ready(name))).toEqual(["review:1"]);
-    // Read isn't answered: what was asked is still there as heard, until the next words there (githost#681).
+  });
+
+  it("still answers what was asked on an issue once it's been read, though it's no longer ready (githost#666)", async () => {
+    const name = await fresh("person");
+    const words = (at: number, passage: string): string =>
+      JSON.stringify({
+        by: A.member,
+        at,
+        words: "w",
+        more: false,
+        passages: [passage],
+      });
+    const at = (n: number): string =>
+      `/asked?on=${String(REPOS.personRepo)}.PullRequest.${String(n)}`;
+    const asked = async (path: string): Promise<unknown> =>
+      ok(name, "GET", path, as("person"));
+    await deliver(
+      name,
+      on(
+        REPOS.personRepo,
+        1,
+        10,
+        "mention",
+        {
+          mention: "1",
+          "wrote:comment:1": words(1, "@mona which one?"),
+        },
+        { mention: "0", "wrote:comment:1": "" },
+      ),
+    );
+    const there = {
+      asked: [
+        {
+          repoId: REPOS.personRepo,
+          type: "PullRequest",
+          number: 1,
+          mentions: [{ by: A.member, passages: ["@mona which one?"] }],
+        },
+      ],
+    };
+    expect(kinds(await ready(name))).toEqual(["mention:1"]);
+    expect(await asked(at(1))).toEqual(there);
+    await settle(name);
+    const id = (await threadsOf(name, "person")).threads[0]?.threadId;
+    await ok(name, "POST", "/threads/" + String(id) + "/read", as("person"));
+    expect(kinds(await ready(name))).toEqual([]);
+    expect(await asked(at(1))).toEqual(there);
+    // Nothing for a subject it has no row for. Only the owner reads it: to anyone else there's no Inbox here.
+    expect(await asked(at(2))).toEqual({ asked: [] });
+    expect((await call(name, "GET", at(1), as("stranger"))).status).toBe(404);
     expect(
-      (await ready(name)).groups.flatMap((g) => g.asks.flatMap((a) => a.heard)),
-    ).toEqual([{ by: A.member, passages: ["@mona mended"] }]);
+      (await call(name, "GET", "/asked?on=1.Commit.2", as("person"))).status,
+    ).toBe(400);
   });
 
   it("holds a computer's question about its transcripts until it's answered, read or not (githost#481)", async () => {
