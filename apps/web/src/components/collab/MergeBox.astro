@@ -243,7 +243,7 @@ const q = entry
           : { tone: "bad", headline: "Checks failed on its queued merge", sub: `It leaves ${REF}'s queue; those behind it are rebuilt without it.` }
       : entry.state === "AWAITING_CHECKS"
         ? { tone: groupBad ? "bad" : "wait", headline: groupBad ? "Checks failing on its queued merge" : groupUnreported ? "Waiting for checks on its queued merge" : "Checks running on its queued merge", sub: `${ordinal(entry.position)} in line for ${REF}.${groupBad ? " It leaves the queue; those behind it are rebuilt without it." : ""}` }
-        : { tone: "wait", headline: `Queued: ${ordinal(entry.position)} in line for ${REF}`, sub: "It's merged with the pull requests ahead of it when its turn comes." }
+        : { tone: "wait", headline: `Queued: ${ordinal(entry.position)} in line for ${REF}`, sub: entry.position === 1 ? `Nothing is ahead of it. Its checks run on its merge with ${REF}, then it lands.` : "It's merged with the pull requests ahead of it when its turn comes." }
   : waiting
     ? { tone: "wait", headline: "Merge when ready", sub: `Joins ${REF}'s merge queue once it's ready.` }
     : qa && ready && putOut !== undefined
@@ -308,7 +308,7 @@ const landed = note?.kind === "ok" && /^(?:Merged|This was already merged) into 
             <span class="mb-row-d ink-links">
               {group ? (
                 <>Onto <span class="ref"><span class="ref-t">{base}</span></span> at <Oid oid={group.base_sha} href={commitPath(repo, group.base_sha)} />{groupRuns.size > 0 ? <>: {[...groupRuns].map(([nm, x], i) => <>{i > 0 && ", "}{x.href ? <a href={x.href} class="mono">{nm}</a> : <span class="mono">{nm}</span>} {x.ok ? "passed" : x.bad ? "failed" : x.reportedBy ? `reported by ${x.reportedBy}, waiting for githost's run` : x.missing ? "not reported yet" : "running"}</>)}.</> : <>. Waiting for its checks.</>}</>
-              ) : <>Built with the ones ahead of it.</>}
+              ) : <>{entry.position === 1 ? <>Built onto <span class="ref"><span class="ref-t">{base}</span></span>, with nothing ahead of it.</> : "Built with the ones ahead of it."}</>}
             </span>
           </div>
         </li>
