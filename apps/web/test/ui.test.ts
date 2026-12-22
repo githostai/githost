@@ -5014,6 +5014,31 @@ void describe("server rendering", () => {
     assert.match(await at("blob/%E0%A4%A/x"), /^40[04] /);
   });
 
+  void test("GitHub's addresses under a pull request lead to ours, and an issue's number to its issue", async () => {
+    const at = async (path: string) => {
+      const r = await fetch(`${base}/acceptance/atlas/pull/${path}`, {
+        headers: { cookie: `githost_session=${SESSION}` },
+        redirect: "manual",
+      });
+      await r.body?.cancel();
+      return `${r.status} ${r.headers.get("location")}`;
+    };
+    const a = "a1".repeat(20);
+    const b = "b2".repeat(20);
+    const ours = (rest: string) => `302 /acceptance/atlas/${rest}`;
+    assert.equal(await at("3/checks"), ours("pull/3#checks"));
+    assert.equal(await at("3/changes?w=1"), ours("pull/3/files?w=1"));
+    for (const tab of ["commits", "files", "changes"])
+      assert.equal(await at(`3/${tab}/${a}`), ours(`commit/${a}?pull=3`), tab);
+    assert.equal(
+      await at(`3/files/${a}..${b}`),
+      ours(`compare?base=${a}&head=${b}`),
+    );
+    assert.equal(await at("5"), "301 /acceptance/atlas/issues/5");
+    for (const none of ["3/nothing", "3/commits/main", `x/commits/${a}`, "99"])
+      assert.match(await at(none), /^404 /, none);
+  });
+
   // A permission is a setting, not part of the repository's name (program#393): the
   // header shows no role.
   void test("every code page's header names the owner and the open pulls, never the viewer's role", async () => {
