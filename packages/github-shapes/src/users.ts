@@ -2,6 +2,7 @@
 // fields only. Accounts come in as the directory names them (an id, a login, a kind); a front
 // resolves the ids a Domain answered with in one bulk directory read, then shapes them here.
 import { iso } from "./time.ts";
+import type { AgentWaits } from "@githost/lib/causes";
 
 export type AccountType = "User" | "Bot" | "Organization";
 
@@ -16,8 +17,8 @@ export interface Account {
   readonly createdAt?: number | null | undefined;
   /** A Bot's owner (our `agent_owner`); undefined for others. */
   readonly owner?: AgentOwner | null | undefined;
-  /** A Bot someone has stopped: it reads nothing until it's started again (githost#200). */
-  readonly stopped?: true | undefined;
+  /** Why a Bot reads nothing now: it's stopped, retired or revoked (githost#200). */
+  readonly waits?: AgentWaits | undefined;
 }
 
 /** Our `agent_owner`: a Bot's owner, `{login, type}` (type null when not known). */

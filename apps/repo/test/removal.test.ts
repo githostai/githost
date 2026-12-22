@@ -731,7 +731,7 @@ describe("removing a commit for good: confirming", () => {
       ]);
       expect(
         PacksSql.isRoot(c.sql, ReclaimOps.ROOT_QUERIES, commit),
-        "no root any more",
+        "no root anymore",
       ).toBe(false);
     });
 
@@ -862,7 +862,7 @@ describe("removing a commit for good: confirming", () => {
       ).toEqual([{ seq: 1 }]);
       expect(
         PacksSql.isRoot(c.sql, ReclaimOps.ROOT_QUERIES, commit),
-        "and the commit is no root of its own any more",
+        "and the commit is no root of its own anymore",
       ).toBe(false);
       // Stopped is over: another can be asked.
       expect(RemovalOps.ask(c, oid(8), ADMIN, Date.now()).state).toBe(
