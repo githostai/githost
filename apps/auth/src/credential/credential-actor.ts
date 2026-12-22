@@ -8,6 +8,7 @@ import type * as Account from "../account/account.ts";
 import * as CredentialOps from "./credential-ops.ts";
 import type * as Credential from "./credential.ts";
 import * as EndingOps from "./ending-ops.ts";
+import * as LeakedOps from "./leaked-ops.ts";
 import * as TokenRunnersOps from "./token-runners-ops.ts";
 
 /** Delete a page of ended tokens, if the mark's generation is still this one's. */
@@ -65,7 +66,14 @@ interface CredentialMadeWithEndMessage {
   readonly act: string;
 }
 
+/** A page more of what `id`, a leaked token, connection or web session, led to by way of a browser (leaked-ops.ts). */
+interface CredentialLeakedEndMessage {
+  readonly type: "credential/leaked-end";
+  readonly id: string;
+}
+
 type CredentialMessage =
+  | CredentialLeakedEndMessage
   | CredentialMadeWithEndMessage
   | CredentialRunnersEndMessage
   | CredentialCarryMessage
@@ -81,6 +89,13 @@ const credentialPolicies: Queue.Policies<CredentialMessage> = {
     // A page of MADE_WITH_PAGE (20) tokens revoked, each with its audit entry and the sessions it
     // opened, and one of as many connected apps, as the revoke's own page (DELETE /tokens/:tokenId), and the walk to them by
     // TokenMadeWithId through the ones this revoke already ended.
+    rows: { read: 900, written: 500 },
+  },
+  "credential/leaked-end": {
+    kind: "must-not-be-lost",
+    why: "Queued with a leaked credential's end when what it led to filled the first page: nothing else ends the rest. Its own writes only, and it queues its successor while a page comes back full.",
+    cost: 0,
+    // As credential/made-with-end's page: 20 tokens and 20 connected apps, found by MadeFrom.
     rows: { read: 900, written: 500 },
   },
   "credential/runners-end": {
@@ -140,6 +155,9 @@ async function receiveCredentialMessage(
     case "credential/made-with-end":
       CredentialOps.madeWithEndStep(context, message, now);
       return;
+    case "credential/leaked-end":
+      LeakedOps.leakedEndStep(context, message, now);
+      return;
     case "credential/runners-end":
       await TokenRunnersOps.runnersEndStep(context, message, now);
       return;
@@ -167,6 +185,7 @@ async function receiveCredentialMessage(
 }
 
 export type {
+  CredentialLeakedEndMessage as LeakedEndMessage,
   CredentialMadeWithEndMessage as MadeWithEndMessage,
   CredentialMessage as Message,
   CredentialRetentionMessage as RetentionMessage,

@@ -6,6 +6,7 @@
 // name: "Not found" would tell somebody who works there that it's gone. Signed out, it stays "Not found".
 import {
   accountByLogin,
+  namedRepo,
   publicRepo,
   reads,
   repoByName,
@@ -57,10 +58,14 @@ async function repository(
   const found = await repoByName(await s.directory(), owner, repo);
   if (found === undefined) return HIDDEN;
   const { facts } = await s.env();
+  // A wiki is known to whoever may know of its repository.
+  const shownAs = /\.wiki$/i.test(repo)
+    ? ((await namedRepo(await s.directory(), owner, repo))?.shownAs ?? found.id)
+    : found.id;
   const may =
     found.ownerId === s.viewerId ||
-    (await publicRepo(reads(facts), found.id).catch(() => false)) ||
-    (await standing(s, found.ownerId, [found.id])).reads;
+    (await publicRepo(reads(facts), shownAs).catch(() => false)) ||
+    (await standing(s, found.ownerId, [shownAs])).reads;
   return may ? { known: true, name: `${found.owner}/${found.name}` } : HIDDEN;
 }
 

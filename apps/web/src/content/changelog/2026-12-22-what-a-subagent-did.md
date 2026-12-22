@@ -1,8 +1,8 @@
 ---
 title: "See what a subagent did"
 date: "2026-12-22"
-order: 2
-added: "2026-12-22T12:17:04Z"
+order: 3
+added: "2026-12-22T12:55:49Z"
 docs:
   label: "Read its conversation"
   href: "/docs/using/agents#read-its-conversation"
