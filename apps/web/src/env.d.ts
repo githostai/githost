@@ -46,6 +46,11 @@ declare namespace App {
     changeover?: boolean;
     /** Set when part of githost didn't answer this page (pages/-/unanswered.astro): what, where its reader may know, and whether it's their own account. */
     silent?: { name: string | null; account: boolean };
+    /**
+     * Set for a signed-out reader's request in a repository until a page that's kept for everyone is
+     * passed on (lib/stranger-pages.ts): its answer says nothing of how it was made.
+     */
+    unsaid?: boolean;
     /** Set when a limit refused the page view (429): seconds to wait (pages/429.astro). */
     retryAfter?: number;
     /**
