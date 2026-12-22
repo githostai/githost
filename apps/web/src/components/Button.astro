@@ -26,13 +26,15 @@ interface Props {
   icon?: IconName;
   /** Full width. */
   block?: boolean;
+  /** Its words hold a name somebody chose, which may be longer than a phone is wide: they wrap. */
+  wrap?: boolean;
   disabled?: boolean;
   title?: string;
   class?: string;
   [attr: `data-${string}` | `aria-${string}`]: string | undefined;
 }
-const { variant = "default", size = "md", href, type = "button", icon, block = false, disabled = false, class: cls, ...rest } = Astro.props;
-const classes = ["btn", variant !== "default" && `btn-${variant}`, size !== "md" && `btn-${size}`, block && "btn-block", cls];
+const { variant = "default", size = "md", href, type = "button", icon, block = false, wrap = false, disabled = false, class: cls, ...rest } = Astro.props;
+const classes = ["btn", variant !== "default" && `btn-${variant}`, size !== "md" && `btn-${size}`, block && "btn-block", wrap && "btn-wrap", cls];
 ---
 {href && !disabled ? (
   <a href={href} class:list={classes} {...rest}>{icon && <Icon name={icon} />}<slot /></a>

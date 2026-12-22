@@ -280,8 +280,8 @@ export async function makeProject(
         }),
       );
     } catch (err) {
-      // The Project is made either way: a refusal leaves "View 1" as a table, which its view menu changes.
-      if (!(err instanceof HttpError) || err.status >= 500) throw err;
+      // The Project is made either way: this leaves "View 1" as a table, which its view menu changes.
+      if (!(err instanceof HttpError)) throw err;
     }
     return made;
   } catch (err) {

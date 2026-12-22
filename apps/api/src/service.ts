@@ -2,6 +2,9 @@
 // acceptance interface's three (acceptance/), an administrator's sign-in links (admin/) and REST v3
 // (rest/), through @githost/rest's compositions, and GraphQL (graphql/) on the same. routes.ts
 // API_ROUTES lists them, with what each accepts and its bound.
+//
+// Unasked calls: one, after the answer: a conditional read that turned out not to be a 304 is charged to its key's
+// limiter (rate-http.ts settleRate).
 import { answeringWithin } from "@githost/lib/answer-within";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { isWikiNamed, reads, type Reads } from "@githost/directory/read";

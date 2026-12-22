@@ -1209,7 +1209,7 @@ void describe("server rendering", () => {
     ).text();
     assert.match(
       without,
-      /id="unbudget"[\s\S]*Nothing limits what builder-1 spends from then on\.[\s\S]*value="unbudget"/,
+      /id="unbudget"[\s\S]*Nothing limits what builder-1 spends once this budget is gone\.[\s\S]*value="unbudget"/,
     );
     // Its Fund form names the funding, afresh each time it's drawn, so one form adds its money once (#650).
     const fundForm = async () =>
@@ -10876,8 +10876,10 @@ void describe("server rendering", () => {
     const weeksAsk = await text(send(`${C}/${WEEKS}/settings?confirm=delete`));
     assert.match(
       weeksAsk,
-      /ada\/week-numbers: 3 commits and 1 changed file\.<\/li>\s*<li[^>]*>grace\/scratch-notes: 1 stash\.<\/li>\s*<li[^>]*>githost couldn(?:'|&#39;)t look in 1 more\./,
+      /ada\/week-numbers: 3 commits and 1 changed file\.<\/li>\s*<li[^>]*>ada\/week-numbers, in old-scribe(?:'|&#39;)s folder: 1 commit and 1 changed file\.<\/li>\s*<li[^>]*>ada\/week-numbers, in scout(?:'|&#39;)s folder: 1 commit and 1 changed file\.<\/li>\s*<li[^>]*>grace\/scratch-notes: 1 stash\.<\/li>\s*<li[^>]*>githost couldn(?:'|&#39;)t look in 1 more\./,
     );
+    // And whose folder each agent's file in no repository is in.
+    assert.match(weeksAsk, /Files in no repository:/);
     assert.doesNotMatch(weeksAsk, /data-unpushed=/);
     assert.match(
       await text(send(`${C}/scratch-6666666666666666/settings?confirm=delete`)),

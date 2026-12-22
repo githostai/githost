@@ -138,9 +138,9 @@ Two small pieces of Rust run inside Workers instead, as WebAssembly, because the
 
 ## What keeps each request small
 
-Cloudflare limits how many calls (subrequests) one request may make. Production enforces the limit and local development doesn't, so a design that breaks it would pass every test and fail in use. githost keeps each request far below it in three ways:
+Cloudflare limits how many calls (subrequests) one request may make. Local development never enforces the limit. Production does, but may let a Worker run over it for a while first, so a design that breaks it can pass every test and look fine just after a deploy. githost's own counts are the guard. githost keeps each request far below it in three ways:
 
-- **Each route declares its number** in its Worker's `routes.ts`. A Worker's limit in production is its highest number plus a small margin, so a request that goes over is stopped there.
+- **Each route declares its number** in its Worker's `routes.ts`. The tests fail a request that makes more. The limit Cloudflare is given for a Worker is its highest number plus a small margin.
 - **Background work has a number too.** Each kind of queued message declares what it costs, and an alarm runs only what fits. The rest waits for the next alarm.
 - **Lists come in pages of fixed size,** and a job that covers everything does one page at a time and remembers its place.
 

@@ -97,7 +97,7 @@ const crumbs = [
                     </div>
                     {removing === c && (
                       <Confirm id="remove" neutral={c.person.login !== Astro.locals.me?.name} title={`Remove ${c.person.login} from ${project.title}?`} action={here} value="remove" confirm={`Remove ${c.person.login}`} cancel={here}>
-                        {c.person.login} loses the role given here at once. {org ? "What membership, or a public Project, gives stays." : "A public Project stays readable."}
+                        {c.person.login} loses the role given here at once. {org && `Any role ${c.person.login} has here through ${project.ownerLogin} or one of its teams stays.`}{project.public && " The Project is public, so anyone can still read it."}
                         <input slot="fields" type="hidden" name="login" value={c.person.login} />
                       </Confirm>
                     )}
@@ -165,7 +165,7 @@ const crumbs = [
                       </div>
                       {unteaming === t && (
                         <Confirm neutral id="remove-team" title={`Remove the ${t.name} team from ${project.title}?`} action={here} value="team-remove" confirm={`Remove from ${project.title}`} cancel={here}>
-                          Its members lose the role it gives here at once. What their membership of {project.ownerLogin}, or a role of their own, gives stays.
+                          Its members lose the role the team gives them here at once. Any role they have here themselves, or as members of {project.ownerLogin}, stays.
                           <input slot="fields" type="hidden" name="team" value={t.slug} />
                         </Confirm>
                       )}

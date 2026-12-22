@@ -48,6 +48,7 @@ review, you're told so until you give it, even if you've left a comment meanwhil
   that changed only in their spacing, so when a block is re-indented the one line that really
   changed stands out. **Split** sets the old file beside the new, each removed line next to the line
   that replaced it; **Unified** puts them one under the other. On a phone, split reads as unified.
+  Either way, the words that changed on an edited line are marked.
   Line comments stay on their lines either way. githost remembers both choices for you, on a commit
   and a comparison too, and the address carries them as `?w=1` and `?diff=split`, as GitHub's
   does, so a link you share shows the same thing.
