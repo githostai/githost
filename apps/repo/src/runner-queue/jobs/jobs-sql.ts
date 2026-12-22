@@ -492,8 +492,8 @@ function selectPrunedBefore(sql: SqlStorage): number | null {
 }
 
 /**
- * How many open jobs give the runner something to do: every one, but for those its codespace holds until it
- * stands by and somebody has signed in. They'd keep it awake for as long as nobody did.
+ * How many open jobs give the runner something to do: every one, but for those held (jobs-ops.ts endsOnly).
+ * They'd keep its machine awake, and charged for, for as long as they are.
  */
 function countToDo(sql: SqlStorage, now: number, held: boolean): number {
   const open = countOpen(sql);
@@ -506,7 +506,7 @@ function countToDo(sql: SqlStorage, now: number, held: boolean): number {
 function countQueued(
   sql: SqlStorage,
   now: number,
-  /** Only the jobs that end a session: the rest are held (codespace/standing-by.ts). */
+  /** Only the jobs that end a session: the rest are held (jobs-ops.ts endsOnly). */
   endsOnly = false,
 ): number {
   return sql
@@ -542,21 +542,6 @@ function anyQueued(sql: SqlStorage, now: number): boolean {
   );
 }
 
-/** Whether any job that ends nothing waits to be taken: past the ends, at most MAX_OPEN_JOBS. */
-function anyQueuedOther(sql: SqlStorage, now: number): boolean {
-  return (
-    sql
-      .exec(
-        "SELECT 1 FROM " +
-          OPEN +
-          " AND kind NOT IN ('stop', 'retire', 'remove', 'workflow')" +
-          " AND (state = 'queued' OR (state = 'leased' AND lease_until <= ?)) LIMIT 1",
-        now,
-      )
-      .toArray().length > 0
-  );
-}
-
 /** The kinds of job that end a session (stop, retire, remove): a container is started for those always. */
 const ENDING =
   "jobs INDEXED BY jobs_ending WHERE state != 'done' AND kind IN ('stop', 'retire', 'remove')";
@@ -583,7 +568,6 @@ export {
   anyOpen,
   anyQueued,
   anyQueuedEnd,
-  anyQueuedOther,
   selectAgent,
   holdsAnything,
   renewHeld,

@@ -26,6 +26,7 @@ import type { HttpError } from "@githost/lib/http-error";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as JobsOps from "../jobs/jobs-ops.ts";
 import * as JobsSql from "../jobs/jobs-sql.ts";
+import * as LinkOps from "../link/link-ops.ts";
 import * as MachineOps from "../machine-ops.ts";
 import type * as Ctx from "../runner-queue-context.ts";
 import type * as MachineTime from "../../tenant/machine-time/machine-time.ts";
@@ -178,10 +179,13 @@ function holdStarts(context: Ctx.Context): void {
     BootSql.setEndsOnly(context.sql, true);
 }
 
-/** In the caller's transaction: its account's limits let it start. Nothing is held, and no page says so. */
+/** It has its minutes and its place: a container that came up only to end something is handed the rest too. */
 function letStart(context: Ctx.Context): void {
-  BootSql.setEndsOnly(context.sql, false);
-  dropPages(context);
+  if (!BootSql.isEndsOnly(context.sql)) return;
+  context.storage.transactionSync(() =>
+    BootSql.setEndsOnly(context.sql, false),
+  );
+  LinkOps.offer(context, Date.now());
 }
 
 /** A page of what waits hears why, and the next is queued. In the caller's transaction. */
@@ -236,30 +240,29 @@ async function receiveAsk(context: Ctx.Context): Promise<void> {
     await giveUp(context, asked.lastError ?? NEVER_ASKED, false, now);
     return;
   }
-  // What would start a session needs its owner's minutes, asked once a wait (its first ask) or before the first
-  // start in a container asked up only to end something, and a place among its owner's agents running at
-  // once. A stop or a retire is never held up for either: refused the first, the container is asked up for it all the same.
   // Read before what follows waits: its githostd asking for work meanwhile clears it, and a stop under way
   // would then go on though its person's last press was start.
   const pressed = wanted(context);
-  // Nor is a codespace's keep: it's its repository's owner's code going back to them.
+  // A stop or a retire is never held up for its owner's minutes or for a place, nor is a codespace's keep: it's
+  // its repository's owner's code going back to them. A container that isn't up is asked up for that alone, and
+  // handed nothing else: what would start a session is asked about once the end is taken.
   const ends = keeping(context) || JobsSql.anyQueuedEnd(sql, now);
-  const others =
-    pressed || (!isHeld(context) && JobsSql.anyQueuedOther(sql, now));
+  // What would start a session needs its owner's minutes, asked once a wait (its first ask) and as long as
+  // the container may be handed only ends, then a place among its owner's agents running at once.
   let refused: HttpError | null = null;
-  if (
-    others &&
-    (asked.asks === 1 || (BootSql.isEndsOnly(sql) && (pressed || !ends)))
-  ) {
+  if (ends && !pressed) storage.transactionSync(() => holdStarts(context));
+  else if (asked.asks === 1 || BootSql.isEndsOnly(sql)) {
     refused = await context.ports.admitMinutes(ownerId, runnerId);
     if (refused !== null) {
       await hold(context, refused, Date.now(), ends);
       if (!ends) return;
-    } else storage.transactionSync(() => letStart(context));
-  } else if (!others) storage.transactionSync(() => holdStarts(context));
+    } else storage.transactionSync(() => dropPages(context));
+  }
   const presses = pressed && refused === null;
-  const starts = !keeping(context) && (presses || !ends);
-  if (starts && !(await placed(context, runnerId, ownerId, machine))) return;
+  if (!keeping(context) && (presses || !ends)) {
+    if (!(await placed(context, runnerId, ownerId, machine))) return;
+    letStart(context);
+  }
   const answer = await context.ports.boot({
     runnerId,
     ownerId,
@@ -470,7 +473,7 @@ export {
   NEVER_ASKED,
   bootPolicies as policies,
   givePlaceBack,
-  letStart,
+  dropPages,
   queueAsk,
   renewPlace,
   receiveBootMessage as receive,

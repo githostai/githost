@@ -950,6 +950,8 @@ function stopAll(
 }
 
 export {
+  ENDS,
+  endsOnly,
   STOP_BOUND_MS,
   WORKFLOW_HOLD_MS,
   ack,
