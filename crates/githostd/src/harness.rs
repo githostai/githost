@@ -111,17 +111,41 @@ impl Row {
     /// session said, and `working` there can mean it's waiting on something it started (a build, a
     /// timer), which sleep would end, or that the reading failed. So that holds sleep off for
     /// `WAITING_SECS` and no longer: a session nobody can wake from outside would keep its
-    /// container, and its cost, for good. An open question holds it off for `asked`.
-    pub fn may_sleep(&self, quiet: i64, after: i64, asked: i64, in_turn: bool) -> bool {
+    /// container, and its cost, for good. Where Claude Code's own count says it left nothing going (`done`,
+    /// [`left_nothing`]), the reading was wrong and holds nothing off: two agents that had only said hello
+    /// kept a small codespace full for half an hour (githost#859). An open question holds it off for `asked`.
+    pub fn may_sleep(&self, quiet: i64, after: i64, asked: i64, in_turn: bool, done: bool) -> bool {
         match (self.status.as_deref(), self.state.as_deref()) {
             _ if in_turn => false,
             (Some("busy"), _) => quiet >= after.max(WAITING_SECS),
             (Some("waiting"), _) => quiet >= after.max(asked),
+            (Some("idle"), Some("working")) if done => quiet >= after,
             (Some("idle"), Some("working")) => quiet >= after.max(WAITING_SECS),
             (_, Some("working")) => false,
             _ => quiet >= after,
         }
     }
+}
+
+/// How far a session's last write may be past Claude Code's note of what it has going, for the note to be of its last
+/// turn: the turn's own closing lines come within a second of it.
+const NOTED_WITHIN_SECS: i64 = 5;
+
+/// Whether Claude Code's note of a session (`state.json` in its job's folder) says it has nothing going: no command,
+/// subagent, monitor or timer, which it counts together (`inFlight.tasks`, 2.1.348), and nothing queued. False where
+/// that isn't known: no file, no count, or a note from before the session's last write, at `wrote`.
+pub fn left_nothing(note: &Path, wrote: i64) -> bool {
+    let read = || -> Option<bool> {
+        let v: serde_json::Value = serde_json::from_slice(&std::fs::read(note).ok()?).ok()?;
+        let at = crate::util::parse_time(v["updatedAt"].as_str()?)?;
+        let going = &v["inFlight"];
+        Some(
+            at + NOTED_WITHIN_SECS >= wrote
+                && going["tasks"].as_u64()? == 0
+                && going["queued"].as_u64()? == 0,
+        )
+    };
+    read().unwrap_or(false)
 }
 
 /// How long a session that isn't in a turn, but is read as still waiting on something, is left up.
@@ -1340,25 +1364,66 @@ mod tests {
         assert_eq!(left_running(&d.join("none.jsonl"), 0), []);
     }
 
+    /// As Claude Code 2.1.348 writes it after each of these (githost#859).
+    #[test]
+    fn knows_when_claude_code_says_nothing_was_left_going() {
+        let d = crate::util::TestDir::new("left-nothing");
+        let file = d.join("state.json");
+        let at = "2026-12-22T20:41:55.046Z";
+        let wrote = crate::util::parse_time(at).unwrap();
+        let says = |going: serde_json::Value| {
+            let note =
+                json!({ "state": "working", "tempo": "idle", "inFlight": going, "updatedAt": at });
+            std::fs::write(&file, note.to_string()).unwrap();
+            left_nothing(&file, wrote)
+        };
+        let count = |tasks: u32, queued: u32, kinds: &[&str]| json!({ "tasks": tasks, "queued": queued, "kinds": kinds, "drainableMonitors": 0 });
+        for kind in ["session_cron", "local_bash", "monitor", "local_agent"] {
+            assert!(!says(count(1, 0, &[kind])), "{kind}");
+        }
+        assert!(!says(count(0, 1, &[])), "something queued");
+        assert!(!says(json!(null)), "no count");
+        assert!(says(count(0, 0, &[])));
+        assert!(left_nothing(&file, wrote + NOTED_WITHIN_SECS));
+        assert!(
+            !left_nothing(&file, wrote + NOTED_WITHIN_SECS + 1),
+            "a note from before its last turn"
+        );
+        std::fs::write(&file, "{\"half").unwrap();
+        assert!(!left_nothing(&file, wrote));
+        assert!(!left_nothing(&d.join("none.json"), wrote));
+    }
+
     #[test]
     fn sleeps_when_quiet_and_never_in_a_turn() {
-        assert!(row(Some("idle"), Some("done")).may_sleep(120, 120, 0, false));
-        assert!(!row(Some("idle"), Some("done")).may_sleep(119, 120, 0, false));
-        assert!(row(None, Some("done")).may_sleep(120, 120, 0, false));
-        assert!(!row(Some("busy"), Some("working")).may_sleep(100_000, 120, 0, true));
-        assert!(!row(Some("busy"), Some("done")).may_sleep(100_000, 120, 0, true));
+        assert!(row(Some("idle"), Some("done")).may_sleep(120, 120, 0, false, false));
+        assert!(!row(Some("idle"), Some("done")).may_sleep(119, 120, 0, false, false));
+        assert!(row(None, Some("done")).may_sleep(120, 120, 0, false, false));
+        assert!(!row(Some("busy"), Some("working")).may_sleep(100_000, 120, 0, true, false));
+        assert!(!row(Some("busy"), Some("done")).may_sleep(100_000, 120, 0, true, false));
         // Out of one, with a command left running.
-        assert!(!row(Some("busy"), Some("done")).may_sleep(WAITING_SECS - 1, 120, 0, false));
-        assert!(row(Some("busy"), Some("done")).may_sleep(WAITING_SECS, 120, 0, false));
-        assert!(!row(None, Some("working")).may_sleep(100_000, 120, 0, false));
+        assert!(!row(Some("busy"), Some("done")).may_sleep(WAITING_SECS - 1, 120, 0, false, false));
+        assert!(row(Some("busy"), Some("done")).may_sleep(WAITING_SECS, 120, 0, false, false));
+        assert!(!row(None, Some("working")).may_sleep(100_000, 120, 0, false, false));
         // Out of a turn, but read as still working: left for a while, not for good.
-        assert!(!row(Some("idle"), Some("working")).may_sleep(WAITING_SECS - 1, 120, 0, false));
-        assert!(row(Some("idle"), Some("working")).may_sleep(WAITING_SECS, 120, 0, false));
+        assert!(!row(Some("idle"), Some("working")).may_sleep(
+            WAITING_SECS - 1,
+            120,
+            0,
+            false,
+            false
+        ));
+        assert!(row(Some("idle"), Some("working")).may_sleep(WAITING_SECS, 120, 0, false, false));
         // With a question open: as long as it's left for its person, or the idle time where that's longer.
         let asks = row(Some("waiting"), Some("blocked"));
-        assert!(!asks.may_sleep(ASKING_SECS - 1, 120, ASKING_SECS, false));
-        assert!(asks.may_sleep(ASKING_SECS, 120, ASKING_SECS, false));
-        assert!(!asks.may_sleep(WAITING_SECS, WAITING_SECS + 1, WAITING_SECS, false));
+        assert!(!asks.may_sleep(ASKING_SECS - 1, 120, ASKING_SECS, false, false));
+        assert!(asks.may_sleep(ASKING_SECS, 120, ASKING_SECS, false, false));
+        assert!(!asks.may_sleep(WAITING_SECS, WAITING_SECS + 1, WAITING_SECS, false, false));
+        // Read as still working, with nothing going: the reading was wrong. A command left running still counts.
+        assert!(row(Some("idle"), Some("working")).may_sleep(120, 120, 0, false, true));
+        assert!(!row(Some("idle"), Some("working")).may_sleep(119, 120, 0, false, true));
+        assert!(!row(Some("idle"), Some("working")).may_sleep(120, 120, 0, true, true));
+        assert!(!row(Some("busy"), Some("working")).may_sleep(120, 120, 0, false, true));
     }
 
     #[test]

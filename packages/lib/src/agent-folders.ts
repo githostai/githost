@@ -24,7 +24,7 @@ interface AgentFolder {
   readonly last_used_at: number | null;
   /** When it was looked at, ms, by the machine's own clock. */
   readonly looked_at: number;
-  /** The agent has a session there, so nobody looked in it. */
+  /** The agent has a session there, so nobody looks in it until the whole machine sleeps. */
   readonly session: boolean;
   readonly retired: boolean;
   /** Null: nobody could look, or whoever asks isn't its person. */

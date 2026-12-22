@@ -570,3 +570,32 @@ describe("REST v3 issues: the rest of GitHub's surface", () => {
     });
   });
 });
+
+describe("since on the comment lists (githost#840)", () => {
+  it("goes to the repository in its own words, and is refused when it isn't a time", async () => {
+    for (const [path, asked] of [
+      ["/issues/5/comments", "/issues/5/comments"],
+      ["/issues/comments", "/issues/comments"],
+      ["/pulls/5/comments", "/pulls/5/comments"],
+      ["/pulls/comments", "/pulls/comments"],
+    ] as const) {
+      const w = fakeWorld();
+      const get = (since: string) =>
+        call(
+          w,
+          "GET",
+          "/api/v3/repos/acceptance/pin" + path + "?since=" + since,
+          { auth: "Bearer " + w.accounts.person.token },
+        );
+      const r = await get("2026-12-22T20:30:00Z");
+      expect(r.status, path + JSON.stringify(r.body)).toBe(200);
+      const sent = w.sent.find(
+        (s) => s.to === "repo" && s.path.split("?")[0] === asked,
+      );
+      expect(new URLSearchParams(sent?.path.split("?")[1]).get("since")).toBe(
+        String(Date.UTC(2026, 11, 22, 20, 30)),
+      );
+      expect((await get("yesterday")).status, path).toBe(422);
+    }
+  });
+});

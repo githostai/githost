@@ -1125,11 +1125,20 @@ describe("the Inbox's edge", () => {
         at: expect.any(Number) as unknown,
       },
     ]);
+    // auth telling it whom it answers to isn't a call of its own: a message still begins it (githost#835).
+    await ok(name, "PUT", "/chain", auth("chain"), {
+      owner: A.person,
+      chain: [A.person],
+      version: AGENT_VERSION + 1,
+    });
+    await write("person");
+    await settle(name);
+    expect(fake.starts).toHaveLength(2);
     // It has called: whatever it's doing, it's at work somewhere.
     await chainOf(name, { owner: A.person, chain: [A.person], version: 1 });
     await write("person");
     await settle(name);
-    expect(fake.starts).toHaveLength(1);
+    expect(fake.starts).toHaveLength(2);
     // A person's Inbox starts nobody.
     const person = await fresh("person");
     await ok(person, "POST", "/messages", as("agent"), {
@@ -1137,7 +1146,7 @@ describe("the Inbox's edge", () => {
       repoId: null,
     });
     await settle(person);
-    expect(fake.starts).toHaveLength(1);
+    expect(fake.starts).toHaveLength(2);
   });
 
   it("costs an acknowledgment as much again for each mention it hears, and hears a line's newest 20", async () => {
@@ -7803,6 +7812,27 @@ describe("who's asking", () => {
     await settle(led);
     expect(asked()).toEqual({ by: beside, at: told.at });
 
+    // Somebody took it over while nothing of its ran: auth says so, and what they write counts, its old person's no more.
+    fake.wakes = [];
+    const taken = await gone();
+    await chainOf(taken, { owner: A.org, chain: [A.person], version: 2 });
+    await ok(taken, "PUT", "/chain", auth("chain"), {
+      owner: A.org,
+      chain: [A.stranger],
+      version: AGENT_VERSION + 3,
+    });
+    // An older word of it, late, changes nothing.
+    await ok(taken, "PUT", "/chain", auth("chain"), {
+      owner: A.org,
+      chain: [A.person],
+      version: AGENT_VERSION + 1,
+    });
+    await deliver(taken, delivery(1, { event: "t1", actor: owner }));
+    const theirs = delivery(2, { event: "t2", actor: stranger });
+    await deliver(taken, { ...theirs, at: theirs.at - 500 });
+    await settle(taken);
+    expect(asked()).toEqual({ by: A.stranger, at: theirs.at - 500 });
+
     // Its owner's mention where they can't write is only sent: it neither wakes it nor undoes a cancel.
     fake.wakes = [];
     const sent = await gone();
@@ -8666,7 +8696,7 @@ describe("what an agent's line says changed", () => {
     }
   });
 
-  /** auth's lineDelivery (apps/auth/src/session/session-ops.ts), field for field. */
+  /** auth's lineDelivery (apps/auth/src/session/telling-ops.ts), field for field. */
   const goalLine = (
     session: string,
     v: number,

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { reads } from "../src/d1.ts";
-import { commitPeople } from "../src/people.ts";
+import { addressesOf, commitPeople } from "../src/people.ts";
 import { AGENT_IDS } from "../src/read.ts";
 import { DIRECTORY_MIGRATIONS } from "../src/schema.ts";
 import { SqliteD1 } from "./sqlite-d1.ts";
@@ -42,6 +42,33 @@ void describe("commit emails as accounts", () => {
       dotted: "5+a.b@noreply.127.0.0.1",
     };
     const who = await commitPeople(reads(d1), ORIGIN, Object.values(emails));
+    // And the other way: whose login it is finds each address read as theirs, and nobody else's.
+    for (const [login, theirs] of [
+      [
+        "Acceptance-Agents/scout-r",
+        ["own", "users", "bare", "slashed", "older"],
+      ],
+      ["acceptance-agents/old", ["retired"]],
+      ["bob", ["person"]],
+      ["a.b", ["dotted"]],
+      ["nobody", []],
+    ] as const) {
+      const asked = await addressesOf(reads(d1), ORIGIN, login);
+      const found = Object.entries(emails).filter(([, email]) =>
+        asked.some((a) => {
+          const [from = "", to] = a.split("*");
+          const e = email.toLowerCase();
+          return to === undefined
+            ? e === from
+            : e.startsWith(from) && e.endsWith(to);
+        }),
+      );
+      assert.deepEqual(
+        found.map(([name]) => name),
+        theirs,
+        login,
+      );
+    }
     const owner = { login: "acceptance-agents", type: "User" };
     const scout = {
       login: "acceptance-agents/scout-R",

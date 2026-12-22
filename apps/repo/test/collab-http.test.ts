@@ -5144,6 +5144,60 @@ describe("labels and milestones in rows, beside few issues and many", () => {
   });
 });
 
+describe("comments changed since a time (githost#840)", () => {
+  it("are all an issue's, a pull request's and the repository's lists give when asked", async () => {
+    const f = fakes(new Map([[MEMBER, "write"]]));
+    const { stub, repoId } = await repo("public", f);
+    await call(stub, OWNER, "POST", "/pulls", {
+      title: "Wrap the header",
+      head: { ref: "wrap", oid: B, repoId },
+      base: { ref: "main", oid: A, repoId },
+    });
+    for (const body of ["old", "edited", "new"])
+      await call(stub, MEMBER, "POST", "/issues/1/comments", { body });
+    await call(stub, MEMBER, "POST", "/pulls/1/reviews", {
+      event: "COMMENT",
+      comments: ["old", "edited", "new"].map((body) => ({
+        body,
+        path: "a.ts",
+        line: 1,
+        side: "RIGHT",
+      })),
+    });
+    await runInDurableObject(stub, (_i, state) => {
+      for (const table of ["issue_comments", "review_comments"])
+        state.storage.sql.exec(
+          `UPDATE ${table} SET created_at = CASE body WHEN 'new' THEN 200 ELSE 100 END, ` +
+            "updated_at = CASE body WHEN 'edited' THEN 201 END",
+        );
+    });
+    const listed = async (path: string) =>
+      (
+        (await call(stub, MEMBER, "GET", path)).body as {
+          items: { body: string }[];
+        }
+      ).items.map((c) => c.body);
+    for (const path of [
+      "/issues/1/comments",
+      "/issues/comments",
+      "/pulls/1/comments",
+      "/pulls/comments",
+    ]) {
+      expect(await listed(path), path).toEqual(["old", "edited", "new"]);
+      expect(await listed(path + "?since=200"), path).toEqual([
+        "edited",
+        "new",
+      ]);
+      expect(await listed(path + "?since=201"), path).toEqual(["edited"]);
+      expect(await listed(path + "?since=202"), path).toEqual([]);
+      // Its pages are of those alone.
+      expect(await listed(path + "?since=200&limit=1&skip=1"), path).toEqual([
+        "new",
+      ]);
+    }
+  });
+});
+
 describe("a send with its box's id (githost#787)", () => {
   const ID = "6f1c0f0e-7f0e-4b52-9d59-0c9a1c0d1787";
   /** `path`, posted twice with one id. */

@@ -193,8 +193,20 @@ void describe("releases", () => {
       });
     };
     const body = new Blob(["hello"]).stream();
+    // Stored, it's answered as stored, whatever stops answering then (githost#858).
+    const gone = (): Error => new Error("D1_ERROR: Network connection lost.");
     const a = await uploadAsset(
-      deps,
+      {
+        ...deps,
+        get directory() {
+          if (asked.length > 0) throw gone();
+          return deps.directory;
+        },
+        get collab() {
+          if (asked.length > 0) throw gone();
+          return deps.collab;
+        },
+      },
       upload,
       "mona",
       "kiosk",
@@ -240,7 +252,7 @@ void describe("releases", () => {
       { size: 9 },
     );
     assert.deepEqual(
-      [collabCalls.at(0)?.path, collabCalls.at(0)?.body],
+      [collabCalls.at(1)?.path, collabCalls.at(1)?.body],
       [
         "/releases/1/assets/uploads",
         {
