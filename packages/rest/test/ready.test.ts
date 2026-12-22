@@ -55,6 +55,7 @@ void describe("listReady", () => {
         html_url: ORIGIN + "/mona/kiosk/pull/4",
       },
       ready_since: "2026-01-02T00:00:00Z",
+      by: "hubber",
       mention: { author: "mona/helper", quote: "@mona went with one" },
     });
     // Nothing is said of what couldn't be checked, what was written there included.

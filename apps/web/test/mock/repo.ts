@@ -6259,6 +6259,7 @@ export class InboxDomain {
                   url: "https://githost.test/settings/runners/computers/laptop-0001",
                 },
                 reason: "transcript_ask",
+                by: null,
                 mentions: [],
               },
             ],
@@ -6279,6 +6280,7 @@ export class InboxDomain {
                   url: "/repos/7/pulls/4",
                 },
                 reason: "mention",
+                by: BUILDER,
                 mentions: [
                   {
                     by: BUILDER,
