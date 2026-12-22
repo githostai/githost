@@ -17,8 +17,8 @@ export const READY_SHOWN = 6;
 const ASKED = {
   review: { words: "asks for your review", act: "Review" },
   // Their own pull request, once reviewed: theirs until they answer the changes, or it's merged (githost#388).
-  changes: { words: "yours, with changes asked for", act: "Open" },
-  approved: { words: "yours, and approved", act: "Open" },
+  changes: { words: "changes requested on your pull request", act: "Open" },
+  approved: { words: "your pull request, approved", act: "Open" },
   approval: { words: "a run to approve", act: "Approve" },
   key: { words: "asks for a key", act: "Give a key" },
   // A computer of theirs asks whether its agents' transcripts come to githost (githost#481): its words name
