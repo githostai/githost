@@ -2624,7 +2624,6 @@ describe("usage notices", () => {
         at: 0,
         accountId: A.person,
         assigned: "open",
-        limits,
       },
     ]);
     for (let i = 0; i < 8; i++) await runDurableObjectAlarm(tenant);
