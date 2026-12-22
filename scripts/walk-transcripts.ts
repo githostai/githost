@@ -367,6 +367,29 @@ export default async function walk(w: Walk): Promise<void> {
     ),
   );
   await four("computer-words-only");
+  // What a subagent does under that yes stays, and the conversation says so where it would be, with the way to
+  // change it (githost/githost#612).
+  await b.say("B: said under a yes to the words alone");
+  await b.helped("B: helped under a yes to the words alone");
+  await page.goto(`${base}/agents/mara/tidewater/sessions/${b.s.session}`);
+  const step = page.locator("details", {
+    hasText: "B: helped under a yes to the words alone",
+  });
+  // A folded run of steps opens onto each.
+  for (let i = 0; i < (await step.count()); i++)
+    await step.nth(i).locator("summary").first().click();
+  const choose = page.getByRole("link", {
+    name: "Choose whether subagents' work comes to githost",
+  });
+  await choose.waitFor();
+  await four("session-subagent-stays");
+  await choose.click();
+  await page.waitForLoadState();
+  check(
+    "a subagent's work that stays says so on the spot, and links to the computer's page",
+    page.url() === computerPage,
+    page.url(),
+  );
   await page
     .getByRole("button", { name: "Send pictures and subagents' work too" })
     .click();

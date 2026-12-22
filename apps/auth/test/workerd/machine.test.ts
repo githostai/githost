@@ -823,6 +823,18 @@ describe("an agent's session on a person's own machine", () => {
     const notChosen = { refused: "not-chosen" };
     const changed = { refused: "changed" };
     const kept = { kept: true };
+    /** Why one that isn't there isn't, to its person or the agent. */
+    const why = async (by = person): Promise<unknown> => {
+      const r = await call(
+        AGENT,
+        await by(),
+        "GET",
+        `/transcripts/${session}/subagents/toolu_2`,
+        undefined,
+      );
+      expect(r.status).toBe(404);
+      return r.body;
+    };
 
     // Before any answer, and under a yes that names only the words and pictures.
     expect(await put(null)).toEqual(notChosen);
@@ -832,12 +844,16 @@ describe("an agent's session on a person's own machine", () => {
     });
     const before = await now();
     expect(await put(before)).toEqual(notChosen);
+    // Its page says it stays there, and to whose yes it is, that they can change it.
+    expect(await why()).toMatchObject({ type: "subagent-yours-to-choose" });
+    expect(await why(agent)).toMatchObject({ type: "subagent-not-chosen" });
 
     // Added to a yes that stands: the same yes, so nothing else is held back.
     const both = { answer: "githost", pictures: true, subagents: true };
     expect(await machine(both)).toMatchObject({ subagents: true });
     expect(await begin()).toMatchObject({ subagents: true, yes: before });
     expect(await put(before)).toEqual(kept);
+    expect(await why()).toMatchObject({ type: "subagent-not-yet" });
     expect(await put(null)).toEqual(changed);
     expect(await put("ab12")).toEqual(changed);
     // Its person answers for it, and doesn't send it.

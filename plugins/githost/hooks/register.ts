@@ -5687,18 +5687,53 @@ interface Told {
   answered: boolean;
 }
 
+/** A call that may have started a subagent: when it was made, in ms, and what it asked, if it did. */
+interface Call {
+  at: number;
+  prompt: string | undefined;
+}
+
 /** The calls a line makes, by their ids: a subagent's file says which started it. */
-const callsIn = (line: unknown): string[] =>
+const callsIn = (line: unknown): [string, Call][] =>
   isObj(line) &&
   line.type === "assistant" &&
   isObj(line.message) &&
   Array.isArray(line.message.content)
-    ? line.message.content.flatMap((b: unknown) =>
+    ? line.message.content.flatMap((b: unknown): [string, Call][] =>
         isObj(b) && b.type === "tool_use" && typeof b.id === "string"
-          ? [b.id]
+          ? [
+              [
+                b.id,
+                {
+                  at: writtenAt(line),
+                  prompt: isObj(b.input) ? str(b.input, "prompt") : undefined,
+                },
+              ],
+            ]
           : [],
       )
     : [];
+/**
+ * Whether a line of a subagent's file is where its own work begins: what its call asked, word for word, and no
+ * earlier than the call. One begun with a copy of the conversation has that before it, and some of it may
+ * be from before the person's yes. Two signs, as the copy's lines could say they were written later.
+ */
+const beginsAt = (line: unknown, { at, prompt }: Call): boolean => {
+  if (
+    prompt === undefined ||
+    !isObj(line) ||
+    line.type !== "user" ||
+    !isObj(line.message) ||
+    !(writtenAt(line) >= at)
+  )
+    return false;
+  const { content } = line.message;
+  const is = (t: unknown): boolean =>
+    typeof t === "string" && t.trim() === prompt.trim();
+  return Array.isArray(content)
+    ? content.some((b: unknown) => isObj(b) && b.type === "text" && is(b.text))
+    : is(content);
+};
 /** When a line was written, in ms: NaN where it doesn't say. */
 const writtenAt = (line: unknown): number =>
   isObj(line) && typeof line.timestamp === "string"
@@ -6612,10 +6647,10 @@ export class Shipper {
     if (s.done || yes === undefined || s.subagents === undefined) return;
     const there = await this.subagentsOf(own.path);
     if (there.size === 0 || (await this.shared(id))) return;
-    const calls = new Map<string, number>();
+    const calls = new Map<string, Call>();
     await this.findCalls(own.path, s.subagents, s.local, calls);
     // Those a subagent made join the rest as it's reached.
-    for (const [call, at] of calls) {
+    for (const [call, made] of calls) {
       const sub = there.get(call);
       if (sub === undefined) continue;
       if (s.told[call] !== sub.size) {
@@ -6624,12 +6659,17 @@ export class Shipper {
           this.settling = true;
           continue;
         }
-        const { text, answered } = await this.tell(sub, at);
+        const { text, answered } = await this.tell(sub, made);
         if (!own.ended && !answered) continue;
         // Read after all that goes was written, so a data rule in force by then holds it.
         await this.note(id, {});
         if ((await this.kept(id))?.rules !== "clear") return;
-        if (text !== "") {
+        if (text === "")
+          this.once(
+            "subagent " + call,
+            "githost: transcript: what a subagent did stays on this machine, as its file doesn't say where its own work begins",
+          );
+        else {
           let refused: string | undefined;
           try {
             refused = await this.dock.subagent(
@@ -6657,30 +6697,34 @@ export class Shipper {
         await this.keepSent(id, s, { told });
         s = { ...s, told };
       }
-      await this.findCalls(sub.path, 0, sub.size, calls, at);
+      await this.findCalls(sub.path, 0, sub.size, calls, made);
     }
   }
 
   /**
-   * The calls the lines from `from` to `to` make, and when. In a subagent's own file, only those since its
-   * own call, `since`: one begun with a copy of the conversation has what came before in it.
+   * The calls the lines from `from` to `to` make. In a subagent's own file, only those where its own work is:
+   * from what the call that `made` it asked (beginsAt).
    */
   private async findCalls(
     path: string,
     from: number,
     to: number,
-    calls: Map<string, number>,
-    since = -Infinity,
+    calls: Map<string, Call>,
+    made?: Call,
   ): Promise<void> {
+    let found: [string, Call][] = [];
+    let begun = made === undefined;
     for await (const read of this.wholeFrom(path, from, to))
       for (const l of read.lines) {
-        if (!l.includes('"tool_use"')) continue;
+        if (made === undefined && !l.includes('"tool_use"')) continue;
         const line = parsedLine(l);
-        const at = writtenAt(line);
-        if (at >= since)
-          for (const call of callsIn(line))
-            if (!calls.has(call)) calls.set(call, at);
+        if (made !== undefined && beginsAt(line, made)) {
+          begun = true;
+          found = [];
+        }
+        if (begun) found.push(...callsIn(line));
       }
+    for (const [call, its] of found) if (!calls.has(call)) calls.set(call, its);
   }
 
   /**
@@ -6719,22 +6763,32 @@ export class Shipper {
   /**
    * What goes of a subagent's conversation: the same of each line as of the session's own, scrubbed the
    * same, its pictures said and not sent; and of a long one its start and its end, with how much is missing.
-   * Nothing written before its call: one begun with a copy of the conversation has it in its file, and
-   * some of that may be from before the person's yes.
+   * Only from where its own work begins (beginsAt), and nothing where that isn't found.
    */
-  private async tell(sub: Subagent, since: number): Promise<Told> {
+  private async tell(sub: Subagent, made: Call): Promise<Told> {
     const home = await this.dock.home();
     let text = "";
     let room = SUBAGENT_START;
-    const last: { line: string; bytes: number }[] = [];
+    let last: { line: string; bytes: number }[] = [];
+    let begun = false;
     let held = 0;
     let leftOut = 0;
     let answered = false;
     for await (const read of this.wholeFrom(sub.path, 0, sub.size)) {
-      const lines: string[] = read.lines.length === 0 ? [NOTE_TOO_LONG] : [];
+      let lines: string[] =
+        read.lines.length === 0 && begun ? [NOTE_TOO_LONG] : [];
       for (const l of read.lines) {
         const line = parsedLine(l);
-        if (!(writtenAt(line) >= since)) continue;
+        if (beginsAt(line, made)) {
+          begun = true;
+          answered = false;
+          text = "";
+          lines = [];
+          last = [];
+          room = SUBAGENT_START;
+          held = leftOut = 0;
+        }
+        if (!begun) continue;
         const goes = conversation(line);
         if (goes === undefined) continue;
         answered = answers(line);

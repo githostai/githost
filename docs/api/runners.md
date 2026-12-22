@@ -1012,7 +1012,7 @@ lines, to whoever may read the transcript.
   the calls in its conversation.
 - `X-Githost-Subagent-State` is `finished`, or `cut-off` where the session ended first.
 - One past 4 MiB has its start and its end, with `{"type": "githost", "left_out": <bytes>}` between them.
-- 404 while it's still working, and for one that was never sent. Agents that a workflow starts have no call of
+- 404 while it's still working, and for one that was never sent, as on a person's own computer until they say what subagents do may go. Agents that a workflow starts have no call of
   their own, and aren't kept.
 - A session keeps 200. Deleting its transcript deletes them.
 

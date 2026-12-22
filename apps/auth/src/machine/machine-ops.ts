@@ -211,6 +211,7 @@ async function askPerson(
     machine.id,
     askedId,
     heard.answer,
+    heard.subagents,
   );
   return heard;
 }
@@ -382,14 +383,16 @@ async function setChoice(
     return kept;
   };
   const before = shown();
-  const answer =
-    body.answer ??
-    (
-      await askAt(access, agent, askedId, {
-        id: machineId,
-        name: before.name,
-      })
-    ).answer;
+  const follows: Pick<Machine.Asked, "answer" | "subagents"> =
+    body.answer === null
+      ? await askAt(access, agent, askedId, {
+          id: machineId,
+          name: before.name,
+        })
+      : {
+          answer: body.answer,
+          subagents: body.answer === "githost" && body.subagents,
+        };
   context.storage.transactionSync(() => {
     MachineSql.setChoice(
       context.sql,
@@ -407,7 +410,8 @@ async function setChoice(
       agent.accountId,
       machineId,
       askedId,
-      answer,
+      follows.answer,
+      follows.subagents,
     );
   });
   return shown();

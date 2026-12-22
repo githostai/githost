@@ -746,6 +746,15 @@ const noSubagent = (yet = false): HttpError =>
       : "What that subagent did isn't kept",
   });
 
+/** `yours`: the reader is the person whose yes it is. */
+const notChosen = (yours: boolean): HttpError =>
+  new HttpError({
+    status: 404,
+    type: yours ? Session.SUBAGENT_YOURS : Session.SUBAGENT_NOT_CHOSEN,
+    message:
+      "What that subagent did stayed on the computer it ran on, as its person hasn't said it may come to githost",
+  });
+
 /**
  * PUT /transcripts/:session/subagents/:call: what a subagent did (githost/githost#612), from its session's
  * runner, in place of what was there under the call that started it. What's stored of it is what's
@@ -834,11 +843,18 @@ async function readSubagent(
       accountId: ref.accountId,
       id: session,
     });
-    // As its session sleeps or ends, its runner sends what there is: what isn't here then isn't coming. A person's
-    // own computer sends none.
+    // A person's own computer sends none unless they've said so (githost/githost#612).
+    if (
+      MachineSql.selectSubagentsGo(context.sql, ref.accountId, session) ===
+      false
+    )
+      throw notChosen(
+        AccountOps.principalOf(access)?.id === askedOf(context, session),
+      );
+    // As its session sleeps or ends, its runner, or the plugin there, sends what there is: what isn't here then
+    // isn't coming.
     throw noSubagent(
       row?.state === "running" &&
-        !Machine.onMachine(row.runner) &&
         SubagentsSql.count(context.sql, ref) < Transcript.MAX_SUBAGENTS,
     );
   }

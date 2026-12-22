@@ -2021,12 +2021,12 @@ void describe("a yes sends what's said from then on (githost/githost#479)", () =
   });
 
   /** The agent starts a subagent, by the call `id`. */
-  const starts = (id: string, at = NOW): string =>
+  const starts = (id: string, at = NOW, prompt = "go"): string =>
     line(
       "assistant",
       {
         message: {
-          content: [{ type: "tool_use", id, name: "Agent", input: {} }],
+          content: [{ type: "tool_use", id, name: "Agent", input: { prompt } }],
         },
       },
       at,
@@ -2051,8 +2051,13 @@ void describe("a yes sends what's said from then on (githost/githost#479)", () =
     const w = world({ answer: "githost", earlier: false });
     const ship = new Shipper(w.dock);
     await begin(w, ship, "n1", RUN);
-    w.write(starts("c1") + starts("c2") + starts("c3"));
-    const asked = say("Look in /Users/ada/x");
+    const prompt = "Look in /Users/ada/x";
+    w.write(
+      starts("c1", NOW, prompt) +
+        starts("c2", NOW, prompt) +
+        starts("c3", NOW, prompt),
+    );
+    const asked = say(prompt);
     helper(w, "c1", asked + answersWith(`Found ${TOKEN}`));
     // Still working, and finished a moment ago: its last lines may be on their way.
     helper(w, "c2", asked, { finished: false });
@@ -2172,17 +2177,41 @@ void describe("a yes sends what's said from then on (githost/githost#479)", () =
     );
   });
 
+  void test("a copy whose lines say they were written after the call stays all the same, and one with no line that begins its work (#612)", async () => {
+    const w = world({ answer: "githost", earlier: false });
+    const ship = new Shipper(w.dock);
+    await begin(w, ship, "n1", RUN);
+    w.write(starts("c1") + starts("c2"));
+    const copy =
+      say("said under a no", NOW + 1) +
+      starts("c0", NOW + 1) +
+      answersWith("old", NOW + 1);
+    helper(w, "c1", copy + say("go", NOW + 2) + answersWith("done", NOW + 3));
+    helper(
+      w,
+      "c2",
+      copy + say("Fork: go", NOW + 2) + answersWith("done", NOW + 3),
+    );
+    helper(w, "c0", say("go", NOW + 1) + answersWith("before", NOW + 1));
+    await ship.ship(N1);
+    assert.deepEqual(w.handed, ["c1"]);
+    assert.equal(
+      w.helpers.get("c1")?.text,
+      say("go", NOW + 2) + answersWith("done", NOW + 3),
+    );
+  });
+
   void test("one a subagent started goes where that one did (#612)", async () => {
     const w = world({ answer: "githost", earlier: false });
     const ship = new Shipper(w.dock);
     await begin(w, ship, "n1", RUN);
     w.write(starts("c1"));
-    helper(w, "c1", starts("inner"), { finished: false });
+    helper(w, "c1", say("go") + starts("inner"), { finished: false });
     helper(w, "inner", say("go") + answersWith("done"));
     helper(w, "stray", say("go") + answersWith("done"));
     await ship.ship(N1);
     assert.deepEqual(w.handed, []);
-    helper(w, "c1", starts("inner") + answersWith("done"));
+    helper(w, "c1", say("go") + starts("inner") + answersWith("done"));
     await ship.ship(N1);
     assert.deepEqual(w.handed, ["c1", "inner"]);
   });

@@ -279,18 +279,37 @@ function upsertSessionMachine(
   sql: SqlStorage,
   accountId: number,
   row: Machine.Session,
+  subagents: boolean,
 ): void {
   sql.exec(
-    "INSERT INTO SessionMachine (accountId, session, machineId, name, transcripts, askedId) " +
-      "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (accountId, session) DO UPDATE SET " +
-      "transcripts = excluded.transcripts WHERE transcripts <> excluded.transcripts",
+    "INSERT INTO SessionMachine (accountId, session, machineId, name, transcripts, askedId, subagents) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (accountId, session) DO UPDATE SET " +
+      "transcripts = excluded.transcripts, subagents = excluded.subagents " +
+      "WHERE transcripts <> excluded.transcripts OR subagents <> excluded.subagents",
     accountId,
     row.session,
     row.machineId,
     row.name,
     row.transcripts,
     row.askedId,
+    subagents ? 1 : 0,
   );
+}
+
+/** Whether their answer covered subagents when the session last asked; undefined where it ran on no such machine. */
+function selectSubagentsGo(
+  sql: SqlStorage,
+  accountId: number,
+  session: string,
+): boolean | undefined {
+  const row = sql
+    .exec<{ subagents: number }>(
+      "SELECT subagents FROM SessionMachine WHERE accountId = ? AND session = ?",
+      accountId,
+      session,
+    )
+    .toArray()[0];
+  return row === undefined ? undefined : row.subagents === 1;
 }
 
 /** Whether the plugin on the session's computer was too old for githost when it last sent something. */
@@ -376,15 +395,19 @@ function setMachineAnswer(
   machineId: string,
   askedId: number,
   transcripts: Machine.Answer,
+  subagents: boolean,
 ): void {
+  const helped = subagents ? 1 : 0;
   sql.exec(
-    "UPDATE SessionMachine SET transcripts = ? " +
-      "WHERE accountId = ? AND machineId = ? AND askedId = ? AND transcripts <> ?",
+    "UPDATE SessionMachine SET transcripts = ?, subagents = ? " +
+      "WHERE accountId = ? AND machineId = ? AND askedId = ? AND (transcripts <> ? OR subagents <> ?)",
     transcripts,
+    helped,
     accountId,
     machineId,
     askedId,
     transcripts,
+    helped,
   );
 }
 
@@ -552,6 +575,7 @@ export {
   selectMachine,
   selectMark,
   selectSessionMachine,
+  selectSubagentsGo,
   setAnswer,
   setMachineAnswer,
   setPluginOld,

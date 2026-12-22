@@ -1161,6 +1161,12 @@ type SubagentTaken =
 const SUBAGENT_STATE = "x-githost-subagent-state";
 /** Its 404's type where it may still come: the subagent hasn't finished. */
 const SUBAGENT_NOT_YET = "subagent-not-yet";
+/**
+ * Its 404's type where it stays on a person's computer, as their yes doesn't cover subagents: told apart for
+ * the person whose yes it is, who can change it.
+ */
+const SUBAGENT_NOT_CHOSEN = "subagent-not-chosen";
+const SUBAGENT_YOURS = "subagent-yours-to-choose";
 
 /** GET /transcripts/:session?from=: a page of the transcript, as JSON lines. */
 interface TranscriptPage {
@@ -2007,6 +2013,8 @@ export {
   NO_SESSION,
   SUBAGENT_STATE,
   SUBAGENT_NOT_YET,
+  SUBAGENT_NOT_CHOSEN,
+  SUBAGENT_YOURS,
   fromSessionRow as fromRow,
   goalKey,
   goalRepo,

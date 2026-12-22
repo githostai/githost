@@ -170,14 +170,15 @@ export interface SubagentRead {
 
 /**
  * What the subagent that call `call` started did, in agent `login`'s session; `not-yet` while it's still working,
- * `none` where it isn't kept.
+ * `not-chosen` where it stays on a person's computer, `yours` where the viewer is who can change that, and `none`
+ * where it isn't kept.
  */
 export async function subagentRead(
   s: Services,
   login: string,
   session: string,
   call: string,
-): Promise<SubagentRead | "not-yet" | "none"> {
+): Promise<SubagentRead | "not-yet" | "not-chosen" | "yours" | "none"> {
   const agent = await agentNamed(s, login, "retired-too");
   try {
     const held = await s.withSeal(async (on) => {
@@ -202,7 +203,16 @@ export async function subagentRead(
   } catch (e) {
     if (!(e instanceof HttpError) || (e.status !== 404 && e.status !== 410))
       throw e;
-    return e.type === Session.SUBAGENT_NOT_YET ? "not-yet" : "none";
+    switch (e.type) {
+      case Session.SUBAGENT_NOT_YET:
+        return "not-yet";
+      case Session.SUBAGENT_NOT_CHOSEN:
+        return "not-chosen";
+      case Session.SUBAGENT_YOURS:
+        return "yours";
+      default:
+        return "none";
+    }
   }
 }
 
