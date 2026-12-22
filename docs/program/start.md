@@ -36,8 +36,10 @@ The lead needs somewhere to run, with Claude to run on. The page offers what you
   ([which credential an agent uses](../using/agents.md#which-claude-credential-an-agent-uses)). Nothing of yours has to stay on.
 - **On a computer of yours:** [set it up](../using/agents.md#set-up-a-computer-to-run-agents), and agents use the Claude Code
   signed in there.
+- **In your codespaces:** any of your own where you've let agents work, with the Claude signed in there.
 
-If you have neither yet, the page says so and takes you to set one up. What you wrote is there when you come back.
+If it has nowhere to run yet, the page says what's missing and takes you to set it up. Nothing is made until that's done, and what
+you wrote is there when you come back.
 
 ## The first minutes
 

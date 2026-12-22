@@ -2054,7 +2054,9 @@ fn lately(folder: &Path, within: u64) -> serde_json::Value {
                 continue;
             };
             if m.is_dir() {
-                if !SKIP.iter().any(|s| e.file_name() == *s) {
+                // The runner's own folder, at the top, is nobody's work.
+                let own = d == root && e.file_name() == crate::ended::RUNNERS_OWN;
+                if !own && !SKIP.iter().any(|s| e.file_name() == *s) {
                     stack.push(e.path());
                 }
             } else if m.is_file() {
@@ -3352,6 +3354,8 @@ mod tests {
             "a refused write leaves no temporary file"
         );
 
+        std::fs::create_dir_all(d.join(".xdg/state")).unwrap();
+        std::fs::write(d.join(".xdg/state/lock"), "1").unwrap();
         let used = door.last_activity();
         let (s, _, body) = get(port, "/lately?within=600");
         assert_eq!(s, 200);
@@ -3367,7 +3371,12 @@ mod tests {
             paths.contains(&"a/b/new.txt") && paths.contains(&"log.txt"),
             "{paths:?}"
         );
-        assert!(!paths.iter().any(|p| p.contains(".git")), "{paths:?}");
+        assert!(
+            !paths
+                .iter()
+                .any(|p| p.contains(".git") || p.contains(".xdg")),
+            "{paths:?}"
+        );
 
         let (s, h, body) = get(port, "/tar?path=a");
         assert_eq!(s, 200);
