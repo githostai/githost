@@ -361,7 +361,7 @@ import Icon from "../Icon.astro";
     clearPicked();
     if (keyboard) titleOf(item)?.focus();
     say(`${moving.length} cards moved to ${list.dataset.name ?? "this column"}. Saving…`);
-    commit(body, { item, focus: keyboard ? focusCard(idOf(item)) : null, undo: putAllBack, refill: null, again: true });
+    commit(body, { item, focus: keyboard ? focusCard(idOf(item)) : null, undo: putAllBack, typed: null, refill: null, again: true });
   }
 
   function drop() {
@@ -395,7 +395,7 @@ import Icon from "../Icon.astro";
       return say(`“${item.dataset.title}” stays where the sort puts it.`);
     }
     say(`“${item.dataset.title}” moved to ${where(item)}${!manual(board) ? "" : prev !== null ? `, after “${prev.dataset.title}”` : ", at the top"}. Saving…`);
-    commit(new URLSearchParams(fields), { item, focus: keyboard ? focusCard(item.dataset.item ?? "") : null, undo: () => { if (item.isConnected && from.list.isConnected) putBack(d); }, refill: null, again: true });
+    commit(new URLSearchParams(fields), { item, focus: keyboard ? focusCard(item.dataset.item ?? "") : null, undo: () => { if (item.isConnected && from.list.isConnected) putBack(d); }, typed: null, refill: null, again: true });
   }
 
   // ---- Where a lifted card goes.
@@ -655,6 +655,8 @@ import Icon from "../Icon.astro";
     focus: (() => void) | null;
     /** Puts what the page shows back to how it was, when the write's answer wasn't the view. */
     undo: (() => void) | null;
+    /** What was typed or chosen, in words, for the page to say when it wasn't saved. */
+    typed: string | null;
     /** Puts back what was typed, when the answer drew the view anew and refused it. */
     refill: (() => void) | null;
     /**
@@ -727,7 +729,8 @@ import Icon from "../Icon.astro";
     const lost = lostSave(answer, here);
     const again = then.again;
     const signedOut = lost.href !== here;
-    const why = signedOut ? `Your session ended, so this wasn't saved. Sign in, in a new tab, then come back to this one${again ? " and try again" : ""}.` : lost.why;
+    const what = then.typed === null || then.typed === "" ? "" : ` You typed “${then.typed}”.`;
+    const why = (signedOut ? `Your session ended, so this wasn't saved.${what} Sign in, in a new tab, then come back to this one${again ? " and try again" : ""}.` : lost.why + what);
     say(why);
     const made = document.querySelector<HTMLTemplateElement>("#pj-unsaved")?.content.cloneNode(true);
     const place = document.querySelector("[data-pj-flash]");
@@ -756,14 +759,13 @@ import Icon from "../Icon.astro";
   }
 
   /**
-   * Whether something in the view is half typed, or a multi-select half ticked: drawn anew, it would
+   * Whether something in the view is half typed, or a multi-select's list open: drawn anew, it would
    * go from under their hands (githost/program#448).
    */
   function typing(): boolean {
     const a = document.activeElement;
     if (a instanceof HTMLInputElement && a.type !== "checkbox" && !a.readOnly && a.closest("[data-pj-board]") !== null && (a.value !== a.defaultValue || a.validity.badInput)) return true;
-    const list = document.querySelector("[data-pj-board] .pjm-list:popover-open");
-    return list !== null && [...list.querySelectorAll<HTMLInputElement>("input[type=checkbox]")].some((b) => b.checked !== b.defaultChecked);
+    return closing || document.querySelector("[data-pj-board] .pjm-list:popover-open") !== null;
   }
 
   /** The answer that waited, drawn once nothing is on its way, carried or half typed. */
@@ -779,7 +781,16 @@ import Icon from "../Icon.astro";
   let pressing = false;
   const soon = () => window.setTimeout(letIn, 0);
   document.addEventListener("focusout", soon);
-  document.addEventListener("toggle", soon, true);
+  // A list's ticks are sent on its `toggle` (MultiSelectCell), which comes a moment after it closes and
+  // focus leaves it: until then they're neither on the page's list nor on their way.
+  let closing = false;
+  document.addEventListener("beforetoggle", (e) => {
+    if (e instanceof ToggleEvent && e.newState === "closed" && e.target instanceof Element && e.target.matches(".pjm-list")) closing = true;
+  }, true);
+  document.addEventListener("toggle", () => {
+    closing = false;
+    soon();
+  }, true);
   document.addEventListener("pointerdown", () => (pressing = true), true);
   for (const type of ["pointerup", "pointercancel"])
     document.addEventListener(type, () => {
@@ -864,6 +875,7 @@ import Icon from "../Icon.astro";
     let focus: (() => void) | null = null;
     let undo: (() => void) | null = null;
     let refill: (() => void) | null = null;
+    let words: string | null = null;
     if (op === "add") {
       const slot = form.closest<HTMLElement>("[data-pj-add]")?.dataset.pjAdd ?? "";
       // Open again for the next one, as GitHub's Add item stays open.
@@ -875,6 +887,7 @@ import Icon from "../Icon.astro";
       };
       const field = form.querySelector<HTMLInputElement>("input[name=title]");
       const typed = field?.value ?? "";
+      words = typed;
       field?.setAttribute("readonly", "");
       undo = () => { field?.removeAttribute("readonly"); };
       refill = () => {
@@ -888,22 +901,23 @@ import Icon from "../Icon.astro";
       say("Adding…");
     } else if (op === "set") {
       const key = form.dataset.pjSet ?? "";
+      const box = form.querySelector<HTMLInputElement>("input:not([type=hidden], [type=checkbox])");
+      words = box?.value ?? null;
       // Back on the cell: its control, or in a table with keys (TableKeys), the cell itself.
       focus = () => {
         const control = document.querySelector<HTMLElement>(`[data-pj-set="${CSS.escape(key)}"] :is(select, input:not([type=hidden]))`);
         (control?.closest<HTMLElement>("table[data-grid] td") ?? control)?.focus();
       };
+      // Changed again before this one's answer is drawn, the next write is over this one.
+      const was = form.querySelector<HTMLInputElement>("input[name^='was:']");
+      const before = was?.value ?? "";
+      if (was !== null) was.value = [...body].flatMap(([k, v]) => (/^(value|pick):/.test(k) && v !== "" ? [v] : [])).join(",");
       undo = () => {
         form.reset();
+        if (was !== null) was.value = before;
         const select = form.querySelector("select");
         if (select !== null) paint(select);
       };
-      // Changed again before this one's answer is drawn, the next write is over this one.
-      for (const [k, v] of body)
-        if (k.startsWith("value:")) {
-          const was = form.querySelector<HTMLInputElement>(`input[name="was:${k.slice(6)}"]`);
-          if (was !== null) was.value = v;
-        }
       say("Saving…");
     } else if (op === "paste") {
       // The cells are where they were: TableKeys puts the keys back on them (pj:swapped).
@@ -919,7 +933,7 @@ import Icon from "../Icon.astro";
       focus = itemId === "" ? null : focusCard(itemId);
       say("Moving…");
     }
-    commit(body, { item: op === "move" ? item : null, focus, undo, refill, again: op !== "add" });
+    commit(body, { item: op === "move" ? item : null, focus, undo, typed: words, refill, again: op !== "add" });
   });
   /** A cell's dot, in its select's chosen option's color. */
   function paint(select: HTMLSelectElement) {
