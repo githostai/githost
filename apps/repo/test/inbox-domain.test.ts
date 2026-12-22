@@ -9543,6 +9543,21 @@ describe("what's ready (GET /ready)", () => {
     expect(await all()).toEqual([]);
     await calledDone(A.member, Date.now() + fake.skew);
     expect((await threadsOf(name, "person")).threads).toEqual([]);
+    // Assigned by the same event, that still stands.
+    const both = comment(1, 26, true);
+    await deliver(name, {
+      ...both,
+      actor: byMember,
+      state: {
+        v: 26,
+        now: { ...both.state?.now, assigned: "1" },
+        was: { ...both.state?.was, assigned: "0" },
+      },
+    });
+    await calledDone(A.member, Date.now() + fake.skew);
+    expect((await ready(name)).groups[0]?.asks).toMatchObject([
+      { kind: "assigned", asks: false },
+    ]);
     // Asked again it stands again, until its author deletes it.
     await deliver(name, comment(1, 30, true));
     await readAll();

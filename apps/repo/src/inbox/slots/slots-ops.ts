@@ -646,7 +646,8 @@ function keepLook(
 
 /**
  * The principal answered somewhere else what `by.from` had asked them here by `by.at` (its goal called done):
- * the question is over, and read with the mention that brought it, which has its version. A question is
+ * the question is over, and read with the mention that brought it, which has its version. An issue opened
+ * with both a question and an assignment still assigns them, which stands until they read it. A question is
  * compared by when it was asked, since whoever says this knows no event of the repository's.
  */
 function answeredElsewhere(
@@ -666,7 +667,7 @@ function answeredElsewhere(
   const [, version] = question;
   now[Asks.ANSWER] = ["", version, question[2]];
   for (const [k, n] of Object.entries(now))
-    if (n[1] === version) seen[k] = [n[0], version, "r"];
+    if (n[1] === version && k !== "assigned") seen[k] = [n[0], version, "r"];
   keepLook(context.sql, row, seen, now, t);
 }
 
