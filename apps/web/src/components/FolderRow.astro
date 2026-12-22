@@ -14,6 +14,7 @@ import Label from "./Label.astro";
 import Time from "./Time.astro";
 import Who from "./Who.astro";
 import { bytesWords } from "../lib/sessions";
+import { filled } from "../lib/slots";
 
 interface Props {
   /** The agent's login, which it keeps after it's retired. */
@@ -29,6 +30,7 @@ interface Props {
   only?: readonly string[] | undefined;
 }
 const { agent, bytes, at, when = "last used", retired = false, only = [] } = Astro.props;
+const end = await filled(Astro.slots);
 ---
 <li class="fr">
   <div class="fr-main">
@@ -37,7 +39,7 @@ const { agent, bytes, at, when = "last used", retired = false, only = [] } = Ast
     {at !== null && <span class="fr-at">{when} <Time at={at} /></span>}
   </div>
   {only.map((line) => <p class="fr-only">{line}</p>)}
-  {Astro.slots.has("default") && <div class="fr-end"><slot /></div>}
+  {end !== "" && <div class="fr-end" set:html={end} />}
 </li>
 <style>
   .fr { display: grid; gap: var(--space-pair); padding: var(--pad-row); }
