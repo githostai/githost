@@ -1,7 +1,9 @@
 // Whose move a pull request waits on, as one sentence for a list row (PullRow): the same words on
 // a repository's pull requests and on /pulls, from whichever shape the page has.
+import type { AgentWaits } from "@githost/lib/causes";
 import type { IconName } from "../components/icons";
-import { authorMove, names, type WaitingOn } from "./collab";
+import { ableTo, isGone, type Takers } from "./cant-act.ts";
+import { authorMove, draftMove, names, type WaitingOn } from "./collab";
 
 /** An agent in a sentence goes by its own name: "runner-cloud", never "githost/runner-cloud". */
 const bare = (login: string): string => login.slice(login.indexOf("/") + 1);
@@ -40,6 +42,10 @@ export interface WaitInput {
   me: string | undefined;
   /** The viewer may review in its repository. */
   canReview: boolean;
+  /** Whose it is where its author is gone (cant-act.ts). */
+  takers?: Takers;
+  /** Their review was asked for and isn't given, whoever spoke last; where the list doesn't say, absent. */
+  asked?: boolean;
 }
 
 const safe = (url: string | null | undefined): string | null =>
@@ -57,14 +63,16 @@ export function draftWait(
   author: string,
   me: string | undefined,
   shown: string = author,
+  why?: AgentWaits["why"],
+  takers?: Takers,
 ): Wait {
   const mine = me === author;
   return {
     text: mine
       ? "Your draft: mark it ready for review"
-      : `${shown} is still working on it`,
-    tone: "author",
-    icon: "git-pull-request-draft",
+      : draftMove(shown, why, takers),
+    tone: isGone(why) ? "bad" : "author",
+    icon: isGone(why) ? "alert" : "git-pull-request-draft",
     mine,
     check: null,
   };
@@ -75,6 +83,9 @@ export function waitOf(p: WaitInput): Wait | null {
   if (!p.open) return null;
   const shown = p.authorShown ?? p.author;
   const w = p.waitingOn;
+  const cant = w?.cant ?? [];
+  /** Its author can't act: whatever is theirs to do is somebody else's. */
+  const why = cant.find((c) => c.login === p.author)?.why;
   // Already on its way: where it stands in its base's merge queue, before anyone's move.
   if (p.queued !== null)
     return {
@@ -85,11 +96,11 @@ export function waitOf(p: WaitInput): Wait | null {
       check: null,
     };
   // A draft waits on its author marking it ready, whatever else it waits on.
-  if (p.draft === true) return draftWait(p.author, p.me, shown);
+  if (p.draft === true) return draftWait(p.author, p.me, shown, why, p.takers);
   // Conflicts with the base are the author's move first, whatever the reviews say.
   if (p.conflict)
     return {
-      text: authorMove(shown, p.base, true),
+      text: authorMove(shown, p.base, true, why, p.takers),
       tone: "bad",
       icon: "x-circle",
       mine: false,
@@ -107,10 +118,19 @@ export function waitOf(p: WaitInput): Wait | null {
         mine: false,
         check: { name: f.name, url: safe(f.url) },
       };
+    // Commenting isn't reviewing: what was asked of them is still theirs to give.
+    if (p.asked === true)
+      return {
+        text: "Review requested from you",
+        tone: "reviewers",
+        icon: "eye",
+        mine: true,
+        check: null,
+      };
     return {
-      text: authorMove(shown, p.base, false),
-      tone: "author",
-      icon: "pencil",
+      text: authorMove(shown, p.base, false, why, p.takers),
+      tone: isGone(why) ? "bad" : "author",
+      icon: isGone(why) ? "alert" : "pencil",
       mine: false,
       check: null,
     };
@@ -142,21 +162,25 @@ export function waitOf(p: WaitInput): Wait | null {
       mine: true,
       check: null,
     };
+  const todo = w.kind === "reviewers" ? "review this" : "merge this";
+  const able = ableTo(w.logins, cant, bare, todo);
   if (w.kind === "reviewers")
     return {
       text:
-        w.logins.length > 0
-          ? `Ready for ${names(w.logins.map(bare))} to review`
-          : "Ready for review",
+        able.nobody ??
+        (able.logins.length > 0
+          ? `Ready for ${names(able.logins.map(bare))} to review`
+          : "Ready for review"),
       tone: "reviewers",
       icon: "eye",
       mine: false,
       check: null,
     };
   return {
+    // Whoever may write here can merge it, so approvers who are gone leave it simply ready.
     text:
-      w.logins.length > 0
-        ? `Ready for ${names(w.logins.map(bare))} to merge`
+      able.logins.length > 0
+        ? `Ready for ${names(able.logins.map(bare))} to merge`
         : "Ready to merge",
     tone: "merger",
     icon: "git-merge",

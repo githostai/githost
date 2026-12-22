@@ -510,6 +510,12 @@ class KeysDomain extends DurableObject<Env> {
             KeysParse.parseHeld(new URL(request.url).searchParams),
           ),
         );
+      case "PUT /nearer":
+        KeysOps.nearer(
+          access,
+          KeysParse.parseNearer(await readObject(request)),
+        );
+        return noContent();
       case "POST /use": {
         const body = await readObject(request);
         // The engine says whose uses these are by its claim: an agent's (`key`, for it), a job's, or the
