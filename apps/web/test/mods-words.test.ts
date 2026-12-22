@@ -51,6 +51,7 @@ const listing = (over: Partial<Listing>, hooks: Hook[]): Listing => ({
   permissions: { issues: "write" },
   landed: { by: "ana", pull: null, startProblem: null, starts: [] },
   stopped: [],
+  failed: [],
   registering: { count: 0, limit: 100, resets: 0 },
   schedules: [],
   runs: [],
@@ -459,6 +460,71 @@ void test("a run waiting or running, one that stopped partway, and one that fail
   assert.equal(
     writer?.last?.why,
     "githost answered 422. It may have changed something before it failed",
+  );
+});
+
+void test("a failure stays on the row after later runs go well, until one fails again", () => {
+  const broke = run(1, "a", {
+    outcome: "threw",
+    message: "threw: no table named",
+    cause: {
+      event: "issues.labeled",
+      subject: { type: "issue", id: "8" },
+      by: { accountId: 1, login: "ana" },
+    },
+  });
+  const of = (
+    runs: Run[],
+    words = true,
+    failed: Run = broke,
+    over: Partial<Hook> = {},
+  ) =>
+    modsOf(
+      listing({ runs, failed: [failed] }, [
+        hook("a", { event: "issues.labeled", ...over }),
+      ]),
+      [],
+      null,
+      words,
+    ).mods[0]?.failed;
+  assert.deepEqual(of([run(3, "a"), broke]), {
+    at: 1000,
+    on: { type: "issue", id: "8" },
+    why: "no table named",
+    wellSince: true,
+  });
+  // While a later one is going, nothing is said of how it went.
+  assert.equal(
+    of([run(3, "a", { outcome: "running" }), broke])?.wellSince,
+    false,
+  );
+  // The last run says it itself, whether it's this one or a later failure.
+  assert.equal(of([broke]), null);
+  assert.equal(of([run(3, "a", { outcome: "timeout" }), broke]), null);
+  // A schedule's next run is the same work, so one that went well answers it.
+  assert.equal(
+    of([run(3, "a"), broke], true, broke, {
+      event: "schedule",
+      schedule: { every: "day", at: "07:00" },
+    }),
+    null,
+  );
+  // Someone who can't write there is told that it failed, never why or on what.
+  const { cause: _, ...untold } = broke;
+  assert.deepEqual(of([run(3, "a")], false, { ...untold, message: null }), {
+    at: 1000,
+    on: null,
+    why: null,
+    wellSince: true,
+  });
+  assert.equal(
+    of([run(3, "a")], false, {
+      ...untold,
+      outcome: "pass",
+      message: null,
+      startRefused: true,
+    })?.why,
+    "didn't start its agent",
   );
 });
 
