@@ -1864,6 +1864,18 @@ interface SessionFold {
   readonly uncounted?: string;
 }
 
+/** A line about the agent that didn't arrive, as it was said at `at` (SessionOps.tellAbout). */
+interface SessionAbout {
+  readonly to: number;
+  readonly title: string;
+  readonly url: string;
+  readonly kind: string;
+  readonly at: number;
+  readonly fold?: SessionFold | undefined;
+  /** Failures before this try. */
+  readonly attempt: number;
+}
+
 /** What went wrong that somebody has to put right, as the line's event says it (owed-ops.ts). */
 type SessionOwedKind =
   | "ended"
@@ -2084,6 +2096,7 @@ export type {
   SessionModelBody as ModelBody,
   SessionModelLimit as ModelLimit,
   SessionRoleBody as RoleBody,
+  SessionAbout as About,
   SessionLine as Line,
   SessionUndoBody as UndoBody,
   SessionReach as Reach,

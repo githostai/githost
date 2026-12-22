@@ -8085,7 +8085,13 @@ function claudeSignInPage(
     : agentPage(agent.login) + "?tab=sessions&start=1";
 }
 
-/** One delivery to `to` about the agent: its maker, or the agent itself (1); a failure is logged. */
+/** How long a line about the agent that didn't arrive is tried again: past this it's old news. */
+const ABOUT_TRIED_MS = 3_600_000;
+
+/**
+ * One delivery to `to` about the agent: its maker, or the agent itself (1). One that fails is logged, and tried again
+ * from the agent's queue (session/about) unless it was refused for good.
+ */
 async function tellAbout(
   access: RunnerAccess,
   agent: Account.BotDef,
@@ -8099,6 +8105,48 @@ async function tellAbout(
     await deliverAbout(access, agent, to, said, kind, now, fold);
   } catch (error) {
     console.error("session: telling of the agent", kind, error);
+    if (isFinalRefusal(error)) return;
+    const line =
+      typeof said === "string"
+        ? { title: said, url: agentPage(agent.login) }
+        : said;
+    sayAgain(access.context, { ...line, to, kind, at: now, fold, attempt: 1 });
+  }
+}
+
+function sayAgain(context: Account.Context, about: Session.About): void {
+  QueueSql.enqueue(
+    context.sql,
+    { type: "session/about", about },
+    {
+      priority: Queue.PRIORITY_BACKGROUND,
+      scheduled: Date.now() + Session.listedRetryMs(about.attempt - 1),
+    },
+  );
+}
+
+/** The session/about message (must not be lost; never throws): the same line, with the time it was first said. */
+async function tellAboutAgain(
+  context: Account.Context,
+  about: Session.About,
+): Promise<void> {
+  const agent = context.entity;
+  if (agent.type !== "Bot") return;
+  const { to, title, url, kind, at, fold } = about;
+  try {
+    await deliverAbout(
+      { context, rid: crypto.randomUUID() },
+      agent,
+      to,
+      { title, url },
+      kind,
+      at,
+      fold,
+    );
+  } catch (error) {
+    console.error("session/about: failed", kind, error);
+    if (!isFinalRefusal(error) && Date.now() < at + ABOUT_TRIED_MS)
+      sayAgain(context, { ...about, attempt: about.attempt + 1 });
   }
 }
 
@@ -11220,6 +11268,7 @@ export {
   tellPerson,
   wakeFromQueue,
   tellRetire,
+  tellAboutAgain,
   tellLine,
   tellAsleep,
   tellLeft,
