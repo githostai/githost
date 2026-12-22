@@ -281,7 +281,7 @@ const open = issue.state === "open";
                   actions={mayChange(it.c.user.login) ? { edit: `${here}?edit-comment=${it.c.id}#issuecomment-${it.c.id}`, remove: `${here}?delete-comment=${it.c.id}#issuecomment-${it.c.id}-delete`, history: historyPath(name, `comment/${it.c.id}`, here) } : undefined}
                 editing={mayChange(it.c.user.login) && editComment === String(it.c.id) ? { action: here, entry: String(it.c.id), cancel: `${here}#issuecomment-${it.c.id}` } : undefined}
                 deleting={mayChange(it.c.user.login) && deleteComment === String(it.c.id) ? { action: here, entry: String(it.c.id), cancel: `${here}#issuecomment-${it.c.id}`, consequence: "It's gone for everyone, with its reactions." } : undefined} reactions={it.c.reactions} target={`comment:${it.c.id}`} canReact={can.can_comment.ok} isAuthor={isAuthor(it.c.user.login)} /></li>
-            ) : it.k === "event" ? <EventRow repo={name} e={it.e} milestones={msNames} chunk={chunk} history={it.e.comment !== undefined && mayChange(it.e.comment.author.login) ? historyPath(name, `comment/${it.e.comment.id}`, here) : undefined} /> : null)(x.it, x.chunk))}
+            ) : it.k === "event" ? <EventRow repo={name} e={it.e} milestones={msNames} chunk={chunk} history={it.e.event === "renamed" ? (can.can_edit.ok ? historyPath(name, `issue/${issue.number}/title`, here) : undefined) : it.e.comment !== undefined && mayChange(it.e.comment.author.login) ? historyPath(name, `comment/${it.e.comment.id}`, here) : undefined} /> : null)(x.it, x.chunk))}
           </ol>
         </section>
         <Locked locked={issue.locked} reason={issue.active_lock_reason} />

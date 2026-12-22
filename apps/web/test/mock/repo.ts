@@ -1305,23 +1305,31 @@ export default {
       const names = (list: unknown, id: string | null) =>
         id === null ||
         (Array.isArray(list) && list.some((x) => String(x) === id));
+      const reviews = reviewEntries.filter(
+        (e) =>
+          names("requested" in e ? e.requested : [], requestedId) &&
+          names("mentions" in e ? e.mentions : [], mentionedId) &&
+          (authorId === null || String(e.authorId) === authorId) &&
+          names("assignees" in e ? e.assignees : [], assigneeId) &&
+          (kind === null || kind === "" || e.kind === kind) &&
+          (repoId === null || repoId === "" || String(e.repoId) === repoId) &&
+          words.every((w) => e.title.toLowerCase().includes(w)) &&
+          (state === "open"
+            ? e.state === "open"
+            : state === "closed"
+              ? e.state !== "open"
+              : true),
+      );
+      const ownIssues =
+        url.searchParams.get("filter") === "authored" && kind === "issue";
       return json({
-        reviews: reviewEntries.filter(
-          (e) =>
-            names("requested" in e ? e.requested : [], requestedId) &&
-            names("mentions" in e ? e.mentions : [], mentionedId) &&
-            (authorId === null || String(e.authorId) === authorId) &&
-            names("assignees" in e ? e.assignees : [], assigneeId) &&
-            (kind === null || kind === "" || e.kind === kind) &&
-            (repoId === null || repoId === "" || String(e.repoId) === repoId) &&
-            words.every((w) => e.title.toLowerCase().includes(w)) &&
-            (state === "open"
-              ? e.state === "open"
-              : state === "closed"
-                ? e.state !== "open"
-                : true),
-        ),
-        cursor: null,
+        reviews,
+        // The viewer's own (author:@me) stops before it has looked at everything, so it has a cursor, and is
+        // counted whole; a closed one has a cursor and no count (Older then stays).
+        cursor: ownIssues ? "more" : null,
+        ...(ownIssues && state === "open"
+          ? { total: { count: reviews.length, capped: false } }
+          : {}),
       });
     }
     // The merged feed: atlas's five events newest first, and a tail with nothing new since.
@@ -2919,7 +2927,22 @@ export class RepoDomain {
                   prior: JSON.stringify("Rows with quotes break."),
                 },
               ]
-            : [],
+            : url.searchParams.get("thing") === "label/4"
+              ? [
+                  {
+                    version: 1,
+                    actor: 101,
+                    reason: "edit",
+                    at: Date.now() - 3600_000,
+                    bytes: 70,
+                    prior: JSON.stringify({
+                      name: "quoting",
+                      color: "d73a4a",
+                      description: "Quotes and escapes",
+                    }),
+                  },
+                ]
+              : [],
       });
     // Discarding the viewer's pending review: kept in its history, as pending/<id> (githost#416).
     if (
@@ -3276,6 +3299,28 @@ export class RepoDomain {
                     comment: 77,
                     commentAuthor: BUILDER,
                   },
+                  source: null,
+                },
+              },
+              {
+                kind: "event",
+                event: {
+                  eventId: 96,
+                  issue: it.number,
+                  actor: { accountId: 101, ownerId: null },
+                  at: now - 2.3 * H,
+                  data: { event: "renamed", from: "Rows split", to: it.title },
+                  source: null,
+                },
+              },
+              {
+                kind: "event",
+                event: {
+                  eventId: 97,
+                  issue: it.number,
+                  actor: { accountId: 101, ownerId: null },
+                  at: now - 2.2 * H,
+                  data: { event: "restored", thing: "issue/5/body" },
                   source: null,
                 },
               },
