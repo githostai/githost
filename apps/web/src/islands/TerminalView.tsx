@@ -554,7 +554,10 @@ export default function TerminalView({
         {(state !== "open" || silent) && (
           <p className="mc-term-state" role="status">
             {state === "open"
-              ? "It can't be reached while the computer is offline. It goes on by itself once the computer is back."
+              ? typed === "unsent" || typed === "unsure"
+                ? // The note under it says what's left to do.
+                  "It can't be reached while the computer is offline."
+                : "It can't be reached while the computer is offline. It goes on by itself once the computer is back."
               : state === "opening"
                 ? `Opening a terminal on ${place}…`
                 : state === "lost"

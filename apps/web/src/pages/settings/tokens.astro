@@ -508,7 +508,7 @@ const renewing = renewId !== null ? tokens.find((t) => t.id === renewId && !t.re
                     )}
                   </div>
                   {renewing === t && (
-                    <Confirm id="renew" neutral title={`Renew “${t.name}”?`} action={here} value="renew" confirm={`Renew “${t.name}”`} cancel={here}>
+                    <Confirm id="renew" title={`Renew “${t.name}”?`} action={here} value="renew" confirm={`Renew “${t.name}”`} cancel={here}>
                       “{t.name}” gets a new value, shown once, and a new end. Its current value stops working at once, so put the new one wherever “{t.name}” is used. Its name and permissions stay, and what it did.
                       <Fragment slot="fields">
                         <input type="hidden" name="id" value={t.id} />

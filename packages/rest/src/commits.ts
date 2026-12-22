@@ -198,7 +198,8 @@ function fileShape(
     raw_url: links.html + "/raw?ref=" + head + "&path=" + path,
     contents_url:
       links.api + "/contents/" + path.replace(/%2F/g, "/") + "?ref=" + head,
-    ...(f.patch !== null ? { patch: f.patch } : {}),
+    // As GitHub: a file moved with nothing changed in it has none.
+    ...(f.patch !== null && f.patch !== "" ? { patch: f.patch } : {}),
     ...(f.oldPath !== null ? { previous_filename: f.oldPath } : {}),
     // Ours: a text file whose patch the engine didn't make (past its size) says so.
     ...(f.patch === null && !f.binary && (f.changes ?? 0) > 0

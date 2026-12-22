@@ -40,7 +40,7 @@ const zip = (id: number) => `${here}/left?of=${String(id)}`;
       return (
         <li>
           {l.may && confirm === String(l.id) ? (
-            <Confirm id="left-delete" title={`Delete ${l.folder === NO_REPOSITORY ? "its files in no repository" : `its work for ${title}`}?`} action={here} value="delete-left" confirm="Delete for good" cancel={`${here}#left`}>
+            <Confirm id="left-delete" title={`Delete ${l.folder === NO_REPOSITORY ? "its files in no repository" : `its work for ${title}`}?`} action={here} value="delete-left" confirm={l.folder === NO_REPOSITORY ? "Delete its files for good" : "Delete its work for good"} cancel={`${here}#left`}>
               <input slot="fields" type="hidden" name="of" value={l.id} />
               githost has the only copy, and nobody can get it back.
             </Confirm>
