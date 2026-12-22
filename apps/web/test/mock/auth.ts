@@ -95,6 +95,7 @@ function ownCodespaces(
       signedIn: true,
       everSignedIn: true,
       agents: 0,
+      working: null,
       standingBy: false,
       seq: 1,
       accessEndedAt: null,
@@ -152,6 +153,7 @@ function ownCodespaces(
           git: clean,
           standingBy: true,
           agents: 2,
+          working: 1,
           // Opened again since she stopped it, with one still waiting for her.
           held: { count: 1, names: ["ada/scout"] },
         }),

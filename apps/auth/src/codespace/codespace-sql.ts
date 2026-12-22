@@ -57,13 +57,17 @@ const migrations: readonly Migration[] = [
 ];
 
 // Its agents are those whose live session is placed there: Account has this object's one row, so each count goes
-// by RunnerPlacement's index. Codespace's own `agents` column was never written, and nothing reads it.
+// by RunnerPlacement's index. Codespace's own `agents` column was never written, and nothing reads it. Those
+// running are its runner's last word, and any placed since (as Runner's own room is counted); null until it has said.
 const COLUMNS =
   "id, number, name, displayName, repoId, repoOwnerId, ref, devcontainerPath, setupCommit, image, imageAsked, size, " +
   "idleMinutes, retentionMinutes, createdAt, lastUsedAt, expiresAt, state, stateAt, stateWhy, " +
   "stoppedBy, signedIn, everSignedIn, standingBy, choice, gitRef, gitAhead, gitBehind, gitUncommitted, gitAt, seq, accessEndedAt, lockedAt, lockedWith, orgSecrets, setup, unpushed, held, crashes, savedAs, " +
   "(SELECT count(*) FROM Account a CROSS JOIN RunnerPlacement p WHERE p.accountId = a.accountId " +
   "AND p.runnerId = Codespace.id) AS agents, " +
+  "(SELECT r.taken + (SELECT count(*) FROM RunnerPlacement p WHERE p.accountId = r.accountId AND p.runnerId = r.id " +
+  "AND p.since > r.saidAt) FROM Account a CROSS JOIN Runner r WHERE r.accountId = a.accountId " +
+  "AND r.id = Codespace.id) AS working, " +
   "(SELECT k.id FROM CodespaceKeep k WHERE k.codespaceId = Codespace.id) AS keepId, " +
   "(SELECT k.failed FROM CodespaceKeep k WHERE k.codespaceId = Codespace.id) AS keepFailed, " +
   "(SELECT k.clones FROM CodespaceKeep k WHERE k.codespaceId = Codespace.id) AS keepClones";

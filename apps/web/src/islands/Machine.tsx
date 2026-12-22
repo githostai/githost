@@ -22,9 +22,11 @@ import {
   sessionsPath,
 } from "../lib/format";
 import {
+  type Limited,
   type LimitSeen,
   type LimitWords,
   limitWords,
+  reachedWhileOpen,
 } from "../lib/limit-words";
 import { heldWords } from "@githost/lib/held-words";
 import {
@@ -915,6 +917,7 @@ function useStanding(
     readonly moved: boolean;
   };
   readonly limit: {
+    readonly at: number;
     readonly stopsAt: number;
     readonly stopped: boolean;
   } | null;
@@ -1040,6 +1043,7 @@ function useStanding(
       at === null || at > looked
         ? null
         : {
+            at,
             stopsAt: at + MACHINE_FINISH_MS,
             stopped: up.kind === "down" && looked >= at + MACHINE_FINISH_MS,
           },
@@ -1187,6 +1191,11 @@ function Open({
     arrivedOn,
     onShut,
   );
+  /** What a cost limit does to this codespace: it has stopped it, or will. */
+  const limitedAs: Limited =
+    limit === null || limit.stopped
+      ? { as: "asleep", name: codespaceName ?? short }
+      : { as: "running", sleepsAt: limit.stopsAt };
   const here = useWhoIsHere(
     whose.codespace,
     agents,
@@ -1304,17 +1313,16 @@ function Open({
         )}
       </div>
       <div role="status">
-        {limit !== null && limited?.kind === "cost" && (
+        {limit !== null && whose.codespace !== undefined && (
           <LimitNote
-            words={limitWords(
-              limited,
-              limit.stopped
-                ? { as: "asleep", name: codespaceName ?? short }
-                : { as: "running", sleepsAt: limit.stopsAt },
-            )}
+            words={
+              limited?.kind === "cost"
+                ? limitWords(limited, limitedAs)
+                : reachedWhileOpen(limit.at, limitedAs)
+            }
           />
         )}
-        {limit !== null && limited?.kind !== "cost" && (
+        {limit !== null && whose.codespace === undefined && (
           <p className="mc-note mc-limit">
             <b>This month's machine time is used up.</b>{" "}
             {limit.stopped
