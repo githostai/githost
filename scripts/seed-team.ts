@@ -2450,20 +2450,21 @@ at(6, "runner-cloud asks mara", async () => {
         maraToken,
       ),
     );
-    const waits = rows.some(
-      (a) =>
+    const row = rows.find(
+      (a): a is J =>
         typeof a === "object" &&
         a !== null &&
         "login" in a &&
-        a.login === login("runner-cloud") &&
-        "waiting_for" in a &&
-        a.waiting_for !== null,
+        a.login === login("runner-cloud"),
     );
-    if (waits) {
+    if (row !== undefined && (row.waiting_for ?? null) !== null) {
       console.error("seed-team: runner-cloud waits for mara's answer");
       return;
     }
-    if (Date.now() > until) throw new Error("runner-cloud waits on nobody");
+    if (Date.now() > until)
+      throw new Error(
+        `runner-cloud waits on nobody: its turn ended on ${JSON.stringify(ended).slice(0, 900)}, and its row is ${JSON.stringify({ run: row?.run, waiting_for: row?.waiting_for, stop: row?.stop })}`,
+      );
     await new Promise((done) => setTimeout(done, 2_000));
   }
 });

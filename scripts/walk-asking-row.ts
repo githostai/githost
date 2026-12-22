@@ -145,8 +145,9 @@ export default async function walk(w: Walk): Promise<void> {
   const CLOUD = "harbor/runner-cloud";
   const FUND = "Shall I fund it?";
   const SINCE = "One more thing: the race's test is on the branch.";
+  // Messages have a list of their own: GitHub's /notifications leaves them out.
   const unread = async (): Promise<string> =>
-    fetch(`${base}/api/v3/notifications?per_page=100`, {
+    fetch(`${base}/api/v3/user/notices?per_page=100`, {
       headers: { authorization: `Bearer ${seed.token}` },
     }).then((r) => r.text());
   const until = async (met: () => Promise<boolean>): Promise<boolean> => {
