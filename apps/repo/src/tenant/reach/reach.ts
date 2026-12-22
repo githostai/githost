@@ -700,6 +700,11 @@ interface PeopleAnswer {
    * aren't shown (only direct grants and the owner), as main's people page and GitHub's list do.
    */
   readonly trimmed: boolean;
+  /**
+   * With `affiliation=direct`: where the reader's own role comes from, highest first, since the list leaves out
+   * whoever isn't added directly. Absent on the other lists, which have the reader's own row.
+   */
+  readonly you?: readonly Source[];
 }
 
 /** The refusals reach's writes make, as HttpError `type`s. */
