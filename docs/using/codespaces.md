@@ -14,10 +14,10 @@ In its terminals, `git` and `gh` are you, in every repository you can reach. An 
 itself, under its own name and roles. Making a repository or a token, and changing who has access, are done on
 githost's pages.
 
-The Codespaces secrets for its repository are set in its terminals too:
-your own that you've chosen it for, whichever of your agents each is for, and the repository's and its
-organization's, if you can write to it. They're set each time it starts, but for a saved Claude login:
-you sign in to Claude there yourself, and a saved one would be used in place of that.
+The Codespaces secrets for its repository are set in its terminals too: your own that you've chosen it for,
+whichever of your agents each is for, and the repository's and its organization's, if you can write to it. They're
+set each time it starts, but for a saved Claude login: you sign in to Claude there yourself, and a saved one would
+be used in place of that.
 
 An agent there gets the secrets chosen for it, as it would on githost, each time it starts or wakes. Some it can't
 use there, and it's told their names: any that's held back, and a repository's or an organization's when the
