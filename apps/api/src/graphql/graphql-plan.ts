@@ -45,7 +45,7 @@ import {
   type GraphqlRepoAsk,
   type GraphqlSearchAsk,
 } from "./graphql-data.ts";
-import { resourceOf } from "./graphql-resolvers.ts";
+import { resourceOf, statesAsked } from "./graphql-resolvers.ts";
 import {
   CALLS,
   CALLS_AFTER,
@@ -142,6 +142,15 @@ const openCost = (n: number): number => (n === 0 ? 0 : 1 + n);
 
 /** A plan's subrequests before its sources: the caller's, then opening its repositories. */
 const baseCost = (repos: number): number => CALLER_CALLS + openCost(repos);
+
+/** The source that reads what `node(id:)` names; undefined for what its fields read. */
+function nodeSource(id: string): string | undefined {
+  if (parseProjectNodeId(id) !== undefined) return "projectNode";
+  const type = parseNodeId(id)?.type;
+  if (type === "PullRequestReviewThread") return "reviewThread";
+  if (type === "PullRequestReview") return "review";
+  return type === "PullRequestReviewComment" ? "reviewComment" : undefined;
+}
 
 /** A JSON object's own field, or undefined. */
 function fieldOf(v: unknown, key: string): unknown {
@@ -532,10 +541,8 @@ function planOf(
       // A Project's id (or one of its parts') names its object: `node(id:)` reads it once.
       const idArg = a["id"];
       const call =
-        key === "Query.node" &&
-        typeof idArg === "string" &&
-        parseProjectNodeId(idArg) !== undefined
-          ? "projectNode"
+        key === "Query.node" && typeof idArg === "string"
+          ? nodeSource(idArg)
           : CALLS.get(key);
       const freeWith = FREE_WITH.get(key);
       // A count alone (`first: 0`) of a connection its object has counted: no read.
@@ -593,7 +600,16 @@ function planOf(
         const reads =
           people.length > 0 ||
           groups.some((g) => g.name.value === "viewerHasReacted");
-        if (reads) chargeOnce(sourceOf("reactors"), argsKey);
+        if (reads && owner === "PullRequestReviewComment")
+          errors.push(
+            err(
+              "UNPROCESSABLE",
+              "A review comment's reactions are counts here: REST's GET /repos/{owner}/{repo}/pulls/comments/{id}/reactions says who left them.",
+              f,
+              fieldPath,
+            ),
+          );
+        else if (reads) chargeOnce(sourceOf("reactors"), argsKey);
         const most = Math.max(
           0,
           ...people.map((g) => {
@@ -634,7 +650,18 @@ function planOf(
           );
       }
       const after = CALLS_AFTER.get(key);
-      if (after !== undefined && (call === undefined || free) && cursor)
+      // The view's reviews are the first ones, in every state: others are a read of their own.
+      const reviews =
+        key === "PullRequest.reviews" ? statesAsked(a["states"]) : undefined;
+      if (reviews?.length === 1 && reviews[0] === "PENDING")
+        charge(sourceOf("pendingReview"), argsKey);
+      else if (
+        after !== undefined &&
+        (call === undefined || free) &&
+        (cursor ||
+          reviews !== undefined ||
+          (key === "PullRequest.reviews" && lastOnly))
+      )
         charge(sourceOf(after), argsKey);
       if (key === "StatusCheckRollup.contexts") {
         if (isCursor(a["before"]))

@@ -643,8 +643,8 @@ function withMeOf(names: Named, w: Tenant.Listing.WithMe) {
         ? null
         : { ...said(w.last), heard_at: iso(w.last.heardAt) },
     next: w.next === null ? null : said(w.next),
-    // Where it waits for the viewer, the newest message it sent them: what it asked.
-    asked: w.asked === null ? null : said(w.asked),
+    // Where it waits for the viewer, the newest message it sent them: what it asked, by its id.
+    asked: w.asked === null ? null : { id: w.asked.id, ...said(w.asked) },
   };
 }
 
@@ -770,6 +770,12 @@ export function listedShape(
     // sign-in or offline), and on which machine (`machine`: its name, for /codespaces/<name>, and the name
     // it shows); only they are told it.
     waiting_for: waitingForOf(a.asks),
+    // Whom it asked has written back, and it hasn't gone on yet: `waiting_for` is null then. Nothing says it's
+    // the answer. Told to whoever is told why it waits.
+    wrote_back:
+      a.wroteBack === null
+        ? null
+        : { id: a.wroteBack.account, at: iso(a.wroteBack.at) },
     // What stopped it that nobody chose, as GET /user/home/stops counts it; null when nothing did.
     stopped_by:
       a.incident === null

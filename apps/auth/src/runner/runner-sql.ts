@@ -12,6 +12,7 @@ import migration0005 from "../../migrations/runner/0005-revoked-by.sql";
 import migration0006 from "../../migrations/runner/0006-ends.sql";
 import back0001 from "../../migrations/runner-back/0001-by-agents.sql";
 import said0001 from "../../migrations/runner-said/0001-columns.sql";
+import said0002 from "../../migrations/runner-said/0002-taken.sql";
 import keyFound0001 from "../../migrations/runner-key-found/0001-initial.sql";
 import * as AuditStart from "../audit/audit-start.ts";
 import * as Runner from "./runner.ts";
@@ -38,6 +39,7 @@ const runnerMigrations: readonly Migration[] = [
   },
   // What a computer says of itself: columns of Runner, an aspect of its own for the same reason.
   { aspect: "runner-said", version: 1, name: "columns", sql: said0001 },
+  { aspect: "runner-said", version: 2, name: "taken", sql: said0002 },
   // What stood before adding and removing a computer were recorded (join-ops.ts, runner-ops.ts revoke): an aspect
   // of its own, after runner 6 gave each computer how it was added.
   {
@@ -297,15 +299,17 @@ function saidRunner(
   sql: SqlStorage,
   ref: Runner.Ref,
   said: Pick<Runner.Val, "claudeSignedIn" | "conditions" | "capacity"> & {
+    readonly taken: number;
     readonly at: number;
   },
 ): void {
   sql.exec(
-    "UPDATE Runner SET claudeSignedIn = ?, conditions = ?, capacity = ?, saidAt = ? WHERE accountId = ? " +
+    "UPDATE Runner SET claudeSignedIn = ?, conditions = ?, capacity = ?, taken = ?, saidAt = ? WHERE accountId = ? " +
       "AND id = ? AND kind IN ('local', 'codespace') AND (saidAt IS NULL OR saidAt < ?)",
     said.claudeSignedIn === null ? null : said.claudeSignedIn ? 1 : 0,
     JSON.stringify(said.conditions),
     said.capacity,
+    said.taken,
     said.at,
     ref.accountId,
     ref.id,
@@ -390,14 +394,14 @@ function touchRunner(
   return row === undefined ? undefined : Runner.fromRow(row);
 }
 
-/** The owner's computers not removed, each with how many of its agents have a live session on it. */
+/** The owner's computers not removed, each with how many of its agents are on it. */
 function selectRunnerLoads(sql: SqlStorage, accountId: number): Runner.Load[] {
   return selectLoadsOf(sql, accountId, "local");
 }
 
 /**
  * A person's own codespaces not deleted, as starts see them (program#474): each a computer of theirs,
- * with how many of its agents have a live session on it.
+ * with how many of its agents are on it.
  */
 function selectCodespaceLoads(
   sql: SqlStorage,
@@ -406,24 +410,56 @@ function selectCodespaceLoads(
   return selectLoadsOf(sql, accountId, "codespace");
 }
 
+/**
+ * What its queue said counts every start that had reached it. One placed there since is counted with those: agents
+ * started together would otherwise all go to the same computer. One that has never said has every agent there
+ * counted.
+ */
 function selectLoadsOf(
   sql: SqlStorage,
   accountId: number,
   kind: "local" | "codespace",
 ): Runner.Load[] {
+  const there = new Map<string, number[]>();
+  for (const { runnerId, since } of sql.exec<
+    Pick<Runner.Placement, "runnerId" | "since">
+  >(
+    "SELECT runnerId, since FROM RunnerPlacement WHERE accountId = ?1 AND runnerId IN " +
+      "(SELECT id FROM Runner WHERE accountId = ?1 AND kind = ?2 AND revokedAt IS NULL)",
+    accountId,
+    kind,
+  )) {
+    const at = there.get(runnerId);
+    if (at === undefined) there.set(runnerId, [since]);
+    else at.push(since);
+  }
   return sql
-    .exec<Runner.Row & { live: number }>(
+    .exec<
+      Runner.Row & {
+        readonly taken: number | null;
+        readonly saidAt: number | null;
+      }
+    >(
       "SELECT " +
         RUNNER_COLUMNS +
-        ", (SELECT count(*) FROM RunnerPlacement p WHERE p.accountId = Runner.accountId " +
-        "AND p.runnerId = Runner.id) AS live FROM Runner WHERE accountId = ? AND kind = ? AND revokedAt IS NULL " +
-        "LIMIT ?",
+        ", taken, saidAt FROM Runner WHERE accountId = ? AND kind = ? AND revokedAt IS NULL LIMIT ?",
       accountId,
       kind,
       Runner.MAX_RUNNERS,
     )
     .toArray()
-    .map((row) => ({ runner: Runner.fromRow(row), live: row.live }));
+    .map((row) => {
+      const placed = there.get(row.id) ?? [];
+      const { taken, saidAt } = row;
+      return {
+        runner: Runner.fromRow(row),
+        live:
+          taken === null || saidAt === null
+            ? placed.length
+            : taken + placed.filter((since) => since > saidAt).length,
+        placed: placed.length,
+      };
+    });
 }
 
 /** Say where an agent's live session runs (it has one at most): the session aspect's write. */

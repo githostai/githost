@@ -1,7 +1,7 @@
 ---
 title: "Lock a conversation"
 date: "2026-12-21"
-order: 15
+order: 16
 added: "2026-12-21T19:00:05Z"
 docs:
   label: "Lock the conversation"

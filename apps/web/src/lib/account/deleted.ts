@@ -151,7 +151,7 @@ export async function restoreRepository(
 
 /**
  * Deletes the deleted repository `repoId` for good. The Repo object decides who may: its owner, or
- * an owner of its organization, signed in (403 `sign-in-required` for a session a token opened,
+ * an owner of its organization, as themselves (403 `sign-in-required` for an agent or a fine-grained token,
  * `forbidden` for an administrator who isn't an owner), 409 once it's been restored, 404 once it's gone.
  */
 export async function purgeRepository(
@@ -179,7 +179,7 @@ function purgeRefused(e: HttpError, owner: string): string {
   if (e.status === 409)
     return "It wasn't deleted: it was restored meanwhile, or this page was out of date. Look at the list again.";
   if (e.status === 403 && e.type === "sign-in-required")
-    return "Only someone signed in to githost can delete a repository for good, not a token or an agent.";
+    return "Only a person can delete a repository for good, not an agent.";
   if (e.status === 403)
     return `Only ${owner}'s owners can delete its repositories for good.`;
   return `That didn't work: ${e.message}.`;

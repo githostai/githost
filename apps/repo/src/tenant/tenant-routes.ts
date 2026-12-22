@@ -44,10 +44,11 @@ const SEARCH_ROWS = 8 * 1_000 + 1_000 + 100;
 /** Most items one receive carries. */
 const MAX_RECEIVE_ITEMS = 100;
 /**
- * A page of reviews, however it's asked (GET /reviews, GET /feed/pull): its measured worst, 5,167 R
- * (tenant-domain.test.ts, a common word across repositories with its count), and a fifth (#489).
+ * A page of reviews, however it's asked (GET /reviews, GET /feed/pull): its measured worst, 7,019 R
+ * (tenant-domain.test.ts, somebody on more than FEW entries, none among the newest, across
+ * repositories: theirs counted, then the order walked), and a fifth (#489, #359).
  */
-const REVIEWS_PAGE_READ = 6_200;
+const REVIEWS_PAGE_READ = 8_400;
 
 const TENANT_ROUTES: readonly Route[] = [
   // tenant
@@ -1802,9 +1803,9 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Pull requests and issues (?filter=&state=&repoId=&cursor=&limit=), newest update first; a search's qualifiers narrow them (?authorId=&involvedId=&noAssignee=true&requestedId=&mentionedId=&commenterId=&involvesId=&ownerId=&labels=<JSON groups of names>&notLabels=<the same>&noLabel=true&parent=&type=&hasParent=&typed=&subIssues=&merged=&draft=&base=&review=&status=&comments=a..b&updated=a..b&created=a..b&closed=a..b&mergedAt=a..b), and ?count=1 counts a first page's matches (at most 1,000).",
-    // Most 5,167 R measured (tenant-domain.test.ts, a common word across repositories with its count),
-    // and a fifth. A page walks at most MAX_SCAN entries of its order, a search whose own index names
-    // at most FEW entries reads only those, and the count stops at MAX_COUNT: none of it grows (#489).
+    // Most 7,019 R measured (REVIEWS_PAGE_READ), and a fifth. A page walks at most MAX_SCAN entries of its
+    // order, a search whose own index names at most FEW entries reads only those, and the count stops at
+    // MAX_COUNT: none of it grows (#489).
     rows: { read: REVIEWS_PAGE_READ, written: 0 },
   },
   // views

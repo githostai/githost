@@ -76,8 +76,8 @@ export interface WithMe {
   readonly last: (RowMessage & { readonly heardAt: number | null }) | null;
   /** The first message it sent the viewer after that. Nothing says it's an answer. */
   readonly next: RowMessage | null;
-  /** Where it waits for the viewer, the newest message it sent them: what it asked. */
-  readonly asked: RowMessage | null;
+  /** Where it waits for the viewer, the newest message it sent them: what it asked, by its id. */
+  readonly asked: (RowMessage & { readonly id: string }) | null;
 }
 
 /**

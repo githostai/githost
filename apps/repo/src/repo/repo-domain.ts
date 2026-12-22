@@ -572,6 +572,7 @@ class RepoDomain extends DurableObject<Env> {
       const set = await setPitr(
         this.ctx,
         routing.request,
+        AuditSql.waitingSince,
         PitrOps.handover(sql),
       );
       return json({ ...set, was } satisfies Pitr.Set);

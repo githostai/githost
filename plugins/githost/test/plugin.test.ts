@@ -28,6 +28,8 @@ import {
   Purse,
   backText,
   errorOf,
+  CUT_OFF_LINE,
+  CUT_OFF_TEXT,
   DEAF_LINE,
   DEAF_TEXT,
   HEARS_TEXT,
@@ -1507,6 +1509,101 @@ void describe("delivery, against githost's wire", () => {
     s.settle(issue(1), "a");
     for (let i = 0; i < 70 && session.submitted === 0; i++) await c.tick();
     assert.equal(session.submitted, 1);
+  });
+
+  void test("Claude Code gave up on githost's server: the person hears how to reconnect, and none of its error (githost#775)", async () => {
+    const s = await stub();
+    const logs: string[] = [];
+    let now = Date.parse("2026-12-21T12:00:00Z");
+    let cut = false;
+    const c = new Courier(
+      {
+        ...port(host(s, new Session(), logs)),
+        take: async () => {
+          if (cut)
+            throw new Error(
+              '$.mcp.call: no connected MCP tool "take_delivery" on a server named "githost"',
+            );
+          return { delivery: null };
+        },
+      },
+      () => now,
+    );
+    const lines: (string | undefined)[] = [];
+    c.onDeaf = (line) => void lines.push(line);
+    await c.tick();
+    cut = true;
+    for (let i = 0; i < 300; i++) {
+      now += 2000;
+      await c.tick();
+    }
+    assert.deepEqual(lines, [CUT_OFF_LINE]);
+    assert.equal((await c.beside())?.text, CUT_OFF_TEXT);
+    assert.ok(logs.some((l) => l.includes("githost can't be reached")));
+    assert.ok(!logs.some((l) => /MCP tool|tried again/.test(l)));
+  });
+
+  const GAVE_UP = (tool: string): Error =>
+    new Error(
+      `$.mcp.call: no connected MCP tool "${tool}" on a server named "githost"`,
+    );
+
+  void test("a window opened while githost was out of reach says how to reconnect too (githost#775)", async () => {
+    const s = await stub();
+    let now = Date.parse("2026-12-21T12:00:00Z");
+    const c = new Courier(
+      {
+        ...port(host(s, new Session(), [])),
+        session: () => Promise.reject(GAVE_UP("session")),
+        take: () => Promise.reject(GAVE_UP("take_delivery")),
+      },
+      () => now,
+    );
+    const lines: (string | undefined)[] = [];
+    c.onDeaf = (line) => void lines.push(line);
+    for (let i = 0; i < 300; i++) {
+      now += 2000;
+      await c.tick();
+    }
+    assert.deepEqual(lines, [CUT_OFF_LINE]);
+    assert.equal((await c.beside())?.text, CUT_OFF_TEXT);
+  });
+
+  void test("githost answers with errors, and Claude Code gives up on it later: the line becomes the one that helps (githost#775)", async () => {
+    const s = await stub();
+    let now = Date.parse("2026-12-21T12:00:00Z");
+    let why: Error | undefined;
+    const c = new Courier(
+      {
+        ...port(host(s, new Session(), [])),
+        take: () =>
+          why === undefined
+            ? Promise.resolve({ delivery: null })
+            : Promise.reject(why),
+      },
+      () => now,
+    );
+    const lines: (string | undefined)[] = [];
+    c.onDeaf = (line) => void lines.push(line);
+    const pass = async (minutes: number): Promise<void> => {
+      for (let i = 0; i < minutes * 30; i++) {
+        now += 2000;
+        await c.tick();
+      }
+    };
+    await pass(1);
+    why = new Error("503");
+    await pass(8);
+    const first = await c.beside();
+    assert.equal(first?.text, DEAF_TEXT);
+    await first.commit();
+    why = GAVE_UP("take_delivery");
+    await pass(8);
+    assert.deepEqual(lines, [DEAF_LINE, CUT_OFF_LINE]);
+    assert.equal((await c.beside())?.text, CUT_OFF_TEXT);
+    why = undefined;
+    await pass(2);
+    assert.deepEqual(lines, [DEAF_LINE, CUT_OFF_LINE, undefined]);
   });
 
   void test("nothing taken for five minutes, whatever the reason: the person and the model hear it once, and once when it's over (githost#758)", async () => {
