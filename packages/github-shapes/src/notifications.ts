@@ -154,6 +154,8 @@ export interface ThreadFacts {
     readonly via?: string | undefined;
   } | null;
   readonly retiredMentionId: number | null;
+  /** When it was written, where that agent hadn't heard it as it was retired. */
+  readonly retiredMentionAt?: number | undefined;
   readonly watch: WatchMatchFacts | null;
   readonly change: {
     readonly by: readonly number[];
@@ -272,6 +274,12 @@ function actorOf<R>(t: ThreadFacts, s: ThreadShaping<R>): ThreadActor | null {
   };
 }
 
+/** Whom a line was meant for, retired since, and when it was written where it was passed on later. */
+const retiredShape = (login: string, at: number | undefined) => ({
+  login,
+  ...(at === undefined ? {} : { at: iso(at) }),
+});
+
 /** GitHub's notification thread, with our `actor`, `summary`, `message`, `watch` and `retired_mention`. */
 export function threadShape<R>(t: ThreadFacts, s: ThreadShaping<R>) {
   const url = threadUrl(s.origin, t.threadId);
@@ -293,6 +301,7 @@ export function threadShape<R>(t: ThreadFacts, s: ThreadShaping<R>) {
       ? null
       : {
           reason: t.reason,
+          type: t.subject.type,
           actor: actor ?? undefined,
           repoName: s.repoName,
           change: {
@@ -356,7 +365,7 @@ export function threadShape<R>(t: ThreadFacts, s: ThreadShaping<R>) {
     /** Ours: the retired agent a mention named; it reached you as its nearest active ancestor. */
     ...(retired === undefined
       ? {}
-      : { retired_mention: { login: retired.login } }),
+      : { retired_mention: retiredShape(retired.login, t.retiredMentionAt) }),
   };
 }
 
@@ -583,6 +592,14 @@ export const REASONS = {
     settle: "comment",
     told: true,
   },
+  // Whoever this agent said it can't go on without wrote back, naming no one (issues-reach.ts).
+  answered_you: {
+    github: false,
+    tier: "ready_for_you",
+    addressed: true,
+    settle: "comment",
+    told: false,
+  },
   // A build of the reader's own work failed.
   ci_activity: {
     github: true,
@@ -792,7 +809,7 @@ function lineShape(t: LineFacts, repo: string, s: DeliveryShaping) {
     /** Meant for this agent, retired since: you're its nearest active ancestor. */
     ...(retired === undefined
       ? {}
-      : { retired_mention: { login: retired.login } }),
+      : { retired_mention: retiredShape(retired.login, t.retiredMentionAt) }),
     /** How its commenter asked to be heard: `now`, or `send`, at the agent's next pause. */
     ...(t.reach === null ? {} : { reach: t.reach }),
     /**
@@ -1029,6 +1046,8 @@ const cut = (s: string, n: number): string =>
 /** What the summary reads: the reason, the actor, the change with its authors by login. */
 export interface SummaryFacts {
   readonly reason: string;
+  /** What the thread is about ("Issue", "KeyAsk"). */
+  readonly type: string;
   readonly actor?: ThreadActor | undefined;
   readonly change: {
     readonly by: readonly string[];
@@ -1072,7 +1091,11 @@ function whyOf(s: SummaryFacts): string {
       return on === null ? hook : hook + ", " + on;
     }
     case "state_change":
-      return "You closed or reopened it";
+      // Only an issue or a pull request is closed and reopened. An answered ask for a key, or a
+      // session that ended, says what happened in its title.
+      return s.type === "Issue" || s.type === "PullRequest"
+        ? "You closed or reopened it"
+        : "";
     case "delegated": {
       // It concerns an agent: named, with who made it (brand: never "your agent", never "owned by").
       const a = s.actor;

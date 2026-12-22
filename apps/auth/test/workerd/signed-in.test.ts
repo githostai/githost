@@ -384,7 +384,7 @@ describe("another account's agent's token, to a site administrator", () => {
 
   it("is ended and restored, with no token, by an administrator themselves, who makes and rotates none", async () => {
     const fine = await principalSeal("admin", "fine-grained");
-    const owner = await principalSeal("person", "full");
+    const owner = await principalSeal("person", "session");
     const made = await post(owner, "/tokens", FINE);
     expect(made.status).toBe(201);
     const token =

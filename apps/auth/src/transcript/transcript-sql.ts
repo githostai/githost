@@ -8,6 +8,8 @@ import migration0004 from "../../migrations/transcript/0004-tables.sql";
 import migration0005 from "../../migrations/transcript/0005-tail-on-row.sql";
 import migration0006 from "../../migrations/transcript/0006-changes.sql";
 import migration0007 from "../../migrations/transcript/0007-last-byte.sql";
+import migration0008 from "../../migrations/transcript/0008-gone-with.sql";
+import migration0009 from "../../migrations/transcript/0009-last-said.sql";
 import * as Transcript from "./transcript.ts";
 
 /** The transcript aspect's migrations, spread into the Domain's list. Append only. */
@@ -16,6 +18,8 @@ const transcriptMigrations: readonly Migration[] = [
   { aspect: "transcript", version: 5, name: "tail-on-row", sql: migration0005 },
   { aspect: "transcript", version: 6, name: "changes", sql: migration0006 },
   { aspect: "transcript", version: 7, name: "last-byte", sql: migration0007 },
+  { aspect: "transcript", version: 8, name: "gone-with", sql: migration0008 },
+  { aspect: "transcript", version: 9, name: "last-said", sql: migration0009 },
 ];
 
 const COLUMNS =
@@ -46,22 +50,40 @@ function selectTranscript(
     .toArray()[0];
 }
 
-/** A key to delete from R2 once `after` passes. */
+/** A key to delete from R2 once `after` passes, and any others that go `also`, in its one row. */
 function markGone(
   sql: SqlStorage,
   accountId: number,
   objectKey: string,
   after: number,
+  also: readonly string[] = [],
 ): void {
   sql
     .exec(
-      "INSERT INTO TranscriptGone (accountId, objectKey, after) VALUES (?, ?, ?) " +
+      "INSERT INTO TranscriptGone (accountId, objectKey, after, also) VALUES (?, ?, ?, ?) " +
         "ON CONFLICT (accountId, objectKey) DO NOTHING RETURNING objectKey",
       accountId,
       objectKey,
       after,
+      also.length === 0 ? null : JSON.stringify(also),
     )
     .toArray();
+}
+
+/** When the newest line here was written; undefined where that isn't known, or none is left to read. */
+function selectLastSaid(
+  sql: SqlStorage,
+  ref: Transcript.Ref,
+): number | undefined {
+  return (
+    sql
+      .exec<{ at: number | null }>(
+        "SELECT lastSaidAt AS at FROM Transcript WHERE accountId = ? AND session = ? AND deletedAt IS NULL",
+        ref.accountId,
+        ref.session,
+      )
+      .toArray()[0]?.at ?? undefined
+  );
 }
 
 /**
@@ -77,6 +99,8 @@ function appendPart(
   now: number,
   /** Its last bytes as stored, for the next append's scan; undefined for an append with no bytes. */
   tail: Uint8Array | undefined,
+  /** When its newest line was written; undefined where none in it says. */
+  lastSaidAt: number | undefined,
 ): number {
   if (part.length > 0)
     sql
@@ -95,11 +119,11 @@ function appendPart(
     .exec<Transcript.Val>(
       "INSERT INTO Transcript (" +
         COLUMNS +
-        ", tail, tailAt) VALUES (?, ?, ?, 0, ?, ?, NULL, 0, NULL, ?, ?) " +
+        ", tail, tailAt, lastSaidAt) VALUES (?, ?, ?, 0, ?, ?, NULL, 0, NULL, ?, ?, ?) " +
         "ON CONFLICT (accountId, session) DO UPDATE SET " +
         "bytes = bytes + excluded.bytes, parts = parts + excluded.parts, finalAt = coalesce(finalAt, excluded.finalAt), " +
         "tail = CASE WHEN excluded.tailAt IS NULL THEN tail ELSE excluded.tail END, " +
-        "tailAt = coalesce(excluded.tailAt, tailAt) " +
+        "tailAt = coalesce(excluded.tailAt, tailAt), lastSaidAt = coalesce(excluded.lastSaidAt, lastSaidAt) " +
         "RETURNING " +
         COLUMNS,
       ref.accountId,
@@ -109,6 +133,7 @@ function appendPart(
       final ? now : null,
       tail ?? null,
       tail === undefined ? null : part.start + part.length,
+      lastSaidAt ?? null,
     )
     .one();
   // Keep the newest MAX_BYTES: the oldest parts go, their keys to the gone list.
@@ -557,10 +582,11 @@ function selectRun(
 function setMergeDue(sql: SqlStorage, ref: Transcript.Ref, due: boolean): void {
   sql
     .exec(
-      "UPDATE Transcript SET mergeDue = ? WHERE accountId = ? AND session = ? RETURNING session",
-      due ? 1 : 0,
+      "UPDATE Transcript SET mergeDue = ?3 WHERE accountId = ?1 AND session = ?2 " +
+        "AND mergeDue <> ?3 RETURNING session",
       ref.accountId,
       ref.session,
+      due ? 1 : 0,
     )
     .toArray();
 }
@@ -595,7 +621,7 @@ function settleRun(sql: SqlStorage, ref: Transcript.Ref, from: number): void {
  * The merge's object is in R2: if its parts are still the transcript's as planned, their rows become
  * the merged one's (the same bytes at the same offsets), their keys go to the gone list, and the
  * merged key comes off it. The run then begins past the merged part if it isn't small, and past
- * the plan's `settle` if it has one. False when the transcript
+ * the plan's `settle` if it has one, and it's still due only if what's left of it is long enough. False when the transcript
  * changed under it (its parts dropped or let go meanwhile): nothing changes, and the merged key
  * stays on the gone list. Call it in a transaction.
  */
@@ -623,7 +649,14 @@ function swapMerged(
   const keyOf = (p: Transcript.Part): string =>
     String(p.start) + ":" + String(p.length) + ":" + p.objectKey;
   if (now.map(keyOf).join("/") !== parts.map(keyOf).join("/")) return false;
-  for (const p of parts) markGone(sql, ref.accountId, p.objectKey, after);
+  const [gone = first, ...also] = parts;
+  markGone(
+    sql,
+    ref.accountId,
+    gone.objectKey,
+    after,
+    also.map((p) => p.objectKey),
+  );
   sql
     .exec(
       "DELETE FROM TranscriptPart WHERE accountId = ? AND session = ? AND start >= ? AND start <= ? " +
@@ -650,12 +683,19 @@ function swapMerged(
     merged.length >= Transcript.SMALL ? merged.start + merged.length : 0,
     plan.settle ?? 0,
   );
+  const left = selectRun(
+    sql,
+    ref,
+    Math.max(first.start, settle),
+    Transcript.MERGE_AT,
+  );
   sql
     .exec(
-      "UPDATE Transcript SET parts = parts - ?, runFrom = max(runFrom, ?) " +
+      "UPDATE Transcript SET parts = parts - ?, runFrom = max(runFrom, ?), mergeDue = ? " +
         "WHERE accountId = ? AND session = ? RETURNING session",
       parts.length - 1,
       settle,
+      left.length >= Transcript.MERGE_AT ? 1 : 0,
       ref.accountId,
       ref.session,
     )
@@ -763,25 +803,32 @@ function nextExpiry(sql: SqlStorage, accountId: number): number | null {
     .one().at;
 }
 
-/** Gone keys past their grace: a page. */
+/** Gone rows past their grace, up to `limit` keys in all. */
 function selectGoneDue(
   sql: SqlStorage,
   accountId: number,
   now: number,
   limit: number,
-): string[] {
-  return sql
-    .exec<{ objectKey: string }>(
-      "SELECT objectKey FROM TranscriptGone WHERE accountId = ? AND after <= ? ORDER BY after LIMIT ?",
-      accountId,
-      now,
-      limit,
-    )
-    .toArray()
-    .map((r) => r.objectKey);
+): Transcript.Gone[] {
+  const due: Transcript.Gone[] = [];
+  let keys = 0;
+  for (const row of sql.exec<{ objectKey: string; also: string }>(
+    "SELECT objectKey, coalesce(also, '[]') AS also FROM TranscriptGone " +
+      "WHERE accountId = ? AND after <= ? ORDER BY after LIMIT ?",
+    accountId,
+    now,
+    limit,
+  )) {
+    const also = JSON.parse(row.also) as readonly string[];
+    keys += 1 + also.length;
+    // The rest is still due, so the next pass is due at once.
+    if (keys > limit) break;
+    due.push({ objectKey: row.objectKey, also });
+  }
+  return due;
 }
 
-/** Gone keys, deleted from R2: off the list. */
+/** Gone rows by their own keys, deleted from R2 (or kept after all): off the list. */
 function deleteGone(
   sql: SqlStorage,
   accountId: number,
@@ -877,6 +924,7 @@ export {
   selectGoneDue,
   selectPartAt,
   selectRetention,
+  selectLastSaid,
   selectTranscript as select,
   upsertRetention,
 };

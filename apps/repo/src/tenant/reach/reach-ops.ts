@@ -2555,6 +2555,8 @@ async function putAccessByProgram(
     "program-started",
     undefined,
     start.cause,
+    // The start made it moments ago, and its first session, the next step, tells it what it has.
+    true,
   );
 }
 

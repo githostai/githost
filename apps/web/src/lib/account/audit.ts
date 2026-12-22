@@ -22,6 +22,17 @@ export const AUDIT_PAGE = 50;
 /** The `what`s and `why`s a page filters by: short fixed words. */
 export const auditWord = (w: string): boolean => /^[a-z][a-z-]{0,39}$/.test(w);
 
+/** What a page with no entries says. The log is looked through a stretch at a time, so a kind of change can be further back. */
+export function emptyWords(q: {
+  readonly first: boolean;
+  readonly narrowed: boolean;
+  readonly more: boolean;
+}): string {
+  if (q.more) return "None in this part of the log. Next looks further back.";
+  if (!q.first) return "No earlier entries.";
+  return q.narrowed ? "None of this kind." : "Nothing recorded yet.";
+}
+
 /** One entry as the list shows it. */
 export interface AuditRow {
   readonly seq: number;
@@ -157,7 +168,7 @@ const WHY: Readonly<Record<string, string>> = {
   "credential-reused": "as a code or token of the app's was used twice",
   "sign-in-link": "with an administrator's sign-in link",
   joined: "on joining",
-  "credential-leaked": "as it was found somewhere public",
+  "credential-leaked": "as it was found somewhere it shouldn't be",
 };
 
 /** A provider's name (auth's providers); one not listed reads as its id. */

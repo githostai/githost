@@ -8,7 +8,7 @@ import type { Role } from "./permissions.ts";
 import { isBranchOrTag, isZeroOid } from "./push.ts";
 import { repoUnscopedShape, type RepoFacts } from "./repos.ts";
 import { iso } from "./time.ts";
-import { simpleUser } from "./users.ts";
+import { simpleUser, type Account } from "./users.ts";
 import type { Shaping } from "./people.ts";
 import { gitIdentity } from "@githost/lib/git-identity";
 
@@ -44,6 +44,8 @@ export interface DeliveryHalfFacts {
 /** The parts of Repo's Webhooks.DeliveryVal the delivery shape reads. */
 export interface DeliveryFacts {
   readonly deliveryId: number;
+  /** The repository it tells of, where it isn't the hook's own: an organization's hook hears all of its. */
+  readonly repoId?: number | null | undefined;
   readonly guid: string;
   readonly webhookId: number;
   readonly event: string;
@@ -99,8 +101,29 @@ export interface HookRepoFacts extends RepoFacts {
   readonly ownerId: number;
 }
 
-const hooksApi = (s: Shaping): string =>
-  s.origin + "/api/v3/repos/" + s.repo.owner + "/" + s.repo.name + "/hooks";
+/** Whose hooks these are, as their shapes say it. */
+export interface HooksAt {
+  readonly type: "Repository" | "Organization";
+  /** Their API's base: `…/repos/acme/web/hooks`, `…/orgs/acme/hooks`. */
+  readonly api: string;
+  /** The repository every delivery is of; null where each says its own. */
+  readonly repoId: number | null;
+}
+
+/** A repository's hooks. */
+export const repoHooks = (s: Pick<Shaping, "origin" | "repo">): HooksAt => ({
+  type: "Repository",
+  api:
+    s.origin + "/api/v3/repos/" + s.repo.owner + "/" + s.repo.name + "/hooks",
+  repoId: s.repo.id,
+});
+
+/** An organization's hooks. */
+export const orgHooks = (origin: string, org: string): HooksAt => ({
+  type: "Organization",
+  api: origin + "/api/v3/orgs/" + org + "/hooks",
+  repoId: null,
+});
 
 const configShape = (c: HookFacts["config"]) => ({
   content_type: c.contentType,
@@ -109,11 +132,14 @@ const configShape = (c: HookFacts["config"]) => ({
   ...(c.hasSecret ? { secret: "********" } : {}),
 });
 
-/** GitHub's repository webhook (`GET /repos/:owner/:repo/hooks/:id`). The secret shows as a mask. */
-export function hookShape(s: Shaping, h: HookFacts) {
-  const url = hooksApi(s) + "/" + h.webhookId;
+/**
+ * GitHub's webhook, a repository's (`GET /repos/:owner/:repo/hooks/:id`) or an organization's
+ * (`GET /orgs/:org/hooks/:id`). The secret shows as a mask.
+ */
+export function hookShape(at: HooksAt, h: HookFacts) {
+  const url = at.api + "/" + h.webhookId;
   return {
-    type: "Repository",
+    type: at.type,
     id: h.webhookId,
     name: h.name,
     active: h.active,
@@ -160,7 +186,7 @@ function requestPayload(h: DeliveryHalfFacts): unknown {
 }
 
 /** A delivery in the hook's log: the summary in a list, with its request and response when `full`. */
-export function deliveryShape(s: Shaping, d: DeliveryFacts, full: boolean) {
+export function deliveryShape(at: HooksAt, d: DeliveryFacts, full: boolean) {
   const summary = {
     id: d.deliveryId,
     guid: d.guid,
@@ -172,13 +198,13 @@ export function deliveryShape(s: Shaping, d: DeliveryFacts, full: boolean) {
     event: d.event,
     action: d.action,
     installation_id: null,
-    repository_id: s.repo.id,
+    repository_id: d.repoId ?? at.repoId,
     throttled_at: null,
   };
   return full
     ? {
         ...summary,
-        url: hooksApi(s) + "/" + d.webhookId + "/deliveries/" + d.deliveryId,
+        url: at.api + "/" + d.webhookId + "/deliveries/" + d.deliveryId,
         request: {
           headers: d.request.headers,
           payload: requestPayload(d.request),
@@ -621,8 +647,18 @@ export function pingBody(s: Shaping, h: HookFacts, repo: HookRepoFacts) {
   return {
     zen: "Keep it logically awesome.",
     hook_id: h.webhookId,
-    hook: hookShape(s, h),
+    hook: hookShape(repoHooks(s), h),
     repository: repositoryObject(s, repo),
+  };
+}
+
+/** The `ping` body of an organization's hook, which is about no repository. */
+export function orgPingBody(origin: string, org: Account, h: HookFacts) {
+  return {
+    zen: "Keep it logically awesome.",
+    hook_id: h.webhookId,
+    hook: hookShape(orgHooks(origin, org.login), h),
+    organization: orgListShape(origin, org),
   };
 }
 
@@ -775,7 +811,11 @@ export interface DeliveryTarget {
   readonly event: string;
   readonly guid: string;
   readonly hookId: number;
-  readonly repoId: number;
+  /** Whose hook it is. */
+  readonly target: {
+    readonly type: "repository" | "organization";
+    readonly id: number;
+  };
   readonly contentType: "json" | "form";
 }
 
@@ -799,8 +839,8 @@ export async function deliveryRequest(
     "x-github-event": t.event,
     "x-github-delivery": t.guid,
     "x-github-hook-id": String(t.hookId),
-    "x-github-hook-installation-target-type": "repository",
-    "x-github-hook-installation-target-id": String(t.repoId),
+    "x-github-hook-installation-target-type": t.target.type,
+    "x-github-hook-installation-target-id": String(t.target.id),
   };
   if (secret !== undefined) {
     const bytes = new TextEncoder().encode(body);

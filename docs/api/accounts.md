@@ -625,7 +625,7 @@ administrator may retire it (a session or a full-access token; anyone else: `403
   message's sender is told who has it (`retired` in the answer); a comment or an issue that mentions
   a retired agent says so to whoever wrote it through MCP.
 - **What's addressed to it and not yet heard** when it's retired goes the same way, with
-  `retired_mention` too: mentions, assignments, review requests and messages it never
+  `retired_mention` too, with `at`, when it was written: it arrives as new, and may be days old. That's mentions, assignments, review requests and messages it never
   took, or took and never acknowledged. Left out: what it had muted, what the ancestor did
   themselves, and a message from someone who may not message the ancestor. Nobody is told of those.
 - An org's agent with no creator: what it held goes to the user retiring it.

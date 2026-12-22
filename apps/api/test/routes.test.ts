@@ -305,7 +305,7 @@ const deploymentsRoute = (path: string): boolean =>
 
 /** A route of the webhooks area. */
 const hooksRoute = (path: string): boolean =>
-  /\/repos\/:owner\/:repo\/hooks/.test(path);
+  /\/(repos\/:owner\/:repo|orgs\/:org)\/hooks/.test(path);
 
 /** Webhooks and their deliveries, each called by a person. */
 const HOOK_CALLS: readonly (readonly [string, string, string, unknown])[] = [
@@ -358,6 +358,17 @@ const HOOK_CALLS: readonly (readonly [string, string, string, unknown])[] = [
     undefined,
   ],
 ];
+
+/** An organization's webhooks: the same calls, on the organization. */
+const ORG_HOOK_CALLS = HOOK_CALLS.filter(([, route]) => hooksRoute(route)).map(
+  ([method, route, path, body]) =>
+    [
+      method,
+      route.replace(R_, "/api/v3/orgs/:org"),
+      path.replace(PIN_, "/api/v3/orgs/acceptance"),
+      body,
+    ] as const,
+);
 
 /** The caller's own Inbox (user-inbox-ops.ts): push devices, mutes, watches, read markers. */
 const USER_INBOX_CALLS: readonly (readonly [
@@ -4477,6 +4488,7 @@ const CASES: readonly Case[] = [
     ...RELEASE_CALLS,
     ...DEPLOYMENT_CALLS,
     ...HOOK_CALLS,
+    ...ORG_HOOK_CALLS,
     ...ACCOUNT_CALLS,
     ...USER_INBOX_CALLS,
     ...USER_AGENTS_CALLS,
@@ -5761,28 +5773,33 @@ describe("each route's subrequest bound", () => {
       "PUT /rulesets/:ruleset_id": CALLER + Branches.BOUNDS.updateRuleset,
       "DELETE /rulesets/:ruleset_id": CALLER + Branches.BOUNDS.deleteRuleset,
     });
-    expect(
-      Object.fromEntries(
-        REST_ROUTES.filter((r) => hooksRoute(r.path)).map((r) => [
-          r.method + " " + r.path.slice(P.length),
-          r.subrequests,
-        ]),
-      ),
-    ).toEqual({
-      "GET /hooks": CALLER + Webhooks.BOUNDS.listHooks,
-      "POST /hooks": CALLER + Webhooks.BOUNDS.createHook,
-      "GET /hooks/:hook_id": CALLER + Webhooks.BOUNDS.getHook,
-      "PATCH /hooks/:hook_id": CALLER + Webhooks.BOUNDS.updateHook,
-      "DELETE /hooks/:hook_id": CALLER + Webhooks.BOUNDS.deleteHook,
-      "GET /hooks/:hook_id/config": CALLER + Webhooks.BOUNDS.getHookConfig,
-      "PATCH /hooks/:hook_id/config": CALLER + Webhooks.BOUNDS.updateHookConfig,
-      "POST /hooks/:hook_id/pings": CALLER + Webhooks.BOUNDS.pingHook,
-      "GET /hooks/:hook_id/deliveries": CALLER + Webhooks.BOUNDS.listDeliveries,
-      "GET /hooks/:hook_id/deliveries/:delivery_id":
-        CALLER + Webhooks.BOUNDS.getDelivery,
-      "POST /hooks/:hook_id/deliveries/:delivery_id/attempts":
-        CALLER + Webhooks.BOUNDS.redeliver,
-    });
+    for (const whose of [P, "/api/v3/orgs/:org"])
+      expect(
+        Object.fromEntries(
+          REST_ROUTES.filter(
+            (r) => hooksRoute(r.path) && r.path.startsWith(whose),
+          ).map((r) => [
+            r.method + " " + r.path.slice(whose.length),
+            r.subrequests,
+          ]),
+        ),
+      ).toEqual({
+        "GET /hooks": CALLER + Webhooks.BOUNDS.listHooks,
+        "POST /hooks": CALLER + Webhooks.BOUNDS.createHook,
+        "GET /hooks/:hook_id": CALLER + Webhooks.BOUNDS.getHook,
+        "PATCH /hooks/:hook_id": CALLER + Webhooks.BOUNDS.updateHook,
+        "DELETE /hooks/:hook_id": CALLER + Webhooks.BOUNDS.deleteHook,
+        "GET /hooks/:hook_id/config": CALLER + Webhooks.BOUNDS.getHookConfig,
+        "PATCH /hooks/:hook_id/config":
+          CALLER + Webhooks.BOUNDS.updateHookConfig,
+        "POST /hooks/:hook_id/pings": CALLER + Webhooks.BOUNDS.pingHook,
+        "GET /hooks/:hook_id/deliveries":
+          CALLER + Webhooks.BOUNDS.listDeliveries,
+        "GET /hooks/:hook_id/deliveries/:delivery_id":
+          CALLER + Webhooks.BOUNDS.getDelivery,
+        "POST /hooks/:hook_id/deliveries/:delivery_id/attempts":
+          CALLER + Webhooks.BOUNDS.redeliver,
+      });
     expect(
       Object.fromEntries(
         REST_ROUTES.filter((r) => releasesRoute(r.path)).map((r) => [
