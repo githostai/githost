@@ -1947,7 +1947,7 @@ void describe("server rendering", () => {
     assert.equal(res.status, 200);
     assert.match(
       await res.text(),
-      /<p class="ah-time"[^>]*><a href="\/agents\/ada\/builder-1\/sessions"[^>]*>Machines up 31 hours<\/a> · 42 CI minutes, with the agents below it, since <time[^>]*>Dec 22<\/time><\/p>/,
+      /<p class="ah-time"[^>]*><a href="\/agents\/ada\/builder-1\?tab=sessions"[^>]*>Machines up 31 hours<\/a> · 42 CI minutes, with the agents below it, since <time[^>]*>Dec 22<\/time><\/p>/,
     );
   });
 
