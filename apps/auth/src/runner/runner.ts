@@ -6,6 +6,7 @@
 
 import * as Caps from "../caps/caps.ts";
 import type * as Codespace from "../codespace/codespace.ts";
+import type * as InCodespaces from "../place/in-codespaces.ts";
 import type * as Place from "../place/place.ts";
 
 /** What a runner is: a computer someone registered, or the container githost runs an agent in. */
@@ -36,6 +37,8 @@ const DEFAULT_CAPACITY = 4;
 const CONTAINER_NAME = "githost container";
 /** What a start names to run in githost's own container rather than on a computer. */
 const CONTAINER_RUNNER = "githost";
+/** What a start names to run in one of its person's own codespaces (program#474), as "in my codespaces" kept does. */
+const CODESPACES_RUNNER = "codespaces";
 /** A runner with no socket is online when it called within this long. */
 const ONLINE_MS = 3 * 60_000;
 /**
@@ -285,6 +288,8 @@ interface RunnerList {
   readonly removed: readonly RunnerView[];
   /** Its person's own codespaces, a start can go to (program#474), by name: only to that person, else none. */
   readonly codespaces: readonly RunnerCodespace[];
+  /** How a start "in my codespaces" stands now, of an agent that never ran in one; null to anyone but that person. */
+  readonly inCodespaces: InCodespaces.Standing | null;
 }
 
 /** A person's own codespace, as a place a start can go: what the start form and an agent's place choice say of it. */
@@ -444,6 +449,10 @@ type RunnerPick =
        * (githost#237): the start begins a new conversation here, and says why.
        */
       readonly moved?: "offline" | "removed";
+      /** It runs in its person's codespaces: what the start waits for there, when it does. */
+      readonly waits?: InCodespaces.Waits;
+      /** It runs in its person's codespaces, and this one isn't up: the start wakes it. */
+      readonly wakes?: boolean;
     }
   | { readonly picked: false; readonly why: "none" | "full" | "offline" }
   | {
@@ -451,6 +460,18 @@ type RunnerPick =
       readonly picked: false;
       readonly why: "no-computer";
       readonly chosen: boolean;
+    }
+  | {
+      /** It runs in its owner's codespaces, and agents may work in none of them, or there are none. */
+      readonly picked: false;
+      readonly why: "no-codespace";
+      /** One its person could let agents work in; null: they have none, or it's an organization's agent. */
+      readonly name: string | null;
+    }
+  | {
+      /** A renewal of an agent its person now keeps to their codespaces, whose session runs somewhere else. */
+      readonly picked: false;
+      readonly why: "renews-outside";
     }
   | {
       /** The runner named is none of the owner's, by id or by name. */
@@ -586,6 +607,7 @@ export {
   mayStartOn,
   CONTAINER_NAME,
   CONTAINER_RUNNER,
+  CODESPACES_RUNNER,
   DEFAULT_CAPACITY,
   MAX_CAPACITY,
   MAX_RUNNER_NAME,
