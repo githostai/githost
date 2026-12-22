@@ -140,9 +140,10 @@ const MAX_LINE_COMMENTS = 100;
 /** A line comment as an agent writes it: GitHub's names. */
 interface LineAsked {
   readonly path: string;
-  readonly line: number;
+  /** null: on the whole file. */
+  readonly line: number | null;
   readonly startLine: number | undefined;
-  readonly side: "LEFT" | "RIGHT";
+  readonly side: "LEFT" | "RIGHT" | undefined;
   readonly body: string;
 }
 
@@ -162,6 +163,18 @@ function linesAsked(v: unknown): readonly LineAsked[] | string {
     const body = str(c, "body");
     if (path === undefined || body === undefined)
       return at + " needs a path, a line and a body";
+    if (c["whole_file"] === true) {
+      if (c["line"] != null)
+        return at + " is on a line or on the whole file, not both";
+      asked.push({
+        path,
+        line: null,
+        startLine: undefined,
+        side: undefined,
+        body,
+      });
+      continue;
+    }
     const line = positive(c, "line");
     if (typeof line === "string") return `${at}: ${line}`;
     const startLine =
@@ -213,7 +226,7 @@ function threadView(
     path: t.path,
     // On the whole file, or the line it's on now; gone from the diff, the line it was written on.
     ...(root?.subject === "file"
-      ? { on: "file" }
+      ? { whole_file: true }
       : { line: root?.line ?? root?.originalLine ?? null }),
     ...(root?.startLine == null ? {} : { start_line: root.startLine }),
     side: root?.side ?? null,
@@ -646,7 +659,7 @@ const reviewPullRequest: Tool = {
         type: "array",
         maxItems: MAX_LINE_COMMENTS,
         description:
-          "What you have to say about particular lines, each starting a thread there. A line the pull request's diff doesn't show is refused, and nothing is submitted.",
+          "What you have to say about particular lines or files, each starting a thread there. A line or a file the pull request's diff doesn't show is refused, and nothing is submitted.",
         items: object(
           {
             path: { type: "string", description: "The file, from the root." },
@@ -655,6 +668,11 @@ const reviewPullRequest: Tool = {
               minimum: 1,
               description:
                 "The line in the new file, or the old one with side LEFT. For several lines, the last.",
+            },
+            whole_file: {
+              type: "boolean",
+              description:
+                "True, with no line, when it's about the file and no line in it, such as where it's kept.",
             },
             start_line: {
               type: "integer",
@@ -673,7 +691,7 @@ const reviewPullRequest: Tool = {
                 "Markdown. A ```suggestion block holds lines to put in place of these, which the author can apply as they are.",
             },
           },
-          ["path", "line", "body"],
+          ["path", "body"],
         ),
       },
       commit_id: {

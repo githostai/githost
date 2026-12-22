@@ -3093,6 +3093,29 @@ describe("labels, milestones and assignees (gh issue create and edit)", () => {
         },
       ],
     });
+    // On the whole file: no line, whatever side it says.
+    expect(
+      await ask(w, add, {
+        input: {
+          path: "a",
+          body: "Move this?",
+          subjectType: "FILE",
+          side: "RIGHT",
+          pullRequestReviewId: draft,
+        },
+      }),
+    ).toMatchObject({
+      errors: [],
+      wrote: [
+        {
+          path: pending + "/comments",
+          body: {
+            review: 4,
+            comments: [{ path: "a", line: null, body: "Move this?" }],
+          },
+        },
+      ],
+    });
     // By the pull request: the review they have, or one begun with the comment in it.
     const byPull = { input: { ...comment, pullRequestId: PR_ID } };
     expect(await ask(w, add, byPull)).toMatchObject({
@@ -3107,7 +3130,6 @@ describe("labels, milestones and assignees (gh issue create and edit)", () => {
     });
     expect(fieldOf(begun.wrote[0]?.body, "event")).toBeUndefined();
     for (const input of [
-      { ...comment, pullRequestReviewId: draft, subjectType: "FILE" },
       { path: "a", body: "Why?", pullRequestReviewId: draft },
       comment,
     ]) {

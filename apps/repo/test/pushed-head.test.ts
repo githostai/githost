@@ -9,6 +9,7 @@ import { actOf } from "./fixtures/acts.ts";
 import type {
   CodeAction,
   CodeActions,
+  CodeGranted,
   Granted,
 } from "@githost/engine/contract";
 import { JOB_ID } from "@githost/directory/read";
@@ -18,6 +19,7 @@ import * as MergeOps from "../src/merge/merge-ops.ts";
 import * as Rules from "./fixtures/rules.ts";
 import * as Protection from "../src/protection/protection.ts";
 import * as PullsActor from "../src/pulls/pulls-actor.ts";
+import * as PullsFiles from "../src/pulls/pulls-files.ts";
 import * as PullsOps from "../src/pulls/pulls-ops.ts";
 import * as PullsSql from "../src/pulls/pulls-sql.ts";
 import * as RefsOps from "../src/refs/refs-ops.ts";
@@ -80,6 +82,8 @@ function comment(
   path: string,
   commit: string,
   at: number,
+  /** null: on the whole file. */
+  line: number | null = 3,
 ): number {
   const commentId = nextComment++;
   PullsSql.insertReviewComment(access.context.sql, {
@@ -90,7 +94,7 @@ function comment(
     authorRelation: "collaborator",
     body: "nit",
     path,
-    line: 3,
+    line,
     side: "RIGHT",
     startLine: null,
     startSide: null,
@@ -185,10 +189,10 @@ function pathsEngine(
   };
 }
 
-/** Run one queued outdate with `engine` as the engine port. */
+/** Run one queued step with `engine` as the engine port. */
 async function receive(
   access: Repo.ContextAccess,
-  message: PullsActor.OutdateMessage,
+  message: PullsActor.Message,
   engine: Engine.Port,
 ): Promise<void> {
   await PullsActor.receive(
@@ -599,5 +603,117 @@ describe("a push to a pull's head", () => {
     expect(out.withOwner).toEqual([OWNER]);
     expect(out.pushedByTheRun).toEqual([]);
     expect(out.pushedWithOwner).toEqual([OWNER]);
+  });
+});
+
+describe("a comment on a whole file, when the pull's head or base moves", () => {
+  /** The queued pulls/files messages, in order, taken off the queue. */
+  const files = (access: Repo.ContextAccess): PullsFiles.Message[] =>
+    access.context.sql
+      .exec<{ payload: string }>(
+        "DELETE FROM actor_queue WHERE type = 'pulls/files' RETURNING payload",
+      )
+      .toArray()
+      .map((r) => JSON.parse(r.payload) as PullsFiles.Message);
+
+  it("stays when the push changes the file, and is outdated once the pull no longer changes it", async () => {
+    const out = await withCollab(async (access) => {
+      const { sql, entity } = access.context;
+      const n = world(access);
+      const onFile = comment(access, n, "a.txt", H1, T0 + 1, null);
+      const onLine = comment(access, n, "a.txt", H1, T0 + 1);
+      const calls: PathsCall[] = [];
+      const engine = pathsEngine(
+        new Map([
+          [H1 + ".." + H2, ["a.txt"]],
+          [H2 + ".." + H3, ["a.txt"]],
+          // What the pull changes, from main: a.txt at H2, and not at H3.
+          [A + ".." + H2, ["a.txt", "b.txt"]],
+          [A + ".." + H3, ["b.txt"]],
+        ]),
+        calls,
+      );
+      const read = (id: number) => {
+        const c = PullsSql.selectReviewComment(sql, entity.repoId, id);
+        return [c?.subject, c?.line, c?.originalLine, c?.outdated];
+      };
+      const before = [read(onFile), read(onLine)];
+      move(access, H1, H2, false, T0 + 10);
+      for (const m of [...outdates(access), ...files(access)])
+        await receive(access, m, engine);
+      const changed = [read(onFile), read(onLine)];
+      sql.exec("DELETE FROM actor_queue");
+      move(access, H2, H3, false, T0 + 20);
+      for (const m of [...outdates(access), ...files(access)])
+        await receive(access, m, engine);
+      const gone = read(onFile);
+      // Nothing current is left on a file, so the next push asks nothing about files.
+      move(access, H3, H1, true, T0 + 30);
+      return { before, changed, gone, after: files(access) };
+    });
+    expect(out.before).toEqual([
+      ["file", null, null, false],
+      ["line", 3, 3, false],
+    ]);
+    expect(out.changed).toEqual([
+      ["file", null, null, false],
+      ["line", null, 3, true],
+    ]);
+    expect(out.gone).toEqual(["file", null, null, true]);
+    expect(out.after).toEqual([]);
+  });
+
+  it("is looked at when the base changes; a step the head has moved past writes nothing, and a failing read gives up without outdating", async () => {
+    const out = await withCollab(async (access) => {
+      const { sql } = access.context;
+      const n = world(access);
+      const onFile = comment(access, n, "a.txt", H1, T0 + 1, null);
+      sql.exec(
+        "INSERT INTO refs (name, oid) VALUES ('refs/heads/next', ?)",
+        H3,
+      );
+      PullsOps.editPull(
+        access,
+        acting(AGENT, "write", OWNER),
+        {
+          number: n,
+          patch: { base: { ref: "next", oid: H3, repoId: 1001 } },
+          mentions: [],
+        },
+        T0 + 5,
+      );
+      const rebased = files(access);
+      // The head moves while the engine is asked about the one before.
+      const slow = pathsEngine(new Map(), []);
+      for (const m of rebased)
+        await receive(access, m, {
+          ...slow,
+          code<T>(g: CodeGranted, a: CodeAction, p: Engine.Params) {
+            move(access, H1, H2, false, T0 + 10);
+            return slow.code<T>(g, a, p);
+          },
+        });
+      const past = current(access, [onFile]);
+      const tries: number[] = [];
+      for (let i = 0; i <= PullsFiles.TRIES; i++)
+        for (const m of files(access)) {
+          tries.push(m.tries);
+          await receive(access, m, pathsEngine(new Map(), [], true));
+        }
+      return {
+        rebased,
+        n,
+        onFile,
+        past,
+        tries,
+        failed: current(access, [onFile]),
+      };
+    });
+    expect(out.rebased).toEqual([
+      { type: "pulls/files", number: out.n, tries: 0 },
+    ]);
+    expect(out.past).toEqual([out.onFile]);
+    expect(out.tries).toEqual([0, 1, 2, 3, 4]);
+    expect(out.failed).toEqual([out.onFile]);
   });
 });

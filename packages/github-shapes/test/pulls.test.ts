@@ -482,6 +482,15 @@ void describe("review comments and threads", () => {
     assert.equal(reply.thread_id, 5);
     assert.equal(reply.subject_type, "line");
     assert.equal(reply.thread_resolved, true);
+    const file = reviewCommentShape(s, {
+      ...reviewComment,
+      subject: "file",
+      line: null,
+      originalLine: null,
+    });
+    assert.equal(file.subject_type, "file");
+    assert.equal(file.line, null);
+    assert.equal(file.original_line, null);
   });
 
   void it("shapes a resolved thread from its root", () => {

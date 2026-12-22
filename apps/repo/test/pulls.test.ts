@@ -2084,6 +2084,127 @@ describe("pulls: a line comment on the head it was read at", () => {
   });
 });
 
+describe("pulls: a comment on a whole file", () => {
+  /** `access` whose engine says the pull changes `paths`. */
+  function changing(
+    access: Repo.ContextAccess,
+    paths: readonly string[],
+    truncated = false,
+  ): Repo.ContextAccess {
+    const { context } = access;
+    return {
+      ...access,
+      context: {
+        ...context,
+        ports: {
+          ...context.ports,
+          engine: {
+            ...noEngine,
+            code<T>(_g: Granted, action: CodeAction) {
+              if (action !== "mergeability")
+                return Promise.reject(new Error("unexpected: " + action));
+              // The engine's JSON for `mergeability`, which the caller types.
+              return Promise.resolve({
+                ok: true,
+                value: { paths: { paths, truncated } },
+              } as Engine.Answer<T>);
+            },
+          },
+        },
+      },
+    };
+  }
+  const onFile = (path: string): Pulls.ReviewCommentCreate =>
+    PullsParse.parseLineComment({
+      path,
+      body: "This belongs in another folder.",
+      line: null,
+      side: "LEFT",
+      startLine: 2,
+    });
+
+  it("is taken on a file the diff has, and refused on one it doesn't", async () => {
+    const out = await withCollab(async (plain) => {
+      const n = open(plain).number;
+      const ask = (path: string, truncated = false) =>
+        withHunks(
+          changing(plain, ["a.ts"], truncated),
+          n,
+          [onFile(path)],
+          null,
+        );
+      return {
+        taken: await ask("a.ts"),
+        refused: await ask("b.ts").then(
+          () => null,
+          (error: unknown) =>
+            error instanceof HttpError ? [error.status, error.message] : error,
+        ),
+        // Past the paths the engine lists, nobody can say it isn't there.
+        cut: (await ask("b.ts", true)).length,
+      };
+    });
+    // A side and a line to start from mean nothing on a whole file.
+    expect(out.taken).toMatchObject([
+      { path: "a.ts", line: null, side: undefined, startLine: undefined },
+    ]);
+    expect(out.refused).toEqual([
+      422,
+      "b.ts isn't in this pull request's diff: comment on a file it changes",
+    ]);
+    expect(out.cut).toBe(1);
+  });
+
+  it("keeps its replies on the file, and through a pending review", async () => {
+    const out = await withCollab((access) => {
+      const n = open(access).number;
+      const root = PullsOps.commentOnLine(
+        access,
+        agent,
+        n,
+        onFile("a.ts"),
+        T0 + 1,
+      );
+      const reply = PullsOps.commentOnLine(
+        access,
+        owner,
+        n,
+        { path: "", line: 1, body: "Agreed.", inReplyTo: root.commentId },
+        T0 + 2,
+      );
+      PullsOps.addPendingComment(access, owner, n, onFile("a.ts"), T0 + 3);
+      const draft = PullsOps.pendingReview(access, owner, n)?.comments[0];
+      const sent = PullsOps.submitReview(
+        access,
+        owner,
+        n,
+        { event: "COMMENT", body: "" },
+        T0 + 4,
+      );
+      const { sql, entity } = access.context;
+      const drafted =
+        draft === undefined
+          ? undefined
+          : PullsSql.selectReviewComment(sql, entity.repoId, draft.commentId);
+      return { root, reply, draft, sent, drafted };
+    });
+    const whole = {
+      path: "a.ts",
+      subject: "file",
+      line: null,
+      originalLine: null,
+      outdated: false,
+    };
+    expect(out.root).toMatchObject(whole);
+    expect(out.reply).toMatchObject(whole);
+    expect(out.draft).toMatchObject({ path: "a.ts", line: null });
+    expect(out.drafted).toMatchObject({
+      ...whole,
+      reviewId: out.sent.reviewId,
+    });
+  });
+});
+
 describe("pulls: a line comment's diff hunk", () => {
   /** `access` whose engine answers `hunks` with `answer`, what it was asked kept. */
   function withEngine(

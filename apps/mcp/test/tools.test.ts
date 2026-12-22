@@ -4469,6 +4469,7 @@ describe("comments on a pull request's lines", () => {
         commit_id: HEAD,
         comments: [
           { path: "src/a.ts", line: 4, body: "Off by one." },
+          { path: "src/c.ts", whole_file: true, body: "Belongs in lib." },
           {
             path: "src/b.ts",
             line: 9,
@@ -4480,13 +4481,14 @@ describe("comments on a pull request's lines", () => {
       },
     );
     expect(at(r.body, "result", "isError")).toBeUndefined();
-    expect(at(r.body, "result", "structuredContent", "line_comments")).toBe(2);
+    expect(at(r.body, "result", "structuredContent", "line_comments")).toBe(3);
     const sent = w.repoCalls().find((s) => s.path === "/pulls/7/reviews");
     expect(sent?.body).toEqual({
       event: "REQUEST_CHANGES",
       commitOid: HEAD,
       comments: [
         { path: "src/a.ts", line: 4, side: "RIGHT", body: "Off by one." },
+        { path: "src/c.ts", line: null, body: "Belongs in lib." },
         {
           path: "src/b.ts",
           line: 9,
@@ -4697,6 +4699,7 @@ describe("comments on a pull request's lines", () => {
         "[1]",
       ],
       [[{ path: "a", line: 0, body: "x" }], "[0]"],
+      [[{ path: "a", line: 1, whole_file: true, body: "x" }], "not both"],
       [[{ path: "a", line: 1, body: "x", side: "BOTH" }], "side"],
       [[{ line: 1, body: "x" }], "path"],
       ["a.ts:4", "list"],
