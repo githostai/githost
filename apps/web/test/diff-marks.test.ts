@@ -76,6 +76,18 @@ void test("with whitespace hidden, a difference in spaces isn't marked", () => {
   ]);
 });
 
+void test("a single change is marked however much of the line it is, when a word outside it stayed", () => {
+  assert.deepEqual(
+    marked(["const key = `${need}/${cause}`;"], ["const key = keyOf(g);"]),
+    ["const key = [`${need}/${cause}`];", "const key = [keyOf(g)];"],
+  );
+  // Only quotes and a comma stayed: a list's entry gone, and another come.
+  assert.deepEqual(marked(['"apples",'], ['"pears",']), [
+    '"apples",',
+    '"pears",',
+  ]);
+});
+
 void test("lines that share little are one gone and one come: nothing is marked", () => {
   for (const [a, b] of [
     ["  repoId: number,", "  names: Resolved,"],
@@ -146,6 +158,27 @@ void test("a paragraph wrapped again marks the words put in", () => {
       "which of the agents stopped.",
       "The owners get a notice [by mail], and the",
       "list says which of the agents stopped.",
+    ],
+  );
+});
+
+void test("a word dropped while a paragraph was wrapped again is marked", () => {
+  assert.deepEqual(
+    marked(
+      [
+        "The owners always get a notice, and the list",
+        "says which of the agents stopped.",
+      ],
+      [
+        "The owners get a notice, and the list says",
+        "which of the agents stopped.",
+      ],
+    ),
+    [
+      "The owners [always] get a notice, and the list",
+      "says which of the agents stopped.",
+      "The owners get a notice, and the list says",
+      "which of the agents stopped.",
     ],
   );
 });
