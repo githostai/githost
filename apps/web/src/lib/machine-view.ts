@@ -152,7 +152,7 @@ export type MachineRefusal =
   | { readonly kind: "signed-out" }
   /** One's own codespace, whose person's access to its repository ended: it doesn't start or open again. */
   | { readonly kind: "access-ended" }
-  /** One's own codespace, stopped until they start it: the token that made it was revoked. */
+  /** One's own codespace, stopped until they start it: the token or app that made it was revoked. */
   | { readonly kind: "locked" }
   | { readonly kind: "unreachable"; readonly status: number };
 

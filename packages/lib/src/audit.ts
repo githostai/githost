@@ -27,7 +27,7 @@ interface AuditThrough {
     | "browser"
     | "connector"
     | "keep";
-  /** A token's id; a keep's codespace (keep), so what was kept of it can be found. */
+  /** A token's id; a connected app's connection; a keep's codespace, so what was kept of it can be found. */
   readonly id: string | null;
   readonly session: string | null;
 }
@@ -82,7 +82,7 @@ type AuditWhy =
   | "program-started"
   /** A computer added with a person's token, ended as the token did (githost#549). */
   | "token-ended"
-  /** A token made with a token, ended after it from the queue, as that one's revoke did; `act` is the revoke's. */
+  /** A token made with a token or through a connected app, ended after it from the queue; `act` is that one's revoke. */
   | "maker-token-revoked"
   /** A stand-in's token whose maker no longer acts as a site administrator: not one now, or revoked (githost#747). */
   | "maker-not-admin"
@@ -503,7 +503,9 @@ function actorOfClaims(outer: Claims | undefined): AuditActor {
           ? c.credential.id
           : c.credential.kind === "keep"
             ? c.credential.codespace
-            : null,
+            : c.credential.kind === "connector"
+              ? (c.credential.connection ?? null)
+              : null,
       session: c.session,
     },
     login: c.login,

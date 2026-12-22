@@ -63,7 +63,7 @@ interface Props {
   standIn?: StandIn | undefined;
   /** One's own codespace whose person's access to its repository ended: it says so, and nothing is asked of it. */
   ended?: boolean | undefined;
-  /** One's own codespace that's stopped until they start it: since when, and the name of the token that made it. */
+  /** One's own codespace that's stopped until they start it: since when, and the name of the token or app that made it. */
   locked?: { readonly at: number; readonly token: string } | undefined;
   /** What one's own codespace was asked to run on and isn't (islands/workspace/ImageLine.tsx). */
   imageMissing?: ImageAsked | undefined;
@@ -628,7 +628,7 @@ export default function Machine(props: Props): ReactNode {
         <>
           <h1 id="mc-refused-h">{props.codespaceName ?? short} is stopped</h1>
           <p>
-            The token that made it
+            The token or app that made it
             {locked !== undefined && locked.token !== "" && (
               <>
                 , <strong>{locked.token}</strong>,
