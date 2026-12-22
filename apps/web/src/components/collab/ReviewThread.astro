@@ -234,7 +234,12 @@ const Fold = t.resolved !== undefined ? "details" : "div";
   .tc-more { margin: 0; padding: var(--space-inline) var(--gap-rows); border-top: 1px solid var(--border-muted); }
   /* The card already names the first comment's author: its head holds only the ⋯ menu, which sits
      in the comment's corner beside the text rather than on a row of its own. */
-  .thread-comment:has(> .tc-menu-only) { position: relative; padding-inline-end: calc(var(--gap-rows) + 2rem); } /* spacing: room for the control set over it */
+  .thread-comment:has(> .tc-menu-only) { position: relative; padding-inline-end: calc(var(--gap-rows) + 4rem); } /* spacing: room for the two controls set over it */
+  /* With nothing reacted yet, the add control sits in the same corner (Reactions.astro). It goes beside the
+     menu: a one-line comment has no room for one above the other, and the lower one would take its clicks. */
+  @media (hover: hover) {
+    .thread-comment:has(> .tc-menu-only) > :global(.reactions:not(:has(.reaction.has))) { right: calc(var(--space-3) + 2.25rem); } /* spacing: clear of the menu's button */
+  }
   .tc-head.tc-menu-only { position: absolute; inset-block-start: var(--space-3); inset-inline-end: var(--space-3); }
   .tc-head.tc-menu-only > .tc-who { display: none; }
   /* Its links are 24px targets (WCAG 2.5.8): a 25px line keeps the name's padded box off the time
