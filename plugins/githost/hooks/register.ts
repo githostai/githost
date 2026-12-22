@@ -2361,6 +2361,11 @@ export interface Port {
   recheck(lost?: readonly string[]): Promise<unknown>;
   /** The conversation's file, read from its end; undefined where there's none to read. */
   file(): Promise<ConversationFile | undefined>;
+  /**
+   * The conversation as Claude Code holds it, each message the model was sent, whole: only what came since
+   * it was last summarized. Undefined where it holds none, or can't say.
+   */
+  held(): Promise<readonly string[] | undefined>;
   log(text: string): void;
 }
 
@@ -2490,6 +2495,47 @@ export async function lostLines(
   return [...new Set(lost.map((a) => a.line))];
 }
 
+/** What Claude Code begins a summarized conversation with. */
+const SUMMARIZED =
+  "This session is being continued from a previous conversation";
+
+/**
+ * The lines to ask for again, or undefined while nobody can tell. Claude Code may go on in a copy of the
+ * conversation, as it does at each wake in a codespace, and a copy has no file until its first turn: that
+ * says nothing about what was lost. So a line counts as lost only when what Claude Code holds doesn't
+ * have it either. An id the agent only read in a tool's result counts as there too: giving a message
+ * twice is worse than leaving one out.
+ */
+export async function lostNow(
+  port: Pick<Port, "file" | "held">,
+  acked: readonly AckedLine[],
+  shown: ReadonlySet<string>,
+  started: number,
+): Promise<string[] | undefined> {
+  const file = await port.file();
+  if (
+    file !== undefined &&
+    (await lostLines(acked, file, shown, started)).length === 0
+  )
+    return [];
+  const held = await port.held().catch(() => undefined);
+  const known = new Set([...shown, ...(held ?? []).flatMap(ringsIn)]);
+  const lost = await lostLines(acked, file, known, started);
+  if (lost.length === 0) return lost;
+  // A file from before this session started has the earlier conversation. One begun since may have only
+  // the first turn of a copy, and says no more than none.
+  const began = file === undefined ? undefined : await beganAt(file);
+  if (began !== undefined && began < started - ACK_ORDER_MS) return lost;
+  if (held === undefined) return undefined;
+  // Summarized, with none of them since: they may be in what the summary replaced, which only a file has.
+  if (
+    lost.length === new Set(acked.map((a) => a.line)).size &&
+    held.some((m) => m.includes(SUMMARIZED))
+  )
+    return undefined;
+  return lost;
+}
+
 /** `recheck_deliveries`' lines; undefined when it isn't in a shape known here. */
 function ackedOf(x: unknown): AckedLine[] | undefined {
   if (!isObj(x) || !Array.isArray(x.lines)) return undefined;
@@ -2574,7 +2620,7 @@ export function leftText(name: string, where?: string): string {
   return `githost: ${name}'s live session is no longer this window. ${holds}, so messages, deliveries and goal changes for you go there, not here. This window takes your session back by itself at a turn's end once nothing else holds you, as when that session is ended from your page on githost, and you'll be told.`;
 }
 
-/** Where come_back's `held` says the agent is held, in words: "a session in a codespace, asleep, since 3 hours ago". */
+/** Where come_back's `held` says the agent is held, in words: "a session in a codespace (asleep for 3 hours)". */
 export function heldWhere(held: unknown, now: number): string | undefined {
   if (!isObj(held)) return undefined;
   const where =
@@ -2583,16 +2629,32 @@ export function heldWhere(held: unknown, now: number): string | undefined {
       : held.place === "computer"
         ? "another window on a computer"
         : "another session";
-  const state = typeof held.state === "string" ? `, ${held.state}` : "";
-  const since =
-    typeof held.since === "number" ? `, since ${ago(held.since, now)}` : "";
-  return `${where}${state}${since}`;
+  if (typeof held.state !== "string") return where;
+  if (typeof held.since !== "number") return `${where} (${held.state})`;
+  const said = ago(held.since, now);
+  const how =
+    said === "just now" ? "less than a minute" : said.replace(/ ago$/, "");
+  return `${where} (${held.state} for ${how})`;
 }
 
 /** What the model hears, once, when this window holds its run again. */
 export function backText(name: string): string {
   return `githost: ${name}'s live session is this window again: messages, deliveries and goal changes for you come here once more.`;
 }
+
+/** How long nothing can be taken before the session says so: longer than a deploy or a nap cuts it off. */
+export const DEAF_MS = 5 * 60_000;
+/** Tries at finding what the conversation lost, each beside a take that worked, before it's let be. */
+const RECHECK_TRIES = 3;
+
+/** What the person sees above their prompt while nothing can be taken, whatever the reason (githost#758). */
+export const DEAF_LINE =
+  "githost can't deliver messages here right now. Anything sent to this agent is waiting on githost.";
+/** The same for the model, once, beside its next prompt: silence would read as nobody having written. */
+export const DEAF_TEXT =
+  "githost: messages can't reach this session right now, whatever you've been sent. They're waiting on githost, and come here when they can; you'll be told.";
+/** Once it works again, where the model heard that it didn't. */
+export const HEARS_TEXT = "githost: messages reach this session again.";
 
 /** take_delivery's answer when the agent has gone on in another window. */
 export function isMoved(x: unknown): boolean {
@@ -2668,6 +2730,18 @@ export class Courier {
   private notice: string | undefined;
   /** Whether the notice waiting is that the agent was left, which a return before it's heard unsays. */
   private leftUnheard = false;
+  /** When the takes began to fail, with none working since. */
+  private failingSince: number | undefined;
+  /** Nothing has been taken for DEAF_MS, and it's been said. */
+  private deaf = false;
+  /** Said to the model beside its next prompt, once: that messages can't reach it, or do again. */
+  private hearing: string | undefined;
+  /** Shows the person a line while messages can't be delivered here; undefined takes it away. */
+  onDeaf: ((line: string | undefined) => void) | undefined;
+  /** What githost said this session had acknowledged when it started. */
+  private acked: readonly AckedLine[] | undefined;
+  /** Rechecks that failed though the take after them worked. */
+  private recheckMisses = 0;
 
   private readonly port: Port;
   private readonly now: () => number;
@@ -2701,9 +2775,12 @@ export class Courier {
       // Nothing is taken until githost has said whose session this is: a failed read could be a
       // person's. Thrown, so the loop backs off as for any failure.
       if (this.session === undefined) throw new Unread();
-      if (!this.rechecked) await this.recheck();
+      const missed = !this.rechecked && !(await this.recheck());
       const answer = await this.port.take(WAIT_S, this.live);
       this.failures = 0;
+      this.hears();
+      if (missed && ++this.recheckMisses >= RECHECK_TRIES)
+        this.rechecked = true;
       if (isMoved(answer)) return this.leave();
       const d = parseDelivery(answer);
       if (d === undefined)
@@ -2723,9 +2800,29 @@ export class Courier {
           "githost can't be reached, so messages and goals for this session wait until it can; tried again at most a minute apart" +
             (err instanceof Unread ? "" : ` (${String(err)})`),
         );
+      this.failingSince ??= this.now();
+      if (
+        !this.deaf &&
+        this.failures >= 3 &&
+        this.now() - this.failingSince >= DEAF_MS
+      ) {
+        this.deaf = true;
+        this.hearing = DEAF_TEXT;
+        this.onDeaf?.(DEAF_LINE);
+      }
     } finally {
       this.busy = false;
     }
+  }
+
+  /** A take worked: what was said of it not working is taken back, or said to be over. */
+  private hears(): void {
+    this.failingSince = undefined;
+    if (!this.deaf) return;
+    this.deaf = false;
+    this.hearing = this.hearing === undefined ? HEARS_TEXT : undefined;
+    this.onDeaf?.(undefined);
+    this.port.log("messages reach this session again");
   }
 
   /**
@@ -2756,25 +2853,26 @@ export class Courier {
 
   /**
    * Before the first take: what this session acknowledged and its conversation doesn't have is offered
-   * again (githost#742). Every wake comes through here, nearly always with nothing lost. Thrown on when
-   * githost can't be reached, so it's looked for again; a githost without the tool, or a file that can't
-   * be read, leaves things as they are, and the log says so.
+   * again (githost#742). Every wake comes through here, nearly always with nothing lost. It never stops a
+   * take, whatever goes wrong with it (githost#758): false when it should be tried again at the next one. A
+   * githost without the tool, or a file that can't be read, leaves things as they are. While nobody can
+   * tell yet what's lost, it looks again before each take, at what githost said the first time.
    */
-  private async recheck(): Promise<void> {
-    let acked: AckedLine[];
+  private async recheck(): Promise<boolean> {
+    let acked: readonly AckedLine[];
     try {
-      acked = ackedOf(await this.port.recheck()) ?? [];
+      this.acked ??= ackedOf(await this.port.recheck()) ?? [];
+      acked = this.acked;
     } catch (err) {
-      if (!(err instanceof Refused) && !lacksTool(err)) throw err;
-      this.rechecked = true;
-      return;
+      this.rechecked = err instanceof Refused || lacksTool(err);
+      return this.rechecked;
     }
     if (acked.length > 0) {
-      let lost: string[];
+      let lost: string[] | undefined;
       try {
-        lost = await lostLines(
+        lost = await lostNow(
+          this.port,
           acked,
-          await this.port.file(),
           new Set([...this.shown].map((l) => l.slice(0, RING_LENGTH))),
           this.started,
         );
@@ -2783,10 +2881,17 @@ export class Courier {
         this.port.log(
           `githost: the conversation couldn't be read, so what it may have lost isn't given again (${String(err)})`,
         );
-        return;
+        return true;
       }
+      if (lost === undefined) return true;
       if (lost.length > 0) {
-        const answer = await this.port.recheck(lost);
+        // Asked twice, githost gives them again once: it has forgotten their acknowledgment by then.
+        let answer: unknown;
+        try {
+          answer = await this.port.recheck(lost);
+        } catch {
+          return false;
+        }
         const again =
           isObj(answer) && typeof answer.again === "number" ? answer.again : 0;
         this.port.log(
@@ -2795,6 +2900,7 @@ export class Courier {
       }
     }
     this.rechecked = true;
+    return true;
   }
 
   /** The session, read if it isn't known yet: a model request can come before the first tick. */
@@ -3014,15 +3120,17 @@ export class Courier {
     await this.takeKept();
     const p = this.pile();
     if (p !== undefined) this.counts.beside++;
-    const said = this.notice;
-    if (said === undefined) return p;
+    const { notice, hearing } = this;
+    const said = [notice, hearing].filter((t) => t !== undefined).join("\n\n");
+    if (said === "") return p;
     return {
       text: p === undefined ? said : `${said}\n\n${p.text}`,
       commit: async () => {
-        if (this.notice === said) {
+        if (this.notice === notice) {
           this.notice = undefined;
           this.leftUnheard = false;
         }
+        if (this.hearing === hearing) this.hearing = undefined;
         await p?.commit();
       },
       release: () => p?.release(),
@@ -3397,7 +3505,14 @@ export interface Host {
     }): Promise<{ drop?: string | undefined }>;
   };
   session: {
-    messages(): Promise<readonly { text: string }[]>;
+    /** Each message's words; `as: "api"`, as the model is sent them, what went in beside a turn included. */
+    messages(args?: { as: "api" }): Promise<
+      readonly {
+        role?: string | undefined;
+        text?: string | undefined;
+        content?: unknown;
+      }[]
+    >;
     /** Claude Code's session id (its transcript file's name). */
     id(): Promise<string>;
     info(): Promise<{
@@ -3570,7 +3685,7 @@ export function port($: Host): Port {
     // starts a turn of its own.
     submit: async (text) => (await submitOwn($, text)).drop,
     holds: async (text) =>
-      (await $.session.messages()).some((m) => m.text.includes(text)),
+      (await $.session.messages()).some((m) => m.text?.includes(text) === true),
     recheck: (lost) =>
       callWithin($, ANSWER_MS, RECHECK, lost === undefined ? {} : { lost }),
     file: async () => {
@@ -3595,6 +3710,15 @@ export function port($: Host): Port {
         },
       };
     },
+    held: async () => {
+      const rows = await $.session.messages({ as: "api" });
+      // A Claude Code that doesn't know `as` answers without what went in beside a turn.
+      if (rows.length === 0 || !rows.every((m) => Array.isArray(m.content)))
+        return undefined;
+      return rows.flatMap((m) =>
+        m.role === "user" ? [JSON.stringify(m.content)] : [],
+      );
+    },
     log: (text) => void $.ui.log(logged(text)),
   };
 }
@@ -3611,7 +3735,7 @@ export function deskPort(
       await callWithin($, ANSWER_MS, ACK, { id });
     },
     holds: async (text) =>
-      (await $.session.messages()).some((m) => m.text.includes(text)),
+      (await $.session.messages()).some((m) => m.text?.includes(text) === true),
     status: (text) => {
       show(text);
       $.ui.invalidate("ui.render");
@@ -6832,6 +6956,10 @@ export function register(on: On): void {
       const c = new Courier(port($));
       courier = c;
       // Asked at once on leaving: it comes back if nothing holds it, or the model hears where it's held.
+      c.onDeaf = (line) => {
+        waitingLine = line;
+        $.ui.invalidate("ui.render");
+      };
       c.onLeft = () => {
         askedOnLeaving = true;
         void returnIfFree($);
