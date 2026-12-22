@@ -6,6 +6,9 @@
 //! left for it. One that starts ahead of the repository goes there by itself, at the first prompt after it's
 //! cloned, unless its person has moved (`COMING`, read by arrive.sh).
 //!
+//! A command over ssh (`gh codespace ssh -- make`) waits too, since what runs it is often a script that has just
+//! made the codespace (`before_command`). `gh codespace cp` doesn't: sshd serves it with no shell.
+//!
 //! How far the clone is comes from what githostd keeps (own_codespace.rs), so nothing here holds it up.
 
 use crate::own_codespace::{Standing, folder_name};
@@ -40,12 +43,13 @@ struct Start {
     login: Option<String>,
 }
 
-/// Wait for the repository, and what the shell then starts with. `asked`: wait this long for its person to
+/// Wait for the repository, and what the shell then starts with. `then`: what it's told comes next. `asked`: wait this long for its person to
 /// ask for the shell now, and say whether they did.
 fn wait(
     home: &Path,
     root: &Path,
     at_once: bool,
+    then: &str,
     out: &mut dyn Write,
     asked: &mut dyn FnMut(Duration) -> bool,
 ) -> Start {
@@ -85,10 +89,7 @@ fn wait(
         }
         if !said {
             said = true;
-            let _ = writeln!(
-                out,
-                "Cloning {repository}. This opens in it once it's there.\nPress Enter for a shell now."
-            );
+            let _ = writeln!(out, "Cloning {repository}. {then}");
             let _ = out.flush();
         }
         now = asked(Duration::from_millis(250));
@@ -108,6 +109,22 @@ fn typed(time: Duration) -> bool {
     n > 0 || INTERRUPTED.load(Ordering::Relaxed)
 }
 
+/// Wait before a command over ssh runs. What it says is on stderr: the output is the command's.
+pub fn before_command(home: &Path, root: &Path) {
+    let then = "Your command runs once it's there.";
+    wait(
+        home,
+        root,
+        false,
+        then,
+        &mut std::io::stderr(),
+        &mut |time| {
+            std::thread::sleep(time);
+            false
+        },
+    );
+}
+
 /// Wait, and become `shell`. It returns only an error: the shell couldn't be run.
 pub fn run(home: &Path, root: &Path, at_once: bool, shell: &str) -> std::io::Error {
     // SAFETY: a termios is plain numbers; the handler only stores a flag, and exec puts the default back.
@@ -125,7 +142,15 @@ pub fn run(home: &Path, root: &Path, at_once: bool, shell: &str) -> std::io::Err
         // SAFETY: the terminal's own settings, as read above.
         unsafe { libc::tcsetattr(0, libc::TCSANOW, &quiet) };
     }
-    let start = wait(home, root, at_once, &mut std::io::stdout(), &mut typed);
+    let then = "This opens in it once it's there.\nPress Enter for a shell now.";
+    let start = wait(
+        home,
+        root,
+        at_once,
+        then,
+        &mut std::io::stdout(),
+        &mut typed,
+    );
     if let Some(was) = was {
         // SAFETY: as above.
         unsafe { libc::tcsetattr(0, libc::TCSANOW, &was) };
@@ -180,6 +205,7 @@ mod tests {
                 &self.0,
                 &self.0.join("workspaces"),
                 at_once,
+                "It opens there.",
                 &mut out,
                 asked,
             );
