@@ -6,6 +6,8 @@
 //! constant, `f` function or entity name, `t` type or storage, `g` tag, `a` attribute,
 //! `v` variable, `p` punctuation or operator, `d` diff deletion, `i` diff insertion, `h` heading.
 
+use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::OnceLock;
 
 use syntect::parsing::{ParseState, Scope, ScopeStack, ScopeStackOp, SyntaxReference, SyntaxSet};
@@ -141,13 +143,75 @@ fn push_tok(out: &mut Line, text: &str, k: Option<&'static str>) {
 /// too big, unknown language). Lines are split on `\n`; a trailing newline doesn't make an empty
 /// line. Diffs use this form: their lines are rendered as data, never as HTML.
 pub fn tokens(path: &str, data: &[u8]) -> Option<(String, Vec<Line>)> {
+    tokens_with(&mut Seen::default(), path, data)
+}
+
+/// [`tokens`], each line `seen` already holds taken from there: a file's other side, or another of a page's files.
+pub fn tokens_with(seen: &mut Seen, path: &str, data: &[u8]) -> Option<(String, Vec<Line>)> {
     if data.len() > MAX_BYTES || data[..data.len().min(8000)].contains(&0) {
         return None;
     }
     let text = std::str::from_utf8(data).ok()?;
     let set = syntaxes();
     let syntax = find_syntax(set, path, text.lines().next().unwrap_or(""))?;
-    tokens_in(set, syntax, text)
+    tokens_in(seen, set, syntax, text)
+}
+
+/// Lines highlighted already. A grammar gives a line the same tokens, and leaves the same state after it, whenever it
+/// comes to it in the same state, so a line is worked out once for each state it's met in. A diff's two sides are mostly
+/// the same lines, which this halves (githost#796).
+#[derive(Default)]
+pub struct Seen {
+    /// Each state met, whose place here names it: how the grammar stands, and the scopes open.
+    states: Vec<(ParseState, ScopeStack)>,
+    /// The states with these scopes open, to look one up by.
+    by_scopes: HashMap<Vec<Scope>, Vec<usize>>,
+    /// A line in the state it was met in: its tokens, and the state after it.
+    lines: HashMap<(usize, Box<str>), (Rc<Line>, usize)>,
+    /// The bytes of `lines`' text.
+    bytes: usize,
+}
+
+/// The most text a [`Seen`] holds before it starts again: tokens take some times as much.
+const SEEN_BYTES: usize = 2 * 1024 * 1024;
+
+impl Seen {
+    fn state(&mut self, state: ParseState, stack: ScopeStack) -> usize {
+        let same = self.by_scopes.entry(stack.scopes.clone()).or_default();
+        if let Some(&at) = same.iter().find(|&&at| self.states[at].0 == state && self.states[at].1 == stack) {
+            return at;
+        }
+        let at = self.states.len();
+        same.push(at);
+        self.states.push((state, stack));
+        at
+    }
+
+    /// `line`'s tokens met in state `at`, and the state after it. None where the grammar fails on it.
+    fn line(&mut self, set: &SyntaxSet, at: usize, line: &str) -> Option<(Rc<Line>, usize)> {
+        let key = (at, Box::from(line));
+        if let Some(had) = self.lines.get(&key) {
+            return Some(had.clone());
+        }
+        let (mut state, mut stack) = self.states[at].clone();
+        let ops = state.parse_line(line, set).ok()?;
+        let body = line.strip_suffix('\n').unwrap_or(line);
+        let mut out = Line::new();
+        let mut from = 0;
+        for (i, op) in ops {
+            push_tok(&mut out, &body[from.min(body.len())..i.min(body.len())], kind(&stack));
+            from = i;
+            if let ScopeStackOp::Noop = op {
+                continue;
+            }
+            stack.apply(&op).ok();
+        }
+        push_tok(&mut out, &body[from.min(body.len())..], kind(&stack));
+        let done = (Rc::new(out), self.state(state, stack));
+        self.bytes += line.len();
+        self.lines.insert(key, done.clone());
+        Some(done)
+    }
 }
 
 /// A fenced code block's info string (`rust`, `ts`, `Python`, `shell`) → the grammar for it: by
@@ -180,47 +244,31 @@ pub fn fenced(lang: &str, code: &str) -> Option<Vec<String>> {
     }
     let set = syntaxes();
     let syntax = find_fenced(set, lang)?;
-    let (_, lines) = tokens_in(set, syntax, code)?;
+    let (_, lines) = tokens_in(&mut Seen::default(), set, syntax, code)?;
     Some(lines.into_iter().map(line_html).collect())
 }
 
-fn tokens_in(set: &SyntaxSet, syntax: &SyntaxReference, text: &str) -> Option<(String, Vec<Line>)> {
+fn tokens_in(seen: &mut Seen, set: &SyntaxSet, syntax: &SyntaxReference, text: &str) -> Option<(String, Vec<Line>)> {
     if syntax.name == "Plain Text" {
         return None;
     }
-    let mut state = ParseState::new(syntax);
-    let mut stack = ScopeStack::new();
+    if seen.bytes > SEEN_BYTES {
+        *seen = Seen::default();
+    }
+    // The state so far; none once the rest is plain.
+    let mut at = Some(seen.state(ParseState::new(syntax), ScopeStack::new()));
     let mut lines = Vec::new();
-    let mut plain = false;
     for line in text.split_inclusive('\n') {
-        let body = line.strip_suffix('\n').unwrap_or(line);
-        let mut out = Line::new();
-        if plain || line.len() > MAX_LINE {
-            plain = true;
-            push_tok(&mut out, body, None);
-            lines.push(out);
-            continue;
-        }
-        let ops = match state.parse_line(line, set) {
-            Ok(ops) => ops,
-            Err(_) => {
-                plain = true;
-                push_tok(&mut out, body, None);
-                lines.push(out);
-                continue;
-            }
-        };
-        let mut at = 0;
-        for (i, op) in ops {
-            push_tok(&mut out, &body[at.min(body.len())..i.min(body.len())], kind(&stack));
-            at = i;
-            if let ScopeStackOp::Noop = op {
-                continue;
-            }
-            stack.apply(&op).ok();
-        }
-        push_tok(&mut out, &body[at.min(body.len())..], kind(&stack));
-        lines.push(out);
+        let done = at.filter(|_| line.len() <= MAX_LINE).and_then(|at| seen.line(set, at, line));
+        at = done.as_ref().map(|(_, after)| *after);
+        lines.push(done.map_or_else(
+            || {
+                let mut out = Line::new();
+                push_tok(&mut out, line.strip_suffix('\n').unwrap_or(line), None);
+                out
+            },
+            |(tokens, _)| tokens.as_ref().clone(),
+        ));
     }
     Some((syntax.name.clone(), lines))
 }
@@ -328,6 +376,43 @@ mod tests {
 
 #[cfg(test)]
 mod bench {
+    /// What coloring a commit's files takes, each side by itself and with what was seen before it: GITHOST_BENCH_COMMITS
+    /// names commits of this repository.
+    #[test]
+    #[ignore]
+    fn time_commits() {
+        let git = |args: &[&str]| String::from_utf8_lossy(&std::process::Command::new("git").args(args).output().unwrap().stdout).into_owned();
+        super::tokens("x.ts", b"let x = 1;\n");
+        let (mut alone_all, mut seen_all) = (std::time::Duration::ZERO, std::time::Duration::ZERO);
+        for sha in std::env::var("GITHOST_BENCH_COMMITS").unwrap().split(',') {
+            let parent = format!("{sha}^");
+            let mut sides = Vec::new();
+            for f in git(&["diff", "--name-only", &parent, sha]).lines() {
+                let patch = git(&["diff", "-U3", &parent, sha, "--", &format!(":/{f}")]);
+                let (old, new) = crate::code::shown_lines(patch.find("\n@@ -").map_or("", |i| &patch[i + 1..]));
+                for (rev, n) in [(parent.as_str(), old), (sha, new)] {
+                    let text = git(&["show", &format!("{rev}:{f}")]);
+                    let cut: String = text.split_inclusive('\n').take(n).collect();
+                    if n > 0 && text.len() <= super::MAX_BYTES {
+                        sides.push((f.to_owned(), cut));
+                    }
+                }
+            }
+            let t = std::time::Instant::now();
+            let alone: Vec<_> = sides.iter().map(|(f, d)| super::tokens(f, d.as_bytes())).collect();
+            let alone_took = t.elapsed();
+            let t = std::time::Instant::now();
+            let mut seen = super::Seen::default();
+            let with: Vec<_> = sides.iter().map(|(f, d)| super::tokens_with(&mut seen, f, d.as_bytes())).collect();
+            let seen_took = t.elapsed();
+            assert_eq!(alone, with);
+            alone_all += alone_took;
+            seen_all += seen_took;
+            eprintln!("{} {} KB: alone {alone_took:?}, seen {seen_took:?}, {} states", &sha[..10], sides.iter().map(|(_, d)| d.len()).sum::<usize>() / 1024, seen.states.len());
+        }
+        eprintln!("all: alone {alone_all:?}, seen {seen_all:?}");
+    }
+
     #[test]
     #[ignore]
     fn time_big_ts() {

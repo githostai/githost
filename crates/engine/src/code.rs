@@ -1158,7 +1158,7 @@ fn first_lines(data: &[u8], lines: usize) -> usize {
 
 /// The last line of each side whose colors a patch shows, (old, new), as `patch_hl` takes them: a removed line's from
 /// the old side, any other's from the new. 0: none, as the old side of a change that only adds.
-fn shown_lines(patch: &str) -> (usize, usize) {
+pub(crate) fn shown_lines(patch: &str) -> (usize, usize) {
     let (mut o, mut n, mut shown) = (0, 0, (0, 0));
     for l in patch.lines() {
         if l.starts_with("@@ -") {
