@@ -292,6 +292,9 @@ class GraphqlData {
   >();
   private readonly pullViews = new Memo<Named<Pulls.View>>();
   private readonly reviewPages = new Memo<Named<Repo.Page<Pulls.ReviewVal>>>();
+  private readonly threadPages = new Memo<
+    Named<Repo.Page<Pulls.ReviewThreadVal>>
+  >();
   private readonly rollups = new Memo<Ci.Rollup>();
   private readonly searchReads = new Memo<GraphqlSearches>();
   /** The accounts the plan's `logins` name, by lower-cased login, from the batch that opened the repositories. */
@@ -1241,6 +1244,100 @@ class GraphqlData {
         );
       },
     );
+  }
+
+  private namedThreads<T>(
+    value: T,
+    threads: readonly Pulls.ReviewThreadVal[],
+  ): Promise<Named<T>> {
+    return this.named(
+      value,
+      [],
+      threads.flatMap((t) => [
+        ...(t.resolved === null ? [] : actorIds(t.resolved.by)),
+        ...t.comments.flatMap((c) => actorIds(c.author)),
+      ]),
+    );
+  }
+
+  /** `reviewThreads` source: a page of a pull's line conversations (1) and its names (1). */
+  reviewThreads(
+    r: GraphqlRepo,
+    number: number,
+    page: { readonly cursor?: string; readonly limit: number } & {
+      readonly order: Pulls.PageOrder;
+    },
+  ): Promise<Named<Repo.Page<Pulls.ReviewThreadVal>>> {
+    return this.threadPages.once(
+      "threads " + r.dir.id + " " + number + " " + JSON.stringify(page),
+      async () => {
+        const p = await PullsClient.listThreads(
+          this.deps.collab,
+          r.dir.id,
+          number,
+          page,
+        );
+        return await this.namedThreads(p, p.items);
+      },
+    );
+  }
+
+  /** `reviewThread` source: one line conversation by its first comment's id (1) and its names (1). */
+  async reviewThread(
+    r: GraphqlRepo,
+    number: number,
+    threadId: number,
+  ): Promise<Named<Pulls.ReviewThreadVal>> {
+    const t = await failing(
+      PullsClient.getThread(this.deps.collab, r.dir.id, number, threadId),
+    );
+    return await failing(this.namedThreads(t, [t]));
+  }
+
+  /** `reviewComment` source: one line comment (1) and its author's name (1). */
+  async reviewComment(
+    r: GraphqlRepo,
+    commentId: number,
+  ): Promise<Named<Pulls.ReviewCommentVal>> {
+    const c = await failing(
+      PullsClient.getLineComment(this.deps.collab, r.dir.id, commentId),
+    );
+    return await failing(this.named(c, [], actorIds(c.author)));
+  }
+
+  /**
+   * `resolveThread`: the thread read as that pull request's (1), the Repo's PUT
+   * /pulls/comments/:id/resolution (1), and the thread as it is after with its names (2).
+   */
+  async resolveThread(
+    r: GraphqlRepo,
+    number: number,
+    threadId: number,
+    resolved: boolean,
+  ): Promise<Named<Pulls.ReviewThreadVal>> {
+    const { collab } = this.deps;
+    await failing(PullsClient.getThread(collab, r.dir.id, number, threadId));
+    await failing(
+      PullsClient.resolveThread(collab, r.dir.id, threadId, resolved),
+    );
+    return await this.reviewThread(r, number, threadId);
+  }
+
+  /** `replyInThread`: its @mentions (1), the Repo's POST /pulls/:n/comments (1) and its names (1). */
+  async replyInThread(
+    r: GraphqlRepo,
+    number: number,
+    threadId: number,
+    body: string,
+  ): Promise<Named<Pulls.ReviewCommentVal>> {
+    const mentionsIn = await this.mentioned(r, [body]);
+    const c = await failing(
+      PullsClient.commentOnLine(this.deps.collab, r.dir.id, number, {
+        ...RestPulls.replyOf({ body }, threadId),
+        ...mentionsIn(body),
+      }),
+    );
+    return await failing(this.named(c, [], actorIds(c.author)));
   }
 
   /** `checks` source: a commit's checks rolled up, a page of contexts from `cursor` (1). */

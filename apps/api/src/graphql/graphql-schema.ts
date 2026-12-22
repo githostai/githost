@@ -46,6 +46,9 @@ type Mutation {
   closePullRequest(input: ClosePullRequestInput!): ClosePullRequestPayload
   createPullRequest(input: CreatePullRequestInput!): CreatePullRequestPayload
   addPullRequestReview(input: AddPullRequestReviewInput!): AddPullRequestReviewPayload
+  addPullRequestReviewThreadReply(input: AddPullRequestReviewThreadReplyInput!): AddPullRequestReviewThreadReplyPayload
+  resolveReviewThread(input: ResolveReviewThreadInput!): ResolveReviewThreadPayload
+  unresolveReviewThread(input: UnresolveReviewThreadInput!): UnresolveReviewThreadPayload
   mergePullRequest(input: MergePullRequestInput!): MergePullRequestPayload
   updatePullRequestBranch(input: UpdatePullRequestBranchInput!): UpdatePullRequestBranchPayload
   enablePullRequestAutoMerge(input: EnablePullRequestAutoMergeInput!): EnablePullRequestAutoMergePayload
@@ -846,6 +849,64 @@ type PullRequestReview implements Node {
   reactionGroups: [ReactionGroup!]
   url: URI!
 }
+"""A conversation on a line of a pull request: a comment and its replies, resolved or not."""
+type PullRequestReviewThread implements Node {
+  id: ID!
+  isResolved: Boolean!
+  "Who resolved it, a person or an agent."
+  resolvedBy: Actor
+  "A later push changed the line it's on."
+  isOutdated: Boolean!
+  path: String!
+  "null once it's outdated."
+  line: Int
+  startLine: Int
+  originalLine: Int
+  originalStartLine: Int
+  diffSide: DiffSide!
+  startDiffSide: DiffSide
+  "Its first 100 comments, oldest first; totalCount counts them all."
+  comments(first: Int, after: String, last: Int, before: String): PullRequestReviewCommentConnection!
+  pullRequest: PullRequest!
+  repository: Repository!
+}
+type PullRequestReviewThreadEdge { cursor: String!, node: PullRequestReviewThread }
+type PullRequestReviewThreadConnection { nodes: [PullRequestReviewThread], edges: [PullRequestReviewThreadEdge], totalCount: Int!, pageInfo: PageInfo! }
+enum DiffSide { LEFT RIGHT }
+
+type PullRequestReviewComment implements Node {
+  id: ID!
+  databaseId: Int
+  fullDatabaseId: String
+  author: Actor
+  authorAssociation: CommentAuthorAssociation!
+  body: String!
+  bodyText: String!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  path: String!
+  line: Int
+  startLine: Int
+  originalLine: Int
+  originalStartLine: Int
+  outdated: Boolean!
+  diffHunk: String!
+  commit: Commit
+  originalCommit: Commit
+  "The thread's first comment, on a reply."
+  replyTo: PullRequestReviewComment
+  isMinimized: Boolean!
+  minimizedReason: String
+  "Counts alone: REST lists who reacted to a review comment."
+  reactionGroups: [ReactionGroup!]
+  url: URI!
+  viewerDidAuthor: Boolean!
+  pullRequest: PullRequest!
+  repository: Repository!
+}
+type PullRequestReviewCommentEdge { cursor: String!, node: PullRequestReviewComment }
+type PullRequestReviewCommentConnection { nodes: [PullRequestReviewComment], edges: [PullRequestReviewCommentEdge], totalCount: Int!, pageInfo: PageInfo! }
+
 type PullRequestReviewConnection { nodes: [PullRequestReview], totalCount: Int!, pageInfo: PageInfo! }
 
 enum StatusState { EXPECTED ERROR FAILURE PENDING SUCCESS }
@@ -999,6 +1060,8 @@ type PullRequest implements Node & UniformResourceLocatable & Lockable {
   commits(first: Int, after: String, last: Int, before: String): PullRequestCommitConnection!
   reviewRequests(first: Int, after: String, last: Int, before: String): ReviewRequestConnection
   reviews(first: Int, after: String, last: Int, before: String): PullRequestReviewConnection
+  "Its line conversations, oldest first."
+  reviewThreads(first: Int, after: String, last: Int, before: String): PullRequestReviewThreadConnection!
   latestReviews(first: Int, after: String, last: Int, before: String): PullRequestReviewConnection
   "Its head against its merge base with its base: at most 3,000."
   files(first: Int, after: String, last: Int, before: String): PullRequestChangedFileConnection
@@ -1147,6 +1210,12 @@ input AddPullRequestReviewInput {
   threads: [DraftPullRequestReviewThread]
   clientMutationId: String
 }
+input AddPullRequestReviewThreadReplyInput { pullRequestReviewThreadId: ID!, pullRequestReviewId: ID, body: String!, clientMutationId: String }
+type AddPullRequestReviewThreadReplyPayload { clientMutationId: String, comment: PullRequestReviewComment }
+input ResolveReviewThreadInput { threadId: ID!, clientMutationId: String }
+type ResolveReviewThreadPayload { clientMutationId: String, thread: PullRequestReviewThread }
+input UnresolveReviewThreadInput { threadId: ID!, clientMutationId: String }
+type UnresolveReviewThreadPayload { clientMutationId: String, thread: PullRequestReviewThread }
 type AddPullRequestReviewPayload { clientMutationId: String, pullRequestReview: PullRequestReview }
 
 input MergePullRequestInput {

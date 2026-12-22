@@ -91,6 +91,20 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
     "Repo GET /issues/reactors (who reacted to an issue, or to a page of comments, and which are the caller's), names",
   ),
   S("reviewsPage", 2, "Repo GET /pulls/:n/reviews, names"),
+  S("reviewThreads", 2, "Repo GET /pulls/:n/threads, names"),
+  S("reviewThread", 2, "Repo GET /pulls/:n/threads/:id, names"),
+  S("reviewComment", 2, "Repo GET /pulls/comments/:id, names"),
+  S(
+    "replyInThread",
+    3,
+    "the directory's accounts its text @mentions, Repo POST /pulls/:n/comments, names",
+  ),
+  // Read before the write too, so an id that isn't that pull request's thread changes nothing.
+  S(
+    "resolveThread",
+    4,
+    "Repo GET /pulls/:n/threads/:id, PUT /pulls/comments/:id/resolution, GET /pulls/:n/threads/:id, names",
+  ),
   S("checks", 1, "Repo GET /ci/commits/:oid/rollup"),
   S(
     "commitLog",
@@ -517,6 +531,8 @@ const PROVIDES: ReadonlyMap<string, readonly string[]> = new Map([
   ["PullRequest.closingIssuesReferences", ["issueHead"]],
   ["Issue.closedByPullRequestsReferences", ["linkedPull"]],
   ["PullRequest.commits", ["prHead"]],
+  // A thread's comments come together, with the one its replies answer.
+  ["PullRequestReviewThread.comments", ["inThread"]],
   ["CreateIssuePayload.issue", ["issue"]],
   ["CloseIssuePayload.issue", ["issue"]],
   ["ReopenIssuePayload.issue", ["issue"]],
@@ -613,6 +629,11 @@ const CALLS: ReadonlyMap<string, string> = new Map([
   ["IssueComment.userContentEdits", "contentEdits"],
   ["Commit.statusCheckRollup", "checks"],
   ["PullRequest.files", "pullFiles"],
+  ["PullRequest.reviewThreads", "reviewThreads"],
+  ["PullRequestReviewComment.replyTo", "reviewComment"],
+  ["Mutation.addPullRequestReviewThreadReply", "replyInThread"],
+  ["Mutation.resolveReviewThread", "resolveThread"],
+  ["Mutation.unresolveReviewThread", "resolveThread"],
   ["Mutation.createRepository", "createRepository"],
   ["Mutation.createIssue", "createIssue"],
   ["Mutation.addComment", "addComment"],
@@ -762,6 +783,7 @@ const FREE_WITH: ReadonlyMap<string, string> = new Map([
   ["PullRequest.comments", "prView"],
   ["Commit.statusCheckRollup", "prHead"],
   ["Ref.target", "refPoint"],
+  ["PullRequestReviewComment.replyTo", "inThread"],
 ]);
 
 /** Fields that make a call of their own only when given a cursor (past what their level carries). */

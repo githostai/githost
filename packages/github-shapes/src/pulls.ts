@@ -691,7 +691,11 @@ export function threadShape(s: Shaping, t: ReviewThreadFacts) {
   const resolved = t.resolved !== null;
   return {
     id: t.threadId,
-    node_id: btoa(`PRRT_${t.threadId}`),
+    node_id: nodeId(
+      "PullRequestReviewThread",
+      s.repo,
+      `${t.pull}/${t.threadId}`,
+    ),
     url: `${repoApiUrl(s.origin, s.repo)}/pulls/${t.pull}/threads/${t.threadId}`,
     path: t.path,
     line: root.line,

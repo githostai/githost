@@ -2744,6 +2744,54 @@ class PullRequestNode extends Conversation {
       make(page.names),
     );
   }
+  /** Its line conversations (`reviewThreads`): a page from a cursor, or its last ones. */
+  async reviewThreads(a: PageArgs): Promise<Connection<ReviewThreadNode>> {
+    const n = wanted(a);
+    const make = (names: Names) => (t: Pulls.ReviewThreadVal) =>
+      new ReviewThreadNode(this.ctx, this.scope, t, names);
+    const last =
+      givenNumber(a.first) === undefined && givenNumber(a.last) !== undefined;
+    if (last || given(a.before) !== undefined) {
+      if (
+        !last ||
+        given(a.before) !== undefined ||
+        given(a.after) !== undefined
+      )
+        throw new GqlFail(
+          "UNPROCESSABLE",
+          "`reviewThreads` pages forward here: use `first` and `after`, or `last` alone.",
+        );
+      const page = await this.ctx.data.reviewThreads(this.scope, this.number, {
+        limit: Math.max(1, n),
+        order: "desc",
+      });
+      const items = page.value.items.slice(0, n).toReversed();
+      return connection(
+        items.map((t) => ({
+          node: make(page.names)(t),
+          cursor: encodeCursor({ from: String(t.threadId), skip: 0 }),
+        })),
+        items.length + (page.value.next === null ? 0 : 1),
+        false,
+        page.value.next !== null,
+      );
+    }
+    const at = cursorAfter(a.after);
+    if (at.from !== "" && !/^\d{1,15}$/.test(at.from))
+      throw badCursor(given(a.after) ?? "");
+    const page = await this.ctx.data.reviewThreads(this.scope, this.number, {
+      ...(at.from === "" ? {} : { cursor: at.from }),
+      limit: Math.min(100, at.skip + Math.max(1, n)),
+      order: "asc",
+    });
+    return pageConnection(
+      page.value,
+      at,
+      n,
+      page.value.items.length + (page.value.next === null ? 0 : 1),
+      make(page.names),
+    );
+  }
   /**
    * Its files, head against the merge base (`pullFiles`: the engine's page of 100 holding this one),
    * at most 3,000; a cursor names the page and the place in it.
@@ -2930,6 +2978,223 @@ function selectsAny(
 }
 
 const short = (ref: string): string => ref.replace(/^refs\/heads\//, "");
+
+/** A line conversation, by the read that gave it: its comments and their names in hand. */
+class ReviewThreadNode {
+  readonly __typename = "PullRequestReviewThread";
+  readonly path: string;
+  readonly isOutdated: boolean;
+  readonly isResolved: boolean;
+  private readonly ctx: GraphqlContext;
+  private readonly r: GraphqlRepo;
+  private readonly t: Pulls.ReviewThreadVal;
+  private readonly names: Names;
+  /** Its first comment that's still there: every one of a thread's is on the same lines. */
+  private readonly at: Pulls.ReviewCommentVal | undefined;
+  constructor(
+    ctx: GraphqlContext,
+    r: GraphqlRepo,
+    t: Pulls.ReviewThreadVal,
+    names: Names,
+  ) {
+    this.ctx = ctx;
+    this.r = r;
+    this.t = t;
+    this.names = names;
+    this.path = t.path;
+    this.isOutdated = t.outdated;
+    this.isResolved = t.resolved !== null;
+    this.at = t.comments[0];
+  }
+  id(): string {
+    return nodeId(
+      "PullRequestReviewThread",
+      naming(this.r),
+      String(this.t.pull) + "/" + String(this.t.threadId),
+    );
+  }
+  resolvedBy(): ActorNode | null {
+    return this.t.resolved === null
+      ? null
+      : actorOf(this.ctx, this.names, this.t.resolved.by);
+  }
+  line(): number | null {
+    return this.at?.line ?? null;
+  }
+  startLine(): number | null {
+    return this.at?.startLine ?? null;
+  }
+  originalLine(): number | null {
+    return this.at?.originalLine ?? null;
+  }
+  originalStartLine(): number | null {
+    return this.at?.originalStartLine ?? null;
+  }
+  diffSide(): Pulls.DiffSide {
+    return this.at?.side ?? "RIGHT";
+  }
+  startDiffSide(): Pulls.DiffSide | null {
+    return this.at?.startSide ?? null;
+  }
+  comments(a: PageArgs): Connection<ReviewCommentNode> {
+    if (
+      this.t.more &&
+      givenNumber(a.first) === undefined &&
+      givenNumber(a.last) !== undefined
+    )
+      throw new GqlFail(
+        "UNPROCESSABLE",
+        "A review thread gives its first 100 comments, and this one has more: ask with `first`.",
+      );
+    return {
+      ...sliceConnection(
+        this.t.comments.map(
+          (c) => new ReviewCommentNode(this.ctx, this.r, c, this.names, this.t),
+        ),
+        a,
+      ),
+      totalCount: Math.max(this.t.comments.length, this.t.replies + 1),
+    };
+  }
+  pullRequest(): PullRequestNode {
+    return new PullRequestNode(this.ctx, this.r, this.t.pull, {});
+  }
+  repository(): RepositoryNode {
+    return new RepositoryNode(this.ctx, this.r, factsOf(this.r));
+  }
+}
+
+/** A comment on a line of a pull request. */
+class ReviewCommentNode {
+  readonly __typename = "PullRequestReviewComment";
+  private readonly ctx: GraphqlContext;
+  private readonly r: GraphqlRepo;
+  private readonly c: Pulls.ReviewCommentVal;
+  private readonly names: Names;
+  /** The thread it was read with; undefined for a comment read alone. */
+  private readonly thread: Pulls.ReviewThreadVal | undefined;
+  constructor(
+    ctx: GraphqlContext,
+    r: GraphqlRepo,
+    c: Pulls.ReviewCommentVal,
+    names: Names,
+    thread?: Pulls.ReviewThreadVal,
+  ) {
+    this.ctx = ctx;
+    this.r = r;
+    this.c = c;
+    this.names = names;
+    this.thread = thread;
+  }
+  id(): string {
+    return nodeId("PullRequestReviewComment", naming(this.r), this.c.commentId);
+  }
+  databaseId(): number | null {
+    return graphqlDatabaseId(this.c.commentId);
+  }
+  fullDatabaseId(): string {
+    return String(this.c.commentId);
+  }
+  author(): ActorNode | null {
+    return actorOf(this.ctx, this.names, this.c.author);
+  }
+  authorAssociation(): string {
+    return ASSOCIATION[this.c.authorRelation];
+  }
+  body(): string {
+    return this.c.body;
+  }
+  bodyText(): string {
+    return this.c.body;
+  }
+  createdAt(): string | null {
+    return iso(this.c.createdAt);
+  }
+  updatedAt(): string | null {
+    return iso(this.c.updatedAt ?? this.c.createdAt);
+  }
+  path(): string {
+    return this.c.path;
+  }
+  line(): number | null {
+    return this.c.line;
+  }
+  startLine(): number | null {
+    return this.c.startLine;
+  }
+  originalLine(): number {
+    return this.c.originalLine;
+  }
+  originalStartLine(): number | null {
+    return this.c.originalStartLine;
+  }
+  outdated(): boolean {
+    return this.c.line === null;
+  }
+  diffHunk(): string {
+    return this.c.diffHunk;
+  }
+  commit(): CommitNode {
+    return new CommitNode(this.ctx, this.r, this.c.commitOid, undefined);
+  }
+  originalCommit(): CommitNode {
+    return new CommitNode(
+      this.ctx,
+      this.r,
+      this.c.originalCommitOid,
+      undefined,
+    );
+  }
+  /**
+   * The comment it answers, its thread's first: in hand with its thread (null once it's deleted), and
+   * read for a comment reached alone (`reviewComment`).
+   */
+  async replyTo(): Promise<ReviewCommentNode | null> {
+    const to = this.c.inReplyTo;
+    if (to === null) return null;
+    if (this.thread !== undefined) {
+      const first = this.thread.comments.find((c) => c.commentId === to);
+      return first === undefined
+        ? null
+        : new ReviewCommentNode(
+            this.ctx,
+            this.r,
+            first,
+            this.names,
+            this.thread,
+          );
+    }
+    const c = await this.ctx.data.reviewComment(this.r, to);
+    return new ReviewCommentNode(this.ctx, this.r, c.value, c.names);
+  }
+  isMinimized(): boolean {
+    return false;
+  }
+  minimizedReason(): null {
+    return null;
+  }
+  reactionGroups() {
+    return reactionGroups(this.c.reactions, null);
+  }
+  url(): string {
+    return (
+      repoHtmlUrl(this.ctx.origin, this.r.dir.owner, this.r.dir.name) +
+      "/pull/" +
+      String(this.c.pull) +
+      "#discussion_r" +
+      String(this.c.commentId)
+    );
+  }
+  viewerDidAuthor(): boolean {
+    return isViewer(this.ctx, this.c.author);
+  }
+  pullRequest(): PullRequestNode {
+    return new PullRequestNode(this.ctx, this.r, this.c.pull, {});
+  }
+  repository(): RepositoryNode {
+    return new RepositoryNode(this.ctx, this.r, factsOf(this.r));
+  }
+}
 
 class ReviewNode {
   readonly __typename = "PullRequestReview";
@@ -4005,12 +4270,64 @@ const VERDICTS = {
   COMMENT: "COMMENT",
 } as const;
 
-/** `node(id:)` for a repository's node: the repository, an issue or a pull request in it. */
-function repoNode(
+/** A review thread a node id names: its pull request, and its first comment's id. */
+function threadOf(
+  ctx: GraphqlContext,
+  id: string,
+): {
+  readonly scope: GraphqlRepo;
+  readonly pull: number;
+  readonly threadId: number;
+} {
+  const { scope, key } = scopeOfNode(ctx, id, ["PullRequestReviewThread"]);
+  const [, pull, threadId] =
+    /^([1-9]\d{0,14})\/([1-9]\d{0,14})$/.exec(key) ?? [];
+  if (pull === undefined || threadId === undefined) throw notFoundNode(id);
+  return { scope, pull: Number(pull), threadId: Number(threadId) };
+}
+
+/** A thread resolved or reopened, as it is after. */
+async function resolution(
+  i: Input<{ readonly threadId: string }>["input"],
+  ctx: GraphqlContext,
+  resolved: boolean,
+) {
+  const { scope, pull, threadId } = threadOf(ctx, i.threadId);
+  const t = await ctx.data
+    .resolveThread(scope, pull, threadId, resolved)
+    .catch(
+      mutationFail(
+        resolved ? "resolve the review thread" : "reopen the review thread",
+      ),
+    );
+  return {
+    clientMutationId: mutationId(i),
+    thread: new ReviewThreadNode(ctx, scope, t.value, t.names),
+  };
+}
+
+/** `node(id:)` for a repository's node: the repository, or what's in it. */
+async function repoNode(
   a: { readonly id: string },
   ctx: GraphqlContext,
-): RepositoryNode | IssueNode | PullRequestNode {
-  const { scope, type } = scopeOfNode(ctx, a.id, undefined);
+): Promise<
+  | RepositoryNode
+  | IssueNode
+  | PullRequestNode
+  | ReviewThreadNode
+  | ReviewCommentNode
+> {
+  const { scope, type, key } = scopeOfNode(ctx, a.id, undefined);
+  if (type === "PullRequestReviewThread") {
+    const at = threadOf(ctx, a.id);
+    const t = await ctx.data.reviewThread(scope, at.pull, at.threadId);
+    return new ReviewThreadNode(ctx, scope, t.value, t.names);
+  }
+  if (type === "PullRequestReviewComment") {
+    if (!/^[1-9]\d{0,14}$/.test(key)) throw notFoundNode(a.id);
+    const c = await ctx.data.reviewComment(scope, Number(key));
+    return new ReviewCommentNode(ctx, scope, c.value, c.names);
+  }
   if (type === "Repository")
     return new RepositoryNode(ctx, scope, factsOf(scope));
   if (type === "Issue" || type === "PullRequest")
@@ -4559,6 +4876,45 @@ const rootValue = {
       clientMutationId: mutationId(i),
       issue: new IssueNode(ctx, s.scope, s.number, j),
     };
+  },
+  async addPullRequestReviewThreadReply(
+    {
+      input: i,
+    }: Input<{
+      readonly pullRequestReviewThreadId: string;
+      readonly pullRequestReviewId: string | null | undefined;
+      readonly body: string;
+    }>,
+    ctx: GraphqlContext,
+  ) {
+    if (given(i.pullRequestReviewId) !== undefined)
+      throw new GqlFail(
+        "UNPROCESSABLE",
+        "A reply here is posted at once, not held in a pending review: leave pullRequestReviewId out",
+      );
+    const { scope, pull, threadId } = threadOf(
+      ctx,
+      i.pullRequestReviewThreadId,
+    );
+    const c = await ctx.data
+      .replyInThread(scope, pull, threadId, i.body)
+      .catch(mutationFail("reply in the review thread"));
+    return {
+      clientMutationId: mutationId(i),
+      comment: new ReviewCommentNode(ctx, scope, c.value, c.names),
+    };
+  },
+  async resolveReviewThread(
+    { input: i }: Input<{ readonly threadId: string }>,
+    ctx: GraphqlContext,
+  ) {
+    return await resolution(i, ctx, true);
+  },
+  async unresolveReviewThread(
+    { input: i }: Input<{ readonly threadId: string }>,
+    ctx: GraphqlContext,
+  ) {
+    return await resolution(i, ctx, false);
   },
   async updateIssueComment(
     { input: i }: Input<{ readonly id: string; readonly body: string }>,

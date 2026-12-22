@@ -2783,6 +2783,134 @@ describe("labels, milestones and assignees (gh issue create and edit)", () => {
     ]);
   });
 
+  it("reads a pull request's review threads, replies in one and resolves it, as agents do (githost#614)", async () => {
+    const w = world();
+    const read = await gql(
+      w,
+      "query($o:String!,$n:String!,$p:Int!){ repository(owner:$o,name:$n){ pullRequest(number:$p){ reviewThreads(first:100){ totalCount pageInfo{ hasNextPage endCursor } nodes{ id isResolved isOutdated path line resolvedBy{ login } comments(first:50){ totalCount nodes{ id databaseId body author{ login } diffHunk url replyTo{ id } } } } } } } }",
+      { o: "acceptance", n: "pin", p: PULL.issue.number },
+    );
+    bounded(read);
+    const got = answerOf(read);
+    expect(got.errors).toEqual([]);
+    const thread = nodeId(
+      "PullRequestReviewThread",
+      PIN,
+      String(PULL.issue.number) + "/7",
+    );
+    expect(got.data).toMatchObject({
+      repository: {
+        pullRequest: {
+          reviewThreads: {
+            totalCount: 1,
+            pageInfo: { hasNextPage: false },
+            nodes: [
+              {
+                id: thread,
+                isResolved: false,
+                isOutdated: false,
+                path: "a",
+                line: 1,
+                resolvedBy: null,
+                comments: {
+                  totalCount: 1,
+                  nodes: [
+                    {
+                      id: nodeId("PullRequestReviewComment", PIN, 7),
+                      databaseId: 7,
+                      body: "Why?",
+                      author: { login: "mona" },
+                      replyTo: null,
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        },
+      },
+    });
+    const before = repoCalls(w).length;
+    const reply = await gql(
+      w,
+      'mutation($t:ID!){ addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:$t,body:"Because."}){ comment{ id url } } }',
+      { t: thread },
+    );
+    expect(answerOf(reply).errors).toEqual([]);
+    bounded(reply);
+    const said = w.sent.find(
+      (s) =>
+        s.to === "repo" && s.method === "POST" && s.path.endsWith("/comments"),
+    );
+    expect(said?.body).toMatchObject({ body: "Because.", inReplyTo: 7 });
+    for (const [field, resolved] of [
+      ["resolveReviewThread", true],
+      ["unresolveReviewThread", false],
+    ] as const) {
+      const r = await gql(
+        w,
+        "mutation($t:ID!){ " +
+          field +
+          "(input:{threadId:$t}){ thread{ id isResolved } } }",
+        { t: thread },
+      );
+      expect(answerOf(r).errors).toEqual([]);
+      expect(answerOf(r).data).toMatchObject({
+        [field]: { thread: { id: thread } },
+      });
+      bounded(r);
+      expect(
+        w.sent.findLast((s) => s.to === "repo" && s.method === "PUT"),
+      ).toMatchObject({
+        path: "/pulls/comments/7/resolution",
+        body: { resolved },
+      });
+    }
+    expect(repoCalls(w).length).toBeGreaterThan(before);
+    // Another pull request's thread is none of this one's: nothing is written.
+    const writes = () => w.sent.filter((s) => s.method === "PUT").length;
+    const held = writes();
+    const other = await gql(
+      w,
+      "mutation($t:ID!){ resolveReviewThread(input:{threadId:$t}){ thread{ id } } }",
+      {
+        t: nodeId(
+          "PullRequestReviewThread",
+          PIN,
+          String(PULL.issue.number) + "/8",
+        ),
+      },
+    );
+    expect(answerOf(other).errors).toHaveLength(1);
+    expect(writes()).toBe(held);
+  });
+
+  it("answers node(id:) for a review thread and a review comment (githost#614)", async () => {
+    const w = world();
+    for (const [id, type] of [
+      [
+        nodeId(
+          "PullRequestReviewThread",
+          PIN,
+          String(PULL.issue.number) + "/7",
+        ),
+        "PullRequestReviewThread",
+      ],
+      [nodeId("PullRequestReviewComment", PIN, 7), "PullRequestReviewComment"],
+    ]) {
+      const r = await gql(
+        w,
+        "query($id:ID!){ node(id:$id){ __typename id ... on PullRequestReviewThread{ path } ... on PullRequestReviewComment{ body replyTo{ id } } } }",
+        { id },
+      );
+      expect(answerOf(r).errors).toEqual([]);
+      expect(answerOf(r).data).toMatchObject({
+        node: { __typename: type, id },
+      });
+      bounded(r);
+    }
+  });
+
   it("locks with a reason and unlocks as gh does, the record's locked and activeLockReason after; a reason GitHub lacks is refused unwritten", async () => {
     const w = world();
     const lock = await gql(
@@ -3350,6 +3478,19 @@ describe("who a write @mentions", () => {
         "UpdatePullRequestInput",
         (body) => ({ pullRequestId: PR_ID, body }),
         "PATCH /issues/" + n,
+      ],
+      [
+        "addPullRequestReviewThreadReply",
+        "AddPullRequestReviewThreadReplyInput",
+        (body) => ({
+          pullRequestReviewThreadId: nodeId(
+            "PullRequestReviewThread",
+            PIN,
+            n + "/7",
+          ),
+          body,
+        }),
+        "POST /pulls/" + n + "/comments",
       ],
       [
         "addPullRequestReview",
