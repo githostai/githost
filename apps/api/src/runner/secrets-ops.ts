@@ -485,7 +485,7 @@ async function useSecret(
       may: false,
       message:
         name +
-        " is only for an agent's session while it works in this codespace, and that one doesn't any more",
+        " is only for an agent's session while it works in this codespace, and that one doesn't anymore",
     };
   const resolved = there?.resolved ?? (await resolve(call, use));
   const level = resolved?.scopes.find(
