@@ -9,7 +9,13 @@ import * as Account from "../../src/account/account.ts";
 import { describe, expect, it } from "vitest";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
 import { SERVICE_FIXTURES } from "../fixtures/service.ts";
-import { makeWorld, principalSeal, sentTo, serviceSeal } from "./replay.ts";
+import {
+  makeWorld,
+  principalSeal,
+  sentTo,
+  serviceSeal,
+  stubOf,
+} from "./replay.ts";
 
 async function create(
   token: string,
@@ -89,6 +95,40 @@ describe("creating an account", () => {
       status: 422,
       body: { message: "You already made an organization with this login" },
     });
+  });
+
+  it("finishes one that took its creator's last place, and makes no other (githost#858)", async () => {
+    await makeWorld(SERVICE_FIXTURES.createOrg);
+    const claim = async (login: string): Promise<number> =>
+      (
+        await createAccount(
+          { reads: reads(env.directory), expected: DIRECTORY_MIGRATIONS },
+          { login, type: "Organization", creatorId: ACCOUNTS.person },
+        )
+      ).id;
+    const id = await claim("half-capped");
+    const caps = await stubOf("person").fetch("https://auth/caps", {
+      method: "PUT",
+      headers: {
+        Authorization: "Bearer " + (await principalSeal("admin", "session")),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ caps: { organizations: 1 } }),
+    });
+    expect(caps.status).toBe(200);
+    const on = await serviceSeal("web", "create", { for: ACCOUNTS.person });
+    const body = (login: string) => ({
+      login,
+      type: "Organization",
+      name: login,
+    });
+    expect(await create(on, body("another"))).toMatchObject({
+      status: 422,
+      body: { type: "too_many_organizations" },
+    });
+    const made = await create(on, body("half-capped"));
+    expect(made.status).toBe(201);
+    expect(idOf(made.body)).toBe(id);
   });
 
   it("makes a person only for an administrator", async () => {

@@ -2851,9 +2851,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "PUT",
     path: "/budget/children/:id",
     accepts: [principal, service(FRONTS, "budget")],
-    subrequests: 13,
+    subrequests: 17,
     summary:
-      "The agent itself hands some of the budget it spends from to an agent it made. That one judges it (POST /budget/fundable, 1 and 3 there), the budget writes it out, at most what's left (POST /budget/give, 1, and 1 for each it's passed on to), and it lands (POST /budget/land, the same). Should the answer be lost, the budget sends it on from its queue. Short of it, nothing moves and what's left is answered.",
+      "The agent itself hands some of the budget it spends from to an agent it made. That one judges it (POST /budget/fundable, 1 and 3 there), the budget writes it out, at most what's left (POST /budget/give, 1, and 1 for each it's passed on to, and at most 4 more where it doesn't answer), and it lands (POST /budget/land, 1, and the same). Should that answer be lost, the budget sends it on from its queue. Short of it, nothing moves and what's left is answered.",
     rows: { read: 40, written: 11 },
   },
   {

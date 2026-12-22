@@ -158,6 +158,8 @@ interface BudgetRaisedMessage {
   readonly after: number;
   /** Failures on this page before this one. */
   readonly tries?: number | undefined;
+  /** When its first page was told: the same for every page and try. Not yet, where it's left out. */
+  readonly at?: number | undefined;
 }
 
 /**
@@ -217,6 +219,8 @@ interface BudgetAboveBody {
   readonly budgetId: number;
   /** What's left of it; null: no limit. */
   readonly left: number | null;
+  /** The raise's one time: told again, an agent that has heard of it drops it. */
+  readonly at: number;
 }
 
 /** GET /budget?before=&limit=. */
