@@ -121,6 +121,7 @@ function fakes(
           states: b.agents.map(() => "could" as const),
         }),
         expandTeams: async () => ({ members: [], next: null }),
+        teamMembers: async () => ({ members: [], next: null }),
         owns: async () => false,
         issueTypes: async () => [],
         deliver: async (_t, b) => ({

@@ -38,7 +38,11 @@ export type ChangeFacts =
     }
   | { readonly kind: "assigned"; readonly on: boolean }
   | { readonly kind: "review_requested"; readonly on: boolean }
-  | { readonly kind: "approval_requested" }
+  | {
+      readonly kind: "approval_requested";
+      /** The environments its jobs wait to deploy to; none where the runs themselves wait. */
+      readonly to: readonly string[];
+    }
   | { readonly kind: "comments"; readonly count: number }
   | { readonly kind: "mentioned" }
   | WroteFacts
@@ -1074,6 +1078,20 @@ export interface SummaryFacts {
   readonly repoName?: ((repoId: number) => string | undefined) | undefined;
 }
 
+/** What waits for an approval: "Waits for your approval to deploy to production". */
+export function approvalWords(
+  items: readonly { readonly kind: string; readonly to?: unknown }[],
+): string {
+  const to = items.flatMap((c) =>
+    c.kind === "approval_requested" && Array.isArray(c.to)
+      ? c.to.map(String)
+      : [],
+  );
+  return to.length === 0
+    ? "Waits for your approval to run"
+    : "Waits for your approval to deploy to " + to.join(" and ");
+}
+
 /** Why it's yours, in GitHub's words for the reason. */
 function whyOf(s: SummaryFacts): string {
   const reason = s.reason;
@@ -1088,7 +1106,7 @@ function whyOf(s: SummaryFacts): string {
     case "review_requested":
       return "Review requested";
     case "approval_requested":
-      return "Waits for your approval to run";
+      return approvalWords(s.change.items);
     case "author":
       return "You opened it";
     case "comment":
@@ -1206,7 +1224,11 @@ function changeOf(
     case "approval_requested":
       return reason === "approval_requested"
         ? undefined
-        : "its workflows wait for your approval";
+        : c.to.length === 0
+          ? "its workflows wait for your approval"
+          : "a deployment to " +
+            c.to.join(" and ") +
+            " waits for your approval";
     case "comments":
       return c.count === 1
         ? "1 new comment"

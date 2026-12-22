@@ -316,6 +316,7 @@ async function world(): Promise<World> {
           states: b.agents.map(() => "could" as const),
         }),
         expandTeams: () => Promise.resolve({ members: [], next: null }),
+        teamMembers: () => Promise.resolve({ members: [], next: null }),
         // The repository's one administrator is its owner.
         approvers: (_t, _repo, except) =>
           Promise.resolve([OWNER].filter((id) => id !== except)),

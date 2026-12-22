@@ -55,6 +55,16 @@ CREATE TABLE ci_reviews (
   decided_at INTEGER
 );
 CREATE INDEX ci_reviews_run ON ci_reviews (run_id, job_id);
+-- Whom a run's jobs waiting at an environment asked for approval, until nothing waits there: the reviewers as
+-- they were told, so the same ones hear that it's over.
+CREATE TABLE ci_review_asks (
+  run_id INTEGER NOT NULL,
+  environment TEXT NOT NULL,
+  -- [{kind, id}], as the environment's rules had them.
+  reviewers TEXT NOT NULL,
+  asked_at INTEGER NOT NULL,
+  PRIMARY KEY (run_id, environment)
+) WITHOUT ROWID;
 -- Those before it goes: an environment has at most 250 (ci-reviews-ops.ts).
 CREATE INDEX ci_reviews_live ON ci_reviews (environment_id, job_id)
   WHERE state IN ('waiting', 'approved');

@@ -282,8 +282,8 @@ function apply(
         ended.add(runId);
         continue;
       }
-      // Whether the run waits is part of how it stands: settled once, below.
-      if (at.kind === "wait" || run.status === "waiting") ended.add(runId);
+      // Whether the run waits, and for whom, is part of how it stands: settled once, below.
+      ended.add(runId);
       if (at.kind === "wait") {
         CiPlansSql.ensureStep(sql, runId, at.until);
         continue;

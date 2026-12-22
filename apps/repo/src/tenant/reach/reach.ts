@@ -499,13 +499,18 @@ interface TeamsWhichAnswer {
  * `POST /reach/teams/expand`: whom at most MAX_MENTION_TEAMS teams, by slug, hold between them, a
  * page at a time (notify telling a text's team mentions): someone on two of them is there once.
  */
-interface TeamsExpandBody {
-  readonly slugs: readonly string[];
-  /** Who wrote the mention: the teams expand only for the org's member. */
-  readonly actorId: number;
+type TeamsExpandBody = (
+  | {
+      readonly slugs: readonly string[];
+      /** Who wrote the mention: the teams expand only for the org's member. */
+      readonly actorId: number;
+    }
+  /** By id: an environment's reviewers, whom its administrator chose, so nobody's membership is asked. */
+  | { readonly ids: readonly number[] }
+) & {
   /** The last page's `next`; absent for the first. */
   readonly after?: number | undefined;
-}
+};
 
 interface TeamsExpandAnswer {
   /** Account ids, ascending, at most MAX_TEAM_MENTION_PAGE. */

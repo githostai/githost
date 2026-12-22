@@ -108,6 +108,7 @@ const ports: Repo.Ports = {
       states: b.agents.map(() => "could" as const),
     }),
     expandTeams: () => Promise.resolve({ members: [], next: null }),
+    teamMembers: () => Promise.resolve({ members: [], next: null }),
     approvers: () => Promise.resolve([]),
     owns: async () => false,
     issueTypes: async () => [],

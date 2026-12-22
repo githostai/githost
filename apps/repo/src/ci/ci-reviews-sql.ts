@@ -2,6 +2,7 @@
 // Every read is one row, one run's jobs, or the jobs before one environment (at most MAX_WAITING).
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type * as Acts from "../acts/acts.ts";
+import type * as Deployments from "../deployments/deployments.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Ci from "./ci.ts";
 
@@ -156,6 +157,46 @@ function resetWaiting(
   );
 }
 
+// ---- whom a run asked ----
+
+interface AskVal {
+  readonly environment: string;
+  /** The environment's reviewers as they were told. */
+  readonly reviewers: readonly Deployments.Reviewer[];
+  readonly askedAt: number;
+}
+
+function selectAsks(sql: SqlStorage, runId: number): AskVal[] {
+  return sql
+    .exec<{ environment: string; reviewers: string; askedAt: number }>(
+      "SELECT environment, reviewers, asked_at AS askedAt FROM ci_review_asks WHERE run_id = ?",
+      runId,
+    )
+    .toArray()
+    .map((r) => ({
+      ...r,
+      reviewers: JSON.parse(r.reviewers) as Deployments.Reviewer[],
+    }));
+}
+
+function insertAsk(sql: SqlStorage, runId: number, ask: AskVal): void {
+  sql.exec(
+    "INSERT INTO ci_review_asks (run_id, environment, reviewers, asked_at) VALUES (?, ?, ?, ?)",
+    runId,
+    ask.environment,
+    JSON.stringify(ask.reviewers),
+    ask.askedAt,
+  );
+}
+
+function deleteAsk(sql: SqlStorage, runId: number, environment: string): void {
+  sql.exec(
+    "DELETE FROM ci_review_asks WHERE run_id = ? AND environment = ?",
+    runId,
+    environment,
+  );
+}
+
 // ---- an environment's secrets ----
 
 type SecretRow = {
@@ -273,17 +314,21 @@ function deleteSecrets(
     );
 }
 
+export type { AskVal as Ask };
 export {
   countSecrets,
   countWaiting,
   decide,
+  deleteAsk,
   deleteSecret,
   deleteSecrets,
+  insertAsk,
   insertReview as insert,
   leave,
   needNobody,
   putSecret,
   resetWaiting,
+  selectAsks,
   selectOfRun,
   selectReview as select,
   selectSealed,

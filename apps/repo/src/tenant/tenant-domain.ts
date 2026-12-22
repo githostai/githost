@@ -1561,13 +1561,6 @@ class TenantDomain extends DurableObject<Env> {
       }
       case "POST /reach/teams/expand": {
         const body = await readObject(request);
-        if (!isStrs(body.slugs))
-          return contract("slugs must be a list of slugs");
-        if (
-          typeof body.actorId !== "number" ||
-          !Number.isSafeInteger(body.actorId)
-        )
-          return contract("actorId must be an account id");
         const after = body.after ?? 0;
         if (
           typeof after !== "number" ||
@@ -1575,8 +1568,21 @@ class TenantDomain extends DurableObject<Env> {
           after < 0
         )
           return contract("after must be an answer's next");
+        if (isIds(body.ids))
+          return json(ReachOps.expandTeams(context, { ids: body.ids }, after));
+        if (!isStrs(body.slugs))
+          return contract("slugs must be a list of slugs, or ids of ids");
+        if (
+          typeof body.actorId !== "number" ||
+          !Number.isSafeInteger(body.actorId)
+        )
+          return contract("actorId must be an account id");
         return json(
-          ReachOps.expandTeams(context, body.slugs, body.actorId, after),
+          ReachOps.expandTeams(
+            context,
+            { slugs: body.slugs, actorId: body.actorId },
+            after,
+          ),
         );
       }
       case "GET /reach/teams": {

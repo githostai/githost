@@ -130,6 +130,7 @@ async function withRepo<T>(
               states: b.agents.map(() => "could" as const),
             }),
             expandTeams: () => Promise.reject(new Error("unused")),
+            teamMembers: () => Promise.reject(new Error("unused")),
             approvers: () => Promise.reject(new Error("unused")),
             owns: async () => false,
             issueTypes: async () => [],

@@ -21,11 +21,11 @@ import type { Answer as CanAnswer } from "../repo/can.ts";
 import { matchesAny } from "../repo/patterns.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Ci from "./ci.ts";
-import * as CiDispatchSql from "./ci-dispatch-sql.ts";
 import * as CiJobsOps from "./ci-jobs-ops.ts";
 import type * as Plans from "./ci-plans.ts";
 import * as CiPlansSql from "./ci-plans-sql.ts";
 import * as CiReviewsSql from "./ci-reviews-sql.ts";
+import * as CiReviewsWho from "./ci-reviews-who.ts";
 import * as CiRunsSql from "./ci-runs-sql.ts";
 
 const MINUTE = 60_000;
@@ -166,33 +166,8 @@ function gate(
 
 // ---- who may approve ----
 
-/** Who set a run going, as the approval's rule reads them. */
-type Side = Pick<Acts.Def, "accountId" | "ownerId" | "chain">;
-
-/** Everyone who set run `run` going: who started it, who ran it again, and whoever set those off. */
-function startersOf(sql: Repo.Context["sql"], run: Ci.RunVal): Side[] {
-  const acts = [1, run.attempt].flatMap((attempt) => {
-    const id = CiDispatchSql.selectActOf(sql, run.runId, attempt);
-    if (id === undefined) return [];
-    const act = ActsSql.select(sql, id);
-    return [act, ...ActsSql.selectCauses(sql, act)];
-  });
-  return [
-    ...acts,
-    ...[run.actor, run.triggeringActor].map((a) => ({ ...a, chain: [] })),
-  ].filter((a) => a.accountId !== null);
-}
-
-/** An account and everyone it answers to. */
-const lineOf = (s: Side): ReadonlySet<Repo.AccountId> =>
-  new Set(
-    [s.accountId, s.ownerId, ...s.chain].filter(
-      (id): id is Repo.AccountId => id !== null,
-    ),
-  );
-
 /** Whether `by` is `starter`, or an agent above or below it. */
-const inLine = (by: Side, starter: Side): boolean =>
+const inLine = (by: CiReviewsWho.Side, starter: CiReviewsWho.Side): boolean =>
   by.accountId === starter.accountId ||
   (starter.ownerId !== null &&
     ((by.accountId !== null && starter.chain.includes(by.accountId)) ||
@@ -229,12 +204,14 @@ function whyNot(
     return agent
       ? "you aren't one of this environment's reviewers. Naming your person, or a team, doesn't name you"
       : "you aren't one of this environment's reviewers";
-  const starters = startersOf(sql, run);
+  const starters = CiReviewsWho.startersOf(sql, run);
   if (agent && starters.some((s) => inLine(act, s)))
     return "an agent can't approve a run that it, or an agent above or below it, started";
   if (rules.preventSelfReview) {
-    const mine = lineOf(act);
-    if (starters.some((s) => [...lineOf(s)].some((x) => mine.has(x))))
+    const mine = CiReviewsWho.lineOf(act);
+    if (
+      starters.some((s) => [...CiReviewsWho.lineOf(s)].some((x) => mine.has(x)))
+    )
       return "this environment doesn't let whoever started a run, or anyone on their side, approve it";
   }
   return undefined;

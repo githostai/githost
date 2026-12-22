@@ -11,6 +11,8 @@ import type * as Ci from "../src/ci/ci.ts";
 import * as DeploymentsSql from "../src/deployments/deployments-sql.ts";
 import type * as Deployments from "../src/deployments/deployments.ts";
 import type * as Acts from "../src/acts/acts.ts";
+import * as EventsSql from "../src/events/events-sql.ts";
+import * as NotifyRecord from "../src/notify/notify-record.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import { actOf } from "./fixtures/acts.ts";
 import {
@@ -20,6 +22,7 @@ import {
   type World,
   ZERO,
   drive,
+  ends,
   jobsNow,
   ownerAnswer,
   personSeal,
@@ -37,6 +40,7 @@ const OTHER = 52;
 /** An agent of the owner's, and one it made. */
 const AGENT = 1_073_741_901;
 const BELOW = 1_073_741_902;
+const TEAM = 8_000_001;
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 
@@ -98,7 +102,7 @@ const ready = async (
   w.roles.set(OWNER, "admin");
   for (const id of [REVIEWER, OTHER, AGENT, BELOW]) w.roles.set(id, "read");
   const environment = await rules(w, of);
-  w.files = [workflow({ jobs: jobs ?? {} })];
+  w.files = [workflow({ jobs })];
   await pushed(w, "refs/heads/main", ZERO, A);
   await drive(w);
   return { w, environment };
@@ -126,8 +130,7 @@ const waitsFor = async (w: World, key: string) => {
   const id = (await jobsNow(w))[key]?.id ?? 0;
   return withAccess(
     w,
-    ({ context }) =>
-      CiRunsSql.selectJob(context.sql, w.repoId, id)?.waitsFor,
+    ({ context }) => CiRunsSql.selectJob(context.sql, w.repoId, id)?.waitsFor,
   );
 };
 
@@ -142,7 +145,9 @@ describe("an environment with a reviewer", () => {
       for: "review",
       environment: "production",
     });
-    expect((await runNow(w)).status, "its build is still to run").toBe("waiting");
+    expect((await runNow(w)).status, "its build is still to run").toBe(
+      "waiting",
+    );
     await says(w, (await jobsNow(w))["build"]?.id ?? 0, {
       status: "in_progress",
       steps: [],
@@ -564,5 +569,137 @@ describe("setting an environment's rules", () => {
     );
     expect(entries.length).toBe(4);
     expect(entries.at(-1)).toContain("v*");
+  });
+});
+
+/** What the run's events of `type` put in each Inbox: whose, why, on what, and the ask as it stands. */
+const told = (
+  w: World,
+  type: "runs.review_requested" | "runs.reviewed" | "runs.completed",
+) =>
+  withAccess(w, ({ context }) => {
+    const out: unknown[] = [];
+    for (const event of EventsSql.selectAfter(context.sql, 0, 1000))
+      if (event.type === type)
+        NotifyRecord.record(context, event, {
+          put: (dest, item) => {
+            if (item.type !== "inbox/delivery") return;
+            const { delivery: d } = item;
+            out.push({
+              to: Number(dest.replace("inbox:", "")),
+              reason: d.reason,
+              title: d.subject.title,
+              now:
+                Object.values(d.state?.now ?? {})[0] === "" ? "over" : "asks",
+              facet: Object.keys(d.state?.now ?? {})[0],
+            });
+          },
+        });
+    return out;
+  });
+
+describe("an environment's reviewers are told", () => {
+  const TO = "approval:to:production";
+
+  it("once for a run, however many of its jobs wait there, and that it's over once one settles it", async () => {
+    const { w, environment } = await ready(
+      { reviewers: [account(REVIEWER), account(OTHER)] },
+      {
+        east: { environment: production },
+        west: { environment: production },
+      },
+    );
+    const { title } = await runNow(w);
+    const asks = [REVIEWER, OTHER].map((to) => ({
+      to,
+      reason: "approval_requested",
+      title,
+      now: "asks",
+      facet: TO,
+    }));
+    expect(await told(w, "runs.review_requested")).toEqual(asks);
+    // Another step of the run, days on, asks nobody again.
+    await drive(w, Date.now() + DAY);
+    expect(await told(w, "runs.review_requested")).toEqual(asks);
+    expect(await told(w, "runs.reviewed")).toEqual([]);
+
+    await review(w, environment, "approved");
+    await drive(w);
+    // The one who approved it has seen it: a look, for no reason.
+    expect(await told(w, "runs.reviewed")).toEqual([
+      { ...asks[1], now: "over" },
+      { ...asks[0], reason: null, now: "over" },
+    ]);
+  });
+
+  it("only those who may approve this run, whoever started it among them unless it's kept from them", async () => {
+    const reviewers = [account(OWNER), account(REVIEWER)];
+    const self = await ready({ reviewers });
+    expect(await told(self.w, "runs.review_requested")).toMatchObject([
+      { to: OWNER },
+      { to: REVIEWER },
+    ]);
+    const other = await ready({ reviewers, preventSelfReview: true });
+    expect(await told(other.w, "runs.review_requested")).toMatchObject([
+      { to: REVIEWER },
+    ]);
+  });
+
+  it("again when the rules name others, and no longer those they don't", async () => {
+    const { w } = await ready({ reviewers: [account(REVIEWER)] });
+    await rules(w, { reviewers: [account(OTHER)] });
+    await drive(w);
+    expect(await told(w, "runs.reviewed")).toMatchObject([
+      { to: REVIEWER, now: "over" },
+    ]);
+    expect(await told(w, "runs.review_requested")).toMatchObject([
+      { to: REVIEWER, now: "asks" },
+      { to: OTHER, now: "asks" },
+    ]);
+  });
+
+  it("and whoever started a run that's rejected hears who did it, and why", async () => {
+    const { w, environment } = await ready({ reviewers: [account(REVIEWER)] });
+    await review(w, environment, "rejected", REVIEWER, "It charges twice.");
+    const { build } = await jobsNow(w);
+    await ends(w, build?.id ?? 0, "success");
+    await drive(w);
+    expect(await told(w, "runs.completed")).toEqual([
+      expect.objectContaining({
+        to: OWNER,
+        reason: "ci_activity",
+        title: expect.stringMatching(
+          /rejected this deployment to production: It charges twice\.$/,
+        ) as string,
+      }),
+    ]);
+    expect(await told(w, "runs.reviewed")).toMatchObject([
+      { to: REVIEWER, reason: null, now: "over" },
+    ]);
+  });
+
+  it("a team's people through the queue, by the team's id", async () => {
+    const { w } = await ready({
+      reviewers: [{ kind: "team", id: TEAM }, account(OTHER)],
+    });
+    const queued = await withAccess(w, ({ context }) => {
+      const event = EventsSql.selectAfter(context.sql, 0, 1000).find(
+        (e) => e.type === "runs.review_requested",
+      );
+      if (event === undefined) throw new Error("nobody was asked");
+      const to: string[] = [];
+      NotifyRecord.recordTeamPage(
+        context,
+        event,
+        { put: (dest) => to.push(dest) },
+        [OTHER, REVIEWER],
+      );
+      return { teams: event.payload["teams"], to };
+    });
+    // One named themselves too is told once.
+    expect(queued).toEqual({
+      teams: [TEAM],
+      to: ["inbox:" + String(REVIEWER)],
+    });
   });
 });

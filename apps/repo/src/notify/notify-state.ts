@@ -8,7 +8,12 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type * as Events from "../events/events.ts";
 import * as Words from "../events/words.ts";
 import type * as Inbox from "../inbox/inbox.ts";
-import { APPROVAL, wroteKey, type Facets } from "../inbox/inbox-json.ts";
+import {
+  APPROVAL,
+  APPROVAL_TO,
+  wroteKey,
+  type Facets,
+} from "../inbox/inbox-json.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
 
@@ -256,6 +261,11 @@ function subjectChange(
  * newer push asks again and an approval leaves nothing waiting. Null for any other event of a run.
  */
 function approvalChange(event: Events.Val): NotifyChange | null {
+  const { environment, asked } = event.payload;
+  if (typeof environment === "string" && typeof asked === "string")
+    return event.type === "runs.reviewed"
+      ? facet(APPROVAL_TO + environment, asked, "")
+      : facet(APPROVAL_TO + environment, "", asked);
   const { workflow, headOid, pull } = event.payload;
   if (typeof workflow !== "string" || typeof headOid !== "string") return null;
   if (pull === undefined) return null;

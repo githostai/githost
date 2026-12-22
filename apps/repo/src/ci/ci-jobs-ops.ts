@@ -20,6 +20,7 @@ import * as CiOps from "./ci-ops.ts";
 import type * as Plans from "./ci-plans.ts";
 import * as CiPlansSql from "./ci-plans-sql.ts";
 import * as CiReviewsSql from "./ci-reviews-sql.ts";
+import * as CiReviewsTell from "./ci-reviews-tell.ts";
 import * as CiRunsSql from "./ci-runs-sql.ts";
 import * as CiSql from "./ci-sql.ts";
 
@@ -670,6 +671,7 @@ function settleRun(
         );
     }
   }
+  CiReviewsTell.tell(context, run, now);
   return states.length;
 }
 

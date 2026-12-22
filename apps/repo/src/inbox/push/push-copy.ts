@@ -3,7 +3,10 @@
 // then what changed. No emoji, no exclamation marks, no "githost:" prefix. The Inbox holds ids, not
 // names, so a title has no repository name and a body names no one; a front that wants them
 // resolves the ids.
-import { referencedWords } from "@githost/github-shapes/notifications";
+import {
+  approvalWords,
+  referencedWords,
+} from "@githost/github-shapes/notifications";
 import type { Push } from "../inbox-context.ts";
 import type * as Inbox from "../inbox.ts";
 import type { Settled } from "../slots/slots-ops.ts";
@@ -42,7 +45,7 @@ function whyOf(s: Settled): string {
     case "review_requested":
       return "Review requested";
     case "approval_requested":
-      return "Waits for your approval to run";
+      return approvalWords(s.change.items);
     case "author":
       return "You opened it";
     case "comment":
@@ -108,7 +111,11 @@ function phraseOf(c: Inbox.Change, reason: string): string | undefined {
     case "approval_requested":
       return reason === "approval_requested"
         ? undefined
-        : "its workflows wait for your approval";
+        : c.to.length === 0
+          ? "its workflows wait for your approval"
+          : "a deployment to " +
+            c.to.join(" and ") +
+            " waits for your approval";
     case "comments":
       return c.count === 1
         ? "1 new comment"

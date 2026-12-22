@@ -36,6 +36,7 @@ import * as WatchesSql from "../watches/watches-sql.ts";
 import type * as Ctx from "../inbox-context.ts";
 import {
   APPROVAL,
+  APPROVAL_TO,
   actorOf,
   doneOf,
   changeOf,
@@ -1059,8 +1060,16 @@ function netChange(
       total: watch?.total ?? 0,
     });
   // However many workflows wait, it's one ask: the pull request's page approves each.
-  if (keys.some((k) => k.startsWith(APPROVAL) && !isApproved(k, now)))
-    items.push({ kind: "approval_requested" });
+  const asked = keys.filter(
+    (k) => k.startsWith(APPROVAL) && !isApproved(k, now),
+  );
+  if (asked.length > 0)
+    items.push({
+      kind: "approval_requested",
+      to: asked
+        .filter((k) => k.startsWith(APPROVAL_TO))
+        .map((k) => k.slice(APPROVAL_TO.length)),
+    });
   for (const k of keys) {
     if (k.startsWith("path:") || k === "rest" || k.startsWith(APPROVAL))
       continue;
@@ -1219,7 +1228,9 @@ function say(c: Inbox.Change): string {
     case "review_requested":
       return c.on ? "review requested" : "review request removed";
     case "approval_requested":
-      return "workflow runs wait for your approval";
+      return c.to.length === 0
+        ? "workflow runs wait for your approval"
+        : "a deployment to " + c.to.join(" and ") + " waits for your approval";
     case "comments":
       return c.count === 1 ? "1 comment" : String(c.count) + " comments";
     case "mentioned":
