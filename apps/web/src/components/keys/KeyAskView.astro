@@ -1,0 +1,111 @@
+---
+/**
+ * One agent's ask for a key: what it asked for and why, in its words, and the form that gives it, or says no with a
+ * reason the agent hears. Its person has two things to do: paste the key, and say where it goes. Once it's over, how
+ * it was answered, by whom, and whether the agent has the key now, so the second person told of it isn't left
+ * wondering.
+ *
+ * @example <KeyAskView view={view} place="in ada/atlas" />
+ */
+import { became, beyond } from "../../lib/keys-asked";
+import { MAX_BECAUSE, type AskView } from "../../lib/keys-ask-page";
+import { firstProblem } from "../../lib/keys-form";
+import { repoPath } from "../../lib/format";
+import Button from "../Button.astro";
+import Confirm from "../Confirm.astro";
+import Flash from "../Flash.astro";
+import PageHeader from "../PageHeader.astro";
+import Time from "../Time.astro";
+import KeyFields from "./KeyFields.astro";
+import KeyPaste from "./KeyPaste.astro";
+import KeyUntil from "./KeyUntil.astro";
+import KeyWhy from "./KeyWhy.astro";
+
+interface Props {
+  view: AskView;
+  /** Where the agent would have the key: "in ada/atlas", or "wherever it works". */
+  reach: string;
+}
+const { view, reach } = Astro.props;
+const { ask, over, key: saved, here, list, agent, typed, until, problems, elsewhere, looksElsewhere, directed, declining } = view;
+const focus = firstProblem(problems);
+const hostList = (hosts: readonly string[]) => hosts.join(", ");
+const off = saved === null ? [] : beyond(ask.place.hosts, saved.hosts);
+/** After a no, or with no answer, the way to give it after all: the key it has, or a new one with only its name and the agent filled in. */
+const afterAll = saved !== null ? `${list}/${String(saved.number)}` : ask.agent === undefined ? null : `${list}/new?${new URLSearchParams({ name: ask.name, agent: ask.agent }).toString()}`;
+const afterAllText = saved !== null ? "Open the key" : "Save a key after all";
+const who = over === null ? "" : over.byViewer ? "You" : (over.by ?? "Someone");
+---
+<p class="key-meta key-up"><a href={list}>Keys</a></p>
+<PageHeader title={`${ask.agent === undefined ? agent : `The agent ${agent}`} ${over === null ? "asks" : "asked"} for ${ask.name}`}>
+  <Fragment slot="description">Asked <Time at={ask.askedAt} />{ask.in?.kind === "repository" && <>, working in <a href={repoPath(ask.in.name)}>{ask.in.name}</a></>}{ask.in?.kind === "hidden" && ", working in a repository you can't open"}.{over === null ? ` Nothing is sent until you answer. ${agent} hears either way, and carries on.` : <>{" "}{over.by === undefined && !over.byViewer ? "Over" : "Answered"} <Time at={over.at} />.</>}</Fragment>
+</PageHeader>
+<div class="stack-lg">
+  {over !== null && over.given && <Flash variant="success" title={`${who} let ${agent} use the key.`} focus>{became(agent, ask.name, saved)}{saved !== null && <Button slot="actions" size="sm" href={`${list}/${String(saved.number)}`}>Open the key</Button>}</Flash>}
+  {over !== null && over.given && saved !== null && off.length > 0 && <p class="key-plain">The key goes to <span class="mono">{hostList(saved.hosts)}</span>. {agent} asked for <span class="mono">{hostList(off)}</span>, where githost doesn't send the key.</p>}
+  {over !== null && !over.given && (over.by === undefined && !over.byViewer
+    ? <Flash title="Nobody answered this." focus>{over.because ?? "It ended by itself, and the agent has been told."}{afterAll !== null && <Button slot="actions" size="sm" href={afterAll}>{afterAllText}</Button>}</Flash>
+    : <Flash title={`${who} said no.`} focus>{over.because === null ? `${agent} has been told.` : `${agent} has been told why: “${over.because}”`}{afterAll !== null && <Button slot="actions" size="sm" href={afterAll}>{afterAllText}</Button>}</Flash>)}
+  {over === null && elsewhere && ask.usual !== null && saved === null && (
+    <Flash variant="attention" title="Check where it goes.">
+      {agent} asks to use the key at <span class="mono">{hostList(ask.place.hosts)}</span>; this key is for <span class="mono">{hostList(ask.usual.hosts)}</span>, {ask.usual.service}'s. {ask.usual.service}'s address is filled in below. Change the address only if you know that the one {agent} asked for is {ask.usual.service}'s.
+    </Flash>
+  )}
+  {ask.why !== "" && (
+    <section class="set-sec" aria-labelledby="why-h">
+      <h2 id="why-h">Why {agent} asks</h2>
+      <blockquote class="ask-why">{ask.why}</blockquote>
+    </section>
+  )}
+  {over === null && declining && (
+    <Confirm neutral id="no" title={`Don't give ${agent} ${ask.name}?`} action={here} value="decline" confirm="Don't give it" cancel={here}>
+      {agent} is told, and goes on without the key.
+      <div slot="fields" class="field">
+        <label for="ask-because">Why not <span class="key-optional">(optional)</span></label>
+        <input id="ask-because" name="because" type="text" class="input" maxlength={String(MAX_BECAUSE)} autocomplete="off" aria-describedby="ask-because-hint" />
+        <span class="hint" id="ask-because-hint">{agent} reads this, so say what to do instead if you know. Never put a key here.</span>
+      </div>
+    </Confirm>
+  )}
+  {over === null && !declining && (
+    <form method="post" action={here} class="set-sheet key-form" aria-labelledby="answer-h">
+      <div class="set-body">
+        <h2 id="answer-h" class="ask-h">{saved !== null ? `Let ${agent} use ${ask.name}` : `Save ${ask.name} for ${agent}`}</h2>
+        {saved !== null ? (
+          <>
+            <p class="key-plain">You have <a href={`${list}/${String(saved.number)}`}>a key called {ask.name}</a> already, so there's nothing to paste. {agent} gets to use that one {reach}, at the addresses it may go to: <span class="mono">{hostList(saved.hosts)}</span>.</p>
+            {off.length > 0 && <p class="key-plain ask-off">{agent} asked to use the key at <span class="mono">{hostList(off)}</span>, where this key can't go.</p>}
+          </>
+        ) : (
+          <>
+            {!elsewhere && ask.usual !== null && <p class="key-plain">{agent} asks to use the key at <span class="mono">{hostList(ask.place.hosts)}</span>, which is {ask.usual.service}'s.</p>}
+            <KeyPaste label="The key" why={problems.key} focus={focus === "key"} hint={`Get the key from the service. Once the key is saved, nobody can read it back, you included: githost adds the key to the requests ${agent} makes ${reach}.`} />
+            <KeyFields typed={typed} problems={problems} focus={focus} ask={{ agent, place: ask.place, known: ask.usual !== null, until }}><KeyUntil until={until} why={problems.until} /></KeyFields>
+            {looksElsewhere !== undefined && (
+              <div class="ask-sure" role="alert">
+                <p>{looksElsewhere} Check the address above. The key isn't kept until you save again.</p>
+                <label class="ask-sure-box"><input type="checkbox" name="sure" value="1" /> Send it there anyway</label>
+              </div>
+            )}
+          </>
+        )}
+        {saved !== null && <KeyUntil until={until} why={problems.until} />}
+        <p class="key-plain">{agent} can use the key until you take it away, under Keys, and so can any agent below {agent} that {agent} passes the key to.{directed !== undefined && ` ${directed}`}</p>
+        <KeyWhy id="key-form-why" why={problems.form ?? problems.agent} />
+      </div>
+      <div class="set-foot">
+        <Button href={`${here}?no=1#no`}>Don't give it…</Button>
+        <Button type="submit" variant="primary" name="action" value="answer">{saved !== null ? `Let ${agent} use the key` : `Save the key and let ${agent} use it`}</Button>
+      </div>
+    </form>
+  )}
+</div>
+
+<style>
+  .ask-why { margin: 0; padding: var(--pad-row); border-left: 3px solid var(--border-default); color: var(--fg-default); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .ask-h { margin: 0; font-size: var(--text-md); }
+  .ask-off { font-weight: var(--fw-medium); }
+  .ask-sure { display: grid; gap: var(--space-inline); padding: var(--space-parts); border-radius: var(--radius-container); background: var(--bg-attention-subtle); }
+  .ask-sure p { margin: 0; }
+  .ask-sure-box { display: flex; gap: var(--space-inline); align-items: center; font-weight: 600; }
+</style>

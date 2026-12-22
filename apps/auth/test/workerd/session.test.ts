@@ -5250,7 +5250,7 @@ describe("a sign-in Claude turned away", () => {
       await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)),
     );
     expect(said).toContain(
-      "the Claude sign-in you saved for Remote Control isn't working. Save a new one, and it goes on by itself",
+      "the Claude sign-in you saved for Remote Control isn't working. Save a new one, and the agent goes on by itself",
     );
     expect(said).toContain("/settings/codespaces");
     const again = await start();
@@ -6152,6 +6152,36 @@ describe("a saved key the agent was given (githost#757)", () => {
     expect((await heard())[1]).toEqual([
       "state_change",
       expect.stringContaining("another key or secret of that name is"),
+    ]);
+  });
+
+  it("it won't get: hears who said no, and why when they said, once, and is woken by it", async () => {
+    await world();
+    const declined = (
+      ask: string,
+      because: string | null,
+      by: string | null = "mona",
+    ) =>
+      tell("/session/key-declined", {
+        kind: "key/declined",
+        ask,
+        by,
+        because,
+      });
+    await declined("a101.3", "Use the staging one");
+    await declined("a101.4", null);
+    // Nobody's answer: the ask ended with the repository.
+    await declined("r9.1", "the repository was deleted", null);
+    expect(await heard()).toEqual([
+      [
+        "delegated",
+        "You won't be given SHIP_KEY, which you asked for: mona said no: “Use the staging one”",
+      ],
+      ["delegated", expect.stringMatching(/: mona said no\. Go on without it/)],
+      [
+        "delegated",
+        "You won't be given SHIP_KEY, which you asked for: the repository was deleted",
+      ],
     ]);
   });
 
@@ -8948,13 +8978,14 @@ describe("an agent whose session was canceled", () => {
     });
   });
 
-  it("isn't started when whoever started it no longer may, whoever canceled it", async () => {
+  it("is started as whoever wrote to it when whoever started it no longer may, and for nobody else", async () => {
     await world();
     const id = await canceled();
     await startedBy(id, ACCOUNTS.stranger);
-    expect(await asking()).toEqual(none);
-    await startedBy(id, ACCOUNTS.person);
+    expect(await asking(ACCOUNTS.stranger)).toEqual(none);
+    expect(await newest()).toMatchObject({ id, state: "ended" });
     expect(await asking()).toEqual({ wake: false, why: "started" });
+    expect(await newest()).toMatchObject({ startedBy: ACCOUNTS.person });
   });
 
   it("is held back by a suspension and a spent budget, and started once they're gone", async () => {

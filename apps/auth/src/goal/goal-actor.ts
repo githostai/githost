@@ -18,15 +18,17 @@ interface GoalMessage {
 }
 
 /**
- * `to` called this agent's goal done, so they've answered what it had asked them on the goal's issue by
- * then: it leaves what's ready for them.
+ * `to` called this agent's goal: what it had written to them on the goal's issue by then is read, and done
+ * answers what it had asked them there, so it leaves what's ready for them.
  */
 interface GoalAnswered {
   readonly type: "goal/answered";
   readonly to: number;
   readonly issue: Goal.Issue;
-  /** When they called it: what's asked after that stands. */
+  /** When they called it: what's written after that stands. */
   readonly at: number;
+  /** They called it not yet, which leaves a question standing. */
+  readonly notYet?: true | undefined;
   readonly attempt?: number | undefined;
 }
 

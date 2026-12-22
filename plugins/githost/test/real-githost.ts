@@ -832,6 +832,9 @@ const checks: Record<string, () => Promise<Wrong>> = {
     if (!(await until(async () => (await live()) !== undefined, 20_000)))
       wrong.push("the window works on, and githost shows no session");
     const own = await live();
+    // Its person reads nothing false: it came straight back, so nothing says it was gone.
+    if (w.record().includes("isn't live in this window"))
+      wrong.push("its person was told it had left as it came back");
     if (own !== undefined) {
       await api(pia.token, `${at}/${own}/cancel`, {});
       await w.say("Reply with the one word PLOVER.");
@@ -842,6 +845,8 @@ const checks: Record<string, () => Promise<Wrong>> = {
       const told = w.record() + (model?.asked.join("\n") ?? "");
       if (!told.includes(`${pia.login} ended `))
         wrong.push("the session was never told who ended it");
+      if (!w.record().includes("Type here to begin it again"))
+        wrong.push("its person was never told who ended it");
     }
     await w.end();
     return wrong;

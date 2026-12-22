@@ -2271,6 +2271,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   {
     aspect: "session",
     method: "POST",
+    path: "/session/key-declined",
+    accepts: [service(["auth"], "runner-queue/moved")],
+    subrequests: 1,
+    rows: { read: 10, written: 0 },
+    summary:
+      "The agent's ask for a key was answered with a no (githost-session-moved's key/declined, githost#757): it's told by whom, and why when they said (1), which wakes it. 204.",
+  },
+  {
+    aspect: "session",
+    method: "POST",
     path: "/session/runner-key",
     accepts: [service(["auth"], "runner-queue/moved")],
     subrequests: 1,
@@ -2335,7 +2345,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // owner's runner pick (1), the gone computer's queue (1), githost's container (1), its person told (1).
     subrequests: 13,
     summary:
-      "The wake consumer asks whether the agent wakes for what waits, whoever caused it, and where its session runs: an asleep session does, unless its budget is spent or it's asleep on its owner's Claude limit. One asleep on a computer that has been offline for 15 minutes starts elsewhere instead, where it may. A canceled one is started again, going on with its conversation, by what its owner or someone in its chain addressed to it since, if whoever started it still may.",
+      "The wake consumer asks whether the agent wakes for what waits, whoever caused it, and where its session runs: an asleep session does, unless its budget is spent or it's asleep on its owner's Claude limit. One asleep on a computer that has been offline for 15 minutes starts elsewhere instead, where it may. A canceled one is started again, going on with its conversation, by what its owner or someone in its chain addressed to it since, if whoever started it still may, or else if whoever wrote may.",
     // Asleep and woken: 12 R, 1 W. Canceled, with nothing addressed to it since: none. Canceled and started
     // again, its most: a start's 128 R, 17 W, and its walk of the sessions kept (KEEP_SESSIONS, 200), to move
     // those past them to SessionPast. Knowing which without the walk takes a count or a number kept for each: something
@@ -2461,6 +2471,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "machine",
+    method: "DELETE",
+    path: "/machines/:id",
+    accepts: [principal, service(FRONTS, "machines")],
+    subrequests: 0,
+    summary:
+      "A machine and the person's answer for it go from their list (githost#830; 1 W, and an unanswered one's Inbox question is taken back, machine/ask queued). What was sent stays; one that connects again is kept anew, unasked. The person themselves only (404 to anyone else).",
+    rows: { read: 10, written: 6 },
+  },
+  {
+    aspect: "machine",
     method: "GET",
     path: "/machine-choices",
     accepts: [principal, service(FRONTS, "machines")],
@@ -2477,7 +2497,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "PUT",
     path: "/machine-choices/:id",
     accepts: [principal, service(FRONTS, "machines")],
-    // Still a member (1, an organization's agent); their machine's answer when it's taken back (1).
+    // Still a member (1, an organization's agent); their own object, for the machine's answer or to have it kept (1).
     subrequests: 2,
     // Read from the code, not measured: as GET /machine-choices to find the machine, then its sessions'
     // answers changed (at most KEEP_SESSIONS, with their index) and the choice's one row.

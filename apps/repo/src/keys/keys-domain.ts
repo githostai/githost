@@ -16,6 +16,7 @@ import { matchRoute, requireAccepted, type Matched } from "../route-guard.ts";
 import { contract, readObject } from "../tenant/tenant-parse.ts";
 import type * as Keys from "./keys.ts";
 import * as Audit from "@githost/lib/audit";
+import * as AsksTell from "./keys-asks-tell.ts";
 import * as KeysAudit from "./keys-audit.ts";
 import * as KeysHomes from "./keys-homes.ts";
 import * as KeysOps from "./keys-ops.ts";
@@ -49,7 +50,7 @@ const NAME = "name";
 
 /**
  * An account's keys object takes a person's writes only from that account's own Tenant, on the claim repo makes for its
- * routes, and has no workflows, mirror, jobs, asks or owner to move to: those are a repository's.
+ * routes, and has no workflows, mirror, jobs or owner to move to: those are a repository's.
  */
 function requireAccountRoute(
   ref: Extract<Keys.Home, { readonly accountId: number }>,
@@ -58,7 +59,7 @@ function requireAccountRoute(
 ): void {
   const theirs =
     ref.actions !== true &&
-    !/^\/(?:owner|asks|jobs|mirror)|\/(?:workflows|mirror)$/.test(route.path);
+    !/^\/(?:owner|jobs|mirror)|\/(?:workflows|mirror)$/.test(route.path);
   const c = opened?.claims;
   // Its CI jobs' and mirrors' claims are for a repository's keys.
   const agents =
@@ -289,13 +290,18 @@ class KeysDomain extends DurableObject<Env> {
     return noContent();
   }
 
-  /** Copies of the audit log, a page an alarm (keys-audit.ts), then what agents' homes haven't heard of their keys. */
+  /**
+   * Copies of the audit log, a page an alarm (keys-audit.ts), what agents' homes haven't heard of their keys
+   * (keys-homes.ts), and how one ask ended (keys-asks-tell.ts).
+   */
   override async alarm(): Promise<void> {
     const { storage } = this.ctx;
     if (this.codespacesSchema.built())
       await KeysAudit.sendCopies(this.env, storage, this.name());
     if (this.keysSchema.built())
       await KeysHomes.sendWords(this.env, storage, this.name());
+    if (this.keysSchema.built())
+      await AsksTell.sendOver(this.env, storage, this.name());
   }
 
   /** What a request left to send: the alarm set for it. Every request asks, so what a migration left goes too. */
@@ -303,6 +309,7 @@ class KeysDomain extends DurableObject<Env> {
     await KeysAudit.ensureSending(this.ctx.storage);
     if (this.keysSchema.built())
       await KeysHomes.ensureSending(this.ctx.storage);
+    if (this.keysSchema.built()) await AsksTell.ensureSending(this.ctx.storage);
   }
 
   private async answer(
@@ -471,7 +478,24 @@ class KeysDomain extends DurableObject<Env> {
           ),
         );
       case "DELETE /asks/:id(\\d+)":
-        return json(KeysOps.decline(access, Number(params["id"])));
+        KeysOps.decline(
+          access,
+          Number(params["id"]),
+          KeysParse.readDecline(await readObject(request)),
+          Date.now(),
+        );
+        return noContent();
+      case "GET /asks/:id(\\d+)":
+        return json(KeysOps.askAnswer(access, Number(params["id"])));
+      case "PUT /keys/:number(\\d+)/users/:agentId(\\d+)/there":
+        KeysOps.there(
+          access,
+          ref,
+          agentId,
+          KeysParse.parseThere(await readObject(request)),
+          Date.now(),
+        );
+        return noContent();
       case "PUT /asks/:id(\\d+)/told":
         KeysOps.told(
           access,

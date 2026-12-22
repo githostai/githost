@@ -47,6 +47,8 @@ pull request needs now, in one sentence. Below it:
   Line comments stay on their lines either way. githost remembers both choices for you, on a commit
   and a comparison too, and the address carries them as `?w=1` and `?diff=split`, as GitHub's
   does, so a link you share shows the same thing.
+  A changed picture is drawn before and after, side by side, or one above the other on a phone, wherever githost
+  shows a diff. An SVG shows its changed lines, and **Show before and after** above those lines draws the SVG.
   From the keyboard, a diff's lines are one Tab stop: the arrow keys move between them, and Home and End go
   to the first and the last.
 - **Other branches changing these files:** other branches changing the same paths (see below).
@@ -70,7 +72,7 @@ Later pushes to the file leave a comment on the whole of it in place. It's marke
 request no longer changes that file.
 
 Comments on lines can carry a ` ```suggestion ` block, which anyone who can push to the pull request's branch can
-apply as a commit.
+apply as a commit. The comment then says which commit it went in as.
 Once a conversation on a line or a file is settled, the pull request's author, or anyone who can write to the
 repository, can press **Resolve conversation**: it folds away behind a line saying who resolved it,
 and **Unresolve** brings it back.

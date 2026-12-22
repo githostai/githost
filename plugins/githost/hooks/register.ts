@@ -2675,9 +2675,31 @@ function mergedLine(old: Line, now: Line): Line {
 export const PERSON_SAID =
   "in your own session, only what your own agents write to you comes here, beside your next prompt. Everything else stays on githost, in your notifications.";
 
-/** What a window the agent left says, once (githost#315). */
-export function movedText(name: string): string {
-  return `githost: ${name} isn't live in this window any more. Type here to bring it back.`;
+/**
+ * What a window the agent left tells its person, once (githost#315), with where the agent is held when
+ * that's known. `byRunner`: a session githost runs has it, which typing here never takes it from.
+ */
+export function movedText(
+  name: string,
+  where?: string,
+  byRunner = false,
+): string {
+  const left = `githost: ${name} isn't live in this window any more.`;
+  if (where === undefined) return `${left} Type here to bring it back.`;
+  const holds = `${capitalized(where)} has it now.`;
+  return byRunner
+    ? `${left} ${holds} Once that session has ended, it comes back with this window's next turn.`
+    : `${left} ${holds} Type here to bring it back.`;
+}
+
+/** What the person reads where somebody ended this window's session on githost (githost#818). */
+export function endedLine(name: string, by: string): string {
+  return `githost: ${by} ended ${name}'s session in this window, on githost. Nothing sent to ${name} comes here now. Type here to begin it again.`;
+}
+
+/** What the person reads once the agent is back, where they'd read that it was gone. */
+export function hereAgainText(name: string): string {
+  return `githost: ${name} is live in this window again.`;
 }
 
 /**
@@ -2689,7 +2711,7 @@ export function leftText(name: string, where?: string): string {
   const holds =
     where === undefined
       ? "Another window or session holds you now"
-      : `${where[0]?.toUpperCase() ?? ""}${where.slice(1)} holds you now`;
+      : `${capitalized(where)} holds you now`;
   return `githost: ${name}'s live session is no longer this window. ${holds}, so messages, deliveries and goal changes for you go there, not here. This window takes your session back by itself at a turn's end once nothing else holds you, as when that session is ended from your page on githost, and you'll be told.`;
 }
 
@@ -2855,6 +2877,8 @@ export class Courier {
   private notice: string | undefined;
   /** Whether the notice waiting is that the agent was left, which a return before it's heard unsays. */
   private leftUnheard = false;
+  /** What this window's person has read since the agent left: nothing yet, that it left, or who ended it. */
+  private personRead: "nothing" | "left" | "ended" = "nothing";
   /** When the takes began to fail, with none working since. */
   private failingSince: number | undefined;
   /** The line the person sees, once nothing has been taken for DEAF_MS. */
@@ -3400,8 +3424,10 @@ export class Courier {
   }
 
   /**
-   * githost says the agent went on in another window (githost#315): said here once, and what waits
-   * here is let go unacknowledged, so githost hands it to the window the agent is in now.
+   * githost says the agent isn't live in this window (githost#315): what waits here is let go
+   * unacknowledged, so githost hands it to the window the agent is in now. The person is told once
+   * `onLeft` has asked where it went, as it may be coming straight back, or have been ended by somebody
+   * (githost#818). Where asking said nothing, they're told only that it left.
    */
   leave(): void {
     if (this.moved) return;
@@ -3411,10 +3437,19 @@ export class Courier {
     this.riders.clear();
     this.more = 0;
     this.refused = false;
-    this.port.log(movedText(this.name));
     this.notice = leftText(this.name);
     this.leftUnheard = true;
-    this.onLeft?.();
+    this.personRead = "nothing";
+    const asked = this.onLeft?.();
+    if (asked === undefined) this.sayLeft(movedText(this.name));
+    else void asked.finally(() => this.sayLeft(movedText(this.name)));
+  }
+
+  /** Tells the person the agent left, unless it's back or they've read so. */
+  private sayLeft(line: string): void {
+    if (!this.moved || this.personRead !== "nothing") return;
+    this.personRead = "left";
+    this.port.log(line);
   }
 
   /** `moved` as it is now, asked again after a wait. */
@@ -3422,29 +3457,39 @@ export class Courier {
     return this.moved;
   }
 
-  /** Asked once the agent is left: whether it can come back at once, and if not, where it's held. */
-  onLeft: (() => void) | undefined;
+  /** Asked once the agent is left: whether it can come back at once, and if not, where it's held. Never rejects. */
+  onLeft: (() => Promise<void>) | undefined;
 
-  /** Where githost says the agent is held, said in the left notice where the model hasn't heard it yet. */
-  heldAt(where: string | undefined): void {
+  /** Where githost says the agent is held: for the person, and the model where it hasn't heard it left yet. */
+  heldAt(where: string | undefined, byRunner: boolean): void {
+    this.sayLeft(movedText(this.name, where, byRunner));
     if (this.moved && this.leftUnheard)
       this.notice = leftText(this.name, where);
   }
 
-  /** Somebody ended this window's session on githost: said to the model in place of where it's held. */
+  /** Somebody ended this window's session on githost: said to both in place of where it's held. */
   endedBy(login: string): void {
-    if (this.moved && this.leftUnheard)
-      this.notice = endedText(this.name, login);
+    if (!this.moved) return;
+    if (this.personRead !== "ended") {
+      this.personRead = "ended";
+      this.port.log(endedLine(this.name, login));
+    }
+    if (this.leftUnheard) this.notice = endedText(this.name, login);
   }
 
   /**
    * The agent is live in this window again, at `live`: its person typed here, or nothing else held it
-   * at a turn's end. Where it had been left, the model hears it's back, unless it never heard it left.
+   * at a turn's end. Where it had been left, the model and the person hear it's back, unless they never
+   * heard it left.
    */
   back(live: number | undefined): void {
     this.live = live;
-    if (this.moved)
+    if (this.moved) {
       this.notice = this.leftUnheard ? undefined : backText(this.name);
+      if (this.personRead !== "nothing")
+        this.port.log(hereAgainText(this.name));
+      this.personRead = "nothing";
+    }
     this.leftUnheard = false;
     this.moved = false;
   }
@@ -5083,6 +5128,9 @@ const MACHINERY =
 const DELIVERED = /^githost(?::| (?:delivery|goal|role|budget) )/;
 /** githost's own words in a hook's feedback, as the page knows them (its githostSaid). */
 const HOOK_SAID = /^(?:[A-Za-z]+ hook feedback:\n)?githost:/;
+/** What Claude Code 2.1.355 puts around a message to a subagent that had finished: the words are between. */
+const TOLD_MORE =
+  /^The coordinator sent a message while you were working:\n([\s\S]*?)(?:\n\nAddress this before completing your current task\.)?$/;
 /** What says, in the page's row, that something was kept here. */
 const KEPT_REMINDER = "<system-reminder></system-reminder>";
 const KEPT_OUTPUT = "<bash-stdout></bash-stdout>";
@@ -5168,6 +5216,10 @@ function partOf(b: unknown, named: Named): object | undefined {
   return undefined;
 }
 
+/** Whether the conversation that started a subagent said this to it, by Claude Code's `origin`. */
+const fromCoordinator = (said: Record<string, unknown>): boolean =>
+  isObj(said.origin) && said.origin.kind === "coordinator";
+
 /**
  * What leaves of a line of Claude Code's file: what githost's session page shows of it, and nothing
  * else (apps/web/src/lib/transcript.ts; test/transcript.test.ts has the page read both the same).
@@ -5210,6 +5262,15 @@ function conversation(
   let content: object[] = parts;
   if (type === "user") {
     if (answers.length > 0) content = answers;
+    // What a subagent was told more, once it had finished: a line of Claude Code's own, with those words in it.
+    else if (line.isSidechain === true && fromCoordinator(line))
+      content = parts.flatMap((p) => {
+        const text =
+          "text" in p && typeof p.text === "string"
+            ? toldIn(TOLD_MORE.exec(p.text)?.[1] ?? p.text)
+            : "";
+        return text === "" ? [] : [{ type: "text", text }];
+      });
     // Claude Code's own words to the model, but for githost's own among them, which the page shows.
     else if (line.isMeta === true) {
       content = parts.filter((p) => isObj(p) && p.type === "text");
@@ -5900,9 +5961,14 @@ function answersWith(line: unknown, reports: Set<string>): boolean {
     )
   );
 }
-/** What the person told the main conversation, which Claude Code also writes in a subagent's file: not the subagent's. */
-const forwarded = (line: unknown): boolean =>
-  isObj(line) && isObj(line.attachment) && "forwardedIntent" in line.attachment;
+/**
+ * What's attached in a subagent's file and wasn't said to it: Claude Code also writes there what the person
+ * typed in the main conversation, which may be from before their yes. Only what says it's to the subagent goes.
+ */
+const notToldIt = (line: unknown): boolean =>
+  isObj(line) &&
+  line.type === "attachment" &&
+  !(isObj(line.attachment) && fromCoordinator(line.attachment));
 
 /** A Late block of `s`'s begun and not ended: the next thing in githost's copy is its. */
 const underWay = (s: Sent): boolean => {
@@ -6982,7 +7048,7 @@ export class Shipper {
           room = SUBAGENT_START;
           held = leftOut = 0;
         }
-        if (!begun || !(writtenAt(line) >= made.at) || forwarded(line))
+        if (!begun || !(writtenAt(line) >= made.at) || notToldIt(line))
           continue;
         const goes = conversation(line);
         if (goes === undefined) continue;
@@ -7962,8 +8028,14 @@ async function returnIfFree($: Host): Promise<void> {
     if (!isObj(answer) || open !== start) return;
     if (answer.back !== true) {
       const by = str(answer, "ended_by");
-      if (by === undefined) courier.heldAt(heldWhere(answer.held, Date.now()));
-      else courier.endedBy(by);
+      const { held } = answer;
+      if (by !== undefined) courier.endedBy(by);
+      else
+        courier.heldAt(
+          heldWhere(held, Date.now()),
+          isObj(held) &&
+            (held.place === "githost" || held.place === "codespace"),
+        );
       return;
     }
     await shipFrom($, start, true, answer);
@@ -8012,6 +8084,69 @@ function isImageHead(head: Uint8Array): boolean {
   );
 }
 
+/** The images a call gives; undefined for none. A session that began before `images` did sends text. */
+function imagesGiven(input: unknown): unknown[] | undefined {
+  if (!isObj(input)) return undefined;
+  const given =
+    typeof input.images === "string" ? parsedLine(input.images) : input.images;
+  return Array.isArray(given) ? given : undefined;
+}
+
+/** Whether a call names an image by its file, for the plugin to read. */
+export const namesImageFile = (input: unknown): boolean =>
+  imagesGiven(input)?.some((i) => isObj(i) && typeof i.path === "string") ===
+  true;
+
+/**
+ * An allowed call that names image files, sent to githost by the plugin with their bytes, and
+ * answered with what githost said: its result as the model would have read it, or its error.
+ */
+export async function sendWithImages(
+  $: {
+    fs: Pick<Host["fs"], "read" | "stat">;
+    mcp: Pick<Host["mcp"], "call">;
+  },
+  e: unknown,
+): Promise<
+  | { result: unknown; content: { type: "text"; text: string }[] }
+  | { deny: string }
+> {
+  const sent = await withImageFiles($, e);
+  if ("deny" in sent) return sent;
+  if (!isObj(sent.input) || typeof sent.input.tool !== "string")
+    return { deny: "githost: this call can't be read." };
+  // What Claude Code keeps beside the tool's own arguments stays here.
+  const {
+    tool,
+    tool_use_id: _id,
+    agentId: _agent,
+    requestMeta: _meta,
+    consent: _consent,
+    ...args
+  } = sent.input;
+  try {
+    const r = await $.mcp.call(
+      SERVER,
+      tool.slice(`mcp__${SERVER}__`.length),
+      args,
+    );
+    const content = r.content.flatMap(({ type, text }) =>
+      type === "text" && text !== undefined
+        ? [{ type: "text" as const, text }]
+        : [],
+    );
+    const said = content.map((c) => c.text).join("\n");
+    if (r.isError)
+      return { deny: said === "" ? "githost refused this call." : said };
+    return { result: r.structuredContent ?? said, content };
+  } catch (error) {
+    const why = error instanceof Error ? error.message : String(error);
+    return {
+      deny: `githost didn't answer, so this may or may not have been sent; look before you send it again. (${why})`,
+    };
+  }
+}
+
 /**
  * A githost call's input with each image named by `path` read from this disk and sent as its bytes
  * (`content_base64`), its `alt` kept; or why not, said so the agent can act on it. Only a file that
@@ -8022,13 +8157,8 @@ export async function withImageFiles(
   $: { fs: Pick<Host["fs"], "read" | "stat"> },
   input: unknown,
 ): Promise<{ input: unknown } | { deny: string }> {
-  if (!isObj(input)) return { input };
-  // A session that began before `images` did sends the list as text.
-  const given =
-    typeof input.images === "string" ? parsedLine(input.images) : input.images;
-  if (!Array.isArray(given)) return { input };
-  const images: unknown[] = given;
-  if (!images.some((i) => isObj(i) && typeof i.path === "string"))
+  const images = imagesGiven(input);
+  if (!isObj(input) || images === undefined || !namesImageFile(input))
     return { input };
   const bytesOf = (r: string | { base64: string }) =>
     typeof r === "string" ? r : r.base64;
@@ -8114,7 +8244,7 @@ export function register(on: On): void {
       // Asked at once on leaving: it comes back if nothing holds it, or the model hears where it's held.
       c.onLeft = () => {
         askedOnLeaving = turning;
-        void returnIfFree($);
+        return returnIfFree($);
       };
       const start = await startHere($).catch(() => undefined);
       // Where the runner reads what githost hasn't counted once the session is gone: set only by
@@ -8562,10 +8692,11 @@ export function register(on: On): void {
   on("tool.offer", { tool: HIDDEN }, async () => ({ isOffered: false }));
 
   // An image an agent names by its file goes to githost as its bytes, in the same call (githost#482).
-  on("tool.call", { tool: IMAGE_TOOLS }, async ($, e, next) => {
-    const sent = await withImageFiles($, e);
-    return "deny" in sent ? sent : await next(sent.input);
-  });
+  // `tool.run` comes once the call is allowed, so whoever is asked sees the file's name, not its bytes,
+  // and nothing is read before they say yes. A call is pinned by then, so the plugin sends it itself.
+  on("tool.run", { tool: IMAGE_TOOLS }, async ($, e, next) =>
+    namesImageFile(e) ? await sendWithImages($, e) : await next(e),
+  );
 
   // A branch change says which window's run it came from (githost#315).
   on(

@@ -1369,7 +1369,13 @@ void describe("delivery, against githost's wire", () => {
     assert.equal(await c.beside(), undefined);
     answer = { delivery: null, moved: true };
     await c.tick();
-    assert.equal(logged.length, 2, "said again for a second move, once");
+    const gone =
+      "githost: builder-7 isn't live in this window any more. Type here to bring it back.";
+    assert.deepEqual(
+      logged,
+      [gone, "githost: builder-7 is live in this window again.", gone],
+      "said again for a second move, once",
+    );
   });
 
   void test("a branch change names the run of the window it came from, and only one this window began (githost#315)", () => {
@@ -3509,6 +3515,29 @@ void describe("the budget", () => {
 });
 
 void describe("in Claude Code", () => {
+  // The install guide says what these do and that none approves a call (docs/using/claude-code-plugin.md,
+  // "What the plugin does in your session"): a hook added here is said there.
+  void test("hooks only the tool events the install guide tells of, and none that approves a call", () => {
+    const events: string[] = [];
+    register((event: string) => events.push(event));
+    assert.deepEqual(events.toSorted(), [
+      "classic.Stop",
+      "prompt.compose",
+      "prompt.submit",
+      "session.end",
+      "session.start",
+      "tool.call",
+      "tool.call",
+      "tool.offer",
+      "tool.run",
+      "tool.run",
+      "turn.complete",
+      "turn.start",
+      "turn.step",
+      "ui.render",
+    ]);
+  });
+
   void test("hides its own tools, polls from session.start, and retries at a turn's end", async () => {
     const hooks = new Map<string, { matcher: unknown; hook: Hook }>();
     let step: StepHook | undefined;

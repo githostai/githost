@@ -2303,6 +2303,67 @@ void describe("a yes sends what's said from then on (githost/githost#479)", () =
     });
   });
 
+  void test("what a subagent is told more goes, finished or still at work, and what the person typed elsewhere doesn't (#612)", async () => {
+    const w = world({ answer: "githost", earlier: false });
+    const ship = new Shipper(w.dock);
+    await begin(w, ship, "n1", RUN);
+    w.write(starts("c1"));
+    // As Claude Code 2.1.355 writes each, with made-up words.
+    const attached = (prompt: string, more: object, at: number): string =>
+      line(
+        "attachment",
+        {
+          isSidechain: true,
+          attachment: {
+            type: "queued_command",
+            prompt,
+            isMeta: true,
+            ...more,
+          },
+        },
+        at,
+      );
+    const coordinator = { origin: { kind: "coordinator" } };
+    const file =
+      say("go", NOW + 1) +
+      attached("Now plum.", coordinator, NOW + 2) +
+      attached("typed", { origin: { kind: "unclassified" } }, NOW + 2) +
+      attached("typed", {}, NOW + 2) +
+      answersWith("one", NOW + 3) +
+      line(
+        "user",
+        {
+          isSidechain: true,
+          isMeta: true,
+          ...coordinator,
+          message: {
+            role: "user",
+            content:
+              "The coordinator sent a message while you were working:\nNow pear.\n\nAddress this before completing your current task.",
+          },
+        },
+        NOW + 4,
+      );
+    // Told more and not answered yet: it isn't finished, whatever Claude Code says beside it.
+    helper(w, "c1", file);
+    await ship.ship(N1);
+    assert.deepEqual(w.handed, []);
+    helper(w, "c1", file + answersWith("two", NOW + 5));
+    await ship.ship(N1);
+    assert.equal(
+      w.helpers.get("c1")?.text,
+      say("go", NOW + 1) +
+        line(
+          "attachment",
+          { attachment: { type: "queued_command", prompt: "Now plum." } },
+          NOW + 2,
+        ) +
+        answersWith("one", NOW + 3) +
+        say("Now pear.", NOW + 4) +
+        answersWith("two", NOW + 5),
+    );
+  });
+
   void test("a fork goes from the answer to its call, and nothing before it (#612)", async () => {
     const w = world({ answer: "githost", earlier: false });
     const ship = new Shipper(w.dock);

@@ -31,7 +31,7 @@ pub(crate) struct Net {
 }
 
 impl Net {
-    fn from_env() -> Net {
+    pub(crate) fn from_env() -> Net {
         let var = |n: &str| std::env::var(n).ok().and_then(|v| v.parse::<f64>().ok());
         Net { rtt: Duration::from_millis(var("GITHOST_BENCH_RTT_MS").unwrap_or(30.0) as u64), mbps: var("GITHOST_BENCH_MBPS").filter(|m| *m > 0.0) }
     }

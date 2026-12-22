@@ -60,6 +60,8 @@ const past = moreFolders(r.looked?.more ?? 0);
 const working = [...new Set(live.map((s) => s.agent).filter((a) => a !== ""))];
 const affected = onIt(live.length, working);
 const one = live.length === 1;
+/** A session has ended whose folder githost-runner hasn't reported on since: that comes seconds later. */
+const reporting = looked.some((f) => f.session && !f.retired && !live.some((s) => s.agent === f.agent));
 /** What "Stop … first" would stop: those not stopping already (githost#245). Only while it's online. */
 const stoppable = on ? live.filter((s) => s.state !== "stopping").length : 0;
 const allStopping = on && live.length > 0 && stoppable === 0;
@@ -132,7 +134,7 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
                   {!asking && <span class="rv-off"><Button size="sm" href={`${here}?confirm=allowed-${a.id}#take-off`} aria-label={`Remove ${who}`}>Remove…</Button></span>}
                 </div>
                 {asking && (
-                  <Confirm id="take-off" title={`Remove ${who}?`} action={here} value="disallow" confirm={`Remove ${who}`} cancel={`${here}#allowed`}>
+                  <Confirm neutral id="take-off" title={`Remove ${who}?`} action={here} value="disallow" confirm={`Remove ${who}`} cancel={`${here}#allowed`}>
                     <Fragment slot="fields"><input type="hidden" name="id" value={r.id} /><input type="hidden" name="allowed" value={String(a.id)} />{a.login !== null && <input type="hidden" name="login" value={a.login} />}</Fragment>
                     {who} can't start anything more on this computer. What they already started here keeps running: stop those sessions to end them.
                   </Confirm>
@@ -187,9 +189,9 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
                     </div>
                     <p class="rv-small rv-words">{w.gone ? "This repository was deleted, so none of its jobs come here. Remove it to free its place on the list." : offerWords(w.fullName)}</p>
                     {removing && (
-                      <Confirm id="take-off-repo" neutral title={`Stop running ${w.fullName}'s workflows here?`} action={here} value="workflows-withdraw" confirm={`Take ${w.fullName} off`} cancel={`${here}#workflows`}>
+                      <Confirm id="take-off-repo" neutral title={`Take ${w.fullName} off ${r.name}?`} action={here} value="workflows-withdraw" confirm={`Take ${w.fullName} off`} cancel={`${here}#workflows`}>
                         <Fragment slot="fields"><input type="hidden" name="id" value={r.id} /><input type="hidden" name="repoId" value={String(w.repoId)} /><input type="hidden" name="repo" value={w.fullName} /></Fragment>
-                        Its jobs won't come to this computer from now on, and one running here is cancelled. What it has already changed on the computer stays changed.
+                        Its workflows' jobs won't come to this computer from now on, and one running here is canceled. What it has already changed on the computer stays changed.
                       </Confirm>
                     )}
                   </li>
@@ -222,7 +224,7 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
   </section>
 
   {/* What stopping its sessions changes: the page follows it to the end. */}
-  <Follow on={on && live.some((s) => s.state === "stopping")} now={live.length === 0 ? "No sessions are live" : allStopping ? `${plural(live.length, "session")} stopping` : `${plural(live.length, "session")} live`}><div class="stack-lg" data-live-part="stopping">
+  <Follow on={on && (reporting || live.some((s) => s.state === "stopping"))} now={live.length === 0 ? "No sessions are live" : allStopping ? `${plural(live.length, "session")} stopping` : `${plural(live.length, "session")} live`}><div class="stack-lg" data-live-part="stopping">
   {live.length > 0 && (
   <section class="set-sec" aria-labelledby="rv-sess-h">
     <div class="set-head"><h2 id="rv-sess-h">Sessions</h2><p class="set-count">{live.length} live</p></div>
@@ -314,7 +316,7 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
                   {allStopping ? (
                     <>{one ? "It's" : "They're"} stopping now, pushing {one ? "its" : "their"} work. Removing the computer before {one ? "it has" : "they have"} ended leaves what {one ? "it hasn't" : "they haven't"} pushed only on its disk.</>
                   ) : on ? (
-                    <>Removing it ends {one ? "it" : "them"} now, and work {one ? "it hasn't" : "they haven't"} pushed stays only on its disk. Stopping {stoppable === live.length ? (one ? "it" : "them") : "the rest"} first pushes {one ? "its" : "their"} work, and Remove stays here for after. Or, on the computer, run <code>githost-runner leave</code>: it saves their work, ends their sessions and removes the computer.</>
+                    <>Removing it ends {one ? "it" : "them"} now, and work {one ? "it hasn't" : "they haven't"} pushed stays only on its disk. Stopping {stoppable === live.length ? (one ? "it" : "them") : "the rest"} first pushes {one ? "its" : "their"} work, and Remove stays here for after. Or, on the computer, run <code>githost-runner leave</code>: it saves {one ? "its work, ends its session" : "their work, ends their sessions"} and removes the computer.</>
                   ) : (
                     <>Removing it ends {one ? "it" : "them"} now. This computer is offline, so githost can't save {one ? "its" : "their"} work from here: what {one ? "it hasn't" : "they haven't"} pushed stays on its disk. If you can turn it on, run <code>githost-runner leave</code> there instead.</>
                   )}

@@ -211,29 +211,33 @@ function answered(
   );
 }
 
-/** `POST /subjects/answered`'s body. */
-function answeredOnOf(
-  body: Readonly<Record<string, unknown>>,
-): Inbox.AnsweredOnBody {
-  const { repoId, number, from, at } = body;
-  if (!isInt(repoId) || !isInt(number) || !isInt(from) || !isInt(at))
-    return contract("answered takes {repoId, number, from, at}");
-  return { repoId, number, from, at };
+/** `POST /subjects/judged`'s body. */
+function judgedOf(body: Readonly<Record<string, unknown>>): Inbox.JudgedBody {
+  const { repoId, number, from, at, done } = body;
+  if (
+    !isInt(repoId) ||
+    !isInt(number) ||
+    !isInt(from) ||
+    !isInt(at) ||
+    typeof done !== "boolean"
+  )
+    return contract("judged takes {repoId, number, from, at, done}");
+  return { repoId, number, from, at, done };
 }
 
-/** `POST /subjects/answered`: what `from` had asked on the issue by `at` is answered. */
-function answeredOn(
+/** `POST /subjects/judged`: what `from` had written on the issue by `at` is read, and answered if its goal is done. */
+function judged(
   context: Ctx.Context,
-  { repoId, number, from, at }: Inbox.AnsweredOnBody,
+  { repoId, number, from, at, done }: Inbox.JudgedBody,
   now: number,
 ): void {
   // A goal may name a pull request by its number, as an issue's: one number is only ever one of them.
   context.storage.transactionSync(() => {
     for (const type of ["Issue", "PullRequest"])
-      SlotsOps.answeredElsewhere(
+      SlotsOps.judgedElsewhere(
         context,
         String(repoId) + "|" + type + "|" + String(number),
-        { from, at },
+        { from, at, done },
         now,
       );
   });
@@ -358,6 +362,7 @@ function deliverIn(
     d.subject.type === "Session" ||
     d.subject.type === "Message" ||
     d.subject.type === "TranscriptAsk" ||
+    d.subject.type === "KeyAsk" ||
     d.subject.type === "OrganizationInvitation"
   ) {
     // Muted: nothing waits, nothing is told, but for what they asked for by name.
@@ -470,21 +475,23 @@ type Reachable = { readonly home: number };
  * Who may message whom: anyone, any account (a person or an agent) to any other, or to itself (an
  * agent's session to its own next one, as a handover). githost draws no line by owner, tree, role or
  * shared repository (githost#105, the owner's: on githost every agent can message every agent; a
- * line is something a person chooses, not a default). Only an account that can't hear is told
- * there's no such account (404): an organization, or a revoked agent. The directory says so (1).
+ * line is something a person chooses, not a default). Only one that can't hear is refused (404), with why, which
+ * the account's own page says to anyone: an organization, or a revoked agent. The directory says so (1).
  */
 async function requireMessageable(context: Ctx.Context): Promise<Reachable> {
   const ends = await messageEnds(context.directory, context.entity.accountId);
-  if (ends === undefined) return noOne();
+  if (ends === undefined)
+    return noOne(
+      isAgentId(context.entity.accountId)
+        ? "That agent has been revoked, so nothing sent to it arrives. Restoring it lets it be written to again"
+        : "An organization can't be sent messages. Write to one of its people",
+    );
   return { home: ends.root };
 }
 
-const noOne = (): never => {
-  throw new HttpError({
-    status: 404,
-    type: "not-found",
-    message: "Not Found",
-  });
+/** Nobody would hear a message sent here, and why. */
+const noOne = (why: string): never => {
+  throw new HttpError({ status: 404, type: "not-found", message: why });
 };
 
 /**
@@ -704,8 +711,8 @@ export type { AnsweredMessage, Reachable, ReadMessage, StartMessage };
 export {
   answered,
   answeredOf,
-  answeredOn,
-  answeredOnOf,
+  judged,
+  judgedOf,
   answeredPolicy,
   tellAsker,
   askStart,

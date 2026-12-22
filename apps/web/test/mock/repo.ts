@@ -3412,6 +3412,10 @@ export class RepoDomain {
         version: "1",
         createdAt: now - H,
         updatedAt: null,
+        // ada's own from a fork: its suggestion went in, so its line has changed.
+        ...(p.number === 77
+          ? { line: null, outdated: true, applied: oid(0x6b) }
+          : {}),
       };
       const commented = {
         repoId: 7,
@@ -3539,6 +3543,14 @@ export class RepoDomain {
         restorableUntil: now + 89 * 24 * H,
         purged: false,
       });
+    // One issue alone, as a pull request's page asks when its number isn't one.
+    const alone = /^\/issues\/(\d+)$/.exec(url.pathname)?.[1];
+    if (request.method === "GET" && alone !== undefined) {
+      const it = issues.find((i) => i.number === Number(alone));
+      return it === undefined
+        ? json({ type: "not-found", message: "Not Found" }, 404)
+        : json(it);
+    }
     // An issue's page read: issue 5 with one comment and a label event; a pull's number says isPull.
     const paged = /^\/issues\/(\d+)\/page$/.exec(url.pathname)?.[1];
     if (paged !== undefined) {
@@ -4849,6 +4861,20 @@ const TENANTS: Record<
     return json({ accountId, role: "owner", state: "active" });
   },
   t1: (method, url, body, agent) => {
+    // acceptance/tidy's (auth.ts TIDY), read by an owner of its organization: it said nothing.
+    if (
+      method === "GET" &&
+      url.pathname === "/timeline" &&
+      url.searchParams.get("accountId") === String(2 ** 40 + 60)
+    )
+      return json({
+        latest: null,
+        made: [],
+        events: [],
+        next: null,
+        retainedSince: 0,
+        unheard: null,
+      });
     const codespaces = codespacesAccess(method, url, body);
     if (codespaces !== undefined) return codespaces;
     // Its yes to people bringing their own agents to its private repositories (githost#648): ada brought three,
@@ -4923,7 +4949,12 @@ const TENANTS: Record<
     const members = [
       // ada made her membership public; grace kept hers private.
       { accountId: 101, role: "owner", state: "active", public: true },
-      { accountId: 102, role: "member", state: "active", public: false },
+      {
+        accountId: 102,
+        role: graceOwns ? "owner" : "member",
+        state: "active",
+        public: false,
+      },
       { accountId: 103, role: "member", state: "pending", public: false },
       { accountId: SCOUT, role: "member", state: "active", public: false },
     ];
@@ -5070,7 +5101,7 @@ const TENANTS: Record<
         members: page,
         next: null,
         cursor: null,
-        total: role === "owner" ? 1 : 3,
+        total: role !== "owner" ? 3 : graceOwns ? 2 : 1,
       });
     }
     // hopper's invitation to join, from ada.
@@ -5227,7 +5258,7 @@ const TENANTS: Record<
           {
             accountId: 101,
             role: "admin",
-            sources: [{ kind: "org", role: "admin" }],
+            sources: [{ kind: "org", owns: true, role: "admin" }],
             refs: null,
             paths: null,
           },
@@ -5325,7 +5356,7 @@ const TENANTS: Record<
                       { kind: "team", team: "core", role: "write" },
                       { kind: "org", role: "read" },
                     ]
-                  : [{ kind: "org", role: "admin" }],
+                  : [{ kind: "org", owns: true, role: "admin" }],
               }
             : answer,
         );
@@ -5711,6 +5742,9 @@ const TENANTS: Record<
           },
         ],
       });
+    // Which of the person's agents need somebody (githost#157): two of the org's on scout's spent budget, for ada.
+    if (method === "GET" && url.pathname === "/views/needs")
+      return agentsNeeding();
     if (method === "GET" && url.pathname === "/views/sources")
       return json({
         deleted: [],
@@ -6211,7 +6245,9 @@ const TENANTS: Record<
 };
 
 /** Where the reader's own role on atlas comes from, on its Members page; the test's switch sets it. */
-let yours: readonly object[] = [{ kind: "org", role: "admin" }];
+/** Whether grace owns the org beside ada, so ada may leave it. */
+let graceOwns = false;
+let yours: readonly object[] = [{ kind: "org", owns: true, role: "admin" }];
 
 /**
  * The reads a test has made fail (failRead in ui.test.ts): `<tenant> <METHOD> <path>` to the status
@@ -6224,6 +6260,32 @@ const FAILING = new Map<string, number>();
  * A Tenant (TENANTS, by the name it's addressed by). A caller with no seal is refused, as a
  * Tenant refuses a stranger its membership.
  */
+/** `GET /views/needs`: what each Tenant last told this person of their agents. */
+function agentsNeeding(): Response {
+  const since = Date.now() - 3 * 3_600_000;
+  const none = { firstUntil: null, lastUntil: null };
+  return json({
+    standings: [
+      {
+        sourceId: 1,
+        agents: [],
+        groups: [
+          {
+            need: "stuck",
+            cause: "budget",
+            count: 2,
+            since,
+            ...none,
+            about: SCOUT,
+            lead: null,
+          },
+        ],
+        more: false,
+      },
+    ],
+  });
+}
+
 /**
  * `GET /agents/home?at=`: what stopped an owner's agents and what they spent (Home's totals). The org
  * has two agents on scout's spent budget; ada's own spent three times what they usually do today.
@@ -6309,6 +6371,10 @@ export class TenantDomain {
       const key = `${this.name} ${method} ${path}`;
       if (status === null) FAILING.delete(key);
       else FAILING.set(key, status);
+      return new Response(null, { status: 204 });
+    }
+    if (url.pathname === "/__grace-owns") {
+      graceOwns = (await request.json()) === true;
       return new Response(null, { status: 204 });
     }
     if (url.pathname === "/__yours") {

@@ -31,6 +31,7 @@ import type {
   OtherKey,
   UsedIn,
 } from "../keys-held";
+import type { AskedKey, KeyAsk } from "../keys-asked";
 import type { KeyUses } from "../repo/keys";
 import {
   listSecrets,
@@ -203,9 +204,14 @@ const holderOf = (
   stopped: u.stopped === true,
   runsOn: undefined,
   used: usedOf(n, u, last),
+  there: u.there,
   passedTo: passed.map((x) => ({
     agentId: x.agentId,
     login: n.login(x.agentId),
+    from: x.fromId === null ? undefined : n.login(x.fromId),
+    passedOn: passed.some((y) => y.fromId === x.agentId),
+    stopped: x.stopped === true,
+    used: usedOf(n, x, last),
   })),
   instead: u.instead.map((o) => otherOf(n, o)),
 });
@@ -381,6 +387,112 @@ export async function accountKeyUses(
     after: a.after,
   };
 }
+
+type Ask = Awaited<ReturnType<Client["asks"]>>["asks"][number];
+
+const askOf = (n: Names, x: Ask): KeyAsk => ({
+  id: x.id,
+  agent: n.login(x.agentId),
+  name: x.name,
+  place: x.place,
+  why: x.why,
+  askedAt: x.askedAt,
+  in: inOf(n, x.workRepoId),
+  usual: x.usual,
+  usualHosts: x.usualHosts,
+});
+const workOf = (x: Ask): number[] =>
+  x.workRepoId === null ? [] : [x.workRepoId];
+
+/** The asks waiting here, latest first. */
+export async function accountAsks(
+  s: Services,
+  p: KeysPlace,
+): Promise<readonly KeyAsk[]> {
+  const { asks } = await onTenant(s, p, "tenant account key asks", (on, ref) =>
+    Tenant.accountKeys.asks(on, ref),
+  );
+  const n = await named(
+    s,
+    asks.map((x) => x.agentId),
+    asks.flatMap(workOf),
+  );
+  return asks.map((x) => askOf(n, x)).toSorted((x, y) => y.askedAt - x.askedAt);
+}
+
+/** One ask, waiting or over; undefined for one that isn't kept (any more). */
+export async function accountAsked(
+  s: Services,
+  p: KeysPlace,
+  id: number,
+): Promise<AskedKey | undefined> {
+  const a = await onTenant(s, p, "tenant account key ask", (on, ref) =>
+    Tenant.accountKeys.askAnswer(on, ref, id),
+  ).catch((e: unknown) => {
+    if (e instanceof HttpError && e.status === 404) return undefined;
+    throw e;
+  });
+  if (a === undefined) return undefined;
+  const { ask, over, key } = a;
+  const by = over?.by ?? null;
+  const n = await named(
+    s,
+    [ask.agentId, ...(by === null ? [] : [by])],
+    workOf(ask),
+  );
+  const has = key?.users.find((u) => u.agentId === ask.agentId);
+  return {
+    ask: askOf(n, ask),
+    over:
+      over === null
+        ? null
+        : {
+            at: over.at,
+            by: by === null ? undefined : n.login(by),
+            byViewer: by !== null && by === s.viewerId,
+            given: over.given,
+            because: over.because,
+          },
+    key:
+      key === null
+        ? null
+        : {
+            number: key.number,
+            hosts: key.where.hosts,
+            has: has === undefined ? undefined : { there: has.there },
+          },
+  };
+}
+
+/** Give the agent what it asked for, saving the key first where `value` says it. */
+export async function answerAccountAsk(
+  s: Services,
+  p: KeysPlace,
+  id: number,
+  body: {
+    readonly value: string | null;
+    readonly where: KeyPlace.Place | null;
+    readonly until: number | null;
+    readonly sure?: boolean;
+  },
+): Promise<void> {
+  await onTenant(s, p, "tenant answer key ask", (on, ref) =>
+    Tenant.accountKeys.answer(on, ref, id, body),
+  );
+}
+
+/** Say no, and why when there's a reason. */
+export const declineAccountAsk = (
+  s: Services,
+  p: KeysPlace,
+  id: number,
+  because: string | null,
+): Promise<void> =>
+  gone(
+    onTenant(s, p, "tenant decline key ask", (on, ref) =>
+      Tenant.accountKeys.decline(on, ref, id, { because }),
+    ),
+  );
 
 /** Who a key can be given to: at most a page of each, by name. */
 export interface KeyChoices {

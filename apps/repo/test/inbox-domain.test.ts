@@ -2357,12 +2357,13 @@ describe("the Inbox's edge", () => {
       .bind(A.orgAgent, A.org)
       .run();
     const bot = await fresh("orgAgent");
+    let said = "";
     const send = async (name: string, from: Account): Promise<number> => {
       const res = await call(name, "POST", "/messages", as(from), {
         text: "hi",
         repoId: null,
       });
-      await res.text();
+      said = await res.text();
       return res.status;
     };
     fake.calls = [];
@@ -2377,12 +2378,14 @@ describe("the Inbox's edge", () => {
     const org = await fresh("org");
     expect(await send(org, "person")).toBe(404);
     expect(await send(org, "orgAgent")).toBe(404);
+    expect(said).toContain("Write to one of its people");
     // Nor does an agent once it's revoked.
     await env.directory
       .prepare("UPDATE agents SET revoked = 1 WHERE id = ?")
       .bind(A.orgAgent)
       .run();
     expect(await send(bot, "person")).toBe(404);
+    expect(said).toContain("That agent has been revoked");
     await env.directory
       .prepare("UPDATE agents SET revoked = 0 WHERE id = ?")
       .bind(A.orgAgent)
@@ -9519,13 +9522,13 @@ describe("what's ready (GET /ready)", () => {
     await act(22, { comments: "3", answer: "" });
     expect(await all()).toEqual([]);
     // Answered elsewhere (they called its goal done), read or not: only what that agent asked, and by then.
-    const calledDone = (from: number, at: number) =>
+    const calledDone = (from: number, at: number, done = true) =>
       ok(
         name,
         "POST",
-        "/subjects/answered",
+        "/subjects/judged",
         { kind: "service", iss: "auth", purpose: "deliver", for: "person" },
-        { repoId: REPOS.personRepo, number: 1, from, at },
+        { repoId: REPOS.personRepo, number: 1, from, at, done },
       );
     const byMember = {
       accountId: A.member,
@@ -9539,9 +9542,20 @@ describe("what's ready (GET /ready)", () => {
     await calledDone(A.stranger, Date.now() + fake.skew);
     await calledDone(A.member, 1);
     expect(await all()).toEqual([asked]);
+    // Not yet: they've read it, and it still waits on them.
+    await calledDone(A.member, Date.now() + fake.skew, false);
+    expect(await all()).toEqual([one]);
+    expect((await threadsOf(name, "person")).threads).toEqual([]);
     await calledDone(A.member, Date.now() + fake.skew);
     expect(await all()).toEqual([]);
-    await calledDone(A.member, Date.now() + fake.skew);
+    // Words for them that ask nothing are read by either, and only that agent's.
+    await deliver(name, { ...comment(1, 25, false), actor: byMember });
+    await settle(name);
+    expect(await all()).toMatchObject([{ n: 1, read: false, asks: false }]);
+    await calledDone(A.stranger, Date.now() + fake.skew, false);
+    expect(await all()).toMatchObject([{ n: 1, read: false, asks: false }]);
+    await calledDone(A.member, Date.now() + fake.skew, false);
+    expect(await all()).toEqual([]);
     expect((await threadsOf(name, "person")).threads).toEqual([]);
     // Assigned by the same event, that still stands.
     const both = comment(1, 26, true);

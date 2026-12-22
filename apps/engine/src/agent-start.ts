@@ -13,19 +13,18 @@ import { DEFAULT_AGENT_SIZE, type AgentSize } from "@githost/lib/agent-size";
 const GATEWAY_HOST = "gateway.internal";
 
 /**
- * What an agent's container starts with (crates/githostd/Dockerfile): nothing that's a secret. `keys`: the
- * stand-ins for its saved keys and what makes programs trust the intercept (agent-keys.ts), passed on by
- * githostd to its sessions by name; none adds nothing.
+ * What an agent's container starts with (crates/githostd/Dockerfile). `trust`: what makes programs trust the
+ * intercept (agent-keys.ts TRUST_ENV), passed on by githostd to its sessions by name; none adds nothing.
  * `size`: the instance type, as whoever started the agent chose it (lib's agent-size.ts). `secrets`: the codespace
- * secrets' values and GITHOST_SECRET_ENV naming them (codespace-secrets.ts), which githostd gives to processes
- * only; never named in GITHOST_PASS_ENV, whose values it writes to a settings file. `door`: the
+ * secrets' values, its saved keys' stand-ins, and GITHOST_SECRET_ENV naming them (codespace-secrets.ts ofAgent), which
+ * githostd replaces at each launch; never named in GITHOST_PASS_ENV, which is as it is until the machine stops. `door`: the
  * machine door's key for this start (machine-door.ts).
  */
 function agentStart(
   image: string | undefined,
   origin: string,
   claude: "key" | "token",
-  keys: Readonly<Record<string, string>> = {},
+  trust: Readonly<Record<string, string>> = {},
   size: AgentSize = DEFAULT_AGENT_SIZE,
   secrets: Readonly<Record<string, string>> = {},
   door?: string,
@@ -35,9 +34,9 @@ function agentStart(
     instance: size,
     env: {
       // First, so nothing of githost's own can be named over (agent-keys.ts and codespace-secrets.ts keep such
-      // names out too). A saved key's stand-in over a secret of its name (container-domain.ts drops that one).
+      // names out too).
       ...secrets,
-      ...keys,
+      ...trust,
       GITHOST_URL: origin,
       GITHOST_GATEWAY: "http://" + GATEWAY_HOST,
       // The owner's sign-in, for a session under Remote Control (agent-login.ts): a host of its own,
@@ -52,12 +51,12 @@ function agentStart(
       GITHOST_SIZE: size,
       // The machine door's key, fresh at each start (machine-door.ts); githostd keeps it from sessions.
       ...(door === undefined ? {} : { GITHOSTD_DOOR_KEY: door }),
-      ...passing(keys),
+      ...passing(trust),
     },
   };
 }
 
-/** What has githostd pass `keys` on, and the machine trust the intercept their hosts are on; nothing without any. */
+/** What has githostd pass `keys` on, and the machine trust the intercept; nothing without any. */
 function passing(
   keys: Readonly<Record<string, string>>,
 ): Readonly<Record<string, string>> {

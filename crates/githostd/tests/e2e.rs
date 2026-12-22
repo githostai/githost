@@ -737,6 +737,44 @@ fn leaving_names_the_files_only_this_computer_has() {
     assert!(folder.join("notes/c.txt").exists());
 }
 
+/// githost gives a revoked agent's session no token. With no repository in its folder there was nothing to push,
+/// so `leave` neither stops for it nor says that work was left.
+#[test]
+fn leaving_says_nothing_of_work_where_a_revoked_agent_had_no_repository() {
+    let fake = Fake::start();
+    fake.agent("hal", "unused-until-minted");
+    let mut r = start_runner(&fake, json!({}), json!({}));
+    let folder = r.home.join("agents/hal");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join(".fake-claude.json"),
+        json!({ "idleMs": 500 }).to_string(),
+    )
+    .unwrap();
+    fake.push_job(json!({ "id": "j1", "kind": "start", "agent": { "login": "hal", "name": "Hal", "email": "10+hal@noreply.githost.test" }, "session": "s-hal-1", "message": "Go.", "by": "owner", "repos": [] }));
+    let a = ack_of(&fake, "j1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    fake.wait_call(30, |c| {
+        c.1 == "/api/runner/sessions/s-hal-1/state" && c.2["state"] == "asleep"
+    });
+    killed(&mut r, &fake);
+    fake.refuse_tokens();
+    let out = Command::new(program())
+        .args(["leave", "--home"])
+        .arg(&r.home)
+        .env("CLAUDE_CONFIG_DIR", r.home.join("claude"))
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{said}{err}");
+    assert!(said.contains("ended hal's session"), "{said}{err}");
+    assert!(!said.contains("wasn't all saved"), "{said}{err}");
+    assert!(!err.contains("isn't saved to githost"), "{said}{err}");
+}
+
 /// `leave` stops when githost won't take an agent's work. Run again, it goes ahead, since that session is over:
 /// it still says where the work is.
 #[test]
@@ -2343,6 +2381,13 @@ fn what_an_agent_hasnt_pushed_reaches_githost_when_it_changes() {
     // Several ticks on, it has still been said once.
     std::thread::sleep(std::time::Duration::from_secs(4));
     assert_eq!(said(&fake), [clone(vec![file("draft.txt", 2)])]);
+    // Nothing listens here, and githost hears that once too, since it may hold what an earlier start had.
+    let apps: Vec<_> = fake
+        .calls("/api/runner/sessions/s-finn-1/apps")
+        .into_iter()
+        .map(|c| c.2)
+        .collect();
+    assert_eq!(apps, [json!({ "apps": [] })]);
     std::fs::remove_file(app.join("draft.txt")).unwrap();
     std::fs::write(app.join("later.txt"), "x\n").unwrap();
     fake.push_job(json!({ "id": "f2", "kind": "stop", "agent": agent, "session": "s-finn-1" }));
@@ -3280,6 +3325,49 @@ fn nobody_signed_in_is_said_until_someone_signs_in() {
     });
 }
 
+/// An agent whose turn Claude refused, on a computer nobody is signed in on, is said to wait for that at once, and
+/// is left up, since its person may be signing in in its own session. Signed in, it waits for nothing (githost#639).
+#[test]
+fn an_agent_up_with_nobody_signed_in_says_it_waits_for_that() {
+    let fake = Fake::start();
+    fake.agent("finn", "x");
+    let r = start_runner(&fake, json!({}), json!({ "signed_out": true }));
+    let folder = r.home.join("agents/finn");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join(".fake-claude.json"),
+        json!({ "stayAlive": true, "answer": { "isApiErrorMessage": true,
+            "message": { "model": "<synthetic>", "content": [{ "type": "text",
+                "text": "Not logged in · Please run /login" }] } } })
+        .to_string(),
+    )
+    .unwrap();
+    let agent = json!({ "login": "finn", "name": "Finn", "email": "9+finn@noreply.githost.test" });
+    fake.push_job(
+        json!({ "id": "f1", "kind": "start", "agent": agent, "session": "s-finn-1",
+        "message": "Water the ferns", "idle_timeout_minutes": 0 }),
+    );
+    assert_eq!(ack_of(&fake, "f1", 60)["ok"], true);
+    let finns = |c: &(String, String, serde_json::Value)| {
+        (c.1 == "/api/runner/report")
+            .then(|| c.2["sessions"].as_array()?.first().cloned())
+            .flatten()
+    };
+    fake.wait_call(60, |c| {
+        finns(c).is_some_and(|s| s["state"] == "running" && s["asking"]["for"] == "sign-in")
+    });
+    std::fs::remove_file(r.home.join("claude/fake/signed-out")).unwrap();
+    let state = r.home.join("claude/.claude.json");
+    let mut kept: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&state).unwrap()).unwrap();
+    kept["oauthAccount"] = json!({});
+    std::fs::write(&state, kept.to_string()).unwrap();
+    fake.wait_call(60, |c| {
+        c.2["claude_signed_in"] == true
+            && finns(c).is_some_and(|s| s["state"] == "running" && s["asking"].is_null())
+    });
+}
+
 /// A folder nobody has trusted is said in every report, without the person's home folder's name,
 /// and once `githostd trust` runs, the next report no longer says it: the page is right when the
 /// person looks again, with no restart.
@@ -3821,6 +3909,88 @@ fn clone_at(url: &str, login: &str, token: &str, dir: &Path) {
     git(dir, &["remote", "set-url", "origin", url]);
 }
 
+/// An agent's own machine may start long before a session does (githost#815): each one has the agent's secrets as
+/// githost says them at its launch, for its commands and for its hooks and MCP servers, whatever the machine or the
+/// session before had.
+#[test]
+fn an_agents_secrets_are_those_of_each_launch_not_of_its_machines_start() {
+    let fake = Fake::start();
+    fake.agent("wren", "unused-until-minted");
+    let gives = |session: &str, secrets: serde_json::Value| {
+        fake.state.0.lock().unwrap().agents_secrets.insert(
+            session.into(),
+            (200, json!({ "secrets": secrets, "left": [] })),
+        );
+    };
+    gives("s-1", json!({ "ONE": "first", "TWO": "changed" }));
+    gives("s-2", json!({ "TWO": "again" }));
+    let person = home();
+    let c = Contained::start_as(
+        &fake,
+        &person,
+        &[
+            ("ZERO", "at-start"),
+            ("TWO", "at-start"),
+            ("GITHOST_SECRET_ENV", "ZERO TWO"),
+        ],
+    );
+    let folder = c.folder("wren");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join(".fake-claude.json"),
+        json!({
+            "sh": ["(env; echo WHOLE=1) > servers-$GITHOST_SESSION.txt; . \"$CLAUDE_ENV_FILE\"; (env; echo WHOLE=1) > commands-$GITHOST_SESSION.txt"],
+            "idleMs": 500
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let agent = json!({ "login": "wren", "name": "wren", "email": "7+a@noreply.githost.test" });
+    let mut before: Vec<PathBuf> = Vec::new();
+    for (session, has) in [
+        // Set empty where the machine had one it isn't given.
+        ("s-1", &["ONE=first", "TWO=changed", "ZERO="][..]),
+        ("s-2", &["ONE=", "TWO=again", "ZERO="][..]),
+    ] {
+        // Taken together, so the machine is up for both.
+        if session == "s-2" {
+            fake.push_job(
+                json!({ "id": "stop", "kind": "stop", "agent": agent, "session": "s-1" }),
+            );
+        }
+        fake.push_job(
+            json!({ "id": session, "kind": "start", "agent": agent, "session": session, "repos": [] }),
+        );
+        let a = ack_of(&fake, session, 60);
+        assert_eq!(a["ok"], true, "{a}");
+        let until = Instant::now() + Duration::from_secs(60);
+        let seen: Vec<PathBuf> = loop {
+            let new: Vec<PathBuf> = std::fs::read_dir(&folder)
+                .unwrap()
+                .map(|e| e.unwrap().path())
+                .filter(|p| p.extension().is_some_and(|x| x == "txt") && !before.contains(p))
+                .filter(|p| std::fs::read_to_string(p).unwrap().contains("WHOLE=1"))
+                .collect();
+            if new.len() == 2 {
+                break new;
+            }
+            assert!(Instant::now() < until, "{session}: {new:?}");
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        for p in &seen {
+            let env = std::fs::read_to_string(p).unwrap();
+            let secrets: Vec<&str> = env
+                .lines()
+                .filter(|l| ["ZERO=", "ONE=", "TWO="].iter().any(|k| l.starts_with(k)))
+                .collect();
+            let mut sorted = secrets.clone();
+            sorted.sort_unstable();
+            assert_eq!(sorted, has, "{session}: {}", p.display());
+        }
+        before.extend(seen);
+    }
+}
+
 /// A person's codespace starts with their secrets, named apart from an agent's (program#474): what runs
 /// as them has them, and an agent they let work there isn't given them. It has its own, asked for by its
 /// session as it's launched, and is told by name which it isn't given. One whose secrets githost can't
@@ -3894,7 +4064,8 @@ fn a_persons_secrets_are_for_what_runs_as_them_and_an_agent_there_has_its_own() 
         folder.join(".fake-claude.json"),
         json!({
             // As Claude Code runs a command: what its settings name is sourced first.
-            "sh": ["[ -z \"$CLAUDE_ENV_FILE\" ] || . \"$CLAUDE_ENV_FILE\"; env > env-seen.txt"],
+            // Before that it has what its hooks and MCP servers have.
+            "sh": ["env > servers-seen.txt; [ -z \"$CLAUDE_ENV_FILE\" ] || . \"$CLAUDE_ENV_FILE\"; env > env-seen.txt"],
             "idleMs": 500
         })
         .to_string(),
@@ -3917,9 +4088,11 @@ fn a_persons_secrets_are_for_what_runs_as_them_and_an_agent_there_has_its_own() 
         }
     };
     let of_agent = read(&folder.join("env-seen.txt"));
-    assert!(!of_agent.contains("made-up-value"), "{of_agent}");
-    for own in ["DB_URL=postgres://its-own", "MINE=wren's"] {
-        assert!(of_agent.lines().any(|l| l == own), "{of_agent}");
+    for seen in [&of_agent, &read(&folder.join("servers-seen.txt"))] {
+        assert!(!seen.contains("made-up-value"), "{seen}");
+        for own in ["DB_URL=postgres://its-own", "MINE=wren's"] {
+            assert!(seen.lines().any(|l| l == own), "{seen}");
+        }
     }
     // A saved key given to it while it works is in the next command it runs, and one it isn't given is said so.
     let give = |job: &str, id: &str, name: &str| {
@@ -3977,6 +4150,7 @@ fn a_persons_secrets_are_for_what_runs_as_them_and_an_agent_there_has_its_own() 
         refused.to_string().contains("its secrets couldn't be read"),
         "{refused}"
     );
+    assert_eq!(refused["cause"], "secrets-unread", "{refused}");
     fake.push_job(json!({ "id": "j3", "kind": "start", "agent": { "login": "finch", "name": "finch", "email": "9+a@noreply.githost.test" }, "session": "s-finch", "repos": [] }));
     let asked = |g: &support::State| {
         g.calls

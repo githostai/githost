@@ -27,6 +27,8 @@ import { unsent } from "../../../lib/form-fields";
 import { flash } from "../../../lib/page";
 import { orgMembers, orgPublicMembers, readOrg, setOwnPublic } from "../../../lib/account/orgs";
 import { cancelInvite, leaving, ownerCount, removeMember, setMember, settingsPeople } from "../../../lib/account/org-settings";
+import { mayHaveCodespacesIn } from "../../../lib/account/codespaces";
+import { madeAgentsFor } from "../../../lib/account/orgs-without-owner";
 import { leftAcross, takeUses, unticked } from "../../../lib/repo/key-uses";
 import { atLeast, exactly, keyAt, keyLinks, keyQuery, loginKey } from "../../../lib/paging";
 
@@ -112,7 +114,11 @@ const about = removing?.login ?? (quitting ? self : undefined);
 // Taking anyone off takes the roles of the agents below them too, so the question says what goes.
 const keysAfter = q.get("keys");
 // Only an owner is told how many, and which keys it has here.
-const [goes, left] = about === undefined || !owner ? [undefined, null] : await Promise.all([leaving(services, o, about), removing === undefined ? null : leftAcross(services, o, about, keysAfter)]);
+const [[goes, left], codespaces, madeHere] = await Promise.all([
+  about === undefined || !owner ? ([undefined, null] as const) : Promise.all([leaving(services, o, about), removing === undefined ? null : leftAcross(services, o, about, keysAfter)]),
+  quitting && mayHaveCodespacesIn(services, o.login),
+  quitting && services.viewerId !== null && madeAgentsFor(services, services.viewerId, o.login),
+]);
 const agentsGone =
   goes === undefined || goes.agents === 0 ? null : goes.more ? `more than ${goes.agents} agents` : goes.agents === 1 ? "the agent" : `the ${goes.agents} agents`;
 const one = goes?.agents === 1 && !goes.more;
@@ -194,7 +200,7 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
               <Confirm id="remove-member" title={`Remove ${m.login} from ${o.login}?`} action={here} value="remove-member" confirm={`Remove ${m.login}`} cancel={back({})}>
                 {m.type === "Bot"
                   ? `It and the agents it starts stop seeing ${o.login}'s people and private Projects. It loses every role it has here${alsoLose}.${owner ? " You can give roles back by hand." : ` Only an owner of ${o.login} can add it again.`}`
-                  : `They lose every role they have here${alsoLose}. Agents of ${o.login}'s that they made stop until an owner adopts them.`}
+                  : `They lose every role they have here${alsoLose}. ${o.login}'s agents that ${m.login} made will stop until an owner takes the agents over. That owner gets the agents' files, and can ask the agents what ${m.login} told them.`}
                 {keepWords !== null && <label slot="fields" class="choice"><input type="checkbox" name="keep" /> {keepWords}</label>}
                 {owner && <LeavingKeys slot="fields" who={m.login} left={left} first={keysAfter === null} />}
                 <input slot="fields" type="hidden" name="login" value={m.login} />
@@ -209,8 +215,9 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
     <Confirm id="leave" title={`Leave ${o.login}?`} action={here} value="remove-member" confirm={`Leave ${o.login}`} cancel={back({})}>
       You lose every role you have here at once{keepWords !== null && ", except in the repositories you choose to keep below"}. Only an owner can bring you back, and your roles don't come back with you.
       <Fragment slot="facts">
-        <li><strong>Your agents</strong> lose every role they have here too. Agents of {o.login}'s that you made stop until an owner adopts them.</li>
-        <li><strong>Your codespaces</strong> on its private and internal repositories{keepWords !== null && " that you don't keep"} close within about a minute. Work you haven't pushed is saved to a branch there, which anyone who can read that repository can see. Files outside the repository's folder, and files git ignores, aren't. If you can open that repository again within 7 days, they come back as they were.</li>
+        <li><strong>Your agents</strong> lose every role they have here too.</li>
+        {madeHere && <li><strong>{o.login}'s agents that you made</strong> will stop until an owner takes the agents over. That owner gets the agents' files, and can ask the agents what you told them. Copy out any file you need before you leave.</li>}
+        {codespaces && <li><strong>Your codespaces</strong> on its private and internal repositories{keepWords !== null && " that you don't keep"} close within about a minute. Work you haven't pushed is saved to a branch there, which anyone who can read that repository can see. Files outside the repository's folder, and files git ignores, aren't. If you can open that repository again within 7 days, they come back as they were.</li>}
         <li><strong>Keys you saved</strong> here stay until somebody replaces or removes them, and whoever you let use one keeps it.</li>
       </Fragment>
       {keepWords !== null && <label slot="fields" class="choice"><input type="checkbox" name="keep" /> {keepWords}</label>}

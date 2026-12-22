@@ -165,12 +165,7 @@ function ensureMachine(
     const all = listMachines(sql, accountId);
     const unasked = all.filter((m) => m.answer === "unasked");
     evicted = (unasked.length > 0 ? unasked : all).at(-1);
-    if (evicted !== undefined)
-      sql.exec(
-        "DELETE FROM MachineAnswer WHERE accountId = ? AND machineId = ?",
-        accountId,
-        evicted.machineId,
-      );
+    if (evicted !== undefined) deleteMachine(sql, accountId, evicted.machineId);
   }
   sql.exec(
     "INSERT INTO MachineAnswer (accountId, machineId, name, answer, askedAt, answeredAt) " +
@@ -194,6 +189,19 @@ function ensureMachine(
     stored: true,
     evicted,
   };
+}
+
+/** The machine and its answer go (1 W): one that connects again is a new one, unasked. */
+function deleteMachine(
+  sql: SqlStorage,
+  accountId: number,
+  machineId: string,
+): void {
+  sql.exec(
+    "DELETE FROM MachineAnswer WHERE accountId = ? AND machineId = ?",
+    accountId,
+    machineId,
+  );
 }
 
 /** Which yes the machine's answer is, or last was: null where there's been none. */
@@ -419,6 +427,8 @@ interface Chosen {
   readonly subagents: boolean;
   /** New with each change of the answer, taking back it, its pictures or its subagents included. */
   readonly mark: string;
+  /** When the machine it's about was kept, or, where that isn't known, when it was given or taken back. */
+  readonly at: number;
 }
 
 /** The answer `askedId` gave for this agent alone on the machine, if they ever gave one. */
@@ -435,8 +445,9 @@ function selectChoice(
       pictures: number;
       subagents: number;
       mark: string;
+      at: number;
     }>(
-      "SELECT answer, earlier, pictures, subagents, mark FROM MachineChoice WHERE accountId = ? AND machineId = ? AND askedId = ?",
+      "SELECT answer, earlier, pictures, subagents, mark, at FROM MachineChoice WHERE accountId = ? AND machineId = ? AND askedId = ?",
       accountId,
       machineId,
       askedId,
@@ -450,6 +461,7 @@ function selectChoice(
         pictures: row.pictures === 1,
         subagents: row.subagents === 1,
         mark: row.mark,
+        at: row.at,
       };
 }
 
@@ -562,6 +574,7 @@ function deleteSessionMachines(
 
 export type { Chosen, Ensured };
 export {
+  deleteMachine,
   deleteSessionMachines,
   makeLive,
   selectLive,

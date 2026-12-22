@@ -19,6 +19,7 @@ import { keyShapeOf } from "@githost/lib/known-keys";
 import {
   nameAt,
   newSecretDefaults,
+  notHeldBack,
   secretName,
 } from "@githost/lib/secret-names";
 import type {
@@ -310,6 +311,16 @@ async function putSecret(
   // A job gets the value itself, so a secret that says where it may go would be told something untrue.
   if (isActions(scope) && body.place !== undefined && body.place !== null)
     invalid("an Actions secret can't be held back: a job reads its value");
+  // One kept from before this rule stays held back: its value never goes into a machine unasked.
+  if (body.place !== undefined && body.place !== null) {
+    const refused = notHeldBack(name);
+    if (refused !== null)
+      throw new HttpError({
+        status: 422,
+        type: "save-a-key",
+        message: refused,
+      });
+  }
   // An agent reaches githost as itself, and the engine never swaps a value in on the way there, so one held back for
   // githost would be saved and never used (#772).
   if (

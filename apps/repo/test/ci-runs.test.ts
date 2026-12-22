@@ -450,8 +450,14 @@ describe("what a job is handed", () => {
       headers: [{ header: "authorization", how: "bearer" }],
       calls: null,
     };
-    expect(await put("o" + String(id), "HELD", { place })).toBe(422);
-    expect(await put("a" + String(id), "HELD", { place })).toBe(201);
+    expect(await put("o" + String(id), "ANTHROPIC_AUTH_TOKEN", { place })).toBe(
+      422,
+    );
+    expect(await put("a" + String(id), "ANTHROPIC_AUTH_TOKEN", { place })).toBe(
+      201,
+    );
+    // Any other name is saved as a key instead (githost#757).
+    expect(await put("a" + String(id), "WEATHER_KEY", { place })).toBe(422);
   });
 
   it("has the secrets it names and no others, and a token for itself alone", async () => {

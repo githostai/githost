@@ -629,7 +629,11 @@ describe("opened at a moment (githost#801)", () => {
       expect(page.from % size, String(n)).toBeCloseTo(0, 5);
       expect(first, String(n)).toBeLessThan(moment);
       expect(n * size - page.from).toBeLessThanOrEqual(
-        TranscriptMoment.NEAR + 2 * size,
+        TranscriptMoment.NEAR + TranscriptMoment.LEAD + 2 * size,
+      );
+      // Some of what led there comes first, or all there is.
+      expect(n * size - page.from, String(n)).toBeGreaterThanOrEqual(
+        Math.min(n * size, TranscriptMoment.LEAD - size) - 1,
       );
       // It's in this page, or the next where a stored piece ends between.
       const on =
@@ -639,7 +643,7 @@ describe("opened at a moment (githost#801)", () => {
       expect(times(page.text + on).some((t) => t >= moment)).toBe(true);
       expect(page.before).toBe(page.from === 0 ? null : page.from);
     }
-    // 12 MB halves to within NEAR in 6 looks at most, then its page, and who's asking (1 for some).
+    // 12 MB halves to within NEAR in 6 looks at most, one goes back a little, then its page, and who's asking (1 for some).
     const calls = await counted(await principalSeal("person", "session"), (a) =>
       TranscriptOps.readTranscript(
         a,
@@ -647,13 +651,13 @@ describe("opened at a moment (githost#801)", () => {
         new URLSearchParams({ at: String(START + 313 * MINUTE) }),
       ),
     );
-    expect(calls.filter((c) => c === "get").length).toBeLessThanOrEqual(7);
+    expect(calls.filter((c) => c === "get").length).toBeLessThanOrEqual(8);
     // Before all of it, its start; after all of it, its last lines.
     expect((await at(START - MINUTE)).from).toBe(0);
     const past = await at(START + 10_000 * MINUTE);
     expect(times(past.text).at(-1)).toBe(START + 599 * MINUTE);
     expect(start - past.from).toBeLessThanOrEqual(
-      TranscriptMoment.NEAR + 2 * size,
+      TranscriptMoment.NEAR + TranscriptMoment.LEAD + 2 * size,
     );
   });
 
