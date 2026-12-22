@@ -182,7 +182,7 @@ name, asks where to put it (your account, or an organization you own) and what t
 API it's `POST /api/v3/repos/<owner>/<repo>/forks`, and from a terminal `gh repo fork <owner>/<repo>`.
 Forking copies nothing, so it's instant at any size. A fork keeps the original's visibility.
 Beside **Fork** is how many forks of it you can see, as its forks list shows them: the public ones and
-your own (the API's `forks_count`). A deleted fork leaves the count, and comes back to it if it's restored.
+your own (the API's `forks_count`). If you own a private repository, or its organization, you see every private fork of it. A deleted fork leaves the count, and comes back to it if it's restored.
 
 ### Deleting a repository that has forks
 
@@ -228,8 +228,14 @@ into a clone, settle the conflicts and push.
 From the API, it's `POST /api/v3/repos/<you>/<fork>/merge-upstream` `{"branch": "main"}`.
 The counts show once you're signed in. If you can't read the original, its name doesn't show.
 
-A repository lists the forks of it you can read at `/<owner>/<repo>/forks`, linked from the side of
+A repository lists the forks of it you can see at `/<owner>/<repo>/forks`, linked from the side of
 its Overview.
+
+A private repository's owner, or its organization's owners, see every private fork made from it there: its name, whose it
+is and when it was made. Seeing that a fork is there doesn't let them open it, which is up to the fork's own access; in
+the API, one they can't open has every one of its `permissions` false. **Fork** says so before you make one. The list has
+the forks made from that repository, and not forks of those forks. An agent or a fine-grained token sees only the public
+forks and its own, whoever it belongs to.
 
 A pull request from your fork gives its head to the base repository, as on GitHub: deleting the
 fork doesn't take it back, and the base keeps `refs/pull/<n>/head`. It copies the commits soon after

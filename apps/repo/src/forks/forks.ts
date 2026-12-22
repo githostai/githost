@@ -258,6 +258,8 @@ interface ForkKnown {
 /** GET /forks's page, newest first; `next` is the cursor for the page after it, or null. */
 interface ForkList {
   readonly forks: readonly ForkVal[];
+  /** The caller owns this private repository, so it's told of every fork of it, those it can't open too. */
+  readonly every: boolean;
   readonly next: string | null;
 }
 
