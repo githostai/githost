@@ -57,7 +57,7 @@ async function requireRoom(
  * As requireRoom, for a machine of this agent's, by its owner's limits, to anyone who may open it (1 call,
  * and past the cost limit 1 more). What the owner's machines may cost is only for whoever may raise it.
  */
-async function requireAgentRoom(
+async function requireRoomToWake(
   access: Account.ContextAccess,
   ownerId: number,
 ): Promise<void> {
@@ -132,4 +132,4 @@ async function now(
   };
 }
 
-export { now, requireAgentRoom, requireRoom };
+export { now, requireRoomToWake, requireRoom };
