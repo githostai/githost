@@ -3030,6 +3030,17 @@ void describe("server rendering", () => {
       await get("/acceptance/atlas/actions?workflow=ci.yml")
     ).text();
     assert.match(byFile, /\.githost\/workflows\/ci\.yml/);
+    // One nothing starts leaves no run, so the list of every run says so, and its own page says why.
+    assert.match(
+      runs,
+      /Nothing starts <a [^>]*>Deploy<\/a>: its file asks only/,
+    );
+    assert.doesNotMatch(byFile, /Nothing starts <a/);
+    const idle = await (
+      await get("/acceptance/atlas/actions?workflow=2")
+    ).text();
+    assert.match(idle, /Nothing starts this workflow\./);
+    assert.match(idle, /workflow_run<\/code> \(another workflow finishing\)/);
     // And one that isn't among the workflows listed, with its runs.
     const beyond = await (
       await get("/acceptance/atlas/actions?workflow=past-the-page.yml")
@@ -11437,6 +11448,53 @@ void describe("in a browser", () => {
     assert.equal(await box.inputValue(), "Seen in Lyon too.");
     assert.equal(await box.evaluate((b) => b === document.activeElement), true);
     assert.equal(await shown.isVisible(), false);
+    await ctx.close();
+  });
+
+  void test("a codespace a limit keeps asleep offers Start only once the limit has lifted, and starts by a press (githost#163)", async (t) => {
+    if (browser === undefined) return t.skip(browserError);
+    const ctx = await signedIn("light");
+    const page = await ctx.newPage();
+    let limited = true;
+    let wakes = 0;
+    await page.route("**/-/machine/**", async (route) => {
+      const op = new URL(route.request().url()).pathname.split("/").at(-1);
+      if (op === "limit")
+        return route.fulfill({
+          json: {
+            limit: limited
+              ? {
+                  kind: "cost",
+                  account: "ada",
+                  mine: true,
+                  setBy: "account",
+                  until: Date.UTC(2027, 0, 1),
+                  mayRaise: true,
+                  page: "/settings/billing",
+                }
+              : null,
+          },
+        });
+      if (op === "wake") {
+        wakes++;
+        return route.fulfill({
+          status: 403,
+          json: { type: "over-limit", message: "the month's limit is reached" },
+        });
+      }
+      return route.fulfill({ status: 404, json: { type: "not-found" } });
+    });
+    await page.goto(`${base}/codespaces/week-numbers-3333333333333333`);
+    await page.getByRole("link", { name: "Raise the limit" }).waitFor();
+    const start = page.getByRole("button", { name: "Start week-numbers" });
+    assert.equal(await start.count(), 0);
+    limited = false;
+    // Coming back to the page from raising it, which asks at most every two seconds.
+    await page.waitForTimeout(2_100);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await start.waitFor();
+    assert.equal(await page.getByText("limit").count(), 0);
+    assert.equal(wakes, 1, "only its opening asked it to start");
     await ctx.close();
   });
 

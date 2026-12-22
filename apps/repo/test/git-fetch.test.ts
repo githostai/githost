@@ -993,6 +993,7 @@ describe("a fork pull's head on its base", () => {
               author: { accountId: 11, ownerId: null },
               isPull: true,
               authorRelation: "owner",
+              act: null,
               milestone: null,
               createdAt: 1,
             });

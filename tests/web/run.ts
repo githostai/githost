@@ -13552,22 +13552,30 @@ jobs:
       // 600 page views a minute per client address (PageLimiter; an IPv6 /64 is one client), then
       // 429. The limiter counts in fixed one-minute windows, so 1,200 views can straddle a boundary
       // unlimited (600 and 600); 1,300 put at least 650 in one window, as long as they take under a
-      // minute. A repository that isn't there is charged as any repository's page, and is quick.
+      // minute. So they're sent fifty at a time, which also has the limiter count views that arrive
+      // together. A repository that isn't there is charged as any repository's page.
       let limited: Response | null = null;
       const began = Date.now();
       let views = 0;
       let refusal = "";
-      for (; views < 1300 && limited === null; views++) {
-        const res = await fetch(`${BASE}/nobody-here/nothing-here`, {
-          headers: {
-            "cf-connecting-ip": `2001:db8:1:2::${views.toString(16)}`,
-          },
-          redirect: "manual",
-        });
-        const body = await res.text();
-        if (res.status === 429) {
-          limited = res;
-          refusal = body;
+      while (views < 1300 && limited === null) {
+        const first = views;
+        const together = await Promise.all(
+          Array.from({ length: 50 }, async (_, i) => {
+            const res = await fetch(`${BASE}/nobody-here/nothing-here`, {
+              headers: {
+                "cf-connecting-ip": `2001:db8:1:2::${(first + i).toString(16)}`,
+              },
+              redirect: "manual",
+            });
+            return { res, body: await res.text() };
+          }),
+        );
+        views += together.length;
+        const over = together.find(({ res }) => res.status === 429);
+        if (over !== undefined) {
+          limited = over.res;
+          refusal = over.body;
         }
       }
       expect(

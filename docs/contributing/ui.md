@@ -274,6 +274,9 @@ have to reload to learn what became of it, or meet a page still saying what was 
   one asks under 100 times an hour, and only while it's in front ([Rate limits](../api/rate-limits.md)).
 - **An act on what they read says so when that's no longer the newest.** Approve is kept on the commit the page showed, so
   after a push its answer is "Approved, but at an earlier commit" and what has come since, never "Approved" alone.
+- **An answer goes once it isn't so.** It's in the page's address (`?done=`), so a page that follows, or is reloaded, draws it
+  again each time. Where it says how things stand, such as "1st in line", check it against how they stand now
+  (`queueAnswerHolds` in `lib/left-queue.ts`), or it sits above "Taken out of the merge queue".
 - **What somebody acts on stays what they read.** A pull request's merge box is named for its head and base, so when somebody
   pushes, the page stops there and `data-live-gone` says why. A form further down says it again beside its button, in a line
   that's hidden until then (`data-live-gone-too`), with a link to what came since (`data-live-from`) and Reload. The box then reads as past (`data-live-past`) with its buttons
