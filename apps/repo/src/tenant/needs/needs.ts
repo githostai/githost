@@ -304,6 +304,7 @@ export type {
 export {
   GOAL,
   MAX_COUNTED,
+  MAX_GROUPS,
   MAX_NAMED,
   NEEDS,
   canAct,

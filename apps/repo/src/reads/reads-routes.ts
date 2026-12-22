@@ -13,7 +13,7 @@ const READS_ROUTES: readonly Route[] = [
     accepts: [service(FRONTS, "reads")],
     subrequests: 4,
     summary:
-      "The reader's repositories, merged (?cursor=&limit=): tenant lookup, home, one sources child, and a refreshed signature written home after a miss.",
+      "The reader's repositories, merged (?sort=&direction=&privacy=&affiliations=&cursor=&limit=): tenant lookup, home, one sources child, and a refreshed signature written home after a miss.",
   },
   {
     aspect: "reads",
@@ -58,7 +58,7 @@ const READS_ROUTES: readonly Route[] = [
     accepts: [service(FRONTS, "reads")],
     subrequests: 4,
     summary:
-      "A repository's assignee picker (?owner=&name=&q=&limit=): the directory's repository (and an agent owner's person), its Tenant's ids, the directory's names.",
+      "A repository's assignee picker (?owner=&name=&q=&limit=), and with ?reviewers= (a prefix of its own) who can be asked to review: the directory's repository (and an agent owner's person), its Tenant's ids, the directory's names (one batch).",
   },
   {
     aspect: "reads",

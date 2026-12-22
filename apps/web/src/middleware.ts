@@ -966,6 +966,7 @@ async function keepingWords(
         : writer,
     secret: words.secret,
     signedOut: lost !== "another" && lost.signedOut,
+    unknown: lost !== "another" && lost.unknown,
     ...(lost === "another"
       ? {
           why: `You're signed in as ${ctx.locals.me?.name ?? "someone else"}, and this was written from another account, so it wasn't sent.`,

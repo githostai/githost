@@ -834,6 +834,7 @@ async function giveFrom(
   rid: string,
   entry: Ledger.Entry,
   sendOn: boolean,
+  most = Budget.MAX_PASSES,
 ): Promise<{
   readonly budgetId: number;
   readonly given: Exclude<Budget.Given, Budget.Ask>;
@@ -847,16 +848,28 @@ async function giveFrom(
   };
   const asked = await BudgetSpendOps.askBudget<
     Exclude<Budget.Given, Budget.Ask>
-  >(context, rid, (access, ref) => BudgetClient.give(access, ref, body));
+  >(context, rid, (access, ref) => BudgetClient.give(access, ref, body), most);
   return asked === undefined
     ? { budgetId: self, given: giveHere(context, body, Date.now()) }
     : { budgetId: asked.at, given: asked.answer };
 }
 
+/** How far a give that wasn't answered is passed on when it's asked again: it starts from the budget last asked. */
+const GIVE_AGAIN = 4;
+
+/** Nobody answered whether the money left, twice. */
+const notKnown = (): HttpError =>
+  new HttpError({
+    status: 503,
+    type: "unavailable",
+    message:
+      "The budget didn't answer, so it isn't known whether the money left. Look at what's left before you fund it again: if it left, it arrives by itself",
+  });
+
 /**
  * PUT /budget/children/:id: the agent itself hands `amount` of the budget it spends from to an agent it
  * made, never a peer outside its chain (githost#530). That one judges
- * it first (1 call), then the budget writes it out, then it lands (1). Short, nothing moves and what's
+ * it first (1 call), then the budget writes it out (asked twice at most), then it lands (1). Short, nothing moves and what's
  * left is answered.
  */
 async function handOn(
@@ -897,7 +910,20 @@ async function handOn(
     agentId: childId,
     byId: self,
   });
-  const { budgetId, given } = await giveFrom(context, rid, entry, true);
+  const { budgetId, given } = await giveFrom(context, rid, entry, true).catch(
+    async (error: unknown) => {
+      if (error instanceof HttpError && error.status < 500) throw error;
+      // The budget may have written it out, and its answer been lost. The same entry is written once, so asking
+      // again says how it stands (githost#858).
+      console.error("budget/children: asked again:", self, childId, error);
+      return await giveFrom(context, rid, entry, true, GIVE_AGAIN).catch(
+        (again: unknown) => {
+          if (again instanceof HttpError && again.status < 500) throw again;
+          throw notKnown();
+        },
+      );
+    },
+  );
   if (!given.allotted) return given;
   // Its act, by the agent and its credential, goes with the money: the child's audit entry joins it.
   const { by, through } = AuditActs.actorOf(access);
@@ -910,6 +936,11 @@ async function handOn(
   const child = await send(context, rid, childId, {
     entry: { ...entry, otherId: budgetId },
     cause,
+  }).catch((error: unknown) => {
+    // The money is out, and budget/land, queued with it, sends it until it lands. An error here would say
+    // nothing had moved, and the funder would pay again (githost#858).
+    console.error("budget/children: on its way:", self, childId, error);
+    return null;
   });
   return { allotted: true, state: given.state, child };
 }

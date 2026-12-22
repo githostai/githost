@@ -11,6 +11,7 @@ import type { RanOn } from "@githost/lib/agent-model";
 import type { RemoteControlLink } from "@githost/lib/remote-control";
 import type { RunnerVersions } from "@githost/lib/runner-versions";
 import type { Cause } from "@githost/lib/causes";
+import type { DeletedWith } from "@githost/lib/codespace-deleted";
 import { failedCause } from "@githost/lib/failed-turn";
 import * as OutboxActor from "../outbox/outbox-actor.ts";
 import type * as Ctx from "../runner-queue-context.ts";
@@ -54,6 +55,8 @@ interface MoveOptions {
   readonly by?: number | undefined;
   /** A retire's answer in a codespace: what became of the agent's work there. */
   readonly work?: Inbound.RetiredWork | undefined;
+  /** Its codespace was deleted, and what went with it. */
+  readonly deleted?: DeletedWith | undefined;
 }
 
 function tellOf(
@@ -82,6 +85,7 @@ function tellOf(
       cut: o.cut,
       by: o.by,
       work: o.work ?? null,
+      deleted: o.deleted ?? null,
     },
     now,
   );
@@ -106,7 +110,7 @@ function tellRetired(
 function tellSaved(
   context: Ctx.Context,
   id: string,
-  o: Pick<MoveOptions, "kept" | "work">,
+  o: Pick<MoveOptions, "kept" | "work" | "deleted">,
   now: number,
 ): void {
   const s = SessionsSql.selectSession(context.sql, id);

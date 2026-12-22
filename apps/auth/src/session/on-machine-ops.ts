@@ -104,21 +104,25 @@ async function beginOnMachine(
  * or asleep, keeps it where it is: answered `{back: false}`, with nothing written or asked. A window
  * the agent has left asks once a turn, so that answer costs a read of the live session and the budget.
  * Nor does it begin again where somebody ended this window's own session on githost (githost#818): it's
- * left until its person types there, which begins it as a start does.
+ * left until its person types there, which begins it as a start does. They may have typed already: the
+ * window hears that it was ended only as that turn ends, so what they typed since the end counts here.
  */
 async function backOnMachine(
   access: Account.ContextAccess,
-  body: Machine.BeginBody,
+  body: Machine.BackBody,
   now: number,
 ): Promise<Machine.Back> {
   const { context } = access;
-  const over = SessionSql.selectNewestEndedAs(
+  const ended = SessionSql.selectNewestEndedAs(
     context.sql,
     context.entity.accountId,
     body.nativeId,
     Machine.runnerOf(body.machine.id),
     ENDED_BY_HAND,
   );
+  const typedSince =
+    body.typedAgo !== null && now - body.typedAgo > (ended?.endedAt ?? now);
+  const over = typedSince ? undefined : ended;
   const begun =
     over === undefined || !AccountOps.isSelf(access)
       ? await beginOrLeave(access, body, now, true)

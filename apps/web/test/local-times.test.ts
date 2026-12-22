@@ -1,57 +1,53 @@
-// A page says its reader's time zone to their account (lib/local-times.ts keepZone) as they open it, when the one
-// the account keeps is another, and never by itself afterward.
+// lib/local-times.ts: an open page's times, written again as time passes.
 import assert from "node:assert/strict";
-import { afterEach, test } from "node:test";
-import { keepZone } from "../src/lib/local-times.ts";
+import { createRequire } from "node:module";
+import { test } from "node:test";
+import { keepTrue } from "../src/lib/local-times.ts";
 
-const HERE = Intl.DateTimeFormat().resolvedOptions().timeZone;
-const ELSEWHERE = HERE === "Asia/Kathmandu" ? "UTC" : "Asia/Kathmandu";
-const were = {
-  document: Object.getOwnPropertyDescriptor(globalThis, "document"),
-  fetch: globalThis.fetch,
+// The slice of jsdom this test uses (the package ships no types here).
+const { JSDOM } = createRequire(import.meta.url)("jsdom") as {
+  JSDOM: new (html: string) => {
+    window: { document: Document; HTMLTimeElement: typeof HTMLTimeElement };
+  };
 };
 
-/** What a page says as it's opened: its account keeps `kept` (undefined: nobody is signed in), in a tab that's `seen`. */
-function opened(kept: string | undefined, seen = true): unknown[] {
-  const said: unknown[] = [];
-  Object.defineProperty(globalThis, "document", {
-    configurable: true,
-    value: {
-      visibilityState: seen ? "visible" : "hidden",
-      querySelector: () => (kept === undefined ? null : { content: kept }),
-    },
-  });
-  globalThis.fetch = (url, init) => {
-    said.push([url, init?.method, init?.body]);
-    return Promise.resolve(new Response(null, { status: 204 }));
-  };
-  keepZone();
-  return said;
-}
-
-afterEach(() => {
-  globalThis.fetch = were.fetch;
-  if (were.document === undefined)
-    Reflect.deleteProperty(globalThis, "document");
-  else Object.defineProperty(globalThis, "document", were.document);
-});
-
-void test("a page opened in another zone than the account keeps says it, once", () => {
-  const says = [["/-/zone", "POST", JSON.stringify({ zone: HERE })]];
-  assert.deepEqual(opened(ELSEWHERE), says);
-  // No page had said.
-  assert.deepEqual(opened(""), says);
-});
-
-void test("nothing is said where nothing changed, nobody is signed in, or nobody is looking", () => {
-  assert.deepEqual(opened(HERE), []);
-  assert.deepEqual(opened(undefined), []);
-  // As a browser brings back yesterday's tabs, on a laptop left at home.
-  assert.deepEqual(opened(ELSEWHERE, false), []);
-});
-
-void test("a page left open says nothing when the account's zone changes under it", async () => {
-  const said = opened(HERE);
-  await new Promise((r) => setTimeout(r, 50));
-  assert.deepEqual(said, []);
+void test("a page left open says how long ago things are now, and doesn't read that aloud", (t) => {
+  const start = Date.UTC(2026, 11, 22, 20);
+  t.mock.timers.enable({ apis: ["Date", "setInterval"], now: start });
+  const said = `<time datetime="${new Date(start).toISOString()}" data-f="relative">just now</time>`;
+  const { window } = new JSDOM(
+    `<p id="plain">${said}</p><div aria-live="polite">${said}</div><time id="mine">just now</time>`,
+  );
+  Object.assign(globalThis, { HTMLTimeElement: window.HTMLTimeElement });
+  const { document } = window;
+  let hidden = false;
+  Object.defineProperty(document, "hidden", { get: () => hidden });
+  // Its spaces don't break.
+  const texts = (): string[] =>
+    [...document.querySelectorAll("time")].map((e) =>
+      e.textContent.replaceAll("\u00a0", " "),
+    );
+  keepTrue(document);
+  t.mock.timers.tick(3 * 60_000);
+  // One githost didn't mark is somebody else's to keep.
+  assert.deepEqual(texts(), ["3 minutes ago", "3 minutes ago", "just now"]);
+  assert.equal(
+    document
+      .querySelector("[aria-live=polite] time")
+      ?.getAttribute("aria-live"),
+    "off",
+  );
+  assert.equal(
+    document.querySelector("#plain time")?.hasAttribute("aria-live"),
+    false,
+  );
+  // Behind another tab it waits, and is right as soon as it's looked at.
+  hidden = true;
+  t.mock.timers.tick(60 * 60_000);
+  assert.equal(texts()[0], "3 minutes ago");
+  hidden = false;
+  document.dispatchEvent(
+    new (document.defaultView?.Event ?? Event)("visibilitychange"),
+  );
+  assert.equal(texts()[0], "1 hour ago");
 });

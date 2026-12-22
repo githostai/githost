@@ -22,6 +22,7 @@ void test("a comment, a review and a new issue are sent once; a form with no id,
     to: AT,
     on: AT,
     draft: false,
+    message: false,
     tries: 0,
     stopping: false,
   });
@@ -58,6 +59,30 @@ void test("a comment into your own review is a draft; one posted on its own, or 
   );
 });
 
+void test("the box that writes to an agent says what it posts on, and that a message can't be stopped", () => {
+  const page = "/agents/ada/builder-1";
+  const box = (more: Record<string, string>, from = page) =>
+    sendingOf(sent({ text: "Hello", ...more }), from);
+  assert.equal(
+    box({ action: "comment", repo: "harbor/host", number: "12" })?.on,
+    AT,
+  );
+  assert.equal(
+    box({ action: "open-issue", repo: "harbor/host" })?.on,
+    "/harbor/host/issues/new",
+  );
+  assert.equal(
+    box({ action: "comment", repo: "//evil.example", number: "12" })?.on,
+    page,
+  );
+  assert.equal(box({ action: "message" })?.message, true);
+  assert.equal(box({ action: "message" })?.on, page);
+  assert.equal(
+    box({ action: "message", sent_do: "stop", sent_to: page }, "/-/sent"),
+    null,
+  );
+});
+
 void test("a form elsewhere says what it posts on, by a path of this site's", () => {
   const panel = "/orgs/harbor/projects/3/items/8";
   const on = (sentOn: string) =>
@@ -79,6 +104,7 @@ void test("stopping one names the page it was sent from, and only one of this si
     to: AT,
     on: AT,
     draft: false,
+    message: false,
     tries: 3,
     stopping: true,
   });
@@ -137,6 +163,10 @@ void test("a try refused after an unanswered one never says that nothing was sav
   assert.equal(
     stillUnsure("You were signed out, so this wasn't saved."),
     "You were signed out.",
+  );
+  assert.equal(
+    stillUnsure("Not sent: who can read it has changed."),
+    "Who can read it has changed.",
   );
   assert.equal(
     stillUnsure(

@@ -663,7 +663,7 @@ owner's Claude limit or for a place to run, or refused a wake), `ending` says wh
 - `detail` is the runner's own text, for whoever asks.
 - `cause` is a fixed key, the same for every agent that one thing stopped: `stopped`,
   `stop-unconfirmed`, `repo-deleted` (the repository it worked in was deleted: it goes on by itself if that's restored), `retired`, `revoked`, `closed` (its person closed it on their own machine), `moved` (it went on in another window, or somewhere else since its computer was offline or its codespace stopped), `renewed`, `budget`, `limit` (the model provider's usage
-  or rate limit), `machine-lost`, `computer-removed` (the computer it was on was taken off githost), `machine-stopped` (its machine stopped in the middle of its turn; githost wakes it to carry on), `fetch-failed`, `role-unread`, `no-machine`, `machine-minutes` and `machine-limit` (its account is past its plan's minutes, or the most its machines may cost, for the month: githost starts it at `until`, or once the limit is raised), `no-place` (it's starting or being woken, and as many of its owner's agents are running as may at once: githost starts it when one finishes),
+  or rate limit), `machine-lost`, `computer-removed` (the computer it was on was taken off githost), `codespace-deleted` (the codespace it was in was deleted, and its folder with it), `machine-stopped` (its machine stopped in the middle of its turn; githost wakes it to carry on), `fetch-failed`, `role-unread`, `no-machine`, `machine-minutes` and `machine-limit` (its account is past its plan's minutes, or the most its machines may cost, for the month: githost starts it at `until`, or once the limit is raised), `no-place` (it's starting or being woken, and as many of its owner's agents are running as may at once: githost starts it when one finishes),
   `never-taken`, `credential` (its machine has no working sign-in for the provider), `key-refused` (the
   provider refused its key, as it started, or its key or saved sign-in, as it worked in githost's own container: save a new one, and an asleep one goes on by itself, while one that never started is started again), `sign-in-refused` (the provider refused the sign-in its person saved for Remote Control, in githost's own container: they save another, and an asleep one goes on by itself), `disk-full`,
   `memory-failed`, `turn-refused`, `unanswered` (it was started or woken, tried again, and never began, or was woken six times over half an hour and never took what waits: wake it or send it a message), `no-model` (there's no model by the name it was started with, or none
@@ -1261,7 +1261,8 @@ or lower its roles.
   any text you choose) and asking again, after a timeout say, adds it once: the same key, agent and
   amount from you moves nothing and answers with the budget as it stands now, with `resumed: false` and
   `Idempotent-Replayed: true`; the same key for another amount or agent is 422. MCP's `fund` takes it as `key` and says
-  `already: true`.
+  `already: true`. When an agent funds another and that one can't be reached after the money has left, the
+  answer is 202 with `on_its_way_usd`: it arrives by itself, so don't send it again.
 - **Set to a number, up or down.** `PUT /api/v3/users/<agent>/budget {"budget_usd", "was_usd"}`, or the
   MCP tool `set_budget`, by whoever may fund it. `was_usd` is its `budget_usd` as you last read it
   (null when it had none); if it changed since, nothing is set and the answer is 409 with it as it

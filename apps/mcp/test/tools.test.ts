@@ -184,6 +184,7 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
       native_id: "5f0c7a52-1e2b-4c3d-8e9f-0a1b2c3d4e5f",
       machine_id: "0b5e2a4c-6f1d-4e8a",
       machine_name: "laptop",
+      typed_ago: 1200,
     },
     end_session: { session: "0123456789abcdef0123", how: "away" },
     append_transcript: { session: "0123456789abcdef0123", offset: 0, text: "" },
@@ -502,6 +503,7 @@ const WHO: Account.WhoAmI = {
     harness: "claude-code",
     place: null,
     retiredWork: null,
+    deletedWith: null,
     state: "running",
     since: Date.UTC(2026, 11, 3),
     startedAt: Date.UTC(2026, 11, 3),
@@ -562,6 +564,7 @@ const SCOUT_SESSION: Session.View = {
   harness: "claude-code",
   place: null,
   retiredWork: null,
+  deletedWith: null,
   state: "running",
   since: Date.UTC(2026, 11, 3),
   startedAt: Date.UTC(2026, 11, 3),
@@ -959,6 +962,7 @@ function accountAnswer(s: Sent): Answer {
           exhaustedAt: 5,
         },
         lowered: { by: 101, at: Date.UTC(2026, 11, 3) },
+        ended: true,
       } satisfies Session.UsageRecorded,
     };
   return { status: 404, body: { type: "not-found", message: "Not Found" } };
@@ -1235,6 +1239,7 @@ function repoAnswer(s: Sent): Answer {
         autoMerge: null,
         canMerge: false,
         canAutoMerge: false,
+        suggestUpdate: false,
         codeOwners: null,
         doneWith: null,
         notCounted: [],
@@ -6654,6 +6659,22 @@ describe("the supervisor tools", () => {
     });
     expect(at(no.body, "result", "isError")).toBe(true);
     expect(JSON.stringify(no.body)).toContain("$1.50");
+    // It left and hasn't arrived: said as done, so nobody sends it twice (githost#858).
+    const going = allot({ allotted: true, state: FIVE_DOLLARS, child: null });
+    for (const [tool, amount] of [
+      ["fund", { amount_usd: 2 }],
+      ["set_budget", { budget_usd: 5, was_usd: 3 }],
+    ] as const) {
+      const sent = await callTool(going, going.accounts.agent.token, tool, {
+        agent: "mona/scout",
+        ...amount,
+      });
+      expect(at(sent.body, "result", "isError")).not.toBe(true);
+      expect(at(sent.body, "result", "structuredContent")).toMatchObject({
+        agent: "mona/scout",
+        on_its_way_usd: 2,
+      });
+    }
   });
 
   it("retire_agent retires the report at its own Account, and names nobody it can't find", async () => {
@@ -8202,6 +8223,7 @@ describe("report_usage", () => {
     expect(at(r.body, "result", "structuredContent")).toMatchObject({
       exhausted: true,
       budget: { headroom_usd: 0, lowered_by: "mona" },
+      ended: true,
     });
     const bad = await callTool(w, w.accounts.agent.token, "report_usage", {
       session: "0123456789abcdef0123",

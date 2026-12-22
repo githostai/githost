@@ -21,6 +21,7 @@ import {
   type StoppedCommand,
   type Whose,
 } from "../../lib/machine-view";
+import { newSendId } from "../../lib/sent.ts";
 import { reason } from "./machine-calls.ts";
 import { usePaced, type Looked } from "./usePaced.ts";
 
@@ -151,6 +152,8 @@ function Again({
 }): ReactNode {
   const [asking, setAsking] = useState(false);
   const [failed, setFailed] = useState<string>();
+  // Asked again after no answer, it's asked once (lib/sent.ts).
+  const [sentId] = useState(newSendId);
   const short = app.agent.split("/").at(-1) ?? app.agent;
   const what = `${app.program} ${String(app.port)}`;
   const ask = async (): Promise<void> => {
@@ -165,6 +168,7 @@ function Again({
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         text: `Please start your app on port ${String(app.port)} again (${app.program}). ${why}`,
+        sentId,
       }),
     }).catch(() => null);
     setAsking(false);

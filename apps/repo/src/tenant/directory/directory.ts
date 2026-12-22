@@ -107,6 +107,19 @@ type RepoSort = "name" | "created" | "updated" | "pushed";
 type Direction = "asc" | "desc";
 
 /**
+ * What a reader is to an owner whose repositories they read, by GitHub's names for `affiliation`: its
+ * own account (an agent of its is too), a member of it, or neither, reading by a role they were given.
+ */
+type Affiliation = "owner" | "organization_member" | "collaborator";
+
+/** What a merged list of the reader's repositories keeps; undefined: all of it. */
+interface ReposNarrow {
+  readonly privacy?: "public" | "private" | undefined;
+  /** Owners the reader is one of these to. */
+  readonly affiliations?: readonly Affiliation[] | undefined;
+}
+
+/**
  * `GET /directory/repos`. GitHub's defaults: `name` ascending; the times descending. `cursor` is
  * the last answer's `next`, opaque, and only good for the same sort and direction (400 otherwise).
  */
@@ -251,6 +264,8 @@ export type {
   ListReposAnswer,
   RepoCount,
   RepoSort,
+  Affiliation,
+  ReposNarrow,
   Direction,
   Reader,
   ByNameBody,

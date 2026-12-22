@@ -124,7 +124,8 @@ async function fundBudget(
 
 /**
  * Fund `ref` as `by`, whichever way is theirs (1 call): an agent hands on some of the budget it spends
- * from, at its own Account (422 naming what's left when that's short); anyone else funds it directly.
+ * from, at its own Account (422 naming what's left when that's short); anyone else funds it directly. Null: an
+ * agent's has left its budget and is still on its way (Budget.Allotted), so nobody should send it again.
  */
 async function fundBy(
   access: Client.AccountAccess,
@@ -133,7 +134,7 @@ async function fundBy(
   amount: number,
   was?: number | null,
   key?: string,
-): Promise<Budget.Funded> {
+): Promise<Budget.Funded | null> {
   const body = {
     amount,
     ...(was === undefined ? {} : { was }),

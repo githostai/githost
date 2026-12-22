@@ -886,18 +886,20 @@ async function tenantApprovers(
   ).json<Reach.ApproversAnswer>();
 }
 
-/** `GET /reach/assignable` (a reader of the repository, or repo `reads` on its seal): ids only. */
+/** `GET /reach/assignable` (a reader of the repository, or repo `reads` on its seal): ids only; `reviews` adds who can only review. */
 async function tenantAssignable(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
   repoId: number,
+  reviews = false,
 ): Promise<Reach.AssignableAnswer> {
   return (
     await callTenant(
       access,
       ref,
       "GET",
-      "/reach/assignable" + query({ repoId }),
+      "/reach/assignable" +
+        query({ repoId, ...(reviews ? { reviews: 1 } : {}) }),
     )
   ).json<Reach.AssignableAnswer>();
 }
@@ -2058,6 +2060,9 @@ async function pullTenantFeed(
           repoId: q.repoId,
           actorId: q.actorId,
           ...(q.narrow === null ? {} : ReviewsNarrow.narrowParams(q.narrow)),
+          ...(q.repos === undefined
+            ? {}
+            : DirectoryNarrow.reposParams(q.repos)),
           ...(q.search === undefined
             ? {}
             : DirectoryNarrow.searchParams(q.search)),

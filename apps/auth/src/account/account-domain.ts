@@ -537,7 +537,7 @@ class AccountDomain extends DurableObject<Env> {
       case "PUT /org-deleted":
         return await DeletionDomain.putOrgDeleted(access, request);
       case "DELETE /org-deleted":
-        return await DeletionDomain.deleteOrgDeleted(access);
+        return await DeletionDomain.deleteOrgDeleted(access, request);
       case "POST /agents":
         return await AgentsDomain.postAgents(access, request);
       case "POST /agents/by-admin":

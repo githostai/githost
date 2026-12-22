@@ -1929,6 +1929,31 @@ describe("membership", () => {
     ).toEqual({ accountIds: [], members: [], next: null });
   });
 
+  it.each(["person", "stranger"] as const)(
+    "cancels the invitation of somebody only invited so far, as %s",
+    async (who) => {
+      // buildWorld's: stranger is invited to join.
+      const waiting = async () =>
+        Object(await ok(t(), "GET", "/reach/invitations", as("person"))) as {
+          invitations: { inviteId: number; inviteeId: number; kind: string }[];
+        };
+      const [invited] = (await waiting()).invitations.filter(
+        (i) => i.kind === "org" && i.inviteeId === A.stranger,
+      );
+      expect(invited).toBeDefined();
+      await ok(t(), "DELETE", "/reach/members/" + String(A.stranger), as(who));
+      expect((await waiting()).invitations).not.toContainEqual(invited);
+      const accept = await call(
+        t(),
+        "POST",
+        `/reach/invitations/${String(invited?.inviteId)}/accept`,
+        as("stranger"),
+      );
+      expect(accept.status).toBe(404);
+      await accept.text();
+    },
+  );
+
   it("tells auth a member left, so the tokens the member made for the org's agents end", async () => {
     const leftQueued = () =>
       runInDurableObject(
@@ -6255,6 +6280,135 @@ describe("team maintainers", () => {
   });
 });
 
+describe("who can be asked to review", () => {
+  beforeEach(buildWorld);
+
+  const path = "/reach/assignable?repoId=" + String(REPOS.orgRepo);
+  const give = (accountId: number, role: Reach.Role) =>
+    runInDurableObject(
+      env.TenantDomain.getByName(tenantName("org")),
+      (_: TenantDomain, state) => {
+        seeded(state, () => {
+          ReachSql.putAccess(
+            state.storage.sql,
+            REPOS.orgRepo,
+            accountId,
+            { role, refs: null, paths: null },
+            Date.now(),
+          );
+        });
+      },
+    );
+  const base = (role: Reach.Role | null) =>
+    runInDurableObject(
+      env.TenantDomain.getByName(tenantName("org")),
+      (_: TenantDomain, state) => {
+        seeded(state, () => {
+          ReachSql.putBase(state.storage.sql, role);
+        });
+      },
+    );
+
+  it("whoever else has a role here, as People shows them, and only when asked for", async () => {
+    const o = tenantName("org");
+    await give(A.stranger, "read");
+    const owner = await ok(o, "GET", path + "&reviews=1", as("person"));
+    expect(owner).toMatchObject({ readers: [A.stranger], more: false });
+    expect(Reflect.get(Object(owner), "ids")).not.toContain(A.stranger);
+    expect(await ok(o, "GET", path, as("person"))).toMatchObject({
+      readers: [],
+      teams: [],
+    });
+    // The reader themselves is outside the organization, and below triage: nobody is named to them.
+    expect(await ok(o, "GET", path + "&reviews=1", as("stranger"))).toEqual({
+      ids: [],
+      readers: [],
+      teams: [],
+      more: false,
+    });
+    // Outside at triage they are, but not the organization's teams, which only somebody inside it sees.
+    await ok(o, "POST", "/reach/teams", as("person"), {
+      slug: "core",
+      name: "Core",
+    });
+    await base("read");
+    await give(A.stranger, "triage");
+    expect(
+      await ok(o, "GET", path + "&reviews=1", as("stranger")),
+    ).toMatchObject({ readers: [A.stranger], teams: [] });
+  });
+
+  it("the teams that can open it: every one where each member can, else those given a role on it", async () => {
+    const o = tenantName("org");
+    const team = async (slug: string, name: string): Promise<number> =>
+      Number(
+        Reflect.get(
+          Object(
+            await ok(o, "POST", "/reach/teams", as("person"), { slug, name }),
+          ),
+          "teamId",
+        ),
+      );
+    const core = await team("core", "Core");
+    const docs = await team("docs", "Docs");
+    const teams = async (): Promise<unknown> =>
+      Reflect.get(
+        Object(await ok(o, "GET", path + "&reviews=1", as("person"))),
+        "teams",
+      );
+    await base(null);
+    expect(await teams()).toEqual([]);
+    await ok(
+      o,
+      "PUT",
+      "/reach/teams/" + String(docs) + "/grants/" + String(REPOS.orgRepo),
+      as("person"),
+      { role: "read" },
+    );
+    expect(await teams()).toEqual([
+      { teamId: docs, slug: "docs", name: "Docs" },
+    ]);
+    // Named by slug for a request over REST, the same teams, and only to somebody who can open it themselves.
+    const which = { slugs: ["core", "docs"], opens: REPOS.orgRepo };
+    const named = async (): Promise<unknown> =>
+      ok(o, "POST", "/reach/teams/which", as("person"), which);
+    expect(await named()).toEqual({
+      teams: [{ teamId: docs, slug: "docs", name: "Docs" }],
+    });
+    await ok(o, "PUT", "/reach/members/" + String(A.member), as("person"), {
+      role: "member",
+    });
+    expect(
+      (await call(o, "POST", "/reach/teams/which", as("member"), which)).status,
+    ).toBe(404);
+    await base("read");
+    const both = [
+      { teamId: core, slug: "core", name: "Core" },
+      { teamId: docs, slug: "docs", name: "Docs" },
+    ];
+    expect(await teams()).toEqual(both);
+    expect(await named()).toEqual({ teams: both });
+    // By id, as the page's form sends them: the same, and nothing to somebody outside, whatever role they have.
+    const ids = { ids: [core, docs, 9_999], opens: REPOS.orgRepo };
+    expect(
+      await ok(o, "POST", "/reach/teams/which", as("person"), ids),
+    ).toEqual({ teams: both });
+    await give(A.stranger, "triage");
+    expect(
+      (await call(o, "POST", "/reach/teams/which", as("stranger"), ids)).status,
+    ).toBe(404);
+    const many = Array.from({ length: 16 }, (_, i) => i + 1);
+    expect(
+      (
+        await call(o, "POST", "/reach/teams/which", as("person"), {
+          ids: many,
+          opens: REPOS.orgRepo,
+        })
+      ).status,
+    ).toBe(422);
+  });
+});
+
 describe("whom a run held for approval tells", () => {
   beforeEach(buildWorld);
 
@@ -6451,7 +6605,12 @@ describe("roles for an Inbox's settle", () => {
     expect(await asked("assignable")).toEqual(roles([A.person]));
     expect(await asked("people")).toEqual(roles([A.person]));
     // Nor is it among those offered, where it would take a place from one at work.
-    expect(await listed()).toEqual({ ids: [A.person, A.member], more: false });
+    expect(await listed()).toEqual({
+      ids: [A.person, A.member],
+      readers: [],
+      teams: [],
+      more: false,
+    });
     // Its rows go once it has ended: it holds nothing any more.
     await deliver(o, { kind: "account", id: A.orgAgent }, [
       standingEvent(4, A.orgAgent, 9, "ended"),
@@ -8104,6 +8263,21 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
     expect((await held()).invitations).toContainEqual(waiting);
     await ok(org(), "DELETE", path, removing("stranger"));
     expect((await held()).invitations).not.toContainEqual(waiting);
+    // Nobody declined it: it ended as the account was removed.
+    const [last] = await runInDurableObject(
+      env.TenantDomain.getByName(org()),
+      (_i: unknown, state: DurableObjectState) =>
+        state.storage.sql
+          .exec<{ entry: string }>(
+            "SELECT entry FROM audit_log WHERE json_extract(entry, '$.what') = 'invitation' ORDER BY seq DESC LIMIT 1",
+          )
+          .toArray(),
+    );
+    expect(JSON.parse(last?.entry ?? "null")).toMatchObject({
+      who: { id: A.stranger },
+      by: null,
+      from: { why: "account-removed" },
+    });
     // A role there counts, as a member's or on one repository.
     await ok(org(), "POST", "/reach/invitations/1/accept", as("stranger"));
     expect((await held()).tenants).toBe(1);
@@ -17771,10 +17945,20 @@ describe("the feed and reviews, as a reader sees them", () => {
         "/reach/assignable?repoId=" + String(REPOS.orgRepo),
         as(who),
       );
-    const everyone = { ids: [A.person, A.member], more: false };
+    const everyone = {
+      ids: [A.person, A.member],
+      readers: [],
+      teams: [],
+      more: false,
+    };
     expect(await assignable("member")).toEqual(everyone);
     // A stranger reads the public repository, but the list would name the org's members.
-    expect(await assignable("stranger")).toEqual({ ids: [], more: false });
+    expect(await assignable("stranger")).toEqual({
+      ids: [],
+      readers: [],
+      teams: [],
+      more: false,
+    });
     // Given triage (an accepted invitation's row), the stranger may assign, so it reads who can be.
     await runInDurableObject(
       env.TenantDomain.getByName(t),
@@ -17819,11 +18003,27 @@ describe("the feed and reviews, as a reader sees them", () => {
     await readers(0, 1_900);
     expect(await assignable()).toEqual({
       ids: [A.person, A.member],
+      readers: [],
+      teams: [],
       more: false,
     });
+    // Asked for as reviewers, the first 100 of them, which take no place from who can be assigned.
+    const asked = Object(
+      await ok(
+        t,
+        "GET",
+        "/reach/assignable?reviews=1&repoId=" + String(REPOS.orgRepo),
+        as("member"),
+      ),
+    ) as { ids: number[]; readers: number[]; more: boolean };
+    expect(asked.ids).toEqual([A.person, A.member]);
+    expect(asked.readers).toHaveLength(100);
+    expect(asked.more).toBe(true);
     await readers(1_900, 2_050);
     expect(await assignable()).toEqual({
       ids: [A.person, A.member],
+      readers: [],
+      teams: [],
       more: true,
     });
   });
@@ -22715,6 +22915,62 @@ describe("the record of who was given access", () => {
         ]);
       },
     );
+  });
+
+  it("says an account it never kept a name for was deleted, once the directory has let it go", async () => {
+    const [here, removed, retired, fresh] = [7_001, 7_002, 7_003, 7_004];
+    for (const id of [here, retired])
+      await addAccount(env.directory, {
+        id,
+        login: "only-asked-" + String(id),
+      });
+    await env.directory
+      .prepare("UPDATE accounts SET revoked = 1, retired_at = 5 WHERE id = ?")
+      .bind(retired)
+      .run();
+    const invited = (id: number, at: number) => ({
+      v: 1,
+      at,
+      by: { id: A.person, chain: [] },
+      admin: false,
+      act: "invited-" + String(id),
+      from: null,
+      what: "invitation",
+      who: { kind: "account", id },
+      on: { kind: "organization", id: A.org },
+      before: null,
+      after: { role: "member" },
+    });
+    const now = Date.now();
+    await ok(t(), "POST", "/audit/copies", repoSvc("audit"), {
+      origin: "r" + String(REPOS.orgRepo),
+      copies: [
+        invited(here, 10),
+        invited(removed, 10),
+        invited(retired, 10),
+        // The copy of the directory that's read may not have somebody this new yet.
+        invited(fresh, now),
+      ].map((entry, i) => ({
+        seq: 700 + i,
+        entry: JSON.stringify(entry),
+        names: [],
+      })),
+    });
+    const page = (await ok(t(), "GET", "/audit", as("person"))) as Audit.Page;
+    const of = (id: number) => {
+      const l = page.entries.find(
+        (x) => x.entry.act === "invited-" + String(id),
+      );
+      if (l === undefined) throw new Error("not listed");
+      return {
+        name: l.names.find((n) => n.id === id)?.name,
+        deleted: l.deleted,
+      };
+    };
+    expect(of(here)).toEqual({ name: "only-asked-7001", deleted: [] });
+    expect(of(removed)).toEqual({ name: undefined, deleted: [removed] });
+    expect(of(retired)).toEqual({ name: undefined, deleted: [retired] });
+    expect(of(fresh)).toEqual({ name: undefined, deleted: [] });
   });
 
   it("keeps what a repository sends it, once, with the names it came with, and only from Repo", async () => {

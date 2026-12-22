@@ -125,6 +125,8 @@ const pendingWords = held ? "Required checks waiting for approval" : "Required c
 // (GitHub's "Expected"), which a reader fixes differently from waiting on a run.
 const unreported = (b: Blocker): boolean => blockerChecks(b).length > 0 && blockerChecks(b).every((n) => !checks.some((c) => c.name === n) && !statuses.some((x) => x.context === n));
 const waitWords = (b: Blocker): string => (held ? pendingWords : unreported(b) ? (blockerChecks(b).length === 1 ? "Required check not reported yet" : "Required checks not reported yet") : pendingWords);
+/** The row for a pull request that's only behind: it holds nothing, and reads as the one that does. */
+const SUGGESTED: Blocker = { rule: "strict", reason: "behind", scope: "pull", hint: "" };
 const rowOf = (b: Blocker): Row =>
   b.rule === "required_check_source"
     ? sourceRow()
@@ -215,6 +217,9 @@ const branch = headBranch(pull);
 // they let push there (`canUpdate`; the fork decides). One from refs/for has no branch. A conflict has its own row, and an update would only be
 // refused for it.
 const updates = (pull.head.fork === true ? pushes && pull.head.gone !== true : canUpdate) && branch !== undefined && clean;
+// Behind its base where no rule minds: the repository asked for the button there too (Settings › General).
+// A merge queue builds on the base as it is, so there it changes nothing.
+const suggests = updates && pull.suggest_update === true && !pull.merge_queue_required && !blockers.some((b) => b.rule === "strict");
 const title = `Merge pull request #${pull.number}${branch !== undefined ? ` from ${branch}` : ""}`;
 // A merge queue base (docs/api/pulls.md "Merge queue"): merging is "Merge when ready", and once queued
 // the box says where it stands in line and how its merge group's checks are doing.
@@ -368,12 +373,12 @@ const landed = note?.kind === "ok" && /^(?:Merged|This was already merged) into 
           </div>
         </li>
       ))}
-      {others.map((b) => {
+      {[...others, ...(suggests ? [SUGGESTED] : [])].map((b) => {
         const r = rowOf(b);
         const update = updates && b.rule === "strict";
         return (
-          <li class:list={[r.cls, { "has-act": update }]} data-blocker={b.rule}>
-            <span class="disc" aria-hidden="true"><Icon name={r.icon} /></span>
+          <li class:list={[b === SUGGESTED ? "" : r.cls, { "has-act": update }]} data-blocker={b === SUGGESTED ? undefined : b.rule}>
+            <span class="disc" aria-hidden="true"><Icon name={b === SUGGESTED ? "git-branch" : r.icon} /></span>
             <div class="mb-row">
               <span class="mb-row-t">{parts(r.lead || (b.rule === "strict" ? `Behind ${REF}` : `${b.reason.charAt(0).toUpperCase()}${b.reason.slice(1)}`)).map((p, i) => <>{i > 0 && <span class="ref"><span class="ref-t">{pull.base.ref}</span></span>}{p}</>)}</span>
               <span class="mb-row-d">

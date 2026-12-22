@@ -849,6 +849,8 @@ async function listRuns(
       event: one("event"),
       status: one("status"),
       head_sha: one("head_sha"),
+      created: one("created"),
+      check_suite_id: one("check_suite_id"),
     },
     pageQueryOf(call.url),
   );

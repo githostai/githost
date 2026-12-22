@@ -1032,6 +1032,7 @@ async function putSiteAdmin(
 }
 
 export {
+  isConstructed,
   recordEnd,
   isChainMember,
   requireFullCredential,

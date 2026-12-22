@@ -459,7 +459,7 @@ const ITEM_REPO_PARENTS: ReadonlySet<string> = new Set([
 ]);
 
 const FORK_VIEW_FIELDS: ReadonlySet<string> = new Set(
-  "isPrivate visibility isArchived isTemplate hasIssuesEnabled hasWikiEnabled hasProjectsEnabled mergeCommitAllowed rebaseMergeAllowed squashMergeAllowed viewerPermission description defaultBranchRef updatedAt pushedAt viewerCanAdminister repositoryTopics archivedAt deleteBranchOnMerge homepageUrl isEmpty forkCount watchers viewerSubscription".split(
+  "isPrivate visibility isArchived isTemplate hasIssuesEnabled hasWikiEnabled hasProjectsEnabled mergeCommitAllowed rebaseMergeAllowed squashMergeAllowed viewerPermission description defaultBranchRef updatedAt pushedAt viewerCanAdminister repositoryTopics archivedAt deleteBranchOnMerge allowUpdateBranch homepageUrl isEmpty forkCount watchers viewerSubscription".split(
     " ",
   ),
 );

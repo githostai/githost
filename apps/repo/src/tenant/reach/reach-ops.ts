@@ -56,6 +56,7 @@ import {
   MAX_CHAIN,
   MAX_ROLES_ACCOUNTS,
   MAX_ROLES_REPOS,
+  MAX_OPENS,
   MAX_WHICH,
   MAX_OWNING_ORGS_ASKED,
   MAX_MENTION_TEAMS,
@@ -82,6 +83,7 @@ import {
   type PeopleByRoleAnswer,
   type PeopleByRoleQuery,
   type ApproversAnswer,
+  type AskableTeam,
   type AssignableAnswer,
   type Person,
   type ShutOut,
@@ -102,6 +104,7 @@ import {
   type RolesAnswer,
   type Team,
   type TeamRole,
+  type TeamsAsked,
   type TeamsWhichAnswer,
   type TeamsExpandAnswer,
   type WhichAnswer,
@@ -802,9 +805,7 @@ function made(
  */
 function teamsWhich(
   context: Tenant.Context,
-  asked:
-    | { readonly slugs: readonly string[] }
-    | { readonly ids: readonly number[] },
+  asked: TeamsAsked,
 ): TeamsWhichAnswer {
   const n = "slugs" in asked ? asked.slugs.length : asked.ids.length;
   if (n > MAX_WHICH)
@@ -1229,7 +1230,8 @@ async function othersIfOwner(
 const NOBODY: ReadonlySet<number> = new Set();
 
 /**
- * `DELETE /reach/members/:accountId`: an owner removes a member, or a member leaves. The home the
+ * `DELETE /reach/members/:accountId`: an owner removes a member, or a member leaves; for somebody only
+ * invited so far, the invitation to join is canceled. The home the
  * change goes to (null: none), which the route delivers to before it answers. `keep`: a person keeps the
  * repositories they were given by name (PUT /orgs/{org}/outside_collaborators); only an owner says so.
  */
@@ -1262,14 +1264,19 @@ async function removeMember(
     // Again, since the directory was asked in between: the caller may own this no longer.
     if (!own) TenantAuth.requireOwner(access, "write");
     const current = ReachSql.selectMember(context.sql, accountId);
-    if (current === undefined)
-      return keep
-        ? refuse(
-            403,
-            "not-a-member",
-            "Only a member of the organization is made an outside collaborator",
-          )
-        : null;
+    if (current === undefined) {
+      if (keep)
+        return refuse(
+          403,
+          "not-a-member",
+          "Only a member of the organization is made an outside collaborator",
+        );
+      // Only invited so far: their invitation is canceled, as on GitHub, so nothing still lets them in.
+      const invite = ReachSql.removeOrgInvitationOf(context.sql, accountId);
+      return invite === undefined
+        ? null
+        : ViewsOps.uninvited(context, accountId, invite, now);
+    }
     if (current.role === "owner")
       OwnersOps.requireAnother(context, accountId, others);
     // A person's team places stay for the mark of their leaving (AccessSetOps.left, below) to refuse
@@ -3700,10 +3707,14 @@ function mergeGrants(
     );
 }
 
-/** Most assignable ids one read answers: what the directory's assignable() names in one query. */
+/** Most assignable ids one read answers. With MAX_ASKED_READERS, as many as the directory's assignable() names at once. */
 const MAX_ASSIGNABLE_IDS = 500;
 /** Whom one held run tells at most: an event's tells are capped at as many (notify-record TELL_MAX). */
 const MAX_APPROVERS = 20;
+/** People who can't be assigned, and can be asked to review, one read answers at most: a menu's first page. */
+const MAX_ASKED_READERS = 100;
+/** Teams one read offers for a review at most. */
+const MAX_ASKED_TEAMS = 100;
 /** Candidates one read ranks at most, kept or not: an org's members who can't be assigned still cost. */
 const MAX_ASSIGNABLE_SCANNED = 2_000;
 
@@ -3735,6 +3746,57 @@ function approvers(
   };
 }
 
+/** Whether every member of the org can open a repository, whatever teams they're in. */
+function membersOpen({ sql }: Tenant.Context, repoId: number): boolean {
+  return (
+    ReachSql.selectBase(sql) !== null ||
+    DirectorySql.selectRepo(sql, repoId)?.visibility === "public"
+  );
+}
+
+/** Of ≤ MAX_OPENS teams, the org's that can open a repository, for a caller who can (404 for anyone else). */
+function teamsThatOpen(
+  access: Tenant.ContextAccess,
+  asked: TeamsAsked,
+  repoId: number,
+): TeamsWhichAnswer {
+  const { context } = access;
+  requireRepo(context, repoId);
+  const reader = TenantAuth.principalOf(access);
+  if (
+    TenantAuth.rankWithin(access, reader, repoId, {
+      public: true,
+      direct: true,
+    }) === 0
+  )
+    refuse(404, "not-found", "Not Found");
+  if (("slugs" in asked ? asked.slugs : asked.ids).length > MAX_OPENS)
+    refuse(
+      422,
+      "too-many-slugs",
+      "At most " + String(MAX_OPENS) + " team slugs or ids for a repository",
+    );
+  const { teams } = teamsWhich(context, asked);
+  return {
+    teams: membersOpen(context, repoId)
+      ? teams
+      : teams.filter(
+          (t) =>
+            ReachSql.selectTeamGrant(context.sql, repoId, t.teamId) !==
+            undefined,
+        ),
+  };
+}
+
+/** The org's teams whose members can open a repository: all of them where every member can, else those given a role on it. */
+function teamsHere(context: Tenant.Context, repoId: number): AskableTeam[] {
+  const { sql } = context;
+  const teams = membersOpen(context, repoId)
+    ? ReachSql.listTeams(sql, 0, MAX_ASKED_TEAMS)
+    : ReachSql.repoTeams(sql, repoId, 0, MAX_ASKED_TEAMS);
+  return teams.map((t) => ({ teamId: t.teamId, slug: t.slug, name: t.name }));
+}
+
 /**
  * `GET /reach/assignable`: who an issue or pull request here may be assigned to, as GitHub has it:
  * anyone the rule ranks write or above, and the org's members who can read it. Ids only, by id:
@@ -3743,10 +3805,16 @@ function approvers(
  * see the repository (404), and gets the list only from inside the Tenant (its members see one
  * another) or where it may assign (triage or above): to anyone else it's empty, since it names the
  * org's members, and membership isn't public here.
+ *
+ * With `reviews`, there's also `readers`: whoever else has a role here, who can't be assigned but can be asked to
+ * review, at most MAX_ASKED_READERS, with `more` when there are others. They're outside collaborators, so they're
+ * for whoever People (peopleReader) shows those to: a reader at triage or above, or inside the org with a role
+ * here. And a reader inside the org gets `teams`: those that can open the repository, at most MAX_ASKED_TEAMS.
  */
 function assignable(
   access: Tenant.ContextAccess,
   repoId: number,
+  reviews: boolean,
 ): AssignableAnswer {
   const context = access.context;
   requireRepo(context, repoId);
@@ -3760,14 +3828,31 @@ function assignable(
     readerRank < ReachSql.rankOf("triage") &&
     !TenantAuth.isInside(access, reader)
   )
-    return { ids: [], more: false };
+    return { ids: [], readers: [], teams: [], more: false };
   const ids: number[] = [];
+  const readers: number[] = [];
+  const inside = TenantAuth.isInside(access, reader);
+  const listsReaders =
+    reviews &&
+    (readerRank >= ReachSql.rankOf("triage") ||
+      (inside &&
+        TenantAuth.rankWithin(access, reader, repoId, {
+          public: false,
+          direct: true,
+        }) > 0));
+  const teams = reviews && inside ? teamsHere(context, repoId) : [];
   const write = ReachSql.rankOf("write");
   let cursor = 0;
+  // Somebody who can only be asked to review was found past the most of them listed.
+  let pastReaders = false;
   // Stopped at a bound: more only when a candidate is left past the last one ranked.
   const stopped = (): AssignableAnswer => ({
     ids,
-    more: ReachSql.candidates(context.sql, repoId, cursor, 1).length > 0,
+    readers,
+    teams,
+    more:
+      pastReaders ||
+      ReachSql.candidates(context.sql, repoId, cursor, 1).length > 0,
   });
   for (let scanned = 0; ; scanned += 100) {
     if (scanned >= MAX_ASSIGNABLE_SCANNED) return stopped();
@@ -3787,9 +3872,13 @@ function assignable(
         continue;
       const member = ReachSql.selectMember(context.sql, id) !== undefined;
       if (rank >= write || (member && rank > 0)) ids.push(id);
+      else if (listsReaders && rank > 0) {
+        if (readers.length < MAX_ASKED_READERS) readers.push(id);
+        else pastReaders = true;
+      }
       if (ids.length === MAX_ASSIGNABLE_IDS) return stopped();
     }
-    if (page.length < 100) return { ids, more: false };
+    if (page.length < 100) return { ids, readers, teams, more: pastReaders };
   }
 }
 
@@ -4164,10 +4253,14 @@ async function removeInvitation(
   }
   // auth removes an account, and withdraws that account's own invitations alone.
   else if (removed !== row.inviteeId) return;
-  AuditActs.byCaller(access, Date.now(), () => {
+  const now = Date.now();
+  const end = (): void => {
     ReachSql.removeInvitation(context.sql, inviteId);
-    ViewsOps.uninvited(context, row.inviteeId, row, Date.now());
-  });
+    ViewsOps.uninvited(context, row.inviteeId, row, now);
+  };
+  // An account's removal is nobody's answer to its invitations: they didn't decline them.
+  if (removed === undefined) AuditActs.byCaller(access, now, end);
+  else AuditActs.following(context, now, "account-removed", end);
   // Gone from the invitee's list on their next read.
   await ViewsOps.deliverNow(context, row.inviteeId);
 }
@@ -4432,6 +4525,7 @@ export {
   roles,
   rolesSeen,
   mentioned,
+  teamsThatOpen,
   teamsWhich,
   expandTeams,
   INVITATION_MS,

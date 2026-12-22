@@ -207,6 +207,8 @@ interface MergeBox {
   readonly canMerge: boolean;
   /** The caller may turn auto-merge on or off (the repository allows it and they may merge). */
   readonly canAutoMerge: boolean;
+  /** Its head lacks commits its base has, where the repository always suggests an update (`allowUpdateBranch`). */
+  readonly suggestUpdate: boolean;
   /** The change's code owners at the pull's head and the base's tip; null while unknown. */
   readonly codeOwners: Owners | null;
   /**

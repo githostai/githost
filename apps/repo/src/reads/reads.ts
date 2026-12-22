@@ -9,6 +9,7 @@ import type * as DirectoryRead from "@githost/directory/read";
 import type { DomainStub } from "@githost/lib/domain-fetch";
 import type * as Directory from "../tenant/directory/directory.ts";
 import type * as Feed from "../tenant/feed/feed.ts";
+import type * as Reach from "../tenant/reach/reach.ts";
 import type * as WikiText from "../tenant/wiki-text/wiki-text.ts";
 import type * as Wiki from "../wiki/wiki.ts";
 import type * as Reviews from "../tenant/reviews/reviews.ts";
@@ -27,7 +28,7 @@ const MAX_CHILD_SOURCES = 4;
 const MAX_WAIT_S = 25;
 const PROBE_EVERY_S = 8;
 
-interface ReposQuery {
+interface ReposQuery extends Directory.ReposNarrow {
   /**
    * By name (absent: the default), creation, last update (a reader's recent repositories) or last
    * push (one never pushed counts as never), in `direction`.
@@ -325,13 +326,19 @@ interface AssignableQuery {
   readonly name: string;
   /** A login prefix, any case; "" for everyone. */
   readonly q: string;
-  /** 1–100. */
+  /** A prefix of its own for who can be asked to review, listed too when it's given; "" for everyone. */
+  readonly reviewersQ?: string | undefined;
+  /** 1–100, of each list. */
   readonly limit: number;
 }
 
 interface AssignableAnswer {
   /** By login: people as their login, owned agents as `owner/name`. */
   readonly assignees: readonly DirectoryRead.Assignable[];
+  /** Who can be asked to review, when asked for: they, and for triage and up whoever else has a role here. */
+  readonly reviewers?: readonly DirectoryRead.Assignable[] | undefined;
+  /** The org's teams that can be asked to review, with `reviewers`, for a reader inside the org. */
+  readonly teams?: readonly Reach.AskableTeam[] | undefined;
   /** The repository's Tenant stopped at its bound (500 candidates): some may be missing. */
   readonly more: boolean;
 }
@@ -367,8 +374,8 @@ interface SourcesBody {
   readonly repoId: number | null;
   readonly actorId: number | null;
   /**
-   * Reviews, search and wikis (null otherwise): a search's qualifiers, as query parameters
-   * (reviews-narrow.ts, directory-narrow.ts for search, or wiki-text-query.ts for wikis).
+   * Repositories, reviews, search and wikis (null otherwise): what narrows them, as query parameters
+   * (reviews-narrow.ts, directory-narrow.ts for repositories and search, or wiki-text-query.ts for wikis).
    */
   readonly narrow: string | null;
   /** ≤ 16; past MAX_CHILD_SOURCES the child splits. */

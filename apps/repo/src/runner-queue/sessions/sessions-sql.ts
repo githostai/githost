@@ -103,6 +103,23 @@ function selectLive(sql: SqlStorage): SessionRow[] {
     .toArray();
 }
 
+/**
+ * Each agent's newest session here that began a conversation and has ended, of those kept (ENDED_KEEP_MS): at most as
+ * many as may be live.
+ */
+function selectLastRan(sql: SqlStorage): SessionRow[] {
+  return sql
+    .exec<SessionRow>(
+      // SQLite takes a group's other columns from the row its one max() is in, so this is a single pass.
+      "SELECT * FROM (SELECT " +
+        COLUMNS +
+        ", max(since) AS newest FROM sessions WHERE state = 'ended' AND native_id IS NOT NULL GROUP BY agent_id) " +
+        "ORDER BY newest DESC LIMIT ?",
+      MAX_LIVE_SESSIONS,
+    )
+    .toArray();
+}
+
 function insertSession(
   sql: SqlStorage,
   s: {
@@ -356,6 +373,7 @@ export {
   removeFolder,
   replaceFolders,
   selectFolders,
+  selectLastRan,
   selectLive,
   selectSession,
   setCuts,
