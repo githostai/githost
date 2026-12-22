@@ -477,6 +477,10 @@ async function save(
       problems.value = sentence(e.message);
       return again(e.status);
     }
+    if (e.type === "own-address") {
+      problems.hosts = sentence(e.message);
+      return again(e.status);
+    }
     problems.form =
       e.status !== 403
         ? sentence(e.message)

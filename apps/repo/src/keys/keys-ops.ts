@@ -387,16 +387,21 @@ function requireElsewhere(context: Keys.Context, place: KeyPlace.Place): void {
         Keys.CLAUDE_HOST +
         " takes a Claude credential, which is kept as a Codespaces secret: ANTHROPIC_API_KEY",
     });
-  // Every host this instance answers on (its own, api., mcp., www., each public Worker's: OWN_HOSTS, from
-  // config), and no other: a sibling under its domain (try.githost.ai beside githost.ai, staging.example.com
-  // beside example.com) is another instance, with accounts of its own, kept like any service's key (#378).
-  const own = ownHosts(context.env);
-  if (place.hosts.some((host) => own.has(host)))
+  if (toItself(context.env, place))
     throw new HttpError({
       status: 422,
       type: "own-address",
       message: "githost doesn't send keys to itself",
     });
+}
+
+/** Whether a place names a host of this githost's own, where no key or held-back secret is ever sent. */
+function toItself(env: Keys.Context["env"], place: KeyPlace.Place): boolean {
+  // Every host this instance answers on (its own, api., mcp., www., each public Worker's: OWN_HOSTS, from
+  // config), and no other: a sibling under its domain (try.githost.ai beside githost.ai, staging.example.com
+  // beside example.com) is another instance, with accounts of its own, kept like any service's key (#378).
+  const own = ownHosts(env);
+  return place.hosts.some((host) => own.has(host));
 }
 
 /** The hosts this instance answers on: PUBLIC_ORIGIN's, and every one config names in OWN_HOSTS. */
@@ -1758,6 +1763,7 @@ export {
   takeMirror,
   takeUses,
   takeWorkflows,
+  toItself,
   told,
   use,
   used,
