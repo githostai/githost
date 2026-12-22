@@ -8596,7 +8596,9 @@ jobs:
       const open = await b.get(`${files}?line=0:FILE`);
       expect(
         open.html.includes('name="subject" value="file"') &&
-          !open.html.includes("```suggestion"),
+          /<textarea[^>]*data-keep="line:README\.md:FILE"[^>]*><\/textarea>/.test(
+            open.html,
+          ),
         "no form for the whole file at ?line=0:FILE",
       );
       const v = await audit(files, open.html);

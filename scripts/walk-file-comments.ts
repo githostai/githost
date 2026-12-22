@@ -134,6 +134,12 @@ export default async function walk(w: Walk): Promise<void> {
       `${kind}: its head offers a comment on the whole file`,
       (await section(path).locator("a.fd-comment").count()) === 1,
     );
+  check(
+    "a picture isn't said to have no changes",
+    (await section(FILES.picture).innerText()).includes(
+      "Binary file not shown.",
+    ),
+  );
   await looks("files-before", `section.file:has(a[aria-label$=", ${LONG}"])`);
 
   const write = async (path: string, text: string): Promise<void> => {

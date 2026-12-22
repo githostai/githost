@@ -73,6 +73,14 @@ const tokensAt = (side: "LEFT" | "RIGHT", line: number, text: string): Tokens | 
 const sep = here.includes("?") ? "&" : "?";
 const link = (side: "LEFT" | "RIGHT", line: number) => `${here}${sep}line=${index}:${side}:${line}#f${index}-${side}${line}`;
 const status = { added: "added", removed: "deleted", modified: "modified", renamed: "renamed", copied: "copied", changed: "changed", unchanged: "unchanged" }[f.status];
+/** Why there's no patch to draw, as a commit's page says it (Diff.astro). A side too large to read counts no lines. */
+const undrawn =
+  f.omitted === "whitespace" ? WHITESPACE_ONLY
+  : f.omitted === "binary" ? "Binary file not shown."
+  : f.omitted === "generated" ? "Generated file not shown."
+  : f.omitted === "budget" ? "Diff not shown here."
+  : f.omitted === "large" || f.changes > 0 ? "This diff is too large to show here."
+  : "No content changes.";
 const cols = split ? 6 : 4;
 type Code = Exclude<DiffLine, { t: "hunk" | "meta" }> & { i: number };
 const codeAt = (i: number | null): Code | null => {
@@ -113,8 +121,10 @@ const blocks = (() => { const t = f.additions + f.deletions; if (!t) return Arra
     <h3 id={`f${index}-h`} class="fd-path">{f.previous_filename && f.previous_filename !== f.filename && <><Path path={f.previous_filename} lead="fd-dir" last="fd-dir" /><span class="fd-dir"> → </span></>}<Path path={f.filename} lead="fd-dir" last="fd-name" /></h3>
     <Label size="sm">{status}</Label>
     {/* Never "+0 −0": a file with no lines counted (only whitespace, hidden; a pure rename) says why below, and a zero side isn't shown. */}
+    {(f.additions + f.deletions > 0 || can.can_comment.ok) && <span class="fd-end">
     {f.additions + f.deletions > 0 && <span class="fd-stat"><LineCounts adds={f.additions} dels={f.deletions} /><span class="fd-bar" aria-hidden="true">{blocks.map((b) => <span class={`fd-b fd-${b}`} />)}</span></span>}
     {can.can_comment.ok && <a class="btn btn-sm btn-invisible fd-comment" href={`${here}${sep}line=${index}:FILE#f${index}`} title="Comment on the whole file" aria-label={`Comment on the whole file, ${f.filename}`}><Icon name="comment" /><span class="fd-comment-word">Comment</span></a>}
+    </span>}
     {can.can_comment.ok && <p class="fd-keys" id={`f${index}-keys`}><kbd>↑</kbd> <kbd>↓</kbd> move between lines, <kbd>Enter</kbd> comments</p>}
   </header>
   {(elsewhere.length > 0 || fileForm) && (
@@ -126,7 +136,7 @@ const blocks = (() => { const t = f.additions + f.deletions; if (!t) return Arra
   <div class="body" {...(f.patch ? { tabindex: "0", role: "region", "aria-label": `Diff of ${f.filename}, scrollable` } : {})}>
     {f.held !== undefined ? (
       <p class="panel-pad muted">{f.held === "large" ? "A large diff isn't drawn with the page." : "This page has drawn as much diff as it draws at once."}{load !== undefined && <> <a href={load}>Load diff</a></>}</p>
-    ) : !f.patch ? <p class="panel-pad muted">{f.omitted === "whitespace" ? WHITESPACE_ONLY : f.changes === 0 ? "No content changes." : "Binary file, or a diff too large to show."}</p> : (
+    ) : !f.patch ? <p class="panel-pad muted">{undrawn}</p> : (
       <table class:list={["code", f.hl && "hl", split ? "split" : f.status === "added" && "only-new"]}>
         <caption class="sr-only">Changes to {f.filename}{split && ", old beside new"}</caption>
         {split && <colgroup><col class="ln" /><col class="mk" /><col /><col class="ln" /><col class="mk" /><col /></colgroup>}
@@ -235,8 +245,8 @@ const blocks = (() => { const t = f.additions + f.deletions; if (!t) return Arra
   .elsewhere > :global(.line-form) { padding: 0; }
   .elsewhere { padding: var(--space-parts); border-bottom: 1px solid var(--border-default); }
   /* At the head's right edge, after the counts where the file has them. On a phone it's the icon alone. */
-  .fd-comment { align-self: center; margin-inline-start: auto; }
-  .fd-stat + .fd-comment { margin-inline-start: 0; }
+  .file > header { align-items: center; }
+  .fd-end { display: inline-flex; align-items: center; gap: var(--space-parts); margin-inline-start: auto; }
   @media (max-width: 40rem) { .fd-comment-word { display: none; } }
   td.ln a { display: inline-flex; gap: 2px; align-items: baseline; justify-content: flex-end; min-width: 24px; min-height: 24px; color: inherit; text-decoration: none; } /* spacing: parts of one drawn control */
   td.ln a .plus { visibility: hidden; color: var(--fg-accent); font-weight: var(--fw-semibold); }
