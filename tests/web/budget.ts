@@ -65,6 +65,7 @@ export const CEILINGS: Record<string, number> = {
   "-/read/roles.ts": 4, // whether the viewer reads the repository and its roles (2), plus the shell's 2
   "-/read/changelog.ts": 3, // where the reader last read the changelog to, and this read, from the Inbox (1), plus the shell's 2
   "-/read/where.ts": 5, // what a branch an agent pushed to has that the default one lacks (1), and the open pull request from it (2), plus the shell's 2
+  "-/read/opened.ts": 3, // marking what was looked at read, in the viewer's Inbox (1), plus the shell's 2
   "-/read/starting.ts": 4, // whether a new repository's template files are there: the repository (2), plus the shell's 2
   "-/read/session.ts": 10, // the agent, its tree, the session, its budget, its activity (4)
   "-/read/transcript.ts": 4, // the agent and one page of the transcript, plus the shell's 2
