@@ -7060,7 +7060,7 @@ describe("a person's own codespace", () => {
     expect(
       f.sent
         .map((m) => [m.session, m.why, m.cause, timeless(m.deleted)])
-        .toSorted(),
+        .toSorted(([a], [b]) => String(a).localeCompare(String(b))),
     ).toEqual([
       [
         "asleep-1",
