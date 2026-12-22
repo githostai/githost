@@ -126,25 +126,33 @@ function parseConsent(body: unknown): Service.OAuthConsent {
   return { request, approve };
 }
 
-/** auth's claim for the person, for their Account's connector routes. */
+/**
+ * auth's claim for the person, for their Account's connector routes: on the seal they presented, so what
+ * they do is kept with the token they did it on.
+ */
 async function forPerson(
   access: SignInAccess,
   accountId: number,
   purpose: "consent" | "connections",
 ): Promise<Client.AccountAccess> {
+  const { caller } = access;
+  const acting =
+    caller.kind === "claims" && caller.opened.claims.kind === "service"
+      ? caller.opened.claims.acting
+      : undefined;
   const token = await signService({
     keys: access.env.SERVICE_KEYS,
     purpose,
     aud: ["auth"],
-    acting: { for: accountId },
+    acting: acting?.kind === "on" ? { on: acting.seal } : { for: accountId },
     rid: access.rid,
   });
   return { AccountDomain: access.env.AccountDomain, token };
 }
 
 /**
- * POST /service/oauth/consent: the person approves or declines. Approval takes a session they signed
- * in to, since the app acts as them after any token is revoked; anyone may decline. It makes a one-use
+ * POST /service/oauth/consent: the person approves or declines. Approval takes the person themselves
+ * (actsAsPerson), since the app acts as them; anyone may decline. It makes a one-use
  * code at their Account (1); either way the answer is where to send the browser, back to the client.
  */
 async function postConsent(
