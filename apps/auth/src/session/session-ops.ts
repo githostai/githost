@@ -2283,12 +2283,15 @@ async function startAs(
   const tellsNotYet =
     notYet !== undefined &&
     (resumes === undefined || !heardSince(resumes, notYet.at));
-  // Those words are the Not yet's own where it was told there: they're said once, as its caller's.
+  // Words a goal or an answer brought are only as good as that goal: what it says now is told in their place.
   const toldBefore =
-    toldLast === undefined ||
-    (tellsNotYet && toldLast.goalVersion > 0 && toldLast.goalSetAt >= notYet.at)
+    toldLast === undefined
       ? null
-      : toldLast.message;
+      : agentGoal === undefined || toldLast.goalVersion === 0
+        ? toldLast.message
+        : tellsNotYet || !Goal.isHeld(agentGoal.state)
+          ? null
+          : Goal.briefOf(agentGoal.body);
   const from =
     without === undefined
       ? undefined
@@ -4938,8 +4941,9 @@ async function setGoal(
 }
 
 /**
- * Whether a turn of its began or ended after `at`, so what was said then reached its conversation: the
- * plugin says a goal between turns. Not known, no: said twice is better than never.
+ * Whether a turn of its began or ended after `at`, so what was said then should have reached its
+ * conversation: the plugin says a goal between turns. One stopped just as that turn ended may not have
+ * heard. Not known, no: said twice is better than never.
  */
 const heardSince = (session: Session.Val, at: number): boolean =>
   session.doing !== null && session.doing.activitySince > at;

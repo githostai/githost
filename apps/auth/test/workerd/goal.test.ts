@@ -414,6 +414,39 @@ describe("an agent's goal", () => {
       expect(await resumed(1)).toEqual([null, 0]);
     });
 
+    it("moved to another computer after it answered that, it has the brief, and no old Not yet", async () => {
+      const moved = async (): Promise<unknown> => {
+        await inAgent((c) => {
+          c.sql
+            .exec(
+              "UPDATE Session SET state = 'ended', stopCause = 'stopped', endedAt = since, nativeId = 'n1', " +
+                "runner = 'elsewhere' WHERE endedAt IS NULL RETURNING id",
+            )
+            .toArray();
+        });
+        const answer = await call("person", "POST", "/session", {
+          runner: null,
+          goal: null,
+          message: null,
+          fresh: false,
+          resume: true,
+        });
+        expect(answer.status, JSON.stringify(answer.body)).toBe(202);
+        const now = await live();
+        expect(now?.resumes).toBeNull();
+        return [now?.message, now?.goalVersion];
+      };
+      await start(null);
+      await set();
+      await judge("not_yet");
+      expect(await live()).toMatchObject({ message: "Not yet: Because." });
+      await claim();
+      expect(await moved()).toEqual([WORDS.body, 0]);
+      // While it stands, it's said once, with the brief after it.
+      await judge("not_yet");
+      expect(await moved()).toEqual([WITH_BRIEF, 1]);
+    });
+
     it("a start after it says it's done, or is given another goal, says no old Not yet", async () => {
       await set();
       await judge("not_yet");
