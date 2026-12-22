@@ -282,6 +282,22 @@ export default async function walk(w: Walk): Promise<void> {
     .getByRole("alert")
     .or(page.locator(".flash"))
     .first()
+    .getByRole("link", { name: "What did you see?" })
+    .click();
+  const at = await page.evaluate<Record<string, string>>(
+    `(() => { const e = document.activeElement; const said = (e.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent.trim()).join(" "); return { name: e.name, invalid: e.getAttribute("aria-invalid"), said, border: getComputedStyle(e).borderColor }; })()`,
+  );
+  check(
+    "a link in what's refused puts the cursor in its answer, which says what's wrong",
+    at["name"] === "answer.seen" &&
+      at["invalid"] === "true" &&
+      /Fill this in\./.test(at["said"] ?? ""),
+    at,
+  );
+  await page
+    .getByRole("alert")
+    .or(page.locator(".flash"))
+    .first()
     .getByRole("link", { name: "Before you send" })
     .click();
   check(

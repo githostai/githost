@@ -114,6 +114,10 @@ textarea {
   resize: vertical;
   line-height: var(--lh-normal);
 }
+/* What's wrong with it is said beside it; the border says which one. */
+:is(input, textarea, select)[aria-invalid="true"] {
+  border-color: var(--border-danger);
+}
 input:focus-visible,
 textarea:focus-visible,
 select:focus-visible {
