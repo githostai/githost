@@ -123,8 +123,6 @@ const CAUSE_TABLE = {
   "turn-refused": waits,
   /** It was started or woken, and again by its runner, and never began on what it was told: started again, it's told it again. */
   unanswered: { ...waits, messageWakes: true, needsNews: true },
-  /** Every command it ran failed, since Claude Code's sandbox can't run on its computer: started again once that's put right. */
-  "sandbox-failed": waits,
   /** There's no model by the name it was started with, or none it can use: it's started again on another. */
   "no-model": waits,
   /** There's no Claude secret it can use, removed or not chosen for it: asleep, it goes on once there is. */

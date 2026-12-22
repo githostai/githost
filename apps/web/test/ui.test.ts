@@ -1952,6 +1952,7 @@ void describe("server rendering", () => {
     // It will never be on anything again, and said nothing: no Status card.
     assert.doesNotMatch(html, /hasn't said what it's on/);
     assert.doesNotMatch(html, /id="on-h"/);
+    assert.doesNotMatch(html, /Couldn(?:&#39;|')t read/);
     assert.match(
       html,
       /The \$3\.25 it hadn't spent went back to <a href="\/agents\/ada\/builder-1"[^>]*>ada\/builder-1<\/a>/,
@@ -3804,6 +3805,30 @@ void describe("server rendering", () => {
       assert.doesNotMatch(page, /isn(’|'|&#39;)t answering/);
     }
     assert.equal(home.res.status, 200);
+  });
+
+  void test("a repository and its owner's Tenant that both don't answer: signed in, not named and never not found; signed out, not found", async () => {
+    const ask = async (session: string | null) => {
+      const res = await fetch(`${base}/hopper/letters`, {
+        headers:
+          session === null ? {} : { cookie: `githost_session=${session}` },
+      });
+      return { status: res.status, page: await res.text() };
+    };
+    await failRead("t103", "ANY", "*", 0);
+    try {
+      const [reader, stranger] = await Promise.all([ask(SESSION), ask(null)]);
+      assert.equal(reader.status, 503);
+      assert.match(
+        reader.page,
+        /This page isn(’|'|&#39;)t answering right now/,
+      );
+      assert.doesNotMatch(reader.page, /letters isn/);
+      assert.equal(stranger.status, 404);
+      assert.doesNotMatch(stranger.page, /isn(’|'|&#39;)t answering/);
+    } finally {
+      await failRead("t103", "ANY", "*", null);
+    }
   });
 
   void test("a 404 is the same whatever the reason: its headers name no call and no count", async () => {
@@ -7170,6 +7195,7 @@ void describe("server rendering", () => {
       sentLater: [],
       line: 1,
       next: null,
+      before: null,
       final: false,
       end: 0,
     });
@@ -7206,6 +7232,7 @@ void describe("server rendering", () => {
         sentLater: [],
         line: 2,
         next: 47,
+        before: null,
         final: false,
         end: 47,
       },
@@ -7232,6 +7259,29 @@ void describe("server rendering", () => {
       newest,
       /href="\/agents\/ada\/builder-1\/sessions\/s3">From the start of the conversation</,
     );
+    // What came just before it is one step back, not a walk from the start (githost#801).
+    assert.match(
+      newest,
+      /href="\/agents\/ada\/builder-1\/sessions\/s3\?before=5000000#tx-end">\s*What came before this\s*</,
+    );
+    assert.doesNotMatch(fromStart, /What came before this/);
+    const earlier = await (
+      await get("/agents/ada/builder-1/sessions/s3?before=5000000")
+    ).text();
+    assert.match(earlier, /Earlier words\./);
+    // It says when it's from, and goes on both ways: further back, and to the part they came from.
+    assert.match(earlier, /Dec 17[^·]*·/);
+    assert.match(
+      earlier,
+      /href="\/agents\/ada\/builder-1\/sessions\/s3\?before=4000000#tx-end">\s*What came before this\s*</,
+    );
+    assert.match(
+      earlier,
+      /href="\/agents\/ada\/builder-1\/sessions\/s3\?offset=5000000[^"]*">What comes next</,
+    );
+    assert.doesNotMatch(earlier, />More of the conversation</);
+    // The end its link names is in the page as it's served, so the browser goes there by itself.
+    assert.match(earlier, /<p[^>]*id="tx-end"/);
     const tick = (await (
       await get("/-/read/session?agent=ada/builder-1&session=s2")
     ).json()) as {
