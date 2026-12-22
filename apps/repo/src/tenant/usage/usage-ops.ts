@@ -826,6 +826,17 @@ function minutesRefusal(
 
 const PERIOD = /^[0-9]{4}-(0[1-9]|1[0-2])$/;
 
+/** Whether charge `chargeKey` is new here: kept, so the next with it isn't. Counted in no meter. */
+function isFirst(
+  sql: SqlStorage,
+  chargeKey: string,
+  seconds: number,
+  now: number,
+): boolean {
+  UsageSql.pruneCharges(sql, now - KEEP_MS, PRUNE_PAGE);
+  return UsageSql.insertCharge(sql, chargeKey, periodOf(now), seconds, now);
+}
+
 /**
  * Apply a CI charge once by its key, in the period it was incurred. Returns the seconds applied,
  * and the notice to send if this period's seconds crossed 80% or 100% of the limit (once a period
@@ -953,6 +964,7 @@ export {
   ciAdmit,
   machineMinutesRefusal,
   ciCharge,
+  isFirst,
   recordEngine,
   usage,
   prune,

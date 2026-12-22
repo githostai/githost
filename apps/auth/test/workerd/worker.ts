@@ -650,6 +650,22 @@ class FakeRepoDomainBase extends DurableObject<Env> {
           )
         : Response.json({ name, oid, protected: false });
     }
+    // What an agent used besides model calls, as a test set it (`time`); 503 for "away".
+    if (
+      request.method === "GET" &&
+      /^\/usage\/agents\/\d+\/time$/.test(url.pathname)
+    ) {
+      const time = await this.ctx.storage.get<object | "away">("time");
+      return time === "away"
+        ? Response.json({ type: "away", message: "Away" }, { status: 503 })
+        : Response.json({
+            machineMs: 0,
+            ciSeconds: 0,
+            own: { machineMs: 0, ciSeconds: 0 },
+            countedSince: null,
+            ...time,
+          });
+    }
     // Whether a limit for the month refuses the payer a start, as a test set it (`refused`).
     if (request.method === "GET" && url.pathname === "/usage/machines")
       return Response.json({

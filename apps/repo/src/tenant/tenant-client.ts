@@ -37,6 +37,7 @@ import type * as Reviews from "./reviews/reviews.ts";
 import type * as Status from "./status/status.ts";
 import type * as Tenant from "./tenant.ts";
 import { objectName } from "./tenant.ts";
+import type * as AgentTime from "./agent-time/agent-time.ts";
 import type * as MachineTime from "./machine-time/machine-time.ts";
 import type * as Places from "./places/places.ts";
 import type * as Usage from "./usage/usage.ts";
@@ -1864,6 +1865,39 @@ async function chargeTenantCi(
   await callTenant(access, ref, "POST", "/usage/ci/charge", body);
 }
 
+/** `POST /usage/agents/:agentId/ci` (repo `usage`), at the agent's owner. Once per charge key. */
+async function addTenantAgentCi(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  agentId: number,
+  body: AgentTime.CiBody,
+): Promise<void> {
+  await callTenant(
+    access,
+    ref,
+    "POST",
+    "/usage/agents/" + String(agentId) + "/ci",
+    body,
+  );
+}
+
+/** `GET /usage/agents/:agentId/time` (auth `usage`), at the agent's owner: what it used besides model calls. */
+async function getTenantAgentTime(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  agentId: number,
+  over: AgentTime.Over,
+): Promise<AgentTime.Val> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/usage/agents/" + String(agentId) + "/time?over=" + over,
+    )
+  ).json<AgentTime.Val>();
+}
+
 /** `GET /usage/machines` (api or auth `usage`, or a principal): what cloud machines cost this month. */
 async function getTenantMachines(
   access: Tenant.DomainAccess,
@@ -2790,6 +2824,8 @@ export {
   admitTenantCi as admitCi,
   admitTenantMinutes as admitMinutes,
   askTenantPlaces as askPlaces,
+  addTenantAgentCi as addAgentCi,
+  getTenantAgentTime as agentTime,
   getTenantMachines as machines,
   getTenantMachinesMost as machinesMost,
   getTenantPlaces as places,
