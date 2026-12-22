@@ -1,8 +1,8 @@
 // What a wiki follows of its repository (Wiki.Sync), read from JSON: told by the repository, or
 // answered by it when the wiki asks.
+import { WIKI_PAGE_TEXT } from "@githost/directory/wiki-pages";
 import { HttpError } from "@githost/lib/http-error";
 import * as Parse from "../issues/issues-parse.ts";
-import { SEARCH_TEXT } from "../tenant/ingest/ingest.ts";
 import type * as Repo from "../repo/repo.ts";
 import { MAX_SHARED } from "./wiki.ts";
 import type * as Wiki from "./wiki.ts";
@@ -75,7 +75,7 @@ function parsePurge(body: unknown): number {
 const isTime = (v: unknown): v is number | null =>
   v === null || (typeof v === "number" && Number.isSafeInteger(v));
 
-/** `POST /wiki/shared`'s body (Wiki.Shared), at most MAX_SHARED pages, each at most SEARCH_TEXT; or 422. */
+/** `POST /wiki/shared`'s body (Wiki.Shared), at most MAX_SHARED pages, each at most WIKI_PAGE_TEXT; or 422. */
 function parseShared(body: unknown): Wiki.Shared {
   const { wikiId, pages } = Parse.record(body);
   if (!isId(wikiId) || !Array.isArray(pages) || pages.length > MAX_SHARED)
@@ -97,7 +97,12 @@ function parseShared(body: unknown): Wiki.Shared {
         return invalid("a shared page is {title, text, updatedAt, updatedBy}");
       return {
         path,
-        page: { title, text: text.slice(0, SEARCH_TEXT), updatedAt, updatedBy },
+        page: {
+          title,
+          text: text.slice(0, WIKI_PAGE_TEXT),
+          updatedAt,
+          updatedBy,
+        },
       };
     }),
   };
