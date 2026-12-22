@@ -107,7 +107,7 @@ function stopped(
   };
 }
 
-/** How a session's machine stopped under it, as its runner says it. */
+/** How a session's machine stopped under it, as its runner says it. githostd reads these words too (runner.rs PUT_TO_SLEEP). */
 const MACHINE_STOPPED = "its machine stopped in the middle of its turn";
 /** How Claude Code crashed under it. auth reads these words for the cause (ending.ts). */
 const CRASHED = "Claude Code crashed in the middle of its turn";

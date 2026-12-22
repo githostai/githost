@@ -1752,6 +1752,10 @@ const CRASHED: &str = "Claude Code crashed in the middle of your last turn, and 
 /// How githost says a codespace's sign-in ended under a session (repo's cut-ops.ts SIGNED_OUT).
 const SIGNED_OUT: &str = "nobody was signed in to Claude there any more";
 
+/// How githost says a githostd put a session to sleep in the middle of its turn, as its machine was stopped
+/// (repo's cut-ops.ts MACHINE_STOPPED). A machine that ended by itself has other words, from the engine.
+const PUT_TO_SLEEP: &str = "its machine stopped in the middle of its turn";
+
 /// What a session is told once somebody has signed in again: only its sign-in ended, and its computer is
 /// the same one. The codespace may have slept meanwhile, so nothing it ran is still running.
 const SIGNED_IN: &str = "Claude stopped taking the sign-in on this computer in the middle of your last \
@@ -1763,13 +1767,15 @@ const SIGNED_IN: &str = "Claude stopped taking the sign-in on this computer in t
 /// What a woken session is told when its machine stopped under it in the middle of its turn, and how,
 /// when githost said. Resumed without a word, Claude Code waits: nothing tells it that its turn was
 /// cut off. On a person's computer (githost-runner stopped, or the computer shut down) its files are
-/// as they were; in a container, its home folder is as last saved, and in a person's codespace the whole disk
-/// is, which `how` says the age of.
+/// as they were; in a container, its home folder is as last saved. A person's codespace that they stopped, or
+/// that went to sleep, saved its whole disk first; one that ended by itself has it as last saved, which `how`
+/// says the age of.
 fn cut_off(how: Option<&str>, in_container: bool, codespace: bool) -> String {
     if how == Some(SIGNED_OUT) {
         return SIGNED_IN.to_string();
     }
-    if codespace {
+    let saved_first = codespace && how == Some(PUT_TO_SLEEP);
+    if codespace && !saved_first {
         return format!(
             "{CUT_OFF} while this session was running{}. It was started again, and you're in the same \
              conversation, which may be missing its last minute. Its whole disk went back further, to when it was \
@@ -1781,7 +1787,7 @@ fn cut_off(how: Option<&str>, in_container: bool, codespace: bool) -> String {
             how.map(|h| format!(" ({h})")).unwrap_or_default()
         );
     }
-    if !in_container {
+    if !in_container || saved_first {
         return format!(
             "{CUT_OFF} while this session was running{}. You're in the same conversation, on the same \
              computer, with your files as they were when it stopped. Commands that were running are \
@@ -11987,7 +11993,20 @@ mod tests {
         let told = cut_off(Some(SIGNED_OUT), true, true);
         assert!(told.starts_with("Claude stopped taking the sign-in"));
         assert!(!told.contains("new one") && !told.contains("packages"));
-        assert!(cut_off(Some("its machine stopped"), true, true).starts_with(CUT_OFF));
+        assert!(cut_off(Some(PUT_TO_SLEEP), true, true).starts_with(CUT_OFF));
+    }
+
+    #[test]
+    fn in_a_codespace_only_one_that_ended_by_itself_is_said_to_have_lost_files() {
+        let stopped = cut_off(Some(PUT_TO_SLEEP), true, true);
+        assert!(stopped.contains("with your files as they were when it stopped"));
+        assert!(!stopped.contains("went back"));
+        let ended = cut_off(
+            Some("its machine ended, saved 9 minutes before"),
+            true,
+            true,
+        );
+        assert!(ended.contains("Its whole disk went back further"));
     }
 
     #[test]
