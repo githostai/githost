@@ -25,13 +25,15 @@ const BYTES: usize = 32 << 20;
 const TIME: Duration = Duration::from_secs(10);
 const COMMITS: usize = 300_000;
 
-/// `{base, head, comments: [{commit, base?, path, side?, start?, line, applied?: {oid, text}}]}` →
-/// `[{start, line} | null]`, in order. `commit`, `start` and `line` are where a comment was written; one on
-/// the LEFT is on the text at the merge base of `base` (its own, or else the call's) and `commit`.
+/// `{base, head, comments: [{commit, base?, path, side?, start?, line, last?: {commit, base?, start?, line},
+/// applied?: {oid, text}}]}` → `[{start, line} | null]`, in order. `commit`, `start` and `line` are where a
+/// comment was written; one on the LEFT is on the text at the merge base of `base` (its own, or else the
+/// call's) and `commit`. `last` is where it was placed since, in the same terms: it's gone by only when what
+/// the comment was written on can't be read, as when a rewritten branch's old commits are no longer kept.
 ///
 /// Null for one that isn't in the pull request as it was written:
 /// - one of its lines changed, or a line was added among them;
-/// - its file or its commit is gone, or the file moved, or isn't text;
+/// - its file is gone, moved or isn't text, or neither its commit nor `last`'s can be read;
 /// - its line isn't one the diff from the merge base to `head` shows, where a page has nowhere to put it;
 /// - its suggestion was applied: `applied.oid` is among `head`'s commits that `base` doesn't have, or the file
 ///   already has `applied.text` around its lines (a rebase gives the commit another id);
@@ -85,26 +87,36 @@ fn place(g: &gix::Repository, o: &Value, bytes: usize) -> Res<Out> {
     for a in &asked {
         out.push(
             (|| -> Res<Option<(usize, usize)>> {
-                if !files.commit(a.commit) {
-                    return Ok(None);
-                }
-                let (was, now) = match a.side {
-                    Side::Right => (Some(a.commit), Some(head)),
-                    Side::Left => {
-                        let b = a.base.unwrap_or(base);
-                        if !files.commit(b) {
-                            return Ok(None);
-                        }
-                        let was = *bases.entry((b, a.commit)).or_insert_with(|| if left().is_zero() { None } else { merge_base_capped(g, b, a.commit, left(), COMMITS).ok().flatten() });
-                        (was, from)
-                    }
+                let now = match a.side {
+                    Side::Right => Some(head),
+                    Side::Left => from,
                 };
-                let (Some(was), Some(now)) = (was, now) else { return Ok(None) };
+                let mut read = None;
+                for w in std::iter::once(&a.written).chain(&a.last) {
+                    if !files.commit(w.commit) {
+                        continue;
+                    }
+                    let was = match a.side {
+                        Side::Right => Some(w.commit),
+                        Side::Left => {
+                            let b = w.base.unwrap_or(base);
+                            if !files.commit(b) {
+                                continue;
+                            }
+                            *bases.entry((b, w.commit)).or_insert_with(|| if left().is_zero() { None } else { merge_base_capped(g, b, w.commit, left(), COMMITS).ok().flatten() })
+                        }
+                    };
+                    if let Some(was) = was {
+                        read = Some((was, w));
+                        break;
+                    }
+                }
+                let (Some((was, w)), Some(now)) = (read, now) else { return Ok(None) };
                 let (Some(old), Some(new)) = (files.blob(was, &a.path)?, files.blob(now, &a.path)?) else { return Ok(None) };
                 let Some(text) = files.text(new)? else { return Ok(None) };
                 let moves = if old == new { Rc::new(Vec::new()) } else { match hunks_of(&mut files, Some(old), Some(new))? { Some(h) => h, None => return Ok(None) } };
                 let lines: Vec<&[u8]> = text.split_inclusive(|b| *b == b'\n').collect();
-                let Some(at) = moved(&moves, a.start - 1..a.line).filter(|at| at.end <= lines.len()) else { return Ok(None) };
+                let Some(at) = moved(&moves, w.start - 1..w.line).filter(|at| at.end <= lines.len()) else { return Ok(None) };
                 // Where the pull request's own diff shows it.
                 let before = match from {
                     Some(c) => files.blob(c, &a.path)?,
@@ -122,29 +134,34 @@ fn place(g: &gix::Repository, o: &Value, bytes: usize) -> Res<Out> {
                 }
                 Ok(Some((at.start + 1, at.end)))
             })()?
-            .map_or(Value::Null, |(start, line)| json!({"start": a.ranged.then_some(start), "line": line})),
+            .map_or(Value::Null, |(start, line)| json!({"start": a.written.ranged.then_some(start), "line": line})),
         );
     }
     Ok(Out::Json(200, Value::Array(out)))
 }
 
-/// A comment as it was written.
 struct Asked {
-    commit: ObjectId,
-    base: Option<ObjectId>,
     path: String,
     side: Side,
+    written: Place,
+    last: Option<Place>,
+    /// The commit that applied its suggestion, and the suggestion.
+    applied: Option<(ObjectId, String)>,
+}
+
+/// Where a comment was at one commit.
+struct Place {
+    commit: ObjectId,
+    base: Option<ObjectId>,
     /// 1-based, `line` too: its first and last line, the same for one on a single line.
     start: usize,
     line: usize,
     /// Whether it named a first line.
     ranged: bool,
-    /// The commit that applied its suggestion, and the suggestion.
-    applied: Option<(ObjectId, String)>,
 }
 
-impl Asked {
-    fn of(c: &Value) -> Res<Asked> {
+impl Place {
+    fn of(c: &Value) -> Res<Place> {
         let number = |k: &str| -> Res<Option<usize>> {
             match c.get(k) {
                 None | Some(Value::Null) => Ok(None),
@@ -157,14 +174,23 @@ impl Asked {
         if start > line {
             return Err("start is past line".into());
         }
-        Ok(Asked {
+        Ok(Place {
             commit: oid(c, "commit")?,
             base: if c.get("base").is_some_and(|b| !b.is_null()) { Some(oid(c, "base")?) } else { None },
-            path: c.get("path").and_then(Value::as_str).ok_or("path required")?.trim_matches('/').to_owned(),
-            side: Side::parse(c.get("side").and_then(Value::as_str))?,
             start,
             line,
             ranged: first.is_some(),
+        })
+    }
+}
+
+impl Asked {
+    fn of(c: &Value) -> Res<Asked> {
+        Ok(Asked {
+            path: c.get("path").and_then(Value::as_str).ok_or("path required")?.trim_matches('/').to_owned(),
+            side: Side::parse(c.get("side").and_then(Value::as_str))?,
+            written: Place::of(c)?,
+            last: c.get("last").filter(|l| !l.is_null()).map(Place::of).transpose()?,
             applied: match c.get("applied") {
                 None | Some(Value::Null) => None,
                 Some(a) => Some((oid(a, "oid")?, a.get("text").and_then(Value::as_str).ok_or("applied.text required")?.to_owned())),
@@ -339,6 +365,28 @@ mod tests {
         let nowhere = json!({"commit": "1".repeat(40), "path": "c.txt", "line": 1});
         let there = json!({"commit": head.to_string(), "path": "c.txt", "line": 1});
         assert_eq!(ask(&g, base, head, json!([on(first, 1), nowhere, there])), [Value::Null, Value::Null, json!({"start": null, "line": 1})]);
+    }
+
+    #[test]
+    fn a_comment_whose_commit_is_gone_goes_by_where_it_was_last() {
+        let r = Repo::new("lines-last");
+        let base = r.commit("a.txt", &body(&EIGHT), "start");
+        r.git(&["checkout", "-q", "-b", "topic"]);
+        let before = r.commit("a.txt", &body(&["0", "1", "2", "3", "4", "5", "6", "8"]), "add a line and drop one");
+        let head = r.commit("a.txt", &body(&["-1", "0", "1", "2", "3", "4", "5", "6", "8"]), "and another above");
+        let g = r.open();
+        let gone = "1".repeat(40);
+        let c = |commit: &str, side: &str, line: usize, last: Value| json!({"commit": commit, "path": "a.txt", "side": side, "line": line, "last": last});
+        let last = |line: usize| json!({"commit": before.to_string(), "base": base.to_string(), "start": null, "line": line});
+        let at = |line: usize| json!({"start": null, "line": line});
+        let mut lost_base = c(&before.to_string(), "LEFT", 3, last(7));
+        lost_base["base"] = json!(gone);
+        let ranged = json!({"commit": gone, "path": "a.txt", "start": 5, "line": 6, "last": {"commit": before.to_string(), "start": 1, "line": 2}});
+        let got = ask(&g, base, head, json!([c(&gone, "RIGHT", 5, last(1)), c(&gone, "LEFT", 3, last(7)), lost_base, ranged, c(&gone, "RIGHT", 1, Value::Null)]));
+        assert_eq!(got, [at(2), at(7), at(7), json!({"start": 2, "line": 3}), Value::Null]);
+        // What it was written on can be read: that decides, whether its line still stands or changed.
+        let first = base.to_string();
+        assert_eq!(ask(&g, base, head, json!([c(&first, "RIGHT", 1, last(4)), c(&first, "RIGHT", 7, last(1))])), [at(3), Value::Null]);
     }
 
     #[test]
