@@ -178,17 +178,18 @@ export function ownCodespaceShape(
     last_used_at: iso(c.lastUsedAt),
     state: c.state,
     url,
-    // GitHub's counts as its machine last said; {} where nobody has looked.
-    git_status:
-      c.git === null
+    // GitHub's counts as its machine last said, left out where nobody has looked since it came up.
+    git_status: {
+      ...(c.git === null
         ? {}
         : {
             ahead: c.git.ahead,
             behind: c.git.behind,
             has_unpushed_changes: c.git.ahead > 0,
             has_uncommitted_changes: c.git.uncommitted,
-            ...(c.git.ref === null ? {} : { ref: c.git.ref }),
-          },
+          }),
+      ...(c.branch === null ? {} : { ref: c.branch }),
+    },
     location: null,
     idle_timeout_minutes: c.idleMinutes,
     web_url: origin + "/codespaces/" + c.name,

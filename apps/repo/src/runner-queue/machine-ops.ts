@@ -76,7 +76,6 @@ function messageOf(
       setup: row?.setup ?? null,
       unpushed: row?.unpushed ?? null,
       ...(crash === undefined ? {} : { crash }),
-      sandbox: null,
       standing: StandingBy.standing(context) ?? { on: false, choice: 0 },
       at,
     };

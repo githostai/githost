@@ -63,13 +63,7 @@ fn changed_at(m: &std::fs::Metadata) -> Option<i128> {
     #[cfg(not(unix))]
     {
         use std::time::{SystemTime, UNIX_EPOCH};
-        let ns = |t: SystemTime| {
-            t.duration_since(UNIX_EPOCH)
-                .ok()?
-                .as_nanos()
-                .try_into()
-                .ok()
-        };
+        let ns = |t: SystemTime| i128::try_from(t.duration_since(UNIX_EPOCH).ok()?.as_nanos()).ok();
         // One copied in keeps the time it was changed elsewhere, so when it came counts too.
         Some(ns(m.modified().ok()?)?.max(ns(m.created().ok()?)?))
     }
