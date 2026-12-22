@@ -70,7 +70,7 @@ if (mine.length === 0 && note === null && !more) Astro.response.status = 404;
     </>
   ) : mine.map((i) => (
     <InvitationForm action={here} id={i.id} invitee={i.invitee} named={named(i.invitee)} self={i.self} inviter={i.inviter} what={VERB[i.role]} target={handle}>
-      Sent <Time at={i.createdAt} />; it expires <Time at={i.expiresAt} format="long" />. Until it's accepted, {i.self ? "you have" : `${named(i.invitee)} has`} no access.{!i.self && ` Once it is, ${named(i.invitee)} can do no more here than you can.`}
+      Sent <Time at={i.createdAt} />; it expires <Time at={i.expiresAt} format="long" />. Until it's accepted, {i.self ? "you have" : `${named(i.invitee)} has`} no access.{!i.self && ` Once it is, ${named(i.invitee)} can do no more here than ${i.invitee.slice(0, i.invitee.indexOf("/")).toLowerCase() === me.name.toLowerCase() ? "you" : "whoever started it"} can.`}
     </InvitationForm>
   ))}
   {more && mine.length > 0 && <p class="auth-note">Only the first 100 pending invitations were read; others for you or your agents may be past them.</p>}

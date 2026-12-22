@@ -985,6 +985,9 @@ function aboutOf(
       if (session.remoteControl)
         return account(loginPersonOf(context) ?? ownerId ?? accountId);
       return { kind: "runner", id: session.runner };
+    // One person's sign-in, whichever of their agents it stopped.
+    case "sign-in-refused":
+      return account(loginPersonOf(context) ?? ownerId ?? accountId);
     case "machine-lost":
     case "computer-removed":
     case "credential":
@@ -1928,19 +1931,49 @@ async function startSession(
       ? limitOf(await AgentsOps.requireStartsAgents(access, by))
       : undefined;
   const key = await startKey(by, body);
-  const again = startedAgain(access, key);
+  const live = SessionSql.selectLive(context.sql, context.entity.accountId);
+  const again = startedAgain(access, key, live);
   if (again !== undefined) return again;
   const budget = await BudgetSpendOps.standing(context, access.rid);
+  // Written to and then started, nothing has run yet: this start takes that one's place, with what it asks.
+  // The message waits in the agent's Inbox, so the new session reads it too.
+  const first = body.fresh ? undefined : begunByMessage(context, live);
+  if (first !== undefined && first.state !== "starting")
+    throw begunAsWritten(context.entity.login);
   return await startAs(
     access,
     by,
-    body,
-    { budget, limit, asked: true },
+    // It has never run, so there's nothing to resume.
+    first === undefined ? body : { ...body, fresh: true, resume: false },
+    { budget, limit, asked: true, first: first?.id },
     null,
     now,
     key,
   );
 }
+
+/** Its live session, if a message to an agent that had never run began it (startByMessage) and it's still on that. */
+const begunByMessage = (
+  { sql, entity }: Account.Context,
+  live: Session.Val | undefined,
+): Session.Val | undefined =>
+  live !== undefined &&
+  live.state !== "asleep" &&
+  live.wokenFrom?.what === "message" &&
+  SessionSql.selectModStart(sql, entity.accountId, "m" + live.wokenFrom.id)
+    ?.session === live.id
+    ? live
+    : undefined;
+
+/** Refused as busy, for whoever may not know that what was written to it began it: nothing here says to stop it. */
+const begunAsWritten = (login: string): HttpError =>
+  new HttpError({
+    status: 409,
+    type: "busy",
+    message:
+      login +
+      " was started already, by a message to it. To give it more to do, set its goal or write to it",
+  });
 
 /**
  * What a start by hand asked, as a key: whoever asked it and the whole body, so only the very same
@@ -1980,9 +2013,9 @@ async function startKey(
 function startedAgain(
   access: Account.ContextAccess,
   key: string,
+  live: Session.Val | undefined,
 ): Session.Started | undefined {
   const { context } = access;
-  const live = SessionSql.selectLive(context.sql, context.entity.accountId);
   if (
     live === undefined ||
     SessionSql.selectStartKey(context.sql, live) !== key
@@ -2033,6 +2066,8 @@ async function startAs(
      * starting it again in their name: only then does it bring their own codespace up (program#474).
      */
     readonly asked: boolean;
+    /** The session a message began, whose place it takes while that one hasn't come up (startSession). */
+    readonly first?: string | undefined;
   },
   cause: Session.Cause | null,
   now: number,
@@ -2152,12 +2187,14 @@ async function startAs(
     asked: was.asked,
     leaves: inCodespace !== undefined,
   });
-  if (renewed !== undefined && runner !== renewed.runner)
+  if (renewed !== undefined && runner !== renewed.runner) {
+    if (was.first !== undefined) throw begunAsWritten(agent.login);
     throw new HttpError({
       status: 422,
       type: "wrong-runner",
       message: "A renewed session stays on its runner",
     });
+  }
   if (inCodespace !== undefined) {
     if (stoppedIn === undefined) throw busy();
     if (runner === inCodespace.runner) {
@@ -2206,6 +2243,12 @@ async function startAs(
     live.runner === movesFrom.runner
       ? live
       : undefined;
+  // Come up meanwhile, it may have the message already: nobody asked to renew one that's at work.
+  // Nor is one that another start put in its place.
+  if (was.first !== undefined) {
+    if (live?.id !== was.first) throw busy();
+    if (live.state !== "starting") throw begunAsWritten(agent.login);
+  }
   if (renewed === undefined ? live !== (left ?? lost) : live?.id !== renewed.id)
     throw busy();
   const ref = { accountId, id: newSessionId() };
@@ -2269,11 +2312,31 @@ async function startAs(
   const without = resumes === undefined ? last : undefined;
   // Given something new to do, it's no longer what it's doing.
   // A start that was to go on from it and never ran leaves what it was given to do for this one.
-  const toldBefore =
+  const toldLast =
     body.goal === null && body.message === null && without !== undefined
-      ? (SessionSql.selectNeverWentOn(sql, accountId, without)?.message ??
-        without.message)
-      : null;
+      ? [SessionSql.selectNeverWentOn(sql, accountId, without), without].find(
+          (s) => typeof s?.message === "string",
+        )
+      : undefined;
+  // A Not yet that conversation may not have heard, or that this one, beginning anew, can't know of.
+  const notYet =
+    agentGoal !== undefined &&
+    goal !== null &&
+    Session.goalKey(Goal.toSession(agentGoal)) === Session.goalKey(goal)
+      ? Goal.standingNotYet(agentGoal)
+      : undefined;
+  const tellsNotYet =
+    notYet !== undefined &&
+    (resumes === undefined || !heardSince(resumes, notYet.at));
+  // Words a goal or an answer brought are only as good as that goal: what it says now is told in their place.
+  const toldBefore =
+    toldLast === undefined
+      ? null
+      : agentGoal === undefined || toldLast.goalVersion === 0
+        ? toldLast.message
+        : tellsNotYet || !Goal.isHeld(agentGoal.state)
+          ? null
+          : Goal.briefOf(agentGoal.body);
   const from =
     without === undefined
       ? undefined
@@ -2392,6 +2455,17 @@ async function startAs(
       },
       now,
     );
+    // Set as its caller's words after the start's own, so githost's plugin says them as the session begins.
+    if (tellsNotYet && agentGoal !== undefined)
+      SessionSql.setGoal(sql, ref, {
+        goal,
+        message: Goal.notYetWords(
+          notYet.reason,
+          resumes === undefined ? Goal.briefOf(agentGoal.body) : null,
+        ),
+        by: notYet.by,
+        now,
+      });
     // Its machine, as its codespace shows it (program#394): a container keeps its size until a start
     // names another; a computer is no machine of githost's.
     SessionSql.setMachineSize(
@@ -3355,7 +3429,11 @@ async function startByProgram(
   };
   const start = await startKey(by, body);
   // Begun, and the invocation died before it was kept.
-  const again = startedAgain(access, start);
+  const again = startedAgain(
+    access,
+    start,
+    SessionSql.selectLive(sql, entity.accountId),
+  );
   const { id } =
     again ??
     (await startAs(
@@ -4466,8 +4544,15 @@ async function queueStop(
   // On a person's own machine there's no runner to tell: it's over here, and the stop that stands
   // refuses what its plugin asks of githost from now on.
   if (Machine.onMachine(open.runner)) {
+    const ended = by !== undefined && StopOps.markOf(context) === undefined;
     context.storage.transactionSync(() =>
-      endMachineSession(context, open, "stopped", Date.now(), "stopped"),
+      endMachineSession(
+        context,
+        open,
+        ended ? ENDED_BY_HAND : "stopped",
+        Date.now(),
+        "stopped",
+      ),
     );
     return;
   }
@@ -4922,6 +5007,14 @@ async function setGoal(
 const leavesNothing = (to: Session.GoalBody): boolean =>
   to.goal === null && (to.message ?? "").trim() === "";
 
+/**
+ * Whether a turn of its began or ended after `at`, so what was said then should have reached its
+ * conversation: the plugin says a goal between turns. One stopped just as that turn ended may not have
+ * heard. Not known, no: said twice is better than never.
+ */
+const heardSince = (session: Session.Val, at: number): boolean =>
+  session.doing !== null && session.doing.activitySince > at;
+
 /** What the live session is told of its agent's goal. */
 interface GoalFollowed extends Session.GoalBody {
   readonly by: number;
@@ -5200,6 +5293,8 @@ interface MachineOpener {
 
 async function requireMachineOpener(
   access: Account.ContextAccess,
+  // Whether a refusal names whose Claude login it runs on (1): a read that only asks may they needn't.
+  named = true,
 ): Promise<MachineOpener> {
   const { context } = access;
   if (context.entity.type !== "Bot") throw notFound();
@@ -5222,7 +5317,7 @@ async function requireMachineOpener(
       message: "Only a person opens an agent's machine, from its page",
     });
   const agent = refreshAgent(context);
-  await requireLoginPerson(access, agent, principal.id);
+  await requireLoginPerson(access, agent, principal.id, named);
   return { principal, agent };
 }
 
@@ -5265,6 +5360,7 @@ async function requireLoginPerson(
   access: Account.ContextAccess,
   agent: ReturnType<typeof refreshAgent>,
   personId: number,
+  named = true,
 ): Promise<void> {
   const { context } = access;
   const loginOf = SessionSql.selectRemoteControlBy(
@@ -5273,9 +5369,11 @@ async function requireLoginPerson(
   );
   if (loginOf === undefined || loginOf === personId) return;
   // Said with their name, as the page says it (1, only on this refusal).
-  const login = (
-    await accountsByIds(context.directory, [loginOf]).catch(() => undefined)
-  )?.get(loginOf)?.login;
+  const login = named
+    ? (
+        await accountsByIds(context.directory, [loginOf]).catch(() => undefined)
+      )?.get(loginOf)?.login
+    : undefined;
   throw new HttpError({
     status: 403,
     type: "machine-login-person-only",
@@ -7401,13 +7499,15 @@ function failure(
   const url =
     told.act === "login"
       ? claudeSignInPage(context, agent)
-      : told.act === "fund"
-        ? page + "?tab=sessions&fund=1#fund"
-        : told.act === "billing"
-          ? "/settings/billing"
-          : told.act === "look"
-            ? page + "?tab=sessions"
-            : page + "?tab=sessions&start=1";
+      : told.act === "saved-login"
+        ? SAVED_LOGIN_PAGE
+        : told.act === "fund"
+          ? page + "?tab=sessions&fund=1#fund"
+          : told.act === "billing"
+            ? "/settings/billing"
+            : told.act === "look"
+              ? page + "?tab=sessions"
+              : page + "?tab=sessions&start=1";
   const asked = brought === undefined ? "" : " (" + brought + ")";
   if (told.words !== null)
     return { title: agent.login + " " + told.words + asked, url };
@@ -7421,9 +7521,12 @@ function failure(
   return { title, url };
 }
 
+/** Where a person saves their Claude sign-in for Remote Control: one of their own Codespaces secrets. */
+const SAVED_LOGIN_PAGE = "/settings/codespaces";
+
 /**
- * Where what the agent calls Claude with is put right: under Remote Control its person's login, one of their own
- * Codespaces secrets; else its person's Runners, with their computers and a way to the secret it runs on.
+ * Where what the agent calls Claude with is put right: under Remote Control in githost's own container, the
+ * sign-in its person saved; else its person's Runners, with their computers and a way to the secret it runs on.
  * An organization's only its owners may open, and whoever hears this may not be one, so for its agent it's the agent's
  * start form, which says who may set the secret.
  */
@@ -7431,8 +7534,11 @@ function claudeSignInPage(
   context: Account.Context,
   agent: Account.BotDef,
 ): string {
-  if (SessionSql.selectRemoteControl(context.sql, agent.accountId))
-    return "/settings/codespaces";
+  if (
+    SessionSql.selectRemoteControl(context.sql, agent.accountId) &&
+    SessionSql.selectOpen(context.sql, agent.accountId)?.place === "githost"
+  )
+    return SAVED_LOGIN_PAGE;
   return EndingOps.personOf(context, agent) === agent.ownerId
     ? "/settings/runners"
     : agentPage(agent.login) + "?tab=sessions&start=1";
@@ -7608,15 +7714,18 @@ function isBack(
 
 /**
  * Why a move left it not working (causeSaid). In githost's own container there's no sign-in for anyone to
- * redo: it calls Claude with its person's kept key or sign-in (`metered`), so one Claude turned away is
- * `key-refused` (githost#470). On Remote Control it runs on a person's own login, which they do redo.
+ * redo in place. It calls Claude with its owner's kept key or sign-in (`metered`), so one Claude turned away is
+ * `key-refused` (githost#470); or, on Remote Control, with the sign-in its person saved for that, so it's
+ * `sign-in-refused`, saved again somewhere else. On a person's own machine they sign in there: `credential`.
  */
 function causeOfMove(
   body: Session.MovedBody,
-  { metered }: Pick<Session.Val, "metered">,
+  { metered, place }: Pick<Session.Val, "metered" | "place">,
 ): Cause | null {
   const cause = causeSaid(body);
-  return cause === "credential" && metered ? "key-refused" : cause;
+  if (cause !== "credential") return cause;
+  if (metered) return "key-refused";
+  return place === "githost" ? "sign-in-refused" : cause;
 }
 
 /**
@@ -9952,6 +10061,14 @@ const ENDED_THERE = "ended on its machine";
  * conversation may still be working, and a person's prompt there brings the same session back.
  */
 const MOVED_THERE = "moved to another window";
+/**
+ * Why a run on a person's machine ended, where somebody pressed End session: they wanted it over, so its
+ * window doesn't begin it again by itself (backOnMachine). A stopped agent's isn't this: starting it
+ * again is the word that it may. Sessions are stored with these words and a rule reads them, so they stay
+ * as they are: reworded, a session already ended would begin again. ending.ts
+ * reads the cause from "stopped" at their start, too.
+ */
+const ENDED_BY_HAND = "stopped; its session was ended on githost";
 
 /** A session left asleep on a machine is there again. Call it in a transaction. */
 function wokenOnMachine(
@@ -10014,19 +10131,29 @@ async function beginOnMachine(
  * plugin gone, which any start takes over. Another window still heard, or a runner's session, running
  * or asleep, keeps it where it is: answered `{back: false}`, with nothing written or asked. A window
  * the agent has left asks once a turn, so that answer costs a read of the live session and the budget.
+ * Nor does it begin again where somebody ended this window's own session on githost (githost#818): it's
+ * left until its person types there, which begins it as a start does.
  */
 async function backOnMachine(
   access: Account.ContextAccess,
   body: Machine.BeginBody,
   now: number,
 ): Promise<Machine.Back> {
-  const begun = await beginOrLeave(access, body, now, true);
+  const { context } = access;
+  const over = SessionSql.selectNewestEndedAs(
+    context.sql,
+    context.entity.accountId,
+    body.nativeId,
+    Machine.runnerOf(body.machine.id),
+    ENDED_BY_HAND,
+  );
+  const begun =
+    over === undefined || !AccountOps.isSelf(access)
+      ? await beginOrLeave(access, body, now, true)
+      : undefined;
   if (begun !== undefined) return { back: true, ...begun };
   // What holds it, so the window can say where (read again: the begin's own read is inside it).
-  const live = SessionSql.selectLive(
-    access.context.sql,
-    access.context.entity.accountId,
-  );
+  const live = SessionSql.selectLive(context.sql, context.entity.accountId);
   return {
     back: false,
     held: {
@@ -10034,6 +10161,7 @@ async function backOnMachine(
       state: live?.state ?? "ended",
       since: live?.since ?? now,
     },
+    endedBy: over?.endedBy ?? null,
   };
 }
 
@@ -10229,6 +10357,7 @@ export {
   portsAnswered,
   wakeMachine,
   codespaceOf,
+  requireMachineOpener,
   requireMachineOpenerFor,
   tunnelOf,
   startCodespace,

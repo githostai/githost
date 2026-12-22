@@ -92,11 +92,12 @@ const ACTS_SHOWN = 50;
 
 /**
  * Where a chunk is read: on from a byte, no further than `to` where that's said; back from one, the chunk
- * that ends there; or the latest one.
+ * that ends there; from a moment, or just before it; or the latest one.
  */
 export type ChunkAt =
   | { readonly from: number; readonly to: number | null }
   | { readonly before: number }
+  | { readonly at: number }
   | { readonly latest: true };
 
 const bytesOf = (text: string): number => new TextEncoder().encode(text).length;

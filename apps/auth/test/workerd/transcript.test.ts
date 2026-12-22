@@ -28,6 +28,7 @@ import * as Transcript from "../../src/transcript/transcript.ts";
 import * as TranscriptActor from "../../src/transcript/transcript-actor.ts";
 import * as TranscriptDomain from "../../src/transcript/transcript-domain.ts";
 import * as MachineSql from "../../src/machine/machine-sql.ts";
+import * as TranscriptMoment from "../../src/transcript/transcript-moment.ts";
 import * as TranscriptOps from "../../src/transcript/transcript-ops.ts";
 import * as TranscriptSql from "../../src/transcript/transcript-sql.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
@@ -575,6 +576,123 @@ describe("reading", () => {
       reads++;
     }
     expect(reads).toBe(3);
+  });
+});
+
+describe("opened at a moment (githost#801)", () => {
+  const START = Date.parse("2026-12-17T09:00:00.000Z");
+  const MINUTE = 60_000;
+  /** A dated line of about `size` bytes. */
+  const line = (n: number, size: number): string =>
+    JSON.stringify({
+      type: "assistant",
+      timestamp: new Date(START + n * MINUTE).toISOString(),
+      message: { content: [{ type: "text", text: "é".repeat(size >> 1) }] },
+    }) + "\n";
+  const bytes = (s: string): number => new TextEncoder().encode(s).length;
+  const at = async (moment: number) =>
+    (
+      await call(
+        await principalSeal("person", "session"),
+        "GET",
+        "/transcripts/s1?at=" + String(moment),
+        null,
+      )
+    ).body as {
+      from: number;
+      text: string;
+      next: number | null;
+      before: number | null;
+    };
+  const times = (text: string): number[] =>
+    [...text.matchAll(/"timestamp":"([^"]+)"/g)].map((m) =>
+      Date.parse(m[1] ?? ""),
+    );
+
+  it("starts at a line a little before it, in few reads however long the transcript is", async () => {
+    await world();
+    await emptyBucket();
+    // 600 lines of about 20 kB in 12 appends: 12 MB, a line a minute.
+    let start = 0;
+    for (let part = 0; part < 12; part++) {
+      const text = Array.from({ length: 50 }, (_, i) =>
+        line(part * 50 + i, 20_000),
+      ).join("");
+      await append(start, text);
+      start += bytes(text);
+    }
+    const size = start / 600;
+    for (const n of [1, 49, 50, 51, 313, 598, 599]) {
+      const moment = START + n * MINUTE - 1000;
+      const page = await at(moment);
+      const [first = Number.NaN] = times(page.text);
+      expect(page.from % size, String(n)).toBeCloseTo(0, 5);
+      expect(first, String(n)).toBeLessThan(moment);
+      expect(n * size - page.from).toBeLessThanOrEqual(
+        TranscriptMoment.NEAR + 2 * size,
+      );
+      // It's in this page, or the next where a stored piece ends between.
+      const on =
+        page.next === null
+          ? ""
+          : ((await read(page.next)).body as { text: string }).text;
+      expect(times(page.text + on).some((t) => t >= moment)).toBe(true);
+      expect(page.before).toBe(page.from === 0 ? null : page.from);
+    }
+    // 12 MB halves to within NEAR in 6 looks at most, then its page, and who's asking (1 for some).
+    const calls = await counted(await principalSeal("person", "session"), (a) =>
+      TranscriptOps.readTranscript(
+        a,
+        "s1",
+        new URLSearchParams({ at: String(START + 313 * MINUTE) }),
+      ),
+    );
+    expect(calls.filter((c) => c === "get").length).toBeLessThanOrEqual(7);
+    // Before all of it, its start; after all of it, its last lines.
+    expect((await at(START - MINUTE)).from).toBe(0);
+    const past = await at(START + 10_000 * MINUTE);
+    expect(times(past.text).at(-1)).toBe(START + 599 * MINUTE);
+    expect(start - past.from).toBeLessThanOrEqual(
+      TranscriptMoment.NEAR + 2 * size,
+    );
+  });
+
+  it("finds it past a line too long to read, and past lines that don't say when", async () => {
+    await world();
+    await emptyBucket();
+    const text =
+      line(0, 100) +
+      saidAt(3 * Transcript.PAGE_BYTES) +
+      said("no time").repeat(200) +
+      line(5, 400_000) +
+      line(6, 100);
+    await append(0, text);
+    const page = await at(START + 6 * MINUTE);
+    // Never past the moment: read on from there, it comes.
+    expect(page.from).toBeLessThan(bytes(text) - bytes(line(6, 100)));
+    let next: number | null = page.from;
+    let all = "";
+    while (next !== null) {
+      const p: { text: string; next: number | null } = (await read(next))
+        .body as { text: string; next: number | null };
+      all += p.text;
+      next = p.next;
+    }
+    expect(times(all)).toContain(START + 6 * MINUTE);
+  });
+
+  it("answers nothing wrong for a transcript with no times, and 422 for what isn't a time", async () => {
+    await world();
+    await emptyBucket();
+    await append(0, saidAt(1_001).repeat(1_000));
+    expect((await at(START)).from).toBe(0);
+    const bad = await call(
+      await principalSeal("person", "session"),
+      "GET",
+      "/transcripts/s1?at=yesterday",
+      null,
+    );
+    expect(bad.status).toBe(422);
   });
 });
 
@@ -1248,7 +1366,9 @@ describe("each route's calls, within its row", () => {
       // A check's counts its person's answer, which only a machine's session asks for (below).
       if (!key.startsWith("GET"))
         expect(calls.length, key).toBeLessThanOrEqual(ceiling(key));
-      else expect(calls.length, key).toBe(ceiling(key));
+      // A GET's counts what finding a moment may take (transcript-moment.ts), which a page alone doesn't.
+      else
+        expect(calls.length + TranscriptMoment.READS, key).toBe(ceiling(key));
     }
     // The same session on a person's own machine, checked by its agent: its person's object is asked.
     await inAgent((context) => {

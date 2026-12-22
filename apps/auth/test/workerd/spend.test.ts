@@ -2538,33 +2538,37 @@ describe("the running totals an agent sends the budget above it", () => {
     expect(await spentAbove()).toBe(6);
   });
 
-  it("counts a turn once that its budget had from before it kept any", async () => {
+  it("adds an agent's first turn to a running total too, once however often it's told", async () => {
     await world();
     await funded(100e6);
     await child(MID, ACCOUNTS.agent);
-    const entry = (id: string): Ledger.Entry => ({
-      ...Ledger.moneyEntry({
-        id,
-        kind: "open",
-        at: Date.now(),
-        microUsd: -7,
-        agentId: MID,
-      }),
-      kind: "spend",
-      model: "claude-opus-5-5",
-    });
-    await inAgent(ACCOUNTS.agent, (context) => {
-      context.storage.transactionSync(() =>
-        LedgerSql.append(context, entry("turn:s1:t1:m")),
-      );
-    });
-    const tells = (...ids: readonly string[]) =>
+    const tell = (id: string) =>
       inAgent(MID, (context) =>
-        BudgetSpendOps.spend(context, "test", ids.map(entry), null),
+        BudgetSpendOps.spend(
+          context,
+          "test",
+          [
+            {
+              ...Ledger.moneyEntry({
+                id,
+                kind: "open",
+                at: Date.now(),
+                microUsd: -7,
+                agentId: MID,
+              }),
+              kind: "spend",
+              model: "claude-opus-5-5",
+            },
+          ],
+          null,
+        ),
       );
-    await tells("turn:s1:t1:m");
-    await tells("turn:s1:t1:m", "turn:s1:t2:m");
-    expect(await spentAbove()).toBe(14);
+    await tell("turn:s1:t1:m");
+    await tell("turn:s1:t1:m");
+    expect(await spentAbove()).toBe(7);
+    await inAgent(ACCOUNTS.agent, (context) => {
+      expect(LedgerSql.selectEntry(context, "turn:s1:t1:m")).toBeUndefined();
+    });
   });
 });
 

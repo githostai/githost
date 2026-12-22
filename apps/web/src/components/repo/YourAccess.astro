@@ -1,0 +1,73 @@
+---
+/**
+ * The viewer's own role on a repository, on its Members page: where it comes from, and leaving it, for a role
+ * given to them directly. A role that comes with a team or the organization ends there, so it's said, with no
+ * button. Leaving asks first, in place, and says what goes with it: codespaces, their agents' roles, and what
+ * another source still leaves them. Nothing for the repository's owner, or for somebody with no role.
+ *
+ * @example <YourAccess name={name} owner={owner} you={page.you} isPublic={isPublic} codespaces={codespaces} leaving={asked} />
+ */
+import Button from "../Button.astro";
+import Confirm from "../Confirm.astro";
+import { orgPeoplePath, peoplePath, plural, teamPath } from "../../lib/format";
+import { ROLE_NAME, type PersonSource } from "../../lib/people";
+
+interface Props {
+  name: string;
+  owner: string;
+  you: readonly PersonSource[];
+  isPublic: boolean;
+  /** The question is open. */
+  leaving: boolean;
+  /** Their codespaces here, and whether there are more; null when that couldn't be read, or wasn't asked. */
+  codespaces: { count: number; more: boolean } | null;
+}
+const { name, owner, you, isPublic, leaving, codespaces } = Astro.props;
+const top = you[0];
+const direct = you.some((s) => s.kind === "direct");
+/** What's left once the direct role is gone, highest first. */
+const left = you.filter((s) => s.kind !== "direct");
+const still = left[0];
+const roleOf = (s: PersonSource) => (s.role === undefined ? "a role" : ROLE_NAME[s.role]);
+// Never "as an owner": an organization's base role can be Admin too, and a member's source then reads the same.
+const how = (s: PersonSource) => (s.kind === "team" ? `through the ${s.team ?? ""} team` : `as a member of ${owner}`);
+const same = still !== undefined && still.role === top?.role;
+const reads = still !== undefined || isPublic;
+const one = codespaces?.count === 1 && !codespaces.more;
+const here = peoplePath(name);
+---
+{top !== undefined && top.kind !== "owner" && (
+  <section class="set-sec ya" aria-labelledby="yours-h">
+    <h2 id="yours-h">Your access</h2>
+    {leaving && direct ? (
+      <Confirm id="leave" title={`Leave ${name}?`} action={here} value="leave" confirm={`Leave ${name}`} cancel={here}>
+        {still !== undefined
+          ? `You'd still have ${roleOf(still)} ${how(still)}${same ? ", so what you can do here stays the same" : ""}.`
+          : isPublic
+            ? "You lose your role here at once. It's public, so you can still read it. Only an administrator can add you again."
+            : "You lose access at once, and only an administrator can add you again."}
+        <Fragment slot="facts">
+          {!reads && (codespaces === null || codespaces.count > 0) && (
+            <li><strong>{codespaces === null ? "Any codespaces you have here" : `Your ${codespaces.more ? `${codespaces.count} or more codespaces` : plural(codespaces.count, "codespace")} here`}</strong> {one ? "closes" : "close"} within about a minute. Work you haven't pushed is saved to a branch here, which anyone who can read the repository can see. Files outside the repository's folder, and files git ignores, aren't. If you're added again within 7 days, {one ? "it comes back as it was" : "they come back as they were"}.</li>
+          )}
+          <li><strong>Keys you saved</strong> here stay until somebody replaces or removes them, and whoever you let use one keeps it.</li>
+          {!same && <li><strong>Your agents</strong> {still !== undefined ? "can do no more here than you still can" : "lose their roles here too"}. They get them back if you're added again, up to what you can do then.</li>}
+        </Fragment>
+      </Confirm>
+    ) : direct ? (
+      <div class="set-sheet"><div class="set-row">
+        <p class="set-row-main">You have {roleOf(top)}{top.kind === "direct" ? ", given to you directly" : ` ${how(top)}, and a role given to you directly`}.</p>
+        <div class="set-row-side"><Button size="sm" href={`${here}?confirm=leave#leave`}>Leave this repository…</Button></div>
+      </div></div>
+    ) : (
+      <div class="set-sheet"><div class="set-row"><p class="set-row-main">You have {roleOf(top)} {top.kind === "team" && top.team !== undefined ? <>through the <a href={teamPath(owner, top.team)}>{top.team}</a> team</> : how(top)}. It comes with <a href={orgPeoplePath(owner)}>your place in {owner}</a>, so it ends there.</p></div></div>
+    )}
+  </section>
+)}
+
+<style>
+  /* The members' own sheet follows, and brings no space of its own. */
+  .ya {
+    margin-block-end: var(--gap-section);
+  }
+</style>

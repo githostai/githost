@@ -3,7 +3,7 @@
 // (`needOf`), works out whose move it is when it tells a person (needs-ops.ts), and that person's own Tenant
 // keeps the last word of each. So "none of your agents is stuck" rests on how things stand, never on a
 // notice somebody can clear.
-import { causeRow, isCause } from "@githost/lib/causes";
+import { CAUSES, causeRow, isCause } from "@githost/lib/causes";
 
 /**
  * What an agent needs:
@@ -95,17 +95,35 @@ interface NeedsAgent {
   readonly lead: number | null;
 }
 
+/**
+ * All the agents a person is told of that need the same for the same cause, named or not, so that a hundred out
+ * of budget are said as that. A cause is one of lib's, so there are never more of these than MAX_GROUPS.
+ */
+interface NeedsGroup {
+  readonly need: Need;
+  /** Null for one that asks or isn't heard from, or where the cause isn't one of lib's. */
+  readonly cause: string | null;
+  readonly count: number;
+  /** Since the first of them. */
+  readonly since: number;
+  /**
+   * When the first and the last of those that wait go on by themselves; null where none says. For one cause either
+   * all of them say or none does (`limit` always, `no-place` never), so past `lastUntil` every one is late.
+   */
+  readonly firstUntil: number | null;
+  readonly lastUntil: number | null;
+  /** Who could put it right, where that's the same for all of them and is the person told or the agent that made them. */
+  readonly about: number | null;
+  /** The agent whose move it would be, if it could act, where that's the same for all of them. */
+  readonly lead: number | null;
+}
+
 /** How things stand for one person at one Tenant: whole each time, so the last one told is the truth. */
 interface NeedsStanding {
   /** At most MAX_NAMED: those stuck first, then those that ask, and the longest first in each. */
   readonly agents: readonly NeedsAgent[];
-  /** All of them, by what they need. */
-  readonly counts: Readonly<Record<Need, number>>;
-  /**
-   * The first time one of those that wait should have gone on by itself, named or not, so that one still waiting
-   * past it is never missed. Null where none says.
-   */
-  readonly waitsUntil: number | null;
+  /** All of them, each in one group; the most agents first. */
+  readonly groups: readonly NeedsGroup[];
   /** There are more than were counted (MAX_COUNTED). */
   readonly more: boolean;
 }
@@ -122,12 +140,51 @@ const MAX_NAMED = 20;
 /** The most agents one telling reads of each kind (theirs, and those that asked them). */
 const MAX_COUNTED = 200;
 
-const NO_COUNTS: Readonly<Record<Need, number>> = {
-  stuck: 0,
-  asks: 0,
-  waits: 0,
-  unheard: 0,
-};
+/** The most groups one telling has: each need with each cause, or none. */
+const MAX_GROUPS = NEEDS.length * (CAUSES.length + 1);
+
+/** What two of a group share: null once they differ. */
+const shared = (a: number | null, b: number | null): number | null =>
+  a === b ? a : null;
+const least = (a: number | null, b: number | null): number | null =>
+  a === null || b === null ? (a ?? b) : Math.min(a, b);
+const greatest = (a: number | null, b: number | null): number | null =>
+  a === null || b === null ? (a ?? b) : Math.max(a, b);
+
+/** Groups with the same need and cause made one; the most agents first, then the longest. */
+function groupsOf(groups: readonly NeedsGroup[]): readonly NeedsGroup[] {
+  const by = new Map<string, NeedsGroup>();
+  for (const g of groups) {
+    const key = `${g.need}/${g.cause ?? ""}`;
+    const had = by.get(key);
+    by.set(
+      key,
+      had === undefined
+        ? g
+        : {
+            need: g.need,
+            cause: g.cause,
+            count: had.count + g.count,
+            since: Math.min(had.since, g.since),
+            firstUntil: least(had.firstUntil, g.firstUntil),
+            lastUntil: greatest(had.lastUntil, g.lastUntil),
+            about: shared(had.about, g.about),
+            lead: shared(had.lead, g.lead),
+          },
+    );
+  }
+  const before = (a: NeedsGroup, b: NeedsGroup): number => {
+    if (a.count !== b.count) return b.count - a.count;
+    if (a.since !== b.since) return a.since - b.since;
+    if (a.need !== b.need) return NEEDS.indexOf(a.need) - NEEDS.indexOf(b.need);
+    return (a.cause ?? "").localeCompare(b.cause ?? "");
+  };
+  return [...by.values()].toSorted(before);
+}
+
+/** How many need `need`. */
+const countOf = (groups: readonly NeedsGroup[], need: Need): number =>
+  groups.reduce((n, g) => (g.need === need ? n + g.count : n), 0);
 
 const isInt = (v: unknown): v is number =>
   typeof v === "number" && Number.isSafeInteger(v);
@@ -152,19 +209,41 @@ function agentOf(v: unknown): NeedsAgent | null {
     : null;
 }
 
+function groupOf(v: unknown): NeedsGroup | null {
+  if (typeof v !== "object" || v === null) return null;
+  const f = (k: string): unknown => Reflect.get(v, k);
+  const need = f("need");
+  const cause = f("cause");
+  const count = f("count");
+  const since = f("since");
+  const firstUntil = f("firstUntil");
+  const lastUntil = f("lastUntil");
+  const about = f("about");
+  const lead = f("lead");
+  return isNeed(need) &&
+    (cause === null || typeof cause === "string") &&
+    isInt(count) &&
+    count > 0 &&
+    isInt(since) &&
+    isIntOrNull(firstUntil) &&
+    isIntOrNull(lastUntil) &&
+    isIntOrNull(about) &&
+    isIntOrNull(lead)
+    ? { need, cause, count, since, firstUntil, lastUntil, about, lead }
+    : null;
+}
+
 /** A standing as an outbox item or a row carries it; null when it doesn't read as one. */
 function standingOf(v: unknown): NeedsStanding | null {
   if (typeof v !== "object" || v === null) return null;
   const list: unknown = Reflect.get(v, "agents");
-  const counted: unknown = Reflect.get(v, "counts");
-  const waitsUntil: unknown = Reflect.get(v, "waitsUntil");
+  const grouped: unknown = Reflect.get(v, "groups");
   const more: unknown = Reflect.get(v, "more");
   if (
     !Array.isArray(list) ||
     list.length > MAX_NAMED ||
-    typeof counted !== "object" ||
-    counted === null ||
-    !isIntOrNull(waitsUntil) ||
+    !Array.isArray(grouped) ||
+    grouped.length > MAX_GROUPS ||
     typeof more !== "boolean"
   )
     return null;
@@ -174,24 +253,24 @@ function standingOf(v: unknown): NeedsStanding | null {
     if (agent === null) return null;
     agents.push(agent);
   }
-  const counts = { ...NO_COUNTS };
-  for (const need of NEEDS) {
-    const n: unknown = Reflect.get(counted, need);
-    if (!isInt(n) || n < 0) return null;
-    counts[need] = n;
+  const groups: NeedsGroup[] = [];
+  for (const one of grouped) {
+    const group = groupOf(one);
+    if (group === null) return null;
+    groups.push(group);
   }
-  return { agents, counts, waitsUntil, more };
+  return { agents, groups, more };
 }
 
 /** Whether there's nothing to tell. */
-const isNone = (s: NeedsStanding): boolean =>
-  NEEDS.every((n) => s.counts[n] === 0);
+const isNone = (s: NeedsStanding): boolean => s.groups.length === 0;
 
 export type {
   Need,
   NeedFacts as Facts,
   Needed,
   NeedsAgent as Agent,
+  NeedsGroup as Group,
   NeedsStanding as Standing,
   NeedsAnswer as Answer,
 };
@@ -200,8 +279,9 @@ export {
   MAX_COUNTED,
   MAX_NAMED,
   NEEDS,
-  NO_COUNTS,
   canAct,
+  countOf,
+  groupsOf,
   isNeed,
   isNone,
   needOf,

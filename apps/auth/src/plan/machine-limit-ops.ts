@@ -53,6 +53,13 @@ async function requireRoom(
   if (refused !== null) throw overLimit(refused);
 }
 
+/** Whether this person's own account is under its limits for the month (1 call). */
+const hasRoom = async (
+  context: Account.Context,
+  rid: string,
+): Promise<boolean> =>
+  (await refusedNow(context, context.entity.accountId, rid)) === null;
+
 /**
  * As requireRoom, for a machine of this agent's, by its owner's limits, to anyone who may open it (1 call,
  * and past the cost limit 1 more). What the owner's machines may cost is only for whoever may raise it.
@@ -146,4 +153,4 @@ async function isReached(
   }
 }
 
-export { isReached, now, requireRoomToWake, requireRoom };
+export { hasRoom, isReached, now, requireRoomToWake, requireRoom };

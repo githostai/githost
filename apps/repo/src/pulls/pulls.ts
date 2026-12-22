@@ -436,6 +436,8 @@ interface ReviewVal extends ReviewRef, Repo.Versioned {
   readonly submittedAt: Repo.Millis | null;
   /** The agents its summary asked to look now; absent when it asked none. */
   readonly reach?: readonly Issues.ReachMark[];
+  /** The session its author wrote it in, absent unless the reader may open that session (acts-sessions.ts). */
+  readonly session?: string;
 }
 
 /** POST /pulls/:n/reviews. Without `event`, the review stays pending (the author's draft). */
@@ -526,6 +528,8 @@ interface ReviewCommentVal extends Repo.Ref, Repo.Versioned {
   readonly threadResolved: boolean;
   /** The commit its suggestion went in as, the latest where it did twice; absent where it hasn't. */
   readonly applied?: Repo.Oid;
+  /** The session its author wrote it in, absent unless the reader may open that session (acts-sessions.ts). */
+  readonly session?: string;
 }
 
 interface ReviewThreadVal {

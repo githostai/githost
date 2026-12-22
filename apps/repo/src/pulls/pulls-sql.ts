@@ -478,6 +478,26 @@ function selectAct(sql: SqlStorage, number: number): Acts.Id {
   );
 }
 
+/** The act each of the rows `ids` of `table` keeps, by its id: none for one from before they were kept. */
+const actsOf =
+  (table: "reviews" | "review_comments", key: "review_id" | "comment_id") =>
+  (sql: SqlStorage, ids: readonly number[]): ReadonlyMap<number, Acts.Id> =>
+    ids.length === 0
+      ? new Map()
+      : new Map(
+          sql
+            .exec<{ id: number; act: number }>(
+              `SELECT ${key} AS id, act FROM ${table} ` +
+                `WHERE ${key} IN (SELECT value FROM json_each(?)) AND act IS NOT NULL`,
+              JSON.stringify(ids),
+            )
+            .toArray()
+            .map((r) => [r.id, r.act]),
+        );
+
+const selectReviewActs = actsOf("reviews", "review_id");
+const selectReviewCommentActs = actsOf("review_comments", "comment_id");
+
 type PullRowKey = { readonly number: number };
 
 /** The fields of the pull row a write may change; each undefined one is left alone. */
@@ -3156,6 +3176,8 @@ function selectOpenAt(
 }
 
 export {
+  selectReviewActs,
+  selectReviewCommentActs,
   selectMergedHeads,
   selectOpenAt,
   keepVerdictsFrom,

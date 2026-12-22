@@ -1,0 +1,16 @@
+---
+/**
+ * The names of a queued merge's checks, each a link to what it reported: its job's page, or its reporter's.
+ *
+ * @example <GroupCheckNames repo={repo} checks={putOut.checks} />
+ */
+import type { GroupCheckReport } from "../../lib/collab";
+import { groupCheckHref } from "../../lib/format";
+interface Props {
+  repo: string;
+  checks: readonly GroupCheckReport[];
+}
+const { repo, checks } = Astro.props;
+const named = checks.map((c) => ({ name: c.name, href: groupCheckHref(repo, c) }));
+---
+{named.map((c, i) => <>{i > 0 && ", "}{c.href !== null ? <a href={c.href} class="mono">{c.name}</a> : <span class="mono">{c.name}</span>}</>)}

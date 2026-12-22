@@ -630,7 +630,8 @@ anyone who may merge can do this.
   - **The branch moving outside the queue** (a bypass push) rebuilds every group.
 - **Events.** Each entry and removal is a `pull_request` event (`enqueued`, and `dequeued` with
   GitHub's `reason`). The timeline gets `added_to_merge_queue` and
-  `removed_from_merge_queue` (`reason`, GitHub's, and `detail`). A pull request an agent entered leaves
+  `removed_from_merge_queue` (`reason`, GitHub's, `detail`, and for `CI_FAILURE` and `CI_TIMEOUT` ours, `checks`: the required checks its
+  group didn't pass, each `{name, reported, check_run_id, url}`; `reported` is false when nothing had reported it there, and the last two are null where there's none). A pull request an agent entered leaves
   once the agent is stopped, as `MANUAL` with no actor: when its group is next built or merges, or when the
   pull request or the queue is next read.
 

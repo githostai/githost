@@ -5,7 +5,7 @@
 //
 // Whether a goal is met is its supervisor's to say, never worked out from what landed.
 import * as AuditSql from "@githost/lib/audit-sql";
-import { isAgentId } from "@githost/directory/read";
+import { isAgentId, repoByName } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -15,6 +15,7 @@ import * as AccountOps from "../account/account-ops.ts";
 import { agentPage } from "../account/names.ts";
 import * as AgentsSql from "../agents/agents-sql.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
+import * as MachineSql from "../machine/machine-sql.ts";
 import * as Session from "../session/session.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import * as SessionOps from "../session/session-ops.ts";
@@ -139,10 +140,13 @@ function parseCallBody(body: unknown): Goal.CallBody {
 /** POST /goal/turn's body. */
 function parseTurnBody(body: unknown): Goal.TurnBody {
   const nudged = isRecord(body) ? (body.nudged ?? null) : undefined;
-  if (nudged === null) return { nudged };
+  const live: unknown = isRecord(body) ? (body.live ?? null) : null;
+  if (live !== null && (typeof live !== "number" || !Number.isInteger(live)))
+    throw invalid("live: the window's generation, a whole number");
+  if (nudged === null) return { nudged, live };
   if (!isRecord(nudged) || typeof nudged.usedTool !== "boolean")
     throw invalid("nudged: {usedTool}, when the turn followed a nudge");
-  return { nudged: { usedTool: nudged.usedTool } };
+  return { nudged: { usedTool: nudged.usedTool }, live };
 }
 
 /** POST /goal/rest's body. */
@@ -503,7 +507,7 @@ async function set(
     const goal = words === null ? null : Goal.toSession(words);
     return SessionOps.followGoal(context, {
       goal,
-      message: words === null ? null : briefOf(words.body),
+      message: words === null ? null : Goal.briefOf(words.body),
       by: by.id,
       now,
       // Its brief alone changed: said, or the line would read as no news.
@@ -527,14 +531,6 @@ async function set(
           ? "waking"
           : "now",
   };
-}
-
-/** A goal's body as a session's first words: whole where they fit, else its start and where the rest is. */
-function briefOf(body: string): string | null {
-  if (body.trim() === "") return null;
-  if (body.length <= Session.MAX_MESSAGE) return body;
-  const rest = "\n\n(Cut here: your goal's body has the rest.)";
-  return body.slice(0, Session.MAX_MESSAGE - rest.length) + rest;
 }
 
 /**
@@ -603,7 +599,8 @@ function requireVersion(goal: Goal.Val, version: number | null): void {
 /**
  * POST /goal/calls: its supervisor, or anyone above them, calls it done (the agent has no goal then)
  * or not yet (it keeps it), with a reason the agent hears. Over a call that stands, it overrules it,
- * and whoever made that one hears so. An asleep session is woken to hear a goal it still has (1).
+ * and whoever made that one hears so. Not yet, its live session is told so with the reason, not its
+ * brief again (githost#828); with none live, the next start tells it (startSession). An asleep session is woken to hear a goal it still has (1).
  */
 async function call(
   access: Account.ContextAccess,
@@ -656,9 +653,16 @@ async function call(
           body.reason,
       });
     const done = body.verdict === "done";
+    // Whoever says it's finished has answered what it had asked them on its issue.
+    if (done && before.issue !== null && !isAgentId(by.id))
+      QueueSql.enqueue<GoalActor.GoalAnswered>(
+        sql,
+        { type: "goal/answered", to: by.id, issue: before.issue, at: now },
+        { priority: Queue.PRIORITY_BACKGROUND },
+      );
     return SessionOps.followGoal(context, {
       goal: done ? null : Goal.toSession(before),
-      message: done ? null : briefOf(before.body),
+      message: done ? null : Goal.notYetWords(body.reason, null),
       by: by.id,
       now,
       said: done
@@ -687,6 +691,9 @@ function requireSelf(access: Account.ContextAccess): void {
  * POST /goal/turn: a turn of the agent's ended. Its goal as it stands, for the plugin to decide on (0
  * rows written), and a nudge counted (1). A goal it's idle on stays so: a turn that only answered a
  * message isn't work taken up again (`rest` says what is).
+ *
+ * A window says its generation, and is told here when the agent's live session isn't its own. The Inbox
+ * can't always tell it: a session started or stopped from githost has no generation to be newer by.
  */
 function turn(access: Account.ContextAccess, body: Goal.TurnBody): Goal.Turn {
   requireSelf(access);
@@ -695,15 +702,22 @@ function turn(access: Account.ContextAccess, body: Goal.TurnBody): Goal.Turn {
   const { accountId } = SessionOps.refreshAgent(context);
   return context.storage.transactionSync(() => {
     const live = SessionSql.selectLive(sql, accountId);
+    if (
+      body.live !== null &&
+      (live === undefined ||
+        MachineSql.selectLive(sql, accountId, live.id) !== body.live)
+    )
+      return { goal: null, moved: true, remoteControlLive: false };
     if (body.nudged !== null && live !== undefined)
       GoalSql.countNudge(sql, live, body.nudged.usedTool);
     const remoteControlLive = live?.remoteControlLink?.live === true;
     const goal = GoalSql.select(sql, accountId);
     if (goal === undefined || goal.state === "done" || goal.state === "cleared")
-      return { goal: null, remoteControlLive };
+      return { goal: null, moved: false, remoteControlLive };
     const { sentence, issue, version } = goal;
     return {
       goal: { sentence, issue, version, state: goal.state },
+      moved: false,
       remoteControlLive,
     };
   });
@@ -909,12 +923,62 @@ async function tellMessage(
         at: message.at,
       },
     );
-    return;
   } catch (error) {
-    const refused = SessionOps.isFinalRefusal(error);
-    console.error("goal/message: " + (refused ? "refused" : "failed"), error);
-    if (refused) return;
+    tryAgain(context, message, error);
   }
+}
+
+/** How long after a goal was called done its goal/answered tries again on a 404. */
+const ANSWERED_404_MS = 60 * 60_000;
+
+/** goal/answered: the issue's repository from the directory (1), then the Inbox of whoever called it done (1). */
+async function tellAnswered(
+  context: Account.Context,
+  message: GoalActor.GoalAnswered,
+): Promise<void> {
+  const { repository, number } = message.issue;
+  const [owner = "", name = ""] = repository.split("/");
+  try {
+    const repo = await repoByName(context.directory, owner, name);
+    // Gone since, with whatever was asked there.
+    if (repo === undefined) return;
+    const token = await signService({
+      keys: context.env.SERVICE_KEYS,
+      purpose: "deliver",
+      aud: ["repo"],
+      acting: { for: message.to },
+      rid: crypto.randomUUID(),
+    });
+    await InboxClient.answeredOn(
+      { InboxDomain: context.env.InboxDomain, token },
+      { accountId: message.to },
+      {
+        repoId: repo.id,
+        number,
+        from: context.entity.accountId,
+        at: message.at,
+      },
+    );
+  } catch (error) {
+    // An Inbox still on the code before this answers 404 for a few minutes after a deploy.
+    const settling =
+      error instanceof HttpError &&
+      error.status === 404 &&
+      Date.now() < message.at + ANSWERED_404_MS;
+    tryAgain(context, message, error, settling);
+  }
+}
+
+/** A send that failed goes again later, unless it was refused for good. */
+function tryAgain(
+  context: Account.Context,
+  message: GoalActor.GoalMessage | GoalActor.GoalAnswered,
+  error: unknown,
+  retry = false,
+): void {
+  const refused = !retry && SessionOps.isFinalRefusal(error);
+  console.error(message.type + ": " + (refused ? "refused" : "failed"), error);
+  if (refused) return;
   const attempt = message.attempt ?? 0;
   context.storage.transactionSync(() => {
     QueueSql.enqueue(
@@ -942,6 +1006,7 @@ export {
   rest,
   set,
   standsOver,
+  tellAnswered,
   tellMessage,
   turn,
 };

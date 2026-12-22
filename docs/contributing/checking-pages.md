@@ -97,7 +97,8 @@ change is ready.
 - **Never wait for `networkidle`.** A page with an activity feed holds a long poll open, so the network goes idle only when
   that ends. Waiting for it once measured over ten seconds for pages that loaded in under one. Wait for `load`.
 - **Read the server's own numbers.** `Server-Timing` names the calls a page waited on, and `x-githost-web-subrequests` says
-  how many it made.
+  how many it made. A public repository's page read signed out has two sets: `here-` entries are what this reader waited
+  for, and the rest are the render's own, which may have been kept from an earlier reader's.
 - **Time a slow page again, alone,** before reporting it. On a busy machine it's often the moment and not the page.
 
 ## Taking pictures of your own

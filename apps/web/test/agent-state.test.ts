@@ -470,6 +470,15 @@ void test("a message it hasn't heard says it's on its way while it wakes", () =>
     notHeard(st),
     "Not read yet. It's waking, and reads this as it starts.",
   );
+  // Held for its computer or codespace, nothing is waking: the header says what it waits for (githost#200).
+  assert.equal(
+    notHeard({ ...st, held: { didnt: false } }),
+    "Not read yet. It reads this once it starts.",
+  );
+  assert.equal(
+    notHeard({ ...st, held: { didnt: true } }),
+    "Not read yet. It reads this when it's started again.",
+  );
   // Waiting for a place says why beside it, so the line doesn't promise a start.
   assert.equal(
     notHeard({ ...st, why: "As many are running as may" }),
@@ -516,20 +525,37 @@ void test("a question open in its session is waited on, never work (githost#760)
   );
   assert.ok(mine.question !== undefined);
   assert.match(
-    questionWords(mine.question, "ada"),
+    questionWords(mine.question, "ada", null),
     /asking for your permission/,
   );
+  // Where to answer it, by the name its person gave that computer.
+  assert.equal(
+    questionWords(mine.question, "ada", "studio-mac"),
+    "It's asking for your permission in its session on studio-mac, and waits until you answer there.",
+  );
   assert.match(notHeard(mine), /once you've answered it/);
+  // Nobody signed in to Claude on its computer: no question to answer, but it waits for its person all the same.
+  const out = on("running", "sign-in");
+  assert.equal(out.label, "Waiting for you");
+  assert.ok(out.question !== undefined);
+  assert.match(
+    questionWords(out.question, "ada", null),
+    /Sign in there, then write/,
+  );
+  assert.match(notHeard(out), /until you sign in to Claude on its computer/);
   // Told no kind, the viewer isn't who may answer.
   const theirs = on("running", null);
   assert.equal(theirs.label, "Waiting for an answer");
   assert.ok(theirs.question !== undefined);
-  assert.match(questionWords(theirs.question, "ada"), /until ada answers/);
+  assert.match(
+    questionWords(theirs.question, "ada", "studio-mac"),
+    /until ada answers/,
+  );
   // Nobody answered in time: its person's message brings it back, and to anyone else it's resting.
   const slept = on("asleep", "input needed");
   assert.ok(slept.question !== undefined);
   assert.match(
-    questionWords(slept.question, "ada"),
+    questionWords(slept.question, "ada", "studio-mac"),
     /Write to it and it goes on/,
   );
   assert.equal(on("asleep", null).state, "done");
@@ -545,4 +571,6 @@ void test("a refused key is told from its other failures, asleep or ended, so it
   } as const;
   assert.equal(asleep(why).keyRefused, true);
   assert.equal(asleep({ ...why, cause: "turn-refused" }).keyRefused, undefined);
+  const saved = asleep({ ...why, cause: "sign-in-refused" });
+  assert.deepEqual([saved.keyRefused, saved.signInRefused], [undefined, true]);
 });
