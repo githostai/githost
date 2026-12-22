@@ -11,7 +11,7 @@ import {
   downloadImage,
   uploadImage,
 } from "@githost/repo/images-service-client";
-import type * as Images from "@githost/repo/images";
+import type { ImageType } from "@githost/lib/image-type";
 import { RAW_CSP, bodyOf } from "../code/shape";
 import { unavailableSvg } from "../image-proxy/serve";
 import type { Services } from "../services/request";
@@ -25,7 +25,7 @@ export interface Uploaded {
   /** `![alt](url)`: the alt given, or a placeholder that reads as missing. */
   readonly markdown: string;
   readonly bytes: number;
-  readonly type: Images.Type;
+  readonly type: ImageType;
 }
 
 /** What a body without a description says in its place, so the gap reads as one. */

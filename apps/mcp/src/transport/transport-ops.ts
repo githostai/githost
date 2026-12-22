@@ -37,6 +37,7 @@ import * as Listing from "./listing.ts";
 import { noRepository, reads as readsRepo } from "../tools/collab-kit.ts";
 import { diskImage } from "../tools/image-kit.ts";
 import { ALL_TOOLS, callableBy, describe, toolsFor } from "../tools/tools.ts";
+import type { ClientKind } from "../tools/tools.ts";
 import type { ToolResult } from "../tools/tool.ts";
 import {
   badArguments,
@@ -49,8 +50,10 @@ import {
 import { viewAt, viewResources, VIEW_MIME, VIEW_META } from "../ui/ui.ts";
 import {
   CAPS_META,
+  CLIENT_META,
   DRAWS_VIEWS,
   LEGACY,
+  RUNS_PLUGIN,
   SERVER_INFO_META,
   SUPPORTED,
   advertisesUi,
@@ -191,6 +194,20 @@ function drawsViews(call: McpCall): boolean {
   );
 }
 
+/** Whether githost's plugin may run in this request's client: its 2026 `_meta` names it, or its 2025 session did. */
+function runsPlugin(call: McpCall): boolean {
+  const said = call.rpc.meta[CLIENT_META];
+  const name = isRecord(said) ? said.name : call.session?.clientName;
+  return typeof name === "string" && RUNS_PLUGIN.has(name);
+}
+
+/** What a person's connection's client is, for what it's listed; undefined for an agent, or a person's token. */
+function clientOf(call: McpCall): ClientKind | undefined {
+  return isConnector(call.caller.principal)
+    ? { views: drawsViews(call), plugin: runsPlugin(call) }
+    : undefined;
+}
+
 /**
  * The caller's instructions. An agent's end with its git identity (lib's gitIdentity, as GET /api/me
  * gives it), from the seal at no call.
@@ -262,7 +279,7 @@ function refusalOf(error: unknown): HttpError | undefined {
     : undefined;
 }
 
-/** A Domain's 401 that says the seal's grant version is older than the agent's grant. */
+/** A Domain's 401 that says the seal's grant version is older than the agent's. */
 function isGrantStale(error: unknown): boolean {
   const refusal = refusalOf(error);
   return refusal?.status === 401 && refusal.type === "grant-stale";
@@ -284,7 +301,7 @@ function isExpired(error: unknown): boolean {
  */
 const FRESH_MS = 30_000;
 
-/** A Domain's 503 that says the agent's newer grant hasn't reached its home yet: wait, don't re-verify. */
+/** A Domain's 503 that says the agent's newer version hasn't reached its home yet: wait, don't re-verify. */
 function grantPendingOf(error: unknown): HttpError | undefined {
   const refusal = refusalOf(error);
   return refusal?.status === 503 && refusal.type === "grant-pending"
@@ -335,7 +352,7 @@ function toolContext(call: McpCall, tool: Tool): ToolContext {
       pending.retryAfter ?? MAX_PENDING_WAIT_S,
       MAX_PENDING_WAIT_S,
     );
-    // The only await on a timer in mcp: nothing else of this request runs meanwhile, and the
+    // An await on a timer, as propose_program's looks are: nothing else of this request runs meanwhile, and the
     // isolate serves other requests while it waits (a timer holds no CPU).
     await new Promise<void>((resolve) => setTimeout(resolve, seconds * 1000));
     return await again();
@@ -447,7 +464,10 @@ async function unreadable(ctx: ToolContext): Promise<ToolResult | undefined> {
     return (await readsRepo(ctx, repo.id))
       ? undefined
       : noRepository(repo.full);
-  } catch {
+  } catch (error) {
+    // A no that trying again won't change, as an agent whose person has no role there gets: its own words.
+    if (error instanceof HttpError && error.status === 403)
+      return failed(error.status, error.type, error.message, repo.full);
     // Not "no repository": someone who reads it would believe it gone.
     return failed(
       503,
@@ -464,10 +484,7 @@ async function unreadable(ctx: ToolContext): Promise<ToolResult | undefined> {
 async function callTool(call: McpCall): Promise<Response> {
   const nameRaw = call.rpc.params.name;
   const name = typeof nameRaw === "string" ? nameRaw : "";
-  const connector = isConnector(call.caller.principal);
-  const tool = callableBy(connector, connector && drawsViews(call)).find(
-    (t) => t.name === name,
-  );
+  const tool = callableBy(clientOf(call)).find((t) => t.name === name);
   if (tool === undefined)
     return rpcError(
       200,
@@ -492,7 +509,8 @@ async function callTool(call: McpCall): Promise<Response> {
       if (instead !== undefined) return ok(call, { ...instead });
     }
     const said = tool.tells === true ? sayingLeftOut(result, args) : result;
-    return ok(call, { ...(connector ? sayingNow(said, call.req.now) : said) });
+    const forPerson = isConnector(call.caller.principal);
+    return ok(call, { ...(forPerson ? sayingNow(said, call.req.now) : said) });
   } catch (error) {
     if (error instanceof Reverified)
       return error.outcome.kind === "refused"
@@ -566,13 +584,13 @@ async function dispatch(call: McpCall): Promise<Response> {
       });
     case "ping":
       return ok(call, {});
-    case "tools/list":
+    case "tools/list": {
+      const client = clientOf(call);
       return ok(call, {
-        tools: toolsFor(connector, connector && drawsViews(call)).map((t) =>
-          describe(t, connector && drawsViews(call)),
-        ),
+        tools: toolsFor(client).map((t) => describe(t, client?.views ?? false)),
         ...(call.modern ? { ttlMs: 300_000, cacheScope: "private" } : {}),
       });
+    }
     case LISTEN_METHOD:
       // 2026's alone: a 2025 client hears of changed tools by its session (listing.ts).
       return call.modern

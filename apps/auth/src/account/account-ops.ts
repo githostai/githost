@@ -22,7 +22,7 @@ import * as StreamOps from "../stream/stream-ops.ts";
 import * as SignInD1 from "../signin/signin-d1.ts";
 import type * as Client from "../client.ts";
 import type * as Account from "./account.ts";
-import * as Agents from "../agents/agents.ts";
+import * as AgentsOps from "../agents/agents-ops.ts";
 import * as Budget from "../budget/budget.ts";
 import * as AccountClient from "./account-client.ts";
 import * as AccountSql from "./account-sql.ts";
@@ -407,7 +407,7 @@ function requireNotSession(access: Account.ContextAccess): void {
 /**
  * A full credential: a signed-in person, or a full-access token. A fine-grained token is narrower
  * than whatever it would make, so it never makes, rotates, lists or revokes a credential or an agent,
- * changes an account's profile, caps or grant, or reports usage, for its own account or (with a site
+ * changes an account's profile, caps or what it may start, or reports usage, for its own account or (with a site
  * administrator's) anyone else's. No permission a token can hold grants it. 403 otherwise.
  */
 function requireFullCredential(access: Account.ContextAccess): void {
@@ -549,15 +549,6 @@ function parseProfileChange(body: unknown): Account.ProfileChange {
 }
 
 /** A construction body: 422 on anything malformed, by kind. */
-/** An agent's grant as its construction gives it: in shape, within the caps, not yet expired. */
-function parseAgentGrant(value: unknown): Agents.Grant {
-  const grant = Agents.readGrant(value);
-  if (typeof grant === "string") throw invalid(grant);
-  if (grant.expiresAt !== null && grant.expiresAt <= Date.now())
-    throw invalid("grant.expiresAt: in the future");
-  return grant;
-}
-
 /** The budget an agent starts with: none, or an amount a fund would take. */
 function parseStartingBudget(value: unknown): number | null {
   if (value === undefined || value === null) return null;
@@ -610,7 +601,7 @@ function parseLineage(
 
 function parseCreateBody(body: unknown): Account.CreateBody {
   if (!isRecord(body)) throw invalid("Expected an object");
-  const { accountId, login, type, name, ownerId, firstOwner, grant, bio } =
+  const { accountId, login, type, name, ownerId, firstOwner, given, bio } =
     body;
   const { creatorId, chain } = body;
   if (!isId(accountId)) throw invalid("accountId: a positive integer");
@@ -634,8 +625,8 @@ function parseCreateBody(body: unknown): Account.CreateBody {
     case "User":
       if (ownerId !== undefined || firstOwner !== undefined)
         throw invalid("a person has no owner");
-      if (grant !== undefined || creatorId !== undefined || chain !== undefined)
-        throw invalid("grant, creatorId, chain: agents only");
+      if (given !== undefined || creatorId !== undefined || chain !== undefined)
+        throw invalid("given, creatorId, chain: agents only");
       if (body["madeBy"] !== undefined && !isId(body["madeBy"]))
         throw invalid("madeBy: the administrator who made it, by id");
       if (
@@ -657,48 +648,41 @@ function parseCreateBody(body: unknown): Account.CreateBody {
       if (!(isId(firstOwner) || firstOwner === null))
         throw invalid("firstOwner: the person creating the organization");
       if (ownerId !== undefined) throw invalid("ownerId: agents only");
-      if (grant !== undefined || creatorId !== undefined || chain !== undefined)
-        throw invalid("grant, creatorId, chain: agents only");
+      if (given !== undefined || creatorId !== undefined || chain !== undefined)
+        throw invalid("given, creatorId, chain: agents only");
       return { accountId, login, type, name, bio, firstOwner };
     case "Bot":
       if (!isId(ownerId)) throw invalid("ownerId: an agent's owner, by id");
       if (firstOwner !== undefined)
         throw invalid("firstOwner: organizations only");
+      const { models, effort } = AgentsOps.parseLimits(body);
       return {
         accountId,
         login,
         type,
         name,
         ownerId,
-        grant: grant === null ? null : parseAgentGrant(grant),
-        chosen: parseChosen(body["chosen"]),
+        given: AgentsOps.parseGiven(given),
+        models: models ?? null,
+        effort: effort ?? null,
         mayStart: parseMayStart(body["mayStart"]),
         ...parseLineage(creatorId, chain),
         budget: parseStartingBudget(body["budget"]),
         budgetId: parseBudgetId(body["budgetId"]),
-        ...parsePlaceholder(body["placeholder"], grant, body["budget"]),
+        ...parsePlaceholder(body["placeholder"], given, body["budget"]),
       };
     default:
       throw invalid("type: User, Organization or Bot");
   }
 }
 
-/** A person's choice an agent is constructed with (Agents.Chosen), or null. */
-function parseChosen(value: unknown): Agents.Chosen | null {
-  if (value === undefined || value === null) return null;
-  if (!isRecord(value)) throw invalid("chosen: {by, at, grant}");
-  const { by, at } = value;
-  if (!isId(by) || !isId(at)) throw invalid("chosen: {by, at, grant}");
-  return { by, at, grant: parseAgentGrant(value["grant"]) };
-}
-
 /**
  * A placeholder's construction: its identity's time (never ahead of now) and who made it. It holds
- * the empty grant and no budget, so even a body that skipped its owner's checks empowers nothing.
+ * nothing given and no budget, so even a body that skipped its owner's checks empowers nothing.
  */
 function parsePlaceholder(
   value: unknown,
-  grant: unknown,
+  given: unknown,
   budget: unknown,
 ): { placeholder?: Account.Placeholder } {
   if (value === undefined) return {};
@@ -707,12 +691,8 @@ function parsePlaceholder(
   if (!isId(createdAt) || createdAt > Date.now())
     throw invalid("placeholder.createdAt: a time, in milliseconds, not ahead");
   if (!isId(by)) throw invalid("placeholder.by: who makes it, by id");
-  if (
-    grant === null ||
-    !Agents.isEmptyGrant(parseAgentGrant(grant)) ||
-    (budget !== undefined && budget !== null)
-  )
-    throw invalid("placeholder: the empty grant, and no budget");
+  if (given !== null || (budget !== undefined && budget !== null))
+    throw invalid("placeholder: given nothing, and no budget");
   return { placeholder: { createdAt, by } };
 }
 

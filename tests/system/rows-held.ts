@@ -65,20 +65,11 @@ export async function heldActions({
     field(
       await rest("POST", "/api/v3/user/agents", me.token, {
         name: "boxed",
-        grant: {
-          permissions: { contents: "write", issues: "write" },
-          repositories: [repo],
-          budget_usd: 10,
-        },
+        repositories: [repo],
+        budget_usd: 10,
       }),
       "login",
     ),
-  );
-  await rest(
-    "PUT",
-    `/api/v3/repos/${repo}/collaborators/${encodeURIComponent(boxed)}`,
-    me.token,
-    { permission: "push" },
   );
   const boxedId = Number(
     field(

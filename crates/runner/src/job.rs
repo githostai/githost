@@ -123,6 +123,7 @@ fn stuck(last: Option<&JobStatus>, quiet: Duration, at: String) -> JobStatus {
         annotations: Vec::new(),
         annotations_dropped: 0,
         outputs: None,
+        environment_url: None,
         cause: None,
     });
     let mut during = String::new();
@@ -238,6 +239,7 @@ impl Reports {
             annotations: Vec::new(),
             annotations_dropped: 0,
             outputs: None,
+            environment_url: None,
             ..s.clone()
         });
         let r = self.gw.job_status(s);
@@ -308,6 +310,8 @@ struct Runner<'a> {
     images: std::collections::HashSet<String>,
     /// The job's outputs, for its last report.
     outputs: Option<Map<String, Value>>,
+    /// Where it deployed to, for its last report.
+    environment_url: Option<String>,
     /// When what's left of a canceled job must be done: set as the cancel is first seen, which stops
     /// the step then running. Steps and post steps that ask to run anyway (always()) have until then.
     canceled_until: Option<Instant>,
@@ -331,6 +335,8 @@ struct Runner<'a> {
 
 /// How long a canceled job's remaining steps may take in all, those that run anyway (GitHub's figure).
 const CANCEL_GRACE: Duration = Duration::from_secs(300);
+/// The longest address a deployment names, as githost's Deployments API has it.
+const URL_MAX: usize = 2048;
 /// The largest all of a job's outputs may be together.
 const OUTPUTS_MAX: usize = 256 << 10;
 /// Annotations a job sends at most (the gateway stores up to its own cap and counts the rest).
@@ -444,6 +450,7 @@ pub fn run(env: &RunEnv, plan: &Plan, job_id: u64, needs: Value, cancel: Arc<Ato
         caches: None,
         images: std::collections::HashSet::new(),
         outputs: None,
+        environment_url: None,
         canceled_until: None,
         posts: Vec::new(),
         needs: needs.clone(),
@@ -585,6 +592,7 @@ impl Runner<'_> {
             annotations: std::mem::take(&mut self.annotations),
             annotations_dropped: std::mem::take(&mut self.annotations_dropped),
             outputs: self.outputs.take(),
+            environment_url: self.environment_url.take(),
             cause: None,
         };
         match self.reports.send(&s) {
@@ -773,12 +781,6 @@ impl Runner<'_> {
         }
         for name in &self.env.shadowed {
             self.line(&format!("Secrets: {name} came from the workflow's secrets; a saved key by that name is there too, and is used once that secret is removed."));
-        }
-        if !job.ignored.is_empty() {
-            self.line(&format!(
-                "Ignored (not supported by githost): {}",
-                job.ignored.join(", ")
-            ));
         }
         self.line("##[endgroup]");
 
@@ -981,6 +983,11 @@ impl Runner<'_> {
             self.failed = true;
             outputs = Map::new();
         }
+        self.environment_url = job
+            .environment
+            .as_ref()
+            .and_then(|e| e.url.as_deref())
+            .and_then(|url| self.deployed_to(url, &scope));
         self.store_summary();
         let conclusion = if self.cancelled() {
             "cancelled"
@@ -992,6 +999,30 @@ impl Runner<'_> {
             "success"
         };
         self.finish(conclusion, outputs)
+    }
+
+    /// The address its `environment.url` comes to, for its deployment; none when it's empty, holds a
+    /// secret or isn't one, which its log says.
+    fn deployed_to(&mut self, url: &str, scope: &expr::Scope) -> Option<String> {
+        let wrong = match expr::eval_string(url, scope) {
+            Err(e) => e.to_string(),
+            Ok(v) => {
+                let v = v.trim();
+                if v.is_empty() {
+                    return None;
+                }
+                let web = v.starts_with("https://") || v.starts_with("http://");
+                if self.log.masker.mask_str(v) != v {
+                    "it may contain a secret, so it isn't shown".into()
+                } else if !web || v.len() > URL_MAX || v.chars().any(char::is_whitespace) {
+                    "it must be an http or https address".into()
+                } else {
+                    return Some(v.to_string());
+                }
+            }
+        };
+        self.line(&format!("##[warning]environment.url: {wrong}"));
+        None
     }
 
     fn finish(&mut self, conclusion: &str, outputs: Map<String, Value>) {

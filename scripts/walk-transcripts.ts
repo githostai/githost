@@ -18,6 +18,7 @@ import {
   appendFileSync,
   closeSync,
 } from "node:fs";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -32,6 +33,12 @@ import type { Walk } from "./look.ts";
 
 /** The computer's name as the plugin reads it: a long one, to see it at 390. */
 const COMPUTER = "Mara's MacBook Pro, upstairs by the window";
+/** Two pictures, a pixel each: one its agent looks at while the answer is no, and one after the yes. */
+const UNDER_NO = "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+const AFTER_YES =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+const sha256 = (base64: string): string =>
+  createHash("sha256").update(Buffer.from(base64, "base64")).digest("hex");
 
 export default async function walk(w: Walk): Promise<void> {
   const { page, base, shot, check, seed } = w;
@@ -172,7 +179,34 @@ export default async function walk(w: Walk): Promise<void> {
       appendFileSync(path, line(text));
       await s.shipper.ship(s.id);
     };
-    return { $, s, say, close: () => live.client.close() };
+    // The agent opens a picture with Read: its call, and what it's shown.
+    const looks = async (media_type: string, data: string): Promise<void> => {
+      const id = `toolu_${crypto.randomUUID()}`;
+      const entry = (type: string, content: unknown): string =>
+        JSON.stringify({
+          type,
+          timestamp: new Date().toISOString(),
+          message: { content: [content] },
+        }) + "\n";
+      appendFileSync(
+        path,
+        entry("assistant", {
+          type: "tool_use",
+          id,
+          name: "Read",
+          input: { file_path: "/shot.png" },
+        }) +
+          entry("user", {
+            type: "tool_result",
+            tool_use_id: id,
+            content: [
+              { type: "image", source: { type: "base64", media_type, data } },
+            ],
+          }),
+      );
+      await s.shipper.ship(s.id);
+    };
+    return { $, s, say, looks, close: () => live.client.close() };
   };
 
   // 1. Before any answer: nothing leaves.
@@ -213,6 +247,11 @@ export default async function walk(w: Walk): Promise<void> {
   check(
     "and says a yes sends from then on, above the buttons",
     asked.includes("What's said from your yes on."),
+  );
+  check(
+    "and that pictures go too, with nothing hidden in them",
+    asked.includes("From your yes on, the pictures it looks at too") &&
+      asked.includes("Nothing is hidden in a picture"),
   );
   check(
     "with earlier conversations a choice of their own, off at first",
@@ -271,10 +310,40 @@ export default async function walk(w: Walk): Promise<void> {
   await four("computer-no");
   const b = await open("the next session");
   await b.say("B: said while the answer was no");
+  await b.looks("image/gif", UNDER_NO);
   check(
     "after a no, nothing is sent",
     (await transcript(seed.token, b.s.session)).text === "",
   );
+
+  // A yes to the words alone, as every one given before the question named pictures (githost/githost#764):
+  // the page's old form didn't send `pictures`. The page offers them, and the offer adds them.
+  const wordsOnly = await page.request.post(computerPage, {
+    form: { answer: "githost" },
+    headers: { origin: base },
+  });
+  check("a yes to the words alone is taken", wordsOnly.ok());
+  await page.goto(computerPage);
+  check(
+    "it says pictures stay on the computer",
+    (await main()).includes(
+      "The pictures your agents look at stay on the computer.",
+    ),
+  );
+  await four("computer-words-only");
+  await page.getByRole("button", { name: "Send pictures too" }).click();
+  await page.waitForLoadState();
+  check(
+    "one press adds them, and the offer goes",
+    (await main()).includes(
+      `The pictures your agents look at on ${COMPUTER} from your next message on go to githost too.`,
+    ) &&
+      (await page
+        .getByRole("button", { name: "Send pictures too" })
+        .count()) === 0,
+  );
+  await page.getByRole("button", { name: `Only on ${COMPUTER}` }).click();
+  await page.waitForLoadState();
 
   // 3. Yes: what's said from then on goes; what was said under the no, and the earlier session's, stay.
   await page.goto(computerPage);
@@ -294,6 +363,7 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await four("computer-yes");
   await b.say("B: said after the yes");
+  await b.looks("image/png", AFTER_YES);
   const bNow = await transcript(seed.token, b.s.session);
   check(
     "after a yes, what was said while it was no stays on the computer",
@@ -305,6 +375,30 @@ export default async function walk(w: Walk): Promise<void> {
     bNow.text.startsWith('{"type":"githost","kept":"before-yes"}\n') &&
       bNow.text.includes("B: said after the yes"),
     bNow,
+  );
+  // The picture it looked at after the yes is there to read, and the one from before it isn't.
+  const picture = (token: string, data: string): Promise<Response> =>
+    api(
+      token,
+      "GET",
+      `/api/v3/users/mara/tidewater/sessions/${b.s.session}/transcript/pictures/${sha256(data)}`,
+    );
+  const sent = await picture(seed.token, AFTER_YES);
+  check(
+    "a picture it looked at after the yes is on githost, as it was",
+    bNow.text.includes(sha256(AFTER_YES)) &&
+      sent.status === 200 &&
+      Buffer.from(await sent.arrayBuffer()).toString("base64") === AFTER_YES,
+    sent.status,
+  );
+  check(
+    "one it looked at while the answer was no isn't, nor its name",
+    !bNow.text.includes(sha256(UNDER_NO)) &&
+      (await picture(seed.token, UNDER_NO)).status === 404,
+  );
+  check(
+    "and an agent outside its chain can't read it",
+    (await picture(lantern, AFTER_YES)).status === 404,
   );
   const later = new Shipper({
     ...dock(b.$),

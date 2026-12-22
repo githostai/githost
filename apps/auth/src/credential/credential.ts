@@ -490,12 +490,6 @@ interface CredentialVerified {
   readonly rate: Rate.State | null;
   /** What a web session's row says of it; null for every other kind. */
   readonly viewer: CredentialViewer | null;
-  /**
-   * The permissions an agent's grant gives it, whichever credential it presents; absent for anyone else, and
-   * for an agent no grant limits. Beside the seal and never in it: it's for telling the agent what it may do
-   * (api's X-Githost-Token-Permissions). What decides is the grant itself, read at its home on each call.
-   */
-  readonly grantScopes?: Readonly<Record<string, "read" | "write">> | undefined;
 }
 
 /**
@@ -546,15 +540,40 @@ interface CredentialWebSession {
   readonly openedBy: { readonly id: string; readonly name: string } | null;
 }
 
+/** A token with browsers open: how many, and when one was last used. */
+interface CredentialOpener {
+  readonly id: string;
+  readonly name: string;
+  /** Its browsers signed in now; at least this many where `more`. */
+  readonly browsers: number;
+  readonly more: boolean;
+  /** To the hour (TOUCH_MS); of those counted, the newest. */
+  readonly lastUsedAt: number;
+  /** The browser that asked is one of them. */
+  readonly current: boolean;
+}
+
+/** The tokens with browsers open, a page, by id; `next`, the token the next page starts after. */
+interface CredentialOpeners {
+  readonly by: null;
+  readonly tokens: readonly CredentialOpener[];
+  readonly next: string | null;
+}
+
+/** One token's browsers, a page, newest first; `next`, what the next page starts after. */
+interface CredentialOpenedBy {
+  readonly by: { readonly id: string; readonly name: string };
+  readonly browsers: readonly CredentialWebSession[];
+  readonly next: string | null;
+}
+
 /**
  * GET /web-sessions: the browsers signed in as this person. `signedIn`, those they signed in to, the
- * newest 100; `opened`, a page of those their tokens opened, newest first; `next`, what the next page
- * of those starts after.
+ * newest 100; `opened`, those their tokens opened: the tokens, or with `?by=` one token's browsers.
  */
 interface CredentialWebSessionList {
   readonly signedIn: readonly CredentialWebSession[];
-  readonly opened: readonly CredentialWebSession[];
-  readonly next: string | null;
+  readonly opened: CredentialOpeners | CredentialOpenedBy;
 }
 
 /** POST /sessions and POST /sessions/oidc: a new web session. Its text is shown once. */
@@ -639,7 +658,7 @@ interface CredentialIssueBody extends CredentialTokenCreateBody {
   readonly origin: TokenOrigin | null;
 }
 
-/** An agent a token, or a connected app, made, issued a token for or changed the grant of, and when it first did. A type, so it is a row. */
+/** An agent a token, or a connected app, made or issued a token for, and when it first did. A type, so it is a row. */
 type CredentialTokenAgent = {
   readonly agentId: number;
   readonly at: number;
@@ -668,7 +687,7 @@ interface CredentialTokenLine {
   readonly tokens: readonly string[];
 }
 
-/** POST /tokens/:tokenId/agents: the agent the token made, issued a token for or changed the grant of. */
+/** POST /tokens/:tokenId/agents: the agent the token made or issued a token for. */
 /** The warnings before an agent's tokens run out: a week before, and the day before. */
 type CredentialEndingWarning = "week" | "day";
 
@@ -748,6 +767,11 @@ interface CredentialTokenAgentBody {
   readonly agentId: number;
 }
 
+/** POST /tokens/:tokenId/agents's answer: when the token ends, as it stands now; null: never. */
+interface CredentialTokenAgentAdded {
+  readonly endsAt: number | null;
+}
+
 /**
  * POST /tokens/:tokenId/runners's body (githost#549): the computer collecting its credential on a yes
  * said with this token, by its owner, its id and its name.
@@ -824,7 +848,7 @@ type CredentialBrowserVal = {
   readonly expiresAt: number;
   /** The agent's own token that made it, for a browser no session made; else null. */
   readonly token: string | null;
-  /** With `token`: the agent's grant version when the code was made, which its browser keeps. */
+  /** With `token`: the agent's version when the code was made, which its browser keeps. */
   readonly grantVersion: number | null;
 };
 
@@ -906,6 +930,7 @@ export type {
   CredentialSignedInAs as SignedInAs,
   CredentialWebSession as WebSession,
   CredentialWebSessionList as WebSessionList,
+  CredentialOpener as Opener,
   CredentialFullTokenBody as FullTokenBody,
   CredentialTokenCreateBody as TokenCreateBody,
   CredentialTokenChangeBody as TokenChangeBody,
@@ -921,6 +946,7 @@ export type {
   CredentialTokenAgents as TokenAgents,
   CredentialTokenLine as TokenLine,
   CredentialApp as App,
+  CredentialTokenAgentAdded as TokenAgentAdded,
   CredentialTokenAgentBody as TokenAgentBody,
   CredentialMadeWithEnded as MadeWithEnded,
   CredentialMadeWithBody as MadeWithBody,

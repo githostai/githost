@@ -1,0 +1,36 @@
+---
+/**
+ * The repositories somebody with no agents is in, on Home (lib/home/mine.ts): a few, the latest pushed first.
+ *
+ * @example <MyRepos repos={mine.repos} more={mine.moreRepos} />
+ */
+import type { MyRepo } from "../../lib/home/mine";
+import { repoPath } from "../../lib/format";
+import Time from "../Time.astro";
+interface Props {
+  repos: readonly MyRepo[];
+  more: boolean;
+}
+const { repos, more } = Astro.props;
+---
+<section aria-labelledby="repos-h" class="mr">
+  <div class="sec-head"><h2 id="repos-h">Your repositories</h2>{more ? <a class="see-all" href="/repos">All repositories</a> : <a class="see-all" href="/new">New repository</a>}</div>
+  {repos.length === 0 ? <p class="empty">You're not in any repository yet.</p> : (
+    <ul class="sheet">
+      {repos.map((r) => (
+        <li class="item-row mr-row">
+          <div class="item-main">
+            <a class="item-title" href={repoPath(r.name)}>{r.name}</a>
+            {r.description !== null && <p class="mr-is">{r.description}</p>}
+            <p class="meta-line facts-line"><span>{r.pushedAt === null ? "Nothing pushed yet" : <>Pushed <Time at={r.pushedAt} format="words" /></>}</span></p>
+          </div>
+        </li>
+      ))}
+    </ul>
+  )}
+</section>
+<style>
+  .mr { display: flex; flex-direction: column; gap: var(--space-parts); }
+  .mr-row.item-row { grid-template-columns: minmax(0, 1fr); }
+  .mr-is { margin: var(--space-line) 0 0; font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
+</style>

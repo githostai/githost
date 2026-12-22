@@ -2091,12 +2091,10 @@ class GraphqlData {
   }
 
   /**
-   * `createRepository`: REST's createUserRepo (@githost/rest, its BOUNDS: 4 at most), on the caller's
-   * seal: repo's service and the Tenant decide who may create, the token's limits included.
-   */
-  /**
-   * `createRepository` source: in the caller's account (an agent's owner's), or in `ownerId`'s
-   * (the caller's own, or an organization's, which costs its directory row first).
+   * `createRepository` source: REST's createUserRepo, on the caller's seal, in the caller's account
+   * (an agent's owner's), or in `ownerId`'s (the caller's own, or an organization's, which costs
+   * its directory row first). repo's service and the Tenant decide who may create, the token's
+   * limits included.
    */
   async createRepository(
     body: Parameters<typeof RestRepos.createUserRepo>[2],
@@ -2108,6 +2106,14 @@ class GraphqlData {
         ? RestRepos.createUserRepo(this.deps, create, body)
         : RestRepos.createOwnedRepo(this.deps, create, ownerId, body),
     );
+  }
+
+  /** `cloneTemplateRepository` source: a repository that starts with a template's files. */
+  async cloneTemplateRepository(
+    ask: Parameters<typeof RestRepos.cloneTemplateRepo>[2],
+    create: Parameters<typeof RestRepos.cloneTemplateRepo>[1],
+  ): Promise<RestRepos.RepoFound> {
+    return await failing(RestRepos.cloneTemplateRepo(this.deps, create, ask));
   }
 }
 

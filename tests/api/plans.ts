@@ -412,6 +412,13 @@ async function main(system: System): Promise<void> {
     async () => {
       const a = await system.person("rp");
       const bot = await system.agentOf(a, "bot");
+      const given = await send(
+        a.token,
+        "POST",
+        `/agents/${bot.login}/repositories`,
+        { repositories: "all" },
+      );
+      eq(given.status, 200, `all of its person's: ${given.text}`);
       await system.repo(a, "r1");
       await system.repo(a, "r2");
       await system.repo(a, "r3");
@@ -427,6 +434,8 @@ async function main(system: System): Promise<void> {
           used: 3,
           included: 3,
           refused_at: 3,
+          set_by: "plan",
+          lifts_at: null,
         },
         "plan_limit",
       );
@@ -474,6 +483,8 @@ async function main(system: System): Promise<void> {
           used: 2,
           included: 2,
           refused_at: 2,
+          set_by: "plan",
+          lifts_at: null,
         },
         "plan_limit",
       );
@@ -636,6 +647,8 @@ async function main(system: System): Promise<void> {
           used: packs + 200_000,
           included: 300_000,
           refused_at: 330_000,
+          set_by: "plan",
+          lifts_at: null,
         },
         "plan_limit",
       );

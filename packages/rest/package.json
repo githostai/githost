@@ -15,6 +15,7 @@
     "./users": "./src/users.ts",
     "./orgs": "./src/orgs.ts",
     "./repos": "./src/repos.ts",
+    "./starters": "./src/starters.ts",
     "./notifications": "./src/notifications.ts",
     "./ready": "./src/ready.ts",
     "./watches": "./src/watches.ts",

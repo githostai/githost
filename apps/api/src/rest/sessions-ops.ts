@@ -13,6 +13,7 @@
 //   POST  /api/v3/users/:agent/sessions/:id/wake        202
 //   GET   /api/v3/users/:agent/sessions/:id/transcript  ?offset=N[&limit=B]: a page of its transcript
 //   GET   /api/v3/users/:agent/sessions/:id/changes: what it changed and hasn't pushed, names and counts
+//   GET   /api/v3/users/:agent/sessions/:id/transcript/pictures/:sha256: a picture it looked at
 //   GET   /api/v3/users/:agent/sessions/:id/transcript.jsonl: all of it, a download (202 until assembled)
 //   POST  /api/v3/users/:agent/sessions/:id/usage       {turns}: the agent's own report
 //   POST  /api/v3/user/sessions/:id/usage               the same, for the caller itself
@@ -1006,6 +1007,35 @@ async function transcript(
   return new Response(page.text, { headers });
 }
 
+/**
+ * A picture its agent looked at, by the SHA-256 its transcript names it by. Its bytes never change, so
+ * whoever may read it may keep their copy; it's only ever shown as the image its first bytes say it is.
+ */
+async function picture(
+  call: RestCall,
+  login: string,
+  id: string,
+  sha256: string,
+): Promise<Response> {
+  const r = await resolve(call, login, false);
+  const held = await SessionClient.getPicture(
+    access(call, r),
+    ref(r),
+    id,
+    sha256,
+  );
+  const headers = new Headers({
+    "cache-control": "private, max-age=31536000, immutable",
+    "content-security-policy": "default-src 'none'; sandbox",
+    "x-content-type-options": "nosniff",
+  });
+  for (const name of ["content-type", "content-length"]) {
+    const v = held.headers.get(name);
+    if (v !== null) headers.set(name, v);
+  }
+  return new Response(held.body, { headers });
+}
+
 /** What its agent had changed and not pushed when its computer last looked; `seen_at` null where it never did. */
 async function changes(
   call: RestCall,
@@ -1492,6 +1522,7 @@ const notAllowed = (): HttpError =>
  * @route POST /api/v3/users/:agent/sessions/:session_id/cancel
  * @route POST /api/v3/users/:agent/sessions/:session_id/wake
  * @route GET /api/v3/users/:agent/sessions/:session_id/transcript
+ * @route GET /api/v3/users/:agent/sessions/:session_id/transcript/pictures/:sha256
  * @route GET /api/v3/users/:agent/sessions/:session_id/changes
  * @route GET /api/v3/users/:agent/sessions/:session_id/transcript.jsonl
  * @route POST /api/v3/users/:agent/sessions/:session_id/usage
@@ -1508,8 +1539,12 @@ async function sessionsRoute(
     if (m === "POST") return await start(call, agent);
     throw notAllowed();
   }
-  if (more.length > 0) throw notFound();
   const id = sessionIdOf(idText);
+  if (act === "transcript" && more.length === 2 && more[0] === "pictures") {
+    if (m === "GET") return await picture(call, agent, id, more[1] ?? "");
+    throw notAllowed();
+  }
+  if (more.length > 0) throw notFound();
   if (act === undefined) {
     if (m === "GET") return await getOne(call, agent, id);
     if (m === "PATCH") return await patch(call, agent, id);

@@ -476,18 +476,13 @@ interface Taken {
 }
 
 /**
- * What a narrowed credential sees (inbox-scope.ts): a fine-grained token's, an agent's grant's, or
- * both. Null in its place: nothing narrows the caller.
+ * What a fine-grained token sees (inbox-scope.ts). Null in its place: nothing narrows the caller.
  */
 interface Scope {
   /** The token's repositories; null: every one. */
   readonly repos: readonly number[] | null;
-  /** The grant's, which a public repository needn't be among; null: every one. */
-  readonly granted: readonly number[] | null;
   /** The permissions it leaves out, of those a line may ask for. */
   readonly lacks: readonly string[];
-  /** Whether it sees lines with no repository: notices, messages and goals. */
-  readonly own: boolean;
 }
 
 /**
@@ -750,8 +745,11 @@ type WakeMessage =
       readonly at: number;
     }
   | {
-      /** It listens again after a wake or a gone; or nothing has listened for a while. */
-      readonly kind: "took" | "gone";
+      /**
+       * It listens again after a wake or a gone; or nothing has listened for a while; or it was woken as
+       * often as it's tried, and nothing has listened since.
+       */
+      readonly kind: "took" | "gone" | "gave-up";
       readonly agentId: number;
       readonly at: number;
     }
@@ -923,12 +921,14 @@ interface RetiredBody {
  * What's ready for the Inbox's owner on a subject (slots/asks.ts): something gone wrong (an account's
  * own notice: an agent stopped, a budget spent; a failed build), or something asked of them by name (a
  * review, a run to approve, a key, an invitation, an assignment, a mention, anything else whose reason
- * wakes). Incidents, one cause stopping many agents, are Home's read 1, not the Inbox's.
+ * wakes), or their own pull request with changes requested or approved. Incidents, one cause stopping many agents, are Home's read 1, not the Inbox's.
  */
 type AskKind =
   | "failed"
   | "build"
   | "review"
+  | "changes"
+  | "approved"
   | "approval"
   | "key"
   | "transcripts"
@@ -942,6 +942,8 @@ const ASK_KIND_NAMES: readonly AskKind[] = [
   "failed",
   "build",
   "review",
+  "changes",
+  "approved",
   "approval",
   "key",
   "transcripts",

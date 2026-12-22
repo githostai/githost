@@ -70,18 +70,26 @@ async function pingHook(of: Keeper, webhookId: number): Promise<void> {
   await of("POST", hookPath(webhookId) + "/pings");
 }
 
-/** `GET /webhooks/:id/deliveries`: a page, newest first, after `cursor` (a page's `next`). */
+/** `GET /webhooks/:id/deliveries`: a page, newest first, after `cursor` (a page's `next`): all, or one `status`. */
 async function listDeliveries(
   of: Keeper,
   webhookId: number,
-  page: { readonly limit: number; readonly cursor: string | null },
+  page: {
+    readonly limit: number;
+    readonly cursor: string | null;
+    readonly status: Webhooks.DeliveryKind | undefined;
+  },
 ): Promise<Repo.Page<Webhooks.DeliverySummary>> {
   return (
     await of(
       "GET",
       hookPath(webhookId) +
         "/deliveries" +
-        query({ limit: page.limit, cursor: page.cursor }),
+        query({
+          limit: page.limit,
+          cursor: page.cursor,
+          status: page.status ?? null,
+        }),
     )
   ).json<Repo.Page<Webhooks.DeliverySummary>>();
 }

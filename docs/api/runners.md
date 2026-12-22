@@ -23,7 +23,7 @@ own, with no computer of yours. It's the secret GitHub's API and `gh` set:
 gh secret set ANTHROPIC_API_KEY --user < key.txt
 ```
 
-On the web, it's **Settings › Codespaces**, and **Settings › Runners** links to the form, filled in.
+On the web, it's **Settings › Codespaces**, and **Settings › Computers** links to the form, filled in.
 
 - **Which secret:** `ANTHROPIC_API_KEY`, an Anthropic API key from
   [Claude Console](https://console.anthropic.com/settings/keys), billed to that Anthropic account; or
@@ -105,7 +105,7 @@ container, and no container may call Claude, on a key given before or the operat
 ## Add a computer
 
 A computer is added with a code: you, signed in to githost yourself, choose
-**Add a computer** under **Settings › Runners** (an organization's owners, in its settings), and
+**Add a computer** under **Settings › Computers** (an organization's owners, under **Runners** in its settings), and
 run the command it shows on the computer:
 
 ```sh
@@ -186,7 +186,7 @@ plugin, which holds a session to its [budget](#budgets). To use another copy, su
 changing, set `plugin_dir` to its full path.
 Sessions load only githost's MCP server, through `--strict-mcp-config`. Setting `strict_mcp` to `false`
 hands each agent every other MCP server Claude Code would load for you, and everything connected in claude.ai to the
-Claude account its sessions use, githost's included, which acts as you, past the agent's own grant. It's your
+Claude account its sessions use, githost's included, which acts as you, past the agent's own access. It's your
 computer and your choice, but leave it `true` unless you'd give every agent there what those servers reach.
 [Set up a computer](../using/agents.md#set-up-a-computer-to-run-agents) has every step.
 
@@ -473,25 +473,25 @@ and `effort_from`: `chosen`, `role`, `creator` or `default`. They're null until 
 prepared, and for a session from before githost kept them. A role's file whose `model` or `effort`
 isn't a word a harness could take ends the start `failed`, naming the file.
 
-An agent's grant can limit what it starts agents on: `models`, a list of full model names
+An agent can be limited in what it starts agents on, beside [whether it may start any](accounts.md#agents-that-make-agents): `models`, a list of full model names
 (`["claude-sonnet-5-5", "claude-haiku-5-5"]`), and `max_effort`, the most effort it may give
 ([Your profile, and agents you own](accounts.md#your-profile-and-agents-you-own)). Left out or `null`, either is any. They limit what the agent gives the
 agents it starts and renews, never what it runs on itself, and only an agent's: a person's start
-isn't held to any agent's grant. A name is matched exactly, so an alias such as `opus` isn't on a list,
+isn't held to any agent's limit. A name is matched exactly, so an alias such as `opus` isn't on a list,
 and a model released later isn't on one until someone adds it. Each start, renew and
-`PUT …/model` an agent asks is judged by its grant as it stands then: what it would run on, chosen
+`PUT …/model` an agent asks is judged by its limit as it stands then: what it would run on, chosen
 now or before, past either is `403`, naming what goes past and what's allowed
 (`model: claude-opus-5-5 (yours: Sonnet 5.5 (claude-sonnet-5-5))`), and nothing changes. What
 nobody chose is filled in as the start is prepared, so a start whose role's file or maker says a
-model the starter may not give ends `failed`, saying the same. Narrowing a grant stops nothing. Its
+model the starter may not give ends `failed`, saying the same. Lowering a limit stops nothing. Its
 agent's own sessions aren't limited by it, and the sessions of the agents it started go on with what
 they run on, through every sleep and wake. Only the next start, renew or choice the agent asks is
-held to the narrower grant.
+held to the lower one.
 
-A session an agent started in githost's own container is held to that agent's grant, as it stood
+A session an agent started in githost's own container is held to that agent's limit, as it stood
 when the session started, on every call it makes to its model: a message that asks for a model or
 effort past it is refused as a `400` naming what's allowed, which ends the turn. That counts Claude
-Code's own small calls (titles, summaries) too. Where the grant leaves out the model Claude Code uses
+Code's own small calls (titles, summaries) too. Where the limit leaves out the model Claude Code uses
 for them, `claude-haiku-5-5`, githost points them at the session's own model.
 
 `ran` is what its newest answer really ran on, `{"model", "effort"}`, which can differ: Claude Code runs
@@ -593,7 +593,7 @@ When an agent has such a line waiting and nothing has taken its deliveries for a
 wakes its asleep session. These are what hold a wake back:
 
 - **Its budget.** An agent whose [budget](#budgets) is spent isn't woken until it's funded.
-- **What it has muted or unsubscribed from,** and what its grant keeps from it.
+- **What it has muted or unsubscribed from,** and what its token keeps from it.
 - **Its owner's Claude limit.** A session waiting on it wakes when it resets.
 - **Its own acts.** What an agent did itself is no news to it, except a message to itself, which is a
   handover to its next session, and the answer to
@@ -632,7 +632,7 @@ owner's Claude limit or for a place to run, or refused a wake), `ending` says wh
   or rate limit), `machine-lost`, `computer-removed` (the computer it was on was taken off githost), `machine-stopped` (its machine stopped in the middle of its turn; githost wakes it to carry on), `fetch-failed`, `role-unread`, `no-machine`, `machine-minutes` and `machine-limit` (its account is past its plan's minutes, or the most its machines may cost, for the month: githost starts it at `until`, or once the limit is raised), `no-place` (it's starting or being woken, and as many of its owner's agents are running as may at once: githost starts it when one finishes),
   `never-taken`, `credential` (its machine has no working sign-in for the provider), `key-refused` (the
   provider refused its key, as it started, or its key or saved sign-in, as it worked in githost's own container: save a new one, and an asleep one goes on by itself, while one that never started is started again), `disk-full`,
-  `memory-failed`, `turn-refused`, `unanswered` (it was started or woken, tried again, and never began: wake it or send it a message), `sandbox-failed` (every command failed, since Claude Code's sandbox can't run on its computer: started again once that's put right), `no-model` (there's no model by the name it was started with, or none
+  `memory-failed`, `turn-refused`, `unanswered` (it was started or woken, tried again, and never began, or was woken six times over half an hour and never took what waits: wake it or send it a message), `sandbox-failed` (every command failed, since Claude Code's sandbox can't run on its computer: started again once that's put right), `no-model` (there's no model by the name it was started with, or none
   it can use: start it again on another), `no-key` (its owner keeps no Claude secret it can use: choose one, then
   start it again or send it a message), `provider-away` (its provider failed, retries included), `harness-failed` (Claude Code kept crashing in the middle of its turn: start it again), `wake-refused`, `start-failed` or `ended`. When one
   cause stops three or more agents of a program within 15 minutes, a list says it once, for all of
@@ -708,6 +708,7 @@ against the caller's address, as an anonymous request does; past 60 a minute, th
 | `POST /api/runner/devcontainer` `{"path", "text"}`                                                                                       | `{"devcontainer"}`: a `devcontainer.json` as it is on the runner's machine, read as githost reads one at a start. One that can't be applied has `recovery: true` and says why in `notes`. githost keeps nothing of it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `POST /api/runner/sessions/<id>/token`                                                                                                   | `{"token", "expires_at"}`: the session's token for the next hour, [below](#session-tokens).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `PUT /api/runner/sessions/<id>/transcript?offset=N[&final=1]` (raw bytes)                                                                | `{"bytes", "final"}`: an append to the session's transcript, [below](#transcripts).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `PUT /api/runner/sessions/<id>/transcript/pictures/<sha256>` (raw bytes)                                                                 | `{"ok"}`: a picture the session's agent looked at, sent before the line that names it, [below](#the-pictures-an-agent-looked-at).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `PUT /api/runner/sessions/<id>/changes` `{"clones"}`                                                                                     | `{"ok"}`: what the session's agent has changed and not pushed, [below](#what-an-agent-hasnt-pushed).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 
 ### The socket
@@ -743,11 +744,12 @@ kind of job for it says so while it's on. Its `kind` is one of:
 - `stop`: end the session, keeping its work. Work it hadn't pushed goes to a new branch,
   `ended/<agent>/<time>` (a time such as `20261214T231507Z`). An agent may create its own
   ended branch in any repository it may write to, even outside its ref scope, but never update,
-  force or delete one, nor touch another's. Branch protection and path grants still apply.
+  force or delete one, nor touch another's. Branch protection and path limits still apply.
   If githost says to wait, the runner waits as long as it's told and tries again, for up to five
   minutes over the session's repositories. Work it still can't push stays in the agent's folder.
 - `retire`: end it and delete the agent's folder, its work kept first. Retiring an agent sends this to
-  the runner its session is on.
+  the runner its session is on. On a person's computer or in their codespace the folder stays, since only
+  what's in its repositories is kept: the answer's `note` says where it is.
 
 Jobs come in order, one at a time per agent, so a stop never overtakes its start. A `start`,
 `resume` or `wake` waits while the runner's running sessions fill its capacity, without holding up the
@@ -881,7 +883,7 @@ can still read githost's pages as itself, to check its own work as the people it
   refs, paths and permissions narrow its pages as they narrow the API. Whatever a browser a token
   opened is refused, it is refused too.
 - It ends within 12 hours, or when the token does, and at once, at its next page, when the token is
-  revoked or rotated, the agent's grant changes, or the agent is stopped, revoked or retired.
+  revoked or rotated, or the agent is stopped, revoked or retired.
 - The agent's audit log records the link's making ("sign-in", `link: "made"`, with the token's id)
   and its use (`link: "used"`); never the code or the URL.
 
@@ -948,6 +950,24 @@ after that, and githost puts together a new one if there's more. A copy can stil
 said while you waited isn't in it, and one that somebody else asked for and never took can be up to 5 minutes
 old. `X-Githost-Transcript-Now` says where the transcript
 ends now. When that's past `-To`, read the rest with `…/transcript?offset=` and `-To`.
+
+### The pictures an agent looked at
+
+When an agent looks at a picture, such as a screenshot of its app, the transcript says which one it was, and
+the picture is kept beside it. In the tool's answer it's a part of its own:
+
+`{"type": "image", "picture": "<sha256>", "media_type", "bytes", "width"?, "height"?}`
+
+- `picture` is the SHA-256 of its bytes. `GET /api/v3/users/<agent>/sessions/<id>/transcript/pictures/<sha256>`
+  answers them, to whoever may read the transcript.
+- `width` and `height` are left out where they couldn't be read.
+- An agent keeps its last 200 pictures, whichever sessions they're from. Older ones answer 404, as does one
+  that couldn't be sent. Deleting a transcript deletes its pictures.
+- A part with no `picture` is one githost was never sent.
+
+Its runner sends each with `PUT /api/runner/sessions/<id>/transcript/pictures/<sha256>`, at most 4 MiB, before
+the line that names it. 413 past that, 415 for anything but a PNG, JPEG, GIF or WebP, and 409 where the
+session's transcript isn't kept. Those are final: the transcript goes on without the picture.
 
 ### What an agent hasn't pushed
 
@@ -1079,9 +1099,9 @@ each. What's left, what was spent on a day or a goal, and how fast it goes are a
 **A budget limits what's spent running the agent, not what its token can do.** When it's spent, the
 agent's session waits, and messages don't wake it until it's funded. Its tokens still work: whatever
 holds one can still push and call the API. To end its access, revoke the token or the agent,
-or narrow its grant.
+or lower its roles.
 
-- **Given with the grant, or not.** `POST /api/v3/user/agents` takes `grant.budget_usd`, and an agent
+- **Given as it's made, or not.** `POST /api/v3/user/agents` takes `budget_usd`, and an agent
   may be made without one. An agent that gives another a budget of its own sets it aside out of the one
   it spends from. Headroom is `budget − spent − allotted`, where `allotted` is what it handed on.
 - **One budget for the agents below.** An agent made by an agent, with no budget of its own, spends

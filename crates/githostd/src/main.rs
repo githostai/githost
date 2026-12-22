@@ -252,7 +252,7 @@ fn leave(home: &std::path::Path, without_saving: bool) {
         match (without_saving, saved.is_empty()) {
             (true, _) => println!("stopped {agent}'s session"),
             (false, true) => {
-                println!("ended {agent}'s session: all its work was already on githost")
+                println!("ended {agent}'s session: its repositories had nothing left to push")
             }
             (false, false) => println!(
                 "ended {agent}'s session, and saved its unpushed work: {}",
@@ -369,11 +369,22 @@ fn leave(home: &std::path::Path, without_saving: bool) {
         );
     }
     // Where, never a command: the agents' folder is the person's to set, and may be one of their own.
+    if !left.only_here.is_empty() {
+        println!("\nNot saved to githost, so only this computer has:");
+        for l in &left.only_here {
+            println!("  - {l}");
+        }
+    }
     println!(
-        "\nThe agents' folders are still in {}, and githost-runner's log in {}. You can delete them once \
-         you've kept what you want.",
+        "\nThe agents' folders are still in {}, and githost-runner's log in {}. {} Delete them once you've \
+         kept what you want.",
         root.display(),
-        home.display()
+        home.display(),
+        if without_saving {
+            "Nothing was saved to githost, so work the agents hadn't pushed is only there."
+        } else {
+            "They may hold more that isn't on githost, such as files that git ignores."
+        }
     );
 }
 
@@ -645,6 +656,12 @@ fn internal(cmd: &str, mut args: Vec<String>) {
         }
         #[cfg(unix)]
         "held" => githostd::standing_by::say_held(&config::home(None, true)),
+        #[cfg(unix)]
+        "ssh-shell" => {
+            if githostd::ssh_shell::show(&config::home(home, true)).is_err() {
+                std::process::exit(1);
+            }
+        }
         #[cfg(unix)]
         "first-shell" => {
             let (Some(home), Some(shell)) = (home, shell) else {

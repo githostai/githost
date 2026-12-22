@@ -12,7 +12,7 @@ import type { Env } from "../cloudflare.ts";
 import type { Caller } from "../route-guard.ts";
 import type * as Service from "../service/service.ts";
 import { signService } from "../sign.ts";
-import * as CapsClient from "../caps/caps-client.ts";
+import { organizationsCap } from "../caps/organizations-cap.ts";
 import * as SignInD1 from "../signin/signin-d1.ts";
 import * as AccountClient from "./account-client.ts";
 import * as AccountOps from "./account-ops.ts";
@@ -117,29 +117,6 @@ async function requireSiteAdmin(
       type: "forbidden",
       message: "Must be a site administrator",
     });
-}
-
-/**
- * The most organizations `creator` may have made and not deleted: the cap on their Account (an
- * administrator's raise, or the default), read with auth's own claim (1).
- */
-async function organizationsCap(
-  env: Env,
-  rid: string,
-  creator: number,
-): Promise<number> {
-  const token = await signService({
-    keys: env.SERVICE_KEYS,
-    purpose: "caps",
-    aud: ["auth"],
-    acting: { for: creator },
-    rid,
-  });
-  const view = await CapsClient.getCaps(
-    { AccountDomain: env.AccountDomain, token },
-    { accountId: creator },
-  );
-  return view.caps.organizations.cap;
 }
 
 /** POST /service/accounts: the account made, its id and login. */

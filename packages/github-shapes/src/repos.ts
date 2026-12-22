@@ -30,6 +30,8 @@ export interface RepoFacts {
     readonly publicStatuses?: boolean;
     /** GitHub's secret_scanning_push_protection; absent where the facts come without it. */
     readonly secretScanningPushProtection?: boolean;
+    /** Whether it's a template; absent where the facts come without it (a webhook's). */
+    readonly isTemplate?: boolean;
   };
   readonly createdAt: number;
   readonly updatedAt: number;
@@ -146,7 +148,7 @@ export function repoUnscopedShape(
     open_issues: s.openIssues ?? 0,
     watchers: 0,
     license: null,
-    is_template: false,
+    is_template: r.settings.isTemplate ?? false,
     web_commit_signoff_required: false,
     custom_properties: {},
     language: null,
@@ -314,6 +316,7 @@ export interface RepoListedFacts {
   readonly archived?: boolean | undefined;
   readonly hasWiki?: boolean | undefined;
   readonly hasIssues?: boolean | undefined;
+  readonly isTemplate?: boolean | undefined;
 }
 
 /**
@@ -346,6 +349,7 @@ export function repoListShape(
           ...(r.archived === undefined ? {} : { archived: r.archived }),
           ...(r.hasWiki === undefined ? {} : { has_wiki: r.hasWiki }),
           ...(r.hasIssues === undefined ? {} : { has_issues: r.hasIssues }),
+          ...(r.isTemplate === undefined ? {} : { is_template: r.isTemplate }),
         }
       : {}),
     created_at: iso(r.createdAt),

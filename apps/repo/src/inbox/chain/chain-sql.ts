@@ -4,12 +4,13 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0002 from "../../../migrations/chain/0002-tables.sql";
+import migration0003 from "../../../migrations/chain/0003-no-grant-scope.sql";
 import { isIdList, parseText } from "../inbox-json.ts";
-import { parseScope } from "../inbox-scope.ts";
 import type * as Inbox from "../inbox.ts";
 
 const chainMigrations: readonly Migration[] = [
   { aspect: "chain", version: 2, name: "tables", sql: migration0002 },
+  { aspect: "chain", version: 3, name: "no-grant-scope", sql: migration0003 },
 ];
 
 type ChainRow = {
@@ -52,31 +53,7 @@ const linksOf = (chain: Inbox.Chain): readonly number[] => [
   chain.owner,
 ];
 
-/** The agent called with a grant that shows it this much: kept for the wake. After hearChain. */
-function hearScope(sql: SqlStorage, scope: Inbox.Scope | null): void {
-  const text = scope === null ? null : JSON.stringify(scope);
-  sql
-    .exec(
-      "UPDATE chain SET scope = ? WHERE scope IS NOT ? RETURNING id",
-      text,
-      text,
-    )
-    .toArray();
-}
-
-/** What the agent's grant showed it when it last called; null: everything, or it never called. */
-function selectScope(sql: SqlStorage): Inbox.Scope | null {
-  const text = sql
-    .exec<{ readonly scope: string | null }>("SELECT scope FROM chain")
-    .toArray()[0]?.scope;
-  return text === undefined || text === null
-    ? null
-    : (parseScope(parseText(text)) ?? null);
-}
-
 export {
-  hearScope,
-  selectScope,
   linksOf,
   chainMigrations as migrations,
   hearChain as hear,

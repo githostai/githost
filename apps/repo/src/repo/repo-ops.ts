@@ -21,6 +21,8 @@ import * as CiSql from "../ci/ci-sql.ts";
 import * as DefaultChecksOps from "../default-checks/default-checks-ops.ts";
 import * as ForksOps from "../forks/forks-ops.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
+import * as TemplatesOps from "../templates/templates-ops.ts";
+import type * as Templates from "../templates/templates.ts";
 import * as RecordEvent from "../events/record.ts";
 import * as PacksActor from "../packs/packs-actor.ts";
 import * as SwapHold from "../packs/swap-hold.ts";
@@ -85,6 +87,12 @@ interface ForkPart {
   readonly act: Acts.Def;
 }
 
+/** The template's part of construction, and who makes the repository. */
+interface TemplatePart {
+  readonly init: Templates.Init;
+  readonly act: Acts.Def;
+}
+
 /**
  * Whether `name` may name a repository: what construction and an edit check, and create before its
  * claim. `.wiki` is a wiki's (wiki/wiki.ts), as on GitHub: a repository is never named so itself.
@@ -110,6 +118,7 @@ function constructRepo(
   makers: readonly number[] = [],
   cause: Audit.Cause | null = null,
   restorer: number | null = null,
+  template: TemplatePart | null = null,
 ): Repo.Val {
   if (
     def.wikiOf === undefined || def.wikiOf === null
@@ -173,6 +182,8 @@ function constructRepo(
       ForksOps.initFork(context.sql, fork.init, fork.act, now);
       CiDefaultOps.forked(context.sql, now);
     }
+    if (template !== null)
+      TemplatesOps.init(context.sql, template.init, template.act, now);
     if (reservationId !== null)
       PacksActor.enqueueSettleOf(context.sql, reservationId, 1);
     return made;
@@ -190,6 +201,7 @@ async function viewRepo(access: Repo.ContextAccess): Promise<Repo.View> {
   const usage =
     answer.role === "admin" ? await usageOf(access, entity.tenantId) : null;
   const viewer = Can.subjectOf(access).accountId;
+  const starting = TemplatesOps.startingOf(sql, answer.role);
   return {
     repo: entity,
     permission: answer.role,
@@ -210,6 +222,7 @@ async function viewRepo(access: Repo.ContextAccess): Promise<Repo.View> {
     ...(answer.visitor === true ? { visitor: true } : {}),
     usage,
     ...sourceOf(sql, entity.parentId),
+    ...(starting === undefined ? {} : { starting }),
   };
 }
 
@@ -400,33 +413,77 @@ async function removeRepo(
     return invalid("repository", "acceptance repositories can't be deleted");
   AuditActs.byCaller(access, { now }, () => {
     const current = liveRow(context);
-    const lastSeq = RecordEvent.event(
-      context,
-      {
-        type: "repo.deleted",
-        actor: actorOf(subject),
-        subject: { kind: "repo", id: String(current.repoId) },
-        payload: { name: current.name },
-      },
-      now,
-      { act: ActsSql.put(context.sql, act) },
-    );
-    SwapHold.giveWay(context.sql, now);
     if (current.visibility === "public") enqueueBeaconPurge(context, now);
-    // Its pulls into other repositories show their head as deleted (forks/head-gone).
-    ForksOps.tellBases(context, actorOf(subject), lastSeq, false);
-    enterWindow(
+    remove(
       context,
-      {
-        byId: subject.accountId,
-        lastSeq,
-        restorableUntil: now + RESTORE_WINDOW_MS,
-      },
+      actorOf(subject),
+      ActsSql.put(context.sql, act),
+      now + RESTORE_WINDOW_MS,
       now,
     );
   });
   // As an edit that hides it (editRepo): nobody finds it once the delete answers.
   await ReplicationOps.tellTenantNow(context);
+}
+
+/** In the caller's act: the repository deleted by `by`, restorable until `until`, and whoever it concerns told. */
+function remove(
+  context: Repo.Context,
+  by: Repo.Actor | null,
+  act: Acts.Id,
+  until: number,
+  now: number,
+): void {
+  const { repoId, name } = context.entity;
+  const lastSeq = RecordEvent.event(
+    context,
+    {
+      type: "repo.deleted",
+      actor: by,
+      subject: { kind: "repo", id: String(repoId) },
+      payload: { name },
+    },
+    now,
+    { act },
+  );
+  SwapHold.giveWay(context.sql, now);
+  // Its pulls into other repositories show their head as deleted (forks/head-gone).
+  ForksOps.tellBases(context, by, lastSeq, false);
+  // And its private forks go with it.
+  ForksOps.tellForks(context, { stands: "deleted", seq: lastSeq, until });
+  enterWindow(
+    context,
+    { byId: by?.accountId ?? null, lastSeq, restorableUntil: until },
+    now,
+  );
+}
+
+/**
+ * In the caller's act: this fork is deleted with its parent, and its window ends when its parent's does.
+ * By nobody, so whoever deleted the parent gains no say here.
+ */
+const goWithParent = (
+  context: Repo.Context,
+  until: number,
+  now: number,
+): void => {
+  remove(context, null, Acts.NOBODY, until, now);
+};
+
+/** In the caller's transaction: a deleted repository's window ends at `until` instead. The directory hears it too. */
+function moveWindow(context: Repo.Context, until: number): void {
+  const { sql } = context;
+  RepoSql.moveDeletion(sql, until - RESTORE_WINDOW_MS, until);
+  QueueSql.enqueue(
+    sql,
+    { type: "repo/delete" },
+    { priority: Queue.PRIORITY_BACKGROUND },
+  );
+  QueueSql.enqueue(
+    sql,
+    { type: "repo/purge" },
+    { priority: Queue.PRIORITY_BACKGROUND, scheduled: until },
+  );
 }
 
 /**
@@ -474,6 +531,35 @@ const conflict = (message: string): never => {
   throw new HttpError({ status: 409, type: "conflict", message });
 };
 
+/** Whether a deleted repository's window's parts are done, so it can be restored. */
+function settled(context: Repo.Context): boolean {
+  const job = RepoSql.selectDeletion(context.sql);
+  return job !== undefined && job.marked && job.drained && job.uncounted;
+}
+
+/**
+ * A private fork doesn't come back alone while the repository it was forked from is deleted, whoever deleted
+ * the fork (githost#628). One its parent's purge has reached is as gone as its parent.
+ */
+function requireParent(context: Repo.Context): void {
+  const heard = ForksSql.selectParentTold(context.sql);
+  if (heard === undefined || heard.fate === "stays") return;
+  if (heard.stands === "purged")
+    throw new HttpError({
+      status: 404,
+      type: "not-found",
+      message:
+        "the repository is going for good with the one it was forked from: it can't be restored",
+    });
+  if (heard.stands === "deleted")
+    throw new HttpError({
+      status: 409,
+      type: "parent-deleted",
+      message:
+        "the private repository it was forked from is deleted, so it can't be restored until that one is",
+    });
+}
+
 /** When a deleted repository is restorable: its window's parts done, its purge not begun. */
 function restorable(context: Repo.Context): RepoSql.Deletion {
   if (context.entity.state === "live")
@@ -497,7 +583,8 @@ function restorable(context: Repo.Context): RepoSql.Deletion {
       message:
         "the repository's time to be restored is over: it's being purged",
     });
-  if (!(job.marked && job.drained && job.uncounted))
+  requireParent(context);
+  if (!settled(context))
     return conflict(
       "the repository is still being deleted: try again in a minute",
     );
@@ -537,35 +624,13 @@ async function restoreRepo(
     if (current === undefined) return notFoundRow();
     context.entity = current;
     restorable(context);
-    RepoSql.setState(context.sql, "live", now);
-    RepoSql.deleteDeletion(context.sql);
-    RepoSql.insertRestore(context.sql, held.reservationId, now);
-    // Nothing scans a deleted repository, so its last scan is from before the deletion.
-    ReclaimOps.markReclaim(context.sql, now);
-    const seq = RecordEvent.event(
+    return makeLive(
       context,
-      {
-        type: "repo.restored",
-        actor: actorOf(subject),
-        subject: { kind: "repo", id: String(current.repoId) },
-        payload: { name: current.name },
-      },
+      actorOf(subject),
+      ActsSql.put(context.sql, act),
+      held.reservationId,
       now,
-      { act: ActsSql.put(context.sql, act) },
     );
-    // And its pulls elsewhere have their head again.
-    ForksOps.tellBases(context, actorOf(subject), seq, true);
-    // Its owner's lists and search hear its issues and pulls: one a restore brought back deleted has
-    // never told them, and to any other it's the same again.
-    ReplicationOps.retell(context);
-    QueueSql.enqueue(
-      context.sql,
-      { type: "repo/restore" },
-      { priority: Queue.PRIORITY_BACKGROUND },
-    );
-    const after = RepoSql.select(context.sql) ?? notFoundRow();
-    context.entity = after;
-    return after;
   });
   // As a create (repo-domain.ts): a repository the restore answers 200 for reads at once
   // (githost#706). Its owner's Tenant answers who may read it, and the directory finds it by name,
@@ -574,6 +639,52 @@ async function restoreRepo(
   await ReplicationOps.tellTenantNow(context);
   await relistNow(context);
   return restored;
+}
+
+/**
+ * In the caller's act: the deleted repository live again, its payer's slot held as `reservationId`, and
+ * whoever its deletion concerned told. The directory row and the slot follow from the queue (repo/restore).
+ */
+function makeLive(
+  context: Repo.Context,
+  by: Repo.Actor | null,
+  act: Acts.Id,
+  reservationId: string,
+  now: number,
+): Repo.Val {
+  const { sql } = context;
+  RepoSql.setState(sql, "live", now);
+  RepoSql.deleteDeletion(sql);
+  RepoSql.insertRestore(sql, reservationId, now);
+  ForksSql.ownFate(sql);
+  // Nothing scans a deleted repository, so its last scan is from before the deletion.
+  ReclaimOps.markReclaim(sql, now);
+  const { repoId, name } = context.entity;
+  const seq = RecordEvent.event(
+    context,
+    {
+      type: "repo.restored",
+      actor: by,
+      subject: { kind: "repo", id: String(repoId) },
+      payload: { name },
+    },
+    now,
+    { act },
+  );
+  // And its pulls elsewhere have their head again, and the forks that went with it come back.
+  ForksOps.tellBases(context, by, seq, true);
+  ForksOps.tellForks(context, { stands: "restored", seq, until: now });
+  // Its owner's lists and search hear its issues and pulls: one a restore brought back deleted has
+  // never told them, and to any other it's the same again.
+  ReplicationOps.retell(context);
+  QueueSql.enqueue(
+    sql,
+    { type: "repo/restore" },
+    { priority: Queue.PRIORITY_BACKGROUND },
+  );
+  const after = RepoSql.select(sql) ?? notFoundRow();
+  context.entity = after;
+  return after;
 }
 
 /** repo/restore's first part, in the request: the directory row ready again. Idempotent, as the queue's is. */
@@ -610,7 +721,7 @@ function beginPurge(
   RepoSql.setState(context.sql, "deleting", now);
   // Its watchers' Inbox copies go before the purge's drain, so Watching lists none of them.
   WatchesOps.forgetAll(context, now);
-  RecordEvent.event(
+  const seq = RecordEvent.event(
     context,
     {
       type: "repo.purged",
@@ -621,6 +732,8 @@ function beginPurge(
     now,
     { act: Acts.NOBODY },
   );
+  // The forks that went with it go for good too: the packs wait until each has heard (ForksOps.telling).
+  ForksOps.tellForks(context, { stands: "purged", seq, until: now });
   QueueSql.enqueue(
     context.sql,
     { type: "repo/delete" },
@@ -1004,6 +1117,10 @@ function enqueueTransfer(
 
 export type { ConstructContext };
 export {
+  goWithParent,
+  makeLive,
+  moveWindow,
+  settled,
   enqueueBeaconPurge,
   ACCEPTANCE_ORG_ID,
   constructRepo,

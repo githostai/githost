@@ -49,9 +49,10 @@ interface RepoEntry {
   readonly archived?: boolean | undefined;
   readonly hasWiki?: boolean | undefined;
   readonly hasIssues?: boolean | undefined;
+  readonly isTemplate?: boolean | undefined;
   /**
    * The reader's role by the one rule: the lowest over the principal and each link of its chain,
-   * before an agent's grant narrows what it may do. Null for a service reading every repository,
+   * before an agent's token narrows what it may do. Null for a service reading every repository,
    * and for a signed-out reader.
    */
   readonly role: Reach.Role | null;
@@ -65,12 +66,14 @@ interface OwnedEntry extends RepoEntry {
   readonly hasWiki: boolean;
   /** Whether its issues are on. */
   readonly hasIssues: boolean;
+  /** Whether a repository can be started from it (templates/). */
+  readonly isTemplate: boolean;
 }
 
 /**
  * Who a listing is for. `all`: Account acting for an account (its deletion and billing), which
  * reads every repository; `public`: a signed-out reader; `account`: a principal and its chain,
- * each link's reach bounding it, and an agent's grant (null: none, or not an agent) narrowing it.
+ * each link's reach bounding it.
  */
 type Reader =
   | { readonly kind: "all" }
@@ -79,7 +82,6 @@ type Reader =
       readonly kind: "account";
       /** The principal first, then each link of its chain. */
       readonly accounts: readonly number[];
-      readonly grant: Reach.ServedGrant | null;
       /** A fine-grained token's repositories (null: it names none, or there's no token). */
       readonly tokenRepos: readonly number[] | null;
       /** A fine-grained token's permissions, by GitHub's names (null: there's no token). */
@@ -123,6 +125,8 @@ interface ListReposQuery {
   readonly privacy?: "public" | "private" | undefined;
   /** Only forks (true), or only those that aren't (false); undefined: either. */
   readonly fork?: boolean | undefined;
+  /** Only templates; absent: any repository. */
+  readonly template?: true | undefined;
 }
 
 interface ListReposAnswer {
@@ -139,7 +143,7 @@ interface ListReposAnswer {
 /**
  * An owner's repository count, kept as repositories come and go (never a scan): `all` for a reader
  * who sees every one of them (the owner, an org owner, a member under a base role, and their agents
- * with no narrower grant or token), `public` for anyone else.
+ * with no narrower token), `public` for anyone else.
  */
 interface RepoCount {
   readonly n: number;

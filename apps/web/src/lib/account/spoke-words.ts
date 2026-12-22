@@ -2,7 +2,7 @@
 // has said something about that. Pure, over a page's rows (./spoke.ts reads them).
 import { statusWords } from "../status-html.ts";
 import { whoDid } from "../format.ts";
-import { heldWords, type Held } from "@githost/lib/held-words";
+import { heldOnWords } from "@githost/lib/held-words";
 
 /** The issue or pull request a status is indexed by. */
 export interface SpokeIssue {
@@ -29,7 +29,10 @@ export interface Spoke {
   readonly madeAt: number | null;
   /** Who made it, by login: an agent has an owner in its. Null where that's unknown. */
   readonly creator: string | null;
+  /** Its session is live and not held: starting, or in a turn. */
   readonly working: boolean;
+  /** Of those working, one that hasn't begun yet. */
+  readonly starting: boolean;
   /** It waits for a place among its owner's agents running at once, and starts by itself. */
   readonly waiting: boolean;
   /** It's between turns, its session up or asleep: something sent to it brings it back. */
@@ -45,14 +48,20 @@ export interface Spoke {
     readonly repoId: number | null;
     readonly thing: string | null;
     /**
-     * For a start held on their codespace or computer (on "codespace" or "computer", `thing` its
-     * reason), which machine: its name, for the link, and the name it shows. Null otherwise.
+     * For a start held on their codespace or computer, or their organization's computer (on "codespace" or
+     * "computer", `thing` its reason), which machine: its name, for the link, and the name it shows. Null
+     * otherwise, and where the viewer isn't told which.
      */
     readonly machine: {
       readonly name: string;
       readonly displayName: string;
     } | null;
   } | null;
+  /**
+   * Whom it asked has written back, by account id, and it hasn't gone on yet: `asks` is null then. Nothing says
+   * it's the answer. Null where nobody has, or not told.
+   */
+  readonly wroteBack: { readonly id: number; readonly at: number } | null;
   readonly retired: boolean;
   readonly trouble: Trouble | null;
   /** The goal it was set, while it has one; null with none, or where its statuses are withheld. */
@@ -90,56 +99,66 @@ export function asksYou(a: Spoke, selfId: number | null): boolean {
   return !inMessage || (a.withMe?.asked ?? null) !== null;
 }
 
-/**
- * A start held on the viewer's codespace or computer, in the words every page says it with (settings-pages'
- * heldWords heads), and where to go to move it. Null for any other ask.
- */
-export function heldAsk(asks: Spoke["asks"]): {
+/** Whether what it waits for is its machine, and no answer: a start held on a codespace or computer. */
+export const isHeldStart = (asks: { readonly on: string | null }): boolean =>
+  asks.on === "codespace" || asks.on === "computer";
+
+/** The machine a listing row's held start names, as a `Spoke` has it. */
+export const machineOf = (x: {
+  readonly machine: string | null;
+  readonly machineName: string | null;
+}): NonNullable<Spoke["asks"]>["machine"] =>
+  x.machine === null
+    ? null
+    : { name: x.machine, displayName: x.machineName ?? x.machine };
+
+/** Why a start is held (auth's MachineAsk). */
+const HELD_FOR = ["runner", "sign-in", "offline", "stopped"] as const;
+
+/** A held start as a list says it: `at` is where the viewer goes to move it, null where it isn't theirs to. */
+export interface HeldAsk {
   readonly head: string;
   readonly line: string;
-  readonly href: string;
-  readonly place: string;
-} | null {
-  if (asks === null || asks.machine === null) return null;
-  const name = asks.machine.displayName;
-  const codespace = (
-    r: Partial<
-      Pick<
-        Extract<Held, { on: "codespace" }>,
-        "standingBy" | "signedIn" | "stopped"
-      >
-    >,
-  ): Held => ({
-    on: "codespace",
-    name,
-    waking: false,
-    standingBy: r.standingBy ?? true,
-    signedIn: r.signedIn ?? true,
-    full: false,
-    stopped: r.stopped,
+  readonly at: { readonly href: string; readonly place: string } | null;
+}
+
+/**
+ * A start held on a codespace or computer, in the words every page says it with (settings-pages' heldWords
+ * heads): the viewer's own, with where to go to move it; their organization's computer, named and nobody's in
+ * particular (githost#763); or somebody else's machine, unnamed, whose person `person` names where the page
+ * knows them. Null for any other ask.
+ */
+export function heldAsk(
+  asks: Spoke["asks"],
+  selfId: number | null,
+  person: string | null = null,
+): HeldAsk | null {
+  if (asks === null || !isHeldStart(asks)) return null;
+  const mine = selfId !== null && asks.id === selfId;
+  const { on, thing } = asks;
+  const reason = HELD_FOR.find((r) => r === thing);
+  // Told no machine, or no reason for one: only that it waits on them.
+  const name = reason === undefined ? null : asks.machine?.displayName;
+  const words = heldOnWords({
+    on: on === "computer" ? on : "codespace",
+    reason: reason ?? "offline",
+    name: name ?? null,
+    person,
+    mine,
   });
-  const held: Held | null =
-    asks.on === "computer" && asks.thing === "offline"
-      ? { on: "computer", name, waits: "offline", mine: true }
-      : asks.on !== "codespace"
-        ? null
-        : asks.thing === "runner"
-          ? codespace({ standingBy: false })
-          : asks.thing === "sign-in"
-            ? codespace({ signedIn: false })
-            : asks.thing === "stopped"
-              ? codespace({ stopped: true })
-              : null;
-  if (held === null) return null;
-  const words = heldWords(held);
   return {
     head: words.head,
     line: words.line,
-    href:
-      asks.on === "codespace"
-        ? `/codespaces/${encodeURIComponent(asks.machine.name)}`
-        : "/settings/runners",
-    place: name,
+    at:
+      mine && asks.machine !== null && reason !== undefined
+        ? {
+            href:
+              asks.on === "codespace"
+                ? `/codespaces/${encodeURIComponent(asks.machine.name)}`
+                : "/settings/runners",
+            place: asks.machine.displayName,
+          }
+        : null,
   };
 }
 
@@ -199,6 +218,9 @@ export function whenRead(a: Spoke, viewer: string | null): string {
       ? "It's stopped for now. It reads this when it goes on."
       : "It's stopped. It reads this when it's started again.";
   }
+  if (a.asks !== null && isHeldStart(a.asks))
+    return "It's waiting to start. It reads this once it has.";
+  if (a.starting) return "It's starting. It reads this once it has.";
   if (a.working) return "It reads this after the step it's on.";
   if (a.waiting)
     return "It's waiting for a place to run in. It reads this once it starts.";

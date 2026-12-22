@@ -63,23 +63,6 @@ void describe("getUser", () => {
     assert.equal("cascade" in a ? a.cascade : undefined, null);
     assert.equal("stopped" in a ? a.stopped : undefined, null);
     assert.equal("retired_at" in a, false);
-    assert.equal("grant" in a, false);
-    assert.equal("narrowed" in a, false);
-    assert.equal("narrowed_truncated" in a, false);
-    within(counts, BOUNDS.getUser, 4);
-  });
-  void it("shows its owner the near tree: the grant in its wire names", async () => {
-    const { deps, counts } = world(mona);
-    const a = await getUser(deps, "mona/helper");
-    assert.deepEqual("grant" in a ? a.grant : undefined, {
-      permissions: { contents: "read" },
-      repositories: "all",
-      refs: null,
-      paths: null,
-      expires_at: null,
-    });
-    assert.deepEqual("narrowed" in a ? a.narrowed : undefined, []);
-    assert.equal("narrowed_truncated" in a, false);
     within(counts, BOUNDS.getUser, 4);
   });
   void it("says only that a stopped agent is unavailable where auth says no more", async () => {
@@ -94,7 +77,7 @@ void describe("getUser", () => {
       reason: "unavailable",
     });
   });
-  void it("names a near tree's repositories, agents and limiters in the one batch", async () => {
+  void it("names a near tree's agents and organization in the one batch", async () => {
     const near = AGENTS_FIXTURES.treeNear.answer;
     const at = Date.UTC(2026, 0, 3);
     const { deps, counts } = world(mona, {
@@ -112,21 +95,6 @@ void describe("getUser", () => {
           itemsHanded: 1,
         },
         stopped: { reason: "creator_left", orgId: ORG },
-        grant: {
-          grant: {
-            scopes: { contents: "write" },
-            repos: [WEB, SECRET, 1998],
-            refs: ["refs/heads/main"],
-            paths: null,
-            expiresAt: at,
-            makesRepos: false,
-          },
-          version: 3,
-        },
-        narrowed: [
-          { repoId: DOCS, was: "write", now: "read", byId: SCOUT, at },
-        ],
-        narrowedMore: true,
       },
     });
     const a = await getUser(deps, "mona/helper");
@@ -151,28 +119,7 @@ void describe("getUser", () => {
       reason: "creator_left",
       org: "octo-org",
     });
-    // One its reader can't open is `#id`, as one the directory no longer names is.
-    assert.deepEqual("grant" in a ? a.grant : undefined, {
-      permissions: { contents: "write" },
-      repositories: ["hubber/web", "#" + String(SECRET), "#1998"],
-      refs: ["refs/heads/main"],
-      paths: null,
-      expires_at: when,
-    });
-    assert.deepEqual("narrowed" in a ? a.narrowed : undefined, [
-      {
-        repository: "octo-org/docs",
-        was: "write",
-        now: "read",
-        limited_by: "mona/scout",
-        at: when,
-      },
-    ]);
-    assert.equal(
-      "narrowed_truncated" in a ? a.narrowed_truncated : undefined,
-      true,
-    );
-    within(counts, BOUNDS.getUser, 5);
+    within(counts, BOUNDS.getUser, 4);
   });
   void it("is 404 for a login the directory doesn't have, after one query", async () => {
     const { deps, counts } = world();
@@ -227,7 +174,6 @@ void describe("getUser", () => {
       type: "User",
     });
     assert.equal("chain" in a, false);
-    assert.equal("grant" in a, false);
     within(counts, BOUNDS.getUser, 2);
     // A retired one says when, from the directory.
     const old = world();

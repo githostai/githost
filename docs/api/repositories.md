@@ -43,6 +43,8 @@ storage [counts](billing.md#plan-and-usage-plans-a-githost-extension). Then it's
 | `POST /api/v3/deleted-repos/:id/restore`, `POST /api/v3/repos/:owner/:repo/restore` | Its owner, an owner of its organization (for an agent's repository, the agent's owner), or whoever deleted it, an agent too, while they could still delete it. Anyone else gets 404, another administrator included. `{id, name, full_name}`. 409 for the few seconds a delete takes to settle, 403 with `plan_limit` when the plan has no room for another repository |
 | `DELETE /api/v3/deleted-repos/:id`                                                  | Its owner, or an owner of its organization (for an agent's repository, the agent's owner), themselves: signed in, on their full-access token or in an app they connected. 403 for an agent and a fine-grained token. 202, and nothing brings it back                                                                                                                   |
 
+A private repository's [private forks](../using/repositories.md#deleting-a-repository-that-has-forks) are deleted with it, come back with it, and go for good with it. Restoring such a fork while the repository it was forked from is deleted answers 409, type `parent-deleted`.
+
 Settings › Repositories, yours or an organization's, restores them and deletes them for good: Delete for good… asks for the name typed, and only its owner, or an owner of its organization, may.
 
 They go by `id`, from the list, because a deleted repository answers to no name. Restoring one takes the
@@ -81,7 +83,7 @@ A whole repository, out in bounded pieces. `pnpm data export` drives these, and 
 - `GET …/export/:id/collaborators?after=<n>` → `{collaborators: [{login, role, refs, paths}], unnamed, next}`, and `GET …/export/:id/teams?after=<n>` → `{teams: [{slug, role}], next}`: who has access, at most 100 at a time, as it stands now rather than at the snapshot. Retired accounts are left out. `unnamed` holds the ids of accounts with no name here.
 - `GET …/export/:id/shut-out?after=<n>` → `{agents: [login], unnamed, next}`: the agents shut out of the repository, paged the same way.
 - `GET …/export/:id/invitations?after=<n>` → `{invitations: [{login, role, refs, paths, by, createdAt, expiresAt}], unnamed, next}`: the invitations to the repository that nobody has answered and that haven't lapsed, with who each is from, paged the same way. One is in `unnamed`, by whom it's to, when either side has no account here any more.
-- `GET …/export/:id/makers` → `{agents: [login], unnamed}`: the owner's agents that made the repository, which reach it besides what their grants name.
+- `GET …/export/:id/makers` → `{agents: [login], unnamed}`: the owner's agents that made the repository, which have a role on it for having made it.
 - `DELETE …/export/:id` → `204`.
 - Every JSON answer of an export carries `Content-Digest: sha-256=:<base64>:` ([RFC 9530](https://www.rfc-editor.org/rfc/rfc9530)), the SHA-256 of its body as sent, with `Cache-Control: no-transform` so nothing on the way recodes it. Check it before you parse: `pnpm data export` does, and asks for a page once more when it doesn't match. An object's bytes carry none; a pack checks itself.
 
@@ -104,7 +106,7 @@ updates go through the same rules, compare-and-swap and ref log as a push, credi
   always works. `n` is 1 to `parts`, and a part of another length is `400`.
 - `POST …/imports/:id/complete` `{parts: [{partNumber, etag}], updates?: [{ref, old?, new}]}` →
   `{results: [{ref, old, new, error}]}`: `200` when every update applied, `409` when any was
-  refused (each refusal says why: a pattern your grant doesn't cover, a protected branch, a stale
+  refused (each refusal says why: a branch your limits don't cover, a protected branch, a stale
   `old`, a branch pointing at something other than a commit). Without `updates`, a bundle's own
   refs are the updates, and `old` defaults to the ref's current value. Imports update refs directly:
   for review, push to `refs/for/*` instead. A pack the engine rejects (missing objects, say) is
@@ -278,13 +280,12 @@ without `refs/` is taken as a branch: `main` = `refs/heads/main`.
 
 Every repository endpoint and git itself ask one function, `can(subject, repo, action, ref?)`,
 with one table of what each action needs: roles are
-`read < triage < write < maintain < admin`, and a grant's `reader` is `read` and its
-`writer` is `write`. What each allows:
+`read < triage < write < maintain < admin`, and `reader` is `read` and `writer` is `write`. What each allows:
 
-- **Outsider** (no grant): every repo endpoint answers 404; git answers 403/404.
+- **Outsider** (no role): every repo endpoint answers 404; git answers 403/404.
 - **Reader**: reads everything in the repo; can comment on pull requests; cannot push,
   approve or request changes.
-- **Writer**: also pushes. A writer grant with `refs` may only create, update or delete refs
+- **Writer**: also pushes. A writer with `refs` may only create, update or delete refs
   matching one of its patterns; refs outside are refused per ref (`[remote rejected] … (not
   permitted)`). Any writer may open pull requests (`refs/for/*`) against any branch.
 - **Protected refs** (matching a `protected` pattern) are refused to every direct push,

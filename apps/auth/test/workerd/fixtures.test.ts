@@ -15,7 +15,6 @@ import { RUNNER_FIXTURES } from "../fixtures/runner.ts";
 import { SERVICE_FIXTURES } from "../fixtures/service.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
 import { STOP_FIXTURES } from "../fixtures/stop.ts";
-import * as AgentsSql from "../../src/agents/agents-sql.ts";
 import { holder } from "./money.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
 import * as Ledger from "../../src/budget/ledger.ts";
@@ -82,12 +81,12 @@ const PORTED = new Set([
   "GET /agents",
   "GET /agents/:name",
   "GET /tree",
-  "GET /grant",
-  "PUT /grant",
+  "GET /starts",
+  "PUT /starts",
+  "POST /repositories",
   "PUT /agents/listed",
   "POST /tree/children",
   "POST /tree/making",
-  "POST /tree/narrow",
   "POST /tree/rechain",
   "POST /retire",
   "GET /plan/usage",
@@ -395,22 +394,6 @@ const SETUP: Readonly<Record<string, () => Promise<void>>> = {
   "an agent's person owner reads one of its sessions": agentsSession,
   "a person lists their identities": monaOnGitHub,
   "unlinking the last way in is refused": monaOnGitHub,
-  "an agent whose grant has expired is refused at verify, never sealed without one":
-    async () => {
-      await runInDurableObject(stubOf("agent"), (_instance, state) => {
-        AgentsSql.upsertGrant(state.storage.sql, ACCOUNTS.agent, {
-          version: 0,
-          grant: {
-            scopes: { contents: "read" },
-            repos: "all",
-            refs: null,
-            paths: null,
-            expiresAt: 1,
-            makesRepos: false,
-          },
-        });
-      });
-    },
 };
 
 const FIXTURES: readonly AnyFixture[] = [

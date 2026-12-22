@@ -9,9 +9,11 @@
 //! to the same answers.
 //!
 //! The same line always gives the same bytes, so where githost's copy ends can be found again.
+use crate::pictures::{self, Picture};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
+use std::ops::Range;
 use std::sync::LazyLock;
 
 /// A line of what's sent, by where it ends there and where the line it's from ends in the file.
@@ -119,6 +121,9 @@ pub struct Said {
     pub waits: Option<usize>,
     /// The lines in `text` that say something stayed here.
     pub kept: Vec<Kept>,
+    /// The lines in `text` that name a picture: where each begins there, and where the line it's from is in
+    /// the whole file. The pictures are read from it again as they're sent, so only one line's are held.
+    pub pictured: Vec<(usize, Range<usize>)>,
 }
 
 impl Said {
@@ -165,7 +170,13 @@ impl Said {
                     said.kept.push(k);
                     line
                 }
-                (None, Some(goes)) => masked(goes, &home),
+                (None, Some(goes)) => {
+                    if names_a_picture(&goes) {
+                        said.pictured
+                            .push((said.text.len(), start..start + line.len()));
+                    }
+                    masked(goes, &home)
+                }
                 (None, None) => continue,
             };
             said.text.extend(goes.to_string().into_bytes());
@@ -183,6 +194,9 @@ impl Said {
         self.text.splice(0..0, line.bytes());
         for e in &mut self.ends {
             e.sent += line.len();
+        }
+        for p in &mut self.pictured {
+            p.0 += line.len();
         }
         self.ends.insert(
             0,
@@ -210,6 +224,30 @@ impl Said {
     pub fn ends_at(&self, sent: usize, piece: usize) -> bool {
         sent <= self.text.len() && (sent - self.place(sent).1).is_multiple_of(piece)
     }
+}
+
+/// Every part of the tool answers in a line, Claude Code's own or what's sent of it.
+fn answered(line: &Value) -> impl Iterator<Item = &Value> {
+    let parts = line["message"]["content"].as_array().into_iter().flatten();
+    parts
+        .filter(|p| p["type"] == "tool_result")
+        .filter_map(|p| p["content"].as_array())
+        .flatten()
+}
+
+fn names_a_picture(goes: &Value) -> bool {
+    answered(goes).any(|b| b["picture"].is_string())
+}
+
+/// The pictures in a line of Claude Code's file, those `pictured` says are named in what's sent of it.
+pub fn pictures_in(line: &[u8]) -> Vec<Picture> {
+    let Some(line) = parsed(line) else {
+        return vec![];
+    };
+    answered(&line)
+        .filter(|b| b["type"] == "image")
+        .filter_map(pictures::of)
+        .collect()
 }
 
 /// A line's JSON. Claude Code writes half a character where it cut a text inside one, which is JSON to
@@ -345,7 +383,7 @@ fn part(b: &Value) -> Option<Value> {
     }
 }
 
-/// A tool's answer as its page shows it: its text, and where an image was.
+/// A tool's answer as its page shows it: its text, and which picture was where.
 fn answer(content: &Value) -> Value {
     match content {
         Value::String(_) => content.clone(),
@@ -353,7 +391,7 @@ fn answer(content: &Value) -> Value {
             .iter()
             .filter_map(|b| {
                 if b["type"] == "image" {
-                    return Some(json!({ "type": "image" }));
+                    return Some(pictures::named(b));
                 }
                 Some(json!({ "type": "text", "text": b["text"].as_str()? }))
             })

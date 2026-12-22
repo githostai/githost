@@ -143,7 +143,7 @@ function factOf(context: Account.Context): Stop.Fact | null {
   return mark === undefined ? null : { at: mark.at, by: mark.by.login };
 }
 
-/** The stop as whoever stops it is answered, and its home Tenant is told it (account/grant): with why. */
+/** The stop as whoever stops it is answered, and its home Tenant is told it (account/standing): with why. */
 function homeFactOf(context: Account.Context): Stop.Said | null {
   const mark = markOf(context);
   return mark === undefined ? null : said(mark);
@@ -191,7 +191,7 @@ function compare(
 /**
  * Stop the agent by itself for `who`, beside any stop it's under with others, saying `why`, over a stop by someone under them; one by anyone else stands as it is,
  * so stopping again changes nothing and takes no one's stop from them. True when it changed. Call it
- * in the transaction that raises the grant version.
+ * in the transaction that raises the version.
  */
 function putStop(
   context: Account.Context,
@@ -210,7 +210,7 @@ function putStop(
 
 /**
  * Lift the agent's own stop, from a start (`sessionId`, the session it starts) or a lift (''). True
- * when one stood. Call it under an act (AuditActs), in the transaction that raises the grant version.
+ * when one stood. Call it under an act (AuditActs), in the transaction that raises the version.
  */
 function lift(context: Account.Context, sessionId: string): boolean {
   const held = ownOf(context);
@@ -282,7 +282,7 @@ function isCreatorLeft(context: Account.Context): boolean {
 /**
  * The agent's chain moves from `before` to `after`: an adopt, or one above it adopted. When the person
  * at its top changes, a stop its creator's leaving put is lifted, since it answers to someone else
- * now. True when one was. Call it under an act, in the transaction that raises the grant version.
+ * now. True when one was. Call it under an act, in the transaction that raises the version.
  */
 function liftCreatorLeft(
   context: Account.Context,
@@ -301,7 +301,7 @@ const treeState = (m: Stop.TreeMark | undefined): Audit.State | null =>
 
 /**
  * Put the agent under the stop from `mark.root`. True when it changed: asked again, it stands as it is.
- * Call it under an act, in the transaction that raises the grant version.
+ * Call it under an act, in the transaction that raises the version.
  */
 function putTree(context: Account.Context, mark: Stop.TreeMark): boolean {
   const { sql, entity } = context;
@@ -337,7 +337,7 @@ function treeOf(
  * Take the stop from `rootId` off the agent. The session it ended goes on once nothing else stops the
  * agent: another such stop still on it keeps that to do; answered when none is and it has no stop of
  * its own. Undefined: it wasn't under that one. Call it under an act, in the transaction that raises
- * the grant version.
+ * the version.
  */
 function liftTree(
   context: Account.Context,

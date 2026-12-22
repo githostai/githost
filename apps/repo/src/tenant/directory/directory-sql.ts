@@ -6,6 +6,7 @@ import migration0013 from "../../../migrations/directory/0013-one-owner.sql";
 import migration0014 from "../../../migrations/directory/0014-no-archived-fill.sql";
 import migration0015 from "../../../migrations/directory/0015-has-wiki.sql";
 import migration0016 from "../../../migrations/directory/0016-has-issues.sql";
+import migration0017 from "../../../migrations/directory/0017-is-template.sql";
 import topics0001 from "../../../migrations/directory-topics/0001-topics.sql";
 import sinceMigration0001 from "../../../migrations/directory-since/0001-initial.sql";
 import * as ChainSince from "@githost/lib/chain-since";
@@ -29,6 +30,12 @@ const directoryMigrations: readonly Migration[] = [
     version: 16,
     name: "has-issues",
     sql: migration0016,
+  },
+  {
+    aspect: "directory",
+    version: 17,
+    name: "is-template",
+    sql: migration0017,
   },
   // Its own aspect, starting at 1, so it waits on no other change to the directory aspect's numbers.
   { aspect: "directory-topics", version: 1, name: "topics", sql: topics0001 },
@@ -71,6 +78,8 @@ type RepoFacts = {
   readonly hasWiki: boolean | null;
   /** Whether its issues are on; null: unchanged, as archived. */
   readonly hasIssues: boolean | null;
+  /** Whether it's a template; null: unchanged, as archived. */
+  readonly isTemplate: boolean | null;
 };
 
 /** A repository as a list reads it: the row and its facts. */
@@ -83,12 +92,14 @@ type RepoFull = RepoRow &
     | "publicStatuses"
     | "hasWiki"
     | "hasIssues"
+    | "isTemplate"
   > & {
     /** A JSON array of names. */
     readonly topics: string;
     readonly archived: number;
     readonly hasWiki: number;
     readonly hasIssues: number;
+    readonly isTemplate: number;
   };
 
 type AccountRow = {
@@ -104,7 +115,7 @@ const REPO_COLUMNS =
   "r.created_at AS createdAt, r.description AS description, r.default_branch AS defaultBranch, " +
   "r.parent_id AS parentId, r.updated_at AS updatedAt, r.pushed_at AS pushedAt, " +
   "r.last_push_ref AS lastPushRef, r.last_push_id AS lastPushId, r.refs AS refs, r.open_pulls AS openPulls, r.topics AS topics, " +
-  "r.archived AS archived, r.has_wiki AS hasWiki, r.has_issues AS hasIssues";
+  "r.archived AS archived, r.has_wiki AS hasWiki, r.has_issues AS hasIssues, r.is_template AS isTemplate";
 /** REPO_COLUMNS and what only the read by name shows. */
 const NAMED_COLUMNS = REPO_COLUMNS + ", r.checks AS checks";
 /** The same columns, unqualified, for RETURNING. */
@@ -146,7 +157,8 @@ function setFacts(sql: SqlStorage, f: RepoFacts): RepoRow | undefined {
     .exec<RepoRow>(
       "UPDATE repos SET description = ?, topics = COALESCE(?, topics), default_branch = ?, parent_id = ?, updated_at = ?, " +
         "pushed_at = ?, last_push_ref = ?, last_push_id = ?, refs = ?, open_pulls = ?, archived = COALESCE(?, archived), " +
-        "public_statuses = COALESCE(?, public_statuses), has_wiki = COALESCE(?, has_wiki), has_issues = COALESCE(?, has_issues) " +
+        "public_statuses = COALESCE(?, public_statuses), has_wiki = COALESCE(?, has_wiki), has_issues = COALESCE(?, has_issues), " +
+        "is_template = COALESCE(?, is_template) " +
         "WHERE repo_id = ? RETURNING " +
         REPO_RETURNING,
       f.description,
@@ -163,6 +175,7 @@ function setFacts(sql: SqlStorage, f: RepoFacts): RepoRow | undefined {
       f.publicStatuses === null ? null : f.publicStatuses ? 1 : 0,
       f.hasWiki === null ? null : f.hasWiki ? 1 : 0,
       f.hasIssues === null ? null : f.hasIssues ? 1 : 0,
+      f.isTemplate === null ? null : f.isTemplate ? 1 : 0,
       f.repoId,
     )
     .toArray()[0];
@@ -295,10 +308,12 @@ interface RepoPageQuery {
   readonly sort: Directory.RepoSort;
   readonly direction: Directory.Direction;
   readonly after: RepoKeyset | null;
-  /** Only these (an agent's grant naming its repositories, ≤ MAX_GRANT_REPOS); null: any. */
+  /** Only these (a token naming its repositories, ≤ MAX_GRANT_REPOS); null: any. */
   readonly repoIds: readonly number[] | null;
   /** With `repoIds`: the public ones too. */
   readonly orPublic: boolean;
+  /** Templates alone, down their own index (repos_templates). */
+  readonly templates: boolean;
   readonly rank: ReachSql.RankSql;
   readonly limit: number;
 }
@@ -336,6 +351,7 @@ function repoPage(sql: SqlStorage, q: RepoPageQuery): ListedRow[] {
     where.push("(" + key + ", r.repo_id) " + (desc ? "<" : ">") + " (?, ?)");
     args.push(q.after.key, q.after.repoId);
   }
+  if (q.templates) where.push("r.is_template = 1");
   if (q.repoIds !== null) {
     if (q.repoIds.length === 0 && !q.orPublic) return [];
     const among = "r.repo_id IN (SELECT value FROM json_each(?))";

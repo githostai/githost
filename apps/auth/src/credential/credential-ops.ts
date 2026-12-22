@@ -14,7 +14,6 @@ import {
   MAX_GRANT_REPOS,
   MAX_SEAL_AUD,
   MAX_TOKEN_NAME,
-  TOKEN_SCOPES,
   type Credential as ClaimsCredential,
   type IssuerName,
   type Principal,
@@ -260,10 +259,37 @@ function credentialOf(
  * When a token the caller gives must end by: with the token they're on, so one that's leaked leaves
  * none in an agent's hands past its own end. null for no bound: a person signed in, a token that
  * never ends, an agent in a session githost started (it holds no lasting token), or auth itself.
+ * Their seal can be a minute old, and the token's end moved closer since, so the earlier of the two
+ * counts: the token's own row where it's this account's, else `asked`, what its account just answered.
  */
-function endGivenBy(access: Account.ContextAccess): number | null {
+function endGivenBy(
+  access: Account.ContextAccess,
+  asked: number | null = null,
+): number | null {
   const credential = AccountOps.principalOf(access)?.credential;
-  return credential?.kind === "token" ? credential.expiresAt : null;
+  if (credential?.kind !== "token") return null;
+  return earlier(
+    credential.expiresAt,
+    AccountOps.isSelf(access) ? endOf(access.context, credential.id) : asked,
+  );
+}
+
+/** When this account's token `tokenId` ends, as its row says now; null: never, or it's no token here. */
+function endOf(context: Account.Context, tokenId: string): number | null {
+  const { accountId } = context.entity;
+  return (
+    CredentialSql.select(context.sql, { accountId, tokenId })?.expiresAt ?? null
+  );
+}
+
+/** endOf, for a token about to give another: 401 once it has ended, whatever its seal says. */
+function endToGive(
+  context: Account.Context,
+  tokenId: string,
+  now: number,
+): number | null {
+  if (isEnded(context, tokenId, now)) throw badCredentials();
+  return endOf(context, tokenId);
 }
 
 /**
@@ -299,7 +325,7 @@ function principalOf(
     owner: entity.ownerId,
     // An agent's chain, creator first (its AgentTree row); a person names none.
     chain,
-    // An agent's grant version (its AgentGrant row's); null for a person.
+    // An agent's version (its AgentStanding row's); null for a person.
     grantVersion,
     token:
       limits === null
@@ -407,8 +433,7 @@ async function verify(
     return await verifyCodespaceToken(context, params);
   const token = await liveToken(context, params.credential, params.now);
   const entity = context.entity;
-  // Before anything is charged: an agent whose grant has expired is refused, never sealed.
-  const grantVersion = AgentsOps.sealGrantVersion(context, params.now);
+  const grantVersion = AgentsOps.sealVersion(context);
   const chain =
     entity.type === "Bot"
       ? (AgentsSql.selectTree(context.sql, entity.accountId)?.chain ?? [])
@@ -468,7 +493,6 @@ async function verify(
             openedBy: token.openedBy,
           }
         : null,
-    ...grantSaid(context),
   };
   if (rate !== null && rate.refused !== null) return { seal: null, ...answer };
   const seal = await signPrincipal(
@@ -478,19 +502,6 @@ async function verify(
     token.expiresAt,
   );
   return { seal, ...answer };
-}
-
-/** What an agent's grant lets it do, to be told beside its seal (Credential.Verified). Its own row: no call. */
-function grantSaid(
-  context: Account.Context,
-): Pick<Credential.Verified, "grantScopes"> {
-  const { entity, sql } = context;
-  if (entity.type !== "Bot") return {};
-  const covers = AgentsOps.coverOf(
-    context,
-    AgentsSql.selectGrant(sql, entity.accountId)?.grant ?? null,
-  );
-  return covers === null ? {} : { grantScopes: covers.scopes };
 }
 
 /**
@@ -535,7 +546,7 @@ async function signPrincipal(
  * Verify an agent's session token (kind `a`): its hash a SessionToken row of this agent's, not
  * expired, standing for a session that isn't ended (stopping still verifies, so the runner can push
  * the work home; a retired agent's only within the last hour). Its seal names the session, and no
- * token limits: the agent's grant narrows it. Its requests charge the account's buckets.
+ * token limits: the agent's roles say what it may do. Its requests charge the account's buckets.
  */
 async function verifySessionToken(
   context: Account.Context,
@@ -564,7 +575,7 @@ async function verifySessionToken(
   });
   if (!Session.mayHoldToken(entity, session, params.now))
     throw badCredentials();
-  const grantVersion = AgentsOps.sealGrantVersion(context, params.now);
+  const grantVersion = AgentsOps.sealVersion(context);
   const chain =
     AgentsSql.selectTree(context.sql, entity.accountId)?.chain ?? [];
   const rate =
@@ -590,7 +601,6 @@ async function verifySessionToken(
     expiresAt: token.expiresAt,
     rate,
     viewer: null,
-    ...grantSaid(context),
   };
   if (rate !== null && rate.refused !== null) return { seal: null, ...answer };
   const seal = await signPrincipal(
@@ -1008,8 +1018,8 @@ const notAgentsToken = (): HttpError =>
 /**
  * Whether an agent's browser that its own token opened stands, as each page asks and as its code's
  * use does: the agent neither revoked, retired nor stopped (a stop on its own, whatever it did to the
- * version), the token still live (not revoked, rotated or expired), and the agent's grant at the
- * version the code was made under and not expired. Everything is this Account's own rows: no call.
+ * version), the token still live (not revoked, rotated or expired), and the agent at the
+ * version the code was made under. Everything is this Account's own rows: no call.
  * Never throws, so a refused code stays taken.
  */
 function agentBrowserStands(
@@ -1038,15 +1048,8 @@ function agentBrowserStands(
     !Credential.isLive(token, now)
   )
     return undefined;
-  const grant = AgentsSql.selectGrant(context.sql, entity.accountId);
-  const grantEnds = grant?.grant?.expiresAt ?? null;
-  if (
-    grant === undefined ||
-    grant.version !== row.grantVersion ||
-    (grantEnds !== null && grantEnds <= now)
-  )
-    return undefined;
-  return token;
+  const held = AgentsSql.selectStanding(context.sql, entity.accountId);
+  return held?.version === row.grantVersion ? token : undefined;
 }
 
 /**
@@ -1054,7 +1057,7 @@ function agentBrowserStands(
  * this agent, made with the agent's own token and nothing else: not its session's token (that's the
  * session's own link), a browser it already has, a person's or anyone above it, or a service acting
  * for it. A fine-grained token may: its browser has its limits. The code is bound to that token and
- * the agent's grant version, kept only as its hash, and refused at its use if either has moved. Its
+ * the agent's version, kept only as its hash, and refused at its use if either has moved. Its
  * making is in the agent's audit log, naming the token, never the code.
  */
 async function mintAgentCode(
@@ -1081,8 +1084,11 @@ async function mintAgentCode(
   const accountId = context.entity.accountId;
   const code = Credential.mint("b", accountId);
   const hash = await Credential.hash(code);
-  // After the await: the agent, its token and its grant as they stand now.
-  const grantVersion = AgentsSql.selectGrant(context.sql, accountId)?.version;
+  // After the await: the agent and its token as they stand now.
+  const grantVersion = AgentsSql.selectStanding(
+    context.sql,
+    accountId,
+  )?.version;
   const expiresAt = now + BROWSER_CODE_MS;
   const row: Credential.BrowserVal = {
     accountId,
@@ -1115,7 +1121,7 @@ async function mintAgentCode(
 
 /**
  * An agent's own code, taken in the transaction that took it: a browser session (`ghw_`, pages only)
- * bound to the token and grant version the code was, ending in 12 hours or with the token, whichever
+ * bound to the token and version the code was, ending in 12 hours or with the token, whichever
  * is first. Undefined when the agent, the token or the grant has moved since the code was made.
  */
 function openAgentBrowser(
@@ -1322,7 +1328,7 @@ async function verifyBrowser(
     id: row.session,
   });
   if (!Session.mayBrowse(entity, session, params.now)) throw badCredentials();
-  const grantVersion = AgentsOps.sealGrantVersion(context, params.now);
+  const grantVersion = AgentsOps.sealVersion(context);
   const chain =
     AgentsSql.selectTree(context.sql, entity.accountId)?.chain ?? [];
   const rate =
@@ -1348,7 +1354,6 @@ async function verifyBrowser(
     expiresAt: row.expiresAt,
     rate,
     viewer: null,
-    ...grantSaid(context),
   };
   if (rate !== null && rate.refused !== null) return { seal: null, ...answer };
   const seal = await signPrincipal(
@@ -1371,7 +1376,7 @@ async function verifyBrowser(
 }
 
 /**
- * Verify an agent's browser that its own token opened: while that token, the agent and its grant
+ * Verify an agent's browser that its own token opened: while that token and the agent
  * stand as they did (agentBrowserStands, this Account's rows alone, so no call more than any page's
  * one), and within its 12 hours. Its seal is the token's: the agent, with the token's own limits (a
  * fine-grained one narrows its pages as it narrows the API), its credential that token `opened`, as a
@@ -1412,7 +1417,6 @@ async function verifyAgentBrowser(
     expiresAt: row.expiresAt,
     rate,
     viewer: null,
-    ...grantSaid(context),
   };
   if (rate !== null && rate.refused !== null) return { seal: null, ...answer };
   const principal = principalOf(context, entity, token, grantVersion, chain);
@@ -1723,9 +1727,6 @@ function parseExpiry(value: unknown, now: number): Credential.Expiry {
   );
 }
 
-/** What a personal token's `permissions` may name: a repository's, and the instance's (lib's TOKEN_SCOPES). */
-const PERSONAL_TOKEN_NAMES: ReadonlySet<string> = new Set(TOKEN_SCOPES);
-
 /** POST /tokens' body, for a token of an account of this `type`: 422 on a bad field. */
 function parseTokenBody(
   type: Account.Def["type"],
@@ -1737,11 +1738,7 @@ function parseTokenBody(
   const { agentsOrg } = body;
   const named = type === "User" ? requireTokenName(name) : agentTokenName(name);
   if (typeof full !== "boolean") throw invalid("full");
-  const scopes = Agents.readScopes(
-    permissions,
-    "permissions",
-    PERSONAL_TOKEN_NAMES,
-  );
+  const scopes = Agents.readScopes(permissions, "permissions");
   if (typeof scopes === "string") throw invalid(scopes);
   if (!isRepositories(repositories))
     throw invalid(
@@ -1990,8 +1987,11 @@ function madeWithIdOf(
     : null;
 }
 
-/** The caller as a token's giver; nobody when it's no principal. */
-function giverOf(access: Account.ContextAccess): CredentialGiver {
+/** The caller as a token's giver; nobody when it's no principal. `asked` as endGivenBy's. */
+function giverOf(
+  access: Account.ContextAccess,
+  asked: number | null = null,
+): CredentialGiver {
   const principal = AccountOps.principalOf(access);
   const credential = principal?.credential;
   return {
@@ -2002,7 +2002,7 @@ function giverOf(access: Account.ContextAccess): CredentialGiver {
       credential?.kind === "token" && AccountOps.isSelf(access)
         ? originOf(access.context, credential.id)
         : null,
-    end: endGivenBy(access),
+    end: endGivenBy(access, asked),
     actor: AuditActs.actorOf(access),
   };
 }
@@ -2551,7 +2551,7 @@ function revokeToken(
   endWithTokens(context, [tokenId, ...made.tokens], now);
   if (made.more) queueMadeWithEnd(context, tokenId, now, act);
   scheduleAfterChange(context);
-  return AgentsOps.bumpGrantVersion(context, now);
+  return AgentsOps.bumpVersion(context, now);
 }
 
 /**
@@ -2679,8 +2679,8 @@ function madeWithEndStep(
   if (made.tokens.length === 0) return;
   endWithTokens(context, made.tokens, now);
   scheduleAfterChange(context);
-  // An agent's new grant version reaches its home by the stream, as the revoke's would.
-  AgentsOps.bumpGrantVersion(context, now);
+  // An agent's new version reaches its home by the stream, as the revoke's would.
+  AgentsOps.bumpVersion(context, now);
 }
 
 /**
@@ -2696,7 +2696,7 @@ const DEMOTED_PAGE = 5;
  * The live tokens `madeBy` made for this account by `at` end, a page of them for a demotion, with the sessions their sign-ins opened:
  * they left the organization that owns it, or own it no longer. One they made after, once they were
  * back, stays. A token the agent made with one of theirs ends as that one does. Whether an agent's
- * grant version went up (`bumped`), for the route to deliver, and whether there may be `more`.
+ * version went up (`bumped`), for the route to deliver, and whether there may be `more`.
  */
 function revokeMadeBy(
   context: Account.Context,
@@ -2735,7 +2735,7 @@ function revokeMadeBy(
     });
   scheduleAfterChange(context);
   return {
-    bumped: AgentsOps.bumpGrantVersion(context, now),
+    bumped: AgentsOps.bumpVersion(context, now),
     more: ended.length === limit,
   };
 }
@@ -2743,7 +2743,7 @@ function revokeMadeBy(
 /**
  * A new personal token in a live one's place (a person's full one isn't rotated, 403: they make the
  * next in their session; an agent's is, with `mayFull`), with its limits and its expiry's length, no later
- * than `by.end`, so a token never moves its own end; the old one ends. `bumped`: an agent's grant version went up with it, for the route to deliver.
+ * than `by.end`, so a token never moves its own end; the old one ends. `bumped`: an agent's version went up with it, for the route to deliver.
  */
 async function rotateToken(
   context: Account.Context,
@@ -2811,7 +2811,7 @@ async function rotateToken(
   });
   const sessions = CredentialSql.deleteSessionsOpenedBy(context.sql, ref);
   scheduleAfterChange(context);
-  const bumped = AgentsOps.bumpGrantVersion(context, now);
+  const bumped = AgentsOps.bumpVersion(context, now);
   return {
     rotated: {
       token: minted.token,
@@ -2849,11 +2849,7 @@ function parseTokenChange(
         : agentTokenName(name);
   let scopes: Readonly<Record<string, "read" | "write">> | undefined;
   if (permissions !== undefined) {
-    const read = Agents.readScopes(
-      permissions,
-      "permissions",
-      PERSONAL_TOKEN_NAMES,
-    );
+    const read = Agents.readScopes(permissions, "permissions");
     if (typeof read === "string") throw invalid(read);
     scopes = read;
   }
@@ -2904,7 +2900,7 @@ const noWideningItself = (): HttpError =>
  * Change a live personal token in place (githost#548): its name, its limits, or an earlier end.
  * `itself`: the token being changed is the credential asking, so it may only narrow. Whoever else
  * asks was judged as making it would be. A full-access token has no limits, so only its name and an
- * earlier end. Whether its account's grant version went up (an agent's), for the route to deliver.
+ * earlier end. Whether its account's version went up (an agent's), for the route to deliver.
  */
 function changeToken(
   context: Account.Context,
@@ -2957,12 +2953,12 @@ function changeToken(
   if (changed === undefined) throw noSuchToken();
   if (!limitsMoved) return { view: viewOf(changed), bumped: false };
   // What it may do moved: the sessions its sign-ins opened end, as on revoking, and an agent's
-  // grant version goes up, so a seal from before is refused at repo.
+  // version goes up, so a seal from before is refused at repo.
   CredentialSql.deleteSessionsOpenedBy(context.sql, ref);
   scheduleAfterChange(context);
   return {
     view: viewOf(changed),
-    bumped: AgentsOps.bumpGrantVersion(context, now),
+    bumped: AgentsOps.bumpVersion(context, now),
   };
 }
 
@@ -2994,7 +2990,7 @@ const REPLACEMENT_TOKEN = {
 
 /**
  * One new full token in place of everything this agent signed in with: its personal tokens, the web
- * sessions they opened and its connected apps end, and its grant version goes up (for the route to
+ * sessions they opened and its connected apps end, and its version goes up (for the route to
  * deliver), so a seal from before is refused at repo. A session its runner holds keeps its own
  * token: no token of the agent's could have got it, and it lasts an hour at most. `check` runs
  * after the last await, in the stretch that writes, so it judges the agent as it's changed.
@@ -3004,11 +3000,9 @@ async function replaceTokens(
   // An agent's token lasts until it's revoked, unless what gives it ends (endGivenBy).
   by: CredentialGiver,
   now: number,
-  check: () => void,
 ): Promise<{ created: Credential.TokenCreated; bumped: boolean }> {
   const next = await fresh(context, "p");
   return AuditActs.act(context, { actor: by.actor, now }, () => {
-    check();
     // Every token of the account ends, so what any of them made ends too: nothing is left to move to
     // the new one, as rotation moves what its old token made.
     CredentialSql.revokeAll(context.sql, context.entity.accountId, now);
@@ -3027,7 +3021,7 @@ async function replaceTokens(
       next,
       now,
     );
-    const bumped = AgentsOps.bumpGrantVersion(context, now);
+    const bumped = AgentsOps.bumpVersion(context, now);
     return {
       created: { token: minted.token, view: viewOf(minted.val) },
       bumped,
@@ -3092,7 +3086,7 @@ export type {
 };
 /**
  * End every credential of a person, the account staying live: personal tokens revoked, web
- * sessions deleted, the apps they connected cut off, the codespaces their tokens made locked. How many tokens and sessions ended. They sign
+ * sessions deleted, the apps they connected cut off, their codespaces locked. How many tokens and sessions ended. They sign
  * in again through their identity; a seal already minted lasts its minute.
  */
 function endCredentials(
@@ -3108,7 +3102,7 @@ function endCredentials(
     );
     ConnectorSql.revokeAll(context.sql, now);
     TokenRunnersOps.queueRunnersEnd(context, null, now);
-    CodespaceActOps.lock(context, ended, now);
+    CodespaceActOps.lockAll(context, now);
     return ended.length;
   });
 }
@@ -3219,7 +3213,10 @@ export {
   DEVICE_PERMISSIONS,
   giverOf,
   parseIssueBody,
+  earlier,
   endGivenBy,
+  endOf,
+  endToGive,
   endSession,
   isMeter,
   openSession,

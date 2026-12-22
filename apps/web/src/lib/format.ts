@@ -329,7 +329,7 @@ export const sessionsPath = (login: string, q: Record<string, string> = {}) =>
 /** One session's page: its facts and its transcript. Target: `/agents/<name>/sessions/<id>`. */
 export const sessionPath = (login: string, id: string) =>
   `${agentPath(login)}/sessions/${seg(id)}`;
-/** Runners in settings: yours (`/settings/runners`) or an organization's (`/orgs/<org>/settings/runners`); one runner with `id`. */
+/** Computers in your settings (`/settings/runners`), or an organization's Runners (`/orgs/<org>/settings/runners`); one runner with `id`. */
 export const runnersPath = (org?: string | null, id?: string | null) =>
   `${org !== undefined && org !== null && org !== "" ? `/orgs/${seg(org)}/settings/runners` : "/settings/runners"}${id !== undefined && id !== null && id !== "" ? `/${seg(id)}` : ""}`;
 /** The agents `login`, a person, made, and those those made: a site administrator's list. */
@@ -916,6 +916,15 @@ export function archivePath(
 /** The raw bytes of a file at `ref`, next to the repository's pages (pages/[owner]/[repo]/raw.ts). */
 export function rawPath(repo: string, ref: string, path: string): string {
   return `${repoPath(repo)}/raw?${fileQuery(ref, path)}`;
+}
+
+/** An HTML file filling the window, running (pages/[owner]/[repo]/open.astro). */
+export function openPath(repo: string, ref: string, path: string): string {
+  return `${repoPath(repo)}/open?${fileQuery(ref, path)}`;
+}
+/** What the frame on an HTML file's page loads (pages/[owner]/[repo]/frame.ts): nothing links it. */
+export function framePath(repo: string, ref: string, path: string): string {
+  return `${repoPath(repo)}/frame?${fileQuery(ref, path)}`;
 }
 
 /** A branch's merge queue page (GitHub's /<owner>/<repo>/queue/<branch>). */

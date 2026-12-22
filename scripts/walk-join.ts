@@ -11,7 +11,7 @@ import type { Walk } from "./look.ts";
 type J = Record<string, unknown>;
 
 export default async function walk(w: Walk): Promise<void> {
-  const { page, base, shot, check } = w;
+  const { page, context, base, shot, check, seed } = w;
   page.setDefaultTimeout(45_000);
   const main = async (): Promise<string> =>
     (await page.locator("main").innerText()).replace(/\s+/g, " ");
@@ -163,7 +163,101 @@ export default async function walk(w: Walk): Promise<void> {
   await page.getByRole("link", { name: NAME }).first().click();
   await page.waitForLoadState("load");
   await four("runner");
+  // It reports with nobody signed in to Claude Code there: not green, and what to do about it.
+  const reported = await fetch(new URL("/api/runner/report", base), {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${String(got["token"])}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      sessions: [],
+      folders: [
+        { agent: "mara/scout", bytes: 160e3 },
+        { agent: "harbor/a-name-long-enough-to-wrap", bytes: 2.4e9 },
+      ],
+      disk_free: 120e9,
+      budgets: true,
+      claude_signed_in: false,
+      conditions: [
+        "Couldn't find a Claude Code sign-in on this computer: if agents don't work here, run `claude auth login` there",
+      ],
+    }),
+  });
+  check("its report is taken", reported.ok, reported.status);
+  await page.reload();
+  await says("its page says so first", /Status No Claude sign-in found/i);
+  check(
+    "what to run reads as code",
+    (await page.locator(".rv-says code").innerText()) === "claude auth login",
+  );
+  await says(
+    "its folders, biggest first",
+    /a-name-long-enough-to-wrap[\s\S]*GB[\s\S]*scout[\s\S]*KB/i,
+  );
+  await four("runner-signed-out");
+  const its = page.url();
+  await open("/settings/runners");
+  await says("so does the list", /No Claude sign-in found/i);
+  await four("runners-signed-out");
+  await page.goto(its);
   await page.getByRole("link", { name: /^Remove computer/ }).click();
   await page.waitForLoadState("load");
   await four("runner-remove");
+
+  // 10. Signed in with a token, she's shown no words: she types the ones on the computer.
+  const signedIn = await fetch(`${base}/signin`, {
+    method: "POST",
+    headers: { origin: base },
+    body: new URLSearchParams({ name: "mara", token: seed.token }),
+    redirect: "manual",
+  });
+  const byToken = /githost_session=([^;]+)/.exec(
+    signedIn.headers.get("set-cookie") ?? "",
+  )?.[1];
+  check("mara signs in with her token", byToken !== undefined);
+  if (byToken === undefined) return;
+  await context.clearCookies();
+  await context.addCookies([
+    { name: "githost_session", value: byToken, url: base },
+  ]);
+  const fourth = await makeCode();
+  const fourthAsks = await answer(fourth.code);
+  await open(fourth.join);
+  await says(
+    "it says the words come after, and shows none",
+    /This page then asks for the words\./,
+  );
+  check("no words there", !(await main()).includes(fourthAsks.words));
+  await four("token-asking");
+  await fourthAsks.yes();
+  await open(fourth.join);
+  await says("it asks for the words", /You signed in here with a token/);
+  check("still no words there", !(await main()).includes(fourthAsks.words));
+  await four("token-ready");
+  await page.getByRole("button", { name: /^Not this computer$/ }).click();
+  await page.waitForLoadState("load");
+  await says("no needs no words", new RegExp(`You didn't add ${NAME}`));
+  const fifth = await makeCode();
+  const five = await answer(fifth.code);
+  await five.yes();
+  await open(fifth.join);
+  await page
+    .getByLabel(/^The three words on /)
+    .fill(five.words.toUpperCase().replaceAll(" ", ", "));
+  await page.getByRole("button", { name: /^Add this computer$/ }).click();
+  await page.waitForLoadState("load");
+  await says("the words typed add it", new RegExp(`${NAME} is added`));
+  const sixth = await makeCode();
+  const six = await answer(sixth.code);
+  await six.yes();
+  await open(sixth.join);
+  await page.getByLabel(/^The three words on /).fill("not the words");
+  await page.getByRole("button", { name: /^Add this computer$/ }).click();
+  await page.waitForLoadState("load");
+  await says(
+    "a wrong word is named, with the computer that answered",
+    new RegExp(`Those weren't the words on ${NAME}`),
+  );
+  await four("token-wrong");
 }

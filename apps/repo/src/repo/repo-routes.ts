@@ -43,9 +43,9 @@ const REPO_SERVICE_ROUTES: readonly Route[] = [
       service(["api"], "admin"),
       PROGRAM,
     ],
-    subrequests: 4,
+    subrequests: 5,
     summary:
-      "Create ({owner: {id}, name, visibility?, description?} → 201 {repoId, name, owner}): D1 claims the name, the payer's Tenant reserves the slot, RepoDomain constructs (and queues the slot's settle), D1 settles the row. 422 name taken, 409 a deleted repository holds it (restorable_until), 403 a caller the owner's Tenant doesn't let create there (an org's members may; it checks in the reserve, no call of its own) or over the limit, 404 no such owner. From a program's start, `cause` is its person's press, which the audit entry joins.",
+      "Create ({owner: {id}, name, visibility?, description?, template?} → 201 {repoId, name, owner}): a template, when one is named, is asked first, as the caller (1), so its refusal (404, 422) takes no name; D1 claims the name, the payer's Tenant reserves the slot, RepoDomain constructs (and queues the slot's settle), D1 settles the row. 422 name taken, 409 a deleted repository holds it (restorable_until), 403 a caller the owner's Tenant doesn't let create there (an org's members may; it checks in the reserve, no call of its own) or over the limit, 404 no such owner. From a program's start, `cause` is its person's press, which the audit entry joins.",
   },
 ];
 
@@ -158,7 +158,7 @@ const REPO_ROUTES: readonly Route[] = [
     summary:
       "Restore a deleted repository within its window (its owner, an owner of its organization, or whoever deleted it while they're still an admin of it): the payer reserves its slot, then it's live again, and its owner's Tenant (1) and the directory (1) hear it before it answers, so it reads at once. 409 while the delete is still settling; 404 once purged.",
     // Measured in the package's own tests (GITHOST_ROW_METER=1, tests/system/rows-from-units.ts).
-    rows: { read: 70, written: 35 },
+    rows: { read: 90, written: 40 },
   },
   {
     aspect: "repo",

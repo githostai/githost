@@ -30,7 +30,7 @@ const SESSION_ACCEPT = { iss: ["mcp"], purpose: "session" } as const;
 /**
  * `POST /mcp`'s fixed calls besides the tool's own: the limiter (one, the anonymous or the
  * credential's), auth's POST /rate/charge on a cached seal, its verify on a miss or when that charge says the
- * agent's grant changed since, the session read, on a Domain's `grant-stale` one re-verify and the one
+ * agent changed since, the session read, on a Domain's `grant-stale` one re-verify and the one
  * retried call, on a `grant-pending` the one call retried after its wait, and on a tool's error the
  * one read that says whether the caller reads the repository it's about. And found()'s one primary
  * retry for the directory, the one database a request reads through it (d1.ts FOUND_RETRIES).

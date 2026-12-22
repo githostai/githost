@@ -30,6 +30,7 @@ interface Props {
   asked: readonly AskedThere[];
 }
 const { agents, goals, me, who, askedIn, asked: there } = Astro.props;
+const self = Astro.locals.services.viewerId;
 
 type Issue = NonNullable<NonNullable<LedAgent["said"]>["issue"]>;
 const issueHref = (i: Issue) => issuePath(i.repo, i.number);
@@ -41,10 +42,10 @@ const rows = agents.flatMap((a) => {
   const u = who(a.agentId);
   if (u.type !== "Bot") return [];
   const owner = u.agent_owner?.login ?? u.login.split("/").at(0) ?? u.login;
-  // What it waits on the viewer for, in the Agents list's words (AgentStatus): a start held on their
-  // machine, with the way there; where it asked them, with the way to answer; or its page, where it wrote.
+  // What it waits for, in the Agents list's words (AgentStatus): a start held on the viewer's machine, with
+  // the way there, or on anyone else's; where it asked them, with the way to answer; or its page, where it wrote.
   const ask = a.ask === null || a.stopped !== null ? null : a.ask;
-  const held = heldAsk(ask);
+  const held = heldAsk(ask, a.asksYou !== null && ask !== null ? ask.id : null);
   const askedRepo = ask === null || ask.repoId === null ? undefined : askedIn.get(ask.repoId);
   const askedAt = askedRepo === undefined ? null : askedHref(askedRepo, ask?.thing ?? null);
   const on = ask === null ? null : onOf(ask.repoId, ask.thing);
@@ -68,15 +69,16 @@ const rows = agents.flatMap((a) => {
         {r.asked !== null && (
           <div class="hl-asked">
             <p class="ink-links">{r.asked.held !== null ? <>{r.asked.held.line}</> : r.asked.at !== null ? <>Asked you on <a href={r.asked.at}>{r.asked.on}</a> <Time at={r.asked.since} format="words" />{r.asked.words !== null ? <>: <q>{askShown(r.asked.words)}</q></> : "."}</> : r.asked.message ? <><a href={accountPath(r.login, "agent")}>Wrote to you</a> <Time at={r.asked.since} format="words" />.</> : <>Asked you in a comment <Time at={r.asked.since} format="words" />.</>}</p>
-            {r.asked.held !== null ? <a class="btn btn-sm" href={r.asked.held.href}>Open {r.asked.held.place}<span class="sr-only"> for {r.shown}</span></a>
+            {r.asked.held !== null ? r.asked.held.at !== null && <a class="btn btn-sm" href={r.asked.held.at.href}>Open {r.asked.held.at.place}<span class="sr-only"> for {r.shown}</span></a>
               : r.asked.at !== null ? <a class="btn btn-sm" href={r.asked.at}>Answer there<span class="sr-only"> {r.shown}, on {r.asked.on}</span></a>
               : <a class="btn btn-sm" href={`${accountPath(r.login, "agent")}#write-text`}>{r.asked.message ? "Answer" : "See what it asked"}<span class="sr-only"> {r.shown}</span></a>}
           </div>
         )}
+        {r.wroteBack !== null && r.stopped === null && <p class="hl-back">{r.wroteBack.id === self ? "You" : "Somebody"} wrote back <Time at={r.wroteBack.at} format="words" />.</p>}
         {r.stopped !== null ? (
           <p class:list={["hl-stopped", { "hl-chosen": r.stopped.chosen }]}>{r.stopped.chosen ? "Stopped " : "Stopped: "}{r.stopped.why}{r.stopped.since !== null && <>, <Time at={r.stopped.since} format="words" /></>}{r.stopped.until !== null && <>. It goes on by itself where it left off, <Time at={r.stopped.until} format="words" />.</>}</p>
         ) : r.said === null ? (
-          r.asksYou === null && <p class="hl-none">It hasn't said anything yet.</p>
+          r.asksYou === null && r.asked === null && <p class="hl-none">It hasn't said anything yet.</p>
         ) : (
           <>
             <div class="hl-said ink-links"><StatusText text={leadWords(r.said.text)} home={r.said.issue?.repo ?? null} /></div>
@@ -100,6 +102,7 @@ const rows = agents.flatMap((a) => {
   .hl-goal-state { font-size: var(--text-sm); font-weight: var(--fw-normal); color: var(--fg-muted); }
   .hl-said { margin: var(--space-pair) 0 0; font-size: var(--text-body); line-height: 1.5; color: var(--fg-default); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
   .hl-agent :is(.hl-stopped, .hl-none) { margin-top: var(--space-pair); font-size: var(--text-body); line-height: 1.5; overflow-wrap: anywhere; }
+  .hl-agent .hl-back { margin-top: var(--space-pair); font-size: var(--text-sm); color: var(--fg-muted); }
   .hl-stopped { color: var(--fg-attention); }
   /* What it waits for is the reader's answer: attention's ink, as on its own page. */
   .hl-asks { display: inline-flex; align-items: center; gap: var(--space-inline); font-size: var(--text-sm); color: var(--fg-muted); white-space: nowrap; }

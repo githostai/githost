@@ -680,3 +680,43 @@ void test("a sign-in, a sign-in link and a restore each say what they are, with 
   });
   ok(restore.sentence.includes("back as it was"), restore.sentence);
 });
+
+void test("money moved says so in words, and never that githost did it where nobody kept who", () => {
+  const said = (recorded: Audit.State) =>
+    rowOf(
+      "geo",
+      listed({
+        by: null,
+        through: null,
+        from: { act: null, why: "budget-moved" },
+        what: "funds",
+        who: { kind: "account", id: AGENT },
+        on: { kind: "agent", id: AGENT },
+        after: { allotted: 1e6, kind: "open", entry: "k1", ...recorded },
+      }),
+    );
+  const old = said({ recorded: 5_000 });
+  strictEqual(
+    old.sentence,
+    "geo/atlas's budget was set, and who did it wasn't kept",
+  );
+  strictEqual(old.whyWords, null);
+  strictEqual(old.whatWords, "budget");
+  strictEqual(said({}).sentence, "githost set geo/atlas's budget");
+});
+
+void test("a key's entries say what was done with it", () => {
+  const key = { on: { kind: "key", id: "r7.4" } } as const;
+  const said = (e: Partial<Audit.Entry>) =>
+    rowOf("geo", listed({ ...key, ...e })).sentence;
+  const who = { kind: "account", id: AGENT } as const;
+  strictEqual(said({ what: "key", before: {} }), "mona removed key r7.4");
+  strictEqual(
+    said({ what: "key-use", who, after: {} }),
+    "mona let geo/atlas use key r7.4",
+  );
+  strictEqual(
+    said({ what: "key-use", who, before: {} }),
+    "mona stopped geo/atlas using key r7.4",
+  );
+});

@@ -9,13 +9,14 @@
 // Interleaving
 // - await getAuthClaims (crypto.subtle.verify): not storage, so the input gate opens and other
 //   requests may run. After it, initContext re-reads the entity row.
-// - await requireFreshGrant: for an agent homed elsewhere, one read of its grant version at its
+// - await requireFreshSeal: for an agent homed elsewhere, one read of its grant version at its
 //   home. After it, initContext re-reads the entity.
 // - await ReachOps.role: one read of an agent's grant version at its home Tenant, after every
 //   local read; the answer is assembled from rows read before the await and the version after.
 // - Every write runs in one transactionSync, so nothing interleaves inside a write.
 import { DurableObject } from "cloudflare:workers";
 import { FOUND_RETRIES } from "@githost/directory/read";
+import { agentEnded } from "./reach/agent-standing.ts";
 import type {
   AlarmInvocationInfo,
   DurableObjectState,
@@ -73,7 +74,6 @@ import {
   MAX_ROLES_ACCOUNTS,
   isRole,
   isTeamRole,
-  type ServedGrant,
   type BulkAccessBody,
   type GrantPut,
   type InvitationAsk,
@@ -478,6 +478,11 @@ function receiveOf(body: Json): Views.ReceiveBody {
   );
   return { from: body.from, first: body.first, items };
 }
+
+const isScopes = (
+  v: unknown,
+): v is Readonly<Record<string, "read" | "write">> =>
+  isObject(v) && Object.values(v).every((l) => l === "read" || l === "write");
 
 /** A `POST /reach/agents/:accountId/like` body (repo `made-copy`). */
 function likeBodyOf(body: Json): {
@@ -955,14 +960,13 @@ class TenantDomain extends DurableObject<Env> {
       return noContent();
     }
     if (this.kept() === undefined) return notFound();
-    const grant = await this.requireFreshGrant(opened, directory);
+    await this.requireFreshSeal(opened, directory);
     // Re-read the entity after the await: another request may have changed it meanwhile.
     const context = this.initContext(directory);
     if (context === undefined) return notFound();
     const access: Tenant.ContextAccess = {
       context,
       opened,
-      grant,
       reason: readReason(request.headers),
     };
     // A deleted organization is found by nobody (githost/githost#362): only githost's own objects
@@ -1115,22 +1119,17 @@ class TenantDomain extends DurableObject<Env> {
         return this.timeline(access, key, url, request);
       case "reviews":
         return json(
-          ReviewsOps.list(
-            context,
-            TenantAuth.readerOf(access),
-            {
-              filter: oneOf(url, "filter", ["all", "involved", "authored"]),
-              state: oneOf(url, "state", ["open", "closed", "all"]),
-              repoId: optionalId(url, "repoId"),
-              kind: optionalKind(url, "kind"),
-              q: optionalQuery(url),
-              sort: oneOf(url, "sort", ["updated", "waiting"]),
-              narrow: ReviewsNarrow.narrowOf(url.searchParams),
-              cursor: cursorParam(url),
-              limit: limitParam(url, PAGE_LIMIT),
-            },
-            Date.now(),
-          ),
+          ReviewsOps.list(context, TenantAuth.readerOf(access), {
+            filter: oneOf(url, "filter", ["all", "involved", "authored"]),
+            state: oneOf(url, "state", ["open", "closed", "all"]),
+            repoId: optionalId(url, "repoId"),
+            kind: optionalKind(url, "kind"),
+            q: optionalQuery(url),
+            sort: oneOf(url, "sort", ["updated", "waiting"]),
+            narrow: ReviewsNarrow.narrowOf(url.searchParams),
+            cursor: cursorParam(url),
+            limit: limitParam(url, PAGE_LIMIT),
+          }),
         );
       default:
         return notYet();
@@ -1138,26 +1137,25 @@ class TenantDomain extends DurableObject<Env> {
   }
 
   /**
-   * An agent's seal names the grant version auth sealed; its home Tenant (its owner's) holds the
-   * grant and its version. An older one, or none where the home holds a version past 0, is 401
-   * `grant-stale`, and the front fetches a fresh seal once. An agent whose
-   * home holds no grant is 403 `no-grant` (fail closed). This is the +1 subrequest every principal
-   * route counts, and no subrequest when the agent's home is this Tenant.
+   * An agent's seal names the version auth sealed; its home Tenant (its owner's) holds the latest. An
+   * older one, or none where the home holds a version past 0, is 401 `grant-stale`, and the front fetches a
+   * fresh seal once. An agent its home doesn't know, or that has been revoked or retired, is 403 `no-grant`
+   * (fail closed). This is the +1 subrequest every principal route counts, and no subrequest when the
+   * agent's home is this Tenant.
    */
-  /** The acting agent's grant, after refusing a seal older than it (null: no agent acts). */
-  async requireFreshGrant(
+  async requireFreshSeal(
     opened: OpenedClaims | undefined,
     directory: Reads,
-  ): Promise<ServedGrant | null> {
+  ): Promise<void> {
     // The route has just read the entity: what's kept will do, with no row read again.
     const context = this.view(directory);
     const c = actingAgent(opened);
     if (opened === undefined || context === undefined || c === undefined)
-      return null;
-    if (c.owner === null) return null;
-    const home = await TenantAuth.homeGrant(context, c.id, c.owner);
+      return;
+    if (c.owner === null) return;
+    const home = await TenantAuth.homeStanding(context, c.id, c.owner);
     checkGrantVersion(opened.claims, home.version);
-    return home.grant;
+    if (home.ended) agentEnded();
   }
 
   /**
@@ -1254,7 +1252,6 @@ class TenantDomain extends DurableObject<Env> {
   ): Promise<Response> {
     const context = access.context;
     const reader = TenantAuth.readerOf(access);
-    const now = Date.now();
     switch (key) {
       case "GET /directory/repos": {
         const sort = url.searchParams.get("sort") ?? "name";
@@ -1275,25 +1272,24 @@ class TenantDomain extends DurableObject<Env> {
         const fork = url.searchParams.get("fork");
         if (fork !== null && fork !== "true" && fork !== "false")
           return contract("fork must be true or false");
+        const template = url.searchParams.get("template");
+        if (template !== null && template !== "true")
+          return contract("template must be true");
         return json(
-          await DirectoryOps.listRepos(
-            context,
-            reader,
-            {
-              ownerId:
-                owner === null || owner === ""
-                  ? null
-                  : requiredIntParam(url, "ownerId"),
-              sort,
-              direction,
-              cursor: url.searchParams.get("cursor"),
-              limit: limitParam(url, MAX_LIST_REPOS),
-              skip: skipParam(url),
-              ...(privacy === null ? {} : { privacy }),
-              ...(fork === null ? {} : { fork: fork === "true" }),
-            },
-            now,
-          ),
+          await DirectoryOps.listRepos(context, reader, {
+            ownerId:
+              owner === null || owner === ""
+                ? null
+                : requiredIntParam(url, "ownerId"),
+            sort,
+            direction,
+            cursor: url.searchParams.get("cursor"),
+            limit: limitParam(url, MAX_LIST_REPOS),
+            skip: skipParam(url),
+            ...(privacy === null ? {} : { privacy }),
+            ...(fork === null ? {} : { fork: fork === "true" }),
+            ...(template === null ? {} : { template: true }),
+          }),
         );
       }
       case "POST /directory/repos/by-name": {
@@ -1301,7 +1297,7 @@ class TenantDomain extends DurableObject<Env> {
         if (!isStrs(body.names))
           return contract("names must be a list of names");
         countItems(body.names.length);
-        return json(DirectoryOps.byName(context, reader, body.names, now));
+        return json(DirectoryOps.byName(context, reader, body.names));
       }
       case "GET /directory/repos/shown":
         return json(DirectoryOps.shownRepos(context, url.searchParams));
@@ -1322,7 +1318,6 @@ class TenantDomain extends DurableObject<Env> {
             DirectoryNarrow.searchNarrowOf(url.searchParams),
             url.searchParams.get("cursor"),
             limitParam(url, MAX_LIST_REPOS),
-            now,
           ),
         );
       case "DELETE /directory/repos/:repoId":
@@ -1398,8 +1393,8 @@ class TenantDomain extends DurableObject<Env> {
           }),
         );
       }
-      case "GET /reach/grants/:accountId":
-        return json(ReachOps.grantOf(context, param(params, "accountId")));
+      case "GET /reach/standings/:accountId":
+        return json(ReachOps.standingOf(context, param(params, "accountId")));
       case "GET /reach/key-standing":
         return json(await ReachKeysOps.keyStanding(context, keyQueryOf(url)));
       case "GET /reach/key-saver":
@@ -1411,9 +1406,7 @@ class TenantDomain extends DurableObject<Env> {
         );
       case "GET /reach/key-grant": {
         const q = keyQueryOf(url);
-        return json(
-          ReachKeysOps.keyGrant(context, q.accountId, q.repoId, Date.now()),
-        );
+        return json(ReachKeysOps.keyGrant(context, q.accountId));
       }
       case "PUT /reach/agent-keys/:accountId": {
         const { repoId } = await readObject(request);
@@ -1834,14 +1827,15 @@ class TenantDomain extends DurableObject<Env> {
       }
       case "POST /reach/named": {
         const { repos, role, agentId, making } = await readObject(request);
-        if (!isIds(repos)) return contract("repos must be a list of ids");
+        if (repos !== "all" && !isIds(repos))
+          return contract('repos must be "all" or a list of ids');
         if (agentId !== null && !isIds([agentId]))
           return contract("agentId must be an agent's id or null");
         if (typeof making !== "boolean")
           return contract("making must be true or false");
         return json(
           await ReachOps.giveNamed(access, {
-            repos: [...new Set(repos)],
+            repos: repos === "all" ? repos : [...new Set(repos)],
             role: roleOf(role),
             agentId: typeof agentId === "number" ? agentId : null,
             making,
@@ -1922,6 +1916,17 @@ class TenantDomain extends DurableObject<Env> {
           ),
         );
       }
+      case "POST /reach/agents/:accountId/within": {
+        const { scopes, repos } = await readObject(request);
+        if (!isScopes(scopes) || (repos !== "all" && !isIds(repos)))
+          return contract("scopes and repos must be a token's");
+        return json(
+          ReachOps.agentWithin(access.context, param(params, "accountId"), {
+            scopes,
+            repos,
+          }),
+        );
+      }
       case "POST /reach/agents/:accountId/path": {
         const { path } = await readObject(request);
         AccessSetOps.moveTo(
@@ -1955,6 +1960,9 @@ class TenantDomain extends DurableObject<Env> {
             url.searchParams.has("except")
               ? requiredIntParam(url, "except")
               : null,
+            url.searchParams.has("owner")
+              ? requiredIntParam(url, "owner")
+              : undefined,
           ),
         );
       case "GET /reach/assignable":
@@ -2332,59 +2340,49 @@ class TenantDomain extends DurableObject<Env> {
         const filter = oneOf(url, "filter", ["all", "involved", "authored"]);
         const state = oneOf(url, "state", ["open", "closed", "all"]);
         return json(
-          await FeedOps.pull(
-            context,
-            TenantAuth.readerOf(access),
-            {
-              kind,
-              cursor: cursorParam(url),
-              ...(kind === "repos" ? { order: repoOrderOf(url) } : {}),
-              limit: limitParam(
-                url,
-                kind === "repos"
-                  ? PAGE_LIMIT + MAX_MERGED_SKIP
-                  : kind === "events"
-                    ? Feed.EVENTS_PAGE_DEEP
-                    : PAGE_LIMIT,
-              ),
-              filter: reviews ? filter : null,
-              state: reviews ? state : null,
-              after: kind === "events" ? optionalSeq(url, "after") : null,
-              q:
-                kind === "search" || kind === "wikis"
-                  ? (optionalQuery(url) ?? "")
-                  : reviews
-                    ? optionalQuery(url)
-                    : null,
-              reviewKind: reviews ? optionalKind(url, "reviewKind") : null,
-              repoId:
-                kind === "events" || reviews ? optionalId(url, "repoId") : null,
-              actorId: kind === "events" ? optionalId(url, "actorId") : null,
-              narrow: reviews ? ReviewsNarrow.narrowOf(url.searchParams) : null,
-              ...(kind === "search"
-                ? { search: DirectoryNarrow.searchNarrowOf(url.searchParams) }
-                : {}),
-              ...(kind === "wikis"
-                ? { wikis: WikiTextQuery.narrowOf(url.searchParams) }
-                : {}),
-            },
-            Date.now(),
-          ),
+          await FeedOps.pull(context, TenantAuth.readerOf(access), {
+            kind,
+            cursor: cursorParam(url),
+            ...(kind === "repos" ? { order: repoOrderOf(url) } : {}),
+            limit: limitParam(
+              url,
+              kind === "repos"
+                ? PAGE_LIMIT + MAX_MERGED_SKIP
+                : kind === "events"
+                  ? Feed.EVENTS_PAGE_DEEP
+                  : PAGE_LIMIT,
+            ),
+            filter: reviews ? filter : null,
+            state: reviews ? state : null,
+            after: kind === "events" ? optionalSeq(url, "after") : null,
+            q:
+              kind === "search" || kind === "wikis"
+                ? (optionalQuery(url) ?? "")
+                : reviews
+                  ? optionalQuery(url)
+                  : null,
+            reviewKind: reviews ? optionalKind(url, "reviewKind") : null,
+            repoId:
+              kind === "events" || reviews ? optionalId(url, "repoId") : null,
+            actorId: kind === "events" ? optionalId(url, "actorId") : null,
+            narrow: reviews ? ReviewsNarrow.narrowOf(url.searchParams) : null,
+            ...(kind === "search"
+              ? { search: DirectoryNarrow.searchNarrowOf(url.searchParams) }
+              : {}),
+            ...(kind === "wikis"
+              ? { wikis: WikiTextQuery.narrowOf(url.searchParams) }
+              : {}),
+          }),
         );
       }
       case "GET /feed/events":
         return json(
-          FeedOps.events(
-            context,
-            TenantAuth.readerOf(access),
-            {
-              cursor: cursorParam(url),
-              limit: limitParam(url, PAGE_LIMIT),
-              actorId: optionalId(url, "actorId"),
-              repoId: optionalId(url, "repoId"),
-            },
-            Date.now(),
-          ),
+          FeedOps.events(context, TenantAuth.readerOf(access), {
+            cursor: cursorParam(url),
+            limit: limitParam(url, PAGE_LIMIT),
+            actorId: optionalId(url, "actorId"),
+            repoId: optionalId(url, "repoId"),
+          }),
         );
       case "GET /feed/head":
         // When the Tenant last acted: repo's merge, or someone inside it, never a stranger.
@@ -2415,7 +2413,13 @@ class TenantDomain extends DurableObject<Env> {
             waitsForPlace:
               listed !== undefined &&
               waitsForPlace(listed.run.state, listed.machine?.state ?? null),
-            asks: ListingOps.asksHeardBy(listed?.asks ?? null, reader),
+            asks: Listing.asksHeardBy(
+              listed?.asks ?? null,
+              reader,
+              context.entity.kind === "Organization"
+                ? context.entity.tenantId
+                : null,
+            ),
           });
         }
         return json({ agents, refused } satisfies Feed.AgentsNowAnswer);
@@ -2686,7 +2690,7 @@ class TenantDomain extends DurableObject<Env> {
             message: "You can't create repositories under this account",
           });
         if (body.agent !== undefined)
-          ReachOps.requireMayMake(access.context, body.agent, now);
+          ReachOps.requireMayMake(access.context, body.agent);
         return json(
           storage.transactionSync(() => {
             UsageOps.prune(sql, now);

@@ -119,21 +119,23 @@ function runnerWorld(): FakeWorld {
         ? { status: 200, body: { seal: "seal", runner: "rn-1", ownerId: 9 } }
         : s.path.startsWith("/session/token")
           ? { status: 200, body: { token: "t", expiresAt: 1000 } }
-          : s.path === "/transcripts/s-1/changes"
-            ? { status: 200, body: { at: 1 } }
-            : s.path.startsWith("/transcripts/")
-              ? { status: 200, body: { bytes: 1, final: false } }
-              : s.path === "/session/ends"
-                ? { status: 200, body: {} }
-                : s.path === "/codespaces/credential"
-                  ? // Its worst: refused, with who decided named (the directory, 1).
-                    {
-                      status: 200,
-                      body: { token: null, why: "not-allowed", by: 9 },
-                    }
-                  : s.path === "/codespaces/keep/k-1"
-                    ? { status: 204, body: null }
-                    : undefined,
+          : s.path.startsWith("/transcripts/s-1/pictures/")
+            ? { status: 200, body: { kept: true } }
+            : s.path === "/transcripts/s-1/changes"
+              ? { status: 200, body: { at: 1 } }
+              : s.path.startsWith("/transcripts/")
+                ? { status: 200, body: { bytes: 1, final: false } }
+                : s.path === "/session/ends"
+                  ? { status: 200, body: {} }
+                  : s.path === "/codespaces/credential"
+                    ? // Its worst: refused, with who decided named (the directory, 1).
+                      {
+                        status: 200,
+                        body: { token: null, why: "not-allowed", by: 9 },
+                      }
+                    : s.path === "/codespaces/keep/k-1"
+                      ? { status: 204, body: null }
+                      : undefined,
     runnerQueue: (s) =>
       s.path === "/"
         ? {
@@ -238,6 +240,13 @@ const RUNNER_CALLS: readonly (readonly [
     "PUT",
     "/api/runner/sessions/:id/transcript",
     "/api/runner/sessions/s-1/transcript?offset=0",
+    "x",
+    true,
+  ],
+  [
+    "PUT",
+    "/api/runner/sessions/:id/transcript/pictures/:sha256",
+    "/api/runner/sessions/s-1/transcript/pictures/" + "a".repeat(64),
     "x",
     true,
   ],
@@ -635,6 +644,7 @@ const ACCOUNT_CALLS: readonly (readonly [string, string, string, unknown])[] = [
   ["GET", R_ + "/events", PIN_ + "/events?per_page=10", undefined],
   ["POST", R_ + "/forks", PIN_ + "/forks", { name: "pin-fork" }],
   ["GET", R_ + "/forks", PIN_ + "/forks?per_page=10", undefined],
+  ["POST", R_ + "/generate", PIN_ + "/generate", { name: "pin-too" }],
   [
     "POST",
     R_ + "/merge-upstream",
@@ -1854,7 +1864,7 @@ const PRINCIPAL_CALLS: readonly (readonly [string, string, unknown])[] = [
     "/api/v3/user/agents",
     {
       name: "scout",
-      grant: { permissions: {}, repositories: ["acceptance/pin"] },
+      repositories: ["acceptance/pin"],
     },
   ],
   [
@@ -1862,7 +1872,7 @@ const PRINCIPAL_CALLS: readonly (readonly [string, string, unknown])[] = [
     "/api/v3/orgs/acceptance/agents",
     {
       name: "builder",
-      grant: { permissions: {}, repositories: ["acceptance/pin"] },
+      repositories: ["acceptance/pin"],
     },
   ],
   [
@@ -1896,7 +1906,10 @@ const PRINCIPAL_CALLS: readonly (readonly [string, string, unknown])[] = [
 /** Each REST route, and a path that reaches it. */
 const REST_PATHS: readonly (readonly [string, string])[] = [
   ["/api/v3", "/api/v3"],
-  ["/api/v3/agents/:owner/:name/grant", "/api/v3/agents/acceptance/w/grant"],
+  [
+    "/api/v3/agents/:owner/:name/may_start",
+    "/api/v3/agents/acceptance/w/may_start",
+  ],
   ["/api/v3/user", "/api/v3/user"],
   ["/api/v3/user/plan", "/api/v3/user/plan"],
   ["/api/v3/users/:username", "/api/v3/users/mona"],
@@ -1935,6 +1948,10 @@ const REST_PATHS: readonly (readonly [string, string])[] = [
   ],
   ["/api/v3/repos/:owner/:repo", "/api/v3/repos/acceptance/pin"],
   ["/api/v3/repositories/:id", "/api/v3/repositories/501"],
+  ["/api/v3/licenses", "/api/v3/licenses?featured=true"],
+  ["/api/v3/licenses/:license", "/api/v3/licenses/mit"],
+  ["/api/v3/gitignore/templates", "/api/v3/gitignore/templates"],
+  ["/api/v3/gitignore/templates/:name", "/api/v3/gitignore/templates/Node"],
   ["/api/v3/meta", "/api/v3/meta"],
   ["/api/v3/rate_limit", "/api/v3/rate_limit"],
   // Five repositories, each one call: the bound's worst.
@@ -3052,31 +3069,13 @@ const CASES: readonly Case[] = [
     },
   },
   {
-    method: "PUT",
-    route: "/api/v3/agents/:owner/:name/grant",
-    name: "an owner's, naming a repository",
-    exact: false,
-    async run() {
-      const w = fakeWorld();
-      const r = await call(w, "PUT", "/api/v3/agents/acceptance/w/grant", {
-        auth: "Bearer " + w.accounts.person.token,
-        body: {
-          version: 3,
-          grant: { permissions: {}, repositories: ["acceptance/pin"] },
-        },
-      });
-      expect(r.status).toBe(200);
-      return w;
-    },
-  },
-  {
     method: "POST",
-    route: "/api/v3/agents/:owner/:name/grant/repositories",
+    route: "/api/v3/agents/:owner/:name/repositories",
     name: "an owner names one owner's repositories for an agent that's made",
     exact: false,
     async run() {
       const w = fakeWorld();
-      await call(w, "POST", "/api/v3/agents/acceptance/w/grant/repositories", {
+      await call(w, "POST", "/api/v3/agents/acceptance/w/repositories", {
         auth: "Bearer " + w.accounts.person.token,
         body: { repositories: ["acceptance/pin"] },
       });
@@ -3239,7 +3238,7 @@ const CASES: readonly Case[] = [
   {
     method: "GET",
     route: "/api/admin/accounts/:name",
-    name: "an agent, with its tree, grant, caps, names and repositories",
+    name: "an agent, with its tree, caps, names and repositories",
     // The caller's worst (a cached seal that no longer opens) isn't this cold one.
     exact: false,
     async run() {
@@ -3414,19 +3413,6 @@ const CASES: readonly Case[] = [
     async run() {
       const w = fakeWorld();
       await call(w, "GET", "/api/admin/users/mona/notification-stats?hours=2", {
-        auth: "Bearer " + w.accounts.admin.token,
-      });
-      return w;
-    },
-  },
-  {
-    method: "POST",
-    route: "/api/admin/users/:login/standing",
-    name: "a site administrator",
-    exact: false,
-    async run() {
-      const w = fakeWorld();
-      await call(w, "POST", "/api/admin/users/mona/standing", {
         auth: "Bearer " + w.accounts.admin.token,
       });
       return w;
@@ -4652,6 +4638,13 @@ const CASES: readonly Case[] = [
       ],
       [
         "GET",
+        "/:session_id/transcript/pictures/:sha256",
+        "/" + SESSION + "/transcript/pictures/" + "a".repeat(64),
+        undefined,
+        "person",
+      ],
+      [
+        "GET",
         "/:session_id/changes",
         "/" + SESSION + "/changes",
         undefined,
@@ -5622,6 +5615,7 @@ describe("each route's subrequest bound", () => {
         CALLER + Overlaps.BOUNDS.listOverlaps,
       // The repository by name, then RepoService's upload stream (images-ops.ts).
       "/api/v3/repos/:owner/:repo/images": CALLER + 2,
+      "/api/v3/repos/:owner/:repo/generate": CALLER + Repos.BOUNDS.generateRepo,
       // The repository by name, then its object.
       "/api/v3/repos/:owner/:repo/images/:id": CALLER + 2,
       // The repository by name, then its object (mod-secrets-ops.ts).
@@ -5656,6 +5650,10 @@ describe("each route's subrequest bound", () => {
       // By path, so the last method's: PUT's, past GET's getTopics.
       "/api/v3/repos/:owner/:repo/topics": CALLER + Repos.BOUNDS.replaceTopics,
       "/api/v3/repositories/:id": CALLER + Repos.BOUNDS.getRepoById,
+      "/api/v3/licenses": CALLER,
+      "/api/v3/licenses/:license": CALLER,
+      "/api/v3/gitignore/templates": CALLER,
+      "/api/v3/gitignore/templates/:name": CALLER,
       "/api/v3/meta": CALLER,
       "/api/v3/rate_limit": CALLER,
       "/api/v3/search/code": CALLER + Search.BOUNDS.searchCode,
@@ -6187,7 +6185,6 @@ describe("each route's subrequest bound", () => {
       "PUT /api/admin/accounts/:login/machines": 5 + FOUND_RETRIES,
       "PATCH /api/admin/users/:login/rate_limit": 5 + FOUND_RETRIES,
       "GET /api/admin/users/:login/notification-stats": 5 + FOUND_RETRIES,
-      "POST /api/admin/users/:login/standing": 5 + FOUND_RETRIES,
       "POST /api/admin/orgs": CALLER + AdminOrgs.ROUTE_CALLS.create,
       "GET /api/admin/orgs/:org/members":
         CALLER + AdminOrgs.ROUTE_CALLS.members,
@@ -6271,6 +6268,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/runner/keys/use": 2,
       "POST /api/runner/sessions/:id/token": 3,
       "PUT /api/runner/sessions/:id/transcript": 3,
+      "PUT /api/runner/sessions/:id/transcript/pictures/:sha256": 3,
       "PUT /api/runner/sessions/:id/changes": 3,
       ...Object.fromEntries(
         [

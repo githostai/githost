@@ -3,8 +3,8 @@
 //   profile_name?, admin?}`: GitHub Enterprise's site-administrator routes, onto auth's
 //   POST /service/accounts with S(api, create) on the caller's seal. auth decides: a person only
 //   for a site administrator, an organization for any person, who becomes its first owner.
-// - `POST /api/v3/user/agents` and `POST /api/v3/orgs/:org/agents {name, display_name?, grant?}`: an
-//   owned agent, made by its owner's Account object on the caller's seal, its token answered once. An
+// - `POST /api/v3/user/agents` and `POST /api/v3/orgs/:org/agents {name, repositories?, role?, …}`:
+//   an owned agent, made by its owner's Account object on the caller's seal, its token answered once. An
 //   agent makes its own through the first, for its own owner. GitHub has no agents; these are ours.
 // - `DELETE /api/v3/admin/users/:username`: GitHub Enterprise's path, for an account nobody ever used,
 //   at its Account object on the caller's seal.
@@ -15,16 +15,16 @@
 //   refused 403. Classic scopes have no equivalent: it reaches what the person does. Its text is answered once.
 // - `POST /api/v3/agents/:owner/:name/revoke` and `/restore`: at the agent's Account object, on the
 //   caller's seal; a restore answers a new token, once.
-// - `GET` and `PUT /api/v3/agents/:owner/:name/grant`: what the agent may do at most, read and set
-//   there too.
+// - `GET` and `PUT /api/v3/agents/:owner/:name/may_start`: whether the agent starts agents, and on what, read
+//   and set there too. `POST /api/v3/agents/:owner/:name/repositories`: a role on repositories, given to it.
 //
 // Subrequests: the caller (CALLER_CALLS), then at most 5 (routes.ts has each).
 import {
   createAgent,
   createAgentWithoutToken,
-  getGrant,
+  getStarts,
   makePlaceholder,
-  nameRepositories,
+  giveRepositories,
   replaceAgentTokens,
   reassignAgent,
   resolveAgent,
@@ -32,8 +32,7 @@ import {
   retireAgent,
   revokeAccount,
   setCreator,
-  setGrant,
-  setMayStart,
+  setStarts,
 } from "@githost/auth/agents-client";
 import type * as Agents from "@githost/auth/agents";
 import type * as Credential from "@githost/auth/credential";
@@ -52,20 +51,21 @@ import {
   namedByIds,
   reposByIds,
 } from "@githost/directory/read";
-import { iso } from "@githost/github-shapes/time";
 import { simpleUser } from "@githost/github-shapes/users";
+import type { Given } from "@githost/lib/agent-roles";
 import { HttpError } from "@githost/lib/http-error";
 import {
-  idsOf,
-  parseGrant,
-  parseNewGrant,
+  GIVING_FIELDS,
+  parseGiving,
+  parseStarts,
   requireKnown,
-  withGrant,
+  startsOut,
+  withGiven,
 } from "@githost/rest/limits";
 import { bearerOf } from "../caller/caller.ts";
 import { reasonOfBody } from "../admin/admin-ops.ts";
 import { serviceClaim } from "../claims/service-claims.ts";
-import { readableBy, readableOf } from "./limits.ts";
+import { readableBy } from "./limits.ts";
 import { budgetOut } from "./sessions-ops.ts";
 import { json } from "./rest-http.ts";
 import {
@@ -340,7 +340,7 @@ const isNames = (v: unknown): v is readonly string[] =>
 const AGENT_FIELDS: readonly string[] = [
   "name",
   "display_name",
-  "grant",
+  ...GIVING_FIELDS,
   "may_start",
   "secrets",
   "token",
@@ -360,7 +360,7 @@ async function postAgent(
   requireKnown(body, AGENT_FIELDS, "");
   const name = requiredText(body, "name");
   const displayName = optionalText(body, "display_name") ?? null;
-  const asked = parseNewGrant(body["grant"], Date.now());
+  const asked = parseGiving(body);
   // Whether it may make and start agents (githost#530): on unless said.
   const mayStart = body["may_start"] ?? true;
   if (typeof mayStart !== "boolean") throw invalid("may_start: true or false");
@@ -386,35 +386,40 @@ async function postAgent(
     if (o?.type !== "Organization") throw notFound();
     ownerId = o.id;
   }
-  const made = await withGrant(
-    asked,
-    readableBy(call, caller),
-    async (given) => {
-      const at = {
-        AccountDomain: call.env.AccountDomain,
-        token: caller.seal,
-      };
-      const owner = { accountId: ownerId };
-      const making = { name, displayName, ...given, mayStart, secrets };
-      return firstToken
-        ? await createAgent(at, owner, making)
-        : {
-            ...(await createAgentWithoutToken(at, owner, making)),
-            token: undefined,
-          };
-    },
-  );
+  const make = async (given: Given | null) => {
+    const at = { AccountDomain: call.env.AccountDomain, token: caller.seal };
+    const owner = { accountId: ownerId };
+    const { budget, models, effort } = asked;
+    const making = {
+      name,
+      displayName,
+      given,
+      budget,
+      models,
+      effort,
+      mayStart,
+      secrets,
+    };
+    return firstToken
+      ? await createAgent(at, owner, making)
+      : {
+          ...(await createAgentWithoutToken(at, owner, making)),
+          token: undefined,
+        };
+  };
+  const { role, repositories } = asked;
+  const made =
+    repositories === null
+      ? await make(null)
+      : await withGiven({ role, repositories }, readableBy(call, caller), make);
   const named = await namedByIds(call.directory, made.chain);
-  // Named by its person and given no role: the directory once more (1).
-  const left = await reposByIds(call.directory, [
-    ...made.notGiven,
-    ...made.takesPart,
-  ]);
-  const namesOf = (ids: readonly number[]): readonly string[] =>
-    ids.flatMap((id) => {
-      const repo = left.get(id);
-      return repo === undefined ? [] : [repo.owner + "/" + repo.name];
-    });
+  // Named by its person and not given after all: the directory once more (1).
+  const left =
+    made.notGiven === "all"
+      ? "all"
+      : [...(await reposByIds(call.directory, made.notGiven)).values()].map(
+          (repo) => repo.owner + "/" + repo.name,
+        );
   const chain = made.chain.flatMap((id) => {
     const agent = named.agents.get(id);
     const login = agent?.login ?? named.accounts.get(id)?.login;
@@ -430,25 +435,13 @@ async function postAgent(
       creator:
         creator === undefined ? null : { login: creator.login, id: creator.id },
       chain,
-      grant:
-        asked === null
-          ? null
-          : {
-              permissions: asked.permissions,
-              repositories: asked.repositories,
-              refs: asked.refs,
-              paths: asked.paths,
-              expires_at:
-                asked.expiresAt === null || asked.expiresAt === undefined
-                  ? null
-                  : new Date(asked.expiresAt).toISOString(),
-              make_repositories: asked.makesRepos,
-              models: asked.models,
-              max_effort: asked.effort,
-            },
-      budget: budgetOut({ ...NONE, budget: asked?.budget ?? null }),
-      not_given: namesOf(made.notGiven),
-      takes_part: namesOf(made.takesPart),
+      repositories,
+      role: repositories === null ? null : role,
+      may_start: mayStart,
+      models: asked.models,
+      max_effort: asked.effort,
+      budget: budgetOut({ ...NONE, budget: asked.budget }),
+      not_given: left,
     },
     201,
   );
@@ -457,7 +450,7 @@ async function postAgent(
 /**
  * @route POST /api/v3/orgs/:org/agents/placeholders
  * `{name, created_at?}`: a placeholder agent `org/name` for an identity from before githost (an
- * import's author), made already retired, with no token, session, grant or budget (auth decides who
+ * import's author), made already retired, with no token, session, role or budget (auth decides who
  * may: an owner, or an org agent that may start agents). 201 made, 200 there already; 409 names a
  * real agent of that name, live or retired, to map to instead.
  */
@@ -493,7 +486,7 @@ async function postPlaceholder(call: RestCall, org: string): Promise<Response> {
  * @route POST /api/v3/agents/:owner/:name/revoke
  * @route POST /api/v3/agents/:owner/:name/restore
  * @route POST /api/v3/agents/:owner/:name/token
- * `token`: one new token in place of every one the agent had, its children, roles and grant kept.
+ * `token`: one new token in place of every one the agent had, its children and roles kept.
  */
 async function postAgentState(
   call: RestCall,
@@ -524,36 +517,6 @@ async function postAgentState(
   return json(agentAnswer(call, { ...key, revoked: false }, restored.token));
 }
 
-/** An agent's grant as a body gives it, with its version; `repositories` are the ones to name. */
-function grantAnswer(
-  agent: Agents.Key,
-  { grant, version }: Agents.GrantView,
-  repositories: readonly string[],
-) {
-  return {
-    login: agent.login,
-    id: agent.accountId,
-    version,
-    grant:
-      grant === null
-        ? null
-        : {
-            permissions: grant.scopes,
-            repositories: grant.repos === "all" ? "all" : repositories,
-            refs: grant.refs,
-            paths: grant.paths,
-            expires_at: grant.expiresAt === null ? null : iso(grant.expiresAt),
-            make_repositories: grant.makesRepos,
-            models: grant.models ?? null,
-            max_effort: grant.effort ?? null,
-          },
-    unlisted_repositories:
-      grant === null || grant.repos === "all"
-        ? 0
-        : grant.repos.length - repositories.length,
-  };
-}
-
 /** An agent by its owner's login and its name (2): 404 for either that isn't there. */
 async function agentNamed(
   call: RestCall,
@@ -571,161 +534,96 @@ async function agentNamed(
 }
 
 /**
- * @route GET /api/v3/agents/:owner/:name/grant
- * Its repositories are named as the caller reads them: one they can't see, or that's gone, is only
- * counted, so a private repository's name never shows here.
+ * @route GET /api/v3/agents/:owner/:name/may_start
+ * Whether the agent may make and start agents, and on which models and effort. Which repositories it works in,
+ * and as what, is each one's collaborators' to say.
  */
-async function getAgentGrant(
+async function getAgentStarts(
   call: RestCall,
   owner: string,
   name: string,
 ): Promise<Response> {
   const caller = await signedIn(call, READ_METER);
   const agent = await agentNamed(call, caller.seal, owner, name);
-  const view = await getGrant(
+  const starts = await getStarts(
     { AccountDomain: call.env.AccountDomain, token: caller.seal },
     { accountId: agent.accountId },
   );
-  const ids = view.grant?.repos ?? "all";
-  const read =
-    ids === "all" || ids.length === 0
-      ? []
-      : (await readableOf(call, caller, { names: [], ids })).found;
   return json({
-    ...grantAnswer(
-      agent,
-      view,
-      read.map((r) => r.asked),
-    ),
-    may_start: view.mayStart,
+    login: agent.login,
+    id: agent.accountId,
+    ...startsOut(starts),
   });
 }
 
 /**
  * @route PUT /api/v3/agents/:owner/:name/may_start
- * {may_start}: whether the agent may make and start agents (githost#530), for itself alone. auth
- * decides who may: its owner, an owner of its organization, or an agent above it, which turns it on
- * only while its own is on.
+ * {may_start?, models?, max_effort?}: whether the agent may make and start agents (githost#530) and on what
+ * (githost#236), for itself alone; what's left out stays. auth decides who may: its owner, an owner of its
+ * organization, or an agent above it, which gives no more than it has.
  */
-async function putAgentMayStart(
+async function putAgentStarts(
   call: RestCall,
   owner: string,
   name: string,
 ): Promise<Response> {
   const body = await bodyOf(call.request);
-  requireKnown(body, ["may_start"], "");
-  const on = body["may_start"];
-  if (typeof on !== "boolean")
-    throw invalid("may_start is required: true or false");
+  requireKnown(body, ["may_start", "models", "max_effort"], "");
+  const asked = parseStarts(body);
   const caller = await signedIn(call);
   const agent = await agentNamed(call, caller.seal, owner, name);
-  const { mayStart } = await setMayStart(
+  const starts = await setStarts(
     { AccountDomain: call.env.AccountDomain, token: caller.seal },
     { accountId: agent.accountId },
-    on,
+    asked,
   );
-  return json({ login: agent.login, id: agent.accountId, may_start: mayStart });
+  return json({
+    login: agent.login,
+    id: agent.accountId,
+    ...startsOut(starts),
+  });
 }
 
-const GRANT_BODY_FIELDS: readonly string[] = ["version", "grant"];
-
 /**
- * @route PUT /api/v3/agents/:owner/:name/grant
- * `grant` null: no limit but its roles. auth decides who may, and what fits.
+ * @route POST /api/v3/agents/:owner/:name/repositories
+ * {repositories: ["owner/name"] or "all", role?}: one owner's repositories given to an agent that's made
+ * (githost#648), each checked first, as naming them at making does. auth decides who may: its owner, or an owner
+ * of its organization. Refusals name each repository as it was asked for.
  */
-async function putAgentGrant(
+async function postAgentRepositories(
   call: RestCall,
   owner: string,
   name: string,
 ): Promise<Response> {
   const body = await bodyOf(call.request);
-  requireKnown(body, GRANT_BODY_FIELDS, "");
-  const { version } = body;
-  if (typeof version !== "number")
-    throw invalid("version is required: the grant's version you read");
-  if (body["grant"] === undefined)
-    throw invalid(
-      "grant is required: {permissions, repositories, …}, or null for no limit",
-    );
-  const asked = parseGrant(body["grant"], Date.now());
-  if (asked !== null && asked.budget !== null)
-    throw invalid(
-      "grant.budget_usd isn't set here: POST /api/v3/users/<agent>/budget",
-    );
+  requireKnown(body, ["repositories", "role"], "");
+  const { repositories, role } = parseGiving(body);
+  if (repositories === null)
+    throw invalid('repositories is required: "all", or a list of "owner/name"');
   const caller = await signedIn(call);
   const agent = await agentNamed(call, caller.seal, owner, name);
-  const view = await withGrant(
-    asked,
+  let ids: readonly number[] = [];
+  const { notGiven } = await withGiven(
+    { role, repositories },
     readableBy(call, caller),
-    async ({ grant }) =>
-      await setGrant(
+    async (given) => {
+      if (given.repos !== "all") ids = given.repos;
+      return await giveRepositories(
         { AccountDomain: call.env.AccountDomain, token: caller.seal },
         { accountId: agent.accountId },
-        { grant, version },
-      ),
-  );
-  const named = asked?.repositories ?? "all";
-  return json(grantAnswer(agent, view, named === "all" ? [] : named));
-}
-
-/**
- * @route POST /api/v3/agents/:owner/:name/grant/repositories
- * {repositories: ["owner/name"]}: one owner's repositories named for an agent that's made (githost#648), each
- * checked, added to its grant and given, as naming them at making does. auth decides who may: whoever sets its
- * grant. Refusals name each repository as it was asked for.
- */
-async function postAgentGrantRepositories(
-  call: RestCall,
-  owner: string,
-  name: string,
-): Promise<Response> {
-  const body = await bodyOf(call.request);
-  requireKnown(body, ["repositories"], "");
-  const asked = body["repositories"];
-  if (
-    !Array.isArray(asked) ||
-    asked.length === 0 ||
-    !asked.every((n): n is string => typeof n === "string" && n.includes("/"))
-  )
-    throw invalid('repositories is required: a list of "owner/name"');
-  const caller = await signedIn(call);
-  const agent = await agentNamed(call, caller.seal, owner, name);
-  const ids = await idsOf(asked, readableBy(call, caller));
-  const nameOf = (id: number): string => asked[ids.indexOf(id)] ?? String(id);
-  try {
-    const view = await nameRepositories(
-      { AccountDomain: call.env.AccountDomain, token: caller.seal },
-      { accountId: agent.accountId },
-      ids,
-    );
-    return json({
-      login: agent.login,
-      version: view.version,
-      not_given: view.notGiven.map(nameOf),
-      takes_part: view.takesPart.map(nameOf),
-    });
-  } catch (error) {
-    if (!(error instanceof HttpError) || error.status !== 422) throw error;
-    const said = (text: string): string =>
-      text.replace(
-        /\brepository (\d+)\b/g,
-        (_all, id: string) => "repository " + nameOf(Number(id)),
+        given,
       );
-    throw new HttpError({
-      status: 422,
-      type: error.type,
-      message: said(error.message),
-      errors: error.errors?.map((e) =>
-        e.resource === "Repository"
-          ? {
-              ...e,
-              field: nameOf(Number(e.field)),
-              message: e.message === undefined ? undefined : said(e.message),
-            }
-          : e,
-      ),
-    });
-  }
+    },
+  );
+  return json({
+    login: agent.login,
+    id: agent.accountId,
+    role,
+    not_given:
+      notGiven === "all" || repositories === "all"
+        ? notGiven
+        : notGiven.map((id) => repositories[ids.indexOf(id)] ?? String(id)),
+  });
 }
 
 /**
@@ -860,10 +758,9 @@ async function postAdopt(
 
 export {
   deleteAdminUser,
-  getAgentGrant,
-  postAgentGrantRepositories,
-  putAgentGrant,
-  putAgentMayStart,
+  getAgentStarts,
+  postAgentRepositories,
+  putAgentStarts,
   postAdminOrganization,
   postAdminUser,
   postAgent,

@@ -109,19 +109,20 @@ async function endSession(
 
 /**
  * `GET /web-sessions`: the browsers signed in as this person; `session`, the text of the page's own
- * cookie, marks the one asking.
+ * cookie, marks the one asking. `by`, a token's id, lists that token's browsers in place of the tokens.
  */
 async function listWebSessions(
   access: Client.AccountAccess,
   ref: Account.Ref,
   session: string | null,
+  by: string | null,
   after: string | null,
 ): Promise<Credential.WebSessionList> {
   const response = await Client.callAccount(
     access,
     ref,
     "GET",
-    "/web-sessions" + Client.query({ after }),
+    "/web-sessions" + Client.query({ by, after }),
     null,
     session === null
       ? {}
@@ -374,7 +375,7 @@ async function carryOn(
   return response.json<Credential.EndBody>();
 }
 
-/** `GET /tokens/:tokenId/agents`: the agents a token made, issued a token for or changed the grant of, a page by id. */
+/** `GET /tokens/:tokenId/agents`: the agents a token made or issued a token for, a page by id. */
 async function listTokenAgents(
   access: Client.AccountAccess,
   ref: Account.Ref,
@@ -407,20 +408,21 @@ async function readTokenLine(
   return response.json<Credential.TokenLine>();
 }
 
-/** `POST /tokens/:tokenId/agents`: record an agent a token is issuing a token for (auth `tree`). */
+/** `POST /tokens/:tokenId/agents`: record an agent a token is issuing a token for (auth `tree`), and when that token ends. */
 async function addTokenAgent(
   access: Client.AccountAccess,
   ref: Account.Ref,
   tokenId: string,
   body: Credential.TokenAgentBody,
-): Promise<void> {
-  await Client.callAccount(
+): Promise<Credential.TokenAgentAdded> {
+  const response = await Client.callAccount(
     access,
     ref,
     "POST",
     "/tokens/" + segment(tokenId) + "/agents",
     { json: body },
   );
+  return response.json<Credential.TokenAgentAdded>();
 }
 
 /** `DELETE /tokens/:tokenId`: revoke a token. */

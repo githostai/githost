@@ -1,107 +1,103 @@
 ---
 /**
- * Settings › Sign-in methods: the browsers you're signed in on, this one first, each with a Sign out that
- * ends it and nothing else (githost#762). Those you signed in to, then a page of those your full-access
- * tokens opened, which can be many. This browser's Sign out is the ordinary one. A press needs no
- * confirming: signing in again undoes it.
+ * Settings › Sign-in methods: the browsers you're signed in on (githost#762). Those you signed in to, this
+ * one first; then the full-access tokens with browsers open, a row each, since one token can open many,
+ * all alike, and the token is what you'd act on. `opened.by` set, that token's browsers in their place.
  *
  * @example <SignedInOn {browsers} {at} action={here} login={me.name} providers={info.providers} />
  */
 import type * as Service from "@githost/auth/service";
+import BackLink from "./BackLink.astro";
+import BrowserRow from "./BrowserRow.astro";
+import Button from "./Button.astro";
 import CouldntRead from "./CouldntRead.astro";
 import Icon from "./Icon.astro";
-import Label from "./Label.astro";
+import LastUsed from "./LastUsed.astro";
 import Pagination from "./Pagination.astro";
-import Time from "./Time.astro";
 import { browsersLinks, type Browser, type Browsers } from "../lib/account/browsers";
-import { browserWords, isHandheld, nearWords } from "../lib/device";
-import { longDate, settingsPath } from "../lib/format";
-import type { KeyAt } from "../lib/paging";
+import { settingsPath } from "../lib/format";
+import { tallyWords, type KeyAt } from "../lib/paging";
 interface Props {
   /** Null when they couldn't be read. */
   browsers: Browsers | null;
   /** The page asked for of those tokens opened. */
   at: KeyAt;
-  /** Where Sign out posts. */
+  /** This page: where Sign out posts. */
   action: string;
   login: string;
   /** The providers this instance offers, for their names. */
   providers: Service.SignInInfo["providers"];
 }
 const { browsers, at, action, login, providers } = Astro.props;
-/** auth writes a last use at most once an hour, so a time within it would read as staler than it may be. */
-const HOUR = 3_600_000;
-const now = Date.now();
-const links = browsersLinks(Astro.url, at, browsers?.next ?? null);
+const opened = browsers?.opened ?? null;
+const links = browsersLinks(Astro.url, at, opened?.next ?? null);
 const FORMER: Record<string, string> = { github: "GitHub", google: "Google", oidc: "single sign-on" };
 const providerName = (id: string) => providers.find((p) => p.id === id)?.name ?? FORMER[id] ?? id;
 const how = (b: Browser): string | null =>
   b.provider === null ? null : b.link ? `${providerName(b.provider)}, by an administrator's sign-in link` : providerName(b.provider);
-const groups = browsers === null ? [] : [
-  { id: "browsers-h", items: browsers.signedIn },
-  { id: "opened-h", items: browsers.opened },
-];
+const tokenName = (name: string) => (name === "" ? "One of your tokens" : name);
+const revoke = (id: string) => `${settingsPath("tokens")}?${new URLSearchParams({ confirm: "revoke", id })}`;
+const theirs = (id: string) => `${action}?${new URLSearchParams({ by: id })}#opened-h`;
+const anyOpened = opened !== null && (opened.by !== null || opened.tokens.length > 0 || at.after !== null);
 ---
 <section id="browsers" aria-labelledby="browsers-h" class="set-sec">
   <h2 id="browsers-h">Where you're signed in</h2>
   <p class="set-sub">Left yourself signed in somewhere? Sign out of it here. Your tokens, apps and agents keep working. If you don't recognize one, <a href="#everywhere">sign out everywhere</a> instead, which also ends any token it made.</p>
-  {browsers === null ? <CouldntRead what="where you're signed in" /> : groups.map(({ id, items }) => (items.length > 0 || (id === "opened-h" && at.after !== null)) && (
+  {browsers === null ? <CouldntRead what="where you're signed in" /> : browsers.signedIn.length > 0 && (
+    <div class="set-sheet">
+      <ul class="set-rows" aria-labelledby="browsers-h">
+        {browsers.signedIn.map((b) => <BrowserRow browser={b} {action} {login} how={how(b)} />)}
+      </ul>
+    </div>
+  )}
+  {anyOpened && (
     <>
-      {id === "opened-h" && (
+      {opened.by === null ? (
         <>
           <h3 id="opened-h" class="so-more">Opened with your tokens</h3>
-          <p class="set-sub">A full-access token can open a browser signed in as you. Signing it out leaves the token able to open another; revoking the token ends every browser it opened.</p>
+          <p class="set-sub">A full-access token can open browsers signed in as you. Revoking it signs them all out.</p>
+        </>
+      ) : (
+        <>
+          <div class="so-more so-back"><BackLink href={`${action}#opened-h`} to="All your tokens" /></div>
+          <h3 id="opened-h">Opened with {tokenName(opened.by.name)}</h3>
+          <p class="set-sub">Signing one out leaves the token able to open another. <a href={revoke(opened.by.id)}>Revoke the token…</a> to sign them all out.</p>
         </>
       )}
-      <Pagination label="Pages of browsers your tokens opened" previous={id === "opened-h" ? links.previous : undefined} following={id === "opened-h" ? links.next : undefined}>
+      <Pagination label={opened.by === null ? "Pages of tokens with browsers open" : "Pages of browsers it opened"} previous={links.previous} following={links.next}>
         <div class="set-sheet">
-          {items.length === 0 ? <p class="set-empty">No more of them.</p> : (
-            <ul class="set-rows" aria-labelledby={id}>
-              {items.map((b) => {
-                const named = browserWords(b.agent);
-                const method = how(b);
-                return (
+          {(opened.by === null ? opened.tokens : opened.browsers).length === 0 ? <p class="set-empty">{at.after === null ? "It has no browser open now." : "No more of them."}</p> : (
+            <ul class="set-rows" aria-labelledby="opened-h">
+              {opened.by !== null ? opened.browsers.map((b) => <BrowserRow browser={b} {action} {login} how={null} />)
+                : opened.tokens.map((t) => (
                   <li class="set-row">
                     <div class="set-who">
-                      <span class="set-icon"><Icon name={isHandheld(b.agent) ? "device-mobile" : "device-desktop"} /></span>
+                      <span class="set-icon"><Icon name="key" /></span>
                       <div class="set-row-main">
-                        <p class="set-row-h"><span class="set-name">{named}</span>{b.current && <> <Label size="sm" variant="success">This browser</Label></>}</p>
+                        <p class="set-row-h"><span class="set-name">{tokenName(t.name)}</span></p>
                         <dl class="set-facts">
-                          <div><dt>Signed in</dt><dd><Time at={b.signedInAt} format="long" /></dd></div>
-                          {b.near !== null && <div><dt>Near</dt><dd>{nearWords(b.near)}</dd></div>}
-                          {method !== null && <div><dt>With</dt><dd>{method}</dd></div>}
-                          {b.openedBy !== null && <div><dt>Token</dt><dd>{b.openedBy.name === "" ? "One of yours" : b.openedBy.name} <a href={`${settingsPath("tokens")}?${new URLSearchParams({ confirm: "revoke", id: b.openedBy.id })}`} aria-label={`Revoke the token ${b.openedBy.name}`}>Revoke…</a></dd></div>}
-                          <div><dt>Last used</dt><dd>{b.current ? "Now" : now - b.lastUsedAt < HOUR ? "In the last hour" : <Time at={b.lastUsedAt} />}</dd></div>
+                          <div><dt>Open now</dt><dd><a href={theirs(t.id)}>{tallyWords({ n: t.browsers, exact: !t.more }, "browser")}</a>{t.current && ", this one among them"}</dd></div>
+                          <div><dt>Last used</dt><dd><LastUsed at={t.lastUsedAt} current={t.current} /></dd></div>
                         </dl>
-                        {b.agent === null && <p class="set-row-d">It signed in before githost kept which browser this is.</p>}
                       </div>
                     </div>
-                    <div class="set-row-side">
-                      {b.current ? (
-                        <form method="post" action="/signin/out" data-signout={login}>
-                          <button class="btn btn-sm" type="submit" aria-label="Sign out of this browser">Sign out</button>
-                        </form>
-                      ) : (
-                        <form method="post" action={action}>
-                          <input type="hidden" name="browser" value={b.id} />
-                          <input type="hidden" name="named" value={named} />
-                          <button class="btn btn-sm" type="submit" name="action" value="sign-out-browser" aria-label={`Sign out of ${named}, signed in ${longDate(b.signedInAt)}`}>Sign out</button>
-                        </form>
-                      )}
-                    </div>
+                    <div class="set-row-side"><Button size="sm" href={revoke(t.id)} aria-label={`Revoke the token ${t.name}`}>Revoke…</Button></div>
                   </li>
-                );
-              })}
+                ))}
             </ul>
           )}
         </div>
       </Pagination>
     </>
-  ))}
+  )}
 </section>
 <style>
   /* A list of its own, so it stands further from the one above than a heading from its list. */
   .set-sec > .so-more {
     margin-top: var(--gap-rows);
+  }
+  /* In line with the heading it leads back from. */
+  .so-back {
+    padding-inline: var(--head-inset);
   }
 </style>

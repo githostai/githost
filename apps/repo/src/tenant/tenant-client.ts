@@ -2,6 +2,7 @@
 // each one DO subrequest. The caller mints the seal for the route's purpose (tenant-routes.ts names
 // it) and passes it as `access.token`; a principal's route takes the principal's seal.
 
+import type { Token as ClaimsToken } from "@githost/lib/claims";
 import {
   pathSegment as seg,
   queryString as query,
@@ -135,6 +136,7 @@ async function listTenantRepos(
           skip: skipOf(q),
           privacy: q.privacy ?? null,
           fork: q.fork === undefined ? null : String(q.fork),
+          template: q.template === undefined ? null : "true",
         }),
     )
   ).json<Directory.ListReposAnswer>();
@@ -329,17 +331,17 @@ async function tenantRole(
 }
 
 /**
- * `GET /reach/grants/:accountId` (repo `authorize`, auth `replication`): an agent's grant and its version at its home.
+ * `GET /reach/standings/:accountId` (repo `authorize`, auth `replication`): whether an agent may act, at its home.
  * 404 when the home holds none: refuse the agent (fail closed).
  */
-async function tenantGrant(
+async function tenantStanding(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
   accountId: number,
-): Promise<Reach.GrantAnswer> {
+): Promise<Reach.StandingAnswer> {
   return (
-    await callTenant(access, ref, "GET", "/reach/grants/" + seg(accountId))
-  ).json<Reach.GrantAnswer>();
+    await callTenant(access, ref, "GET", "/reach/standings/" + seg(accountId))
+  ).json<Reach.StandingAnswer>();
 }
 
 const keyQuery = (q: Reach.KeyQuery): string =>
@@ -404,6 +406,24 @@ async function tenantAgentKeys(
   return (
     await callTenant(access, ref, "GET", "/reach/agent-keys/" + seg(accountId))
   ).json<Reach.AgentKeys>();
+}
+
+/** `POST /reach/agents/:accountId/within` (auth `reach`): whether a token may hold what the agent does, at its home. */
+async function tenantAgentWithin(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  accountId: number,
+  token: Pick<ClaimsToken, "scopes" | "repos">,
+): Promise<{ readonly within: boolean }> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "POST",
+      "/reach/agents/" + seg(accountId) + "/within",
+      { scopes: token.scopes, repos: token.repos },
+    )
+  ).json<{ readonly within: boolean }>();
 }
 
 /** `GET /reach/agent-keys/:accountId/uses` (a principal who may read the agent's pages), at its home. */
@@ -567,6 +587,7 @@ async function tenantApprovers(
   ref: Tenant.Ref,
   repoId: number,
   except: number | null,
+  ownerId?: number,
 ): Promise<Reach.ApproversAnswer> {
   return (
     await callTenant(
@@ -574,7 +595,11 @@ async function tenantApprovers(
       ref,
       "GET",
       "/reach/approvers" +
-        query({ repoId, ...(except === null ? {} : { except }) }),
+        query({
+          repoId,
+          ...(except === null ? {} : { except }),
+          ...(ownerId === undefined ? {} : { owner: ownerId }),
+        }),
     )
   ).json<Reach.ApproversAnswer>();
 }
@@ -944,8 +969,8 @@ async function putTenantAccessByProgram(
 }
 
 /**
- * `POST /reach/named` (auth `named`, on the maker's seal): the repositories here a new agent's grant names,
- * given to it, or with no agent yet, which couldn't be.
+ * `POST /reach/named` (auth `named`, on the maker's seal): repositories here, or "all", given to an
+ * agent, or with no agent yet, which couldn't be.
  */
 async function giveTenantNamed(
   access: Tenant.DomainAccess,
@@ -2564,10 +2589,11 @@ export {
   tenantFeedAgentsNow as feedAgentsNow,
   tenantFeedEvents as feedEvents,
   tenantFeedHead as head,
-  tenantGrant as grant,
+  tenantStanding as agentStanding,
   tenantAgentKeyUses as agentKeyUses,
   tenantKeysBy as keysBy,
   tenantAgentKeys as agentKeys,
+  tenantAgentWithin as agentWithin,
   tenantKeyGrant as keyGrant,
   tenantKeySaver as keySaver,
   tenantNoteAgentKeys as noteAgentKeys,

@@ -18,8 +18,8 @@ interface PageView {
   readonly account: PagePart<Account.Val | Account.PublicView>;
   /** GET /tree. */
   readonly tree: PagePart<Agents.Tree>;
-  /** GET /grant. */
-  readonly grant: PagePart<Agents.GrantAnswer>;
+  /** GET /starts. */
+  readonly starts: PagePart<Agents.Starts>;
   /** GET /goal. */
   readonly goal: PagePart<Goal.Read>;
   /** GET /session/list, its newest page. */
@@ -71,15 +71,15 @@ interface PageMay {
   /** POST /retire: its person owner, its chain, an owner of its organization, or a site administrator. */
   readonly retire: boolean;
   /**
-   * PUT /may-start: whether the caller turns the agent's switch (githost#530): its person owner, an
+   * PUT /starts: whether the caller says whether it starts agents, and on what (githost#530): its person owner, an
    * owner of its organization, or an agent above it, which turns it on only while its own is on.
    */
   readonly startSwitch: boolean;
   /**
-   * PUT /grant, as the person whose choice it is: its person owner or an owner of its organization. An
-   * agent that may set it within a person's choice isn't counted.
+   * POST /repositories: its person owner or an owner of its organization. An agent above it that may give it
+   * a role isn't counted.
    */
-  readonly grant: boolean;
+  readonly manages: boolean;
 }
 
 interface PageQuery {
