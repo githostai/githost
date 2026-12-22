@@ -17,6 +17,7 @@ import { namedByIds, repoAndLogins, type Named } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as InboxClient from "@githost/repo/inbox";
 import * as Pulls from "@githost/repo/pulls";
+import type { Answered } from "@githost/repo/sends";
 import * as PullsClient from "@githost/repo/pulls-client";
 import * as RefsClient from "@githost/repo/refs-client";
 import { leftOutNotice, loginsIn } from "@githost/rest/bodies";
@@ -25,8 +26,11 @@ import {
   COLLAB_PURPOSE,
   INBOX_PURPOSE,
   S,
+  SENT_ID,
   WRITE_ONCE,
   collab,
+  sendOnce,
+  sentAgain,
   isResult,
   iso,
   loginOf,
@@ -679,6 +683,7 @@ const reviewPullRequest: Tool = {
         description:
           "The head commit you reviewed: the head.sha pull_request answered with when you read it. APPROVE needs it, a pending review's too. Otherwise the default is the current head.",
       },
+      sent_id: SENT_ID,
     },
     ["repo", "number"],
   ),
@@ -686,7 +691,7 @@ const reviewPullRequest: Tool = {
   purpose: COLLAB_PURPOSE,
   // Submitting a pending review: the repository, the draft, the directory batch for its names, the
   // submission. Adding to one: the repository, its comments in one write. Otherwise the
-  // directory batch and the review.
+  // directory batch and the review, twice where it isn't answered.
   bound: 4,
   write: true,
   async handler(a, ctx) {
@@ -755,21 +760,24 @@ const reviewPullRequest: Tool = {
     );
     if (isResult(names)) return names;
     const repoId = names.repo.id;
-    const review = await ctx.call("repo", (token) =>
-      PullsClient.submitReview(collab(ctx, token), repoId, number, {
-        event,
-        body,
-        commitOid: commit,
-        ...mentionsAmong(names, body, full),
-        ...(lines.length === 0
-          ? {}
-          : {
-              comments: lines.map((c) => ({
-                ...c,
-                ...mentionsAmong(names, c.body, full),
-              })),
-            }),
-      }),
+    const review = await sendOnce(a, { full, what: "the review" }, (sentId) =>
+      ctx.call("repo", (token) =>
+        PullsClient.submitReview(collab(ctx, token), repoId, number, {
+          sentId,
+          event,
+          body,
+          commitOid: commit,
+          ...mentionsAmong(names, body, full),
+          ...(lines.length === 0
+            ? {}
+            : {
+                comments: lines.map((c) => ({
+                  ...c,
+                  ...mentionsAmong(names, c.body, full),
+                })),
+              }),
+        }),
+      ),
     );
     return reviewed(
       ctx,
@@ -788,11 +796,12 @@ function reviewed(
   ctx: ToolContext,
   names: Resolved,
   number: number,
-  review: Pulls.ReviewVal,
+  review: Answered<Pulls.ReviewVal>,
   lineComments: number,
   said: readonly (string | undefined)[],
   full: string,
 ): ToolResult {
+  const again = sentAgain(review);
   const result = toolResult(
     false,
     {
@@ -801,13 +810,16 @@ function reviewed(
       commit_id: review.commitOid,
       submitted_at: iso(review.submittedAt),
       ...(lineComments === 0 ? {} : { line_comments: lineComments }),
+      ...again.fields,
       url: pageOf(ctx, names, number, true),
     },
     review.state === "PENDING"
       ? "pending review " +
           String(review.reviewId) +
           ": submit it with review and an event"
-      : "reviewed: " + review.state.toLowerCase().replace("_", " "),
+      : "reviewed: " +
+          review.state.toLowerCase().replace("_", " ") +
+          again.words,
   );
   const notice =
     review.state === "PENDING"
