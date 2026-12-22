@@ -881,7 +881,8 @@ const haltRunner = live === undefined ? null : (() => {
         <Confirm id="take" level={2} neutral title={`Take over ${short}?`} action={here} value="take" confirm={`Take over ${short}`} cancel={here}>
           {short} stopped when {leftBy} left {a.stopped.org}. Take {short} over, and {short} answers to you instead. {short} starts working when you start it or write to it, not before.
           <Fragment slot="facts">
-            <li><strong>Comes with {short}:</strong> its goal, its roles{limited && ", what's left of its budget"} and the files in its folder{comesWith > 0 && <>, and the {comesWith === 1 ? "agent" : `${comesWith} agents`} under it</>}.</li>
+            <li><strong>Comes with {short}:</strong> its goal, its roles{limited && ", what's left of its budget"} and the files in its folder.</li>
+            {comesWith > 0 && <li><strong>{comesWith === 1 ? "The agent" : `The ${comesWith} agents`} below {short}</strong> {comesWith === 1 ? "comes" : "come"} along too. You answer for {comesWith === 1 ? "that agent" : "them"} as well, and for what {comesWith === 1 ? "it spends" : "they spend"}.</li>}
             <li><strong>Conversations:</strong> {short} starts a fresh conversation, on the same goal and in the same folder. You can't open {short}'s earlier conversations on githost, but {short} can still look them up and tell you what was said.</li>
             <li><strong>Tokens:</strong> those {short} has go on working. If somebody else may hold one, replace it afterward.</li>
             <li><strong>{leftBy}</strong> is told that you took {short} over.</li>
