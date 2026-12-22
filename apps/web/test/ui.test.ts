@@ -6829,6 +6829,27 @@ void describe("server rendering", () => {
       final: false,
       end: 0,
     });
+    // A picture in it: its bytes, as nothing that can run. One not kept, or deleted with its conversation, is a
+    // 404, and a name that isn't one is refused.
+    const picture = (id: string, method = "GET") =>
+      fetch(
+        `${base}/-/read/picture?agent=ada/builder-1&session=s2&picture=${id}`,
+        { method, headers: { cookie: `githost_session=${SESSION}` } },
+      );
+    const kept = await picture("a".repeat(64));
+    assert.equal(await kept.text(), "a picture");
+    assert.equal(kept.headers.get("content-type"), "image/png");
+    assert.equal(kept.headers.get("x-content-type-options"), "nosniff");
+    assert.match(kept.headers.get("content-security-policy") ?? "", /^sandbox/);
+    assert.match(kept.headers.get("cache-control") ?? "", /^private/);
+    assert.deepEqual(
+      await Promise.all(
+        ["b".repeat(64), "d".repeat(64), "../x"].map(
+          async (id) => (await picture(id, "HEAD")).status,
+        ),
+      ),
+      [404, 404, 400],
+    );
     // A page cut mid-line comes back to its last newline; the next chunk starts the cut line.
     assert.deepEqual(
       await (

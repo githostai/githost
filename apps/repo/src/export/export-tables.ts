@@ -341,6 +341,9 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   pull_outgoing:
     "a fork's pulls into other repositories of its network: a restore is a repository of its own",
 
+  template_start:
+    "a template's files on their way here: a restore is a repository of its own, with the source's branches",
+
   // Imports and packs: work in flight, and derived pack state.
   imports: "imports in flight",
   receives: "pushes in flight",
