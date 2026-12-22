@@ -23,6 +23,7 @@ import type { Services } from "../services/request";
 import { accountIds, onRepo } from "./collab";
 import { namedIn } from "../mentions";
 import { mentionIds } from "../reach";
+import { sendOnce } from "./send-once";
 
 /** Issues read to find those titled with some words: a body's matches come too, and are dropped. */
 const TITLED_READ = 30;
@@ -79,7 +80,7 @@ export function repoIssueWrites(
   number: number,
 ): IssueWrites {
   return {
-    async comment(body) {
+    async comment(body, sendId) {
       // The mentions as account ids, in one directory read; the Repo judges how each hears it
       // from who wrote it (issues-reach.ts).
       const { logins, teams } = candidates(body, repo.full);
@@ -88,12 +89,18 @@ export function repoIssueWrites(
           ? new Map<string, number>()
           : await accountIds(s, logins);
       const ids = mentionIds(logins, found);
-      const c = await onRepo(s, "repo comment", (a) =>
-        IssuesClient.commentOn(a, repo.repoId, number, {
-          body,
-          mentions: ids,
-          mentionedTeams: teams,
-        }),
+      const c = await sendOnce(
+        s,
+        (made) => ({ kind: "comment", number, made: made.commentId }),
+        () =>
+          onRepo(s, "repo comment", (a) =>
+            IssuesClient.commentOn(a, repo.repoId, number, {
+              body,
+              mentions: ids,
+              mentionedTeams: teams,
+              sentId: sendId,
+            }),
+          ),
       );
       return { id: c.commentId };
     },
@@ -290,6 +297,8 @@ export interface IssueOpening {
   readonly type: string | undefined;
   /** The template it was written from, by its file: Repo sets what it names for whoever may not triage. */
   readonly template?: string | undefined;
+  /** Its form's id: one id opens one issue (lib/sent.ts). */
+  readonly sendId?: string | undefined;
 }
 
 /**
@@ -329,8 +338,13 @@ export async function openIssue(
     ...(o.type === undefined ? {} : { type: o.type }),
     ...(o.template === undefined ? {} : { template: o.template }),
   };
-  const i = await onRepo(s, "repo issue open", (a) =>
-    IssuesClient.open(a, repo.repoId, create),
+  const i = await sendOnce(
+    s,
+    ({ number }) => ({ kind: "issue", number, made: number }),
+    () =>
+      onRepo(s, "repo issue open", (a) =>
+        IssuesClient.open(a, repo.repoId, { ...create, sentId: o.sendId }),
+      ),
   );
   return i.number;
 }
