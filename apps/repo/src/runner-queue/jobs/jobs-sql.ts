@@ -654,7 +654,22 @@ function anyQueued(sql: SqlStorage, now: number): boolean {
   );
 }
 
-/** The kinds of job that end a session (stop, retire, remove): a container is started for those always. */
+/** `anyQueued`, but for what ends a session: it reads past those too, one at most for each session kept there. */
+function anyQueuedRun(sql: SqlStorage, now: number): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM " +
+          OPEN +
+          " AND held_at IS NULL AND kind NOT IN ('stop', 'retire', 'remove')" +
+          " AND (state = 'queued' OR (state = 'leased' AND lease_until <= ?)) LIMIT 1",
+        now,
+      )
+      .toArray().length > 0
+  );
+}
+
+/** The kinds of job that end a session (stop, retire, remove): a container is started for those (boot-actor.ts endsAsk). */
 const ENDING =
   "jobs INDEXED BY jobs_ending WHERE state != 'done' AND kind IN ('stop', 'retire', 'remove')";
 
@@ -713,6 +728,7 @@ export {
   anyOpen,
   anyQueued,
   anyQueuedEnd,
+  anyQueuedRun,
   sayCut,
   selectAgent,
   holdJob,

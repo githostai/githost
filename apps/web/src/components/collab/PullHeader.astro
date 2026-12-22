@@ -37,11 +37,13 @@ interface Props {
   me?: string | undefined;
   /** The viewer may review: a pull ready for review with no one named wants their view too. */
   canWeighIn?: boolean;
+  /** The viewer can merge it: approved, it's their own pull request's next step as much as its approvers'. */
+  canMerge?: boolean;
   /** Counts the page knows better than the pull's own fields (e.g. after loading the list). */
   commits?: number | null;
   files?: number | null;
 }
-const { repo, pull, tab, note, editHref, editing, me, canWeighIn = false, live } = Astro.props;
+const { repo, pull, tab, note, editHref, editing, me, canWeighIn = false, canMerge = false, live } = Astro.props;
 // Why someone landed on a pull request they didn't open by hand (Start project on a branch that
 // takes pull requests only): not done, so neutral, never the green of "Done.".
 const proposed = Astro.url.searchParams.get("proposed") ?? "";
@@ -61,7 +63,9 @@ const open = pull.state === "open" && !pull.merged;
 const draft = open && pull.draft;
 const conflict = open && !draft && pull.mergeable === false;
 const failing = open && !draft && !conflict && checksFailing(pull);
-const w = conflict || failing ? { kind: "author" as const, logins: [pull.user.login] } : pull.waiting_on;
+const waits = conflict || failing ? { kind: "author" as const, logins: [pull.user.login] } : pull.waiting_on;
+// Approved, it waits on its approvers to merge, and as much on its author where they can merge it themself.
+const w = waits?.kind === "merger" && canMerge && me === pull.user.login && !waits.logins.includes(me) ? { ...waits, logins: [me, ...waits.logins] } : waits;
 // An agent in a sentence goes by its own name: "runner-cloud", never "githost/runner-cloud".
 const bare = (login: string): string => login.slice(login.indexOf("/") + 1);
 const waitLine = !open || !w || w.kind === "nobody" ? null

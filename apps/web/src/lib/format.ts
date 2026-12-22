@@ -329,7 +329,7 @@ export const sessionsPath = (login: string, q: Record<string, string> = {}) =>
 /** One session's page: its facts and its transcript. Target: `/agents/<name>/sessions/<id>`. */
 export const sessionPath = (login: string, id: string) =>
   `${agentPath(login)}/sessions/${seg(id)}`;
-/** Runners in settings: yours (`/settings/runners`) or an organization's (`/orgs/<org>/settings/runners`); one runner with `id`. */
+/** Computers in your settings (`/settings/runners`), or an organization's Runners (`/orgs/<org>/settings/runners`); one runner with `id`. */
 export const runnersPath = (org?: string | null, id?: string | null) =>
   `${org !== undefined && org !== null && org !== "" ? `/orgs/${seg(org)}/settings/runners` : "/settings/runners"}${id !== undefined && id !== null && id !== "" ? `/${seg(id)}` : ""}`;
 /** The agents `login`, a person, made, and those those made: a site administrator's list. */

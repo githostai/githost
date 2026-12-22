@@ -403,6 +403,7 @@ export default async function walk(w: Walk): Promise<void> {
       await context.addCookies(state.cookies);
       await page.goto(`${base}/harbor/host/settings/access?add=1`);
       await page.getByLabel("Login").fill("nobody-by-this-name");
+      await page.getByText("Limit what they can push").click();
       await page.getByLabel("Limit pushes to refs").fill("refs/heads/agent/*");
       await context.clearCookies();
       await Promise.all([

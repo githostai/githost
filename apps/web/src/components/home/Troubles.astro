@@ -51,6 +51,8 @@ const actOf = (t: Trouble) =>
  * making one loud would rank them and the opening line doesn't.
  */
 const alone = troubles.length + failing.length === 1 && more === 0;
+/** Nothing to put right: it goes on by itself, though its page may say how to have it sooner. */
+const quiet = (t: Trouble) => t.act === null || t.incident.next.by_itself;
 const groups = [troubles.slice(0, SHOWN), troubles.slice(SHOWN)];
 ---
 <section class:list={["tr", alone && "tr-alone"]} aria-labelledby="wrong-h">
@@ -81,7 +83,7 @@ const groups = [troubles.slice(0, SHOWN), troubles.slice(SHOWN)];
       <ul class:list={["sheet", "tr-list", `n${list.length}`]}>
         {list.map((t) => { const act = actOf(t); const words = t.agent === null ? undefined : said.get(t.agent); return (
           <li class="tr-one">
-            <span class:list={["tr-tile", t.act === null && "quiet"]}><Icon name={t.act === null ? "clock" : "alert"} /></span>
+            <span class:list={["tr-tile", quiet(t) && "quiet"]}><Icon name={quiet(t) ? "clock" : "alert"} /></span>
             <div class="tr-main">
               <h3>{t.title}</h3>
               <p class="tr-why"><Time at={Date.parse(t.incident.since)} format="words" />.{t.detail !== null && <>{" "}{t.detail}</>}{t.until !== null && <>{" "}That's <Time at={t.until} format={t.until - Date.now() < DAY ? "clock" : "moment"} />.</>}</p>

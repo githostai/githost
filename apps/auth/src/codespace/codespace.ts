@@ -272,6 +272,8 @@ interface CodespaceVal extends CodespaceSettings {
   readonly choice: number;
   /** How many agents have a live session there now. */
   readonly agents: number;
+  /** How many of them run, start or wake there now, by its runner's last word; null: it hasn't said. */
+  readonly working: number | null;
   /** Counts its changes, so the owner of its repository never takes an older word for a newer one. */
   readonly seq: number;
   /** Since when its person may not use codespaces on its repository; null while they may. */
@@ -546,6 +548,7 @@ type CodespaceRow = {
   readonly standingBy: number;
   readonly choice: number;
   readonly agents: number;
+  readonly working: number | null;
   readonly gitRef: string | null;
   readonly gitAhead: number | null;
   readonly gitBehind: number | null;
@@ -618,6 +621,7 @@ function fromCodespaceRow(row: CodespaceRow): CodespaceVal {
     standingBy: row.standingBy === 1,
     choice: row.choice,
     agents: row.agents,
+    working: row.working,
     seq: row.seq,
     accessEndedAt: row.accessEndedAt,
     locked:

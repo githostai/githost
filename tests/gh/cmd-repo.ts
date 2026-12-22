@@ -218,6 +218,69 @@ export default async function repo(t: GhCtx) {
     },
   );
   await check(
+    "gh repo create --license --gitignore --add-readme: one first commit of all three, cloned",
+    async () => {
+      const made = `starter-${R}`;
+      const cwd = join(tmp, `create-files-${R}`);
+      mkdirSync(cwd);
+      await maker.gh(
+        // prettier-ignore
+        ["repo", "create", made, "--private", "--license", "mit", "--gitignore", "Node", "--add-readme", "--clone"],
+        { cwd },
+      );
+      const dir = join(cwd, made);
+      eq(
+        maker.git(["ls-tree", "--name-only", "HEAD"], dir).split("\n"),
+        [".gitignore", "LICENSE", "README.md"],
+        "files",
+      );
+      eq(maker.git(["rev-list", "--count", "HEAD"], dir), "1", "commits");
+      expect(
+        readFileSync(join(dir, "LICENSE"), "utf8").includes(
+          `Copyright (c) ${new Date().getUTCFullYear()} `,
+        ),
+        "the license has no year and name",
+      );
+    },
+  );
+  await check(
+    "gh repo create --template: the template's files, in one commit with none of its history",
+    async () => {
+      const from = `kit-${R}`;
+      const cwd = join(tmp, `create-template-${R}`);
+      mkdirSync(cwd);
+      await maker.gh(["repo", "create", from, "--private", "--clone"], { cwd });
+      const kit = join(cwd, from);
+      for (const text of ["one\n", "two\n"]) {
+        writeFileSync(join(kit, "a.txt"), text);
+        maker.git(["add", "."], kit);
+        maker.git(["commit", "-qm", text.trim()], kit);
+      }
+      maker.git(["push", "-q", "origin", "HEAD:main", "HEAD:next"], kit);
+      const template = `${owner.login}/${from}`;
+      // Not one until it's marked: refused, and the name stays free.
+      const made = `from-${R}`;
+      const early = await me.gh(
+        ["repo", "create", made, "--private", "--template", template],
+        { ok: false },
+      );
+      expect(early.code !== 0, "made from a repository that isn't a template");
+      await me.gh(["repo", "edit", template, "--template"]);
+      await me.gh(
+        // prettier-ignore
+        ["repo", "create", made, "--private", "--template", template, "--include-all-branches", "--clone"],
+        { cwd },
+      );
+      const dir = join(cwd, made);
+      eq(readFileSync(join(dir, "a.txt"), "utf8"), "two\n", "its file");
+      eq(maker.git(["rev-list", "--count", "HEAD"], dir), "1", "commits");
+      expect(
+        maker.git(["branch", "-r"], dir).includes("origin/next"),
+        "its other branch isn't there",
+      );
+    },
+  );
+  await check(
     "gh repo create <owner>/<name>: an agent naming its owner's account",
     async () => {
       await maker.gh(["repo", "create", named, "--private"]);
