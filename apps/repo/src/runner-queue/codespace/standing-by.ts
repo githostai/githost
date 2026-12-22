@@ -12,6 +12,7 @@
 // Claude Code's sandbox can't start, agents run without it, as on a laptop that has none (program#474).
 //
 // Apart from codespace-ops.ts, which imports the boot, since the boot and the jobs read this.
+import type { CannotStart } from "@githost/lib/cannot-start";
 import type * as Ctx from "../runner-queue-context.ts";
 import type * as RunnerQueue from "../runner-queue.ts";
 import * as CodespaceSql from "./codespace-sql.ts";
@@ -26,6 +27,13 @@ function heldBy(context: Ctx.Context): readonly RunnerQueue.Wait[] {
     ...(row?.standingBy === true ? [] : (["not-standing-by"] as const)),
   ];
 }
+
+/**
+ * What stops every agent from starting on a computer now, as its githost-runner last said (githost#639); null
+ * for a codespace, whose own reasons hold it (`heldBy`), and an agent's container.
+ */
+const cannotStart = (context: Ctx.Context): CannotStart | null =>
+  context.entity.kind === "local" ? context.entity.cannotStart : null;
 
 /** Whether it's locked: nothing starts there, whoever asks, until its person starts it (1 R). */
 const isLocked = (context: Ctx.Context): boolean =>
@@ -86,4 +94,13 @@ function press(
   if (next.choice !== now.choice) CodespaceSql.setStanding(context.sql, next);
 }
 
-export { choose, heldBy, isEnding, isHeld, isLocked, press, standing };
+export {
+  cannotStart,
+  choose,
+  heldBy,
+  isEnding,
+  isHeld,
+  isLocked,
+  press,
+  standing,
+};

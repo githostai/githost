@@ -14,6 +14,7 @@
 // The validators
 // below are what auth's consumers accept, and repo's producer tests use them too.
 
+import { type CannotStart, cannotStartOf } from "./cannot-start.ts";
 import { machineCrashOf, type MachineCrash } from "./machine-crash.ts";
 import { machineSetupOf, type MachineSetup } from "./machine-setup.ts";
 import { machineUnpushedOf, type MachineUnpushed } from "./machine-unpushed.ts";
@@ -225,6 +226,17 @@ interface InboundKeptWork {
 }
 
 /**
+ * What became of a retired agent's work in the codespace it ran in: all of it is on githost (`saved`); some is still
+ * only there, to try again (`later`), or that githost can't take, whose clone is of another host or not its person's to
+ * push to (`left`); its folder wasn't there (`none`); or the codespace was deleted first (`gone`).
+ */
+const RETIRED_WORK = ["saved", "later", "left", "none", "gone"] as const;
+type InboundRetiredWork = (typeof RETIRED_WORK)[number];
+
+const retiredWorkOf = (v: unknown): InboundRetiredWork | undefined =>
+  RETIRED_WORK.find((w) => w === v);
+
+/**
  * A runner moved an agent's session. `seq` is the RunnerQueue's outbox seq for this session's moves:
  * Account applies a move only when its seq is past the last one it applied for that session, so a
  * move that arrives after a newer one changes nothing.
@@ -285,6 +297,12 @@ interface InboundSessionMovedMessage {
    * as it does a stop asked of the agent. Absent for any other move.
    */
   readonly by?: number | undefined;
+  /**
+   * A retire's answer in a person's codespace: what became of the agent's work there (RetiredWork). It's said of a
+   * session that had ended already, too. Absent for any other move. Any short word passes here, as `cause` does: one
+   * the reader doesn't have yet is read as none (retiredWorkOf).
+   */
+  readonly work?: string | undefined;
 }
 
 /**
@@ -410,6 +428,8 @@ interface InboundRunnerSaidMessage {
   readonly claudeSignedIn: boolean | null;
   /** What stands on it, a sentence each. */
   readonly conditions: readonly string[];
+  /** What stops every agent from starting there; null: nothing it knows of, or it hasn't said. */
+  readonly cannotStart: CannotStart | null;
   /** How many sessions it runs at once, as its own config file says. */
   readonly capacity: number;
   /** How many of its places are taken: agents running there, and those starting or waking. Those asleep take none. At most its capacity. */
@@ -467,7 +487,8 @@ interface InboundRunnerHeldAsk {
   /** The runner's owner, by account id: the person, or the organization whose computer it is. */
   readonly account: number;
   readonly on: "codespace" | "computer";
-  readonly reason: "runner" | "sign-in" | "offline" | "stopped";
+  /** Of a codespace the first two and `stopped`; of a computer the rest. */
+  readonly reason: "runner" | "sign-in" | "offline" | "stopped" | CannotStart;
   /** `name`: the codespace's address or the computer's name; `displayName`: what it shows. */
   readonly runner: { readonly name: string; readonly displayName: string };
   /** Since when this start has been held on them. */
@@ -957,6 +978,7 @@ function isRunnerSaidMessage(v: unknown): v is InboundRunnerSaidMessage {
       typeof v["claudeSignedIn"] === "boolean") &&
     Array.isArray(v["conditions"]) &&
     v["conditions"].every((c) => typeof c === "string") &&
+    (v["cannotStart"] === null || cannotStartOf(v["cannotStart"]) !== null) &&
     isId(v["capacity"]) &&
     isBytes(v["taken"]) &&
     isBytes(v["at"])
@@ -1036,7 +1058,8 @@ function isRunnerHeldMessage(v: unknown): v is InboundRunnerHeldMessage {
     isRecord(runner) &&
     typeof runner["name"] === "string" &&
     typeof runner["displayName"] === "string" &&
-    ((ask["on"] === "computer" && reason === "offline") ||
+    ((ask["on"] === "computer" &&
+      (reason === "offline" || cannotStartOf(reason) !== null)) ||
       (ask["on"] === "codespace" &&
         (reason === "runner" || reason === "sign-in" || reason === "stopped")))
   );
@@ -1101,7 +1124,9 @@ function isSessionMovedMessage(v: unknown): v is InboundSessionMovedMessage {
       (typeof v["cut"] === "string" &&
         v["cut"] !== "" &&
         v["cut"].length <= INCIDENT_MAX)) &&
-    (v["by"] === undefined || isId(v["by"]))
+    (v["by"] === undefined || isId(v["by"])) &&
+    (v["work"] === undefined ||
+      (typeof v["work"] === "string" && v["work"].length <= MAX_CAUSE))
   );
 }
 
@@ -1154,6 +1179,7 @@ export type {
   InboundWakeQueueMessage as WakeQueueMessage,
   InboundSessionState as SessionState,
   InboundKeptWork as KeptWork,
+  InboundRetiredWork as RetiredWork,
   InboundRunnerDiskMessage as RunnerDiskMessage,
   InboundRunnerMachineMessage as RunnerMachineMessage,
   InboundRunnerCodespaceMessage as RunnerCodespaceMessage,
@@ -1216,6 +1242,7 @@ export {
   isRunnerHeldMessage,
   isRunnerRemovedMessage,
   isSessionMovedMessage,
+  retiredWorkOf,
   isMemberLeftMessage,
   isUsageNoticeMessage,
   isModStartMessage,

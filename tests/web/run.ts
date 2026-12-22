@@ -804,6 +804,17 @@ jobs:
     steps: [{ run: make deploy }]
 `,
   );
+  writeFileSync(
+    join(w, ".github/workflows/release.yml"),
+    `name: Release
+on: workflow_dispatch
+jobs:
+  release:
+    environment: production
+    runs-on: ubuntu-latest
+    steps: [{ run: make release }]
+`,
+  );
   await git(w, "add", ".");
   await git(w, "commit", "-qm", "Initial commit");
   await git(w, "push", "-q", remote, "main");
@@ -1429,6 +1440,15 @@ jobs:
       ["Branch protection", "refs/heads/main"],
     ],
     ["/acceptance/atlas/settings/actions", ["Secrets", "Variables"]],
+    [
+      "/acceptance/atlas/settings/environments",
+      ["production", "staging", "Any job can deploy there."],
+    ],
+    [
+      "/acceptance/atlas/settings/environments/preview%2Fparser",
+      ["Who approves", "Which branches and tags", "Who can change this"],
+    ],
+    ["/acceptance/atlas/settings/environments/production/secrets", []],
     // ada is neither builder nor an owner of its home, so its repositories aren't listed to her.
     [
       "/agents/acceptance-agents/builder?tab=repositories",
@@ -3450,6 +3470,79 @@ jobs:
   );
 
   await check(
+    "Actions: a job that deploys waits for its environment's reviewer, who approves it on the run's page; axe-clean",
+    async () => {
+      const auth = { auth: `Bearer ${ada.token}` };
+      const production = "/acceptance/atlas/settings/environments/production";
+      const added = await b.post(production, {
+        action: "add-account",
+        login: "ada",
+      });
+      expect(
+        added.location?.includes("ada+can+approve") === true,
+        `adding a reviewer: ${added.status} ${added.location ?? ""}`,
+      );
+      const n = runner.jobs.length;
+      await api("POST", `${V3}/actions/workflows/release.yml/dispatches`, {
+        ...auth,
+        body: { ref: "main" },
+      });
+      const run = await until(
+        async () =>
+          (
+            await api<{ workflow_runs: { id: number; status: string }[] }>(
+              "GET",
+              `${V3}/actions/workflows/release.yml/runs`,
+              auth,
+            )
+          ).workflow_runs[0],
+        (r) => r?.status === "waiting",
+        "a run that waits",
+      );
+      const path = `/acceptance/atlas/actions/runs/${String(run?.id)}`;
+      const page = await b.get(path);
+      const hidden = (name: string): string =>
+        new RegExp(`name="${name}" value="([^"]*)"`).exec(page.html)?.[1] ?? "";
+      expect(
+        page.html.includes("Approve what goes to production?") &&
+          hidden("job") !== "",
+        `${path} doesn't ask (${page.status})`,
+      );
+      const v = await audit(path, page.html);
+      expect(v.length === 0, v.join("\n    "));
+      expect(runner.jobs.length === n, "it was sent to a runner unapproved");
+      const said = await b.post(path, {
+        action: "approve-deployment",
+        environment: hidden("environment"),
+        where: "production",
+        job: hidden("job"),
+        note: "Out it goes",
+      });
+      expect(
+        said.location?.includes("done=Approved") === true,
+        `approving: ${said.status} ${said.location ?? ""}`,
+      );
+      const release = await jobHere("release", n);
+      await says(release, "", { status: "in_progress", steps: [] });
+      const after = await b.get(path);
+      expect(
+        after.html.includes("Out it goes") &&
+          !after.html.includes("Approve what goes to production?"),
+        "the approval isn't shown, or is still asked for",
+      );
+      const w = await audit(path, after.html);
+      expect(w.length === 0, w.join("\n    "));
+      const settings = await b.get(production);
+      await b.post(production, {
+        action: "remove",
+        kind: "account",
+        id: /name="id" value="(\d+)"/.exec(settings.html)?.[1] ?? "",
+        who: "ada",
+      });
+    },
+  );
+
+  await check(
     "Actions: 256 jobs with one failure among the last 20: the run's page names it first, and offers Re-run failed jobs; axe-clean",
     async () => {
       const auth = { auth: `Bearer ${ada.token}` };
@@ -4916,7 +5009,7 @@ jobs:
         cutOff.location?.startsWith("/una?") === true &&
           (
             new URL(cutOff.location, BASE).searchParams.get("done") ?? ""
-          ).includes("signed out everywhere"),
+          ).includes("una is signed out of every browser"),
         `signing una out at /una: ${cutOff.status} ${cutOff.location}`,
       );
       const audited: [path: string, html: string][] = [
@@ -11161,6 +11254,76 @@ jobs:
       expect(
         bad.status === 200 && bad.html.includes("letters, digits"),
         `bad name: ${bad.status}`,
+      );
+    },
+  );
+
+  await check(
+    "new repository from a template: chosen before the form or typed in it; its files arrive, and its page asks for them, tries again and starts empty; axe-clean",
+    async () => {
+      const auth = `Bearer ${ada.token}`;
+      await api("POST", "/api/v3/user/repos", {
+        auth,
+        body: { name: "kit", private: true, auto_init: true },
+      });
+      await api("PATCH", "/api/v3/repos/ada/kit", {
+        auth,
+        body: { is_template: true },
+      });
+      const chosen = "/new?template_owner=ada&template_name=kit";
+      const form = await b.get(chosen);
+      expect(
+        form.status === 200 &&
+          form.html.includes('name="template" value="ada/kit"'),
+        `${chosen}: ${form.status}`,
+      );
+      const v = await audit(chosen, form.html);
+      expect(v.length === 0, `${chosen}: ${v.join("\n    ")}`);
+      // A name nobody has: the form says so, and offers the viewer's own templates.
+      const none = await b.get("/new?template_owner=ada&template_name=no-kit");
+      expect(
+        none.html.includes("no template ada/no-kit") &&
+          none.html.includes('<option value="ada/kit"'),
+        "an unknown template isn't said, or ada/kit isn't offered",
+      );
+      const typed = { owner: "ada", name: "from-kit", template: "ada/kit" };
+      // A private template's files in a public repository: asked about before it's made.
+      const paused = await b.post("/new", { ...typed, visibility: "public" });
+      expect(
+        paused.status === 200 && paused.html.includes("Not created yet."),
+        `a public copy of a private template: ${paused.status}`,
+      );
+      const made = await b.post("/new", { ...typed, visibility: "private" });
+      expect(
+        made.status === 303 && made.location === "/ada/from-kit",
+        `from a template: ${made.status} ${made.location ?? ""}`,
+      );
+      const asks = "/-/read/starting?repo=ada%2Ffrom-kit";
+      let state: unknown = "copying";
+      for (let i = 0; i < 60 && state === "copying"; i++) {
+        if (i > 0) await new Promise((r) => setTimeout(r, 500));
+        const r = await b.get(asks);
+        expect(r.status === 200, `${asks}: ${r.status}`);
+        state = (JSON.parse(r.html) as { state: unknown }).state;
+      }
+      expect(state === null, `the template's files: ${JSON.stringify(state)}`);
+      expect(
+        (await b.get("/ada/from-kit")).html.includes("README.md"),
+        "the template's README isn't there",
+      );
+      // Once they've arrived, there's nothing to try again or give up on: either press leads back.
+      for (const what of ["again", "empty"]) {
+        const r = await b.post("/ada/from-kit/starting", { do: what });
+        expect(
+          r.status === 303 &&
+            (r.location ?? "").startsWith("/ada/from-kit") &&
+            !(r.location ?? "").startsWith("/ada/from-kit/starting"),
+          `starting, ${what}: ${r.status} ${r.location ?? ""}`,
+        );
+      }
+      expect(
+        (await b.get("/ada/from-kit")).html.includes("README.md"),
+        "starting empty took files that had arrived",
       );
     },
   );
@@ -17680,6 +17843,20 @@ jobs:
       await asked("/orgs/guild/settings/secrets/actions/new", 200, [guild]);
       await asked(`${atlas}/settings/secrets/actions`, 200);
       await asked(`${atlas}/settings/secrets/codespaces/new`, 200);
+      // An environment with rules, and a reviewer nobody has: the save's reads, then the page's.
+      const staging = `${atlas}/settings/environments/staging`;
+      await asked(`${staging}/secrets/new`, 200);
+      await at(staging, [], async () => {
+        await b.post(staging, { action: "add-account", login: "ada" });
+        await b.post(staging, { action: "add-account", login: "no-one-here" });
+        const id = /name="id" value="(\d+)"/.exec((await b.get(staging)).html);
+        await b.post(staging, {
+          action: "remove",
+          kind: "account",
+          id: id?.[1] ?? "",
+          who: "ada",
+        });
+      });
       await at("/settings/codespaces/secrets/new", [], async () => {
         await b.post("/settings/codespaces/secrets/new", {
           action: "save",
@@ -17715,6 +17892,10 @@ jobs:
         [adaRuns],
       );
       await asked(`/-/read/transcript?${sid}&from=0`, 404, [adaRuns]);
+      // A picture one looked at: the agent, then its Account, which has no such session.
+      await asked(`/-/read/picture?${sid}&picture=${"0".repeat(64)}`, 404, [
+        adaRuns,
+      ]);
       // Add item's # picker at its most: a repository's issues by words (the repository, then them).
       await asked("/-/read/pick?text=acceptance%2Fatlas%23fix", 200);
       // The start form's roles as a repository is typed: whether the viewer reads it, then its roles.
