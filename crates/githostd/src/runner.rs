@@ -1343,9 +1343,6 @@ const LEFT_TO_NEXT: &str = "this githost-runner was stopped before the agent's c
 /// Why githost gives a codespace's person no credential, in words.
 fn persons_refusal(why: &str, by: Option<&str>) -> String {
     match (why, by) {
-        ("no-repository", _) => {
-            "this codespace's repository is gone, or you can no longer read it".into()
-        }
         ("no-access", _) => "you no longer have access to this codespace's repository".into(),
         ("not-allowed", Some(by)) => format!("{by} doesn't allow codespaces on this repository"),
         ("not-allowed", None) => "the repository's owner doesn't allow codespaces on it".into(),
