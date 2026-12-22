@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   ALL_TOOLS,
   CONNECTOR_TOOLS,
-  PLUGIN_ONLY,
+  PLUGIN_TOOLS,
   SUPERVISOR_TOOLS,
   VIEW_TOOLS,
 } from "../src/tools/tools.ts";
@@ -19,7 +19,7 @@ const properties = (t: (typeof ALL_TOOLS)[number]): readonly string[] => {
 describe("what a person's connection can call", () => {
   it("is what its person does: a supervisor's tools included, and only an agent's own session's left out", async () => {
     const its = new Set(
-      [...CONNECTOR_TOOLS, ...VIEW_TOOLS, ...PLUGIN_ONLY].map((t) => t.name),
+      [...CONNECTOR_TOOLS, ...VIEW_TOOLS, ...PLUGIN_TOOLS].map((t) => t.name),
     );
     for (const name of [
       "set_grant",
@@ -49,7 +49,6 @@ describe("what a person's connection can call", () => {
         "recheck_deliveries",
         "report_usage",
         "remove_status",
-        "session",
         "status",
         "status_since",
         "turn_end",
@@ -87,7 +86,9 @@ describe("what a person's connection can call", () => {
       "bytes",
     );
     // 93 KB as the agents describe them; 52 KB cut to what a chat needs (githost#583).
-    expect(listed.length).toBeLessThan(53_000);
+    // 500 more for what create_repository starts a repository with (githost#767): four choices
+    // people make in GitHub's form, each in a few words.
+    expect(listed.length).toBeLessThan(53_500);
   });
 });
 

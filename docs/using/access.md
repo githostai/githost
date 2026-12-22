@@ -256,11 +256,14 @@ the list.
 If you left githost open somewhere, choose **Sign out** beside that browser. It ends within a minute, and
 nothing else does: your tokens, apps, agents and codespaces go on.
 
-If you don't recognize one, someone else may be signed in as you. Signing it out leaves whatever it made
-working, a token for example, so follow the steps in [If a token leaks](#if-a-token-leaks) instead.
+If you don't recognize one, someone else may be signed in as you. Signing out that browser leaves whatever
+it made working, a token for example. So on the same page, unlink any account that isn't yours, then choose
+**Sign out everywhere**. Your agents and keys keep working, so check the rest in
+[If a token leaks](#if-a-token-leaks).
 
-Browsers opened with your full-access tokens have a list of their own below, each with the token's name.
-Signing one out leaves its token working, which can open another, so revoke a token you don't trust.
+A full-access token can open browsers signed in as you. Below your own, each token that has some open is
+listed with how many, and they're a click inside. Signing one out leaves its token working, which can
+open another, so revoke a token you don't trust: that signs all of them out.
 
 ## If a token leaks
 
@@ -293,7 +296,7 @@ you start each again. Your agents keep working everywhere else, so go on at step
    the ones you pick. Check the grant of each one you keep. Look too under
    **Settings › Agents**, and each organization's **Agents** page if you own one. Revoking an agent
    revokes the agents it made too. Check the tokens of the agents you keep.
-5. **Computers and codespaces.** Remove any computer you don't recognize under **Settings › Runners**,
+5. **Computers and codespaces.** Remove any computer you don't recognize under **Settings › Computers**,
    and in each organization's settings: a computer receives the session tokens of the agents it runs.
    The codespaces the token made stopped when you revoked it, and each names it on your **Codespaces** page. Look
    through that page and delete any you don't recognize. [Start the rest](codespaces.md#when-you-sign-out-everywhere-or-revoke-a-token) as you need them.
@@ -327,7 +330,7 @@ every one, and ends the live ones itself, except these:
   computer. Its owner hears at once, in their Inbox, which computer it is and where its key was found.
   The computer's page says so too, with how to end it. End it by [taking the computer off githost](agents.md): stop `githost-runner`, then
   run `githost-runner leave` there. If you can't get to the computer, remove it on its page under
-  **Settings › Runners**.
+  **Settings › Computers**.
 - **An agent's browser session** (`ghw_`) isn't ended by this. It ends with the agent's session or the token
   that opened it, and within 12 hours at most.
 - **One-time codes,** a connected app's (`ghc_`) and an agent's browser sign-in (`ghb_`), aren't ended: each

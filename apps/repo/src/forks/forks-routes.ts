@@ -159,6 +159,28 @@ const FORKS_ROUTES: readonly Route[] = [
   },
   {
     aspect: "forks",
+    method: "POST",
+    path: "/forks/parent-told",
+    accepts: [FORK],
+    subrequests: 1,
+    summary:
+      "In a fork, deleted or not, from the repository it was forked from, which isn't public and was deleted, restored or purged ({parentId, ownerId, name, stands, seq, until} → {goes}). A public fork stays. A live private one is deleted before this answers, restorable only with its parent; forks/with-parent brings it back, or purges it, and tells its people. `goes`: whether it goes for good if its parent does. `seq` is the parent's own event, and one no newer than the last heard changes nothing. Who has work open here and reads it, the Tenant's roles 1. 404 once it's gone, or before it's made.",
+    // The newest 200 open issues and pull requests, for whose they are, then what a delete writes.
+    rows: { read: 700, written: 60 },
+  },
+  {
+    aspect: "forks",
+    method: "GET",
+    path: "/forks/going",
+    accepts: [COLLAB],
+    subrequests: 2,
+    summary:
+      "Of a deleted repository, for whoever may restore it: {count, more, first}, the private forks that go for good if it does, and the first 3 by id. can(members:admin) ≤2.",
+    // Its forks, a row each, at most 1,001.
+    rows: { read: 1_030, written: 0 },
+  },
+  {
+    aspect: "forks",
     method: "GET",
     path: "/forks",
     accepts: [anonymous, principal, job, COLLAB],

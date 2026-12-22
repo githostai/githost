@@ -83,6 +83,7 @@ export async function readOrgAtWork(
         madeAt: x.at,
         creator: null,
         working: false,
+        starting: false,
         waiting: false,
         asleep: false,
         retired: false,

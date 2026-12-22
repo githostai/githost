@@ -15,11 +15,18 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { ownCodespacePath, runnersPath, sessionsPath } from "../lib/format";
 import {
+  agentPath,
+  ownCodespacePath,
+  runnersPath,
+  sessionsPath,
+} from "../lib/format";
+import {
+  type Limited,
   type LimitSeen,
   type LimitWords,
   limitWords,
+  reachedWhileOpen,
 } from "../lib/limit-words";
 import { heldWords } from "@githost/lib/held-words";
 import {
@@ -111,6 +118,23 @@ interface Opened {
   readonly computer: Computer | undefined;
 }
 
+/** How far opening it has come. */
+type Arrival =
+  | { readonly kind: "arriving" }
+  | { readonly kind: "open"; readonly opened: Opened }
+  | { readonly kind: "refused"; readonly refusal: MachineRefusal }
+  | { readonly kind: "waking"; readonly since: number }
+  /** Up, with its repository on its way to it. */
+  | { readonly kind: "cloning"; readonly since: number };
+
+/** Where an answer leaves it. */
+const arrivedAt = (r: MachineRefusal | Opened | "cloning"): Arrival =>
+  r === "cloning"
+    ? { kind: "cloning", since: Date.now() }
+    : "folder" in r
+      ? { kind: "open", opened: r }
+      : { kind: "refused", refusal: r };
+
 /**
  * Arriving: the folder's own listing (which records the arrival on the agent's stream), then what changed
  * lately. A machine that isn't running says why, and an asleep agent's can be woken: its machine comes up,
@@ -120,12 +144,7 @@ export default function Machine(props: Props): ReactNode {
   const { whose, back } = props;
   // Until it's open, what there is to say is of the machine: in an agent's place in a codespace, the codespace.
   const short = props.codespaceName ?? props.short;
-  const [state, setState] = useState<
-    | { readonly kind: "arriving" }
-    | { readonly kind: "open"; readonly opened: Opened }
-    | { readonly kind: "refused"; readonly refusal: MachineRefusal }
-    | { readonly kind: "waking"; readonly since: number }
-  >(
+  const [state, setState] = useState<Arrival>(
     props.ended === true
       ? { kind: "refused", refusal: { kind: "access-ended" } }
       : props.locked !== undefined
@@ -134,7 +153,10 @@ export default function Machine(props: Props): ReactNode {
   );
   const [tick, setTick] = useState(0);
 
-  const arrive = useCallback(async (): Promise<MachineRefusal | Opened> => {
+  const hasStandIn = props.standIn !== undefined;
+  const arrive = useCallback(async (): Promise<
+    MachineRefusal | Opened | "cloning"
+  > => {
     const res = await fetch(machineUrl(whose, "ls"), {
       credentials: "same-origin",
     }).catch(() => null);
@@ -147,6 +169,8 @@ export default function Machine(props: Props): ReactNode {
       .json()
       .catch(() => null)) as MachineListing | null;
     if (folder === null) return { kind: "unreachable", status: res.status };
+    // With nothing of its repository to show meanwhile, one's home is what there is.
+    if (folder.cloning === true && hasStandIn) return "cloning";
     const changed = await fetch(
       machineUrl(whose, "lately", { within: "3600" }),
       { credentials: "same-origin" },
@@ -161,7 +185,7 @@ export default function Machine(props: Props): ReactNode {
       limitedAt: limitedAtOf(changed.ok ? changed.headers : res.headers),
       computer: answeredBy(res.headers),
     };
-  }, [whose]);
+  }, [whose, hasStandIn]);
 
   /** How many times this page has asked for it to start: the first is its own, the rest are presses. */
   const wakes = useRef(0);
@@ -208,6 +232,7 @@ export default function Machine(props: Props): ReactNode {
     void (async () => {
       const r = await arrive();
       if (
+        r !== "cloning" &&
         !("folder" in r) &&
         (down(r) ||
           (r.kind === "asleep" &&
@@ -216,11 +241,7 @@ export default function Machine(props: Props): ReactNode {
         await wake(false);
         return;
       }
-      setState(
-        "folder" in r
-          ? { kind: "open", opened: r }
-          : { kind: "refused", refusal: r },
-      );
+      setState(arrivedAt(r));
     })();
     // `down` reads only `whose`, which `arrive` and `wake` follow.
   }, [arrive, wake]);
@@ -233,7 +254,7 @@ export default function Machine(props: Props): ReactNode {
         setTick((n) => n + 1);
         if (tick % 3 !== 2) return;
         const r = await arrive();
-        if ("folder" in r) setState({ kind: "open", opened: r });
+        if (r === "cloning" || "folder" in r) setState(arrivedAt(r));
         else if (
           // Past three minutes it isn't coming: still asleep, it offers to wake it again.
           !(
@@ -249,6 +270,30 @@ export default function Machine(props: Props): ReactNode {
     }, 1000);
     return () => window.clearTimeout(t);
   }, [state, tick, arrive]);
+
+  // Cloning: how long it has been, each second, and whether it's there every three, then every ten once it's a big one.
+  useEffect(() => {
+    if (state.kind !== "cloning") return;
+    const { since } = state;
+    let asking = false;
+    let last = Date.now();
+    const t = window.setInterval(() => {
+      setTick((n) => n + 1);
+      const now = Date.now();
+      if (asking || document.visibilityState !== "visible") return;
+      if (now - last < (now - since < 60_000 ? 3000 : 10_000)) return;
+      last = now;
+      asking = true;
+      void arrive().then((r) => {
+        asking = false;
+        // Not answered once is no reason to take away what's being read.
+        if (r === "cloning" || (!("folder" in r) && r.kind === "unreachable"))
+          return;
+        setState(arrivedAt(r));
+      });
+    }, 1000);
+    return () => window.clearInterval(t);
+  }, [state, arrive]);
 
   // Starting, held until it may stand by, on a computer that's offline, or up with nothing in it answering yet:
   // asked again now and then, while the page is seen, and opened once it runs. Nothing to press, and nothing that
@@ -271,7 +316,7 @@ export default function Machine(props: Props): ReactNode {
       if (document.visibilityState !== "visible") return;
       void (async () => {
         const r = await arrive();
-        if ("folder" in r) setState({ kind: "open", opened: r });
+        if (r === "cloning" || "folder" in r) setState(arrivedAt(r));
         else if (r.kind !== waits) setState({ kind: "refused", refusal: r });
         // Still the same: drawn again, so how long it has been can change what it says.
         else setTick((n) => n + 1);
@@ -302,6 +347,7 @@ export default function Machine(props: Props): ReactNode {
     standIn !== undefined &&
     (state.kind === "arriving" ||
       state.kind === "waking" ||
+      state.kind === "cloning" ||
       state.refusal.kind === "limit" ||
       down(state.refusal))
   )
@@ -328,12 +374,17 @@ export default function Machine(props: Props): ReactNode {
           </span>
           <h1 className="mc-title">Your codespace</h1>
           <span className="mc-state">
-            <span className="mc-dot off" aria-hidden="true" />
-            {state.kind !== "refused"
-              ? "starting"
-              : state.refusal.kind === "limit"
-                ? "asleep"
-                : "not running"}
+            <span
+              className={state.kind === "cloning" ? "mc-dot" : "mc-dot off"}
+              aria-hidden="true"
+            />
+            {state.kind === "cloning"
+              ? "running"
+              : state.kind !== "refused"
+                ? "starting"
+                : state.refusal.kind === "limit"
+                  ? "asleep"
+                  : "not running"}
           </span>
         </div>
         <div className="mc-with">
@@ -343,10 +394,11 @@ export default function Machine(props: Props): ReactNode {
             login={props.login}
             standIn={standIn}
             secs={
-              state.kind === "waking"
+              state.kind === "waking" || state.kind === "cloning"
                 ? Math.round((Date.now() - state.since) / 1000)
                 : 0
             }
+            cloning={state.kind === "cloning"}
             down={state.kind === "refused"}
             limit={
               state.kind === "refused" && state.refusal.kind === "limit"
@@ -364,7 +416,7 @@ export default function Machine(props: Props): ReactNode {
         </div>
       </div>
     );
-  if (state.kind === "arriving")
+  if (state.kind === "arriving" || state.kind === "cloning")
     return (
       <div className="mc-wait" role="status">
         {mark}
@@ -740,11 +792,7 @@ export default function Machine(props: Props): ReactNode {
                 setState({ kind: "arriving" });
                 void (async () => {
                   const again = await arrive();
-                  setState(
-                    "folder" in again
-                      ? { kind: "open", opened: again }
-                      : { kind: "refused", refusal: again },
-                  );
+                  setState(arrivedAt(again));
                 })();
               }}
             >
@@ -879,6 +927,7 @@ function useStanding(
     readonly moved: boolean;
   };
   readonly limit: {
+    readonly at: number;
     readonly stopsAt: number;
     readonly stopped: boolean;
   } | null;
@@ -1004,6 +1053,7 @@ function useStanding(
       at === null || at > looked
         ? null
         : {
+            at,
             stopsAt: at + MACHINE_FINISH_MS,
             stopped: up.kind === "down" && looked >= at + MACHINE_FINISH_MS,
           },
@@ -1151,6 +1201,11 @@ function Open({
     arrivedOn,
     onShut,
   );
+  /** What a cost limit does to this codespace: it has stopped it, or will. */
+  const limitedAs: Limited =
+    limit === null || limit.stopped
+      ? { as: "asleep", name: codespaceName ?? short }
+      : { as: "running", sleepsAt: limit.stopsAt };
   const here = useWhoIsHere(
     whose.codespace,
     agents,
@@ -1158,7 +1213,13 @@ function Open({
     whose.as,
   );
   const itself = here.agents.find((a) => a.session === whose.as);
-  const trouble = itself?.trouble ?? null;
+  /** In an agent's place, its session was there as this page was opened and has ended since. */
+  const over =
+    itself === undefined
+      ? agents.find((a) => a.session === whose.as)
+      : undefined;
+  const trouble =
+    over !== undefined ? "session ended" : (itself?.trouble ?? null);
   const held = here.agents.filter(
     (a) => a.held && (whose.as === undefined || a.session === whose.as),
   );
@@ -1262,17 +1323,16 @@ function Open({
         )}
       </div>
       <div role="status">
-        {limit !== null && limited?.kind === "cost" && (
+        {limit !== null && whose.codespace !== undefined && (
           <LimitNote
-            words={limitWords(
-              limited,
-              limit.stopped
-                ? { as: "asleep", name: codespaceName ?? short }
-                : { as: "running", sleepsAt: limit.stopsAt },
-            )}
+            words={
+              limited?.kind === "cost"
+                ? limitWords(limited, limitedAs)
+                : reachedWhileOpen(limit.at, limitedAs)
+            }
           />
         )}
-        {limit !== null && limited?.kind !== "cost" && (
+        {limit !== null && whose.codespace === undefined && (
           <p className="mc-note mc-limit">
             <b>This month's machine time is used up.</b>{" "}
             {limit.stopped
@@ -1319,6 +1379,15 @@ function Open({
           held={held}
           onDone={here.look}
         />
+      )}
+      {over !== undefined && (
+        <p className="mc-note" role="status">
+          <b>{short}'s session here has ended.</b> Its folder stays as it left
+          it, with what it hadn't committed. Start it in{" "}
+          {codespaceName ?? "this codespace"} again from{" "}
+          <a href={agentPath(over.login)}>its page</a>, and it goes on from
+          there.
+        </p>
       )}
       {whose.agent === undefined &&
         isOwn(whose) &&

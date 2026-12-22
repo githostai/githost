@@ -19,8 +19,10 @@ import * as CredentialSql from "./credential-sql.ts";
 
 /** Most of the browsers a person signed in to that the list shows: the newest. */
 const MAX_SIGNED_IN = 100;
-/** Browsers their tokens opened, a page. */
+/** Tokens with browsers open, or one token's browsers, a page. */
 const OPENED_PAGE = 10;
+/** Most of a token's browsers counted: past it, "200+". */
+const MOST_COUNTED = 200;
 /** Longest user-agent and place kept. */
 const MAX_AGENT = 256;
 const MAX_NEAR = 100;
@@ -28,6 +30,15 @@ const MAX_NEAR = 100;
 const IDENTITY = /^[\w-]{43}$/;
 /** A page's key: the last row's time and id. */
 const KEY = /^(\d{1,15})\.([0-9a-f-]{36})$/;
+
+const TOKEN_ID = /^[0-9a-f-]{36}$/;
+
+const badCursor = (): HttpError =>
+  new HttpError({
+    status: 400,
+    type: "bad_cursor",
+    message: "after: a page's `next`",
+  });
 
 const invalid = (message: string): HttpError =>
   new HttpError({ status: 422, type: "invalid", message });
@@ -90,33 +101,89 @@ const viewOf = (
 function keyOf(after: string | null): CredentialSql.WebSessionKey | null {
   if (after === null) return null;
   const [, at, tokenId] = KEY.exec(after) ?? [];
-  if (at === undefined || tokenId === undefined)
-    throw new HttpError({
-      status: 400,
-      type: "bad_cursor",
-      message: "after: a page's `next`",
-    });
+  if (at === undefined || tokenId === undefined) throw badCursor();
   return { createdAt: Number(at), tokenId };
 }
 
-/** The browsers signed in as this person: those they signed in to first, then a page of their tokens'. */
-function list(
+/** A page of one token's browsers, newest first. */
+function openedBy(
+  context: Account.Context,
+  asking: string | null,
+  tokenId: string,
+  after: string | null,
+  now: number,
+): Credential.WebSessionList["opened"] {
+  const { sql, entity } = context;
+  const ref = { accountId: entity.accountId, tokenId };
+  const rows = CredentialSql.pageOpenedBy(
+    sql,
+    ref,
+    keyOf(after),
+    now,
+    OPENED_PAGE + 1,
+  );
+  const shown = rows.slice(0, OPENED_PAGE);
+  const last = shown.at(-1);
+  return {
+    by: { id: tokenId, name: CredentialSql.selectTokenName(sql, ref) },
+    browsers: shown.map((row) => viewOf(row, asking)),
+    next:
+      rows.length > OPENED_PAGE && last !== undefined
+        ? String(last.createdAt) + "." + last.tokenId
+        : null,
+  };
+}
+
+/** A page of the tokens with browsers open, each with how many. */
+function openers(
   context: Account.Context,
   asking: string | null,
   after: string | null,
   now: number,
+): Credential.WebSessionList["opened"] {
+  const { sql, entity } = context;
+  const { accountId } = entity;
+  if (after !== null && !TOKEN_ID.test(after)) throw badCursor();
+  const tokens: Credential.Opener[] = [];
+  let id = CredentialSql.nextOpener(sql, accountId, after ?? "", now);
+  while (id !== undefined && tokens.length < OPENED_PAGE) {
+    const ref = { accountId, tokenId: id };
+    const { n, lastUsedAt, current } = CredentialSql.countOpenedBy(
+      sql,
+      ref,
+      asking,
+      now,
+      MOST_COUNTED + 1,
+    );
+    tokens.push({
+      id,
+      name: CredentialSql.selectTokenName(sql, ref),
+      browsers: Math.min(n, MOST_COUNTED),
+      more: n > MOST_COUNTED,
+      lastUsedAt,
+      current: current === 1,
+    });
+    id = CredentialSql.nextOpener(sql, accountId, id, now);
+  }
+  return {
+    by: null,
+    tokens,
+    next: id === undefined ? null : (tokens.at(-1)?.id ?? null),
+  };
+}
+
+/**
+ * The browsers signed in as this person: those they signed in to, and those their tokens opened, which
+ * can be many and all alike, so by token: the tokens, or `by` one, its own.
+ */
+function list(
+  context: Account.Context,
+  asking: string | null,
+  by: string | null,
+  after: string | null,
+  now: number,
 ): Credential.WebSessionList {
   const { sql, entity } = context;
-  const key = keyOf(after);
-  const opened = CredentialSql.pageOpened(
-    sql,
-    entity.accountId,
-    key,
-    now,
-    OPENED_PAGE + 1,
-  );
-  const shown = opened.slice(0, OPENED_PAGE);
-  const last = shown.at(-1);
   return {
     signedIn: CredentialSql.selectSignedIn(
       sql,
@@ -124,11 +191,10 @@ function list(
       now,
       MAX_SIGNED_IN,
     ).map((row) => viewOf(row, asking)),
-    opened: shown.map((row) => viewOf(row, asking)),
-    next:
-      opened.length > OPENED_PAGE && last !== undefined
-        ? String(last.createdAt) + "." + last.tokenId
-        : null,
+    opened:
+      by === null
+        ? openers(context, asking, after, now)
+        : openedBy(context, asking, by, after, now),
   };
 }
 

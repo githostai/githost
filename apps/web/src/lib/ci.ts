@@ -28,6 +28,12 @@ export interface CiStep {
   completed_at: string | null;
 }
 
+/** Where a job deployed to, as its page links it: the address's host, or undefined when it said none. */
+export const siteOf = (url: string | null): string | undefined =>
+  url !== null && /^https?:\/\//i.test(url) && URL.canParse(url)
+    ? new URL(url).host
+    : undefined;
+
 /** What a queued job waits for, as repo says it (Ci.Wait). */
 export interface Wait {
   readonly for: "jobs" | "group" | "place" | "start" | "computer";

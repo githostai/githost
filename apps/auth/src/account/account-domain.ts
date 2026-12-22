@@ -148,7 +148,7 @@ const MIGRATIONS: readonly Migration[] = [
  */
 const OWN_PRESS = {
   allow:
-    "Letting someone else start agents on your computer takes you: do it at Settings → Runners.",
+    "Letting someone else start agents on your computer takes you: do it from its page on githost.",
   place: "Choosing where an agent runs takes you: do it on the agent's page.",
 } as const;
 
@@ -365,7 +365,8 @@ class AccountDomain extends DurableObject<Env> {
       return await this.construct(request, rid, directory, signin);
     // Point-in-time recovery (S(api, admin)): before the object reads its own state, which may be
     // what went wrong.
-    if (key === "POST /pitr") return await postPitr(this.ctx, request);
+    if (key === "POST /pitr")
+      return await postPitr(this.ctx, request, AuditSql.waitingSince);
     if (key === "POST /pitr/restart") return postPitrRestart(this.ctx);
     const context = this.initContext(directory, signin);
     if (context === undefined) throw notFound();
@@ -910,6 +911,19 @@ class AccountDomain extends DurableObject<Env> {
         return await TranscriptDomain.putChanges(
           access,
           params["session"] ?? "",
+          request,
+        );
+      case "GET /transcripts/:session/pictures/:sha256":
+        return await TranscriptDomain.getPicture(
+          access,
+          params["session"] ?? "",
+          params["sha256"] ?? "",
+        );
+      case "PUT /transcripts/:session/pictures/:sha256":
+        return await TranscriptDomain.putPicture(
+          access,
+          params["session"] ?? "",
+          params["sha256"] ?? "",
           request,
         );
       case "DELETE /transcripts/:session":

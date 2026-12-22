@@ -5,6 +5,7 @@
 import Button from "../../components/Button.astro";
 import Flash from "../../components/Flash.astro";
 import { KEPT_AS, TYPED, typedAgain } from "../../lib/kept-words";
+import { saysNotAllowed } from "../../lib/rule-words";
 import Layout from "../../layouts/Layout.astro";
 
 const { kept } = Astro.locals;
@@ -13,6 +14,8 @@ Astro.response.status = kept.status;
 const prose = kept.fields.filter((f) => f.as === "prose" && f.value !== "");
 const typed = typedAgain(kept.fields);
 const sends = kept.sendAs !== null;
+/** Sending it again is refused again until somebody else changes something, so copying comes first. */
+const stands = !kept.signedOut && saysNotAllowed(kept.why);
 /** As tall as what's in it, within reason: a pattern takes a few lines, a description a dozen. */
 const rowsFor = (v: string) => Math.min(Math.max(v.split("\n").length + 1, v.length > 200 ? 12 : 3), 20);
 /** A text area drops its first line break, so words that start with one get another. */
@@ -26,6 +29,7 @@ const signIn = `/signin?${new URLSearchParams({ next: kept.back })}`;
     {/* Shown in place of the next line when this tab still holds every word (the script below). */}
     {kept.signedOut && <p hidden data-kept-here={new URL(kept.back, Astro.url).pathname}>What you wrote is below. <a href={signIn}>Sign in</a> with the same account, and you'll be back at the form with it filled in.</p>}
     {kept.signedOut && sends ? <p data-kept-there>What you wrote is below. <a href="/signin" target="_blank">Sign in in a new tab</a> with the same account, then come back here and send it.</p>
+      : sends && stands ? <p>What you wrote is below, to copy. Sending it again works only once you're allowed to.</p>
       : sends ? <p>What you wrote is below, to change and send again, or to copy.</p>
       : <p data-kept-there>What you wrote is below. Copy it, then {kept.signedOut ? <a href={signIn} target="_blank">sign in in a new tab</a> : <a href={kept.back} target="_blank">open the page in a new tab</a>} to use it there.{kept.secret && " The secret you typed isn't kept, so you'll need to type that again."}</p>}
     <form method="post" action={kept.action} class="stack">
@@ -36,7 +40,7 @@ const signIn = `/signin?${new URLSearchParams({ next: kept.back })}`;
         : f.as === "line" ? <div class="field"><label for={`kept-${i}`}>{f.label ?? "What you wrote"}</label><input id={`kept-${i}`} type={f.type ?? "text"} step={f.type === "number" ? "any" : undefined} name={f.name} value={f.value} autocomplete="off" readonly={!sends} /></div>
         : <div class="field"><label for={`kept-${i}`}>{f.label ?? (prose.length > 1 ? `What you wrote (${f.name})` : "What you wrote")}</label><textarea id={`kept-${i}`} name={f.name} rows={rowsFor(f.value)} readonly={!sends} set:text={inArea(f.value)} /></div>)}
       <div class="btn-group">
-        {sends && <Button type="submit" variant="primary">Send again</Button>}
+        {sends && <Button type="submit" variant={stands ? "default" : "primary"}>Send again</Button>}
         {!kept.signedOut && <Button href={kept.back}>Back without saving</Button>}
       </div>
     </form>

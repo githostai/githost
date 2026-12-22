@@ -19,6 +19,7 @@ fn main() {
                 folder: folder.clone(),
                 record: record.exists().then(|| record.clone()),
                 now: now.clone(),
+                asking: None,
             })
         },
         |_, _| false,

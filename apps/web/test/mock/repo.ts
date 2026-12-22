@@ -2032,6 +2032,7 @@ const ciCheck = (
   summaryBytes: null,
   cause: null,
   waitsFor: null,
+  environment: null,
   createdAt: now - 4 * H,
   updatedAt: now - 4 * H,
   ...over,
@@ -2121,6 +2122,11 @@ const ciLiveJobs = [
     key: "deploy",
     name: "deploy",
     conclusion: "failure",
+    environment: {
+      name: "production",
+      url: "https://atlas.example.com",
+      deploymentId: 1,
+    },
     log: "live",
     steps: [step(1, "Ship", "failure")],
   }),
@@ -5286,6 +5292,11 @@ const TENANTS: Record<
       });
     return undefined;
   },
+  // hopper has none.
+  t103: (method, url) =>
+    method === "GET" && url.pathname === "/views/repos"
+      ? json({ repos: [], next: null })
+      : undefined,
   t101: (method, url, _body, agent) => {
     const blocked = blocksOf(method, url);
     if (blocked !== undefined) return blocked;
