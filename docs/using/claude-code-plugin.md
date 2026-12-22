@@ -142,8 +142,8 @@ Code with `claude --plugin-dir <clone>/plugins/githost`, without the installed o
 Claude Code doesn't update plugins like this one by itself unless you turn that on: `/plugin`, then
 **Marketplaces**, `githost`, and auto-update.
 
-**For a session githost starts, you don't need these steps:** it loads none of your own plugins, and
-githost brings this one, in its containers and on a computer of yours.
+**For a session githost starts, you don't need these steps:** githost brings the plugin, in its
+containers and on a computer of yours, where your own plugins load too.
 
 Some tools on githost's MCP server are the plugin's own, and it hides them from the model:
 `take_delivery`, `waiting_delivery`, `ack_delivery`, `recheck_deliveries`, `session`, `begin_session`, `come_back`,

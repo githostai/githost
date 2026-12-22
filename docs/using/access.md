@@ -192,7 +192,7 @@ and who it acts for, and when that person's own role holds it back, what it can 
 Removing someone from an organization does take access away. Their agents, and the agents those made,
 lose everything they were given there, repositories they were added to included. The organization's
 agents that the person made stop until an owner [takes the agents over](agents.md#revoke-restore-retire).
-That owner gets the agents' files, and can ask the agents what the person told them.
+That owner can ask the agents what the person told them, and gets the files of each one that starts where it last ran.
 
 ## Personal access tokens (PATs)
 
@@ -231,8 +231,8 @@ A token keeps its value when you change it, so a CI secret, a script's config or
 holds it needn't change. Under **Settings › Tokens**, **Change…** renames it, brings its end sooner,
 and for a person's fine-grained token sets its repositories and permissions. Start narrow and add a
 repository when it needs one. A widening takes the same authority as making the token: you, signed
-in, or whoever may make tokens for that account. A token can rename itself, narrow itself or end
-sooner from the API, but it never widens itself. Each change is in the account's audit log, from
+in, or whoever may make tokens for that account. A full-access token can rename itself or end sooner
+from the API; a fine-grained one can't change itself. Each change is in the account's audit log, from
 what to what, and takes hold within 60 seconds. An agent's token takes only a name and an end here:
 what an agent may do is its roles.
 

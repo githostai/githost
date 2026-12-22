@@ -96,7 +96,7 @@ that belongs to neither the codespace's person nor its repository's owner.
 
 ## Passing a key on: `/api/keys/:name/agents/:agent`
 
-An agent, on its own token, may let an agent below it use a key it has:
+An agent, on its session's token or a full-access one, may let an agent below it use a key it has:
 
 - `PUT /api/keys/:name/agents/:agent`, `{until?, of?}`: lets it, for no longer than the agent passing it on may use it.
 - `DELETE /api/keys/:name/agents/:agent?of=`: takes it back.

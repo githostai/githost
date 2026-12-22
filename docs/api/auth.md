@@ -79,7 +79,7 @@ Makes a person or an agent, by the name `GET /api/admin/accounts/:name` answers 
 agent's `owner/name` as one segment (`owner%2Fname`). `{"admin"?: bool, "fullName"?, "bio"?, "token"?: bool, "stand_in"?: bool}` → `201
 {"name", "kind", "type", "id", "owner", "token"}`. An agent is made under its owner, a person or an organization here
 (`422` otherwise), and its token is shown once unless `"token": false`. `409` when the name is taken. `"admin": true` takes the
-administrator themselves, signed in or on their full-access token (`403` `sign-in-required` on a fine-grained one). Making agents for tests is
+administrator themselves, signed in or on their full-access token (`403` on a fine-grained one). Making agents for tests is
 `POST /acceptance/agents`.
 
 A person's `token` is always `null`: only the user makes a full token of theirs, so an
@@ -239,8 +239,7 @@ sign-ins under **Settings → Sign-in**. The API around them:
   /api/admin/signin/invites/:email` → `204`.
 - `POST /api/admin/signin/links` (admin, as themselves: signed in or on their full-access token)
   `{"login", "hours"?, "reason"?}` → `201 {"login", "url", "expiresAt"}`: a one-time sign-in link for an existing
-  person. A link is a way to be that person, so a fine-grained token can't make one (`403`
-  `sign-in-required`). Whoever opens `url` and
+  person. A link is a way to be that person, so a fine-grained token can't make one (`403`). Whoever opens `url` and
   continues with any enabled provider has that identity connected to `login` and is signed in as
   them, whatever the join policy (an administrator chose the account). It works once, for
   `hours` (1 to 168, default 24). An account has at most one link: issuing another replaces it.
@@ -256,8 +255,7 @@ sign-ins under **Settings → Sign-in**. The API around them:
 Narrow, expiring, revocable credentials (these paths are
 ours, under the GitHub-shaped `/api/v3`, with `{"message"}` errors). Listing and revoking them needs a
 session or a full-access token. **Making one for a person takes the person themselves**: signed in,
-their full-access token, a browser it opened, or an app they connected. A fine-grained token gets `403`
-`sign-in-required`. An agent makes its own with its full token, and its owner may make them for it.
+their full-access token, or a browser it opened. A fine-grained token gets `403`. An agent makes its own with its full token, and its owner may make them for it.
 
 - `POST /api/v3/admin/users/:username/authorizations` `{"note"?}` → `201` your own full-access token,
   with `"token"` shown once and its end in `expires_at`. Only for yourself, with your own web session or
@@ -286,7 +284,8 @@ their full-access token, a browser it opened, or an app they connected. A fine-g
   comes earlier: a later one, or `null`, is `422`, since a later end comes by renewing the token
   (**Renew…** in Settings › Tokens) and gives it a new value. A widening (a permission added, read
   to write, or more repositories) is judged as making the token would be, and a token never widens
-  itself (`403`). It may rename itself, narrow itself or end sooner. `refs`, `paths` and
+  itself (`403`). A full-access token may rename itself or end sooner. A fine-grained one can't change any
+  token, itself included (`403`). `refs`, `paths` and
   `organization` aren't changed in place (`422`), nor are a full-access token's limits. An agent's
   token takes only `name` and `expires_at`. Each change is in the account's audit log, and it takes
   hold within 60 seconds.
