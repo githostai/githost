@@ -153,6 +153,13 @@ sends the same from a person's own Claude Code window, and `said-cases.json` hol
 one, and change the other with it. `transcript_offset` counts what was sent, and `transcript_base` is where in the file
 that ends.
 
+**A machine that comes back on an older save has less of the conversation than githost.** Sent as usual, nothing after
+that would arrive: githost's copy is already past it. So as githostd starts, before Claude Code writes anything, it notes how
+long each conversation is (`stood`). The first upload asks githost about that much and no more. If githost has more than
+all of it, the machine went back: githost's copy stays as it is, and goes on with a line saying so (`back`), then
+everything written since the start. Only what was there at the start is asked about, so an answer that was lost
+on the way never reads as going back. The line is kept in githostd's record until githost has it, so it goes once.
+
 What an agent hasn't pushed goes up too (`unpushed.rs`): the names of the files and how many lines, when they aren't what
 githost has. githostd looks as a turn ends, every ten minutes in a long one, as a session falls asleep and as it's ended.
 So a page can say what's only on a computer that's off, as of the last look. A session whose transcript isn't kept sends none.

@@ -887,6 +887,10 @@ every 30 seconds in a long turn, and closes it when the session ends:
 - `PUT /api/runner/sessions/<id>/transcript?offset=N` with up to 4 MiB of raw bytes appends them
   at byte `N`. `N` must be where the transcript ends: otherwise the answer is 409 `{"have": n}`,
   and the runner sends from `n`. A retry repeats nothing.
+- `{"type":"githost","back":"<time>"}` on a line of its own says the machine came back on an older save here:
+  `n` was past all the conversation the runner found as it started, so it goes on from `n` with this line, begun
+  with a line's end in case the copy ends inside one, and then what's written from there. `back` is when the
+  newest thing left of the conversation was said, and empty where nothing says. The session's page draws it.
 - `&final=1` closes it, with or without bytes. Once it's closed, an append is 409 `{"final":
   true}`.
 - Only the runner the session is on appends, while the session is live and for a day after it
