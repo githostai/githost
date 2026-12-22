@@ -273,8 +273,6 @@ export interface KeyUse {
   readonly by:
     | { readonly kind: "agent"; readonly login: string | undefined }
     | { readonly kind: "job"; readonly id: number };
-  /** The repository it was working in, `ada/atlas`; null: in none, or in one the directory has no more. */
-  readonly repository: string | null;
   /** A job's workflow run; null for an agent's use, or a run that's gone. */
   readonly run: Keys.UsedRun | null;
   readonly hour: number;
@@ -314,7 +312,6 @@ export async function keyUses(
         u.by.kind === "agent"
           ? { kind: "agent", login: loginOf(n, u.by.id) }
           : { kind: "job", id: u.by.id },
-      repository: r.detail.name,
       run: u.run,
       hour: u.hour,
       host: u.host,

@@ -39,7 +39,7 @@ const { list, held, uses, open, asking, typed, about, problems, did } = Astro.pr
 const here = `${list}/${String(held.number)}`;
 const focus = firstProblem(problems);
 const has = whoHas(held, Date.now());
-const loses = has.agents.map((h) => h.login ?? "an agent that's gone");
+const loses = has.agents.flatMap((h) => [h, ...h.passedTo]).map((h) => h.login ?? "an agent that's gone");
 const lose = [...(loses.length > 3 ? [`${String(loses.length)} agents`] : loses), ...has.repositories.map((r) => `agents in ${r.name}`)];
 ---
 <p class="key-meta key-up"><a href={list}>Keys</a></p>
@@ -61,9 +61,9 @@ const lose = [...(loses.length > 3 ? [`${String(loses.length)} agents`] : loses)
       <div class="set-foot"><Button href={here}>Cancel</Button><Button type="submit" variant="primary" name="action" value="about">Save</Button></div>
     </form>
   )}
-  <KeyHolders here={here} held={held} taking={typeof asking === "object" ? asking : undefined} giving={open === "give"}><slot /></KeyHolders>
-  <KeyUses here={here} lastUsedAt={held.lastUsed?.at ?? null} last={held.lastUsed ?? undefined} uses={uses} />
+  <KeyHolders here={here} held={held} taking={typeof asking === "object" ? asking : undefined} giving={open === "give"} record={uses === null && held.lastUsed !== null ? `${here}?uses=1#uses` : undefined}><slot /></KeyHolders>
+  {uses !== null && <KeyUses here={here} lastUsedAt={held.lastUsed?.at ?? null} uses={uses} />}
   <KeyWhere here={here} name={held.name} version={held.version} where={held.where} open={open === "where"} typed={typed} problems={problems} focus={focus} />
-  <KeyItself here={here} held={held} open={open === "key"} removing={asking === "remove"} problems={problems}>{has.nobody ? "Nobody has it." : `${new Intl.ListFormat("en").format(lose)} ${lose.length === 1 && has.agents.length === 1 ? "has it now, and its" : "have it now, and their"} next use fails.`}{held.agents.flatMap((h) => h.instead.map((k) => ` ${h.login ?? "An agent that's gone"} keeps ${k.of}'s ${held.name}.`))}</KeyItself>
+  <KeyItself here={here} held={held} open={open === "key"} removing={asking === "remove"} problems={problems}>{has.nobody ? "Nobody has it." : `${new Intl.ListFormat("en").format(lose)} ${lose.length === 1 && loses.length === 1 ? "has it now, and its" : "have it now, and their"} next use fails.`}{held.agents.flatMap((h) => h.instead.map((k) => ` ${h.login ?? "An agent that's gone"} keeps ${k.of}'s ${held.name}.`))}</KeyItself>
 </div>
 <KeyStyles />

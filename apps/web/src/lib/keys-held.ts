@@ -34,6 +34,9 @@ export interface OtherKey {
   readonly href: string;
 }
 
+/** Where an agent runs, as its last start had it. It can use keys on githost only. */
+export type RunsOn = "githost" | "codespace" | "computer";
+
 /** An agent a key was given to. */
 export interface KeyHolder {
   readonly agentId: number;
@@ -46,11 +49,18 @@ export interface KeyHolder {
   readonly until: number | null;
   /** Stopped or paused by somebody: it uses no key until it's started again. */
   readonly stopped: boolean;
-  /** When it last sent a request with it, and the repository it was working in (null: none). */
-  readonly lastUsed: {
+  /** Undefined for one that has never started, or where that isn't known. */
+  readonly runsOn: RunsOn | undefined;
+  /** When it last sent a request with it in each repository it was working in (null: in none), latest first. */
+  readonly used: readonly {
     readonly at: number;
     readonly repository: string | null;
-  } | null;
+  }[];
+  /** The agents below it that it passed the key on to: they have it for as long as it does. */
+  readonly passedTo: readonly {
+    readonly agentId: number;
+    readonly login: string | undefined;
+  }[];
   /** The keys of this name it uses in place of this one, each where it's nearer. */
   readonly instead: readonly OtherKey[];
 }
@@ -98,6 +108,24 @@ export interface AccountKey extends AccountKeyRow {
   readonly restored: boolean;
 }
 
+/** Why an agent that runs somewhere else can't use a key it's given; undefined where it can. */
+export const outOfReach = (on: RunsOn | undefined): string | undefined =>
+  on === "computer"
+    ? "Runs on a computer, where agents can't use keys"
+    : on === "codespace"
+      ? "Runs in a codespace, where agents can't use keys"
+      : undefined;
+
+const names = new Intl.ListFormat("en", { type: "conjunction" });
+
+/** The agents one passed a key on to, by name while they're few: "rhea/docs and rhea/fixer", or "5 agents". */
+export function passedText(to: KeyHolder["passedTo"]): string {
+  const known = to.flatMap((a) => (a.login === undefined ? [] : [a.login]));
+  return known.length === to.length && to.length <= 3
+    ? names.format(known)
+    : `${String(to.length)} agents`;
+}
+
 /** Whether an agent's time with a key has run out. */
 export const ended = (h: Pick<KeyHolder, "until">, now: number): boolean =>
   h.until !== null && h.until <= now;
@@ -110,9 +138,9 @@ export function whoHas(held: KeyHeld, now: number) {
     agents,
     repositories,
     nobody: agents.length === 0 && repositories.length === 0,
-    /** The one whose time ran out last, to say why nobody has it. */
-    lastEnded: held.agents
+    /** Agents whose time with it ran out, the latest first. */
+    had: held.agents
       .filter((h) => ended(h, now))
-      .toSorted((a, b) => (b.until ?? 0) - (a.until ?? 0))[0],
+      .toSorted((a, b) => (b.until ?? 0) - (a.until ?? 0)),
   };
 }

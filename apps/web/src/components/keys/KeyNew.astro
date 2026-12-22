@@ -1,6 +1,7 @@
 ---
 /**
- * The form that saves a key: its name, what it's for, the key, where it may go and who gets it (the slot). A
+ * The form that saves a key: its name, the key, where it goes, who gets it (the slot), what it's for and what
+ * it may be used for. First comes what whoever has a key can answer. A
  * refusal shows it again with everything but the key, which githost doesn't keep until it's saved.
  *
  * @example <KeyNew list={list} typed={typed} problems={problems} taken={undefined}><WhoGets … /></KeyNew>
@@ -31,14 +32,15 @@ const focus = firstProblem(problems);
       <KeyWhy id="key-name-why" why={problems.name} link={taken === undefined ? undefined : { href: `${list}/${String(taken)}`, text: "Open it" }} />
       <span class="hint" id="key-name-hint">What programs look for.</span>
     </div>
-    <div class="field">
-      <label for="key-about">What it's for</label>
-      <input id="key-about" name="about" type="text" maxlength="200" autocomplete="off" value={typed.about} aria-describedby="key-about-hint" />
-      <span class="hint" id="key-about-hint">So whoever finds it here later knows.</span>
-    </div>
     <KeyPaste label="The key" why={problems.key} focus={focus === "key"} hint="Once it's saved, nobody can read it back here, you included." />
-    <KeyFields typed={typed} problems={problems} focus={focus} />
-    <slot />
+    <KeyFields typed={typed} problems={problems} focus={focus}>
+      <slot />
+      <div class="field">
+        <label for="key-about">What it's for</label>
+        <input id="key-about" name="about" type="text" maxlength="200" autocomplete="off" value={typed.about} aria-describedby="key-about-hint" />
+        <span class="hint" id="key-about-hint">So whoever finds it here later knows.</span>
+      </div>
+    </KeyFields>
     <KeyWhy id="key-form-why" why={problems.form} />
   </div>
   <div class="set-foot">

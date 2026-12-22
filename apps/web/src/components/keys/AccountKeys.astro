@@ -7,7 +7,7 @@
  *
  * @example <AccountKeys here="/settings/keys" keys={keys} canSave whose="your" />
  */
-import { type AccountKeyRow, ended, whoHas } from "../../lib/keys-held";
+import { type AccountKeyRow, whoHas } from "../../lib/keys-held";
 import Button from "../Button.astro";
 import Flash from "../Flash.astro";
 import Icon from "../Icon.astro";
@@ -34,7 +34,7 @@ const now = Date.now();
 const FEW = 3;
 const rows = keys.map((k) => ({ ...k, has: whoHas(k, now) }));
 ---
-<PageHeader title="Keys" description={`A key is used for ${whose} agents, and they never see it.`}>
+<PageHeader title="Keys" description={`For services ${whose} agents need. githost adds a key to their requests, so they don't need it themselves.`}>
   {canSave && <Button slot="actions" variant="primary" href={`${here}/new`}>Save a key</Button>}
 </PageHeader>
 <div class="stack-lg">
@@ -53,15 +53,15 @@ const rows = keys.map((k) => ({ ...k, has: whoHas(k, now) }));
                 <p class="key-name"><a href={`${here}/${String(k.number)}`}>{k.name}</a></p>
                 {k.about !== "" && <p class="key-about">{k.about}</p>}
                 {k.has.nobody ? (
-                  <p class="ak-nobody"><Icon name="alert" /> <b>Nobody has it.</b>{k.has.lastEnded !== undefined && <> {k.has.lastEnded.login === undefined ? "An agent that's gone" : <Who name={k.has.lastEnded.login} kind="Bot" link={false} mark={false} />} had it until <Time at={k.has.lastEnded.until ?? now} format="date" />.</>}</p>
+                  <p class="ak-nobody"><Icon name="alert" /> <b>Nobody has it.</b>{k.has.had[0] !== undefined && <> {k.has.had[0].login === undefined ? "An agent that's gone" : <Who name={k.has.had[0].login} kind="Bot" link={false} mark={false} />} had it until <Time at={k.has.had[0].until ?? now} format="date" />.</>}</p>
                 ) : (
                   <ul class="key-who" aria-label={`Who has ${k.name}`}>
-                    {k.has.agents.slice(0, FEW).map((h) => <li>{h.login === undefined ? "An agent that's gone" : <Who name={h.login} kind="Bot" link={false} />}{h.stopped && " (stopped)"}</li>)}
+                    {k.has.agents.slice(0, FEW).map((h) => <li>{h.login === undefined ? "An agent that's gone" : <Who name={h.login} kind="Bot" link={false} />}{h.passedTo.length > 0 && ` and ${String(h.passedTo.length)} it started`}{h.stopped ? " (stopped)" : h.runsOn === "computer" ? " (on a computer, so it can't use it)" : h.runsOn === "codespace" ? " (in a codespace, so it can't use it)" : ""}</li>)}
                     {k.has.agents.length > FEW && <li>and {k.has.agents.length - FEW} more</li>}
                     {k.has.repositories.map((r) => <li><Icon name="repo" /> {r.agents === 1 ? "The agent" : `The ${String(r.agents)} agents`} in {r.name}</li>)}
                   </ul>
                 )}
-                {!k.has.nobody && k.agents.filter((h) => ended(h, now)).map((h) => <p class="key-meta">{h.login === undefined ? "An agent that's gone" : <Who name={h.login} kind="Bot" link={false} mark={false} />}'s use ended <Time at={h.until ?? now} format="date" />.</p>)}
+                {!k.has.nobody && k.has.had.slice(0, FEW).map((h) => <p class="key-meta">{h.login === undefined ? "An agent that's gone" : <Who name={h.login} kind="Bot" link={false} mark={false} />}'s use ended <Time at={h.until ?? now} format="date" />.</p>)}
                 <p class="key-meta"><KeyLast last={k.lastUsed} /> · {k.hosts.join(", ")}</p>
               </div>
             </li>
