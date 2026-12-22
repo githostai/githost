@@ -1,5 +1,5 @@
-// A repository's issue templates, for its New issue page: the Markdown templates in
-// `.github/ISSUE_TEMPLATE/`, that folder's config.yml (whether a blank issue is offered, and links in
+// A repository's issue templates, for its New issue page: the Markdown templates and YAML forms
+// (issue-forms.ts) in `.github/ISSUE_TEMPLATE/`, that folder's config.yml (whether a blank issue is offered, and links in
 // place of an issue), and the older lone ISSUE_TEMPLATE.md, all at the default branch's tip, read as
 // GitHub reads them.
 //
@@ -14,6 +14,7 @@ import * as RefsSql from "../refs/refs-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 // The engine's front matter, read as a role's file is: the same top-level keys and lists.
 import { frontMatter } from "../starts/starts-text.ts";
+import { formOf } from "./issue-forms.ts";
 import * as Issues from "./issues.ts";
 
 const FOLDER = ".github/ISSUE_TEMPLATE";
@@ -39,10 +40,36 @@ const isForm = (f: string): boolean =>
   (f.endsWith(".yml") || f.endsWith(".yaml")) &&
   !(CONFIGS as readonly string[]).includes(f);
 
-/** A front matter value as a list: `[a, b]`, `- a` items, or a comma-separated string. */
-function listOf(v: string | readonly string[] | undefined): string[] {
-  const all = v === undefined ? [] : typeof v === "string" ? v.split(",") : v;
-  return [...new Set(all.map((x) => x.trim()).filter((x) => x !== ""))].slice(
+/** Whether the folder's file `f` is a template: a Markdown one, or a form. */
+const isTemplate = (f: string): boolean =>
+  f.toLowerCase().endsWith(".md") || isForm(f);
+
+/** The templates among the folder's files, by name: those read, and whether there are more. */
+function pickedOf(names: readonly string[]): {
+  readonly files: readonly string[];
+  readonly more: boolean;
+} {
+  const all = names
+    .filter(isTemplate)
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  return {
+    files: all.slice(0, MAX_TEMPLATES),
+    more: all.length > MAX_TEMPLATES,
+  };
+}
+
+/** A file as it was read: its text, null where it can't be, and its blob. */
+interface Held {
+  readonly text: string | null;
+  readonly oid: string;
+}
+
+/** A value as a list: `[a, b]`, `- a` items, or a comma-separated string. */
+function listOf(v: unknown): string[] {
+  const all: unknown[] =
+    typeof v === "string" ? v.split(",") : Array.isArray(v) ? v : [];
+  const texts = all.filter((x): x is string => typeof x === "string");
+  return [...new Set(texts.map((x) => x.trim()).filter((x) => x !== ""))].slice(
     0,
     Issues.MAX_LABELS,
   );
@@ -52,12 +79,29 @@ function stringOf(v: string | readonly string[] | undefined): string {
   return typeof v === "string" ? v.trim() : "";
 }
 
-/** One Markdown template from its file's text, or why it isn't offered. Pure. */
+/** One template from its file, or why it isn't offered. Pure. */
 function templateOf(
   file: string,
-  text: string | null,
+  held: Held | undefined,
 ): Issues.Template | { readonly file: string; readonly why: string } {
-  if (text === null) return { file, why: "isn't text githost can read" };
+  const text = held?.text ?? null;
+  if (held === undefined || text === null)
+    return { file, why: "isn't text githost can read" };
+  if (isForm(file)) {
+    const form = formOf(text);
+    if ("why" in form) return { file, why: form.why };
+    return {
+      file,
+      name: form.name,
+      about: form.about,
+      title: form.title.slice(0, Issues.MAX_TITLE),
+      labels: listOf(form.labels),
+      assignees: listOf(form.assignees).slice(0, Issues.MAX_ASSIGNEES),
+      type: form.type === "" ? null : form.type,
+      body: "",
+      form: { version: held.oid, fields: form.fields },
+    };
+  }
   const { front, body } = frontMatter(text);
   const name = stringOf(front.name);
   const about = stringOf(front.about);
@@ -77,6 +121,7 @@ function templateOf(
     assignees: listOf(front.assignees).slice(0, Issues.MAX_ASSIGNEES),
     type: type === "" ? null : type,
     body: body.slice(0, Issues.MAX_BODY),
+    form: null,
   };
 }
 
@@ -123,22 +168,20 @@ function configOf(
 }
 
 /**
- * What the folder's file names and the files' texts offer. `texts` holds each of `paths`' text, null
- * where it isn't there or can't be read. Pure.
+ * What the folder's file names and the files' texts offer. `texts` holds each file read
+ * that's there. Pure.
  */
 function templatesOf(
   commit: string,
   names: readonly string[],
   more: boolean,
-  texts: ReadonlyMap<string, string | null>,
+  texts: ReadonlyMap<string, Held>,
 ): Issues.Templates {
-  const sorted = [...names].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-  const md = sorted.filter((f) => f.toLowerCase().endsWith(".md"));
-  const read = md.slice(0, MAX_TEMPLATES);
+  const picked = pickedOf(names);
   const templates: Issues.Template[] = [];
   const wrong: { file: string; why: string }[] = [];
-  for (const file of read) {
-    const t = templateOf(file, texts.get(FOLDER + "/" + file) ?? null);
+  for (const file of picked.files) {
+    const t = templateOf(file, texts.get(FOLDER + "/" + file));
     if ("why" in t) wrong.push(t);
     else templates.push(t);
   }
@@ -146,11 +189,11 @@ function templatesOf(
   const config = configOf(
     configFile === undefined
       ? null
-      : (texts.get(FOLDER + "/" + configFile) ?? null),
+      : (texts.get(FOLDER + "/" + configFile)?.text ?? null),
   );
   if ("why" in config && configFile !== undefined)
     wrong.push({ file: configFile, why: config.why });
-  const singleFile = SINGLE.find((p) => (texts.get(p) ?? null) !== null);
+  const singleFile = SINGLE.find((p) => (texts.get(p)?.text ?? null) !== null);
   return {
     commit,
     templates,
@@ -159,12 +202,11 @@ function templatesOf(
         ? null
         : {
             file: singleFile,
-            body: (texts.get(singleFile) ?? "").slice(0, Issues.MAX_BODY),
+            body: (texts.get(singleFile)?.text ?? "").slice(0, Issues.MAX_BODY),
           },
     ...("why" in config ? { blank: true, links: [] } : config),
-    forms: sorted.filter(isForm),
     wrong,
-    more: more || md.length > read.length,
+    more: more || picked.more,
   };
 }
 
@@ -184,7 +226,6 @@ async function templates(
     single: null,
     blank: true,
     links: [],
-    forms: [],
     wrong: [],
     more: false,
   };
@@ -202,15 +243,12 @@ async function templates(
   const names = tree.ok
     ? tree.value.entries.flatMap((e) => (e.type === "blob" ? [e.name] : []))
     : [];
-  const md = [...names]
-    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
-    .filter((f) => f.toLowerCase().endsWith(".md"))
-    .slice(0, MAX_TEMPLATES);
+  const { files } = pickedOf(names);
   const paths = [
-    ...md.map((f) => FOLDER + "/" + f),
+    ...files.map((f) => FOLDER + "/" + f),
     ...CONFIGS.filter((f) => names.includes(f)).map((f) => FOLDER + "/" + f),
     // The lone file matters only where the folder offers no template.
-    ...(md.length === 0 ? SINGLE : []),
+    ...(files.length === 0 ? SINGLE : []),
   ];
   if (paths.length === 0) return none;
   const r = await context.ports.engine.code<CodeActions["blobs"]["answer"]>(
@@ -225,9 +263,11 @@ async function templates(
       message: "engine: " + r.message,
     });
   const texts = new Map(
-    paths.map((p, i) => {
+    paths.flatMap((p, i): (readonly [string, Held])[] => {
       const f = r.value.files[i];
-      return [p, f === undefined || f.oid === null ? null : (f.text ?? null)];
+      return f === undefined || f.oid === null
+        ? []
+        : [[p, { text: f.text ?? null, oid: f.oid }]];
     }),
   );
   return templatesOf(commit, names, tree.ok && tree.value.truncated, texts);
