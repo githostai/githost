@@ -35,7 +35,8 @@ move again. Coming back isn't a notification of its own, though you still hear w
 as its author marking it ready. Asked while it's a draft, you're told, further down the page, and it moves up once it's
 ready. Press **Done** on it without reviewing and it stays away until you're asked again.
 
-**Unread**, **Participating** and **All** filter the page, as do the repository and organization lists.
+**Inbox** has what's unread and what still waits on you. **Participating** and **All**, and
+the repository and organization lists, show the rest.
 Mark a thread read, or **Done** to clear it.
 
 Opening an issue or pull request marks its notification read, however you got there: from the inbox, a link or a search.

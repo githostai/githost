@@ -25,10 +25,17 @@ import { FOUND_RETRIES } from "@githost/directory/read";
 const CALLER_CALLS = 1 + 1 + FOUND_RETRIES;
 
 /**
- * What a refusal under a repository's path costs past its route's number (rest/unseen.ts): the
- * directory's repoByName (1) and the Repo's GET / as the caller (1).
+ * What a refusal under a repository's path costs past its route's number: rest/unseen.ts's two (the
+ * directory's repoByName, and the Repo's GET / as the caller); and where that or the route got no answer,
+ * rest/silent-http.ts silenceFor's three (the directory's two reads of the name, and the facts or the owner's Tenant).
  */
-const REFUSAL_CALLS = 2;
+const REFUSAL_CALLS = 2 + 3;
+
+/**
+ * What a request under a repository's path costs past its route's number (rest/silent-http.ts): the
+ * directory's namedRepo (1), then the facts signed out, or once it's been quiet the owner's Tenant (1).
+ */
+const BESIDE_CALLS = 2;
 
 /**
  * POST /api/graphql's bound: the most any query's plan may make (graphql-plan.ts refuses a plan
@@ -7089,11 +7096,14 @@ function apiMaxSubrequests(): number {
         /^\/api\/(v3\/)?repos\/:owner\/:repo(\/|$)/.test(r.path),
       ),
       [],
-    ) + REFUSAL_CALLS,
+    ) +
+      REFUSAL_CALLS +
+      BESIDE_CALLS,
   );
 }
 
 export {
+  BESIDE_CALLS,
   REFUSAL_CALLS,
   ACCEPTANCE_ROUTES,
   CALLER_CALLS,

@@ -56,6 +56,8 @@ export interface PullFacts {
       | null;
   } | null;
   readonly draft: boolean;
+  /** Whether its author lets the base's maintainers push to its branch, in a fork. */
+  readonly maintainerCanModify: boolean;
   readonly issue: IssueFacts;
   readonly merged: {
     readonly at: number;
@@ -527,7 +529,7 @@ export function pullShape(
     merged_by: p.merged === null ? null : actor(s, p.merged.by),
     comments: i.comments,
     review_comments: p.reviewComments,
-    maintainer_can_modify: false,
+    maintainer_can_modify: p.maintainerCanModify,
     commits: p.commits,
     additions: p.additions,
     deletions: p.deletions,
@@ -672,7 +674,8 @@ export function reviewCommentShape(
     line: m.line,
     original_line: m.originalLine,
     side: m.side,
-    subject_type: m.line === null ? "file" : "line",
+    // Every one is on a line: null once a later push changed it.
+    subject_type: "line",
     reactions: reactionsShape(url, m.reactions),
     // Ours: the thread this comment is in (its root's id), and whether it's resolved.
     thread_id: m.inReplyTo ?? m.commentId,

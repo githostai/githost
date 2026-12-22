@@ -309,7 +309,8 @@ you put them back from **Your codespaces**. Your agents keep working everywhere 
 2. **Other ways in as you.** Unlink any account that isn't yours under **Settings › Sign-in
    methods**, since a full-access token can link one. Unlinking it signs out the browsers signed in with it, within a few
    minutes. It leaves what those browsers made, a token for example, so if you unlinked one, choose **Sign out
-   everywhere** there too.
+   everywhere** there too. When githost itself found the token leaked, it does more: see
+   [What a leaked token added](#what-a-leaked-token-added).
 3. **Connected apps.** End any you didn't approve under **Settings › Connections**. The ones the token
    connected have ended with it, unless they were connected before githost kept which token connected an
    app, and those keep working. An app can make agents too, and
@@ -399,6 +400,23 @@ connect the app again.
 Whoever holds a revoked token hears it in their Inbox: which token (its name, never its text), where it
 was found, and when it was revoked. A private repository is named only to the person who pushed it.
 Anyone else hears it was a repository on githost. If one of your own agents pushed it, you hear which.
+
+#### What a leaked token added
+
+When githost ends a full-access token because it leaked, it also ends what came through it at any remove: tokens,
+connected apps, codespaces and browsers, those of any account that was linked with it included. That's more than
+revoking a token yourself does.
+
+An account linked from it is **paused**, and signs nobody in while you have another way to sign in. Under
+**Settings › Sign-in methods**, **Unlink** it if you didn't link it, or **Keep** it if you did. You can't keep one from a browser
+that came through the leaked token too: sign in another way first.
+
+If it's the only way you have, it goes on working, so you aren't locked out, and the page says to check it. Link an account of
+your own, then unlink it. If you can't get in, ask an administrator for a sign-in link. Once you've signed in
+through it, the account that isn't yours is paused, and you can unlink it.
+
+It doesn't end agents or computers the token added, or anything made before githost kept what each thing came from,
+so go through the rest of [the list above](#if-a-token-leaks).
 
 ### When a push holds another service's key
 
