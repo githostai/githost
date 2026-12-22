@@ -4304,7 +4304,7 @@ const SPOKEN: readonly Listing.Listed[] = [
       last: null,
     },
     asks: null,
-    wroteBack: null,
+    wroteBack: { account: ADA, at: now - H },
     status: {
       id: 41,
       text: "Large files stream now. I asked for more budget for ledger-bot. Next is acceptance/atlas#3.",
@@ -5432,7 +5432,12 @@ const TENANTS: Record<
         },
         led: {
           agents: [
-            started(BUILDER, "builder-1", at, { creatorId: 101, held }),
+            // Whom it asked has written back, and it hasn't gone on yet (githost#666).
+            started(BUILDER, "builder-1", at, {
+              creatorId: 101,
+              held,
+              wroteBack: { account: ADA, at },
+            }),
             started(BUILDER + 4, "ledger-bot", at - 1, {
               creatorId: 101,
               spend: {

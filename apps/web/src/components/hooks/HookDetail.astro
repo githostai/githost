@@ -68,7 +68,7 @@ const repoOf = (id: number) => read.repos.get(id) ?? "a repository that's gone";
   {(did === "pinged" || did === "redelivered") && <div data-live-part="sent">
     <Flash variant={outcome?.ok === false ? "attention" : "success"} title={did === "pinged" ? "Pinged." : "Sent again."} focus>{outcome === undefined ? "It's at the top of the list once the address answers." : outcome.ok ? "It arrived: it's at the top of the list." : "It didn't arrive: the top of the list says why."}</Flash>
   </div>}
-  {did === "delivery-gone" && <Flash title="That delivery isn't kept any more." focus>The newest 500 that went well and the newest 500 that failed are kept, for up to 30 days.</Flash>}
+  {did === "delivery-gone" && <Flash title="That delivery isn't kept anymore." focus>The newest 500 that went well and the newest 500 that failed are kept, for up to 30 days.</Flash>}
   {did === "not-redeliverable" && <Flash title="That one can't be sent again." focus>githost kept only the start of its body, and the event it came from is gone.</Flash>}
   {did === "in-person" && <Flash title="Not done: only a person can." focus>An organization's webhook sends what's in its private repositories to an outside address, so a person changes one, never an agent.</Flash>}
   {did === "too-many" && <Flash title="Not sent: this hook has had its pings and redeliveries for the hour." focus>Each hook takes a few an hour, so that a test can't flood its address. Try again within the hour.</Flash>}

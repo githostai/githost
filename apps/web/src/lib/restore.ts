@@ -226,6 +226,6 @@ function gone(archive: string): Refusal {
     text:
       k !== null && k.until <= Date.now()
         ? `This tip was kept until ${longDate(k.until)} and has expired, so it can't be restored. Its commits are gone unless another branch or tag still reaches them.`
-        : `This tip isn't kept any more, so it can't be restored. Tips are kept for ${RESTORE_WINDOW_DAYS} days after they're replaced; the list shows the ones kept now.`,
+        : `This tip isn't kept anymore, so it can't be restored. Tips are kept for ${RESTORE_WINDOW_DAYS} days after they're replaced; the list shows the ones kept now.`,
   };
 }
