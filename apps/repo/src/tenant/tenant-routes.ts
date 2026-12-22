@@ -1285,7 +1285,7 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "The CI of a finished run attempt this owner's agent set going, {chargeKey, seconds}, once by the key: added to what the budget it spends from used (githost#456). Charged to nobody here: the run's payer has its own.",
-    // The key kept and a page of old ones pruned, the agents above it by id, and two totals.
+    // The key kept and two old ones pruned, the agents above it by id, and two totals.
     rows: { read: 40, written: 10 },
   },
   {

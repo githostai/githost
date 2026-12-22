@@ -314,7 +314,7 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
               {steer && !halted && running && <li data-live-key="renew"><a href={sessionsPath(login, { confirm: "renew" })}><Icon name="history" />Renew…</a></li>}
               {steer && !halted && running && <li data-live-key="end"><form method="post" action={here}><button type="submit" class="menu-item" name="action" value="stop"><Icon name="stop" />End session</button></form></li>}
               {canFund && limited && <li data-live-key="fund"><a href={`${sessionsPath(login, { fund: "1" })}#fund`}><Icon name="plus" />Fund…</a></li>}
-              {tokens !== null && !gone && <li data-live-key="tokens"><a href={tokens}><Icon name="key" />Its tokens…</a></li>}
+              {tokens !== null && !gone && <li data-live-key="tokens"><a href={tokens}><Icon name="id-badge" />Its tokens…</a></li>}
               {steer && !halted && <li data-live-key="stop"><a href={`${here}?confirm=stop#stop`} class="ah-danger"><Icon name="stop" />Stop…</a></li>}
               {mayRevoke && !gone && <li data-live-key="revoke"><a href={`${here}?confirm=revoke#revoke`} class="ah-danger"><Icon name="x-circle" />Revoke…</a></li>}
               {mayRetire && !gone && <li data-live-key="retire"><a href={`${here}?confirm=retire#retire`} class="ah-danger"><Icon name="archive" />Retire…</a></li>}

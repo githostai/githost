@@ -9114,11 +9114,15 @@ void describe("server rendering", () => {
     const merged = await read(6);
     assert.match(merged, />#1<\/a> is merged/);
     assert.doesNotMatch(merged, /give-up/);
-    // Closed: who closed it, reopening it, and going on from there.
+    // Closed, and reopened since: who closed it, that it's open again, and going on from there.
     const closed = await read(7);
     assert.match(closed, /It hasn(?:'|&#39;)t started\.<[^]*closed by hubot/);
     assert.doesNotMatch(closed, /has its files/);
-    assert.match(closed, /reopen <a[^>]*href="\/ada\/field-guide\/pull\/3"/);
+    assert.match(
+      closed,
+      /href="\/ada\/field-guide\/pull\/3"[^>]*>#3<\/a> is open again\. Go on/,
+    );
+    assert.match(closed, /Nothing more happens until you go on/);
     assert.match(closed, /value="start"/);
     // Giving it up is asked for first, and one whose steps are going has nothing to give up.
     assert.match(closed, /\?confirm=give-up/);
