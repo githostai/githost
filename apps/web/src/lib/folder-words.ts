@@ -36,6 +36,16 @@ function looseLine({ files, named, whole }: LooseFiles): string | null {
 export const notLooked = (f: AgentFolder): boolean =>
   f.loose === null && f.unpushed === null;
 
+/** Whether deleting a retired agent's folder could lose work: some was found only there, or nobody could look for it all. */
+export function mayLoseWork(f: AgentFolder): boolean {
+  if (!f.retired || f.session) return false;
+  const { loose, unpushed: u } = f;
+  if (loose === null || loose.files > 0 || !loose.whole || u === null)
+    return true;
+  const clones = u.clones.filter((c) => c.saved === undefined);
+  return !nothingUnpushed({ ...u, clones });
+}
+
 /** What's only there, that nothing was found, or why nobody knows. Never empty. */
 export function folderLines(f: AgentFolder, on: FolderOn): readonly string[] {
   const agent = shortAgent(f.agent);

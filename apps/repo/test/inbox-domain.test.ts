@@ -8,6 +8,8 @@
 // service; the wake queue; and the Tenant reads. The actor queue runs by calling the alarm.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
+import * as Asks from "../src/inbox/slots/asks.ts";
+import assignedRead from "../migrations/slots/0014-assigned-read.sql";
 import { env } from "cloudflare:workers";
 import type {
   DurableObjectState,
@@ -9362,6 +9364,88 @@ describe("what's ready (GET /ready)", () => {
     );
     await readAll();
     expect(await all()).toEqual([]);
+  });
+
+  it("leaves each assignment held from before as the rule says it is now (slots/0014)", async () => {
+    const name = await fresh("person");
+    const facets = {
+      read: { seen: { assigned: ["1", 10, "r"] }, done: 0, ask: null },
+      unread: { seen: { assigned: ["0", 9, "w"] }, done: 0, ask: "assigned" },
+      mentioned: {
+        seen: { assigned: ["1", 10, "r"], mention: ["", 11, "w"] },
+        mention: ["c-1", 12, "mention"],
+        done: 0,
+        ask: "mention",
+      },
+      putAway: {
+        seen: { assigned: ["1", 10, "r"] },
+        mention: ["c-1", 12, "mention"],
+        done: 12,
+        ask: null,
+      },
+    };
+    const rows = Object.values(facets);
+    for (const n of rows.keys())
+      await deliver(
+        name,
+        on(
+          REPOS.personRepo,
+          n + 1,
+          10,
+          "assign",
+          { assigned: "1" },
+          { assigned: "0" },
+        ),
+      );
+    await settle(name);
+    const held = await runInDurableObject(
+      stubOf(name),
+      (_d: InboxDomain, state) => {
+        const { sql } = state.storage;
+        const at = (n: number): string =>
+          String(REPOS.personRepo) + "|PullRequest|" + String(n + 1);
+        for (const [n, r] of rows.entries())
+          sql.exec(
+            "UPDATE slots SET seen_facets = ?, now_facets = ?, ask_done = ?, ask = 'assigned', ask_at = 5 WHERE key = ?",
+            JSON.stringify(r.seen),
+            JSON.stringify({
+              assigned: ["1", 10, "assign"],
+              ...("mention" in r ? { mention: r.mention } : {}),
+            }),
+            r.done,
+            at(n),
+          );
+        sql.exec(assignedRead);
+        return rows.map((_, n) => {
+          const row = sql
+            .exec<{
+              seen: string;
+              now: string;
+              ask: string | null;
+              ask_at: number | null;
+              ask_done: number;
+            }>(
+              "SELECT seen_facets AS seen, now_facets AS now, ask, ask_at, ask_done FROM slots WHERE key = ?",
+              at(n),
+            )
+            .one();
+          return {
+            ask: row.ask,
+            at: row.ask_at,
+            rule: Asks.askOf({
+              reason: "assign",
+              subjectType: "PullRequest",
+              seen: SlotsSql.heldOf(row.seen),
+              now: SlotsSql.heldOf(row.now),
+              done: row.ask_done,
+            }),
+          };
+        });
+      },
+    );
+    expect(held).toEqual(
+      rows.map(({ ask }) => ({ ask, at: ask === null ? null : 5, rule: ask })),
+    );
   });
 
   it("still answers what was asked on an issue once it's been read, though it's no longer ready (githost#666)", async () => {

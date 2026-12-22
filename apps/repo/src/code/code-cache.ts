@@ -89,7 +89,9 @@ function settled<T>(value: T): { readonly value: T; readonly late: boolean } {
 
 /**
  * The engine's answer to `action` with `params`, from the cache when it holds it, else from
- * `ask` (the engine), kept when it's an answer of at most MAX_VALUE.
+ * `ask` (the engine), kept when it's an answer of at most MAX_VALUE. Nobody waits for the keeping:
+ * a put takes about a quarter of a second (githost#796). This runs in a Durable Object, which
+ * finishes it after the answer has gone.
  */
 async function cachedRead<T>(
   kv: CodeCacheKv,
@@ -113,15 +115,18 @@ async function cachedRead<T>(
   if (!asked.ok) return asked;
   const { value, late } = settled(asked.value);
   const answer = { ...asked, value };
-  if (late) return answer;
-  const body = JSON.stringify({ a: value });
-  if (new TextEncoder().encode(body).length <= MAX_VALUE)
-    try {
-      await kv.put(key, body, { expirationTtl: TTL_S });
-    } catch (error) {
-      console.error("code cache: put failed", error);
-    }
+  if (!late) void keep(kv, key, JSON.stringify({ a: value }));
   return answer;
+}
+
+/** Put `body` under `key`, when it's at most MAX_VALUE. A failure only costs the next read the engine. */
+async function keep(kv: CodeCacheKv, key: string, body: string): Promise<void> {
+  if (new TextEncoder().encode(body).length > MAX_VALUE) return;
+  try {
+    await kv.put(key, body, { expirationTtl: TTL_S });
+  } catch (error) {
+    console.error("code cache: put failed", error);
+  }
 }
 
 // ---- blob bytes (RepoService, after the Repo DO's plan) ----
@@ -219,4 +224,5 @@ export {
   getBlob,
   keyOf,
   putBlob,
+  settled,
 };
