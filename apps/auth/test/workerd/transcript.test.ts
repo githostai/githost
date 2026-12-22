@@ -336,6 +336,7 @@ describe("reading", () => {
       text: LINE1,
       next: LINE1.length,
       final: true,
+      pluginOld: false,
     });
     const second = await read(LINE1.length);
     expect(second.body).toEqual({
@@ -343,6 +344,7 @@ describe("reading", () => {
       text: LINE2,
       next: null,
       final: true,
+      pluginOld: false,
     });
     // From within a part: the rest of it.
     expect((await read(5)).body).toMatchObject({
@@ -354,6 +356,7 @@ describe("reading", () => {
       text: "",
       next: null,
       final: true,
+      pluginOld: false,
     });
     expect((await read(0, "agent")).status).toBe(200);
     // Refused as a session that isn't there is: the same status and body.
@@ -1544,27 +1547,53 @@ describe("the whole transcript (program#390)", () => {
     expect(head?.etag).toMatch(/-3$/);
   });
 
-  it("is assembled again once the session has written more and its last is no longer fresh", async () => {
+  it("is given for a moment while its session writes on, says when it stops short, and is assembled again for the next to ask", async () => {
     await world();
     await emptyBucket();
     await append(0, LINE1);
     expect((await whole()).status).toBe(202);
     await drainWholes();
-    expect((await whole()).status).toBe(200);
     await append(LINE1.length, LINE2);
-    // Fresh: still served, as far as it went, while the session writes on.
+    // Whoever asked for it gets it, as far as it went, though the session has written on.
     const fresh = await whole();
     expect(fresh.status).toBe(200);
     expect(fresh.headers.get("x-githost-transcript-to")).toBe(
       String(LINE1.length),
     );
+    expect(fresh.headers.get("x-githost-transcript-now")).toBe(
+      String(LINE1.length + LINE2.length),
+    );
     expect(fresh.headers.get("x-githost-transcript-complete")).toBe("false");
-    // Its session closes: no longer fresh enough, it's assembled again to the end.
-    await append(LINE1.length + LINE2.length, "", true);
+    // Asked for again at once, as when a download breaks off, it's the same one. That doesn't make it last
+    // longer, or a script that polls would go on getting it.
+    const given = (): Promise<number | null | undefined> =>
+      inAgent(
+        (c) =>
+          TranscriptSql.selectWhole(c.sql, { accountId: AGENT, session: "s1" })
+            ?.givenAt,
+      );
+    const first = await given();
+    expect(first).toEqual(expect.any(Number));
+    expect((await whole()).status).toBe(200);
+    expect(await given()).toBe(first);
+    // The next to ask, after that, gets what came since.
+    await inAgent((c) => {
+      c.sql.exec(
+        "UPDATE TranscriptWhole SET givenAt = givenAt - ?",
+        Transcript.WHOLE_GIVEN_MS,
+      );
+    });
+    expect((await whole()).status).toBe(202);
+    await drainWholes();
+    expect(new TextDecoder().decode((await whole()).bytes)).toBe(LINE1 + LINE2);
+    // With nothing new, the same one does.
+    expect((await whole()).status).toBe(200);
+    // Its session closes with one more line: assembled again to the end.
+    await append(LINE1.length + LINE2.length, LINE1, true);
     expect((await whole()).status).toBe(202);
     await drainWholes();
     const after = await whole();
-    expect(new TextDecoder().decode(after.bytes)).toBe(LINE1 + LINE2);
+    expect(new TextDecoder().decode(after.bytes)).toBe(LINE1 + LINE2 + LINE1);
     expect(after.headers.get("x-githost-transcript-complete")).toBe("true");
   });
 

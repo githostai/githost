@@ -14,7 +14,7 @@ import { bodyOf } from "./admin-account.ts";
 import type { AdminCall } from "./admin-ops.ts";
 import { tenantOf } from "./admin-places.ts";
 
-type State = Awaited<ReturnType<typeof TenantClient.machines>>;
+type State = Awaited<ReturnType<typeof TenantClient.setMachineLimit>>;
 
 const answer = (account: string, state: State): Response =>
   Response.json({

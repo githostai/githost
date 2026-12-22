@@ -147,6 +147,7 @@ function sessionAccount(s: Sent): Answer | undefined {
       headers: {
         "x-githost-transcript-from": "0",
         "x-githost-transcript-to": "37",
+        "x-githost-transcript-now": "37",
         "x-githost-transcript-complete": "true",
       },
     };
@@ -163,6 +164,7 @@ function sessionAccount(s: Sent): Answer | undefined {
         text: '{"type":"user"}\n',
         next: 16,
         final: false,
+        pluginOld: false,
       } satisfies Session.TranscriptPage,
     };
   if (path === "/browser/code")
