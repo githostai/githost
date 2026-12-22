@@ -36,7 +36,7 @@ interface Props {
   /** Who's reading, so their own notes read "You". */
   viewer: string;
   /** Where each of its sessions ran, by id, where the page knows; "its machine" otherwise. */
-  places?: Readonly<Record<string, "computer" | "codespace" | null>>;
+  places?: Readonly<Record<string, Ending.Place | null>>;
   /** A note it hasn't read yet, in the "On" card's words (agent-state.ts notHeard). */
   notHeard?: string;
 }
@@ -82,6 +82,9 @@ const line = (e: Session): Line => {
         return { icon: "alert", words: `Its ${placeOf(e) ?? "computer"} wouldn't wake it`, tone: "attention" };
       case "turn-refused":
         return { icon: "alert", words: "A turn failed, so its session can't go on", tone: "danger" };
+      // Nothing it did failed: it goes on when its computer is back, or somewhere else (githost#237).
+      case "machine-lost":
+        return { icon: "stop", words: `Asleep: its ${placeOf(e) ?? "computer"} went offline`, tone: "attention" };
       default:
         return { icon: "alert", words: "Went to sleep", tone: "attention", why: whyOf(e) };
     }
@@ -106,7 +109,7 @@ const line = (e: Session): Line => {
     case "revoked":
       return { icon: "x-circle", words: "Revoked", tone: "quiet" };
     case "moved":
-      return { icon: "history", words: "Went on in another window", tone: "quiet" };
+      return { icon: "history", words: "Went on somewhere else", tone: "quiet" };
     default:
       return e.first
         ? { icon: "alert", words: "Its session couldn't start", tone: "attention", why: whyOf(e) }

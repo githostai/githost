@@ -455,7 +455,6 @@ const handle = async (
         name: id.viewer.name,
         kind: id.viewer.kind,
         admin: id.viewer.admin,
-        signedIn: id.viewer.signedIn,
       };
       // Their unread count for the header's dot. A missing or failing count only means no dot.
       budget.spend("inbox unread");

@@ -74,6 +74,21 @@ function orderOf(url: URL): Pulls.PageOrder {
   });
 }
 
+/** `?states=`: the submitted reviews' states a page keeps, comma-separated; undefined keeps every one. */
+function statesOf(url: URL): readonly Pulls.SubmittedState[] | undefined {
+  const v = url.searchParams.get("states");
+  if (v === null) return undefined;
+  return [...new Set(v.split(","))].map((name) => {
+    const state = Pulls.SUBMITTED_STATES.find((s) => s === name);
+    if (state !== undefined) return state;
+    throw new HttpError({
+      status: 400,
+      type: "contract",
+      message: "states must be among " + Pulls.SUBMITTED_STATES.join(", "),
+    });
+  });
+}
+
 /** The teams a review mentions in its summary or any comment, the first MAX_MENTION_TEAMS. */
 function teamsOfReview(review: Pulls.ReviewCreate): readonly string[] {
   return [
@@ -445,6 +460,7 @@ async function routePulls(
           Parse.queryLimit(url, DEFAULT_LIMIT),
           orderOf(url),
           skipParam(url),
+          statesOf(url),
         ),
       );
     }
@@ -727,10 +743,11 @@ async function routePulls(
       );
     }
     case "GET /pulls/:number(\\d+)/threads": {
-      await allows(access, "pulls:read");
+      const answer = await can(access, "pulls:read");
       return json(
         PullsOps.threads(
           access,
+          readerOf(access, answer),
           number(),
           Parse.queryAfter(url),
           Parse.queryLimit(url, Pulls.PAGE_THREADS),
@@ -739,10 +756,14 @@ async function routePulls(
       );
     }
     case "GET /pulls/:number(\\d+)/threads/:threadId(\\d+)": {
-      await allows(access, "pulls:read");
+      const answer = await can(access, "pulls:read");
       return json(
-        PullsOps.thread(access, number(), threadId()) ??
-          notFound("review thread not found"),
+        PullsOps.thread(
+          access,
+          readerOf(access, answer),
+          number(),
+          threadId(),
+        ) ?? notFound("review thread not found"),
       );
     }
     case "GET /pulls/comments": {

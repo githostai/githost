@@ -13,8 +13,12 @@ Owning the organization or administering the site doesn't open it, and none of y
 In its terminals, `git` and `gh` are you on githost, for its repository, and the Codespaces secrets for it are set:
 your own that you've chosen it for, whichever of your agents each is for, and the repository's and its
 organization's, if you can write to it. They're set each time it starts, but for a saved Claude login:
-you sign in to Claude there yourself, and a saved one would be used in place of that. An organization's secret for
-its private repositories isn't set either. They're for what you run: your agents there aren't given them.
+you sign in to Claude there yourself, and a saved one would be used in place of that.
+
+An agent there gets the secrets chosen for it, as it would on githost, each time it starts or wakes. Some it can't
+use there, and it's told their names: any that's held back, and a repository's or an organization's when the
+codespace is on another owner's repository. Secrets of a repository you own reach your agents in any codespace of
+yours.
 
 A terminal closes when you sign out of the browser it's open in. What runs in it goes on, and is there when you
 open it again.
@@ -119,9 +123,13 @@ there can't act as you. Without a domain for apps, `gh codespace ports forward 3
 on your computer ([Connecting](../api/codespaces.md#connecting-gh-codespace-ssh-cp-and-ports)).
 
 **When githost is updated,** a connection made with `gh` can be cut. Your codespace stays up, and so does your app.
+
 - `gh codespace ports forward` stops the next time you use the app. Run it again.
 - `gh codespace ssh` looks frozen until you press a key. With `gh codespace ssh -- -o ServerAliveInterval=10`, it ends
-  by itself within seconds.
+  by itself within seconds. **What you were running goes on.** The next `gh codespace ssh` says what it is and offers
+  to take you back: press Enter, or `n` for a new shell. It's the same when your own network drops.
+- A single command, such as `gh codespace ssh -- npm test`, ends with its connection. For something long, open a shell
+  and run it there.
 
 If you've turned on Claude Code's sandbox, an app one of your agents starts inside it listens on the sandbox's own
 network rather than the codespace's, so it isn't at that address.

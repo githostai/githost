@@ -2623,11 +2623,13 @@ export function leftText(name: string, where?: string): string {
 export function heldWhere(held: unknown, now: number): string | undefined {
   if (!isObj(held)) return undefined;
   const where =
-    held.place === "codespace"
-      ? "a session in a codespace"
-      : held.place === "computer"
-        ? "another window on a computer"
-        : "another session";
+    held.place === "githost"
+      ? "a session in githost's own container"
+      : held.place === "codespace"
+        ? "a session in a codespace"
+        : held.place === "computer"
+          ? "another window on a computer"
+          : "another session";
   if (typeof held.state !== "string") return where;
   if (typeof held.since !== "number") return `${where} (${held.state})`;
   const said = ago(held.since, now);

@@ -87,6 +87,7 @@ function fromRow(ownerId: number, r: Row): Listing.Row {
       last: null,
     },
     asks: null,
+    wroteBack: null,
     goal: null,
     held: null,
     stop: null,
