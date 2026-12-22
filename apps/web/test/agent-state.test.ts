@@ -534,3 +534,15 @@ void test("a question open in its session is waited on, never work (githost#760)
   );
   assert.equal(on("asleep", null).state, "done");
 });
+
+void test("a refused key is told from its other failures, asleep or ended, so its page can say where a new one goes", () => {
+  const why = {
+    cause: "key-refused",
+    why: "Claude refused its key or sign-in: save a new one, and it goes on by itself",
+    until: null,
+    next: "restart",
+    detail: null,
+  } as const;
+  assert.equal(asleep(why).keyRefused, true);
+  assert.equal(asleep({ ...why, cause: "turn-refused" }).keyRefused, undefined);
+});

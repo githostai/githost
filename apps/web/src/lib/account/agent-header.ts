@@ -98,6 +98,9 @@ export interface AgentHead {
   readonly mayRetire: boolean;
   readonly personRevoked: boolean;
   readonly mayRestore: boolean;
+  /** They may only as a site administrator: the page asks why, and its owner is told. */
+  readonly revokeAsAdmin: boolean;
+  readonly restoreAsAdmin: boolean;
   readonly goalAt: string | null;
   /** When the state stops being so by itself (Waking, Starting), so an open page reads itself again; null for never. */
   readonly until: number | null;
@@ -289,6 +292,8 @@ export function headerOf(
     // Revoked and not retired: Restore… for its person, an owner of its organization or a site
     // administrator (only an administrator where one revoked it), as auth's own check says.
     mayRestore: !isSelf && !retired && a.revoked && may.restore,
+    revokeAsAdmin: may.revokeAsAdmin,
+    restoreAsAdmin: may.restoreAsAdmin,
     // Its goal, known, is changed under its goal line on the overview (GoalForms), asleep or not.
     goalAt:
       a.goal !== null && may.goal && !isSelf
@@ -516,7 +521,7 @@ export function heldOf(
  * not ready for it, or their computer off where the page has no runners to read. To that person, settings-pages'
  * words, with what to do; auth names the machine to them alone. To anyone else above it, only that it waits on
  * them: the machine and why are theirs. An organization's computer auth names to them all, and it's nobody's in
- * particular (githost#763).
+ * particular (githost#763). One that's full waits for room, which is nobody's to give.
  */
 export function askedOf(
   live: AgentSession | undefined,
@@ -538,9 +543,10 @@ export function askedOf(
   const name = machine.displayName;
   return {
     words,
-    yours: mine,
+    // Room is nobody's to give.
+    yours: mine && held.reason !== "full",
     didnt: false,
-    ...(held.on === "codespace"
+    ...(held.on === "codespace" && held.reason !== "full"
       ? {
           place: {
             name,

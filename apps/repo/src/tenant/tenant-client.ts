@@ -14,7 +14,9 @@ import {
   type DomainResponse,
 } from "@githost/lib/domain-fetch";
 import { fromHttpErrorResponse } from "@githost/lib/http-error";
+import { reasonHeader } from "@githost/lib/reason";
 import type * as Audit from "@githost/lib/audit";
+import type * as Restores from "./stepped-in/restores.ts";
 import type * as Directory from "./directory/directory.ts";
 import type * as Feed from "./feed/feed.ts";
 import type * as Listing from "./listing/listing.ts";
@@ -56,6 +58,7 @@ async function callTenant(
     method,
     headers: {
       ...formatAuthorization(access.token),
+      ...reasonHeader(access.reason),
       ...(body === undefined ? {} : { "Content-Type": "application/json" }),
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -221,6 +224,20 @@ async function keepTenantAudit(
   body: Audit.CopiesBody,
 ): Promise<void> {
   await callTenant(access, ref, "POST", "/audit/copies", body);
+}
+
+/** `POST /audit/restores` (S(api, admin)): a repository or account is about to be put back as it was (restores-ops.ts). */
+async function noteTenantRestore(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  { act, on, to }: Restores.Restore,
+): Promise<void> {
+  await callTenant(access, ref, "POST", "/audit/restores", {
+    act,
+    kind: on.kind,
+    id: on.id,
+    to,
+  });
 }
 
 /** `GET /audit`: a page of the audit log, newest first (an owner, or api's `admin`). */
@@ -2564,6 +2581,7 @@ export {
   putBaseByAdmin,
   putMemberByAdmin,
   nameTenantOwner as nameOwner,
+  noteTenantRestore as noteRestore,
   tellTenantOwners as tellOwners,
   putTenantBase as putBase,
   putTenantMember as putMember,

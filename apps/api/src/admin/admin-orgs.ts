@@ -89,11 +89,11 @@ const noTeam = (): never => fail(404, "not-found", "no such team");
 
 /** The site administrator asking, and the Tenant on S(api, admin) for them. */
 async function adminOf(call: RestCall) {
-  const { caller, req } = await siteAdmin(call);
+  const { caller, req, reason } = await siteAdmin(call);
   return {
     caller,
     req,
-    tenant: await adminTenant(call, req, caller.principal.id),
+    tenant: await adminTenant(call, req, caller.principal.id, reason),
   };
 }
 
@@ -189,7 +189,7 @@ function roleOf(v: unknown): Role {
 async function postOrg(call: RestCall): Promise<Response> {
   const { caller, req, tenant } = await adminOf(call);
   const body = await bodyOf(call.request);
-  onlyFields(body, ["login", "fullName", "bio", "baseRole"]);
+  onlyFields(body, ["login", "fullName", "bio", "baseRole", "reason"]);
   const login = text(body["login"], "login", MAX_NAME);
   const fullName = optText(body["fullName"], "fullName", MAX_FULL_NAME) ?? "";
   const bio = optText(body["bio"], "bio", MAX_BIO);
@@ -346,7 +346,7 @@ async function getTeamMembers(
 async function postTeam(call: RestCall, org: string): Promise<Response> {
   const { tenant } = await adminOf(call);
   const body = await bodyOf(call.request);
-  onlyFields(body, ["name", "slug"]);
+  onlyFields(body, ["name", "slug", "reason"]);
   const name = teamNameOf(body["name"]);
   const slug = teamSlugOf(body["slug"]);
   const o = await orgAnd(call, org, []);
@@ -370,7 +370,7 @@ async function putTeamMember(
 ): Promise<Response> {
   const { tenant } = await adminOf(call);
   const body = await bodyOf(call.request);
-  onlyFields(body, ["role"]);
+  onlyFields(body, ["role", "reason"]);
   const asked = body["role"];
   if (asked !== undefined && asked !== "member" && asked !== "maintainer")
     return fail(400, "contract", "role must be member or maintainer");
@@ -407,7 +407,7 @@ async function putTeamRepo(
 ): Promise<Response> {
   const { tenant } = await adminOf(call);
   const body = await bodyOf(call.request);
-  onlyFields(body, ["role"]);
+  onlyFields(body, ["role", "reason"]);
   const role = roleOf(body["role"]);
   // The primary: an administrator may have just made it.
   const [rows] = await primary(call.directory, [
