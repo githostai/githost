@@ -4,7 +4,7 @@
  * neither. At the top of Settings › Keys, since agents use it and never see it, as they do a key. A plan is
  * offered only to those who may keep one here (site administrators: lib's secret-names.ts).
  *
- * @example <ClaudeKept kept={[{ kind: "plan", setAt, who: "All your agents", href }]} add={[{ kind: "api-key", href }]} whose="your" />
+ * @example <ClaudeKept kept={[{ kind: "plan", setAt, who: "All your agents", runs: true, href }]} add={[{ kind: "api-key", href }]} whose="your" />
  */
 import Button from "../Button.astro";
 import Icon from "../Icon.astro";
@@ -13,7 +13,7 @@ import Time from "../Time.astro";
 type Kind = "plan" | "api-key";
 interface Props {
   /** What's kept, the one used first leading. */
-  kept: readonly { readonly kind: Kind; readonly setAt: number; readonly who: string; readonly href: string }[];
+  kept: readonly { readonly kind: Kind; readonly setAt: number; readonly who: string; /** False: it's limited to hosts or calls that leave out messages to Claude. */ readonly runs: boolean; readonly href: string }[];
   /** What the viewer can still add. */
   add: readonly { readonly kind: Kind; readonly href: string }[];
   /** "your", or "harbor's". */
@@ -35,7 +35,7 @@ const Whose = whose.charAt(0).toUpperCase() + whose.slice(1);
               <div class="set-row-main">
                 <p class="set-row-h">{k.kind === "plan" ? `${Whose} Claude plan` : "An API key, billed by use"}</p>
                 <p class="set-row-d key-fact">{k.who} · Set <Time at={k.setAt} /></p>
-                <p class="set-row-d">{k.kind === "plan" ? "What they use counts toward the plan's limits." : i > 0 ? "Used by agents the plan isn't for. Anthropic bills the account the key is from." : "Anthropic bills the account the key is from."}</p>
+                <p class="set-row-d">{!k.runs ? `Limited to hosts or calls that leave out messages to Claude, so ${whose} agents don't run on it.` : k.kind === "plan" ? "What they use counts toward the plan's limits." : kept.slice(0, i).some((b) => b.runs) ? "Used by agents the plan isn't for. Anthropic bills the account the key is from." : "Anthropic bills the account the key is from."}</p>
               </div>
             </div>
             <div class="set-row-side"><Button size="sm" href={k.href} aria-label={k.kind === "plan" ? "Change the Claude plan" : "Change the API key"}>Change</Button></div>

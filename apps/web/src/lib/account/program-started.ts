@@ -28,7 +28,12 @@ import {
   type LeadIs,
   type Stands,
 } from "../program-stands";
-import { leadNameWrong, repoNameWrong, shownOf } from "../start-program";
+import {
+  answerWords,
+  leadNameWrong,
+  repoNameWrong,
+  shownOf,
+} from "../start-program";
 import { endedWords, shownState } from "../sessions";
 import { questionOf, questionWords, restingSince } from "./agent-state";
 import { budgetFrom, onAccount, sessionFrom } from "./sessions";
@@ -385,6 +390,31 @@ export async function tellLead(
   await repoIssueWrites(s, { repoId, full: now.full }, now.issue).comment(
     `@${now.lead} ${text}`,
   );
+}
+
+/**
+ * What its person wrote with Done or Not yet, as their comment on the issue, where the page says their answers stay
+ * (2 calls). It names nobody: the lead hears the answer itself, and a mention would wake one that's done. False where
+ * the issue didn't take it.
+ */
+export async function keepAnswer(
+  s: Services,
+  now: NonNullable<StartedPage["now"]>,
+  repoId: number,
+  verdict: "done" | "not_yet",
+  why: string,
+): Promise<boolean> {
+  try {
+    await repoIssueWrites(s, { repoId, full: now.full }, now.issue).comment(
+      answerWords(verdict, why),
+      // A second press of one answer adds no second comment: whatever was said last tells one answer from the next.
+      `answer-${String(now.agentId)}-${String(now.remarks.at(-1)?.id ?? 0)}`,
+    );
+    return true;
+  } catch (e) {
+    if (!(e instanceof HttpError)) throw e;
+    return false;
+  }
 }
 
 /** `plan` with the name typed where a taken one stopped it; or what's wrong with that name. */

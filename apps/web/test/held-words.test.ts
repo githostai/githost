@@ -4,8 +4,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { heldWords } from "../src/lib/repo/held-words.ts";
 
-const ada = { login: "ada/scout", heldTo: "ada" };
-const lab = { login: "lab/scout", heldTo: null };
+const ada = { login: "ada/scout", heldTo: "ada", isPublic: false };
+const lab = { login: "lab/scout", heldTo: null, isPublic: false };
 
 void test("an invited agent's row says whether its person's role lets it in", () => {
   assert.equal(
@@ -15,6 +15,13 @@ void test("an invited agent's row says whether its person's role lets it in", ()
   assert.equal(
     heldWords({ ...ada, personRole: "read" }),
     "Once ada accepts for it, it can do as much here as ada can, at most.",
+  );
+});
+
+void test("on a public repository it can read, and nothing more, until its person has a role", () => {
+  assert.equal(
+    heldWords({ ...ada, isPublic: true, personRole: null }),
+    "ada/scout can only read this repository until ada has a role here too.",
   );
 });
 

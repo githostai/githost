@@ -93,3 +93,7 @@ export function shownOf(
     .slice(-(most - new Set(held).size));
   return all.filter((i) => held.includes(i) || newest.includes(i));
 }
+
+/** An answer to a lead that says it's done, as its person's comment says it. */
+export const answerWords = (verdict: "done" | "not_yet", why: string): string =>
+  `**${verdict === "done" ? "Done" : "Not yet"}:** ${why.trim()}`;

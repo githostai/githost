@@ -39,7 +39,7 @@ async function here(
       message: "Not an agent of this owner",
     });
   if (!containers) return { containers, credential: null };
-  const { has, name, notChosen } = await RunnerOps.credentialFor(
+  const { has, name, notChosen, elsewhere } = await RunnerOps.credentialFor(
     access,
     agentId,
   );
@@ -48,7 +48,7 @@ async function here(
     credential: has
       ? { state: "kept", secret: name }
       : notChosen === undefined
-        ? { state: "none" }
+        ? { state: "none", elsewhere }
         : { state: "not-chosen", secret: notChosen },
   };
 }

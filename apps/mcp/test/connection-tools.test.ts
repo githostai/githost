@@ -207,7 +207,7 @@ describe("what a person's connection says of stopping, in their words", () => {
         on: { kind: "githost", name: null, others: [] },
       }),
     ).toMatch(
-      /^Started \S+ on runner r1\. It's in githost's own container, on the Claude credential they keep there\.$/,
+      /^Started \S+\. It's in githost's own container, on the Claude credential they keep there\.$/,
     );
     expect(
       await started("running", {
