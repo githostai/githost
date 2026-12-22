@@ -5236,7 +5236,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       joining,
-      /While githost-runner is running there, agents you allow can work on it, in Claude Code, as the person signed in to it\. They run commands without asking first, unless the Claude Code settings there say to ask\. On githost they work under their own names, not yours\./,
+      /What agents can do there\. Agents you allow work in Claude Code, as the person signed in to it\. They run commands without asking first, unless the Claude Code settings there say to ask\. On githost they work under their own names, not yours\./,
     );
     assert.match(joining, /Not this computer Add this computer/);
     const poll = await fetch(`${base}${joinPath}?poll=1`, {
@@ -5251,7 +5251,7 @@ void describe("server rendering", () => {
     assert.equal(wrong.status, 200);
     assert.match(
       await wrong.text(),
-      /This code no longer works<[\s\S]*?or was given the wrong words\./,
+      /Those weren(?:'|&#39;)t the words on Sam(?:'|&#39;)s MacBook<[\s\S]*?If you mistyped a word, make a new code and try again\. [\s\S]*?Lisbon, PT/,
     );
     const added = await post(joinPath, {
       action: "add",

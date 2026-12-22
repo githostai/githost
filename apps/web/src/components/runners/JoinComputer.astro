@@ -59,12 +59,17 @@ const gone = view === null && !pressedNo;
 // Who said no: Not this computer here, or the person at the computer, answering githost-runner's question.
 const byPage = pressedNo || view?.refusedBy === "page";
 const byComputer = !pressedNo && view?.refusedBy === "computer";
+// Ended by neither, once a computer had answered: the words typed here weren't the ones it shows (auth's Join.add). With a
+// runner's id it was added, and githost-runner there gave up before it had its credential.
+const byWords = refused && !byPage && !byComputer && c !== null && view?.runnerId === null;
 // What the page shows: a refusal just pressed reads as refused, whatever the join says now.
 const st = refused ? "refused" : state;
 /** Where the join is: the command run on the computer, its yes there, the yes here. */
 const step = st === "open" ? 1 : st === "asking" ? 2 : st === "ready" ? 3 : st === "added" || st === "adding" ? 4 : 0;
 const head: { icon: IconName; tone: string; title: string } = gone
   ? { icon: "clock", tone: "muted", title: "This code no longer works" }
+  : byWords
+    ? { icon: "alert", tone: "attention", title: `Those weren't the words on ${name}` }
   : refused
     ? {
         icon: "x-circle",
@@ -100,7 +105,9 @@ const steps = ["Run the command", `Say yes on ${step >= 2 ? name : "the computer
         <div class="jc-head-main">
           <h2 id="jc-h" class="jc-h">{head.title}{st === "ready" && <> <Label size="sm" variant="attention" title="Any computer can call itself this; githost can't check.">Unverified</Label></>}</h2>
           {gone ? (
-            <p class="jc-d">A code works once, for 15 minutes, and only for the account that made it. This one has run out, has been used, was made by someone else, or was given the wrong words.</p>
+            <p class="jc-d">A code works once, for 15 minutes, and only for the account that made it. This one has run out, has been used, or was made by someone else.</p>
+          ) : byWords ? (
+            <p class="jc-d">It wasn't added, and this code can't be used again. If you mistyped a word, make a new code and try again. If you typed what githost-runner shows where you are, some other computer answered this code. Look at what it said below, make a new code, and give it to nobody.</p>
           ) : refused ? (
             <p class="jc-d">{byComputer ? `The person at ${name} answered no to githost-runner. ` : ""}Nothing on {name} changed, and this code can't be used again.{byPage ? ` githost-runner there says the same.` : ""} To add a computer, make a new code.</p>
           ) : st === "open" ? (
@@ -139,7 +146,11 @@ const steps = ["Run the command", `Say yes on ${step >= 2 ? name : "the computer
 
       {st === "ready" && (
         <>
-          <p class="jc-what">While githost-runner is running there, agents {yours ? "you" : whose} allow{yours ? "" : "s"} can work on it, in Claude Code, as the person signed in to it. They run commands without asking first, unless the Claude Code settings there say to ask. On githost they work under their own names, not yours. When githost-runner stops, they stop. What they do and read there is kept on githost, in their conversations, unless the Claude account there has a data rule, such as zero data retention. githost is also sent the names of files they've changed and not pushed, and how many lines changed. You can take it off at any time.</p>
+          <ul class="jc-what">
+            <li><strong>What agents can do there.</strong> Agents {yours ? "you" : whose} allow{yours ? "" : "s"} work in Claude Code, as the person signed in to it. They run commands without asking first, unless the Claude Code settings there say to ask. On githost they work under their own names, not yours.</li>
+            <li><strong>What githost keeps.</strong> What they do and read there, in their conversations, unless the Claude account there has a data rule, such as zero data retention. It also gets the names of files they've changed and not pushed, and how many lines changed.</li>
+            <li><strong>How it ends.</strong> When githost-runner stops, they stop. You can take the computer off at any time.</li>
+          </ul>
           {typesWords ? (
             <div class="field">
               <label for="jc-typed">The three words on {name}</label>
@@ -244,6 +255,7 @@ const steps = ["Run the command", `Say yes on ${step >= 2 ? name : "the computer
   .jc-words-box { padding: var(--space-parts); border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-inset); display: grid; gap: var(--space-pair); }
   .jc-words-h { color: var(--fg-muted); font-size: var(--text-sm); }
   .jc-words { font-family: var(--font-mono); font-size: var(--text-xl); overflow-wrap: anywhere; }
+  .jc-what { display: grid; gap: var(--space-inline); margin: 0; padding: 0; list-style: none; }
   .jc-warn { font-weight: var(--fw-semibold); }
   .jc .field { margin: 0; }
   /* Not this computer and Add this computer side by side, the same size; only the yes is loud. */
