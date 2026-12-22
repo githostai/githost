@@ -2795,6 +2795,8 @@ function selectComments(
   after: number,
   limit: number,
   skip = 0,
+  /** Only those changed at or after it. */
+  since = 0,
 ): Repo.Page<Issues.CommentVal> {
   const rows = sql
     .exec<CommentRow>(
@@ -2807,11 +2809,13 @@ function selectComments(
           : "AND (created_at, comment_id) > (" +
             "COALESCE((SELECT created_at FROM issue_comments WHERE comment_id = ?2), " +
             "(SELECT MAX(created_at) FROM issue_comments WHERE number = ?1 AND deleted_at IS NULL AND comment_id <= ?2), 0), ?2) ") +
+        "AND COALESCE(updated_at, created_at) >= ?5 " +
         "ORDER BY created_at, comment_id LIMIT ?3 OFFSET ?4",
       number,
       after,
       limit + 1,
       skip,
+      since,
     )
     .toArray();
   const page = rows.slice(0, limit);

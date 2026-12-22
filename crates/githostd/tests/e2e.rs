@@ -1266,6 +1266,40 @@ fn a_finished_session_sleeps_once_idle_but_not_during_a_long_tool_call() {
     recorded(&r, |v| v["session"] == "s-dora-1" && v["state"] == "asleep");
 }
 
+/// Claude Code can read an agent's last words as still working when it has finished. Its count of what the agent left
+/// going tells: with nothing, the agent sleeps as any does, and with a timer set it stays up for it (githost#859).
+#[test]
+fn a_finished_session_read_as_working_sleeps_unless_it_left_something_going() {
+    let fake = Fake::start();
+    let r = start_runner(&fake, json!({ "idle_sleep_secs": 2 }), json!({}));
+    let going = |tasks: u32, kinds: &[&str]| json!({ "tasks": tasks, "queued": 0, "kinds": kinds });
+    for (login, going) in [
+        ("eve", going(1, &["session_cron"])),
+        ("dora", going(0, &[])),
+    ] {
+        fake.agent(login, "x");
+        let dir = r.home.join("agents").join(login);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join(".fake-claude.json"),
+            json!({ "stayAlive": true, "inFlight": going }).to_string(),
+        )
+        .unwrap();
+        fake.push_job(
+            json!({ "id": format!("{login}-1"), "kind": "start", "agent": { "login": login },
+            "session": format!("s-{login}-1") }),
+        );
+        assert_eq!(ack_of(&fake, &format!("{login}-1"), 60)["ok"], true);
+    }
+    fake.wait_call(40, |c| {
+        c.1 == "/api/runner/sessions/s-dora-1/state" && c.2["state"] == "asleep"
+    });
+    // Started first, and quiet for longer.
+    std::thread::sleep(std::time::Duration::from_secs(4));
+    let slept = fake.calls("/api/runner/sessions/s-eve-1/state");
+    assert!(slept.iter().all(|c| c.2["state"] != "asleep"), "{slept:?}");
+}
+
 #[test]
 fn a_woken_session_isnt_put_back_to_sleep_for_how_long_it_slept() {
     let fake = Fake::start();
@@ -3079,14 +3113,8 @@ fn a_slow_clone_holds_up_no_other_agents_stop_or_credential() {
     let nonce = state["sessions"]["s-fern-1"]["nonce"].as_str().unwrap();
     let addr = std::fs::read_to_string(r.home.join("helper-addr")).unwrap();
     let mut helper = Command::new(program())
-        .args([
-            "credential",
-            "get",
-            "--socket",
-            addr.trim(),
-            "--session",
-            nonce,
-        ])
+        .args(["credential", "get", "--socket", addr.trim()])
+        .env("GITHOST_SESSION", nonce)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -3838,7 +3866,14 @@ impl Drop for Contained {
             let said = std::fs::read_to_string(self.person.with_extension("log"));
             eprintln!("--- container log ---\n{}", said.unwrap_or_default());
         }
-        let _ = std::fs::remove_dir_all(&self.person);
+        // What a killed githostd had started can still be writing here, and a file made while the folder is
+        // being removed keeps it.
+        let until = Instant::now() + Duration::from_secs(10);
+        while self.person.exists() && Instant::now() < until {
+            if std::fs::remove_dir_all(&self.person).is_err() {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
     }
 }
 

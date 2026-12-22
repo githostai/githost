@@ -15,6 +15,8 @@ import wordsMigration from "../migrations/reviews/0018-words.sql";
 import viewsNoTitles from "../migrations/views/0019-no-titles.sql";
 import * as MachineTimeOps from "../src/tenant/machine-time/machine-time-ops.ts";
 import * as MachineTimeSql from "../src/tenant/machine-time/machine-time-sql.ts";
+import * as FactsActor from "../src/tenant/facts/facts-actor.ts";
+import * as FactsOps from "../src/tenant/facts/facts-ops.ts";
 import * as FactsSql from "../src/tenant/facts/facts-sql.ts";
 import * as FeedSql from "../src/tenant/feed/feed-sql.ts";
 import * as ViewsOps from "../src/tenant/views/views-ops.ts";
@@ -19749,6 +19751,60 @@ describe("search facts", () => {
         { repoId: 900_002, version: 2, rewrite: 1 },
       ]);
     });
+  });
+
+  it("holds a rebuild to its declared rows, when every repository has a public wiki it hasn't sent", async () => {
+    await settle();
+    const stub = env.TenantDomain.getByName(t());
+    const { rows } = FactsActor.policies["facts/write"];
+    if (rows?.each === undefined) throw new Error("no rows declared");
+    const { each } = rows;
+    /** What one write reads and writes with `n` such repositories more, and the repositories it takes. */
+    const rebuild = async (n: number) => {
+      const listed = await runInDurableObject(
+        stub,
+        (_i: unknown, s: DurableObjectState) => {
+          const { sql } = s.storage;
+          const { columns } = sql
+            .exec<{ columns: string }>(
+              "SELECT group_concat(name) AS columns FROM pragma_table_info('repos') WHERE name NOT IN ('repo_id', 'name', 'visibility', 'has_wiki')",
+            )
+            .one();
+          for (let i = 0; i < n; i++)
+            sql.exec(
+              `INSERT INTO repos (repo_id, name, visibility, has_wiki, ${columns}) SELECT ?, ?, 'public', 1, ${columns} FROM repos WHERE repo_id = ?`,
+              800_000 + n * 1_000 + i,
+              "wiki-" + String(n) + "-" + String(i),
+              REPOS.personRepo,
+            );
+          sql.exec("DELETE FROM wiki_store");
+          sql.exec("DELETE FROM facts_out");
+          FactsSql.setBackfill(sql, 0);
+          return sql
+            .exec<{ n: number }>("SELECT count(*) AS n FROM repos")
+            .one().n;
+        },
+      );
+      const used = await rowsOf(stub, () =>
+        runInDurableObject(stub, async (instance: TenantDomain) => {
+          const context = instance.initContext(directoryReads(env.directory));
+          if (context === undefined) throw new Error("no context");
+          await FactsOps.write(context);
+        }),
+      );
+      const items =
+        Math.min(listed, FactsOps.BACKFILL_PAGE) +
+        Math.min(listed, FactsOps.FACTS_PAGE);
+      return { ...used, items };
+    };
+    for (const n of [3, 220]) {
+      const used = await rebuild(n);
+      expect(used.items).toBeLessThanOrEqual(each.most);
+      expect(used.read).toBeLessThanOrEqual(rows.read + each.read * used.items);
+      expect(used.written).toBeLessThanOrEqual(
+        rows.written + each.written * used.items,
+      );
+    }
   });
 
   it("runs a restarted backfill at the next wake, with no change to start it", async () => {

@@ -273,6 +273,7 @@ async function listRepoComments(
     owner,
     name,
     pageQueryOf(call.url),
+    call.url.searchParams.get("since"),
   );
   return pageResponse(deps.origin, call.url, page);
 }
@@ -410,6 +411,7 @@ async function listComments(
     name,
     n,
     pageQueryOf(call.url),
+    call.url.searchParams.get("since"),
   );
   return pageResponse(deps.origin, call.url, page);
 }

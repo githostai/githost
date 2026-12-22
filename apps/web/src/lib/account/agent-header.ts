@@ -23,6 +23,7 @@ import {
   restingSince,
   type AgentState,
   MONTHLY,
+  UNAVAILABLE,
 } from "./agent-state.ts";
 import type { AgentKeys } from "./agent-keys";
 import type { RestShown } from "./rest-words";
@@ -277,7 +278,7 @@ export function headerOf(
       : unavailable
         ? {
             state: "none",
-            label: "Not available",
+            label: UNAVAILABLE,
             at: null,
             live: false,
             by: null,
@@ -425,7 +426,8 @@ export function waitsFor(
   if (h.state.unheard !== undefined)
     return `${h.short} isn't getting messages now, so it waits.`;
   if (h.state.question !== undefined && !h.state.question.asleep)
-    return `${h.short} reads this once ${h.state.question.mine ? "you've answered it" : "its question is answered"}.`;
+    // Waiting for a sign-in, it asked nobody anything: what's written waits for the sign-in too (githost#639).
+    return `${h.short} reads this once ${h.state.question.signIn ? (h.state.question.mine ? "you've signed in to Claude on its computer" : "somebody has signed in to Claude on its computer") : h.state.question.mine ? "you've answered it" : "its question is answered"}.`;
   if (h.state.lost !== undefined)
     return `${h.short} reads this when ${h.state.lost.computer} is back, or when it starts somewhere else.`;
   // What's sent has githost try sooner than it was going to.

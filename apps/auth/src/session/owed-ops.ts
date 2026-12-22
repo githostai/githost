@@ -13,6 +13,7 @@ import type * as Account from "../account/account.ts";
 import * as AgentsSql from "../agents/agents-sql.ts";
 import * as Session from "./session.ts";
 import * as SessionOps from "./session-ops.ts";
+import * as TellingOps from "./telling-ops.ts";
 import * as SessionSql from "./session-sql.ts";
 
 /** What's owed as its caller says it. */
@@ -201,7 +202,7 @@ async function tell(
   const access = { context, rid: crypto.randomUUID() };
   const line = lineOf(agent.accountId);
   const settle = (title: string, what: Session.Fold = line): Promise<void> =>
-    SessionOps.deliverAbout(
+    TellingOps.deliverAbout(
       access,
       agent,
       to,
@@ -233,7 +234,7 @@ async function tell(
     // Before the send: one that fails may have arrived.
     if (owed.line !== own || owed.shared !== shared)
       put(context, to, { ...owed, line: owed.line || own, shared });
-    await SessionOps.deliverAbout(
+    await TellingOps.deliverAbout(
       access,
       agent,
       to,
