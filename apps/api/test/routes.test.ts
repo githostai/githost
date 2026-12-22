@@ -441,6 +441,24 @@ const CODESPACES_CALLS: readonly (readonly [
   ],
   [
     "GET",
+    "/api/v3/repos/:owner/:repo/codespaces/devcontainers",
+    "/api/v3/repos/mona/pin/codespaces/devcontainers",
+    undefined,
+  ],
+  [
+    "GET",
+    "/api/v3/repositories/:id/codespaces/machines",
+    "/api/v3/repositories/501/codespaces/machines",
+    undefined,
+  ],
+  [
+    "GET",
+    "/api/v3/repositories/:id/codespaces/devcontainers",
+    "/api/v3/repositories/501/codespaces/devcontainers",
+    undefined,
+  ],
+  [
+    "GET",
     "/api/v3/user/codespaces/:codespace_name",
     "/api/v3/user/codespaces/mona-scout-1",
     undefined,
@@ -486,6 +504,7 @@ const CODESPACES_CALLS: readonly (readonly [
 /** A codespaces route (codespaces-ops.ts). */
 const codespacesRoute = (path: string): boolean =>
   path.startsWith("/api/v3/user/codespaces") ||
+  path.startsWith("/api/v3/repositories/:id/codespaces") ||
   path.startsWith("/api/v3/repos/:owner/:repo/codespaces");
 
 /** The caller's own agents (user-agents-ops.ts). */
@@ -5458,6 +5477,13 @@ describe("each route's subrequest bound", () => {
         CALLER + O.deleteOwnCodespace,
       "GET /api/v3/repos/:owner/:repo/codespaces/machines":
         CALLER + B.repoMachines,
+      "GET /api/v3/repos/:owner/:repo/codespaces/devcontainers":
+        CALLER + B.repoDevcontainers,
+      // By the repository's id: its name first (1).
+      "GET /api/v3/repositories/:id/codespaces/machines":
+        CALLER + 1 + B.repoMachines,
+      "GET /api/v3/repositories/:id/codespaces/devcontainers":
+        CALLER + 1 + B.repoDevcontainers,
       "GET /api/v3/user/codespaces/:codespace_name":
         CALLER + Math.max(B.getOwnCodespace, O.getOwnCodespace),
       "POST /api/v3/user/codespaces/:codespace_name/start":

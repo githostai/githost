@@ -19,6 +19,8 @@ import { issuePath, repoIssuesPath, repoPullsPath } from "../../lib/format";
 import Who from "../Who.astro";
 import MenuFilter from "../MenuFilter.astro";
 import IssueLabel from "./IssueLabel.astro";
+import Assigned from "./Assigned.astro";
+import type { AskedOf } from "../../lib/repo/assigned";
 import SideDependencies from "./SideDependencies.astro";
 import type { Tally } from "../../lib/paging";
 import type { RefusedRelationship } from "../../lib/collab-forms";
@@ -39,6 +41,8 @@ interface Props {
   /** The owner's issue types that can be set (an organization's; none for a person's repository). */
   types?: { name: string; description: string | null }[];
   assignees: User[];
+  /** The agents assigned it that haven't said they're on it: each says beside its name whether it has read it. */
+  asked?: readonly AskedOf[];
   can: Can;
   pull?: boolean;
   place?: "side" | "top";
@@ -46,7 +50,7 @@ interface Props {
    *  page gets a MenuFilter that searches the server, and opens when a filter is set. */
   menus?: Partial<Record<"labels" | "milestones" | "assignees", { total: Tally; q: string }>>;
 }
-const { repo, issue, labels, milestones, types = [], family = false, dependencies, refusedDep = null, assignees, can, pull = false, place = "side", menus = {} } = Astro.props;
+const { repo, issue, labels, milestones, types = [], family = false, dependencies, refusedDep = null, assignees, can, pull = false, place = "side", menus = {}, asked = [] } = Astro.props;
 const top = place === "top";
 const id = (s: string) => (top ? `top-${s}` : s);
 // A menu filters on the server once it has more than one page, or while a filter is in force.
@@ -77,7 +81,7 @@ const people = [...assignees, ...issue.assignees.filter((a) => !assignees.some((
   <Sec class="side-sec facts-sec" aria-labelledby={top ? undefined : id("side-assignees")}>
     <h2 id={id("side-assignees")} class="side-h">Assignees</h2>
     {issue.assignees.length === 0 ? <p class="muted small">No one assigned</p> : (
-      <ul class="side-list">{issue.assignees.map((a) => <li><Who name={a.login} kind={kindOf(a)} showKind /></li>)}</ul>
+      <ul class="side-list">{issue.assignees.map((a) => <li><Who name={a.login} kind={kindOf(a)} showKind />{asked.filter((x) => x.login === a.login).map((x) => <Assigned agent={x.login} at={x.event?.at} repo={repo} number={issue.number} />)}</li>)}</ul>
     )}
     {can.ok && (people.length > 0 || fa) && (
       <details class="side-edit" open={fa?.q ? true : undefined}>
