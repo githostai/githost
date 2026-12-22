@@ -411,19 +411,16 @@ try {
     answers: await kept.shows(/still-2-here/, 10),
     closed: kept.closed ?? null,
   });
+  // The relay asks every five minutes whether its person may still be there (auth's shell-relay.ts).
+  const adopted = Date.now();
+  while (kept.closed === undefined && Date.now() - adopted < 7 * 60_000)
+    await sleep(1000);
+  check(
+    `after: that terminal closed as no longer theirs (${String(kept.closed ?? "still open")}, ${String(Math.round((Date.now() - adopted) / 1000))} s later)`,
+    kept.closed === 4403,
+  );
   step("after: the first person's request for the machine", await opens(first));
 
-  // ---- the new person gives it a key of their own, under the same name ----
-  await rest(next.token, "POST", `/api/accounts/${NEXT}/keys`, {
-    name: "NEXT_TOKEN",
-    value: "walk-next-" + randomBytes(16).toString("hex"),
-    where: {
-      hosts: [NAMED],
-      headers: [{ header: "authorization", how: "bearer" }],
-      calls: null,
-    },
-    agents: [agent],
-  });
   step(
     "after: the first person's key, as its page has it",
     await rest(first.token, "GET", `/api/accounts/${FIRST}/keys/FIRST_TOKEN`),
