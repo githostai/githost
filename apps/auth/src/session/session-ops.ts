@@ -2638,7 +2638,7 @@ async function tellPrepare(
         context,
         {
           to: personOf(context, context.entity),
-          maker: false,
+          as: "person",
           kind: "removed-moved",
           session: ready.id,
           title:
@@ -6993,7 +6993,7 @@ function oweMaker(
     typeof said === "string"
       ? { title: said, url: agentPage(agent.login) }
       : said;
-  OwedOps.owe(context, { to, maker: true, kind, session, ...line, fold }, now);
+  OwedOps.owe(context, { to, as: "maker", kind, session, ...line, fold }, now);
 }
 
 /** One delivery to whoever made the agent, about where it stands (1); a failure is logged. */
@@ -9188,7 +9188,7 @@ async function tellStopUnconfirmed(
         access.context,
         {
           to,
-          maker: false,
+          as: "above",
           kind: "unconfirmed",
           session,
           ...failure(access.context, agent, "stopped", {
@@ -9938,6 +9938,7 @@ function endOnMachine(
 }
 
 export {
+  personOf,
   deliverAbout,
   lostFold,
   goOnAfterStop,

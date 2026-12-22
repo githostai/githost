@@ -411,10 +411,11 @@ function foldNotice(
 }
 
 /**
- * A folded notice's cause is over: its line, if it has one, takes `title` and `url` (no count: what
+ * A folded notice is over: its line, if it has one, takes `title` and `url` (no count: what
  * was over is the cause, not how many it reached) and is read, so it no longer counts as gone wrong
  * (unreadNotices) but still says, where it's listed, what became of it. One marked done stays done.
- * Its thread, or undefined when there's no such line.
+ * With an `actor`, it's over for that one: the line counts one fewer, as unread as it was, and only
+ * the last one it counts settles it. Its thread, or undefined when nothing changed.
  */
 function settleNotice(
   sql: SqlStorage,
@@ -423,11 +424,34 @@ function settleNotice(
     readonly title: string;
     readonly url: string;
     readonly at: number;
+    readonly actor: number | undefined;
   },
 ): number | undefined {
+  if (w.actor !== undefined) {
+    const held = sql
+      .exec<{ subject: string; many: string | null }>(
+        "SELECT subject, subject ->> '$.many.title' AS many FROM threads WHERE key = ?",
+        w.key,
+      )
+      .toArray()[0];
+    const folded = held === undefined ? undefined : foldedOf(held.subject);
+    if (held === undefined || folded?.includes(w.actor) !== true)
+      return undefined;
+    const left = folded.filter((id) => id !== w.actor);
+    if (left.length > 0)
+      return sql
+        .exec<{ threadId: number }>(
+          "UPDATE threads SET subject = json_set(subject, '$.title', ?, '$.folded', json(?)) WHERE key = ? " +
+            "RETURNING thread_id AS threadId",
+          (held.many ?? w.title).replaceAll("{n}", String(left.length)),
+          JSON.stringify(left),
+          w.key,
+        )
+        .toArray()[0]?.threadId;
+  }
   return sql
     .exec<{ threadId: number }>(
-      "UPDATE threads SET subject = json_remove(json_set(subject, '$.title', ?, '$.url', ?), '$.many'), " +
+      "UPDATE threads SET subject = json_remove(json_set(subject, '$.title', ?, '$.url', ?, '$.folded', json('[]')), '$.many'), " +
         "unread = 0, updated_at = MAX(updated_at, ?) WHERE key = ? RETURNING thread_id AS threadId",
       w.title,
       w.url,

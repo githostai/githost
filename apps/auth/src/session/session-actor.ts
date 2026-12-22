@@ -232,7 +232,7 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
   "session/owed": {
     kind: "must-not-be-lost",
     why: "An agent that can't go on is one account's to put right, and this line is all that tells them; lost once it's over, it asks for good for what nobody has to do. Ensured in the step that writes what it's about, so a restart between them loses nothing. The receiver never throws: it says how things stand as it runs, so a try again can't bring old news; a send that may pass later queues its own successor with backoff, and one refused for good is logged and let go. Its event is when it went wrong, so a repeat lands once.",
-    cost: 2,
+    cost: 3,
     rows: { read: 14, written: 6 },
   },
   "session/link": {

@@ -15,10 +15,10 @@ import * as Session from "./session.ts";
 import * as SessionOps from "./session-ops.ts";
 import * as SessionSql from "./session-sql.ts";
 
-/** What's owed as its caller says it; `maker`: said to whoever made the agent, so it follows them. */
+/** What's owed as its caller says it. */
 type News = Pick<
   Session.Owed,
-  "to" | "maker" | "kind" | "title" | "url" | "session" | "fold"
+  "to" | "as" | "kind" | "title" | "url" | "session" | "fold"
 >;
 
 /** The one line each person has about the agent. */
@@ -74,7 +74,13 @@ function owe(context: Account.Context, news: News, at: number): void {
     return;
   SessionSql.setOwed(sql, entity.accountId, [
     ...kept.filter((o) => o !== before),
-    { ...news, at, sent: false, line: before?.line ?? false },
+    {
+      ...news,
+      at,
+      sent: false,
+      line: before?.line ?? false,
+      shared: before?.shared ?? null,
+    },
   ]);
   queueTell(context, news.to);
 }
@@ -82,21 +88,30 @@ function owe(context: Account.Context, news: News, at: number): void {
 const open = (context: Account.Context): Session.Val | undefined =>
   SessionSql.selectOpen(context.sql, context.entity.accountId);
 
+/** Who has it to put right now, the agent having perhaps changed hands since. */
+function whose(context: Account.Context, owed: Session.Owed): number {
+  const { entity, sql } = context;
+  if (owed.as === "above" || entity.type !== "Bot") return owed.to;
+  return owed.as === "person"
+    ? SessionOps.personOf(context, entity)
+    : (AgentsSql.selectTree(sql, entity.accountId)?.creatorId ?? owed.to);
+}
+
 /** What became of it, once there's nothing left to put right, as its line says it; undefined while there is. */
 function over(
   context: Account.Context,
   owed: Session.Owed,
   live: Session.Val | undefined,
 ): string | undefined {
-  const { entity, sql } = context;
+  const { entity } = context;
   if (entity.type !== "Bot") return undefined;
   const { login } = entity;
-  if (entity.retiredAt !== null && owed.kind !== "unconfirmed")
-    return login + " was retired";
-  if (
-    owed.maker &&
-    AgentsSql.selectTree(sql, entity.accountId)?.creatorId !== owed.to
-  )
+  // What nothing confirmed has stopped may run on, whatever became of its agent.
+  if (owed.kind !== "unconfirmed") {
+    if (entity.retiredAt !== null) return login + " was retired";
+    if (entity.revokedAt !== null) return login + " was revoked";
+  }
+  if (whose(context, owed) !== owed.to)
     return login + " answers to somebody else now";
   const another = live !== undefined && live.id !== owed.session;
   switch (owed.kind) {
@@ -146,19 +161,15 @@ function lookNow(context: Account.Context): void {
 }
 
 /**
- * The agent has another maker, in the caller's transaction: what the one before was owed is over for them, and
- * is the new one's while it still stands.
+ * The agent changed hands, in the caller's transaction: what those before were owed is over for them, and is
+ * the next ones' while it still stands.
  */
 function makerMoved(context: Account.Context): void {
-  const maker = AgentsSql.selectTree(
-    context.sql,
-    context.entity.accountId,
-  )?.creatorId;
-  if (maker === undefined) return;
   for (const owed of owedOf(context)) {
-    if (!owed.maker || owed.to === maker) continue;
+    const to = whose(context, owed);
+    if (to === owed.to) continue;
     queueTell(context, owed.to);
-    const theirs = { ...owed, to: maker };
+    const theirs = { ...owed, to };
     if (over(context, theirs, open(context)) === undefined)
       owe(context, theirs, Date.now());
   }
@@ -170,8 +181,9 @@ const hasLine = (context: Account.Context, to: number): boolean =>
   owedOf(context).some((o) => o.to === to && (o.line || o.fold === undefined));
 
 /**
- * The session/owed message: tell `to` how things stand now (at most 2). What's over settles their line, whether
- * or not the send that made it was heard to arrive; else what's owed is said, once. An agent's own Inbox keeps
+ * The session/owed message: tell `to` how things stand now (at most 3). What's over settles their line, whether
+ * or not the send that made it was heard to arrive, and takes the agent off one it shares with others, which
+ * the last of them settles; else what's owed is said, once. An agent's own Inbox keeps
  * no such line, so there what's over is only let go. Never throws: a send that may pass later queues its own
  * successor with backoff, and one refused for good is let go.
  */
@@ -188,7 +200,7 @@ async function tell(
   if (became === undefined && owed.sent) return;
   const access = { context, rid: crypto.randomUUID() };
   const line = lineOf(agent.accountId);
-  const settle = (title: string): Promise<void> =>
+  const settle = (title: string, what: Session.Fold = line): Promise<void> =>
     SessionOps.deliverAbout(
       access,
       agent,
@@ -196,7 +208,7 @@ async function tell(
       title,
       "over",
       Date.now(),
-      line,
+      what,
       owed.at,
       true,
     );
@@ -208,12 +220,18 @@ async function tell(
   try {
     if (became !== undefined) {
       if (owed.line) await settle(became);
+      if (owed.shared !== null) await settle(became, { incident: owed.shared });
       keep(undefined);
       return;
     }
     const own = !isAgentId(to) && owed.fold === undefined;
+    const shared = isAgentId(to) ? null : (owed.fold?.incident ?? null);
+    // Something newer went wrong before the agent was taken off the line it shared.
+    if (owed.shared !== null && owed.shared !== shared)
+      await settle(owed.title, { incident: owed.shared });
     // Before the send: one that fails may have arrived.
-    if (own && !owed.line) put(context, to, { ...owed, line: true });
+    if (owed.line !== own || owed.shared !== shared)
+      put(context, to, { ...owed, line: owed.line || own, shared });
     await SessionOps.deliverAbout(
       access,
       agent,
@@ -225,7 +243,7 @@ async function tell(
     );
     // One line with other agents' says it: the agent's own, if it had one, has nothing left to ask.
     if (!own && owed.line) await settle(owed.title);
-    keep({ ...owed, sent: true, line: own });
+    keep({ ...owed, sent: true, line: own, shared });
   } catch (error) {
     const refused = SessionOps.isFinalRefusal(error);
     console.error("session/owed: " + (refused ? "refused" : "failed"), error);

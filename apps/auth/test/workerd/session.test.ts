@@ -8300,6 +8300,76 @@ describe("the wake check", () => {
       expect(await owed()).toEqual([]);
     });
 
+    it("takes the agent off a line it shares, before anything newer is said", async () => {
+      await world();
+      const SHARED = "computer-removed:r1";
+      const removed = async (id: string): Promise<void> => {
+        await move(moveOf(id, 1, "running"));
+        await moveOnly(
+          moveOf(id, 2, "ended", {
+            why: "its computer was removed",
+            incident: SHARED,
+          }),
+        );
+      };
+      await removed(await started());
+      await owedSent();
+      expect(await said()).toMatchObject([{ id: SHARED, over: false }]);
+      const again = await started();
+      await owedSent();
+      expect((await said()).slice(1)).toMatchObject([
+        { id: SHARED, title: "mona/scout was started again", over: true },
+      ]);
+      expect(await owed()).toEqual([]);
+
+      // It stops by itself before the line it shared was heard to be over.
+      await removed(again);
+      await owedSent();
+      await inboxAnswers(503, 503, 503);
+      await stops();
+      await owedSent();
+      await owedSent();
+      expect((await said()).slice(-2)).toMatchObject([
+        { id: SHARED, over: true },
+        {
+          id: LINE,
+          title: "mona/scout stopped without being asked",
+          over: false,
+        },
+      ]);
+      expect(await owed()).toMatchObject([{ line: true, shared: null }]);
+    });
+
+    it("is over once the agent is revoked, bar a stop that nothing confirmed", async () => {
+      await world();
+      await stops();
+      await inAccount(AGENT, (c) => {
+        const session = SessionSql.selectNewest(c.sql, AGENT)?.id ?? "";
+        OwedOps.owe(
+          c,
+          {
+            to: 2 ** 40 + 78,
+            as: "above",
+            kind: "unconfirmed",
+            session,
+            title: "may still be running",
+            url: "/agents/mona/scout",
+          },
+          Date.now(),
+        );
+      });
+      expect(
+        (await call(AGENT, await seal("person"), "POST", "/revoke", {})).status,
+      ).toBe(200);
+      await owedSent();
+      expect((await said()).at(-1)).toMatchObject({
+        id: LINE,
+        title: "mona/scout was revoked",
+        over: true,
+      });
+      expect(await owed()).toMatchObject([{ kind: "unconfirmed" }]);
+    });
+
     it("reads and writes within what its message declares", async () => {
       await world();
       const id = await started();

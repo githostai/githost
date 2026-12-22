@@ -261,6 +261,8 @@ async function revoke(
         RunnerOps.adderGoneLater(context, revokedAt);
       if (context.entity.type === "Bot") {
         SessionOps.stopEnded(context, enderOf(access), now);
+        // Nobody has a start of it to put right any more.
+        OwedOps.lookNow(context);
         StreamOps.record(
           context,
           { type: "account/revoked", accountId: context.entity.accountId },

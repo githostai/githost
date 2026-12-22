@@ -4765,8 +4765,35 @@ describe("threads: settling, counts and reads", () => {
     await lost(2 ** 40 + 1);
     await lost(2 ** 40 + 2);
     expect(await unread(name, "stranger")).toBe(1);
+    const wentOn = (agent: number) =>
+      ok(name, "POST", "/deliver", auth("deliver"), {
+        ...delivery(0, { event: "over:" + String(agent) }),
+        repo: null,
+        subject: {
+          type: "AccountNotice",
+          id: "runner-lost:r1:1000",
+          title: "agent-" + String(agent % 2 ** 40) + " was started again",
+          url: "/agents",
+        },
+        reason: "account",
+        actor: { accountId: agent, kind: "Bot", ownerId: null },
+        settled: true,
+      });
+    // One of them went on without the computer: the line counts who's left, and still asks.
+    await lost(2 ** 40 + 3);
+    await wentOn(2 ** 40 + 3);
+    await wentOn(2 ** 40 + 3);
+    expect(await unread(name, "stranger")).toBe(1);
+    const counts = async (): Promise<string> =>
+      (await threadsOf(name, "stranger", "?all=true")).threads[0]?.subject
+        .title ?? "";
+    expect(await counts()).toContain("2 ");
     await back("runner-lost:r1:1000", "back:r1:2000");
     expect(await unread(name, "stranger")).toBe(0);
+    // Settled whole already: one of them going on later changes nothing it says.
+    const settledAs = await counts();
+    await wentOn(2 ** 40 + 1);
+    expect(await counts()).toBe(settledAs);
     // Read, so no longer gone wrong, and saying what's so now.
     expect(
       (await threadsOf(name, "stranger", "?all=true")).threads,

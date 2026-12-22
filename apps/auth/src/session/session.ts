@@ -1829,8 +1829,11 @@ type SessionOwedKind =
 /** What one account is told it has to put right about the agent, until that's over (owed-ops.ts). */
 interface SessionOwed {
   readonly to: number;
-  /** Told as whoever made the agent: another maker takes it over. */
-  readonly maker: boolean;
+  /**
+   * Told as whom: who made the agent, or the person it answers to, and whoever is that next takes it over;
+   * `above`: whoever could hear it then, and it stays theirs.
+   */
+  readonly as: "maker" | "person" | "above";
   readonly kind: SessionOwedKind;
   readonly title: string;
   readonly url: string;
@@ -1844,6 +1847,8 @@ interface SessionOwed {
   readonly sent: boolean;
   /** `to` may have a line of the agent's own, to be settled once it's over. */
   readonly line: boolean;
+  /** The incident of a line shared with other agents that may count this one still; null for none. */
+  readonly shared: string | null;
 }
 
 /** SessionState's `owed` column. */

@@ -302,6 +302,7 @@ interface Delivery {
    * page and is read, so it's no longer something gone wrong, and says what became of it where it's
    * listed. It changes only a line that's there, and tells nobody anything: a computer back online
    * settles the line its going offline made, and makes none where its going stopped nobody (githost#229).
+   * With an `actor`, it's over for that one: a line that counts others too counts one fewer.
    */
   readonly settled?: boolean | undefined;
   /**

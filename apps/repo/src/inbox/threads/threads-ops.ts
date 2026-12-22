@@ -287,6 +287,7 @@ function deliverIn(
       title: d.subject.title,
       url: d.subject.url,
       at: d.at,
+      actor: d.actor?.accountId,
     });
     return;
   }
