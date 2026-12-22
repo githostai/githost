@@ -373,6 +373,35 @@ const MAX_TOLD = 8;
 const isTold = (v: unknown): v is Ingest.RepoHooksEvent["events"][number] =>
   isObject(v) && isStr(v.event) && (v.action === null || isStr(v.action));
 
+/**
+ * Once an agent is both retired and ended here, its place among members and teams goes, its roles, and what lists
+ * it as its maker's (docs/contributing/access.md). Retired with a session open, it only stands here stopped until
+ * that's over, and the push that saves what it hadn't pushed needs the role it had (can.ts checkStopped,
+ * githost#780). One revoked alone keeps them, for a restore. Said again, it changes nothing.
+ */
+function retiredLeaves(
+  context: Tenant.Context,
+  accountId: number,
+  at: number,
+): void {
+  const { sql } = context;
+  if (
+    ReachSql.selectStanding(sql, accountId)?.state !== "ended" ||
+    DirectorySql.selectRetiredAt(sql, accountId) === null
+  )
+    return;
+  if (
+    AuditActs.following(context, at, "retired", () =>
+      ReachSql.removeMember(sql, accountId, "now"),
+    ) !== undefined
+  )
+    ReachAskersOps.changed(context);
+  MadeOps.gone(context, accountId);
+  AccessSetOps.retired(context, accountId, at);
+  // And every other organization's that counts it as a member.
+  ViewsOps.retired(context, accountId, Date.now());
+}
+
 /** One event, or null when it isn't one this version knows how to apply. */
 function parseEvent(v: unknown): StreamEvent | null {
   if (!isObject(v) || !isInt(v.seq) || !isInt(v.at) || !isStr(v.type))
@@ -1157,27 +1186,17 @@ function applyEvent(
       return true;
     case "account/retired":
       ListingSql.remove(sql, e.accountId);
-      // For good: the lists of agents at work leave it out, and so do the organization's members and
-      // teams.
+      // For good: the lists of agents at work leave it out. Its place among members and teams and its
+      // roles go once it has ended (retiredLeaves).
       DirectorySql.retireAccount(sql, e.accountId, e.at);
       // What it last said stays in its team's list, marked retired.
       RetiredSql.place(sql, e.accountId);
-      if (
-        AuditActs.following(context, e.at, "retired", () =>
-          ReachSql.removeMember(sql, e.accountId, "now"),
-        ) !== undefined
-      )
-        ReachAskersOps.changed(context);
       // It stays retired: no key reaches it again, so it holds nobody above it to the rule on replacing
       // tokens. A revoked agent can be restored, and keeps its rows.
       ReachSql.deleteAgentKeys(sql, e.accountId);
-      // A repository's collaborators stop listing it as its maker's.
-      MadeOps.gone(context, e.accountId);
-      // Its own rows here go with it (docs/contributing/access.md).
-      AccessSetOps.retired(context, e.accountId, e.at);
       ReachOps.retired(context, e.accountId, Date.now());
-      // And every other organization's that counts it as a member.
-      ViewsOps.retired(context, e.accountId, Date.now());
+      // Revoked before: it's over already.
+      retiredLeaves(context, e.accountId, e.at);
       return true;
     case "account/chain": {
       const was = AccessSetSql.selectLineage(sql, e.accountId);
@@ -1238,6 +1257,7 @@ function applyEvent(
       const revokedAt = e.state === "ended" ? e.at : null;
       DirectorySql.setRevoked(sql, e.accountId, revokedAt);
       ListingSql.setRevoked(sql, e.accountId, revokedAt);
+      retiredLeaves(context, e.accountId, e.at);
       return true;
     }
     case "repo/created": {

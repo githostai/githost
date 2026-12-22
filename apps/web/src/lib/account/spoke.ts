@@ -64,16 +64,29 @@ function troubleOf(a: Row): Trouble | null {
       top: s.top,
     };
   if (a.stopped !== null)
-    return { kind: "fault", cause: "creator-left", since: null, until: null };
+    return {
+      kind: "fault",
+      cause: "creator-left",
+      since: null,
+      until: null,
+      asleep: false,
+    };
   if (a.stopped_by !== null)
     return {
       kind: "fault",
       cause: a.stopped_by.cause,
       since: ms(a.stopped_by.since),
       until: ms(a.stopped_by.until),
+      asleep: a.run?.status === "waiting",
     };
   if (s !== null)
-    return { kind: "fault", cause: s.cause, since: ms(s.at), until: null };
+    return {
+      kind: "fault",
+      cause: s.cause,
+      since: ms(s.at),
+      until: null,
+      asleep: false,
+    };
   if (a.unreachable !== null)
     return { kind: "unheard", since: ms(a.unreachable.since) };
   return null;
@@ -317,6 +330,8 @@ export interface Stopped {
   readonly cause: string;
   readonly agents: number;
   readonly until: number | null;
+  /** Whether they're asleep or ended; null where some are each. */
+  readonly asleep: boolean | null;
 }
 
 export interface StoppedNow {
@@ -338,6 +353,7 @@ export async function readStopped(s: Services): Promise<StoppedNow | null> {
           cause: i.cause,
           agents: i.agents_count,
           until: ms(i.until),
+          asleep: i.asleep,
         })),
       };
     });

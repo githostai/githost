@@ -173,6 +173,22 @@ function dueChangesQuery(now: number, limit: number): Query<ChangeRow[]> {
   };
 }
 
+/** One account's changes due by `now`, oldest first: what its person just did goes at once, before the sweep. */
+function accountChangesQuery(
+  accountId: number,
+  now: number,
+  limit: number,
+): Query<ChangeRow[]> {
+  return {
+    sql:
+      "SELECT seq, account_id, what, made, head, detail FROM sign_in_changes " +
+      "AS c WHERE account_id = ? AND due_at <= ? AND NOT EXISTS (SELECT 1 FROM sign_in_changes AS w " +
+      "WHERE w.account_id = c.account_id AND w.seq < c.seq AND w.due_at > c.due_at) " +
+      "ORDER BY seq LIMIT ?",
+    params: [accountId, now, limit],
+  };
+}
+
 function deleteChangesQuery(seqs: readonly number[]): Query<{ seq: number }[]> {
   return {
     sql: "DELETE FROM sign_in_changes WHERE seq IN (SELECT value FROM json_each(?)) RETURNING seq",
@@ -692,6 +708,7 @@ export type { ChangeRow };
 export {
   beginActQuery,
   beginLinkActQuery,
+  accountChangesQuery,
   deleteChangesQuery,
   dueChangesQuery,
   endActQuery,

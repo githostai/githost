@@ -236,6 +236,7 @@ interface IssueClosingPull {
   readonly state: IssueState;
   readonly merged: boolean;
   readonly draft: boolean;
+  readonly author: Repo.Actor;
 }
 
 /**
@@ -513,9 +514,13 @@ interface LabelVal extends LabelRef, LabelDef {
   readonly isDefault: boolean;
 }
 
-/** PUT /labels/:name (create or edit). A rename gives `newName`. */
+/**
+ * PUT /labels/:name (create or edit). A rename gives `newName`. `only` holds it to one of the two, as
+ * GitHub's API does: `new` refuses a name that's taken, `existing` one no label has.
+ */
 interface LabelSave {
   readonly name: string;
+  readonly only?: "new" | "existing" | undefined;
   readonly newName?: string | undefined;
   readonly color?: string | undefined;
   readonly description?: string | null | undefined;

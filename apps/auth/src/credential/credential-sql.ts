@@ -670,6 +670,28 @@ function deleteSessionsOpenedBy(sql: SqlStorage, ref: Credential.Ref): number {
     .toArray().length;
 }
 
+/**
+ * Delete the web sessions signed in with a method, by its digest (signin-changes.ts identityId), up to
+ * `until`: one after it signed in with the method linked again. One from before a session kept how it
+ * signed in may have used this method too, so it goes as well.
+ */
+function deleteSessionsSignedInWith(
+  sql: SqlStorage,
+  accountId: number,
+  identity: string,
+  until: number,
+): number {
+  return sql
+    .exec<{ tokenId: string }>(
+      "DELETE FROM Token INDEXED BY TokenSignedIn WHERE accountId = ? AND kind = 's' AND openedBy IS NULL " +
+        "AND createdAt <= ? AND (signInIdentity = ? OR signInProvider IS NULL) RETURNING tokenId",
+      accountId,
+      until,
+      identity,
+    )
+    .toArray().length;
+}
+
 /** A web session as its person's list reads it, with the token that opened it by name. */
 type WebSessionRow = {
   readonly tokenId: string;
@@ -1154,6 +1176,7 @@ export {
   deleteSessionById,
   deleteSessionTokenByHash,
   deleteSessionsOpenedBy,
+  deleteSessionsSignedInWith,
   deleteExpiredTokenSessions as deleteExpiredSessions,
   pruneEndedTokens as pruneEnded,
   selectRetention,

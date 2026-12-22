@@ -9,15 +9,13 @@ import * as Parse from "../issues/issues-parse.ts";
 import * as MergeOps from "../merge/merge-ops.ts";
 import * as PullsOps from "../pulls/pulls-ops.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
+import { isStarts } from "../refs/refs.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import { actingOf } from "../repo/acting.ts";
 import { canOrProgram } from "../repo/program.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as StartsGuide from "./starts-guide.ts";
 import type * as Starts from "./starts.ts";
-
-/** A start's own branches: nobody's work is on one. */
-const BRANCH = /^githost\/start-[0-9a-f]{8,32}$/;
 
 const invalid = (message: string): HttpError =>
   new HttpError({ status: 422, type: "validation", message });
@@ -38,7 +36,7 @@ async function open(
   const branch = b["branch"];
   const title = b["title"];
   const says = b["body"];
-  if (typeof branch !== "string" || !BRANCH.test(branch))
+  if (typeof branch !== "string" || !isStarts(branch))
     throw invalid("branch: a start's own, githost/start-<id>");
   if (typeof title !== "string" || typeof says !== "string")
     throw invalid("title and body: the pull request's words");
