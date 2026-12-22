@@ -3,7 +3,7 @@
 import { Listing } from "@githost/repo/tenant";
 import { conditionOf } from "../account/condition.ts";
 import type { AgentSaid } from "./agents.ts";
-import type { Spoke } from "../account/spoke-words.ts";
+import { isHeldStart, machineOf, type Spoke } from "../account/spoke-words.ts";
 
 /**
  * What Home shows of an agent's words: their first paragraph, whole, so a long status isn't cut
@@ -44,10 +44,11 @@ export interface LedAgent extends AgentSaid {
   readonly asksYou: number | null;
   /**
    * What it waits on the viewer for, as the Agents list reads it (spoke-words heldAsk, asked-in): a start
-   * held on their machine, or where it asked them. Null where it isn't waiting for them.
+   * held on their machine, or where it asked them. Or a start held on anyone else's, which is nobody's to
+   * answer here (githost#763). Null otherwise.
    */
   readonly ask: Spoke["asks"];
-  /** Its session is live: starting, at work, or between turns. */
+  /** Its session is live and not held: starting, at work, or between turns. */
   readonly working: boolean;
   /** It isn't working, and why: shown in place of its last words, which aren't current. */
   readonly stopped: {
@@ -104,24 +105,21 @@ export function ledOf(
         asksYou:
           viewerId !== null && a.asks?.account === viewerId ? a.asks.at : null,
         ask:
-          viewerId !== null && a.asks !== null && a.asks.account === viewerId
+          a.asks !== null &&
+          (a.asks.account === viewerId || isHeldStart(a.asks))
             ? {
-                id: viewerId,
+                id: a.asks.account,
                 since: a.asks.at,
                 on: a.asks.on,
                 repoId: a.asks.repoId,
                 thing: a.asks.thing,
-                machine:
-                  a.asks.machine === null
-                    ? null
-                    : {
-                        name: a.asks.machine,
-                        displayName: a.asks.machineName ?? a.asks.machine,
-                      },
+                machine: machineOf(a.asks),
               }
             : null,
         stopped: stoppedOf(a, viewer),
-        working: Listing.isLiveRun(a.run.state),
+        working:
+          Listing.isLiveRun(a.run.state) &&
+          (a.asks === null || !isHeldStart(a.asks)),
       };
     })
     // Those waiting for the viewer's answer first, the longest waiting first: that's what needs them. Then

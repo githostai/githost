@@ -41,10 +41,10 @@ const rows = agents.flatMap((a) => {
   const u = who(a.agentId);
   if (u.type !== "Bot") return [];
   const owner = u.agent_owner?.login ?? u.login.split("/").at(0) ?? u.login;
-  // What it waits on the viewer for, in the Agents list's words (AgentStatus): a start held on their
-  // machine, with the way there; where it asked them, with the way to answer; or its page, where it wrote.
+  // What it waits for, in the Agents list's words (AgentStatus): a start held on the viewer's machine, with
+  // the way there, or on anyone else's; where it asked them, with the way to answer; or its page, where it wrote.
   const ask = a.ask === null || a.stopped !== null ? null : a.ask;
-  const held = heldAsk(ask);
+  const held = heldAsk(ask, a.asksYou !== null && ask !== null ? ask.id : null);
   const askedRepo = ask === null || ask.repoId === null ? undefined : askedIn.get(ask.repoId);
   const askedAt = askedRepo === undefined ? null : askedHref(askedRepo, ask?.thing ?? null);
   const on = ask === null ? null : onOf(ask.repoId, ask.thing);
@@ -68,7 +68,7 @@ const rows = agents.flatMap((a) => {
         {r.asked !== null && (
           <div class="hl-asked">
             <p class="ink-links">{r.asked.held !== null ? <>{r.asked.held.line}</> : r.asked.at !== null ? <>Asked you on <a href={r.asked.at}>{r.asked.on}</a> <Time at={r.asked.since} format="words" />{r.asked.words !== null ? <>: <q>{askShown(r.asked.words)}</q></> : "."}</> : r.asked.message ? <><a href={accountPath(r.login, "agent")}>Wrote to you</a> <Time at={r.asked.since} format="words" />.</> : <>Asked you in a comment <Time at={r.asked.since} format="words" />.</>}</p>
-            {r.asked.held !== null ? <a class="btn btn-sm" href={r.asked.held.href}>Open {r.asked.held.place}<span class="sr-only"> for {r.shown}</span></a>
+            {r.asked.held !== null ? r.asked.held.at !== null && <a class="btn btn-sm" href={r.asked.held.at.href}>Open {r.asked.held.at.place}<span class="sr-only"> for {r.shown}</span></a>
               : r.asked.at !== null ? <a class="btn btn-sm" href={r.asked.at}>Answer there<span class="sr-only"> {r.shown}, on {r.asked.on}</span></a>
               : <a class="btn btn-sm" href={`${accountPath(r.login, "agent")}#write-text`}>{r.asked.message ? "Answer" : "See what it asked"}<span class="sr-only"> {r.shown}</span></a>}
           </div>
@@ -76,7 +76,7 @@ const rows = agents.flatMap((a) => {
         {r.stopped !== null ? (
           <p class:list={["hl-stopped", { "hl-chosen": r.stopped.chosen }]}>{r.stopped.chosen ? "Stopped " : "Stopped: "}{r.stopped.why}{r.stopped.since !== null && <>, <Time at={r.stopped.since} format="words" /></>}</p>
         ) : r.said === null ? (
-          r.asksYou === null && <p class="hl-none">It hasn't said anything yet.</p>
+          r.asksYou === null && r.asked === null && <p class="hl-none">It hasn't said anything yet.</p>
         ) : (
           <>
             <div class="hl-said ink-links"><StatusText text={leadWords(r.said.text)} home={r.said.issue?.repo ?? null} /></div>

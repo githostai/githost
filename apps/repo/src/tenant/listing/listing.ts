@@ -249,7 +249,8 @@ interface ListingAsks {
   readonly repoId: number | null;
   /**
    * `issue/12` or `pull/7` in that repository; null for a message. For a start held on its person (on
-   * "codespace" or "computer"), its reason: sandbox, runner, sign-in, offline or stopped.
+   * "codespace" or "computer"), its reason: runner, sign-in, offline or stopped; null to a reader who isn't
+   * told which machine (asksHeardBy).
    */
   readonly thing: string | null;
   /** The machine a held start waits on: its name (the link's) and the name it shows. Null otherwise. */
@@ -260,6 +261,26 @@ interface ListingAsks {
 /** Whether an ask is a start held on its person, on their codespace or computer, rather than words. */
 const isHeldOn = (on: string | null): boolean =>
   on === "codespace" || on === "computer";
+
+/**
+ * Whom an agent waits on, as `reader` hears it, who is already told why it waits (null: a service, which
+ * judges its own readers). `organization` is the agents' owner, where that's one. A start held on a person
+ * says to them alone which machine and why (githost/program#474); anyone else hears that it's held, and on
+ * whom. One held on the organization's own computer says so whole to them all: nobody's in particular (githost#763).
+ */
+function asksHeardBy(
+  asks: ListingAsks | null,
+  reader: number | null,
+  organization: number | null,
+): ListingAsks | null {
+  return asks === null ||
+    !isHeldOn(asks.on) ||
+    reader === null ||
+    reader === asks.account ||
+    asks.account === organization
+    ? asks
+    : { ...asks, thing: null, machine: null, machineName: null };
+}
 
 /** One agent as its owner's listing keeps it. */
 interface ListingRow {
@@ -484,7 +505,7 @@ function isHeld(
   );
 }
 
-export { isHeld, isHeldOn, isLiveRun, isRunState, RUN_WITHHELD };
+export { asksHeardBy, isHeld, isHeldOn, isLiveRun, isRunState, RUN_WITHHELD };
 export { LED_SCAN, QUIET_MS };
 export { MAX_INCIDENTS, MAX_LED, MAX_PAGE, MAX_SAID, MAX_STARTABLE };
 export type {

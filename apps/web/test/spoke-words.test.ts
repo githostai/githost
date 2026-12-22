@@ -25,6 +25,7 @@ const spoke = (id: number, login: string, at: number, text: string): Spoke => ({
   madeAt: 0,
   creator: null,
   working: false,
+  starting: false,
   waiting: false,
   asleep: false,
   asks: null,
@@ -294,27 +295,25 @@ void test("heldAsk: a start held on the viewer's codespace or computer, in heldW
     thing,
     machine: { name: "fuzzy-garden-7x9", displayName: "garden" },
   });
-  assert.deepEqual(heldAsk(held("codespace", "sign-in")), {
+  assert.deepEqual(heldAsk(held("codespace", "sign-in"), 7), {
     head: "Waiting for you to sign in to Claude in garden",
     line: "Waiting for you to sign in to Claude in garden. Finish the sign-in in its terminal, or type githost-runner there to open it again. It starts by itself then.",
-    href: "/codespaces/fuzzy-garden-7x9",
-    place: "garden",
+    at: { href: "/codespaces/fuzzy-garden-7x9", place: "garden" },
   });
   assert.equal(
-    heldAsk(held("codespace", "runner"))?.head,
+    heldAsk(held("codespace", "runner"), 7)?.head,
     "Waiting for you to run githost-runner in garden",
   );
   assert.equal(
-    heldAsk(held("codespace", "stopped"))?.head,
+    heldAsk(held("codespace", "stopped"), 7)?.head,
     "Held since you stopped garden",
   );
   // The sandbox doesn't hold a start: where it can't start, agents run without it, as on a laptop.
-  assert.equal(heldAsk(held("codespace", "sandbox")), null);
-  assert.deepEqual(heldAsk(held("computer", "offline")), {
+  assert.equal(heldAsk(held("codespace", "sandbox"), 7), null);
+  assert.deepEqual(heldAsk(held("computer", "offline"), 7), {
     head: "Waiting for you to start garden",
     line: "Waiting for you to start garden: turn it on and run githost-runner there. It starts by itself if garden connects within 15 minutes.",
-    href: "/settings/runners",
-    place: "garden",
+    at: { href: "/settings/runners", place: "garden" },
   });
   // Words it said aren't a held start.
   assert.equal(
@@ -325,8 +324,34 @@ void test("heldAsk: a start held on the viewer's codespace or computer, in heldW
       repoId: null,
       thing: null,
       machine: null,
-    }),
+    }, 7),
     null,
+  );
+});
+
+void test("heldAsk: an organization's computer is named to everyone and nobody's to start; somebody else's machine is never named (githost#763)", () => {
+  const held = (on: string, thing: string | null, name: string | null) => ({
+    id: 7,
+    since: 5,
+    on,
+    repoId: null,
+    thing,
+    machine: name === null ? null : { name, displayName: name },
+  });
+  assert.deepEqual(heldAsk(held("computer", "offline", "laptop"), 8), {
+    head: "Waiting for laptop",
+    line: "Waiting for laptop to come back. It starts by itself if laptop connects within 15 minutes.",
+    at: null,
+  });
+  assert.deepEqual(heldAsk(held("computer", null, null), 8, "mara"), {
+    head: "Waiting",
+    line: "Waiting for mara before it can start. It starts by itself then.",
+    at: null,
+  });
+  // Told the codespace anyway, it still says only that it waits on its person.
+  assert.doesNotMatch(
+    heldAsk(held("codespace", "sign-in", "garden"), 8)?.line ?? "",
+    /garden|sign in/,
   );
 });
 

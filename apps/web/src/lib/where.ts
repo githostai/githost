@@ -94,6 +94,15 @@ export interface HeldWords {
 }
 
 /**
+ * A start held on somebody else's codespace or computer: only that it waits on them. The machine and why are
+ * theirs (githost/program#474).
+ */
+export const heldOnAnother = (person: string | null): HeldWords => ({
+  head: "Waiting",
+  line: `Waiting for ${person ?? "its person"} before it can start. It starts by itself then.`,
+});
+
+/**
  * A held start that gave up, for the page that said it was waiting: a start on a computer that never took it ends
  * after 15 minutes out of touch (repo's runner queue, `never-taken`). It didn't run, so it says so and what to do,
  * never what the computer "said": the computer said nothing.
