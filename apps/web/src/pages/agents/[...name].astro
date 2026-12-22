@@ -867,11 +867,11 @@ const haltRunner = live === undefined ? null : (() => {
       )}
       <SinceLooked agent={login} />
       <WhatItsFor bio={a.bio} short={short} action={here} mayChange={may.bio && !gone} typed={bioTyped} />
-      <div class="live-bit" data-live-part="goal">
-      {(a.goal !== null || a.goalCall !== null) && <GoalLine goal={a.goal} call={a.goalCall} viewer={me.name} links={a.links} short={short} />}
+      <div class="live-bit" id="goal" data-live-part="goal">
+      {(a.goal !== null || a.goalCall !== null) && <GoalLine goal={a.goal} call={a.goalCall} viewer={me.name} links={a.links} short={short} acted={goalActed} />}
       {goalElsewhere && a.goal !== null && !gone && !isSelf && <div class="pf-goal-acts"><SignInFirst what="Setting an agent's goal" here={here} /></div>}
       {a.goal !== null && me.name !== null && !gone && !isSelf && (may.goal || a.goal.mayCall) && (
-        <div id="goal" class="pf-goal-acts">
+        <div class="pf-goal-acts">
           <GoalForms goal={{ state: a.goal.state, sentence: a.goal.sentence, setBy: a.goal.setBy, version: a.goal.version, mayCall: a.goal.mayCall, body: a.goal.body }} login={login} agentId={a.agent.id} shown={short} viewer={me.name.toLowerCase()} mayChange={may.goal} session={live === undefined ? "none" : live.queued ? "waiting" : live.state === "asleep" ? "asleep" : live.state === "running" || live.state === "starting" ? "working" : "none"} action={here} acted={goalActed} cancel={here} open={Astro.url.searchParams.get("goal") === "1" && tab === "overview" ? "change" : undefined} />
         </div>
       )}
