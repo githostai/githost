@@ -212,6 +212,7 @@ async function syncRoots(
     });
   let done = false;
   let rows = 0;
+  let stored = false;
   for (;;) {
     for (; rows < SYNC_ROWS && !done;) {
       if (rows > 0) await scheduler.wait(0);
@@ -237,6 +238,9 @@ async function syncRoots(
     );
     if (base?.key !== null && base?.key !== undefined && delta <= bound)
       return { asked, marked, done };
+    // So much changed as the last was stored that another is due: the next step's, so each makes one call here.
+    if (stored) return { asked, marked, done: false };
+    stored = true;
     await rebase(context, entity);
     // Stored: its rows settle, a page at a time, before anything folds or a job starts.
     if (!PacksSql.settlingRoots(sql)) return { asked, marked, done };

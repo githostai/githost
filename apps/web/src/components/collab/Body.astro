@@ -12,6 +12,8 @@ import { inline, splitBody, SUGGESTION_MARK, type BodyPart } from "../../lib/mar
 import { nested } from "../../lib/nest";
 import { issuePath, profilePath } from "../../lib/format";
 import type { Tokens } from "../../lib/diff";
+import type { DiffLine } from "../../lib/diff";
+import { marksOf } from "../../lib/diff-marks";
 import Hl from "../Hl.astro";
 interface Props {
   text: string | null;
@@ -41,6 +43,9 @@ const parts: Part[] =
     : written;
 // `#12` links to the issue or pull request (an issue URL redirects to a pull request's page).
 const repo = Astro.params.repo;
+/** What a suggestion changes within the lines it replaces: they come first, as in a diff. */
+const suggested = (lines: readonly string[]) =>
+  marksOf([...(original ?? []).map((text): DiffLine => ({ t: "del", old: null, new: null, text })), ...lines.map((text): DiffLine => ({ t: "add", old: null, new: null, text }))], { spaces: true });
 ---
 {parts.length === 0 ? <p class="muted body-empty">{empty}</p> : (
   <div class="body-text">
@@ -48,19 +53,19 @@ const repo = Astro.params.repo;
       p.k === "html" ? <div class="markdown talk body-md" set:html={p.html} />
       : p.k === "text" ? <p>{inline(p.text).map((t) => t.k === "code" ? <code>{t.text}</code> : t.k === "ref" && repo ? <a href={issuePath(repo, t.n)}>{t.text}</a> : t.k === "mention" ? (Astro.locals.me !== null ? <a href={profilePath(t.login)}>{t.text}</a> : <span class="mention">{t.text}</span>) : t.text)}</p>
       : p.k === "code" ? <pre class="code-block" tabindex="0"><code class={/^[\w-]{1,40}$/.test(p.lang) ? `language-${p.lang}` : undefined}>{p.text}</code></pre>
-      : (
+      : [suggested(p.lines)].map((marks) => (
         <figure class="suggestion">
           <figcaption class="small">Suggested change{path && <> to <span class="mono">{path}</span></>}</figcaption>
           <table class:list={["code", hl && "hl"]}>
             <caption class="sr-only">Suggested change: removed lines, then added lines</caption>
             <tbody>
-              {(original ?? []).map((l, i) => <tr class="del"><td class="mk"><span aria-hidden="true">−</span><span class="sr-only">removed</span></td><td><Hl tokens={originalTokens?.[i] ?? null} text={l} /></td></tr>)}
-              {p.lines.map((l) => <tr class="add"><td class="mk"><span aria-hidden="true">+</span><span class="sr-only">added</span></td><td>{l}</td></tr>)}
+              {(original ?? []).map((l, i) => <tr class="del"><td class="mk"><span aria-hidden="true">−</span><span class="sr-only">removed</span></td><td><Hl tokens={originalTokens?.[i] ?? null} text={l} marks={marks.get(i)} /></td></tr>)}
+              {p.lines.map((l, i) => <tr class="add"><td class="mk"><span aria-hidden="true">+</span><span class="sr-only">added</span></td><td><Hl text={l} marks={marks.get((original ?? []).length + i)} /></td></tr>)}
               {p.lines.length === 0 && <tr><td class="mk"></td><td class="muted">(removes the lines)</td></tr>}
             </tbody>
           </table>
         </figure>
-      ),
+      )),
     )}
   </div>
 )}

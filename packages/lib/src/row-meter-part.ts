@@ -22,8 +22,17 @@ export interface Part extends Tally {
   readonly ceiling: RowCeiling | undefined;
   /** The queued messages its runs ran, each as `messageHash` gives it: what links a message to what queued it. */
   readonly ran: string[];
+  /** When each of those messages ran, in ms, and the most calls it may make: what the subrequest count holds it to. */
+  readonly calls: MessageRun[];
   /** The messages its runs queued (joined ones too), as `messageHash` gives them. */
   readonly queued: string[];
+}
+
+/** One run of a queued message: from when to when, and the most calls it may make. */
+export interface MessageRun {
+  readonly from: number;
+  to: number | null;
+  readonly cost: number;
 }
 
 /** One invocation's count while it runs. */
@@ -105,19 +114,37 @@ function meterPart<T>(
   label: string,
   fn: () => T,
   ceiling?: RowCeiling,
-  /** The queued message it runs, by its type and key (its payload's JSON). */
-  ran?: { readonly type: string; readonly key: string },
+  /** The queued message it runs, by its type and key (its payload's JSON), and the most calls it may make. */
+  ran?: { readonly type: string; readonly key: string; readonly cost: number },
 ): T {
   const slot = store.getStore();
   if (slot === undefined) return fn();
   let part = slot.meter.parts.get(label);
   if (part === undefined) {
-    part = { ...tally(), runs: 0, items: 0, ceiling, ran: [], queued: [] };
+    part = {
+      ...tally(),
+      runs: 0,
+      items: 0,
+      ceiling,
+      ran: [],
+      calls: [],
+      queued: [],
+    };
     slot.meter.parts.set(label, part);
   }
   part.runs++;
-  if (ran !== undefined) part.ran.push(messageHash(ran.type, ran.key));
-  return store.run({ meter: slot.meter, part }, fn);
+  if (ran === undefined) return store.run({ meter: slot.meter, part }, fn);
+  part.ran.push(messageHash(ran.type, ran.key));
+  const run: MessageRun = { from: Date.now(), to: null, cost: ran.cost };
+  part.calls.push(run);
+  const result = store.run({ meter: slot.meter, part }, fn);
+  if (result instanceof Promise)
+    void result.then(
+      () => (run.to = Date.now()),
+      () => (run.to = Date.now()),
+    );
+  else run.to = Date.now();
+  return result;
 }
 
 /**

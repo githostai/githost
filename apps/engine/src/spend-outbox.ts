@@ -16,6 +16,7 @@
 // once more, which changes nothing.
 import type { SyncKvStorage } from "@cloudflare/workers-types";
 import type * as AgentGithost from "./agent-githost.ts";
+import { REPORTS_AT_ONCE as PAGE } from "./routes.ts";
 
 /** A report as it's kept: what one call used, and its number. */
 interface Kept {
@@ -56,8 +57,6 @@ const PREFIX = "spend:";
 /** Numbers as keys that sort as they count. */
 const keyOf = (seq: number): string => PREFIX + String(seq).padStart(15, "0");
 
-/** The most reports one drain sends: each is a subrequest. What's left has the next alarm, at once. */
-const PAGE = 20;
 /** How long a report githost didn't take waits for the alarm. A new one tries at once, whatever it is. */
 const AGAIN_MS = 15_000;
 const AGAIN_MAX_MS = 2 * 60_000;

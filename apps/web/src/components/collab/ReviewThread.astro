@@ -32,6 +32,7 @@ import type { ReachHere } from "../../lib/reach";
 import Reach from "./Reach.astro";
 import { hasSuggestion } from "../../lib/markdown";
 import { parsePatch, type DiffLine, type Tokens } from "../../lib/diff";
+import { marksOf } from "../../lib/diff-marks";
 import Hl from "../Hl.astro";
 import { anchoredLines, type Thread } from "../../lib/threads";
 import Confirm from "../Confirm.astro";
@@ -91,7 +92,11 @@ const edited = (c: { created_at: string; updated_at?: string | undefined }) => c
 const isDraft = (c: { pull_request_review_id: number | null }) => pending !== null && c.pull_request_review_id === pending;
 // A thread that is all draft takes no replies yet: its first comment isn't posted.
 const draftThread = isDraft(t.root);
-const hunk = context && t.root.diff_hunk ? parsePatch(t.root.diff_hunk).filter((l) => l.t !== "meta").slice(-5) : [];
+// Marked before it's cut to its last lines, so an edited line whose old side is above the cut is marked as in the file.
+const whole = context && t.root.diff_hunk ? parsePatch(t.root.diff_hunk).filter((l) => l.t !== "meta") : [];
+const hunkFrom = Math.max(0, whole.length - 5);
+const hunk = whole.slice(hunkFrom);
+const hunkMarks = marksOf(whole, { spaces: true });
 const lines = original ?? anchoredLines(t.root);
 const tk = (side: "LEFT" | "RIGHT", n: number | null, text: string) => (tokensAt && n !== null ? tokensAt(side, n, text) : null);
 // A hunk line's tokens: by its new line number (context, added) or its old one (removed).
@@ -129,8 +134,8 @@ const movedFrom = !t.file && !t.outdated && wrote !== null && wrote !== t.line ?
       <table class:list={["code", anyHl && "hl"]}>
         <caption class="sr-only">The lines this thread is about</caption>
         <tbody>
-          {hunk.map((l) => l.t === "hunk" ? <tr class="hunk"><td colspan="4">{l.text}</td></tr> : (
-            <tr class={l.t}><td class="ln">{l.t === "add" ? "" : l.old}</td><td class="ln">{l.t === "del" ? "" : l.new}</td><td class="mk">{l.t === "add" ? <><span aria-hidden="true">+</span><span class="sr-only">added</span></> : l.t === "del" ? <><span aria-hidden="true">−</span><span class="sr-only">removed</span></> : ""}</td><td><Hl tokens={hunkTokens(l)} text={l.text} /></td></tr>
+          {hunk.map((l, i) => l.t === "hunk" ? <tr class="hunk"><td colspan="4">{l.text}</td></tr> : (
+            <tr class={l.t}><td class="ln">{l.t === "add" ? "" : l.old}</td><td class="ln">{l.t === "del" ? "" : l.new}</td><td class="mk">{l.t === "add" ? <><span aria-hidden="true">+</span><span class="sr-only">added</span></> : l.t === "del" ? <><span aria-hidden="true">−</span><span class="sr-only">removed</span></> : ""}</td><td><Hl tokens={hunkTokens(l)} text={l.text} marks={hunkMarks.get(hunkFrom + i)} /></td></tr>
           ))}
         </tbody>
       </table>
