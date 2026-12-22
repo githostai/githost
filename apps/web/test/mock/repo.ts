@@ -3543,6 +3543,14 @@ export class RepoDomain {
         restorableUntil: now + 89 * 24 * H,
         purged: false,
       });
+    // One issue alone, as a pull request's page asks when its number isn't one.
+    const alone = /^\/issues\/(\d+)$/.exec(url.pathname)?.[1];
+    if (request.method === "GET" && alone !== undefined) {
+      const it = issues.find((i) => i.number === Number(alone));
+      return it === undefined
+        ? json({ type: "not-found", message: "Not Found" }, 404)
+        : json(it);
+    }
     // An issue's page read: issue 5 with one comment and a label event; a pull's number says isPull.
     const paged = /^\/issues\/(\d+)\/page$/.exec(url.pathname)?.[1];
     if (paged !== undefined) {
