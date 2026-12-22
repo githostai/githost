@@ -14,8 +14,14 @@
 // start does. A row ends when the session goes to sleep by itself, or has run RAN_WELL_MS. A codespace's
 // person stopping it isn't its work stopping it, however often they do, so that's no part of a row.
 //
+// A command an agent left running, stopped for having had as long as one may (`command-stopped`), is told to it
+// once: it would most likely run it again, a little differently, and wait as long again. The next one before it has
+// gone to sleep by itself leaves it asleep, and whoever it answers to hears so. That ends the row: what wakes it from
+// there is somebody writing to it, or a time it asked for, and what it does then is told to it as the first was. Hours
+// pass between two of them, so how long it had run ends no row here.
+//
 // The caller's transaction. Synchronous, with no subrequest.
-import { GOAL_UNASKED } from "@githost/lib/causes";
+import { COMMAND_STOPPED, GOAL_UNASKED } from "@githost/lib/causes";
 import * as CodespaceSql from "../codespace/codespace-sql.ts";
 import * as JobsSql from "../jobs/jobs-sql.ts";
 import type * as Ctx from "../runner-queue-context.ts";
@@ -26,6 +32,8 @@ import * as SessionsSql from "../sessions/sessions-sql.ts";
 
 /** The cut in a row that isn't woken from. */
 const MAX_CUTS = 3;
+/** The command stopped in a row that isn't woken from. */
+const MAX_COMMANDS = 2;
 /** A session that ran this long before a cut wasn't stopped by starting. */
 const RAN_WELL_MS = 30 * 60_000;
 
@@ -105,8 +113,11 @@ function stopped(
       : countCut(
           context,
           s,
-          afterTurn || (!lost && now - s.since >= RAN_WELL_MS),
+          cause !== "command-stopped" &&
+            (afterTurn || (!lost && now - s.since >= RAN_WELL_MS)),
         );
+  const wakes = cuts < (cause === "command-stopped" ? MAX_COMMANDS : MAX_CUTS);
+  if (cause === "command-stopped" && !wakes) SessionsSql.setCuts(sql, s.id, 0);
   const how = CUT_HOW[cause];
   return {
     found: true,
@@ -115,7 +126,7 @@ function stopped(
       s.id,
       "asleep",
       now,
-      cuts < MAX_CUTS
+      wakes
         ? { cut: how, cause: cause === "goal-unasked" ? undefined : cause }
         : {
             cause,
@@ -124,7 +135,9 @@ function stopped(
               // It wasn't stopped, and nothing it did failed: whoever reads it isn't to look for a crash.
               (cause === "goal-unasked"
                 ? `githost couldn't be reached as its turn ended, ${String(cuts)} times in a row, so its goal was never asked about: write to it and it goes on`
-                : `stopped ${String(cuts)} times in a row while it worked, the last time because ${how}`),
+                : cause === "command-stopped"
+                  ? `${how}: write to it and it goes on`
+                  : `stopped ${String(cuts)} times in a row while it worked, the last time because ${how}`),
           },
     ),
   };
@@ -144,6 +157,7 @@ const CUT_HOW: Readonly<Record<RunnerQueue.CutCause, string>> = {
   "harness-failed": CRASHED,
   credential: SIGNED_OUT,
   "goal-unasked": GOAL_UNASKED,
+  "command-stopped": COMMAND_STOPPED,
 };
 
 /** One running session of a container cut off: asleep, saying how for its Account to wake it, unless it's been cut MAX_CUTS in a row. */
