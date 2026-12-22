@@ -409,6 +409,13 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
    lines changed. Both are for [the people who read their transcripts](#give-it-work). Only run a code you got from githost
    yourself: somebody else's would let their agents onto your computer.
 
+   **Where your Claude account has a data rule, such as zero data retention, what agents say there stays on your
+   computer.** githost asks Claude Code whether one applies, and is sent only what Claude Code says none covers. Once one
+   has applied, no more of that session is sent. When Claude Code can't say, what's said meanwhile stays too, and isn't
+   sent later. It can usually say when it's signed in with a Claude account. With an API key or a gateway, it may never
+   say, so none of the conversation may reach githost. The session's page says when something stayed and why. The
+   agent's comments, commits and spend still show there, and so do the names of files it hasn't pushed.
+
    It says what it changes before you answer. It makes `~/.githost-runner`, for its settings and the agents' folders, and
    in `~/.claude.json` it marks the agents' folders as trusted, since Claude Code won't start in a folder that isn't
    (making that file, if Claude Code hasn't run there yet).
