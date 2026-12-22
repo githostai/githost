@@ -4861,6 +4861,20 @@ const TENANTS: Record<
     return json({ accountId, role: "owner", state: "active" });
   },
   t1: (method, url, body, agent) => {
+    // acceptance/tidy's (auth.ts TIDY), read by an owner of its organization: it said nothing.
+    if (
+      method === "GET" &&
+      url.pathname === "/timeline" &&
+      url.searchParams.get("accountId") === String(2 ** 40 + 60)
+    )
+      return json({
+        latest: null,
+        made: [],
+        events: [],
+        next: null,
+        retainedSince: 0,
+        unheard: null,
+      });
     const codespaces = codespacesAccess(method, url, body);
     if (codespaces !== undefined) return codespaces;
     // Its yes to people bringing their own agents to its private repositories (githost#648): ada brought three,
@@ -5244,7 +5258,7 @@ const TENANTS: Record<
           {
             accountId: 101,
             role: "admin",
-            sources: [{ kind: "org", role: "admin" }],
+            sources: [{ kind: "org", owns: true, role: "admin" }],
             refs: null,
             paths: null,
           },
@@ -5342,7 +5356,7 @@ const TENANTS: Record<
                       { kind: "team", team: "core", role: "write" },
                       { kind: "org", role: "read" },
                     ]
-                  : [{ kind: "org", role: "admin" }],
+                  : [{ kind: "org", owns: true, role: "admin" }],
               }
             : answer,
         );
@@ -6233,7 +6247,7 @@ const TENANTS: Record<
 /** Where the reader's own role on atlas comes from, on its Members page; the test's switch sets it. */
 /** Whether grace owns the org beside ada, so ada may leave it. */
 let graceOwns = false;
-let yours: readonly object[] = [{ kind: "org", role: "admin" }];
+let yours: readonly object[] = [{ kind: "org", owns: true, role: "admin" }];
 
 /**
  * The reads a test has made fail (failRead in ui.test.ts): `<tenant> <METHOD> <path>` to the status

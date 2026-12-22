@@ -3,7 +3,7 @@
 // A seal won't do: auth takes an approval only from a session the person signed in to themselves,
 // never from one a token opened, and only the session's text says which it is.
 //
-// Bounds, in subrequests: lookCode 2 (the address's charge on the AnonLimiter, then auth's look);
+// Bounds, in subrequests: lookCode 2 (the address's charge on the SignInLimiter, then auth's look);
 // approveCode 1, plus 1 for named repositories (repo's readable read, as tokenRepositories);
 // denyCode 1.
 
@@ -40,7 +40,7 @@ export async function lookCode(
   code: string,
 ): Promise<DeviceRequest> {
   const at = await access(s, session);
-  if (!(await s.chargeAddress()))
+  if (!(await s.chargeAddress("SignInLimiter")))
     throw new HttpError({
       status: 429,
       type: "rate-limited",

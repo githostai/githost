@@ -145,8 +145,8 @@ async function unlessSilent(
       decodeURIComponent(name),
     );
   // Signed out, or a CI job at a repository that isn't its own, which reads as somebody signed out does.
-  let strangers: Promise<boolean> | undefined;
-  const hiddenToThem = ({ job }: RestCaller): Promise<boolean> =>
+  let strangers: Promise<boolean | undefined> | undefined;
+  const hiddenToThem = ({ job }: RestCaller): Promise<boolean | undefined> =>
     (strangers ??= named().then(
       async (r) =>
         (r === undefined || job?.repoId !== r.id) &&

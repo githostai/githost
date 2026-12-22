@@ -29,8 +29,7 @@ const direct = you.some((s) => s.kind === "direct");
 const left = you.filter((s) => s.kind !== "direct");
 const still = left[0];
 const roleOf = (s: PersonSource) => (s.role === undefined ? "a role" : ROLE_NAME[s.role]);
-// Never "as an owner": an organization's base role can be Admin too, and a member's source then reads the same.
-const how = (s: PersonSource) => (s.kind === "team" ? `through the ${s.team ?? ""} team` : `as a member of ${owner}`);
+const how = (s: PersonSource) => (s.kind === "team" ? `through the ${s.team ?? ""} team` : `as ${s.owns === true ? "an owner" : "a member"} of ${owner}`);
 const same = still !== undefined && still.role === top?.role;
 const reads = still !== undefined || isPublic;
 const one = codespaces?.count === 1 && !codespaces.more;
