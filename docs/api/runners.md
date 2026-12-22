@@ -346,7 +346,11 @@ starts nothing.
 
 `runner` left out, the agent starts where [its owner chose, or where it last ran if nobody
 chose](#choose-where-an-agent-runs). On its owner's computers, it goes to the one chosen, else the one its
-conversation is on, unless that one is offline and another the starter may use is online with room. Failing
+conversation is on, unless that one is offline and another the starter may use is online with room. An agent
+asleep because its computer went offline waits 15 minutes for it first: a start that names nowhere is
+answered with that session and `waits` `offline`, one that brings a `goal` or a `message` is refused 409
+`waits-for-computer`, and one that names a `runner` starts there at once. The agent's list of sessions says so meanwhile, in
+`lost`: the `computer`, `since` when it's offline, and `moves_at`, null while nothing has woken the agent. Failing
 those, a helper started by an agent running on one of them starts beside it while that computer is online and
 has room; otherwise githost picks an online one (its githost-runner is connected, or called in
 the last 3 minutes) with room, the most room first, else the one seen most recently, online or not, full or
@@ -895,6 +899,10 @@ every 30 seconds in a long turn, and closes it when the session ends:
 - `PUT /api/runner/sessions/<id>/transcript?offset=N` with up to 4 MiB of raw bytes appends them
   at byte `N`. `N` must be where the transcript ends: otherwise the answer is 409 `{"have": n}`,
   and the runner sends from `n`. A retry repeats nothing.
+- `{"type":"githost","back":"<time>"}` on a line of its own says the machine came back on an older save here:
+  `n` was past all the conversation the runner found as it started, so it goes on from `n` with this line, begun
+  with a line's end in case the copy ends inside one, and then what's written from there. `back` is when the
+  newest thing left of the conversation was said, and empty where nothing says. The session's page draws it.
 - `&final=1` closes it, with or without bytes. Once it's closed, an append is 409 `{"final":
   true}`.
 - Only the runner the session is on appends, while the session is live and for a day after it

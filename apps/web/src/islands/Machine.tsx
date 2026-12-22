@@ -694,11 +694,15 @@ function Starting({
   return (
     <>
       <h1 id="mc-refused-h">{words.head}</h1>
-      <p>{words.line} This page looks again by itself.</p>
+      {/* The heading has said its first sentence. */}
+      <p>
+        {words.line.replace(`${words.head}. `, "")} This page looks again by
+        itself.
+      </p>
       <div className="mc-acts">
         <a
           className="btn btn-primary"
-          href={`/codespaces/${encodeURIComponent(held.name)}`}
+          href={`${ownCodespacePath(held.name)}?view=terminal`}
         >
           Open {held.displayName}
         </a>

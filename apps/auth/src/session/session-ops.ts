@@ -313,6 +313,13 @@ const alsoOf = (body: Session.WakeCheckBody): Session.WokenAlso | null =>
     ? null
     : { count: body.count, also: body.also ?? [] };
 
+/** Who a wake was for: the first who caused it, itself only when no one else did (its own message, a handover), or no one. */
+const wokenByOf = (
+  body: Session.WakeCheckBody,
+  agentId: number,
+): number | null =>
+  body.authors.find((a) => a !== agentId) ?? body.authors[0] ?? null;
+
 /** POST /session/wake-check's body. */
 function parseWakeCheckBody(body: unknown): Session.WakeCheckBody {
   if (!Session.isRecord(body)) throw invalid("Expected an object");
@@ -1886,8 +1893,8 @@ async function startAs(
     // as its page's Start it again does (githost#240).
     if (live !== undefined && Session.keptCrashing(live))
       return await wakeHeld(access, live, by);
-    // Asleep only for want of a Claude secret: the same, once its owner keeps one it can use. Until
-    // then the pick refuses, saying which to choose (1 call).
+    // Asleep only for want of a Claude secret or sign-in that works: the same, once its owner keeps one
+    // it can use. Until then the pick refuses, saying which to choose (1 call).
     if (live !== undefined && Session.waitsOnKey(live)) {
       await pickRunner(access, agent, by, {
         runner: live.runner,
@@ -1901,9 +1908,16 @@ async function startAs(
       live !== undefined &&
       lostAsleep(live) !== undefined &&
       (await shortOf(access, live.runner)) === "offline"
-    )
+    ) {
+      // Named nowhere else, it waits for its computer first, as anything else that wakes it does. Something new
+      // to do can't be held with it, so that's refused, saying how to have it now.
+      if (body.runner === null && now < movesAt(live)) {
+        if (body.goal !== null || body.message !== null) throw waitsFirst(live);
+        moveLater(context, live);
+        return { ...(await wakeHeld(access, live, by)), waits: "offline" };
+      }
       movesFrom = live;
-    else if (live !== undefined) throw busy();
+    } else if (live !== undefined) throw busy();
     // A last session whose computer was removed under it goes on with its role and goal elsewhere.
     resumes =
       movesFrom ??
@@ -3330,6 +3344,78 @@ function lostAsleep(live: Session.Val | undefined): Session.Val | undefined {
     : undefined;
 }
 
+/**
+ * How long an agent waits for its computer, from when githost found it offline, before anything that wakes it
+ * starts it somewhere else: most of these gaps are a closed lid or a dropped network, and a move begins a new
+ * conversation (githost#237, product-head). A person's start that names another place doesn't wait.
+ */
+const LOST_WAIT_MS = 15 * 60_000;
+
+/** When `lost`, asleep on a computer that's offline, may be moved. */
+const movesAt = (lost: Session.Val): number => lost.since + LOST_WAIT_MS;
+
+/** Something woke `lost` before it may move: asked again then, once, whatever else wakes it meanwhile. */
+function moveLater(context: Account.Context, lost: Session.Val): void {
+  context.storage.transactionSync(() => {
+    QueueSql.ensure(
+      context.sql,
+      { type: "session/move", session: lost.id },
+      { priority: Queue.PRIORITY_FOREGROUND, scheduled: movesAt(lost) },
+    );
+  });
+}
+
+/**
+ * session/move: the agent has waited for its computer. Still asleep on it, the wake that found it so is asked
+ * again as the Inbox's own is (githost-wake, 1), and wakeCheck moves it, or leaves it where nowhere else is
+ * allowed. The computer back, the session gone or another in its place, nothing is asked. Nor is it where the
+ * computer came back and went again meanwhile and nothing has woken it since; woken since, it waits anew.
+ */
+async function askMove(
+  context: Account.Context,
+  message: { readonly session: string },
+): Promise<void> {
+  const { accountId } = context.entity;
+  const lost = lostAsleep(SessionSql.selectLive(context.sql, accountId));
+  if (lost === undefined || lost.id !== message.session) return;
+  if (lost.wokenAt === null || lost.wokenAt < lost.since) return;
+  const now = Date.now();
+  if (now < movesAt(lost)) {
+    moveLater(context, lost);
+    return;
+  }
+  // As it was woken: whoever did, and what for, is what the session it moves to says.
+  await context.env.WakeQueue.send({
+    kind: "wake",
+    agentId: accountId,
+    authors: lost.wokenBy === null ? [] : [lost.wokenBy],
+    from: lost.wokenFrom ?? undefined,
+    also: lost.wokenAlso?.also,
+    count: lost.wokenAlso?.count,
+    reasons: ["computer-offline"],
+    at: now,
+  } satisfies Inbound.WakeQueueMessage);
+}
+
+/** Its live session, where that waits for a computer that's offline, and when it moves. */
+function lostOf(
+  context: Account.Context,
+  open: Session.Val | undefined,
+): Session.Lost | null {
+  const lost = lostAsleep(open);
+  const computer = LOST_WHY.exec(lost?.wakeRefused ?? "")?.[1];
+  if (lost === undefined || computer === undefined) return null;
+  const waits = QueueSql.waits(context.sql, {
+    type: "session/move",
+    session: lost.id,
+  });
+  return {
+    computer,
+    since: lost.since,
+    movesAt: waits ? movesAt(lost) : null,
+  };
+}
+
 /** How long a session left on a computer that's gone waits for it to come back and push its work. */
 const LOST_STOP_MS = 24 * 3600_000;
 
@@ -3380,6 +3466,18 @@ function leaveLost(
     { type: "session/stop", session: from.id, by: by.login },
     { priority: Queue.PRIORITY_FOREGROUND },
   );
+}
+
+/** 409: started with something new to do, on a computer that has only just gone offline. */
+function waitsFirst(lost: Session.Val): HttpError {
+  const computer = LOST_WHY.exec(lost.wakeRefused ?? "")?.[1] ?? "its computer";
+  return new HttpError({
+    status: 409,
+    type: "waits-for-computer",
+    message:
+      `It's asleep on ${computer}, which has only just gone offline, and waits up to 15 minutes for it before it ` +
+      "starts anywhere else. To start it now, name where in `runner`",
+  });
 }
 
 const busy = (): HttpError =>
@@ -4402,8 +4500,8 @@ function lineDelivery(
 
 /**
  * POST /session/wake: wake its asleep (or running) session now (1), unless nothing is left of its
- * budget. One asleep on a computer that went offline starts elsewhere instead, where it may
- * (startElsewhere's calls in place of the wake's one).
+ * budget. One asleep on a computer that has been offline for LOST_WAIT_MS starts elsewhere instead, where it
+ * may (startElsewhere's calls in place of the wake's one); before then it waits, and moves then.
  */
 async function wakeSession(
   access: Account.ContextAccess,
@@ -4417,7 +4515,9 @@ async function wakeSession(
   if (live === undefined || live.state === "starting") throw noSession();
   requireUnspent(agent, budget);
   // Asleep on a computer that's gone: started elsewhere where it may be, as a delivery's wake does.
-  if (lostAsleep(live) !== undefined) {
+  if (lostAsleep(live) !== undefined && now < movesAt(live))
+    moveLater(context, live);
+  else if (lostAsleep(live) !== undefined) {
     const moved = await startElsewhere(
       access,
       live,
@@ -5624,6 +5724,7 @@ async function listSessions(
     chosen: SessionSql.selectModelChoice(context.sql, context.entity.accountId),
     yourLogin: nextOnTheirLogin(access),
     held: heldOf(access, open),
+    lost: lostOf(context, open),
     next,
     prunedBefore:
       SessionSql.selectState(context.sql, context.entity.accountId)
@@ -5943,6 +6044,59 @@ async function removeFolder(
     },
   );
   return { job: queued.jobId };
+}
+
+/**
+ * POST /session/claude-saved: a person saved a Claude secret, or gave this agent one (repo's claude-saved-actor.ts,
+ * githost#744). Its session goes on where it stopped, woken by them, as Start would have it, when that's all it
+ * waits for: asleep for want of one since before the save, and in a container of its own. In a codespace or on a
+ * computer it's the Claude Code there that has to be signed in, which no secret changes. What a start refuses (a
+ * spent budget, no secret for this agent) leaves it asleep, as it was told already.
+ */
+async function claudeSaved(
+  access: Account.ContextAccess,
+  body: Inbound.ClaudeSavedMessage,
+): Promise<void> {
+  const { context } = access;
+  requireActingFor(access, context.entity.accountId);
+  if (body.agentId !== context.entity.accountId)
+    throw invalid("agentId: this agent's");
+  const waits = (): Session.Val | undefined => {
+    const live = SessionSql.selectLive(context.sql, body.agentId);
+    return live !== undefined &&
+      Session.waitsOnKey(live) &&
+      live.since <= body.at + CLOCKS_APART_MS &&
+      // Told already (a queue can say a thing twice), or started since by hand.
+      (live.wokenAt === null || live.wokenAt < body.at) &&
+      !Machine.onMachine(live.runner) &&
+      StopOps.markOf(context) === undefined
+      ? live
+      : undefined;
+  };
+  const asleep = waits();
+  if (asleep === undefined) return;
+  try {
+    const budget = await BudgetSpendOps.standing(context, access.rid);
+    const agent = requireRunnable(context, budget);
+    const { container } = await pickRunner(access, agent, body.by, {
+      runner: asleep.runner,
+      renews: true,
+      resumes: null,
+      asked: false,
+    });
+    if (container === null) return;
+  } catch (error) {
+    if (!isFinalRefusal(error)) throw error;
+    console.info(
+      "session/claude-saved: stays asleep",
+      body.agentId,
+      error instanceof HttpError ? error.type : "",
+    );
+    return;
+  }
+  // After the awaits: its session as it stands now.
+  const live = waits();
+  if (live?.id === asleep.id) await enqueueWake(access, live, body.by);
 }
 
 /**
@@ -7248,17 +7402,21 @@ async function wakeCheck(
   )
     return { wake: false, why: "waiting" };
   if (triedAlready(live, body.newest)) return { wake: false, why: "tried" };
-  // Asleep on a computer that's gone: it starts elsewhere if it may, and is woken there otherwise.
-  if (lostAsleep(live) !== undefined) {
-    const asked = body.asked;
+  // Asleep on a computer that's offline: its wake is held there, and once it has waited long enough it starts
+  // elsewhere if it may.
+  if (lostAsleep(live) !== undefined && now < movesAt(live))
+    moveLater(context, live);
+  else if (lostAsleep(live) !== undefined) {
+    // Whoever asked, else whoever woke it, as below.
+    const by = body.asked?.by ?? wokenByOf(body, agent.accountId);
     const moved = await startElsewhere(
       access,
       live,
-      asked === undefined
+      by === null
         ? undefined
         : {
-            by: asked.by,
-            from: body.from?.by === asked.by ? body.from : null,
+            by,
+            from: body.from?.by === by ? body.from : null,
             also: alsoOf(body),
           },
       budget,
@@ -7275,10 +7433,8 @@ async function wakeCheck(
       );
     return { wake: false, why: "running" };
   }
-  // The consumer queues this wake: the session says who it was for ("Woken by …"), the first who
-  // caused it, itself only when no one else did (its own message, a handover), or no one.
-  const by =
-    body.authors.find((a) => a !== agent.accountId) ?? body.authors[0] ?? null;
+  // The consumer queues this wake: the session says who it was for ("Woken by …").
+  const by = wokenByOf(body, agent.accountId);
   const from = body.from?.by === by ? body.from : undefined;
   context.storage.transactionSync(() => {
     SessionSql.markWoken(
@@ -8710,6 +8866,7 @@ export {
   noteMachine,
   runnerMachine,
   runnerRemoved,
+  claudeSaved,
   runnerBack,
   machineLimited,
   sessionMoved,
@@ -8764,5 +8921,6 @@ export {
   tellResting,
   covered,
   wakeSession,
+  askMove,
   otherModelsOf,
 };

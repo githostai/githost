@@ -318,9 +318,9 @@ function waitsOnBudget(
 }
 
 /**
- * Whether a live session is asleep only for want of a Claude secret it can use: githost's own door
- * refused its turn (githostd's cause.rs, NoKey), or a message's wake since. Starting it again once there's one wakes it where it
- * stopped, as a message does.
+ * Whether a live session is asleep only for what it calls Claude with: there's no secret it can use (githost's
+ * own door refused its turn: githostd's cause.rs, NoKey), Claude refused its key as its container started, or
+ * Claude turned away the sign-in it had (Credential); or a message's wake since. Starting it again once that's put right wakes it where it stopped, as a message does.
  */
 function waitsOnKey(
   session: Pick<SessionVal, "state" | "wakeRefused" | "stopCause">,
@@ -328,7 +328,9 @@ function waitsOnKey(
   return (
     session.state === "asleep" &&
     session.wakeRefused !== null &&
-    session.stopCause === "no-key"
+    (session.stopCause === "no-key" ||
+      session.stopCause === "key-refused" ||
+      session.stopCause === "credential")
   );
 }
 
@@ -639,7 +641,22 @@ interface SessionListHeld {
   readonly since: number;
 }
 
+/** A session asleep because its computer went offline (githost#237), as a list of its sessions says it. */
+interface SessionLost {
+  /** The computer, by name. */
+  readonly computer: string;
+  /** When githost found it offline, in ms. */
+  readonly since: number;
+  /**
+   * Something woke the agent, and it starts somewhere else then, in ms, if it may and the computer isn't back;
+   * null: nothing has, so it only waits for the computer.
+   */
+  readonly movesAt: number | null;
+}
+
 interface SessionList {
+  /** Its live session waits for a computer that's offline; null when it doesn't. */
+  readonly lost: SessionLost | null;
   readonly sessions: readonly SessionDetail[];
   /** The model and effort chosen for it, which its next session starts on; null where nobody chose. */
   readonly chosen: ModelChoice;
@@ -1761,6 +1778,7 @@ export type {
   SessionUndoBody as UndoBody,
   SessionReach as Reach,
   SessionList as List,
+  SessionLost as Lost,
   SessionById as ById,
   SessionDetail as Detail,
   SessionRenewedBy as RenewedBy,
