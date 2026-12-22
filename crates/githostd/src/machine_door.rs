@@ -192,7 +192,7 @@ pub trait Machine: Send + Sync {
     }
     /// The apps that stopped with an agent, each with the agent's login: `session`'s on a person's own computer,
     /// everybody's in a machine of githost's.
-    fn stopped(&self, session: Option<&str>) -> Vec<(String, crate::ports::Stopped)> {
+    fn stopped(&self, session: Option<&str>) -> Vec<(String, crate::sweep::Stopped)> {
         let _ = session;
         Vec::new()
     }

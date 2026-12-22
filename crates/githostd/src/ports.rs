@@ -28,6 +28,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::sync::Mutex;
 
+use crate::sweep::Stopped;
+
 /// One port something listens on.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Listening {
@@ -36,30 +38,6 @@ pub struct Listening {
     pub program: Option<String>,
     /// When the program started, in milliseconds since the epoch; None for another user's.
     pub since: Option<u64>,
-}
-
-/// An app that stopped with the agent that had it running.
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct Stopped {
-    pub port: u16,
-    /// The program, as a person would name it.
-    pub program: String,
-    /// Its agent's Claude Code died, where otherwise it went to sleep.
-    #[serde(default)]
-    pub crashed: bool,
-}
-
-/// `apps`, as stopped: those a person was shown, which are the ones with a name.
-pub fn stopped(apps: Vec<Listening>, crashed: bool) -> Vec<Stopped> {
-    apps.into_iter()
-        .filter_map(|l| {
-            Some(Stopped {
-                port: l.port,
-                program: l.program?,
-                crashed,
-            })
-        })
-        .collect()
 }
 
 /// The ports the tunnels' sshds listen on.
@@ -547,8 +525,11 @@ mod tests {
             program: program.map(String::from),
             since: None,
         };
-        let gone = stopped(vec![app(5173, Some("node vite")), app(9, None)], false);
-        assert_eq!(gone.len(), 1, "one nobody could name was never shown");
+        let gone = [Stopped {
+            port: 5173,
+            program: "node vite".into(),
+            crashed: false,
+        }];
         let whose = |g: &[Stopped]| -> Vec<(String, Stopped)> {
             g.iter().map(|s| ("ada/scout".into(), s.clone())).collect()
         };

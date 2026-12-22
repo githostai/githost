@@ -68,7 +68,7 @@ pub struct Session {
     /// it starts again after a wake is listed as running, and the next stop writes the list anew, so an app it
     /// chose not to start again is left out from then on (program#474, 1621).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub apps_stopped: Vec<crate::ports::Stopped>,
+    pub apps_stopped: Vec<sweep::Stopped>,
     /// A turn ended since it was last launched, so a crash now begins a new row of them (githost#240):
     /// the transcript's size when it was launched, and whether a turn has ended past it.
     #[serde(default)]
@@ -1327,7 +1327,7 @@ impl crate::machine_door::Machine for OnDoor {
             nonce: owner.map(|s| s.nonce).unwrap_or_default(),
         })
     }
-    fn stopped(&self, session: Option<&str>) -> Vec<(String, crate::ports::Stopped)> {
+    fn stopped(&self, session: Option<&str>) -> Vec<(String, sweep::Stopped)> {
         self.0.apps_stopped(session)
     }
     fn before(&self, shell: &str, first: bool) -> Option<Vec<String>> {
@@ -2761,7 +2761,7 @@ impl Runner {
 
     /// The apps that stopped with their agents, each with the agent's login: on a person's own computer those of
     /// the session the door was opened for, and in a machine of githost's everybody's there, as its ports are.
-    fn apps_stopped(&self, asked: Option<&str>) -> Vec<(String, crate::ports::Stopped)> {
+    fn apps_stopped(&self, asked: Option<&str>) -> Vec<(String, sweep::Stopped)> {
         let one = if self.cfg.container.is_none() {
             match self.door_owner(asked) {
                 Ok(Some(s)) => Some(s.session),
@@ -4543,12 +4543,12 @@ impl Runner {
     /// take its process gone for a crash (githost#240).
     fn stop_here(&self, s: &Session, env: &[(String, String)]) -> Res<()> {
         // Before the stop: Claude Code may end what it started, and the sweep ends the rest.
-        let apps = crate::ports::of_session(&s.nonce, &s.workdir);
+        let apps = sweep::apps_of(&s.nonce, &s.workdir, false);
         self.with_state(|st| {
             if let Some(x) = st.sessions.get_mut(&s.session) {
                 // Asked to stop a second time, its apps may be gone already.
                 if !x.stopped_here || !apps.is_empty() {
-                    x.apps_stopped = crate::ports::stopped(apps, false);
+                    x.apps_stopped = apps;
                 }
                 x.stopped_here = true;
             }
@@ -4865,10 +4865,10 @@ impl Runner {
         self.tell_person(&format!("{} is asleep", s.agent.login));
         // Its process went by itself: nothing noted its apps (`stop_here`).
         if self.session(&s.session).is_some_and(|x| !x.stopped_here) {
-            let apps = crate::ports::of_session(&s.nonce, &s.workdir);
+            let apps = sweep::apps_of(&s.nonce, &s.workdir, crashed);
             self.with_state(|st| {
                 if let Some(x) = st.sessions.get_mut(&s.session) {
-                    x.apps_stopped = crate::ports::stopped(apps, crashed);
+                    x.apps_stopped = apps;
                 }
             });
         }
