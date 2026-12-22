@@ -19,9 +19,24 @@ A _subrequest_ is any call a Worker makes while it handles one request: a `fetch
 
 Local development enforces neither, so a design that breaks one passes every test here unless the calls are counted. They are:
 
-- **Each route, queue consumer and alarm declares `subrequests`** in its Worker's `src/routes.ts`, with what the calls are. A Worker's limit in production is its largest number plus a quarter (`subrequestLimit` in `config/resources.ts`).
+- **Each route, queue consumer and alarm declares its number** in its Worker's `src/routes.ts`, with what the calls are. A Worker's limit in production is its largest number plus a quarter (`subrequestLimit` in `config/resources.ts`).
 - **The test serve counts what really happened.** With `GITHOST_COUNT_SUBREQUESTS=1`, `tests/system/subrequests.ts` reads the runtime's own trace, and fails a request that made more calls than its route declares, or matches no route.
 - **Each web page has a ceiling** in `tests/web/budget.ts`, and its count in the `x-githost-web-subrequests` header. The web suite fails a page that goes past it, or that costs more once there's more data.
+
+### Work no request is waiting for
+
+Nobody sees it fail, and no route's number covers it: an alarm, a queue, a timer, an open connection, or what goes on after the answer. Ask of anything new: **what here can run longer than one answer, and what does it call each time round?** A terminal's connection once asked every five minutes whether it was still allowed, for as long as it stayed open. auth may make a few dozen calls, so a quiet terminal would have run out within hours, and every test passed.
+
+| Work                                    | What bounds it                                                                                                                                                                                                                                                                  |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **An alarm**                            | `ALARM_BUDGETS` in its Worker's `src/routes.ts`, a number for each class. The Worker's limit is set from it as from a route's. A [queue](queues.md) runs a message only while its `cost` still fits                                                                             |
+| **A queue consumer, a cron**            | The batch size times each message's number, and `crons` in the Worker's `resources.ts`                                                                                                                                                                                          |
+| **A connection that stays open**        | It calls nothing itself. What must be asked while it's open goes on the object's queue, as a terminal's does (`apps/auth/src/session/relay-actor.ts`), or is asked a fixed number of times that the route declares, as an app's is (`MAX_CHECKS` in `apps/ports/src/routes.ts`) |
+| **Work after the answer** (`waitUntil`) | It's part of the request, so the route's number includes it                                                                                                                                                                                                                     |
+
+`pnpm check:workers` fails when a class has an alarm with no number, or when a file keeps a connection, an interval or work after its answer without a comment beside it that begins `Unasked calls:`, saying what that calls and what bounds it. The check reads only that something is said, so make sure that it's true. It doesn't look for `setTimeout`, because most wait inside a request that has declared its calls: a timer that sets itself again needs the same care.
+
+**What isn't known about Cloudflare's limit:** its documentation doesn't say whether an alarm is held to a Worker's own limit, whose allowance a timer's calls come out of, or whether requests that overlap in one object share one. githost takes the strictest answer to the first two: an alarm is held to the limit, and a timer's calls count against the request that started it.
 
 **Count the invocations across a chain yourself.** The counts above are for each Worker. If your route calls a Worker that calls another, stay well under 32. Prefer one call that does the work to several that each start a Worker.
 

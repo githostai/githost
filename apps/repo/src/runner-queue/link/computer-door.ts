@@ -13,6 +13,8 @@
 // `/api/runner/door/:id` goes to the queue its credential names). A runner that doesn't dial back within DIAL_MS
 // is offline to whoever asked. Nothing here is stored: waiting calls and open dial-backs live in this object's
 // memory, and end with it, as the page's own call does.
+//
+// Unasked calls: none. Its timers end a wait or close a socket.
 import type {
   MessageEvent,
   ReadableStreamReadResult,

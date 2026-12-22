@@ -57,6 +57,10 @@ interface Table {
   readonly alarm?: number | undefined;
 }
 
+/** The trace doesn't name an alarm's class, so each is held to its Worker's largest. */
+const most = (budgets: Readonly<Record<string, number>>): number =>
+  Math.max(...Object.values(budgets));
+
 /** Each Worker's table, from its own src/routes.ts. */
 const TABLES: Readonly<Record<Role, Table>> = {
   web: { routes: [Web.WEB_ROUTES] },
@@ -71,7 +75,10 @@ const TABLES: Readonly<Record<Role, Table>> = {
       })),
     ],
   },
-  mcp: { routes: [Mcp.MCP_ROUTES, Mcp.SESSION_ROUTES] },
+  mcp: {
+    routes: [Mcp.MCP_ROUTES, Mcp.SESSION_ROUTES],
+    alarm: most(Mcp.ALARM_BUDGETS),
+  },
   auth: {
     routes: [
       Auth.ACCOUNT_ROUTES,
@@ -85,6 +92,7 @@ const TABLES: Readonly<Record<Role, Table>> = {
         ...Auth.SERVICE_ROUTES,
       ],
     ],
+    alarm: most(Auth.ALARM_BUDGETS),
   },
   git: { routes: [Git.ROUTES] },
   repo: {
@@ -100,9 +108,12 @@ const TABLES: Readonly<Record<Role, Table>> = {
           : r.subrequests,
       })),
     ],
-    alarm: Math.max(...Object.values(Repo.ALARM_BUDGETS)),
+    alarm: most(Repo.ALARM_BUDGETS),
   },
-  engine: { routes: [Engine.ENGINE_ROUTES] },
+  engine: {
+    routes: [Engine.ENGINE_ROUTES],
+    alarm: most(Engine.ALARM_BUDGETS),
+  },
   hooks: { routes: [] },
   ports: { routes: [Ports.ROUTES] },
 };

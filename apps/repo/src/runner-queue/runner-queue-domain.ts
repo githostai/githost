@@ -20,6 +20,8 @@
 // - await the owner check (a Tenant read): after it, initContext re-reads the row.
 // - await the alarm's drain: one message at a time; requests interleave at its send.
 // - Every write runs in one transactionSync.
+//
+// Unasked calls: none. Its sockets hibernate, and what a close leads to is queued.
 import { deletedWhyOf } from "@githost/lib/codespace-deleted";
 import { DurableObject } from "cloudflare:workers";
 import type {
