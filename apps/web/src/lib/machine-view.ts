@@ -42,6 +42,8 @@ export interface StandIn {
 export interface MachineListing {
   readonly entries: readonly MachineEntry[];
   readonly truncated: boolean;
+  /** Tells its names from another listing's, for the watch; not on one cut short. */
+  readonly names?: string | undefined;
 }
 
 /** One file that changed lately, by its path in the agent's folder. */

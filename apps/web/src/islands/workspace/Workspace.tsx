@@ -263,10 +263,17 @@ export default function Workspace({
   const arrived = useRef(false);
   const root = useRef<HTMLDivElement>(null);
 
+  /** Counts the listings asked for, and which one each folder shows: answers can come out of order. */
+  const asks = useRef(0);
+  const listed = useRef(new Map<string, number>());
   const refresh = useCallback(
     async (dir: string, byItself = false): Promise<void> => {
+      const n = ++asks.current;
       try {
         const l = await list(whose, dir, byItself);
+        // One asked for later has answered already: this is older.
+        if (n < (listed.current.get(dir) ?? 0)) return;
+        listed.current.set(dir, n);
         setListings((m) => new Map(m).set(dir, l));
       } catch {
         // The tree keeps what it had.
@@ -541,12 +548,18 @@ export default function Workspace({
         const etag = states.get(t.path)?.etag;
         return etag === undefined ? [] : [{ path: t.path, etag }];
       }),
-      folders: ["", ...open].filter((d) => listings.has(d)),
+      folders: ["", ...open].flatMap((d): Watched["folders"] => {
+        const l = listings.get(d);
+        if (l === undefined) return [];
+        return l.names === undefined ? [d] : [{ path: d, names: l.names }];
+      }),
     }),
     [tabs, states, open, listings],
   );
   useEffect(() => {
-    folders.current = watched.folders;
+    folders.current = watched.folders.map((f) =>
+      typeof f === "string" ? f : f.path,
+    );
     watch.current?.want(watched);
   }, [watched]);
 
