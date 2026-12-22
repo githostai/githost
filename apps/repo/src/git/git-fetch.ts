@@ -11,6 +11,7 @@
 // - a want that's a fork pull's head (advertised as refs/pull/<n>/head, git-sql.ts) is the engine's
 //   too, with that head's packs lent for the call, as a fork pull's read is:
 //   this repository's own packs lack the fork's commits.
+import type { SqlStorage } from "@cloudflare/workers-types";
 import type * as Acts from "../acts/acts.ts";
 import {
   LARGEST_ENGINE_DISK,
@@ -117,8 +118,7 @@ async function planFetch(
     head.deepenNot.length === 0 &&
     head.filter === null &&
     keys.length === 0;
-  const complete =
-    plain && head.shallow.length === 0 && head.deepen === null;
+  const complete = plain && head.shallow.length === 0 && head.deepen === null;
   // The rest of a shallow clone's history is about all a whole clone is, so it's sent as one.
   const rest = plain ? unshallowed(sql, head) : undefined;
   // What the engine fills before it answers: not the hidden packs unless the wants may need one,
