@@ -258,10 +258,11 @@ impl Standing {
     pub fn read(home: &Path) -> Option<Standing> {
         let k: Kept = serde_json::from_slice(&std::fs::read(home.join(FILE)).ok()?).ok()?;
         let workspace = k.workspace.clone().filter(|w| w.is_dir());
+        let history = workspace.as_ref().and_then(|w| Said::of(&k, w));
         Some(Standing {
             repository: k.repository,
             login: k.login,
-            history: workspace.as_ref().and_then(|w| Said::of(&k, w)),
+            history,
             workspace,
             over: k.setup.over(),
             failed: match k.setup {
