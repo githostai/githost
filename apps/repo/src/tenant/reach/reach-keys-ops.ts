@@ -20,6 +20,7 @@ import type * as Keys from "../../keys/keys.ts";
 import * as KeysClient from "../../keys/keys-client.ts";
 import { mintRepoSeal } from "../../repo/mint.ts";
 import * as DirectorySql from "../directory/directory-sql.ts";
+import * as KeyGivenActor from "../key-given/key-given-actor.ts";
 import * as TenantAuth from "../tenant-auth.ts";
 import * as TenantClient from "../tenant-client.ts";
 import { KEY_REPOS } from "../tenant-routes.ts";
@@ -345,14 +346,36 @@ function admitAccountKeys(
   });
 }
 
-/** `PUT /reach/agent-key-names`, at the agents' home: how each key stands now, for a page to name (0038). */
+/**
+ * `PUT /reach/agent-key-names`, at the agents' home: how each key stands now, for a page to name (0038). An agent
+ * hears of one that's newly its own, or that it asked for (key-given-actor.ts).
+ */
 function nameAgentKeys(
   context: Tenant.Context,
   { scope, keys }: Reach.AgentKeyNames,
 ): void {
-  for (const key of keys)
-    if (DirectorySql.selectAccount(context.sql, key.agentId)?.kind === "Bot")
-      ReachSql.putAgentKeyName(context.sql, scope, key);
+  const { sql, storage } = context;
+  const now = Date.now();
+  storage.transactionSync(() => {
+    const given: KeyGivenActor.Given[] = [];
+    for (const key of keys) {
+      const { agentId, name, until, asked } = key;
+      if (DirectorySql.selectAccount(sql, agentId)?.kind !== "Bot") continue;
+      if (
+        name !== null &&
+        (until === null || until > now) &&
+        (asked || !ReachSql.hasAgentKey(sql, scope, key, now))
+      )
+        given.push({
+          agentId,
+          key: scope + "." + String(key.number),
+          name,
+          asked,
+        });
+      ReachSql.putAgentKeyName(sql, scope, key);
+    }
+    KeyGivenActor.queue(sql, given);
+  });
 }
 
 /** `GET /reach/key-standing`, at the repository's payer's: both halves (1 when its home is another). */

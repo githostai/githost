@@ -8,6 +8,7 @@ import type * as Session from "@githost/auth/session";
 import type { AgentSession, Budget, Runner } from "../sessions";
 import {
   didntStartWords,
+  asksNobody,
   heldOnWords,
   heldWords,
   neverTaken,
@@ -546,7 +547,7 @@ export function heldOf(
  * not ready for it, or their computer off where the page has no runners to read. To that person, settings-pages'
  * words, with what to do; auth names the machine to them alone. To anyone else above it, only that it waits on
  * them: the machine and why are theirs. An organization's computer auth names to them all, and it's nobody's in
- * particular (githost#763). One that's full waits for room, which is nobody's to give.
+ * particular (githost#763). One that's full waits for room, which is nobody's to give, as a setup's end is.
  */
 export function askedOf(
   live: AgentSession | undefined,
@@ -568,11 +569,11 @@ export function askedOf(
   const name = machine.displayName;
   return {
     words,
-    // Room is nobody's to give.
-    yours: mine && held.reason !== "full",
+    // Room is nobody's to give, and a setup ends by itself.
+    yours: mine && !asksNobody(held.reason),
     didnt: false,
     ...(held.reason === "limit" ? { limited: true } : {}),
-    ...(held.on === "codespace" && held.reason !== "full"
+    ...(held.on === "codespace" && !asksNobody(held.reason)
       ? {
           place: {
             name,

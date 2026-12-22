@@ -51,6 +51,16 @@ const isEnding = (context: Ctx.Context): boolean =>
 const isHeld = (context: Ctx.Context): boolean =>
   heldBy(context).length > 0 || isLocked(context) || isEnding(context);
 
+/**
+ * Whether its githostd is still setting it up: its repository, then its devcontainer.json's commands. githostd takes
+ * no start until that's over, a setup that failed included (1 R).
+ */
+const isSettingUp = (context: Ctx.Context): boolean => {
+  if (context.entity.kind !== "codespace") return false;
+  const state = CodespaceSql.select(context.sql)?.setup?.state;
+  return state === "cloning" || state === "running";
+};
+
 /** The choice as it stands, as its githostd is told it; undefined for any other runner (1 R). */
 function standing(context: Ctx.Context): RunnerQueue.StandingBy | undefined {
   if (context.entity.kind !== "codespace") return undefined;
@@ -101,6 +111,7 @@ export {
   isEnding,
   isHeld,
   isLocked,
+  isSettingUp,
   press,
   standing,
 };

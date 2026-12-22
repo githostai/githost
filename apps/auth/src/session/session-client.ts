@@ -386,6 +386,28 @@ async function claudeSaved(
   });
 }
 
+/** `POST /session/key-given`: the agent was given a saved key (auth `runner-queue/moved`). */
+async function keyGiven(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Inbound.KeyGivenMessage,
+): Promise<void> {
+  await Client.callAccount(access, ref, "POST", "/session/key-given", {
+    json: body,
+  });
+}
+
+/** `POST /session/runner-key`: what became of one in its running machine (auth `runner-queue/moved`). */
+async function runnerKey(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Inbound.RunnerKeyMessage,
+): Promise<void> {
+  await Client.callAccount(access, ref, "POST", "/session/runner-key", {
+    json: body,
+  });
+}
+
 /** `POST /remove`: remove a folder from the agent's home; answered {job}. */
 async function removeFolder(
   access: Client.AccountAccess,
@@ -1016,6 +1038,8 @@ export {
   runnerMachine,
   runnerRemoved,
   claudeSaved,
+  keyGiven,
+  runnerKey,
   runnerBack,
   sessionMoved,
   startByAssign,

@@ -1697,12 +1697,13 @@ const isCompactState = (value: unknown): value is SessionCompact["state"] =>
  * Why a start or a wake is held on its person: githost-runner, a sign-in, their computer offline or where no
  * agent can start now (githost#639), that they stopped their codespace and haven't let it go on, or a limit on
  * their cloud machines that keeps it asleep (githost#163). Or it's
- * full, which nobody is asked to do anything about.
+ * full, or still being set up, which nobody is asked to do anything about.
  */
 type MachineAskReason =
   | "runner"
   | "sign-in"
   | "limit"
+  | "setup"
   | "offline"
   | "stopped"
   | "full"
@@ -1712,6 +1713,7 @@ const MACHINE_ASK_REASONS: readonly MachineAskReason[] = [
   "runner",
   "sign-in",
   "limit",
+  "setup",
   "offline",
   "stopped",
   "full",
