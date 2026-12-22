@@ -887,7 +887,7 @@ describe("an agent with nothing left of its budget", () => {
         await serviceSeal("auth", "budget", { for: HOLDER }),
         "POST",
         "/budget/above",
-        { budgetId: HOLDER, left: 4_000_000 },
+        { budgetId: HOLDER, left: 4_000_000, at: Date.now() },
       );
       expect(answer.status).toBe(204);
     };
