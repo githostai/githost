@@ -426,6 +426,16 @@ function selectNext(
     .toArray()[0];
 }
 
+/** A wake still in line says how its session was cut off, if it said nothing of that before. */
+function sayCut(sql: SqlStorage, id: string, how: string): void {
+  sql.exec(
+    "UPDATE jobs SET spec = json_set(spec, '$.cut', ?) WHERE job_id = ? AND state = 'queued' " +
+      "AND kind = 'wake' AND json_extract(spec, '$.cut') IS NULL",
+    how,
+    id,
+  );
+}
+
 function lease(sql: SqlStorage, seq: number, until: number): JobRow {
   return sql
     .exec<JobRow>(
@@ -703,6 +713,7 @@ export {
   anyOpen,
   anyQueued,
   anyQueuedEnd,
+  sayCut,
   selectAgent,
   holdJob,
   holdOpen,
