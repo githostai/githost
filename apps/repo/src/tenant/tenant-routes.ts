@@ -1888,7 +1888,9 @@ const TENANT_ROUTES: readonly Route[] = [
     summary:
       "The reader's best matches (?q=&limit=&in=&owner=) among this Tenant's wiki pages that aren't public, as it reads them now, with the reader's (sig, epoch): a /feed/pull answer.",
     // A row for each match ranked, of the newest WIKI_WALK, and about 700 besides, whoever reads:
-    // 5,698 at 5,000 matches and at 6,000 (reads-wikis.test.ts). Wikis that don't match cost nothing.
+    // 5,698 at 5,000 matches and at 6,000 (reads-wikis.test.ts). A reader held to
+    // what they're given also pays about 4 rows for each such wiki that isn't public, and about 9 to
+    // rank each of the newest, up to MAX_WIKIS + 1 they may read (tests/system/rows.json).
     rows: { read: 6_000, written: 0 },
   },
   {
