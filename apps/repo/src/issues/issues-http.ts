@@ -24,6 +24,7 @@ import type * as Repo from "../repo/repo.ts";
 import * as IssuesClosing from "./issues-closing.ts";
 import * as IssuesFinished from "./issues-finished.ts";
 import * as IssuesSimilar from "./issues-similar.ts";
+import * as IssuesFromTemplate from "./issues-from-template.ts";
 import * as IssuesTemplates from "./issues-templates.ts";
 import * as PushHooksCalls from "../pushhooks/pushhooks-calls-ops.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
@@ -411,6 +412,16 @@ async function routeIssues(
         open.teams,
         acting.actor.accountId,
       );
+      const { template } = open.create;
+      const from =
+        template === undefined || IssuesOps.atLeast(acting, "triage")
+          ? null
+          : await IssuesFromTemplate.fromTemplate(
+              access,
+              template,
+              acting.actor.accountId,
+              now,
+            );
       // A program's start whose answer was lost asks again: the one it opened, not a second. Nothing is
       // awaited from here to the write.
       if (programPerson(openedOf(access)) !== undefined) {
@@ -437,6 +448,7 @@ async function routeIssues(
                   : PushHooksCalls.signed(access, open.create.body ?? ""),
             },
             teamMentions,
+            from,
           },
           now,
         ),

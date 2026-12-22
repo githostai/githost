@@ -57,6 +57,10 @@ function oneOf<T extends string>(
 const isSubjectType = (v: unknown): v is Inbox.SubjectType =>
   oneOf(SUBJECT_TYPES, v) !== undefined;
 
+const STANDS: readonly Inbox.Stands[] = ["deleted", "purged", "restored"];
+const isStands = (v: unknown): v is Inbox.Stands =>
+  oneOf(STANDS, v) !== undefined;
+
 /** Whether `v` is a notification reason: github-shapes' one table says. */
 const isReason = (v: unknown): v is Inbox.Reason => isShapesReason(v);
 
@@ -143,6 +147,7 @@ function actorOf(v: unknown): Inbox.ActorRef | undefined {
     ...ref,
     ...(isIdList(v.above) ? { above: v.above } : {}),
     ...(isStr(v.via) && v.via !== "" ? { via: v.via } : {}),
+    ...(isStr(v.template) && v.template !== "" ? { template: v.template } : {}),
   };
 }
 
@@ -239,11 +244,10 @@ function changeOf(v: unknown): Inbox.Change | undefined {
           }
         : undefined;
     case "unblocked":
-      return isInt(v.number) && isStr(v.title)
+      return isInt(v.number)
         ? {
             kind: "unblocked",
             number: v.number,
-            title: v.title,
             how: v.how === "unlinked" ? "unlinked" : "closed",
           }
         : undefined;
@@ -411,6 +415,15 @@ function deliveryOf(body: Json): Inbox.Delivery | string {
     (repo.value !== null || subject.id === undefined)
   )
     return "settled is for an account notice that folds: no repo, and a subject id";
+  const stands = optional(body.stands, isStands);
+  if (!stands.ok) return "stands must be deleted, purged or restored";
+  if (
+    stands.value !== undefined &&
+    (repo.value === null ||
+      subject.type !== "Issue" ||
+      subject.number === undefined)
+  )
+    return "stands is for a repository's issue, by its number";
   return {
     event: body.event,
     repo: repo.value,
@@ -428,6 +441,7 @@ function deliveryOf(body: Json): Inbox.Delivery | string {
     ...(body.rewrite === true ? { rewrite: true } : {}),
     ...(body.quiet === true ? { quiet: true } : {}),
     ...(body.settled === true ? { settled: true } : {}),
+    ...(stands.value === undefined ? {} : { stands: stands.value }),
     admin: body.admin,
     reach: reach.value,
     at: body.at,

@@ -916,6 +916,8 @@ pub struct Runner {
     transcript_at: Mutex<HashMap<String, (i64, u64)>>,
     /// The size of a session's conversation when what ran was last read from it (`note_ran`).
     ran_read: Mutex<HashMap<String, u64>>,
+    /// A turn has ended since the last save, in a container.
+    save_now: AtomicBool,
     /// Per session: the last look at what its agent hasn't pushed (`say_unpushed`).
     looked: Mutex<HashMap<String, crate::unpushed::Looked>>,
     /// The work here that no remote has, as a codespace at rest found it (`rest`); none while it's up.
@@ -1762,6 +1764,26 @@ const CRASHED: &str = "Claude Code crashed in the middle of your last turn, and 
      conversation, since Claude Code ended before it was written down: if it may be what crashed \
      it, don't run it again. Check where things stand before you repeat anything, then carry on. If you had finished, end your turn.";
 
+const HELD: &str = "Your last turn ended on an error before you were done";
+
+/// What a session woken after its last turn failed on something that has since been put right, or may have, is
+/// told (githost#744). Resumed without a word, Claude Code waits: a turn that failed is over, to it, and what
+/// began the turn counts as heard. None for a failure that would only come again.
+fn held(cause: Cause) -> Option<String> {
+    let why = match cause {
+        Cause::Limit => "Claude's usage limit was reached",
+        Cause::ProviderAway => "Claude's API kept failing",
+        Cause::BudgetSpent => "your budget was spent",
+        Cause::NoKey => "there was no Claude key that you could use",
+        Cause::Credential => "Claude refused the key or sign-in you run on",
+        _ => return None,
+    };
+    Some(format!(
+        "{HELD}: {why}. You've been started again, in the same conversation. Carry on from where you \
+         stopped. If you had finished, end your turn."
+    ))
+}
+
 /// How githost says a codespace's sign-in ended under a session (repo's cut-ops.ts SIGNED_OUT).
 const SIGNED_OUT: &str = "nobody was signed in to Claude there any more";
 
@@ -2205,6 +2227,7 @@ impl Runner {
             links_looked: Mutex::default(),
             transcript_at: Mutex::default(),
             ran_read: Mutex::default(),
+            save_now: AtomicBool::new(false),
             looked: Mutex::default(),
             unpushed: Mutex::default(),
             held: Mutex::default(),
@@ -6237,9 +6260,11 @@ impl Runner {
                 self.own.is_some(),
                 s.went_back,
             );
+        } else if let Some(words) = self.ended_without_answer(&s).and_then(|e| held(e.cause)) {
+            told = words;
         }
         match self.unheard(&s).filter(|w| {
-            ![CUT_OFF, CRASHED, SIGNED_IN]
+            ![CUT_OFF, CRASHED, SIGNED_IN, HELD]
                 .iter()
                 .any(|t| w.text.starts_with(t))
         }) {
@@ -7056,15 +7081,21 @@ impl Runner {
                 // Its last turn ended without an answer on something githost brings it back from (a
                 // limit that says when it resets, its budget): nothing it does gets through until
                 // then, and no hook of the harness's says so. Asleep once its file has settled,
-                // whatever the idle timeout, so githost hears why and wakes it when it lifts.
+                // whatever the idle timeout, so githost hears why and wakes it when it lifts. A refused
+                // key or sign-in too, where githost starts the machine: its person hears at once, and
+                // saving another wakes those asleep for want of one (githost#744). On a person's own
+                // computer, or with someone in the session, they may be signing in right there.
                 let held = s.state == "running"
                     && alive
                     && !beginning
                     && row.is_some_and(|r| r.status.as_deref() != Some("busy"))
                     && self.quiet_for(&s).0 >= HELD_SECS
-                    && self
-                        .ended_without_answer(&s)
-                        .is_some_and(|t| t.comes_back());
+                    && self.ended_without_answer(&s).is_some_and(|t| {
+                        t.comes_back()
+                            || (t.cause == Cause::Credential
+                                && self.cfg.container.is_some()
+                                && !self.has_company(&s))
+                    });
                 // Idle, as Row::may_sleep says. Claude Code would keep the finished process for an
                 // hour; stop it, keeping the conversation, and it's asleep.
                 let idle = if s.state == "running"
@@ -7695,6 +7726,9 @@ impl Runner {
                 .lock()
                 .unwrap()
                 .insert(s.session.clone(), size);
+            // What the agent was just told and did is in no save yet, and its container may die at any time
+            // (githost#742).
+            self.save_now.store(true, Ordering::Relaxed);
         }
         self.transcript_at
             .lock()
@@ -8499,8 +8533,13 @@ impl Runner {
                         if me.stopping.load(Ordering::Relaxed) {
                             return;
                         }
+                        if me.save_now.load(Ordering::Relaxed) {
+                            break;
+                        }
                         std::thread::sleep(Duration::from_millis(100));
                     }
+                    // Before the save, so a turn that ends during it is saved by the next.
+                    me.save_now.store(false, Ordering::Relaxed);
                     me.save();
                 }
             })

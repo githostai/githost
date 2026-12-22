@@ -9,7 +9,9 @@ import migration0006 from "../../../migrations/wake/0006-lost-wake.sql";
 import migration0007 from "../../../migrations/wake/0007-asleep-session.sql";
 import migration0008 from "../../../migrations/wake/0008-agent-waits.sql";
 import migration0009 from "../../../migrations/wake/0009-given-again.sql";
+import migration0010 from "../../../migrations/wake/0010-waits-on.sql";
 import type { Migration } from "@githost/lib/migrate";
+import type * as Inbox from "../inbox.ts";
 
 const wakeMigrations: readonly Migration[] = [
   { aspect: "wake", version: 1, name: "tables", sql: migration0001 },
@@ -26,6 +28,7 @@ const wakeMigrations: readonly Migration[] = [
   },
   { aspect: "wake", version: 8, name: "agent-waits", sql: migration0008 },
   { aspect: "wake", version: 9, name: "given-again", sql: migration0009 },
+  { aspect: "wake", version: 10, name: "waits-on", sql: migration0010 },
 ];
 
 type WakeRow = {
@@ -233,23 +236,31 @@ function insertEnded(sql: SqlStorage, session: string, at: number): void {
   );
 }
 
+type WaitsRow = {
+  readonly cause: string | null;
+  /** The codespace or computer it's held on, as it shows, and its person; null for any other cause. */
+  readonly machine: string | null;
+  readonly personId: number | null;
+};
+
 /** Why a message to the agent would wait, as auth last told it (githost#200), or undefined (1 R). */
-function selectWaits(
-  sql: SqlStorage,
-): { readonly cause: string | null; readonly at: number } | undefined {
+function selectWaits(sql: SqlStorage): WaitsRow | undefined {
   return sql
-    .exec<{ cause: string | null; at: number }>(
-      "SELECT cause, at FROM agent_waits WHERE id = 1",
+    .exec<WaitsRow>(
+      "SELECT cause, machine, person_id AS personId FROM agent_waits WHERE id = 1",
     )
     .toArray()[0];
 }
 
 /** auth says why a message would wait as of `at`: kept unless a newer telling is (1 W, or none). */
-function setWaits(sql: SqlStorage, cause: string | null, at: number): void {
+function setWaits(sql: SqlStorage, told: Inbox.WaitsBody): void {
   sql.exec(
-    "INSERT INTO agent_waits (id, cause, at) VALUES (1, ?, ?) ON CONFLICT (id) DO UPDATE SET cause = excluded.cause, at = excluded.at WHERE excluded.at >= agent_waits.at",
-    cause,
-    at,
+    "INSERT INTO agent_waits (id, cause, at, machine, person_id) VALUES (1, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET " +
+      "cause = excluded.cause, at = excluded.at, machine = excluded.machine, person_id = excluded.person_id WHERE excluded.at >= agent_waits.at",
+    told.waits,
+    told.at,
+    told.on?.machine ?? null,
+    told.on?.personId ?? null,
   );
 }
 
@@ -417,6 +428,46 @@ function selectAcks(
     .map(ackOf);
 }
 
+/**
+ * What a slot's acknowledgments say had been seen of it no longer says these facets: their words were
+ * taken back (1 row read, and written if they said any).
+ */
+function forgetSeen(
+  sql: SqlStorage,
+  key: string,
+  gone: (facet: string) => boolean,
+): void {
+  const row = sql
+    .exec<AckRow>(
+      "SELECT " + ACK_COLUMNS + " FROM session_acks WHERE key = ?",
+      key,
+    )
+    .toArray()[0];
+  if (row === undefined) return;
+  const without = <T extends Acked>(a: T): T => {
+    const seen = Object.entries(JSON.parse(a.before.seen) as object);
+    return {
+      ...a,
+      before: {
+        ...a.before,
+        seen: JSON.stringify(
+          Object.fromEntries(seen.filter(([facet]) => !gone(facet))),
+        ),
+      },
+    };
+  };
+  const ack = ackOf(row);
+  const before = JSON.stringify(without(ack).before);
+  const earlier = JSON.stringify(ack.earlier.map(without));
+  if (before === row.before && earlier === row.earlier) return;
+  sql.exec(
+    "UPDATE session_acks SET before = ?, earlier = ? WHERE key = ?",
+    before,
+    earlier,
+    key,
+  );
+}
+
 /** The newest `most` a session acknowledged are now session `to`'s. How many. */
 function moveAcks(
   sql: SqlStorage,
@@ -519,6 +570,7 @@ export {
   listenChanges,
   listened,
   forgetAcks,
+  forgetSeen,
   moveAcks,
   pruneEnded,
   putBack,
