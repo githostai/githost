@@ -1951,6 +1951,17 @@ void describe("server rendering", () => {
     );
   });
 
+  void test("a live agent's page says what an earlier session left in a codespace, and opens it", async () => {
+    const headers = { cookie: `githost_session=${SESSION}` };
+    const html = await (
+      await fetch(`${base}/agents/ada/builder-1`, { headers })
+    ).text();
+    assert.match(
+      html,
+      /What an earlier session hadn(?:&#39;|')t pushed isn(?:&#39;|')t saved until harbor next starts\.[\s\S]{0,80}<a href="\/codespaces\/harbor-2222222222222222"[^>]*>Open harbor<\/a>/,
+    );
+  });
+
   void test("an agent nobody has started says, before you write to it, that sending starts it (githost#813)", async () => {
     const headers = { cookie: `githost_session=${SESSION}` };
     for (const at of ["/agents/ada/tern", "/agents/ada/tern/messages"]) {
