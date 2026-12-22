@@ -96,7 +96,7 @@ async function keepEnded(count: number, ago = 30 * 86_400_000): Promise<void> {
       const id = crypto.randomUUID();
       sql.exec(
         "INSERT INTO Token SELECT accountId, ?1, kind, name, ?1, full, permissions, repositories, refs, " +
-          "paths, ?2, lastUsedAt, ?2, createdAt, openedBy, madeBy, agentsOrg, madeWith, ownHands, NULL, NULL, NULL, NULL, NULL " +
+          "paths, ?2, lastUsedAt, ?2, createdAt, openedBy, madeBy, agentsOrg, madeWith, ownHands, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0 " +
           "FROM Token WHERE kind = 'p' LIMIT 1",
         id,
         at,
@@ -149,7 +149,7 @@ it("walks to what a token made, by its line and not the account's tokens", async
         const id = crypto.randomUUID();
         sql.exec(
           "INSERT INTO Token SELECT accountId, ?1, kind, name, ?1, full, permissions, repositories, refs, " +
-            "paths, 1, lastUsedAt, NULL, createdAt, openedBy, madeBy, agentsOrg, madeWith, ownHands, NULL, NULL, NULL, NULL, ?2 " +
+            "paths, 1, lastUsedAt, NULL, createdAt, openedBy, madeBy, agentsOrg, madeWith, ownHands, NULL, NULL, NULL, NULL, ?2, NULL, NULL, NULL, NULL, 0 " +
             "FROM Token WHERE kind = 'p' LIMIT 1",
           id,
           maker,

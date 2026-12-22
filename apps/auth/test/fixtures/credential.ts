@@ -306,7 +306,7 @@ const CREDENTIAL_FIXTURES = {
     path: "/sessions",
     account: "person",
     caller: { kind: "raw", as: "person", token: "personal" },
-    body: null,
+    body: { from: { agent: "Mozilla/5.0 (Macintosh)", near: "Portland, US" } },
     status: 201,
     answer: {
       session: "gho_….1.101",
@@ -327,7 +327,10 @@ const CREDENTIAL_FIXTURES = {
       },
     },
     match: ["account", "slides"],
-  } satisfies Fixture<null, Credential.SessionOpened>,
+  } satisfies Fixture<
+    { from: Credential.SignInFrom },
+    Credential.SessionOpened
+  >,
   aFineGrainedTokenCanTSignIn: {
     name: "a fine-grained token can't sign in",
     method: "POST",
@@ -335,11 +338,14 @@ const CREDENTIAL_FIXTURES = {
     path: "/sessions",
     account: "person",
     caller: { kind: "raw", as: "person", token: "fine-grained" },
-    body: null,
+    body: { from: { agent: "Mozilla/5.0 (Macintosh)", near: "Portland, US" } },
     status: 401,
     answer: { type: "bad_credentials", message: "Bad credentials" },
     match: ["type"],
-  } satisfies Fixture<null, Credential.SessionOpened>,
+  } satisfies Fixture<
+    { from: Credential.SignInFrom },
+    Credential.SessionOpened
+  >,
   authSSignInOpensASessionForTheAccountItResolved: {
     name: "auth's sign-in opens a session for the account it resolved",
     method: "POST",
@@ -347,7 +353,10 @@ const CREDENTIAL_FIXTURES = {
     path: "/sessions/oidc",
     account: "person",
     caller: { kind: "service", iss: "auth", purpose: "sign-in", for: "person" },
-    body: null,
+    body: {
+      from: { agent: "Mozilla/5.0 (Macintosh)", near: "Portland, US" },
+      method: { provider: "github", identity: "a".repeat(43), link: false },
+    },
     status: 201,
     answer: {
       session: "gho_….1.101",
@@ -368,7 +377,7 @@ const CREDENTIAL_FIXTURES = {
       },
     },
     match: ["account", "slides"],
-  } satisfies Fixture<null, Credential.SessionOpened>,
+  } satisfies Fixture<Credential.OidcBody, Credential.SessionOpened>,
   signOutWithTheSessionSOwnToken: {
     name: "sign out with the session's own token",
     method: "DELETE",
@@ -380,6 +389,33 @@ const CREDENTIAL_FIXTURES = {
     status: 204,
     answer: null,
     match: [],
+  } satisfies Fixture<null, null>,
+  aPersonListsTheirBrowsers: {
+    name: "a person lists the browsers they're signed in on",
+    method: "GET",
+    route: "/web-sessions",
+    path: "/web-sessions",
+    account: "person",
+    caller: { kind: "seal", as: "person", token: "session" },
+    body: null,
+    status: 200,
+    answer: { signedIn: [], opened: [], next: null },
+    match: ["next"],
+  } satisfies Fixture<null, Credential.WebSessionList>,
+  anAgentCanTSignItsPersonSBrowserOut: {
+    name: "an agent can't sign its person's browser out",
+    method: "DELETE",
+    route: "/web-sessions/:id",
+    path: "/web-sessions/none",
+    account: "person",
+    caller: { kind: "seal", as: "agent", token: "session" },
+    body: null,
+    status: 403,
+    answer: {
+      type: "forbidden",
+      message: "Only the person sees the browsers they're signed in on",
+    },
+    match: ["type"],
   } satisfies Fixture<null, null>,
   theAccountListsItsTokens: {
     name: "the account lists its tokens",
