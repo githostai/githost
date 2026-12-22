@@ -139,8 +139,19 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "site-admin")],
     subrequests: 0,
     summary:
-      "Whether this account is a site administrator: the row, read for another Account's administrator check (the seal never says).",
-    rows: { read: 10, written: 0 },
+      "Whether this account is a site administrator: the row, read for another Account's administrator check (the seal never says). `acts` also asks that it's live, and with `?token=` that the token of its own still works: what a stand-in's token rests on (githost#747).",
+    rows: { read: 12, written: 0 },
+  },
+  {
+    aspect: "account",
+    method: "POST",
+    path: "/site-admin/tokens",
+    accepts: [service(["auth"], "site-admin")],
+    subrequests: 0,
+    summary:
+      "At a site administrator's own Account: {accountId, login, tokenId, expiresAt, cause}, a token they made for a stand-in, kept in their audit log (githost#747).",
+    // The entry, and its copy queued for their home.
+    rows: { read: 15, written: 12 },
   },
   {
     aspect: "credential",
@@ -149,6 +160,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [raw],
     // An agent's owner, asked for a lease of its shared bucket and asked once more when that
     // lease is spent at once (RateLimitOps.chargeShared): once per 200 requests, two at most.
+    // A stand-in's asks the administrator who made it (standInToken), and is a person's, so never those two.
     subrequests: 2,
     summary:
       "A raw token (the bearer) to a principal seal for `aud`, charging the request's meter.",
@@ -171,7 +183,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/sessions",
     accepts: [raw],
-    subrequests: 0,
+    // A stand-in's token asks the administrator who made it (1).
+    subrequests: 1,
     // The session, and its entry in the audit log with the copy for its home (removal.test.ts).
     rows: { read: 30, written: 22 },
     summary: "Sign in with a full personal token: a web session.",
@@ -264,7 +277,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(["auth"], "issue")],
     subrequests: 3,
     summary:
-      "Make a fine-grained token, shown once. A person's: only themselves, signed in, on a full-access token or in an app they connected (403 for a fine-grained token, and for anyone else). An agent's: itself, its person owner, an owner of its organization (1), or auth's own issue (an agent's first token, the one full token made here). For an agent, the token it's given on is recorded at its person's Account (1). An organization holds none (422).",
+      "Make a fine-grained token, shown once. A person's: only themselves, signed in, on a full-access token or in an app they connected (403 for a fine-grained token, and for anyone else). An agent's: itself, its person owner, an owner of its organization (1), or auth's own issue (an agent's first token, the one full token made here). For an agent, the token it's given on is recorded at its person's Account (1). An organization holds none (422). A stand-in's full-access token, a site administrator themselves, signed in or on their full-access token (their Account, 1): it ends in 7 days at most, and is in both their audit logs (theirs at their Account, 1).",
     // The writes are the token and its indexes (17, two of them what made it: madeWithId's index finds what its revoke
     // ends), its audit entry and, for one that expires, the wake at its end: 27 W with all of them, over the system
     // suite. It also reads each live token once, to hold the account to its cap: 14 R.
@@ -286,7 +299,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/tokens/full",
     accepts: [raw],
-    subrequests: 0,
+    // A stand-in's token asks the administrator who made it (1), and is refused.
+    subrequests: 1,
     summary:
       "A person's full-access token, shown once, on the text of their own web session or full-access token: {name, expires}. 403 for a fine-grained token or anyone else's; it always ends (422 for never).",
     // Measured over the API suite: 14 R and 21 W, and in its fixture 28 R and 29 W. The writes are the token, its
@@ -310,7 +324,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/device/approve",
     accepts: [raw],
-    subrequests: 3,
+    // One more on a stand-in's browser, for the administrator who made its token (standInToken).
+    subrequests: 4,
     summary:
       "web's /login/device approves a code {code, repositories}: on the person's own web session, signed in or opened by their full-access token, gh's token is made here (DEVICE_PERMISSIONS, 90 days) and held sealed in the grant (signin D1: the read and the approval, 2) for the poll to take once; charged to the person (1). A grant gone meanwhile revokes the token and is 404.",
     // The token gh's grant holds, made here as POST /tokens makes one; measured over auth's tests
@@ -3294,9 +3309,9 @@ const SERVICE_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/service/accounts",
     accepts: [service(["web", "api", "mcp"], "create")],
-    subrequests: 3,
+    subrequests: 4,
     summary:
-      "A new organization, its creator (the claim's `for`, or the seal it's `on`) its first owner; or, for a site administrator (their Account, 1), a person or an organization with no owner (`ownerless`): the directory claim (D1, 1), then the account's POST / (1), with the bio given from the start. An organization with an owner reads its creator's cap on organizations made first (their Account's GET /caps, 1), and the claim refuses it, in the same statement that counts them, past it: 422 too_many_organizations.",
+      "A new organization, its creator (the claim's `for`, or the seal it's `on`) its first owner; or, for a site administrator (their Account, 1), a person or an organization with no owner (`ownerless`): the directory claim (D1, 1), then the account's POST / (1), with the bio given from the start. A stand-in (`standIn`, a person nobody signs in as) has its row in signin first (D1, 1). An organization with an owner reads its creator's cap on organizations made first (their Account's GET /caps, 1), and the claim refuses it, in the same statement that counts them, past it: 422 too_many_organizations.",
   },
   {
     aspect: "oauth",

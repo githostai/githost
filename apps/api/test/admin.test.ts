@@ -1220,6 +1220,7 @@ describe("an administrator's read of an account (GET /api/admin/accounts/:name)"
         .sort(),
     ).toEqual([
       "DELETE /api/v3/admin/users/:username",
+      "DELETE /api/v3/admin/users/:username/authorizations",
       "POST /api/v3/admin/organizations",
       "POST /api/v3/admin/users",
       "POST /api/v3/admin/users/:username/authorizations",

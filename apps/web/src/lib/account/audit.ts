@@ -128,6 +128,7 @@ const WHY: Readonly<Record<string, string>> = {
   "maker-demoted": "as its maker is no longer an owner of the organization",
   "token-ended": "as the token it was added with ended",
   "maker-token-revoked": "as the token it was made with was revoked",
+  "maker-not-admin": "as its maker is no longer a site administrator",
   "adder-gone": "as whoever added it can no longer add one there",
   "adopted-above": "as an agent above it was adopted",
   "stopped-above": "with everyone it works with",

@@ -29,6 +29,7 @@ import * as QueueSql from "@githost/lib/queue-sql";
 import * as Queue from "@githost/lib/queue";
 import type * as Rate from "@githost/lib/ratelimit";
 import type * as Account from "../account/account.ts";
+import * as AccountClient from "../account/account-client.ts";
 import * as AgentsOps from "../agents/agents-ops.ts";
 import * as Agents from "../agents/agents.ts";
 import * as AgentsSql from "../agents/agents-sql.ts";
@@ -101,7 +102,81 @@ async function liveToken(
       ? Credential.endedAgent(entity)
       : badCredentials();
   if (!Credential.isLive(token, now)) throw badCredentials();
-  return token;
+  return entity.standIn ? await standInToken(context, token, now) : token;
+}
+
+/** A stand-in's token lasts at most this long: an administrator makes it another. */
+const STAND_IN_TOKEN_MS = 7 * 86_400_000;
+
+/**
+ * A stand-in's credential, while the administrator its line begins with stands behind it (their Account, 1):
+ * they still administer the site, and the token they made it on, if one, still works. Once they don't, the
+ * token they made is revoked, with everything made on it, and this is the one 401.
+ */
+async function standInToken(
+  context: Account.Context,
+  token: Credential.Val,
+  now: number,
+): Promise<Credential.Val> {
+  const { accountId } = context.entity;
+  const root = rootOf(context, token);
+  if (root === undefined || root.madeBy === null || root.madeBy === accountId)
+    throw badCredentials();
+  const maker = await AccountOps.standingBehind(
+    context,
+    root.madeBy,
+    root.madeWithId,
+  );
+  if (!maker.acts) {
+    const still = CredentialSql.select(context.sql, root);
+    if (still !== undefined && Credential.isLive(still, now))
+      revokeToken(context, root.tokenId, now, Audit.NOBODY, {
+        act: null,
+        why: maker.siteAdmin ? "maker-token-revoked" : "maker-not-admin",
+      });
+    throw badCredentials();
+  }
+  // It may have ended while their Account was asked.
+  const still = CredentialSql.selectByHash(context.sql, token.hash);
+  if (still === undefined || !Credential.isLive(still, now))
+    throw badCredentials();
+  return still;
+}
+
+/** GET /site-admin's answer (Account.SiteAdminView): `tokenId` a token of this account's, null for none named. */
+function siteAdminView(
+  context: Account.Context,
+  tokenId: string | null,
+  now: number,
+): Account.SiteAdminView {
+  const { siteAdmin, revokedAt, retiredAt } = context.entity;
+  return {
+    siteAdmin,
+    acts:
+      siteAdmin &&
+      revokedAt === null &&
+      retiredAt === null &&
+      (tokenId === null || !isEnded(context, tokenId, now)),
+  };
+}
+
+/** The token a stand-in's credential comes from, all the way up: the one somebody else made it. */
+function rootOf(
+  context: Account.Context,
+  token: Credential.Val,
+): Credential.Val | undefined {
+  const { accountId } = context.entity;
+  const tokenId = token.kind === "s" ? token.openedBy : token.tokenId;
+  if (tokenId === null) return undefined;
+  // The line's last id is what the administrator made it on, which is a token of theirs and not here.
+  for (const id of CredentialSql.selectLine(context.sql, {
+    accountId,
+    tokenId,
+  }).toReversed()) {
+    const found = CredentialSql.select(context.sql, { accountId, tokenId: id });
+    if (found !== undefined) return found;
+  }
+  return undefined;
 }
 
 /** A fine-grained token's narrowing; null for a session or a full token. */
@@ -1807,6 +1882,10 @@ interface CredentialGiver {
   readonly end: number | null;
   /** Who the audit log says made or ended a personal token (AccountOps.actorOf). */
   readonly actor: Audit.Actor;
+  /** Given as a site administrator (createStandInToken). Undefined: not. */
+  readonly admin?: boolean | undefined;
+  /** The act it's given in, when another log has it too. Undefined: its own. */
+  readonly act?: string | undefined;
 }
 
 /**
@@ -1922,6 +2001,8 @@ interface CredentialMint
   readonly link?: boolean | undefined;
   /** The act this token is part of (a rotation's, which ends the old one too). Undefined: its own. */
   readonly act?: string | undefined;
+  /** Made as a site administrator, for a stand-in. Undefined: not. */
+  readonly admin?: boolean | undefined;
 }
 
 /** A token as minted: its text, shown once, and its row. */
@@ -2008,7 +2089,7 @@ function store(
   // signed in to, which its removal rests on (removal-ops.ts).
   const val = AuditActs.act(
     context,
-    { actor: params.actor, now, act: params.act },
+    { actor: params.actor, now, act: params.act, admin: params.admin },
     () => {
       const made = CredentialSql.insert(sql, {
         accountId: entity.accountId,
@@ -2077,6 +2158,8 @@ async function createToken(
       kind: "p",
       openedBy: null,
       actor: by.actor,
+      admin: by.admin,
+      act: by.act,
       madeBy: by.madeBy,
       madeWith: by.madeWith,
       madeWithId: by.madeWithId,
@@ -2183,6 +2266,7 @@ async function createFullToken(
   const person =
     context.entity.type === "User" && (session.kind === "s" || session.full);
   if (!person) throw fullIsMadeInASession();
+  if (context.entity.standIn) throw onlyAnAdministrator();
   return await createToken(
     context,
     {
@@ -2215,6 +2299,68 @@ async function createFullToken(
         throw badCredentials();
     },
   );
+}
+
+/** A stand-in's full-access tokens are made and renewed only by an administrator (createStandInToken). */
+const onlyAnAdministrator = (): HttpError =>
+  new HttpError({
+    status: 403,
+    type: "forbidden",
+    message: "A site administrator makes a stand-in's full-access token",
+  });
+
+/**
+ * A stand-in's full-access token, for the administrator asking (AccountOps.givesStandIn): ending with the token
+ * they're on, and in STAND_IN_TOKEN_MS at most. Both audit logs have it, the stand-in's and the administrator's own
+ * (their Account, 1): one theirs can't take is revoked, and not answered.
+ */
+async function createStandInToken(
+  access: Account.ContextAccess,
+  body: Credential.TokenCreateBody,
+  now: number,
+): Promise<Credential.TokenCreated> {
+  const { context, rid } = access;
+  const by = giverOf(access);
+  if (by.madeBy === null || !body.full) throw fullIsMadeInASession();
+  const act = crypto.randomUUID();
+  const made = await createToken(
+    context,
+    body,
+    now,
+    {
+      ...by,
+      end: earlier(by.end, now + STAND_IN_TOKEN_MS),
+      admin: true,
+      act,
+    },
+    false,
+  );
+  const { tokenId, expiresAt } = made.view;
+  const { accountId, login } = context.entity;
+  try {
+    await AccountClient.recordStandInToken(
+      await AccountOps.adminAccess(context, rid, by.madeBy),
+      { accountId: by.madeBy },
+      {
+        accountId,
+        login,
+        tokenId,
+        expiresAt,
+        cause: {
+          act,
+          by: by.actor.by,
+          admin: true,
+          through: by.actor.through,
+        },
+      },
+    );
+  } catch (error) {
+    const token = CredentialSql.select(context.sql, { accountId, tokenId });
+    if (token !== undefined && Credential.isLive(token, now))
+      revokeToken(context, tokenId, now, by.actor);
+    throw error;
+  }
+  return made;
 }
 
 /** The earlier of two ends, null being never. */
@@ -2344,6 +2490,7 @@ function revokeToken(
   tokenId: string,
   now: number,
   actor: Audit.Actor,
+  from?: Audit.From,
 ): boolean {
   const ref = { accountId: context.entity.accountId, tokenId };
   const token = CredentialSql.select(context.sql, ref);
@@ -2355,7 +2502,7 @@ function revokeToken(
     throw noSuchToken();
   // One act: the token, and the first page of what came from it: tokens, and connected apps.
   const act = crypto.randomUUID();
-  const made = AuditActs.act(context, { actor, now, act }, () => {
+  const made = AuditActs.act(context, { actor, now, act, from }, () => {
     CredentialSql.revoke(context.sql, ref, now);
     return revokeMadeWithPage(context, tokenId, now, now);
   });
@@ -2989,6 +3136,9 @@ export {
   endCredentials,
   fullIsMadeInASession,
   createFullToken,
+  createStandInToken,
+  onlyAnAdministrator,
+  siteAdminView,
   createToken,
   createDeviceToken,
   DEVICE_PERMISSIONS,
