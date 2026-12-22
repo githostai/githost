@@ -9217,7 +9217,7 @@ void describe("server rendering", () => {
       'data-live-part="about:harbor-2222222222222222"',
     );
     const answered = landed.slice(from, landed.indexOf("</li>", from));
-    assert.match(answered, /Agents working/);
+    assert.match(answered, /Agents awake/);
     assert.match(answered, /The agents you stopped here go on now\./);
     assert.doesNotMatch(answered, /scout waits|Let scout go on/);
     // Those three are the only forms that carry it: Select's Start, for several, names nobody.
