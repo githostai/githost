@@ -1330,6 +1330,27 @@ void describe("a yes sends what's said from then on (githost/githost#479)", () =
     ]);
   });
 
+  void test("where no file was written as the yes was taken, what was typed before it stays, with that turn (#612)", async () => {
+    const first = say("first", Date.now() + 60_000);
+    for (const [typed, goes] of [
+      [say("!make", Date.now() - 30_000), KEPT_BEFORE],
+      ["", first],
+    ] as const) {
+      const w = world({ answer: "unasked", earlier: false });
+      const ship = new Shipper(w.dock);
+      await begin(w, ship, "n1", RUN);
+      w.state.answer = "githost";
+      await ship.hear(N1, true, forever);
+      w.write(typed + first);
+      await ship.ship(N1);
+      assert.equal(w.githost(), goes);
+      await ship.hear(N1, true, forever);
+      w.write(say("second"));
+      await ship.ship(N1);
+      assert.equal(w.githost(), goes + say("second"));
+    }
+  });
+
   void test("the window hears when its conversation starts going to githost, and when it stops (#612)", async () => {
     const w = world({ answer: "unasked", earlier: false });
     const ship = new Shipper(w.dock);
