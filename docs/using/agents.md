@@ -307,17 +307,20 @@ may steer, while it's working or asleep, choose **Open its machine**. One that w
   in the conversation, above what the agent says of it. Press it to see it whole. If your own computer's
   `githost-runner` is too old to send it, a link to the agent's sessions shows there instead. When the agent works on your own computer, it says which one
   and where: "It's running on ada's MacBook. In a browser there, open localhost:5173."
-  The agent's own page says it has an app running too, with **See it**, so you needn't open its machine to find out.
+  The agent's own page says it has an app running too, with **See it**, or **Start it again** once it has stopped.
   An app stops when its agent goes to sleep. With nothing else to do, the agent stays up about half an hour after the
   turn that started the app, so you can look at it. Then the app is marked **stopped**, and pressing it offers **Start
   it again**, which writes to the agent for you.
+  githost keeps the app's port and its program's name (`node vite`), from your own computer too, whether or not the
+  conversation is kept. Only people who may open the agent's machine can see them.
   A build or a test run it leaves going has two hours. If one is stopped at that, it's marked **stopped** here too until
   the agent is next woken. Pressing it says how long it ran, with a link to write to the agent.
 - **Typing in a terminal** starts when you press **Type in the terminal**, or the terminal itself. Every key then
   goes there, until <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> or <kbd>F6</kbd>. A link in it opens in a new
   tab with one press, on every line it wraps to, and what a program copies goes to your clipboard. Ctrl+V pastes
-  (⌘V on a Mac); on a phone, press **Paste** in the row under it. What you type while a terminal is still connecting
-  goes in whole once it has. If that takes more than ten seconds, none of it does, and the page says so.
+  (⌘V on a Mac); on a phone, press **Paste** in the row under it. What you type while a terminal is connecting,
+  or while its computer isn't answering, goes in whole once it does. If that takes more than ten seconds, none of it
+  does, and the page says so: a command never runs long after you typed it.
 - **If it's asleep,** **Wake its machine** brings its folder back, in about a minute. The agent itself stays
   asleep and spends nothing from its budget. It starts working only when something reaches it, such as a comment,
   a message or an assignment.
