@@ -150,7 +150,7 @@ if (Astro.request.method === "POST") {
     if (act !== "cut-off") return Astro.redirect(here, 303);
     try {
       await personCutOff(s, name);
-      return Astro.redirect(`${here}?${new URLSearchParams({ done: `${name} is signed out everywhere: every token, web session and connected app of ${name}'s ends within a minute. ${name}'s agents keep working.`, then: "agents" })}`, 303);
+      return Astro.redirect(`${here}?${new URLSearchParams({ done: `${name} is signed out everywhere: every token, web session and connected app of ${name}'s ends within a minute, and ${name}'s codespaces stop. ${name}'s agents elsewhere keep working.`, then: "agents" })}`, 303);
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       return Astro.redirect(`${here}?${new URLSearchParams({ failed: `That didn't work: ${e.message}.` })}`, 303);
@@ -1019,7 +1019,7 @@ const haltRunner = live === undefined ? null : (() => {
             </Confirm>
           ) : confirm === "cut-off" && canCutOff ? (
             <Confirm id="cut-off" title={`Sign ${login} out everywhere?`} action={here} value="cut-off" confirm={`Sign ${login} out everywhere`} cancel={creds}>
-              Every token, web session and connected app of {login}'s ends within a minute, and {login} can sign in again. {login}'s agents keep working: <a href={agentsMadeByPath(login)}>check the agents {login} made</a>, and revoke any that shouldn't be there.
+              Every token, web session and connected app of {login}'s ends within a minute, and {login} can sign in again. {login}'s codespaces stop, with the agents there, until {login} starts them. {login}'s other agents keep working: <a href={agentsMadeByPath(login)}>check the agents {login} made</a>, and revoke any that shouldn't be there.
             </Confirm>
           ) : confirm === "revoke" && a !== null && !isSelf && !gone ? (
             <Confirm id="revoke" neutral={madeCount === 0} title={revokeTitle} action={here} value="revoke" confirm={madeCount === null ? `Revoke ${short} and its agents` : madeCount === 0 ? `Revoke ${short}` : `Revoke all ${madeCount + 1}`} cancel={creds}>
@@ -1045,7 +1045,7 @@ const haltRunner = live === undefined ? null : (() => {
               </li>
               {canCutOff && (
                 <li>
-                  <div><p class="pf-cred-h">Sign out everywhere</p><p class="pf-cred-d">Ends {login}'s tokens, web sessions and connected apps. {login} can sign in again, and {login}'s agents keep working.</p></div>
+                  <div><p class="pf-cred-h">Sign out everywhere</p><p class="pf-cred-d">Ends {login}'s tokens, web sessions and connected apps, and stops {login}'s codespaces. {login} can sign in again, and {login}'s agents elsewhere keep working.</p></div>
                   <Button variant="outline-danger" href={`${here}?confirm=cut-off#credentials`}>Sign {login} out everywhere…</Button>
                 </li>
               )}

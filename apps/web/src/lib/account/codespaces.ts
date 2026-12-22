@@ -4,7 +4,7 @@
 //
 // Bounds, in subrequests: ownCodespaces 3 (the Account's page, then its repositories' names and which of
 // them the viewer still reads, together); ownCodespace 3, the same for one; codespacesOn 1; mayUseOn 2;
-// makeOwn and changeOwn 1; actOnOwn 2 (20 at a time, a page at most).
+// makeOwn, changeOwn and signOutStops 1; actOnOwn and startStopped 2 (20 at a time, a page at most).
 import * as CodespaceClient from "@githost/auth/codespace-client";
 import * as Codespace from "@githost/auth/codespace";
 import { accountsByIds } from "@githost/directory/read";
@@ -19,6 +19,7 @@ import {
 } from "../codespace-words";
 import { type HeldAgents, NOBODY_HELD } from "../held-agents";
 import type { Services } from "../services/request";
+import type { WouldStop } from "../sign-out-words";
 import { viewerRef } from "./read";
 
 /** Codespaces a page lists. */
@@ -200,6 +201,27 @@ export async function ownCodespaces(
   });
 }
 
+/** What signing out everywhere would stop, for the question before it (1 call). */
+export async function signOutStops(s: Services): Promise<WouldStop> {
+  return s.withSeal(async (on) => {
+    s.budget.spend("auth codespaces");
+    const page = await CodespaceClient.list(await access(s, on), viewerRef(s), {
+      repoId: null,
+      waiting: false,
+      after: null,
+      limit: CODESPACES_PAGE,
+    });
+    return {
+      codespaces: page.all.count,
+      more: page.all.more,
+      agents:
+        page.next === null
+          ? page.codespaces.reduce((n, c) => n + c.agents, 0)
+          : null,
+    };
+  });
+}
+
 /** Codespaces a repository's Code menu names. */
 const HERE = 3;
 
@@ -364,6 +386,26 @@ export function actOnOwn(
           : act === "start" && letGo
             ? await CodespaceClient.letGo(at, viewerRef(s), some)
             : await CodespaceClient.act(at, viewerRef(s), act, some);
+      done += each.filter((a) => a.done).length;
+    }
+    return done;
+  });
+}
+
+/**
+ * Starts each named that signing out everywhere stopped, a page of them at most, its agents working there again if
+ * they could until then; answers how many start (1 call; 2 past 20).
+ */
+export function startStopped(
+  s: Services,
+  names: readonly string[],
+): Promise<number> {
+  return s.withSeal(async (on) => {
+    const at = await access(s, on);
+    let done = 0;
+    for (const some of chunks(names)) {
+      s.budget.spend("auth codespaces act");
+      const each = await CodespaceClient.startLocked(at, viewerRef(s), some);
       done += each.filter((a) => a.done).length;
     }
     return done;
