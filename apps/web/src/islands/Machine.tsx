@@ -1245,6 +1245,11 @@ function Open({
     itself === undefined
       ? agents.find((a) => a.session === whose.as)
       : undefined;
+  /** Started again since this page opened the folder it had left: it works there, and its place is where to follow it. */
+  const again =
+    left === undefined
+      ? undefined
+      : here.agents.find((a) => a.login === left.login);
   const trouble =
     over !== undefined ? "session ended" : (itself?.trouble ?? null);
   const held = here.agents.filter(
@@ -1435,7 +1440,17 @@ function Open({
           there.
         </p>
       )}
-      {left !== undefined && (
+      {left !== undefined && again !== undefined && (
+        <p className="mc-note" role="status">
+          <b>{short} has started here again, and works in this folder.</b> What
+          you save here now is refused, and stays in this page.{" "}
+          <a href={placeInCodespace(whose.codespace ?? "", left.login)}>
+            Open its place
+          </a>
+          .
+        </p>
+      )}
+      {left !== undefined && again === undefined && (
         <div className="mc-note">
           {left.ended === "revoked" ? (
             <>

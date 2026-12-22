@@ -3180,7 +3180,9 @@ impl Runner {
         }
         let st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         if st.sessions.values().any(|s| s.agent.login == login) {
-            return Err(format!("{login} has a session here"));
+            return Err(format!(
+                "{login} has started here again, and works in this folder: open it from your codespace's page"
+            ));
         }
         let left = st.ended.get(login).map(|f| f.workdir.clone());
         left.filter(|f| f.is_dir()).ok_or_else(gone)
@@ -7673,8 +7675,8 @@ impl Runner {
     }
 
     /// Where a codespace's work is, each folder with what in it is left out: the person's home, less githost-runner's
-    /// own and the agents'; where its repository is cloned as it opens; and each agent's folder, but one that ended
-    /// with all its work kept.
+    /// own and the agents'; where its repository is cloned as it opens; and each agent's folder. One left by an agent
+    /// that ended counts even with all its work saved then: its person may have worked in it since (`still_saved`).
     fn work_folders(&self) -> Vec<(PathBuf, Vec<PathBuf>)> {
         let person = person_home();
         let agents: Vec<PathBuf> = {
@@ -7684,9 +7686,7 @@ impl Runner {
             agents.extend(
                 st.ended
                     .iter()
-                    .filter(|(login, f)| {
-                        !f.kept && !st.sessions.values().any(|s| &s.agent.login == *login)
-                    })
+                    .filter(|(login, _)| !st.sessions.values().any(|s| &s.agent.login == *login))
                     .map(|(_, f)| f.workdir.clone()),
             );
             agents.sort();
@@ -7713,16 +7713,37 @@ impl Runner {
         folders
     }
 
+    /// The folders that ended agents left, each with what was answered for the clones saved then.
+    fn saves(&self) -> Vec<(PathBuf, Vec<Value>)> {
+        let st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let ended = st.ended.values();
+        ended
+            .map(|f| (f.workdir.clone(), f.saved.clone()))
+            .collect()
+    }
+
+    /// The clones in folders that ended agents left whose work was saved to githost as they ended, and that nobody has
+    /// changed since.
+    fn still_saved(saves: &[(PathBuf, Vec<Value>)], until: Instant) -> Vec<PathBuf> {
+        saves
+            .iter()
+            .flat_map(|(folder, saved)| agent_folders::still_saved(folder, saved, until))
+            .collect()
+    }
+
     /// The work here that no remote has (left_here.rs), looked at now. A look that isn't done in its time says so.
     pub fn unpushed_here(&self) -> serde_json::Value {
         let at = now_ms();
         let folders = self.work_folders();
         let host = self.cfg.host().to_string();
         let own = self.own.as_ref().and_then(|o| o.repository());
+        let saves = self.saves();
         let (tell, told) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let until = Instant::now() + left_here::LOOK;
-            let _ = tell.send(left_here::look(&folders, &host, own.as_deref(), at, until));
+            let saved = Self::still_saved(&saves, until);
+            let own = own.as_deref();
+            let _ = tell.send(left_here::look(&folders, &saved, &host, own, at, until));
         });
         told.recv_timeout(left_here::LOOK + Duration::from_secs(2))
             .unwrap_or_else(|_| left_here::not_looked(at))
@@ -7897,9 +7918,10 @@ impl Runner {
             .or_else(|| self.own.as_ref().and_then(|o| o.repository()));
         let folders = self.work_folders();
         let mut clones = Vec::new();
+        let saved = Self::still_saved(&self.saves(), Instant::now() + left_here::LOOK);
         for (folder, except) in &folders {
             let found = ended::search(folder, except, ended::Reach::FAR);
-            for repo in &found.repos {
+            for repo in found.repos.iter().filter(|r| !saved.contains(r)) {
                 let k = ended::keep(folder, repo, &ctx, &self.git_http);
                 clones.push(keep_answer(self.cfg.host(), own.as_deref(), repo, &k));
             }
@@ -12934,6 +12956,31 @@ mod tests {
             assert!(r.door_folder(Some(other)).is_err(), "{other}");
             assert!(r.door_env(Some(other)).is_err(), "{other}");
         }
+
+        // Its work was saved as it ended, so the codespace has nothing of it alone, until its person works there.
+        let clone = folder.join("work");
+        std::fs::create_dir_all(&clone).unwrap();
+        let init = std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&clone)
+            .status();
+        assert!(init.unwrap().success());
+        std::fs::write(clone.join("a.txt"), "1").unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        r.with_state(|st| {
+            st.ended.get_mut("ann/fay").unwrap().saved = vec![json!({
+                "repo": "work", "result": "kept", "ref": "ended/ann/fay/1", "notes": [], "began": now_ms()
+            })];
+        });
+        let named = || r.unpushed_here().to_string().contains("ann/fay/work");
+        assert!(!named());
+        // Reading it in the workspace changes nothing.
+        crate::changes::changes(&folder);
+        assert!(!named());
+        std::thread::sleep(Duration::from_millis(100));
+        std::fs::write(clone.join("mine.txt"), "2").unwrap();
+        assert!(named());
+
         // Started again, the folder is the agent's, and its session is asked for by its own name.
         r.with_state(|st| {
             let s = serde_json::from_value(json!({
