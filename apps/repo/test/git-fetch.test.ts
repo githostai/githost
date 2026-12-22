@@ -507,6 +507,8 @@ describe("RepoService POST /git/fetch", () => {
       deepenNot: [BASE],
       protocol: 0,
     });
+    // Weighed by the base alone, as a fetch is, not by the repository's every object.
+    expect(call?.head.objects).toBeUndefined();
     expect(
       calls.concat,
       "the engine's pack streams through, never read back from R2",

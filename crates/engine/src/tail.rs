@@ -134,7 +134,7 @@ pub(crate) fn tail(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<std::fs::File> {
     let held = |id: &ObjectId| covers.iter().any(|idx| idx.lookup(id).is_some());
     // A fetch with haves, in the fetches' lane at its fixed weight, topped up by its count.
     let _permit = flight::fetches().admit(flight::FETCH_WEIGHT, cfg.wait)?;
-    let mut built = crate::Built { admitted: Some((flight::FETCH_WEIGHT, cfg.wait)), ..Default::default() };
+    let mut built = crate::Built { admitted: Some(crate::Admitted { held: flight::FETCH_WEIGHT, cap: cfg.wait, objects: covers.iter().map(|c| u64::from(c.num_objects())).sum() }), ..Default::default() };
     // Only the packs listed, either way: the view and the store hold nothing else this engine has.
     let tmp = cfg.data.join("tmp");
     std::fs::create_dir_all(&tmp)?;

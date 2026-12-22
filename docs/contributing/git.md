@@ -52,9 +52,9 @@ A full clone of at most 8 packs that don't overlap is streamed straight from R2,
 
 When the packs can't be streamed as they are, the clone gets packs the engine built ahead of time: a **base**, which is everything the default branch reached, and a **rest**, which is what the other refs add (`apps/repo/src/packs/cover-ops.ts`). A single pack of everything was tried first. On a busy repository some ref had nearly always moved before it was finished, and it couldn't be used. Nothing another branch does makes a base stale.
 
-Everything else is built as it's asked for: fetches, shallow and partial clones. The engine writes the pack to R2 in parts and the Worker reads it from there, so a deploy that restarts the engine's object doesn't cut a clone.
+Everything else is built as it's asked for: fetches, shallow and partial clones. Clones that ask for the same commit at the same depth share one build, for ten minutes after the last of them has read it, so twenty CI jobs that start on one push cost one. The engine writes the pack to R2 in parts and the Worker reads it from there, so a deploy that restarts the engine's object doesn't cut a clone.
 
-**Heavy work waits its turn for memory.** Every build, fetch, push and background job takes a permit for what it's expected to hold, in one of three lanes, so a pull never waits behind a whole clone (`crates/engine/src/flight.rs`). Work you add that holds memory in proportion to a repository takes one too. Without permits, thirty clones after a deploy ran the Container out of memory and ended every one of them.
+**Heavy work waits its turn for memory.** Every build, fetch, push and background job takes a permit for what it's expected to hold, in one of three lanes, so a pull never waits behind a whole clone (`crates/engine/src/flight.rs`). A shallow clone goes in the pulls' lane too: it holds what its tree does, however long the history is. Whatever turns out to bring a long history, such as `git fetch --unshallow`, takes a clone's permit before it's counted. Work you add that holds memory in proportion to a repository takes one too. Without permits, thirty clones after a deploy ran the Container out of memory and ended every one of them.
 
 ## Repacking
 
