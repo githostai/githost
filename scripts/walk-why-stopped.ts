@@ -2,10 +2,9 @@
 // list, and on Home for those mara leads herself. Each reason the seeded team has is named here with the words it
 // must be told in, so a line that has gone missing fails, which looking at pictures doesn't catch (githost/githost#470).
 //
-// Not here, because the seed has none: an agent waiting for a place, one out of Claude usage, one resting on something
-// it started, and one held on a computer that's off.
+// Not here, because the seed has none: an agent waiting for a place, and one resting on something it started.
 //
-//   node scripts/look.ts --walk scripts/walk-why-stopped.ts
+//   SEED_MORNING=1 node scripts/look.ts --walk scripts/walk-why-stopped.ts
 import type { Walk } from "./look.ts";
 
 interface Reason {
@@ -22,6 +21,14 @@ interface Reason {
 const SIGNED_OUT = /its (machine|computer) isn't signed in to Claude/i;
 const KEY =
   "It committed a live-looking key to a test fixture. Stopped until I've looked at the branch.";
+
+// It says when it goes on, since that's what a person whose agents all stopped at once wants to know.
+const USAGE =
+  /out of Claude usage.*It goes on by itself where it left off, in \d+ hours/i;
+const USAGE_PAGE =
+  /out of Claude usage\. It goes on by itself where it left off, in \d+ hours/i;
+const LAPTOP =
+  /Waiting for you to start mara-laptop: turn it on and run githost-runner there/;
 
 const REASONS: readonly Reason[] = [
   {
@@ -62,6 +69,27 @@ const REASONS: readonly Reason[] = [
     what: "running, and not getting its messages",
     page: { at: ".ah", says: /not getting messages/i },
     row: /what's sent to it isn't getting through/i,
+  },
+  {
+    login: "harbor/tide-check",
+    what: "out of Claude usage, her own agent",
+    page: { at: ".on-why", says: USAGE_PAGE },
+    row: USAGE,
+    home: USAGE,
+  },
+  {
+    login: "harbor/buoy-names",
+    what: "out of Claude usage, another agent's",
+    page: { at: ".on-why", says: USAGE_PAGE },
+    row: USAGE,
+  },
+  {
+    login: "mara/night-build",
+    what: "started on her laptop, which is off",
+    // The header says it, with the way there.
+    page: { at: ".ah", says: LAPTOP },
+    row: LAPTOP,
+    home: LAPTOP,
   },
 ];
 
@@ -162,6 +190,15 @@ export default async function walk(w: Walk): Promise<void> {
       (words) => words.trim() === "",
     ).length;
     check(`${short}: and no reason is an empty line`, empty === 0, empty);
+    // Out of usage, what's written to it waits for that, not for money.
+    if (r.row === USAGE) {
+      const box = await seen("main form");
+      check(
+        `${short}: its box says when it reads what's written`,
+        box.some((t) => t.includes("reads it once its Claude usage is back")),
+        box,
+      );
+    }
     await shot(short, false);
   }
 }

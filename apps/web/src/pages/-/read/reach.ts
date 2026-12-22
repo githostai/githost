@@ -4,7 +4,8 @@
 // viewer on the repository the comment is in, or {login, state: "uncertain", owner} for someone
 // outside. The comment form's script
 // (components/collab/Reach.astro) asks once for each agent mentioned. With `&issue=<n>` it says too whether
-// the agent has read its assignment to that issue, for the issue's page (components/collab/Assigned.astro).
+// the agent has read its assignment to that issue or pull request, or with `&review=1` the request for its
+// review, for its page (components/collab/Assigned.astro).
 //
 // `agent` may be a bare name: the repository owner's agent, as a comment's mention reads it.
 // A repository the viewer can't read, an agent they may not see there, and a name that isn't an
@@ -63,7 +64,13 @@ export const GET: APIRoute = async ({ url, locals }) => {
         },
         { owner, name },
         agent,
-        issue === null ? undefined : Number(issue),
+        issue === null
+          ? undefined
+          : {
+              number: Number(issue),
+              handed:
+                url.searchParams.get("review") === "1" ? "review" : "assigned",
+            },
       );
     });
     return json(200, read);

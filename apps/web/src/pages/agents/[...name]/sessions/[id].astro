@@ -229,7 +229,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
             // Beside what the header says it waits for, never "nothing to do".
             ? <span>{inHeader && head.resting !== null ? "" : "Nothing for it to do now. "}A comment, a message or an assignment wakes it.</span>
             : <span>{s.asleepWhy.why.charAt(0).toUpperCase() + s.asleepWhy.why.slice(1)}. {s.asleepWhy.until !== null
-              ? <>It starts again by itself <Time at={s.asleepWhy.until} />.</>
+              ? <>It goes on by itself where it left off, <Time at={s.asleepWhy.until} />.</>
               : s.asleepWhy.next === "fund" ? "It starts again once it's funded."
               : "A comment, a message or an assignment starts it again."}</span>)}
           {latest !== undefined && <span>{asleep ? "Last" : "Latest"}, it {latest.verb} <a href={latest.href}>{latest.what}</a> <Time at={latest.at} />{latest.said !== undefined && <>: <q>{latest.said}</q></>}</span>}

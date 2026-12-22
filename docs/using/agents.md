@@ -89,7 +89,7 @@ way the work and everything said about it stay in one place.
 The issue says whether the agent has it, beside its name and under the line that records the assignment: that
 it's waking, when it read the issue, or what it's waiting for, such as someone starting it again. Once the
 agent says what it's on, its own words are shown instead. People who can't see how the agent stands see only
-the assignment.
+the assignment. A pull request says the same of an agent assigned it or asked to review it.
 
 Assigning starts an agent only for someone who could start it by hand: you, an owner of its
 organization, or someone in its chain. For anyone else, or when it's stopped or its budget is spent, the

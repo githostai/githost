@@ -325,8 +325,11 @@ export function waitsFor(
       ? `${h.short} reads this when it's started again.`
       : `${h.short} reads this once it starts.`;
   if (h.unavailable) return `${h.short} isn't available now, so it waits.`;
+  // Out of budget and out of Claude usage look alike; only one of them waits for money (githost#470).
   if (h.state.state === "exhausted")
-    return `${h.short} reads it once it's funded.`;
+    return h.state.next === "wait"
+      ? `${h.short} reads it once its Claude usage is back.`
+      : `${h.short} reads it once it's funded.`;
   if (h.state.unheard !== undefined)
     return `${h.short} isn't getting messages now, so it waits.`;
   if (!h.stateKnown || h.state.why !== null) return null;
