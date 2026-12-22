@@ -4852,7 +4852,7 @@ void describe("server rendering", () => {
       )
     ).text();
     assert.match(asked, /Remove [0-9a-f]{8} for good\?/);
-    assert.match(asked, /If they held a secret, change it too/);
+    assert.match(asked, /If the commits held a secret, change the secret too/);
     const post = (name: string) =>
       fetch(at, {
         method: "POST",
@@ -4958,7 +4958,7 @@ void describe("server rendering", () => {
     // The confirmation names what loses it, there and then.
     assert.match(
       confirming,
-      /<span class="ref-t"[^>]*>old-idea<\/span><\/span>(?:'|&#39;)s saved copy and pull request #1 lose it/,
+      /<span class="ref-t"[^>]*>old-idea<\/span><\/span>(?:'|&#39;)s saved copy and pull request #1 lose the commit/,
     );
     assert.match(confirming, /This can(?:'|&#39;)t be undone/);
     const confirmed = await post("/acceptance/atlas/activity/removals/3", {
