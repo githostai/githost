@@ -353,6 +353,7 @@ type Repository implements Node {
   "From here to viewerSubscription: on one repository, not on a list or as a parent."
   archivedAt: DateTime
   deleteBranchOnMerge: Boolean!
+  allowUpdateBranch: Boolean!
   homepageUrl: URI
   isEmpty: Boolean!
   forkCount: Int!

@@ -8,7 +8,7 @@
  */
 import type { Pull } from "../../lib/collab";
 import { ableTo, authorCant, isGone } from "../../lib/cant-act";
-import { authorMove, authorTodo, CHECKS_TODO, checksFailing, DRAFT_TODO, draftMove, headBranch, kindOf, ms, names, ownersOf, sentenceName, type PageNaming } from "../../lib/collab";
+import { authorMove, authorTodo, CHECKS_TODO, checksFailing, DRAFT_TODO, draftMove, headBranch, kindOf, ms, names, ownersOf, sentenceName, teamsSaid, type PageNaming } from "../../lib/collab";
 import Session from "../Session.astro";
 import { commitPath, historyPath, pageWhere, plural, pullCommitsPath, pullFilesPath, pullPath, queuePath } from "../../lib/format";
 import { ordinal } from "../../lib/collab-forms";
@@ -79,10 +79,12 @@ const cantWhy = pull.user.waits?.why;
 const gone = w?.kind === "author" && isGone(cantWhy);
 // Assigned to somebody who can act, it's theirs to go on with.
 const takers = gone ? pull.assignees.filter((a) => a.login !== pull.user.login && !isGone(a.waits?.why)).map((a) => (a.login === me ? "you" : sentenceName(a, naming))) : [];
+const teams = teamsSaid(pull.requested_teams);
 const able = ableTo(w?.logins ?? [], w?.cant ?? [], bare, "review this");
 const waitLine = !open || !w || w.kind === "nobody" ? null
   : w.kind === "author" ? (draft ? draftMove(sentenceName(pull.user, naming), cantWhy, takers) : failing ? `Required checks are failing${isGone(cantWhy) ? `: ${String(authorCant(sentenceName(pull.user, naming), cantWhy, { does: "fix them", is: "they're", to: "to fix" }, takers))}` : ""}` : authorMove(sentenceName(pull.user, naming), pull.base.ref, conflict, cantWhy, takers))
-  : w.kind === "reviewers" ? (able.nobody ?? (able.logins.length > 0 ? `Ready for ${names(able.logins.map(bare))} to review` : "Ready for review"))
+  // A team asked can still review it when every person asked is gone.
+  : w.kind === "reviewers" ? (teams.length > 0 ? `Ready for ${names([...able.logins.map(bare), ...teams])} to review` : able.nobody ?? (able.logins.length > 0 ? `Ready for ${names(able.logins.map(bare))} to review` : "Ready for review"))
   // Whoever may write here can merge it, so approvers who are gone leave it simply ready.
   : able.logins.length > 0 ? `Ready for ${names(able.logins.map(bare))} to merge` : "Ready to merge";
 // An agent's move, and it's there to make it: whether it can just now is asked once the page is up.
@@ -91,7 +93,7 @@ const agentsMove = w?.kind === "author" && !gone && pull.user.type === "Bot"
   : null;
 // Nobody whose move it was can make it: where the viewer hands it to somebody else, that menu open.
 const handOn = gone && takers.every((t) => t === "you") && canAssign ? { href: `${pullPath(repo, pull.number)}?assign=1#side-assignees`, words: "Assign somebody…" }
-  : w?.kind === "reviewers" && w.logins.length > 0 && able.logins.length === 0 && canRequest ? { href: `${pullPath(repo, pull.number)}?ask=1#side-reviewers`, words: "Ask somebody else…" }
+  : w?.kind === "reviewers" && w.logins.length > 0 && able.logins.length === 0 && teams.length === 0 && canRequest ? { href: `${pullPath(repo, pull.number)}?ask=1#side-reviewers`, words: "Ask somebody else…" }
   : null;
 // Provenance: whom the author acts for, and the latest session that says why (from GET pull).
 const owners = ownersOf(pull.provenance, [pull.user]);
@@ -104,7 +106,7 @@ const owed = !named && w?.kind === "author" && !draft && !conflict && !failing &
 const wanted = !named && w?.kind === "reviewers" && w.logins.length === 0 && canWeighIn && pull.user.login !== me;
 const mine = named || wanted || owed;
 // Said plainly when the move is the viewer's own: what's theirs to do, not a list with their name in it.
-const others = (w && w.kind !== "nobody" ? w.logins : []).filter((l) => l !== me);
+const others = [...(w && w.kind !== "nobody" ? w.logins : []).filter((l) => l !== me), ...(w?.kind === "reviewers" ? teams : [])];
 const mineKind = !named || !w || w.kind === "nobody" ? null : w.kind === "author" && draft ? "draft" : w.kind === "author" && conflict ? "conflict" : w.kind === "author" && failing ? "checks" : w.kind;
 // Its commits reached the base by a push: nobody merged it here, and the sentence says who pushed them (#536).
 const pushed = pull.merged && pull.merge_method === "push";
@@ -135,7 +137,7 @@ const shown = note && note.kind === "ok" && /^pending\/[1-9][0-9]*$/.test(restor
       </NextBand>
     ) : waitLine && w && w.kind !== "nobody" && (
       <NextBand tone={conflict || failing || gone ? "bad" : w.kind} mine={mine} icon={w.kind === "author" ? (owed ? "eye" : gone ? "alert" : draft ? "git-pull-request-draft" : conflict || failing ? "x-circle" : "pencil") : w.kind === "reviewers" ? "eye" : "git-merge"}>
-        {owed ? <span><strong>Your review is requested.</strong> {agentsMove === null ? `${waitLine}.` : <NextAgent {...agentsMove} />}</span> : wanted ? <span><strong>Ready for review.</strong></span> : named ? <span>{mineKind === "merger" ? <strong>You can merge it.</strong> : mineKind === "reviewers" ? <><strong>Your review is requested.</strong>{others.length > 0 && ` Also requested from ${names(others)}.`}</> : mineKind === "draft" ? <><strong>Your draft:</strong> mark it ready for review when it's done.</> : mineKind === "checks" ? <><strong>Required checks are failing</strong> on your branch.</> : mineKind === "conflict" ? <><strong>Update your branch with {pull.base.ref}:</strong> it has conflicts.</> : <><strong>New review comments</strong> to address.</>}</span> : agentsMove === null ? <span>{waitLine}.</span> : <NextAgent {...agentsMove} />}
+        {owed ? <span><strong>Your review is requested.</strong> {agentsMove === null ? `${waitLine}.` : <NextAgent {...agentsMove} />}</span> : wanted ? <span><strong>{waitLine}.</strong></span> : named ? <span>{mineKind === "merger" ? <strong>You can merge it.</strong> : mineKind === "reviewers" ? <><strong>Your review is requested.</strong>{others.length > 0 && ` Also requested from ${names(others)}.`}</> : mineKind === "draft" ? <><strong>Your draft:</strong> mark it ready for review when it's done.</> : mineKind === "checks" ? <><strong>Required checks are failing</strong> on your branch.</> : mineKind === "conflict" ? <><strong>Update your branch with {pull.base.ref}:</strong> it has conflicts.</> : <><strong>New review comments</strong> to address.</>}</span> : agentsMove === null ? <span>{waitLine}.</span> : <NextAgent {...agentsMove} />}
         {/* The merge box and review form are on the Conversation tab: there the band needs no second
             button for them; on Commits and Files changed it leads to them. */}
         {handOn !== null && <a slot="action" class="btn btn-sm" href={handOn.href}>{handOn.words}</a>}

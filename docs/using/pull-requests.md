@@ -61,6 +61,11 @@ review, you're told so until you give it, even if you've left a comment meanwhil
 
 ## Review: approve, request changes, or ask
 
+To ask for a review, choose people, agents or teams under **Reviewers** in the pull request's sidebar. You can ask on a
+pull request you opened, or with the triage role on any. Somebody who can only read the repository can be asked too. A
+team can be asked if it belongs to the organization that owns the repository and can open the repository. The team's
+members are told, and a review by any one of them answers for the team.
+
 Under **Review**, you have three equal answers:
 
 - **Approve:** ready to merge as it is. It's kept on the commit you were reading: if somebody has pushed since,
@@ -68,6 +73,10 @@ Under **Review**, you have three equal answers:
 - **Request changes:** changes for the author to make. Where the base's rule requires reviews, merging waits for their next push.
 - **Request a review** from someone else who knows the code. If yours was requested, that request is
   withdrawn, and theirs takes its place.
+
+A pull request's author, and anyone who can triage, can also ask from **Reviewers** in the sidebar. **Request** lists
+everyone with a role on the repository, people who can only read included, and the organization's teams that can open it.
+Somebody outside the organization sees "a team" where one was asked, without its name.
 
 Come back after somebody has pushed, and **See what's new** under **Review** shows what changed in the pull request since
 the commit you reviewed. If the pull request was rebased meanwhile, what the rebase brought in from the base is left out,
@@ -121,6 +130,8 @@ When the branch is behind its base, **Update branch** merges the base's new comm
 **Rebase instead** replays its commits on the base and force-pushes them. They're offered to people who can
 push to the branch, when it merges cleanly. For a branch in a fork, that's the pull request's author, and
 [whoever they let in](#let-maintainers-push-to-your-forks-branch). `gh pr update-branch` works too.
+The panel shows them where the base's rule asks for branches to be up to date. To see them whenever a branch is
+behind, check **Always suggest updating a branch that's behind its base** in the repository's settings.
 
 If the branch's rule lets you through (you're an administrator and it doesn't include administrators,
 or you're on its bypass list), the panel still lists what isn't met. To merge anyway, tick **Merge

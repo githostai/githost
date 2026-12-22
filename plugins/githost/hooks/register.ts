@@ -8348,12 +8348,16 @@ let returning = false;
  * hours later, and what held the agent gone by then.
  */
 let askedOnLeaving = false;
+/** When its person last typed in this window. */
+let typedAt: number | undefined;
 
 /**
  * At a turn's end in a window the agent was moved from: its run begins here again where nothing else
  * holds it (githost#725), as a program's session, which nobody types in, would otherwise stay left for
  * good. Another window still heard, or a runner's session, keeps it left (#315), and it asks again at
- * the next turn's end: one call a turn, only here. githost out of reach, a githost without the call, or
+ * the next turn's end: one call a turn, only here. Ended by somebody on githost, it stays left unless its
+ * person has typed here since, which this says: the window hears of the end only as that turn ends
+ * (githost#818). githost out of reach, a githost without the call, or
  * a stop: it stays left, quietly, and asks again.
  */
 async function returnIfFree($: Host): Promise<void> {
@@ -8361,12 +8365,12 @@ async function returnIfFree($: Host): Promise<void> {
   if (start === undefined || courier?.moved !== true || returning) return;
   returning = true;
   try {
-    const answer = await callWithin(
-      $,
-      ANSWER_MS,
-      BACK,
-      await beginArgs($, start.nativeId),
-    );
+    const answer = await callWithin($, ANSWER_MS, BACK, {
+      ...(await beginArgs($, start.nativeId)),
+      ...(typedAt === undefined
+        ? {}
+        : { typed_ago: Math.max(0, Math.round(Date.now() - typedAt)) }),
+    });
     if (!isObj(answer) || open !== start) return;
     if (answer.back !== true) {
       const by = str(answer, "ended_by");
@@ -8796,6 +8800,7 @@ export function register(on: On): void {
       typeof e.text === "string"
     )
       now?.notified(e.text);
+    if (isObj(e) && typedHere(e)) typedAt = Date.now();
     await follow($).catch(() => undefined);
     // Its person typed in a window the agent had left: it comes back here first, before anything
     // of the prompt is taken or written.
