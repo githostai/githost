@@ -134,6 +134,10 @@ const text = (form: FormData, name: string): string => {
   return typeof v === "string" ? v : "";
 };
 
+/** The words alone, however they were typed: commas between them, or a full stop, mustn't cost a code. */
+export const lettersOf = (typed: string): string =>
+  typed.replace(/[^a-z]+/gi, " ").trim();
+
 /** What a join's page shows: the join, or that it's gone; and what a press said. */
 export type JoinPage =
   | { readonly response: Response }
@@ -191,7 +195,7 @@ export async function joinPage(
           };
         return {
           view: await addJoin(s, accountId, id, {
-            words: text(form, "words"),
+            words: lettersOf(text(form, "words")),
             others: others.ids,
           }),
           said: null,

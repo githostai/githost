@@ -235,7 +235,9 @@ export default async function walk(w: Walk): Promise<void> {
   const five = await answer(fifth.code);
   await five.yes();
   await open(fifth.join);
-  await page.getByLabel(/^The three words on /).fill(five.words);
+  await page
+    .getByLabel(/^The three words on /)
+    .fill(five.words.toUpperCase().replaceAll(" ", ", "));
   await page.getByRole("button", { name: /^Add this computer$/ }).click();
   await page.waitForLoadState("load");
   await says("the words typed add it", new RegExp(`${NAME} is added`));

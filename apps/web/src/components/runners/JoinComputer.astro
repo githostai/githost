@@ -143,7 +143,7 @@ const steps = ["Run the command", `Say yes on ${step >= 2 ? name : "the computer
           {typesWords ? (
             <div class="field">
               <label for="jc-typed">The three words on {name}</label>
-              <input id="jc-typed" name="words" form="jc-answer" type="text" class="mono" required autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="jc-typed-hint" />
+              <input id="jc-typed" name="words" form="jc-answer" type="text" class="mono" required autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" aria-describedby="jc-typed-hint" />
               <p class="hint" id="jc-typed-hint">You signed in here with a token, so githost doesn't show them on this page. Read them where githost-runner is running. A wrong word ends the code.</p>
             </div>
           ) : (
