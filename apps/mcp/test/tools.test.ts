@@ -29,6 +29,7 @@ import type * as Merge from "@githost/repo/merge";
 import type * as MergeQueue from "@githost/repo/merge-queue";
 import type * as Overlaps from "@githost/repo/overlaps";
 import type * as Projects from "@githost/repo/projects";
+import type * as PushHooks from "@githost/repo/pushhooks";
 import type { CodeAnswered, Refused } from "@githost/repo/packs";
 import type * as Pulls from "@githost/repo/pulls";
 import type * as Reads from "@githost/repo/reads";
@@ -190,6 +191,13 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
       session: "0123456789abcdef0123",
       picture: "ab".repeat(32),
       content_base64: "iVBORw0KGgo=",
+      yes: "ab12",
+    },
+    append_subagent: {
+      session: "0123456789abcdef0123",
+      call: "toolu_01",
+      state: "finished",
+      text: "{}\n",
       yes: "ab12",
     },
     status_since: {},
@@ -1113,6 +1121,21 @@ function repoAnswer(s: Sent): Answer {
         parentRefused: "#9 has 100 sub-issues, the most an issue can have",
       } satisfies Issues.Promoted,
     };
+  if (s.path === "/push-hooks?per_page=1&before=42")
+    return {
+      status: 200,
+      body: {
+        registration: null,
+        landed: null,
+        permissions: null,
+        registering: { count: 0, limit: 100, resets: 1_700_000_000_000 },
+        schedules: [],
+        limit: 1,
+        runs: [modRun(41), modRun(40)],
+        stopped: [],
+        failed: [],
+      } satisfies PushHooks.Listing,
+    };
   if (s.path.startsWith("/overlaps?"))
     return {
       status: 200,
@@ -1681,6 +1704,25 @@ const reviewListed = (
   labels: [],
   role: "admin",
   waitingSince: updatedAt,
+});
+
+/** Run `seq` of a mod that threw. */
+const modRun = (seq: number): PushHooks.RunRow => ({
+  seq,
+  ref: "",
+  old: "",
+  new: "",
+  hook: "triage",
+  event: "issues.labeled",
+  outcome: "threw",
+  message: "e.label is undefined",
+  ms: 3,
+  bundle: "b".repeat(40),
+  agent: "mona",
+  at: 1_700_000_000_000,
+  wrote: false,
+  startRefused: false,
+  refusal: null,
 });
 
 function answerFor(s: Sent): Answer {
@@ -7111,7 +7153,7 @@ describe("a session on a person's own machine (begin_session, append_transcript,
               },
             }
           : s.method === "PUT"
-            ? s.path.includes("/pictures/")
+            ? /\/(?:pictures|subagents)\//.test(s.path)
               ? { status: 200, body: { kept: true } }
               : {
                   status: 200,
@@ -7119,6 +7161,7 @@ describe("a session on a person's own machine (begin_session, append_transcript,
                     ok: true,
                     earlier: false,
                     pictures: true,
+                    subagents: true,
                     yes: "ab12",
                   },
                 }
@@ -7162,6 +7205,7 @@ describe("a session on a person's own machine (begin_session, append_transcript,
       final: false,
       earlier: false,
       pictures: true,
+      subagents: true,
       yes: "ab12",
     });
     const picture = "ab".repeat(32);
@@ -7174,6 +7218,27 @@ describe("a session on a person's own machine (begin_session, append_transcript,
     expect(at(kept.body, "result", "structuredContent")).toEqual({
       kept: true,
     });
+    const helped = {
+      session: "0123456789abcdef0123",
+      call: "toolu_01",
+      state: "cut-off",
+      text: '{"c":3}\n',
+      yes: "ab12",
+    };
+    const did = await callTool(w, token, "append_subagent", helped);
+    expect(at(did.body, "result", "structuredContent")).toEqual({
+      kept: true,
+    });
+    // Nothing goes of a call that's no id, or of one over its size.
+    for (const no of [{ call: "../x" }, { text: "x".repeat(1_900_001) }])
+      expect(
+        at(
+          (await callTool(w, token, "append_subagent", { ...helped, ...no }))
+            .body,
+          "result",
+          "isError",
+        ),
+      ).toBe(true);
     await callTool(w, token, "end_session", {
       session: "0123456789abcdef0123",
       how: "ended",
@@ -7187,6 +7252,11 @@ describe("a session on a person's own machine (begin_session, append_transcript,
         "account",
         "PUT",
         "/transcripts/0123456789abcdef0123/pictures/" + picture + "?yes=ab12",
+      ],
+      [
+        "account",
+        "PUT",
+        "/transcripts/0123456789abcdef0123/subagents/toolu_01?state=cut-off&yes=ab12",
       ],
       ["account", "POST", "/session/machine/end"],
     ]);
@@ -7919,6 +7989,41 @@ describe("the code tools", () => {
       limit: 2001,
     });
     expect(at(over.body, "result", "isError")).toBe(true);
+  });
+
+  it("log with mods reads how the repository's mods ran, a page at a time, on the caller's own seal", async () => {
+    const w = fakeWorld({ repo: repoAnswer });
+    const r = await callTool(w, w.accounts.person.token, "log", {
+      repo: "mona/kiosk",
+      mods: true,
+      limit: 1,
+      after: "42",
+    });
+    expect(code(w)).toEqual([]);
+    expect(await refusedOf("log", w.repoCalls())).toEqual({
+      refused: [],
+      checked: new Set(["repo"]),
+    });
+    const got = at(r.body, "result", "structuredContent");
+    expect(got).toMatchObject({
+      runs: [
+        {
+          id: 41,
+          hook: "triage",
+          outcome: "threw",
+          message: "e.label is undefined",
+          start_refused: false,
+        },
+      ],
+      after: "41",
+    });
+    expect(String(at(got, "page"))).toMatch(/\/mona\/kiosk\/mods$/);
+    const both = await callTool(w, w.accounts.person.token, "log", {
+      repo: "mona/kiosk",
+      mods: true,
+      path: "src",
+    });
+    expect(at(both.body, "result", "isError")).toBe(true);
   });
 
   it("compare and pull_files cut long patches at 8,000 characters and drop highlighting", async () => {

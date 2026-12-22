@@ -2056,9 +2056,10 @@ describe("a fork head's repository", () => {
   const forkWorld = (
     fork: "seen" | "hidden",
     base: "public" | "private" = "public",
+    name = FORK.name,
   ): FakeWorld =>
     fakeWorld({
-      repos: [FORK],
+      repos: [{ ...FORK, name }],
       repo: (s) => {
         if (
           s.name === "r" + String(FORK.id) &&
@@ -2109,6 +2110,34 @@ describe("a fork head's repository", () => {
     "query($id:ID!){ node(id:$id){ ...on PullRequest{ isCrossRepository headRepository{ " +
     fields +
     " } } } }";
+
+  it("is compared with the pull's base by its owner, as gh pr update-branch asks, whatever its own name", async () => {
+    for (const name of ["pin", "pin-of-mona"]) {
+      const w = forkWorld("seen", "public", name);
+      const r = await gql(
+        w,
+        "query($id:ID!,$h:String!){ node(id:$id){ ...on PullRequest{ baseRef{ compare(headRef:$h){ aheadBy, behindBy, status } } } } }",
+        { id: PR_ID, h: "mona:topic" },
+      );
+      expect(answerOf(r)).toEqual({
+        data: {
+          node: {
+            baseRef: {
+              compare: { aheadBy: 2, behindBy: 0, status: "AHEAD" },
+            },
+          },
+        },
+        errors: [],
+      });
+      bounded(r);
+      const [asked] = w.sent.filter((s) => s.path === "/code/compare");
+      expect(asked?.body).toMatchObject({
+        repo: { owner: "acceptance", name: "pin" },
+        headRepo: { owner: "mona", name },
+        params: { head: "topic" },
+      });
+    }
+  });
 
   it("answers its visibility and description from its own view, read on the caller's seal", async () => {
     const w = forkWorld("seen");
