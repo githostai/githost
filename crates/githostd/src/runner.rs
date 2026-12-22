@@ -11786,7 +11786,8 @@ mod tests {
             let line: serde_json::Value =
                 serde_json::from_str(words.lines().nth(1).unwrap()).unwrap();
             let named = &line["message"]["content"][0]["content"][0];
-            assert_eq!(named["width"], 800);
+            // Its name comes through the masking whole.
+            assert_eq!(*named, crate::pictures::named(&part(&png(800, 600))));
             assert_eq!(h.session().transcript_offset, words.len() as u64);
             server.unblock();
         }

@@ -152,6 +152,48 @@ describe("the pictures an agent looked at", () => {
     expect((await get(png(2), "person")).status).toBe(404);
   });
 
+  it("are named in the conversation as their runner named them", async () => {
+    const image = {
+      type: "image",
+      picture: await nameOf(png(1)),
+      media_type: "image/png",
+      bytes: 13,
+      width: 1280,
+      height: 720,
+    };
+    const line = {
+      type: "user",
+      message: {
+        content: [
+          {
+            type: "tool_result",
+            tool_use_id: "t1",
+            is_error: false,
+            content: [image, { type: "image", picture: "../s2", bytes: -1 }],
+          },
+        ],
+      },
+    };
+    const sent = await stub().fetch("https://auth/transcripts/s1?start=0", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + (await runnerSeal("r1", "person")),
+      },
+      body: JSON.stringify(line) + "\n",
+    });
+    expect(sent.status).toBe(200);
+    const page = await stub().fetch("https://auth/transcripts/s1?from=0", {
+      headers: {
+        Authorization: "Bearer " + (await principalSeal("person", "session")),
+      },
+    });
+    const { text } = await page.json<{ text: string }>();
+    expect(JSON.parse(text)).toMatchObject({
+      message: { content: [{ content: [image, { type: "image" }] }] },
+    });
+    expect(text).not.toContain("../s2");
+  });
+
   it("are kept once, however often one is sent", async () => {
     await put(png(1));
     expect((await put(png(1))).body).toEqual({ kept: true });
