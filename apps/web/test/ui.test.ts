@@ -2474,6 +2474,22 @@ void describe("server rendering", () => {
     );
   });
 
+  void test("a message passed on from a retired agent says whom it was written to, and when (#741)", async () => {
+    const page = await (
+      await fetch(`${base}/notifications/460`, {
+        headers: { cookie: `githost_session=${SESSION}` },
+      })
+    ).text();
+    const said = page.replace(/<[^>]*>/g, "").replace(/\s+/g, " ");
+    assert.match(
+      said,
+      /Written to ada\/old-scribe, which has since been retired, so it comes to you/,
+    );
+    // When it was written, two days before the stand-ins' noon of December 9, and not when it came.
+    assert.match(page, /datetime="2026-12-07T12:00:00/);
+    assert.doesNotMatch(page, /datetime="2026-12-09T11:00:00/);
+  });
+
   void test("a message thread opens here; any other thread is read and opens its one act", async () => {
     const message = await fetch(`${base}/notifications/42`, {
       headers: { cookie: `githost_session=${SESSION}` },
