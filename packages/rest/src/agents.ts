@@ -689,6 +689,8 @@ function heldGoalOf(names: Named, a: Tenant.Listing.Listed) {
     // What a call names (GET …/goal's `version`), so it never settles a goal set since; null until the
     // row hears it.
     version: h.version,
+    // Since when it has been stopped with this goal not done, and nobody it answers to has written since.
+    idle_since: iso(h.idleSince),
   };
 }
 

@@ -205,6 +205,16 @@ const within = <R>(
     act(state, domain),
   );
 
+/** Since when a list says an agent has stopped with its goal not done; null: it doesn't. */
+const idleOn = (
+  tenant: number,
+  agent: number,
+): Promise<number | null | undefined> =>
+  within(
+    tenant,
+    ({ storage }) => ListingSql.select(storage.sql, agent)?.held?.idleSince,
+  );
+
 /** What `act` reads, in rows. */
 function rowsRead(sql: SqlStorage, act: (on: SqlStorage) => void): number {
   const cursors: { rowsRead: number }[] = [];
@@ -722,6 +732,7 @@ describe("an agent that stopped with its goal not done", () => {
     const idle = goal({ setBy: ADA, state: "idle" });
     await say(ORG, WORKER, idle);
     expect(await brief(ADA)).toEqual(quiet);
+    expect(await idleOn(ORG, WORKER)).toEqual(expect.any(Number));
     // Neither somebody else's words, nor its own, nor theirs from before it stopped.
     await wrote(BO, 1_000);
     await wrote(ADA, 1_001, "sent");
@@ -729,6 +740,7 @@ describe("an agent that stopped with its goal not done", () => {
     expect(await brief(ADA)).toEqual(quiet);
     await wrote(ADA, 1_002);
     expect(await brief(ADA)).toEqual([]);
+    expect(await idleOn(ORG, WORKER)).toBeNull();
     // Told again that it's idle, with nothing taken up between: they have answered that.
     await say(ORG, WORKER, idle);
     expect(await brief(ADA)).toEqual([]);
