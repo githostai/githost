@@ -23,6 +23,8 @@ const PERSON = "rhea";
 const SHOP = `${PERSON}/shop`;
 /** The longest a container may take to start and its agent to be in its first turn. */
 const UP_SECS = 240;
+/** The longest an agent that was cut off may take, once githost is reachable, to hear what it was sent. */
+const HEARS_SECS = 300;
 /** The longest an agent may take, once githost is reachable, to reach it and go on. */
 const BACK_SECS = 120;
 /**
@@ -36,6 +38,14 @@ const SHUT_SECS = 60;
  * before it starts Claude Code.
  */
 const OPEN_AFTER = Number(process.env.GITHOST_WALK_OPEN_AFTER ?? "");
+/**
+ * GITHOST_WALK_SHUT_FOR=<seconds>: open the way from the start, shut it for that long while the agent is up
+ * and idle, with a message sent to it meanwhile, then open it again: does the agent hear the message?
+ * GITHOST_WALK_SHUT_AS=<status> has the way answer with that status while it's shut, as a deploy or a proxy
+ * may; otherwise it's refused.
+ */
+const SHUT_FOR = Number(process.env.GITHOST_WALK_SHUT_FOR ?? "");
+const SHUT_AS = Number(process.env.GITHOST_WALK_SHUT_AS ?? "");
 /** How long, once the way is open, it's given to come back by itself before its person restarts it. */
 const BY_ITSELF_SECS = 30;
 
@@ -81,7 +91,16 @@ const relayPort = await new Promise<number>((ok) => {
 });
 const RELAY = `http://127.0.0.1:${String(relayPort)}`;
 /** Opens the way: each request carried to this serve, with its Host, as mcp checks it. */
+let turnedAway: number | undefined;
+let refused = 0;
 const relay = createServer((req, res) => {
+  if (turnedAway !== undefined) {
+    refused++;
+    req.resume();
+    res.writeHead(turnedAway, { "content-type": "text/plain" });
+    res.end("shut by the walk");
+    return;
+  }
   const up = request(
     BASE + (req.url ?? "/"),
     {
@@ -275,6 +294,42 @@ async function walkOpened(login: string): Promise<void> {
   check("and githost never said it wasn't getting through", !marked);
 }
 
+/** The way is shut while the agent is up and idle, then opens: whether it hears what was sent meanwhile. */
+async function walkCut(login: string): Promise<void> {
+  const ran = await watch(login, UP_SECS, () => printed() > 0);
+  check("it reaches githost and runs what it was asked", ran !== null);
+  await sleep(10_000);
+  if (SHUT_AS > 0) turnedAway = SHUT_AS;
+  else {
+    const closed = new Promise<void>((ok) => relay.close(() => ok()));
+    relay.closeAllConnections();
+    await closed;
+  }
+  console.log(
+    `${clock()}  the way to mcp is shut (${SHUT_AS > 0 ? `answers ${String(SHUT_AS)}` : "refused"}) for ${String(SHUT_FOR)} s`,
+  );
+  const before = printed();
+  await watch(login, SHUT_FOR / 2, () => false);
+  await rest("POST", `/users/${encodeURIComponent(login)}/messages`, {
+    text: "RUN echo heard-after-the-cut",
+  });
+  console.log(`${clock()}  a message is sent to it`);
+  await watch(login, SHUT_FOR / 2, () => false);
+  check("nothing it was sent got through while shut", printed() === before);
+  if (SHUT_AS > 0) {
+    turnedAway = undefined;
+    console.log(`${clock()}  turned away meanwhile: ${String(refused)} calls`);
+  } else
+    await new Promise<void>((ok) => relay.listen(relayPort, "127.0.0.1", ok));
+  console.log(`${clock()}  the way to mcp is open`);
+  const heard = await watch(login, HEARS_SECS, () => printed() > before);
+  check(
+    `it hears the message and acts on it (after ${String(heard?.toFixed(1) ?? "more than " + String(HEARS_SECS))} s)`,
+    heard !== null,
+  );
+  if (!failed) inside();
+}
+
 /** The way stays shut until githost has marked the agent, and 60 s after: whether it recovers once it opens. */
 async function walkMarked(login: string): Promise<void> {
   const marked = await watch(login, UP_SECS, unheard);
@@ -387,13 +442,19 @@ try {
       "login",
     ),
   );
+  if (SHUT_FOR > 0)
+    await new Promise<void>((ok) => relay.listen(relayPort, "127.0.0.1", ok));
+  console.log(
+    `${clock()}  runners are told MCP is at ${RELAY}, ${SHUT_FOR > 0 ? "which carries to it" : "where nothing listens"}`,
+  );
   await rest("POST", `/users/${encodeURIComponent(login)}/sessions`, {
     message: "RUN sleep 20",
   });
-  console.log(
-    `${clock()}  runners are told MCP is at ${RELAY}, where nothing listens`,
-  );
-  await (OPEN_AFTER > 0 ? walkOpened(login) : walkMarked(login));
+  await (SHUT_FOR > 0
+    ? walkCut(login)
+    : OPEN_AFTER > 0
+      ? walkOpened(login)
+      : walkMarked(login));
 } catch (e) {
   failed = true;
   console.error(e);
