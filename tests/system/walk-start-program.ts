@@ -671,7 +671,10 @@ try {
     await stands(/says it's done/);
     const done = await answer("done", "I found my grandmother's street.");
     strictEqual(done.status, 303, said(done.html));
-    await stands(/Finished/);
+    ok(
+      (await page(started)).html.includes(">Finished<"),
+      "finished as soon as they say so",
+    );
     const finished = (await page(started)).html;
     ok(finished.includes("You said it"), "who said so");
     for (const [what, kept] of [

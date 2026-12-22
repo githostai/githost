@@ -4118,6 +4118,8 @@ describe("links to issues in other repositories", () => {
   const linkWorld = (
     families: Readonly<Record<string, Partial<Issues.Family>>>,
     parents: Readonly<Record<string, Issues.Elsewhere>> = {},
+    /** Those that don't answer. */
+    silent: readonly number[] = [],
   ): FakeWorld =>
     fakeWorld({
       repos: OTHERS.map((id) => ({
@@ -4165,6 +4167,7 @@ describe("links to issues in other repositories", () => {
       },
       repo: (s) => {
         const repoId = Number(s.name.replace(/^\D+/, ""));
+        if (silent.includes(repoId)) throw new Error("Durable Object reset");
         if (repoId === HIDDEN)
           return { status: 404, body: { message: "Not Found" } };
         const url = new URL(s.path, "http://repo");
@@ -4235,6 +4238,27 @@ describe("links to issues in other repositories", () => {
     stateReason: null,
     createdAt: number,
     addedAt,
+  });
+
+  it("answers for the issue when a linked one's repository doesn't, and says nothing of one the caller can't open (githost#787)", async () => {
+    const asked = async (repoId: number, silent: readonly number[]) => {
+      const r = await gql(
+        linkWorld(
+          {
+            "501#1": { away: { blockedBy: [at(repoId, 3, 30)], blocking: [] } },
+          },
+          {},
+          silent,
+        ),
+        '{ repository(owner: "acceptance", name: "pin") { issue(number: 1) { number blockedBy(first: 10) { nodes { title } } } } }',
+      );
+      expect(r.status).toBe(200);
+      return JSON.stringify(answerOf(r));
+    };
+    const quiet = await asked(601, [601]);
+    expect(quiet).toContain('"number":1');
+    expect(quiet).not.toContain("isn't answering");
+    expect(await asked(HIDDEN, [HIDDEN])).toBe(await asked(HIDDEN, []));
   });
 
   it("shows each in its place, with its repository, and leaves out one the caller can't open or whose own end disagrees", async () => {

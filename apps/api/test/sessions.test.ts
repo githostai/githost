@@ -166,6 +166,31 @@ describe("REST v3 agent sessions", () => {
     expect(toAccount(w)).toHaveLength(asked);
   });
 
+  it("says which codespace a start that names no runner wakes; nothing for the same start asked again (#852)", async () => {
+    const w = world();
+    const auth = "Bearer " + w.accounts.person.token;
+    const r = await call(w, "POST", AGENT, { auth, body: { message: "go" } });
+    expect(r.status).toBe(202);
+    expect(r.body).toMatchObject({
+      place: "codespace",
+      waits: "offline",
+      on: {
+        name: "harbor",
+        codespace: {
+          name: "harbor-0123456789abcdef",
+          asleep: true,
+          signed_in: true,
+        },
+        others: [{ name: "study", place: "computer" }],
+      },
+    });
+    const again = await call(w, "POST", AGENT, {
+      auth,
+      body: { message: "same" },
+    });
+    expect(again.body).toMatchObject({ on: null });
+  });
+
   it("passes a size and an image on to the start", async () => {
     const w = world();
     const r = await call(w, "POST", AGENT, {

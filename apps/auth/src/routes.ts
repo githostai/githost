@@ -3650,19 +3650,36 @@ const SERVICE_ROUTES: readonly Route[] = [
 ];
 
 /**
+ * Each object's alarm: an invocation of its own, held to the same limit as a request, so what one may make is
+ * counted in maxSubrequests. An alarm runs a message only while its declared cost still fits, and leaves the rest
+ * for the next (account-domain.ts).
+ */
+const ALARM_BUDGETS = {
+  /**
+   * Its costliest message, a step of a whole transcript's assembly (transcript.ts WHOLE_COST, 40), and the one
+   * found() retry each message is also charged. The tests hold it to every message's cost: one that costs more
+   * would never run.
+   */
+  AccountDomain: 40 + FOUND_RETRIES,
+  /** It only deletes its own storage. */
+  LimitDomain: 0,
+} as const satisfies Readonly<Record<string, number>>;
+
+/**
  * The most subrequests any one auth invocation makes: what `limits.subrequests` is set from. Past
  * its route's own, a unit may make found()'s one primary retry for the directory, the one database
- * auth reads through it (d1.ts FOUND_RETRIES).
+ * auth reads through it (d1.ts FOUND_RETRIES). An alarm's budget counts its messages' retries already.
  */
 function maxSubrequests(): number {
-  return (
+  return Math.max(
     FOUND_RETRIES +
-    Math.max(
-      ...ACCOUNT_ROUTES.map((r) => r.subrequests),
-      ...PUBLIC_ROUTES.map((r) => r.subrequests),
-      ...SERVICE_ROUTES.map((r) => r.subrequests),
-      ...CONSUMERS.map((c) => c.maxBatchSize * c.subrequestsPerMessage),
-    )
+      Math.max(
+        ...ACCOUNT_ROUTES.map((r) => r.subrequests),
+        ...PUBLIC_ROUTES.map((r) => r.subrequests),
+        ...SERVICE_ROUTES.map((r) => r.subrequests),
+        ...CONSUMERS.map((c) => c.maxBatchSize * c.subrequestsPerMessage),
+      ),
+    ...Object.values(ALARM_BUDGETS),
   );
 }
 
@@ -3690,6 +3707,7 @@ const OBJECT_ROWS: Readonly<Record<string, ObjectRows>> = {
 
 export {
   ACCOUNT_ROUTES,
+  ALARM_BUDGETS,
   CONSUMERS,
   NARROWING,
   OBJECT_ROWS,
