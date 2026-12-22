@@ -669,14 +669,15 @@ export async function requestReviewers(
  * Tenant call on the caller's seal, none when there are none. A repository a person owns has no
  * teams, and a slug the org hasn't is not a collaborator: 422 either way, as GitHub.
  */
-async function teamIdsOf(
+export async function teamIdsOf(
   deps: Deps,
-  d: DirectoryRepo,
+  d: Pick<DirectoryRepo, "owner" | "ownerId" | "ownerType">,
   given: readonly string[],
-  notCollaborator: () => HttpError,
+  notCollaborator: (slug: string) => Error,
 ): Promise<readonly number[]> {
-  if (given.length === 0) return [];
-  if (d.ownerType !== "Organization") throw notCollaborator();
+  const [first] = given;
+  if (first === undefined) return [];
+  if (d.ownerType !== "Organization") throw notCollaborator(first);
   const org = d.owner.toLowerCase() + "/";
   const slugs = given.map((s) => {
     const l = s.toLowerCase();
@@ -690,7 +691,7 @@ async function teamIdsOf(
   const bySlug = new Map(teams.map((t) => [t.slug.toLowerCase(), t.teamId]));
   return slugs.map((s) => {
     const id = bySlug.get(s);
-    if (id === undefined) throw notCollaborator();
+    if (id === undefined) throw notCollaborator(s);
     return id;
   });
 }

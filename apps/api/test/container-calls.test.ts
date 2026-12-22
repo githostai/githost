@@ -172,6 +172,14 @@ describe("the engine's call for a container", () => {
     const r = await call(w, "POST", path, { auth: CLAIM, headers, body });
     expect(r.status).toBe(200);
     expect(w.sent.at(-1)).toMatchObject({ path: "/ended", body });
+    await call(w, "POST", path, {
+      auth: CLAIM,
+      headers,
+      body: { ...body, crash: { saved_at: 7 } },
+    });
+    expect(w.sent.at(-1)).toMatchObject({
+      body: { ...body, crash: { savedAt: 7 } },
+    });
     const n = w.sent.length;
     for (const auth of [
       "Bearer " + w.accounts.person.token,

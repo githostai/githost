@@ -37,7 +37,9 @@ pub struct Config {
     /// githost's plugin (the mod), passed as `--plugin-dir`, to use another than githostd's own.
     /// None: the one it carries (plugin.rs).
     pub plugin_dir: Option<PathBuf>,
-    /// `--permission-mode` for sessions, if any.
+    /// `--permission-mode` for sessions, if any. It wins over every settings file but managed ones. With none,
+    /// a background session starts in the `defaultMode` the person, their organization or the repository set, or
+    /// in Claude Code's own default, `auto` (tried with the version in the Dockerfile, resumed ones too).
     pub permission_mode: Option<String>,
     /// The model and effort for a job that names neither: only the wake of a session from before
     /// githost chose them, since every start now says both. Unset, the harness's default, which for
