@@ -364,6 +364,9 @@ pub struct EndedFolder {
     /// the next try leaves them as they are.
     #[serde(default)]
     pub saved: Vec<Value>,
+    /// What each of those clones held then (clone_state.rs), by `repo`. Never sent.
+    #[serde(default)]
+    pub holds: BTreeMap<String, String>,
     /// What its last try couldn't save, as answered: on its own machine, a retire asked again makes downloads of
     /// this once nothing can be pushed any more (`Runner::save_again`).
     #[serde(default)]
@@ -371,6 +374,23 @@ pub struct EndedFolder {
     /// The agent was retired: it never comes back to its folder, which its person may delete (`clear`).
     #[serde(default)]
     pub retired: bool,
+}
+
+impl EndedFolder {
+    /// `saved`, each with what its clone held: as agent_folders.rs reads them.
+    fn saves(&self) -> Vec<Value> {
+        let mut saves = self.saved.clone();
+        for s in &mut saves {
+            s["holds"] = json!(s["repo"].as_str().and_then(|r| self.holds.get(r)));
+        }
+        saves
+    }
+}
+
+/// What each clone just saved held, by `repo`.
+fn holds_of(kept: &[ended::Kept]) -> impl Iterator<Item = (String, String)> {
+    let saved = kept.iter().filter(|k| k.result == "kept");
+    saved.filter_map(|k| Some((k.repo.clone(), k.holds.clone()?)))
 }
 
 #[derive(Serialize, Deserialize, Default, Debug)]
@@ -2183,6 +2203,10 @@ fn held(cause: Cause) -> Option<String> {
          stopped. If you had finished, end your turn."
     ))
 }
+
+/// What a session is said to wait for (`note_asking`) where nobody is signed in to Claude on its computer, beside
+/// Claude Code's own kinds of question.
+const SIGN_IN: &str = "sign-in";
 
 /// How githost says a codespace's sign-in ended under a session (repo's cut-ops.ts SIGNED_OUT).
 const SIGNED_OUT: &str = "nobody was signed in to Claude there any more";
@@ -5942,6 +5966,17 @@ impl Runner {
         });
     }
 
+    /// Whether the session, up on a person's own computer, can do nothing until somebody signs in to Claude there:
+    /// Claude refused its last turn for that, and Claude Code doesn't say anybody has signed in since. It's left
+    /// up (`tick`), as they may be signing in in this very session, so githost hears what it waits for.
+    fn wants_sign_in(&self, s: &Session) -> bool {
+        self.on_own_computer()
+            && self.signed_in_now() != Some(true)
+            && self
+                .ended_without_answer(s)
+                .is_some_and(|t| t.cause == Cause::Credential)
+    }
+
     /// A running session whose process is gone, put to sleep or dead: what's left of it swept, what
     /// its plugin couldn't report settled, its transcript uploaded, and githost told it's asleep.
     /// Called with the agent's lock held.
@@ -6351,6 +6386,7 @@ impl Runner {
                             model: None,
                             effort: None,
                             saved: Vec::new(),
+                            holds: BTreeMap::new(),
                             left: Vec::new(),
                             retired: false,
                         }),
@@ -7966,9 +8002,7 @@ impl Runner {
     fn saves(&self) -> Vec<(PathBuf, Vec<Value>)> {
         let st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         let ended = st.ended.values();
-        ended
-            .map(|f| (f.workdir.clone(), f.saved.clone()))
-            .collect()
+        ended.map(|f| (f.workdir.clone(), f.saves())).collect()
     }
 
     /// The clones in folders that ended agents left whose work was saved to githost as they ended, and that nobody has
@@ -8049,7 +8083,7 @@ impl Runner {
         sized: Option<Instant>,
     ) {
         let looked_at = now_ms();
-        let saved = self.with_state(|st| st.ended.get(&agent).map(|f| f.saved.clone()));
+        let saved = self.with_state(|st| st.ended.get(&agent).map(EndedFolder::saves));
         // One its agent has a session in may be changing, so nobody looks.
         let found = last_used_at.map(|_| {
             let saved = saved.unwrap_or_default();
@@ -8156,6 +8190,7 @@ impl Runner {
             bundle: false,
             agents_own: false,
             taken: &taken,
+            digests_until: None,
         };
         // The codespace's own repository, as githost says now, else as it said when the codespace opened.
         let own = self
@@ -8240,6 +8275,11 @@ impl Runner {
             bundle,
             agents_own: self.cfg.agents_machine().is_some(),
             taken: &taken,
+            digests_until: self
+                .cfg
+                .agents_machine()
+                .is_none()
+                .then(|| Instant::now() + left_here::LOOK),
         };
         let found = ended::search(workdir, &[], ended::Reach::FAR);
         let mut kept = Vec::new();
@@ -8337,6 +8377,8 @@ impl Runner {
         now_kept.extend(saved_now);
         let all = all && missing.is_empty();
         let work = ended::work_of(&now_kept, all);
+        let mut holds = folder.holds.clone();
+        holds.extend(holds_of(&now_kept));
         let now_kept: Vec<Value> = now_kept.iter().map(|k| json!(k)).collect();
         let folder = EndedFolder {
             kept: all,
@@ -8346,6 +8388,7 @@ impl Runner {
                 .filter(|k| k["result"] == "kept")
                 .cloned()
                 .collect(),
+            holds,
             left: now_kept
                 .iter()
                 .filter(|k| !matches!(k["result"].as_str(), Some("kept" | "nothing")))
@@ -8469,6 +8512,7 @@ impl Runner {
                         .filter(|k| k.result == "kept")
                         .map(|k| json!(k))
                         .collect(),
+                    holds: holds_of(&kept).collect(),
                     left: kept
                         .iter()
                         .filter(|k| !matches!(k.result, "kept" | "nothing"))
@@ -8732,7 +8776,8 @@ impl Runner {
                     && alive
                     && let Some(r) = row
                 {
-                    self.note_asking(&s, r.asks());
+                    let sign_in = !in_turn && !beginning && self.wants_sign_in(&s);
+                    self.note_asking(&s, r.asks().or(sign_in.then_some(SIGN_IN)));
                     if in_turn {
                         self.up_since
                             .lock()
@@ -9153,7 +9198,10 @@ impl Runner {
                 if let Some(r) = &s.ran {
                     v["ran"] = json!(r);
                 }
-                if let Some(a) = &s.asking {
+                // Asleep for want of a sign-in, that's its stop's cause, and no question it slept on.
+                if let Some(a) = &s.asking
+                    && (st == "running" || a.kind != SIGN_IN)
+                {
                     v["asking"] = json!(a);
                 }
                 if self.cfg.container.is_some()
@@ -13152,6 +13200,12 @@ mod tests {
         assert_eq!(said(), open);
         h.r.note_asking(&h.session(), None);
         assert_eq!(said(), json!(null));
+        // A sign-in is waited for only while it's up: asleep, its stop's cause says it.
+        h.r.with_state(|st| st.sessions.get_mut("s1").unwrap().state = "running".into());
+        h.r.note_asking(&h.session(), Some(SIGN_IN));
+        assert_eq!(said()["for"], "sign-in");
+        h.r.with_state(|st| st.sessions.get_mut("s1").unwrap().state = "asleep".into());
+        assert_eq!(said(), json!(null));
     }
 
     #[test]
@@ -13311,6 +13365,17 @@ mod tests {
         assert!(!named());
         // Reading it in the workspace changes nothing.
         crate::changes::changes(&folder);
+        assert!(!named());
+        // Put back after the codespace slept, its files have new times and hold the same.
+        let until = Instant::now() + Duration::from_secs(20);
+        let held = crate::clone_state::digest(&folder, &clone, until).unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        std::fs::write(clone.join("a.txt"), "1").unwrap();
+        assert!(named());
+        r.with_state(|st| {
+            let f = st.ended.get_mut("ann/fay").unwrap();
+            f.holds = [("work".to_string(), held.clone())].into();
+        });
         assert!(!named());
         std::thread::sleep(Duration::from_millis(100));
         std::fs::write(clone.join("mine.txt"), "2").unwrap();

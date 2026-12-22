@@ -9,7 +9,9 @@
 use crate::ended::{Loose, NAMED, bundles, loose, says_left_out};
 use crate::left_here;
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
 /// Folders told of. The rest are counted.
@@ -108,6 +110,10 @@ fn unchanged_since(clone: &Path, at: i64, until: Instant) -> bool {
     true
 }
 
+/// When each clone was last found to hold what its save noted, ms, by where it is and that digest: until its times
+/// change again, the next look needn't read it all.
+static SAME_AT: Mutex<BTreeMap<(PathBuf, String), i64>> = Mutex::new(BTreeMap::new());
+
 /// The branch githost took all of a clone's work on, by one of the `saved` answers (runner.rs `EndedFolder`),
 /// unless the clone changed since that save began. One that left files out doesn't count.
 fn saved_on(saved: &[Value], folder: &Path, clone: &str, until: Instant) -> Option<String> {
@@ -121,7 +127,26 @@ fn saved_on(saved: &[Value], folder: &Path, clone: &str, until: Instant) -> Opti
     let all = s["result"] == "kept" && !notes.filter_map(Value::as_str).any(says_left_out);
     let on = s["ref"].as_str().filter(|_| all)?;
     let began = s["began"].as_i64()?;
-    unchanged_since(Path::new(clone), began, until).then(|| on.to_string())
+    let clone = Path::new(clone);
+    // Times say it at once, and a disk put back has new ones. What it holds then tells, where the save noted it.
+    let same = || {
+        let Some(held) = s["holds"].as_str() else {
+            return false;
+        };
+        let key = (clone.to_path_buf(), held.to_string());
+        let seen = || SAME_AT.lock().unwrap_or_else(PoisonError::into_inner);
+        let last = seen().get(&key).copied();
+        if last.is_some_and(|at| unchanged_since(clone, at, until)) {
+            return true;
+        }
+        let at = crate::util::now_ms();
+        let same = crate::clone_state::digest(folder, clone, until).as_deref() == Some(held);
+        if same {
+            seen().insert(key, at);
+        }
+        same
+    };
+    (unchanged_since(clone, began, until) || same()).then(|| on.to_string())
 }
 
 /// The clones in `path` whose work is all on a branch of githost's by one of these answers, unchanged since. Never a
@@ -389,6 +414,34 @@ mod tests {
         git(&["add", "a"]);
         git(&["commit", "-qm", "one"]);
         assert!(said(&next).is_null());
+        // Its disk was put back after a sleep, so every time is new. What it holds is the same.
+        let mut slept = kept("kept", &[]);
+        slept["holds"] = json!(crate::clone_state::digest(
+            &d,
+            &clone,
+            Instant::now() + Duration::from_secs(20)
+        ));
+        rest();
+        let put_back = || {
+            let what = std::fs::read(clone.join("a")).unwrap();
+            std::fs::write(clone.join("a"), what).unwrap();
+        };
+        put_back();
+        assert_eq!(said(&slept), "ended/ann/scout/1");
+        // The next look goes by the times again, and still sees a change.
+        assert_eq!(said(&slept), "ended/ann/scout/1");
+        // Without that, or with files left out, it can't be told.
+        let mut older = slept.clone();
+        older["holds"] = Value::Null;
+        assert!(said(&older).is_null());
+        let mut part = slept.clone();
+        part["notes"] = json!(["1 file(s) left out: big"]);
+        assert!(said(&part).is_null());
+        // Changed after the save and before the sleep.
+        rest();
+        std::fs::write(clone.join("a"), "3").unwrap();
+        put_back();
+        assert!(said(&slept).is_null());
         // A worktree of it has its branch and index in the clone.
         git(&["worktree", "add", "-q", "../linked"]);
         std::fs::write(d.join("linked/b"), "1").unwrap();

@@ -4,6 +4,7 @@
 import type { Page } from "playwright-core";
 import { takePart } from "./cuts.ts";
 import type { Walk } from "./look.ts";
+import { tide } from "./made-pictures.ts";
 
 const HOST = "/api/v3/repos/harbor/host";
 const FILE = "src/limits.ts";
@@ -458,9 +459,38 @@ body:
           // By the keyboard: a click this soon after the window changed size ticks nothing.
           await list.getByLabel("Tent").press("Space");
           await list.getByLabel("Sleeping bags").press("Space");
+          // Without the keyboard's ring around the last one.
+          await list.getByLabel("Sleeping bags").blur();
         },
       },
     );
+  });
+
+  await part("a changed picture", async () => {
+    const at = `${HOST}/contents/docs/tides.png`;
+    const draw = async (message: string, content: string, sha?: string) =>
+      api<{ content: { sha: string }; commit: { sha: string } }>("PUT", at, {
+        message,
+        content,
+        ...(sha === undefined ? {} : { sha }),
+      });
+    const first = await draw("Chart the tide", tide(720, 360, false));
+    const next = await draw(
+      "Mark high water on the tide chart",
+      tide(720, 360, true),
+      first.content.sha,
+    );
+    await cut("picture-changed", `/harbor/host/commit/${next.commit.sha}`, {
+      el: "section.file",
+      window: 780,
+      // Each picture says its size once it has come.
+      ready: async (view) => {
+        await view.locator("section.file figure").nth(1).waitFor();
+        await view.waitForFunction(
+          `[...document.querySelectorAll("section.file figure [data-size]")].filter((e) => e.textContent !== "").length >= 2`,
+        );
+      },
+    });
   });
 
   await part("a Project", async () => {
