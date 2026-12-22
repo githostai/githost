@@ -16,7 +16,6 @@ import * as DeletedIssuesSql from "../deleted-issues/deleted-issues-sql.ts";
 import type * as DeletedIssues from "../deleted-issues/deleted-issues.ts";
 import * as DirectorySql from "../directory/directory-sql.ts";
 import * as MadeOps from "../reach/made-ops.ts";
-import * as MadeRepos from "../reach/made-repos.ts";
 import * as ReachAskersOps from "../reach/reach-askers-ops.ts";
 import * as ReachInvitedOps from "../reach/reach-invited-ops.ts";
 import * as ReachSql from "../reach/reach-sql.ts";
@@ -517,8 +516,7 @@ function repoGone<T>(
     grantChanged(context, repoId, g.accountId, null, now);
     return g.accountId;
   });
-  // What its makers reached as theirs, they reach no longer once it's gone from here.
-  MadeRepos.left(context, repoId);
+  ReachSql.deleteMadeRepo(context.sql, repoId);
   const removed = remove();
   for (const id of grantees) standingChanged(context, id, now);
   return removed;
@@ -1023,7 +1021,7 @@ function reposReader(
  * home's own it ranks on by its own standing, with the role it acts with (an agent's capped by the
  * chain the home keeps), and its direct grants at other Tenants, with the role as granted
  * (`effective` false: the cap there isn't known here). An agent another agent made has the standing
- * and the grants of the agent above it that a person made, within its own grant. Repositories it reaches through an org's
+ * and the grants of the agent above it that a person made. Repositories it reaches through an org's
  * membership aren't here: they're on the org's page (listing them would read every org). Readers
  * and what they see: reposReader. One window of AGENT_REPOS_WINDOW of the home's repositories a
  * page, so a page may be short, even empty, with `next` to follow. No calls.
@@ -1040,17 +1038,9 @@ function agentRepos(
   if (!Number.isSafeInteger(after) || after < 0)
     contract("after is not one this list gave");
   const through = ReachSql.repoWindowEnd(sql, after, AGENT_REPOS_WINDOW);
-  // Only what the viewer's token and grant reach, whoever it reads as (main's tokenHandles and
-  // grantIds), and for an agent another agent made, what its own grant does.
-  const within = TenantAuth.reposWithin(access, TenantAuth.principalOf(access));
+  // Only what the viewer's token reaches, whoever it reads as (main's tokenHandles).
+  const only = TenantAuth.reposWithin(TenantAuth.principalOf(access));
   const made = MadeOps.of(context, q.accountId);
-  const granted = made?.repos ?? null;
-  const only =
-    within === null
-      ? granted
-      : granted === null
-        ? within
-        : within.filter((id) => granted.includes(id));
   const home: Views.AgentRepo[] = ReachSql.rankedRepos(
     sql,
     q.accountId,
@@ -1079,6 +1069,7 @@ function agentRepos(
   const page = merged.slice(0, q.limit);
   const last = page.at(-1);
   return {
+    every: ReachSql.roleAt(ReachSql.heldAll(sql, q.accountId)),
     repos: page,
     next:
       merged.length > q.limit && last !== undefined

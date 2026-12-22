@@ -9,7 +9,6 @@
 // repository's teams and the org's teams, under one seal, then one directory naming); each action
 // 1 to 2 (the directory's id for a login, or the Tenant's for a team's slug, then the Tenant).
 
-import * as AgentsClient from "@githost/auth/agents-client";
 import * as Tenant from "@githost/repo/tenant";
 import { agentsByLogins, isAgentId, namedByIds } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
@@ -279,7 +278,7 @@ export async function accessView(
   };
 }
 
-/** The agent `login`, to be given access. Whether its grant allows the role is the Tenant's to say. */
+/** The agent `login`, to be given access. */
 async function agentToAdd(s: Services, login: string): Promise<number> {
   const dir = await s.directory();
   s.budget.spend("directory account by login");
@@ -291,28 +290,6 @@ async function agentToAdd(s: Services, login: string): Promise<number> {
       message: `there's no user or agent ${login}`,
     });
   return agent.id;
-}
-
-/**
- * Adds this repository to the repositories `login`'s grant keeps it to, on the reader's seal: auth
- * lets only whoever may set that grant, so somebody else's agent is refused there. Its other limits,
- * and the agents below it, stay. A role here is still given separately (grantAccess). Two calls.
- */
-export async function widenGrant(
-  s: Services,
-  r: FoundRepo,
-  login: string,
-): Promise<void> {
-  const id = await agentToAdd(s, login);
-  const e = await s.env();
-  await s.withSeal((on) => {
-    s.budget.spend("auth add grant repository");
-    return AgentsClient.addGrantRepository(
-      { AccountDomain: e.AccountDomain, token: on ?? undefined },
-      { accountId: id },
-      r.repoId,
-    );
-  });
 }
 
 /** A direct grant as a form showed it. */

@@ -5003,10 +5003,7 @@ const TENANTS: Record<
           {
             accountId: TRIAGE,
             role: "read",
-            sources: [
-              { kind: "grant", role: "read" },
-              { kind: "direct", role: "write" },
-            ],
+            sources: [{ kind: "direct", role: "read" }],
             teamAbove: { team: "core", role: "maintain" },
             refs: null,
             paths: null,
@@ -5073,29 +5070,6 @@ const TENANTS: Record<
     // A repository admin's direct grants and invitations; nothing is kept.
     if (/^\/reach\/access\/7\/\d+$/.test(url.pathname)) {
       if (method === "DELETE") return new Response(null, { status: 204 });
-      // lookout, the organization's own agent: its grant gives it write at most.
-      if (
-        url.pathname.endsWith("/1099511627790") &&
-        Reflect.get(Object(body), "role") === "admin"
-      )
-        return json(
-          {
-            type: "above-grant",
-            message:
-              "This agent's grant gives it at most write on any repository, so admin wouldn't last. Give its grant more first, or choose a lower role",
-          },
-          422,
-        );
-      // scout works only where its grant says: asked for maintain, this repository isn't there.
-      if (method === "PUT" && Reflect.get(Object(body), "role") === "maintain")
-        return json(
-          {
-            type: "outside-grant",
-            message:
-              "This agent's grant lists the repositories it can use, and this isn't one, so a role here would do nothing. Add this repository to its grant, then set the role again",
-          },
-          422,
-        );
       // Asked for triage, the agent is another owner's with nothing here yet: it's to be invited.
       if (method === "PUT" && Reflect.get(Object(body), "role") === "triage")
         return json(
@@ -5313,6 +5287,7 @@ const TENANTS: Record<
           },
         ],
         next: null,
+        every: null,
       });
     return undefined;
   },
@@ -5501,6 +5476,7 @@ const TENANTS: Record<
       return json({
         repos: [{ repoId: 10, tenantId: 101, role: "admin", effective: true }],
         next: null,
+        every: null,
       });
     // None of the agents builder-1 made has stopped (/agents/stopped).
     if (
@@ -5770,7 +5746,7 @@ const TENANTS: Record<
       url.pathname === "/views/repos" &&
       url.searchParams.get("accountId") === String(LEDGER)
     )
-      return json({ repos: [], next: null });
+      return json({ repos: [], next: null, every: null });
     if (method === "GET" && url.pathname === "/views/repos")
       return url.searchParams.get("accountId") !== String(BUILDER)
         ? json({ type: "not-found", message: "No such agent here" }, 404)
@@ -5780,6 +5756,7 @@ const TENANTS: Record<
               { repoId: 10, tenantId: 101, role: "write", effective: true },
             ],
             next: null,
+            every: null,
           });
     // builder-1's activity, kept at ada's (its home): its push to atlas, wherever atlas's feed has
     // it; the feed keeps 90 days.

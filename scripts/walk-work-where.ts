@@ -71,17 +71,15 @@ export default async function walk(w: Walk): Promise<void> {
     auto_init: true,
     private: true,
   });
-  // Made after the repository, so its grant can name it.
+  // Made after the repository, so it can be given it.
   const made = await call("POST", "/api/v3/user/agents", seed.token, {
     name: "almanac",
-    grant: {
-      permissions: { contents: "write", pull_requests: "write" },
-      repositories: ["mara/tides"],
-    },
+    repositories: ["mara/tides"],
+    role: "write",
   });
   const its = typeof made.token === "string" ? made.token : "";
   const repo = "/api/v3/repos/mara/tides";
-  // Named in its grant, the repository is given to it as it's made (githost#648), and the answer says
+  // Named as it's made, the repository is given to it as it's made (githost#648), and the answer says
   // what wasn't.
   check(
     "it's given mara/tides as it's made",

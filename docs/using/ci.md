@@ -932,8 +932,7 @@ token its workflow's `permissions:` asks for, when either holds:
 
 - its workflow file is the same as the default branch's, as that stands when the run starts;
 - whoever pushed the commit could have changed that file, with the credential they pushed it with: a
-  role that writes, [paths](../api/auth.md#path-grants) that take the file in, and `workflows: write` if
-  it was a fine-grained token. A job's own token never could.
+  role that writes, a person's or an agent's, [paths](../api/auth.md#path-limits) that take the file in, and `workflows: write` if it was a fine-grained token. So a workflow on a branch an agent pushes runs with the secrets when its role is `write`. Give it `read` or `triage` if it shouldn't have them. A job's own token never could.
 
 Otherwise the run starts all the same, with an empty `secrets` context and a read-only `GITHUB_TOKEN`,
 and its page says why: `Its workflow file isn't the default branch's, and whoever pushed the commit may

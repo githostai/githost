@@ -256,10 +256,7 @@ try {
 
   const since = await traceNow(BASE);
   const repos = [`${PERSON}/program`];
-  const grant = (more: object = {}): object => ({
-    permissions: { contents: "write", issues: "write", ...more },
-    repositories: repos,
-  });
+  const given = { repositories: repos, role: "write" };
 
   console.log(
     "\n## A person starts an agent, choosing nothing (MCP start_agent)",
@@ -268,7 +265,7 @@ try {
     field(
       await tool(token, "start_agent", {
         agent: "plain",
-        grant: grant(),
+        new: given,
         message: "go",
         runner: id,
       }),
@@ -292,22 +289,15 @@ try {
       await must("POST", "/api/v3/user/agents", token, {
         name: "lead",
         display_name: "Lead",
-        grant: grant(),
+        ...given,
       }),
       "login",
     ),
   );
   await must("PUT", `/api/v3/user/runners/${id}/allowed/${lead}`, signedIn);
-  // A grant only narrows: the lead reaches the program, and names it in its own grants, as a collaborator.
-  await must(
-    "PUT",
-    `/api/v3/repos/${repos[0]}/collaborators/${encodeURIComponent(lead)}`,
-    token,
-    { permission: "push" },
-  );
   const start = (agent: string, more: object): object => ({
     name: "start_agent",
-    args: { agent, grant: grant(), message: "go", runner: id, ...more },
+    args: { agent, new: given, message: "go", runner: id, ...more },
   });
   script(lead, {
     calls: [
@@ -466,7 +456,7 @@ try {
   console.log("    " + String(field(bad.body, "message")));
   await tool(token, "start_agent", {
     agent: "broken",
-    grant: grant(),
+    new: given,
     role: "broken",
     program: repos[0],
     runner: id,
@@ -483,7 +473,7 @@ try {
   console.log("    its maker's notification: " + heard);
 
   console.log(
-    "\n## A lead whose grant limits what it starts agents on (#236, REST, its session's start_agent)",
+    "\n## A lead kept to some models and an effort for what it starts (#236, REST, its session's start_agent)",
   );
   const caps = {
     models: ["claude-sonnet-5-5", "claude-haiku-5-5"],
@@ -493,36 +483,29 @@ try {
     field(
       await must("POST", "/api/v3/user/agents", token, {
         name: "capped",
-        grant: { ...grant(), ...caps },
+        ...given,
+        ...caps,
       }),
       "login",
     ),
   );
+  const starts = await must("GET", `/api/v3/agents/${capped}/may_start`, token);
   expect(
-    "its grant, read back",
-    field(await must("GET", `/api/v3/agents/${capped}/grant`, token), "grant"),
+    "what it may start agents on, read back",
     {
-      ...grant(),
-      refs: null,
-      paths: null,
-      expires_at: null,
-      make_repositories: false,
-      ...caps,
+      may_start: field(starts, "may_start"),
+      models: field(starts, "models"),
+      max_effort: field(starts, "max_effort"),
     },
+    { may_start: true, ...caps },
   );
   await must("PUT", `/api/v3/user/runners/${id}/allowed/${capped}`, signedIn);
-  await must(
-    "PUT",
-    `/api/v3/repos/${repos[0]}/collaborators/${encodeURIComponent(capped)}`,
-    token,
-    { permission: "push" },
-  );
   // What it gives is held to the choice its person made for it, the cap included.
   const within = (agent: string, more: object): object => ({
     name: "start_agent",
     args: {
       agent,
-      grant: { ...grant(), ...caps },
+      new: { ...given, ...caps },
       message: "go",
       runner: id,
       ...more,
@@ -600,7 +583,7 @@ try {
 
   console.log("\n## Rows, each use of these");
   const keep =
-    /AccountDomain (POST \/session$|PUT \/session\/model|GET \/session\/runs-on|GET \/session\/list|POST \/session\/moved|message session\/prepare|GET \/grant|POST \/agents)/;
+    /AccountDomain (POST \/session$|PUT \/session\/model|GET \/session\/runs-on|GET \/session\/list|POST \/session\/moved|message session\/prepare|GET \/starts|POST \/agents)/;
   console.log(
     table(
       summarize(await readRows(BASE, since)).filter((x) => keep.test(x.key)),

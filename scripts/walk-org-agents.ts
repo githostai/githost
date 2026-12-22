@@ -110,10 +110,8 @@ export default async function walk(w: Walk): Promise<void> {
   const speak = async (name: string, repo: string, text: string) => {
     const made = await api("POST", `/api/v3/orgs/${ORG}/agents`, seed.token, {
       name,
-      grant: {
-        permissions: { contents: "write", issues: "write" },
-        repositories: [`${ORG}/${repo}`],
-      },
+      repositories: [`${ORG}/${repo}`],
+      role: "write",
     });
     check(`mara makes ${name}`, made.status === 201, made.body);
     const said = await api(

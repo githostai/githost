@@ -132,7 +132,9 @@ pub fn left_words(left: &[Left]) -> Option<String> {
         (!names.is_empty()).then(|| names.join(", "))
     };
     let held = of(&["held-back"]).map(|names| {
-        format!("Held back, which agents in a person's codespace can't use yet: {names}.")
+        format!(
+            "Held back, so not set for agents in a person's codespace: {names}. If your work needs one, tell the person you answer to, and that an agent working on githost's own machines can use it."
+        )
     });
     let elsewhere = of(&["other-owner"]).map(|names| {
         format!(
@@ -186,9 +188,10 @@ mod tests {
                 left("OLD", "unreadable"),
             ])
             .unwrap(),
-            "Some secrets chosen for you aren't set in this codespace. Held back, which agents in a \
-             person's codespace can't use yet: `NPM_TOKEN`, `PYPI`. Of a repository or an \
-             organization whose owner isn't this codespace's repository's, so not given here: `ORG`. \
+            "Some secrets chosen for you aren't set in this codespace. Held back, so not set for \
+             agents in a person's codespace: `NPM_TOKEN`, `PYPI`. If your work needs one, tell the \
+             person you answer to, and that an agent working on githost's own machines can use it. Of a \
+             repository or an organization whose owner isn't this codespace's repository's, so not given here: `ORG`. \
              These couldn't be read to set them, so setting them again may help: `OLD`."
         );
     }

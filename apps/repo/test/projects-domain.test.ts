@@ -888,9 +888,14 @@ describe("a Project", () => {
   });
 
   it("lets an organization's own agent read its Projects with organization_projects:read, and make one with write", async () => {
-    // An agent the org owns, given a grant through auth's account stream, as auth replicates it.
-    const grantAgent = (id: number, scopes: Record<string, "read" | "write">) =>
-      fromAuth(ORG, "/replication/deliver", "replication", {
+    // An agent the org owns, with all of its repositories, on a token with these permissions.
+    const tokenOf = new Map<number, Record<string, "read" | "write">>();
+    const grantAgent = (
+      id: number,
+      scopes: Record<string, "read" | "write">,
+    ) => {
+      tokenOf.set(id, scopes);
+      return fromAuth(ORG, "/replication/deliver", "replication", {
         stream: { kind: "account", id },
         events: [
           {
@@ -904,23 +909,18 @@ describe("a Project", () => {
             name: "",
           },
           {
-            type: "account/grant",
+            type: "account/standing",
             seq: 2,
             at: 0,
             accountId: id,
             version: 0,
-            grant: {
-              scopes,
-              repos: "all",
-              refs: null,
-              paths: null,
-              expiresAt: null,
-              makesRepos: false,
-            },
+            state: "live",
             stopped: null,
+            given: { role: "write", repos: "all" },
           },
         ],
       });
+    };
     const agentSeal = (id: number) =>
       testSeal({
         iss: "auth",
@@ -931,7 +931,15 @@ describe("a Project", () => {
           login: "a" + String(id),
           owner: ORG,
           chain: [OWNER],
-          token: null,
+          token: {
+            id: "t" + String(id),
+            scopes: tokenOf.get(id) ?? {},
+            repos: "all",
+            refs: null,
+            paths: null,
+            expiresAt: null,
+            agentsOrg: null,
+          },
           session: null,
           credential: { kind: "signed-in" },
           grantVersion: 0,
@@ -995,8 +1003,8 @@ describe("a Project", () => {
       "Organization",
       WRITER,
     ]);
-    // A collaborator's role gives an agent no more than its grant's organization_projects: none
-    // without it, read with read. Write is the most a grant gives (there's no admin level), so it
+    // A collaborator's role gives an agent no more than its token's organization_projects: none
+    // without it, read with read. Write is the most a token gives (there's no admin level), so it
     // leaves the named role whole: admin.
     await ok(
       call(projectOf(p.id), await sealOf(OWNER), "PUT", "/collaborators", {
@@ -1017,6 +1025,66 @@ describe("a Project", () => {
     expect([await draft(NONE), await rename(NONE)]).toEqual([403, 403]);
     expect([await draft(READER), await rename(READER)]).toEqual([403, 403]);
     expect([await draft(WRITER), await rename(WRITER)]).toEqual([201, 200]);
+  });
+
+  it("tells an agent an owner could make a member so, of a Project the organization's members see, and of no other", async () => {
+    const AGENT = 2 ** 40 + 4811;
+    await fromAuth(OWNER, "/replication/deliver", "replication", {
+      stream: { kind: "account", id: AGENT },
+      events: [
+        {
+          type: "account/created",
+          seq: 1,
+          at: 0,
+          accountId: AGENT,
+          login: "scout",
+          kind: "Bot",
+          ownerId: OWNER,
+          name: "",
+        },
+        {
+          type: "account/standing",
+          seq: 2,
+          at: 0,
+          accountId: AGENT,
+          version: 0,
+          state: "live",
+          stopped: null,
+          given: null,
+        },
+      ],
+    });
+    const seal = await testSeal({
+      iss: "auth",
+      key: TEST_KEYS.authPrivate,
+      sub: {
+        kind: "agent",
+        id: AGENT,
+        login: "p4801/scout",
+        owner: OWNER,
+        chain: [OWNER],
+        token: null,
+        session: null,
+        credential: { kind: "signed-in" },
+        grantVersion: 0,
+      },
+    });
+    const p = await makeProject(ORG, "projorg", OWNER, "Members' board");
+    const read = async (token: string) => {
+      const res = await call(projectOf(p.id), token, "GET", "/");
+      return [res.status, JSON.stringify(res.body)] as const;
+    };
+    const [status, body] = await read(seal);
+    expect(status).toBe(403);
+    expect(body).toContain("can make p4801/scout a member");
+    expect((await read(await sealOf(STRANGER)))[0]).toBe(404);
+    // Kept from the members too, it isn't there for their agents either.
+    await ok(
+      call(projectOf(p.id), await sealOf(OWNER), "PUT", "/base-role", {
+        role: "none",
+      }),
+    );
+    expect((await read(seal))[0]).toBe(404);
   });
 
   it("keeps status updates: a writer posts, its writer or an admin changes or deletes it, a reader reads", async () => {
@@ -1410,7 +1478,7 @@ describe("a Project", () => {
           "/accept",
       ),
     );
-    // The owner's agent, its grant reading repository a alone.
+    // The owner's agent, given read on repository a alone.
     const AGENT = 2 ** 40 + 4810;
     await fromAuth(OWNER, "/replication/deliver", "replication", {
       stream: { kind: "account", id: AGENT },
@@ -1426,53 +1494,42 @@ describe("a Project", () => {
           name: "",
         },
         {
-          type: "account/grant",
+          type: "account/standing",
           seq: 2,
           at: 0,
           accountId: AGENT,
           version: 0,
-          grant: {
-            scopes: {
-              issues: "read",
-              metadata: "read",
-            },
-            repos: [a.id],
-            refs: null,
-            paths: null,
-            expiresAt: null,
-            makesRepos: false,
-          },
+          state: "live",
+          given: null,
           stopped: null,
         },
       ],
     });
-    // It's given read on both repositories, as its person accepts for it; its grant narrows that to a.
+    // Its person accepts for it.
     await env.directory
       .prepare(
         "INSERT OR IGNORE INTO agents (id, owner_id, name, name_lc) VALUES (?, ?, 'scout', 'scout')",
       )
       .bind(AGENT, OWNER)
       .run();
-    for (const repo of [a, b]) {
-      const made = await ok(
-        call(tenantOf(OWNER), owner, "POST", "/reach/invitations", {
-          kind: "repo",
-          repoId: repo.id,
-          inviteeId: AGENT,
-          role: "read",
-        }),
-      );
-      await ok(
-        call(
-          tenantOf(OWNER),
-          owner,
-          "POST",
-          "/reach/invitations/" +
-            String(Reflect.get(Object(made), "inviteId")) +
-            "/accept",
-        ),
-      );
-    }
+    const made = await ok(
+      call(tenantOf(OWNER), owner, "POST", "/reach/invitations", {
+        kind: "repo",
+        repoId: a.id,
+        inviteeId: AGENT,
+        role: "read",
+      }),
+    );
+    await ok(
+      call(
+        tenantOf(OWNER),
+        owner,
+        "POST",
+        "/reach/invitations/" +
+          String(Reflect.get(Object(made), "inviteId")) +
+          "/accept",
+      ),
+    );
     const agent = await testSeal({
       iss: "auth",
       key: TEST_KEYS.authPrivate,
@@ -3533,6 +3590,7 @@ describe("its items follow their issues", () => {
               unasked: [],
               teams: [],
               cap: null,
+              membersOnly: null,
             }),
           open: () => Promise.resolve({ number: issue.number }),
           join: () => Promise.resolve(joined(issue)),
@@ -9307,8 +9365,13 @@ describe("a Project's admins (githost#133)", () => {
   async function orgAgent(
     id: number,
     maker: number,
-    scopes: Record<string, "read" | "write">,
-  ): Promise<(stopped?: { at: number; by: string }) => Promise<string>> {
+    role: "read" | "write" | "admin" = "write",
+  ): Promise<
+    (
+      stopped?: { at: number; by: string },
+      token?: Principal["token"],
+    ) => Promise<string>
+  > {
     await fromAuth(ORG, "/replication/deliver", "replication", {
       stream: { kind: "account", id },
       events: [
@@ -9323,25 +9386,19 @@ describe("a Project's admins (githost#133)", () => {
           name: "",
         },
         {
-          type: "account/grant",
+          type: "account/standing",
           seq: 2,
           at: 0,
           accountId: id,
           version: 0,
-          grant: {
-            scopes,
-            repos: "all",
-            refs: null,
-            paths: null,
-            expiresAt: null,
-            makesRepos: false,
-          },
+          state: "live",
           stopped: null,
+          given: { role, repos: "all" },
         },
         { type: "account/chain", seq: 3, at: 0, accountId: id, chain: [maker] },
       ],
     });
-    // What its grant names is given it as a row of its own, from the Tenant's queue, whose alarm may
+    // What it's made with is given it as a row of its own, from the Tenant's queue, whose alarm may
     // already be running: then this call finds none to run, and the row comes a moment later.
     await expect
       .poll(async () => {
@@ -9355,7 +9412,7 @@ describe("a Project's admins (githost#133)", () => {
         );
       })
       .toBe(1);
-    return (stopped) =>
+    return (stopped, token = null) =>
       testSeal({
         iss: "auth",
         key: TEST_KEYS.authPrivate,
@@ -9365,7 +9422,7 @@ describe("a Project's admins (githost#133)", () => {
           login: "a" + String(id),
           owner: ORG,
           chain: [maker],
-          token: null,
+          token,
           session: null,
           credential: { kind: "signed-in" },
           grantVersion: 0,
@@ -9412,11 +9469,8 @@ describe("a Project's admins (githost#133)", () => {
         number,
       }),
     );
-    // It writes the Project and reads the repository's issues, and its grant writes none of them.
-    const seal = await orgAgent(2 ** 40 + 4821, OWNER, {
-      organization_projects: "write",
-      issues: "read",
-    });
+    // It writes the Project and reads the repository's issues, and its role writes none of them.
+    const seal = await orgAgent(2 ** 40 + 4821, OWNER, "read");
     const tried = await call(
       P,
       await seal(),
@@ -9441,9 +9495,7 @@ describe("a Project's admins (githost#133)", () => {
 
   it("makes an agent that creates one its admin, recorded, and its stop still stops it", async () => {
     const WRITER = 2 ** 40 + 4811;
-    const seal = await orgAgent(WRITER, OWNER, {
-      organization_projects: "write",
-    });
+    const seal = await orgAgent(WRITER, OWNER);
     const made = await ok(
       call<Projects.ProjectVal>(
         tenantOf(ORG),
@@ -9523,30 +9575,29 @@ describe("a Project's admins (githost#133)", () => {
           ],
         })
       ).status;
-    const scopes = {
-      administration: "write",
-      organization_projects: "write",
-    } as const;
-    // Made by an owner, with the org's admin rights and Projects write: an admin.
-    const admin = await orgAgent(2 ** 40 + 4812, OWNER, scopes);
+    // Made by an owner, an administrator of all the org's repositories: an admin.
+    const admin = await orgAgent(2 ** 40 + 4812, OWNER, "admin");
     expect(await share(await admin())).toBe(200);
-    // The same grant, made by a member: a member, so it writes items but isn't an admin.
-    const members = await orgAgent(2 ** 40 + 4813, MEMBER, scopes);
+    // The same role, made by a member: a member, so it writes items but isn't an admin.
+    const members = await orgAgent(2 ** 40 + 4813, MEMBER, "admin");
     expect(await share(await members())).toBe(403);
-    // The org's admin rights without Projects write: not an admin either.
-    const noProjects = await orgAgent(2 ** 40 + 4814, OWNER, {
-      administration: "write",
-      organization_projects: "read",
+    // On a token that only reads Projects: not an admin either.
+    const reads = await admin(undefined, {
+      id: "t-reads",
+      scopes: { administration: "write", organization_projects: "read" },
+      repos: "all",
+      refs: null,
+      paths: null,
+      expiresAt: null,
+      agentsOrg: null,
     });
-    expect(await share(await noProjects())).toBe(403);
+    expect(await share(reads)).toBe(403);
   });
 
   it("deletes a retired agent's role as the list next changes, hides a revoked one's until it's restored, and gives neither one (githost#134)", async () => {
     const MAKER = 2 ** 40 + 4815;
     const OTHER = 2 ** 40 + 4816;
-    const seal = await orgAgent(MAKER, OWNER, {
-      organization_projects: "write",
-    });
+    const seal = await orgAgent(MAKER, OWNER);
     const made = await ok(
       call<Projects.ProjectVal>(
         tenantOf(ORG),

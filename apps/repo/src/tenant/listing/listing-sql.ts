@@ -980,7 +980,7 @@ function setStatus(
 
 /**
  * A row for an agent whose row went as it retired, made again from what the Tenant holds of it: the
- * directory's account (login, name, chain, revoked), reach's stop on its grant, and the newest status
+ * directory's account (login, name, chain, revoked), reach's word on its stop, and the newest status
  * it said and hasn't removed. One already listed is left as it is. Its run, spend and choice come from
  * the agent as it next tells them. changed_at is 0, so it reads after anything changed since.
  */
@@ -996,7 +996,7 @@ function fill(sql: SqlStorage, ownerId: number, accountId: number): void {
     }>(
       "SELECT a.login, a.name, a.chain, a.revoked_at AS revokedAt, g.stopped_at AS stoppedAt, " +
         "g.stopped_by AS stoppedBy FROM accounts a " +
-        "LEFT JOIN agent_grants g ON g.account_id = a.account_id " +
+        "LEFT JOIN agent_standing g ON g.account_id = a.account_id " +
         "WHERE a.account_id = ? AND a.owner_id = ? AND a.kind = 'Bot' AND a.retired_at IS NULL",
       accountId,
       ownerId,
