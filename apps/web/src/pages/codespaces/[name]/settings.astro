@@ -82,7 +82,7 @@ const note = flash(Astro.url);
     {c.accessEnded === null && <MachineLimitNote limit={limit} on={c.state === "Available" ? { as: "running", sleepsAt: null } : { as: "asleep", name: c.displayName }} />}
     {asking && due === null && <DeleteCodespaces of={[c]} action={here} cancel={here} />}
     {due !== null && (
-      <Confirm title={`Delete ${c.displayName} now?`} action={here} value="save" confirm={`Save, and delete ${c.displayName}`} cancel={here}>
+      <Confirm level={2} title={`Delete ${c.displayName} now?`} action={here} value="save" confirm={`Save, and delete ${c.displayName}`} cancel={here}>
         It has been asleep for longer than {formText(due, "retentionDays")} days, so keeping it that long deletes it as you save, with everything on its disk. It can't be brought back.
         <Fragment slot="fields">
           {["displayName", "size", "idleMinutes", "retentionDays"].map((name) => <input type="hidden" name={name} value={due === null ? "" : formText(due, name)} />)}

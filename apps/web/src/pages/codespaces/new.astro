@@ -126,7 +126,7 @@ const left = over || time === null || time.limitMicros === null ? null : Math.ma
 <Layout title="New codespace">
   <>
   <PageHeader title="New codespace">
-    <Fragment slot="description">A cloud machine running Claude Code, signed in as you, where your agents work. Only you can open it.</Fragment>
+    <Fragment slot="description">A computer of yours in the cloud, with Claude Code installed, where your agents can work. Only you can open it.</Fragment>
   </PageHeader>
   {refused !== null && <Flash variant="danger" title="Not made." focus>{refused}</Flash>}
   {use?.may === false && <Flash variant="attention" live={false}>{use.said}{use.mine !== null && <>{" "}<a href={`${orgSettingsPath(use.mine)}/codespaces`}>Change it</a></>}{use.ask !== null && <>{" "}One of its <a href={orgPeoplePath(use.ask)}>owners</a> can change that.</>}</Flash>}
