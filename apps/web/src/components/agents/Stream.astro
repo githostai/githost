@@ -52,7 +52,7 @@ type Visit = Extract<StreamEntry, { kind: "visit" }>;
 const files = (n: number): string => (n === 1 ? "1 file" : `${n} files`);
 const visitDid = (e: Visit): string =>
   [
-    ...(e.shell > 0 ? ["used its shell"] : []),
+    ...(e.shell > 0 ? ["opened its shell"] : []),
     ...(e.took > 0 ? [`took out ${files(e.took)}`] : []),
     ...(e.put > 0 ? [`put in ${files(e.put)}`] : []),
     ...(e.changed ? ["changed files"] : []),
