@@ -208,6 +208,9 @@ const holderOf = (
   passedTo: passed.map((x) => ({
     agentId: x.agentId,
     login: n.login(x.agentId),
+    from: x.fromId === null ? undefined : n.login(x.fromId),
+    stopped: x.stopped === true,
+    used: usedOf(n, x, last),
   })),
   instead: u.instead.map((o) => otherOf(n, o)),
 });

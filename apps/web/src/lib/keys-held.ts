@@ -91,12 +91,20 @@ export interface KeyHolder {
   /** What its machine said of the key, where it was given while the agent ran. */
   readonly there: KeyThere | null;
   /** The agents below it that it passed the key on to: they have it for as long as it does. */
-  readonly passedTo: readonly {
-    readonly agentId: number;
-    readonly login: string | undefined;
-  }[];
+  readonly passedTo: readonly KeyPassed[];
   /** The keys of this name it uses in place of this one, each where it's nearer. */
   readonly instead: readonly OtherKey[];
+}
+
+/** An agent another one passed the key on to. */
+export interface KeyPassed {
+  readonly agentId: number;
+  readonly login: string | undefined;
+  /** The agent it got it from; undefined when the directory has it no more. */
+  readonly from: string | undefined;
+  readonly stopped: boolean;
+  /** When it last sent a request with it in each place, latest first. */
+  readonly used: KeyHolder["used"];
 }
 
 /** A repository an organization's key was given to: every agent that may write there has it, while it works there. */
@@ -163,7 +171,9 @@ export const outOfReach = (on: RunsOn | undefined): string | undefined =>
 const names = new Intl.ListFormat("en", { type: "conjunction" });
 
 /** The agents one passed a key on to, by name while they're few: "rhea/docs and rhea/fixer", or "5 agents". */
-export function passedText(to: KeyHolder["passedTo"]): string {
+export function passedText(
+  to: readonly Pick<KeyPassed, "login">[],
+): string {
   const known = to.flatMap((a) => (a.login === undefined ? [] : [a.login]));
   return known.length === to.length && to.length <= 3
     ? names.format(known)

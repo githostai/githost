@@ -331,4 +331,36 @@ export default async function walk(w: Walk): Promise<void> {
   await page.fill("#key-hosts", "api.moon.example");
   await press(/^Save it and let/);
   await says("answered for the organization", /You let it use the key\./);
+  // Lead passes it on to an agent below it, and it's taken from that one alone.
+  const passed = await fetch(
+    `${base}/api/keys/MOON_KEY/agents/${encodeURIComponent("harbor/team-pages")}`,
+    {
+      method: "PUT",
+      headers: {
+        authorization: `Bearer ${seed.agents["harbor/lead"] ?? ""}`,
+        "content-type": "application/json",
+      },
+      body: "{}",
+    },
+  );
+  check("lead passes it on", passed.ok, (await passed.text()).slice(0, 300));
+  await press(/^Open the key$/);
+  await says(
+    "the key names who it was passed on to",
+    /harbor\/team-pages.*Passed on by harbor\/lead/,
+  );
+  await four("org-passed");
+  await press(/^Take away from harbor\/team-pages/);
+  await says(
+    "says who keeps it",
+    /Take MOON_KEY from harbor\/team-pages\?.*harbor\/lead keeps it, and can pass it on again/,
+  );
+  await four("org-passed-take");
+  await press(/^Take MOON_KEY away$/);
+  const after = await main();
+  check(
+    "lead has it, and the other doesn't",
+    /harbor\/lead/.test(after) && !/Passed on by/.test(after),
+    after.slice(0, 1200),
+  );
 }
