@@ -139,7 +139,7 @@ const steps = ["Run the command", `Say yes on ${step >= 2 ? name : "the computer
 
       {st === "ready" && (
         <>
-          <p class="jc-what">While githost-runner is running there, agents {yours ? "you" : whose} allow{yours ? "" : "s"} can work on it, in Claude Code, as the person signed in to it. They run commands without asking first. On githost they work under their own names, not yours. When githost-runner stops, they stop. What they do and read there is kept on githost, in their conversations. githost is also sent the names of files they've changed and not pushed, and how many lines changed. You can take it off at any time.</p>
+          <p class="jc-what">While githost-runner is running there, agents {yours ? "you" : whose} allow{yours ? "" : "s"} can work on it, in Claude Code, as the person signed in to it. They run commands without asking first, unless the Claude Code settings there say to ask. On githost they work under their own names, not yours. When githost-runner stops, they stop. What they do and read there is kept on githost, in their conversations, unless the Claude account there has a data rule, such as zero data retention. githost is also sent the names of files they've changed and not pushed, and how many lines changed. You can take it off at any time.</p>
           {typesWords ? (
             <div class="field">
               <label for="jc-typed">The three words on {name}</label>
