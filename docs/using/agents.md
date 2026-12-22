@@ -196,7 +196,7 @@ offers both: the agent alone, or the agent and everyone under it. To stop every 
 
 The page you land on keeps itself current. It counts who has stopped, and names those that need a word:
 
-- **still finishing on its computer**: it's stopped, and what it hadn't pushed is being saved
+- **still finishing on its computer**: it's stopped, and what it hadn't pushed is kept
 - **its computer hasn't answered**: it can't change anything here, but may still be running there, and
   spending, until that computer is back
 - **working outside githost**: it can't change anything here, but you have to stop it where it runs
