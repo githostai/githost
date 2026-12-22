@@ -194,7 +194,7 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Keep copies of an object's audit entries, as they were written (at most 100): {origin, copies: [{seq, entry, names, signIn?}]}, `signIn` the email of the way to sign in an entry is about. One that's here already changes nothing. A Claude secret saved or given queues a word to the agents asleep for want of one (claude/saved). auth sends an Account's own, and its origin must be that account's (`a<id>`, the id it acts for).",
-    // Its items are the entries (2 read, 6 written: the row, its four indexes and the sequence) and the
+    // Its items are the entries (2 read, 7 written: the row, its five indexes and the sequence) and the
     // accounts they name, each counted once (2 read; 2 written the first time this Tenant hears of it), and
     // the emails of how a person signs in, the same.
     rows: {
