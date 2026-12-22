@@ -300,6 +300,25 @@ function seesAll(context: Tenant.Context, accountId: number): boolean {
 }
 
 /**
+ * Whether the reader reads every repository here, whatever they are: decided from who they are, never from
+ * what's here, so the answer says nothing of either. Unlike seesAll, an agent does only by its own rows.
+ */
+function readsAll(context: Tenant.Context, reader: Directory.Reader): boolean {
+  if (reader.kind !== "account") return reader.kind === "all";
+  if (reader.tokenRepos !== null) return false;
+  const person = reader.accounts.find((a) => !isAgentId(a));
+  if (
+    person === undefined
+      ? reader.accounts.length > 1
+      : !seesAll(context, person)
+  )
+    return false;
+  const [id] = reader.accounts;
+  if (id === undefined) return false;
+  return !isAgentId(id) || ReachSql.agentReachesAll(context.sql, id);
+}
+
+/**
  * An owner's repository count as the reader may count it (Directory.RepoCount): two row reads and at
  * most two per link of the reader's chain, however many repositories the owner has.
  */
@@ -683,6 +702,7 @@ export {
   standing,
   grantedIds as readerGrants,
   readerOn,
+  readsAll,
   listRepos,
   rankSql as readerRank,
   search,
