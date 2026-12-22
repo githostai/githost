@@ -2,7 +2,13 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { test } from "node:test";
-import { update } from "../src/lib/live-page.ts";
+import {
+  LIVE_MS,
+  paceMs,
+  SLOWEST_MS,
+  standing,
+  update,
+} from "../src/lib/live-page.ts";
 
 // The slice of jsdom this test uses (the package ships no types here).
 const { JSDOM } = createRequire(import.meta.url)("jsdom") as {
@@ -128,4 +134,25 @@ void test("a popover's made-up address isn't a change", () => {
   update(d, doc(page(menu("pop-2"))));
   assert.equal(one(d, "button").getAttribute("popovertarget"), "pop-1");
   assert.equal(one(d, "[popover]").id, "pop-1");
+});
+
+void test("a page where nothing changes asks less and less, and spends few of its reader's 2,000 pages an hour", () => {
+  assert.equal(paceMs(0), LIVE_MS);
+  assert.equal(paceMs(5 * 60_000), 30_000);
+  assert.equal(paceMs(60 * 60_000), SLOWEST_MS);
+  let asks = 0;
+  for (let at = LIVE_MS; at < 60 * 60_000; at += paceMs(at)) asks++;
+  assert.ok(asks < 100, String(asks));
+});
+
+void test("what moved is told by how things stand, not by how long ago they were", () => {
+  const at = (when: string, how: string): string =>
+    standing(
+      one(
+        doc(page(`<p data-standing="${how}">Last used ${when}</p>`)),
+        "[data-live-page]",
+      ),
+    );
+  assert.equal(at("1 minute ago", "sign_in"), at("2 minutes ago", "sign_in"));
+  assert.notEqual(at("1 minute ago", "sign_in"), at("1 minute ago", "working"));
 });
