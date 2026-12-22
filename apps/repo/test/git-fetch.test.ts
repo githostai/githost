@@ -507,6 +507,8 @@ describe("RepoService POST /git/fetch", () => {
       deepenNot: [BASE],
       protocol: 0,
     });
+    // Weighed by the base alone, as a fetch is, not by the repository's every object.
+    expect(call?.head.objects).toBeUndefined();
     expect(
       calls.concat,
       "the engine's pack streams through, never read back from R2",
@@ -799,7 +801,7 @@ describe("RepoService POST /git/fetch, with readers (design/engine-reads.md)", (
     "PACK the engine's",
   ];
 
-  it("has the repository's first reader build it, not its EngineDomain, weighed by its objects", async () => {
+  it("has the repository's first reader build it, not its EngineDomain", async () => {
     const { engine, calls } = fakeEngine();
     const got = await postFetch(
       await gitClaim(true),
@@ -816,8 +818,31 @@ describe("RepoService POST /git/fetch, with readers (design/engine-reads.md)", (
     ]);
     expect(
       calls.reader[0]?.head.objects,
-      "a clone weighs the repository's objects",
-    ).toBeGreaterThan(0);
+      "the last commit alone: what its tree holds, however long the history",
+    ).toBeUndefined();
+  });
+
+  it("weighs a clone of a long history by the repository's objects", async () => {
+    for (const deep of [
+      { deepen: 101 },
+      { deepen: 2_147_483_647 },
+      { deepenSince: 1 },
+      { filter: "blob:none" },
+    ]) {
+      const { engine, calls } = fakeEngine();
+      await postFetch(
+        await gitClaim(true),
+        fetchHead("widgets", deep),
+        engine,
+        undefined,
+        "4",
+      );
+      expect(calls.reader).toHaveLength(1);
+      expect(
+        calls.reader[0]?.head.objects,
+        JSON.stringify(deep),
+      ).toBeGreaterThan(0);
+    }
   });
 
   it("weighs a fetch with haves by the base alone: its walk is the fetch's, not the repository's", async () => {
