@@ -2900,7 +2900,9 @@ export class Courier {
       if (
         cutOff &&
         !this.saidCutOff &&
-        this.now() - this.failingSince >= (this.took ? CUT_OFF_MS : DEAF_MS)
+        this.now() - this.failingSince >=
+          // Its session read here is proof as good as a take, which may not have come back yet.
+          (this.took || this.session !== undefined ? CUT_OFF_MS : DEAF_MS)
       ) {
         this.saidCutOff = true;
         this.onCutOff?.(this.now());

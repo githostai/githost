@@ -53,6 +53,7 @@ import {
   mark,
   parseDelivery,
   port,
+  type Port,
   register,
   render,
   renderLine,
@@ -1564,7 +1565,9 @@ void describe("delivery, against githost's wire", () => {
     const s = await stub();
     let now = Date.parse("2026-12-21T12:00:00Z");
     let failing: string | undefined;
-    const begin = (): { c: Courier; told: (number | null)[] } => {
+    const begin = (
+      over: Partial<Port> = {},
+    ): { c: Courier; told: (number | null)[] } => {
       const c = new Courier(
         {
           ...port(host(s, new Session(), [])),
@@ -1572,6 +1575,7 @@ void describe("delivery, against githost's wire", () => {
             if (failing !== undefined) throw new Error(failing);
             return { delivery: null };
           },
+          ...over,
         },
         () => now,
       );
@@ -1608,11 +1612,17 @@ void describe("delivery, against githost's wire", () => {
     assert.deepEqual(told.slice(1), [null]);
     // Never connected: a slow machine has longer.
     failing = NOT_CONNECTED;
-    const slow = begin();
+    const slow = begin({
+      session: () => Promise.reject(new Error(NOT_CONNECTED)),
+    });
     await pass(slow.c, 240);
     assert.deepEqual(slow.told, []);
     await pass(slow.c, 130);
     assert.equal(slow.told.length, 1);
+    // Cut off before its first take came back, its session read: it was connected.
+    const early = begin();
+    await pass(early.c, 140);
+    assert.equal(early.told.length, 1);
   });
 
   const GAVE_UP = (tool: string): Error =>

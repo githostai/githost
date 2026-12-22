@@ -333,8 +333,11 @@ async function open(): Promise<void> {
 /** The way shuts in the middle of its turn: whether it's asked, once, to go on toward its goal. */
 async function walkGoal(login: string): Promise<void> {
   const nudges = (): number =>
-    standIn.answers.filter((a) =>
-      a.said.includes("you stopped with your goal not yet called done"),
+    standIn.answers.filter(
+      (a) =>
+        a.said.includes("you stopped with your goal not yet called done") &&
+        // Claude Code asks what state the session is in after each turn, quoting what was last said.
+        !("text" in a && a.text.startsWith('{"state"')),
     ).length;
   const began = await watch(login, UP_SECS, () =>
     standIn.answers.some((a) => "command" in a),
