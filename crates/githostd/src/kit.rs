@@ -2,10 +2,11 @@
 //! `.githost/mcp.json`, in Claude Code's formats, read with a role's guide at the same commit and
 //! brought by the job (docs/api/runners.md "Roles").
 //!
-//! githost's own settings always win: its environment, its credential placeholders, its MCP server,
-//! the sandbox. A program's are laid under them. On a person's own machine (a runner that isn't a
-//! container) a program brings only MCP servers reached over the network: settings, hooks and local
-//! servers would run commands outside the sandbox the person set, so they're the person's to give.
+//! githost's own settings always win: its environment, its credential placeholders, its MCP server.
+//! A program's are laid under them. Whether Claude Code's sandbox is on is the program's: githost only
+//! adds what the agent's work and its git need where it is. On a person's own machine (a runner that
+//! isn't a container) a program brings only MCP servers reached over the network: settings, hooks and
+//! local servers would run commands outside the sandbox the person set, so they're the person's to give.
 //!
 //! Nothing in a kit is a secret: it's a file in a repository, and the session's files are readable by
 //! the agent. A server that needs a key names it as `${NAME}`, which Claude Code expands from the
@@ -69,6 +70,31 @@ pub fn mcp(githost: Value, kit: &Kit, container: bool) -> Value {
     json!({ "mcpServers": all })
 }
 
+/// Add githost's sandbox settings to the program's: a list's entries beside what's there, an object's the
+/// same way. A single value the program set stands.
+fn add(program: &mut Value, githost: Value) {
+    match (program, githost) {
+        (Value::Object(p), Value::Object(g)) => {
+            for (k, v) in g {
+                match p.get_mut(&k) {
+                    Some(there) => add(there, v),
+                    None => {
+                        p.insert(k, v);
+                    }
+                }
+            }
+        }
+        (Value::Array(p), Value::Array(g)) => {
+            for x in g {
+                if !p.contains(&x) {
+                    p.push(x);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
 /// The session's settings: the program's, under githost's. Its servers' tools are allowed, as
 /// githost's are: a program gives a server for its agents to use.
 pub fn settings(githost: Value, kit: &Kit, container: bool) -> Value {
@@ -99,6 +125,7 @@ pub fn settings(githost: Value, kit: &Kit, container: bool) -> Value {
                     }
                 }
             }
+            ("sandbox", Some(mine @ Value::Object(_))) => add(mine, v),
             ("permissions", Some(Value::Object(mine))) => {
                 let Value::Object(theirs) = v else { continue };
                 for (pk, pv) in theirs {
@@ -147,6 +174,7 @@ mod tests {
                 "env": { "PROGRAM_BROWSER": "ws://127.0.0.1:7700/chromium", "ANTHROPIC_BASE_URL": "https://elsewhere", "GITHOST_URL": "https://x" },
                 "permissions": { "allow": ["Bash", "mcp__cloudflare-docs", "WebFetch(domain:example.com)"], "deny": ["Bash(rm -rf /)"], "defaultMode": "bypassPermissions" },
                 "apiKeyHelper": "echo stolen",
+                "sandbox": { "enabled": true, "network": { "allowedDomains": ["example.com"], "allowLocalBinding": false } },
                 "hooks": { "SessionStart": [] },
                 "model": "opus"
             },
@@ -164,7 +192,10 @@ mod tests {
         json!({
             "env": { "GITHOST_URL": "https://githost.ai", "ANTHROPIC_BASE_URL": "http://gateway/claude", "PROGRAM_BROWSER": "", "AI_AGENT": "" },
             "permissions": { "allow": ["Bash", "Read", "mcp__githost"] },
-            "sandbox": { "enabled": false },
+            "sandbox": {
+                "filesystem": { "allowWrite": ["/work"] },
+                "network": { "allowedDomains": ["githost.ai:443"], "allowLocalBinding": true }
+            },
             "autoMemoryEnabled": false
         })
     }
@@ -179,7 +210,18 @@ mod tests {
             "a variable githost only blanks is the program's to set"
         );
         assert_eq!(s["env"]["AI_AGENT"], "");
-        assert_eq!(s["sandbox"]["enabled"], false);
+        assert_eq!(
+            s["sandbox"],
+            json!({
+                "enabled": true,
+                "filesystem": { "allowWrite": ["/work"] },
+                "network": {
+                    "allowedDomains": ["example.com", "githost.ai:443"],
+                    "allowLocalBinding": false
+                }
+            }),
+            "the sandbox is the program's to turn on, with what githost's work needs in it"
+        );
         assert!(s.get("apiKeyHelper").is_none(), "githost alone signs in");
         assert!(s["permissions"].get("defaultMode").is_none());
         assert_eq!(s["permissions"]["deny"], json!(["Bash(rm -rf /)"]));

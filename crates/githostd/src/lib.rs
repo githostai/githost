@@ -21,6 +21,8 @@ pub mod disk_save;
 pub mod door_bridge;
 pub mod ended;
 mod find;
+#[cfg(unix)]
+pub mod first_shell;
 pub mod follow;
 pub mod harness;
 pub mod helper;
