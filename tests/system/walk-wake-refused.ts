@@ -190,7 +190,8 @@ try {
     field(
       await rest("POST", "/user/agents", {
         name: "sleeper",
-        grant: { permissions: { contents: "write" }, repositories: [SHOP] },
+        repositories: [SHOP],
+        role: "write",
       }),
       "login",
     ),

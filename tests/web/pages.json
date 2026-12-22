@@ -211,6 +211,9 @@
   "[owner]/[repo]/forks.astro": [
     "forks: a fork says what it was forked from; its parent's forks page to a reader; a reader syncs nothing"
   ],
+  "[owner]/[repo]/frame.ts": [
+    "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
+  ],
   "[owner]/[repo]/history.astro": [
     "a repository's labels and milestones are made, changed and deleted from their pages, and a deleted one is offered back",
     "page /acceptance/atlas/history?thing=label%2F1 renders real data and is axe-clean"
@@ -303,6 +306,9 @@
   ],
   "[owner]/[repo]/mods.astro": [
     "mods: a reader sees what runs in a repository, who answers for it and when each schedule next runs; so does a stranger to a public one; only who can write there reads why one failed; the Overview opens the page; axe-clean"
+  ],
+  "[owner]/[repo]/open.astro": [
+    "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
   "[owner]/[repo]/people.astro": [
     "people: a reader sees everyone with a role on the repository, grouped Admin / Write / Read, each with its source; the code page links it; axe-clean",

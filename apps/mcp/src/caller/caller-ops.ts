@@ -5,7 +5,7 @@
 //   requests don't drain it, so agents behind one NAT or CI box still verify), then verified at auth's
 //   `POST /service/credentials/verify` with S(mcp, verify), and its seal cached until 10 s before
 //   its exp (lib's claims-cache), keyed by the credential's sha256;
-// - a cached seal auth's charge answers 401 `grant-stale` (its agent's grant changed since) is
+// - a cached seal auth's charge answers 401 `grant-stale` (its agent changed since) is
 //   forgotten and the credential verified, before the call is made;
 // - on a Domain's 401 `grant-stale`, the cached seal is forgotten and the credential re-verified,
 //   once (reverify), and never more in a request.
@@ -192,7 +192,7 @@ async function charge(
   );
 }
 
-/** A 401 that says the seal's grant version is older than the agent's grant, not that the credential is bad. */
+/** A 401 that says the seal's grant version is older than the agent's, not that the credential is bad. */
 const isGrantStale = (error: unknown): boolean =>
   error instanceof HttpError &&
   error.status === 401 &&
@@ -222,7 +222,7 @@ async function authenticate(
       } catch (error) {
         if (statusOf(error) !== 401) throw error;
         await forget(sealCache, credential);
-        // Its agent's grant changed since it was sealed, and the credential may well stand: auth
+        // Its agent changed since it was sealed, and the credential may well stand: auth
         // says, with a fresh seal. It verified within the minute, so no charge to the address.
         if (isGrantStale(error))
           return await verify(env, credential, sealKey, req);

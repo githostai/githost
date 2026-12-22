@@ -2658,35 +2658,41 @@ export async function collab(t: Helpers): Promise<CollabRepo> {
     },
   );
 
+  // A person who reads the repository, and forks it.
+  const fern = await mk("cl-fern", "user");
+  await ok(
+    "PUT",
+    `/api/admin/repos/${encodeURIComponent(`acceptance/${R}`)}/grants/${encodeURIComponent(fern.name)}`,
+    { body: { role: "read" } },
+  );
   await check(
     "collab: a pull request from a fork adopts its objects; a fork push re-syncs it; merge",
     async () => {
       const forkName = `${R}-rf`;
-      // An acceptance agent's fork lands under `acceptance-agents` (an agent owns no repository).
-      const fork = `acceptance-agents/${forkName}`;
+      const fork = `${fern.name}/${forkName}`;
       const made = await call("POST", `/api/v3/repos/acceptance/${R}/forks`, {
-        auth: bearer(rita),
+        auth: bearer(fern),
         body: { name: forkName },
       });
       eq(made.status, 202, `fork ${made.text}`);
       const fw = join(tmp, "collab-fork");
-      await git(tmp, "clone", "-q", remote(fork, rita), fw);
+      await git(tmp, "clone", "-q", remote(fork, fern), fw);
       await git(fw, "checkout", "-q", "-b", "fx");
       writeFileSync(join(fw, "f.txt"), "from the fork\n");
       await git(fw, "add", ".");
       await git(fw, "commit", "-qm", "fork one");
       const f1 = await git(fw, "rev-parse", "HEAD");
-      await git(fw, "push", "-q", remote(fork, rita), "fx");
+      await git(fw, "push", "-q", remote(fork, fern), "fx");
       // Refusals: no such fork, a fork you can't read, a branch the fork lacks.
       eq(
         (
           await call("POST", api("/pulls"), {
-            auth: bearer(rita),
+            auth: bearer(fern),
             body: {
               title: "x",
-              head: `acceptance-agents:fx`,
+              head: `${fern.name}:fx`,
               base: "main",
-              head_repo: `acceptance-agents/no-such-${R}`,
+              head_repo: `${fern.name}/no-such-${R}`,
             },
           })
         ).status,
@@ -2696,10 +2702,10 @@ export async function collab(t: Helpers): Promise<CollabRepo> {
       eq(
         (
           await call("POST", api("/pulls"), {
-            auth: bearer(rita),
+            auth: bearer(fern),
             body: {
               title: "x",
-              head: `acceptance-agents:nope`,
+              head: `${fern.name}:nope`,
               base: "main",
               head_repo: fork,
             },
@@ -2709,10 +2715,10 @@ export async function collab(t: Helpers): Promise<CollabRepo> {
         "no branch",
       );
       const r = await call<Pull>("POST", api("/pulls"), {
-        auth: bearer(rita),
+        auth: bearer(fern),
         body: {
           title: "From my fork",
-          head: `acceptance-agents:fx`,
+          head: `${fern.name}:fx`,
           base: "main",
           head_repo: fork,
         },
@@ -2727,10 +2733,10 @@ export async function collab(t: Helpers): Promise<CollabRepo> {
           r.json.head.repo!.fork,
           r.json.base.ref,
         ],
-        [201, `acceptance-agents:fx`, "fx", f1, fork, true, "main"],
+        [201, `${fern.name}:fx`, "fx", f1, fork, true, "main"],
         `open ${r.text}`,
       );
-      // rita reads the base by a direct grant, so she's its COLLABORATOR, as on GitHub, where any
+      // fern reads the base by a direct grant, so she's its COLLABORATOR, as on GitHub, where any
       // invited collaborator is one whatever the permission (NONE is for no relation at all). The
       // pull and its pull_request events carry the same stored value.
       forkAssociation = r.json.author_association;
@@ -2772,10 +2778,10 @@ export async function collab(t: Helpers): Promise<CollabRepo> {
       eq(
         (
           await call("POST", api("/pulls"), {
-            auth: bearer(rita),
+            auth: bearer(fern),
             body: {
               title: "again",
-              head: `acceptance-agents:fx`,
+              head: `${fern.name}:fx`,
               base: "main",
               head_repo: fork,
             },
@@ -2792,7 +2798,7 @@ export async function collab(t: Helpers): Promise<CollabRepo> {
       writeFileSync(join(fw, "f.txt"), "from the fork, twice\n");
       await git(fw, "commit", "-qam", "fork two");
       const f2 = await git(fw, "rev-parse", "HEAD");
-      await git(fw, "push", "-q", remote(fork, rita), "fx");
+      await git(fw, "push", "-q", remote(fork, fern), "fx");
       let got!: Pull;
       for (let i = 0; i < 60; i++) {
         got = await ok<Pull>("GET", api(`/pulls/${n}`), { auth: bearer(walt) });
@@ -2822,7 +2828,7 @@ export async function collab(t: Helpers): Promise<CollabRepo> {
             e.type === "PullRequestEvent" &&
             e.payload.action === "synchronize" &&
             e.payload.number === n &&
-            e.actor.login === rita.name,
+            e.actor.login === fern.name,
         ),
         `synchronize attributed to the pusher ${JSON.stringify(ev.filter((e) => e.payload.number === n).map((e) => [e.payload.action, e.actor]))}`,
       );
@@ -2887,16 +2893,16 @@ export async function collab(t: Helpers): Promise<CollabRepo> {
         fw,
         "push",
         "-q",
-        remote(fork, rita),
+        remote(fork, fern),
         ...heads.map((_, k) => `fy${k}`),
       );
       const nums: number[] = [];
       for (let k = 0; k < 8; k++) {
         const o = await call<Pull>("POST", api("/pulls"), {
-          auth: bearer(rita),
+          auth: bearer(fern),
           body: {
             title: `Orphan ${k}`,
-            head: `acceptance-agents:fy${k}`,
+            head: `${fern.name}:fy${k}`,
             base: "main",
             head_repo: fork,
           },
@@ -2908,11 +2914,11 @@ export async function collab(t: Helpers): Promise<CollabRepo> {
       eq(
         (
           await call("DELETE", `/api/v3/repos/${fork}`, {
-            auth: bearer(rita),
+            auth: bearer(fern),
           })
         ).status,
         204,
-        "rita deletes her fork",
+        "fern deletes her fork",
       );
       const deletedBy = async (n: number) =>
         (
@@ -2923,16 +2929,16 @@ export async function collab(t: Helpers): Promise<CollabRepo> {
       let by!: string | null;
       for (let i = 0; i < 60 && (by = await deletedBy(fy(0))) === null; i++)
         await new Promise((res) => setTimeout(res, 500));
-      eq(by, rita.name, "the event marks the first, attributed to the deleter");
+      eq(by, fern.name, "the event marks the first, attributed to the deleter");
       eq(
         await deletedBy(fy(5)),
-        rita.name,
+        fern.name,
         "the sixth too: every pull it heads",
       );
       // A deleted repository's name stays held while it can be restored (docs/api/repositories.md,
       // Deleted repositories), so the fork can't be made again under it; its pulls stay headless.
       const again = await call("POST", `/api/v3/repos/acceptance/${R}/forks`, {
-        auth: bearer(rita),
+        auth: bearer(fern),
         body: { name: forkName },
       });
       eq(again.status, 409, `fork again under the held name ${again.text}`);
@@ -3302,14 +3308,16 @@ export async function collab(t: Helpers): Promise<CollabRepo> {
   await check(
     "collab: a pull request whose head is a repository its author can no longer read stops receiving its commits",
     async () => {
-      // olga reads V, forks it, and opens a pull request in her fork from V's main. Once she can't
-      // read V, V's later pushes no longer reach her fork (program repo hardening.md M1). walt,
+      // ivy reads V, forks it, and opens a pull request in her fork from V's main. Once she can't
+      // read V, V's later pushes no longer reach her fork (program repo hardening.md M1). wren,
       // who still reads V, does the same: his pull request is the witness that a push was synced.
       const V = `${R}-victim`;
+      const ivy = await mk("cl-ivy", "user");
+      const wren = await mk("cl-wren", "user");
       await t.mkRepo(V, {
         admins: [keeper.name],
         writers: [alice.name],
-        readers: [olga.name, walt.name],
+        readers: [ivy.name, wren.name],
       });
       const vw = join(tmp, "collab-victim");
       await git(tmp, "init", "-q", "-b", "main", vw);
@@ -3322,51 +3330,51 @@ export async function collab(t: Helpers): Promise<CollabRepo> {
       };
       await commit("zero\n");
       const forkName = `${V}-of`;
-      const fork = `acceptance-agents/${forkName}`;
+      const fork = `${ivy.name}/${forkName}`;
       eq(
         (
           await call("POST", `/api/v3/repos/acceptance/${V}/forks`, {
-            auth: bearer(olga),
+            auth: bearer(ivy),
             body: { name: forkName },
           })
         ).status,
         202,
-        "olga forks V",
+        "ivy forks V",
       );
       // A fork of a private repository stays private (as on GitHub): it holds the parent's history.
       const pub = await call<{ message?: string }>(
         "PATCH",
         `/api/v3/repos/${fork}`,
-        { auth: bearer(olga), body: { private: false } },
+        { auth: bearer(ivy), body: { private: false } },
       );
       eq(
         [pub.status, pub.json.message],
         [422, "visibility: a fork's visibility can't be changed"],
         `fork made public ${pub.text}`,
       );
-      // walt's fork and pull request. A push syncs the pull requests it names in order of their
-      // base (repo.ts outgoing_pulls: by base, then number), and walt's fork sorts after olga's,
-      // so once walt's has a push, olga's has had whatever that push was going to give it.
-      const wfork = `acceptance-agents/${V}-w`;
+      // wren's fork and pull request. A push syncs the pull requests it names in order of their
+      // base (repo.ts outgoing_pulls: by base, then number), and wren's fork sorts after ivy's,
+      // so once wren's has a push, ivy's has had whatever that push was going to give it.
+      const wfork = `${wren.name}/${V}-w`;
       eq(
         (
           await call("POST", `/api/v3/repos/acceptance/${V}/forks`, {
-            auth: bearer(walt),
+            auth: bearer(wren),
             body: { name: `${V}-w` },
           })
         ).status,
         202,
-        "walt forks V",
+        "wren forks V",
       );
       expect(
         wfork > fork,
-        `walt's fork (${wfork}) syncs after olga's (${fork})`,
+        `wren's fork (${wfork}) syncs after ivy's (${fork})`,
       );
       const x1 = await commit("one\n");
       const P = `/api/v3/repos/${fork}/pulls`;
       // A refusal has no head or number: this reads whatever answers.
       const r = await call<Partial<Pull>>("POST", P, {
-        auth: bearer(olga),
+        auth: bearer(ivy),
         body: {
           title: "V's main",
           head: "acceptance:main",
@@ -3377,10 +3385,10 @@ export async function collab(t: Helpers): Promise<CollabRepo> {
       eq([r.status, r.json.head?.sha], [201, x1], `open from V ${r.text}`);
       const n = must(r.json.number, `the pull request's number ${r.text}`);
       const headNow = async () =>
-        (await ok<Pull>("GET", `${P}/${n}`, { auth: bearer(olga) })).head.sha;
+        (await ok<Pull>("GET", `${P}/${n}`, { auth: bearer(ivy) })).head.sha;
       const WP = `/api/v3/repos/${wfork}/pulls`;
       const w = await call<Partial<Pull>>("POST", WP, {
-        auth: bearer(walt),
+        auth: bearer(wren),
         body: {
           title: "V's main",
           head: "acceptance:main",
@@ -3388,56 +3396,56 @@ export async function collab(t: Helpers): Promise<CollabRepo> {
           base: "main",
         },
       });
-      eq(w.status, 201, `walt opens from V ${w.text}`);
-      const wn = must(w.json.number, `walt's number ${w.text}`);
+      eq(w.status, 201, `wren opens from V ${w.text}`);
+      const wn = must(w.json.number, `wren's number ${w.text}`);
       const synced = (sha: string, what: string) =>
         until(
           async () =>
-            (await ok<Pull>("GET", `${WP}/${wn}`, { auth: bearer(walt) })).head
+            (await ok<Pull>("GET", `${WP}/${wn}`, { auth: bearer(wren) })).head
               .sha,
           (x) => x === sha,
           what,
         );
       const x2 = await commit("two\n");
-      await synced(x2, "walt's pull request has V's second push");
+      await synced(x2, "wren's pull request has V's second push");
       eq(
         await headNow(),
         x2,
-        "while olga reads V, its pushes reach the pull request",
+        "while ivy reads V, its pushes reach the pull request",
       );
-      // The repository's admin takes olga's access away (the site administrator has no role there).
+      // The repository's admin takes ivy's access away (the site administrator has no role there).
       eq(
         (
           await call(
             "DELETE",
-            `/api/v3/repos/acceptance/${V}/collaborators/${encodeURIComponent(olga.name)}`,
+            `/api/v3/repos/acceptance/${V}/collaborators/${encodeURIComponent(ivy.name)}`,
             { auth: bearer(keeper) },
           )
         ).status,
         204,
-        "olga loses access",
+        "ivy loses access",
       );
       // The removal reached the index in its own request (events/tenant-reads.ts hideRemoved):
-      // olga's very next read lacks V, and so does the check a push's sync makes (readersOf).
+      // ivy's very next read lacks V, and so does the check a push's sync makes (readersOf).
       const mine = await ok<{ full_name: string }[]>(
         "GET",
         "/api/v3/user/repos?per_page=100",
-        { auth: bearer(olga) },
+        { auth: bearer(ivy) },
       );
       eq(
         mine.filter((x) => x.full_name === `acceptance/${V}`),
         [],
-        "olga's repositories no longer include V",
+        "ivy's repositories no longer include V",
       );
       const x3 = await commit("three\n");
-      await synced(x3, "walt's pull request has V's third push");
+      await synced(x3, "wren's pull request has V's third push");
       eq(await headNow(), x2, "after, V's pushes don't");
       // The list is either without x3 or refused outright, because the pull's author can no longer
       // read its head; what it must never do is serve x3.
       const commits = await call<{ sha: string }[]>(
         "GET",
         `${P}/${n}/commits`,
-        { auth: bearer(olga) },
+        { auth: bearer(ivy) },
       );
       expect(
         commits.status === 422
@@ -3651,24 +3659,24 @@ export async function collab(t: Helpers): Promise<CollabRepo> {
     async () => {
       const name = `${R}-ur`;
       const made = await call("POST", `/api/v3/repos/acceptance/${R}/forks`, {
-        auth: bearer(rita),
+        auth: bearer(fern),
         body: { name },
       });
       eq(made.status, 202, `fork ${made.text}`);
       const uw = join(tmp, "collab-unreadable");
-      const fork = `acceptance-agents/${name}`;
-      await git(tmp, "clone", "-q", remote(fork, rita), uw);
+      const fork = `${fern.name}/${name}`;
+      await git(tmp, "clone", "-q", remote(fork, fern), uw);
       await git(uw, "checkout", "-q", "-b", "ux");
       writeFileSync(join(uw, "u.txt"), "u\n");
       await git(uw, "add", ".");
       await git(uw, "commit", "-qm", "unreadable fork");
-      await git(uw, "push", "-q", remote(fork, rita), "ux");
-      // The fork is rita's and private: walt, who reads only the base, can't read it.
+      await git(uw, "push", "-q", remote(fork, fern), "ux");
+      // The fork is fern's and private: walt, who reads only the base, can't read it.
       const r = await call("POST", api("/pulls"), {
         auth: bearer(walt),
         body: {
           title: "x",
-          head: "acceptance-agents:ux",
+          head: `${fern.name}:ux`,
           base: "main",
           head_repo: fork,
         },

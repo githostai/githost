@@ -179,16 +179,6 @@ const isOff = ({ entity }: Ctx.Context): boolean =>
   entity.machineState === "Queued";
 
 /**
- * Whether it's a codespace that's asleep, going to sleep, or didn't come up. A retire waits there for its next
- * start, however long that is: nobody's machine is brought up, or paid for, because they retired an agent.
- */
-const isResting = ({ entity }: Ctx.Context): boolean =>
-  entity.kind === "codespace" &&
-  (entity.machineState === "ShuttingDown" ||
-    entity.machineState === null ||
-    isDown(entity.machineState));
-
-/**
  * Its githostd reported: what it says of its machine, or that it's up. Once its container is gone
  * (Shutdown or Failed), or while the next waits for a place (Queued), no report counts until it's asked up again (noteAsked, the only way a
  * container starts): a gone githostd's last report can reach here after the engine's word that it's
@@ -368,7 +358,6 @@ export type { MachineMessage as Message };
 export {
   isDown,
   isOff,
-  isResting,
   machinePolicies as policies,
   noteAsked,
   noteCrashed,

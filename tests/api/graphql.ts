@@ -344,12 +344,19 @@ export async function graphqlChecks(t: Helpers) {
   await check(
     "graphql: createRepository (gh repo create NAME --private) creates the viewer's repository",
     async () => {
+      // It works in all of its owner's repositories, so it makes them too.
+      const maker = await t.mk("gql-maker", "user");
+      const made = await ok<{ token: string }>("POST", "/api/v3/user/agents", {
+        auth: bearer(maker),
+        body: { name: "maker", repositories: "all" },
+      });
+      const its = { ...maker, token: made.token };
       const r = data(
         await gql<{
           createRepository: {
             repository: { name: string; owner: { login: string } };
           };
-        }>(alice, Q.repoCreate, {
+        }>(its, Q.repoCreate, {
           input: {
             name: `made-${R}`,
             visibility: "PRIVATE",
@@ -360,11 +367,11 @@ export async function graphqlChecks(t: Helpers) {
         "create",
       ).createRepository.repository;
       // An agent creates in its owner's account (scoped-agents.ts), not under its own login.
-      eq([r.name, r.owner.login], [`made-${R}`, alice.owner], "created");
+      eq([r.name, r.owner.login], [`made-${R}`, maker.name], "created");
       const got = await ok<{ private: boolean }>(
         "GET",
-        `/api/v3/repos/${alice.owner}/made-${R}`,
-        { auth: bearer(alice) },
+        `/api/v3/repos/${maker.name}/made-${R}`,
+        { auth: bearer(its) },
       );
       eq(got.private, true, "REST sees it");
     },
@@ -1127,12 +1134,19 @@ export async function graphqlChecks(t: Helpers) {
     },
   );
 
+  // A person who reads the repository, and forks it.
+  const fern = await mk("gq-fern", "user");
+  await ok(
+    "PUT",
+    `/api/admin/repos/${encodeURIComponent(`acceptance/${G}`)}/grants/${encodeURIComponent(fern.name)}`,
+    { body: { role: "read" } },
+  );
   await check(
     "graphql: createPullRequest from a reader's fork (gh pr create -H owner:branch) opens it on the parent",
     async () => {
       const forkName = `${G}-fork`;
       const made = await call("POST", v3("/forks"), {
-        auth: bearer(rita),
+        auth: bearer(fern),
         body: { name: forkName },
       });
       eq(made.status, 202, `fork ${made.text}`);
@@ -1140,14 +1154,14 @@ export async function graphqlChecks(t: Helpers) {
         w,
         "push",
         "-q",
-        remote(`acceptance-agents/${forkName}`, rita), // a fork of an agent's is in its owner's namespace
+        remote(`${fern.name}/${forkName}`, fern),
         "late:fromfork",
       );
-      const parent = data(await gql<RepoId>(rita, Q.issueRepo, V), "parent")
+      const parent = data(await gql<RepoId>(fern, Q.issueRepo, V), "parent")
         .repository.id;
       const fork = data(
-        await gql<RepoId>(rita, Q.issueRepo, {
-          owner: "acceptance-agents",
+        await gql<RepoId>(fern, Q.issueRepo, {
+          owner: fern.name,
           name: forkName,
           repo: forkName,
         }),
@@ -1160,10 +1174,10 @@ export async function graphqlChecks(t: Helpers) {
         body: "F",
         draft: false,
         baseRefName: "main",
-        headRefName: `acceptance-agents:fromfork`,
+        headRefName: `${fern.name}:fromfork`,
         maintainerCanModify: true,
       };
-      const r = await gql<PrCreated>(rita, Q.prCreate, { input });
+      const r = await gql<PrCreated>(fern, Q.prCreate, { input });
       const pr = data(r, "fork pr create").createPullRequest.pullRequest;
       const j = await ok<{
         head: {
@@ -1185,10 +1199,10 @@ export async function graphqlChecks(t: Helpers) {
           j.base.ref,
         ],
         [
-          `acceptance-agents:fromfork`,
-          `acceptance-agents/${forkName}`,
+          `${fern.name}:fromfork`,
+          `${fern.name}/${forkName}`,
           heads.late,
-          rita.name,
+          fern.name,
           "main",
         ],
         "REST sees the fork's pull",

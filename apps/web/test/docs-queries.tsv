@@ -17,7 +17,8 @@ personal access token	/docs/using/access
 fine-grained token	/docs/using/access /docs/api/auth
 revoke agent	/docs/using/agents
 retire agent	/docs/using/agents
-agent grant	/docs/using/agents
+what an agent may do	/docs/using/agents
+agent role	/docs/using/agents
 chain	/docs/using/agents /docs/using/glossary
 merge queue	/docs/using/pull-requests /docs/api/pulls
 gh pr merge --auto	/docs/using/pull-requests /docs/api/pulls
