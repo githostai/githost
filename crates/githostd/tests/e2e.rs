@@ -3741,6 +3741,80 @@ fn a_persons_secrets_are_for_what_runs_as_them_and_an_agent_there_has_its_own() 
     assert!(!of_person.contains("its-own"), "{of_person}");
 }
 
+/// A person's codespace has its repository's files first and its history after, before the repository's own setup
+/// (program#489): over HTTP, with the person's own credential, as from githost.
+#[test]
+fn a_codespaces_files_come_first_and_its_history_before_its_setup() {
+    let fake = Fake::start();
+    fake.repo("harbor");
+    fake.agent("ada", "ghm_theirs");
+    let seed = fake.bare("seed");
+    let origin = fake.bare("harbor");
+    git(
+        origin.parent().unwrap(),
+        &[
+            "clone",
+            "-q",
+            origin.to_str().unwrap(),
+            seed.to_str().unwrap(),
+        ],
+    );
+    for n in ["two", "three"] {
+        std::fs::write(seed.join("README.md"), n).unwrap();
+        git(&seed, &["commit", "-qam", n]);
+    }
+    git(&seed, &["branch", "tide"]);
+    git(&seed, &["push", "-q", "origin", "main", "tide"]);
+    {
+        let mut g = fake.state.0.lock().unwrap();
+        g.persons_credential =
+            Some(json!({ "token": "ghm_theirs", "expires_at": 4_000_000_000_u64, "login": "ada" }));
+        g.codespace = Some(json!({
+            "name": "cs1", "login": "ada", "repository": { "name": "harbor", "ref": "main" },
+            "devcontainer": { "onCreateCommand": "git log --format=%s > ../seen && git branch -r >> ../seen" }
+        }));
+    }
+    let person = home();
+    let root = person.join("workspaces");
+    let at = root.display().to_string();
+    let _c = Contained::start_as(
+        &fake,
+        &person,
+        &[
+            ("GITHOST_MACHINE", "codespace"),
+            ("GITHOSTD_WORKSPACES", &at),
+            ("GITHOSTD_IDLE_SECS", "600"),
+        ],
+    );
+    let kept = || -> serde_json::Value {
+        std::fs::read(person.join(".githostd/own-codespace.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
+    };
+    let log =
+        || std::fs::read_to_string(person.join(".githostd/own-codespace.log")).unwrap_or_default();
+    let until = Instant::now() + Duration::from_secs(60);
+    while kept()["setup"]["state"] != "done" {
+        assert!(Instant::now() < until, "{}\n{}", kept(), log());
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let said = log();
+    assert!(
+        said.contains("Bringing the rest of harbor's history"),
+        "{said}"
+    );
+    assert!(said.contains("Its history is all here"), "{said}");
+    let seen = std::fs::read_to_string(root.join("seen")).unwrap();
+    for line in ["three", "two", "seed", "  origin/main", "  origin/tide"] {
+        assert!(seen.lines().any(|l| l == line), "{seen}");
+    }
+    let work = root.join("harbor");
+    assert!(!work.join(".git/shallow").exists());
+    assert!(!root.join(".codespaces/history").exists());
+    git(&work, &["fsck", "--connectivity-only"]);
+}
+
 /// A closed codespace woken for its work alone (program#474): the person's clones, two of one
 /// repository among them, go to the ref githost gave and the ones beside it, with the credential it
 /// gave; a refused one is left on the disk with no bundle; and githostd takes no other job.

@@ -103,9 +103,9 @@ struct Kept {
     login: Option<String>,
     /// Its repository's clone, once it's whole.
     workspace: Option<PathBuf>,
-    /// That clone has its files, and not all its history yet.
+    /// That clone began with its files alone, and this is how the rest of its history stands. None: it's all there.
     #[serde(default)]
-    history_coming: bool,
+    history: Option<History>,
     /// The setup it began with, which a later start goes on with.
     devcontainer: Option<Devcontainer>,
     /// The last phase done (`Phase::name`).
@@ -124,6 +124,41 @@ struct Kept {
     started_in: String,
 }
 
+/// A history that isn't in its clone.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum History {
+    /// For the first time: agents and the setup wait for it.
+    Coming,
+    /// It couldn't be brought. Each start asks again, and nobody waits.
+    Missing,
+}
+
+impl History {
+    pub fn name(self) -> &'static str {
+        match self {
+            History::Coming => "coming",
+            History::Missing => "missing",
+        }
+    }
+
+    /// What a terminal says of it as it opens.
+    pub fn words(self) -> &'static str {
+        match self {
+            History::Coming => HISTORY_COMING,
+            History::Missing => {
+                "Only the newest commit is here: the rest of its history couldn't be brought. To bring it, run\n\n  \
+                 git fetch --unshallow"
+            }
+        }
+    }
+
+    /// `kept`, unless the clone at `work` has it all by now: its person may have run `git fetch --unshallow`.
+    fn still(kept: Option<History>, work: &Path) -> Option<History> {
+        kept.filter(|_| work.join(".git/shallow").exists())
+    }
+}
+
 /// How much of a repository a clone brought.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cloned {
@@ -133,7 +168,7 @@ pub enum Cloned {
 }
 
 /// What a terminal says while a clone's history is on its way.
-pub const HISTORY_COMING: &str =
+const HISTORY_COMING: &str =
     "You can work here now. Its history is still coming, so git log and merges may stop short.";
 
 /// What only githostd knows of the machine.
@@ -169,8 +204,8 @@ pub struct Standing {
     pub login: Option<String>,
     /// Its folder, once it's there.
     pub workspace: Option<PathBuf>,
-    /// Its history is still on its way there.
-    pub history_coming: bool,
+    /// How its history stands, where that isn't all there.
+    pub history: Option<History>,
     pub over: bool,
     /// Why its setup failed, with where to read more.
     pub failed: Option<String>,
@@ -180,11 +215,14 @@ impl Standing {
     /// None before githost has said what the codespace is opened on.
     pub fn read(home: &Path) -> Option<Standing> {
         let k: Kept = serde_json::from_slice(&std::fs::read(home.join(FILE)).ok()?).ok()?;
+        let workspace = k.workspace.filter(|w| w.is_dir());
         Some(Standing {
             repository: k.repository,
             login: k.login,
-            workspace: k.workspace.filter(|w| w.is_dir()),
-            history_coming: k.history_coming,
+            history: workspace
+                .as_ref()
+                .and_then(|w| History::still(k.history, w)),
+            workspace,
             over: k.setup.over(),
             failed: match k.setup {
                 Setup::Failed { why, log } => Some(format!("{why}\nThe log: {}", log.display())),
@@ -274,18 +312,15 @@ impl OwnCodespace {
         hold(&self.kept).as_ref().and_then(|k| k.login.clone())
     }
 
-    /// What's to be said of the history of a repository that's there to work in without it: `coming`, or `missing`
-    /// once it couldn't be brought. None when it's all there.
-    pub fn history(&self) -> Option<&'static str> {
-        self.workspace()?;
-        let kept = hold(&self.kept);
-        let k = kept.as_ref().filter(|k| k.history_coming)?;
-        Some(if k.setup.over() { "missing" } else { "coming" })
+    /// How the history of the repository that's there to work in stands. None when it's all there.
+    pub fn history(&self) -> Option<History> {
+        let work = self.workspace()?;
+        History::still(hold(&self.kept).as_ref()?.history, &work)
     }
 
     /// What an agent is told as it starts, where that history couldn't be brought.
-    pub fn missing_history(&self) -> Option<String> {
-        self.history().filter(|h| *h == "missing")?;
+    pub fn without_history(&self) -> Option<String> {
+        self.history().filter(|h| *h == History::Missing)?;
         let work = self.workspace()?;
         Some(format!(
             "Only the newest commit of {} is in {}: the rest of its history couldn't be brought. Before you merge, \
@@ -462,7 +497,7 @@ impl OwnCodespace {
             login: None,
             setup: Setup::Cloning,
             workspace: None,
-            history_coming: false,
+            history: None,
             devcontainer: opened.devcontainer.clone(),
             phase: None,
             feature_env: Vec::new(),
@@ -480,10 +515,6 @@ impl OwnCodespace {
         k.name = opened.name.clone();
         k.repository = opened.repository.as_ref().map(|r| r.name.clone());
         k.login.clone_from(&opened.login);
-        // Its history failed to come last time: it's asked for again at every start until it's here.
-        if k.history_coming {
-            k.setup = Setup::Cloning;
-        }
         if !k.setup.over() {
             if let Some(image) = &m.missing {
                 log.line(&not_its_image(image));
@@ -511,7 +542,39 @@ impl OwnCodespace {
                 log.line(&why);
             }
         }
+        // It couldn't be brought before. It's asked for again at each start, which holds nobody up.
+        if let (Some(_), Some(repo), Some(w)) = (k.history, &opened.repository, k.workspace.clone())
+        {
+            let r = self.bring_history(&mut k, repo, &w, m, &log);
+            if r.is_err() && !(m.live)() {
+                return Ok(());
+            }
+            r?;
+        }
         self.keep(&k, m.told)
+    }
+
+    /// The rest of its history, asked for once. It's an error only when githostd is stopping, or can't keep what came
+    /// of it.
+    fn bring_history(
+        &self,
+        k: &mut Kept,
+        repo: &Repository,
+        work: &Path,
+        m: &Machine,
+        log: &Log,
+    ) -> Res<()> {
+        self.keep(k, m.told)?;
+        k.history = match self.history_of(repo, work, m, log) {
+            Ok(()) => None,
+            // Cut short, and not failed: the next start asks again.
+            Err(why) if !(m.live)() => return Err(why),
+            Err(why) => {
+                log.line(&why);
+                Some(History::Missing)
+            }
+        };
+        self.keep(k, m.told)
     }
 
     fn set_up(&self, k: &mut Kept, opened: &Opened, m: &Machine, log: &Log) -> Res<()> {
@@ -527,15 +590,14 @@ impl OwnCodespace {
                 self.keep(k, m.told)?;
                 let (w, cloned) = self.clone_of(repo, m, log)?;
                 k.workspace = Some(w.clone());
-                k.history_coming = cloned == Cloned::Files;
+                k.history = (cloned == Cloned::Files).then_some(History::Coming);
                 w
             }
         };
-        if k.history_coming {
+        // Before any step, since one may read it. Where it can't be brought, they run all the same: most don't.
+        if k.history.is_some() {
             k.setup = Setup::Cloning;
-            self.keep(k, m.told)?;
-            self.history_of(repo, &workspace, m, log)?;
-            k.history_coming = false;
+            self.bring_history(k, repo, &workspace, m, log)?;
         }
         let Some(dc) = k.devcontainer.clone() else {
             return self.keep(k, m.told);
@@ -578,6 +640,10 @@ impl OwnCodespace {
                 "{} isn't a clone anymore, so its history was left out",
                 work.display()
             ));
+            return Ok(());
+        }
+        if History::still(Some(History::Coming), work).is_none() {
+            log.line("Its history is all here already");
             return Ok(());
         }
         let by = m.root.join(".codespaces").join("history");
@@ -749,6 +815,7 @@ mod tests {
         refused: Cell<Option<&'static str>>,
         /// Its clone brings its files alone, and this is how its history then goes: "" when it comes.
         history: Cell<Option<&'static str>>,
+        histories: Cell<u32>,
         ran_before_history: Cell<bool>,
         live: Cell<bool>,
         shells: Cell<u32>,
@@ -767,6 +834,7 @@ mod tests {
                 clones: Cell::new(0),
                 refused: Cell::new(None),
                 history: Cell::new(None),
+                histories: Cell::new(0),
                 ran_before_history: Cell::new(false),
                 live: Cell::new(true),
                 shells: Cell::new(0),
@@ -793,13 +861,17 @@ mod tests {
                     return Ok(Cloned::Whole);
                 }
                 std::fs::create_dir_all(to.join(".git")).map_err(|e| e.to_string())?;
+                std::fs::write(to.join(".git/shallow"), "").map_err(|e| e.to_string())?;
                 Ok(Cloned::Files)
             };
             let history = |_: &Repository, work: &Path, _: &Path| {
                 self.ran_before_history
                     .set(self.ran_before_history.get() || work.join("ran").exists());
+                self.histories.set(self.histories.get() + 1);
                 match self.history.get() {
-                    Some("") | None => Ok(()),
+                    Some("") | None => {
+                        std::fs::remove_file(work.join(".git/shallow")).map_err(|e| e.to_string())
+                    }
                     Some(why) => Err(why.to_string()),
                 }
             };
@@ -901,35 +973,72 @@ mod tests {
     #[test]
     fn its_files_come_first_and_its_setup_waits_for_its_history() {
         let t = Try::new("history");
-        t.history.set(Some("githost hung up"));
-        let own = t.open(&harbor(Some(commands())));
-        // Its person can work there, and nothing ran. Agents may start: a failure keeps nobody out, and says why.
-        assert!(own.workspace().is_some() && !own.cloning());
-        assert_eq!(own.history(), Some("missing"));
-        assert!(
-            own.missing_history()
-                .is_some_and(|w| w.contains("git fetch --unshallow"))
-        );
-        assert_eq!(t.ran(), "");
-        assert_eq!(
-            t.told(),
-            [
-                "cloning",
-                "failed: heron/harbor has only its newest commit, since the rest of its history couldn't be brought: \
-                 githost hung up"
-            ]
-        );
-        // The next start asks again by itself, and then its setup runs, once.
         t.history.set(Some(""));
         let own = t.open(&harbor(Some(commands())));
-        assert_eq!(
-            (t.ran().as_str(), t.clones.get()),
-            ("create\npost\nstart\n", 1)
-        );
-        assert_eq!(t.told()[0], "cloning");
-        assert_eq!(own.setup(), Some(Setup::Done));
-        assert_eq!((own.history(), own.missing_history()), (None, None));
         assert!(!t.ran_before_history.get());
+        assert_eq!(t.ran(), "create\npost\nstart\n");
+        assert_eq!(own.setup(), Some(Setup::Done));
+        assert_eq!((own.history(), own.without_history()), (None, None));
+        t.open(&harbor(Some(commands())));
+        assert_eq!((t.clones.get(), t.histories.get()), (1, 1));
+    }
+
+    #[test]
+    fn a_history_that_cant_be_brought_holds_nothing_up_and_is_asked_for_at_each_start() {
+        let t = Try::new("no-history");
+        t.history.set(Some("githost hung up"));
+        let own = t.open(&harbor(Some(commands())));
+        // Its setup ran, once the history had failed, and an agent that starts is told.
+        assert!(!t.ran_before_history.get());
+        assert_eq!(t.ran(), "create\npost\nstart\n");
+        assert_eq!(own.setup(), Some(Setup::Done));
+        assert_eq!(own.history(), Some(History::Missing));
+        assert!(
+            own.without_history()
+                .is_some_and(|w| w.contains("git fetch --unshallow"))
+        );
+        let said = std::fs::read_to_string(t.d.join("creation.log")).unwrap();
+        assert!(said.contains("couldn't be brought: githost hung up"));
+        t.told();
+        // Each later start asks again, and is never a setup again, so agents needn't wait for it.
+        t.open(&harbor(Some(commands())));
+        assert_eq!((t.told(), t.histories.get()), (vec![], 2));
+        t.history.set(Some(""));
+        let own = t.open(&harbor(Some(commands())));
+        assert_eq!((own.history(), own.without_history()), (None, None));
+        assert_eq!((t.told(), t.histories.get()), (vec![], 3));
+        assert_eq!(t.ran(), "create\npost\nstart\n");
+        t.open(&harbor(Some(commands())));
+        assert_eq!((t.clones.get(), t.histories.get()), (1, 3));
+    }
+
+    #[test]
+    fn a_history_its_person_fetched_is_here() {
+        let t = Try::new("fetched");
+        t.history.set(Some("githost hung up"));
+        let own = t.open(&harbor(None));
+        assert_eq!(own.history(), Some(History::Missing));
+        // What `git fetch --unshallow` leaves.
+        std::fs::remove_file(t.d.join("workspaces/harbor/.git/shallow")).unwrap();
+        assert_eq!((own.history(), own.without_history()), (None, None));
+        assert_eq!(Standing::read(&t.d.join("home")).unwrap().history, None);
+        t.open(&harbor(None));
+        assert_eq!(t.histories.get(), 1, "it isn't downloaded again");
+    }
+
+    #[test]
+    fn a_history_cut_short_is_gone_on_with_before_the_setup() {
+        let t = Try::new("history-cut");
+        t.history.set(Some("cut"));
+        t.live.set(false);
+        let own = t.open(&harbor(Some(commands())));
+        assert_eq!(own.history(), Some(History::Coming));
+        assert_eq!((own.setup(), t.ran().as_str()), (Some(Setup::Cloning), ""));
+        t.live.set(true);
+        t.history.set(Some(""));
+        let own = t.open(&harbor(Some(commands())));
+        assert_eq!((own.setup(), own.history()), (Some(Setup::Done), None));
+        assert_eq!(t.ran(), "create\npost\nstart\n");
     }
 
     #[test]

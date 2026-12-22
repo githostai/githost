@@ -366,4 +366,20 @@ mod tests {
         assert!(!is_cut_short(&work) && !lock.exists());
         fs::remove_dir_all(&t).unwrap();
     }
+
+    #[test]
+    fn one_stopped_once_its_packs_were_in_is_finished_by_the_next() {
+        let (t, origin, work) = begun("stopped", "main");
+        let w = whole(&t, &origin);
+        take_packs(&w.join("objects/pack"), &work.join(".git/objects/pack")).unwrap();
+        assert!(is_cut_short(&work));
+        fs::remove_dir_all(&w).unwrap();
+        // The same packs come again, over the ones that are there.
+        let w = whole(&t, &origin);
+        assert_eq!(join(&work, &w), Ok(true));
+        assert!(!is_cut_short(&work));
+        assert_eq!(run(&work, &["log", "--format=%s"]), "three\ntwo\none");
+        run(&work, &["fsck", "--full"]);
+        fs::remove_dir_all(&t).unwrap();
+    }
 }

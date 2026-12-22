@@ -832,7 +832,10 @@ fn keep_answer(host: &str, own: Option<&str>, repo: &Path, k: &ended::Kept) -> s
 const KEEP_CLONES: usize = 64;
 
 /// Where a person's codespace clones its repository as it opens, as in Codespaces.
-pub const WORKSPACES: &str = "/workspaces";
+pub fn workspaces() -> PathBuf {
+    // A test's own folder, where nobody may write that one.
+    std::env::var_os("GITHOSTD_WORKSPACES").map_or_else(|| "/workspaces".into(), PathBuf::from)
+}
 
 /// Whether the part of a ref after `refs/heads/ended/` is a name git takes: path parts of letters,
 /// digits, `-`, `_` and `.`, none empty or starting with `.`, and none ending in `.lock`.
@@ -1435,7 +1438,7 @@ impl crate::machine_door::Machine for OnDoor {
         self.0.own.as_ref().is_some_and(|o| o.cloning())
     }
     fn history(&self) -> Option<&'static str> {
-        self.0.own.as_ref()?.history()
+        self.0.own.as_ref()?.history().map(|h| h.name())
     }
     fn stopped(&self, session: Option<&str>) -> Vec<(String, sweep::Stopped)> {
         self.0.apps_stopped(session)
@@ -3046,7 +3049,7 @@ impl Runner {
     /// `prompt`, and in a new conversation what to do about a codespace's repository whose history couldn't be
     /// brought: an agent would otherwise find out halfway, from a merge that makes no sense.
     fn telling_history(&self, s: &Session, prompt: String) -> String {
-        let words = self.own.as_ref().and_then(|o| o.missing_history());
+        let words = self.own.as_ref().and_then(|o| o.without_history());
         match words {
             Some(words) if !prompt.is_empty() && self.transcript_path(s).is_none() => {
                 format!("{prompt}\n\n{words}")
@@ -4104,7 +4107,7 @@ impl Runner {
     ) {
         let live = || !self.stopping.load(Ordering::Relaxed);
         let machine = crate::own_codespace::Machine {
-            root: WORKSPACES.into(),
+            root: workspaces(),
             start: container_start(),
             missing: image_missing(),
             logs: vec![
@@ -7272,12 +7275,12 @@ impl Runner {
         except.extend(agents.iter().cloned());
         let mut folders = vec![(person.clone(), except.clone())];
         // As in Codespaces: outside the person's home.
-        let workspaces = Path::new(WORKSPACES);
+        let workspaces = workspaces();
         if workspaces.is_dir()
             && !workspaces.starts_with(&person)
-            && !person.starts_with(workspaces)
+            && !person.starts_with(&workspaces)
         {
-            folders.push((workspaces.to_path_buf(), except));
+            folders.push((workspaces, except));
         }
         folders.extend(
             agents

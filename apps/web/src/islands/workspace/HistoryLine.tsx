@@ -20,7 +20,7 @@ export function HistoryLine({
 }): ReactNode {
   const [history, setHistory] = useState(first);
   useEffect(() => {
-    if (history !== "coming") return;
+    if (history === undefined) return;
     const t = window.setInterval(() => {
       if (document.visibilityState !== "visible") return;
       void fetch(machineUrl(whose, "ls"), { credentials: "same-origin" })
@@ -44,8 +44,8 @@ export function HistoryLine({
       {history === "missing" && (
         <p className="mc-note">
           <b>Only its newest commit is here.</b> The rest of its history
-          couldn't be brought, so git log and merges stop short. A new terminal
-          says why, and how to try again.
+          couldn't be brought, so git log and merges stop short. To bring it,
+          run <code>git fetch --unshallow</code> in a terminal.
         </p>
       )}
     </div>
