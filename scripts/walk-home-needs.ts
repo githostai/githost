@@ -1,0 +1,126 @@
+// Home's heading says what needs its reader, by cause, in every organization (githost/githost#157), as mara on the
+// team seeded with SEED_MORNING=1. An agent her lead can put right is the lead's, so Home leaves it out. Then the lead
+// can't act, first by its own fault and then because she stopped it, and those under it come to her once, on its line.
+//
+//   SEED_MORNING=1 node scripts/look.ts --walk scripts/walk-home-needs.ts
+import type { Walk } from "./look.ts";
+
+/** An agent the lead made, which only the lead is told of while it can act. */
+const UNDER = "buoy-names";
+
+export default async function walk(w: Walk): Promise<void> {
+  const { page, base, seed, shot, check } = w;
+  const call = async (
+    method: string,
+    path: string,
+    token: string,
+    body?: unknown,
+  ): Promise<unknown> => {
+    const r = await fetch(base + path, {
+      method,
+      headers: {
+        authorization: `Bearer ${token}`,
+        ...(body === undefined ? {} : { "content-type": "application/json" }),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    const text = await r.text();
+    if (!r.ok)
+      throw new Error(`${method} ${path}: ${String(r.status)} ${text}`);
+    return text === "" ? null : (JSON.parse(text) as unknown);
+  };
+  const told = async (): Promise<string> =>
+    JSON.stringify(await call("GET", "/api/v3/user/home/needs", seed.token));
+  const heading = async (): Promise<string> => {
+    await page.goto(`${base}/`);
+    return (await page.locator("h1").first().innerText())
+      .replace(/\s+/g, " ")
+      .replaceAll("’", "'")
+      .trim();
+  };
+  /** Home once its heading reads as `like`, or as it is after a minute. */
+  const until = async (like: (h: string) => boolean): Promise<string> => {
+    let says = await heading();
+    for (let n = 0; n < 30 && !like(says); n++) {
+      await page.waitForTimeout(2_000);
+      says = await heading();
+    }
+    return says;
+  };
+  const views = async (name: string): Promise<void> => {
+    for (const width of [1440, 390])
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.setViewportSize({ width, height: width < 600 ? 844 : 900 });
+        await page.emulateMedia({ colorScheme });
+        await page.goto(`${base}/`);
+        await page.waitForTimeout(800);
+        await shot(`${name}-${String(width)}-${colorScheme}`, true);
+        const box = await page.locator("main").first().boundingBox();
+        const wide = box === null || box.x + box.width > width;
+        check(`${name} fits ${String(width)}`, !wide);
+      }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ colorScheme: "light" });
+  };
+  const runner = seed.runner?.token;
+  if (runner === undefined) throw new Error("no computer was seeded");
+  /** What the computer reports of an agent's session. */
+  const report = (agent: string, body: unknown): Promise<unknown> =>
+    call(
+      "POST",
+      `/api/runner/sessions/${seed.sessions[agent] ?? ""}/state`,
+      runner,
+      body,
+    );
+  const refused = { state: "asleep", status: "waiting", cause: "turn-refused" };
+
+  const first = await heading();
+  check("Home says how her agents are doing", !first.includes("couldn't"), {
+    first,
+    told: await told(),
+  });
+  await views("needs-start");
+
+  // Claude refuses a turn of an agent under the lead: the lead is told, and she isn't.
+  await report(UNDER, refused);
+  await page.waitForTimeout(6_000);
+  check(
+    "what the lead can put right is the lead's",
+    !(await told()).includes(UNDER),
+    {
+      heading: await heading(),
+      told: await told(),
+    },
+  );
+
+  // The same happens to the lead, so nobody else can: one line, with who waits for it.
+  await report("lead", refused);
+  const waits = /lead stopped: Claude refused its last turn, and .* for it/;
+  const ill = await until((h) => waits.test(h));
+  check("a lead that can't act brings those under it to her", waits.test(ill), {
+    ill,
+    told: await told(),
+  });
+  await views("needs-lead-refused");
+
+  // She stops the lead herself: that's no news to her, and those under it still wait.
+  await call("PUT", "/api/v3/users/mara%2Flead/suspended", seed.token, {
+    reason: "Looking at its plan first.",
+  });
+  const stopped = /lead is stopped, and .* for it/;
+  const byHer = await until((h) => stopped.test(h));
+  check("so does one she stopped", stopped.test(byHer), {
+    byHer,
+    told: await told(),
+  });
+  await views("needs-lead-stopped");
+
+  // Started again, it's the lead's move, and leaves her Home.
+  await call("DELETE", "/api/v3/users/mara%2Flead/suspended", seed.token);
+  await report("lead", { state: "running" });
+  const after = await until((h) => !/for it/.test(h));
+  check("and it's the lead's again once it can act", !/for it/.test(after), {
+    after,
+    told: await told(),
+  });
+}
