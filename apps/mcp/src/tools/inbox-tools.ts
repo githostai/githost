@@ -209,6 +209,63 @@ const ackDelivery: Tool = {
   },
 };
 
+/** A line as a delivery's id begins it. */
+const LINE_ID = /^[0-9a-f]{8}$/;
+
+const recheckDeliveries: Tool = {
+  name: "recheck_deliveries",
+  title: "Check what the conversation lost",
+  description:
+    "For githost's plugin, as a session starts: its conversation can be older than what it acknowledged, when its machine died and came back from an earlier save. Without `lost`: the lines this session acknowledged last (`line`, the 8 digits a delivery's id begins it with, and `at`). With it: those the conversation doesn't have, offered again and marked as given before.",
+  inputSchema: object(
+    {
+      lost: {
+        type: "array",
+        items: { type: "string" },
+        description: "The lines the conversation doesn't have.",
+      },
+    },
+    [],
+  ),
+  annotations: {
+    title: "Check what the conversation lost",
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: false,
+  },
+  purpose: INBOX_PURPOSE,
+  bound: 1,
+  write: false,
+  async handler(a, ctx) {
+    const { lost } = a;
+    const inbox = (token: string) => ({
+      InboxDomain: ctx.bindings.InboxDomain,
+      token,
+    });
+    if (lost === undefined) {
+      const { lines } = await ctx.call("repo", (token) =>
+        InboxClient.acknowledged(inbox(token), inboxOf(ctx)),
+      );
+      return toolResult(false, {
+        lines: lines.map((l) => ({
+          line: l.line,
+          at: new Date(l.at).toISOString(),
+        })),
+      });
+    }
+    if (
+      !Array.isArray(lost) ||
+      !lost.every((l): l is string => typeof l === "string" && LINE_ID.test(l))
+    )
+      return badArguments("lost: lines this tool named");
+    const { again } = await ctx.call("repo", (token) =>
+      InboxClient.giveAgain(inbox(token), inboxOf(ctx), lost),
+    );
+    return toolResult(false, { again });
+  },
+};
+
 const watches: Tool = {
   name: "watches",
   title: "Your watches",
@@ -672,6 +729,7 @@ const receipts: Tool = {
 export {
   MAX_TO,
   ackDelivery,
+  recheckDeliveries,
   notifications,
   readNotification,
   receipts,

@@ -62,6 +62,8 @@ interface TimelineHeard {
   readonly at: number;
   /** The session whose credential acknowledged it; null when it wasn't a session's. */
   readonly session: string | null;
+  /** It was given again: its session's conversation had lost it (githost#742). Absent: the first time. */
+  readonly again?: true | undefined;
 }
 
 interface TimelineRecordBody {
@@ -106,6 +108,8 @@ interface TimelineHeardAt {
   readonly at: number;
   /** Null when it wasn't heard in a session (its own token outside one). */
   readonly session: string | null;
+  /** When it was last given again, its session's conversation having lost it (githost#742); null: never. */
+  readonly again: number | null;
 }
 
 interface TimelineStatus extends TimelineBase {

@@ -169,6 +169,7 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
     ack_delivery: { id: "0123456789ab" },
     take_delivery: {},
     waiting_delivery: {},
+    recheck_deliveries: {},
     send: { to: ["hubot", "mona/scout"], text: "the build is green" },
     receipts: { messages: [{ to: "mona/scout", id: "m-1" }] },
     whoami: {},
