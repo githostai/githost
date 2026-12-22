@@ -330,7 +330,10 @@ export default async function walk(w: Walk): Promise<void> {
   await page.fill("#key-key", "not-a-real-key-6");
   await page.fill("#key-hosts", "api.moon.example");
   await press(/^Save the key and let/);
-  await says("answered for the organization", /You let harbor\/lead use the key\./);
+  await says(
+    "answered for the organization",
+    /You let harbor\/lead use the key\./,
+  );
   // Lead passes it on to an agent below it, and it's taken from that one alone.
   const passed = await fetch(
     `${base}/api/keys/MOON_KEY/agents/${encodeURIComponent("harbor/team-pages")}`,
