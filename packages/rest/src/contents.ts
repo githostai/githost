@@ -141,6 +141,21 @@ function commitShape(
 const refusal = (e: unknown): HttpError | undefined =>
   e instanceof HttpError ? e : undefined;
 
+/** GitHub's contents routes take no `from`, so a branch that isn't there is made first, as its git API does. */
+const missingBranch = (branch: string, owner: string, name: string) =>
+  new HttpError({
+    status: 404,
+    type: "not-found",
+    message:
+      "Branch " +
+      branch +
+      " not found: make it first, with POST /repos/" +
+      owner +
+      "/" +
+      name +
+      "/git/refs",
+  });
+
 /**
  * `POST /repos/:o/:r/files {branch?, from?, expect?, message?, edits: [{path, content |
  * content_base64 | delete: true, mode?, base?}]}`: one commit by the caller. `expect` is the tip
@@ -284,6 +299,8 @@ export async function putContents(
     });
   } catch (e) {
     const r = refusal(e);
+    if (r?.type === "no-branch" && branch !== undefined)
+      throw missingBranch(branch, owner, name);
     if (r?.status === 409 && (r.type === "changed" || r.type === "gone"))
       throw base === null
         ? unsupplied("sha")
@@ -353,6 +370,8 @@ export async function deleteContents(
     });
   } catch (e) {
     const r = refusal(e);
+    if (r?.type === "no-branch" && branch !== undefined)
+      throw missingBranch(branch, owner, name);
     if (r?.status === 409 && r.type === "gone") throw notFound();
     if (r?.status === 409 && r.type === "changed")
       throw new HttpError({

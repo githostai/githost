@@ -14,6 +14,7 @@ import feedNoTitles from "../migrations/feed/0010-no-titles.sql";
 import wordsMigration from "../migrations/reviews/0018-words.sql";
 import viewsNoTitles from "../migrations/views/0019-no-titles.sql";
 import * as MachineTimeOps from "../src/tenant/machine-time/machine-time-ops.ts";
+import * as MachineTimeSql from "../src/tenant/machine-time/machine-time-sql.ts";
 import * as FactsSql from "../src/tenant/facts/facts-sql.ts";
 import * as FeedSql from "../src/tenant/feed/feed-sql.ts";
 import * as ViewsOps from "../src/tenant/views/views-ops.ts";
@@ -2440,6 +2441,44 @@ describe("usage notices", () => {
     for (let i = 0; i < 4; i++)
       await runDurableObjectAlarm(env.TenantDomain.getByName(t()));
     expect(await noticesQueued()).toEqual([]);
+  });
+
+  it("tells auth at once when a machine limit is set at what's used, or near it, with no machine running", async () => {
+    const now = Date.now();
+    const period = new Date(now).toISOString().slice(0, 7);
+    await runInDurableObject(
+      env.TenantDomain.getByName(t()),
+      (_i: unknown, state: DurableObjectState) => {
+        MachineTimeSql.addSpent(
+          state.storage.sql,
+          period,
+          { agentId: A.agent, size: "standard-1" },
+          1_000_000,
+        );
+      },
+    );
+    const save = (limitMicros: number) =>
+      ok(t(), "PUT", "/usage/machines/own", as("person"), { limitMicros });
+    await save(9_000_000);
+    expect(await noticesQueued()).toEqual([]);
+    await save(1_200_000);
+    expect(await noticesQueued()).toMatchObject([
+      {
+        metric: "machine",
+        level: 80,
+        used: 1_000_000,
+        included: 1_200_000,
+        agents: [{ id: A.agent, micros: 1_000_000 }],
+      },
+    ]);
+    await save(1_200_000);
+    expect(await noticesQueued()).toHaveLength(1);
+    await save(500_000);
+    const both = await noticesQueued();
+    expect(both).toHaveLength(2);
+    expect(both).toContainEqual(
+      expect.objectContaining({ level: 100, included: 500_000 }),
+    );
   });
 
   it("is held to the default plan as it wakes with no limits kept, as an account from before plans is", async () => {
