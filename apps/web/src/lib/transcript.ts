@@ -144,15 +144,18 @@ function keptText(first: boolean, sent: boolean): string {
     : "What was said here, while it wasn't shared, " + where;
 }
 
-/** What the page says where a conversation, or the rest of one, stayed on the computer by a data rule. */
+/** What the page says where what follows in a conversation stays on the computer, for a data rule's sake. */
 function heldText(whole: boolean, applies: boolean): string {
-  const what = whole ? "This conversation" : "The rest of this conversation";
+  if (applies)
+    return (
+      (whole ? "This conversation" : "The rest of this conversation") +
+      " was kept on the computer, because the Claude account it ran on has a data rule, such as zero data retention."
+    );
+  // It may be said later, and then what was said follows this.
   return (
-    what +
-    " was kept on the computer, because " +
-    (applies
-      ? "the Claude account it ran on has a data rule, such as zero data retention."
-      : "Claude Code there didn't say whether its Claude account has a data rule, such as zero data retention.")
+    "Claude Code hadn't said here whether its Claude account has a data rule, such as zero data retention. " +
+    (whole ? "The conversation" : "The rest of the conversation") +
+    " stays on the computer until it does. If it never does, sign in to Claude Code there with your Claude account."
   );
 }
 

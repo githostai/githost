@@ -492,3 +492,22 @@ void test("an MCP tool reads as its server's: githost · send, and its own name 
   assert.equal(toolBase("githost · send"), "send");
   assert.equal(toolBase("Read"), "Read");
 });
+
+void test("why a conversation stays on its computer is said where it stops, and what's said later follows", () => {
+  const said = line({
+    type: "assistant",
+    timestamp: iso(1),
+    message: { content: [{ type: "text", text: "Reading it." }] },
+  });
+  const kept = (why: string) => line({ type: "githost", kept: why });
+  const texts = (lines: string[]) =>
+    parse(lines.join("\n") + "\n").rows.map((r) =>
+      "text" in r ? r.text : r.kind,
+    );
+  const [waits, then] = texts([kept("rules-unknown"), said]);
+  assert.match(waits ?? "", /^Claude Code hadn't said .* The conversation/s);
+  assert.equal(then, "Reading it.");
+  const [first, held] = texts([said, kept("data-rule")]);
+  assert.equal(first, "Reading it.");
+  assert.match(held ?? "", /^The rest of this conversation was kept/);
+});

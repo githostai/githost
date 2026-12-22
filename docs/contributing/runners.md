@@ -157,8 +157,9 @@ On a person's computer, and in their codespace, nothing of it goes while a data 
 as zero data retention (`Runner::rules`). Only a mod inside Claude Code can ask, so githost's plugin does, and says what it
 hears in the file `GITHOST_DATA_RULES` names. githostd sends nothing until that says clear. Once a rule has applied, no more
 of that session goes, and githost's copy gets a line saying so, `{"type":"githost","kept":"data-rule"}`, which its page
-shows. A session that ends without Claude Code having said has `rules-unknown` there. In githost's own containers the
-transcript is kept nowhere else, so it isn't asked.
+shows. Claude Code may not say, as when it can't tie the sign-in to an organization. After a minute of that, or as the
+session ends, the line is `rules-unknown`, and what was said follows it if Claude Code says clear later. In githost's own
+containers the transcript is kept nowhere else, so it isn't asked.
 
 What an agent hasn't pushed goes up too (`unpushed.rs`): the names of the files and how many lines, when they aren't what
 githost has. githostd looks as a turn ends, every ten minutes in a long one, as a session falls asleep and as it's ended.
