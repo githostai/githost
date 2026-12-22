@@ -15,7 +15,11 @@ interface Call {
   method: string;
   path: string;
   bearer: string | null;
+  /** What it says of the browser signing in. */
+  body?: unknown;
 }
+
+const FROM = { agent: "Mozilla/5.0 (Macintosh)", near: "Portland, US" };
 
 /** An Account namespace answering by `answer`, and an address that's under until `allow` refusals. */
 function world(answer: (call: Call) => Response, allow = 60) {
@@ -33,6 +37,9 @@ function world(answer: (call: Call) => Response, allow = 60) {
             new Headers(init?.headers)
               .get("authorization")
               ?.replace(/^Bearer /, "") ?? null,
+          ...(typeof init?.body === "string"
+            ? { body: JSON.parse(init.body) as unknown }
+            : {}),
         };
         calls.push(call);
         return answered(answer(call));
@@ -45,6 +52,7 @@ function world(answer: (call: Call) => Response, allow = 60) {
     charged: () => charged,
     deps: {
       AccountDomain,
+      from: FROM,
       spend: (what: string) => spent.push(what),
       chargeAddress: async () => ++charged <= allow,
     },
@@ -81,7 +89,13 @@ void test("a personal token: one POST /sessions at the account it names, and the
     expiresAt: 1_900_000_000_000,
   });
   assert.deepEqual(w.calls, [
-    { object: "a101", method: "POST", path: "/sessions", bearer: TOKEN },
+    {
+      object: "a101",
+      method: "POST",
+      path: "/sessions",
+      bearer: TOKEN,
+      body: { from: FROM },
+    },
   ]);
   assert.deepEqual(w.spent, ["auth session"]);
   assert.equal(w.charged(), 0);

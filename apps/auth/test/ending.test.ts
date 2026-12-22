@@ -545,6 +545,25 @@ void describe("ending: a failure in a notice, in plain words", () => {
       },
     );
   });
+  void it("says an asleep agent goes on by itself once it has a key Claude takes, and one that never started doesn't", () => {
+    const lacking = (cause: "key-refused" | "no-key", kept: boolean) =>
+      toldOf({ cause, detail: null }, kept).words;
+    assert.equal(
+      lacking("key-refused", true),
+      "stopped: Claude refused its key or sign-in. Save a new one, and it goes on by itself",
+    );
+    assert.equal(
+      lacking("key-refused", false),
+      "couldn't start: Claude refused its key. Save a new one, then start it again",
+    );
+    assert.match(lacking("no-key", true) ?? "", /, and it goes on by itself$/);
+    assert.match(lacking("no-key", false) ?? "", /, then start it again$/);
+    assert.equal(
+      endingOf(asleep({ wakeRefused: "Login expired", cause: "key-refused" }))
+        ?.why,
+      "Claude refused its key or sign-in: save a new one, and it goes on by itself",
+    );
+  });
   void it("says a stop nothing confirmed may still be running, and opens its sessions", () => {
     const stopped = (detail: string) =>
       toldOf({ cause: causeOfEnd(detail, null), detail });
