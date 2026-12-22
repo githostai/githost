@@ -3,8 +3,8 @@
 // run the githostd of the day it was made, for ever. So the engine starts it with a command of its own (START),
 // given at each start and kept nowhere on the disk, which puts the current ones in place before it runs them.
 //
-// Where they come from: the machine image this deploy starts. The first machine to run after a deploy has a
-// container started from that image, with no internet and nothing of anyone's in it, and what TOOLS names
+// Where they come from: the machine image this deploy starts. A cron (index.ts `scheduled`) sees, every other
+// minute, whether this image's have been read out. Where they haven't, a container is started from the image, with no internet and nothing of anyone's in it, and what TOOLS names
 // is read out of it once and kept in the folders bucket under the image's digest. No other container can write
 // there, as each reaches its own runner's folder alone (agent-egress.ts prefixOf), and no runner's id can be
 // MAKER: auth makes each from 16 hex digits (runner-ops.ts). So what's put in place is what the image holds,
