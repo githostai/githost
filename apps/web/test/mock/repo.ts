@@ -5267,6 +5267,11 @@ const TENANTS: Record<
       });
     return undefined;
   },
+  // hopper has none.
+  t103: (method, url) =>
+    method === "GET" && url.pathname === "/views/repos"
+      ? json({ repos: [], next: null })
+      : undefined,
   t101: (method, url, _body, agent) => {
     const blocked = blocksOf(method, url);
     if (blocked !== undefined) return blocked;

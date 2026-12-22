@@ -69,6 +69,8 @@ type AuditWhy =
   | "codespace-kept"
   /** A wiki following the repository it belongs to, whose own log says who changed it. */
   | "with-repository"
+  /** A private fork, deleted, brought back or purged with the repository it was forked from (githost#628). */
+  | "with-parent"
   | "key-deleted"
   /** An agent whose maker was shut out, and is gone. */
   | "maker-shut-out"

@@ -3612,13 +3612,18 @@ function approvers(
   context: Tenant.Context,
   repoId: number,
   except: number | null,
+  /** A deleted repository's owner, as it says itself: it isn't listed here. */
+  deletedOwner?: number,
 ): ApproversAnswer {
-  requireRepo(context, repoId);
+  const owner =
+    deletedOwner ?? DirectorySql.selectRepo(context.sql, repoId)?.ownerId;
+  if (owner === undefined) return refuse(404, "not-found", "Not Found");
   if (context.entity.deletion !== undefined) return { ids: [] };
   return {
     ids: ReachSql.administrators(
       context.sql,
       repoId,
+      owner,
       except,
       AGENT_IDS,
       MAX_APPROVERS,

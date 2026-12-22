@@ -404,6 +404,8 @@ interface TreeMaking {
   readonly budgetId: number;
   /** Where the maker's token came from, which the child's first token comes from too; null: nowhere else. */
   readonly origin: Credential.Origin | null;
+  /** When the maker's token ends, as it stands now: the child's first token ends by then; null: never. */
+  readonly tokenEndsAt: number | null;
 }
 
 /**

@@ -387,7 +387,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "tree")],
     subrequests: 0,
     summary:
-      "auth, for this account, records {agentId} under the token that is about to issue that agent a token. A repeat changes nothing. 204.",
+      "auth, for this account, records {agentId} under the token that is about to issue that agent a token, and answers {endsAt}: when that token ends, as it stands now (null: never), which what it gives ends by. A repeat changes nothing. 401 once the token has ended.",
   },
   {
     aspect: "agents",
@@ -862,9 +862,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/agents",
     accepts: [principal, service(FRONTS, "agents")],
-    subrequests: 11 + 2 * 2 /* agents.ts MAX_NAMED_OWNERS */,
+    subrequests: 12 + 2 * 2 /* agents.ts MAX_NAMED_OWNERS */,
     summary:
-      "Create an owned agent: a person's own, an organization's by one of its owners (its Tenant says, 1), on a full credential or a token with agents: write for it (then what it's given fits inside the token), or one an agent of this owner makes (its own Account checks its models and effort, the chain and the budget, POST /tree/making, 1; its home gives it at most what its maker has, and all of it where nothing's named), who is its creator, under a name none of the org's teams has (its Tenant says, 1) and no retired agent had. Its POST /, its name in the directory's display index (D1), its first token, the child record at a creator who isn't the owner; D1's takeIdBlock once per 1,024 agents; the secrets it's given at its person's keys object, when any are named or a retry finishes it (1); and the repositories named in `given` {role, repos}, looked up in the directory (D1), checked first and given last at each owner's Tenant, at most 2 owners (2 each; githost#648): 422 `repositories-not-given` with `errors`, one a repository, making nothing. A half-made agent is finished only by the same request (422 otherwise). `firstToken: false` makes no token.",
+      "Create an owned agent: a person's own, an organization's by one of its owners (its Tenant says, 1), on a full credential or a token with agents: write for it (then what it's given fits inside the token), or one an agent of this owner makes (its own Account checks its models and effort, the chain and the budget, POST /tree/making, 1; its home gives it at most what its maker has, and all of it where nothing's named), who is its creator, under a name none of the org's teams has (its Tenant says, 1) and no retired agent had. Its POST /, its name in the directory's display index (D1), its first token, the token it's made on at its creator's Account when that isn't the owner (1: when it ends, 401 once it has), the child record there (1); D1's takeIdBlock once per 1,024 agents; the secrets it's given at its person's keys object, when any are named or a retry finishes it (1); and the repositories named in `given` {role, repos}, looked up in the directory (D1), checked first and given last at each owner's Tenant, at most 2 owners (2 each; githost#648): 422 `repositories-not-given` with `errors`, one a repository, making nothing. A half-made agent is finished only by the same request (422 otherwise). `firstToken: false` makes no token.",
     rows: { read: 20, written: 19 },
   },
   {

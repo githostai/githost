@@ -123,6 +123,7 @@ describe("POST /tree/making", () => {
         chain: [ACCOUNTS.agent, ACCOUNTS.person],
         budgetId: ACCOUNTS.agent,
         origin: null,
+        tokenEndsAt: null,
         ...NARROWER,
       },
     });

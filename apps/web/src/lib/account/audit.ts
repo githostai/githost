@@ -135,6 +135,7 @@ const WHY: Readonly<Record<string, string>> = {
   "window-ended": "as a deleted repository's 90 days ended",
   "codespace-kept": "as it had been asleep for as long as its person keeps one",
   "with-repository": "with the repository it belongs to",
+  "with-parent": "with the repository it was forked from",
   "maker-shut-out": "as its maker was shut out",
   "maker-left": "as its maker left the organization",
   "maker-demoted": "as its maker is no longer an owner of the organization",

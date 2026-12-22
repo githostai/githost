@@ -8,6 +8,7 @@ import type { Migration } from "@githost/lib/migrate";
 import migration0008 from "../../migrations/forks/0008-tables.sql";
 import migration0009 from "../../migrations/forks/0009-recount.sql";
 import migration0010 from "../../migrations/forks/0010-recounted.sql";
+import migration0011 from "../../migrations/forks/0011-with-parent.sql";
 import pullHeads0001 from "../../migrations/fork-pull-heads/0001-fork-pull-heads.sql";
 import pullHeads0002 from "../../migrations/fork-pull-heads/0002-roots-log.sql";
 import type * as Pulls from "../pulls/pulls.ts";
@@ -18,6 +19,7 @@ const forksMigrations: readonly Migration[] = [
   { aspect: "forks", version: 8, name: "tables", sql: migration0008 },
   { aspect: "forks", version: 9, name: "recount", sql: migration0009 },
   { aspect: "forks", version: 10, name: "recounted", sql: migration0010 },
+  { aspect: "forks", version: 11, name: "with-parent", sql: migration0011 },
   {
     aspect: "fork-pull-heads",
     version: 1,
@@ -225,6 +227,91 @@ function setForkGone(sql: SqlStorage, repoId: number, gone: boolean): boolean {
     )
     .toArray();
   return row?.visibility === "public";
+}
+
+/** Fork `repoId` goes for good if this deleted repository does, or it doesn't. */
+function setForkGoes(sql: SqlStorage, repoId: number, goes: boolean): void {
+  sql.exec(
+    "UPDATE forks SET goes = ?1 WHERE repo_id = ?2 AND goes != ?1",
+    goes ? 1 : 0,
+    repoId,
+  );
+}
+
+/** This repository's direct forks past `after`, by id, with when each was made: at most `limit`. */
+function selectForksAfter(
+  sql: SqlStorage,
+  after: number,
+  limit: number,
+): { readonly repoId: number; readonly createdAt: number }[] {
+  return sql
+    .exec<{ repoId: number; createdAt: number }>(
+      "SELECT repo_id AS repoId, created_at AS createdAt FROM forks WHERE repo_id > ? ORDER BY repo_id LIMIT ?",
+      after,
+      limit,
+    )
+    .toArray();
+}
+
+/** The most forks looked through for those that go with this repository: past it, `more`. */
+const GOING_SCAN = 1_000;
+
+/** The forks that go for good if this deleted repository does: how many, and the first `named`, by id. */
+function selectGoing(sql: SqlStorage, named: number): Forks.Going {
+  const rows = sql
+    .exec<{ repoId: number; goes: number }>(
+      "SELECT repo_id AS repoId, goes FROM forks ORDER BY repo_id LIMIT ?",
+      GOING_SCAN + 1,
+    )
+    .toArray();
+  const going = rows.slice(0, GOING_SCAN).filter((r) => r.goes === 1);
+  return {
+    count: going.length,
+    more: rows.length > GOING_SCAN,
+    first: going.slice(0, named).map((r) => r.repoId),
+  };
+}
+
+type ParentToldRow = {
+  readonly seq: number;
+  readonly stands: Forks.ParentStands;
+  readonly fate: Forks.Fate;
+  readonly people: string;
+};
+
+/** What this fork last heard of its parent; undefined: nothing. */
+function selectParentTold(sql: SqlStorage): Forks.ParentHeard | undefined {
+  const [row] = sql
+    .exec<ParentToldRow>(
+      "SELECT seq, stands, fate, people FROM fork_parent_told WHERE one = 1",
+    )
+    .toArray();
+  if (row === undefined) return undefined;
+  const people: unknown = JSON.parse(row.people);
+  return {
+    seq: row.seq,
+    stands: row.stands,
+    fate: row.fate,
+    people: Array.isArray(people)
+      ? people.filter((id) => typeof id === "number")
+      : [],
+  };
+}
+
+function putParentTold(sql: SqlStorage, heard: Forks.ParentHeard): void {
+  sql.exec(
+    "INSERT INTO fork_parent_told (one, seq, stands, fate, people) VALUES (1, ?1, ?2, ?3, ?4) " +
+      "ON CONFLICT (one) DO UPDATE SET seq = ?1, stands = ?2, fate = ?3, people = ?4",
+    heard.seq,
+    heard.stands,
+    heard.fate,
+    JSON.stringify(heard.people),
+  );
+}
+
+/** Nothing brings this fork back with its parent any more: it's back already, or its owner restores it. */
+function ownFate(sql: SqlStorage): void {
+  sql.exec("UPDATE fork_parent_told SET fate = 'own' WHERE fate = 'with'");
 }
 
 /** The most of a reader's own private forks counted: past it, the count says that many. */
@@ -464,6 +551,12 @@ function dropPullHead(sql: SqlStorage, number: number): void {
 
 export type { ForksCursor as Cursor };
 export {
+  setForkGoes,
+  selectForksAfter,
+  selectGoing,
+  selectParentTold,
+  putParentTold,
+  ownFate,
   hearHead,
   dropHeld,
   dropPullHead,

@@ -530,6 +530,42 @@ const REST_ROUTES: readonly Route[] = [
   {
     aspect: "rest",
     method: "GET",
+    path: "/api/v3/licenses",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS,
+    summary:
+      "GitHub's licenses, by key; ?featured=true narrows to the featured ones: rest's own list, no call.",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/licenses/:license",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS,
+    summary:
+      "One of GitHub's licenses with its text: rest's own list, no call. 404 for none.",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/gitignore/templates",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS,
+    summary:
+      "The names of GitHub's .gitignore templates: rest's own list, no call.",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/gitignore/templates/:name",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS,
+    summary:
+      "{name, source}: one .gitignore template, its name in its own case: rest's own list, no call. 404 for none.",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
     path: "/api/v3/meta",
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS,
@@ -2015,18 +2051,18 @@ const REST_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/api/v3/orgs/:org/repos",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 5,
+    subrequests: CALLER_CALLS + 7,
     summary:
-      "{name, private?, visibility?, description?, auto_init?}: a repository in the organization, made by repo's service on S(api, create) on the caller's seal; the org's Tenant lets only its owners create (main's rule), as it reserves the slot: rest createOrgRepo (≤5; auto_init's first commit, with a README.md, 1). 201 with Location; 403 for one it doesn't let; 404 no such org; 422 for a name taken.",
+      "{name, private?, visibility?, description?, auto_init?, license_template?, gitignore_template?}: a repository in the organization, made by repo's service on S(api, create) on the caller's seal; the org's Tenant lets only its owners create (main's rule), as it reserves the slot: rest createOrgRepo (≤7; the first commit, with its README.md, LICENSE and .gitignore, ≤2, and the owner's name for a license that says it, 1). 201 with Location; 403 for one it doesn't let; 404 no such org; 422 for a name taken.",
   },
   {
     aspect: "rest",
     method: "POST",
     path: "/api/v3/user/repos",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 4,
+    subrequests: CALLER_CALLS + 6,
     summary:
-      "{name, private?, visibility?, description?, auto_init?}: a repository under the caller's own account, made by repo's service on S(api, create) on the caller's seal: rest createUserRepo (≤4; auto_init's first commit, with a README.md, 1). 201 with Location; 422 for a name taken.",
+      "{name, private?, visibility?, description?, auto_init?, license_template?, gitignore_template?}: a repository under the caller's own account, made by repo's service on S(api, create) on the caller's seal: rest createUserRepo (≤6; the first commit, with its README.md, LICENSE and .gitignore, ≤2, and the owner's name for a license that says it, 1). 201 with Location; 422 for a name taken.",
   },
   {
     aspect: "rest",
@@ -2386,6 +2422,15 @@ const REST_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 2,
     summary:
       "The direct grant withdrawn at once (204) by the owner's Tenant on the caller's seal, a repository admin's: rest deleteCollaborator (≤2).",
+  },
+  {
+    aspect: "rest",
+    method: "POST",
+    path: "/api/v3/repos/:owner/:repo/generate",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 5,
+    summary:
+      "{owner?, name, description?, include_all_branches?, private?}: a repository that starts with a template's files and none of its history, made by repo's service on S(api, create) on the caller's seal: rest generateRepo (≤5). 201 with the repository, its files still coming; 404 a template the caller can't read, 422 one that isn't a template or is empty, or a name taken.",
   },
   {
     aspect: "rest",

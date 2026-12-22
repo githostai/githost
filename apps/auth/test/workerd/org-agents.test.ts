@@ -1396,6 +1396,130 @@ describe("revoking on agents: write", () => {
   });
 });
 
+describe("a token whose end has moved closer since its seal was made", () => {
+  const NEAR = 5 * 60_000;
+  /** `tokenId`'s end at `id`, which its person moves to `at`: a seal made before still says the old one. */
+  const moveEnd = async (id: number, tokenId: string, at: number) => {
+    const moved = await call(
+      id,
+      await signedIn("person"),
+      "PATCH",
+      "/tokens/" + tokenId,
+      { expiresAt: at },
+    );
+    expect(moved.status).toBe(200);
+  };
+  const endIn = (answer: Answer, ...path: string[]): unknown =>
+    field(answer.body, ...path, "view", "expiresAt");
+
+  it("gives an agent none that outlasts it, however it's given", async () => {
+    const person = ACCOUNTS.person;
+    const { token, tokenId } = await fullToken();
+    const session = await signedIn("person");
+    const [old, gone] = [
+      await makeAgent(session, "old"),
+      await makeAgent(session, "gone"),
+    ];
+    const seal = await sealFor(person, token);
+    const at = Date.now() + NEAR;
+    await moveEnd(person, tokenId, at);
+
+    const theirs = await call(
+      ACCOUNTS.org,
+      seal,
+      "POST",
+      "/agents",
+      agentBody("theirs"),
+    );
+    expect(theirs.status).toBe(201);
+    expect(endIn(theirs, "token")).toBe(at);
+    const own = await call(
+      person,
+      seal,
+      "POST",
+      "/agents",
+      agentBody("own", null),
+    );
+    expect(own.status).toBe(201);
+    expect(endIn(own, "token")).toBe(at);
+
+    const fine = await call(person, seal, "POST", "/tokens", {
+      ...FINE,
+      expires: { kind: "default" },
+    });
+    expect(fine.status).toBe(201);
+    expect(endIn(fine)).toBe(at);
+
+    const given = await call(old.id, seal, "POST", "/tokens", {
+      ...FULL,
+      name: "given",
+    });
+    expect(given.status).toBe(403);
+    const replaced = await call(old.id, seal, "POST", "/tokens/replace");
+    expect(replaced.status).toBe(201);
+    expect(endIn(replaced, "token")).toBe(at);
+    expect((await call(gone.id, session, "POST", "/revoke")).status).toBe(200);
+    const restored = await call(gone.id, seal, "POST", "/restore");
+    expect(restored.status).toBe(200);
+    expect(endIn(restored, "token")).toBe(at);
+  });
+
+  it("holds an agent's own token to its row, for an agent it makes", async () => {
+    const person = ACCOUNTS.person;
+    const made = await call(
+      person,
+      await signedIn("person"),
+      "POST",
+      "/agents",
+      { ...agentBody("lead", null), mayStart: true },
+    );
+    expect(made.status).toBe(201);
+    const id = Number(field(made.body, "agent", "accountId"));
+    const seal = await sealFor(id, text(made.body, "token", "token"));
+    const at = Date.now() + NEAR;
+    await moveEnd(id, text(made.body, "token", "view", "tokenId"), at);
+
+    const again = await call(id, seal, "POST", "/tokens", {
+      ...FULL,
+      name: "again",
+    });
+    // The change raised its version, so its own Account takes nothing on the old seal.
+    expect(again.status).toBe(401);
+    const child = await call(
+      person,
+      seal,
+      "POST",
+      "/agents",
+      agentBody("worker", null),
+    );
+    expect(child.status).toBe(201);
+    expect(endIn(child, "token")).toBe(at);
+  });
+
+  it("gives a new agent none once it's revoked, and the agent can be made again", async () => {
+    const person = ACCOUNTS.person;
+    const { token, tokenId } = await fullToken();
+    const seal = await sealFor(person, token);
+    const session = await signedIn("person");
+    expect(
+      (await call(person, session, "DELETE", "/tokens/" + tokenId)).status,
+    ).toBe(204);
+    for (const [owner, given] of [
+      [ACCOUNTS.org, GIVEN],
+      [person, null],
+    ] as const) {
+      const body = agentBody("late", given);
+      expect((await call(owner, seal, "POST", "/agents", body)).status).toBe(
+        401,
+      );
+      const made = await call(owner, session, "POST", "/agents", body);
+      expect(made.status).toBe(201);
+      expect(endIn(made, "token")).toBeNull();
+    }
+    expect(await recorded(tokenId)).toEqual([]);
+  });
+});
+
 describe("the agents a token made or issued a token for", () => {
   it("are recorded for a full token, and for a session it opened, and paged by id", async () => {
     const person = ACCOUNTS.person;

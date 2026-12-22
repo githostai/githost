@@ -6000,6 +6000,21 @@ describe("whom a run held for approval tells", () => {
       },
     );
 
+  it("a deleted one, which isn't listed here, by the owner it names", async () => {
+    const o = tenantName("org");
+    await give(A.stranger, "admin", null);
+    await runInDurableObject(
+      env.TenantDomain.getByName(o),
+      (_: TenantDomain, state) => {
+        DirectorySql.unlistRepo(state.storage.sql, REPOS.orgRepo);
+      },
+    );
+    const repo = "repoId=" + String(REPOS.orgRepo);
+    expect(await approvers(o, repo + "&owner=" + String(A.org))).toEqual({
+      ids: [A.person, A.stranger],
+    });
+  });
+
   it("a person's repository: its owner", async () => {
     const repo = "repoId=" + String(REPOS.personRepo);
     expect(await approvers(tenantName("person"), repo)).toEqual({

@@ -529,6 +529,7 @@ async function openReceive(
     {
       admin,
       skip: req.hooksOption === "skip",
+      isPublic: context.entity.visibility === "public",
     },
     now,
   );

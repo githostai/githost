@@ -388,6 +388,8 @@ interface RepoFactsEvent extends StreamEventBase {
   readonly hasWiki?: boolean;
   /** Whether its issues are on, for its owner's lists. Absent as `archived` is. */
   readonly hasIssues?: boolean;
+  /** Whether it's a template, for its owner's lists. Absent as `archived` is. */
+  readonly isTemplate?: boolean;
 }
 
 /** Whether the default branch passes its checks, as it stands after a change. Each replaces the last. */

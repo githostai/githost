@@ -259,10 +259,37 @@ function credentialOf(
  * When a token the caller gives must end by: with the token they're on, so one that's leaked leaves
  * none in an agent's hands past its own end. null for no bound: a person signed in, a token that
  * never ends, an agent in a session githost started (it holds no lasting token), or auth itself.
+ * Their seal can be a minute old, and the token's end moved closer since, so the earlier of the two
+ * counts: the token's own row where it's this account's, else `asked`, what its account just answered.
  */
-function endGivenBy(access: Account.ContextAccess): number | null {
+function endGivenBy(
+  access: Account.ContextAccess,
+  asked: number | null = null,
+): number | null {
   const credential = AccountOps.principalOf(access)?.credential;
-  return credential?.kind === "token" ? credential.expiresAt : null;
+  if (credential?.kind !== "token") return null;
+  return earlier(
+    credential.expiresAt,
+    AccountOps.isSelf(access) ? endOf(access.context, credential.id) : asked,
+  );
+}
+
+/** When this account's token `tokenId` ends, as its row says now; null: never, or it's no token here. */
+function endOf(context: Account.Context, tokenId: string): number | null {
+  const { accountId } = context.entity;
+  return (
+    CredentialSql.select(context.sql, { accountId, tokenId })?.expiresAt ?? null
+  );
+}
+
+/** endOf, for a token about to give another: 401 once it has ended, whatever its seal says. */
+function endToGive(
+  context: Account.Context,
+  tokenId: string,
+  now: number,
+): number | null {
+  if (isEnded(context, tokenId, now)) throw badCredentials();
+  return endOf(context, tokenId);
 }
 
 /**
@@ -1960,8 +1987,11 @@ function madeWithIdOf(
     : null;
 }
 
-/** The caller as a token's giver; nobody when it's no principal. */
-function giverOf(access: Account.ContextAccess): CredentialGiver {
+/** The caller as a token's giver; nobody when it's no principal. `asked` as endGivenBy's. */
+function giverOf(
+  access: Account.ContextAccess,
+  asked: number | null = null,
+): CredentialGiver {
   const principal = AccountOps.principalOf(access);
   const credential = principal?.credential;
   return {
@@ -1972,7 +2002,7 @@ function giverOf(access: Account.ContextAccess): CredentialGiver {
       credential?.kind === "token" && AccountOps.isSelf(access)
         ? originOf(access.context, credential.id)
         : null,
-    end: endGivenBy(access),
+    end: endGivenBy(access, asked),
     actor: AuditActs.actorOf(access),
   };
 }
@@ -3183,7 +3213,10 @@ export {
   DEVICE_PERMISSIONS,
   giverOf,
   parseIssueBody,
+  earlier,
   endGivenBy,
+  endOf,
+  endToGive,
   endSession,
   isMeter,
   openSession,

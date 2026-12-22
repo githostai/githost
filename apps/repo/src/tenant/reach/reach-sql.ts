@@ -2093,6 +2093,7 @@ function candidates(
 function administrators(
   sql: SqlStorage,
   repoId: number,
+  ownerId: number,
   except: number | null,
   below: number,
   limit: number,
@@ -2111,16 +2112,16 @@ function administrators(
     .exec<{ readonly id: number }>(
       [
         from(
-          "FROM repos r JOIN accounts o ON o.account_id = r.owner_id AND o.kind = 'User' WHERE r.repo_id = ?1",
-          "r.owner_id",
+          "FROM accounts o WHERE o.account_id = ?5 AND o.kind = 'User'",
+          "o.account_id",
         ),
         from(
-          "FROM repos r JOIN accounts o ON o.account_id = r.owner_id AND o.kind = 'Bot' WHERE r.repo_id = ?1",
+          "FROM accounts o WHERE o.account_id = ?5 AND o.kind = 'Bot'",
           "o.owner_id",
         ),
         from(
-          "FROM members m WHERE m.role = 'owner' AND EXISTS (SELECT 1 FROM repos r JOIN accounts o " +
-            "ON o.account_id = r.owner_id AND o.kind = 'Organization' WHERE r.repo_id = ?1)",
+          "FROM members m WHERE m.role = 'owner' AND EXISTS (SELECT 1 FROM accounts o " +
+            "WHERE o.account_id = ?5 AND o.kind = 'Organization')",
           "m.account_id",
         ),
         from(
@@ -2138,6 +2139,7 @@ function administrators(
       below,
       except ?? 0,
       limit,
+      ownerId,
     )
     .toArray()
     .map((r) => r.id);

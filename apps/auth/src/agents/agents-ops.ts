@@ -1298,11 +1298,13 @@ async function replaceTokens(
     await requireNoKeys(access, agent);
   }
   const tokenId = tokenUsed(access);
-  if (tokenId !== null)
-    await recordTokenAgent(access, principal.id, tokenId, agent.accountId);
+  const end =
+    tokenId === null
+      ? null
+      : await recordTokenAgent(access, principal.id, tokenId, agent.accountId);
   const { created, bumped } = await CredentialOps.replaceTokens(
     context,
-    CredentialOps.giverOf(access),
+    CredentialOps.giverOf(access, end),
     now,
   );
   if (bumped)
@@ -1327,15 +1329,15 @@ function selfKey(agent: Account.BotDef & Account.ValFields): Agents.Key {
   };
 }
 
-/** Record at `personId`'s Account (1) that their token issues `agentId` a token. */
+/** Record at `personId`'s Account (1) that their token issues `agentId` a token, and answer when theirs ends. */
 async function recordTokenAgent(
   access: Account.ContextAccess,
   personId: number,
   tokenId: string,
   agentId: number,
-): Promise<void> {
+): Promise<number | null> {
   const { context, rid } = access;
-  await CredentialClient.addTokenAgent(
+  const { endsAt } = await CredentialClient.addTokenAgent(
     {
       AccountDomain: context.env.AccountDomain,
       token: await signService({
@@ -1350,6 +1352,7 @@ async function recordTokenAgent(
     tokenId,
     { agentId },
   );
+  return endsAt;
 }
 
 /**
@@ -1450,11 +1453,12 @@ async function makeOwned(
   let { chain } = lineage;
   let { models, effort } = body;
   let budgetId: number | undefined;
+  let { tokenEnd } = lineage;
   // Where its first token comes from: a person here, as of now, when they were found to have the standing.
   let origin: Credential.Origin | null =
     by === "person" ? { by: creatorId, at: now } : null;
-  if (by === "agent")
-    ({ chain, models, effort, budgetId, origin } = await startMaking(
+  if (by === "agent") {
+    const making = await startMaking(
       access,
       creatorId,
       {
@@ -1465,7 +1469,10 @@ async function makeOwned(
         tokenId: tokenUsed(access),
       },
       inserted,
-    ));
+    );
+    ({ chain, models, effort, budgetId, origin } = making);
+    tokenEnd = CredentialOps.earlier(tokenEnd, making.tokenEndsAt);
+  }
   // Before it exists, so one refused leaves no agent made without what was asked for.
   try {
     await give(body.secrets, held.accountId);
@@ -1557,6 +1564,21 @@ async function makeOwned(
     },
     now,
   );
+  // The token it's made on, as it stands now, where a seal can be a minute old: one that has ended gives
+  // none, and this one ends with it. Its creator's Account says: this one, or theirs (1), which records the
+  // agent too. An agent's maker said already.
+  if (lineage.tokenId !== null)
+    tokenEnd = CredentialOps.earlier(
+      tokenEnd,
+      creatorId === owner.accountId
+        ? CredentialOps.endToGive(context, lineage.tokenId, Date.now())
+        : await recordTokenAgent(
+            access,
+            creatorId,
+            lineage.tokenId,
+            held.accountId,
+          ),
+    );
   // For its creator, who the token is recorded as made by (it ends if they leave its org).
   const giver = CredentialOps.giverOf(access);
   const token = firstToken
@@ -1578,9 +1600,9 @@ async function makeOwned(
           madeWithId: giver.madeWithId,
           origin,
           expires:
-            lineage.tokenEnd === null
+            tokenEnd === null
               ? { kind: "never" }
-              : { kind: "at", at: lineage.tokenEnd },
+              : { kind: "at", at: tokenEnd },
         },
       )
     : null;

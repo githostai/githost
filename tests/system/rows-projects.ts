@@ -570,8 +570,11 @@ async function pasteAction({
     name: `projects: a table's paste of Done over ${String(PASTED)} issues, closing them, then its Undo`,
     // 14,494 read and 3,577 written, plus a fifth: what the issues' Repo writes as each closes and
     // reopens is most of it. The watchers' Inboxes hear about 200 events, and each forgets two seen
-    // over a week ago as it remembers its own (threads-sql.ts seenAdd): 400 more read.
-    rows: { read: 17_800, written: 4_300 },
+    // over a week ago as it remembers its own (threads-sql.ts seenAdd): 400 more read. Of 17,850 read
+    // in rows.test.ts, which waits for the queue: 2,640 are the Project told of each issue by itself
+    // (project-items/facts, 53 of them at 50 rows), 100 the Inboxes the Repo notes it writes to
+    // (told-sql.ts), a row an event, and 100 the organization's webhooks, a row an event.
+    rows: { read: 18_400, written: 4_300 },
     act: async () => {
       const set = await post([
         ["op", "paste"],

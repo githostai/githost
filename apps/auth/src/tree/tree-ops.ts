@@ -378,13 +378,15 @@ async function restore(
   // Under the token that restores it (their Account, 1), when it's about to be given the agent's.
   const principal = AccountOps.principalOf(access);
   const tokenId = AgentsOps.tokenUsed(access);
-  if (givesToken && principal?.kind === "user" && tokenId !== null)
-    await AgentsOps.recordTokenAgent(
-      access,
-      principal.id,
-      tokenId,
-      agent.accountId,
-    );
+  const end =
+    givesToken && principal?.kind === "user" && tokenId !== null
+      ? await AgentsOps.recordTokenAgent(
+          access,
+          principal.id,
+          tokenId,
+          agent.accountId,
+        )
+      : null;
   const actor = AuditActs.actorOf(access);
   const bumped = AuditActs.act(context, { actor, now }, () => {
     // Again, in the stretch that writes: a retirement or an administrator's revoke may have landed
@@ -409,7 +411,7 @@ async function restore(
         context,
         RESTORED_TOKEN,
         now,
-        CredentialOps.giverOf(access),
+        CredentialOps.giverOf(access, end),
         false,
       )
     : null;
@@ -1251,7 +1253,9 @@ async function startMaking(
       body.tokenId === null
         ? null
         : CredentialOps.originOf(context, body.tokenId);
-    return { ...making, budgetId, origin };
+    const tokenEndsAt =
+      body.tokenId === null ? null : CredentialOps.endOf(context, body.tokenId);
+    return { ...making, budgetId, origin, tokenEndsAt };
   } catch (error) {
     // Refused, nothing was given: the child this recorded isn't being made.
     if (added && isFinal(error)) TreeSql.deleteChild(sql, body.childId);

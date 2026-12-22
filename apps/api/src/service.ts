@@ -1249,6 +1249,14 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
     return await get(() => CodeOps.searchWikis(call));
   if (s.length === 1 && a === "meta")
     return await get(() => RestOps.getMeta(call));
+  if (s.length === 1 && a === "licenses")
+    return await get(() => ReposOps.getLicenses(call));
+  if (s.length === 2 && a === "licenses" && b !== undefined)
+    return await get(() => ReposOps.getLicense(call, b));
+  if (s.length === 2 && a === "gitignore" && b === "templates")
+    return await get(() => ReposOps.getGitignores(call));
+  if (s.length === 3 && a === "gitignore" && b === "templates")
+    return await get(() => ReposOps.getGitignore(call, s[2] ?? ""));
   if (s.length === 1 && a === "rate_limit")
     return await get(() => RestOps.getRateLimit(call));
   if (s.length === 2 && a === "repositories" && b !== undefined)
@@ -1324,6 +1332,8 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
         : notAllowed();
     if (tail.length === 1 && tail[0] === "merge-upstream")
       return await post(() => ReposOps.postMergeUpstream(call, b, c));
+    if (tail.length === 1 && tail[0] === "generate")
+      return await post(() => ReposOps.postGenerate(call, b, c));
     if (tail.length === 1 && tail[0] === "restore")
       return await post(() => DeletedRepos.postRestoreNamed(call, b, c));
     if (tail.length === 1 && tail[0] === "transfer")

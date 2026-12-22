@@ -133,6 +133,7 @@ async function listTenantRepos(
           skip: skipOf(q),
           privacy: q.privacy ?? null,
           fork: q.fork === undefined ? null : String(q.fork),
+          template: q.template === undefined ? null : "true",
         }),
     )
   ).json<Directory.ListReposAnswer>();
@@ -570,6 +571,7 @@ async function tenantApprovers(
   ref: Tenant.Ref,
   repoId: number,
   except: number | null,
+  ownerId?: number,
 ): Promise<Reach.ApproversAnswer> {
   return (
     await callTenant(
@@ -577,7 +579,11 @@ async function tenantApprovers(
       ref,
       "GET",
       "/reach/approvers" +
-        query({ repoId, ...(except === null ? {} : { except }) }),
+        query({
+          repoId,
+          ...(except === null ? {} : { except }),
+          ...(ownerId === undefined ? {} : { owner: ownerId }),
+        }),
     )
   ).json<Reach.ApproversAnswer>();
 }

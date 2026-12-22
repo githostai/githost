@@ -644,6 +644,7 @@ const ACCOUNT_CALLS: readonly (readonly [string, string, string, unknown])[] = [
   ["GET", R_ + "/events", PIN_ + "/events?per_page=10", undefined],
   ["POST", R_ + "/forks", PIN_ + "/forks", { name: "pin-fork" }],
   ["GET", R_ + "/forks", PIN_ + "/forks?per_page=10", undefined],
+  ["POST", R_ + "/generate", PIN_ + "/generate", { name: "pin-too" }],
   [
     "POST",
     R_ + "/merge-upstream",
@@ -1947,6 +1948,10 @@ const REST_PATHS: readonly (readonly [string, string])[] = [
   ],
   ["/api/v3/repos/:owner/:repo", "/api/v3/repos/acceptance/pin"],
   ["/api/v3/repositories/:id", "/api/v3/repositories/501"],
+  ["/api/v3/licenses", "/api/v3/licenses?featured=true"],
+  ["/api/v3/licenses/:license", "/api/v3/licenses/mit"],
+  ["/api/v3/gitignore/templates", "/api/v3/gitignore/templates"],
+  ["/api/v3/gitignore/templates/:name", "/api/v3/gitignore/templates/Node"],
   ["/api/v3/meta", "/api/v3/meta"],
   ["/api/v3/rate_limit", "/api/v3/rate_limit"],
   // Five repositories, each one call: the bound's worst.
@@ -5623,6 +5628,7 @@ describe("each route's subrequest bound", () => {
         CALLER + Overlaps.BOUNDS.listOverlaps,
       // The repository by name, then RepoService's upload stream (images-ops.ts).
       "/api/v3/repos/:owner/:repo/images": CALLER + 2,
+      "/api/v3/repos/:owner/:repo/generate": CALLER + Repos.BOUNDS.generateRepo,
       // The repository by name, then its object.
       "/api/v3/repos/:owner/:repo/images/:id": CALLER + 2,
       // The repository by name, then its object (mod-secrets-ops.ts).
@@ -5657,6 +5663,10 @@ describe("each route's subrequest bound", () => {
       // By path, so the last method's: PUT's, past GET's getTopics.
       "/api/v3/repos/:owner/:repo/topics": CALLER + Repos.BOUNDS.replaceTopics,
       "/api/v3/repositories/:id": CALLER + Repos.BOUNDS.getRepoById,
+      "/api/v3/licenses": CALLER,
+      "/api/v3/licenses/:license": CALLER,
+      "/api/v3/gitignore/templates": CALLER,
+      "/api/v3/gitignore/templates/:name": CALLER,
       "/api/v3/meta": CALLER,
       "/api/v3/rate_limit": CALLER,
       "/api/v3/search/code": CALLER + Search.BOUNDS.searchCode,

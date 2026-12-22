@@ -20,6 +20,8 @@
     "./wiki": "./src/wiki/wiki.ts",
     "./wiki-links": "./src/wiki/wiki-links.ts",
     "./forks": "./src/forks/forks.ts",
+    "./templates": "./src/templates/templates.ts",
+    "./templates-client": "./src/templates/templates-client.ts",
     "./forks-client": "./src/forks/forks-client.ts",
     "./inbox": "./src/inbox/index.ts",
     "./issues": "./src/issues/issues.ts",

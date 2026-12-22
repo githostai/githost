@@ -314,13 +314,13 @@ async function postTokens(
     now,
   );
   if (body.full) throw CredentialOps.fullIsMadeInASession();
-  await recordGiven(access);
+  const end = await recordGiven(access);
   return AccountOps.json(
     await CredentialOps.createToken(
       access.context,
       body,
       now,
-      CredentialOps.giverOf(access),
+      CredentialOps.giverOf(access, end),
       false,
     ),
     201,
@@ -330,9 +330,12 @@ async function postTokens(
 /**
  * Record at the caller's Account (1) that the token they're on gives this agent one, before it's given,
  * so they find it once they revoke theirs (GET /tokens/:tokenId/agents, and the revoke's audit entry).
- * Nothing for an agent's own, which its account's line has, nor for a caller on no token.
+ * Nothing for an agent's own, which its account's line has, nor for a caller on no token. Answers when
+ * their token ends, as it stands there now (giverOf's `asked`); null: never, or nothing was recorded.
  */
-async function recordGiven(access: Account.ContextAccess): Promise<void> {
+async function recordGiven(
+  access: Account.ContextAccess,
+): Promise<number | null> {
   const principal = AccountOps.principalOf(access);
   const tokenId = AgentsOps.tokenUsed(access);
   if (
@@ -341,8 +344,8 @@ async function recordGiven(access: Account.ContextAccess): Promise<void> {
     tokenId === null ||
     AccountOps.isSelf(access)
   )
-    return;
-  await AgentsOps.recordTokenAgent(
+    return null;
+  return await AgentsOps.recordTokenAgent(
     access,
     principal.id,
     tokenId,
@@ -592,7 +595,8 @@ async function postTokenRunner(
 
 /**
  * POST /tokens/:tokenId/agents `{agentId}`: auth recording, for this account, an agent its token is
- * about to be issued a token for (`S(auth, tree)`). A repeat changes nothing; 401 once the token has ended.
+ * about to be issued a token for (`S(auth, tree)`), answering when the token ends, as it stands now: what
+ * it gives ends by then. A repeat changes nothing; 401 once the token has ended.
  */
 async function postTokenAgent(
   access: Account.ContextAccess,
@@ -613,10 +617,9 @@ async function postTokenAgent(
     throw invalid("agentId: an account id");
   const now = Date.now();
   // Its seal outlasts its revoke by up to a minute: it gives nothing in that time.
-  if (CredentialOps.isEnded(context, tokenId, now))
-    throw CredentialOps.badCredentials();
+  const endsAt = CredentialOps.endToGive(context, tokenId, now);
   CredentialSql.insertTokenAgent(context.sql, tokenId, agentId, now);
-  return new Response(null, { status: 204 });
+  return AccountOps.json({ endsAt } satisfies Credential.TokenAgentAdded);
 }
 
 const isTime = (value: unknown): value is number =>
@@ -857,12 +860,12 @@ async function postTokenRotate(
       message:
         "A token can't renew itself to a new end: renew it signed in, or with another full-access token",
     });
-  await recordGiven(access);
+  const end = await recordGiven(access);
   const { rotated, bumped } = await CredentialOps.rotateToken(
     access.context,
     tokenId,
     now,
-    CredentialOps.giverOf(access),
+    CredentialOps.giverOf(access, end),
     AccountOps.isSelf(access),
     expires,
   );

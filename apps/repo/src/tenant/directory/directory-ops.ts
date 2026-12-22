@@ -90,6 +90,7 @@ function entry(
     archived: r.archived === 1,
     hasWiki: r.hasWiki === 1,
     hasIssues: r.hasIssues === 1,
+    isTemplate: r.isTemplate === 1,
     role: reader.kind === "account" ? ReachSql.roleAt(r.rank) : null,
   };
 }
@@ -246,6 +247,7 @@ async function listRepos(
       after,
       repoIds: granted,
       orPublic: open,
+      templates: q.template === true,
       rank,
       limit: MAX_LIST_REPOS,
     });
