@@ -623,6 +623,13 @@ export function parse(
     if (type === "assistant") {
       const c = Array.isArray(msg.content) ? (msg.content as Json[]) : [];
       for (const b of c) {
+        // Claude Code's own line, not the agent's, when it opens a conversation cut off mid-turn (githost#742).
+        if (
+          b.type === "text" &&
+          msg.model === "<synthetic>" &&
+          s(b.text).trim() === "No response requested."
+        )
+          continue;
         if (b.type === "text" && s(b.text).trim() !== "")
           rows.push({ kind: "said", n: here, at, text: s(b.text) });
         else if (b.type === "thinking" && s(b.thinking).trim() !== "")
