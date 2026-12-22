@@ -13419,6 +13419,7 @@ jobs:
       );
       await git(tmp, "init", "-q", "-b", "main", pw);
       writeFileSync(join(pw, "README.md"), "# plaza\n\nOpen to all.\n");
+      writeFileSync(join(pw, "hours.html"), "<h1>Open at nine</h1>\n");
       await git(pw, "add", ".");
       await git(pw, "commit", "-qm", "Plaza begins");
       await git(pw, "push", "-q", pr, "main");
@@ -13526,6 +13527,20 @@ jobs:
         );
         await b.get(path);
       }
+
+      // A web page runs for a stranger too: its frame is served by how the browser asks for it (githost#773).
+      const hours = await fetch(`${BASE}${R}/frame?path=hours.html`, {
+        headers: {
+          "sec-fetch-dest": "iframe",
+          "sec-fetch-site": "same-origin",
+        },
+        redirect: "manual",
+      });
+      const ran = await hours.text();
+      expect(
+        hours.status === 200 && ran.includes("Open at nine"),
+        `a web page's frame, signed out: ${hours.status} ${hours.headers.get("location") ?? ""}`,
+      );
 
       // Signed in but outside the repository (reading it only because it's public): its owner on
       // People, not who else has access (githost-product, 2026-12-12); no Access panel on the code page.

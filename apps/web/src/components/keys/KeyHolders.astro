@@ -71,7 +71,7 @@ const taken = held.taken?.agent !== undefined && held.taken.agent !== null && !h
                   {(h.passedTo.length > 0 || h.instead.length > 0 || has.repositories.length > 0) && (
                     <Fragment slot="facts">
                       {h.passedTo.length > 0 && <li><strong>Lose it:</strong> {shown(h)}, and {passedText(h.passedTo)}, which got it from {shown(h)}.</li>}
-                      {h.instead.map((k) => <li><strong>Keeps another:</strong> {k.level === "repository" ? `in ${k.of ?? "a repository you can't open"}, ${shown(h)} goes on using that repository's ${held.name}.` : `${shown(h)} goes on using ${k.of ?? "another account"}'s ${held.name}.`}</li>)}
+                      {h.instead.map((k) => <li><strong>Not taken:</strong> {k.level === "repository" && k.of === undefined ? `the ${held.name} of a repository you can't open` : `${k.of ?? "another account"}'s ${held.name}`}, the nearer key {shown(h)} has been using.</li>)}
                       {has.repositories.map((r) => <li><strong>Keeps this one:</strong> while it works in {place(r)}, if it can write there.</li>)}
                     </Fragment>
                   )}

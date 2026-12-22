@@ -1,8 +1,8 @@
 ---
 title: "See how a picture changed"
 date: "2026-12-22"
-order: 1
-added: "2026-12-22T17:21:03Z"
+order: 2
+added: "2026-12-22T18:16:01Z"
 docs:
   label: "Read it"
   href: "/docs/using/pull-requests#read-it"

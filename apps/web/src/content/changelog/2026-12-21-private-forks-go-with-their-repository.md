@@ -1,7 +1,7 @@
 ---
 title: "Private forks go with their repository"
 date: "2026-12-22"
-order: 30
+order: 32
 added: "2026-12-22T08:14:32Z"
 docs:
   label: "Deleting a repository that has forks"

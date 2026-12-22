@@ -149,6 +149,12 @@ void describe("threads", () => {
       [t.asks, t.asked_at, t.updated_at],
       ["mention", "2026-01-01T00:00:00Z", "2026-01-02T03:04:05Z"],
     );
+    assert.equal(t.answer_awaited, false);
+    assert.equal(
+      threadShape({ ...thread, asks: "mention", answerAwaited: true }, shaping)
+        .answer_awaited,
+      true,
+    );
     assert.equal(threadShape(thread, shaping).asked_at, null);
   });
 
