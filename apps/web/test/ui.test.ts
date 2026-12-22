@@ -9568,7 +9568,9 @@ void describe("server rendering", () => {
     const cookie = `githost_session=${SESSION}`;
     const html = await (await fetch(page, { headers: { cookie } })).text();
     assert.match(html, /Keep transcripts from Ada.s laptop on githost\?/);
-    assert.match(html, /None has been sent/);
+    assert.match(html, /Until you choose, they stay on the computer\./);
+    // One agent's own answer can have sent some already, so it never says none was.
+    assert.match(html, /An agent you.ve chosen for by itself/);
     assert.match(
       html,
       /<strong[^>]*>Another kind of secret, or your name in a file, can still get through\.<\/strong>/,
