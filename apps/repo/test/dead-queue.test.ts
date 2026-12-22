@@ -1,8 +1,9 @@
 // repo's githost-dead consumer: what each kind of dead message is logged as, and that nothing private
 // a message carries reaches the log.
 import type { Message, MessageBatch } from "@cloudflare/workers-types";
-import type * as Inbound from "@githost/lib/inbound";
+import * as Inbound from "@githost/lib/inbound";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { resources } from "../resources.ts";
 import * as Dead from "../src/dead/dead-queue.ts";
 import type * as Webhooks from "../src/webhooks/webhooks.ts";
 
@@ -103,19 +104,24 @@ const KNOWN: readonly (readonly [unknown, string])[] = [
 const message = (
   body: unknown,
   id: string,
-): Message<unknown> & { acked: boolean } => ({
+): Message<unknown> & { acked: boolean; again: number | undefined } => ({
   id,
   timestamp: new Date("2026-12-15T10:00:00Z"),
   body,
   attempts: 1,
   acked: false,
+  again: undefined,
   ack() {
     this.acked = true;
   },
-  retry() {
-    throw new Error("a dead letter is never sent again");
+  retry(options) {
+    this.again = options?.delaySeconds;
   },
 });
+
+const never: Dead.PutBack = () => {
+  throw new Error("nothing here goes back on a queue");
+};
 
 describe("githost-dead", () => {
   afterEach(() => {
@@ -145,10 +151,14 @@ describe("githost-dead", () => {
       messages: bodies.map((b, i) => message(b, "m" + String(i))),
     };
     const told: number[][] = [];
-    await Dead.processBatch(batch as MessageBatch<unknown>, (ids) => {
-      told.push([...ids]);
-      return Promise.resolve();
-    });
+    await Dead.processBatch(
+      batch as MessageBatch<unknown>,
+      (ids) => {
+        told.push([...ids]);
+        return Promise.resolve();
+      },
+      () => Promise.resolve(),
+    );
     // The one well-formed wake's agent is told its wake was lost, once (githost#668).
     expect(told).toEqual([[41]]);
     expect(lines).toHaveLength(bodies.length);
@@ -173,8 +183,79 @@ describe("githost-dead", () => {
     await Dead.processBatch(
       batchOf([wake, { ...wake, agentId: 42 }, wake, took]),
       lost,
+      never,
     );
-    await Dead.processBatch(batchOf([took, moved]), lost);
+    await Dead.processBatch(batchOf([took, moved]), lost, never);
     expect(told).toEqual([[41, 42]]);
+  });
+
+  it("puts what ends somebody's access back on its queue, marked, and then acks it", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    // The last is one this code can't read, from a newer Worker: its kind is enough.
+    const newer = { kind: "member-left", organization: "9" };
+    const look: Inbound.CodespaceLookMessage = {
+      kind: "codespace-look",
+      accountId: 9,
+      codespaceId: "c-1",
+    };
+    const messages = [leaked, left, demoted, look, newer].map((b, i) =>
+      message(b, "m" + String(i)),
+    );
+    const others = [wake, moved, usage, delivery, "text", null].map((b, i) =>
+      message(b, "o" + String(i)),
+    );
+    const sent: unknown[] = [];
+    await Dead.processBatch(
+      { messages: [...messages, ...others] } as Pick<
+        MessageBatch<unknown>,
+        "messages"
+      > as MessageBatch<unknown>,
+      () => Promise.resolve(),
+      (queue, body) => {
+        // Not acked before it's there.
+        expect(messages[sent.length]?.acked).toBe(false);
+        sent.push([queue, body]);
+        return Promise.resolve();
+      },
+    );
+    expect(sent).toEqual([
+      ["githost-credential-leaked", { ...leaked, again: true }],
+      ["githost-member-left", { ...left, again: true }],
+      ["githost-member-left", { ...demoted, again: true }],
+      ["githost-member-left", { ...look, again: true }],
+      ["githost-member-left", { ...newer, again: true }],
+    ]);
+    expect(messages.every((m) => m.acked)).toBe(true);
+    // auth reads them as it did the first time.
+    expect(Inbound.isCredentialLeakedMessage({ ...leaked, again: true })).toBe(
+      true,
+    );
+    for (const m of [left, demoted, look])
+      expect(Inbound.isMemberLeftMessage({ ...m, again: true })).toBe(true);
+  });
+
+  it("keeps one that couldn't be put back, for about three days, and goes on with the rest", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const [first, second] = [message(leaked, "m0"), message(left, "m1")];
+    await Dead.processBatch(
+      { messages: [first, second] } as Pick<
+        MessageBatch<unknown>,
+        "messages"
+      > as MessageBatch<unknown>,
+      () => Promise.resolve(),
+      (queue) =>
+        queue === "githost-credential-leaked"
+          ? Promise.reject(new Error("no"))
+          : Promise.resolve(),
+    );
+    expect(first).toMatchObject({ acked: false, again: 10 });
+    expect(second).toMatchObject({ acked: true, again: undefined });
+    const retries = resources("production").queues.consumers.find(
+      (c) => c.queue === "githost-dead",
+    )?.maxRetries;
+    let s = 0;
+    for (let n = 1; n <= (retries ?? 0); n++) s += Dead.backDelay(n);
+    expect(s).toBeGreaterThan(2.5 * 86_400);
+    expect(s).toBeLessThan(3.5 * 86_400);
   });
 });

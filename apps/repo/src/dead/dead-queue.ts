@@ -1,8 +1,12 @@
 // repo's githost-dead consumer (backend-queue): the dead-letter queue every other queue ends in. A
 // message arrives once its own consumer has failed it on every attempt, so it's work that will not
 // happen: a webhook never delivered, an agent never woken. Each is logged as one error line, saying
-// what it was and whose, then acked. Nothing is sent again: what failed every attempt needs someone
-// to look, and the ids say where.
+// what it was and whose, then acked: what failed every attempt needs someone to look, and the ids say
+// where.
+//
+// Work that ends somebody's access is never given up on. Its message goes back on the queue it came
+// from, marked `again`, and is acked only once it's there; auth tries it for another three days
+// (auth's queue-retry.ts). Nothing else is sent again.
 //
 // What a line may hold: what kind of message it was, ids (accounts, repositories, webhooks, jobs), and
 // GitHub's event names. Never the message itself: a session's move carries paths on a person's
@@ -58,8 +62,7 @@ function describe(body: unknown): string {
     case "usage-notice":
       return `a usage notice: account ${id("tenantId")}, ${name("metric")} ${id("level")}%`;
     case "credential-leaked": {
-      // Never ended: live tokens someone handled. Their hashes (never a token) say which, so an
-      // operator can end them by hand at the account (POST /credential/leaked).
+      // Not ended yet: live tokens someone handled. Their hashes (never a token) say which.
       const hashes = get("hashes");
       const listed = Array.isArray(hashes)
         ? hashes.map((h: unknown) =>
@@ -85,6 +88,63 @@ function log(message: Message<unknown>): void {
   console.error(
     `githost-dead: ${describe(message.body)} (message ${message.id}, sent ${message.timestamp.toISOString()})`,
   );
+}
+
+/** The queues whose messages go back on them. */
+type BackQueue = "githost-credential-leaked" | "githost-member-left";
+
+/**
+ * The queue a dead message goes back on, by its kind alone: a newer Worker may have sent one of a
+ * shape this code can't read, and the work is as much needed. Undefined for one that's only logged.
+ */
+function backOf(body: unknown): BackQueue | undefined {
+  if (typeof body !== "object" || body === null) return undefined;
+  switch (Reflect.get(body, "kind")) {
+    case "credential-leaked":
+      return "githost-credential-leaked";
+    case "member-left":
+    case "owner-demoted":
+    // Asks whether somebody may still use their codespace, so it's what closes it once they may not.
+    case "codespace-look":
+      return "githost-member-left";
+    default:
+      return undefined;
+  }
+}
+
+/** Puts a message on a queue again; throws when it isn't there. */
+type PutBack = (queue: BackQueue, body: object) => Promise<void>;
+
+/** The real port: one send. */
+function putBackPort(env: Env): PutBack {
+  return async (queue, body) => {
+    if (queue === "githost-credential-leaked")
+      await env.CredentialLeakedQueue.send(body);
+    else await env.MemberLeftQueue.send(body);
+  };
+}
+
+/** Seconds before a message that couldn't be put back is tried again, by its attempts so far: 10 s, then up to an hour. */
+const backDelay = (attempts: number): number =>
+  Math.min(3600, 10 * 3 ** Math.min(Math.max(attempts, 1) - 1, 6));
+
+/** Sent, then acked: sent twice it ends nothing twice, and acked first it could be lost between. */
+async function putBack(
+  message: Message<unknown>,
+  queue: BackQueue,
+  back: PutBack,
+): Promise<void> {
+  try {
+    await back(queue, { ...Object(message.body), again: true });
+  } catch (error) {
+    console.error(
+      `githost-dead: message ${message.id} couldn't go back on ${queue} (attempt ${String(message.attempts)})`,
+      error,
+    );
+    message.retry({ delaySeconds: backDelay(message.attempts) });
+    return;
+  }
+  message.ack();
 }
 
 /** The agent a lost wake was for; undefined for any other message. */
@@ -126,22 +186,34 @@ function lostWakesPort(env: Env): LostWakes {
 }
 
 /**
- * One batch: each message logged, each agent with a lost wake told once, and all acked as it returns.
+ * One batch: each message logged, what ends somebody's access put back on its queue, each agent with a
+ * lost wake told once, and the rest acked as it returns.
  * A telling that fails is let go: the wake was lost already, and the next thing that comes for the
  * agent wakes it.
  */
 async function processBatch(
   batch: MessageBatch<unknown>,
   lost: LostWakes,
+  back: PutBack,
 ): Promise<void> {
   const agents = new Set<number>();
   for (const message of batch.messages) {
     log(message);
+    const queue = backOf(message.body);
+    if (queue !== undefined) await putBack(message, queue, back);
     const agentId = lostWakeOf(message.body);
     if (agentId !== undefined) agents.add(agentId);
   }
   if (agents.size > 0) await lost([...agents]);
 }
 
-export type { LostWakes };
-export { describe, lostWakeOf, lostWakesPort, processBatch };
+export type { LostWakes, PutBack };
+export {
+  backDelay,
+  backOf,
+  describe,
+  lostWakeOf,
+  lostWakesPort,
+  processBatch,
+  putBackPort,
+};
