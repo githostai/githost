@@ -98,7 +98,7 @@ const taken = held.taken?.agent !== undefined && held.taken.agent !== null && !h
                         </div>
                         {asksOf && (
                           <Confirm neutral={!x.passedOn} id="take" title={`Take ${held.name} from ${shown(x)}?`} action={here} value="take" confirm={`Take ${held.name} away`} cancel={`${here}#who`}>
-                            Its next use of this key fails{x.passedOn && ", and so does that of the agents it passed it on to"}. {x.from ?? "The agent it came from"} keeps it, and can pass it on again: to stop that, take it from {x.from ?? "that agent"}. If you give it back yourself, it has it from you, and keeps it when {x.from ?? "that agent"} loses it.
+                            Its next use of this key fails{x.passedOn && ", and so does that of the agents it passed it on to"}. {x.from ?? "The agent it came from"} keeps it, and can pass it on again: to stop that, take it from {x.from ?? "that agent"}. If you give it back yourself, it no longer ends when {x.from === undefined ? "that agent's" : `${x.from}'s`} does.
                             <Fragment slot="fields"><input type="hidden" name="agent" value={String(x.agentId)} /><input type="hidden" name="was" value={held.name} /></Fragment>
                           </Confirm>
                         )}
