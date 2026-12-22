@@ -2771,14 +2771,14 @@ describe("the owner's listing row", () => {
       asks: { thing: "full", machine: null, machineName: null },
     });
     // So is that it's still being set up.
-    await deliver(AGENT, [held(4, "starting", "setup", A.person + 1)]);
+    await deliver(AGENT, [held(5, "starting", "setup", A.person + 1)]);
     expect(await listed()).toMatchObject({
       asks: { thing: "setup", machine: null, machineName: null },
     });
     // Running, nothing holds it: a held ask is said while it's starting alone.
-    await deliver(AGENT, [held(5, "running", "sign-in")]);
+    await deliver(AGENT, [held(6, "running", "sign-in")]);
     expect((await row())?.asks).toBeNull();
-    await deliver(AGENT, [held(6, "starting", null)]);
+    await deliver(AGENT, [held(7, "starting", null)]);
     expect((await row())?.asks).toBeNull();
   });
 
