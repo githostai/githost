@@ -33,6 +33,7 @@ void describe("listReady", () => {
         ["invitation", "mona/old", ["Join"], false],
         // An invitation to a repository she can't read yet: it's how she's told of it.
         ["invitation", null, ["Join the secret"], false],
+        // One to a repository deleted since is gone: there's nothing to accept.
         // Its owner couldn't be read just now: kept, and nothing said of it.
         ["mention", null, [""], false],
       ],

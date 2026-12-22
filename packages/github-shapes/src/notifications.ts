@@ -167,6 +167,8 @@ export interface ThreadFacts {
   readonly waits?: true | undefined;
   /** What it still asks of its reader, read or not (Inbox.Thread's `asks`). */
   readonly asks?: string | undefined;
+  /** When that was last asked, in ms; there whenever `asks` is. */
+  readonly askedAt?: number | undefined;
 }
 
 /** What a thread's shape needs besides the Inbox's value. */
@@ -376,6 +378,8 @@ export function threadShape<R>(t: ThreadFacts, s: ThreadShaping<R>) {
           : ("ready_for_you" satisfies Tier),
     /** Ours: what it still asks of them, read or not (`GET /user/ready`'s kinds); null where nothing. */
     asks: t.asks ?? null,
+    /** Ours: when that was last asked, as `GET /user/ready` orders it; null where nothing is. */
+    asked_at: iso(t.askedAt ?? null),
     unread: t.unread,
     updated_at: iso(t.updatedAt),
     last_read_at: iso(t.lastReadAt),

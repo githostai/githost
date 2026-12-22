@@ -14,6 +14,7 @@ import {
   type HeaderRunner,
   type HeaderFacts,
 } from "../src/lib/account/agent-header.ts";
+import { notHeard } from "../src/lib/account/agent-state.ts";
 import type { AgentSession } from "../src/lib/sessions.ts";
 
 const may = {} as HeaderFacts["may"];
@@ -208,6 +209,34 @@ void test("an agent whose session she ended reads Session ended, and promises no
     [head.state.label, head.state.live, head.until],
     ["Session ended", false, null],
   );
+});
+
+void test("a window's session, once ended, waits for somebody to type there: no message brings it back (githost#818)", () => {
+  const head = headerOf(
+    facts({
+      sessions: {
+        sessions: [{ ...endedSession, runner: "machine:0b5e2a4c" }],
+        compact: { state: "none", since: null, session: null },
+        live: undefined,
+        budget: null,
+        yourLogin: false,
+      },
+    }),
+    { id: 1, login: "ada" },
+    { fundedAt: null, now: 3_000 },
+    [],
+  );
+  assert.equal(head.state.label, "Session ended");
+  assert.equal(
+    waitsFor(head),
+    "scout's session has ended. It reads this once somebody types in its Claude Code window, or starts it.",
+  );
+  assert.equal(
+    notHeard(head.state),
+    "Not read yet. It reads this once somebody types in its Claude Code window, or starts it.",
+  );
+  // One a runner had is gone on with by a message.
+  assert.equal(ended().state.windowEnded, undefined);
 });
 
 void test("its box says when it reads what's written: working, resting, and nothing it can't know", () => {
@@ -422,6 +451,8 @@ void test("a start held on its person's codespace says what to do to them, and o
     [],
   );
   assert.equal(head.held?.yours, true);
+  // And what's sent to it isn't said to be on its way: nothing is waking (githost#200).
+  assert.deepEqual(head.state.held, { didnt: false });
 });
 
 void test("asleep, with whom it asked having written back: it waits for them no more, and says when they wrote (githost#666)", () => {

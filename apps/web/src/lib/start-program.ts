@@ -73,3 +73,23 @@ export function understoodAt(
   );
   return newest !== -1 ? newest : said.findIndex((r) => r.byLead);
 }
+
+/**
+ * Which of what's been said the page shows, by place: from the lead's understanding on, with the last thing its
+ * person said and what that answered, however far back. Where that's more than `most`, those and the newest.
+ */
+export function shownOf(
+  said: readonly { readonly byLead: boolean; readonly text: string }[],
+  most: number,
+): readonly number[] {
+  const answer = said.findLastIndex((r) => !r.byLead);
+  const asked = said.findLastIndex((r, i) => r.byLead && i < answer);
+  const held = [understoodAt(said), asked, answer].filter((i) => i !== -1);
+  const from = Math.min(said.length, ...held);
+  const all = said.map((_, i) => i).slice(from);
+  if (all.length <= most) return all;
+  const newest = all
+    .filter((i) => !held.includes(i))
+    .slice(-(most - new Set(held).size));
+  return all.filter((i) => held.includes(i) || newest.includes(i));
+}

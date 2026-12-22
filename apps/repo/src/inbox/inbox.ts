@@ -936,6 +936,17 @@ interface AnsweredBody {
   readonly answers?: string | undefined;
 }
 
+/**
+ * `POST /subjects/answered`: this Inbox's owner answered, elsewhere, what `from` had asked them on an issue or
+ * a pull request by `at` (they called its goal done). What it asks after that stands, and so does what anyone else asks there.
+ */
+interface AnsweredOnBody {
+  readonly repoId: number;
+  readonly number: number;
+  readonly from: number;
+  readonly at: number;
+}
+
 /** `PUT /retired`. */
 interface RetiredBody {
   readonly at: number;
@@ -1075,6 +1086,7 @@ export type {
   Sender,
   ForwardedDeliveries,
   AnsweredBody,
+  AnsweredOnBody,
   ForwardedMessage,
   RetiredBody,
   InboxDomainAccess as DomainAccess,
