@@ -1402,6 +1402,8 @@ function selectReviews(
   limit: number,
   order: Pulls.PageOrder = "asc",
   skip = 0,
+  /** Only those in these states; every one when undefined. */
+  states?: readonly Pulls.SubmittedState[],
 ): Repo.Page<Pulls.ReviewVal> {
   const rows = sql
     .exec<ReviewRow>(
@@ -1409,11 +1411,16 @@ function selectReviews(
         REVIEW_COLUMNS +
         " FROM reviews WHERE number = ? AND review_id " +
         ORDERED[order].past +
-        " ? ORDER BY review_id " +
+        " ? " +
+        (states === undefined
+          ? ""
+          : "AND state IN (" + states.map(() => "?").join(", ") + ") ") +
+        "ORDER BY review_id " +
         ORDERED[order].by +
         " LIMIT ? OFFSET ?",
       number,
       pastOf(order, after),
+      ...(states ?? []),
       limit + 1,
       skip,
     )

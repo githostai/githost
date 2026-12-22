@@ -482,6 +482,17 @@ interface ReviewThreadVal {
   readonly replies: number;
 }
 
+/** Whether the caller may resolve and reopen a pull's threads, by the rule resolving one follows. */
+interface ReviewThreadsCan {
+  readonly canResolve: boolean;
+}
+
+/** GET /pulls/:n/threads. */
+type ReviewThreadsPage = Repo.Page<ReviewThreadVal> & ReviewThreadsCan;
+
+/** GET /pulls/:n/threads/:id. */
+type ReviewThreadRead = ReviewThreadVal & ReviewThreadsCan;
+
 /** A pending review as its author sees it: the review and its draft comments. */
 /** A draft comment in a pending review: what was asked, and its id (kept when the review is submitted). */
 interface PendingCommentVal extends ReviewCommentCreate {
@@ -502,6 +513,15 @@ interface PullViewer extends Issues.Viewer {
 
 /** A page of reviews or threads: oldest first, or newest first. */
 type PageOrder = "asc" | "desc";
+
+/** What a submitted review can be. */
+const SUBMITTED_STATES = [
+  "COMMENTED",
+  "APPROVED",
+  "CHANGES_REQUESTED",
+  "DISMISSED",
+] as const;
+type SubmittedState = (typeof SUBMITTED_STATES)[number];
 
 /** How many threads the pull page carries, each with at most this many comments. */
 const PAGE_THREADS = 30;
@@ -595,6 +615,7 @@ export type {
   PullMerge as Merge,
   PullQuery as Query,
   PageOrder,
+  SubmittedState,
   ReviewVerdict,
   ReviewState,
   ReviewRef,
@@ -604,6 +625,8 @@ export type {
   ReviewCommentCreate,
   ReviewCommentVal,
   ReviewThreadVal,
+  ReviewThreadRead,
+  ReviewThreadsPage,
   PendingReviewVal,
   PendingCommentVal,
   PullViewerAction as ViewerAction,
@@ -614,6 +637,7 @@ export type {
   ProposalTarget,
 };
 export {
+  SUBMITTED_STATES,
   headMissing,
   HEAD_GONE,
   MAX_STATUS,
