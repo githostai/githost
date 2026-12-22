@@ -6200,7 +6200,8 @@ async function carryMachine(
     { runnerId: live.runner },
     op,
     request,
-    by,
+    // It works as the agent, on the clock its session keeps.
+    { person: by, zone: null },
   );
   // A person's codespace opens only as that person's own, never through an agent working in it, so its queue
   // answers this as a missing one. To the person whose codespace it is, that says where to open it (1 more).

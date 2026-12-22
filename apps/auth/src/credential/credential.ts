@@ -478,6 +478,8 @@ interface CredentialViewer {
   readonly siteAdmin: boolean;
   /** The token that opened it; null where they signed in. A way to sign in added here keeps it. */
   readonly openedBy: string | null;
+  /** The time zone kept for the person (Account.Val), which a page they open compares with the browser's. */
+  readonly zone: string | null;
 }
 
 /**

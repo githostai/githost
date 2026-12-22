@@ -17,6 +17,7 @@ const personVal: Account.Val = {
   retiredAt: null,
   placeholder: false,
   standIn: false,
+  zone: null,
 };
 
 const personPublic: Account.PublicView = {
@@ -283,6 +284,29 @@ const ACCOUNT_FIXTURES = {
     answer: { type: "forbidden", message: "Not allowed" },
     match: ["type"],
   } satisfies Fixture<Account.ProfileChange, Account.Val>,
+  aPageSaysWhereItsPersonIs: {
+    name: "a page says which time zone its person's browser is in",
+    method: "PUT",
+    route: "/zone",
+    path: "/zone",
+    account: "person",
+    caller: { kind: "seal", as: "person", token: "session" },
+    body: { zone: "Asia/Kathmandu" },
+    status: 204,
+    answer: null,
+  } satisfies Fixture<{ readonly zone: string }, null>,
+  nobodyElseSaysWhereTheyAre: {
+    name: "nobody else says which time zone they're in",
+    method: "PUT",
+    route: "/zone",
+    path: "/zone",
+    account: "person",
+    caller: { kind: "seal", as: "stranger", token: "session" },
+    body: { zone: "Asia/Kathmandu" },
+    status: 403,
+    answer: { type: "forbidden", message: "Not allowed" },
+    match: ["type"],
+  } satisfies Fixture<{ readonly zone: string }, null>,
   anAdministratorMakesAnother: {
     name: "an administrator makes another",
     method: "PUT",

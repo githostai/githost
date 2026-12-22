@@ -523,6 +523,7 @@ const handle = async (
         name: id.viewer.name,
         kind: id.viewer.kind,
         admin: id.viewer.admin,
+        zone: id.viewer.zone,
       };
       // Their unread count for the header's dot. A missing or failing count only means no dot.
       budget.spend("inbox unread");
@@ -741,11 +742,16 @@ const handle = async (
       res.headers.set("x-githost-web-subrequests", String(budget.used));
       return res;
     }
-    // Our JSON reads (pages/-/read/) and a machine's calls (pages/-/machine/) answer a script, which
+    // Our JSON reads (pages/-/read/), a machine's calls (pages/-/machine/) and the zone a page says (pages/-/zone.ts)
+    // answer a script, which
     // can't follow a sign-in page: a 401 it handles (the Activity island goes to sign in itself). Sent
     // to sign in, fetch follows it, and a PUT saving a file came back 200 with the sign-in page, read
     // as saved (program#489).
-    if (path.startsWith("/-/read/") || path.startsWith("/-/machine/")) {
+    if (
+      path.startsWith("/-/read/") ||
+      path.startsWith("/-/machine/") ||
+      path === "/-/zone"
+    ) {
       const res = new Response(
         JSON.stringify({ message: "Requires authentication" }),
         {

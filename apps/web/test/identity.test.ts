@@ -38,7 +38,7 @@ function sessionAnswer(siteAdmin: boolean): Credential.Verified {
   return {
     ...f.answer,
     seal: "v2.seal",
-    viewer: { siteAdmin, openedBy: null },
+    viewer: { siteAdmin, openedBy: null, zone: null },
   };
 }
 
@@ -136,6 +136,7 @@ void test("a session: one verify at its account, for repo and auth, charging a p
       kind: "user",
       admin: false,
       accountId: 101,
+      zone: "",
     },
   });
   assert.equal(w.verifies.length, 1);
@@ -227,6 +228,7 @@ void test("an agent's browser session (docs/api/runners.md): a page's viewer as 
       kind: "agent",
       admin: false,
       accountId: 202,
+      zone: undefined,
     },
   });
   // auth passes one only to a page's verify; a download's Authorization never says it's a page.
@@ -290,6 +292,7 @@ void test("what an open page asks for by itself isn't a page somebody opened", (
   assert.equal(byPage("cors", "POST"), undefined);
   // A page saying its reader has looked at it asks, and writes nothing of theirs.
   assert.equal(byPage("cors", meteredAs("POST", "/-/read/opened")), true);
+  assert.equal(byPage("cors", meteredAs("POST", "/-/zone")), true);
   assert.equal(meteredAs("POST", "/-/read/unread"), "POST");
   assert.equal(meteredAs("POST", "/[owner]/[repo]/issues/new"), "POST");
 });
@@ -325,7 +328,7 @@ void test("over the account's own limit: a 429 with verify's Retry-After", async
   const opened = world(() =>
     Response.json({
       ...limited,
-      viewer: { siteAdmin: false, openedBy: "t1" },
+      viewer: { siteAdmin: false, openedBy: "t1", zone: null },
     }),
   );
   const byToken = await identify(page(mint("s", 101)), opened.deps);
@@ -455,6 +458,7 @@ void test("a download's token: any credential the API takes, charged to core; re
         kind: "user",
         admin: false,
         accountId: 101,
+        zone: "",
       },
     },
   );

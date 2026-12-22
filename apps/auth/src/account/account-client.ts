@@ -39,6 +39,15 @@ async function updateProfile(
   return response.json<Account.Val>();
 }
 
+/** `PUT /zone`: the time zone the person's browser is in (the person themself). */
+async function setZone(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  zone: string,
+): Promise<void> {
+  await Client.callAccount(access, ref, "PUT", "/zone", { json: { zone } });
+}
+
 /** `GET /whoami`: the caller's own account, current session and budget (the account itself). */
 async function whoAmI(
   access: Client.AccountAccess,
@@ -139,6 +148,7 @@ export {
   restartAccount,
   getAccount,
   updateProfile,
+  setZone,
   whoAmI,
   getSiteAdmin,
   recordStandInToken,

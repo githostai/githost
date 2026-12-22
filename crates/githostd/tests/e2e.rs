@@ -3953,14 +3953,21 @@ fn an_agents_secrets_are_those_of_each_launch_not_of_its_machines_start() {
     fake.agent("wren", "unused-until-minted");
     // Asked beside the session's token, not after it: a start waits for the slower of the two, not for both.
     fake.state.0.lock().unwrap().tokens_wait = true;
-    let gives = |session: &str, secrets: serde_json::Value| {
+    let gives = |session: &str, zone: &str, secrets: serde_json::Value| {
         fake.state.0.lock().unwrap().agents_secrets.insert(
             session.into(),
-            (200, json!({ "secrets": secrets, "left": [] })),
+            (200, json!({ "secrets": secrets, "left": [], "zone": zone })),
         );
     };
-    gives("s-1", json!({ "ONE": "first", "TWO": "changed" }));
-    gives("s-2", json!({ "TWO": "again" }));
+    // Its person has traveled between the two: each session keeps the clock of its own launch (githost#864), though
+    // Claude Code's daemon was started once.
+    let (kathmandu, denver) = ("Asia/Kathmandu", "America/Denver");
+    gives(
+        "s-1",
+        kathmandu,
+        json!({ "ONE": "first", "TWO": "changed" }),
+    );
+    gives("s-2", denver, json!({ "TWO": "again" }));
     let person = home();
     let c = Contained::start_as(
         &fake,
@@ -3986,8 +3993,14 @@ fn an_agents_secrets_are_those_of_each_launch_not_of_its_machines_start() {
     let mut before: Vec<PathBuf> = Vec::new();
     for (session, has) in [
         // Set empty where the machine had one it isn't given.
-        ("s-1", &["ONE=first", "TWO=changed", "ZERO="][..]),
-        ("s-2", &["ONE=", "TWO=again", "ZERO="][..]),
+        (
+            "s-1",
+            &["ONE=first", "TWO=changed", "TZ=Asia/Kathmandu", "ZERO="][..],
+        ),
+        (
+            "s-2",
+            &["ONE=", "TWO=again", "TZ=America/Denver", "ZERO="][..],
+        ),
     ] {
         // Taken together, so the machine is up for both.
         if session == "s-2" {
@@ -4018,7 +4031,11 @@ fn an_agents_secrets_are_those_of_each_launch_not_of_its_machines_start() {
             let env = std::fs::read_to_string(p).unwrap();
             let secrets: Vec<&str> = env
                 .lines()
-                .filter(|l| ["ZERO=", "ONE=", "TWO="].iter().any(|k| l.starts_with(k)))
+                .filter(|l| {
+                    ["ZERO=", "ONE=", "TWO=", "TZ="]
+                        .iter()
+                        .any(|k| l.starts_with(k))
+                })
                 .collect();
             let mut sorted = secrets.clone();
             sorted.sort_unstable();

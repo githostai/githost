@@ -6,11 +6,18 @@
  * the cookie is no secret and no credential. It also writes each `<time data-f>` again in the
  * browser's zone (lib/local-times.ts), the page's and any added later (a fragment, an island),
  * which is what covers the first page and a stranger's cached one.
+ *
+ * The person's own githost keeps the zone too, for what works for them where no browser is (their agents, their
+ * codespaces' terminals), so a page they open says theirs when the one it keeps is another
+ * (pages/-/zone.ts). Only as it's opened: a page left open somewhere else says nothing later.
  */
+const zone = Astro.locals.me?.zone;
 ---
+{zone !== undefined && <meta name="githost-zone" content={zone} />}
 <script>
-  import { localizeAll, rememberZone } from "../lib/local-times";
+  import { keepZone, localizeAll, rememberZone } from "../lib/local-times";
   rememberZone();
+  keepZone();
   localizeAll(document);
   new MutationObserver((records) => {
     for (const r of records)
