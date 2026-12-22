@@ -2,19 +2,27 @@
 // (docs/contributing/runners.md, `runs-on`; projects/product requirements.md, "Where an agent runs"). The rows are
 // at the owner's object, beside its computers and its agents' tree, so a start reads them all in the one
 // call it makes there anyway (runner-ops.ts pickRunner).
+import type * as InCodespaces from "./in-codespaces.ts";
 
 /**
- * On one of the owner's computers, where a start waits while it's off or full; on githost, in its own
- * container; or on a computer, and on githost when that's off or full, settled at each start.
+ * On one of the owner's computers, their own codespaces standing by among them, where a start waits while
+ * it's off or full; in the owner's own codespaces, never on a computer of theirs or in githost's containers
+ * (program#474); on githost, in its own container; or on a computer, and on githost when that's off or full,
+ * settled at each start.
  */
-type Place = "computer" | "githost" | "computer-or-githost";
+type Place = "computer" | "codespaces" | "githost" | "computer-or-githost";
 
-const PLACES: readonly Place[] = ["computer", "githost", "computer-or-githost"];
+const PLACES: readonly Place[] = [
+  "computer",
+  "codespaces",
+  "githost",
+  "computer-or-githost",
+];
 
 const isPlace = (value: unknown): value is Place =>
   PLACES.some((place) => place === value);
 
-/** What's chosen: the place, and which computer (null: any of the owner's, or none on githost). */
+/** What's chosen: the place, and which computer (null: any of the owner's; always null in `codespaces` and on githost). */
 interface PlaceChoice {
   readonly place: Place;
   readonly runner: string | null;
@@ -34,13 +42,35 @@ interface PlaceView {
   readonly chosen: PlaceChoice | null;
   readonly holds: PlaceChoice | null;
   readonly next: PlaceChoice | typeof NO_COMPUTER;
+  /** How a start in the owner's codespaces stands for this agent now; null to anyone but their person. */
+  readonly codespaces: InCodespaces.ForAgent | null;
 }
 
-const onComputer = (place: Place): boolean => place !== "githost";
-const onGithost = (place: Place): boolean => place !== "computer";
+const onComputer = (place: Place): boolean =>
+  place === "computer" || place === "computer-or-githost";
+const onGithost = (place: Place): boolean =>
+  place === "githost" || place === "computer-or-githost";
+
+/** Whether a runner's id is a codespace of the owner's: one of the computers "in my codespaces" allows. */
+type IsCodespace = (runner: string) => boolean;
 
 /** `below` as far as `above` allows it; all of `above` when they share nothing. */
-function within(above: PlaceChoice, below: PlaceChoice): PlaceChoice {
+function within(
+  above: PlaceChoice,
+  below: PlaceChoice,
+  isCodespace: IsCodespace,
+): PlaceChoice {
+  // A codespace is one of its person's computers, so where either says codespaces, only those are shared:
+  // the one the other names, or any where it names none.
+  if (above.place === "codespaces" || below.place === "codespaces") {
+    const other = above.place === "codespaces" ? below : above;
+    if (other.place === "codespaces") return above;
+    if (!onComputer(other.place)) return above;
+    if (other.runner === null) return { place: "codespaces", runner: null };
+    return isCodespace(other.runner)
+      ? { place: "computer", runner: other.runner }
+      : above;
+  }
   const computer = onComputer(above.place) && onComputer(below.place);
   const githost = onGithost(above.place) && onGithost(below.place);
   if (!computer && !githost) return above;
@@ -56,9 +86,13 @@ function within(above: PlaceChoice, below: PlaceChoice): PlaceChoice {
  * What holds for an agent, from its own choice and those of the agents above it, the agent's first: an
  * agent runs only where the one that started it may, so "on my computer" holds for everyone below it.
  */
-function holds(choices: readonly PlaceChoice[]): PlaceChoice | null {
+function holds(
+  choices: readonly PlaceChoice[],
+  isCodespace: IsCodespace,
+): PlaceChoice | null {
   return choices.reduceRight<PlaceChoice | null>(
-    (above, below) => (above === null ? below : within(above, below)),
+    (above, below) =>
+      above === null ? below : within(above, below, isCodespace),
     null,
   );
 }

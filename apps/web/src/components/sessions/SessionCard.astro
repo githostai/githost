@@ -14,7 +14,7 @@ import Button from "../Button.astro";
 import StateLabel from "../StateLabel.astro";
 import Time from "../Time.astro";
 import { agentPath, sessionPath, sessionsPath } from "../../lib/format";
-import { budgetWords, closedThere, goalHref, goalWords, usageWords, usd, type AgentSession, type Budget, type Compact, type Usage } from "../../lib/sessions";
+import { budgetWords, closedThere, goalHref, goalWords, linkDown, usageWords, usd, type AgentSession, type Budget, type Compact, type Usage } from "../../lib/sessions";
 
 interface Props {
   agent: string;
@@ -44,6 +44,7 @@ const exhausted = budget?.exhausted === true && !none && compact.state !== "stop
 const state = exhausted ? "exhausted" : compact.state;
 const since = exhausted ? (budget.exhaustedAt ?? compact.since) : compact.since;
 const goal = live?.goal ?? null;
+const down = live === undefined ? null : linkDown(live);
 const limited = budget !== null && budget.budget !== null;
 const words = budget !== null ? budgetWords(budget) : { spent: "", rest: "", over: false };
 ---
@@ -59,8 +60,8 @@ const words = budget !== null ? budgetWords(budget) : { spent: "", rest: "", ove
       {goal !== null && <>, working on {goalHref(goal) !== null ? <a href={goalHref(goal)!}>{goalWords(goal)}</a> : <q>{goalWords(goal)}</q>}</>}
     </p>
   )}
-  {!none && live?.remoteControl === true && (
-    <p class="sc-use ink-links"><span class="sc-use-k">Remote Control</span> {live.remoteControlUrl !== null ? <a href={live.remoteControlUrl} target="_blank" rel="noopener noreferrer">Talk to it in the Claude app</a> : "on, in its person's Claude app"}</p>
+  {!none && live !== undefined && (live.remoteControl || down !== null) && (
+    <p class="sc-use ink-links"><span class="sc-use-k">Remote Control</span> {down !== null ? <>{down.why}, since <Time at={down.since} />.</> : live.remoteControlUrl !== null ? <a href={live.remoteControlUrl} target="_blank" rel="noopener noreferrer">Talk to it in the Claude app</a> : "on, in its person's Claude app"}</p>
   )}
   {none && revoked !== null && (
     <p class="sc-why ink-links">It's revoked, so it can't start a session. {revoked.restore !== null ? <>Restore it in <a href={revoked.restore}>Settings › Agents</a>.</> : "Its owner can restore it."}</p>

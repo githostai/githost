@@ -2,6 +2,7 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../../migrations/outcomes/0001-tables.sql";
+import * as DeletedIssuesSql from "../deleted-issues/deleted-issues-sql.ts";
 import type * as ReachSql from "../reach/reach-sql.ts";
 import type { Outcome } from "./outcomes.ts";
 
@@ -89,7 +90,12 @@ function newest(
       .map((r) => r.repoId),
   );
   return {
-    rows: window.filter((o) => readable.has(o.repoId)),
+    // Not those deleted since: they come back with their issue (deleted-issues).
+    rows: window.filter(
+      (o) =>
+        readable.has(o.repoId) &&
+        DeletedIssuesSql.select(sql, o.repoId, o.issue) === undefined,
+    ),
     scanned: window.length,
   };
 }
