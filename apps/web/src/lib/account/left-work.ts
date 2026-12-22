@@ -1,6 +1,13 @@
 // What became of the work an agent hadn't pushed when its session ended for good, by a Retire or a Stop
 // (githost/githost#780, githost/program#474): one sentence for its person, from what its runner answered. Pure.
+import {
+  type DeletedWith,
+  type FoundThere,
+  lostThere,
+} from "@githost/lib/codespace-deleted";
 import * as Inbound from "@githost/lib/inbound";
+import { counted } from "../format.ts";
+import { inWords } from "../unpushed-words.ts";
 
 /** What its runner said, from the agent's newest session once that has ended. */
 export interface LeftWork {
@@ -18,6 +25,8 @@ export interface LeftWork {
   readonly lost: boolean;
   /** Something was saved, on a branch. */
   readonly saved: boolean;
+  /** Its codespace was deleted since, and what's known of what went with it; null while it stands. */
+  readonly went: DeletedWith | null;
 }
 
 /** `d`, an ended session as auth lists it, or one still ending in a codespace. */
@@ -28,6 +37,7 @@ export function leftWorkOf(d: {
   readonly place: string | null;
   readonly retiredWork: Inbound.RetiredWork | null;
   readonly kept: readonly Inbound.KeptWork[] | null;
+  readonly deletedWith: DeletedWith | null;
 }): LeftWork {
   const kept = d.kept ?? [];
   // A clone left alone is said only where nobody asks for it again: elsewhere it was never githost's to push.
@@ -45,7 +55,45 @@ export function leftWorkOf(d: {
     failed: failed.length > 0,
     lost: failed.some((k) => k.repo === Inbound.WHOLE_FOLDER),
     saved: kept.some((k) => k.result === null && k.ref !== null),
+    went: d.deletedWith,
   };
+}
+
+/** What was found, counted: "1 commit, 3 changed files and 2 files in no repository"; "" for nothing. */
+const foundWords = (f: FoundThere): string =>
+  inWords(
+    [
+      f.commits > 0 ? counted(f.commits, "commit") : "",
+      f.files > 0 ? counted(f.files, "changed file") : "",
+      f.stashes > 0 ? counted(f.stashes, "stash", "stashes") : "",
+      f.loose !== null && f.loose > 0
+        ? `${counted(f.loose, "file")} in no repository`
+        : "",
+    ].filter((w) => w !== ""),
+  );
+
+/**
+ * That the codespace an agent worked in was deleted, and what went with it (githost/githost#860). Everyone who may
+ * read the agent's page reads this, so it counts and never names a file. A look is of the moment it was made, so it's
+ * said as that; nothing is said to be safe unless githost looked everywhere, nor lost where nobody could look.
+ */
+export function wentWords(short: string, went: DeletedWith): string {
+  const { why, found } = went;
+  const deleted =
+    why === "unused"
+      ? `The codespace ${short} worked in slept for longer than it's kept, so it was deleted.`
+      : why === "access"
+        ? `The codespace ${short} worked in was deleted, because its person no longer has access to its repository.`
+        : `The codespace ${short} worked in was deleted.`;
+  const gone = `Anything ${short} hadn't pushed there is gone.`;
+  if (found === null)
+    return `${deleted} ${gone} githost couldn't look in ${short}'s folder first, so it can't say what that was.`;
+  const counts = foundWords(found);
+  if (counts !== "")
+    return `${deleted} ${gone} When githost last looked, that was ${counts}${found.whole ? "" : ", and there may have been more: githost couldn't look everywhere"}.`;
+  return found.whole
+    ? `${deleted} When githost last looked, nothing ${short} had there was waiting to be pushed.`
+    : `${deleted} ${gone} githost found nothing like that, but couldn't look everywhere.`;
 }
 
 /**
@@ -64,6 +112,8 @@ export function leftElsewhere(
     .filter(
       (d, i) =>
         d.state === "ended" &&
+        // Gone with its codespace: its session's page says so.
+        d.deletedWith === null &&
         (d.retiredWork === "later" || d.retiredWork === "left") &&
         !sessions
           .slice(0, i)
@@ -87,7 +137,8 @@ export function leftByRevoked(
   const last = sessions.find((d) => d.nativeId !== null);
   if (last === undefined) return null;
   const left = leftWorkOf(last);
-  const gone = left.work === "gone" || left.work === "none";
+  const gone =
+    left.went !== null || left.work === "gone" || left.work === "none";
   return gone || (left.saved && !left.failed) ? null : left;
 }
 
@@ -115,17 +166,32 @@ export interface LeftWorkSaid {
   readonly warn: boolean;
 }
 
+const SAVED = (whose: string): LeftWorkSaid => ({
+  line: `What ${whose} hadn't pushed is saved.`,
+  more: "See where",
+  warn: false,
+});
+
 /**
  * The sentence, and whether its session's page says more: which repositories, and why. `on`: the computer or
  * codespace by name, where the reader may know it. `whose`: whose work it was, where that isn't the agent's last
- * session. `retired`: it's its retired agent's. Null where there's nothing to say.
+ * session. `retired`: it's its retired agent's. `short`: the agent's name. Null where there's nothing to say.
  */
 export function leftWorkWords(
   left: LeftWork,
   on: string | null,
   whose: "it" | "an earlier session" = "it",
   retired = false,
+  short = "it",
 ): LeftWorkSaid | null {
+  // Before anything its session said of a save: nothing is in that folder anymore. What was saved first stays saved.
+  if (left.went !== null) {
+    const { found } = left.went;
+    if (found !== null && found.whole && !lostThere(found))
+      return left.saved ? SAVED(whose) : null;
+    if (found === null && left.saved && !left.failed) return SAVED(whose);
+    return { line: wentWords(short, left.went), more: null, warn: true };
+  }
   const where =
     on ?? (left.githosts ? "githost's own machine" : "where it ran");
   // Only a codespace's save waits, and its name alone doesn't say it's one.
@@ -184,11 +250,5 @@ export function leftWorkWords(
       more: why,
       warn: true,
     };
-  if (left.saved)
-    return {
-      line: `What ${whose} hadn't pushed is saved.`,
-      more: "See where",
-      warn: false,
-    };
-  return null;
+  return left.saved ? SAVED(whose) : null;
 }

@@ -106,6 +106,7 @@ const endedSession: AgentSession = {
   endedAt: 1_000,
   endedWhy: "stopped",
   stopCause: "stopped",
+  deletedWith: null,
   endedBy: "ada",
   unheardSince: null,
   asleepWhy: null,
@@ -239,6 +240,44 @@ void test("a window's session, once ended, waits for somebody to type there: no 
   );
   // One a runner had is gone on with by a message.
   assert.equal(ended().state.windowEnded, undefined);
+});
+
+void test("an agent whose codespace was deleted didn't fail, and waits for a press: no message starts it (githost#860)", () => {
+  const deleted = { why: "person", at: 2, found: null } as const;
+  const of = (stopCause: string) =>
+    headerOf(
+      facts({
+        sessions: {
+          sessions: [
+            {
+              ...endedSession,
+              endedWhy: "its codespace was deleted",
+              stopCause,
+              deletedWith: deleted,
+            },
+          ],
+          compact: { state: "none", since: null, session: null },
+          live: undefined,
+          budget: null,
+          yourLogin: false,
+        },
+      }),
+      { id: 1, login: "ada" },
+      { fundedAt: null, now: 3_000 },
+      [],
+    );
+  // Deleted under it, or after its session had ended there.
+  for (const cause of ["codespace-deleted", "stopped"]) {
+    const head = of(cause);
+    assert.equal(head.state.label, "Session ended");
+    assert.equal(head.state.next, "restart");
+    assert.deepEqual(head.state.went, deleted);
+    assert.equal(waitsFor(head), "scout reads this once it's started again.");
+    assert.equal(
+      notHeard(head.state),
+      "Not read yet. It reads this once it's started again.",
+    );
+  }
 });
 
 void test("its box says when it reads what's written: working, resting, and nothing it can't know", () => {
