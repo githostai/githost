@@ -6630,6 +6630,7 @@ export class InboxDomain {
                 by: null,
                 mentions: [],
                 read: false,
+                asks: false,
               },
             ],
             more: false,
@@ -6651,6 +6652,7 @@ export class InboxDomain {
                 reason: "mention",
                 by: BUILDER,
                 read: true,
+                asks: true,
                 mentions: [
                   {
                     by: BUILDER,
