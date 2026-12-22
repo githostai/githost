@@ -1,6 +1,15 @@
 // In the browser: keeps a page that moves up to date by asking for it again (live-page.ts) until it says
-// it's done. A background tab doesn't ask; it catches up as soon as it's looked at.
-import { LIVE_MS, REFUSED_MS, update } from "./live-page";
+// it's done. A background tab doesn't ask; it catches up as soon as it's looked at. While nothing changes it
+// asks less and less often (paceMs), and often again once something does or its reader does something there.
+import {
+  LIVE_MS,
+  notLive,
+  paceMs,
+  REFUSED_MS,
+  refusedMs,
+  standing,
+  update,
+} from "./live-page";
 import { localizeAll } from "./local-times";
 
 /** Keep `[data-live-page][data-live]` current, saying its `data-state` in `[data-live-say]` as it changes. */
@@ -14,16 +23,43 @@ export function keepAsking(saying: (state: string) => string): void {
   const say = page.querySelector<HTMLElement>("[data-live-say]");
   let timer = 0;
   let asking = false;
+  /** When something last changed, or the reader last did something here. */
+  let moved = Date.now();
+  let due = moved + LIVE_MS;
+  /** Told to wait until then, it does, whatever its reader does meanwhile. */
+  let until = 0;
+  /** The line that says what's shown may be old, while it's there. */
+  let off: HTMLElement | null = null;
+  const sayNotLive = (words: string | undefined): void => {
+    if (words === undefined) {
+      off?.remove();
+      off = null;
+      return;
+    }
+    if (off === null) {
+      off = document.createElement("div");
+      off.className = "flash flash-attention";
+      off.setAttribute("role", "status");
+      page.prepend(off);
+    }
+    if (off.textContent !== words) off.textContent = words;
+  };
+  const askIn = (wait: number): void => {
+    window.clearTimeout(timer);
+    due = Date.now() + wait;
+    timer = window.setTimeout(() => void ask(), wait);
+  };
   const ask = async (): Promise<void> => {
     if (document.hidden || asking) return;
     asking = true;
-    let wait = LIVE_MS;
+    let wait: number | undefined;
     try {
       const res = await fetch(location.href, {
         credentials: "same-origin",
         headers: { accept: "text/html" },
       });
       const was = state();
+      const stood = standing(page);
       const held = document.activeElement;
       const moving = res.ok
         ? update(
@@ -31,8 +67,13 @@ export function keepAsking(saying: (state: string) => string): void {
             new DOMParser().parseFromString(await res.text(), "text/html"),
           )
         : null;
-      if (moving === null) wait = REFUSED_MS;
-      else {
+      if (moving === null) {
+        wait = refusedMs(res.headers.get("retry-after"));
+        if (res.status === 429) until = Date.now() + wait;
+        sayNotLive(notLive(res.status === 429 ? until : undefined));
+      } else {
+        sayNotLive(undefined);
+        if (standing(page) !== stood) moved = Date.now();
         localizeAll(page);
         // The control that had focus went: focus goes to the page's title.
         if (held instanceof HTMLElement && !held.isConnected) {
@@ -50,15 +91,42 @@ export function keepAsking(saying: (state: string) => string): void {
     } catch {
       // Offline for a moment: the next ask catches up.
       wait = REFUSED_MS;
+      sayNotLive(notLive(undefined));
     } finally {
       asking = false;
     }
-    timer = window.setTimeout(() => void ask(), wait);
+    askIn(wait ?? paceMs(Date.now() - moved));
   };
   page.dataset["asking"] = "";
-  timer = window.setTimeout(() => void ask(), LIVE_MS);
+  askIn(LIVE_MS);
+  // What they do here may be what it's waiting for, such as a code pasted into a terminal.
+  const touched = (): void => {
+    moved = Date.now();
+    if (
+      page.hasAttribute("data-live") &&
+      !asking &&
+      moved >= until &&
+      due - moved > LIVE_MS
+    )
+      askIn(LIVE_MS);
+  };
+  document.addEventListener("pointerdown", touched, { capture: true });
+  // Enter, not every key: somebody typing all afternoon would keep it asking at its quickest.
+  document.addEventListener(
+    "keydown",
+    (e) => {
+      if (e.key === "Enter") touched();
+    },
+    { capture: true },
+  );
   document.addEventListener("visibilitychange", () => {
     if (document.hidden || !page.hasAttribute("data-live")) return;
+    moved = Date.now();
+    // A timer that ran out while it was hidden asked nothing, so it's set again here.
+    if (moved < until) {
+      askIn(until - moved);
+      return;
+    }
     window.clearTimeout(timer);
     void ask();
   });

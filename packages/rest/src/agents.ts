@@ -326,6 +326,7 @@ export function ownerCapsOf(rateLimit: unknown): Caps | null {
   return {
     core: cap("core"),
     graphql: cap("graphql"),
+    web: null,
     writesPerMinute: null,
     writesPerHour: null,
   };

@@ -152,6 +152,8 @@ export type MachineRefusal =
   | { readonly kind: "signed-out" }
   /** One's own codespace, whose person's access to its repository ended: it doesn't start or open again. */
   | { readonly kind: "access-ended" }
+  /** One's own codespace, stopped until they start it: the token that made it was revoked. */
+  | { readonly kind: "locked" }
   | { readonly kind: "unreachable"; readonly status: number };
 
 /**
@@ -166,6 +168,7 @@ export function refusalOf(
 ): MachineRefusal {
   if (type === "no-machine") return { kind: "no-machine" };
   if (type === "access-ended") return { kind: "access-ended" };
+  if (type === "locked") return { kind: "locked" };
   if (type === "in-claude-code") return { kind: "in-claude-code" };
   if (type === "in-codespace") {
     const codespace = heldInOf(body);
