@@ -375,16 +375,30 @@ try {
     }),
   );
   const page = await words(`/agents/${fourth.login}`, claimed.session);
-  const about = /[^.]*sign-in[^.]*\.[^.]*\./i.exec(page)?.[0] ?? "";
-  check("its page says its sign-in stopped working", about !== "", about);
+  const says =
+    /the Claude sign-in saved for its Remote Control isn't working: save a new one, and it goes on by itself/i;
+  check(
+    "its page says which sign-in stopped working, and links to where it's saved",
+    says.test(page) && page.includes("Save a new sign-in"),
+    String(says.exec(page)?.[0]),
+  );
   const list = await words("/agents", claimed.session);
+  const home = await words("/", claimed.session);
+  check(
+    "so do the list and Home",
+    says.test(list) &&
+      list.includes("Save a new sign-in") &&
+      home.includes("can't use the Claude sign-in saved for Remote Control") &&
+      home.includes("Save a new sign-in"),
+    `the list: ${String(says.exec(list)?.[0])}; Home: ${home.slice(0, 1_200)}`,
+  );
   console.log(
     `its page: ${page.slice(0, 2_500)}\n\nthe list: ${list.slice(0, 1_500)}\n`,
   );
   const notices = JSON.stringify(await rest("GET", "/user/notices?all=true"));
   check(
     "its person has a notice of it",
-    notices.includes("fourth"),
+    notices.includes("the Claude sign-in you saved for Remote Control"),
     notices.slice(0, 1_500),
   );
   await until(GONE_SECS, () => containers(false).length === 0);

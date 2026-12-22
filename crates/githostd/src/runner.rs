@@ -765,12 +765,12 @@ const UNANSWERED: usize = 6;
 /// is left for its last records to land before it's put to sleep for it.
 const HELD_SECS: i64 = 5;
 
-/// The plugin's file, in the session's folder, while Claude Code has given up on githost's server
-/// (`GITHOST_CUT_OFF`). Kept over a sleep: the plugin reads its own `goal_unasked` as the session wakes.
+/// The plugin's file, in the session's folder, while Claude Code has lost githost's server: 2.1.354 gives up on
+/// it for good, and 2.1.355 tries again about two minutes apart, so a wake is quicker (`GITHOST_CUT_OFF`). Kept over a sleep: the plugin reads its own `goal_unasked` as the session wakes.
 const CUT_OFF_NOTE: &str = "cut-off.json";
 #[derive(serde::Deserialize)]
 struct CutOffNote {
-    /// When Claude Code gave up on it (ms); null while it's connected.
+    /// When Claude Code lost it (ms); null while it's connected.
     since: Option<i64>,
     /// Its last turn ended while githost couldn't be asked about its goal, and it hasn't been since.
     #[serde(default)]
@@ -3626,7 +3626,7 @@ impl Runner {
                 "GITHOST_NOW",
                 dir.join(crate::follow::NOW).display().to_string(),
             ),
-            // Where it says that Claude Code has lost githost's server for good (`cut_off_from_githost`).
+            // Where it says that Claude Code has lost githost's server (`cut_off_from_githost`).
             (
                 "GITHOST_CUT_OFF",
                 dir.join(CUT_OFF_NOTE).display().to_string(),

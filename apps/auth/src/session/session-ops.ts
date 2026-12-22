@@ -983,6 +983,9 @@ function aboutOf(
       if (session.remoteControl)
         return account(loginPersonOf(context) ?? ownerId ?? accountId);
       return { kind: "runner", id: session.runner };
+    // One person's sign-in, whichever of their agents it stopped.
+    case "sign-in-refused":
+      return account(loginPersonOf(context) ?? ownerId ?? accountId);
     case "machine-lost":
     case "computer-removed":
     case "credential":
@@ -7354,13 +7357,15 @@ function failure(
   const url =
     told.act === "login"
       ? claudeSignInPage(context, agent)
-      : told.act === "fund"
-        ? page + "?tab=sessions&fund=1#fund"
-        : told.act === "billing"
-          ? "/settings/billing"
-          : told.act === "look"
-            ? page + "?tab=sessions"
-            : page + "?tab=sessions&start=1";
+      : told.act === "saved-login"
+        ? SAVED_LOGIN_PAGE
+        : told.act === "fund"
+          ? page + "?tab=sessions&fund=1#fund"
+          : told.act === "billing"
+            ? "/settings/billing"
+            : told.act === "look"
+              ? page + "?tab=sessions"
+              : page + "?tab=sessions&start=1";
   const asked = brought === undefined ? "" : " (" + brought + ")";
   if (told.words !== null)
     return { title: agent.login + " " + told.words + asked, url };
@@ -7374,9 +7379,12 @@ function failure(
   return { title, url };
 }
 
+/** Where a person saves their Claude sign-in for Remote Control: one of their own Codespaces secrets. */
+const SAVED_LOGIN_PAGE = "/settings/codespaces";
+
 /**
- * Where what the agent calls Claude with is put right: under Remote Control its person's login, one of their own
- * Codespaces secrets; else its person's Runners, with their computers and a way to the secret it runs on.
+ * Where what the agent calls Claude with is put right: under Remote Control in githost's own container, the
+ * sign-in its person saved; else its person's Runners, with their computers and a way to the secret it runs on.
  * An organization's only its owners may open, and whoever hears this may not be one, so for its agent it's the agent's
  * start form, which says who may set the secret.
  */
@@ -7384,8 +7392,11 @@ function claudeSignInPage(
   context: Account.Context,
   agent: Account.BotDef,
 ): string {
-  if (SessionSql.selectRemoteControl(context.sql, agent.accountId))
-    return "/settings/codespaces";
+  if (
+    SessionSql.selectRemoteControl(context.sql, agent.accountId) &&
+    SessionSql.selectOpen(context.sql, agent.accountId)?.place === "githost"
+  )
+    return SAVED_LOGIN_PAGE;
   return EndingOps.personOf(context, agent) === agent.ownerId
     ? "/settings/runners"
     : agentPage(agent.login) + "?tab=sessions&start=1";
@@ -7558,15 +7569,18 @@ function isBack(
 
 /**
  * Why a move left it not working (causeSaid). In githost's own container there's no sign-in for anyone to
- * redo: it calls Claude with its person's kept key or sign-in (`metered`), so one Claude turned away is
- * `key-refused` (githost#470). On Remote Control it runs on a person's own login, which they do redo.
+ * redo in place. It calls Claude with its owner's kept key or sign-in (`metered`), so one Claude turned away is
+ * `key-refused` (githost#470); or, on Remote Control, with the sign-in its person saved for that, so it's
+ * `sign-in-refused`, saved again somewhere else. On a person's own machine they sign in there: `credential`.
  */
 function causeOfMove(
   body: Session.MovedBody,
-  { metered }: Pick<Session.Val, "metered">,
+  { metered, place }: Pick<Session.Val, "metered" | "place">,
 ): Cause | null {
   const cause = causeSaid(body);
-  return cause === "credential" && metered ? "key-refused" : cause;
+  if (cause !== "credential") return cause;
+  if (metered) return "key-refused";
+  return place === "githost" ? "sign-in-refused" : cause;
 }
 
 /**

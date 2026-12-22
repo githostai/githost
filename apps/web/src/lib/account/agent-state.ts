@@ -38,6 +38,8 @@ export interface AgentState {
   readonly keptFailing?: true;
   /** Claude refused the key it runs on: a person saves a new one, and where is the page's to say (githost#470). */
   readonly keyRefused?: true;
+  /** Claude refused the sign-in its person saved for its Remote Control: they save another, in their own settings. */
+  readonly signInRefused?: true;
   /** It waits for a place among its owner's agents running at once: its page says how many run (WaitingWhy). */
   readonly waiting?: true;
   /**
@@ -501,6 +503,9 @@ export function agentState(f: AgentStateFacts): AgentState {
         ...(against.cause === "key-refused"
           ? { keyRefused: true as const }
           : {}),
+        ...(against.cause === "sign-in-refused"
+          ? { signInRefused: true as const }
+          : {}),
       };
     const closed =
       !out &&
@@ -599,6 +604,7 @@ export function agentState(f: AgentStateFacts): AgentState {
     session: newest.id,
     next: e.next,
     ...(e.cause === "key-refused" ? { keyRefused: true as const } : {}),
+    ...(e.cause === "sign-in-refused" ? { signInRefused: true as const } : {}),
   };
 }
 

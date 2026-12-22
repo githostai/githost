@@ -545,4 +545,6 @@ void test("a refused key is told from its other failures, asleep or ended, so it
   } as const;
   assert.equal(asleep(why).keyRefused, true);
   assert.equal(asleep({ ...why, cause: "turn-refused" }).keyRefused, undefined);
+  const saved = asleep({ ...why, cause: "sign-in-refused" });
+  assert.deepEqual([saved.keyRefused, saved.signInRefused], [undefined, true]);
 });
