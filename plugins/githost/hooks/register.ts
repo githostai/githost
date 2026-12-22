@@ -2719,12 +2719,13 @@ const RECHECK_TRIES = 3;
 export const DEAF_LINE =
   "githost can't deliver messages here right now. Anything sent to this agent is waiting on githost.";
 /**
- * The same where Claude Code has given up on githost's server: it tries a few times, then never again
- * by itself, and `$.mcp.connect` doesn't redial it, so only the person can (seen with 2.1.354).
+ * The same where Claude Code isn't connected to githost's server. 2.1.354 gave up after a few tries, and only
+ * the person could bring it back. 2.1.355 went on trying, with up to two minutes between tries five minutes
+ * into an outage, and came back by itself; how long it goes on isn't known. `$.mcp.connect` doesn't redial it.
  */
 export const CUT_OFF_LINE =
   DEAF_LINE +
-  " To reconnect, type /mcp, choose githost, then Reconnect. If that fails, githost may still be out of reach: try again in a few minutes.";
+  " It may reconnect by itself. To try now, type /mcp, choose githost, then Reconnect. If that fails, githost may still be out of reach: try again in a few minutes.";
 /** Claude Code's answer to a call on a server it isn't connected to (or, rarely, one without the tool). */
 const notConnected = (err: unknown): boolean =>
   /no (connected MCP )?tool "[^"]*" on a server named/i.test(String(err));
@@ -2759,7 +2760,7 @@ export const DEAF_TEXT =
 /** The model's, with CUT_OFF_LINE: so it can tell somebody who asks why nothing arrives. */
 export const CUT_OFF_TEXT =
   DEAF_TEXT +
-  " Claude Code has lost its connection to githost and won't reconnect by itself. If somebody here asks, they can type /mcp, choose githost, then Reconnect.";
+  " Claude Code has lost its connection to githost, and may take a while to reconnect by itself. If somebody here asks, they can type /mcp, choose githost, then Reconnect.";
 /** Once it works again, where the model heard that it didn't. */
 export const HEARS_TEXT = "githost: messages reach this session again.";
 
