@@ -61,6 +61,12 @@ const ADMIN_METER: Meter = {
   conditional: false,
 };
 const ADMIN_READ_METER: Meter = { ...ADMIN_METER, write: false };
+const FREE_METER: Meter = { ...ADMIN_READ_METER, cost: 0 };
+
+const meterOf = (request: Request): Meter =>
+  request.method === "GET" || request.method === "HEAD"
+    ? ADMIN_READ_METER
+    : ADMIN_METER;
 
 const unauthenticated = (): never => {
   throw new HttpError({
@@ -78,7 +84,10 @@ const badRequest = (message: string): never => {
  * Who is calling, a person on their own full credential: 401 for no credential or a refused one,
  * 429 when shed, 403 for an agent or a fine-grained token.
  */
-async function adminCaller(call: AdminCall): Promise<AdminWho> {
+async function adminCaller(
+  call: AdminCall,
+  meter: Meter = meterOf(call.request),
+): Promise<AdminWho> {
   const { env, request } = call;
   const ip = request.headers.get("cf-connecting-ip");
   const credential = bearerOf(request.headers.get("authorization"));
@@ -96,10 +105,7 @@ async function adminCaller(call: AdminCall): Promise<AdminWho> {
   const req: CallerRequest = {
     ip,
     rid: request.headers.get("cf-ray") ?? crypto.randomUUID(),
-    meter:
-      request.method === "GET" || request.method === "HEAD"
-        ? ADMIN_READ_METER
-        : ADMIN_METER,
+    meter,
     now: Date.now(),
   };
   const who = await authenticate(env, credential, req);
@@ -213,6 +219,22 @@ async function siteAdmin(call: AdminCall): Promise<AdminWho> {
   return who;
 }
 
+/**
+ * siteAdmin for setting an account's limits: free to an administrator, as GET /rate_limit is, so one
+ * whose own requests or writes are used up can still raise them, their own included. Anyone else is
+ * charged for it as for any write, and refused once theirs are used up: one more call, on a refusal alone.
+ */
+async function siteAdminFree(call: AdminCall): Promise<AdminWho> {
+  const who = await adminCaller(call, FREE_METER);
+  try {
+    await checkSiteAdmin(await adminAccess(call.env, who.caller, who.req));
+  } catch (refused) {
+    await adminCaller(call);
+    throw refused;
+  }
+  return who;
+}
+
 function isRecord(v: unknown): v is Readonly<Record<string, unknown>> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
@@ -281,4 +303,5 @@ export {
   deleteSignInLinkOf,
   postSignInLink,
   siteAdmin,
+  siteAdminFree,
 };
