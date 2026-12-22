@@ -1853,7 +1853,9 @@ describe("an agent asks for a key it lacks", () => {
     expect(await readyFor(OWNER, repoId)).toEqual(["key"]);
     // Its home says it waits for them, so its page can.
     const whole = "r" + String(repoId) + "." + String(asked.id);
-    expect(await waitsFor(agent.ownerId, agent.id)).toEqual([whole]);
+    expect(await waitsFor(agent.ownerId, agent.id)).toEqual([
+      { ask: whole, account: OWNER },
+    ]);
     // Looked at, it still waits for them.
     await ok(
       call(
@@ -2029,8 +2031,12 @@ describe("an agent asks for a key it lacks", () => {
     const asked = await ok(
       asPerson<Reached>(repoId, "POST", "/keys/asks", ASK, asAgentOf(agent)),
     );
-    // Told, as the one who saved it; the agent learns nothing of who, or that the key is here.
+    // Told, as the one who saved it; the agent learns nothing of who, or that the key is here: its answer and what its
+    // home says it waits for are as where nobody was told ("reaches nobody", below).
     expect(asked.reached).toEqual([]);
+    expect(await waitsFor(ORG, agent.id)).toEqual([
+      { ask: "r" + String(repoId) + "." + String(asked.id), account: null },
+    ]);
     expect(await keyAsksOf(person(OWNER), repoId)).toMatchObject([
       { reason: "key_ask" },
     ]);
@@ -2054,6 +2060,9 @@ describe("an agent asks for a key it lacks", () => {
     expect(asked.reached).toEqual([]);
     expect(await keyAsksOf(person(OWNER), repoId)).toEqual([]);
     expect(await keyAsksOf(person(WRITER), repoId)).toEqual([]);
+    expect(await waitsFor(ORG, agent.id)).toEqual([
+      { ask: "r" + String(repoId) + "." + String(asked.id), account: null },
+    ]);
     // It's still there to answer.
     expect((await asksOf(repoId)).map((a) => a.id)).toEqual([asked.id]);
     // Somebody it answers to may give it by the time it asks again: they're looked for each time, until one is told.

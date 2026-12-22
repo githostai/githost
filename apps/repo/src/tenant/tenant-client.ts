@@ -1726,7 +1726,7 @@ async function statusSinceOfAgent(
 async function tenantWaitsForKey(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
-  body: Waiting.Key,
+  body: Omit<Waiting.Key, "agentId">,
 ): Promise<void> {
   await callTenant(access, ref, "PUT", "/waiting/key", body);
 }

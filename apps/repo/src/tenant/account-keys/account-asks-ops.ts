@@ -15,6 +15,7 @@ import * as DirectorySql from "../directory/directory-sql.ts";
 import * as OwnersSql from "../reach/owners-sql.ts";
 import * as ReachSql from "../reach/reach-sql.ts";
 import type * as Tenant from "../tenant.ts";
+import * as Waiting from "../waiting/waiting.ts";
 import * as WaitingSql from "../waiting/waiting-sql.ts";
 import type * as AccountKeys from "./account-keys.ts";
 import * as AccountKeysOps from "./account-keys-ops.ts";
@@ -112,13 +113,15 @@ async function ask(
     await hearersOf(context, agentId, asked.saver),
     async (id) => mayGive(context, id),
   );
-  const [first] = sent.told;
-  if (first !== undefined)
-    WaitingSql.setKey(sql, {
-      agentId,
-      ask: keysName(home) + "." + String(asked.ask.id),
-      on: { account: first.id, repoId: null, at: asked.ask.askedAt },
-    });
+  WaitingSql.setKey(sql, {
+    agentId,
+    ask: keysName(home) + "." + String(asked.ask.id),
+    on: {
+      account: Waiting.keyWaitsFor(sent.told),
+      repoId: null,
+      at: asked.ask.askedAt,
+    },
+  });
   await KeysClient.told(keys, home, asked.ask.id, sent);
   return {
     ...made,

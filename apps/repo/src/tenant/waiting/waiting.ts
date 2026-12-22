@@ -36,14 +36,22 @@ interface WaitingLapsed {
   readonly at: number;
 }
 
-/** A key an agent asked for, as its home hears of it; `on` null: the ask is over (`PUT /waiting/key`). */
+/**
+ * What an agent may know of whom its ask reached: the first who answers for it. That somebody else was told says a key
+ * of the name is there and who saved it (Keys.Told), so that's as if nobody was.
+ */
+const keyWaitsFor = (
+  told: readonly { readonly id: number; readonly chain: boolean }[],
+): number | null => told.find((t) => t.chain)?.id ?? null;
+
+/** A key an agent asked for, as its home hears of it (`PUT /waiting/key`, for the agent its seal is for); `on` null: the ask is over. */
 interface WaitingKey {
   readonly agentId: number;
   /** The ask's whole id: `r12.3`, `a5.3`. */
   readonly ask: string;
   readonly on: {
-    /** The first person told, who may give it. */
-    readonly account: number;
+    /** The first person told who answers for the agent; null: none did. */
+    readonly account: number | null;
     /** The repository asked; null for a key of whoever the agent belongs to. */
     readonly repoId: number | null;
     readonly at: number;
@@ -85,7 +93,7 @@ function oneOfEach(facts: readonly WaitingFact[]): WaitingFact[] {
   return [...byKind.values()];
 }
 
-export { MAX_ELSEWHERE, oneOfEach };
+export { MAX_ELSEWHERE, keyWaitsFor, oneOfEach };
 export type {
   Waiting,
   WaitingFact as Fact,

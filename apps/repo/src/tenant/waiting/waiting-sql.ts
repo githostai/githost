@@ -115,7 +115,7 @@ function setKey(sql: SqlStorage, { agentId, ask, on }: Waiting.Key): void {
 }
 
 type KeyRow = {
-  readonly accountId: number;
+  readonly accountId: number | null;
   readonly repoId: number | null;
   readonly at: number;
 };
