@@ -106,6 +106,7 @@ const tenantOf = (w: World): Tenant.Port => ({
   teamIds: () => Promise.resolve([]),
   startable: unused,
   expandTeams: () => Promise.resolve({ members: [], next: null }),
+  teamMembers: () => Promise.resolve({ members: [], next: null }),
   // A deleted repository is asked about by its owner: the Tenant no longer lists it.
   approvers: (_t, _repoId, _except, ownerId) =>
     Promise.resolve(ownerId === undefined ? [] : [ownerId]),
