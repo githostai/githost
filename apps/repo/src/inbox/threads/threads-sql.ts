@@ -63,6 +63,7 @@ type ThreadRow = {
   readonly text: string | null;
   readonly waits: number;
   readonly asks: string | null;
+  readonly askedAt: number | null;
 };
 
 // A thread's change is its slot's (null once read); a thread with no repository shows its slot's
@@ -81,7 +82,7 @@ const SELECTED =
   "t.last_read_at AS lastReadAt, t.actor, t.relation, t.role, t.retired_mention_id AS retiredMentionId, t.retired_mention_at AS retiredMentionAt, t.watch, " +
   "s.reach, s.change, CASE WHEN t.repo_id IS NULL THEN json_extract(s.now_facets, '$.message[0]') END AS text, " +
   WAITS +
-  " AS waits, s.ask AS asks ";
+  " AS waits, s.ask AS asks, s.ask_at AS askedAt ";
 
 const COLUMNS = SELECTED + "FROM threads t LEFT JOIN slots s ON s.key = t.key";
 
@@ -143,7 +144,9 @@ function threadOf(r: ThreadRow): Inbox.Thread | undefined {
     change: unread ? (stored(r.change, netChangeOf) ?? null) : null,
     text: typeof r.text === "string" ? r.text : null,
     ...(r.waits === 0 ? {} : { waits: true }),
-    ...(r.asks !== null && isAskKind(r.asks) ? { asks: r.asks } : {}),
+    ...(r.asks !== null && isAskKind(r.asks)
+      ? { asks: r.asks, askedAt: r.askedAt ?? r.updatedAt }
+      : {}),
   };
 }
 
@@ -304,15 +307,20 @@ function foldThread(sql: SqlStorage, w: ThreadWrite): void {
 }
 
 /** An account notice is its own thread, keyed by its event: once written, a resend changes nothing. */
-function insertNotice(sql: SqlStorage, w: ThreadWrite): number | undefined {
+function insertNotice(
+  sql: SqlStorage,
+  w: ThreadWrite,
+  unread: boolean,
+): number | undefined {
   return sql
     .exec<{ threadId: number }>(
       "INSERT INTO threads (key, repo_id, repo, subject, reason, unread, done, updated_at, actor, retired_mention_id, watch) " +
-        "VALUES (?, NULL, NULL, ?, ?, 1, 0, ?, ?, ?, NULL) ON CONFLICT (key) DO NOTHING " +
+        "VALUES (?, NULL, NULL, ?, ?, ?, 0, ?, ?, ?, NULL) ON CONFLICT (key) DO NOTHING " +
         "RETURNING thread_id AS threadId",
       w.key,
       JSON.stringify(w.subject),
       w.reason,
+      unread ? 1 : 0,
       w.at,
       json(w.actor),
       w.retiredMentionId,
@@ -356,11 +364,15 @@ const FOLDED_KEPT = 200;
 
 /**
  * An account notice that shares its cause with others (its subject's `id`, an incident): one thread
- * for them all, unread again with each new one. Its title counts the distinct actors it has folded:
+ * for them all, unread again with each new one that's news (`unread`). Its title counts the distinct actors it has folded:
  * the notice's own title for one, `many`'s with `{n}` for more ("23 of your agents stopped at once"),
  * linking `many`'s page. One cause, one line (program#393 journey 6). Its thread, or undefined.
  */
-function foldNotice(sql: SqlStorage, w: ThreadWrite): number | undefined {
+function foldNotice(
+  sql: SqlStorage,
+  w: ThreadWrite,
+  unread: boolean,
+): number | undefined {
   const held = sql
     .exec<{ subject: string }>(
       "SELECT subject FROM threads WHERE key = ?",
@@ -387,8 +399,8 @@ function foldNotice(sql: SqlStorage, w: ThreadWrite): number | undefined {
   return sql
     .exec<{ threadId: number }>(
       "INSERT INTO threads (key, repo_id, repo, subject, reason, unread, done, updated_at, actor, retired_mention_id, watch) " +
-        "VALUES (?, NULL, NULL, ?, ?, 1, 0, ?, ?, ?, NULL) ON CONFLICT (key) DO UPDATE SET " +
-        "subject = excluded.subject, unread = 1, done = 0, updated_at = MAX(threads.updated_at, excluded.updated_at), actor = excluded.actor " +
+        "VALUES (?1, NULL, NULL, ?2, ?3, ?7, 0, ?4, ?5, ?6, NULL) ON CONFLICT (key) DO UPDATE SET " +
+        "subject = excluded.subject, unread = max(unread, excluded.unread), done = min(done, 1 - excluded.unread), updated_at = MAX(threads.updated_at, excluded.updated_at), actor = excluded.actor " +
         "RETURNING thread_id AS threadId",
       w.key,
       JSON.stringify(subject),
@@ -396,15 +408,17 @@ function foldNotice(sql: SqlStorage, w: ThreadWrite): number | undefined {
       w.at,
       json(w.actor),
       w.retiredMentionId,
+      unread ? 1 : 0,
     )
     .toArray()[0]?.threadId;
 }
 
 /**
- * A folded notice's cause is over: its line, if it has one, takes `title` and `url` (no count: what
+ * A folded notice is over: its line, if it has one, takes `title` and `url` (no count: what
  * was over is the cause, not how many it reached) and is read, so it no longer counts as gone wrong
  * (unreadNotices) but still says, where it's listed, what became of it. One marked done stays done.
- * Its thread, or undefined when there's no such line.
+ * With an `actor`, it's over for that one: the line counts one fewer, as unread as it was, and only
+ * the last one it counts settles it. Its thread, or undefined when nothing changed.
  */
 function settleNotice(
   sql: SqlStorage,
@@ -413,11 +427,34 @@ function settleNotice(
     readonly title: string;
     readonly url: string;
     readonly at: number;
+    readonly actor: number | undefined;
   },
 ): number | undefined {
+  if (w.actor !== undefined) {
+    const held = sql
+      .exec<{ subject: string; many: string | null }>(
+        "SELECT subject, subject ->> '$.many.title' AS many FROM threads WHERE key = ?",
+        w.key,
+      )
+      .toArray()[0];
+    const folded = held === undefined ? undefined : foldedOf(held.subject);
+    if (held === undefined || folded?.includes(w.actor) !== true)
+      return undefined;
+    const left = folded.filter((id) => id !== w.actor);
+    if (left.length > 0)
+      return sql
+        .exec<{ threadId: number }>(
+          "UPDATE threads SET subject = json_set(subject, '$.title', ?, '$.folded', json(?)) WHERE key = ? " +
+            "RETURNING thread_id AS threadId",
+          (held.many ?? w.title).replaceAll("{n}", String(left.length)),
+          JSON.stringify(left),
+          w.key,
+        )
+        .toArray()[0]?.threadId;
+  }
   return sql
     .exec<{ threadId: number }>(
-      "UPDATE threads SET subject = json_remove(json_set(subject, '$.title', ?, '$.url', ?), '$.many'), " +
+      "UPDATE threads SET subject = json_remove(json_set(subject, '$.title', ?, '$.url', ?, '$.folded', json('[]')), '$.many'), " +
         "unread = 0, updated_at = MAX(updated_at, ?) WHERE key = ? RETURNING thread_id AS threadId",
       w.title,
       w.url,

@@ -168,7 +168,11 @@ export interface PullWrites {
     sha?: string | undefined;
     /** Skip what the viewer may of the base's rule. Otherwise it's refused if anything isn't met. */
     bypass: boolean;
-  }): Promise<{ sha: string }>;
+  }): Promise<{
+    sha: string;
+    /** Somebody had merged it already, perhaps the same press sent twice: the base's short name. */
+    already?: string | undefined;
+  }>;
   /** The base branch's name, to say where a merge went. */
   baseRef(): Promise<string>;
   /** Into the base's merge queue now; null when it isn't ready yet (repo's 422). */
@@ -539,6 +543,11 @@ export async function pullAction(
         sha: formText(form, "head"),
         bypass: formText(form, "bypass") === "1",
       });
+      if (r.already !== undefined)
+        return {
+          done: `This was already merged into ${r.already} as ${r.sha.slice(0, 8)}.`,
+          anchor: "merge",
+        };
       // The Overview's quick merge doesn't say the base; ask (one call) to say where it went.
       const base = formText(form, "base");
       const into = base !== "" ? base : await w.baseRef().catch(() => "");

@@ -124,10 +124,29 @@ fn saved_on(saved: &[Value], folder: &Path, clone: &str, until: Instant) -> Opti
     unchanged_since(Path::new(clone), began, until).then(|| on.to_string())
 }
 
+/// The clones in `path` whose work is all on a branch of githost's by one of these answers, unchanged since. Never a
+/// guess: one that can't be told isn't among them.
+pub fn still_saved(path: &Path, saved: &[Value], until: Instant) -> Vec<PathBuf> {
+    let clones = saved.iter().filter_map(|s| match s["repo"].as_str()? {
+        "." => Some(path.to_path_buf()),
+        repo => Some(path.join(repo)),
+    });
+    clones
+        .filter(|c| saved_on(saved, path, &c.to_string_lossy(), until).is_some())
+        .collect()
+}
+
 /// What's in `path` that's saved nowhere else, looked for until `until`. Each clone says the branch its work was
 /// `saved` to, or null once it has changed since, so newer work never passes for saved.
 pub fn look(path: &Path, host: &str, saved: &[Value], at: i64, until: Instant) -> Found {
-    let mut unpushed = left_here::look(&[(path.to_path_buf(), Vec::new())], host, None, at, until);
+    let mut unpushed = left_here::look(
+        &[(path.to_path_buf(), Vec::new())],
+        &[],
+        host,
+        None,
+        at,
+        until,
+    );
     for c in unpushed["clones"].as_array_mut().into_iter().flatten() {
         let on = c["path"]
             .as_str()

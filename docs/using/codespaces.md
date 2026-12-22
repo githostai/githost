@@ -41,11 +41,12 @@ The form asks for:
 
 - **Repository and branch.** The repository is cloned and that branch checked out. A terminal you open before it's
   there waits for it, and opens in its folder. Press Enter for a shell without waiting: it moves there once the
-  repository is cloned, unless you've gone to another folder. Your files come first, so you can work within seconds.
-  The repository's older history follows, and the page says so until it's all there. You can commit meanwhile, and
-  amend or revert the newest commit. Until the rest is there, `git log` and merges stop short, and reverting an older
-  commit can delete files. Your agents and the repository's setup wait for the history. If it can't be brought, they
-  go on without it, and the page has the command that brings it.
+  repository is cloned, unless you've gone to another folder. A command you run with `gh codespace ssh -- <command>`
+  waits for it too, so a script can run one right after `gh codespace create`. Your files come first, so you can work
+  within seconds. The repository's older history follows, and the page says so until it's all there. You can commit
+  meanwhile, and amend or revert the newest commit. Until the rest is there, `git log` and merges stop short, and
+  reverting an older commit can delete files. Your agents and the repository's setup wait for the history. If it can't
+  be brought, they go on without it, and the page has the command that brings it.
 - **Run the repository's setup.** If the repository has a [`devcontainer.json`](devcontainer.md), its
   commands run once, when the codespace is made. For a fork, or a repository that isn't yours or an
   organization's you're a member of, this is off until you tick it. `gh codespace create` skips the setup there,
@@ -128,6 +129,8 @@ next message. A commit you make in its folder is under your name, and goes out w
 **When you retire an agent,** what it hadn't pushed goes to a branch of its repository whose name begins with `ended/`,
 and its folder stays on the codespace's disk until you delete it. The codespace's settings list these folders, with the
 files found that are saved nowhere else. If the codespace is asleep, the work is saved the next time it starts.
+**Open** shows a folder in the same workspace as your own files, so you can read what's there, download it, or commit
+and push it yourself.
 
 ## Apps you run there
 

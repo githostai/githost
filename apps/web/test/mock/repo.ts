@@ -5106,6 +5106,7 @@ const TENANTS: Record<
             invitedBy: 102,
             createdAt: now - 3 * H,
             answerable: true,
+            personRole: null,
             expiresAt: now + 4 * 24 * H,
           },
           {
@@ -6630,6 +6631,7 @@ export class InboxDomain {
                 by: null,
                 mentions: [],
                 read: false,
+                asks: false,
               },
             ],
             more: false,
@@ -6651,6 +6653,7 @@ export class InboxDomain {
                 reason: "mention",
                 by: BUILDER,
                 read: true,
+                asks: true,
                 mentions: [
                   {
                     by: BUILDER,
