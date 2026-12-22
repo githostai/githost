@@ -6,6 +6,7 @@ import {
   publicRepo,
   reads,
   repoByName,
+  type DirectoryRepo,
   type NamedRepo,
   type Reads,
 } from "@githost/directory/read";
@@ -39,7 +40,7 @@ const ADMINISTRATORS: ReadonlySet<string> = new Set(["export", "restore"]);
 async function mayKnow(
   env: Bindings,
   { job, principal, seal }: RestCaller,
-  repo: NamedRepo,
+  repo: Pick<NamedRepo, "id" | "shownAs" | "ownerId">,
 ): Promise<Silent> {
   if (job?.repoId === repo.id) return "reader";
   if (principal === undefined)
@@ -73,7 +74,11 @@ async function silenceFor(
 ): Promise<unknown> {
   if (!isUnanswered(error)) return error;
   const { env, request, url } = call;
-  const wrote = request.method !== "GET" && request.method !== "HEAD";
+  // GraphQL is always a POST, and answers for itself once it has begun to run (graphql-ops.ts).
+  const wrote =
+    request.method !== "GET" &&
+    request.method !== "HEAD" &&
+    url.pathname !== "/api/graphql";
   const generic = silentError(undefined, wrote);
   generic.cause = error;
   const [, owner, name] = REPO_PATH.exec(url.pathname) ?? [];
@@ -193,4 +198,43 @@ async function unlessSilent(
   );
 }
 
-export { silenceFor, unlessSilent };
+/**
+ * `read`, GraphQL's opening of `repo` as its caller, before anything runs: what REST says of one that doesn't
+ * answer. One subrequest more, once it has been quiet a while.
+ */
+async function openUnlessSilent<T>(
+  env: Bindings,
+  caller: RestCaller,
+  repo: DirectoryRepo,
+  read: Promise<T>,
+): Promise<T> {
+  let known: Promise<Silent> | undefined;
+  const may = (): Promise<Silent> =>
+    (known ??= mayKnow(env, caller, {
+      id: repo.id,
+      shownAs: repo.id,
+      ownerId: repo.ownerId,
+    }));
+  try {
+    return await unlessHidden(
+      read,
+      QUIET_MS,
+      async () => (await may()) === "hidden",
+      () => {
+        throw notFound();
+      },
+    );
+  } catch (error) {
+    if (!isUnanswered(error)) throw error;
+    const who = await may();
+    if (who === "hidden") throw notFound();
+    const silent = silentError(
+      who === "reader" ? repo.owner + "/" + repo.name : undefined,
+      false,
+    );
+    silent.cause = error;
+    throw silent;
+  }
+}
+
+export { openUnlessSilent, silenceFor, unlessSilent };

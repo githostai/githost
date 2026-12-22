@@ -186,10 +186,13 @@ function failOf(error: unknown): GqlFail {
   if (error.status === 403) return new GqlFail("FORBIDDEN", or("Forbidden"));
   if (error.status >= 400 && error.status < 500)
     return new GqlFail("UNPROCESSABLE", or("Unprocessable"));
-  return new GqlFail(
+  const failed = new GqlFail(
     "INTERNAL",
     or("Something went wrong while executing your query."),
   );
+  // What postGraphql tells a call nobody answered by.
+  failed.cause = error;
+  return failed;
 }
 
 /** `p`, its HttpError turned into a GqlFail. */
@@ -347,11 +350,12 @@ class GraphqlData {
    * repository's Repo `GET /` on the caller's seal (1 each), in parallel. A repository the Repo
    * refuses (not found: it doesn't exist for the caller) is left out, so it answers NOT_FOUND as one
    * that doesn't exist. `logins`, the searches' and the issue filters', resolve in the same batch. 0
-   * calls when neither is asked.
+   * calls when neither is asked. `unlessSilent` stands between each and one that doesn't answer.
    */
   async open(
     asked: readonly GraphqlRepoAsk[],
     logins: readonly string[],
+    unlessSilent: <T>(repo: DirectoryRepo, read: Promise<T>) => Promise<T>,
   ): Promise<GraphqlScopes> {
     const names = asked.flatMap((a) => (a.kind === "name" ? [a] : []));
     const ids = asked.flatMap((a) => (a.kind === "id" ? [a.id] : []));
@@ -375,11 +379,15 @@ class GraphqlData {
         try {
           opened.set(dir.id, {
             dir,
-            view: await this.deps.repo.get({ repoId: dir.id }),
+            view: await unlessSilent(
+              dir,
+              this.deps.repo.get({ repoId: dir.id }),
+            ),
           });
         } catch (error) {
           if (error instanceof HttpError && error.status === 404) return;
-          throw failOf(error);
+          // As it is: nothing has run, so the whole request is answered with it, as REST's would be.
+          throw error;
         }
       }),
     );
