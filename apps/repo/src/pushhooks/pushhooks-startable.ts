@@ -51,7 +51,7 @@ function clauseOf(
     case "retired":
       return `${agent} is retired`;
     case "stopped":
-      return `${agent} is stopped, and a mod doesn't lift a stop: whoever could start it by hand can`;
+      return `${agent} is stopped, and a mod can't start it until someone starts it again`;
     case "unbudgeted":
       return `${agent} has no budget, and a mod starts only an agent with one`;
     case "spent":

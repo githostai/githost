@@ -1191,11 +1191,15 @@ const GOING_NAMED = 3;
 
 /**
  * GET /forks/going, of a deleted repository, for whoever may restore it: the private forks that go for good
- * if it does, how many and the first few.
+ * if it does, how many and the first few; and its visibility, which a restore brings back.
  */
 async function going(access: Repo.ContextAccess): Promise<Forks.Going> {
   await can(access, "members:admin", { deleted: true });
-  return ForksSql.selectGoing(access.context.sql, GOING_NAMED);
+  const { sql, entity } = access.context;
+  return {
+    ...ForksSql.selectGoing(sql, GOING_NAMED),
+    visibility: entity.visibility,
+  };
 }
 
 /**

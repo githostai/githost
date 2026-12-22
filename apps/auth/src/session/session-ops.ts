@@ -87,7 +87,6 @@ import type * as Agents from "../agents/agents.ts";
 import * as AgentsClient from "../agents/agents-client.ts";
 import * as AgentsOps from "../agents/agents-ops.ts";
 import * as AuditSql from "@githost/lib/audit-sql";
-import * as SecretNames from "@githost/lib/secret-names";
 import * as AuditActs from "../audit/audit-acts.ts";
 import * as AgentsSql from "../agents/agents-sql.ts";
 import * as Budget from "../budget/budget.ts";
@@ -103,8 +102,8 @@ import * as OpenedWithOps from "../credential/opened-with-ops.ts";
 import * as EndingOps from "../credential/ending-ops.ts";
 import * as CodespaceClient from "../codespace/codespace-client.ts";
 import type * as Codespace from "../codespace/codespace.ts";
+import * as PickRefused from "../runner/pick-refused.ts";
 import * as RunnerClient from "../runner/runner-client.ts";
-import type * as Place from "../place/place.ts";
 import * as RepoStandsSql from "../repo-stands/repo-stands-sql.ts";
 import * as Runner from "../runner/runner.ts";
 import * as RunnerSql from "../runner/runner-sql.ts";
@@ -3401,7 +3400,7 @@ async function modStart(
   if (mark !== undefined)
     throw refusedByMod(
       entity.login +
-        " is stopped, and a mod doesn't lift a stop: whoever could start it by hand can",
+        " is stopped, and a mod can't start it until someone starts it again",
     );
   const budget = await BudgetSpendOps.standing(context, access.rid, 2);
   if (budget.state.budget === null)
@@ -3859,98 +3858,10 @@ async function pickRunner(
       ran: lastRan(access).ran,
     },
   );
-  if (!picked.picked && picked.why === "not-there")
-    throw new HttpError({
-      status: 422,
-      type: "not-there",
-      message:
-        picked.chosen && picked.place !== null
-          ? `${agent.login} runs ${placeWords(picked.place, picked.name)}: a person chose that, and an agent ` +
-            "can't start it anywhere else. Leave the runner out, and it starts there"
-          : `Nobody has chosen ${runner === Runner.CODESPACES_RUNNER ? "codespaces" : "githost"} for ${agent.login}. Ask whoever it answers to to choose it on its page` +
-            (picked.place === null
-              ? ""
-              : ", or leave the runner out, and it starts on its owner's computers"),
-    });
-  if (!picked.picked && picked.why === "live") throw busy();
-  if (!picked.picked && picked.why === "no-computer")
-    throw new HttpError({
-      status: 422,
-      type: "no-computer",
-      message:
-        (picked.chosen
-          ? `${agent.login} runs on a computer that isn't there now`
-          : "The computer it ran on was removed") + ". Choose where it runs",
-    });
-  if (!picked.picked && picked.why === "renews-outside")
-    throw new HttpError({
-      status: 422,
-      type: "not-there",
-      message: `${agent.login} runs in its person's codespaces now, and a renewed session stays where it is. Stop it, then start it, and it starts in one`,
-    });
-  if (!picked.picked && picked.why === "no-codespace")
-    throw new HttpError({
-      status: 422,
-      type: "no-codespace",
-      message:
-        picked.name === null
-          ? `There's no codespace where agents may work for ${agent.login} to start in. Its person can make one, or let agents work in one they have`
-          : `Agents may work in none of your codespaces now. Press Let agents work here on ${picked.name}'s page, and start ${agent.login} again`,
-    });
-  if (!picked.picked && picked.why === "not-allowed") {
-    // Said so it can be passed on in a sentence: whose computer, who adds, and whom.
-    const { name, owner } = picked;
-    const adder = owner ?? "whoever registered it";
-    throw new HttpError({
-      status: 422,
-      type: "not-allowed",
-      message:
-        `${name} is ${owner === null ? "a computer whose" : owner + "'s computer, whose"} list doesn't have ` +
-        `${by.login} on it. Ask ${adder} to add ${by.login} on ${name}'s page`,
-    });
+  if (!picked.picked) {
+    if (picked.why === "live") throw busy();
+    throw PickRefused.refused(picked, agent.login, by.login, runner);
   }
-  if (!picked.picked && picked.why === "no-container")
-    throw new HttpError({
-      status: 422,
-      type: "no-container",
-      message:
-        picked.because === "off"
-          ? "This githost doesn't run agents in its own containers. Start it on a computer instead"
-          : picked.because === "not-chosen"
-            ? SecretNames.notForAgent(picked.secret)
-            : "There's no Claude credential for this agent to run on in githost's containers: " +
-              (picked.ownerType === "Organization"
-                ? "an owner of " + picked.owner
-                : picked.owner) +
-              " can set ANTHROPIC_API_KEY as a Codespaces secret of " +
-              picked.owner,
-    });
-  if (!picked.picked && picked.why === "ambiguous")
-    throw new HttpError({
-      status: 422,
-      type: "ambiguous-runner",
-      message: `More than one of this agent's owner's computers is named ${picked.name}: name one by its id (${picked.ids.join(", ")})`,
-    });
-  if (!picked.picked && runner !== null)
-    throw new HttpError({
-      status: 422,
-      type: "no-runner",
-      message:
-        "There's no runner of this agent's owner by that id or name" +
-        (picked.why !== "unknown"
-          ? ""
-          : picked.runners.length === 0
-            ? `, and none ${by.login} may start agents on`
-            : `. Those ${by.login} may start agents on: ` +
-              picked.runners.map((r) => `${r.name} (${r.id})`).join(", ")),
-    });
-  if (!picked.picked)
-    throw new HttpError({
-      status: 422,
-      type: "no-runner",
-      message:
-        "There's nowhere to run this agent. Its owner can set ANTHROPIC_API_KEY as a Codespaces secret for it, and githost runs it in a container, or add a computer to run it on: Add a computer, in Settings",
-    });
   const { id, container, stoppedIn } = picked;
   const at = { id, container, stoppedIn };
   // On another computer than its conversation's, which is offline, or back on githost, its computer
@@ -4006,16 +3917,6 @@ async function pickRunner(
   return picked.live >= picked.capacity
     ? { ...at, waits: "full", on }
     : { ...at, on, ...moved };
-}
-
-/** Where a person chose an agent runs, after "runs". */
-function placeWords(place: Place.Place, computer: string | null): string {
-  const on = "on " + (computer ?? "its owner's computers");
-  if (place === "githost") return "on githost";
-  if (place === "codespaces") return "in its person's codespaces";
-  return place === "computer"
-    ? on
-    : `${on}, or on githost when that's off, full or can't start agents`;
 }
 
 /** Why a computer can't take a start now, as its own queue says (1 call); undefined when it can. */
