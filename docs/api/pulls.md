@@ -769,7 +769,12 @@ Reactions: `…/pulls/comments/:id/reactions` as for issue comments.
 `{"reviewers": [login], "team_reviewers": [slug]}` (the author, or triage) → pull. Anyone given a role in the
 repository can be asked, read included; on a public repository, someone with no role is a 422. `team_reviewers` are
 teams of the organization that owns the repository, and one it doesn't have is a 422. GET → `{"users", "teams"}`, the
-teams for somebody inside the organization. Submitting a review removes the reviewer from the list.
+teams for somebody inside the organization. Submitting a review removes the reviewer from the list, and any team of
+theirs that was asked.
+
+A team is asked through its members, as each would be by name: each is told, subscribed to the pull request, and
+has it ready for them until one of the team reviews it or the request is withdrawn. The author, whoever asked, and
+anyone also asked by name aren't told again for the team.
 
 #### Code owners
 
