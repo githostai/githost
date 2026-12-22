@@ -3,12 +3,14 @@
 // code grant, and its answer as the /code path gives it. Who pushed each commit is joined from records the
 // target doesn't keep yet, so `pushedBy` is null and provenance is the commit's own trailers.
 import * as Acts from "../acts/acts.ts";
+import * as ActsSql from "../acts/acts-sql.ts";
 import * as ForksOps from "../forks/forks-ops.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type {
   CodeActions,
   CodeBranches,
+  CodeCame,
   CodeCommit,
   CodeContents,
   CodeEngineCommit,
@@ -19,6 +21,7 @@ import type {
   CodeRequest,
   SearchCodeResult,
 } from "@githost/engine/contract";
+import { gitIdentity } from "@githost/lib/git-identity";
 import { HttpError } from "@githost/lib/http-error";
 import { grantFor } from "../git/git-fetch.ts";
 import { cachedRead } from "./code-cache.ts";
@@ -452,6 +455,69 @@ function joinCommits<T extends CodeEngineCommit>(
     commits.slice(0, MAX_JOIN).map((c) => c.oid),
   );
   return commits.map((c) => joinCommit(c, rows));
+}
+
+/**
+ * How each of `commits` came to be here (githost#773: a page's line says whose it is). The account that pushed it
+ * doesn't say who wrote it. A commit githost made from others' (a merge, a squash, a rebase, an applied suggestion, a
+ * template's files) is recorded as whoever pressed the button; and somebody can push what they fetched. So one is its
+ * pusher's `own` only where its author is the address githost gives that account and no pull request from a fork
+ * brought it. Anybody can type that address, so a page never says "Made by you" for it. Left out: no push is recorded.
+ */
+function cameBy(
+  context: Repo.Context,
+  commits: readonly CodeEngineCommit[],
+): ReadonlyMap<Repo.Oid, CodeCame> {
+  const { sql, env, entity } = context;
+  const some = commits.slice(0, MAX_JOIN);
+  const oids = some.map((c) => c.oid);
+  const rows = ProvenanceSql.selectCommitPushes(sql, oids);
+  const pulls = PullsSql.selectBroughtBy(sql, oids, entity.repoId);
+  const openers = ActsSql.selectMany(
+    sql,
+    [...pulls.values()].map((p) => p.act),
+  );
+  const any = gitIdentity("", 0, env.PUBLIC_ORIGIN).email;
+  const host = any.slice(any.indexOf("@"));
+  const out = new Map<Repo.Oid, CodeCame>();
+  for (const c of some) {
+    const row = rows.get(c.oid);
+    if (row === undefined || row.agentId === null) continue;
+    const its = String(row.agentId) + "+";
+    const isIts = (email: string): boolean =>
+      email.startsWith(its) && email.toLowerCase().endsWith(host);
+    const withOthers = [
+      ...c.message.matchAll(/^co-authored-by:.*<([^<>]*)>/gim),
+    ].some(
+      ([, email = ""]) => !isIts(email) && email.toLowerCase().endsWith(host),
+    );
+    const pull = pulls.get(c.oid);
+    if (
+      row.squashed ||
+      row.origin !== null ||
+      c.parents.length > 1 ||
+      withOthers
+    )
+      out.set(c.oid, {
+        kind: "made",
+        pull:
+          pull === undefined
+            ? null
+            : {
+                number: pull.number,
+                by: openers.get(pull.act)?.login ?? null,
+              },
+      });
+    else
+      out.set(c.oid, {
+        kind:
+          isIts(c.author.email) &&
+          (pull === undefined || pull.headRepoId === entity.repoId)
+            ? "own"
+            : "pushed",
+      });
+  }
+  return out;
 }
 
 type BlameCommits = CodeActions["blame"]["answer"]["commits"];
@@ -947,7 +1013,13 @@ async function history(call: CodeCall, p: Params): Answer<"history"> {
     limit: intParam(p, "limit", 50, 500),
     ...(cursor !== undefined ? { cursor } : {}),
   });
-  return { ...h, commits: joinCommits(call, h.commits) };
+  const commits = joinCommits(call, h.commits);
+  if (!optBool(p, "whose")) return { ...h, commits };
+  const came = cameBy(call.context, h.commits);
+  return {
+    ...h,
+    commits: commits.map((c) => ({ ...c, came: came.get(c.oid) })),
+  };
 }
 
 /** A commit against its first parent; `hl` adds highlighting tokens to its files. */
