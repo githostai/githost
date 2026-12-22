@@ -236,6 +236,10 @@ export default async function walk(w: Walk): Promise<void> {
     "what githost holds it to",
     /It asked for only this request there, and githost refuses any other: GET \/v1\/tides\/\*\* ?\./,
   );
+  await says(
+    "who else it gives the use to",
+    /harbor\/lead, and any agent below it that it lets use the key, can use it until you take it away/,
+  );
   await four("ask-unknown");
   await page.getByText("Change…", { exact: true }).click();
   await four("ask-unknown-open");

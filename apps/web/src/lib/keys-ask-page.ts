@@ -2,12 +2,14 @@
 // organization's alike: what the ask is, the POST that gives the key or says no, and, once it's over, how it was
 // answered and whether the agent has the key now. The route files say whose keys these are (AskAt).
 //
-// Calls: the ask and its names (AskAt.read), and one more for an answer or a no.
+// Calls: the ask and its names (AskAt.read), who can direct the agent while the ask waits (3), and one more for an
+// answer or a no.
 import type { AstroGlobal } from "astro";
 import { HttpError } from "@githost/lib/http-error";
 import type * as KeyPlace from "@githost/lib/key-place";
+import { whoDirects } from "./account/who-steers";
 import { formText } from "./form";
-import type { AskedKey } from "./keys-asked";
+import { directedToo, type AskedKey } from "./keys-asked";
 import {
   PASTE_AGAIN,
   readKey,
@@ -56,6 +58,8 @@ export interface AskView extends AskedKey {
   readonly elsewhere: boolean;
   /** The pasted key looks like another service's: repo's words. Asked once, and then its person may insist. */
   readonly looksElsewhere: string | undefined;
+  /** Who else can have the agent use the key, in a sentence; undefined when nobody else can, or it isn't asked now. */
+  readonly directed: string | undefined;
   /** Asking for the reason before saying no. */
   readonly declining: boolean;
 }
@@ -93,10 +97,16 @@ export async function askPage(
     problems: {},
     elsewhere,
     looksElsewhere: undefined,
+    directed: undefined,
     declining: Astro.url.searchParams.get("no") === "1",
   };
   // Over already, whoever pressed: the page says how, and nothing is sent twice.
-  if (Astro.request.method !== "POST") return view;
+  const directed = async () =>
+    asked.over !== null || ask.agent === undefined
+      ? undefined
+      : directedToo(agent, await whoDirects(Astro.locals.services, ask.agent));
+  if (Astro.request.method !== "POST")
+    return view.declining ? view : { ...view, directed: await directed() };
   if (asked.over !== null) return Astro.redirect(here, 303);
 
   const form = await Astro.request.formData();
@@ -154,5 +164,13 @@ export async function askPage(
   }
   if (saved === null) problems.key ??= PASTE_AGAIN;
   Astro.response.status = 422;
-  return { ...view, typed, until, problems, looksElsewhere, declining: false };
+  return {
+    ...view,
+    typed,
+    until,
+    problems,
+    looksElsewhere,
+    directed: await directed(),
+    declining: false,
+  };
 }

@@ -27,7 +27,7 @@ interface Props {
   reach: string;
 }
 const { view, reach } = Astro.props;
-const { ask, over, key: saved, here, list, agent, typed, until, problems, elsewhere, looksElsewhere, declining } = view;
+const { ask, over, key: saved, here, list, agent, typed, until, problems, elsewhere, looksElsewhere, directed, declining } = view;
 const focus = firstProblem(problems);
 const hostList = (hosts: readonly string[]) => hosts.join(", ");
 const off = saved === null ? [] : beyond(ask.place.hosts, saved.hosts);
@@ -90,6 +90,7 @@ const who = over === null ? "" : over.byViewer ? "You" : (over.by ?? "Someone");
           </>
         )}
         {saved !== null && <KeyUntil until={until} why={problems.until} />}
+        <p class="key-plain">{agent}, and any agent below it that it lets use the key, can use it until you take it away, under Keys.{directed !== undefined && ` ${directed}`}</p>
         <KeyWhy id="key-form-why" why={problems.form ?? problems.agent} />
       </div>
       <div class="set-foot">

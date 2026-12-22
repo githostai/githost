@@ -181,7 +181,7 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/settings/environments/[...path].astro": 11, // the shell's and the repository's, the environment, its secrets, the organization's teams, who administers here, and the names of reviewers and teams; a save, at most 3
   "[owner]/[repo]/settings/index.astro": 12, // 7, and a move's confirmation counts what stays behind: the repository's, its keys', its Codespaces secrets', and its Tenant's grants and teams
   "[owner]/[repo]/settings/keys/index.astro": 9, // the keys, whether workflows have secrets, agents' asks and the names, plus the shell's and page's fixed calls
-  "[owner]/[repo]/settings/keys/asks/[id].astro": 8, // the ask, with the key of its name, and the names, plus the shell's and page's fixed calls; answering or declining one more
+  "[owner]/[repo]/settings/keys/asks/[id].astro": 11, // the ask, with the key of its name, and the names, who can direct the agent (3), plus the shell's and page's fixed calls; answering or declining one more
   "[owner]/[repo]/settings/hooks/index.astro": 6, // the shell's 3 (6 measured signed in), the repository (2), its webhooks (1)
   "[owner]/[repo]/settings/hooks/[id].astro": 8, // the shell's 3 (8 measured with a delivery open), the repository (2), the hook, a page of its deliveries, and the one opened; a ping, redelivery or delete is 1
   "[owner]/[repo]/settings/hooks/new.astro": 6, // the shell's 3 (5 measured, before an add), the repository (2), the add

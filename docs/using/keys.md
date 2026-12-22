@@ -98,7 +98,8 @@ or the organization's name.
 its suggestion. For a service githost knows, that service's own address is filled in. For any other, the page shows
 the address the agent asked for, and you type the one the key is for. The requests
 githost will hold the agent to are in a sentence you can accept, with **Change…** to cut them down or set an end date. Where
-it asked for any request, you choose. **Don't give it…** says no, with a reason if you like, and the agent hears it.
+it asked for any request, you choose. The page also names who else can direct the agent, since what they ask of it can
+use the key too. The agent may let agents below it use the key, and loses that when you take the key away from it. **Don't give it…** says no, with a reason if you like, and the agent hears it.
 
 Once it's answered, the same page says by whom, and whether the agent has the key now. Asks for a repository's key are
 under its Settings › Keys; asks for a key to have anywhere are under yours, or your organization's.

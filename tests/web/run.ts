@@ -12285,7 +12285,8 @@ jobs:
       const herPage = await get(herAsk);
       expect(
         herPage.status === 200 &&
-          text(herPage.html).includes("asked for api.moon.example"),
+          text(herPage.html).includes("asked for api.moon.example") &&
+          text(herPage.html).includes("can use it until you take it away"),
         `${herAsk}: ${herPage.status}`,
       );
       await audited(herAsk, herPage.html);
