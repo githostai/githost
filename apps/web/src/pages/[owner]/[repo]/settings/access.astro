@@ -53,8 +53,9 @@ let formError: string | null = null;
 let failed = "";
 /** Refused because the access isn't what the form showed: the form comes back with what was typed, beside what's stored. */
 let changedMeanwhile = false;
-// A person's agent does at most what they may do here, so with no access of theirs it has none, accepted or not.
-const heldWords = (person: string): string => `Once ${person} accepts for it, it can do no more here than ${person} can, whatever its role. If ${person} has no role here, add them too.`;
+// An agent does at most what the person it works for may do here, so with no access of theirs it has none, accepted
+// or not. An organization's works for whoever started it (null: the page doesn't know who).
+const heldWords = (person: string | null): string => person === null ? "Once it's accepted, it can do no more here than whoever started it can, whatever its role. If they have no role here, add them too." : `Once ${person} accepts for it, it can do no more here than ${person} can, whatever its role. If ${person} has no role here, add them too.`;
 let typed = { login: "", permission: "push" as Permission, patterns: "", paths: "" };
 if (Astro.request.method === "POST" && manage) {
   const form = await Astro.request.formData();
@@ -77,9 +78,7 @@ if (Astro.request.method === "POST" && manage) {
         const was = form.get("permission_was");
         const seen = typeof was !== "string" ? null : { role: toPermission(was), refs: parsePatterns(String(form.get("patterns_was") ?? "")), paths: parsePaths(String(form.get("paths_was") ?? "")) };
         const how = await grantAccess(services, found, login, permission, limits, action === "change", seen);
-        // An agent's invitation is its person's to accept: the owner part of its login.
-        const accepts = login.includes("/") ? login.slice(0, login.indexOf("/")) : null;
-        if (how !== "granted") return Astro.redirect(withQ({ done: accepts !== null ? `${login} is invited as ${permissionLabel(permission)}. ${how.heldTo === null ? `It can reach the repository once ${accepts} accepts for it.` : heldWords(how.heldTo)}${limits.refs !== null || limits.paths !== null ? " Its pushes are limited from then." : ""}` : `${login} is invited as ${permissionLabel(permission)}. They can reach the repository once they accept.${limits.refs !== null || limits.paths !== null ? " Their pushes are limited from then." : ""}` }), 303);
+        if (how !== "granted") return Astro.redirect(withQ({ done: login.includes("/") ? `${login} is invited as ${permissionLabel(permission)}. ${heldWords(how.heldTo)}${limits.refs !== null || limits.paths !== null ? " Its pushes are limited from then." : ""}` : `${login} is invited as ${permissionLabel(permission)}. They can reach the repository once they accept.${limits.refs !== null || limits.paths !== null ? " Their pushes are limited from then." : ""}` }), 303);
         return Astro.redirect(withQ({ done: action === "add" ? `${login} can now reach the repository as ${permissionLabel(permission)}.` : `${login} is now ${permissionLabel(permission)}.` }), 303);
       }
     } else if (action === "cancel-invite") {
@@ -340,7 +339,7 @@ const writes = (p: Permission) => order[p] <= order.push;
         <div class="set-sheet">
           <ul class="set-rows" aria-labelledby="invited-h">
             {invites.map((i) => (
-              <InvitedRow login={i.login} kind={i.type} role={permissionLabel(i.permission)} inviter={i.inviter} created={i.createdAt} expires={i.expiresAt} cancelHref={`${withQ({ confirm: "cancel-invite", id: String(i.id) })}#cancel-invite`} confirming={canceling === i} action={here} id={i.id} note={i.heldTo === null ? undefined : heldWords(i.heldTo)} />
+              <InvitedRow login={i.login} kind={i.type} role={permissionLabel(i.permission)} inviter={i.inviter} created={i.createdAt} expires={i.expiresAt} cancelHref={`${withQ({ confirm: "cancel-invite", id: String(i.id) })}#cancel-invite`} confirming={canceling === i} action={here} id={i.id} note={i.type === "Bot" ? heldWords(i.heldTo) : undefined} />
             ))}
           </ul>
         </div>

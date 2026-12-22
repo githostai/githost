@@ -70,7 +70,8 @@ interface CountsAs {
 /** Who caps an agent's role on a repository (RoleAnswer.cappedBy), and what they hold there. */
 interface CappedBy {
   readonly accountId: number;
-  readonly login: string;
+  /** Null where the owner's Tenant doesn't know them, as somebody with nothing there. */
+  readonly login: string | null;
   readonly role: Role | null;
 }
 

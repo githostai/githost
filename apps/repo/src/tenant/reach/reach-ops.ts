@@ -168,7 +168,7 @@ function cappedBy(
     ? null
     : {
         accountId: person,
-        login: loginOf(context, person),
+        login: heldLogin(context, person) ?? null,
         role: ReachSql.roleAt(lowest),
       };
 }

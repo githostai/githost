@@ -650,7 +650,7 @@ function cappedWords(subject: CanSubject, capped: Reach.CappedBy): string {
   return (
     (subject.login ?? "this agent") +
     " is capped by " +
-    capped.login +
+    (capped.login ?? "the person it works for") +
     ", who has " +
     (capped.role === null ? "no role" : "only " + capped.role) +
     " here"
@@ -1830,7 +1830,9 @@ async function canAs(
         403,
         "forbidden",
         cappedWords(subject, capped),
-        "whoever gives " + capped.login + " a role here unblocks it",
+        "whoever gives " +
+          (capped.login ?? "that person") +
+          " a role here unblocks it",
         "role_required",
       );
     return notFound();

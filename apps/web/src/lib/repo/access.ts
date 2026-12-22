@@ -50,7 +50,10 @@ export interface AccessInvite {
   readonly inviter: string | null;
   readonly createdAt: number;
   readonly expiresAt: number;
-  /** A person's agent: that person, whose access holds it once it's accepted, whatever role it's offered. Else null. */
+  /**
+   * A person's agent: that person, whose access holds it once it's accepted, whatever role it's offered. Null for an
+   * organization's, held to whoever started it, and for a person.
+   */
   readonly heldTo: string | null;
 }
 

@@ -1868,6 +1868,13 @@ describe("can: an agent its chain caps", () => {
     expect(said).toBe(
       "builder-7 is capped by githost/sh-sysdog, who has no role here (whoever gives githost/sh-sysdog a role here unblocks it)",
     );
+    // Somebody the owner's Tenant doesn't know, as whoever has nothing there: in words, never by a number.
+    expect(
+      (await capped(null, { accountId: 2, login: null, role: null }, true))
+        .said,
+    ).toBe(
+      "builder-7 is capped by the person it works for, who has no role here (whoever gives that person a role here unblocks it)",
+    );
   });
 });
 
