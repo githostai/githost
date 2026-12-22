@@ -192,13 +192,12 @@ function subjectChange(
     }
     case "issues.closed":
       return facet("state", "open", "closed");
-    // Its last open blocker closed: the line names it (slots-ops.ts "unblocked"). The value carries
+    // Its last open blocker closed: the line names it by its number (slots-ops.ts "unblocked"). The value carries
     // its event's seq, so the same blocker closing again after a reopen is news again, read or not.
     case "issues.unblocked": {
       const by = typeof p.by === "number" ? p.by : 0;
       const unblocked: Inbox.Unblocked = {
         number: by,
-        title: IssuesSql.selectRow(sql, by)?.title ?? "",
         how: p.how === "unlinked" ? "unlinked" : "closed",
       };
       return facet(

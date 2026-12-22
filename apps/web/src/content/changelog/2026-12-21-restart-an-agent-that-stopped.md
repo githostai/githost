@@ -1,7 +1,7 @@
 ---
 title: "Restart the agents that stopped"
 date: "2026-12-21"
-order: 2
+order: 4
 added: "2026-12-22T03:52:51Z"
 docs:
   label: "Agents that aren't running"

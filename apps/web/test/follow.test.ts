@@ -108,10 +108,16 @@ void test("words are said, a pause says since when, and what it doesn't know is 
   const thinking = { now: { turn_since: 1, thinking_since: 4, running: [] } };
   assert.deepEqual(f.hear(thinking).now, {
     turn: 1,
+    asking: false,
     thinking: 4,
     waiting: undefined,
     writing: undefined,
   });
+  const asking = { for: "permission prompt", since: 5 };
+  assert.equal(
+    f.hear({ now: { turn_since: 1, running: ["c"], asking } }).now?.asking,
+    true,
+  );
   assert.equal(f.hear({ away: "It's asleep." }).away, "It's asleep.");
   for (const odd of [null, 3, "x", {}, { step: 4 }, { changed: 1 }])
     assert.deepEqual(f.hear(odd).sights, []);
@@ -127,4 +133,25 @@ void test("a command says its folder as the tree does, and is otherwise as writt
   assert.equal(inFolder("cd /work/a1 && ls", "/work/a1/"), "cd . && ls");
   assert.equal(inFolder("cat /etc/hosts", undefined), "cat /etc/hosts");
   assert.equal(inFolder("cd /work/a", "/work/a1"), "cd ");
+});
+
+void test("what somebody wrote to it shows as they wrote it, and githost's own reminders to it don't", () => {
+  const told = (words: string): string | undefined =>
+    new Follower().hear({
+      step: "t",
+      kind: "told",
+      whole: true,
+      at: 1,
+      text: `The githost plugin sent a message:\n${words}\n\nThis is how Claude Code surfaces a prompt a plugin submits between turns — it starts this turn in the user's place. Address the message above.`,
+    }).said?.text;
+  assert.equal(
+    told(
+      "githost delivery a6082331d6d5: a message for you.\n- Message from ada (your person), sent just now (Dec 22, 3:35 AM UTC):\n  > Run the tests,\n  > please.",
+    ),
+    "Run the tests,\nplease.",
+  );
+  assert.equal(
+    told("githost: you've done work and haven't said what you're on."),
+    undefined,
+  );
 });
