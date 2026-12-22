@@ -1,9 +1,9 @@
-// Asking again by itself, less and less while nothing changes: what an open page asks for counts against its reader's
-// 2,000 pages an hour (docs/api/rate-limits.md), and a workspace stays open all afternoon.
+// Asking again by itself, less and less while nothing changes: what an open page asks for comes out of the 20,000
+// asks an hour its reader's open pages have (docs/api/rate-limits.md), and a workspace stays open all afternoon.
 import { useEffect } from "react";
 import { LIVE_MS, paceMs } from "../../lib/live-page";
 
-/** Whether anything changed; or that githost refused, its reader's pages for the hour being used up, and for how long. */
+/** Whether anything changed; or that githost refused, what open pages may ask for in the hour being used up, and for how long. */
 export type Looked = boolean | { readonly refusedMs: number };
 
 /**
