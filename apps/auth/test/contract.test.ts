@@ -61,15 +61,16 @@ void describe("the route table", () => {
       assert.ok(Number.isInteger(r.subrequests) && r.subrequests >= 0, r.path);
       assert.ok(r.accepts.length > 0, r.path);
     }
-    // 17 for a route's own calls: POST /agents, making one that's to start.
+    // 17 for a route's own calls: POST /agents, making one that's to start, and PUT /budget/children/:id.
     for (const r of [
       ...Routes.PUBLIC_ROUTES,
       ...Routes.ACCOUNT_ROUTES,
       ...Routes.SERVICE_ROUTES,
     ])
       assert.ok(r.subrequests <= 17, r.path);
-    // An alarm's step of a whole transcript is the most of all: 40, and found()'s one retry (d1.ts).
-    assert.equal(Routes.maxSubrequests(), 40 + FOUND_RETRIES);
+    // An alarm's step of a whole transcript is the most of all: 41, its last looking for the finished one, and
+    // found()'s one retry (d1.ts).
+    assert.equal(Routes.maxSubrequests(), 41 + FOUND_RETRIES);
   });
 });
 

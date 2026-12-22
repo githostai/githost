@@ -601,7 +601,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "org-deleted")],
     subrequests: 3,
     summary:
-      "At an organization's agent, from its restore's walk: un-revoked as POST /restore does, with no new token, and its stop standing, so it waits until someone starts it. Its version reaches its home Tenant (1), and the listing (1) and its own Inbox (1) hear. One a site administrator revoked stays revoked. 204.",
+      "At an organization's agent, from its restore's walk: un-revoked as POST /restore does, with no new token, and its stop standing, so it waits until someone starts it. Its version reaches its home Tenant (1), and the listing (1) and its own Inbox (1) hear. One a site administrator revoked stays revoked; so, with `sure=0`, does one that doesn't know the deletion revoked it. 204.",
     // Measured as POST /restore's, without its token.
     rows: { read: 80, written: 56 },
   },
@@ -2941,7 +2941,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 3,
     summary:
-      "A Stripe Checkout URL: the customer the first time (1) and the session (1), and whichMembers for an org (1).",
+      "A Stripe Checkout URL: the customer the first time, or after that whether they already have a subscription (1), then the session (1), and whichMembers for an org (1). 409 for one who has.",
     // Measured in auth's own suite (rows-from-units, 2026-12-20): the account's own rows, nothing that grows.
     rows: { read: 10, written: 0 },
   },
@@ -3668,11 +3668,11 @@ const SERVICE_ROUTES: readonly Route[] = [
  */
 const ALARM_BUDGETS = {
   /**
-   * Its costliest message, a step of a whole transcript's assembly (transcript.ts WHOLE_COST, 40), and the one
+   * Its costliest message, a step of a whole transcript's assembly (transcript.ts WHOLE_COST, 41), and the one
    * found() retry each message is also charged. The tests hold it to every message's cost: one that costs more
    * would never run.
    */
-  AccountDomain: 40 + FOUND_RETRIES,
+  AccountDomain: 41 + FOUND_RETRIES,
   /** It only deletes its own storage. */
   LimitDomain: 0,
 } as const satisfies Readonly<Record<string, number>>;

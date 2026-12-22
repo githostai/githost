@@ -2281,7 +2281,7 @@ void describe("server rendering", () => {
     ).text();
     assert.match(
       notice,
-      /is made\.[\s\S]*?Its base permissions are still Read; change them in <a href="\/orgs\/acceptance\/settings\/member-privileges"[^>]*>Member privileges<\/a>/,
+      /is made\.[\s\S]*?The base permissions you chose may not be set, and may still be Read\. Look in <a href="\/orgs\/acceptance\/settings\/member-privileges"[^>]*>Member privileges<\/a>/,
     );
   });
 
