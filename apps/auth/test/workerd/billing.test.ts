@@ -93,7 +93,7 @@ function subscriptionEvent(
   };
 }
 
-/** The `account/plan` limits the person's Tenant was delivered, in order. */
+/** The plans the person's Tenant was told they were given, in order. */
 async function planFacts(): Promise<unknown[]> {
   const sent = await sentTo(env.TenantDomain, "t" + String(ACCOUNTS.person));
   return sent
@@ -105,7 +105,7 @@ async function planFacts(): Promise<unknown[]> {
       return list;
     })
     .filter((e) => field(e, "type") === "account/plan")
-    .map((e) => field(e, "limits", "plan"));
+    .map((e) => field(e, "assigned"));
 }
 
 describe("billing", () => {
@@ -186,7 +186,7 @@ describe("billing", () => {
         currentPeriodEnd: 1_800_000_000,
       },
     });
-    expect(await planFacts()).toEqual(["free", "team"]);
+    expect(await planFacts()).toEqual([null, "team"]);
 
     // A failed payment shows; the subscription ending puts the account back on the default.
     const failed = await deliver({
@@ -234,7 +234,7 @@ describe("billing", () => {
       plan: "free",
       subscription: { status: "canceled" },
     });
-    expect(await planFacts()).toEqual(["free", "team", "free"]);
+    expect(await planFacts()).toEqual([null, "team", "free"]);
     // The person heard both: the failed payment, then the lapse, newest first.
     const notices = await call("person", "person", "GET", "/notices");
     const titles = field(notices.body, "notices");

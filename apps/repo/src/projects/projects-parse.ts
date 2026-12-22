@@ -476,11 +476,8 @@ function parseFactsTold(b: Json): Projects.FactsTold {
     issue,
     extras: extrasOf(b["extras"]),
     readAt: id(b["readAt"], "readAt"),
-    // Absent from a Repo still on the release before this one, while a deploy goes round.
-    epoch:
-      b["epoch"] === undefined || b["epoch"] === 0
-        ? 0
-        : id(b["epoch"], "epoch"),
+    // 0 until its repository is first recovered to an earlier moment.
+    epoch: b["epoch"] === 0 ? 0 : id(b["epoch"], "epoch"),
   };
 }
 

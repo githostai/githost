@@ -80,8 +80,6 @@ interface AccountPlanEvent extends StreamEventBase {
   readonly accountId: number;
   /** The plan it was given; null: none, so the default. The Tenant works its limits out from it. */
   readonly assigned: string | null;
-  /** Unread: release 50's Tenant refuses a plan without it. It goes once 51 is everywhere (githost#369). */
-  readonly limits?: Usage.Limits | undefined;
 }
 
 /**
