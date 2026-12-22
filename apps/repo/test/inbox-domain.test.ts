@@ -8871,9 +8871,9 @@ describe("what's ready (GET /ready)", () => {
     await ok(name, "POST", "/threads/" + String(id) + "/read", as("person"));
     expect(kinds(await ready(name))).toEqual([]);
     expect(await asked(at(1))).toEqual(there);
-    // Nothing for a subject it has no row for, and only the owner reads it.
+    // Nothing for a subject it has no row for. Only the owner reads it: to anyone else there's no Inbox here.
     expect(await asked(at(2))).toEqual({ asked: [] });
-    expect((await call(name, "GET", at(1), as("stranger"))).status).toBe(403);
+    expect((await call(name, "GET", at(1), as("stranger"))).status).toBe(404);
     expect(
       (await call(name, "GET", "/asked?on=1.Commit.2", as("person"))).status,
     ).toBe(400);
