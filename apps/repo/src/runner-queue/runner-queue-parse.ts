@@ -4,6 +4,7 @@
 import * as Inbound from "@githost/lib/inbound";
 import { cannotStartOf } from "@githost/lib/cannot-start";
 import { machineSetupOf } from "@githost/lib/machine-setup";
+import { agentFoldersOf } from "@githost/lib/agent-folders";
 import { machineUnpushedOf } from "@githost/lib/machine-unpushed";
 import { agentImagesSaid, isAgentImage } from "@githost/lib/agent-image";
 import { isEffortName, isModelName, ranOnOf } from "@githost/lib/agent-model";
@@ -708,6 +709,7 @@ function parseReport(body: Json): Report {
       body.unpushed === undefined
         ? undefined
         : (machineUnpushedOf(body.unpushed) ?? null),
+    agent_folders: agentFoldersOf(body.agent_folders),
     standing_by: choiceSaid(body.standing_by),
     // Never refused: a number out of range leaves it as it is.
     capacity:

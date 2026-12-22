@@ -317,7 +317,8 @@ interface CodespaceVal extends CodespaceSettings {
    * other repositories. Null: it's up, or nobody has looked.
    */
   readonly unpushed: MachineUnpushed | null;
-  /** The folders agents have there, those that ended included, as last reported. Its person's alone, and absent where nobody has. */
+  /** The folders agents have there, those that ended included, as last reported. Its person's alone: on the one
+   * codespace's answer, never a list's, and absent where nobody has. */
   readonly folders?: AgentFolders | undefined;
   /** Whom its person's Stop holds there, until they let them go on; null: nobody. */
   readonly held: Inbound.CodespaceHeldBy | null;

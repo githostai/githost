@@ -390,7 +390,6 @@ async function drain(stub: DurableObjectStub<RepoDomain>): Promise<void> {
     );
 }
 
-/** `POST /pitr/ended`, as api says it on a recovered repository. */
 async function as(id: number | null): Promise<Record<string, string>> {
   if (id === null) return {};
   const seal = await testSeal({
@@ -1951,7 +1950,7 @@ describe("Repo shell", () => {
     forks: { network: null, forks: [], heads: [], cut: false },
     projects: { projects: [], autoAdds: [], cut: false },
   };
-  /** The last number its audit log gave, and those of the entries that say it was restored. */
+  /** The last number its audit log gave, and those of the entries that say it was restored, by an administrator. */
   const numbered = (
     stub: DurableObjectStub<RepoDomain>,
   ): Promise<readonly [number, readonly number[]]> =>
@@ -1966,7 +1965,7 @@ describe("Repo shell", () => {
             .one().seq,
           sql
             .exec<{ seq: number }>(
-              "SELECT seq FROM audit_log WHERE json_extract(entry, '$.from.why') = 'restored'",
+              "SELECT seq FROM audit_log WHERE json_extract(entry, '$.from.why') = 'restored' AND json_extract(entry, '$.admin')",
             )
             .toArray()
             .map((r) => r.seq),
@@ -2058,7 +2057,8 @@ describe("Repo shell", () => {
       f.epochs.length = 0;
       const at = Date.now();
       const ended = { at, ownerId: OWNER, name: "web-now", was };
-      expect(await endPitr(stub, ended)).toEqual({
+      // An owner who runs the site: only an administrator can do it, so it says one did.
+      expect(await endPitr(stub, ended, OWNER)).toEqual({
         status: 200,
         body: { keptNarrower: then !== now },
       });

@@ -65,6 +65,7 @@ import {
   type RestCall,
   type RestCaller,
 } from "./rest-ops.ts";
+import { reasonOfBody } from "../admin/admin-ops.ts";
 import { adminTenant, isSiteAdmin } from "./org-people-ops.ts";
 import { json, pageQueryOf, pageResponse } from "./rest-http.ts";
 
@@ -322,13 +323,14 @@ async function nameOwner(
   caller: RestCaller,
   orgId: number,
   personId: number,
+  reason: string | undefined,
 ): Promise<Awaited<ReturnType<typeof TenantClient.nameOwner>> | undefined> {
   const p = caller.principal;
   if (p === undefined || !(await isSiteAdmin(call, caller, p)))
     return undefined;
   try {
     return await TenantClient.nameOwner(
-      await adminTenant(call, caller, p.id),
+      await adminTenant(call, caller, p.id, reason),
       { tenantId: orgId },
       personId,
     );
@@ -365,7 +367,7 @@ async function putMembership(
   ).catch(async (error: unknown) => {
     const named =
       role === "owner" && person.type === "User" && refusedCaller(error)
-        ? await nameOwner(call, caller, org.id, person.id)
+        ? await nameOwner(call, caller, org.id, person.id, reasonOfBody(body))
         : undefined;
     if (named === undefined) throw error;
     return named;
