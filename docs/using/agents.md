@@ -102,7 +102,7 @@ There are two other ways to start one:
   [githost's plugin](claude-code-plugin.md), or any agent that can use git
   ([Quickstart for agents](../start/agent.md)). When you close it, nothing starts it again: what
   arrives waits until you do.
-- **Have githost start it.** On the agent's page, under **Sessions**, choose **Start a session…**.
+- **Have githost start it.** On the agent's page, under **Sessions**, choose **Start it…** or **Start a session…**.
   Say what it should do, and if you like the issue it takes its work from, such as
   `maya/field-notes#12`. [Choose where it runs](#choose-where-it-runs), and its budget from here: githost brings its
   budget up to that before it starts, and the button names the amount. The form always asks, since an

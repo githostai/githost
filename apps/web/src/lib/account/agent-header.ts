@@ -293,8 +293,7 @@ export function headerOf(
   // Waking or a stop): a turn under way has moved past the rest it last said.
   const rested =
     sessions?.compact.state === "asleep" || restingSince(live) !== null;
-  const between =
-    atRest(head.state) && head.state.lost === undefined && rested;
+  const between = atRest(head.state) && head.state.lost === undefined && rested;
   const until =
     head.state.lost !== undefined
       ? head.state.lost.movesAt

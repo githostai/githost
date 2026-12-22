@@ -6676,14 +6676,18 @@ void describe("server rendering", () => {
       /Out of Claude usage\. It starts again by itself <time/,
     );
     // On a computer that's off nothing wakes it until githost-runner runs there again.
-    for (const id of ["s10", "s11"]) {
+    // s11 was at work as ada stopped it there, so it says that was her doing.
+    for (const [id, says] of [
+      ["s10", /It goes on once githost-runner runs on studio again\./],
+      [
+        "s11",
+        /You stopped githost-runner on studio\. It carries on when you run it again\./,
+      ],
+    ] as const) {
       const off = await (
         await get(`/agents/ada/builder-1/sessions/${id}`)
       ).text();
-      assert.match(
-        off,
-        /It goes on once githost-runner runs on studio again\./,
-      );
+      assert.match(off, says);
       assert.doesNotMatch(
         off,
         /Nothing for it to do now|A comment, a message or an assignment/,
