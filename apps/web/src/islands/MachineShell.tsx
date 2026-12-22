@@ -97,6 +97,8 @@ export default function MachineShell({
   const [unseen, setUnseen] = useState(false);
   /** They chose a terminal: it stays in front until they press the command's tab. */
   const chose = useRef(false);
+  /** The terminal in front takes what's typed: said of an answer only while it's so. */
+  const [joined, setJoined] = useState(false);
   const box = useRef<HTMLElement>(null);
   const runId = run?.id;
   useEffect(() => {
@@ -247,9 +249,13 @@ export default function MachineShell({
         hidden={onRun && run !== undefined}
       >
         {inSession && asking
-          ? `${short} waits for your answer to its question here. What you press now answers it, so read it first.`
+          ? joined
+            ? `${short} waits for your answer to its question here. What you press now answers it, so read it first.`
+            : `${short} waits for your answer to its question.`
           : inSession
-            ? `This is ${short}'s own session. What you type is its next message, and closing this doesn't stop it.`
+            ? joined
+              ? `This is ${short}'s own session. What you type is its next message, and closing this doesn't stop it.`
+              : `This is ${short}'s own session.`
             : isOwn(whose)
               ? "Commands here run in your codespace. They go on when you close this page."
               : `Commands here act as ${short}, with its keys and secrets. They go on when you close this page.`}
@@ -302,6 +308,7 @@ export default function MachineShell({
         }
         onHere={setHere}
         onList={setList}
+        onJoined={setJoined}
         onEnded={() => {
           const rest = list.filter((t) => t.id !== here);
           setList(rest);

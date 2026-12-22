@@ -468,6 +468,13 @@ export function useFollowing({
           to={to}
           short={short}
           state={how ?? ""}
+          later={
+            doing.kind === "asking"
+              ? `${short} reads this once you've answered its question.`
+              : trouble
+                ? `This is kept, and ${short} reads it once it can work again.`
+                : undefined
+          }
           open={talk}
           onClose={() => setTalk(false)}
         />
@@ -613,6 +620,7 @@ function WordsSaid({
   to,
   short,
   state,
+  later,
   open,
   onClose,
 }: {
@@ -622,6 +630,8 @@ function WordsSaid({
   short: string;
   /** How it is, in a word: on a phone this covers the line that says it. */
   state: string;
+  /** What keeps it from reading a message now, and when it will. */
+  later: string | undefined;
   /** Over the view, on a phone. */
   open: boolean;
   onClose: () => void;
@@ -683,6 +693,7 @@ function WordsSaid({
         <WriteToIt
           to={to}
           short={short}
+          later={later}
           onSent={(text, words) => setSent((had) => [...had, { text, words }])}
         />
       )}
