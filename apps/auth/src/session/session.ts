@@ -1138,6 +1138,17 @@ type PictureTaken =
   | { readonly kept: true }
   | { readonly refused: TranscriptRefusal | "not-a-picture" };
 
+/** How a subagent ended: with its answer, or because its session ended first. */
+type SubagentState = "finished" | "cut-off";
+
+/** PUT /transcripts/:session/subagents/:call's answer. `full`: its session has as many as githost keeps. */
+type SubagentTaken =
+  | { readonly kept: true }
+  | { readonly refused: TranscriptRefusal | "full" };
+
+/** The header that says, of what a subagent did, how it ended. */
+const SUBAGENT_STATE = "x-githost-subagent-state";
+
 /** GET /transcripts/:session?from=: a page of the transcript, as JSON lines. */
 interface TranscriptPage {
   readonly from: number;
@@ -1957,6 +1968,8 @@ export type {
   TranscriptCheck,
   TranscriptAppended,
   PictureTaken,
+  SubagentState,
+  SubagentTaken,
   TranscriptPage,
   TranscriptWholeState,
   ChangedClone,
@@ -1978,6 +1991,7 @@ export { MACHINE_ASK_REASONS, MAX_MACHINE_NAME };
 export {
   MAX_REST_ON,
   NO_SESSION,
+  SUBAGENT_STATE,
   fromSessionRow as fromRow,
   goalKey,
   goalRepo,

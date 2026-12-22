@@ -60,16 +60,53 @@ async function scanAppend(
   start: number,
   bytes: Uint8Array,
 ): Promise<Scanned> {
+  const before = TranscriptSql.selectTail(access.context.sql, ref, start).at(
+    -1,
+  );
+  const stored = await scan(
+    access,
+    { session: ref.session, offset: start },
+    bytes,
+    before !== undefined && before !== LINE_END,
+  );
+  return { stored, tail: stored.slice(-1) };
+}
+
+/**
+ * The same for a subagent's conversation, sent whole each time (githost/githost#612): nothing in it is told by
+ * its offset, so the lines with nothing kept go, and the spaces.
+ */
+async function scanSubagent(
+  access: Account.ContextAccess,
+  ref: Transcript.Ref,
+  bytes: Uint8Array,
+): Promise<Uint8Array> {
+  const stored = await scan(
+    access,
+    { session: ref.session, offset: 0 },
+    bytes,
+    false,
+  );
+  const lines = new TextDecoder().decode(stored).split("\n");
+  return new TextEncoder().encode(
+    lines
+      .map((l) => l.trimEnd())
+      .filter((l) => l !== "")
+      .map((l) => l + "\n")
+      .join(""),
+  );
+}
+
+/** What to store of `bytes`, whole lines but for the first where they begin inside one (`midLine`). */
+async function scan(
+  access: Account.ContextAccess,
+  where: { readonly session: string; readonly offset: number },
+  bytes: Uint8Array,
+  midLine: boolean,
+): Promise<Uint8Array> {
   const { context } = access;
-  const before = TranscriptSql.selectTail(context.sql, ref, start).at(-1);
   const found = findLeaks(bytes, Number.POSITIVE_INFINITY).leaks;
-  if (found.length > 0)
-    await answerLeaks(
-      context,
-      access.rid,
-      { session: ref.session, offset: start },
-      found,
-    );
+  if (found.length > 0) await answerLeaks(context, access.rid, where, found);
   const redacted = redact(bytes, found).slice();
   const outside = findOutside(bytes);
   for (const k of outside) redacted.fill(0x2a, k.start, k.end);
@@ -78,15 +115,11 @@ async function scanAppend(
       JSON.stringify({
         event: "outside-keys-redacted",
         accountId: context.entity.accountId,
-        session: ref.session,
+        session: where.session,
         types: [...new Set(outside.map((k) => k.type))],
       }),
     );
-  const stored = keepConversation(
-    redacted,
-    before !== undefined && before !== LINE_END,
-  );
-  return { stored, tail: stored.slice(-1) };
+  return keepConversation(redacted, midLine);
 }
 
 /**
@@ -254,4 +287,11 @@ async function receiveLeaked(
 }
 
 export type { TranscriptLeakedMessage as LeakedMessage, Scanned };
-export { MAX_REVOKE_NOW, chainOf, receiveLeaked, scanAppend, whereFor };
+export {
+  MAX_REVOKE_NOW,
+  chainOf,
+  receiveLeaked,
+  scanAppend,
+  scanSubagent,
+  whereFor,
+};

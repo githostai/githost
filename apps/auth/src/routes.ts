@@ -2459,6 +2459,30 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "transcript",
+    method: "GET",
+    path: "/transcripts/:session/subagents/:call",
+    accepts: [principal, service(FRONTS, "session")],
+    subrequests: 2,
+    rows: { read: 10, written: 0 },
+    summary:
+      "What the subagent a call started did: its conversation as JSON lines, streamed from R2 (1), with how it ended in `x-githost-subagent-state` (finished, cut-off), to whoever may read the session's transcript, checked the same way (1). 404 where it isn't kept: it's still working, or nothing sent it.",
+  },
+  {
+    aspect: "transcript",
+    method: "PUT",
+    path: "/transcripts/:session/subagents/:call",
+    accepts: [runner],
+    // The put, and up to MAX_REVOKE_NOW (4) other accounts' credentials found in it ended, as an append's are,
+    // with the agent's version delivered once (1).
+    subrequests: 6,
+    // It counts the session's MAX_SUBAGENTS before the put and after, from the code. Its row and its
+    // transcript's, and the object it replaces let go: 6 written (transcript-subagents.test.ts).
+    rows: { read: 430, written: 12 },
+    summary:
+      "`?state=finished|cut-off`: what the subagent that call started did, its conversation's JSON lines the body, at most 4 MiB, from the session's runner: put in R2 (1) in place of what was there. Redacted, and filtered to the conversation, as a transcript's part is. Refused as the transcript's other parts are, and `full` past a session's 200.",
+  },
+  {
+    aspect: "transcript",
     method: "PUT",
     path: "/transcripts/:session/pictures/:sha256",
     accepts: [runner, principal, service(FRONTS, "session")],
