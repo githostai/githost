@@ -6775,7 +6775,7 @@ describe("a container runner", () => {
       ok: true,
       native_id: "n-1",
     });
-    const from = Date.UTC(2026, 11, 31, 23, 58, 0);
+    const from = Date.UTC(2025, 11, 31, 23, 58, 0);
     // Three minutes and a second, ending in the new year: charged there, as four minutes.
     const ran = { ran: { from, to: from + 3 * 60_000 + 1_000 } };
     f.failSends = true;
@@ -6792,7 +6792,7 @@ describe("a container runner", () => {
         tenantId: A.person,
         body: {
           chargeKey: "container:c0ffee:" + String(from) + ":" + String(from),
-          period: "2027-01",
+          period: "2026-01",
           seconds: 240,
           // In money too: the stretch, at the size an agent gets when nobody asked for one.
           machine: {
@@ -6877,7 +6877,7 @@ describe("a container runner", () => {
     });
     const boots = f.boots.length;
     await ok(CN, "POST", "/ended", seal, {
-      ran: { start: at - 3600_000, from: at - 3600_000, to: at + 600_000 },
+      ran: { start: at - 3600_000, from: at - 3600_000, to: at },
     });
     expect(await ok(CN, "GET", "/", seal)).toMatchObject({
       sessions: [{ id: "c-1", state: "asleep" }],
