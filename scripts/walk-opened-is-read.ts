@@ -81,9 +81,32 @@ export default async function walk(w: Walk): Promise<void> {
   await send("PUT", "/api/admin/orgs/harbor/members/ines", seed.token, {
     role: "member",
   });
-  await send("PUT", `/api/v3/repos/${REPO}/collaborators/ines`, seed.token, {
-    permission: "push",
+  await send("POST", "/api/v3/orgs/harbor/teams", seed.token, {
+    name: "gauge",
   });
+  await send(
+    "PUT",
+    "/api/v3/orgs/harbor/teams/gauge/memberships/ines",
+    seed.token,
+    { role: "member" },
+  );
+  await send(
+    "PUT",
+    `/api/v3/orgs/harbor/teams/gauge/repos/${REPO}`,
+    seed.token,
+    { permission: "push" },
+  );
+  // Her access through the team is a moment behind it.
+  const since = Date.now();
+  while (
+    !(
+      await fetch(`${base}/api/v3/repos/${REPO}`, {
+        headers: { authorization: `Bearer ${ines}` },
+      })
+    ).ok &&
+    Date.now() - since < WITHIN_MS
+  )
+    await new Promise((d) => setTimeout(d, 1000));
   const issue = await send<{ number: number }>(
     "POST",
     `/api/v3/repos/${REPO}/issues`,
