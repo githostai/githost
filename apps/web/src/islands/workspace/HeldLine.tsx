@@ -4,20 +4,21 @@
 import { useState, type ReactNode } from "react";
 import { machineUrl, type AgentThere } from "../../lib/machine-view";
 
-/** Lines shown before the rest are only counted: each is a row taken from the files. */
+/** Agents with a row before the rest are only counted: each row is taken from the files. */
 const SHOWN = 3;
 
-function One({
+/** One agent's two choices, after the words that say it waits (`children`). */
+function Choice({
   codespace,
-  short,
   agent,
   onDone,
+  children,
 }: {
   codespace: string;
-  short: string;
   agent: AgentThere;
   /** It was taken: who's there is asked again. */
   onDone: () => void;
+  children: ReactNode;
 }): ReactNode {
   const [going, setGoing] = useState<"go-on" | "end" | undefined>();
   const [failed, setFailed] = useState<string | undefined>();
@@ -40,12 +41,9 @@ function One({
     setFailed(said?.message ?? "githost didn't answer");
   };
   return (
-    <div className="mc-note mc-down">
+    <div className="mc-choice">
       <p>
-        <b>
-          {agent.name} was in the middle of something when you stopped {short},
-          and waits.
-        </b>
+        <b>{children}</b>
         {failed !== undefined &&
           ` That didn't work: ${failed.replace(/\.$/, "")}.`}
       </p>
@@ -84,24 +82,34 @@ export function HeldLine({
   held: readonly AgentThere[];
   onDone: () => void;
 }): ReactNode {
+  const [first] = held;
+  if (first === undefined) return null;
+  const several = held.length > 1;
   const more = held.length - SHOWN;
   return (
-    <>
-      {held.slice(0, SHOWN).map((a) => (
-        <One
-          key={a.session}
-          codespace={codespace}
-          short={short}
-          agent={a}
-          onDone={onDone}
-        />
-      ))}
-      {more > 0 && (
-        <p className="mc-note">
-          {more === 1 ? "1 more waits" : `${String(more)} more wait`} too, and
-          can go on from {more === 1 ? "its" : "their"} own place.
+    <div className="mc-note mc-held">
+      {several && (
+        <p>
+          <b>
+            {held.length} agents were in the middle of something when you
+            stopped {short}, and wait.
+          </b>
         </p>
       )}
-    </>
+      {held.slice(0, SHOWN).map((a) => (
+        <Choice key={a.session} codespace={codespace} agent={a} onDone={onDone}>
+          {several
+            ? a.name
+            : `${a.name} was in the middle of something when you stopped ${short}, and waits.`}
+        </Choice>
+      ))}
+      {more > 0 && (
+        <p>
+          The other {more === 1 ? "one is" : `${String(more)} are`} in{" "}
+          {more === 1 ? "its own place" : "their own places"}, from the top of
+          the page.
+        </p>
+      )}
+    </div>
   );
 }

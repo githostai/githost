@@ -201,6 +201,23 @@
   margin: 0;
 }
 
+/* Agents held since their person stopped the codespace, each with its two choices on a row. */
+.mc-note.mc-held {
+  display: grid;
+  gap: var(--space-inline);
+  padding-block: var(--space-inline);
+  color: var(--fg-default);
+}
+.mc-held p {
+  margin: 0;
+}
+.mc-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-inline) var(--space-parts);
+}
+
 /* Files: the tree beside the view. */
 .mc-body {
   flex: 1;
