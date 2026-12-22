@@ -7,20 +7,23 @@
 // agent's version goes above both this account's and the home's: the home keeps the newest
 // one, and refuses a seal below it.
 //
-// The audit log's copies are numbered too, so what's written next is numbered above any it had sent.
+// Nothing it numbered since that moment is numbered so again (passNumbers).
 //
 // Two things ask for it: the recovery itself (POST /pitr/ended), and a delivery whose answer says the
 // home has applied more than was ever sent (stream-ops.ts). Both ask once, however often they're
 // said: the epoch they mean to leave behind is named, and one already past it is left as it is.
-import * as AuditSql from "@githost/lib/audit-sql";
+import * as CountersSql from "@githost/lib/counters-sql";
 import { HttpError, errorText } from "@githost/lib/http-error";
 import * as TenantClient from "@githost/repo/tenant";
 import type * as Account from "../account/account.ts";
 import * as AgentsOps from "../agents/agents-ops.ts";
 import * as AgentsSql from "../agents/agents-sql.ts";
 import * as CapsOps from "../caps/caps-ops.ts";
+import * as CodespaceActor from "../codespace/codespace-actor.ts";
+import * as CodespaceSql from "../codespace/codespace-sql.ts";
 import * as PlanOps from "../plan/plan-ops.ts";
 import * as SessionOps from "../session/session-ops.ts";
+import * as SessionSql from "../session/session-sql.ts";
 import { signService } from "../sign.ts";
 import type * as Stream from "./stream.ts";
 import * as StreamOps from "./stream-ops.ts";
@@ -109,6 +112,35 @@ function recordStanding(
   if (retiredAt === null) SessionOps.tellListing(context, now);
 }
 
+/** More goals than anybody set in one session since the moment gone back to. */
+const GOALS_SINCE = 1_000;
+
+/**
+ * No number this object gave out before the recovery is given again: whoever has it takes the next thing
+ * under it for the one they know. Its counters aren't only SQLite's, so each that anyone outside keeps is
+ * raised here by hand, past `epoch`, a time in ms later than any it had. In a transaction, before anything
+ * is written.
+ */
+function passNumbers(
+  context: Account.Context,
+  epoch: number,
+  now: number,
+): void {
+  const { sql } = context;
+  const { accountId, type } = context.entity;
+  // Its home holds copies of the audit log's entries by number.
+  CountersSql.numberPast(sql, "audit_log", epoch);
+  // Its next agent's id comes from a new block.
+  AgentsSql.spendBlock(sql);
+  // Its owner takes where an agent runs only under a newer generation.
+  if (type === "Bot") SessionSql.listPast(sql, accountId, epoch);
+  // Its session isn't told a goal whose version its transcript holds already.
+  SessionSql.goalPast(sql, accountId, GOALS_SINCE);
+  // An organization takes what it hears of a codespace only under a newer number. Each is told again.
+  CodespaceSql.numberPast(sql, epoch);
+  CodespaceActor.queueTell(sql, now);
+}
+
 /**
  * Start the stream over, unless its epoch is past `after` already, and deliver it. How the delivery
  * went. Throws, with nothing changed, when the home can't say which version it holds.
@@ -127,8 +159,7 @@ async function startOver(
       const now = Date.now();
       const epoch = Math.max(now, after + 1);
       StreamSql.startEpoch(sql, epoch);
-      // Before any entry is written: the home holds copies under the numbers it would take next.
-      AuditSql.numberPast(sql, epoch);
+      passNumbers(context, epoch, now);
       recordStanding(context, held, now);
     });
   }

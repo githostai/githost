@@ -570,13 +570,13 @@ export function agentState(f: AgentStateFacts): AgentState {
     state:
       e.cause === "budget"
         ? "exhausted"
-        : e.cause === "stop-unconfirmed"
+        : e.cause === "stop-unconfirmed" || e.cause === "repo-deleted"
           ? "none"
           : "failed",
     label:
       e.cause === "budget"
         ? undefined
-        : e.cause === "stop-unconfirmed"
+        : e.cause === "stop-unconfirmed" || e.cause === "repo-deleted"
           ? "Session ended"
           : "Failed",
     at: newest.endedAt,

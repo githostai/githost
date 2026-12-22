@@ -1097,6 +1097,21 @@ function advanceMoveSeq(
   );
 }
 
+/**
+ * The agent's newest session's goal is `by` versions on: the next one set isn't under a version its
+ * transcript already holds.
+ */
+function goalPast(sql: SqlStorage, accountId: number, by: number): void {
+  const newest = selectNewest(sql, accountId);
+  if (newest !== undefined)
+    sql.exec(
+      "UPDATE Session SET goalVersion = goalVersion + ? WHERE accountId = ? AND id = ?",
+      by,
+      accountId,
+      newest.id,
+    );
+}
+
 /** What became of what a retired agent's ended session hadn't pushed, and `why` as its page says it. */
 function setRetiredWork(
   sql: SqlStorage,
@@ -2057,6 +2072,16 @@ function noteHeard(sql: SqlStorage, accountId: number, at: number): void {
     .toArray();
 }
 
+/** The next change the owner hears is under a generation above `past`. */
+function listPast(sql: SqlStorage, accountId: number, past: number): void {
+  ensureState(sql, accountId);
+  sql.exec(
+    "UPDATE SessionState SET listedGeneration = max(listedGeneration, ?) WHERE accountId = ?",
+    past,
+    accountId,
+  );
+}
+
 /**
  * A change the owner should hear: the generation goes up, and the mark is set. True when the mark
  * was unset, so the caller enqueues the one session/listed message.
@@ -2270,6 +2295,8 @@ export {
   selectFrom,
   selectNativeFrom,
   selectNewestEndedAs,
+  goalPast,
+  listPast,
   reopenSession as reopen,
   sessionMigrations as migrations,
   advanceMoveSeq,

@@ -1476,7 +1476,9 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
         return await GitObjectsOps.postGit(call, b, c, what);
       if (
         (what === "refs" && m === "GET") ||
-        ((what === "ref" || what === "matching-refs") && tail.length >= 3)
+        // With no name after it, matching-refs is every ref, as on GitHub.
+        what === "matching-refs" ||
+        (what === "ref" && tail.length >= 3)
       )
         return await get(() =>
           CodeOps.getGitRefs(

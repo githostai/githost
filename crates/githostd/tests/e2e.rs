@@ -2427,7 +2427,7 @@ fn an_agent_cut_off_from_githost_sleeps_so_a_wake_connects_it_again() {
     let note = |name: &str, since: i64| {
         std::fs::write(
             r.home.join(format!("sessions/s-{name}-1/cut-off.json")),
-            json!({ "since": since }).to_string(),
+            json!({ "since": since, "goal_unasked": name == "finn" }).to_string(),
         )
         .unwrap();
     };
@@ -2443,11 +2443,29 @@ fn an_agent_cut_off_from_githost_sleeps_so_a_wake_connects_it_again() {
     assert_eq!(asleep("s-finn-1"), 0);
     note("finn", ms());
     note("ivy", ms());
-    fake.wait_call(60, |c| {
+    let (_, _, said) = fake.wait_call(60, |c| {
         c.1 == "/api/runner/sessions/s-finn-1/state" && c.2["state"] == "asleep"
     });
-    assert!(!r.home.join("sessions/s-finn-1/cut-off.json").exists());
+    // Its last turn's goal was never asked about: githost hears so, and wakes it for its plugin to ask (#777).
+    assert_eq!(said["goal_unasked"], true, "{said}");
     assert_eq!(asleep("s-ivy-1"), 0);
+    // Woken for that, it's told nothing: its plugin says what's due.
+    let agent = json!({ "login": "finn", "name": "finn", "email": "9+x@noreply.githost.test" });
+    fake.push_job(
+        json!({ "id": "again", "kind": "wake", "agent": agent, "session": "s-finn-1",
+        "cut": "githost couldn't be asked about its goal as its last turn ended" }),
+    );
+    assert_eq!(ack_of(&fake, "again", 60)["ok"], true);
+    let rows = roster_of(&r);
+    let finn = rows
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["cwd"].to_string().contains("finn"));
+    assert!(
+        finn.is_some_and(|x| x["next"].is_null() || x["next"] == ""),
+        "{rows}"
+    );
 }
 
 /// Claude refuses its key while it's up, in a container githost started: it sleeps at once, whatever its idle
@@ -2982,6 +3000,8 @@ fn nobody_signed_in_is_said_until_someone_signs_in() {
     fake.wait_call(30, |c| {
         c.1 == "/api/runner/report"
             && c.2["claude_signed_in"] == false
+            // Claude Code can be wrong about that, so it isn't said to stop anybody.
+            && c.2["cannot_start"].is_null()
             && c.2["conditions"].as_array().is_some_and(|a| {
                 a.iter().any(|w| {
                     w.as_str().is_some_and(|w| {
@@ -3022,6 +3042,7 @@ fn a_folder_trusted_while_githostd_runs_is_no_longer_said() {
             })
     };
     let said = fake.wait_call(30, untrusted).2;
+    assert_eq!(said["cannot_start"], "not-trusted", "{said}");
     let home = std::env::var("HOME").unwrap_or_default();
     if home.len() > 1 {
         assert!(
@@ -3037,7 +3058,7 @@ fn a_folder_trusted_while_githostd_runs_is_no_longer_said() {
         let reports = fake.calls("/api/runner/report");
         if reports[before..]
             .iter()
-            .any(|c| c.2["conditions"].is_array() && !untrusted(c))
+            .any(|c| c.2["conditions"].is_array() && !untrusted(c) && c.2["cannot_start"].is_null())
         {
             break;
         }
