@@ -34,6 +34,7 @@ import {
   claimIdp,
   signInByLink,
 } from "../signin/claim.ts";
+import { stated } from "../runner/stated.ts";
 
 const ROOT = join(import.meta.dirname, "../..");
 const CODE = randomBytes(32).toString("base64url");
@@ -354,7 +355,10 @@ void describe("an agent's transcript, read from outside its chain", () => {
       `${base}/api/runner/sessions/${session}/transcript?offset=0`,
       {
         method: "PUT",
-        headers: { Authorization: "Bearer " + runnerToken },
+        headers: {
+          Authorization: "Bearer " + runnerToken,
+          ...stated(transcriptText()),
+        },
         body: transcriptText(),
       },
     );
@@ -364,7 +368,10 @@ void describe("an agent's transcript, read from outside its chain", () => {
       `${base}/api/runner/sessions/${session}/transcript/subagents/1?state=finished`,
       {
         method: "PUT",
-        headers: { Authorization: "Bearer " + runnerToken },
+        headers: {
+          Authorization: "Bearer " + runnerToken,
+          ...stated(transcriptText()),
+        },
         body: transcriptText(),
       },
     );

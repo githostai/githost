@@ -12,6 +12,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium, webkit, type Browser } from "playwright-core";
 import { capture } from "./capture.ts";
+import { stated } from "../runner/stated.ts";
 
 const [seedFile, out] = process.argv.slice(2);
 if (seedFile === undefined || out === undefined)
@@ -66,6 +67,7 @@ async function append(lines: object[]) {
       headers: {
         authorization: `Bearer ${runner}`,
         "content-type": "application/octet-stream",
+        ...stated(body),
       },
       body,
     },
@@ -284,7 +286,7 @@ try {
       `${BASE}/api/runner/sessions/${live}/transcript?offset=${await end()}&final=1`,
       {
         method: "PUT",
-        headers: { authorization: `Bearer ${runner}` },
+        headers: { authorization: `Bearer ${runner}`, ...stated("") },
         body: new Uint8Array(),
       },
     );

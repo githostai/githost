@@ -254,7 +254,7 @@ void describe("JobEgress", () => {
     assert.equal(sent, 0);
   });
 
-  void it("says the job was heard when githost accepted a call of its own, and for nothing else", async () => {
+  void it("says the job was heard when githost accepted a call of its own or was away for its report, and for nothing else", async () => {
     const job = { repoId: 501, jobId: 12 };
     const heard: unknown[] = [];
     const ask = async (
@@ -280,6 +280,11 @@ void describe("JobEgress", () => {
           },
         )
       ).status;
+    // githost away: the job's own report still says it's there, and no other call does.
+    assert.equal(await ask(OWN, 503), 503);
+    assert.equal(await ask(OWN + "/log", 503), 503);
+    assert.equal(heard.length, 1);
+    heard.length = 0;
     assert.equal(await ask(OWN, 200), 200);
     assert.deepEqual(heard, [job]);
     // Once the job is over githost refuses its calls, and then nothing keeps its Container.

@@ -71,7 +71,7 @@ interface JobEgressProps {
   readonly job?: EgressJob | undefined;
 }
 
-/** A job's Container's egress (runner-egress.ts): per request, one call to the public origin, and one to say it was accepted. */
+/** A job's Container's egress (runner-egress.ts): per request, one call to the public origin, and one to say the job was heard. */
 export class JobEgress extends WorkerEntrypoint<EngineEnv, JobEgressProps> {
   override fetch(req: Request): Promise<Response> {
     return jobEgress(req, {

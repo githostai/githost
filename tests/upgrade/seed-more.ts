@@ -6,6 +6,7 @@ import type { Client } from "./client.ts";
 import type * as Project from "./project.ts";
 import type { Manifest } from "./seed.ts";
 import type * as Join from "../runner/join.ts";
+import { stated } from "../runner/stated.ts";
 
 const PROJECT_OWNER = "uporg";
 const UPA = "/api/v3/repos/acceptance/upa";
@@ -536,6 +537,7 @@ export async function seedMore({
           headers: {
             authorization: `Bearer ${computer.token}`,
             "content-type": "application/octet-stream",
+            ...stated(bytes),
           },
           body: bytes,
         },

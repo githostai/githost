@@ -101,6 +101,16 @@ const INBOX_ROUTES: readonly Route[] = [
     rows: { read: 10, written: 6 },
   },
   {
+    aspect: "chain",
+    method: "PUT",
+    path: "/chain",
+    accepts: [service(["auth"], "chain")],
+    subrequests: 0,
+    summary:
+      "Who the agent answers to now (its Account's tree/step), since it may not call its Inbox again until what they write starts it (githost#835). Idempotent; an older version changes nothing, and one that has never called keeps none.",
+    rows: { read: 4, written: 1 },
+  },
+  {
     aspect: "heir",
     method: "POST",
     path: "/forwarded/deliveries",

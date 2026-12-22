@@ -85,7 +85,7 @@ const WORK_PAGE = 7;
  */
 const WORK_GIVE_UP_AFTER = 12;
 /**
- * What one tree/step may call: the listing and a retired agent's Inbox (2) and one page of work, whichever runs: a revoke's
+ * What one tree/step may call: the listing and an agent's Inbox (2) and one page of work, whichever runs: a revoke's
  * children (CASCADE_PAGE), pending moves (4 × MOVE_PAGE), a retirement's
  * return and children (1 + 3 × MOVE_PAGE), its repositories (1 + HAND_PAGE) or its work (1 + WORK_PAGE), or children
  * told a new chain (RECHAIN_PAGE).
@@ -1417,7 +1417,7 @@ const isFinal = (error: unknown): boolean =>
 
 /**
  * Tell the listing this account's mark as of `at` (1): an agent's owner, or the directory's copy
- * for a person or an organization; and a retired agent's Inbox that it is (1). True when it's told, or refused for good.
+ * for a person or an organization; and an agent's Inbox who it answers to, or that it's retired (1). True when it's told, or refused for good.
  */
 async function tellListing(
   context: Account.Context,
@@ -1462,6 +1462,27 @@ async function tellListing(
           },
           { accountId: entity.accountId },
           { at: entity.retiredAt },
+        );
+      // Its Inbox starts it for whoever it answers to, and otherwise hears who that is only when it calls (githost#835).
+      // Not as it's revoked, which changes nobody above it: the agents below wait for this to be told.
+      else if (!revoked)
+        await InboxClient.hearChain(
+          {
+            InboxDomain: env.InboxDomain,
+            token: await signService({
+              keys: env.SERVICE_KEYS,
+              purpose: "chain",
+              aud: ["repo"],
+              acting: { for: entity.accountId },
+              rid,
+            }),
+          },
+          { accountId: entity.accountId },
+          {
+            owner: entity.ownerId,
+            chain: tree.chain,
+            version: AgentsOps.sealVersion(context) ?? 0,
+          },
         );
     } else
       await setRevoked(
@@ -1963,10 +1984,10 @@ function adoptedNotices(
     to,
     event: "adopted:" + String(agent.accountId) + ":" + String(now),
     title: [
-      `${by} adopted ${login}: it answers to them now, and ` +
+      `${by} took over ${login}. ${login} answers to ${by} now, and ` +
         (chain.includes(to)
           ? "you're still above it"
-          : "you can't read its transcripts anymore. Your own messages with it are still yours to read"),
+          : `you can't read ${login}'s conversations anymore. Your own messages with ${login} are still yours to read`),
       to === loginOf
         ? `Remote Control is off for ${login}, so ${login} doesn't run on your Claude sign-in anymore`
         : undefined,

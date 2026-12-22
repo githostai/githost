@@ -1547,19 +1547,18 @@ async function bytesOf(request: Request): Promise<Uint8Array> {
 /**
  * Refuse an append that isn't the one its sender hashed, before any of it is kept: what crosses from a
  * container can arrive at its full length with blocks out of place (githost/githost#423). One that
- * states no hash is taken as it came, from a githostd that doesn't send one.
+ * states no hash can't be checked, so it's refused too: every githostd states one.
  */
 async function requireUnchanged(
   request: Request,
   bytes: Uint8Array,
 ): Promise<void> {
   const stated = request.headers.get(CONTENT_DIGEST);
-  if (stated === null) return;
-  const sent = sha256OfDigest(stated);
+  const sent = stated === null ? undefined : sha256OfDigest(stated);
   if (sent === undefined)
     throw refuse(
       400,
-      "an append's Content-Digest states its sha256 (sha-256=:<base64>:)",
+      "an append states its sha256 in Content-Digest (sha-256=:<base64>:)",
     );
   const arrived = [
     ...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),

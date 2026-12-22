@@ -33,6 +33,7 @@ import { join, resolve } from "node:path";
 import { joinComputer } from "../tests/runner/join.ts";
 import { claimFirstAdminSession } from "../tests/signin/claim.ts";
 import { longTranscript } from "./seed-transcript.ts";
+import { stated } from "../tests/runner/stated.ts";
 
 const BASE = process.env.BASE ?? "http://127.0.0.1:8787";
 const WORK = resolve(process.argv[2] ?? "");
@@ -84,6 +85,7 @@ async function call(
         accept: "application/vnd.github+json",
         "content-type":
           raw !== undefined ? "application/octet-stream" : "application/json",
+        ...(raw === undefined ? {} : stated(raw)),
       },
       body:
         raw !== undefined

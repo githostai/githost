@@ -69,7 +69,7 @@ import * as HeirOps from "./heir/heir-ops.ts";
 import * as InboxActor from "./inbox-actor.ts";
 import type * as Ctx from "./inbox-context.ts";
 import { REASON_NAMES, isReason } from "@githost/github-shapes/notifications";
-import { deliveryOf } from "./inbox-json.ts";
+import { deliveryOf, isIdList } from "./inbox-json.ts";
 import { portsFromEnv } from "./inbox-ports.ts";
 import { INBOX_ROUTES, STATS_PURPOSE } from "./inbox-routes.ts";
 import * as InboxSql from "./inbox-sql.ts";
@@ -856,6 +856,18 @@ class InboxDomain extends DurableObject<Env> {
           ...context.entity,
           retiredAt: context.entity.retiredAt ?? at,
         };
+        return noContent();
+      }
+      case "chain": {
+        const c = await readObject(request);
+        if (!isInt(c.owner) || !isIdList(c.chain) || !isInt(c.version))
+          return contract("owner, chain and version say who it answers to");
+        ChainSql.correct(context.sql, {
+          owner: c.owner,
+          chain: c.chain,
+          version: c.version,
+        });
+        context.chainHeard = undefined;
         return noContent();
       }
       case "threads":
