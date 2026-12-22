@@ -18,7 +18,7 @@ import Who from "../Who.astro";
 import { sessionPath, whoDid } from "../../lib/format";
 import type { RunnerPage } from "../../lib/account/runners";
 import { names, onIt } from "../../lib/account/removal";
-import { bytesWords, RUNNER_KIND } from "../../lib/sessions";
+import { bytesWords, RUNNER_KIND, runnerState } from "../../lib/sessions";
 import { versionNotices, versionRows } from "../../lib/account/runner-versions";
 import { MAX_WORKFLOW_REPOS, offerWords } from "../../lib/account/runners";
 import { repoPath } from "../../lib/format";
@@ -37,6 +37,8 @@ interface Props {
 }
 const { r, here, confirm, viewer } = Astro.props;
 const on = r.online;
+/** What stops every agent from starting here now; githost-runner tells githost, and looks again by itself. */
+const stops = on ? r.cannotStart : null;
 const running = r.sessions.filter((s) => s.state === "running").length;
 const full = running >= r.capacity;
 const JOB: Record<string, string> = { start: "Start", wake: "Wake", fresh: "Renew", stop: "Stop", retire: "Retire", workflow: "Workflow" };
@@ -70,7 +72,7 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
 ---
 <div class="stack-lg">
   <dl class="summary panel rv-sum ink-links">
-    <div><dt>Status</dt><dd><StateLabel kind="runner" state={!on ? "offline" : r.claudeSignedIn === false ? "no-sign-in" : full ? "full" : "online"} size="sm" /> {(r.seenAt ?? r.lastUsedAt) !== null ? <span>reported <Time at={(r.seenAt ?? r.lastUsedAt)!} /></span> : <span>never reported</span>}</dd></div>
+    <div><dt>Status</dt><dd><StateLabel kind="runner" state={runnerState(r, full)} size="sm" /> {(r.seenAt ?? r.lastUsedAt) !== null ? <span>reported <Time at={(r.seenAt ?? r.lastUsedAt)!} /></span> : <span>never reported</span>}</dd></div>
     {on && <div><dt>Running</dt><dd>{running} of {r.capacity}{full && ". The next one waits for room."}</dd></div>}
     <div><dt>Agents at once</dt><dd>{r.capacity}{r.kind === "local" && <>. To change it, edit <code>capacity</code> in githost-runner's <code>config.json</code> on that computer. It prints where the file is when it starts.</>}</dd></div>
     {r.diskFree !== null && <div><dt>Free disk</dt><dd>{bytesWords(r.diskFree)}</dd></div>}
@@ -85,10 +87,11 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
       <p><strong>Afterward, look through your agents,</strong> and at what they've done since this computer was added. A session started with the key can go on for up to an hour, and an agent made with it stays until you remove it.</p>
     </div>
   )}
-  {r.conditions.length > 0 && (
+  {(r.conditions.length > 0 || stops !== null) && (
     <div class="flash flash-attention small" role="status">
-      <p><strong>githost-runner on this computer says:</strong></p>
-      <ul class="rv-says">{r.conditions.map((c) => <li><TitleText text={c} /></li>)}</ul>
+      <p><strong>{stops === null ? "githost-runner on this computer says:" : stops === "signing-in" ? "No agent starts here until the Claude sign-in that's open in its terminal is finished, or skipped." : "No agent can start here until this is fixed:"}</strong></p>
+      {r.conditions.length > 0 && <ul class="rv-says">{r.conditions.map((c) => <li><TitleText text={c} /></li>)}</ul>}
+      {(stops === "claude-missing" || stops === "not-trusted") && <p>Until then, a new agent set to this computer or githost starts on githost, on {r.owner === viewer ? "your" : `${r.owner}'s`} Claude credential there. One whose last conversation is on this computer waits here.</p>}
     </div>
   )}
   {outdated.map((n) => (
