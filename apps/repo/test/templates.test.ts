@@ -40,6 +40,32 @@ const person = (id: number): Principal => ({
   grantVersion: null,
 });
 
+/** An account with its Tenant, which says what it and others may do. */
+async function account(id: number): Promise<Principal> {
+  const as = person(id);
+  await applyDirectory(env.directory);
+  await addAccount(env.directory, { id, login: as.login });
+  const res = await env.TenantDomain.getByName("t" + String(id)).fetch(
+    "https://tenant.local/",
+    {
+      method: "POST",
+      headers: {
+        authorization:
+          "Bearer " +
+          (await testSeal({
+            iss: "auth",
+            key: TEST_KEYS.authPrivate,
+            sub: { kind: "service", purpose: "construct", anonymous: true },
+          })),
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ tenantId: id, kind: "User", firstOwner: null }),
+    },
+  );
+  expect(res.status, await res.clone().text()).toBeLessThan(300);
+  return as;
+}
+
 const stubOf = (repoId: number): DurableObjectStub<RepoDomain> =>
   env.RepoDomain.getByName(
     "r" + String(repoId),
@@ -104,7 +130,12 @@ const inside = <T>(
     return await run(context, instance);
   });
 
-const point = (sql: Repo.Context["sql"], name: string, to: string): void => {
+const point = (
+  sql: Repo.Context["sql"],
+  name: string,
+  to: string,
+  forced = false,
+): void => {
   RefsSql.apply(
     sql,
     [
@@ -112,7 +143,7 @@ const point = (sql: Repo.Context["sql"], name: string, to: string): void => {
         name,
         old: RefsSql.select(sql, name)?.oid ?? ZERO_OID,
         new: to,
-        forced: false,
+        forced,
       },
     ],
     { act: Acts.nobody, reason: "push", session: null },
@@ -121,31 +152,45 @@ const point = (sql: Repo.Context["sql"], name: string, to: string): void => {
   );
 };
 
-const mark = (context: Repo.Context, edit: Repo.Edit): void => {
-  context.entity = RepoSql.update(
-    context.sql,
-    context.entity,
-    edit,
-    Date.now(),
-  );
-};
+/** Its owner edits it. */
+async function edit(
+  as: Principal,
+  repoId: number,
+  body: Repo.Edit,
+): Promise<void> {
+  const res = await stubOf(repoId).fetch("https://repo/", {
+    method: "PATCH",
+    headers: {
+      authorization:
+        "Bearer " +
+        (await testSeal({
+          iss: "auth",
+          key: TEST_KEYS.authPrivate,
+          sub: as,
+        })),
+      "content-type": "application/json",
+    },
+    body: JSON.stringify(body),
+  });
+  expect(res.status, await res.clone().text()).toBe(200);
+}
 
 /** `owner`'s template, on `trunk`, with a `docs` branch beside it. */
 async function template(
   owner: Principal,
   visibility: Repo.Visibility = "private",
 ): Promise<number> {
-  await applyDirectory(env.directory);
-  await addAccount(env.directory, { id: owner.id, login: owner.login });
   const id = await made(owner, { name: "starter", visibility });
   await inside(id, (context) =>
     context.storage.transactionSync(() => {
       point(context.sql, "refs/heads/trunk", MAIN);
       point(context.sql, "refs/heads/docs", NEXT);
-      mark(context, {
-        defaultBranch: "trunk",
-        settings: { isTemplate: true },
-      });
+      context.entity = RepoSql.update(
+        context.sql,
+        context.entity,
+        { defaultBranch: "trunk" },
+        Date.now(),
+      );
       listPack(
         context.sql,
         {
@@ -161,6 +206,7 @@ async function template(
       );
     }),
   );
+  await edit(owner, id, { settings: { isTemplate: true } });
   return id;
 }
 
@@ -242,7 +288,7 @@ async function copy(
         ),
         packs: PacksSql.select(sql).length,
         garbage: sql
-          .exec<{ n: number }>("SELECT COUNT(*) AS n FROM garbage")
+          .exec<{ n: number }>("SELECT COUNT(*) AS n FROM pack_garbage")
           .one().n,
         defaultBranch: context.entity.defaultBranch,
       };
@@ -272,7 +318,7 @@ async function view(as: Principal, repoId: number): Promise<Repo.View> {
 
 describe("a repository started from a template", () => {
   it("has the default branch's files as one commit of its own, on the template's branch name", async () => {
-    const owner = person(71_001);
+    const owner = await account(71_001);
     const from = await template(owner);
     const id = await made(owner, ask(from));
     const before = await view(owner, id);
@@ -301,7 +347,7 @@ describe("a repository started from a template", () => {
   });
 
   it("has every branch when asked, each at the tip it had at the press", async () => {
-    const owner = person(71_002);
+    const owner = await account(71_002);
     const from = await template(owner);
     const id = await made(owner, ask(from, true));
     // The template moves on: the files are the ones that were there when the repository was asked for.
@@ -314,14 +360,11 @@ describe("a repository started from a template", () => {
   });
 
   it("isn't made from one its maker can't read, or that isn't a template: nothing takes the name", async () => {
-    const owner = person(71_003);
-    const other = person(71_004);
+    const owner = await account(71_003);
+    const other = await account(71_004);
     const from = await template(owner);
-    await addAccount(env.directory, { id: other.id, login: other.login });
     expect((await post(other, ask(from))).status).toBe(404);
-    await inside(from, (context) =>
-      mark(context, { settings: { isTemplate: false } }),
-    );
+    await edit(owner, from, { settings: { isTemplate: false } });
     const refused = await post(owner, ask(from));
     expect(refused.status).toBe(422);
     expect(await refused.text()).toContain("isn't a template");
@@ -331,28 +374,40 @@ describe("a repository started from a template", () => {
   });
 
   it("gets nothing once its maker lost the template, or it stopped being one, before the copy", async () => {
-    const owner = person(71_005);
-    const other = person(71_006);
+    const owner = await account(71_005);
+    const other = await account(71_006);
     const from = await template(owner, "public");
-    await addAccount(env.directory, { id: other.id, login: other.login });
     const lost = await made(other, ask(from));
     const unmarked = await made(other, ask(from, true));
-    await inside(from, (context) => mark(context, { visibility: "private" }));
+    await edit(owner, from, { visibility: "private" });
     const a = await copy(lost);
     expect(a.asks).toHaveLength(0);
     expect(a.branches).toEqual({});
     expect(a.row?.why).toContain("can't read the template now");
-    await inside(from, (context) =>
-      mark(context, { visibility: "public", settings: { isTemplate: false } }),
-    );
+    await edit(owner, from, {
+      visibility: "public",
+      settings: { isTemplate: false },
+    });
     const b = await copy(unmarked);
     expect(b.asks).toHaveLength(0);
     expect(b.row?.why).toContain("isn't a template");
     expect((await view(other, unmarked)).starting?.state).toBe("failed");
   });
 
+  it("gets nothing of what was forced out of the template before the copy", async () => {
+    const owner = await account(71_012);
+    const from = await template(owner);
+    const id = await made(owner, ask(from));
+    await inside(from, (context) =>
+      point(context.sql, "refs/heads/trunk", oid(0xa5), true),
+    );
+    const after = await copy(id);
+    expect(after.asks).toHaveLength(0);
+    expect(after.row?.why).toContain("were rewritten");
+  });
+
   it("keeps a push that lands while the files are copied, and lets the copy's pack go", async () => {
-    const owner = person(71_007);
+    const owner = await account(71_007);
     const from = await template(owner);
     const id = await made(owner, ask(from));
     const after = await copy(id, {}, (context) =>
@@ -367,7 +422,7 @@ describe("a repository started from a template", () => {
   });
 
   it("starts empty when told to while the files are copied", async () => {
-    const owner = person(71_008);
+    const owner = await account(71_008);
     const from = await template(owner);
     const id = await made(owner, ask(from));
     const after = await copy(id, {}, (context) =>
@@ -377,10 +432,9 @@ describe("a repository started from a template", () => {
   });
 
   it("says what stopped it to those who can write there and nobody else, and tries again from the tip as it is", async () => {
-    const owner = person(71_009);
-    const other = person(71_010);
+    const owner = await account(71_009);
+    const other = await account(71_010);
     const from = await template(owner);
-    await addAccount(env.directory, { id: other.id, login: other.login });
     const id = await made(owner, { ...ask(from), visibility: "public" });
     const failed = await copy(id, { tooLarge: true, objects: 0, fresh: [] });
     expect(failed).toMatchObject({ branches: {}, packs: 0 });
@@ -412,7 +466,7 @@ describe("a repository started from a template", () => {
   });
 
   it("asks the engine to refuse workflows for a token that may not write them", async () => {
-    const owner = person(71_011);
+    const owner = await account(71_011);
     const from = await template(owner);
     const id = await made(owner, ask(from));
     // As a token without `workflows: write` would have made it.

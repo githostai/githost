@@ -38,7 +38,7 @@ import type { ReviewsAnswer } from "@githost/repo/reads";
 import type { Directory, IssueTypes } from "@githost/repo/tenant";
 import type { Names } from "@githost/rest/names";
 import { callerOrgs } from "@githost/rest/orgs";
-import type { RepoCreate } from "@githost/rest/repos";
+import type { RepoCreate, RepoFound } from "@githost/rest/repos";
 import {
   GqlFail,
   accountOf,
@@ -610,6 +610,31 @@ function scopeOf(
   return r;
 }
 
+/** A repository a mutation just made, from REST's answer: not one the plan opened. */
+const madeNode = (
+  ctx: GraphqlContext,
+  m: RepoFound["repository"],
+): RepositoryNode =>
+  new RepositoryNode(ctx, undefined, {
+    id: m.id,
+    owner: { id: m.owner.id, login: m.owner.login, type: m.owner.type },
+    name: m.name,
+    visibility: m.visibility,
+    description: m.description,
+    defaultBranch: m.default_branch,
+    createdAt: m.created_at,
+    updatedAt: m.updated_at,
+    pushedAt: m.pushed_at,
+    permission: m.role_name,
+    parentId: null,
+    archived: m.archived,
+    hasWiki: m.has_wiki,
+    hasIssues: m.has_issues,
+    isTemplate: m.is_template,
+    topics: m.topics,
+    view: null,
+  });
+
 /** The repository a node id names, by the repository id it carries, and the object within it. */
 function scopeOfNode(
   ctx: GraphqlContext,
@@ -661,6 +686,7 @@ interface RepoFacts {
   readonly archived: boolean | null;
   readonly hasWiki: boolean | null;
   readonly hasIssues: boolean | null;
+  readonly isTemplate: boolean | null;
   /** Its topics; null: not known here (a fork named to a private base). */
   readonly topics: readonly string[] | null;
   /** Its own view, where it was read by name or id; null on a list, which carries less. */
@@ -687,6 +713,7 @@ function factsOf(r: GraphqlRepo): RepoFacts {
     archived: v.settings.archived,
     hasWiki: v.settings.hasWiki,
     hasIssues: v.settings.hasIssues,
+    isTemplate: v.settings.isTemplate,
     topics: v.topics,
     view: r.view,
   };
@@ -709,6 +736,7 @@ function entryFactsOf(e: Directory.OwnedEntry, owner: Account): RepoFacts {
     archived: e.archived,
     hasWiki: e.hasWiki,
     hasIssues: e.hasIssues,
+    isTemplate: e.isTemplate,
     topics: e.topics,
     view: null,
   };
@@ -732,6 +760,7 @@ function otherFactsOf(o: GraphqlOtherRepo): RepoFacts {
     archived: e.archived,
     hasWiki: e.hasWiki,
     hasIssues: e.hasIssues,
+    isTemplate: e.isTemplate,
     topics: e.topics,
     view: null,
   };
@@ -1007,7 +1036,9 @@ class RepositoryNode {
   // What githost has none of, as REST's repository says it: templates, mirrors, a license or
   // language read from the code, discussions and stars.
   isTemplate(): boolean {
-    return false;
+    return (
+      this.f.isTemplate ?? this.view("isTemplate").repo.settings.isTemplate
+    );
   }
   isMirror(): boolean {
     return false;
@@ -2528,6 +2559,7 @@ class PullRequestNode extends Conversation {
       archived: null,
       hasWiki: null,
       hasIssues: null,
+      isTemplate: null,
       topics: null,
       view: null,
     });
@@ -3823,6 +3855,14 @@ interface CreateRepositoryArgs {
   readonly hasIssuesEnabled: boolean | null | undefined;
   readonly teamId: string | null | undefined;
 }
+interface CloneTemplateRepositoryArgs {
+  readonly repositoryId: string;
+  readonly name: string;
+  readonly ownerId: string;
+  readonly description: string | null | undefined;
+  readonly visibility: string;
+  readonly includeAllBranches: boolean | null | undefined;
+}
 interface CreateIssueArgs {
   readonly repositoryId: string;
   readonly title: string;
@@ -4221,11 +4261,6 @@ const rootValue = {
       ownerNode === undefined || ownerNode === viewerOf(ctx).id()
         ? undefined
         : ownerIdOf(ownerNode);
-    if (i.template === true)
-      throw new GqlFail(
-        "UNPROCESSABLE",
-        "template repositories are not supported",
-      );
     if (given(i.teamId) !== undefined)
       throw new GqlFail(
         "UNPROCESSABLE",
@@ -4243,33 +4278,42 @@ const rootValue = {
           ...(homepage === undefined ? {} : { homepage }),
           ...(wiki === undefined ? {} : { has_wiki: wiki }),
           ...(issues === undefined ? {} : { has_issues: issues }),
+          ...(i.template === true ? { is_template: true } : {}),
           visibility: i.visibility === "PUBLIC" ? "public" : "private",
         },
         ctx.createRepo,
         ownerId,
       )
       .catch(mutationFail("create the repository"));
-    const m = made.repository;
     return {
       clientMutationId: mutationId(i),
-      repository: new RepositoryNode(ctx, undefined, {
-        id: m.id,
-        owner: { id: m.owner.id, login: m.owner.login, type: m.owner.type },
-        name: m.name,
-        visibility: m.visibility,
-        description: m.description,
-        defaultBranch: m.default_branch,
-        createdAt: m.created_at,
-        updatedAt: m.updated_at,
-        pushedAt: m.pushed_at,
-        permission: m.role_name,
-        parentId: null,
-        archived: m.archived,
-        hasWiki: m.has_wiki,
-        hasIssues: m.has_issues,
-        topics: m.topics,
-        view: null,
-      }),
+      repository: madeNode(ctx, made.repository),
+    };
+  },
+  async cloneTemplateRepository(
+    { input: i }: Input<CloneTemplateRepositoryArgs>,
+    ctx: GraphqlContext,
+  ) {
+    const { scope } = scopeOfNode(ctx, i.repositoryId, ["Repository"]);
+    const made = await ctx.data
+      .cloneTemplateRepository(
+        {
+          template: {
+            id: scope.dir.id,
+            name: scope.dir.owner + "/" + scope.dir.name,
+          },
+          ownerId: ownerIdOf(i.ownerId),
+          name: i.name,
+          description: given(i.description),
+          visibility: i.visibility === "PUBLIC" ? "public" : "private",
+          everyBranch: i.includeAllBranches === true,
+        },
+        ctx.createRepo,
+      )
+      .catch(mutationFail("create the repository"));
+    return {
+      clientMutationId: mutationId(i),
+      repository: madeNode(ctx, made.repository),
     };
   },
   async createIssue({ input: i }: Input<CreateIssueArgs>, ctx: GraphqlContext) {

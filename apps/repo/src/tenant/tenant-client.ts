@@ -132,6 +132,7 @@ async function listTenantRepos(
           skip: skipOf(q),
           privacy: q.privacy ?? null,
           fork: q.fork === undefined ? null : String(q.fork),
+          template: q.template === undefined ? null : "true",
         }),
     )
   ).json<Directory.ListReposAnswer>();

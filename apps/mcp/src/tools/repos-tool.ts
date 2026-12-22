@@ -2,9 +2,17 @@
 // reads (`GET /reads/repos`, purpose `reads`), one call. Its description and input schema are the
 // gateway's (apps/gateway/src/mcp/tools.ts); `after` carries the reads' opaque cursor, which the
 // previous answer's `next_after` hands back, and a limit over the reads' page of 100 reads 100.
-import { accountByLogin } from "@githost/directory/read";
+import { getAccount } from "@githost/auth/account-client";
+import { accountByLogin, repoByName } from "@githost/directory/read";
+import { commitFiles } from "@githost/repo/commits-client";
 import { repos as readRepos } from "@githost/repo/reads";
 import { createRepo } from "@githost/repo/repo-service-client";
+import {
+  FIRST_FILES_CALLS,
+  addFirstFiles,
+  firstFiles,
+} from "@githost/rest/starters";
+import { COLLAB_PURPOSE, collab } from "./collab-kit.ts";
 import {
   READ,
   badArguments,
@@ -71,12 +79,17 @@ const NAME = /^[A-Za-z0-9._-]{1,100}$/;
 // an agent. RepoService's POST /repos (S(mcp, create) on the caller's seal) makes every check REST's
 // does: a fine-grained token needs every repository and administration: write, only an
 // organization's owners make its repositories, and the owner's plan bounds how many. Here only the
-// owner is found: the caller's home (an agent's owner) with no read, else one directory read.
+// owner is found: the caller's home (an agent's owner) with no read, else one directory read. What it
+// starts with is REST's too: a template's files (POST /repos/:owner/:repo/generate), or a first
+// commit of a README, a license and a .gitignore (rest's starters.ts).
+/** What auth's profile answers to: whose name a license says. */
+const PROFILE_PURPOSE = "profile";
+
 const createRepository: Tool = {
   name: "create_repository",
   title: "Create a repository",
   description:
-    "Makes an empty repository, as you: under your own account (an agent's: its owner's) by default, or under an organization you own (`owner`). Private unless `visibility` is public. The same checks as the REST API: a fine-grained token needs every repository and administration: write. Answers its full_name (other tools' `repo`), its clone URL and page, and the first steps.",
+    "Makes a repository, as you: under your own account (an agent's: its owner's) by default, or under an organization you own (`owner`). Private unless `visibility` is public. The same checks as the REST API: a fine-grained token needs every repository and administration: write. It's empty unless you ask for a first commit (`readme`, `license`, `gitignore`) or give a `template`: a repository marked as one, whose files it starts with, in one commit and without the template's history, a moment after the answer. Answers its full_name (other tools' `repo`), its clone URL and page, and the first steps.",
   inputSchema: object(
     {
       name: { type: "string", minLength: 1, maxLength: 100 },
@@ -87,6 +100,30 @@ const createRepository: Tool = {
       },
       visibility: { type: "string", enum: ["private", "public"] },
       description: { type: "string", maxLength: 350 },
+      readme: {
+        type: "boolean",
+        description: "Start it with a README.md: its name and description.",
+      },
+      license: {
+        type: "string",
+        description:
+          "Start it with this LICENSE, by its key on choosealicense.com: mit, apache-2.0, gpl-3.0, …",
+      },
+      gitignore: {
+        type: "string",
+        description:
+          "Start it with this .gitignore from github/gitignore, by its name there: Node, Python, Rust, … Case matters.",
+      },
+      template: {
+        type: "string",
+        description:
+          "Start it with this repository's files: `owner/name` of a template you can read. Not with readme, license or gitignore.",
+      },
+      every_branch: {
+        type: "boolean",
+        description:
+          "With `template`: every branch of it, instead of its default branch alone.",
+      },
     },
     ["name"],
   ),
@@ -98,8 +135,10 @@ const createRepository: Tool = {
     openWorldHint: false,
   },
   purpose: "create",
-  // The owner's directory read (only when named), the create.
-  bound: 2,
+  otherPurposes: [COLLAB_PURPOSE, PROFILE_PURPOSE],
+  // The owner's directory read (only when named), then the template's, or the name a license says
+  // and the first commit; the create.
+  bound: 3 + FIRST_FILES_CALLS,
   write: true,
   async handler(a, ctx) {
     const name = str(a, "name");
@@ -121,6 +160,46 @@ const createRepository: Tool = {
       : await accountByLogin(ctx.directory, asked);
     if (owner === undefined) return badArguments("no account named " + asked);
     const description = str(a, "description");
+    const starters = {
+      readme: a.readme === true,
+      license: str(a, "license"),
+      gitignore: str(a, "gitignore"),
+    };
+    const from = str(a, "template");
+    if (
+      from !== undefined &&
+      (starters.readme ||
+        starters.license !== undefined ||
+        starters.gitignore !== undefined)
+    )
+      return badArguments(
+        "template brings its own files: leave out readme, license and gitignore",
+      );
+    if (from === undefined && a.every_branch === true)
+      return badArguments("every_branch is for a template");
+    const [ofOwner = "", ofName = ""] = (from ?? "").split("/");
+    const template =
+      from === undefined
+        ? undefined
+        : await repoByName(ctx.directory, ofOwner, ofName);
+    if (from !== undefined && template === undefined)
+      return badArguments("no repository named " + from);
+    const files = await firstFiles(
+      starters,
+      { name, description },
+      async () => {
+        const holder = await ctx.call(
+          "auth",
+          (token) =>
+            getAccount(
+              { AccountDomain: ctx.bindings.AccountDomain, token },
+              { accountId: owner.id },
+            ),
+          PROFILE_PURPOSE,
+        );
+        return holder.name === "" ? holder.login : holder.name;
+      },
+    );
     const made = await ctx.call("repo", (token) =>
       createRepo(
         { RepoService: ctx.bindings.RepoService, token },
@@ -129,7 +208,23 @@ const createRepository: Tool = {
           name,
           visibility,
           ...(description === undefined ? {} : { description }),
+          ...(template === undefined
+            ? {}
+            : {
+                template: {
+                  id: template.id,
+                  name: template.owner + "/" + template.name,
+                  everyBranch: a.every_branch === true,
+                },
+              }),
         },
+      ),
+    );
+    await addFirstFiles(files, (first) =>
+      ctx.call(
+        "repo",
+        (token) => commitFiles(collab(ctx, token), made.repoId, first),
+        COLLAB_PURPOSE,
       ),
     );
     const full = owner.login + "/" + made.name;
@@ -143,7 +238,16 @@ const createRepository: Tool = {
         clone_url: clone,
         page,
         first_steps: [
-          "It's empty: the first push makes its default branch. Clone it with `git clone " +
+          (template !== undefined
+            ? "Its files are on their way from " +
+              template.owner +
+              "/" +
+              template.name +
+              ": `repos` shows its last push once they're there. Then clone it"
+            : files.length > 0
+              ? "It has its first commit. Clone it"
+              : "It's empty: the first push makes its default branch. Clone it") +
+            " with `git clone " +
             clone +
             "`, commit as the identity whoami gives (a session githost's runner started does already; elsewhere `git -c user.name=… -c user.email=…`), then push.",
           "Or write files without a clone: commit_files with repo " +

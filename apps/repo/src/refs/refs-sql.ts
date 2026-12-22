@@ -454,6 +454,24 @@ function wasTip(
 }
 
 /**
+ * Whether `ref` still contains `oid`, a tip it had: it's there, or has only been built on since. Not
+ * once the ref was forced past it or deleted, which is how something pushed by mistake is taken back.
+ * Two seeks (ref_log_new, ref_log_replaced).
+ */
+function stillContains(sql: SqlStorage, ref: string, oid: string): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM ref_log AS l WHERE l.new = ?1 AND l.ref = ?2 AND NOT EXISTS " +
+          "(SELECT 1 FROM ref_log AS r WHERE r.ref = ?2 AND r.replaced = 1 AND r.seq > l.seq) LIMIT 1",
+        oid,
+        ref,
+      )
+      .toArray().length > 0
+  );
+}
+
+/**
  * Check every command against the refs as they stand, then apply and log each with its agent.
  * Returns one result per command. `atomic` (git's atomic push, and every write but a push): if any
  * is refused, none applies. Otherwise each that passes applies and each refusal is reported alone,
@@ -1403,6 +1421,7 @@ export {
   selectHead,
   hasRefs,
   hasBranches,
+  stillContains,
   selectRefs as selectMany,
   selectContaining,
   selectNamedLike,

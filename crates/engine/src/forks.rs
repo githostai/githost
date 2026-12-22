@@ -166,7 +166,7 @@ impl Find for Made<'_, '_> {
         let Some(bytes) = self.commits.get(id) else { return Live::find(self.store, id, buffer) };
         buffer.clear();
         buffer.extend_from_slice(bytes);
-        Ok(Some(gix::objs::Data::new(gix::hash::Kind::Sha1, Kind::Commit, buffer)))
+        Ok(Some(gix::objs::Data::new(buffer, Kind::Commit, gix::hash::Kind::Sha1)))
     }
 }
 

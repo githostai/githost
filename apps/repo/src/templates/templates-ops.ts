@@ -28,7 +28,6 @@ import { identityOf, noreplyHost } from "../merge/merge-path.ts";
 import * as JobsOps from "../packs/jobs-ops.ts";
 import * as PacksActor from "../packs/packs-actor.ts";
 import * as PacksSql from "../packs/packs-sql.ts";
-import { visibleAmong } from "../packs/readable-ops.ts";
 import * as ProvenanceSql from "../provenance/provenance-sql.ts";
 import * as PushHooksWrite from "../pushhooks/pushhooks-write.ts";
 import type { Verdict } from "../pushhooks/pushhooks.ts";
@@ -121,18 +120,18 @@ async function lend(
   const { entity, sql } = context;
   if (!entity.settings.isTemplate || entity.wikiOf !== null)
     return unprocessable(`${entity.name} isn't a template repository`);
-  // What it was asked for, while a clone may still be given it: a commit taken out of the template since
+  // What it was asked for, while its branch still holds it: a commit forced out of the template since
   // (a secret that was pushed by mistake) isn't handed on.
-  if (loan.heads !== null) {
-    const oids = loan.heads.map((h) => h.oid);
-    const shown = visibleAmong(context, oids);
-    if (!oids.every((oid) => shown.has(oid)))
-      throw new HttpError({
-        status: 409,
-        type: "template-moved",
-        message: "the template's branches were rewritten meanwhile",
-      });
-  }
+  if (
+    loan.heads?.every((h) =>
+      RefsSql.stillContains(sql, HEADS + h.name, h.oid),
+    ) === false
+  )
+    throw new HttpError({
+      status: 409,
+      type: "template-moved",
+      message: "the template's branches were rewritten meanwhile",
+    });
   const heads = loan.heads ?? headsOf(context, loan.everyBranch);
   const packs = PacksSql.select(sql);
   countItems(heads.length + packs.length);
@@ -500,7 +499,7 @@ function land(
   if (refused !== undefined) {
     TemplatesSql.setFailed(
       sql,
-      `${refused.name} couldn't be made: ${refused.reason ?? "refused"}`,
+      `${refused.name} couldn't be made: ${refused.reason}`,
     );
     return end("ref refused");
   }

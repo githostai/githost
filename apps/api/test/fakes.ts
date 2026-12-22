@@ -1972,6 +1972,7 @@ async function fakeRepoService(s: Sent): Promise<Answer> {
       archived: false,
       hasWiki: true,
       hasIssues: true,
+      isTemplate: false,
       createdAt: 1,
       description: "The pin",
       topics: [],
@@ -3051,6 +3052,7 @@ const REPO_VIEW: Repo.View = {
     wikiId: null,
     settings: {
       hasIssues: true,
+      isTemplate: false,
       hasProjects: false,
       hasWiki: false,
       archived: false,
