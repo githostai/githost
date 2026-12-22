@@ -25,9 +25,9 @@ import * as Inbound from "@githost/lib/inbound";
 import { isCause, type Cause } from "@githost/lib/causes";
 import { cutTo, isPlace, MAX_DETAIL, type Place } from "./ending.ts";
 
-/** Sessions an agent keeps (newest); ended ones past it go as new ones start. */
+/** Sessions an agent keeps as rows of Session (newest); ended ones past it move to SessionPast as new ones start. */
 const KEEP_SESSIONS = 200;
-/** Ended sessions one start lets go, at most. */
+/** Ended sessions one start moves there, at most. */
 const PRUNE_SESSIONS = 10;
 /** A session list's page when none is asked, and the most it holds. */
 const LIST_PAGE = 30;
@@ -682,8 +682,6 @@ interface SessionList {
   /** What its starting session waits on its person for; null when nothing holds it (program#474). */
   readonly held: SessionListHeld | null;
   readonly next: number | null;
-  /** Retention let sessions started at or before this go (KEEP_SESSIONS); null while none has. */
-  readonly prunedBefore: number | null;
 }
 
 /** GET /session/token's answer, to the session's runner. */
@@ -1665,7 +1663,6 @@ interface SessionMachineAskBody {
 type SessionStateRow = {
   readonly accountId: number;
   readonly heardAt: number;
-  readonly prunedBefore: number | null;
   readonly listedGeneration: number;
   readonly listedDirty: number;
   /** What its home was last told stopped it, as JSON. */

@@ -76,6 +76,7 @@ const tenant: Tenant.Port = {
     states: b.agents.map(() => "could" as const),
   }),
   expandTeams: async () => ({ members: [], next: null }),
+  teamMembers: async () => ({ members: [], next: null }),
   approvers: () => Promise.resolve([]),
   owns: async () => false,
   issueTypes: async () => [],

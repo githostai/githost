@@ -102,6 +102,9 @@ const TELLS_BY_NAME: ReadonlySet<Events.Type> = new Set<Events.Type>([
   // One held for approval tells who may give it, and tells them again once it's given.
   "runs.requested",
   "runs.approved",
+  // A job waits for an environment's reviewers, and then it doesn't.
+  "runs.review_requested",
+  "runs.reviewed",
 ]);
 
 /** Of those, the types that are nobody's news when they tell nobody: not even their actor's look. */
@@ -111,6 +114,9 @@ const ONLY_WHEN_TOLD: ReadonlySet<Events.Type> = new Set<Events.Type>([
   "runs.completed",
   "runs.requested",
   "runs.approved",
+  // A job waits for an environment's reviewers, and then it doesn't.
+  "runs.review_requested",
+  "runs.reviewed",
 ]);
 
 /**

@@ -34,6 +34,18 @@ function armStep(sql: SqlStorage, runId: number, due: number): void {
   );
 }
 
+/**
+ * Have run `runId` step by `due`, keeping a step that's due sooner: that one reads the run whole, and
+ * asks for this again if it still waits.
+ */
+function ensureStep(sql: SqlStorage, runId: number, due: number): void {
+  QueueSql.ensure<StepMessage>(
+    sql,
+    { type: "ci/step", runId },
+    { priority: Queue.PRIORITY_BACKGROUND, scheduled: due },
+  );
+}
+
 /** Queue the pump for `due`, unless it's queued for no later. */
 function armPump(sql: SqlStorage, due: number): void {
   const armed = selectPumpDue(sql);
@@ -222,22 +234,41 @@ type JobRow = {
   readonly computerId: string | null;
   readonly computerName: string | null;
   readonly call: string | null;
+  readonly environment: string | null;
+  readonly environmentId: number | null;
+  readonly environmentRules: string | null;
+  readonly environmentSecrets: string | null;
 };
 
 const JOB_COLUMNS =
   "job_id AS jobId, run_id AS runId, file_id AS fileId, matrix, strategy, late, phase, needs, secrets, " +
   "continues, outputs, placed_at AS placedAt, sent_at AS sentAt, next_at AS nextAt, seen_at AS seenAt, " +
   "cancel_at AS cancelAt, tries, error, instance, computer_asks AS computerAsks, computer_id AS computerId, " +
-  "computer_name AS computerName, call";
+  "computer_name AS computerName, call, environment, environment_id AS environmentId, environment_rules AS environmentRules, environment_secrets AS environmentSecrets";
 
 const fromJobRow = ({
   computerAsks,
   computerId,
   computerName,
   call,
+  environment,
+  environmentId,
+  environmentRules,
+  environmentSecrets,
   ...r
 }: JobRow): Plans.Job => ({
   ...r,
+  environment:
+    environment === null
+      ? undefined
+      : {
+          name: environment,
+          id: environmentId ?? undefined,
+          rules: environmentRules ?? undefined,
+          secrets: JSON.parse(
+            environmentSecrets ?? "[]",
+          ) as Plans.Job["secrets"],
+        },
   call: call === null ? undefined : (JSON.parse(call) as Plan.Call),
   computerAsks:
     computerAsks === null
@@ -303,17 +334,39 @@ function setReady(
   sql: SqlStorage,
   jobId: number,
   ready: Plan.Ready,
+  /** The environment whose rules it met; undefined when it names none. */
+  environment: Omit<Plans.Environment, "secrets"> | undefined,
   phase: "group" | "place",
 ): void {
   sql.exec(
-    "UPDATE ci_job_plans SET phase = ?, needs = ?, secrets = ?, continues = ?, instance = ?, computer_asks = ? " +
-      "WHERE job_id = ? AND phase = 'waiting'",
+    "UPDATE ci_job_plans SET phase = ?, needs = ?, secrets = ?, continues = ?, instance = ?, computer_asks = ?, " +
+      "environment = ?, environment_id = ?, environment_rules = ?, environment_secrets = ? WHERE job_id = ? AND phase = 'waiting'",
     phase,
     JSON.stringify(ready.needs),
     JSON.stringify(ready.allSecrets ? "all" : ready.secrets),
     ready.continues ? 1 : 0,
     ready.instance ?? null,
     ready.computer === undefined ? null : JSON.stringify(ready.computer),
+    environment?.name ?? null,
+    environment?.id ?? null,
+    environment?.rules ?? null,
+    ready.environment === undefined
+      ? null
+      : JSON.stringify(
+          ready.environment.allSecrets ? "all" : ready.environment.secrets,
+        ),
+    jobId,
+  );
+}
+
+/**
+ * It was on its way to a machine and never went: its turn comes again, at its run's next step. The
+ * caller queues that, and gives back what it held.
+ */
+function setWaiting(sql: SqlStorage, jobId: number): void {
+  sql.exec(
+    "UPDATE ci_job_plans SET phase = 'waiting', placed_at = NULL, sent_at = NULL, next_at = NULL, tries = 0, " +
+      "error = NULL, computer_id = NULL, computer_name = NULL WHERE job_id = ? AND phase = 'starting'",
     jobId,
   );
 }
@@ -692,6 +745,7 @@ export {
   countTry,
   disarmPump,
   dropRun,
+  ensureStep,
   heard,
   leaveGroup,
   outputsBesides,
@@ -722,4 +776,5 @@ export {
   setSent,
   setStopped,
   setTold,
+  setWaiting,
 };

@@ -87,6 +87,18 @@ function receiveWatcherPage(
   });
 }
 
+/** A page of the teams: an environment's reviewers by id, or those a text by `by` mentions. */
+function pageOf(
+  tenant: Repo.Context["ports"]["tenant"],
+  { orgId, ids, slugs, after }: NotifyRecord.TeamPageMessage,
+  by: number | undefined,
+): ReturnType<typeof tenant.teamMembers> {
+  if (ids !== undefined) return tenant.teamMembers(orgId, ids, after);
+  return by === undefined
+    ? Promise.resolve({ members: [], next: null })
+    : tenant.expandTeams(orgId, slugs, by, after);
+}
+
 /**
  * notify/team-page: tell one page of the teams, then queue the next, in one transaction. A failed
  * call queues the same page again, later; only a page the Tenant has refused MAX_TRIES times ends.
@@ -104,15 +116,9 @@ async function receiveTeamPage(
     message.words === true
       ? Words.written(sql, event)?.author.accountId
       : event.actor?.accountId;
-  if (by === undefined) return;
   let page;
   try {
-    page = await context.ports.tenant.expandTeams(
-      message.orgId,
-      message.slugs,
-      by,
-      message.after,
-    );
+    page = await pageOf(context.ports.tenant, message, by);
   } catch (error) {
     const tries = message.tries + 1;
     console.error(

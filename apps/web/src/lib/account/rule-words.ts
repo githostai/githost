@@ -1,5 +1,7 @@
 // A branch rule as an org's audit log says it (lib/account/audit.ts): GitHub's branch protection
-// in words, never its JSON. No imports, so a unit test reads it as it is.
+// in words, never its JSON; and an environment's rules, which the log says the same way. It imports
+// nothing of the Workers', so a unit test reads it as it is.
+import { waitFor } from "../environment-words.ts";
 
 /** A branch name as people write it: `refs/heads/main` is main. */
 export const branch = (r: string): string => r.replace(/^refs\/heads\//, "");
@@ -15,6 +17,43 @@ const names = (xs: readonly string[]): string =>
     ? (xs[0] ?? "")
     : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]!}`;
 
+/** An environment's rules (githost#579): the reviewers are counted, since the entry has their ids. */
+function environmentWords(r: Record<string, unknown>): string {
+  const refs = obj(r["refs"]);
+  const policies =
+    refs !== null && Array.isArray(refs["policies"])
+      ? refs["policies"].flatMap((p: unknown) => {
+          const name = obj(p)?.["name"];
+          return typeof name === "string" ? [name] : [];
+        })
+      : null;
+  const n = Array.isArray(r["reviewers"]) ? r["reviewers"].length : 0;
+  const wait = r["waitMinutes"];
+  const asks = [
+    ...(n === 0
+      ? []
+      : [
+          `approval by ${n === 1 ? "its reviewer" : `one of ${String(n)} reviewers`}`,
+        ]),
+    ...(r["preventSelfReview"] === true
+      ? ["someone other than whoever started the run"]
+      : []),
+    ...(typeof wait === "number" && wait > 0 ? [waitFor(wait)] : []),
+    ...(r["refs"] === "protected"
+      ? ["a protected branch"]
+      : policies === null
+        ? []
+        : [
+            policies.length === 0
+              ? "a branch or tag, none named yet"
+              : `${names(policies)} only`,
+          ]),
+  ];
+  return asks.length === 0
+    ? "Asks nothing before a deployment."
+    : `Asks for ${names(asks)}.`;
+}
+
 /**
  * A branch rule in words, as GitHub's branch protection page names its parts: what it asks before a
  * merge, then what it allows or forbids. A part left at its default says nothing.
@@ -22,6 +61,7 @@ const names = (xs: readonly string[]): string =>
 export function ruleWords(v: unknown): string {
   const r = obj(v);
   if (r === null) return "none";
+  if (typeof r["waitMinutes"] === "number") return environmentWords(r);
   const asks: string[] = [];
   const reviews = obj(r["reviews"]);
   if (reviews !== null) {

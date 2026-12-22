@@ -166,6 +166,12 @@ export const ACTIONS = {
     min: "write",
     token: [["deployments", "write"]],
   },
+  // An environment's reviewer, whatever their role: its rules name them (ci-reviews-ops.ts).
+  "deployments:review": {
+    does: "approving a deployment",
+    min: "read",
+    token: [["deployments", "write"]],
+  },
   "hooks:admin": {
     does: "managing webhooks",
     min: "admin",
