@@ -4,6 +4,7 @@
 // - a full clone of a few stored packs with no duplicates streams them back to back (planClone);
 // - an incremental fetch from a complete client streams the newest packs when its haves cover
 //   their bottoms (planStream);
+// - the rest of a clone of a few commits (`--unshallow`) is a full clone's packs (unshallowed);
 // - anything else (shallow, a filter, depth, too many packs, a fork pull's run, a want that's no
 //   ref's, kept tip's or pull request's) is the engine's upload-pack, which serves a want by id only
 //   when something in the repository reaches it (packs/readable-ops.ts);
@@ -41,7 +42,7 @@ import { resolveDeepenNot } from "./deepen-not.ts";
 import * as GitSql from "./git-sql.ts";
 import type { EngineCall, FetchPlan, FetchWait } from "./git.ts";
 
-/** What the stream lines say when no shallow history is involved (streams never are). */
+/** What the stream lines say when no shallow history is involved. */
 const NO_SHALLOW = { shallow: [], unshallow: [] };
 
 /**
@@ -110,14 +111,16 @@ async function planFetch(
   // its head, which ci-checkout.ts checked against the run.
   const readable =
     borrowed.length === 0 ? readableFor(context, head.wants) : undefined;
-  const complete =
+  const plain =
     readable === undefined &&
-    head.shallow.length === 0 &&
-    head.deepen === null &&
     head.deepenSince === null &&
     head.deepenNot.length === 0 &&
     head.filter === null &&
     keys.length === 0;
+  const complete =
+    plain && head.shallow.length === 0 && head.deepen === null;
+  // The rest of a shallow clone's history is about all a whole clone is, so it's sent as one.
+  const rest = plain ? unshallowed(sql, head) : undefined;
   // What the engine fills before it answers: not the hidden packs unless the wants may need one,
   // or the client's shallow commits do (a deepen walks from them, and one made before a rewrite may
   // now be only in a hidden pack).
@@ -165,8 +168,8 @@ async function planFetch(
     };
   };
 
-  // A full clone never needs delta search: the stored packs back to back. A clone wants every ref,
-  // so include-tag adds nothing the stream lacks.
+  // A full clone, or the rest of a shallow one, never needs delta search: the stored packs back to
+  // back. A clone wants every ref, so include-tag adds nothing the stream lacks.
   // Each clone's path is logged, one line, with why it wasn't streamed from the stored packs: a slow
   // first byte on githost.ai then says whether it waited on a build or on something after the plan.
   const clonePath = (path: string): void => {
@@ -174,11 +177,20 @@ async function planFetch(
       `packs: clone of r${String(context.entity.repoId)} ${path} (${String(packs.length)} packs listed)`,
     );
   };
-  if (head.haves.length === 0 && !(complete && head.done))
+  const whole = complete && head.done && head.haves.length === 0;
+  if (head.haves.length === 0 && !whole)
     clonePath(
       `built by the engine: ${complete ? "not done" : incomplete(head, readable !== undefined, keys.length > 0)}`,
     );
-  if (complete && head.done && head.haves.length === 0) {
+  if (whole || rest !== undefined) {
+    const negotiated = {
+      acks: rest === undefined ? [] : [...rest.common],
+      ready: true as const,
+      shallowInfo:
+        rest === undefined
+          ? NO_SHALLOW
+          : { shallow: [], unshallow: [...head.shallow] },
+    };
     // Nor when a want may need a hidden pack, which is never streamed: a public repository's saved work,
     // asked for by someone who can write there.
     const declined =
@@ -191,7 +203,7 @@ async function planFetch(
       const keys = streamed.map((p) => p.key);
       clonePath(`streamed from ${String(keys.length)} stored packs`);
       return {
-        stream: { acks: [], ready: true, shallowInfo: NO_SHALLOW },
+        stream: negotiated,
         concat: {
           ...(await grant()),
           packs: keys,
@@ -218,7 +230,7 @@ async function planFetch(
       if (CoverOps.renewDue(sql, served, now))
         CoverOps.ask(context, now, head.wants);
       const stream = {
-        stream: { acks: [], ready: true, shallowInfo: NO_SHALLOW },
+        stream: negotiated,
         ...(await CoverOps.concatOf(context, forId, packs, served)),
       };
       if (served.tail === undefined) return stream;
@@ -266,7 +278,7 @@ async function planFetch(
         wait: {
           reader,
           jobId: asked.jobId,
-          stream: { acks: [], ready: true, shallowInfo: NO_SHALLOW },
+          stream: negotiated,
           // A whole cover built as a flight: followed as it's written. Only here,
           // where every want is a ref's and nothing is shallow or filtered: a reader that would be
           // judged (readable) never reaches this branch, so a shared pack holds nothing hidden from it.
@@ -392,6 +404,46 @@ async function grantFor(
  */
 /** The deepest a clone may ask to go and still be weighed as one of a few commits. */
 const SHALLOW_DEPTH = 100;
+
+/** The depth `git fetch --unshallow` asks for: all of it. */
+const WHOLE_DEPTH = 0x7fffffff;
+/** The most commits a client may say it has and still be one that holds only a few. */
+const FEW_HAVES = 32;
+
+/**
+ * An unshallow by a client that holds only a few commits, and so lacks about all a whole clone is sent: which of its
+ * commits are common. Undefined for any other fetch, which the engine answers with only what the client lacks.
+ *
+ * git names its newest commits first, so a client that names those its history was cut at among a few holds few. Each
+ * must be a want, or a tip some ref moved only forward from to a want (the ref log's word, never a guess): what a
+ * clone of the wants is sent then holds all of its history. Of one rewritten away since, or that came in under
+ * another tip, that isn't known here.
+ */
+function unshallowed(
+  sql: SqlStorage,
+  head: FetchHead,
+): { readonly common: readonly string[] } | undefined {
+  if (
+    head.protocol !== 2 ||
+    head.deepen !== WHOLE_DEPTH ||
+    head.caps.includes("deepen-relative") ||
+    head.shallow.length === 0 ||
+    head.haves.length > FEW_HAVES
+  )
+    return undefined;
+  const known = new Set([
+    ...head.wants,
+    ...RefsSql.selectHeldTips(
+      sql,
+      head.haves,
+      RefsSql.selectNewestSeq(sql),
+      head.wants,
+    ),
+  ]);
+  const common = head.haves.filter((h) => known.has(h));
+  const has = new Set(common);
+  return head.shallow.every((s) => has.has(s)) ? { common } : undefined;
+}
 
 /** Whether a clone asks for the last few commits only. */
 function isShallow(head: FetchHead): boolean {
