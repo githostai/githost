@@ -72,12 +72,12 @@ codespace keeps the image it was made on.
 ## Your codespaces
 
 **Your codespaces** lists them, the most recently used first. Each row shows its repository and branch, its
-size, the agents there, and what it's doing: waiting for you to sign in, standing by, agents working, awake,
+size, the agents there, and what it's doing: waiting for you to sign in, standing by, awake,
 asleep or couldn't start. When some are waiting for a sign-in, the top of the page says so, with a link to
 their terminals.
 
 From a row you can open it, start it, let agents work there, put it to sleep, stop agents there, or change its
-settings. Putting one to sleep, or stopping agents in it, asks first when agents are at work there. Their
+settings. Putting one to sleep, or stopping agents in it, asks first when agents are there. Their
 conversations are kept. In one you put to sleep, each agent waits until you let it go on or ask it for
 something. Opening the codespace doesn't set it going, so you can look at what it did first, and neither does a
 build it was waiting for. The codespace says who is waiting, with a way to let each go on. In one that fell
