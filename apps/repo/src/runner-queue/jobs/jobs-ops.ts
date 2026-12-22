@@ -10,7 +10,8 @@ import { MAX_KEPT } from "../runner-queue-parse.ts";
 import * as SessionsOps from "../sessions/sessions-ops.ts";
 import * as SessionsSql from "../sessions/sessions-sql.ts";
 import * as ForgetActor from "../boot/forget-actor.ts";
-import { isHeld } from "../codespace/standing-by.ts";
+import * as CodespaceSql from "../codespace/codespace-sql.ts";
+import { isHeld, isLocked } from "../codespace/standing-by.ts";
 import * as HeldOps from "../held/held-ops.ts";
 import * as AnswerActor from "./answer-actor.ts";
 import * as JobsSql from "./jobs-sql.ts";
@@ -45,13 +46,26 @@ function full(
  */
 const STOP_BOUND_MS = 25 * 60_000;
 
-/** A stop or retire not done STOP_BOUND_MS after it was queued fails, as an unanswered one (1 move). */
+/** Most stops and retires finished in one pass of a message. */
+const ENDS_PAGE = 20;
+
+/**
+ * A stop or retire not done STOP_BOUND_MS after it was queued fails, as an unanswered one (1 move). A retire in a
+ * locked codespace waits, since only its machine can keep the agent's work, and has that long from the unlock.
+ */
 function settleOverdue(
   context: Ctx.Context,
   job: JobsSql.JobRow,
   now: number,
 ): RunnerQueue.QueueSession[] {
-  if (job.state === "done" || now - job.createdAt < STOP_BOUND_MS) return [];
+  if (job.state === "done") return [];
+  const row =
+    context.entity.kind === "codespace"
+      ? CodespaceSql.select(context.sql)
+      : undefined;
+  if (row?.locked === true && job.kind === "retire") return [];
+  const since = Math.max(job.createdAt, row?.unlockedAt ?? 0);
+  if (now - since < STOP_BOUND_MS) return [];
   return finish(
     context,
     job,
@@ -769,8 +783,11 @@ function finish(
           cause: "retired",
           why: result.ok
             ? "retired"
-            : "retired; its folder was kept: " +
-              (result.error ?? "the runner couldn't keep its work"),
+            : context.entity.kind === "codespace" &&
+                context.entity.revokedAt !== null
+              ? "retired; its codespace was deleted"
+              : "retired; its folder was kept: " +
+                (result.error ?? "the runner couldn't keep its work"),
         }),
       );
       if (result.ok) SessionsSql.removeFolder(sql, j.agentLogin);
@@ -828,9 +845,11 @@ function failWaiting(
   cause?: Cause,
 ): void {
   const held = isHeld(context);
+  const locked = isLocked(context);
   for (const job of JobsSql.selectTakeable(context.sql, now)) {
     // Held, it waits for its person and not for the container that didn't come.
     if (held && RUNS.has(job.kind)) continue;
+    if (locked && job.kind === "retire") continue;
     if (wakesWait && job.kind === "wake") {
       SessionsOps.saySleepsWhy(context, job.session, "failed: " + why, now);
       continue;
@@ -845,6 +864,28 @@ function failWaiting(
       false,
     );
   }
+}
+
+/** The stops waiting to be taken are done: their machine is off, so what they'd stop has ended. */
+function stopsDone(context: Ctx.Context, now: number): boolean {
+  const stops = JobsSql.selectQueuedStops(context.sql, ENDS_PAGE);
+  for (const job of stops) finish(context, job, { ok: true }, now, false);
+  return stops.length === ENDS_PAGE;
+}
+
+/**
+ * STOP_BOUND_MS after a codespace is unlocked: the next page of the ends that waited while it was locked, and
+ * weren't done since, fail as unanswered ones. Whether there may be more. Locked again since, they wait on, and that
+ * lock's end sees to them.
+ */
+function settleWaited(context: Ctx.Context, now: number): boolean {
+  const row = CodespaceSql.select(context.sql);
+  const at = row?.unlockedAt ?? null;
+  if (row === undefined || row.locked || at === null) return false;
+  if (now - at < STOP_BOUND_MS) return false;
+  const waited = JobsSql.selectEndsBefore(context.sql, at, ENDS_PAGE);
+  for (const job of waited) settleOverdue(context, job, now);
+  return waited.length === ENDS_PAGE;
 }
 
 /** A job no runner took fails with `why`, as the runner's own answer would (untaken-actor.ts). */
@@ -905,6 +946,8 @@ export {
   requeueHeld,
   push,
   settleOverdue,
+  settleWaited,
+  stopsDone,
   stopAll,
   take,
   workflowsRefused,

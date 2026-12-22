@@ -609,6 +609,39 @@ function anyQueuedEnd(sql: SqlStorage, now: number): boolean {
   );
 }
 
+/** The stops no runner has, oldest first, at most `limit`. */
+function selectQueuedStops(sql: SqlStorage, limit: number): JobRow[] {
+  return sql
+    .exec<JobRow>(
+      "SELECT " +
+        COLUMNS +
+        " FROM " +
+        ENDING +
+        " AND kind = 'stop' AND state = 'queued' ORDER BY seq LIMIT ?",
+      limit,
+    )
+    .toArray();
+}
+
+/** The stops and retires queued by `at` and not done, oldest first, at most `limit`. */
+function selectEndsBefore(
+  sql: SqlStorage,
+  at: number,
+  limit: number,
+): JobRow[] {
+  return sql
+    .exec<JobRow>(
+      "SELECT " +
+        COLUMNS +
+        " FROM " +
+        ENDING +
+        " AND kind != 'remove' AND created_at <= ? ORDER BY seq LIMIT ?",
+      at,
+      limit,
+    )
+    .toArray();
+}
+
 export type { JobRow };
 export {
   anyOpen,
@@ -646,6 +679,8 @@ export {
   selectJob,
   selectNext,
   selectNextLapse,
+  selectQueuedStops,
+  selectEndsBefore,
   selectTakeable,
   selectWaiting,
   selectOpen,
