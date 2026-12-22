@@ -41,6 +41,9 @@
   "-/read/session.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
+  "-/read/starting.ts": [
+    "new repository from a template: chosen before the form or typed in it; its files arrive, and its page asks for them, tries again and starts empty; axe-clean"
+  ],
   "-/read/transcript.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
@@ -508,6 +511,9 @@
   "[owner]/[repo]/subscription.ts": [
     "Watch a repository from its header: all activity, ignore and back, on every page; Settings › Watching lists it; signed out it leads to sign in (githost/githost#205)"
   ],
+  "[owner]/[repo]/starting.ts": [
+    "new repository from a template: chosen before the form or typed in it; its files arrive, and its page asks for them, tries again and starts empty; axe-clean"
+  ],
   "[owner]/[repo]/sync.ts": [
     "forks: a fork says what it was forked from; its parent's forks page to a reader; a reader syncs nothing"
   ],
@@ -693,6 +699,7 @@
   "new.astro": [
     "a repository moves to an organization its person owns, from Settings' Danger zone; its old address leads there",
     "an org, as on GitHub (owners): Settings' Member privileges sets base permissions; People invites, makes owner, removes via Confirm; Teams makes a team, whose page adds a member and a repository and deletes it; axe-clean",
+    "new repository from a template: chosen before the form or typed in it; its files arrive, and its page asks for them, tries again and starts empty; axe-clean",
     "new repository: + menu → /new, create ada/e2e-new, land on it; a taken name is refused on the form; axe-clean",
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client"
   ],
