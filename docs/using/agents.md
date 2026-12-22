@@ -1046,7 +1046,7 @@ until the change is in force: it never keeps its old reach in the meantime.
 - **Revoke** (**Revoke…** on its row, or `DELETE /api/v3/user/agents/<login>`): every token
   ends at once. Every agent below it is revoked too, typically within a second. If githost
   started it, its session is stopped on that computer too, and work it hadn't pushed stays in its
-  folder there. If githost can't reach that computer, the session can go on working and spending,
+  folder there. Restored and started there again, it goes on from that folder. If githost can't reach that computer, the session can go on working and spending,
   cut off from githost, until it's back. So can an agent you run outside githost: end that one where
   you started it. The CI jobs it began are ended, as after a stop.
   An agent still using its token is told it was revoked, and when. Its name and history stay.
