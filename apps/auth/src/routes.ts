@@ -2792,8 +2792,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "credential",
     method: "POST",
     path: "/credential/leaked",
-    // At most 32 hashes, each a live token ended with its notice: 1,732 R, 549 W at 32.
-    rows: { read: 2200, written: 700 },
+    // At most 32 hashes, each a live token ended with its notice, and a look for the apps it connected: 2,213 R at 32
+    // (credential-rows.test.ts). A token that made tokens or connected apps adds a page of each, as DELETE /tokens/:tokenId.
+    rows: { read: 2800, written: 700 },
     // A leaked credential ends even while its agent is stopped.
     whileStopped: true,
     accepts: [service(["auth", "repo"], "leaked")],
