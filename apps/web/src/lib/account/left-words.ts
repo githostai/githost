@@ -24,7 +24,9 @@ const leftSize = (l: LeftRow): string | null =>
 /** Why it isn't on githost, a sentence of its own; null for what the title says already. */
 function leftWhy(l: LeftRow): string | null {
   if (l.why === null || l.folder === NO_REPOSITORY) return null;
-  const why = l.why.replace(/[.\s]+$/, "");
+  // githost's own answer, where git's words wrap it: "… (http status 403: <answer> (<what the agent might do>))".
+  const answer = /\(http status \d+: ([^()]+)/.exec(l.why)?.[1] ?? l.why;
+  const why = answer.replace(/[.\s]+$/, "");
   return why === "" ? null : "It wasn't pushed: " + why + ".";
 }
 

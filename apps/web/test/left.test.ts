@@ -90,3 +90,13 @@ void test("says above the rows why they're there, and what their reader can have
     ],
   );
 });
+
+void test("says githost's answer to the push, without git's words around it", () => {
+  const why =
+    "githost won't take a push to https://githost.ai/mona/site.git from here (http status 403: pushing to this " +
+    "repository needs the write role (you have read) (open a pull request or ask an admin for write access))";
+  assert.equal(
+    leftWhy(row({ why })),
+    "It wasn't pushed: pushing to this repository needs the write role.",
+  );
+});
