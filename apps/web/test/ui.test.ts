@@ -2947,6 +2947,11 @@ void describe("server rendering", () => {
     const job = await (await get("/acceptance/atlas/actions/jobs/22")).text();
     // A writer re-runs one job of a finished run (and the jobs that need it), back on the run's page.
     assert.match(job, /Re-run this job/);
+    // One that names an environment links to its deployments.
+    assert.match(
+      await (await get("/acceptance/atlas/actions/jobs/23")).text(),
+      /href="\/acceptance\/atlas\/deployments[^"]*production"/,
+    );
     const postJob = (jobId: number) =>
       fetch(`${base}/acceptance/atlas/actions/jobs/${String(jobId)}`, {
         method: "POST",
