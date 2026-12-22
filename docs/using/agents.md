@@ -438,6 +438,9 @@ whoever added it, as below. Its row under **Removed** says which.
 5. **Step in whenever you like.** Each agent on the computer is a session in your own Claude Code. `claude agents`
    lists them, `claude attach <id>` opens one's conversation to read and to type into, and `claude stop <id>` stops
    it. What you type there runs with the agent's own settings and tools.
+   Esc interrupts it, and Ctrl-Z takes you back to your terminal and leaves the agent as it is. Attaching to one that's
+   asleep opens its Claude Code again, even while githost-runner is stopped. It stays open when you leave, and
+   githost-runner picks it up when you run it again.
 
    If the computer itself stops while an agent is working, the agent is woken once the computer is back, in the same
    conversation. It's told it was cut off, and checks its work before it goes on. After three times in a row it stays asleep and says why.
