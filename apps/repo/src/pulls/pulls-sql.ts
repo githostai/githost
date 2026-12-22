@@ -743,6 +743,21 @@ function selectOpenPullsWithHead(
     .map((r) => r.number);
 }
 
+/** The newest pull from this repository's branch `ref`, open or not. */
+function selectNewestFrom(
+  sql: SqlStorage,
+  repoId: number,
+  ref: string,
+): number | undefined {
+  return sql
+    .exec<{ number: number }>(
+      "SELECT number FROM pulls WHERE head_repo_id = ? AND head_ref = ? ORDER BY number DESC LIMIT 1",
+      repoId,
+      ref,
+    )
+    .toArray()[0]?.number;
+}
+
 /** The newest merged pull whose head was this repository's branch `ref` at `oid`, and the base it merged into. */
 function selectMergedFrom(
   sql: SqlStorage,
@@ -2906,6 +2921,7 @@ export {
   headGoneWhy,
   selectPull as select,
   selectPulls as list,
+  selectNewestFrom,
   selectOpenPullsWithHead,
   selectMergedFrom,
   selectPullsHeadedIn,
