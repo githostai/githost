@@ -4646,7 +4646,7 @@ describe("moves", () => {
 
 describe("a turn the model proxy refused for a spent budget (githost#126)", () => {
   const refusedWhy =
-    "failed: its last turn failed: API Error: 400 This agent's budget is spent, so the call wasn't made: whoever is above it can raise it";
+    "failed: its last turn failed: Its budget is spent: funding it wakes it, with its memory.";
 
   it("reads as waiting on funds, and funding it resumes it where it stopped", async () => {
     await world();
@@ -4656,8 +4656,7 @@ describe("a turn the model proxy refused for a spent budget (githost#126)", () =
     await move(moveOf(id, 2, "asleep", { why: refusedWhy }));
     expect(await newest()).toMatchObject({
       state: "asleep",
-      wakeRefused:
-        "failed: its last turn failed: this agent's budget is spent, so the call wasn't made: whoever is above it can raise it",
+      wakeRefused: refusedWhy,
     });
     const told = async (): Promise<unknown[]> =>
       (await sentTo(env.InboxDomain, "i" + String(AGENT))).filter((s) =>
@@ -6318,7 +6317,7 @@ describe("a session's run, for its supervisors", () => {
     // While it lasts, its session says so: the cause, never the turn's own text.
     expect(await newest()).toMatchObject({
       wakeRefused:
-        "failed: its last turn failed: Claude's API refused the turn (400)",
+        "failed: its last turn failed: Claude's API refused the turn",
       stopCause: "turn-refused",
     });
     await move(moveOf(id, 7, "running"));

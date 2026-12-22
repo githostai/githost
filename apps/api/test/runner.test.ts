@@ -475,8 +475,8 @@ describe("the runner protocol's calls", () => {
             session: "s-1",
             agent: "o/a",
             state: "ended",
-            why: "every command it ran failed",
-            cause: "sandbox-failed",
+            why: "its disk filled up",
+            cause: "disk-full",
           },
         ],
         folders: [],
@@ -484,7 +484,7 @@ describe("the runner protocol's calls", () => {
     });
     expect(w.sent.at(-1)).toMatchObject({
       path: "/report",
-      body: { sessions: [{ session: "s-1", cause: "sandbox-failed" }] },
+      body: { sessions: [{ session: "s-1", cause: "disk-full" }] },
     });
   });
 
