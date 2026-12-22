@@ -792,6 +792,11 @@ interface MessageBody {
   readonly repoId: number | null;
   /** The sender can't go on without an answer, by its own word (githost/githost#653). Absent: it didn't say. */
   readonly asks?: true | undefined;
+  /**
+   * When the page it was written on was drawn, for a person who wrote it where the recipient's own messages
+   * to them are shown (its page): those from before then have been seen (githost#730). Absent elsewhere.
+   */
+  readonly shownAt?: number | undefined;
 }
 
 interface MessageAnswer {
@@ -855,6 +860,8 @@ interface ForwardedMessage {
 interface AnsweredBody {
   readonly from: number;
   readonly at: number;
+  /** They wrote on a page that showed what `from` had sent them by then (MessageBody). */
+  readonly shownAt?: number | undefined;
 }
 
 /** `PUT /retired`. */

@@ -465,13 +465,12 @@ function readKeys(sql: SqlStorage, keys: readonly string[], now: number): void {
 }
 
 /**
- * The unread messages from `accountId` that a session was handed and acknowledged, sent by `before`,
- * among the newest `limit` unread threads with no repository: their keys.
+ * The unread messages from `from` sent by `at` that a session was handed and acknowledged, or that were
+ * there by `shownAt` for the page that showed them, among the newest `limit` unread threads with no repository: their keys.
  */
 function selectShownFrom(
   sql: SqlStorage,
-  accountId: number,
-  before: number,
+  { from, at, shownAt }: Inbox.AnsweredBody,
   limit: number,
 ): string[] {
   return sql
@@ -479,10 +478,11 @@ function selectShownFrom(
       "SELECT t.key FROM (SELECT key, subject, actor, updated_at FROM threads INDEXED BY threads_unread " +
         "WHERE repo_id IS NULL AND unread = 1 AND done = 0 ORDER BY thread_id DESC LIMIT ?) t " +
         "JOIN slots s ON s.key = t.key WHERE json_extract(t.subject, '$.type') = 'Message' " +
-        "AND json_extract(t.actor, '$.accountId') = ? AND t.updated_at <= ? AND s.delivered IS NOT NULL",
+        "AND json_extract(t.actor, '$.accountId') = ? AND t.updated_at <= ? AND (s.delivered IS NOT NULL OR t.updated_at <= ?)",
       limit,
-      accountId,
-      before,
+      from,
+      at,
+      shownAt ?? 0,
     )
     .toArray()
     .map((r) => r.key);
