@@ -106,13 +106,15 @@ export async function heldActions({
       await new Promise((done) => setTimeout(done, 500));
     }
   await takenUp("boxed");
+  // Only Claude's credentials are held back, and this one starts neither held back nor chosen.
+  const CLAUDES = "ANTHROPIC_AUTH_TOKEN";
   const heldBack = { hosts: ["example.com"] };
   const ofRepo = `/api/v3/repos/${repo}/codespaces/secrets`;
-  await rest("PUT", ofRepo + "/OF_REPO", me.token, {
+  await rest("PUT", ofRepo + "/" + CLAUDES, me.token, {
     ...(await sealed(ofRepo)),
     held_back: heldBack,
   });
-  await rest("PUT", ofPerson + "/OF_PERSON", me.token, {
+  await rest("PUT", ofPerson + "/" + CLAUDES, me.token, {
     ...(await sealed(ofPerson)),
     held_back: heldBack,
     agents: "all",
@@ -161,12 +163,12 @@ export async function heldActions({
   return [
     {
       name: "held-back secret's use, a repository's",
-      act: () => use(`r${String(repoId)}:OF_REPO`),
+      act: () => use(`r${String(repoId)}:${CLAUDES}`),
       rows,
     },
     {
       name: "held-back secret's use, a person's",
-      act: () => use(`a${String(personId)}:OF_PERSON`),
+      act: () => use(`a${String(personId)}:${CLAUDES}`),
       rows,
     },
   ];

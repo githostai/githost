@@ -62,6 +62,9 @@ class World {
   now = 1_000_000;
   alarm: number | null = null;
   record: Life.Record | undefined;
+  /** How long what it starts with takes to get ready, and the platform to take it, ms. */
+  prepares = 0;
+  takes = 0;
   /** Why the platform won't start it. */
   refusal: string | null = null;
   /** What its start's options throw, in place of `refusal`. */
@@ -120,10 +123,13 @@ class World {
         "running",
         { get: () => this.running },
       ),
-      start: (what) => {
+      start: (what, handed) => {
         if (this.thrown !== null) return Promise.reject(this.thrown);
         if (this.refusal !== null)
           return Promise.reject(new Error(this.refusal));
+        this.now += this.prepares;
+        handed();
+        this.now += this.takes;
         this.starts++;
         this.started.push(what);
         this.running = true;
@@ -333,6 +339,29 @@ void describe("an agent's container", () => {
     // No answer is no reason to say it's spent.
     w.away.add("/api/runner");
     assert.equal((await w.life.boot(OF)).kind, "retry");
+  });
+
+  void it("logs how long each part of a start took, once a start", async (t) => {
+    const logged = t.mock.method(console, "log", () => undefined);
+    const w = new World();
+    w.prepares = 1_200;
+    w.takes = 30;
+    await w.life.boot(OF);
+    await w.life.boot(OF);
+    assert.deepEqual(
+      logged.mock.calls.map(
+        (c) => JSON.parse(String(c.arguments[0])) as unknown,
+      ),
+      [
+        {
+          event: "container-started",
+          agent: OF.agentId,
+          checked: 0,
+          prepared: 1_200,
+          taken: 30,
+        },
+      ],
+    );
   });
 
   void it("gives up starting for an account githost refuses three times in a row, and not for one", async () => {
