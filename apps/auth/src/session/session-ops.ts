@@ -3880,6 +3880,14 @@ async function pickRunner(
   const on: Session.On = {
     kind: codespace ? "codespace" : "computer",
     name: codespace && by.id !== agent.ownerId ? null : picked.name,
+    ...(picked.codespace === undefined || by.id !== agent.ownerId
+      ? {}
+      : {
+          codespace: {
+            ...picked.codespace,
+            asleep: picked.asleep === true,
+          },
+        }),
     others: (picked.others ?? []).map(({ name, kind }) => ({
       name,
       kind: kind === "codespace" ? ("codespace" as const) : "computer",

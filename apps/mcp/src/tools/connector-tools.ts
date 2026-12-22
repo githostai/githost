@@ -33,6 +33,7 @@ const personSend: Tool = {
 type On = {
   readonly kind: string;
   readonly name: string | null;
+  readonly codespace?: Session.On["codespace"];
   readonly others: readonly { readonly name: string; readonly kind: string }[];
 };
 
@@ -78,17 +79,39 @@ function waitsWords(on: On, waits: Waits): string {
   }).line;
 }
 
+/**
+ * What to tell them of a start that waits, or whose codespace is asleep: with where they sign in to Claude, in the
+ * first answer, since somebody who has to do something shouldn't have to ask to hear it (program#492). A sign-in can
+ * end while a codespace sleeps, so for one asleep it's only known once it's up.
+ */
+function tellWords(ctx: ToolContext, on: On, waits: Waits): string {
+  const tell = `Tell them: "${waitsWords(on, waits)}"`;
+  const { codespace } = on;
+  if (codespace === undefined || (waits !== "sign-in" && waits !== "offline"))
+    return tell;
+  const page = ctx.links + "/codespaces/" + encodeURIComponent(codespace.name);
+  return waits === "sign-in" || codespace.signedIn === false
+    ? `Tell them: "${waitsWords(on, "sign-in")}" Give them the page with its terminal: ${page}`
+    : `${tell} That holds if they're still signed in to Claude there, which githost knows only once it's up. So say too that if they aren't, they sign in from the terminal on its page, and give them it: ${page} Once it's up, \`held\` in \`agent\`'s answer says whether it waits for that.`;
+}
+
 /** Where a start went, in a person's words, and when it waits, where else it could go (githost#583). */
-function whereWords(on: On, waits: unknown): string {
+function whereWords(ctx: ToolContext, on: On, waits: unknown): string {
   if (on.kind === "githost")
     return "It's in githost's own container, on the Claude credential they keep there.";
   const codespace = on.kind === "codespace";
   const named = on.name === null ? "" : " " + on.name;
+  // One asleep comes up for this start. One that's up may still have nobody signed in.
+  if (
+    !isWaits(waits) &&
+    (on.codespace?.asleep === true || on.codespace?.signedIn === false)
+  )
+    return tellWords(ctx, on, "offline");
   if (!isWaits(waits))
     return codespace
       ? `It's in their codespace${named}, as the Claude signed in there. One that's asleep wakes for it.`
       : `It's on the computer${named}, as the Claude signed in there.`;
-  const tell = `Tell them: "${waitsWords(on, waits)}"`;
+  const tell = tellWords(ctx, on, waits);
   // It's coming up for this start, so there's nothing to choose again.
   if (codespace && waits === "offline") return tell;
   const others = [
@@ -132,7 +155,7 @@ const personStart: Tool = {
             // The answer's own first line, which says what was made and started.
             (r.content[0]?.text.split("\n", 1)[0] ?? "") +
               " " +
-              whereWords(on, waits) +
+              whereWords(ctx, on, waits) +
               (kept === true
                 ? " It's kept to their codespaces from now on: they can change that on its page."
                 : kept === false

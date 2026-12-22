@@ -5628,6 +5628,9 @@ describe("the supervisor tools", () => {
     expect(yours.text).toContain(
       "It hasn't started: you haven't signed in to Claude in your codespace garden yet.",
     );
+    expect(yours.text).toMatch(
+      /terminal is on its page: \S+\/codespaces\/garden-x1/,
+    );
     expect(yours.held).toEqual({
       person: "mona",
       on: "codespace",

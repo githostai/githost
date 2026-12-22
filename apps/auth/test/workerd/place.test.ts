@@ -1329,6 +1329,23 @@ describe("a start", () => {
     });
   });
 
+  it("in a codespace its person names says if it's asleep, and if Claude is signed in there as it last said (program#492)", async () => {
+    await world();
+    await harbor({ standingBy: true, up: false });
+    expect((await start("rharbor")).body).toMatchObject({
+      runner: "rharbor",
+      waits: "offline",
+      on: {
+        kind: "codespace",
+        codespace: {
+          name: expect.stringMatching(/^harbor-/),
+          asleep: true,
+          signedIn: null,
+        },
+      },
+    });
+  });
+
   it("that waits for a computer that's off names it, and where else its person could start it now (githost#583)", async () => {
     await world();
     await harbor({ standingBy: false, up: false });
