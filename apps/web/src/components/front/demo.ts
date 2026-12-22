@@ -149,6 +149,7 @@ export const pull = (): Pull => ({
     sha: "7a8b7a8b7a8b7a8b7a8b7a8b7a8b7a8b7a8b7a8b",
   },
   base: { ref: "main", sha: "3c4d3c4d3c4d3c4d3c4d3c4d3c4d3c4d3c4d3c4d" },
+  maintainer_can_modify: false,
   draft: false,
   merged: false,
   mergeable: true,

@@ -417,6 +417,8 @@ export interface Pull {
     gone?: boolean | undefined;
   };
   base: { ref: string; sha: string | null };
+  /** Its author lets whoever can write to the base push to its branch, in its fork. */
+  maintainer_can_modify: boolean;
   /** Why this repository has no copy of a fork's head, as a sentence: the pull request needs its fork. */
   head_not_copied?: string | null;
   draft: boolean;

@@ -42,7 +42,7 @@ import SideParticipants from "../../../../../components/collab/SideParticipants.
 import Icon from "../../../../../components/Icon.astro";
 import Layout from "../../../../../layouts/Layout.astro";
 import { checkingMerge } from "../../../../../lib/checking-merge";
-import { abilities, askedToRebase, branchProtected, checksFailing, kindOf, ms, ownersOf, type IssueEvent, type PullReview, type RequiredCheck, type User, heardBy } from "../../../../../lib/collab";
+import { abilities, askedToRebase, branchProtected, checksFailing, headBranch, kindOf, ms, ownersOf, type IssueEvent, type PullReview, type RequiredCheck, type User, heardBy } from "../../../../../lib/collab";
 import * as IssuesClient from "@githost/repo/issues-client";
 import * as MergeClient from "@githost/repo/merge-client";
 import * as OverlapsClient from "@githost/repo/overlaps-client";
@@ -382,7 +382,7 @@ const mayUpdate = me !== null && (pull.head.fork === true ? mayPush && pull.main
 const forkBranch = pull.state === "open" && pull.head.fork === true && pull.head.gone !== true && headBranch(pull) !== undefined;
 const isMe = (login: string | undefined) => me !== null && login?.toLowerCase() === me.name.toLowerCase();
 const mayAllow = forkBranch && !pull.maintainer_can_modify && isMe(pull.user.login);
-const mayDisallow = isMe(pull.user.login) || isMe(pull.head.repo?.owner.login) || mayPush;
+const mayDisallow = isMe(pull.user.login) || isMe(pull.head.owner) || mayPush;
 const requested = pull.requested_reviewers.filter((u) => !latest.has(u.login));
 // Review requests (GitHub's requested_reviewers): the author, or whoever may triage, asks, withdraws
 // and asks again, from the sidebar, while it's open. Anyone it can go to: the people and agents who could be
@@ -528,8 +528,8 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
           <section class="side-sec" aria-labelledby="side-maintainers">
             <h2 id="side-maintainers" class="side-h">Maintainers' edits</h2>
             {pull.maintainer_can_modify
-              ? <p class="small">Anyone who can write to {name} can push to <span class="ref"><span class="ref-t">{pull.head.ref}</span></span> in {pull.head.repo?.full_name ?? "its fork"} while this pull request is open.</p>
-              : <p class="small">Only people who can write to {pull.head.repo?.full_name ?? "your fork"} can push to <span class="ref"><span class="ref-t">{pull.head.ref}</span></span>.</p>}
+              ? <p class="small">Anyone who can write to {name} can push to <span class="ref"><span class="ref-t">{pull.head.ref}</span></span> in {pull.head.owner === undefined ? "its fork" : `${pull.head.owner}'s fork`} while this pull request is open.</p>
+              : <p class="small">Only people who can write to {pull.head.owner === undefined || isMe(pull.head.owner) ? "your fork" : `${pull.head.owner}'s fork`} can push to <span class="ref"><span class="ref-t">{pull.head.ref}</span></span>.</p>}
             {(mayAllow || mayDisallow) && (
               <form method="post" class="to-draft muted small" data-live-key="maintainers">
                 <input type="hidden" name="action" value="maintainers" />
