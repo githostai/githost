@@ -316,7 +316,12 @@ async function tell(access: Access, folder: string): Promise<void> {
         { type: "left/drop", folder },
         { priority: Queue.PRIORITY_BACKGROUND, scheduled: goesAt },
       );
-    if (!LeftSql.selectAll(context.sql).some((l) => l.openTo === null))
+    // Files in no repository are the page's alone to say.
+    const rows = LeftSql.selectAll(context.sql);
+    if (
+      rows.every((l) => l.openTo !== null) &&
+      rows.some((l) => !Left.isLoose(l))
+    )
       queueLine(context);
   });
 }

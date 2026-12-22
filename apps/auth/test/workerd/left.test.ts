@@ -86,7 +86,13 @@ async function noted(
 }
 
 async function settled(): Promise<void> {
-  for (let i = 0; i < 4; i++) await runDurableObjectAlarm(stubOf("agent"));
+  for (let i = 0; i < 4; i++) {
+    // Noted here without a request, which would have set it.
+    await runInDurableObject(stubOf("agent"), async (_instance, state) => {
+      await state.storage.setAlarm(Date.now());
+    });
+    await runDurableObjectAlarm(stubOf("agent"));
+  }
 }
 
 const rows = (): Promise<readonly Left.Val[]> =>
@@ -296,8 +302,8 @@ describe("a person's agent, retired with work that couldn't be saved", () => {
     expect((await ask("person", "GET", "/left/site")).status).toBe(200);
     expect((await ask("stranger", "GET", "/left/site")).status).toBe(404);
     expect(
-      (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.stranger))).length,
-    ).toBe(0);
+      await lines("stranger"),
+    ).toEqual([]);
   });
 
   it("goes for good when deleted, its folder with the last, and its line is over", async () => {
@@ -485,8 +491,8 @@ describe("an organization's agent", () => {
     expect((await ask("stranger", "GET", "/left/site")).status).toBe(404);
     expect(await notices("stranger")).toEqual([]);
     expect(
-      (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.stranger))).length,
-    ).toBe(0);
+      await lines("stranger"),
+    ).toEqual([]);
     expect((await ask("admin", "GET", "/left/site")).status).toBe(200);
     expect(await notices("org")).toHaveLength(1);
   });
