@@ -91,6 +91,15 @@ function selectLive(sql: SqlStorage): SessionRow[] {
     .toArray();
 }
 
+/** How many are running, which is what takes a computer's room (at most MAX_LIVE_SESSIONS rows read). */
+function countRunning(sql: SqlStorage): number {
+  return sql
+    .exec<{ readonly n: number }>(
+      "SELECT count(*) AS n FROM sessions WHERE state != 'ended' AND state = 'running'",
+    )
+    .one().n;
+}
+
 function insertSession(
   sql: SqlStorage,
   s: {
@@ -318,6 +327,7 @@ export {
   ENDED_KEEP_MS,
   MAX_LIVE_SESSIONS,
   sessionsMigrations as migrations,
+  countRunning,
   insertSession,
   pruneEnded,
   removeFolder,

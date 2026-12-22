@@ -2229,6 +2229,21 @@ describe("sessions", () => {
     expect(f.said).toHaveLength(3);
   });
 
+  it("tells its owner's Account how many are running there, each time one goes to sleep or wakes", async () => {
+    const f = await buildWorld();
+    const move = async (state: "asleep" | "running"): Promise<void> => {
+      await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, { state });
+      await drain();
+    };
+    await move("asleep");
+    expect(f.said).toMatchObject([{ runner: "rn1", capacity: 2, running: 0 }]);
+    await move("asleep");
+    expect(f.said).toHaveLength(1);
+    await move("running");
+    expect(f.said.at(-1)).toMatchObject({ running: 1 });
+    expect(f.said).toHaveLength(2);
+  });
+
   it("takes a computer's capacity from what its config file says, telling its owner once, and a number out of range changes nothing", async () => {
     const f = await buildWorld();
     const report = async (capacity: unknown): Promise<void> => {

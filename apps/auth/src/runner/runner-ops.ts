@@ -288,7 +288,7 @@ function codespacesOf(context: Account.Context): Runner.CodespaceEntry[] {
   );
   return RunnerSql.selectCodespaceLoads(sql, entity.accountId)
     .toSorted((a, b) => a.runner.name.localeCompare(b.runner.name))
-    .flatMap(({ runner, live }) => {
+    .flatMap(({ runner, live, placed }) => {
       const c = records.get(runner.id);
       // One that doesn't open, even for its person: nothing starts there.
       return c === undefined || Codespace.shutBy(c) !== undefined
@@ -300,6 +300,7 @@ function codespacesOf(context: Account.Context): Runner.CodespaceEntry[] {
               displayName: c.displayName,
               capacity: runner.capacity,
               live,
+              placed,
               standingBy: c.standingBy,
               state: c.state,
               signedIn: c.signedIn,
@@ -1156,7 +1157,7 @@ function pickContainer(
       createdBy: body.by,
       createdAt: now,
     });
-  return Runner.pickedOf({ runner, live: 0 }, now, {
+  return Runner.pickedOf({ runner, live: 0, placed: 0 }, now, {
     runnerId: runner.id,
     ownerType: type,
     name: runner.name,

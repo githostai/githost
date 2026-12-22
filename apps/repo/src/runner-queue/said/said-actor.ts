@@ -3,8 +3,8 @@
 // A computer's page asks this object, but the list of an owner's computers and the choice of one for a
 // start are the Account's, which can't ask every computer's queue. So what a report says that whoever
 // picks a computer needs is told when it changes, on githost-session-moved as `runner/said`: whether
-// Claude Code is signed in there, what stands on it, and how many it runs at once. A report that says
-// the same tells nothing.
+// Claude Code is signed in there, what stands on it, how many it runs at once, and how many are running
+// there now, which this object counts itself. A report that says the same tells nothing.
 //
 // The message says how things stand when it's sent. A computer that's off goes on as it last said.
 //
@@ -17,6 +17,7 @@ import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Ctx from "../runner-queue-context.ts";
 import type * as RunnerQueue from "../runner-queue.ts";
 import * as RunnerSql from "../runner-queue-sql.ts";
+import * as SessionsSql from "../sessions/sessions-sql.ts";
 
 interface SaidMessage {
   readonly type: "said/tell";
@@ -25,13 +26,25 @@ interface SaidMessage {
 const MESSAGE: SaidMessage = { type: "said/tell" };
 const RETRY_MS = 30_000;
 
-const saidOf = (runner: RunnerQueue.Val): string =>
-  JSON.stringify([runner.claudeSignedIn, runner.conditions, runner.capacity]);
+const saidOf = (runner: RunnerQueue.Val, running: number): string =>
+  JSON.stringify([
+    runner.claudeSignedIn,
+    runner.conditions,
+    runner.capacity,
+    running,
+  ]);
 
-/** A report was kept: its owner's Account hears what it says of itself, if it was last told otherwise. */
+/**
+ * A report was kept, or a session began or stopped running: its owner's Account hears how it stands, if it was
+ * last told otherwise.
+ */
 function queueSaid(context: Ctx.Context, now: number): void {
   const { entity } = context;
-  if (entity.kind === "container" || entity.saidTold === saidOf(entity)) return;
+  if (
+    entity.kind === "container" ||
+    entity.saidTold === saidOf(entity, SessionsSql.countRunning(context.sql))
+  )
+    return;
   QueueSql.ensure<SaidMessage>(context.sql, MESSAGE, {
     priority: Queue.PRIORITY_BACKGROUND,
     scheduled: now,
@@ -45,7 +58,8 @@ async function receiveSaidMessage(
   const { context } = access;
   const { entity } = context;
   const now = Date.now();
-  const said = saidOf(entity);
+  const running = SessionsSql.countRunning(context.sql);
+  const said = saidOf(entity, running);
   if (entity.saidTold === said) return;
   try {
     await context.ports.sendSaid({
@@ -55,6 +69,7 @@ async function receiveSaidMessage(
       claudeSignedIn: entity.claudeSignedIn,
       conditions: entity.conditions,
       capacity: entity.capacity,
+      running,
       at: now,
     });
   } catch (error) {

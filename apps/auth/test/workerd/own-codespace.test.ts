@@ -1013,6 +1013,7 @@ describe("what a codespace says of itself", () => {
             claudeSignedIn: null,
             conditions: ["Low on disk"],
             capacity,
+            running: 0,
             at,
           }),
         },

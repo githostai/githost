@@ -141,6 +141,8 @@ function moveSession(
     o.cause ?? null,
   );
   if (after === undefined) return undefined;
+  if ((before.state === "running") !== (state === "running"))
+    SaidActor.queueSaid(context, now);
   if (o.quiet !== true) tellOf(context, after, o, now);
   return SessionsSql.view(after);
 }

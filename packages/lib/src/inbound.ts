@@ -382,6 +382,8 @@ interface InboundRunnerSaidMessage {
   readonly conditions: readonly string[];
   /** How many sessions it runs at once, as its own config file says. */
   readonly capacity: number;
+  /** How many are running there now. Those asleep take none of its room. */
+  readonly running: number;
   /** When it was told, ms: an older word than the one kept changes nothing. */
   readonly at: number;
 }
@@ -906,6 +908,7 @@ function isRunnerSaidMessage(v: unknown): v is InboundRunnerSaidMessage {
     Array.isArray(v["conditions"]) &&
     v["conditions"].every((c) => typeof c === "string") &&
     isId(v["capacity"]) &&
+    isBytes(v["running"]) &&
     isBytes(v["at"])
   );
 }
