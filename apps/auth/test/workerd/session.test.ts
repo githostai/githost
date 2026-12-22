@@ -8288,6 +8288,22 @@ describe("the owner's list", () => {
     return (await runsTold()).at(-1);
   };
 
+  it("is told whom a question open in its session waits for, once it opens and once it's gone (githost#760)", async () => {
+    await world();
+    const id = await started();
+    const open = { for: "permission prompt", since: 1_000 };
+    await move(moveOf(id, 1, "running", { asking: open }));
+    expect(await lastRun()).toMatchObject({
+      state: "running",
+      asks: ACCOUNTS.person,
+      asksAt: 1_000,
+      asksOn: "session",
+      asksThing: "question",
+    });
+    await move(moveOf(id, 2, "running", { asking: null }));
+    expect(await lastRun()).toMatchObject({ asks: null, asksOn: null });
+  });
+
   it("is told a start held on its person while it's starting, once for each change (githost/program#474)", async () => {
     await world();
     const id = await started();

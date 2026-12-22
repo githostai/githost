@@ -1473,19 +1473,21 @@ function setRemoteControlLink(
   );
 }
 
-/** Note the question Claude Code has open in a session, or that none is: written only when that's new to it. */
+/** Note the question Claude Code has open in a session, or that none is: whether that's new to it. */
 function setAsking(
   sql: SqlStorage,
   ref: Session.Ref,
   asking: SessionAsking | null,
-): void {
+): boolean {
   const said = asking === null ? null : JSON.stringify(asking);
-  sql.exec(
-    "UPDATE Session SET asking = ? WHERE accountId = ? AND id = ? AND asking IS NOT ?",
-    said,
-    ref.accountId,
-    ref.id,
-    said,
+  return (
+    sql.exec(
+      "UPDATE Session SET asking = ? WHERE accountId = ? AND id = ? AND asking IS NOT ?",
+      said,
+      ref.accountId,
+      ref.id,
+      said,
+    ).rowsWritten > 0
   );
 }
 

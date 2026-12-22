@@ -1040,7 +1040,9 @@ function recordRun(
   const rest =
     live === undefined ? null : GoalSql.selectRest(context.sql, live);
   const held = standing(ask, live);
-  const asks = held === null ? asksOf(rest) : null;
+  // A question open in its session comes before what its last turn's end said: that turn is over.
+  const asks =
+    held === null ? (questionOf(context, live) ?? asksOf(rest)) : null;
   const answered = held === null ? answeredOf(rest) : null;
   StreamOps.record(
     context,
@@ -1066,8 +1068,13 @@ function recordRun(
           }
         : {
             asks: asks?.account ?? null,
-            asksAt: asks === null || rest === null ? null : rest.at,
-            // What it asked on: a message, or a mention in a repository's issue or pull request.
+            asksAt:
+              asks === null
+                ? null
+                : "at" in asks
+                  ? asks.at
+                  : (rest?.at ?? null),
+            // What it asked on: a message, a mention in a repository's issue or pull request, or its session.
             asksOn: asks?.on ?? null,
             asksRepo: asks?.repoId ?? null,
             asksThing: asks?.thing ?? null,
@@ -1085,6 +1092,36 @@ function recordRun(
     now,
   );
   StreamOps.scheduleRecorded(context, now);
+}
+
+/**
+ * The question Claude Code has open in its live session, or had as that fell asleep (githost#760), as its home
+ * hears it: an ask on its `session`, of the person who may answer. The kind stays here, since the lists are
+ * read by the agents and people above it too. Null for none.
+ */
+function questionOf(
+  context: Account.Context,
+  live: Session.Val | undefined,
+): QuestionTold | null {
+  const account = loginPersonOf(context);
+  return live === undefined || live.asking === null || account === undefined
+    ? null
+    : {
+        account,
+        at: live.asking.since,
+        on: "session",
+        repoId: null,
+        thing: "question",
+      };
+}
+
+/** A question open in a session, as an ask its home is told. */
+interface QuestionTold {
+  readonly account: number;
+  readonly at: number;
+  readonly on: "session";
+  readonly repoId: null;
+  readonly thing: "question";
 }
 
 /**
@@ -7362,8 +7399,12 @@ async function sessionMoved(
     if (body.remoteControlLink !== undefined && body.remoteControlLink !== null)
       noteLink(context, ref, body.remoteControlLink, now);
     // The question open in it, or that it's gone, likewise.
-    if (body.asking !== undefined)
-      SessionSql.setAsking(context.sql, ref, body.asking);
+    if (
+      body.asking !== undefined &&
+      SessionSql.setAsking(context.sql, ref, body.asking) &&
+      after === undefined
+    )
+      recordNow(context);
     // Its link, which only the login's person reads (withLink), likewise.
     if (typeof body.remoteControlUrl === "string")
       SessionSql.setRemoteControlUrl(context.sql, ref, body.remoteControlUrl);
