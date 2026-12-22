@@ -873,7 +873,8 @@ const haltRunner = live === undefined ? null : (() => {
           </div>
           {underIt > 0 && <p><strong>{underIt} {underIt === 1 ? "agent is" : "agents are"} under it</strong>{a !== null && a.belowWorking !== null && `, ${a.belowWorking === 0 ? "none" : a.belowWorking} of them working`}. {underIt === 1 ? "It goes" : "They go"} on as before unless you stop {underIt === 1 ? "it" : "them"} too, and you can start them all again together. Any working outside githost are named once you've stopped the rest.</p>}
         </Fragment>
-        Until it's started again, it does nothing on githost, wherever it runs: no turns, no schedules or runs acting for it, no writes, and messages wait for it. {endsHow("stop")} What it remembers, may reach and has left to spend stays.
+        <p>Until it's started again, it does nothing on githost, wherever it runs: no turns, no schedules or runs acting for it, no writes, and messages wait for it. What it remembers, may reach and has left to spend stays.</p>
+        <p>{endsHow("stop")}</p>
       </Confirm>
     </div>
   )}
