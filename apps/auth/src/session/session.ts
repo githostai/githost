@@ -459,9 +459,10 @@ type SessionShort = "offline" | "full";
 
 /**
  * What a start waits for where it went: its computer, or in its person's codespaces (program#474), one there
- * to finish, a sign-in to Claude, or its person to let agents work there again.
+ * to finish, a sign-in to Claude, or its person: to let agents work there again, or, where they stopped the
+ * codespace, to let this one go on.
  */
-type SessionStartWaits = SessionShort | InCodespaces.Waits;
+type SessionStartWaits = SessionShort | InCodespaces.Waits | "stopped";
 
 /**
  * Why a session is on githost or another computer rather than where it would have gone: its computer
@@ -998,23 +999,30 @@ interface TranscriptCheckBody {
 
 /**
  * Why a part isn't taken. `not-chosen`: the agent's own session on a person's machine, whose person
- * hasn't said its transcripts go to githost (requirements §7); it stays on the machine.
+ * hasn't said its transcripts go to githost (requirements §7); it stays on the machine. `changed`: it
+ * names another yes than the one that stands, or none (githost/githost#657).
  */
 type TranscriptRefusal =
   | "closed"
   | "too-big"
   | "no-session"
   | "not-chosen"
+  | "changed"
   /** A person deleted it for good: nothing more of it is taken. */
   | "deleted";
 
 /**
  * PUT's answer: go ahead, or the bytes already held. Going ahead with the agent's own session on a
  * person's machine, `earlier` says whether what was said there before the person's yes may go too
- * (githost/githost#479); a runner's sends all of it, and has none.
+ * (githost/githost#479), and `yes` which yes it is, for the parts to name; a runner's sends all of it,
+ * and has neither.
  */
 type TranscriptCheck =
-  | { readonly ok: true; readonly earlier?: boolean | undefined }
+  | {
+      readonly ok: true;
+      readonly earlier?: boolean | undefined;
+      readonly yes?: string | undefined;
+    }
   | { readonly have: number }
   | { readonly refused: TranscriptRefusal };
 
@@ -1074,7 +1082,7 @@ interface TranscriptPage {
 
 /**
  * Where a session's whole transcript stands (GET /transcripts/:session/whole, program#390): ready to
- * read (its bytes from `from` to `to`; `objectKey` null when it has none), or being assembled, `done`
+ * read (its bytes from `from` to `to`, of a transcript that ends at `now`; `objectKey` null when it has none), or being assembled, `done`
  * of `of` bytes so far, or failed.
  */
 type TranscriptWholeState =
@@ -1083,6 +1091,7 @@ type TranscriptWholeState =
       readonly objectKey: string | null;
       readonly from: number;
       readonly to: number;
+      readonly now: number;
       readonly final: boolean;
     }
   | {
