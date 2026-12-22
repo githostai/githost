@@ -259,7 +259,7 @@ try {
       [390, "dark"],
     ] as const) {
       const context = await browser.newContext({
-        viewport: { width, height: 900 },
+        viewport: { width, height: 1400 },
         colorScheme,
       });
       await context.addCookies([
@@ -268,7 +268,7 @@ try {
       const page = await context.newPage();
       await page.goto(BASE + at + query);
       const image = (
-        await page.screenshot({ type: "jpeg", quality: 70, fullPage: true })
+        await page.screenshot({ type: "jpeg", quality: 70 })
       ).toString("base64");
       const parts = image.match(/.{1,8000}/g) ?? [];
       for (const [i, part] of parts.entries())
