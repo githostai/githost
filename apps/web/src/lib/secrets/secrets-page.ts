@@ -371,11 +371,7 @@ async function save(
   // Remote Control's login goes whole to the agents Remote Control is on for, which each agent's page says:
   // choosing agents here would change nothing.
   const remoteLogin = p.kind === "codespaces" && name === LOGIN_NAME;
-  if (
-    remoteLogin &&
-    (typed.agents === "all" ||
-      typed.agentIds.length > 0)
-  )
+  if (remoteLogin && (typed.agents === "all" || typed.agentIds.length > 0))
     problems.name =
       "This one goes to the agents Remote Control is on for, so it can't be given to agents here. Turn Remote Control on or off on each agent's page.";
   if (holdsBack(p, name) && typed.held) {
