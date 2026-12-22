@@ -366,10 +366,11 @@ function mayOpen(
     people.person === null ? people.owner : viewer === people.person;
   if (left.repository === null) return loose;
   if (has === "reads" && people.all.includes(viewer)) return true;
+  // Not before its people were told: whose repository it is (`ours`) is found out then.
+  const { openTo } = left;
   const passedOn =
-    has === "gone" ||
-    (left.openTo !== null &&
-      !left.openTo.some((id) => people.all.includes(id)));
+    openTo !== null &&
+    (has === "gone" || !openTo.some((id) => people.all.includes(id)));
   return passedOn && (left.ours ? people.owner : loose);
 }
 

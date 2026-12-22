@@ -346,14 +346,16 @@ function selectNewestOnRunner(
   return row === undefined ? undefined : Session.fromRow(row);
 }
 
-/** Whether any session of the agent's ever began on a runner, so that there may be work of its own there. */
+/**
+ * Whether any session of the agent's ever began, past ones too, so that there may be work of its own on its machine.
+ * Wherever it ran: a yes too many keeps a folder, and a no too many deletes the only copy.
+ */
 function everRan(sql: SqlStorage, accountId: number): boolean {
   return (
     sql
       .exec(
-        "SELECT 1 FROM Session s WHERE s.accountId = ? AND s.nativeId IS NOT NULL " +
-          ON_RUNNER +
-          "LIMIT 1",
+        "SELECT 1 WHERE EXISTS (SELECT 1 FROM Session WHERE accountId = ?1 AND nativeId IS NOT NULL) " +
+          "OR EXISTS (SELECT 1 FROM SessionPast WHERE accountId = ?1 AND nativeId IS NOT NULL)",
         accountId,
       )
       .toArray().length > 0

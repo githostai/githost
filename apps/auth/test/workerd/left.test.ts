@@ -531,6 +531,23 @@ describe("an organization's agent", () => {
     }
   });
 
+  it("passes nothing on before anybody was told, its repository deleted meanwhile", async () => {
+    await inAccount("agent", (c) => {
+      c.storage.transactionSync(() => {
+        LeftOps.note(
+          c,
+          "r1",
+          [kept("site", { repository: "octo-org/gone", download: zip(0) })],
+          "it was cut off",
+          false,
+        );
+      });
+      c.sql.exec("DELETE FROM actor_queue WHERE type = 'left/tell'");
+    });
+    for (const who of ["person", "admin"] as const)
+      expect((await ask(who, "GET", "/left/site")).status).toBe(404);
+  });
+
   it("passes its own repository's to its owners once that's deleted", async () => {
     await ownedBy("org");
     await noted([
