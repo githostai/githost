@@ -800,7 +800,7 @@ describe("an agent's session on a person's own machine", () => {
         nativeId: NATIVE,
         machine: MACHINE,
       });
-    // A codespace start ended A's run, as moved, and went to sleep there.
+    // A start on githost ended A's run, as moved, and went to sleep there.
     const stub = env.AccountDomain.getByName(
       Account.objectName({ accountId: AGENT }),
     );
@@ -823,7 +823,7 @@ describe("an agent's session on a person's own machine", () => {
           message: null,
           renews: null,
           resumes: null,
-          place: "codespace",
+          place: "githost",
           metered: true,
         },
         Date.now(),
@@ -834,13 +834,13 @@ describe("an agent's session on a person's own machine", () => {
     expect(held.status).toBe(200);
     expect(held.body).toMatchObject({
       back: false,
-      held: { place: "codespace", state: "asleep" },
+      held: { place: "githost", state: "asleep" },
     });
     expect((await sessions()).filter((s) => s.state !== "ended")).toEqual([
       { id: "c0dec0dec0dec0dec0de", state: "asleep", endedWhy: null },
     ]);
 
-    // Someone ends the codespace's session: nothing holds the agent, and A begins again.
+    // Someone ends that session: nothing holds the agent, and A begins again.
     await runInDurableObject(stub, (_i, state) =>
       state.storage.sql.exec(
         "UPDATE Session SET state = 'ended', endedAt = ? WHERE id = 'c0dec0dec0dec0dec0de'",

@@ -3,8 +3,7 @@
 // account, from auth's GET /service/signin/identities on web's "identities" claim. Link another
 // (auth's /signin/<provider> flow, intent "link", which comes back here with ?linked= or ?error=),
 // or unlink one (DELETE /service/signin/identities/…; never the last: auth refuses with 409, so
-// nobody locks themselves out). Someone who signed in with a token can't link or unlink one (auth refuses:
-// the link would outlive the token), so the page says why and what to do instead.
+// nobody locks themselves out). A browser their full-access token opened does both, as one they signed in to does.
 //
 // Then the browsers they're signed in on (components/SignedInOn.astro), each signed out by itself.
 //
@@ -35,7 +34,6 @@ import { CHECK_AGENTS, SIGNED_OUT, errorText, noSignInInfo } from "../../lib/sig
 const { services, me } = Astro.locals;
 if (me?.kind !== "user") return Astro.rewrite("/404");
 const here = settingsPath("sign-in");
-const mayLink = me.signedIn === true;
 /** auth's identities routes, acting for the signed-in person. */
 const access = async () => ({
   AuthService: (await services.env()).AuthService,
@@ -104,7 +102,7 @@ const note = flash(Astro.url);
 const linked = q.get("linked");
 const linkedName = info.providers.find((p) => p.id === linked)?.name ?? linked;
 const err = errorText(q.get("error"));
-const confirm = mayLink && q.get("confirm") === "unlink" ? identities.find((i) => i.provider === q.get("provider") && i.subject === q.get("subject")) : undefined;
+const confirm = q.get("confirm") === "unlink" ? identities.find((i) => i.provider === q.get("provider") && i.subject === q.get("subject")) : undefined;
 const leaving = q.get("confirm") === "sign-out-everywhere";
 /** Whether a linked account here can sign them in again once their tokens have ended. */
 const wayBack = identities.some((i) => i.enabled);
@@ -129,7 +127,7 @@ const describe = (i: Linked) => i.email ?? `${i.providerName} account ${i.subjec
       </div>
       <div class="set-sheet">
         {identities.length === 0 ? (
-          <p class="set-empty"><Icon name="shield-lock" /> None yet. You sign in with a token{info.providers.length > 0 ? (mayLink ? "; link a provider below to sign in with it instead." : ".") : ". This instance has no sign-in providers set up."}</p>
+          <p class="set-empty"><Icon name="shield-lock" /> None yet. You sign in with a token{info.providers.length > 0 ? "; link a provider below to sign in with it instead." : ". This instance has no sign-in providers set up."}</p>
         ) : (
           <ul class="set-rows" aria-labelledby="linked-h">
             {identities.map((i) => (
@@ -148,7 +146,7 @@ const describe = (i: Linked) => i.email ?? `${i.providerName} account ${i.subjec
                   </div>
                   {confirm !== i && (
                     <div class="set-row-side">
-                      {!mayLink ? null : identities.length > 1 ? (
+                      {identities.length > 1 ? (
                         <Button size="sm" href={`${here}?${new URLSearchParams({ confirm: "unlink", provider: i.provider, subject: i.subject })}#unlink`} aria-label={`Unlink ${i.providerName} (${describe(i)})`}>Unlink…</Button>
                       ) : (
                         <span class="si-only">Your only sign-in method</span>
@@ -170,12 +168,7 @@ const describe = (i: Linked) => i.email ?? `${i.providerName} account ${i.subjec
             ))}
           </ul>
         )}
-        {(info.providers.length > 0 || identities.length > 0) && !mayLink && (
-          <div class="set-add si-link">
-            <p class="si-link-h">Link or unlink <span>You signed in with a token, and a token can't change how you sign in: one that leaked could let someone else in for good, or lock you out. {identities.some((i) => i.enabled) ? "Sign out, then sign in with an account listed above to change them." : info.providers.length === 0 ? "No sign-in provider is enabled here, so there's no other way in: keep a token that works." : "Ask an administrator for a sign-in link, sign out, and open it: you'll continue with a provider, which is linked to your account."}</span></p>
-          </div>
-        )}
-        {info.providers.length > 0 && mayLink && (
+        {info.providers.length > 0 && (
           <div class="set-add si-link">
             <p class="si-link-h">Link another <span>You'll sign in at the provider, then come back here.</span></p>
             <ul class="si-link-list">
@@ -191,7 +184,7 @@ const describe = (i: Linked) => i.email ?? `${i.providerName} account ${i.subjec
           </div>
         )}
       </div>
-      {mayLink && identities.length === 1 && <p class="si-note">It can't be unlinked while it's the only one: link another first.</p>}
+      {identities.length === 1 && <p class="si-note">It can't be unlinked while it's the only one: link another first.</p>}
       <p class="si-note"><a href={`${settingsPath("security-log")}?what=sign-in-method`}>See when these changed</a></p>
     </section>
 
@@ -203,7 +196,7 @@ const describe = (i: Linked) => i.email ?? `${i.providerName} account ${i.subjec
         {leaving ? (
           <Confirm id="sign-out-everywhere" title="Sign out everywhere?" action={here} value="sign-out-everywhere" confirm="Sign out everywhere" cancel={`${here}#everywhere`}>
             <p>You're signed out of every browser, this one too, and every token and connected app of yours ends, within a minute. They can't be brought back: you'd make new tokens and connect the apps again.</p>
-            {identities.length > 1 && <p>{mayLink ? "Unlink any account above that isn't yours first, or whoever has it can sign in again." : "If an account above isn't yours, whoever has it can sign in again: sign in with your own and unlink it first."}</p>}
+            {identities.length > 1 && <p>Unlink any account above that isn't yours first, or whoever has it can sign in again.</p>}
             {!wayBack && <p><strong>You have no linked account to sign in with, so you can't get back in by yourself.</strong> {standIn ? "You're a stand-in, an account made for trying githost, so there's no sign-in link for you either: an administrator would make you a new token." : "Ask an administrator for a sign-in link first."}</p>}
             <p>Your agents keep working. Once you sign in again you'll see them, to revoke any you didn't make and check the tokens of those you keep.</p>
           </Confirm>

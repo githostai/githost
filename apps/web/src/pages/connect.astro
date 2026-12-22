@@ -22,6 +22,8 @@ import { settingsPath } from "../lib/format";
 import { hostOf, onThisComputer } from "../lib/app-return";
 
 const { services, me } = Astro.locals;
+// auth refuses an agent this, so its browser is told so and offered no button.
+const isAgent = me?.kind === "agent";
 const q = Astro.url.searchParams;
 const req = q.get("req") ?? "";
 const refused = q.get("error");
@@ -84,9 +86,6 @@ if (returnOrigin !== undefined) {
 }
 Astro.response.headers.set("cache-control", "no-store");
 const login = me?.name ?? "you";
-// An app acts as you after any token is revoked, so auth takes the approval only from a session you
-// signed in to yourself: someone a token signed in is told so, and can only go back.
-const mayConnect = me?.signedIn === true;
 ---
 <AuthSheet title={request !== undefined ? `Connect ${request.clientName}?` : req === "" && refused === null ? "No connection request" : "Can't connect this app"} pageTitle="Connect an app">
   {request === undefined ? (
@@ -104,11 +103,11 @@ const mayConnect = me?.signedIn === true;
       <p>When you answer, you go back to {onThisComputer(request.redirectUri) ? "the app on this computer" : <code>{hostOf(request.redirectUri)}</code>}.</p>
       {/* A connection is its person (githost#583): one yes, for everything they can do. */}
       <p>It will act as <strong>{login}</strong> through githost's MCP server, and can do anything you can do on githost, including starting your agents and spending their budgets. Everything it does is labeled as done through it. You can end it any time in <a href={settingsPath("connections")}>Settings → Connections</a>.</p>
-      {!mayConnect && <Flash variant="attention" title="You signed in with a token.">A token can't connect an app: the app would keep its access after the token is revoked. Sign out, sign in with a provider, then start connecting again from the app.</Flash>}
+      {isAgent && <Flash variant="attention" title="An agent can't connect an app.">Its person can, in their own browser.</Flash>}
       <input type="hidden" name="req" value={req} />
       <div class="consent-foot">
         <Button type="submit" name="action" value="decline">Cancel</Button>
-        {mayConnect && <Button type="submit" variant="primary" name="action" value="approve">Connect</Button>}
+        {!isAgent && <Button type="submit" variant="primary" name="action" value="approve">Connect</Button>}
       </div>
     </form>
   )}
