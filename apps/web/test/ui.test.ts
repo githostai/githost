@@ -7693,7 +7693,7 @@ void describe("server rendering", () => {
       ).text();
     assert.match(
       await opened("status"),
-      /Just before\.[^]*<li id="tx-here"[^>]*><span>It said its status about here, Dec 17[^<]*<[^]*Just after\./,
+      /Just before\.[^]*<li id="tx-here"[^>]*><span>About here it said its status, Dec 17[^<]*<[^]*Just after\./,
     );
     assert.match(await opened("constructor"), /id="tx-here"[^>]*><span>Dec 17/);
     assert.match(
