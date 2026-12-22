@@ -947,7 +947,7 @@ export async function seed({
       `key not saved: ${saved.status} ${JSON.stringify(saved.json)}`,
     );
   // ---- Two Codespaces secrets, one held back: they travel sealed too ----
-  const secrets = ["BACKUP_DRILL_PLAIN", "BACKUP_DRILL_HELD"];
+  const secrets = ["BACKUP_DRILL_PLAIN", "ANTHROPIC_AUTH_TOKEN"];
   const sealTo = await api<{ key_id: string; key: string }>(
     "GET",
     "/api/v3/repos/acceptance/upa/codespaces/secrets/public-key",
@@ -961,7 +961,7 @@ export async function seed({
       {
         encrypted_value: await seal("made-up-backup-drill", sealTo.key),
         key_id: sealTo.key_id,
-        ...(name === "BACKUP_DRILL_HELD"
+        ...(name === "ANTHROPIC_AUTH_TOKEN"
           ? { held_back: { hosts: ["api.example.com"] } }
           : {}),
       },
