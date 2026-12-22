@@ -1375,6 +1375,11 @@ const CALLS = {
     const ref = refOf(f);
     return PlanClient.getPlanUsage(access, ref);
   },
+  "GET /machines/limit": (f: AnyFixture, sent: Sent[]) => {
+    const access = account(f, sent);
+    const ref = refOf(f);
+    return PlanClient.getMachineLimit(access, ref);
+  },
   "PUT /plan": (f: Fixture<Plan.Change, unknown>, sent: Sent[]) => {
     const access = account(f, sent);
     const ref = refOf(f);

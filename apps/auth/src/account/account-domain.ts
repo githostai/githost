@@ -49,6 +49,7 @@ import * as CredentialOps from "../credential/credential-ops.ts";
 import * as CredentialSql from "../credential/credential-sql.ts";
 import * as NoticeOps from "../notice/notice-ops.ts";
 import * as NoticeSql from "../notice/notice-sql.ts";
+import * as MachineLimitOps from "../plan/machine-limit-ops.ts";
 import * as PlanOps from "../plan/plan-ops.ts";
 import * as PlanSql from "../plan/plan-sql.ts";
 import * as CapsDomain from "../caps/caps-domain.ts";
@@ -1028,6 +1029,8 @@ class AccountDomain extends DurableObject<Env> {
         );
       case "GET /plan/usage":
         return AccountOps.json(await PlanOps.usageView(access));
+      case "GET /machines/limit":
+        return AccountOps.json(await MachineLimitOps.now(access));
       case "PUT /plan":
         return AccountOps.json(
           await PlanOps.setPlan(
