@@ -922,6 +922,11 @@ describe("what the owner of its repository is told of it", () => {
     // Up again: nobody knows, and the owner no longer hears what it was.
     await inPerson(({ sql }) => {
       CodespaceSql.setUnpushed(sql, id, null);
+      // Its person still sees the branch it was on, as `gh codespace list` shows it.
+      expect(CodespaceSql.selectById(sql, id)).toMatchObject({
+        git: null,
+        branch: "secret-plan",
+      });
     });
     await lookAgain();
     expect(await heard(ACCOUNTS.org)).toEqual([

@@ -13,6 +13,7 @@ import * as ReachActor from "./reach/reach-actor.ts";
 import * as RepoStandsActor from "./repo-stands/repo-stands-actor.ts";
 import * as RetentionActor from "./retention/retention-actor.ts";
 import * as ReviewsActor from "./reviews/reviews-actor.ts";
+import * as SteppedInOps from "./stepped-in/stepped-in-ops.ts";
 import type * as Tenant from "./tenant.ts";
 import * as UsageActor from "./usage/usage-actor.ts";
 import * as ViewsActor from "./views/views-actor.ts";
@@ -31,6 +32,7 @@ type TenantMessage =
   | RepoStandsActor.Message
   | RetentionActor.Message
   | ReviewsActor.Message
+  | SteppedInOps.Message
   | UsageActor.Message
   | ViewsActor.Message;
 
@@ -93,6 +95,8 @@ async function receiveTenantMessage(
     case "reviews/merge":
       ReviewsActor.receive(access, message);
       return;
+    case "told/stepped-in":
+      return SteppedInOps.tell(access.context, message);
     case "usage/notice":
     case "usage/expired":
       return UsageActor.receive(access, message);
@@ -119,6 +123,7 @@ const tenantPolicies: Queue.Policies<TenantMessage> = {
   ...RepoStandsActor.policies,
   ...RetentionActor.policies,
   ...ReviewsActor.policies,
+  ...SteppedInOps.policies,
   ...UsageActor.policies,
   ...ViewsActor.policies,
 };
