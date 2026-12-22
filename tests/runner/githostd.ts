@@ -1523,7 +1523,7 @@ async function main(): Promise<void> {
   );
 
   await check(
-    "retire: the agent's folder is reclaimed, with a record",
+    "retire: the agent's folder stays on its person's computer, and the record says so",
     async () => {
       const r = await call(
         "POST",
@@ -1531,22 +1531,14 @@ async function main(): Promise<void> {
         person.token,
       );
       must(r.status >= 200 && r.status < 300, `retire → ${r.status} ${r.text}`);
-      await until("the folder gone", 90, async () => {
-        try {
-          readFileSync(join(folder, ".fake-claude.json"));
-          return undefined;
-        } catch {
-          return true;
-        }
-      });
-      // The record follows the removal: wait for it.
-      await until("the reclaim record", 30, async () =>
+      await until("the record of it", 90, async () =>
         readFileSync(join(home, "records.jsonl"), "utf8").includes(
-          '"why":"retired"',
+          "for its person to delete",
         )
           ? true
           : undefined,
       );
+      readFileSync(join(folder, ".fake-claude.json"));
     },
   );
 

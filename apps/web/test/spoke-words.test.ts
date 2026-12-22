@@ -29,6 +29,7 @@ const spoke = (id: number, login: string, at: number, text: string): Spoke => ({
   waiting: false,
   asleep: false,
   asks: null,
+  wroteBack: null,
   retired: false,
   trouble: null,
   goal: null,

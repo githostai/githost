@@ -17,6 +17,7 @@ import migration0011 from "../../migrations/codespace/0011-locked.sql";
 import migration0012 from "../../migrations/codespace/0012-let-go.sql";
 import migration0013 from "../../migrations/codespace/0013-crashes.sql";
 import migration0014 from "../../migrations/codespace/0014-connection-line-kept.sql";
+import migration0015 from "../../migrations/codespace/0015-signed-out.sql";
 import type * as Inbound from "@githost/lib/inbound";
 import type { MachineCrash } from "@githost/lib/machine-crash";
 import type { MachineSetup } from "@githost/lib/machine-setup";
@@ -54,6 +55,12 @@ const migrations: readonly Migration[] = [
     name: "connection-line-kept",
     sql: migration0014,
   },
+  {
+    aspect: "codespace",
+    version: 15,
+    name: "signed-out",
+    sql: migration0015,
+  },
 ];
 
 // Its agents are those whose live session is placed there: Account has this object's one row, so each count goes
@@ -62,7 +69,7 @@ const migrations: readonly Migration[] = [
 const COLUMNS =
   "id, number, name, displayName, repoId, repoOwnerId, ref, devcontainerPath, setupCommit, image, imageAsked, size, " +
   "idleMinutes, retentionMinutes, createdAt, lastUsedAt, expiresAt, state, stateAt, stateWhy, " +
-  "stoppedBy, signedIn, everSignedIn, standingBy, choice, gitRef, gitAhead, gitBehind, gitUncommitted, gitAt, seq, accessEndedAt, lockedAt, lockedWith, orgSecrets, setup, unpushed, held, crashes, savedAs, " +
+  "stoppedBy, signedIn, everSignedIn, standingBy, choice, gitRef, gitAhead, gitBehind, gitUncommitted, gitAt, seq, accessEndedAt, lockedAt, lockedWith, lockedBy, lockedStood, lockedUp, orgSecrets, setup, unpushed, held, crashes, savedAs, " +
   "(SELECT count(*) FROM Account a CROSS JOIN RunnerPlacement p WHERE p.accountId = a.accountId " +
   "AND p.runnerId = Codespace.id) AS agents, " +
   "(SELECT r.taken + (SELECT count(*) FROM RunnerPlacement p WHERE p.accountId = r.accountId AND p.runnerId = r.id " +
@@ -517,6 +524,14 @@ function setAccess(
 }
 
 /**
+ * Whether a codespace is up, or on its way, at the time bound as ?1: one its person has just asked for is, whatever
+ * its last machine's end says (isWanted), and one they stopped isn't.
+ */
+const WAS_UP =
+  "coalesce((SELECT a.up FROM CodespaceAsk a WHERE a.id = Codespace.id), state NOT IN ('Shutdown', 'Failed', 'ShuttingDown') " +
+  "OR (state = 'Shutdown' AND coalesce(?1 - wantedAt < idleMinutes * 60000, 0)))";
+
+/**
  * Every codespace the tokens `tokenIds` made is locked since `now`, but one that already is; answers their ids. The
  * credentials of their terminals end with it. As many as the person has at most (their cap), by index.
  */
@@ -528,7 +543,9 @@ function lock(
 ): readonly string[] {
   const ids = sql
     .exec<{ readonly id: string }>(
-      "UPDATE Codespace SET lockedAt = ?1, lockedWith = coalesce((SELECT name FROM Token " +
+      "UPDATE Codespace SET lockedAt = ?1, lockedBy = 'token', lockedStood = standingBy, lockedUp = " +
+        WAS_UP +
+        ", lockedWith = coalesce((SELECT name FROM Token " +
         "WHERE accountId = ?2 AND tokenId = Codespace.madeWithId), " +
         "(SELECT clientName FROM ConnectorGrant WHERE id = Codespace.madeWithId), '') " +
         "WHERE madeWithId IN (SELECT value FROM json_each(?3)) AND lockedAt IS NULL RETURNING id",
@@ -543,10 +560,40 @@ function lock(
   return ids;
 }
 
+/**
+ * Its person signed out everywhere at `now`: every codespace of theirs is locked since then, but one that already
+ * is, which keeps its own reason; answers their ids. As many as they have at most (their cap).
+ */
+function lockAll(sql: SqlStorage, now: number): readonly string[] {
+  sql.exec(
+    "INSERT INTO CodespaceSignedOut (k, at) VALUES (1, ?) ON CONFLICT (k) DO UPDATE SET at = excluded.at",
+    now,
+  );
+  const ids = sql
+    .exec<{ readonly id: string }>(
+      "UPDATE Codespace SET lockedAt = ?1, lockedBy = 'signed-out', lockedStood = standingBy, lockedWith = '', lockedUp = " +
+        WAS_UP +
+        " " +
+        "WHERE lockedAt IS NULL RETURNING id",
+      now,
+    )
+    .toArray()
+    .map((r) => r.id);
+  sql.exec("DELETE FROM CodespaceToken");
+  return ids;
+}
+
+/** When they last signed out everywhere, ms; undefined: never, that githost has kept. */
+function selectSignedOut(sql: SqlStorage): number | undefined {
+  return sql
+    .exec<{ readonly at: number }>("SELECT at FROM CodespaceSignedOut")
+    .toArray()[0]?.at;
+}
+
 /** Its person starts it: it isn't locked any more. */
 function release(sql: SqlStorage, id: string): void {
   sql.exec(
-    "UPDATE Codespace SET lockedAt = NULL, lockedWith = NULL WHERE id = ?",
+    "UPDATE Codespace SET lockedAt = NULL, lockedWith = NULL, lockedBy = NULL, lockedStood = NULL, lockedUp = NULL WHERE id = ?",
     id,
   );
 }
@@ -933,6 +980,7 @@ export {
   displayNamesTaken,
   heard,
   lock,
+  lockAll,
   insert,
   insertToken,
   isWanted,
@@ -949,6 +997,7 @@ export {
   selectStopped,
   selectById,
   selectMade,
+  selectSignedOut,
   selectToken,
   selectUntold,
   setAccess,

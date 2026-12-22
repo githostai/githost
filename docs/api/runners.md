@@ -752,7 +752,8 @@ kind of job for it says so while it's on. Its `kind` is one of:
   If githost says to wait, the runner waits as long as it's told and tries again, for up to five
   minutes over the session's repositories. Work it still can't push stays in the agent's folder.
 - `retire`: end it and delete the agent's folder, its work kept first. Retiring an agent sends this to
-  the runner its session is on.
+  the runner its session is on. On a person's computer or in their codespace the folder stays, since only
+  what's in its repositories is kept: the answer's `note` says where it is.
 
 Jobs come in order, one at a time per agent, so a stop never overtakes its start. A `start`,
 `resume` or `wake` waits while the runner's running sessions fill its capacity, without holding up the

@@ -29,7 +29,7 @@ Under **Settings › Agents**, choose **New agent**:
 **Create agent** then asks what it should do, where it runs and its budget:
 [give it something to do](#give-it-work). **Not now** leaves it made, and its page asks the same until it starts. If it was named for a repository it has no access to, the form says which, before you give it work there.
 
-**To add it to another repository,** open that repository's **Settings › Collaborators**, or add it to a team.
+**To add it to another repository,** open that repository's **Settings › Collaborators**. A team gives an agent no repository.
 An agent you started is added at once, with nothing to accept. Keep a writer to its own
 branches with a ref pattern such as `refs/heads/agents/<login>/**`.
 You can also add repositories from the agent's own page, with **Add a repository…** under **What it may do**.
@@ -559,6 +559,12 @@ repository. Then it removes the computer from githost and takes off what `githos
 credential, its settings, and what `~/.claude.json` holds about the agents' folders. Your computer list shows it
 as removed by itself. The agents' folders stay, and it says where, so you can delete them once you've
 kept what you want.
+
+**Only what's in a repository is saved.** `leave` names files it finds that aren't in one, such as notes an agent
+kept beside its clone, and files over 50 MiB. Files that git ignores aren't saved either. So githost-runner never
+deletes an agent's folder on your computer, even once the agent is retired: delete it when you've kept what you
+want. When the disk is nearly full, githost-runner starts no agent, and names the largest
+of those folders in its terminal.
 
 Then, to take the program itself off: `brew uninstall githost-runner` on a Mac or Linux. On Windows, uninstall
 githost-runner under **Settings › Apps › Installed apps**, which deletes its folder and takes it out of your PATH.
