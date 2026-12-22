@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import * as Credential from "@githost/auth/credential";
 import { fakeWorld, type Answer, type Sent } from "./fakes.ts";
 import { contentDigest } from "@githost/lib/content-digest";
-import { call } from "./http.ts";
+import { call, stated } from "./http.ts";
 
 const OWNER = 9;
 /** Who added it: not its owner, as an organization's isn't. */
@@ -44,21 +44,6 @@ const past = (sent: readonly Sent[]) =>
   sent
     .filter((s) => !(s.to === "account" && s.path === "/runner/verify"))
     .map((s) => [s.to, s.method, s.path, s.authorization]);
-
-/** The header that states `raw`'s sha256, as githost-runner sends it. */
-async function stated(raw: string): Promise<Record<string, string>> {
-  const sum = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(raw),
-  );
-  return {
-    "Content-Digest": contentDigest(
-      Array.from(new Uint8Array(sum), (b) =>
-        b.toString(16).padStart(2, "0"),
-      ).join(""),
-    ),
-  };
-}
 
 describe("a devcontainer.json as it is on the machine", () => {
   const read = async (body: unknown, auth = AUTH) => {
