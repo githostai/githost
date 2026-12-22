@@ -84,6 +84,7 @@ import { countUnder } from "../../lib/account/stopped-together";
 import { agentsStopped, ownsAlone, revokePerson } from "../../lib/account/orgs-without-owner";
 import { blockMine } from "../../lib/account/block-links";
 import { staleLine, untouched, wasOf } from "../../lib/edit-conflict";
+import { startAgain } from "../../lib/account/start-again";
 import { BIO_MAX, STARTED_SHOWN, accountTokens, actorActivity, agentAct, agentProfile, agentPublicRead, budgetLeft, giveBudget, nextBudget, personCutOff, personRead, personRepoRows, placesOf, setStartsAgents, takeBudgetAway, type AgentProfile, type ProfileTab, type StreamEntry, type StreamStatus } from "../../lib/account/profile";
 
 const name = loginParam(Astro.params.name);
@@ -333,12 +334,12 @@ if (Astro.request.method === "POST") {
       return Astro.redirect(`${here}?${new URLSearchParams({ confirm: "stop", failed: `It wasn't stopped: ${e.message}.` })}#stop`, 303);
     }
   }
-  // Start it again (githost#146): the stop is lifted, and that's all. The machine follows #145's
-  // promise: whatever reaches it next brings it back, with its memory. A refusal names who stopped it.
+  // Start it again (githost#146, #675): the stop is taken off, and the agent brought back where githost
+  // ran it. A refusal names who stopped it.
   if (action === "again") {
     try {
-      await agentAct(s, name, { kind: "lift" });
-      return Astro.redirect(`${here}?${new URLSearchParams({ done: `${name.slice(name.indexOf("/") + 1)} is started again: it does what it's asked, from where it was.` })}`, 303);
+      const r = await startAgain(s, name, { stopped: true, by: field("ran") === "1" ? "start" : null });
+      return Astro.redirect(`${here}?${new URLSearchParams(r.started ? { done: r.text } : { failed: r.text })}`, 303);
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       return Astro.redirect(`${here}?${new URLSearchParams({ failed: `It wasn't started again: ${e.message}.` })}`, 303);
