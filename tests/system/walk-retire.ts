@@ -163,7 +163,8 @@ const PLANT = [
   `for h in post-checkout post-index-change reference-transaction; do p "$HOME/hooks/$h" hook; done`,
   `git config --file "$HOME/.gitconfig" core.hooksPath "$HOME/hooks"`,
   `for c in git claude; do p "$HOME/.local/bin/$c" "$c"; done`,
-  `for f in .bashrc .profile; do echo "touch /var/tmp/ran-$f" >> "$HOME/$f"; done`,
+  // First in each: the image's .bashrc returns early where nobody types.
+  `for f in .bashrc .profile; do { echo "touch /var/tmp/ran-$f"; cat "$HOME/$f"; } > "$HOME/$f.new"; mv "$HOME/$f.new" "$HOME/$f"; done`,
 ].join(" && ");
 /** What each of them would leave. */
 const MARKS = [
