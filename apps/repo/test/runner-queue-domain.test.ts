@@ -4349,6 +4349,38 @@ describe("a person's own codespace", () => {
       { ok: true },
     );
     expect(await takeOne()).toBeNull();
+    // Nothing it may be handed waits: it isn't kept awake for what the limit holds.
+    expect(await ok(CS, "GET", "/", seal)).toMatchObject({ openJobs: 0 });
+  });
+
+  it("tells a githostd waiting for work once the limits let a held start go", async () => {
+    const f = await fresh(CS);
+    await ready();
+    f.minutesRefused = "The month's minutes are used up";
+    await ok(CS, "POST", "/jobs", session("session"), job("a-1", 901));
+    await later(0);
+    const res = await call(CS, "GET", "/channel", seal, undefined, {
+      Upgrade: "websocket",
+    });
+    const ws = res.webSocket;
+    if (ws === null) throw new Error("no socket");
+    ws.accept();
+    const heard: string[] = [];
+    ws.addEventListener("message", (m) => heard.push(String(m.data)));
+    await scheduler.wait(50);
+    expect(heard).toEqual([]);
+    f.minutesRefused = null;
+    await ok(
+      CS,
+      "POST",
+      "/limit/lifted",
+      { kind: "service", iss: "repo", purpose: "places", for: null },
+      {},
+    );
+    await later(0);
+    await scheduler.wait(50);
+    expect(heard.length).toBeGreaterThan(0);
+    ws.close();
   });
 
   it("hands a start asked for after a machine came up to end something, once the limits let it", async () => {
