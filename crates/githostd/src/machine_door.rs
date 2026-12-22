@@ -73,7 +73,8 @@
 //! Every `mtime` (in `/ls`, `/lately` and `x-mtime`) is milliseconds since the epoch.
 //!
 //! - `GET /ports`: what listens in the machine, githost's own left out (ports.rs), as
-//!   `{ports: [{port, program, since}]}`, `since` when the program started. On a person's own computer,
+//!   `{ports: [{port, program, since}], stopped: [{port, program, crashed, agent}]}`, `since` when the program
+//!   started, and `stopped` the apps that ended as their `agent` last went to sleep. On a person's own computer,
 //!   only what the agent's session has listening, `since` null, and `computer`, what it's called.
 //! - any method, `/port`: a browser's request for an app in the machine, on the port `x-githost-port` names
 //!   and for the path `x-githost-target` gives (app_port.rs). The app's answer goes back as it came, a
@@ -188,6 +189,12 @@ pub trait Machine: Send + Sync {
     fn computer(&self, session: Option<&str>) -> Option<Computer> {
         let _ = session;
         None
+    }
+    /// The apps that stopped with an agent, each with the agent's login: `session`'s on a person's own computer,
+    /// everybody's in a machine of githost's.
+    fn stopped(&self, session: Option<&str>) -> Vec<(String, crate::sweep::Stopped)> {
+        let _ = session;
+        Vec::new()
     }
     /// Where what people typed and haven't saved is kept (unsaved.rs), outside `folder`.
     fn keeps(&self) -> Option<PathBuf> {
@@ -740,7 +747,7 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
     #[cfg(unix)]
     if (h.method.as_str(), h.path.as_str()) == ("GET", "/ports") {
         let (ports, computer) = door.ports(whose(&h));
-        let mut said = crate::ports::json(ports);
+        let mut said = crate::ports::json(ports, door.machine.stopped(whose(&h)));
         if let Some(name) = computer {
             said["computer"] = serde_json::json!(name);
         }

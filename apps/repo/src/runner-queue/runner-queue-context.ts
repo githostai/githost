@@ -162,6 +162,8 @@ interface RunnerQueueContext {
   heard: RunnerQueueHeard | undefined;
   /** The last reconcile that moved nothing, since this object started. */
   reconciled: RunnerQueueReconciled | undefined;
+  /** How many places were taken when last counted, and SQLite's total_changes then (said/said-actor.ts). */
+  places: { readonly taken: number; readonly changes: number } | undefined;
   /** When this object started, ms: a runner not heard since may yet be in touch. */
   readonly startedAt: number;
   /** The actor queue's running message's abort (lib/queue.ts). */
