@@ -248,3 +248,30 @@ void describe("the runner credential", () => {
     assert.equal(Credential.parse("ghn_" + "A".repeat(43) + "mona"), undefined);
   });
 });
+
+void describe("where an agent last ran, between objects", () => {
+  void it("is read from what this release sends", () => {
+    for (const onGithost of [true, false, null])
+      assert.deepEqual(Runner.ranFrom(Runner.sentRan("r1", onGithost)), {
+        runner: "r1",
+        onGithost,
+      });
+  });
+
+  void it("is read from what release 49 sends, whose codespace was githost's own container", () => {
+    const from49 = (place: string | null) =>
+      Runner.ranFrom({ runner: "r1", place })?.onGithost;
+    assert.equal(from49("codespace"), true);
+    assert.equal(from49("computer"), false);
+    assert.equal(from49(null), null);
+  });
+
+  void it("sends what release 49 takes: a place it knows, or null, which it works out", () => {
+    assert.equal(Runner.sentRan("r1", true).place, null);
+  });
+
+  void it("is nothing it can't read", () => {
+    for (const bad of [null, "r1", {}, { runner: 7 }])
+      assert.equal(Runner.ranFrom(bad), undefined);
+  });
+});

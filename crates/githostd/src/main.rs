@@ -656,6 +656,12 @@ fn internal(cmd: &str, mut args: Vec<String>) {
         #[cfg(unix)]
         "held" => githostd::standing_by::say_held(&config::home(None, true)),
         #[cfg(unix)]
+        "ssh-shell" => {
+            if githostd::ssh_shell::show(&config::home(home, true)).is_err() {
+                std::process::exit(1);
+            }
+        }
+        #[cfg(unix)]
         "first-shell" => {
             let (Some(home), Some(shell)) = (home, shell) else {
                 die("first-shell needs --home and --shell")

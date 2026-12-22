@@ -196,6 +196,7 @@ fn status_of(v: &Value) -> JobStatus {
             .collect(),
         annotations_dropped: 0,
         outputs: v["outputs"].as_object().cloned(),
+        environment_url: s(&v["environmentUrl"]),
         cause: s(&v["cause"]),
     }
 }
@@ -840,6 +841,9 @@ jobs:
         n: [1, 2]
     outputs:
       value: ${{ steps.out.outputs.value }}
+    environment:
+      name: preview-${{ matrix.n }}
+      url: https://${{ matrix.n == 1 && steps.out.outputs.value || secrets.API_KEY }}.example
     steps:
       - uses: actions/checkout@v4
       - name: Look at the checkout
@@ -952,6 +956,16 @@ fn push_end_to_end() {
     let b1 = fake.log("build (1)");
     assert_eq!(fake.conclusion("build (1)"), "success", "{b1}");
     assert_eq!(fake.conclusion("build (2)"), "success");
+    // Its environment's address reads its steps, and one that holds a secret is left out.
+    assert_eq!(
+        fake.final_status("build (1)").environment_url.as_deref(),
+        Some("https://from-1.example")
+    );
+    assert_eq!(fake.final_status("build (2)").environment_url, None);
+    assert!(
+        fake.log("build (2)")
+            .contains("environment.url: it may contain a secret")
+    );
     assert!(b1.contains("tool-ran") && b1.contains("Machine: "), "{b1}");
     assert!(b1.contains(&sha), "{b1}");
     assert!(

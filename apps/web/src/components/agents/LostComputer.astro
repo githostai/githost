@@ -1,0 +1,27 @@
+---
+/**
+ * Why an agent waits whose computer went offline under it (githost#237): which computer, since when, and what
+ * happens next. It starts somewhere else once it has waited, if something woke it and it may; else it goes on when
+ * the computer is back. Text for a line of its own.
+ *
+ * @example <p><LostComputer computer="studio" since={at} movesAt={at + 900000} /></p>
+ */
+import Time from "../Time.astro";
+
+interface Props {
+  computer: string;
+  since: number;
+  /** Null: nothing moves it by itself. */
+  movesAt: number | null;
+}
+const { computer, since, movesAt } = Astro.props;
+const now = Date.now();
+// The time of day while it's recent; the day too once that could be another one.
+const format = now - since < 12 * 3600_000 ? "clock" : "moment";
+---
+Its computer, {computer}, has been offline since <Time at={since} format={format} />.{" "}
+{movesAt === null
+  ? <>It goes on when {computer} is back.</>
+  : movesAt <= now
+    ? <>It starts somewhere else any moment now, if it may.</>
+    : <>It starts somewhere else <Time at={movesAt} />, unless {computer} is back first.</>}

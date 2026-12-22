@@ -2809,6 +2809,14 @@ impl Runner {
         match crate::machine_door::serve(door.clone(), at, port) {
             Ok(bound) => {
                 crate::door_bridge::door_at(bound);
+                #[cfg(unix)]
+                if inside && let Err(e) = door.serve_ssh_shells(&self.home) {
+                    let w = format!(
+                        "shells over `gh codespace ssh` here end with their connection: {e}"
+                    );
+                    record(&self.home, json!({ "warning": w }));
+                    self.warnings.lock().unwrap().push(w);
+                }
                 *self.machine_door.lock().unwrap() = Some(door);
             }
             Err(e) => {
@@ -4836,7 +4844,7 @@ impl Runner {
              your goal, or a mention), then end your turn: their answer wakes you."
         };
         p += &format!(
-            "\nAn app you leave running stops when you go to sleep, about {} minutes after the turn that \
+            "\nAn app you leave running, detached or not, stops when you go to sleep, about {} minutes after the turn that \
              started it ends. Say so to anybody you tell about it, and stop one that nobody needs.",
             crate::harness::WAITING_SECS / 60
         );
