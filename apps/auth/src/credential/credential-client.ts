@@ -6,7 +6,7 @@ import type * as Agents from "../agents/agents.ts";
 import * as Client from "../client.ts";
 import { query, segment } from "../client.ts";
 import type * as Account from "../account/account.ts";
-import type * as Credential from "./credential.ts";
+import * as Credential from "./credential.ts";
 
 /** `POST /verify`: a raw credential (`access.token`) to a principal seal for `aud`. Call `verifiable` first, to choose the object. */
 async function verifyCredential(
@@ -43,14 +43,11 @@ async function verifyForFront(
 async function openSession(
   access: Client.AccountAccess,
   ref: Account.Ref,
+  from: Credential.SignInFrom,
 ): Promise<Credential.SessionOpened> {
-  const response = await Client.callAccount(
-    access,
-    ref,
-    "POST",
-    "/sessions",
-    null,
-  );
+  const response = await Client.callAccount(access, ref, "POST", "/sessions", {
+    json: { from },
+  });
   return response.json<Credential.SessionOpened>();
 }
 
@@ -58,13 +55,14 @@ async function openSession(
 async function openOidcSession(
   access: Client.AccountAccess,
   ref: Account.Ref,
+  body: Credential.OidcBody,
 ): Promise<Credential.SessionOpened> {
   const response = await Client.callAccount(
     access,
     ref,
     "POST",
     "/sessions/oidc",
-    null,
+    { json: body },
   );
   return response.json<Credential.SessionOpened>();
 }
@@ -107,6 +105,44 @@ async function endSession(
   ref: Account.Ref,
 ): Promise<void> {
   await Client.callAccount(access, ref, "DELETE", "/sessions/current", null);
+}
+
+/**
+ * `GET /web-sessions`: the browsers signed in as this person; `session`, the text of the page's own
+ * cookie, marks the one asking.
+ */
+async function listWebSessions(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  session: string | null,
+  after: string | null,
+): Promise<Credential.WebSessionList> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "GET",
+    "/web-sessions" + Client.query({ after }),
+    null,
+    session === null
+      ? {}
+      : { [Credential.SESSION_HEADER]: await Credential.hash(session) },
+  );
+  return response.json<Credential.WebSessionList>();
+}
+
+/** `DELETE /web-sessions/:id`: sign that browser out, and nothing else; 404 once it's signed out. */
+async function endWebSession(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  id: string,
+): Promise<void> {
+  await Client.callAccount(
+    access,
+    ref,
+    "DELETE",
+    "/web-sessions/" + encodeURIComponent(id),
+    null,
+  );
 }
 
 /** `POST /credential/leaked`: end the account's live credentials these hashes name (leaked-ops.ts). */
@@ -461,6 +497,8 @@ export {
   openBrowser,
   browserCode,
   endSession,
+  listWebSessions,
+  endWebSession,
   listTokens,
   getApp,
   listTokenAgents,

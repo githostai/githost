@@ -1,7 +1,7 @@
 ---
 title: "Make a codespace of your own"
 date: "2026-12-21"
-order: 13
+order: 14
 added: "2026-12-21T21:47:31Z"
 docs:
   label: "Codespaces"
