@@ -925,7 +925,7 @@ impl DiffHl {
     /// forward only: whole files were nearly twice the work, for a commit's few lines (githost#796).
     pub(crate) fn color(&mut self, g: &gix::Repository, changes: &[&api::Changed], files: &mut [Value]) {
         // The files with a side to wait for: each side's tokens, and how many lines of them the patch shows.
-        let mut later: Vec<(usize, [Option<(PathBuf, usize)>; 2])> = Vec::new();
+        let mut later: Vec<(usize, HlSides)> = Vec::new();
         let mut wanted: Vec<(PathBuf, usize)> = Vec::new();
         let mut jobs: Vec<HlJob> = Vec::new();
         for (i, (c, v)) in changes.iter().zip(files.iter_mut()).enumerate() {
@@ -989,8 +989,12 @@ impl DiffHl {
     }
 }
 
+/// A diff's old and new side: where each one's tokens are cached, and how many lines of them its patch shows. None:
+/// a side with nothing to color.
+type HlSides = [Option<(PathBuf, usize)>; 2];
+
 /// The cached tokens of a file's sides, as far as they go.
-fn hl_sides(sides: &[Option<(PathBuf, usize)>; 2]) -> [Option<Value>; 2] {
+fn hl_sides(sides: &HlSides) -> [Option<Value>; 2] {
     sides.each_ref().map(|side| side.as_ref().and_then(|(file, _)| hl_cached(file)))
 }
 
