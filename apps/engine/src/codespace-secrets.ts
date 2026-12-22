@@ -179,10 +179,14 @@ async function forAgent(
       "answered " + String(response.status),
     );
   }
-  let answer: unknown;
   let read: ReturnType<typeof entriesOf>;
+  let notGiven: readonly unknown[];
   try {
-    answer = await response.json();
+    const answer: unknown = await response.json();
+    // Only an answer about an agent's session has `left`. One without it lists what the codespace's person is given.
+    if (!isRecord(answer) || !Array.isArray(answer.left))
+      throw new Error("no left");
+    notGiven = answer.left;
     read = entriesOf(answer);
   } catch {
     throw unread(503, "gave an answer of no known form");
@@ -207,14 +211,9 @@ async function forAgent(
         unopened.join(" "),
     );
   const left: { name: string; why: string }[] = [];
-  if (isRecord(answer) && Array.isArray(answer.left))
-    for (const l of answer.left)
-      if (
-        isRecord(l) &&
-        typeof l.name === "string" &&
-        typeof l.why === "string"
-      )
-        left.push({ name: l.name, why: l.why });
+  for (const l of notGiven)
+    if (isRecord(l) && typeof l.name === "string" && typeof l.why === "string")
+      left.push({ name: l.name, why: l.why });
   for (const name of unopened) left.push({ name, why: "unreadable" });
   return { secrets, left };
 }

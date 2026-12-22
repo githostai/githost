@@ -298,6 +298,12 @@ async function read(access: Account.ContextAccess): Promise<Goal.Read> {
   };
 }
 
+/** Whether the agent has ever had a session here, one since let go included. */
+const everRan = ({ sql, entity }: Account.Context): boolean =>
+  SessionSql.selectNewest(sql, entity.accountId) !== undefined ||
+  (SessionSql.selectState(sql, entity.accountId)?.prunedBefore ?? null) !==
+    null;
+
 /**
  * The goal its last done met, for whoever may read its sessions, who read it whole while it was held: null
  * while it has one. Only a read says it: the answer to a set or a call goes to whoever may make one, a site
@@ -397,6 +403,7 @@ function viewFor(access: Account.ContextAccess): Goal.View {
             setAt: goal.setAt,
             version: goal.version,
             claim,
+            started: everRan(context),
           },
     // Cleared, the last call is said only when it judged that goal, not one set before it.
     lastCall:
