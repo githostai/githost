@@ -77,7 +77,11 @@ type XrefMessage = XrefOutMessage | XrefSendMessage;
  */
 function rewritten(
   context: Repo.Context,
-  acting: Pick<Issues.Acting, "actor" | "act">,
+  /** Who changed it, and the act they did it in: its id once it's kept. */
+  acting: {
+    readonly actor: Repo.Actor;
+    readonly act: Acts.Def | Acts.Id;
+  },
   source: WrittenSource,
   was: string,
   now: string,
@@ -105,7 +109,10 @@ function rewritten(
   const message: XrefOutMessage = {
     type: "issues/xref-out",
     by: acting.actor,
-    act: ActsSql.put(context.sql, acting.act),
+    act:
+      typeof acting.act === "number"
+        ? acting.act
+        : ActsSql.put(context.sql, acting.act),
     refs,
     source,
     rewrite: true,
@@ -170,6 +177,10 @@ async function outStep(
   now: number,
 ): Promise<void> {
   countItems(message.refs.length);
+  // Deleted since it was written: a first naming is told to nobody, and an edit takes back what was.
+  const deleted =
+    IssuesSql.selectHidden(context.sql, message.source.number) !== undefined;
+  if (deleted && message.rewrite !== true) return;
   const ids = await context.ports.crossRefs.repoIds(
     message.refs.map((r) => ({ owner: r.owner, name: r.name })),
   );
@@ -202,7 +213,9 @@ async function outStep(
           // A private repository's words stay in it.
           said:
             context.entity.visibility === "public"
-              ? { title: message.source.title, sentence: r.sentence }
+              ? deleted
+                ? { title: "", sentence: "" }
+                : { title: message.source.title, sentence: r.sentence }
               : undefined,
           // Its writer, where its words go (CrossRefsPort.Source.by).
           ...(context.entity.visibility === "public" ? { by: message.by } : {}),
@@ -241,10 +254,16 @@ async function sendStep(
   context: Repo.Context,
   message: XrefSendMessage,
 ): Promise<void> {
+  const { source } = message;
+  const deleted =
+    IssuesSql.selectHidden(context.sql, source.number) !== undefined;
+  if (deleted && source.rewrite !== true) return;
   await context.ports.crossRefs.tell(
     message.target,
     message.number,
-    message.source,
+    deleted && source.said !== undefined
+      ? { ...source, said: { title: "", sentence: "" } }
+      : source,
   );
 }
 

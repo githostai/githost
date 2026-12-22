@@ -18,6 +18,8 @@ interface Env {
   readonly SIGN_IN: string;
   /** "none": ada has made no codespace. */
   readonly CODESPACES: string;
+  /** The limit ada's machines have reached this month: "minutes", "cost" or "none". */
+  readonly LIMIT: string;
   readonly TOKEN: string;
   readonly OPENED: string;
   readonly ACCOUNT: string;
@@ -276,6 +278,21 @@ const USE: Readonly<Record<string, unknown>> = {
   "14": { may: false, why: "off", by: 1, owner: false },
 };
 
+/** A limit reached, as `GET /machines/limit` tells the one who may raise it. */
+const limitOf = (kind: string): unknown =>
+  kind === "none"
+    ? null
+    : {
+        kind,
+        accountId: 101,
+        account: "ada",
+        setBy: kind === "minutes" ? "plan" : "account",
+        until: Date.UTC(2027, 0, 1),
+        mayRaise: true,
+        page: "/settings/billing/plan",
+        spent: { used: 2200, most: 2200 },
+      };
+
 /** The keys of presses that made some already, with what they made. */
 const pressed = new Map<string, unknown>();
 
@@ -365,9 +382,14 @@ export class AccountDomain {
       if (url.pathname === "/codespaces/use")
         return json(
           JSON.stringify(
-            USE[url.searchParams.get("repo") ?? ""] ?? { may: true },
+            USE[url.searchParams.get("repo") ?? ""] ?? {
+              may: true,
+              setupUnasked: true,
+            },
           ),
         );
+      if (url.pathname === "/machines/limit")
+        return json(JSON.stringify({ limit: limitOf(this.env.LIMIT) }));
       const answer = ownCodespaces(
         url,
         this.env.CODESPACES === "none",
@@ -379,6 +401,20 @@ export class AccountDomain {
       return request.headers.get("authorization") === "Bearer stop-claim"
         ? json(JSON.stringify({ state: "ShuttingDown", stateAt: Date.now() }))
         : json(JSON.stringify({ type: "claims-invalid", message: "" }), 401);
+    // Past a limit nothing starts and nothing is made, as auth refuses it.
+    if (
+      this.name === "a101" &&
+      this.env.LIMIT !== "none" &&
+      request.method === "POST" &&
+      (path === "/codespaces" || path === "/codespaces/start")
+    )
+      return json(
+        JSON.stringify({
+          type: "over-limit",
+          message: "You've used December's machine minutes",
+        }),
+        403,
+      );
     if (this.name === "a101" && request.method !== "GET") {
       const answer = await codespacePress(request, path);
       if (answer !== undefined) return answer;
@@ -1101,7 +1137,6 @@ async function runnerRoutes(
                   standingBy: true,
                   state: "Available",
                   signedIn: true,
-                  sandboxRefused: null,
                 },
               ]
             : [],

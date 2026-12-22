@@ -23,6 +23,8 @@ interface DirectoryKin {
   readonly ids: ReadonlyMap<string, number>;
   readonly movedFrom: readonly number[];
   readonly parentOwners: readonly number[];
+  /** The id of each of the repositories asked for, in order; undefined for none there. */
+  readonly repos: readonly (number | undefined)[];
 }
 
 /** What claiming a repository's wiki found (packages/directory claimWiki). */
@@ -108,13 +110,14 @@ interface DirectoryPort {
    * Whose the owner `names` are, for a workflow that calls another repository's (ci/ci-called-ops.ts), in
    * one D1 batch: ids by name lowercased, of `names` (an old one through its redirect) and of the
    * accounts `ids`, deleted ones too; whom `repoId` moved from, as far as its redirects still say; and
-   * the owner of the repository it's a fork of, with those that one's redirects name.
+   * the owner of the repository it's a fork of, with those that one's redirects name; and `repos` by name.
    */
   kin(
     repoId: number,
     parentId: number | null,
     ids: readonly number[],
     names: readonly string[],
+    repos: readonly { readonly owner: string; readonly name: string }[],
   ): Promise<DirectoryKin>;
   /**
    * Ids by login, the other way (a person's or an organization's login, a renamed one through its
