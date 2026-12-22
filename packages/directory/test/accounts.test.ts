@@ -12,6 +12,7 @@ import {
   putAgent,
   retireAgent,
   markAgent,
+  markAgentStopped,
   joinKeyByLoginQuery,
   takeJoinClaim,
   releaseJoinClaims,
@@ -460,6 +461,22 @@ void describe("accounts' writes", () => {
     await markAgent(w, scout, { revoked: true, retired: true, at: 30 });
     await markAgent(w, scout, { revoked: true, retired: true, at: 40 });
     assert.deepEqual(await row(), [true, 30]);
+    // Whether someone stopped it is a mark of its own, ordered by its own time (githost#200).
+    const stopped = async () =>
+      (await namedByIds(w.reads, [scout])).agents.get(scout)?.stopped;
+    assert.equal(await stopped(), false);
+    assert.equal(
+      await markAgentStopped(w, scout, { stopped: true, at: 10 }),
+      true,
+    );
+    assert.equal(await stopped(), true);
+    assert.equal(
+      await markAgentStopped(w, scout, { stopped: false, at: 5 }),
+      false,
+    );
+    assert.equal(await stopped(), true);
+    await markAgentStopped(w, scout, { stopped: false, at: 20 });
+    assert.equal(await stopped(), false);
     // An agent the directory doesn't hold takes no mark.
     assert.equal(
       await markAgent(w, scout + 99, { revoked: true, retired: false, at: 1 }),

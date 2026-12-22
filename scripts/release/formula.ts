@@ -77,8 +77,8 @@ ${on("linux")}
     <<~EOS
       ${program} runs githost's agents on this computer, in Claude Code. Claude Code 2.1.348 or later
       has to be installed here, and signed in to your Claude account.
-      If this computer isn't on githost yet, make a code at https://githost.ai/settings/runners, then in a
-      terminal: ${program} join <code>
+      If this computer isn't on githost yet, make a code at https://githost.ai/settings/runners, then
+      in a terminal: ${program} join <code>
       Before brew uninstall, run ${program} leave: it takes this computer off githost and saves the
       agents' unpushed work.
     EOS
