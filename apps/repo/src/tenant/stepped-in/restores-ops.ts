@@ -8,20 +8,24 @@ import * as AuditActs from "../audit-acts.ts";
 import type * as Tenant from "../tenant.ts";
 import type { Restore } from "./restores.ts";
 
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
 /** The body of `POST /audit/restores`. 400 for anything else. */
 function parse(body: Readonly<Record<string, unknown>>): Restore {
-  const { kind, id, to } = body;
+  const { act, kind, id, to } = body;
   if (
+    typeof act === "string" &&
+    UUID.test(act) &&
     (kind === "repository" || kind === "account" || kind === "agent") &&
     typeof id === "number" &&
     Number.isSafeInteger(id) &&
     (to === null || (typeof to === "number" && Number.isSafeInteger(to)))
   )
-    return { on: { kind, id }, to };
+    return { act, on: { kind, id }, to };
   throw new HttpError({
     status: 400,
     type: "contract",
-    message: "the body is {kind: repository | account | agent, id, to}",
+    message: "the body is {act, kind: repository | account | agent, id, to}",
   });
 }
 
@@ -31,13 +35,15 @@ const SAME_ASK_MS = 60 * 60_000;
 /**
  * Write it down, as an administrator's act even where one of the owners asks: only an administrator can, and the
  * other owners hear of it. The same person asking for the
- * same moment again soon after is one ask, told once. A bookmark's moment isn't known, so each of those is its own.
+ * same moment again soon after is one ask, told once. A bookmark's moment isn't known, so only the same
+ * `act` again is the same ask.
  */
 function asked(
   access: Tenant.ContextAccess,
-  { on, to }: Restore,
+  { act, on, to }: Restore,
   now: number,
 ): void {
+  if (AuditSql.entriesOf(access.context.sql, act, 1).length > 0) return;
   const before = AuditSql.last(access.context.sql, on, "restore");
   const by = Audit.actorOfClaims(access.opened?.claims).by?.id;
   if (
@@ -47,7 +53,7 @@ function asked(
     now - before.at < SAME_ASK_MS
   )
     return;
-  AuditActs.byAdministrator(access, now, () => {
+  AuditActs.byAdministrator(access, now, act, () => {
     AuditSql.entry(access.context.sql, {
       what: "restore",
       who: null,

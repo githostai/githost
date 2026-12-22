@@ -835,6 +835,7 @@ describe("an administrator's point-in-time recovery (POST /api/admin/pitr)", () 
       was: { visibility: "private", epoch: 0, version: 4 },
     });
     expect(w.sent[4]?.body).toEqual({
+      act: expect.any(String) as unknown,
       kind: "repository",
       id: 501,
       to: Date.parse(AT),
@@ -861,7 +862,9 @@ describe("an administrator's point-in-time recovery (POST /api/admin/pitr)", () 
         w.sent
           .map((s) => s.path)
           .filter((p) => p === "/pitr" || p === "/audit/restores");
-      return { ask, paths };
+      const notes = () =>
+        w.sent.filter((s) => s.path === "/audit/restores").map((s) => s.body);
+      return { ask, paths, notes };
     };
     for (const what of [
       { object: "repo", name: "acceptance/pin" },
@@ -881,6 +884,9 @@ describe("an administrator's point-in-time recovery (POST /api/admin/pitr)", () 
         "/pitr",
         "/audit/restores",
       ]);
+      // The same ask again, whose first may have been kept though its answer was lost.
+      const [first, second] = later.notes();
+      expect(second).toEqual(first);
 
       const never = await world(2).ask({ ...what, bookmark: "b" });
       expect(never.status).toBe(200);

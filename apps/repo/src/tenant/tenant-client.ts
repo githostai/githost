@@ -230,9 +230,10 @@ async function keepTenantAudit(
 async function noteTenantRestore(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
-  { on, to }: Restores.Restore,
+  { act, on, to }: Restores.Restore,
 ): Promise<void> {
   await callTenant(access, ref, "POST", "/audit/restores", {
+    act,
     kind: on.kind,
     id: on.id,
     to,

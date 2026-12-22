@@ -8934,7 +8934,10 @@ describe("a site administrator's step into somebody's own, told to them (githost
   });
 
   it("tells a person before their account goes back, to when, and what may work again; asked again, once", async () => {
-    const restore = async (to: number | null): Promise<void> => {
+    const restore = async (
+      to: number | null,
+      act: string = crypto.randomUUID(),
+    ): Promise<void> => {
       const res = await env.TenantDomain.getByName(tenantName("person")).fetch(
         "https://tenant.local/audit/restores",
         {
@@ -8944,7 +8947,7 @@ describe("a site administrator's step into somebody's own, told to them (githost
             "Content-Type": "application/json",
             ...reasonHeader("its rows were damaged"),
           },
-          body: JSON.stringify({ kind: "account", id: A.person, to }),
+          body: JSON.stringify({ act, kind: "account", id: A.person, to }),
         },
       );
       expect(res.status, await res.text()).toBe(204);
@@ -8959,6 +8962,13 @@ describe("a site administrator's step into somebody's own, told to them (githost
         "Their reason: “its rows were damaged.” Tokens and keys ended since then may work again. Look through them.",
     ]);
     await restore(to + 60_000);
+    expect(await tellAll("person")).toBe(1);
+    // To a bookmark: the same ask again, as when its answer was lost, is told once; another is its own.
+    const act = crypto.randomUUID();
+    await restore(null, act);
+    await restore(null, act);
+    expect(await tellAll("person")).toBe(1);
+    await restore(null);
     expect(await tellAll("person")).toBe(1);
   });
 
@@ -8985,6 +8995,7 @@ describe("a site administrator's step into somebody's own, told to them (githost
           ...reasonHeader("a bad push"),
         },
         body: JSON.stringify({
+          act: crypto.randomUUID(),
           kind: "repository",
           id: REPOS.orgRepo,
           to: null,
@@ -9204,7 +9215,12 @@ describe("a site administrator's step into somebody's own, told to them (githost
           "Content-Type": "application/json",
           ...reasonHeader("its rows were damaged"),
         },
-        body: JSON.stringify({ kind: "account", id: A.person, to: 5 }),
+        body: JSON.stringify({
+          act: crypto.randomUUID(),
+          kind: "account",
+          id: A.person,
+          to: 5,
+        }),
       });
       expect(res.status, await res.text()).toBe(204);
     };

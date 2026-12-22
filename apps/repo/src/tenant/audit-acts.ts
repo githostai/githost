@@ -31,14 +31,15 @@ function byCaller<T>(
 
 /**
  * Run `change` in a transaction, as the request's caller, a site administrator: for what only one of those may do,
- * which stays an administrator's act where they own what it's about. The other owners hear of it.
+ * which stays an administrator's act where they own what it's about. The other owners hear of it. `act`: its id.
  */
 function byAdministrator<T>(
   access: Tenant.ContextAccess,
   now: number,
+  act: string,
   change: () => T,
 ): T {
-  return called(access, now, true, change);
+  return called(access, now, true, change, undefined, act);
 }
 
 function called<T>(
@@ -47,12 +48,14 @@ function called<T>(
   admin: boolean,
   change: () => T,
   why?: Audit.Why,
+  act?: string,
 ): T {
   return AuditSql.act(
     access.context.storage,
     {
       actor: Audit.actorOfClaims(access.opened?.claims),
       admin,
+      act,
       reason: access.reason,
       now,
       from: why === undefined ? undefined : { act: null, why },

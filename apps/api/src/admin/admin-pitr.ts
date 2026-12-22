@@ -197,11 +197,13 @@ async function postPitr(call: AdminCall): Promise<Response> {
     kind: "repository" | "account" | "agent",
     id: number,
   ): Promise<() => Promise<string | undefined>> => {
+    // One id for both asks: a first one kept whose answer was lost isn't kept, or told, twice.
+    const act = crypto.randomUUID();
     const note = async (): Promise<void> => {
       await TenantClient.noteRestore(
         { TenantDomain: env.TenantDomain, token: await claim("repo"), reason },
         { tenantId },
-        { on: { kind, id }, to: "at" in ask.to ? ask.to.at : null },
+        { act, on: { kind, id }, to: "at" in ask.to ? ask.to.at : null },
       );
     };
     try {
