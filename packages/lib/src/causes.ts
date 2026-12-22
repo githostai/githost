@@ -91,8 +91,8 @@ const CAUSE_TABLE = {
   "role-unread": failed,
   /** No machine was free to run it. */
   "no-machine": failed,
-  /** Its owner's machine minutes are used up. */
-  "machine-minutes": failed,
+  /** Its owner's machine minutes for the month are used up: the month turned, or a plan with more, it goes on. */
+  "machine-minutes": waits,
   /** Its account's cloud machines reached their monthly limit: raised, or the month turned, it goes on. */
   "machine-limit": waits,
   /** As many of its owner's agents are running as may at once: it starts when one of them finishes. */
@@ -112,7 +112,7 @@ const CAUSE_TABLE = {
   /** Its provider refused its last turn for good. */
   "turn-refused": waits,
   /** It was started or woken, and again by its runner, and never began on what it was told: started again, it's told it again. */
-  unanswered: { ...waits, needsNews: true },
+  unanswered: { ...waits, messageWakes: true, needsNews: true },
   /** Every command it ran failed, since Claude Code's sandbox can't run on its computer: started again once that's put right. */
   "sandbox-failed": waits,
   /** There's no model by the name it was started with, or none it can use: it's started again on another. */
@@ -200,6 +200,7 @@ function waitWords(cause: string, on?: string): string | undefined {
   switch (cause) {
     case "limit":
     case "machine-limit":
+    case "machine-minutes":
       return "is waiting for a usage limit to reset: it reads this then";
     case "no-place":
       return "is waiting for a place to run: it reads this when another of its owner's agents finishes";

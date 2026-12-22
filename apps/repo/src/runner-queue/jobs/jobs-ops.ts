@@ -9,8 +9,10 @@ import * as RunnerQueue from "../runner-queue.ts";
 import { MAX_KEPT } from "../runner-queue-parse.ts";
 import * as SessionsOps from "../sessions/sessions-ops.ts";
 import * as SessionsSql from "../sessions/sessions-sql.ts";
+import * as BootSql from "../boot/boot-sql.ts";
 import * as ForgetActor from "../boot/forget-actor.ts";
-import { isHeld } from "../codespace/standing-by.ts";
+import * as CodespaceSql from "../codespace/codespace-sql.ts";
+import { isHeld, isLocked } from "../codespace/standing-by.ts";
 import * as HeldOps from "../held/held-ops.ts";
 import * as AnswerActor from "./answer-actor.ts";
 import * as JobsSql from "./jobs-sql.ts";
@@ -45,13 +47,26 @@ function full(
  */
 const STOP_BOUND_MS = 25 * 60_000;
 
-/** A stop or retire not done STOP_BOUND_MS after it was queued fails, as an unanswered one (1 move). */
+/** Most stops and retires finished in one pass of a message. */
+const ENDS_PAGE = 20;
+
+/**
+ * A stop or retire not done STOP_BOUND_MS after it was queued fails, as an unanswered one (1 move). A retire in a
+ * locked codespace waits, since only its machine can keep the agent's work, and has that long from the unlock.
+ */
 function settleOverdue(
   context: Ctx.Context,
   job: JobsSql.JobRow,
   now: number,
 ): RunnerQueue.QueueSession[] {
-  if (job.state === "done" || now - job.createdAt < STOP_BOUND_MS) return [];
+  if (job.state === "done") return [];
+  const row =
+    context.entity.kind === "codespace"
+      ? CodespaceSql.select(context.sql)
+      : undefined;
+  if (row?.locked === true && job.kind === "retire") return [];
+  const since = Math.max(job.createdAt, row?.unlockedAt ?? 0);
+  if (now - since < STOP_BOUND_MS) return [];
   return finish(
     context,
     job,
@@ -147,10 +162,14 @@ function enqueue(
       return refuse("no-session", "A fresh session ends the agent's live one");
     // Renewing a start no runner took yet: nothing runs to end, so the start goes, as a stop of it
     // would, and the renewal is the agent's start. One a runner took is its runner's to end.
-    const untaken =
-      spec.kind === "fresh" && mine?.state === "starting"
+    // One that waits out a month's limit is asleep, its start still to be taken.
+    const waiting =
+      spec.kind === "fresh" &&
+      (mine?.state === "starting" || mine?.state === "asleep")
         ? JobsSql.selectUntaken(sql, mine.id)
         : undefined;
+    const untaken =
+      waiting !== undefined && waiting.kind !== "wake" ? waiting : undefined;
     if (spec.kind === "fresh" && mine !== undefined && untaken !== undefined) {
       JobsSql.markDone(
         sql,
@@ -195,6 +214,11 @@ function enqueue(
     // A remove is for the agent's folder, which outlives its sessions.
     if (s.state === "ended" && spec.kind !== "retire" && spec.kind !== "remove")
       return refuse("ended", "That session has ended");
+    // A start that waits out a month's limit starts it: a wake would only ask for the same.
+    const opening =
+      spec.kind === "wake" ? JobsSql.selectUntaken(sql, s.id) : undefined;
+    if (opening !== undefined && OPENS.has(opening.kind))
+      return { jobId: opening.id };
     // Each remove is its own: two for different folders are two jobs.
     const waiting =
       spec.kind === "remove"
@@ -294,6 +318,24 @@ const RUNS: ReadonlySet<RunnerQueue.JobKind> = new Set([
   "wake",
 ]);
 
+/**
+ * The jobs that wait out a month's limit (limitWaiting). A renewal doesn't: the session it would end is
+ * there to go on, and says so.
+ */
+const WAITS: ReadonlySet<RunnerQueue.JobKind> = new Set([
+  "start",
+  "resume",
+  "wake",
+]);
+
+/**
+ * Whether only what ends something is handed: a codespace that isn't standing by, or where nobody is signed
+ * in, or a container nothing else has been let start in (boot-actor.ts receiveAsk).
+ */
+const endsOnly = (context: Ctx.Context): boolean =>
+  isHeld(context) ||
+  (RunnerQueue.isCloud(context.entity.kind) && BootSql.isEndsOnly(context.sql));
+
 /** How long a job waits for a container of its size before the one running takes it anyway. */
 const RESIZE_WAIT_MS = 3 * 60_000;
 
@@ -382,9 +424,8 @@ function hand(
   const room =
     context.entity.capacity -
     (mode.kind === "push" ? mode.busy : JobsSql.busy(sql));
-  // A codespace that isn't standing by, or where nobody is signed in: nothing starts there yet.
-  const endsOnly = isHeld(context);
-  let next = JobsSql.selectNext(sql, now, room, endsOnly);
+  const onlyEnds = endsOnly(context);
+  let next = JobsSql.selectNext(sql, now, room, onlyEnds);
   while (
     next !== undefined &&
     OPENS.has(next.kind) &&
@@ -397,7 +438,7 @@ function hand(
       now,
     );
     HeldOps.left(context, next.id);
-    next = JobsSql.selectNext(sql, now, room, endsOnly);
+    next = JobsSql.selectNext(sql, now, room, onlyEnds);
   }
   if (next === undefined) return undefined;
   if (mode.kind === "take" && resizing(context, next, now, mode.size))
@@ -722,11 +763,11 @@ function finish(
           ? move(context, j.session, "running", now, opts)
           : move(context, j.session, "ended", now, failedAs(result)),
       );
-      // Unless a stop for it waits: that one settles it.
+      // Unless a stop for it waits: that one settles it. Its own wake may wait too, at a month's limit.
       if (
         spec.ends !== undefined &&
         !renewed &&
-        JobsSql.countOpenFor(sql, spec.ends) === 0
+        !JobsSql.isEnding(sql, spec.ends)
       )
         moved.push(
           move(
@@ -769,8 +810,11 @@ function finish(
           cause: "retired",
           why: result.ok
             ? "retired"
-            : "retired; its folder was kept: " +
-              (result.error ?? "the runner couldn't keep its work"),
+            : context.entity.kind === "codespace" &&
+                context.entity.revokedAt !== null
+              ? "retired; its codespace was deleted"
+              : "retired; its folder was kept: " +
+                (result.error ?? "the runner couldn't keep its work"),
         }),
       );
       if (result.ok) SessionsSql.removeFolder(sql, j.agentLogin);
@@ -814,7 +858,7 @@ function ack(
 
 /**
  * The jobs waiting to be taken fail with `why`, as the runner's own answer would: nothing will come
- * for them (boot-actor.ts). At most 20 a call. `nothingRuns`: the container isn't up, so a stop is done
+ * for them (boot-actor.ts). At most TAKEABLE a call. `nothingRuns`: the container isn't up, so a stop is done
  * already. A retire isn't: nobody kept its work.
  */
 function failWaiting(
@@ -822,19 +866,15 @@ function failWaiting(
   why: string,
   nothingRuns: boolean,
   now: number,
-  /** Leave the wakes queued: their sessions sleep, and say why. */
-  wakesWait = false,
   /** Why, as a key of lib's causes table, where it's known; each job's kind's own otherwise. */
   cause?: Cause,
 ): void {
-  const held = isHeld(context);
+  const held = endsOnly(context);
+  const locked = isLocked(context);
   for (const job of JobsSql.selectTakeable(context.sql, now)) {
-    // Held, it waits for its person and not for the container that didn't come.
+    // Held, it waits for its person or its account's limit, and not for the container that didn't come.
     if (held && RUNS.has(job.kind)) continue;
-    if (wakesWait && job.kind === "wake") {
-      SessionsOps.saySleepsWhy(context, job.session, "failed: " + why, now);
-      continue;
-    }
+    if (locked && job.kind === "retire") continue;
     finish(
       context,
       job,
@@ -845,6 +885,69 @@ function failWaiting(
       false,
     );
   }
+}
+
+/** The jobs that end something there. No limit holds one up. */
+const ENDS: ReadonlySet<RunnerQueue.JobKind> = new Set([
+  "stop",
+  "retire",
+  "remove",
+]);
+
+/**
+ * The jobs waiting past seq `after` hear that a limit of the account's for the month, `cause`, holds them. What
+ * would run a session stays queued, and the session sleeps, saying why. Anything else that would start the
+ * machine is refused, and what ends something waits for its turn there. At most TAKEABLE a call: the seq to go
+ * on from, or undefined once all have heard.
+ */
+function limitWaiting(
+  context: Ctx.Context,
+  why: string,
+  cause: Cause,
+  now: number,
+  after = 0,
+): number | undefined {
+  const held = isHeld(context);
+  const jobs = JobsSql.selectTakeable(context.sql, now, after);
+  for (const job of jobs) {
+    if (ENDS.has(job.kind) || (held && RUNS.has(job.kind))) continue;
+    if (!WAITS.has(job.kind)) {
+      finish(context, job, { ok: false, error: why, cause }, now, false);
+      continue;
+    }
+    const said = "failed: " + why;
+    // A start that never ran sleeps from here, and one asleep already says why it goes on.
+    if (
+      SessionsOps.moveSession(context, job.session, "asleep", now, {
+        why: said,
+        cause,
+      }) === undefined
+    )
+      SessionsOps.saySleepsWhy(context, job.session, said, now, false, cause);
+  }
+  return jobs.length < JobsSql.TAKEABLE ? undefined : jobs.at(-1)?.seq;
+}
+
+/** The stops waiting to be taken are done: their machine is off, so what they'd stop has ended. */
+function stopsDone(context: Ctx.Context, now: number): boolean {
+  const stops = JobsSql.selectQueuedStops(context.sql, ENDS_PAGE);
+  for (const job of stops) finish(context, job, { ok: true }, now, false);
+  return stops.length === ENDS_PAGE;
+}
+
+/**
+ * STOP_BOUND_MS after a codespace is unlocked: the next page of the ends that waited while it was locked, and
+ * weren't done since, fail as unanswered ones. Whether there may be more. Locked again since, they wait on, and that
+ * lock's end sees to them.
+ */
+function settleWaited(context: Ctx.Context, now: number): boolean {
+  const row = CodespaceSql.select(context.sql);
+  const at = row?.unlockedAt ?? null;
+  if (row === undefined || row.locked || at === null) return false;
+  if (now - at < STOP_BOUND_MS) return false;
+  const waited = JobsSql.selectEndsBefore(context.sql, at, ENDS_PAGE);
+  for (const job of waited) settleOverdue(context, job, now);
+  return waited.length === ENDS_PAGE;
 }
 
 /** A job no runner took fails with `why`, as the runner's own answer would (untaken-actor.ts). */
@@ -893,6 +996,8 @@ function stopAll(
 }
 
 export {
+  ENDS,
+  endsOnly,
   STOP_BOUND_MS,
   WORKFLOW_HOLD_MS,
   ack,
@@ -901,10 +1006,13 @@ export {
   failDead,
   failUntaken,
   failWaiting,
+  limitWaiting,
   releaseHeld,
   requeueHeld,
   push,
   settleOverdue,
+  settleWaited,
+  stopsDone,
   stopAll,
   take,
   workflowsRefused,

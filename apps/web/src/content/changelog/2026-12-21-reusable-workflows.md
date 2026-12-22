@@ -1,7 +1,7 @@
 ---
 title: "Call one workflow from another"
 date: "2026-12-21"
-order: 7
+order: 8
 added: "2026-12-22T00:59:24Z"
 docs:
   label: "Reusable workflows"

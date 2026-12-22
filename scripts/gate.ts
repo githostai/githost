@@ -318,6 +318,13 @@ const SUITES: Suite[] = [
     build: false,
     after: "clippy",
   },
+  // A person's codespace from start to finish, on this commit's agent image (scripts/codespace.ts); on GitHub's machines alone.
+  {
+    name: "codespace",
+    cmd: [node, "scripts/codespace.ts"],
+    prebuilt: true,
+    after: "system",
+  },
   ...apiSuites,
   // With its real-browser pass (axe, in the platform Chrome).
   {
@@ -540,6 +547,7 @@ if (args.includes("--plan")) {
     ["ui", "signin"],
     ["api/1", "api"],
     ["web", "battery", "gh"],
+    ["codespace"],
     ["serve"],
     ["tsc", "fmt", "lint", "paths", "plugin", "brand", "selfhost", "config"],
   ];
