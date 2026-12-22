@@ -1834,6 +1834,30 @@ describe("starting", () => {
     expect(named.body).toMatchObject({ runner: "r3" });
   });
 
+  it("an agent on a computer its person stopped stays there, unless a start names somewhere else (githost#237)", async () => {
+    await world();
+    const id = await started({ runner: "r1" });
+    await move(moveOf(id, 1, "running"));
+    await move(
+      moveOf(id, 2, "asleep", { why: "laptop was stopped by its person" }),
+    );
+    await offlineFor(id, 60 * 60_000);
+    await laptopGone(true);
+    const bare = { goal: null, message: null, role: undefined };
+    const woken = { authors: [ACCOUNTS.person] };
+    expect(await wakeCheck(woken)).toMatchObject({ wake: true, runner: "r1" });
+    expect((await start(bare)).body).toMatchObject({ type: "busy" });
+    const back = await start({ ...bare, runner: "r1" });
+    expect(back.body).toMatchObject({ type: "waits-for-computer" });
+    expect(await newest()).toMatchObject({ id, state: "asleep" });
+    const named = await start({ ...bare, runner: "r3" });
+    expect(named.status, JSON.stringify(named.body)).toBe(202);
+    expect(named.body).toMatchObject({ runner: "r3", resumes: null });
+    expect((await jobs()).at(-1)).toMatchObject({
+      spec: { kind: "stop", session: id },
+    });
+  });
+
   it("an agent asleep on a computer that's gone starts on another when started, and its old session stops there once it's back (githost#237)", async () => {
     await world();
     const lost = await lostOnLaptop();
