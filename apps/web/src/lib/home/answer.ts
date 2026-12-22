@@ -28,6 +28,8 @@ export interface Trouble {
   /** What a person can do about it: the words, and whom or what it's done to. */
   readonly act:
     | { readonly kind: "fund" | "restart"; readonly agent: string }
+    /** Where the account's keys are saved: `org`, or null for the reader's own. */
+    | { readonly kind: "key"; readonly org: string | null }
     | { readonly kind: "agents" }
     | null;
 }
@@ -129,10 +131,17 @@ export function troubleOf(i: Incident, viewer: string | null): Trouble {
     case "key-refused":
       return {
         ...base,
-        title: `Claude refused the key or sign-in of ${n === 1 ? "an agent" : `${String(n)} agents`}`,
-        // The read doesn't say whether it was refused as they started or as they worked.
-        detail: `Save a new one. An agent that was working goes on by itself; one that couldn't start needs starting again.`,
-        act: n === 1 && bot !== null ? { kind: "restart", agent: bot } : many,
+        title: `Claude refused the key or sign-in of ${one !== null ? shortOf(one) : n === 1 ? "an agent" : `${String(n)} agents`}`,
+        // Asleep, it was refused as they worked, and a new one wakes them; else it was as they started (githost#470).
+        detail:
+          i.asleep === true
+            ? `Save a new one, and ${it} ${n === 1 ? "goes" : "go"} on by ${n === 1 ? "itself" : "themselves"}.`
+            : i.asleep === false
+              ? `Save a new one, then start ${n === 1 ? "it" : "them"} again.`
+              : `Save a new one. Those that were working go on by themselves; those that couldn't start need starting again.`,
+        // An agent on githost's own machine runs on a key its owner saved, whoever started it. Starting it
+        // again on the one that was refused would be refused again.
+        act: { kind: "key", org: i.owner === viewer ? null : i.owner },
       };
     case "disk-full":
       return {

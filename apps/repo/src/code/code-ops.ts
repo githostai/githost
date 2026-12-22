@@ -508,6 +508,7 @@ async function engine<T>(
   // The check for the ids the caller named is a param too, so an answer kept from before a scan
   // found one unreachable, or before a pack holding it was listed, is never the one given after.
   params = checked(call, params);
+  const began = Date.now();
   // The engine's answer is a function of its params (oids, never refs), so it's kept by them: a
   // hot read reaches the engine once a day, or after a repack drops packs (code-cache.ts).
   const answer = await cachedRead<T>(
@@ -525,12 +526,20 @@ async function engine<T>(
         params,
       ),
   );
+  const took = Date.now() - began;
+  if (took > SLOW_MS)
+    console.info(
+      `code: r${String(context.entity.repoId)} ${action} took ${String(took)} ms, ${String(PacksSql.select(context.sql).length)} packs listed`,
+    );
   if (answer.ok) return answer.value;
   throw new EngineFail(answer.status, {
     ...answer.detail,
     error: answer.message,
   });
 }
+
+/** A read slower than this is logged: what somebody waiting for a page notices (githost#796). */
+const SLOW_MS = 1_000;
 
 /** The engine's refusal: its whole `{error, …}`, passed on. */
 class EngineFail extends Error {

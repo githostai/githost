@@ -1974,12 +1974,13 @@ describe("reclaim", () => {
       writePacksByHand(c.sql, "UPDATE packs SET hidden = 1 WHERE key = ?", p1);
       const stray = () => PacksSql.select(c.sql).map((p) => p.stray ?? null);
       // Listed unmarked, yet a visible root reaches 400 bytes of it: marked, even by a scan that
-      // may clear marks, so a fetch's grant lists the hidden packs again.
+      // may clear marks, so a fetch's grant lists the hidden packs again. A move's mark: what it holds
+      // may still be read by id.
       PacksSql.replaceLive(c.sql, [visible, row(1000, 600)], 1, true);
-      expect(stray()).toEqual([null, ["unknown"]]);
+      expect(stray()).toEqual([null, [PacksSql.MOVED_TIP]]);
       // Still reached: it stays.
       PacksSql.replaceLive(c.sql, [visible, row(1000, 600)], 2, true);
-      expect(stray()).toEqual([null, ["unknown"]]);
+      expect(stray()).toEqual([null, [PacksSql.MOVED_TIP]]);
       // Only kept roots reach it now: the mark clears.
       PacksSql.replaceLive(c.sql, [visible, row(1000, 1000)], 3, true);
       expect(stray()).toEqual([null, null]);

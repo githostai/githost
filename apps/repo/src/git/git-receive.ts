@@ -46,7 +46,7 @@ import * as ReplicationOps from "../replication/replication-ops.ts";
 import * as PacksActor from "../packs/packs-actor.ts";
 import * as PacksSql from "../packs/packs-sql.ts";
 import * as ReceivesOps from "../packs/receives-ops.ts";
-import { holdsUnreadable } from "../packs/plan.ts";
+import { holdsUnreadable, isStray } from "../packs/plan.ts";
 import * as Protection from "../protection/protection.ts";
 import * as ProtectionSql from "../protection/protection-sql.ts";
 import * as CiSql from "../ci/ci-sql.ts";
@@ -69,7 +69,7 @@ import * as PullsSql from "../pulls/pulls-sql.ts";
 import * as Pulls from "../pulls/pulls.ts";
 import { pusherOf } from "../repo/acting.ts";
 import * as GitPropose from "./git-propose.ts";
-import { isRefName, ZERO_OID } from "../refs/refs.ts";
+import { isEnded, isRefName, ZERO_OID } from "../refs/refs.ts";
 import * as RefsOps from "../refs/refs-ops.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import * as Leaked from "../repo/leaked.ts";
@@ -389,6 +389,7 @@ type ReceiveOpened =
  * at an object stored already (objects-ops.ts), which is a push of an empty pack.
  * `hold` keeps it until its commit: in a row, for a push whose commit is another request, and whose
  * pack somebody has to clear if that never comes.
+ * `stored`: it brings no pack, so its tip may be anywhere, a hidden pack included.
  */
 async function openReceive(
   access: Repo.ContextAccess,
@@ -396,6 +397,7 @@ async function openReceive(
   hold: (receive: PacksSql.Receive) => void = (receive) => {
     PacksSql.insertReceive(access.context.sql, receive);
   },
+  stored = false,
 ): Promise<ReceiveOpened> {
   const once = roleOnce(access);
   let paths;
@@ -498,9 +500,7 @@ async function openReceive(
   const exp = now + windowMs;
   const id = PacksSql.receiveId(exp);
   const packs = context.storage.transactionSync((): PacksSql.Val[] => {
-    // Not the hidden packs: what a push builds on is then always in a
-    // pack a clone is given, so no push makes a ref reach into a hidden one.
-    const listed = PacksSql.select(context.sql).filter((p) => !p.hidden);
+    const listed = checkedAgainst(context.sql, stored);
     hold({
       id,
       packKey: key,
@@ -569,6 +569,23 @@ async function openReceive(
       hooks,
     },
   };
+}
+
+/**
+ * The packs a push is checked against. Not an unmarked hidden pack: what a push builds on is then in
+ * a pack a clone is given, so no push makes a ref reach into one. A marked one, because a ref may
+ * reach into it already (a branch made at a save, a kept tip restored, a merge of either), and git
+ * sends nothing it's been told the repository has: refused, that branch would take no push until a
+ * rewrite. And any, for a ref pointed at an object stored already (`stored`), which has nothing to
+ * send. What relies on one marks them (applyRefs). They're last, so what a visible pack holds too is
+ * found in that one, and marks nothing.
+ */
+function checkedAgainst(sql: SqlStorage, stored = false): PacksSql.Val[] {
+  const all = PacksSql.select(sql);
+  return [
+    ...all.filter((p) => !p.hidden),
+    ...all.filter((p) => p.hidden && (stored || isStray(p))),
+  ];
 }
 
 /** What the engine checks a push against: `packs`, granted and sized. */
@@ -672,7 +689,7 @@ async function checkAgain(
   const packs = context.storage.transactionSync(
     (): PacksSql.Val[] | undefined => {
       PacksSql.dropForgotten(sql, o.forgotten);
-      const listed = PacksSql.select(sql).filter((p) => !p.hidden);
+      const listed = checkedAgainst(sql);
       return PacksSql.relistReceive(
         sql,
         req.id,
@@ -1137,7 +1154,7 @@ function applyReceive(
       // looked for the hooks there.
       choosesDefault:
         req.choosesDefault && req.refused.length + refusals.length === 0,
-      // Its check saw no hidden pack. A listed pack with a mark other than a move's (a made object's, a
+      // Its check saw no unmarked hidden pack (checkedAgainst), and a hidden one isn't `closed`. A listed pack with a mark other than a move's (a made object's, a
       // refused push's) may itself name what only a hidden one holds, so what it relied on there
       // (a thin pack's base, a tip pointed at with no pack) leaves the hidden packs to be marked.
       ...(o.used.every((k) => closed.has(k)) ? { visibleOnly: true } : {}),
@@ -1322,6 +1339,16 @@ function applyReceive(
         .filter((oid) => oid !== ZERO_OID && !reached.has(oid));
       // Refused before the engine had the push: which commits came for them, nobody recorded.
       if (req.refused.length > 0) stray.push(PacksSql.UNKNOWN_TIP);
+      // Saved work in a public repository is no clone's (readable-ops.ts visibleQueries): its pack is
+      // hidden, so the others stream on without it. Pushed with a branch, the one pack holds both, and
+      // isn't streamed until a rewrite has split them.
+      const saves =
+        context.entity.visibility === "public"
+          ? applied.filter((u) => isEnded(u.name)).length
+          : 0;
+      const hidden =
+        saves > 0 && saves === applied.length && proposed.opened === 0;
+      if (saves > 0 && !hidden) stray.push(PacksSql.SAVED_MARK);
       PacksSql.insert(
         sql,
         {
@@ -1332,6 +1359,7 @@ function applyReceive(
           cut: o.cut,
           merged: null,
           stray,
+          hidden,
         },
         // The packs listed when the receive opened: a pack listed since may
         // share objects with this one. Not `used`, the few the check relied on, which counted

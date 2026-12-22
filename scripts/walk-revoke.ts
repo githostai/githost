@@ -91,6 +91,7 @@ export default async function walk(w: Walk): Promise<void> {
   await says("harbor's apart", "2 of harbor's agents");
   await says("names quarry", "It leaves quarry with no owner who can act");
   await four("agents-confirm");
+  await page.getByLabel("Why?").fill("Her account was taken over");
   await page.getByRole("button", { name: "Revoke ines and 3 agents" }).click();
   await page.waitForLoadState();
   await says("counts them again", "ines is revoked, with 3 agents");
