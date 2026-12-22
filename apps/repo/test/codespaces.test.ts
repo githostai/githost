@@ -376,7 +376,7 @@ describe("an account's codespace secrets", () => {
     await put("ALL", {});
     await put("PRIV", { visibility: "private" });
     await put("SEL", { selected: [501, 502] });
-    await put("PLACED", { place: WHERE });
+    await put("ANTHROPIC_AUTH_TOKEN", { place: WHERE });
     await put(Codespaces.LOGIN_NAME, {});
     const names = async (repoId: number | null, isPrivate: boolean) =>
       (
@@ -390,19 +390,21 @@ describe("an account's codespace secrets", () => {
       ).body.secrets;
     expect((await names(null, false)).map((s) => s.name)).toEqual([
       "ALL",
-      "PLACED",
+      "ANTHROPIC_AUTH_TOKEN",
     ]);
     expect((await names(600, true)).map((s) => s.name)).toEqual([
       "ALL",
-      "PLACED",
+      "ANTHROPIC_AUTH_TOKEN",
       "PRIV",
     ]);
     expect((await names(501, false)).map((s) => s.name)).toEqual([
       "ALL",
-      "PLACED",
+      "ANTHROPIC_AUTH_TOKEN",
       "SEL",
     ]);
-    const placed = (await names(null, false)).find((s) => s.name === "PLACED");
+    const placed = (await names(null, false)).find(
+      (s) => s.name === "ANTHROPIC_AUTH_TOKEN",
+    );
     expect(placed).toMatchObject({ box: null, place: WHERE });
 
     // Selection: set, add, remove, read; gone with its secret.
@@ -544,7 +546,7 @@ describe("a held-back secret goes somewhere new, or into machines, only with its
   ] as const)("%s", async (_level, iss, purpose, prefix) => {
     const id = fresh();
     const token = await claim(iss, purpose, id);
-    const path = "/secrets/CLOUDFLARE_API_TOKEN";
+    const path = "/secrets/ANTHROPIC_AUTH_TOKEN";
     const put = (body: Record<string, unknown>) =>
       call<Codespaces.PutAnswer>(prefix + String(id), token, "PUT", path, {
         ...body,
@@ -584,6 +586,46 @@ describe("a held-back secret goes somewhere new, or into machines, only with its
   });
 });
 
+describe("only Claude's credentials are held back: anything else is saved as a key (#757)", () => {
+  it.each([
+    ["a person's", "auth", "codespaces-user", "a"],
+    ["an organization's", "auth", "codespaces", "a"],
+    ["a repository's", "repo", "codespaces", "r"],
+  ] as const)("%s", async (_level, iss, purpose, prefix) => {
+    const id = fresh();
+    const token = await claim(iss, purpose, id);
+    const put = (body: Record<string, unknown>) =>
+      call<Codespaces.PutAnswer>(
+        prefix + String(id),
+        token,
+        "PUT",
+        "/secrets/CLOUDFLARE_API_TOKEN",
+        body,
+      );
+    const refused = { status: 422, body: { type: "save-a-key" } };
+    const value = { value: VALUE };
+    expect(await put({ value, place: WHERE })).toMatchObject(refused);
+    // Saved as a secret like any other, it can't be held back later either.
+    expect((await put({ value, place: null })).status).toBe(201);
+    expect(await put({ place: WHERE })).toMatchObject(refused);
+    // One held back before the rule stays so, given a new value too, until its setter says otherwise.
+    await runInDurableObject(
+      env.KeysDomain.getByName(prefix + String(id)),
+      (_held: unknown, state: DurableObjectState) => {
+        // The log's trigger wants an act to write under, and nobody did this one.
+        state.storage.sql
+          .exec(
+            "DROP TRIGGER audit_codespaces_secrets_au; UPDATE codespaces_secrets SET place = ?",
+            JSON.stringify(WHERE),
+          )
+          .toArray();
+      },
+    );
+    expect((await put({ value })).body.secret.place).toEqual(WHERE);
+    expect((await put({ value, place: null })).body.secret.place).toBeNull();
+  });
+});
+
 describe("a secret held back for githost itself is refused as it's saved: no agent would ever get it (#772)", () => {
   it.each([
     ["a person's", "auth", "codespaces-user", "a"],
@@ -606,7 +648,7 @@ describe("a secret held back for githost itself is refused as it's saved: no age
       },
     );
     const put = (hosts: readonly string[]) =>
-      call(prefix + String(id), token, "PUT", "/secrets/CLOUDFLARE_API_TOKEN", {
+      call(prefix + String(id), token, "PUT", "/secrets/ANTHROPIC_AUTH_TOKEN", {
         value: { value: VALUE },
         place: { ...WHERE, hosts },
       });
@@ -700,7 +742,9 @@ describe("a person's secrets, by agent, and held back (access.md §5, the wiki's
     const put = (name: string, body: Record<string, unknown> = {}) =>
       p.put(name, { value: { value: VALUE }, selected: [501], ...body });
     expect((await put("MINE")).status).toBe(201);
-    expect((await put("PLACED", { place: WHERE })).status).toBe(201);
+    expect((await put("ANTHROPIC_AUTH_TOKEN", { place: WHERE })).status).toBe(
+      201,
+    );
     const ask = async <T>(path: string, body: Record<string, unknown>) =>
       await call<T>(
         p.name,
@@ -716,14 +760,14 @@ describe("a person's secrets, by agent, and held back (access.md §5, the wiki's
     // For none of their agents, until they choose.
     expect(await names(501)).toEqual([]);
     expect(await names(501, true)).toEqual([
+      ["ANTHROPIC_AUTH_TOKEN", true],
       ["MINE", false],
-      ["PLACED", true],
     ]);
     expect(await names(502, true)).toEqual([]);
     const use = async (repoId: number, person?: true) =>
       (
         await ask<Codespaces.UseAnswer>("/use", {
-          name: "PLACED",
+          name: "ANTHROPIC_AUTH_TOKEN",
           repoId,
           person,
         })
@@ -903,61 +947,61 @@ describe("a person's secrets, by agent, and held back (access.md §5, the wiki's
 
   it("gives a secret to the agents chosen, and a start or a use to no other", async () => {
     const p = await person();
-    await p.put("CLOUDFLARE_API_TOKEN", {
+    await p.put("ANTHROPIC_AUTH_TOKEN", {
       value: { value: VALUE },
       selected: [501],
       selectedAgents: [AGENT],
       place: WHERE,
     });
     expect((await p.start(AGENT)).map((s) => s.name)).toEqual([
-      "CLOUDFLARE_API_TOKEN",
+      "ANTHROPIC_AUTH_TOKEN",
     ]);
     expect(await p.start(OTHER)).toEqual([]);
     // The key door's ask: the box while it applies to that start, refused from the moment it doesn't.
-    const may = await p.use("CLOUDFLARE_API_TOKEN", AGENT);
+    const may = await p.use("ANTHROPIC_AUTH_TOKEN", AGENT);
     expect(may).toMatchObject({ may: true, place: WHERE });
     if (!may.may) throw new Error("refused");
     expect(
       await opened(
         { kind: "account", accountId: p.id },
-        "CLOUDFLARE_API_TOKEN",
+        "ANTHROPIC_AUTH_TOKEN",
         may.box,
       ),
     ).toBe(VALUE);
-    expect(await p.use("CLOUDFLARE_API_TOKEN", OTHER)).toMatchObject({
+    expect(await p.use("ANTHROPIC_AUTH_TOKEN", OTHER)).toMatchObject({
       may: false,
     });
-    expect(await p.use("CLOUDFLARE_API_TOKEN", AGENT, 999)).toMatchObject({
+    expect(await p.use("ANTHROPIC_AUTH_TOKEN", AGENT, 999)).toMatchObject({
       may: false,
     });
     await call(
       p.name,
       p.token,
       "DELETE",
-      "/secrets/CLOUDFLARE_API_TOKEN/agents/" + String(AGENT),
+      "/secrets/ANTHROPIC_AUTH_TOKEN/agents/" + String(AGENT),
     );
-    expect(await p.use("CLOUDFLARE_API_TOKEN", AGENT)).toMatchObject({
+    expect(await p.use("ANTHROPIC_AUTH_TOKEN", AGENT)).toMatchObject({
       may: false,
     });
     // Given again, then no longer held back: a use is refused (its value reaches a machine only at a start).
-    await call(p.name, p.token, "PUT", "/secrets/CLOUDFLARE_API_TOKEN/agents", {
+    await call(p.name, p.token, "PUT", "/secrets/ANTHROPIC_AUTH_TOKEN/agents", {
       agentIds: [AGENT],
     });
-    expect(await p.use("CLOUDFLARE_API_TOKEN", AGENT)).toMatchObject({
+    expect(await p.use("ANTHROPIC_AUTH_TOKEN", AGENT)).toMatchObject({
       may: true,
     });
-    await p.put("CLOUDFLARE_API_TOKEN", {
+    await p.put("ANTHROPIC_AUTH_TOKEN", {
       value: { value: VALUE },
       place: null,
     });
-    expect(await p.use("CLOUDFLARE_API_TOKEN", AGENT)).toMatchObject({
+    expect(await p.use("ANTHROPIC_AUTH_TOKEN", AGENT)).toMatchObject({
       may: false,
     });
     const listed = await call<Codespaces.SelectedAgents>(
       p.name,
       p.token,
       "GET",
-      "/secrets/CLOUDFLARE_API_TOKEN/agents",
+      "/secrets/ANTHROPIC_AUTH_TOKEN/agents",
     );
     expect(listed.body).toEqual({
       totalCount: 1,

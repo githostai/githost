@@ -761,6 +761,118 @@ describe("stopping an agent with everyone under it", () => {
     ).toMatchObject({ state: "starting", resumes: session, startedBy: lead });
   });
 
+  it("taken over once its person left, starts nothing by itself, then begins afresh for the one it answers to now (#835)", async () => {
+    await world();
+    expect((await construct("org")).status).toBe(201);
+    await construct("stranger");
+    await setMembers("org", ["person", "stranger"], []);
+    const id = await make("tidy", "org");
+    await storeRunner("org", false);
+    // The organization's computer takes agents the other owner starts, too.
+    await within(ACCOUNTS.org, (c) => {
+      c.sql
+        .exec(
+          "INSERT INTO RunnerAllowed (accountId, runnerId, allowedId, addedBy, addedAt) VALUES (?, 'r1', ?, ?, ?) RETURNING runnerId",
+          ACCOUNTS.org,
+          ACCOUNTS.stranger,
+          ACCOUNTS.person,
+          Date.now(),
+        )
+        .toArray();
+    });
+    const started = await as("person", id, "POST", "/session", {
+      runner: null,
+      goal: null,
+      message: "between us: the tide tables are wrong",
+      fresh: false,
+      resume: false,
+    });
+    expect(started.status, JSON.stringify(started.body)).toBe(202);
+    const session = String(field(started.body, "id"));
+    await runDurableObjectAlarm(stub(id));
+    const move = async (seq: number, state: string, why: string | null) => {
+      const moved = await send(
+        id,
+        await serviceSeal("auth", "runner-queue/moved", { for: id }),
+        "POST",
+        "/session/moved",
+        {
+          kind: "session/moved",
+          agentId: id,
+          session,
+          runner: "r1",
+          seq,
+          state,
+          why,
+          nativeId: "n1",
+          workdir: "/w",
+          kept: null,
+        },
+      );
+      expect(moved.status, JSON.stringify(moved.body)).toBe(204);
+    };
+    await move(1, "running", null);
+    // Its person leaves, and the organization stops it.
+    await setMembers("org", ["stranger"], ["stranger"]);
+    const left = await send(
+      id,
+      await serviceSeal("auth", "member-left", { for: ACCOUNTS.person }),
+      "POST",
+      "/tokens/made-by",
+      { memberId: ACCOUNTS.person, at: Date.now() },
+    );
+    expect(left.status, JSON.stringify(left.body)).toBeLessThan(300);
+    await move(2, "ended", "stopped");
+    expect(await isStopped(id)).toBe(true);
+    const may = async (who: FixtureAccount) =>
+      field((await as(who, id, "GET", "/page")).body, "may", "adopt");
+    expect(await may("person")).toBe(false);
+    expect(await may("stranger")).toBe(true);
+    const wrote = Date.now();
+    await new Promise((r) => setTimeout(r, 5));
+    const taken = await as("stranger", id, "PUT", "/creator", {
+      creatorId: ACCOUNTS.stranger,
+    });
+    expect(taken.status, JSON.stringify(taken.body)).toBe(200);
+    expect(await isStopped(id)).toBe(false);
+    const asked = async (by: number, at: number) =>
+      (
+        await send(
+          id,
+          await serviceSeal("auth", "inbox/wake", { for: id }),
+          "POST",
+          "/session/wake-check",
+          { authors: [by], at: Date.now(), asked: { by, at } },
+        )
+      ).body;
+    const open = () => within(id, (c) => SessionSql.selectOpen(c.sql, id));
+    // What they wrote while it was stopped, and what its first person writes now, start nothing.
+    expect(await asked(ACCOUNTS.stranger, wrote)).toMatchObject({
+      wake: false,
+    });
+    expect(await asked(ACCOUNTS.person, Date.now() + 1000)).toMatchObject({
+      wake: false,
+    });
+    expect(await open()).toBeUndefined();
+    expect(
+      field((await as("stranger", id, "GET", "/session/list")).body, "afresh"),
+    ).toBe(true);
+    // Written to since, it starts as them, in a conversation of its own that says nothing of the last.
+    expect(await asked(ACCOUNTS.stranger, Date.now() + 1000)).toEqual({
+      wake: false,
+      why: "started",
+    });
+    expect(await open()).toMatchObject({
+      state: "starting",
+      resumes: null,
+      startedBy: ACCOUNTS.stranger,
+      message: null,
+    });
+    expect(
+      field((await as("stranger", id, "GET", "/session/list")).body, "afresh"),
+    ).toBe(false);
+  });
+
   it("hears its own session end when it's the top, so the stop is done", async () => {
     const { lead, scout, relay, deep } = await team();
     await storeRunner("person", false);

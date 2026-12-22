@@ -127,7 +127,7 @@ const QUIET_MS = 500;
 function unlessHidden<T>(
   asked: Promise<T>,
   after: number,
-  hidden: () => Promise<boolean>,
+  hidden: () => Promise<boolean | undefined>,
   instead: () => T,
 ): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -135,7 +135,7 @@ function unlessHidden<T>(
       hidden().then(
         (is) => {
           // An answer already on its way out goes first: a refusal that never looked at the name is the same for all.
-          if (is)
+          if (is === true)
             setTimeout(() => {
               try {
                 resolve(instead());
@@ -165,13 +165,13 @@ type Outcome<T> =
 /**
  * A signed-out reader's answer from `asked`, where `hidden` says whether they may not know what it asks
  * about. Anything but a refusal (`refused`) goes out as it comes, and so does every answer about what isn't
- * hidden. The rest is `instead`, never sooner than QUIET_MS after `began`: so it takes the same time for a name
+ * hidden. Undefined is not known: the answer is `asked`'s own. The rest is `instead`, never sooner than QUIET_MS after `began`: so it takes the same time for a name
  * nothing has, and `hidden`, which can be a little behind, only stands where `asked` hasn't answered by then.
  */
 async function strangersAnswer<T>(
   asked: Promise<T>,
   began: number,
-  hidden: () => Promise<boolean>,
+  hidden: () => Promise<boolean | undefined>,
   refused: (outcome: Outcome<T>) => boolean,
   instead: () => T,
 ): Promise<T> {

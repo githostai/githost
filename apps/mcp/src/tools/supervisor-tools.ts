@@ -422,7 +422,7 @@ function goalOf(a: ToolArgs): Session.Goal | null | undefined | string {
     return "goal.repo is owner/name";
   if (typeof number === "number" && Number.isInteger(number) && number >= 1)
     return { repo, number, ...words };
-  return "goal names an issue's number";
+  return "goal.repo goes with an issue's number (goal.number); for a goal in words, give goal.text without goal.repo";
 }
 
 /** The message argument: undefined when absent, or the message why it isn't one. */
@@ -1169,12 +1169,12 @@ function heldWords(
     );
   const need =
     held.reason === "sign-in"
-      ? (yours ? "You haven't" : who + " hasn't") +
-        " signed in to Claude in " +
+      ? // Nothing tells one that never was from one Claude has since refused (held-words.ts).
+        "Nobody is signed in to Claude in " +
         their +
-        " yet. It starts once " +
-        (yours ? "you have" : "they have") +
-        "." +
+        ", or that sign-in has stopped working. It starts once " +
+        (yours ? "you sign in" : who + " signs in") +
+        " there." +
         (yours && held.machine !== null && held.on === "codespace"
           ? " Its terminal is on its page: " +
             ctx.links +
@@ -1636,8 +1636,8 @@ function startingWords(
     login +
     " is starting on runner " +
     runner +
-    (left.length > 0 ? ", with " + left.join(" and ") + "," : "") +
-    waitsHow(waits)
+    waitsHow(waits) +
+    (left.length > 0 ? " githost still has " + left.join(" and ") + "." : "")
   );
 }
 
@@ -1647,9 +1647,9 @@ function waitsHow(waits: Session.StartWaits | undefined): string {
     case undefined:
       return " and runs when its runner takes it. Watch it with `agent`. A start that can't finish within ten minutes ends failed, `agent` says why, and its maker is told.";
     case "offline":
-      return " which is off: the start waits 15 minutes for it, then ends failed. `agent` says how it stands.";
+      return ", which is off: the start waits 15 minutes for it, then ends failed. `agent` says how it stands.";
     case "full":
-      return " which is full: the start waits for room. `agent` says how it stands.";
+      return ", which is full: the start waits for room. `agent` says how it stands.";
     case "sign-in":
       return ", its person's codespace, where nobody is signed in to Claude: the start waits until they sign in there. `agent` says how it stands.";
     case "not-standing-by":
