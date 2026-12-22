@@ -5,11 +5,11 @@
 //
 // Bounds, in subrequests: the Inbox's words on those issues and pull requests (1), and which of their
 // repositories the viewer reads (1); none where no row asked in a comment.
-import * as InboxClient from "@githost/repo/inbox";
 import { readableRepos } from "../home/read";
 import type { Services } from "../services/request";
 import { asksYou, type Spoke } from "./spoke-words";
 import { askWords, onOf } from "./ask-words.ts";
+import { askedThere } from "./asked-there.ts";
 
 export { askShown } from "./ask-words.ts";
 
@@ -39,16 +39,10 @@ export async function askedIn(
   if (asking.length === 0) return NONE_ASKED;
   const [there, repos] = await Promise.all([
     // Without the words, a row still says where it asked.
-    s
-      .withSeal(async (on) => {
-        s.budget.spend("inbox asked");
-        return InboxClient.asked(
-          (await s.rest(on)).inbox,
-          { accountId },
-          asking.map((a) => a.on),
-        );
-      })
-      .catch(() => ({ asked: [] })),
+    askedThere(
+      s,
+      asking.map((a) => a.on),
+    ).catch(() => []),
     readableRepos(s, [...new Set(asking.map((a) => a.on.repoId))]).catch(
       () => null,
     ),
@@ -57,7 +51,7 @@ export async function askedIn(
   const words = new Map<string, string>();
   for (const { agent, on } of asking) {
     const w = names.has(on.repoId)
-      ? askWords(there.asked, agent.id, on, reader)
+      ? askWords(there, agent.id, on, reader)
       : null;
     if (w !== null) words.set(agent.login.toLowerCase(), w);
   }

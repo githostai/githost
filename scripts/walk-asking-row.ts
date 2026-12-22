@@ -101,6 +101,13 @@ export default async function walk(w: Walk): Promise<void> {
     list.includes(LEDGER),
     around(list, LEDGER),
   );
+  const homeRead = await words("/");
+  check(
+    "and on Home",
+    homeRead.includes(LEDGER),
+    around(homeRead, "ledger-check"),
+  );
+  await views("home-read", "/");
   await views("list-read", "/agents");
 
   // Answered, on the issue it asked on.
