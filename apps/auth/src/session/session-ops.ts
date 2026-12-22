@@ -1916,6 +1916,17 @@ function beganUnderAnother(
   );
 }
 
+/**
+ * Whose standing githost starts the agent on after `session`: whoever started that session, or, taken over since,
+ * the person who took it over, though whoever started it may still be there (githost#835).
+ */
+function startsFor(context: Account.Context, session: Session.Val): number {
+  const person = chainOf(context).at(-1);
+  return person !== undefined && beganUnderAnother(context, session)
+    ? person
+    : session.startedBy;
+}
+
 /** Who took the agent over, by login, and when: what a start of an agent somebody took over is told (1 call). */
 async function takenOver(
   context: Account.Context,
@@ -9041,11 +9052,10 @@ async function wakeCanceled(
   const budget = await BudgetSpendOps.standing(context, access.rid);
   if (budget.spentAt !== null)
     return not("budget", { wake: false, why: "budget" });
+  const starter = startsFor(context, canceled);
   const by =
-    (await standingNow(access, canceled.startedBy)) ??
-    (asked.by === canceled.startedBy
-      ? null
-      : await standingNow(access, asked.by));
+    (await standingNow(access, starter)) ??
+    (asked.by === starter ? null : await standingNow(access, asked.by));
   if (by === null)
     return not("neither its starter nor whoever asked can start it now");
   const agent = by.rank === "agent";
@@ -9181,7 +9191,7 @@ async function goOnAfterStop(
   };
   const budget = await BudgetSpendOps.standing(context, rid);
   if (budget.spentAt !== null) return { refused: "its budget is spent" };
-  const starter = last.startedBy;
+  const starter = startsFor(context, last);
   const login = await starterLogin(context, starter);
   const agent = isAgentId(starter);
   const [by] =
@@ -9255,7 +9265,7 @@ async function startElsewhere(
   now: number,
 ): Promise<Session.WakeCheck | undefined> {
   const { context } = access;
-  const starter = live.startedBy;
+  const starter = startsFor(context, live);
   const login = await starterLogin(context, starter);
   if (login === undefined) return stays("its starter is gone");
   const agent = isAgentId(starter);
