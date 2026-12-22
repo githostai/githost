@@ -257,6 +257,21 @@ mod tests {
     }
 
     #[test]
+    fn an_agent_is_told_of_a_saved_key_with_no_room_or_nowhere_to_go() {
+        let left: Vec<Left> = serde_json::from_str(
+            r#"[{"name":"EXTRA","why":"too-many"},{"name":"CLAUDE","why":"no-host"}]"#,
+        )
+        .unwrap();
+        assert_eq!(
+            left_words(&left).unwrap(),
+            "Some secrets aren't set for you here. You have more keys, or keys for more hosts, than a \
+             machine takes at once, so not these: `EXTRA`. Taking away some you don't need makes room, which \
+             the person you answer to can do. Keys only for githost's own hosts or Claude's, which no saved \
+             key is sent to: `CLAUDE`."
+        );
+    }
+
+    #[test]
     fn an_agent_with_several_repositories_is_told_where_a_goal_brings_each_secret() {
         let left: Vec<Left> = serde_json::from_str(
             r#"[{"name":"DEPLOY_KEY","why":"goal","repo":"harbor/site"},

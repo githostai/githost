@@ -347,6 +347,38 @@ const SEVERAL = {
           },
         }
       : undefined,
+  /** Its home, which also says it was given keys in more places than a start asks. */
+  home: (s: Sent): Answer | undefined =>
+    s.path.startsWith("/reach/agent-keys/")
+      ? {
+          status: 200,
+          body: {
+            repoIds: Array.from({ length: 20 }, (_, i) => 600 + i),
+            more: true,
+            accountIds: Array.from({ length: 20 }, (_, i) => 200 + i),
+            below: false,
+          },
+        }
+      : SEVERAL.tenant(s),
+  /** One key in each place, so whose each is has to be read. */
+  held: (s: Sent): Answer | undefined =>
+    s.path.startsWith("/held")
+      ? {
+          status: 200,
+          body: {
+            keys: [
+              {
+                key: s.name + ".1",
+                name: "K_" + s.name.toUpperCase(),
+                shape: { prefix: "", length: 40, alphabet: "base62" },
+                hosts: ["api.example.com"],
+              },
+            ],
+            more: false,
+            left: [],
+          },
+        }
+      : undefined,
   chosen: (s: Sent): Answer | undefined =>
     s.path === "/codespaces/chosen"
       ? {
@@ -3905,7 +3937,7 @@ const CASES: readonly Case[] = [
       const w = fakeWorld({
         account: (s) =>
           s.path === "/stop/standing"
-            ? { status: 200, body: { may: true } }
+            ? { status: 200, body: { may: true, homeId: 9 } }
             : undefined,
         keys: () => ({
           status: 200,
@@ -4323,7 +4355,7 @@ const CASES: readonly Case[] = [
   {
     method: "POST",
     route: "/api/runner/secrets",
-    name: "an agent's in a person's codespace, the most a start asks: whose session it is, its goal's repository, which refuses, then its person's secrets, its home, thirteen repositories, and the names in five and their owners'",
+    name: "an agent's in a person's codespace, the most a start asks: whose session it is, its goal's repository, which refuses, then its person's secrets, its home, thirteen repositories, the names in five and their owners', and its saved keys: its home, eight repositories, eight accounts, and whose the repositories are",
     exact: true,
     async run() {
       const claim = "Bearer v2.engine-claim.signature";
@@ -4358,9 +4390,10 @@ const CASES: readonly Case[] = [
         runnerQueue: () => ({ status: 200, body: { agentId: 7 } }),
         repo: SEVERAL.repo,
         repos: SEVERAL.repos,
-        tenant: SEVERAL.tenant,
+        tenant: SEVERAL.home,
         keys: (s) =>
           SEVERAL.chosen(s) ??
+          SEVERAL.held(s) ??
           (s.path === "/codespaces/start"
             ? {
                 status: 200,
@@ -4440,6 +4473,55 @@ const CASES: readonly Case[] = [
         },
         body: { secret: "a101:CLOUDFLARE_API_TOKEN", session: "s-1" },
       });
+      return w;
+    },
+  },
+  {
+    method: "POST",
+    route: "/api/runner/session-keys/use",
+    name: "a saved key's use by an agent's session in a person's codespace: verify, its queue, auth, whose the key's repository is, and its keys object",
+    exact: true,
+    async run() {
+      const claim = "Bearer v2.engine-claim.signature";
+      const w = fakeWorld({
+        account: (s) =>
+          s.path === "/codespaces/machine"
+            ? {
+                status: 200,
+                body: { seal: "v2.seal.x", runner: "runner-c", ownerId: 101 },
+              }
+            : s.path === "/codespaces/agent-secrets"
+              ? {
+                  status: 200,
+                  body: {
+                    start: {
+                      agentId: 7,
+                      ownerId: 101,
+                      personId: 101,
+                      chain: [101],
+                      repo: "acceptance/pin",
+                      remoteControl: false,
+                      remoteControlBy: null,
+                      repoOwnerId: 1,
+                    },
+                  },
+                }
+              : undefined,
+        runnerQueue: () => ({ status: 200, body: { agentId: 7 } }),
+        keys: () => ({
+          status: 200,
+          body: { answers: [{ may: false, message: "no" }] },
+        }),
+      });
+      const r = await call(w, "POST", "/api/runner/session-keys/use", {
+        auth: claim,
+        headers: {
+          "x-githost-owner": "101",
+          "x-githost-codespace": "runner-c",
+        },
+        body: { session: "s-1", repoId: 501, use: { key: "r501.1" } },
+      });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
       return w;
     },
   },
@@ -6307,7 +6389,7 @@ describe("each route's subrequest bound", () => {
     });
   });
 
-  it("the bounds: agents 1, repos 4, log 2, sign-in links 4, the instance lists 5, kept expiry 6, a restored grant 7, a recovery 7, GraphQL 20, a start's secrets 32, api's most; then a pull request with its body rendered", () => {
+  it("the bounds: agents 1, repos 4, log 2, sign-in links 4, the instance lists 5, kept expiry 6, a restored grant 7, a recovery 7, GraphQL 20, a start's secrets 50, api's most; then a pull request with its body rendered", () => {
     expect(
       Object.fromEntries(
         API_ROUTES.filter((r) => !r.path.startsWith("/api/v3/")).map((r) => [
@@ -6409,8 +6491,9 @@ describe("each route's subrequest bound", () => {
       "POST /api/runner/claude": 2,
       "POST /api/runner/claude/used": 2,
       "POST /api/runner/claude-login": 3,
-      "POST /api/runner/secrets": 32,
+      "POST /api/runner/secrets": 50,
       "POST /api/runner/secrets/use": 22,
+      "POST /api/runner/session-keys/use": 5,
       "PUT /api/runner/claude-login": 3,
       "POST /api/runner/claude-login/lease": 3,
       "DELETE /api/runner": 3,
@@ -6490,6 +6573,6 @@ describe("each route's subrequest bound", () => {
       GRAPHQL_SUBREQUESTS,
     );
     // An agent's start with no goal, which asks where it may write (githost#755).
-    expect(apiMaxSubrequests()).toBe(32);
+    expect(apiMaxSubrequests()).toBe(50);
   });
 });

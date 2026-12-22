@@ -485,6 +485,30 @@ void describe("egressSend", () => {
   });
 });
 
+void describe("a saved key of an agent's session in a codespace (githost#757)", () => {
+  void it("is asked about by its session, and opens as the key it is", async () => {
+    const standIns = [{ key: "a5.7@s-1", standIn: ONE }];
+    for (const [sealedFor, value] of [
+      ["a5.7", "Bearer " + OTHER],
+      ["a5.8", undefined],
+    ] as const) {
+      const { sent, asked } = await call(
+        "/v1/me",
+        { headers: bearer },
+        {
+          standIns,
+          ask: async (q) => {
+            assert.equal(q.key, "a5.7@s-1");
+            return { may: true, box: await sealed(sealedFor), where: PLACE };
+          },
+        },
+      );
+      assert.deepEqual(asked, []);
+      assert.equal(sent[0]?.headers.get("authorization"), value);
+    }
+  });
+});
+
 void describe("a key restored from a backup (program#364)", () => {
   void it("opens under the id it was sealed under, when the keeper names it, and under no other", async () => {
     const restored = async (

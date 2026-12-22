@@ -434,8 +434,23 @@ describe("an organization's key", () => {
       tell(ORG, ORG, { type: "account/deletion", deletion });
     await mark({ at: 1_000, by: OWNER, until: 2_000 });
     expect(await all()).toEqual([false, false, false]);
+    // auth stops its own agents with it, and says they're live again once it's restored: not ended (githost#362).
+    await stands(own, "live", { at: 1_000, by: "p" + String(OWNER) });
     await mark(null);
+    expect(await all()).toEqual([false, false, true]);
+    await stands(own, "live");
     expect(await all()).toEqual([true, true, true]);
+    const { body: after } = await at<AccountKeys.View>(
+      ORG,
+      "GET",
+      "/" + String(key.number),
+    );
+    expect(after.users).toMatchObject([{ agentId: own.id, stopped: false }]);
+    expect(after.repositories).toMatchObject([{ repoId, ours: true }]);
+    // One revoked by itself lost what it was given, whatever becomes of it after.
+    await stands(own, "ended");
+    await stands(own, "live");
+    expect(await all()).toEqual([false, true, true]);
   });
 });
 
