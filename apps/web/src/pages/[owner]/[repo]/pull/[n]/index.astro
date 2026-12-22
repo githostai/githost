@@ -350,9 +350,9 @@ const running = checksRollup?.state === "pending" || (checks?.check_runs ?? []).
 const failed = checksRollup?.state === "failure" || (checks?.check_runs ?? []).some((r) => r.status === "completed" && !["success", "neutral", "skipped"].includes(r.conclusion ?? "")) || (status?.statuses ?? []).some((x) => x.state === "failure" || x.state === "error");
 const reported = (checks?.check_runs.length ?? 0) + (status?.statuses.length ?? 0) > 0;
 // What was pressed in the merge box often lands later (its checks end, its turn in the queue comes), so the page
-// follows while any of that is on its way. The merge box is named for the base and head it was
-// drawn for, and the header and the review for the head: once somebody pushes, they stay as they were read, and Merge is refused for the older head rather than taking commits nobody
-// here has seen.
+// follows while any of that is on its way. The merge box is named for the base and head it was drawn for: once
+// somebody pushes, the page stays as it was read and says so, and Merge is refused for the older head rather than
+// taking commits nobody here has seen.
 const follows = pull.state === "open" && !pull.merged && ((qe ?? null) !== null || (pull.auto_merge ?? null) !== null || checkingMerge(pull) || running);
 const stands = pull.merged ? "Merged" : pull.state === "closed" ? "Closed" : qe ? `In the merge queue, ${ordinal(qe.position)} in line` : running ? "Checks running" : failed ? "Checks failed" : reported ? "Checks passed" : "Open";
 // "It joins the queue" isn't so any more once it has merged.
@@ -392,7 +392,7 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
 <Layout title={`${pull.title} · Pull request #${pull.number} · ${name}`} repo={{ name, tab: "pulls", detail: repo, openPulls: found.openPulls }}>
   <Follow on={follows} now={stands}>
   <div class="stack-lg">
-    <PullHeader live={editing ? undefined : `head:${head}`} me={Astro.locals.me?.name} canWeighIn={weighs} canMerge={can.can_merge.ok} repo={name} pull={pull} tab="conversation" note={inBox ? null : note} editHref={can.can_edit.ok ? `${here}?edit=1` : undefined} editing={editing ? { body: pull.body ?? "", here } : undefined} />
+    <PullHeader live={editing ? undefined : "head"} me={Astro.locals.me?.name} canWeighIn={weighs} canMerge={can.can_merge.ok} repo={name} pull={pull} tab="conversation" note={inBox ? null : note} editHref={can.can_edit.ok ? `${here}?edit=1` : undefined} editing={editing ? { body: pull.body ?? "", here } : undefined} />
 
     <div class="cols">
       <div class="conv-col">
@@ -427,7 +427,7 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
           </ol>
         </section>
         {threadsCut && <div class="gutter-item threads-cut"><span aria-hidden="true"></span><p class="small muted" role="note">The newest {page.threads.items.length} line-comment threads are shown here.{unresolvedCut > 0 && <> <strong>{plural(unresolvedCut, "older thread is", "older threads are")} unresolved.</strong></>} <a href={`${here}/files`}>See every line comment on Files changed</a>.</p></div>}
-        <div class="gutter-item station" data-live-part={`merge:${pull.base.ref}:${head}`}>
+        <div class="gutter-item station" data-live-part={`merge:${pull.base.ref}:${head}`} data-live-gone="This pull request has changed since you opened it: somebody pushed to it, or changed the branch it merges into. Reload to see it as it is now.">
           <span class:list={["station-icon", `tone-${tone}`]} aria-hidden="true"><Icon name={pull.merged ? "git-merge" : pull.state === "closed" ? "git-pull-request-closed" : tone === "draft" ? "git-pull-request-draft" : tone === "success" ? "check" : tone === "danger" ? "x" : "git-pull-request"} /></span>
           <div class="station-card">
             <MergeBox framed={false} repo={name} pull={pull} bypass={heldEntries.filter(eventOf).findLast((e) => e.event === "merged")?.bypass} reviews={counting} notCounted={notCounting} can={can.can_merge} note={inBox && !askedNow ? boxNote : null} asked={askedRebase === null ? null : { at: askedRebase.at, href: `#issuecomment-${askedRebase.id}`, now: askedNow }} canComment={can.can_comment.ok} checks={checks?.check_runs ?? []} statuses={status?.statuses ?? []} counts={reviewAct} overlaps={overlaps} overlapsMore={data.overlaps.more} required={requiredChecks} canDraft={mayDraft} archived={repo.archived === true} canUpdate={mayUpdate}>
@@ -440,7 +440,7 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
         {me && <div class="gutter-item">
           <span class="gutter-mark"><IdentityMark name={me.name} kind={me.kind} size={32} /></span>
           <div class="stack">
-            <div class="your-review" data-live-part={`review:${head}`}><ReviewForm pull={pull} can={can} counts={weighs} me={me?.name} here={{ kind: "pull", repo: name, number: pull.number }} reviewers={reviewerChoices.map((u) => u.login)} pending={pending === null ? null : { id: pending.review.id, comments: pending.comments.length }} approved={mine !== undefined && mine.state === "APPROVED" && mine.revision === pull.revision ? { at: ms(mine.submitted_at), href: pullCommitPath(name, pull, head) } : undefined} /></div>
+            <div class="your-review" data-live-part="review"><ReviewForm pull={pull} can={can} counts={weighs} me={me?.name} here={{ kind: "pull", repo: name, number: pull.number }} reviewers={reviewerChoices.map((u) => u.login)} pending={pending === null ? null : { id: pending.review.id, comments: pending.comments.length }} approved={mine !== undefined && mine.state === "APPROVED" && mine.revision === pull.revision ? { at: ms(mine.submitted_at), href: pullCommitPath(name, pull, head) } : undefined} /></div>
             <Locked locked={pull.locked} reason={pull.active_lock_reason} gutter={false} />
             {composes && <Composer noun="pull request" state={pull.state} merged={pull.merged} can={can} here={{ kind: "pull", repo: name, number: pull.number }} gutter={false} />}
           </div>

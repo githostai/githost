@@ -240,12 +240,12 @@ have to reload to learn what became of it, or meet a page still saying what was 
 - **Wrap the page in `components/Follow.astro`,** `on` while something it shows is moving, and mark what changes with
   `data-live-part`. It asks for the page again, less often the longer nothing changes, and stops when `on` is false. A list's
   rows carry `data-live-key`, and so does each form whose button another could take the place of, so that a press lands on
-  what was read. Never tell anybody to reload.
+  what was read. Don't tell anybody to reload for that.
 - **Where the page can't tell that anything is on its way,** such as a run that isn't listed until it's queued, the redirect
   carries `pressed()` and the page follows for two minutes at most, or until it's there (`lib/press.ts`).
 - **Each ask is one of its reader's pages for the hour,** so `on` is for what ends. A page that only might change isn't moving.
-- **What somebody acts on stays what they read.** A pull request's merge box is named for its head and base, so it stops
-  following when somebody pushes, and Merge is refused for the older head.
+- **What somebody acts on stays what they read.** A pull request's merge box is named for its head and base, so when somebody
+  pushes, the page stops there, `data-live-gone` says why, and Merge is refused for the older head.
 
 ### Fields most people leave alone
 

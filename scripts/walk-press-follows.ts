@@ -114,6 +114,15 @@ export default async function walk(w: Walk): Promise<void> {
     before,
   );
   await everywhere("checks-running");
+  // Somebody is writing a comment while the checks finish, and a screen reader hears the outcome once.
+  const box = page.locator(".composer textarea").first();
+  await box.fill("Half a thought");
+  await page.evaluate(`window.heard = [];
+    new MutationObserver(() => window.heard.push(document.querySelector("[data-live-say]").textContent))
+      .observe(document.querySelector("[data-live-say]"), { childList: true, characterData: true, subtree: true });`);
+  const HELD =
+    "[Math.round(scrollY), document.activeElement.localName, document.activeElement.value].join(' ')";
+  const held = await page.evaluate<string>(HELD);
   await status(pull.head.sha, "success");
   for (let i = 0; i < SOON / 1000; i++) {
     if ((await station.innerText()) !== before) break;
@@ -124,6 +133,22 @@ export default async function walk(w: Walk): Promise<void> {
     "its merge box says they passed, with nothing reloaded",
     after !== before && (await page.evaluate<boolean>(STAYED)),
     after,
+  );
+  const holds = await page.evaluate<string>(HELD);
+  check(
+    "whoever was writing keeps their words, focus and place",
+    holds === held,
+    {
+      held,
+      holds,
+    },
+  );
+  await page.waitForTimeout(11_000);
+  const heard = await page.evaluate<string[]>("window.heard");
+  check(
+    "a screen reader is told once",
+    heard.join("|") === "Checks passed.",
+    heard,
   );
   await everywhere("checks-passed");
 
@@ -148,12 +173,18 @@ export default async function walk(w: Walk): Promise<void> {
     { drawnFor, stillFor },
   );
 
+  await appears(
+    "and the page says it has changed",
+    /has changed since you opened it/,
+  );
+  await page.locator(".live-off").scrollIntoViewIfNeeded();
+  await everywhere("pushed-to");
+
   // Merged by somebody else while it's open.
   const newest = await call<Made>("GET", `pulls/${String(pull.number)}`);
   await status(newest.head.sha, "pending");
   await page.reload();
   await page.evaluate(MARK);
-  const box = page.locator(".composer textarea").first();
   await box.fill("Half a thought");
   await call("PUT", `pulls/${String(pull.number)}/merge`, {
     sha: newest.head.sha,
