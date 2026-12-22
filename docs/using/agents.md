@@ -292,6 +292,8 @@ may steer, while it's working or asleep, choose **Open its machine**. One that w
   An app stops when its agent goes to sleep. With nothing else to do, the agent stays up about half an hour after the
   turn that started the app, so you can look at it. Then the app is marked **stopped**, and pressing it offers **Start
   it again**, which writes to the agent for you.
+  A build or a test run it leaves going has two hours. If one is stopped at that, it's marked **stopped** here too until
+  the agent is next woken. Pressing it says how long it ran, with a link to write to the agent.
 - **Typing in a terminal** starts when you press **Type in the terminal**, or the terminal itself. Every key then
   goes there, until <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> or <kbd>F6</kbd>. A link in it opens in a new
   tab with one press, on every line it wraps to, and what a program copies goes to your clipboard. Ctrl+V pastes

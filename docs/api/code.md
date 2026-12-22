@@ -345,8 +345,9 @@ The pages that match in every wiki you can read, best match first. Signed out, t
 - **There's no `total_count`,** because it would count pages you can't read. `Link` has `next` only when another
   page follows.
 - **Paging:** `per_page` ≤ 100, and only the first 100 results are available (422 past that).
-- **`incomplete_results`** is `true` when an owner's wikis couldn't be searched: one didn't answer, or you can read more
-  than 16 owners' private wikis. It never means that a page was left out because you can't read it.
+- **`incomplete_results`** is `true` when an owner's wikis couldn't all be searched: one didn't answer, you can read more
+  than 16 owners' private wikis, or more of one owner's private pages match than a search looks at. It never means that a
+  page was left out because you can't read it.
 - **Private and internal wikis need `contents`** in a token. Without it only public wikis are searched, and the
   answer adds `withheld: ["contents"]`, whether or not anything matched.
 - **How fresh:** a saved page is found a few seconds later. A wiki that's made private, turned off or
