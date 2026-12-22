@@ -249,6 +249,7 @@ describe("gh's device flow", () => {
     const opened = await stubOf("person").fetch("https://auth/sessions", {
       method: "POST",
       headers: { Authorization: "Bearer " + full },
+      body: "{}",
     });
     const { session: byToken } = await opened.json<Credential.SessionOpened>();
     expect(

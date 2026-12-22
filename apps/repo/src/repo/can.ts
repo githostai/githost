@@ -1708,8 +1708,8 @@ async function throughPull(
     f.keep !== null ||
     f.stopped !== null ||
     f.reach === null ||
-    f.reach.org !== false ||
-    f.reach.shutOut === true
+    f.reach.org ||
+    f.reach.shutOut
   )
     return undefined;
   if (params.ref === undefined)

@@ -653,6 +653,8 @@ describe("a repository's devcontainer.json (GET /starts/devcontainer)", () => {
                   ended: false,
                   stopped: null,
                   teams: [],
+                  shutOut: false,
+                  org: false,
                 });
               },
               standing: (_home, accountId) =>
@@ -817,6 +819,8 @@ describe("rows a start's reads cost (#220)", () => {
                 ended: false,
                 stopped: null,
                 teams: [],
+                shutOut: false,
+                org: false,
               }),
           },
         },
