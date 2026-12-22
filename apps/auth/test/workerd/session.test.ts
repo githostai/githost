@@ -8313,6 +8313,49 @@ describe("the owner's list", () => {
     return (await runsTold()).at(-1);
   };
 
+  it("names an organization's computer that holds its start to all who read its sessions (githost#763)", async () => {
+    await world();
+    await started();
+    // Its owner isn't the person it answers to, as an organization's agent's isn't.
+    await inAccount(AGENT, (c) =>
+      c.sql.exec(
+        "UPDATE AgentTree SET chain = ?",
+        JSON.stringify([ACCOUNTS.stranger]),
+      ),
+    );
+    const at = Date.now();
+    const told = await call(
+      AGENT,
+      await serviceSeal("auth", "runner-queue/moved", { for: AGENT }),
+      "PUT",
+      "/session/machine-ask",
+      {
+        ask: {
+          account: ACCOUNTS.person,
+          on: "computer",
+          reason: "offline",
+          runner: { name: "laptop", displayName: "laptop" },
+          at,
+        },
+      },
+    );
+    expect(told.status).toBe(204);
+    const list = await call(
+      AGENT,
+      await seal("agent"),
+      "GET",
+      "/session/list",
+      null,
+    );
+    expect(field(list.body, "held")).toEqual({
+      person: ACCOUNTS.person,
+      on: "computer",
+      reason: "offline",
+      machine: { name: "laptop", displayName: "laptop" },
+      since: at,
+    });
+  });
+
   it("is told a start held on its person while it's starting, once for each change (githost/program#474)", async () => {
     await world();
     const id = await started();

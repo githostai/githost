@@ -19,8 +19,8 @@ const page = await joinPage(services, viewerRef(services).accountId, id, Astro.r
 if ("response" in page) return page.response;
 Astro.response.status = page.status;
 ---
-<SettingsLayout title="Add a computer · Runners" current="runners">
-  <BackLink href={runnersPath()} to="Runners" />
+<SettingsLayout title="Add a computer · Computers" current="runners">
+  <BackLink href={runnersPath()} to="Computers" />
   <PageHeader title="Add a computer" />
   <JoinComputer view={page.view} said={page.said} typed={page.typed} here={here} list={runnersPath()} whose="you" agents="/agents" />
 </SettingsLayout>
