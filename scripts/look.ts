@@ -386,7 +386,9 @@ try {
           seed,
           check: says,
           shot: async (file, full = false, of = page) => {
-            const png = await capture(of, { full });
+            const png = await capture(of, { full }).catch(() =>
+              capture(of, { full }),
+            );
             if (!over) await keep(`${mark}${file}`, png);
           },
           cut: async (file, path, { ready, ...part }) => {
