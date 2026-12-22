@@ -9768,7 +9768,7 @@ describe("the Projects tools", () => {
       repo: repoAnswer,
       project: (s) => {
         const a = projectAnswer(s);
-        return s.path === "/items/batch" && a !== undefined
+        return s.path === "/items/batch"
           ? { ...a, body: { ...Object(a.body), added: [] } }
           : a;
       },
