@@ -4654,15 +4654,19 @@ function insertMentioned(
     );
 }
 
-/** `mention_heard`'s subject_kind for an assignment: its subject_id is the issue's or pull request's number. */
-const ASSIGNED = "assigned";
+/**
+ * What an agent was handed, as `mention_heard`'s subject_kind has it: the issue or pull request itself, or
+ * a review of it. Its subject_id is the number.
+ */
+type Handed = "assigned" | "review";
 
 /**
- * Agent `agentId` was assigned issue or pull request `number` by the event `toldSeq`, and hasn't heard
- * it. One row for the two of them: assigned again, it's the newest that counts.
+ * Agent `agentId` was handed issue or pull request `number` by the event `toldSeq`, and hasn't heard it. One
+ * row for each `kind`: handed it again, it's the newest that counts.
  */
-function upsertAssigned(
+function upsertHanded(
   sql: SqlStorage,
+  kind: Handed,
   number: string,
   agentId: number,
   toldSeq: number,
@@ -4671,7 +4675,7 @@ function upsertAssigned(
     "INSERT INTO mention_heard (subject_kind, subject_id, account_id, told_seq) VALUES (?, ?, ?, ?) " +
       "ON CONFLICT (subject_kind, subject_id, account_id) DO UPDATE SET " +
       "told_seq = excluded.told_seq, heard_at = NULL, heard_in = NULL",
-    ASSIGNED,
+    kind,
     number,
     agentId,
     toldSeq,
@@ -4679,11 +4683,12 @@ function upsertAssigned(
 }
 
 /**
- * Whether `agentId` heard its newest assignment to `number`, and when; undefined where none was kept (it
+ * Whether `agentId` heard the newest time it was handed `number`, and when; undefined where none was kept (it
  * took it itself, or it was assigned before this was kept).
  */
-function selectAssignedHeard(
+function selectHandedHeard(
   sql: SqlStorage,
+  kind: Handed,
   number: number,
   agentId: number,
 ): Issues.MentionHeard | undefined {
@@ -4691,7 +4696,7 @@ function selectAssignedHeard(
     .exec<{ readonly at: number | null; readonly session: string | null }>(
       "SELECT heard_at AS at, heard_in AS session FROM mention_heard " +
         "WHERE subject_kind = ? AND subject_id = ? AND account_id = ?",
-      ASSIGNED,
+      kind,
       String(number),
       agentId,
     )
@@ -4705,7 +4710,7 @@ function selectAssignedHeard(
 }
 
 /**
- * Keep when each agent heard the comments that mentioned it, and its assignments: the first time only.
+ * Keep when each agent heard the comments that mentioned it, and what it was handed: the first time only.
  * An event that told the account of neither keeps nothing. Returns how many were kept.
  */
 function insertMentionsHeard(
@@ -4805,7 +4810,7 @@ function withMentionedPage<
   };
 }
 
-export type { FinishedRow, LabelOrder, MentionHeard };
+export type { FinishedRow, Handed, LabelOrder, MentionHeard };
 export {
   selectHidden,
   selectHiddenParent,
@@ -4820,8 +4825,8 @@ export {
   selectSubscribedOf,
   selectSubscriptionsOf,
   insertMentionsHeard,
-  selectAssignedHeard,
-  upsertAssigned,
+  selectHandedHeard,
+  upsertHanded,
   withMentioned,
   withMentionedPage,
   selectMentionsHeard,

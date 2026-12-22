@@ -1,7 +1,7 @@
 ---
 /**
  * Where an agent runs, as a form's radios (lib/where.ts): each computer of its owner's, githost, and
- * the one and then the other. Posts `where`. The start form and the Sessions tab's own form share it.
+ * the one and then the other. A choice's link opens in a tab of its own, since these forms hold what somebody typed. Posts `where`. The start form and the Sessions tab's own form share it.
  *
  * @example <WhereFields choices={whereChoices(…)} chosen="githost" />
  */
@@ -18,19 +18,24 @@ const { choices, chosen, headed = false } = Astro.props;
 <fieldset class="wf">
   <legend class:list={{ "sr-only": headed }}>Where it runs</legend>
   {choices.map((c) => (
-    <label class="wf-choice">
-      <input type="radio" name="where" value={c.value} checked={c.value === chosen} data-spend={c.spend} data-githost={usesGithost(c.value) ? "" : undefined} required />
-      <span><strong>{c.label}</strong><span class="wf-detail">{c.detail}</span></span>
-    </label>
+    <div class="wf-choice">
+      <label>
+        <input type="radio" name="where" value={c.value} checked={c.value === chosen} data-spend={c.spend} data-githost={usesGithost(c.value) ? "" : undefined} required />
+        <span><strong>{c.label}</strong><span class="wf-detail">{c.detail}</span></span>
+      </label>
+      {c.link !== null && <p class="wf-link"><a href={c.link.href} target="_blank" rel="noopener">{c.link.label}</a> (it opens beside this page)</p>}
+    </div>
   ))}
 </fieldset>
 
 <style>
   .wf { border: 0; margin: 0; padding: 0; display: grid; gap: var(--space-inline); }
   .wf > legend { padding: 0; margin-bottom: var(--space-inline); font-weight: 600; }
-  .wf-choice { display: flex; gap: var(--space-parts); align-items: flex-start; padding: var(--space-parts); border: 1px solid var(--border-default); border-radius: var(--radius-container); cursor: pointer; }
+  .wf-choice { display: grid; grid-template-columns: auto 1fr; column-gap: var(--space-parts); border: 1px solid var(--border-default); border-radius: var(--radius-container); }
+  .wf-choice > label { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: start; padding: var(--space-parts); cursor: pointer; }
   .wf-choice:has(input:checked) { border-color: var(--border-current); }
-  .wf-choice > input { margin-top: 0.2em; } /* spacing: scales with its text */
-  .wf-choice > span { display: grid; gap: var(--space-pair); min-width: 0; }
+  .wf-choice input { margin-top: 0.2em; } /* spacing: scales with its text */
+  .wf-choice label > span { display: grid; gap: var(--space-pair); min-width: 0; }
+  .wf-link { grid-column: 2; justify-self: start; margin: 0 var(--space-parts) var(--space-parts) 0; color: var(--fg-muted); font-size: var(--text-sm); }
   .wf-detail { color: var(--fg-muted); font-size: var(--text-sm); font-weight: 400; }
 </style>

@@ -48,8 +48,10 @@ interface Props {
   solo?: boolean | undefined;
   /** It keeps up while it's open: its `data-live-part`s are written again (lib/live-page.ts). */
   keepsUp?: boolean | undefined;
+  /** It's about to say something else, so it asks for itself until it has (lib/live-ask.ts, from the page's script). */
+  asks?: boolean | undefined;
 }
-const { login, kind, name, owner, person, bio, title, labels = [], tabs, solo = false, keepsUp = false } = Astro.props;
+const { login, kind, name, owner, person, bio, title, labels = [], tabs, solo = false, keepsUp = false, asks = false } = Astro.props;
 // `unknown`: an imported identity's page (a placeholder for someone from before githost), never an agent's.
 const kindWord = kind === "user" || kind === "User" ? "User" : kind === "Organization" ? "Organization" : kind === "admin" ? "Administrator" : kind === "unknown" ? "Imported" : "Agent";
 const section = Astro.props.section !== undefined ? Astro.props.section : kindWord === "Agent" ? "agents" : null;
@@ -59,7 +61,7 @@ const facts = await filled(Astro.slots, "facts");
 ---
 <Layout title={title ?? login} section={section}>
   {solo ? (
-    <div class="profile-solo" data-live-page={keepsUp ? "" : undefined}>
+    <div class="profile-solo" data-live-page={keepsUp || asks ? "" : undefined} data-live={asks ? "" : undefined}>
       <slot name="header" />
       {tabs.length > 1 && <UnderlineNav label={`${login}'s pages`} items={tabs} class="profile-tabs" ruled />}
       <slot />

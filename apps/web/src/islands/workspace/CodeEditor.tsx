@@ -169,6 +169,18 @@ export default function CodeEditor({
     [sender],
   );
 
+  // Closing the window takes the tab's copy with it, so the browser asks first while the machine hasn't these words: it
+  // doesn't answer, or they were typed a moment ago.
+  useEffect(() => {
+    const ask = (e: BeforeUnloadEvent): void => {
+      const now = view.current?.state.doc.toString();
+      if (now === undefined || now === file.current.inFile) return;
+      if (!sender().has(now)) e.preventDefault();
+    };
+    window.addEventListener("beforeunload", ask);
+    return () => window.removeEventListener("beforeunload", ask);
+  }, [sender]);
+
   const tell = useRef(onText);
   tell.current = onText;
   const look = useCallback((): void => {

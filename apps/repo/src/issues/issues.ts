@@ -1123,6 +1123,50 @@ interface Similar {
 }
 
 /** A Markdown issue template (`.github/ISSUE_TEMPLATE/<file>`): what it starts an issue with. */
+/** What every field of an issue form that's filled in has. */
+interface IssueFormAsked {
+  /** Its name in the form: its id, or its label made into one. Unique there. */
+  readonly key: string;
+  /** What a link names it by (`?<id>=`); null where the form gives it none. */
+  readonly id: string | null;
+  /** Its question, on one line: the issue's heading over its answer. */
+  readonly label: string;
+  /** Markdown; "" for none. */
+  readonly description: string;
+  readonly required: boolean;
+}
+
+/** One field of a YAML issue form (issue-forms.ts), in the form's order. */
+type IssueFormField =
+  /** Text shown in the form, and left out of the issue. Markdown. */
+  | { readonly type: "markdown"; readonly text: string }
+  | (IssueFormAsked & {
+      readonly type: "input" | "textarea";
+      readonly placeholder: string;
+      /** What it starts with; "" for nothing. */
+      readonly value: string;
+      /** The fewest characters an answer has; 0 for any. */
+      readonly minLength: number;
+      /** The language a textarea's answer is written as code in; "" for Markdown. */
+      readonly render: string;
+    })
+  | (IssueFormAsked & { readonly type: "upload" })
+  | (IssueFormAsked & {
+      readonly type: "dropdown";
+      readonly options: readonly string[];
+      readonly multiple: boolean;
+      /** The option chosen to begin with, from 0; null for none. */
+      readonly chosen: number | null;
+    })
+  | (IssueFormAsked & {
+      readonly type: "checkboxes";
+      /** Each label is Markdown. */
+      readonly options: readonly {
+        readonly label: string;
+        readonly required: boolean;
+      }[];
+    });
+
 interface IssueTemplate {
   /** Its file's name in the folder, as `?template=` names it. */
   readonly file: string;
@@ -1134,8 +1178,14 @@ interface IssueTemplate {
   readonly assignees: readonly string[];
   /** The issue type it asks for, by name; null for none. */
   readonly type: string | null;
-  /** The text it starts with, after its front matter. */
+  /** The text it starts with, after its front matter; "" for a YAML form, whose fields make the text. */
   readonly body: string;
+  /** A YAML form's fields; null for a Markdown template. */
+  readonly form: {
+    /** The file's blob: another once the form is changed. */
+    readonly version: string;
+    readonly fields: readonly IssueFormField[];
+  } | null;
 }
 
 /** A link the chooser offers in place of an issue (config.yml `contact_links`). */
@@ -1147,8 +1197,8 @@ interface IssueContactLink {
 
 /**
  * GET /issues/templates: what the New issue page offers, read at the default branch's tip. `single` is
- * a lone ISSUE_TEMPLATE.md (the older form), used when the folder offers none. `forms` are the folder's
- * YAML issue forms, not offered; `wrong` names each file left out and why.
+ * a lone ISSUE_TEMPLATE.md (the older form), used when the folder offers none. `wrong` names each file
+ * left out and why.
  */
 interface IssueTemplates {
   readonly commit: string | null;
@@ -1157,7 +1207,6 @@ interface IssueTemplates {
   /** config.yml's `blank_issues_enabled`: true unless it says false. */
   readonly blank: boolean;
   readonly links: readonly IssueContactLink[];
-  readonly forms: readonly string[];
   readonly wrong: readonly { readonly file: string; readonly why: string }[];
   /** The folder held more than was looked through. */
   readonly more: boolean;
@@ -1191,6 +1240,7 @@ export type {
   IssueReactorsVal as ReactorsVal,
   IssueTemplate as Template,
   IssueTemplates as Templates,
+  IssueFormField as FormField,
   IssueContactLink as ContactLink,
   Finished,
   FinishedItem,

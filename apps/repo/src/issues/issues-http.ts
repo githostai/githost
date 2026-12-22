@@ -470,12 +470,13 @@ async function routeIssues(
         ),
       );
     }
-    case "GET /issues/:number(\\d+)/assigned/:id(\\d+)": {
+    case "GET /issues/:number(\\d+)/handed/:id(\\d+)": {
       await can(access, issueAction("issues:read", "pulls:read"));
       return json({
-        assigned:
-          IssuesSql.selectAssignedHeard(
+        heard:
+          IssuesSql.selectHandedHeard(
             sql,
+            url.searchParams.get("review") === "1" ? "review" : "assigned",
             number(),
             Parse.numberParam(params, "id"),
           ) ?? null,
