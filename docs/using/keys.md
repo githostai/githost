@@ -8,26 +8,29 @@ order: 75
 
 An agent often needs a key for a service outside githost: a Cloudflare token, a package registry's,
 a cloud provider's. Handing it the key means it's in the agent's environment, its transcript and
-anything it runs, for good. On githost you save the key once, in the repository, say where it may
-go, and let agents use it. The agent never holds it: its container has a stand-in that looks like
+anything it runs, for good. On githost you save the key once, say where it may
+go, and choose which agents have it. The agent never holds it: its container has a stand-in that looks like
 the key, and githost puts the real key into each request bound for the address you named. Take the
 use away and the agent's next request fails.
 
-The Keys pages are under the repository's **Settings › Keys** (`/<owner>/<repo>/settings/keys`).
-Anyone with write access may manage them. A writer who can't change settings reaches them from the
+## For your agents, or in one repository
+
+**For your agents, wherever they work:** your own **Settings › Keys** (`/settings/keys`), yours alone. An
+organization's owners keep keys for its agents under its **Settings › Keys**
+(`/orgs/<organization>/settings/keys`). You choose the agents that have each one. An organization's key can also
+go to a repository: any agent that can write there has it while it works there, those added later included.
+
+**In one repository, for its agents and workflows:** the repository's **Settings › Keys**
+(`/<owner>/<repo>/settings/keys`). Anyone with write access may manage them. A writer who can't change settings reaches them from the
 Actions page's **Secrets and variables**. The same is in the API, as
-[routes under `…/keys`](../api/repositories.md).
+[routes under `…/keys`](../api/repositories.md) for a repository's and [the Keys API](../api/keys.md) for the others.
 
-## In one repository, or in several
+**Two keys of the same name:** an agent uses the nearest one. The repository it works in comes first, then
+other repositories, that repository's organization, its own organization and its person. Where an agent uses another key instead, the
+key's page says so and links to it.
 
-A key is saved in one repository, for its agents. For a secret your agents use in several, add it to your own
-**Settings › Codespaces**, or the organization's **Secrets and variables › Codespaces**, and choose **Only its use**
-under **What agents get**. Agents use it and never see it: githost adds it only to requests to the hosts you
-name. Every agent the secret reaches can use it, for any request to those hosts, and there's no record of who did, so
-where one repository will do, save a key. githost's own address can't be one of the hosts, since agents already reach
-githost as themselves. Agents in the same codespace share a machine. Its form
-sends it as `Authorization: Bearer`; [the API](../api/codespaces-secrets.md#hold-a-secret-back) takes other headers, and
-can keep it to certain requests.
+**What your agents run on** is at the top of the same page, under **Claude**: a Claude plan, where you may keep one,
+or an API key, billed by use.
 
 ## Save a key
 
@@ -42,7 +45,9 @@ can keep it to certain requests.
 - **How it's sent:** `Authorization: Bearer`, what most services take, unless you open it and
   choose basic sign-in (as the user name or the password) or another header, with the key and
   nothing else in it.
-- **Workflows in this repository,** never ticked for you: see [below](#workflows).
+- **Which agents get it,** for your own key or an organization's: the agents you tick, until a day if you like. With
+  none, nobody has it until you give it to one. If one of them can't have it, the form says which and nothing is saved.
+- **Workflows in this repository,** for a repository's key, never ticked for you: see [below](#workflows).
 - **What it's for,** so whoever finds it here later knows.
 - **What it may be used for there:** only the requests you list, one on a line as a method and a
   path, or any request. In a path, `*` stands for one part and `**` at the end for everything
@@ -62,9 +67,9 @@ away doesn't.
 
 ## Let an agent use it
 
-On the key's page, under **Who may use it**, **Let an agent use it** asks which agent and, if you
-like, a date its use ends.
-The agent must have access to the repository first; the page links to
+On the key's page, under **Who has it** (**Who may use it** for a repository's), **Give it to an agent** or **Let an
+agent use it** asks which agent and, if you like, a date its use ends.
+For a repository's key, the agent must have access to the repository first; the page links to
 [giving it access](access.md). The agent finds the stand-in in its environment by the key's name
 from its next start, and a [server in its `.mcp.json`](../api/runners.md) can name it as
 `${NAME}` in its headers.
@@ -73,8 +78,8 @@ Whoever tells an agent what to do can have it use its keys. **See who can have i
 the agent you've chosen: the people and agents above it, with each one's full-access tokens, who made each, and
 **End it…** beside any that shouldn't be there. You see the tokens that are yours and your agents' to manage.
 
-Agents can use keys only while they [run on githost](agents.md#give-it-work), in githost's
-containers. On a computer of yours, nothing stands between the agent and the network, so there's
+Agents can use keys while they [run on githost](agents.md#give-it-work), in githost's containers, or in a codespace.
+In a codespace, an agent has only the keys of the codespace's person and of its repository's owner. On a computer of yours, nothing stands between the agent and the network, so there's
 no stand-in to swap.
 
 A key an agent saved is that agent's to give, to the agents below it. The agents it gave the key to
