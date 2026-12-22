@@ -51,7 +51,9 @@ async function receiveForgetMessage(
   if (kind === "codespace" && revokedAt === null) return;
   const user = userOf(context);
   if (user === undefined) return;
-  if (await context.ports.forget({ runnerId, ownerId, ...user })) return;
+  const deleted = kind === "codespace" ? { deleted: true as const } : {};
+  if (await context.ports.forget({ runnerId, ownerId, ...user, ...deleted }))
+    return;
   QueueSql.enqueue<ForgetMessage>(
     context.sql,
     { type: "boot/forget" },
