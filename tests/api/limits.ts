@@ -624,6 +624,68 @@ async function main() {
   );
 
   await check(
+    "what a person does signed in and what their tokens do never use up each other's limits, and a page's own asks never shut them out",
+    async () => {
+      const capped = async (name: string) => {
+        const who = await system.person(`${name}-${R}`);
+        await system.cap(who.login, { ...CAPS, pages: 3 });
+        const repo = await repoOf(name, { ...who, name: who.login });
+        const cookie = `githost_session=${who.session}`;
+        return {
+          repo,
+          issue: (title: string) =>
+            openIssue(repo, { ...who, name: who.login }, title),
+          user: () => call("GET", v3("/user"), { auth: bearer(who) }),
+          open: async (mode = "navigate") => {
+            const r = await fetch(`${BASE}/settings/agents`, {
+              headers: { cookie, "sec-fetch-mode": mode },
+            });
+            await r.text();
+            return r.status;
+          },
+          comment: async (body: string) => {
+            const r = await fetch(`${BASE}/${repo}/issues/1`, {
+              method: "POST",
+              headers: { cookie, origin: BASE },
+              body: new URLSearchParams({ action: "comment", body }),
+              redirect: "manual",
+            });
+            return { status: r.status, text: await r.text() };
+          },
+        };
+      };
+      // Their tokens are out of writes, then of requests: signed in, they still read and comment.
+      const zoe = await capped("zoe");
+      for (let i = 1; i <= CAPS.writes_per_minute; i++)
+        eq((await zoe.issue(String(i))).status, 201, `issue ${i}`);
+      eq((await zoe.issue("over")).status, 429, "their tokens' writes");
+      while ((await zoe.user()).status === 200);
+      eq((await zoe.user()).status, 403, "their tokens' requests");
+      eq(await zoe.open(), 200, "a page, signed in");
+      eq((await zoe.comment("Still here")).status, 303, "a comment, signed in");
+
+      // Signed in, they're out of pages: their open pages still keep up, and their tokens still work.
+      const kim = await capped("kim");
+      eq((await kim.issue("one")).status, 201, "an issue");
+      for (let i = 1; i <= 5; i++)
+        eq(await kim.open("same-origin"), 200, `a page's own ask ${i}`);
+      for (let i = 1; i <= 3; i++) eq(await kim.open(), 200, `page ${i}`);
+      eq(await kim.open(), 429, "past the pages they may open");
+      eq(await kim.open("cors"), 200, "an open page keeps up");
+      for (let i = 1; i <= CAPS.writes_per_minute; i++)
+        eq((await kim.comment(String(i))).status, 303, `comment ${i}`);
+      const over = await kim.comment("over");
+      eq(over.status, 429, "past the comments they may send");
+      expect(
+        over.text.includes("What you just sent wasn't saved") ||
+          over.text.includes("What you just sent wasn&#39;t saved"),
+        "the page says the comment wasn't saved",
+      );
+      eq((await kim.issue("two")).status, 201, "their token still writes");
+    },
+  );
+
+  await check(
     "anonymous callers are limited per IP (60 a minute, AnonLimiter)",
     async () => {
       const ip = {
