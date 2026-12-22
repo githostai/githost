@@ -4261,7 +4261,13 @@ impl Runner {
         let credential = |e: String| crate::cause::tag(Cause::Credential, e);
         let (pair, generation) = crate::claude_login::Store::new(c.login_door())
             .take()
-            .map_err(credential)?;
+            .map_err(|e| {
+                if e == crate::claude_login::NEXT_START {
+                    self.set_login(|l| l.spent = true);
+                    return SPENT.into();
+                }
+                credential(e)
+            })?;
         crate::claude_login::write(&self.person, &pair).map_err(credential)?;
         self.set_login(|l| {
             l.held = Some(Held {

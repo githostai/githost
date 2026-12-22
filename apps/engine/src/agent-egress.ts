@@ -115,6 +115,8 @@ interface AgentEgress {
    */
   readonly boot: string | undefined;
   readonly githost: AgentGithost.Githost;
+  /** AgentLogin.login's. */
+  readonly holdsLoginOf: (person: number) => Promise<boolean>;
   /** Agents' saved folders. */
   readonly folders: R2Bucket;
   /** Work that goes on after the answer: what a call to Claude used, handed over. */
