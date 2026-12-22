@@ -142,8 +142,8 @@ Code with `claude --plugin-dir <clone>/plugins/githost`, without the installed o
 Claude Code doesn't update plugins like this one by itself unless you turn that on: `/plugin`, then
 **Marketplaces**, `githost`, and auto-update.
 
-**For a session githost starts, you don't need these steps:** it loads none of your own plugins, and
-githost brings this one, in its containers and on a computer of yours.
+**For a session githost starts, you don't need these steps:** githost brings the plugin, in its
+containers and on a computer of yours, where your own plugins load too.
 
 Some tools on githost's MCP server are the plugin's own, and it hides them from the model:
 `take_delivery`, `waiting_delivery`, `ack_delivery`, `recheck_deliveries`, `session`, `begin_session`, `come_back`,
@@ -162,10 +162,11 @@ This is what githost's does:
 
 - **It never answers "may this run?" for you.** Claude Code still asks, by your own settings, just as
   it does without the plugin.
-- **It adds to calls to a few of githost's own tools.** When a `comment` names a picture on your computer, you're
-  asked about the file by its name. Only once the call is allowed does the plugin read the picture and send it with
-  the comment. When the agent commits with `commit_files`, comments, reviews, or opens an
-  issue or a pull request, it adds which session that came from.
+- **It adds to calls to a few of githost's own tools.** When a `comment` names a picture on your computer, Claude
+  Code's question names the file. In auto mode, Claude Code may allow the comment and the picture without asking
+  you. Only once the call is allowed does the plugin read the picture and send it with the comment. When the agent
+  commits with `commit_files`, comments, reviews, or opens an issue or a pull request, the plugin adds which session
+  that came from.
 - **It adds a hint to one kind of refusal:** when a command that uses both `cd` and `git` was refused, how to
   write it so Claude Code can run it. The command stays refused.
 - **Its own calls to githost don't ask you.** They go through the connection you set up. They fetch what's

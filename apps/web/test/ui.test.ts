@@ -1581,6 +1581,12 @@ void describe("server rendering", () => {
       /Anything old-bot hadn(?:'|&#39;)t pushed is only in its folder in the codespace harbor, and is lost if that codespace is deleted\.\s*<a href="\/codespaces\/harbor-2222222222222222\?agent=ada\/old-bot"[^>]*>Open old-bot(?:'|&#39;)s folder<\/a>/,
     );
     assert.doesNotMatch(old, /isn(?:'|&#39;)t saved until/);
+    // It can be retired as it is, and the question says nothing is pushed for one with no access left (githost#846).
+    assert.match(old, /href="\/agents\/ada\/old-bot\?confirm=retire#retire"/);
+    assert.match(
+      await (await get("/agents/ada/old-bot?confirm=retire")).text(),
+      /Retire old-bot\?[\s\S]*?old-bot was revoked and can(?:'|&#39;)t push, so its unpushed files stay in its folder on harbor\./,
+    );
     const toRestore = await (
       await get("/agents/ada/old-bot?confirm=restore")
     ).text();
@@ -5598,6 +5604,10 @@ void describe("server rendering", () => {
       ),
       /done=Suggestion applied as 6b6b6b6b, in the fork\. The pull request takes it in a moment/,
     );
+    // Followed, and its comment not outdated yet: it's in, so it isn't offered again.
+    const followed = await (await fetch(files, { headers: { cookie } })).text();
+    assert.match(followed, /Applied as </);
+    assert.doesNotMatch(followed, /name="action" value="apply"/);
   });
 
   void test("a merge queue is repo's, in line, and a branch without one has no queue page", async () => {
@@ -7163,9 +7173,23 @@ void describe("server rendering", () => {
       await post(P, { action: "member", login: "hopper", role: "member" }),
       /hopper is invited/,
     );
+    const gone = await post(P, { action: "remove-member", login: "grace" });
     await done(
-      await post(P, { action: "remove-member", login: "grace" }),
-      /grace is no longer a member.*They lost every role they had here\. Any agents of theirs lost theirs/,
+      gone,
+      /grace is no longer a member.*They lost every role they had here\. Any agents of theirs lost theirs\. acceptance's agents that grace made will stop until an owner takes the agents over\./,
+    );
+    // The owner who removed her is the one who can take those over, so the page leads to them.
+    const led = await fetch(`${base}${gone.headers.get("location") ?? ""}`, {
+      headers: {
+        cookie: [
+          cookie,
+          ...gone.headers.getSetCookie().map((c) => c.split(";")[0] ?? ""),
+        ].join("; "),
+      },
+    });
+    assert.match(
+      await led.text(),
+      /takes the agents over\.\s*<a [^>]*href="\/agents\/stopped\?org=acceptance"[^>]*>See the stopped agents<\/a>/,
     );
     await done(
       await post(P, { action: "cancel-invite", id: "7", login: "hopper" }),
@@ -8689,6 +8713,11 @@ void describe("server rendering", () => {
         /You have Admin as a member of acceptance\./,
       );
       assert.doesNotMatch(through, /confirm=leave#leave|id="leave"/);
+      // One sentence: the row lays out its children in a column, so its link would be a line of its own.
+      assert.match(
+        through,
+        /class="set-row-main"[^>]*><p[^>]*>You have Read[^<]*<a [^>]*>your place in acceptance<\/a>, so it ends there\.<\/p>/,
+      );
     } finally {
       await yours([{ kind: "org", owns: true, role: "admin" }]);
     }

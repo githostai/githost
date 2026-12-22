@@ -61,9 +61,8 @@ or an API key, billed by use.
 - **Workflows in this repository,** for a repository's key, never ticked for you: see [below](#workflows).
 - **What it's for,** so whoever finds it here later knows.
 
-The key is sealed to its address and how it's sent. Changing either needs the key again, and so
-does allowing more requests, unless you allowed any request when you saved it. Taking requests
-away doesn't.
+The key is sealed to its address and how it's sent. Changing either needs the key again. So does
+allowing more requests, for anyone but whoever saved the key. Taking requests away doesn't.
 
 ## Let an agent use it
 
@@ -127,7 +126,7 @@ themselves are deleted, since they were saved for the last owner's use. An agent
 goes back to its person when the agent retires keeps them.
 
 A person or an agent who leaves doesn't take a use with them: an agent they gave a key to goes on using it.
-So when you remove somebody from the repository's **Settings › Access**, or from the organization's **People**, the
+So when you remove somebody from the repository's **Settings › Collaborators**, or from the organization's **People**, the
 question lists the keys they let others use, each with a box to untick, and the keys they saved, which may be to an
 account of their own. What you untick is taken away before they're removed.
 An agent you remove can't use the repository's keys while it has no access. The key's page still lists it,
