@@ -72,7 +72,6 @@ const title = titleFrom(plan.words);
 const whole = plan.words.trim();
 const lead = plan.lead;
 const full = `${plan.repository.owner}/${plan.repository.name}`;
-const understood = now?.remarks[0]?.by === "lead" ? now.remarks[0] : undefined;
 const remarks = now?.remarks ?? [];
 const newest = remarks.findLastIndex((r) => r.by === "lead");
 // Its newest words, and what its person has said since, stand with how it is. What came before is below.
@@ -110,7 +109,7 @@ const standing = stands === null ? undefined : heading[stands];
 const asking =
   stands === "asks" ? "Your answer"
   : stands === "finished" ? "What's next?"
-  : understood === undefined ? "Anything to add?"
+  : newest === -1 ? "Anything to add?"
   : remarks.some((r) => r.by === "you") ? "Anything else?"
   : "Is any of it wrong?";
 const again = now === null ? "" : `${agentPath(now.lead)}?tab=sessions`;
@@ -202,7 +201,7 @@ const progress =
       ) : (
         <>
           {(now.is === "failed" || now.is === "ended") && (
-            <Flash variant="attention" title={understood === undefined ? "Your lead hasn't started on it." : "Your lead has stopped."}>
+            <Flash variant="attention" title={newest === -1 ? "Your lead hasn't started on it." : "Your lead has stopped."}>
               {now.ended}. What you asked for is kept. <a href={again}>Start it again</a>, or <a href={sessionPath(now.lead, now.session)}>see what happened</a>.
             </Flash>
           )}

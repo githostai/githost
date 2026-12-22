@@ -28,7 +28,7 @@ import {
   type LeadIs,
   type Stands,
 } from "../program-stands";
-import { leadNameWrong, repoNameWrong, understoodAt } from "../start-program";
+import { leadNameWrong, repoNameWrong, shownOf } from "../start-program";
 import { endedWords, shownState } from "../sessions";
 import { questionOf, questionWords, restingSince } from "./agent-state";
 import { budgetFrom, onAccount, sessionFrom } from "./sessions";
@@ -279,18 +279,12 @@ export async function startedPage(
     .filter(
       (c) => c.author.accountId === agentId || c.author.accountId === me.id,
     );
-  // What it understood leads, as it last put it: its newest under that heading, or its first words where it used none.
-  const first = understoodAt(
-    said.map((c) => ({
-      byLead: c.author.accountId === agentId,
-      text: c.body,
-    })),
-  );
-  const from = Math.max(0, first);
-  const kept =
-    said.length - from <= SHOWN
-      ? said.slice(from)
-      : [said[from]!, ...said.slice(-(SHOWN - 1))];
+  const words = said.map((c) => ({
+    byLead: c.author.accountId === agentId,
+    text: c.body,
+  }));
+  const shown = new Set(shownOf(words, SHOWN));
+  const kept = said.filter((_, i) => shown.has(i));
   const html =
     kept.length === 0
       ? []
@@ -302,12 +296,19 @@ export async function startedPage(
   const session = detail === null ? null : sessionFrom(detail, login, () => "");
   const money = budget === null ? null : budgetFrom(budget.state);
   const state = session === null ? null : shownState(session, money);
-  const answered = first >= 0;
+  const answered = words.some((w) => w.byLead);
   const question = questionOf(session ?? undefined);
   // Between turns, still up or not, as the agent's page has it; one waiting on something it started goes on by itself.
   const between =
     session !== null &&
     (session.state === "asleep" || restingSince(session) !== null);
+  // When its last turn ended: as its plugin said, or as it fell asleep. While one runs, not yet.
+  const restedAt =
+    session === null || !between
+      ? null
+      : session.state === "asleep"
+        ? session.since
+        : restingSince(session);
   const is: LeadIs =
     state === null
       ? "unread"
@@ -352,9 +353,8 @@ export async function startedPage(
         question: question?.mine === true,
         told: toldSince(
           remarks.at(-1),
-          session?.usage?.activity === "idle"
-            ? session.usage.activitySince
-            : null,
+          goal?.lastCall?.verdict === "not_yet" ? goal.lastCall.at : null,
+          restedAt,
         ),
       }),
       question: question?.mine === true ? questionWords(question, null) : null,

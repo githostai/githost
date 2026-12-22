@@ -98,7 +98,10 @@ function asksOf(rest: Goal.Read["rest"], viewerId: number): boolean {
   );
 }
 
-/** Whether what was said last is its person's, to the lead, whose last turn ended (`restedAt`) before it heard that. */
+/**
+ * Whether its person has said something the lead has had no turn on since its last one ended (`restedAt`): the last
+ * thing said here, to the lead, or a Not yet on its goal (`notYetAt`).
+ */
 export function toldSince(
   last:
     | {
@@ -107,8 +110,11 @@ export function toldSince(
         readonly heardAt: number | null;
       }
     | undefined,
+  notYetAt: number | null,
   restedAt: number | null,
 ): boolean {
+  if (notYetAt !== null && (restedAt === null || notYetAt > restedAt))
+    return true;
   if (last?.by !== "you" || !last.toLead) return false;
   return last.heardAt === null || restedAt === null || last.heardAt > restedAt;
 }

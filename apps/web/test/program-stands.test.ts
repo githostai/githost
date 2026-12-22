@@ -163,14 +163,17 @@ void test("once its person has spoken, the next move is the lead's, and the page
 void test("what its person said counts until a turn has ended since it was heard", () => {
   const you = (heardAt: number | null, toLead = true) =>
     ({ by: "you", toLead, heardAt }) as const;
-  assert.equal(toldSince(you(null), 5), true);
-  assert.equal(toldSince(you(6), 5), true);
-  assert.equal(toldSince(you(6), null), true);
-  assert.equal(toldSince(you(6), 9), false);
-  assert.equal(toldSince(you(null, false), 5), false);
+  assert.equal(toldSince(you(null), null, 5), true);
+  assert.equal(toldSince(you(6), null, 5), true);
+  assert.equal(toldSince(you(6), null, null), true);
+  assert.equal(toldSince(you(6), null, 9), false);
+  assert.equal(toldSince(you(null, false), null, 5), false);
   assert.equal(
-    toldSince({ by: "lead", toLead: false, heardAt: null }, 5),
+    toldSince({ by: "lead", toLead: false, heardAt: null }, null, 5),
     false,
   );
-  assert.equal(toldSince(undefined, null), false);
+  assert.equal(toldSince(undefined, null, null), false);
+  // A Not yet says as much, with nothing written here.
+  assert.equal(toldSince(undefined, 6, 5), true);
+  assert.equal(toldSince(undefined, 6, 9), false);
 });
