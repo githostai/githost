@@ -2152,7 +2152,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "runner-queue/moved")],
     // The repository its goal names, from the directory (1), and its maker or its person told (1).
     subrequests: 2,
-    rows: { read: 50, written: 14 },
+    rows: { read: 60, written: 18 },
     summary:
       "A repository the agent has a role on was deleted or restored (githost-session-moved's repo/stands, githost#628). Deleted: its session, if it's at work there, ends as DELETE /session ends one, `repo-deleted`, and the agent stays free to be started on something else; on a person's own computer, which githost can't stop, its person is told. Restored: that session goes on, from the agent's queue (repo-stands/resume). 204 either way; a word older than the last changes nothing.",
   },

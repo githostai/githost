@@ -1261,7 +1261,11 @@ function applyEvent(
             " is unreadable (off its shape or past a cap), so the agent is refused (no-grant) until its owner saves its grant again",
         );
       return e.grant !== "unreadable";
-    case "repo/created":
+    case "repo/created": {
+      // A recovery says it of a repository that was never gone too, whose agents never stopped.
+      const isBack =
+        e.restored === true &&
+        DirectorySql.selectRepo(sql, e.repoId) === undefined;
       DirectorySql.putRepo(sql, {
         repoId: e.repoId,
         name: e.name,
@@ -1269,9 +1273,9 @@ function applyEvent(
         visibility: e.visibility,
         createdAt: e.createdAt ?? e.at,
       });
-      if (e.restored === true)
-        RepoStandsActor.queue(sql, e.repoId, false, e.at);
+      if (isBack) RepoStandsActor.queue(sql, e.repoId, false, e.at);
       return true;
+    }
     case "repo/made":
       ReachOps.made(context, e.repoId, e.makers, e.cause, Date.now());
       return true;

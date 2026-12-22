@@ -19,7 +19,7 @@ import * as Reviews from "../tenant/reviews/reviews.ts";
 import { MAX_FEED_PAYLOAD, type Outgoing } from "./replication.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
 
-/** The repository's own facts as the Tenant's directory keeps them; `restored`, back after a deletion. */
+/** The repository's own facts as the Tenant's directory keeps them; `restored`, back after a deletion, or perhaps so. */
 function created(repo: Repo.Val, restored?: true): Outgoing {
   return {
     type: "repo/created",

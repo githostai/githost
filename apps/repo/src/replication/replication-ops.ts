@@ -518,7 +518,8 @@ function startOver(context: Recording, now: number): void {
   if (repo === undefined) return;
   const { repoId, visibility } = repo;
   const items: readonly Outgoing[] = [
-    created(repo),
+    // It may have been deleted, and the recovery brought it back.
+    created(repo, true),
     { type: "repo/visibility", repoId, visibility },
     facts(sql, repo),
     ...checks(sql, repo),

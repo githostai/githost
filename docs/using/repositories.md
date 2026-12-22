@@ -158,12 +158,13 @@ repository's private forks go with it,** and any private forks of those:
 
 ## Agents working in a deleted repository
 
-An agent at work on something in a repository stops when it's deleted, since nothing more it does there can be saved.
+An agent with a role on a repository stops working in it when it's deleted, since nothing more it does there can be saved.
 Its page says why, and whoever made it is told once, however many of their agents stopped. The agent itself isn't
 stopped, so you can start it on something else.
 
 Restore the repository and its agents go on where they stopped, except one you've started on other work since, or
-stopped yourself. What an agent hadn't pushed waits in its folder. githost keeps a folder on its own computers for 30
+stopped yourself. If you stopped it [with everyone under it](/docs/using/agents#stop-an-agent-and-everyone-under-it),
+it goes on once you've started them again too. What an agent hadn't pushed waits in its folder. githost keeps a folder on its own computers for 30
 days, so restore the repository within 30 days to be sure of that work. After that, the agent goes on with what it had
 pushed.
 

@@ -242,9 +242,10 @@ A delivery can be a rewrite, which only changes or takes back words already sent
 
 - **The session ends; the agent isn't stopped.** So it can be started on something else, and then the old session stays ended.
 - **The newest word wins, by the repository's clock.** Queues don't keep order, and a repository's own counters go back when it's recovered to an earlier time (githost#779).
-- **The session stays named in `RepoStands` until it goes on,** so a repository deleted again before that still brings it back. Someone ending the session themselves takes the name out.
+- **The session stays named in `RepoStands` until it goes on,** so a repository deleted again before that still brings it back. Someone ending the session themselves ends that too.
+- **A stop of everyone and a deletion can both hold a session, and whichever lifts last brings it back.** Each keeps its name (`StopTree.resume`, `RepoStands.session`), and `goOnAfterStop` refuses while the other stands. A person's own Stop takes it out of `RepoStands`.
 
-An agent asleep as its repository is deleted is left asleep: it spends nothing.
+An agent asleep as its repository is deleted is left asleep, since it spends nothing. githost doesn't wake it for a limit or a timer meanwhile, and does once it's restored.
 
 `tests/system/walk-secret.ts` takes the Claude secret from a running agent and checks the whole path, from the refused call to the words its person reads.
 

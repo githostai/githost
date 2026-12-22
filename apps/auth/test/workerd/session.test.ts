@@ -4748,6 +4748,110 @@ describe("the repository it works in deleted, and restored (githost#628)", () =>
     expect(await newest()).toMatchObject({ id: other });
   });
 
+  /** Everyone under it stopped, or started again. */
+  const tree = async (method: "PUT" | "DELETE"): Promise<void> => {
+    const answer = await call(
+      AGENT,
+      await seal("person"),
+      method,
+      "/stop/tree",
+      method === "PUT" ? { why: null } : null,
+    );
+    expect(answer.status, JSON.stringify(answer.body)).toBe(202);
+    await settle();
+  };
+  const holds = {
+    stopped: () => tree("PUT"),
+    deleted: () => word(true, 100),
+  } as const;
+  const lifts = {
+    stopped: () => tree("DELETE"),
+    deleted: () => word(false, 200),
+  } as const;
+  it.each([
+    ["stopped", "deleted", "stopped", "deleted"],
+    ["stopped", "deleted", "deleted", "stopped"],
+    ["deleted", "stopped", "stopped", "deleted"],
+    ["deleted", "stopped", "deleted", "stopped"],
+  ] as const)(
+    "%s with everyone, or its repository %s, and lifted: %s, then %s; it goes on once, at the last",
+    async (one, two, first, last) => {
+      const id = await atWork();
+      await holds[one]();
+      await holds[two]();
+      await move(moveOf(id, 2, "ended", { why: "stopped", cause: "stopped" }));
+      await settle();
+      await lifts[first]();
+      await settle();
+      expect(await newest()).toMatchObject({ id, state: "ended" });
+      await lifts[last]();
+      await settle();
+      const after = await newest();
+      expect(after).toMatchObject({ resumes: id, state: "starting" });
+      const starts = await runInDurableObject(
+        stubOf("agent"),
+        (_instance, { storage }) =>
+          storage.sql
+            .exec("SELECT id FROM Session WHERE resumes = ?", id)
+            .toArray().length,
+      );
+      expect(starts).toBe(1);
+    },
+  );
+
+  it("stays ended when someone stopped the agent, and only lifts that after", async () => {
+    const id = await atWork();
+    await word(true, 100);
+    await move(moveOf(id, 2, "ended", { why: "stopped", cause: "stopped" }));
+    for (const method of ["PUT", "DELETE"]) {
+      const answer = await call(
+        AGENT,
+        await seal("person"),
+        method,
+        "/stop",
+        null,
+      );
+      expect(answer.status, JSON.stringify(answer.body)).toBeLessThan(300);
+    }
+    await word(false, 200);
+    await settle();
+    expect(await newest()).toMatchObject({ id, state: "ended" });
+  });
+
+  it("costs the same however many repositories it's heard about", async () => {
+    await atWork();
+    await runInDurableObject(stubOf("agent"), (_instance, { storage }) => {
+      for (let n = 0; n < 400; n++)
+        storage.sql
+          .exec(
+            "INSERT INTO RepoStands (repoId, at, deleted, session, goesOn) VALUES (?, ?, 1, NULL, 0)",
+            800_000 + n,
+            n,
+          )
+          .toArray();
+    });
+    const counted = await countRowsAt("agent");
+    await word(true, 2 ** 45);
+    expectWithinRoute("POST /session/repo-stands", counted());
+  });
+
+  it("isn't woken by githost for it while it's deleted, and is once it's restored", async () => {
+    const id = await atWork();
+    const until = Date.now() + 1_500;
+    await move(moveOf(id, 2, "asleep", { until }));
+    await word(true, 100);
+    await new Promise((done) => setTimeout(done, 1_700));
+    await settle();
+    expect(await newest()).toMatchObject({
+      id,
+      state: "asleep",
+      wokenBy: null,
+    });
+    await word(false, 200);
+    await settle();
+    expect(await newest()).toMatchObject({ id, wokenBy: AGENT });
+  });
+
   it("stays ended when someone ends the session, or stops the agent, themselves", async () => {
     const id = await atWork();
     await word(true, 100);

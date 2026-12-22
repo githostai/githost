@@ -29,6 +29,7 @@ import * as AuditActs from "../audit/audit-acts.ts";
 import * as CredentialSql from "../credential/credential-sql.ts";
 import * as Machine from "../machine/machine.ts";
 import * as Ending from "../session/ending.ts";
+import * as RepoStandsSql from "../repo-stands/repo-stands-sql.ts";
 import * as SessionOps from "../session/session-ops.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import { signService } from "../sign.ts";
@@ -491,12 +492,20 @@ function putUnder(
     open !== undefined &&
     !onOwn &&
     (open.state === "running" || open.state === "starting");
+  // Its repository's deletion ended it before this stop did, or kept it from going on: whichever of the two lifts last
+  // brings it back (githost#628).
+  const waiting = open ?? SessionSql.selectNewest(sql, entity.accountId);
+  const resume =
+    working ||
+    (waiting !== undefined && RepoStandsSql.waitsForRepo(sql, waiting.id))
+      ? (waiting?.id ?? null)
+      : null;
   const { id, login, rank } = mark.by;
   const put = StopOps.putTree(context, {
     ...mark,
     by: { id, login, rank },
     root: { id: root.id, login: root.login },
-    resume: working ? open.id : null,
+    resume,
     outside:
       onOwn ||
       (open === undefined &&

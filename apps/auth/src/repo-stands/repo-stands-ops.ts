@@ -17,7 +17,7 @@ import * as RepoStandsSql from "./repo-stands-sql.ts";
 /** An agent's session goes on, now that the repository it worked in is back. */
 interface ResumeMessage {
   readonly type: "repo-stands/resume";
-  readonly repo: { readonly id: number; readonly name: string };
+  readonly repoId: number;
   readonly session: string;
   /** Failures before it. */
   readonly attempt: number;
@@ -31,6 +31,9 @@ const RETRY_CAP_MS = 5 * 60_000;
 /** Tries before its maker hears it couldn't: about ten minutes. */
 const TRIES = 8;
 
+const retryMs = (attempt: number): number =>
+  Math.min(RETRY_BASE_MS * 2 ** attempt, RETRY_CAP_MS);
+
 const queueResume = (
   context: Account.Context,
   message: Omit<ResumeMessage, "type">,
@@ -42,12 +45,6 @@ const queueResume = (
     { priority: Queue.PRIORITY_BACKGROUND, scheduled: at },
   );
 };
-
-/** Its session, if it's at work: one asleep spends nothing, and there's nothing to end. */
-function working(context: Account.Context): Session.Val | undefined {
-  const live = SessionSql.selectLive(context.sql, context.entity.accountId);
-  return live?.state === "asleep" ? undefined : live;
-}
 
 /**
  * Whether `session` works in the repository: its goal's, by any name it has had (1); with a goal in words, the one
@@ -69,6 +66,16 @@ async function worksIn(
     session.metered &&
     SessionSql.selectMachine(context.sql, session.accountId).repoId === repoId
   );
+}
+
+/**
+ * What its maker is told the repository is called: as the session's goal or its start had it, which they know. Its
+ * name now may be news to them, since an agent's role can outlast its maker's own.
+ */
+function knownName(session: Session.Val): string {
+  const { goal, cause } = session;
+  if (goal !== null && "repo" in goal) return goal.repo;
+  return cause === null ? "the repository it worked in" : cause.repo.name;
 }
 
 /**
@@ -97,105 +104,125 @@ async function hear(
   const now = Date.now();
   if (!deleted) {
     context.storage.transactionSync(() => {
-      const session = RepoStandsSql.select(sql, repo.id)?.session ?? null;
-      // Its session stays named here until it goes on, so a deletion before then still has it.
-      RepoStandsSql.put(sql, { repoId: repo.id, at, deleted, session });
-      if (session !== null)
-        queueResume(context, { repo, session, attempt: 0 }, now);
+      const had = RepoStandsSql.select(sql, repo.id);
+      const session = had?.session ?? null;
+      const goesOn = had?.goesOn === true;
+      // It stays named here until it goes on, so a deletion before then still has it.
+      RepoStandsSql.put(sql, { repoId: repo.id, at, deleted, session, goesOn });
+      if (session !== null && goesOn)
+        queueResume(context, { repoId: repo.id, session, attempt: 0 }, now);
     });
     return;
   }
-  const before = working(context);
+  const newest = SessionSql.selectNewest(sql, entity.accountId);
   const here =
-    before !== undefined && (await worksIn(context, before, repo.id))
-      ? before
+    newest !== undefined && (await worksIn(context, newest, repo.id))
+      ? newest
       : undefined;
   if (!isNews()) return;
-  // On a person's own computer, with no runner of githost's there, nothing can end it from here.
-  const outside = here !== undefined && Machine.onMachine(here.runner);
   const ended = context.storage.transactionSync((): boolean => {
+    const had = RepoStandsSql.select(sql, repo.id);
+    // As it stands now. One asleep spends nothing, so it's left, and only kept from waking by itself; one on a
+    // person's own computer, with no runner of githost's there, can't be ended from here.
+    const live = SessionSql.selectLive(sql, entity.accountId);
     const ends =
-      !outside && here?.id === working(context)?.id ? here : undefined;
-    const waiting = RepoStandsSql.select(sql, repo.id)?.session ?? null;
+      here !== undefined &&
+      live?.id === here.id &&
+      live.state !== "asleep" &&
+      !Machine.onMachine(live.runner);
     RepoStandsSql.put(sql, {
       repoId: repo.id,
       at,
       deleted,
-      session: ends?.id ?? waiting,
+      session: here?.id ?? null,
+      // Deleted again before it went on: it still does.
+      goesOn: ends || (had?.goesOn === true && had.session === here?.id),
     });
     return (
-      ends !== undefined &&
+      ends &&
       SessionOps.stopEnded(context, { id: undefined, login: undefined }, now)
     );
   });
-  if (ended)
-    await SessionOps.tellMaker(
-      access,
-      entity,
-      entity.login +
-        " stopped: " +
-        repo.name +
-        " was deleted. If it's restored, it goes on",
-      "repo-deleted",
-      now,
-      {
-        incident: "repo-deleted:" + String(repo.id) + ":" + String(at),
-        many:
-          "{n} of your agents stopped: " +
-          repo.name +
-          " was deleted. If it's restored, they go on",
-        uncounted:
-          "Some of your agents stopped: " +
-          repo.name +
-          " was deleted. If it's restored, they go on",
-      },
-    );
-  else if (outside)
+  const outside =
+    here !== undefined &&
+    Machine.onMachine(here.runner) &&
+    (here.state === "running" || here.state === "starting");
+  if (here === undefined || (!ended && !outside)) return;
+  const name = knownName(here);
+  if (outside) {
     await SessionOps.tellPerson(
       access,
       entity,
       entity.login +
-        " is working in " +
-        repo.name +
-        ", which was deleted. It's on your own computer, so only you can stop it",
+        " is working on your own computer, and " +
+        name +
+        " was deleted. githost can't stop it there",
       "repo-deleted",
       now,
     );
+    return;
+  }
+  const many = (who: string): string =>
+    who +
+    " of your agents stopped: " +
+    name +
+    " was deleted. If it's restored, they go on";
+  await SessionOps.tellMaker(
+    access,
+    entity,
+    entity.login +
+      " stopped: " +
+      name +
+      " was deleted. If it's restored, it goes on",
+    "repo-deleted",
+    now,
+    {
+      incident: "repo-deleted:" + String(repo.id) + ":" + String(at),
+      many: many("{n}"),
+      uncounted: many("Some"),
+    },
+  );
 }
 
 /**
- * The repo-stands/resume message (must not be lost; never throws): the session the deletion ended goes on, on the
- * standing of whoever started it (SessionOps.goOnAfterStop). Nothing when the repository was deleted again meanwhile,
- * when someone stopped the agent, or when it has other work. Its maker hears why one couldn't.
+ * The repo-stands/resume message (must not be lost; never throws): the session the deletion ended, or kept from
+ * waking, goes on, on the standing of whoever started it (SessionOps.goOnAfterStop). Nothing when the repository was deleted again meanwhile,
+ * when it has other work, or while a stop holds it: a stop of everyone brings it back as it's lifted (putUnder). Its maker hears why one couldn't.
  */
 async function resume(
   context: Account.Context,
   message: ResumeMessage,
 ): Promise<void> {
-  const { repo, session, attempt } = message;
+  const { repoId, session, attempt } = message;
   const { sql, entity } = context;
-  const stands = RepoStandsSql.select(sql, repo.id);
-  if (stands?.session !== session || stands.deleted) return;
+  const stands = RepoStandsSql.select(sql, repoId);
+  if (stands?.session !== session || stands.deleted || !stands.goesOn) return;
   const again = (inMs: number, tries: number): void => {
     context.storage.transactionSync(() => {
       queueResume(
         context,
-        { repo, session, attempt: tries },
+        { repoId, session, attempt: tries },
         Date.now() + inMs,
       );
     });
   };
   const over = async (refused: string | undefined): Promise<void> => {
+    // Deleted again while this ran: it waits for the next restore.
+    if (RepoStandsSql.select(sql, repoId)?.deleted === true) return;
     context.storage.transactionSync(() => {
       RepoStandsSql.letGo(sql, session);
     });
     if (refused === undefined || entity.type !== "Bot") return;
+    const of = SessionSql.select(sql, {
+      accountId: entity.accountId,
+      id: session,
+    });
     await SessionOps.tellMaker(
       { context, rid: crypto.randomUUID() },
       entity,
       entity.login +
         " didn't go on after " +
-        repo.name +
+        (of === undefined ? "its repository" : knownName(of)) +
         " was restored: " +
         refused,
       "ended",
@@ -203,14 +230,29 @@ async function resume(
     );
   };
   try {
+    const live = SessionSql.selectLive(sql, entity.accountId);
+    if (
+      live?.id === session &&
+      live.state === "asleep" &&
+      StopOps.markOf(context) === undefined
+    ) {
+      const woken = await SessionOps.wakeFromQueue(
+        context,
+        live,
+        "repo-stands/resume",
+      );
+      if (woken !== "later") await over(undefined);
+      else if (attempt < TRIES) again(retryMs(attempt), attempt + 1);
+      else await over("githost couldn't wake it");
+      return;
+    }
     const went = await SessionOps.goOnAfterStop(context, session, Date.now());
     if (went === "ending") again(ENDING_MS, attempt);
     else if (went !== undefined) await over(went.refused);
     else await over(neverBegan(context, session));
   } catch (error) {
     console.error("repo-stands/resume:", entity.accountId, error);
-    if (attempt < TRIES)
-      again(Math.min(RETRY_BASE_MS * 2 ** attempt, RETRY_CAP_MS), attempt + 1);
+    if (attempt < TRIES) again(retryMs(attempt), attempt + 1);
     else await over("githost couldn't start it");
   }
 }

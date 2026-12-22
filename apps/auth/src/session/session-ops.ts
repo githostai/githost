@@ -3633,7 +3633,7 @@ function stoppedEnd(
 ): { readonly why: string | null; readonly cause: Cause | null } {
   if (end.cause !== "stopped") return end;
   if (session.stopsBy !== null) return { why: MOVED_OFF, cause: "moved" };
-  return RepoStandsSql.endedSession(context.sql, session.id)
+  return RepoStandsSql.waitsForRepo(context.sql, session.id)
     ? { why: "stopped: its repository was deleted", cause: "repo-deleted" }
     : end;
 }
@@ -3948,6 +3948,9 @@ async function stopAgent(
   const changed = AuditActs.byCaller(access, now, () => {
     const stopped = StopOps.putStop(context, by, params.why, now);
     const stopping = open !== undefined && open.state !== "stopping";
+    // A person's stop is the reason from here on, and a restore doesn't lift it.
+    const last = open ?? SessionSql.selectNewest(context.sql, agent.accountId);
+    if (last !== undefined) RepoStandsSql.letGo(context.sql, last.id);
     if (stopping)
       SessionSql.move(context.sql, open, "stopping", now, { by: by.id });
     if (stopped || stopping) AgentsOps.bumpGrantVersion(context, now);
@@ -4053,8 +4056,8 @@ async function endSession(
     const stopping = open.state !== "stopping";
     if (stopping)
       SessionSql.move(context.sql, open, "stopping", now, { by: by.id });
-    // Ending with its repository, and now by someone's own word: a restore doesn't bring it back.
-    else RepoStandsSql.letGo(context.sql, open.id);
+    // Ending with its repository, or kept asleep by it, and now by someone's own word: a restore doesn't bring it back.
+    RepoStandsSql.letGo(context.sql, open.id);
     if (overdue) endOverdue(context, open, now);
     recompact(context);
     return stopping || overdue;
@@ -7105,8 +7108,8 @@ function heldBack(context: Account.Context, now: number): void {
 }
 
 /**
- * Wake an asleep session from the agent's own queue, as itself, unless its budget is spent (2 calls at
- * most, the wake among them). `later`: it may pass when tried again.
+ * Wake an asleep session from the agent's own queue, as itself, unless its budget is spent or the repository it works
+ * in is deleted, whose restore wakes it (2 calls at most, the wake among them). `later`: it may pass when tried again.
  */
 async function wakeFromQueue(
   context: Account.Context,
@@ -7115,6 +7118,7 @@ async function wakeFromQueue(
   cut?: string,
 ): Promise<"woken" | "refused" | "later"> {
   const agent = context.entity;
+  if (RepoStandsSql.holdsBack(context.sql, live.id)) return "refused";
   try {
     const budget = await BudgetSpendOps.standing(context, crypto.randomUUID());
     if (budget.spentAt !== null) {
@@ -7966,6 +7970,11 @@ async function goOnAfterStop(
   };
   const last = due();
   if (last === undefined || last === "ending") return last;
+  if (RepoStandsSql.holdsBack(sql, last.id))
+    return {
+      refused:
+        "the repository it worked in was deleted. If that's restored, it goes on",
+    };
   const access: Account.ContextAccess = {
     context,
     caller: { kind: "anonymous" },
@@ -8005,6 +8014,8 @@ async function goOnAfterStop(
       undefined,
       { owner: agent ? entity.ownerId : null },
     );
+    // Whichever brought it back, the stop or the repository, it goes on once.
+    RepoStandsSql.letGo(sql, last.id);
     return undefined;
   } catch (error) {
     if (!isFinalRefusal(error) || !(error instanceof HttpError)) throw error;
@@ -9421,6 +9432,7 @@ export {
   stopEnded,
   tellMaker,
   tellPerson,
+  wakeFromQueue,
   tellRetire,
   tellLine,
   tellAsleep,
