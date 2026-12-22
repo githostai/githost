@@ -154,6 +154,7 @@ export function startedWords(
       standingBy: r.waits !== "not-standing-by",
       signedIn: r.waits !== "sign-in",
       full: r.waits === "full",
+      stopped: r.waits === "stopped",
     }).line;
   }
   if (r.waits === "offline" || r.waits === "full")

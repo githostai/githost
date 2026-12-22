@@ -449,8 +449,11 @@ type RunnerPick =
        * (githost#237): the start begins a new conversation here, and says why.
        */
       readonly moved?: "offline" | "removed";
-      /** It runs in its person's codespaces: what the start waits for there, when it does. */
-      readonly waits?: InCodespaces.Waits;
+      /**
+       * It runs in its person's codespaces: what the start waits for there, when it does. `stopped`, in any
+       * codespace: its person stopped it, and this start isn't their own act, so it waits for them.
+       */
+      readonly waits?: InCodespaces.Waits | "stopped";
       /** It runs in its person's codespaces, and this one isn't up: the start wakes it. */
       readonly wakes?: boolean;
     }

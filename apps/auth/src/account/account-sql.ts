@@ -7,6 +7,7 @@ import type {
 import * as AuditSql from "@githost/lib/audit-sql";
 import migration0002 from "../../migrations/account/0002-tables.sql";
 import migration0003 from "../../migrations/account/0003-site-admin-audit.sql";
+import migration0005 from "../../migrations/account/0005-stand-in.sql";
 import type { Migration } from "@githost/lib/migrate";
 import * as AuditStart from "../audit/audit-start.ts";
 import * as Account from "./account.ts";
@@ -21,16 +22,21 @@ const accountMigrations: readonly Migration[] = [
     sql: migration0003,
   },
   { aspect: "account", version: 4, name: "site-admin-start", run: startAdmin },
+  { aspect: "account", version: 5, name: "stand-in", sql: migration0005 },
 ];
 
 const ACCOUNT_COLUMNS =
-  "accountId, login, type, name, bio, siteAdmin, ownerId, createdAt, revokedAt, retiredAt, placeholder";
+  "accountId, login, type, name, bio, siteAdmin, ownerId, createdAt, revokedAt, retiredAt, placeholder, standIn";
 
 /** A site administrator from before their being one was recorded. */
 function startAdmin(storage: DurableObjectStorage): void {
-  const account = selectAccount(storage.sql);
-  if (account === undefined || !account.siteAdmin) return;
-  const id = account.accountId;
+  // Only the columns there are at this step: later ones aren't added yet.
+  const id = storage.sql
+    .exec<{ accountId: number }>(
+      "SELECT accountId FROM Account WHERE siteAdmin = 1",
+    )
+    .toArray()[0]?.accountId;
+  if (id === undefined) return;
   AuditStart.alreadyThere(storage, id, Date.now(), () => {
     AuditSql.entry(storage.sql, {
       what: "site-admin",
@@ -61,7 +67,7 @@ function insertAccount(
     .exec<Account.Row>(
       "INSERT INTO Account (" +
         ACCOUNT_COLUMNS +
-        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING " +
+        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING " +
         ACCOUNT_COLUMNS,
       params.accountId,
       params.login,
@@ -74,6 +80,7 @@ function insertAccount(
       params.revokedAt ?? null,
       params.retiredAt ?? null,
       params.placeholder === true ? 1 : 0,
+      params.standIn === true ? 1 : 0,
     )
     .one();
   return Account.fromRow(row);

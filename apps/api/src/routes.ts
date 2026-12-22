@@ -145,7 +145,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "{admin?, fullName?, bio?, token?}: a person or an agent made, by the name GET /api/admin/accounts/:name reads it under, a person's login or an agent's `owner%2Fname`: a site administrator (auth's site-admin, 1). A person: auth's POST /service/accounts on the caller's seal (1), their Account's PUT /site-admin when admin (≤1); token is null and message points to POST /api/admin/signin/links, since only the person makes their full token. An agent: its owner on the directory's primary (1), then the owner's Account POST /agents/by-admin with S(api, admin) (1), its token once unless token is false. 201; 400 for the name or body; 409 for a name taken; 422 for an owner that isn't here.",
+      "{admin?, fullName?, bio?, token?, stand_in?}: a person or an agent made, by the name GET /api/admin/accounts/:name reads it under, a person's login or an agent's `owner%2Fname`: a site administrator (auth's site-admin, 1). A person: auth's POST /service/accounts on the caller's seal (1), their Account's PUT /site-admin when admin (≤1); token is null and message points to POST /api/admin/signin/links, since only the person makes their full token. With stand_in, a person nobody signs in as (its login ends in -stand-in, 422 otherwise, and never with admin), whose token an administrator makes. An agent: its owner on the directory's primary (1), then the owner's Account POST /agents/by-admin with S(api, admin) (1), its token once unless token is false. 201; 400 for the name or body; 409 for a name taken; 422 for an owner that isn't here.",
   },
   {
     aspect: "admin",
@@ -6110,7 +6110,16 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "{scopes?, note?}: the caller's own full-access token, made at their Account object on the text of their own web session or full-access token (the bearer): the directory (1), Account POST /tokens/full (1). 201 with the token, once, and when it ends; 403 for a fine-grained token as the bearer or for someone else, 404 for no such login, 422 for an organization or an agent.",
+      "{scopes?, note?}: the caller's own full-access token, made at their Account object on the text of their own web session or full-access token (the bearer): the directory (1), Account POST /tokens/full (1). Or a stand-in's, for a site administrator, at its Account's POST /tokens on their seal (1 in its place), ending in 7 days at most. 201 with the token, once, and when it ends; 403 for a fine-grained token as the bearer or for someone else, 404 for no such login, 422 for an organization or an agent.",
+  },
+  {
+    aspect: "principals",
+    method: "DELETE",
+    path: "/api/v3/admin/users/:username/authorizations",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "End every token and web session of a stand-in, for a site administrator or itself: the directory (1), its Account's GET / (1), which says it's one, and DELETE /credentials (1), on the caller's seal. 204; 403 for anyone else's or for anyone else, 404 for no such login.",
   },
   {
     aspect: "principals",

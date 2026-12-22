@@ -145,6 +145,7 @@ function parseCodespace(body: Json): CodespaceBody {
     idleMinutes: body.idleMinutes,
     start: body.start,
     letGo: optBool(body.letGo, "letGo"),
+    locked: optBool(body.locked, "locked"),
     standing: standingOf(body.standing),
     press: optBool(body.press, "press"),
   };
