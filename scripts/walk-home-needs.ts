@@ -39,12 +39,20 @@ export default async function walk(w: Walk): Promise<void> {
       .replaceAll("’", "'")
       .trim();
   };
-  /** Home once its heading reads as `like`, or as it is after a minute. */
+  /** What's wrong, as Home's entries say it, a line each: the heading names only the worst past two. */
+  const entries = async (): Promise<string> => {
+    await page.goto(`${base}/`);
+    const titles = await page.locator("section.tr h3").allTextContents();
+    return titles
+      .map((t) => t.replace(/\s+/g, " ").replaceAll("’", "'").trim())
+      .join("\n");
+  };
+  /** Home's entries once they read as `like`, or as they are after a minute. */
   const until = async (like: (h: string) => boolean): Promise<string> => {
-    let says = await heading();
+    let says = await entries();
     for (let n = 0; n < 30 && !like(says); n++) {
       await page.waitForTimeout(2_000);
-      says = await heading();
+      says = await entries();
     }
     return says;
   };
@@ -124,7 +132,7 @@ export default async function walk(w: Walk): Promise<void> {
   // about the one at the top, with everyone who waits for it.
   await report(LEAD, refused);
   const waits =
-    /(^|\. )lead isn't getting messages, and 2 agents are waiting for lead/;
+    /^lead isn't getting messages, and 2 agents are waiting for lead$/m;
   const ill = await until((h) => waits.test(h));
   check("a lead that can't act brings those under it to her", waits.test(ill), {
     ill,
@@ -162,7 +170,7 @@ export default async function walk(w: Walk): Promise<void> {
     reason: "Looking at its plan first.",
   });
   const stopped =
-    /runner-cloud is stopped, and runner-pool is waiting for runner-cloud/;
+    /^runner-cloud is stopped, and runner-pool is waiting for runner-cloud$/m;
   const byHer = await until((h) => stopped.test(h));
   check("so does one she stopped", stopped.test(byHer), {
     byHer,
