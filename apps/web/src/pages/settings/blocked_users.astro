@@ -16,14 +16,17 @@ const viewer = services.viewerId;
 if (me === null || viewer === null) return Astro.redirect(`/signin?next=${encodeURIComponent(Astro.url.pathname)}`, 303);
 if (me.kind === "agent") return Astro.rewrite("/404");
 const here = settingsPath("blocked_users");
-if (Astro.request.method === "POST") return Astro.redirect(await blockPost(services, viewer, here, await Astro.request.formData()), 303);
+const outcome = Astro.request.method === "POST" ? await blockPost(services, { tenantId: viewer, here, login: me.name, org: false }, await Astro.request.formData()) : null;
+if (outcome !== null && "to" in outcome) return Astro.redirect(outcome.to, 303);
+if (outcome !== null) Astro.response.status = 422;
 const rows = await blockedOf(services, viewer);
 const note = flash(Astro.url);
-const typed = note?.kind === "bad" ? (Astro.url.searchParams.get("login") ?? "") : "";
+const typed = outcome?.typed ?? Astro.url.searchParams.get("login") ?? "";
 ---
 <SettingsLayout title="Blocked users" current="blocked_users">
   <PageHeader title="Blocked users" description="Someone you block can still read what they could, but can't change anything in your repositories." />
   <div class="stack-lg">
+    {outcome !== null && <Flash variant="danger" title="Not done." focus>{outcome.refused}{outcome.fix !== null && <> <a href={outcome.fix.href}>{outcome.fix.label}</a></>}</Flash>}
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
     <BlockedPeople rows={rows} here={here} typed={typed} />
   </div>
