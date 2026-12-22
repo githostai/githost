@@ -535,6 +535,89 @@ describe("keeping its work once its person's access ended", () => {
     expect(again[0]?.id).not.toBe(first[0]?.id);
   });
 
+  it("tells its queue as its person's access ends and as it's back, that only the keep brings it up between", async () => {
+    await world();
+    // Up a moment ago: how long it's kept counts from then.
+    await sql((s) =>
+      CodespaceSql.setState(s, ID, {
+        state: "Available",
+        at: Date.now(),
+        why: null,
+        stoppedBy: null,
+        limited: false,
+      }),
+    );
+    const locked = async () => {
+      await settle();
+      return (await sentTo(env.RunnerQueueDomain, "r" + ID))
+        .filter((one) => one.method === "PUT" && one.path === "/codespace")
+        .map((one) => field(one.body, "locked"));
+    };
+    const before = (await locked()).length;
+    await mayUse(true);
+    expect(await locked()).toHaveLength(before);
+    await mayUse(false);
+    expect((await locked()).slice(before)).toEqual([true]);
+    // Each no tells it again, so one that ended before it could be told hears it at its next look.
+    await mayUse(false);
+    expect((await locked()).slice(before)).toEqual([true, true]);
+    await mayUse(true);
+    expect((await locked()).slice(before)).toEqual([true, true, false]);
+    // With a stop and a start their person had just pressed, too.
+    for (const up of [false, true]) {
+      const from = (await locked()).length;
+      await sql((s) => {
+        CodespaceSql.setState(s, ID, {
+          state: up ? "Queued" : "ShuttingDown",
+          at: Date.now(),
+          why: null,
+          stoppedBy: null,
+          limited: false,
+        });
+        CodespaceSql.ask(s, ID, { up }, Date.now());
+      });
+      await mayUse(false);
+      expect((await locked()).slice(from)).toEqual([true]);
+      if (up) expect((await read())?.state).toBe("Shutdown");
+      await mayUse(true);
+      expect((await locked()).slice(from)).toEqual([true, false]);
+    }
+  });
+
+  it("stops one that's up though its person's access ended, once its work is kept and never before", async () => {
+    await world();
+    const stops = async () => {
+      await settle();
+      return (await sentTo(env.RunnerQueueDomain, "r" + ID)).filter(
+        (one) => one.path === "/machine/down",
+      ).length;
+    };
+    const up = () =>
+      sql((s) =>
+        CodespaceSql.setState(s, ID, {
+          state: "Available",
+          at: Date.now(),
+          why: null,
+          stoppedBy: null,
+          limited: false,
+        }),
+      );
+    const before = await stops();
+    await up();
+    await mayUse(false);
+    await mayUse(false);
+    expect(await stops()).toBe(before);
+    const { id } = await keepAsked();
+    expect(
+      await kept(String(id), { clones: [{ path: ".", nothing: true }] }),
+    ).toBe(204);
+    // Up still, or again, at the next look.
+    await up();
+    await mayUse(false);
+    expect(await stops()).toBe(before + 1);
+    expect((await read())?.state).toMatch(/^Shut/);
+  });
+
   it("asks again once its credential has run out with no answer, with a new one", async () => {
     await world();
     await mayUse(false);

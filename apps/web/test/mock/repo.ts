@@ -1776,7 +1776,8 @@ const pullAt = (number: number) =>
 
 /**
  * The agents builder-1 made, whoever spoke last first: ledger-bot, at work, on atlas#3; helper, which
- * ada stopped before it said anything. Its page reads them as those below it, in tree order.
+ * Claude refused the key of before it said anything; and below that, quill, waiting for ada's answer, and slate, which
+ * she stopped. Its page reads them as those below it, in tree order.
  */
 function builderMade(): Listing.Listed[] {
   const at = Date.now() - 3_600_000;
@@ -1806,6 +1807,49 @@ function builderMade(): Listing.Listed[] {
       },
     }),
     started(BUILDER + 3, "helper", at - 3_600_000, {
+      run: {
+        state: "asleep",
+        since: at,
+        session: "s31",
+        resting: null,
+        cause: "key-refused",
+        last: null,
+      },
+      incident: {
+        cause: "key-refused",
+        about: `account:${String(BUILDER + 3)}`,
+        since: at,
+        until: null,
+      },
+    }),
+    started(BUILDER + 51, "quill", at - 3_600_000, {
+      creatorId: BUILDER + 3,
+      run: {
+        state: "asleep",
+        since: at,
+        session: "s32",
+        resting: null,
+        cause: null,
+        last: null,
+      },
+      asks: {
+        account: 101,
+        at,
+        on: "message",
+        repoId: null,
+        thing: null,
+        machine: null,
+        machineName: null,
+      },
+      status: {
+        id: 91,
+        text: "The changelog's first draft is written.",
+        issue: null,
+        at,
+      },
+    }),
+    started(BUILDER + 52, "slate", at - 3_600_000, {
+      creatorId: BUILDER + 3,
       stop: { at, by: "ada", why: "" },
     }),
   ];

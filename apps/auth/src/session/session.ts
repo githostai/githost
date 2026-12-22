@@ -258,6 +258,11 @@ interface SessionView {
    */
   readonly waitsUntil: number | null;
   /**
+   * When its Inbox wakes it again if nothing takes what waits (ms), as its last wake said. Null once something
+   * did, or where that was the last try. Read beside `wakeRefused`: past, or with nothing refused, it says nothing.
+   */
+  readonly wakeAgainAt: number | null;
+  /**
    * Starting, or asleep and asked awake, while as many of its owner's agents run as may at once: it goes
    * on when one finishes. Absent otherwise.
    */
@@ -838,6 +843,8 @@ interface SessionWakeCheckBody {
   readonly wrote?: readonly Inbound.WakeWrote[] | undefined;
   /** When the newest of what waits happened; absent: judged as new. */
   readonly newest?: number | undefined;
+  /** When its Inbox asks again if nothing takes what waits; absent: it won't. */
+  readonly again?: number | undefined;
   readonly at: number;
 }
 
@@ -1317,6 +1324,7 @@ type SessionRow = {
   readonly wakeRefused: string | null;
   readonly cause: string | null;
   readonly waitsUntil: number | null;
+  readonly wakeAgainAt: number | null;
   readonly remoteControlUrl: string | null;
   readonly remoteControlLink: string | null;
   readonly asking: string | null;
@@ -1556,6 +1564,7 @@ function fromSessionRow(row: SessionRow): SessionVal {
     unheardAt: row.unheardAt,
     wakeRefused: row.wakeRefused,
     waitsUntil: row.waitsUntil,
+    wakeAgainAt: row.wakeAgainAt,
     remoteControl: row.remoteControlUrl !== null,
     remoteControlUrl: null,
     remoteControlLink:
@@ -1661,6 +1670,7 @@ function viewOfSession(session: SessionVal): SessionView {
     unheardAt: session.unheardAt,
     wakeRefused: session.wakeRefused,
     waitsUntil: session.waitsUntil,
+    wakeAgainAt: session.wakeAgainAt,
     remoteControl: session.remoteControl,
     remoteControlUrl: session.remoteControlUrl,
     remoteControlLink: session.remoteControlLink,

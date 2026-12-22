@@ -476,7 +476,6 @@ const UNDER_USER = new Set([
   "statuses",
   "timeline",
   "received_events",
-  "events",
   "tokens",
   "retire",
   "repository_invitations",
@@ -854,10 +853,6 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       return await get(() => StatusesOps.getStatuses(call, login));
     if (what === "received_events" && rest.length === 0)
       return await get(() => ReposOps.getReceivedEvents(call, login));
-    if (what === "events" && rest.length === 0)
-      return await get(() => ReposOps.getUserEvents(call, login, false));
-    if (what === "events" && rest.length === 1 && rest[0] === "public")
-      return await get(() => ReposOps.getUserEvents(call, login, true));
     if (what === "timeline" && rest.length === 0)
       return await get(() => TimelineOps.getTimeline(call, login));
     if (what === "timeline" && rest.length === 1 && rest[0] === "agents")
