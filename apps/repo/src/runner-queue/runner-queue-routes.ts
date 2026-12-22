@@ -50,7 +50,7 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     accepts: [principal, runner, service(["auth"], "runner-removed")],
     subrequests: 1,
     summary:
-      "Revoke: the runner takes nothing more, its socket is closed, and every session it has ends. The owner's; the runner's own as it removes itself (githostd's `leave`, its seal naming this runner and its owner); or auth's `runner-removed` seal acting for the owner on the row, which auth's actor queue sends after the runner's row is revoked there, until it lands. Idempotent.",
+      "Revoke: the runner takes nothing more, its socket is closed, and every session it has ends. The owner's; the runner's own as it removes itself (githostd's `leave`, its seal naming this runner and its owner); or auth's `runner-removed` seal acting for the owner on the row, which auth's actor queue sends after the runner's row is revoked there, until it lands, with why when what's gone is a codespace (`deleted`): its disk is listed for removal with that, and nobody else's word counts for it. Idempotent.",
     // Measured beside little and at the caps (runner-queue-domain.test.ts, "a computer's routes"): every open job
     // (MAX_OPEN_JOBS) and live session (MAX_LIVE_SESSIONS) ended, once for the computer.
     rows: { read: 15000, written: 3500 },

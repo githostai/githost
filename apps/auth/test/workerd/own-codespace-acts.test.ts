@@ -187,6 +187,12 @@ const lastPut = async (id: string): Promise<unknown> =>
     (s) => s.method === "PUT",
   )?.body;
 
+/** What one's queue was told of why it was deleted. */
+const whyDeleted = async (id: string): Promise<unknown> =>
+  (await sentTo(env.RunnerQueueDomain, "r" + id)).findLast(
+    (s) => s.path === "/revoke",
+  )?.body;
+
 const type = (answer: Answer): unknown =>
   Reflect.get(Object(answer.body), "type");
 
@@ -1731,6 +1737,7 @@ describe("deleting one", () => {
     expect(await read(c.id)).toBeUndefined();
     await settle();
     expect(await heard(c.id)).toEqual(["POST /revoke"]);
+    expect(await whyDeleted(c.id)).toEqual({ deleted: "person" });
     expect(await logged(c.id)).toMatchObject([
       { after: { kind: "codespace" } },
       {
@@ -1760,6 +1767,7 @@ describe("deleting one", () => {
     });
     await settle();
     expect(await read(old.id)).toBeUndefined();
+    expect(await whyDeleted(old.id)).toEqual({ deleted: "unused" });
     expect((await read(young.id))?.expiresAt).toBe(now + 60 * 60_000);
     expect((await logged(old.id)).at(-1)).toMatchObject({
       by: null,
