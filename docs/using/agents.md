@@ -415,9 +415,11 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
    Choose **Add this computer**, or **Not this computer** if anything there is wrong.
    Only you can start agents on it unless you name others under **Who else can start agents on it** first.
 
-   Sessions here run in the mode `permission_mode` sets in githost-runner's `config.json`, or Claude
-   Code's `auto` where it sets none, so Claude Code decides what an agent does without asking, as it
-   would for you. Your own Claude Code settings apply to them too: what you allow, your hooks and your
+   Claude Code decides what an agent may do here the way it does for you: in the mode you, your
+   organization or the repository set (`permissions.defaultMode`), or in Claude Code's `auto` where
+   nobody did. A mode that asks before it acts makes your agents wait for an answer too. To give them another
+   mode than your own, set `permission_mode` in githost-runner's `config.json`.
+   The rest of your Claude Code settings apply to them as well: what you allow, your hooks and your
    plugins. An agent refused a tool says in its status which one and what for. The computer's
    page under **Settings › Runners** says when Claude Code doesn't trust the agents' folder.
 
@@ -458,7 +460,7 @@ whoever added it, as below. Its row under **Removed** says which.
    says it went offline. If you start the agent or something wakes it meanwhile, and the computer isn't back by then, it starts
    somewhere else: on another computer that whoever started it may use, or on githost where you chose that.
    To start it sooner, choose where. Woken by nothing, it stays asleep. If you stopped `githost-runner` yourself, its
-   agents wait for that computer however long it takes. An agent that moves
+   agents wait for that computer however long it takes, unless you start one somewhere else. An agent that moves
    starts as whoever started it before, never as whoever wrote to it. It begins a new conversation with
    its goal and role, and its session says why. Moved by a wake, whoever answers for it hears where it runs now. Its old session stops on the first computer once that's
    back within a day, and what it hadn't pushed is pushed then. With nowhere else to go, it waits for its computer, and

@@ -10,6 +10,7 @@
 //!
 //! The same line always gives the same bytes, so where githost's copy ends can be found again.
 use regex::Regex;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::sync::LazyLock;
 
@@ -20,6 +21,93 @@ struct End {
     raw: usize,
 }
 
+/// What a session's plugin says of the data rules its Claude account is under, zero data retention say, and which
+/// of its conversation it was told none applied to (plugins/githost/hooks/register.ts, `RulesSaid`).
+#[derive(Clone, Debug, Deserialize)]
+pub struct Rules {
+    pub now: RulesNow,
+    /// The conversation file `spans` is of, without `.jsonl`.
+    pub file: String,
+    /// Where Claude Code said none applied, each from a place in the file to another, in order.
+    spans: Vec<(usize, usize)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RulesNow {
+    Clear,
+    /// One applies, or did: a session stays held.
+    Held,
+    /// Claude Code doesn't say.
+    Unknown,
+}
+
+impl Rules {
+    /// Where nothing was said of `file`.
+    pub fn unsaid(file: &str) -> Rules {
+        Rules {
+            now: RulesNow::Unknown,
+            file: file.into(),
+            spans: Vec::new(),
+        }
+    }
+
+    fn cover(&self, start: usize, end: usize) -> bool {
+        self.spans.iter().any(|s| s.0 <= start && end <= s.1)
+    }
+
+    /// Why the line that starts at `start`, which none of `spans` has, stays on the computer: None while it may
+    /// yet be covered.
+    fn kept(&self, start: usize, waited: bool, last: bool) -> Option<&'static str> {
+        let passed = self.spans.iter().any(|s| s.0 > start);
+        match self.now {
+            _ if passed => Some("rules-unknown"),
+            RulesNow::Held => Some("data-rule"),
+            RulesNow::Unknown if last => Some("rules-unknown"),
+            _ if waited => Some("rules-unknown"),
+            _ => None,
+        }
+    }
+}
+
+/// A line that says, in githost's copy, that what was said from a place in the conversation stayed here. githostd
+/// keeps it in its record before it's sent, since the reason can be another by the next try, and githost may
+/// have it though its answer was lost.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Kept {
+    /// The conversation file, without `.jsonl`, and where in it the first line that stayed starts.
+    pub file: String,
+    pub at: usize,
+    /// `data-rule` or `rules-unknown`.
+    pub why: String,
+}
+
+/// `Rules`, with what's known of the lines they don't cover.
+#[derive(Clone, Copy, Debug)]
+pub struct Under<'a> {
+    pub rules: &'a Rules,
+    /// Where the line that has waited long enough for them starts (`Said::waits`).
+    pub waited: Option<usize>,
+    /// Those already said, or about to be, in any file.
+    pub kept: &'a [Kept],
+}
+
+impl Under<'_> {
+    fn said_at(&self, at: usize) -> Option<&Kept> {
+        self.kept
+            .iter()
+            .find(|k| k.at == at && k.file == self.rules.file)
+    }
+
+    /// Whether what was said just before `from` stayed here too, and githost's copy says so.
+    fn told(&self, from: usize) -> bool {
+        self.kept
+            .iter()
+            .filter(|k| k.file == self.rules.file && k.at < from)
+            .any(|k| !self.rules.spans.iter().any(|s| s.0 < from && s.1 > k.at))
+    }
+}
+
 /// What's sent of a stretch of a conversation file.
 #[derive(Debug, Default)]
 pub struct Said {
@@ -27,24 +115,60 @@ pub struct Said {
     ends: Vec<End>,
     /// Where the lines that were read end in the file: all the whole ones.
     read: usize,
+    /// Where the line starts, in the whole file, that waits for Claude Code to say whether a data rule covers it.
+    pub waits: Option<usize>,
+    /// The lines in `text` that say something stayed here.
+    pub kept: Vec<Kept>,
 }
 
 impl Said {
-    /// What's sent of `raw`, which begins where a line does. A line still being written waits for its end, unless
-    /// the session is over (`last`).
-    pub fn of(raw: &[u8], last: bool, home: &str) -> Said {
+    /// What's sent of `whole` past `from`, where a line begins. A line still being written waits for its end,
+    /// unless the session is over (`last`). Where data rules are asked about (`under`), only what they were said
+    /// not to cover goes, and a line of githost-runner's own says, once, where something stayed.
+    pub fn of(whole: &[u8], from: usize, last: bool, home: &str, under: Option<Under<'_>>) -> Said {
         let home = Home::new(home);
         let mut said = Said::default();
-        for line in raw.split_inclusive(|&b| b == b'\n') {
+        let mut told = under.is_some_and(|u| u.told(from));
+        for line in whole[from..].split_inclusive(|&b| b == b'\n') {
             if !line.ends_with(b"\n") && !last {
                 break;
             }
+            let start = from + said.read;
+            let goes = parsed(line).as_ref().and_then(conversation);
+            let mut kept = None;
+            if let Some(u) = under {
+                if let Some(k) = u.said_at(start) {
+                    kept = Some(k.clone());
+                    told = true;
+                } else if u.rules.cover(start, start + line.len()) {
+                    told = false;
+                } else if goes.is_some() && !told {
+                    let Some(why) = u.rules.kept(start, u.waited == Some(start), last) else {
+                        said.waits = Some(start);
+                        break;
+                    };
+                    kept = Some(Kept {
+                        file: u.rules.file.clone(),
+                        at: start,
+                        why: why.into(),
+                    });
+                    told = true;
+                } else {
+                    said.read += line.len();
+                    continue;
+                }
+            }
             said.read += line.len();
-            let Some(goes) = parsed(line).as_ref().and_then(conversation) else {
-                continue;
+            let goes = match (kept, goes) {
+                (Some(k), _) => {
+                    let line = json!({ "type": "githost", "kept": k.why });
+                    said.kept.push(k);
+                    line
+                }
+                (None, Some(goes)) => masked(goes, &home),
+                (None, None) => continue,
             };
-            said.text
-                .extend(masked(goes, &home).to_string().into_bytes());
+            said.text.extend(goes.to_string().into_bytes());
             said.text.push(b'\n');
             said.ends.push(End {
                 sent: said.text.len(),
@@ -536,7 +660,7 @@ mod tests {
     }
 
     fn sent(raw: &str) -> Vec<Value> {
-        String::from_utf8(Said::of(raw.as_bytes(), false, HOME).text)
+        String::from_utf8(Said::of(raw.as_bytes(), 0, false, HOME, None).text)
             .unwrap()
             .lines()
             .map(|l| serde_json::from_str(l).unwrap())
@@ -623,7 +747,7 @@ mod tests {
         let kept = "{\"type\":\"mode\"}\n";
         let two = lines(&[user("two")]);
         let raw = format!("{kept}{one}{kept}{two}{kept}{{\"type\":\"us");
-        let said = Said::of(raw.as_bytes(), false, HOME);
+        let said = Said::of(raw.as_bytes(), 0, false, HOME, None);
         let first = said.text.iter().position(|&b| b == b'\n').unwrap() + 1;
         let after_one = kept.len() + one.len();
         assert_eq!(said.place(0), (0, 0));
@@ -637,8 +761,11 @@ mod tests {
         assert!(!said.ends_at(first + 3, 4096) && !said.ends_at(said.text.len() + 1, 4096));
         assert!(said.ends_at(first + 4, 4));
         // Over, an unfinished line that isn't JSON goes nowhere, and one that is goes.
-        assert_eq!(Said::of(raw.as_bytes(), true, HOME).text, said.text);
-        let ended = Said::of(two.trim_end().as_bytes(), true, HOME);
+        assert_eq!(
+            Said::of(raw.as_bytes(), 0, true, HOME, None).text,
+            said.text
+        );
+        let ended = Said::of(two.trim_end().as_bytes(), 0, true, HOME, None);
         assert_eq!(ended.text.last(), Some(&b'\n'));
     }
 }

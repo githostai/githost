@@ -81,7 +81,7 @@ come ([How a workflow runs](ci-runner.md#a-job-on-a-persons-computer)).
 
 ## A session on a person's computer
 
-On a person's computer, and in their codespace, an agent's session is Claude Code as the person's own is: its settings from every source Claude Code loads, the person's own included, and its classifier deciding what runs with nobody there to ask. githost's plugin, given with `--plugin-dir`, takes the place of a copy the person installed, and githost's MCP server is the session's only one (`--strict-mcp-config`), so the agent acts as itself. The mode is the person's `permission_mode`, or Claude Code's `auto` where they set none. githostd's settings for the session (`Runner::files`) add what the agent needs to work as itself: its own git identity and credential helper, githost's MCP server with its tools allowed, the agent's folders, githost and githostd's helper named for the sandbox so its work and its git go through where it's on, and the `alive` hook (Sleeping). Whether Claude Code's sandbox is on is the person's own setting, which is off until they turn it on.
+On a person's computer, and in their codespace, an agent's session is Claude Code as the person's own is: its settings from every source Claude Code loads, the person's own included, and the permission mode they chose. githost's plugin, given with `--plugin-dir`, takes the place of a copy the person installed, and githost's MCP server is the session's only one (`--strict-mcp-config`), so the agent acts as itself. githostd gives no `--permission-mode` unless its config has `permission_mode`, since the flag wins over the person's own `defaultMode`. With neither, Claude Code starts in `auto`. githostd's settings for the session (`Runner::files`) add what the agent needs to work as itself: its own git identity and credential helper, githost's MCP server with its tools allowed, the agent's folders, githost and githostd's helper named for the sandbox so its work and its git go through where it's on, and the `alive` hook (Sleeping). Whether Claude Code's sandbox is on is the person's own setting, which is off until they turn it on.
 
 In a container there's one agent, and the container is its own machine and its boundary, so its tools are allowed without asking (`Runner::files`). Claude Code's sandbox is off there unless the program's `.githost/settings.json` or the repository's own Claude Code settings turn it on, and githostd names what the agent's work and its git need in it, as on a person's computer.
 
@@ -144,7 +144,7 @@ githostd reports when something changes, with a keepalive every few minutes. The
 - **The model somebody chose and the one that ran are kept apart.** With one value, an inherited model would look chosen. githost keeps no list of models, so a mistyped one is accepted, and the session says so.
 - **Whether a Remote Control link is live is read from what Claude Code prints,** about once a minute, and reported only when it changes. Claude Code prints nothing about some drops, so githost can call a link live when it isn't. The causes are in `packages/lib/src/remote-control.ts`, and a test in `harness.rs` holds githostd's to that list. Down for five minutes, its person hears once, and the line is marked done when the link is back or the session has ended (`tellLink`). A sleep leaves it, so a link that can't come up isn't news again after each wake.
 
-A transcript goes up when a turn ends, and during a turn only while someone has the session's page open: every 30 seconds at most, however many are watching. It goes in pieces that end where a line does, because githost reads each line whole: it keeps the conversation in it and nothing else (`packages/lib/src/conversation.ts`), and none of a line that arrives in two pieces.
+A transcript goes up when a turn ends, and during a turn only while someone has the session's page open: every 30 seconds at most, however many are watching. It goes in pieces that end where a line does, because githost reads each line whole: it keeps the conversation in it and nothing else (`packages/lib/src/conversation.ts`), and none of a line that arrives in two pieces. When some of it doesn't go (the conversation's file isn't found, githost has an end that no line here has, or githost refuses it or isn't reached), githostd records why, once for each cause in a session, and the next upload tries again.
 
 What's sent of Claude Code's file is the conversation, as the session's page shows it (`said.rs`). Each line is built
 from the fields named there, so whatever else the file holds stays on the machine, and so does a type or field a later
@@ -152,6 +152,22 @@ Claude Code adds, until it's named. Keys, email addresses and the person's home 
 sends the same from a person's own Claude Code window, and `said-cases.json` holds the two to the same answers: change
 one, and change the other with it. `transcript_offset` counts what was sent, and `transcript_base` is where in the file
 that ends.
+
+On a person's computer, and in their codespace, only what no data rule covers goes, such as zero data retention on their
+Claude account. Only a mod inside Claude Code can ask, so githost's plugin does, every second (`RulesSaid`). It keeps, in
+the file `GITHOST_DATA_RULES` names, the spans of the conversation Claude Code said none applied to: how long the file was
+just before each answer. githostd sends what's inside them and nothing else (`said.rs`, `Rules`).
+
+- Claude Code doesn't always say, as when it can't tie the sign-in to an organization. What was said meanwhile stays on the
+  computer, and stays there when it says later that none applies, since the sign-in may be another by then. Only the first
+  answer within a minute of a launch covers what that launch said before it.
+- Once a rule has applied, no more of that session goes.
+- Where something stayed, githost's copy has a line instead, `{"type":"githost","kept":"data-rule"}` or `"rules-unknown"`,
+  and the page says why. It's sent once what was said has waited about a minute, or as the session ends. githostd
+  puts it in its record first (`Kept`), so a try after a lost answer says the same, whatever Claude Code says by then.
+- The spans outlive a launch, and the file goes with the session's folder. Lost, what they covered and wasn't sent stays.
+
+In githost's own containers the transcript is kept nowhere else, so nothing is asked.
 
 **A machine that comes back on an older save has less of the conversation than githost.** Sent as usual, nothing after
 that would arrive: githost's copy is already past it. So as githostd starts, before Claude Code writes anything, it notes how
