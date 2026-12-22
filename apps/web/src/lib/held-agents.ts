@@ -1,5 +1,5 @@
-// What a codespace's person reads of the agents their Stop cut off (program#474, 1558): who was in the middle of
-// something, and what Start adds. Once for the list of codespaces and the page of terminals.
+// What a codespace's person reads of the agents their Stop holds (program#474, 1558), cut off by it or not yet
+// started: who waits, and what Start adds. Once for the list of codespaces and the page of terminals.
 
 /** The agents held in a codespace since its person stopped it: how many, and the first few's logins. */
 export interface HeldAgents {
@@ -20,11 +20,17 @@ const who = (held: HeldAgents): string => {
   return `${String(held.count)} agents`;
 };
 
-/** "scout was in the middle of something"; undefined where nobody is held. */
-export const heldLine = (held: HeldAgents): string | undefined =>
+/**
+ * "scout waits, since you stopped this codespace"; `where` names it where the page isn't about one. It doesn't say
+ * what they were doing: one held may never have started. Undefined where nobody is held.
+ */
+export const heldLine = (
+  held: HeldAgents,
+  where = "this codespace",
+): string | undefined =>
   held.count === 0
     ? undefined
-    : `${who(held)} ${held.count === 1 ? "was" : "were"} in the middle of something`;
+    : `${who(held)} ${held.count === 1 ? "waits" : "wait"}, since you stopped ${where}`;
 
 /**
  * A press that lets them go on says so, since nothing else does: "Start, and scout goes on". Just `press` where

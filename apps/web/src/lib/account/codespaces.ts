@@ -48,7 +48,7 @@ export interface OwnCodespace {
   readonly standingBy: boolean;
   /** How many agents have a place there now. */
   readonly agents: number;
-  /** Those cut off when its person stopped it, waiting until they let them go on. */
+  /** Those held since its person stopped it, waiting until they let them go on. */
   readonly held: HeldAgents;
   /** What no remote has of the work in it, as it last went to sleep; null: awake since, or nobody could look. */
   readonly unpushed: MachineUnpushed | null;
@@ -334,7 +334,7 @@ const chunks = (names: readonly string[]): readonly (readonly string[])[] => {
 
 /**
  * Does `act` to each named, a page of them at most, and answers how many were there (1 call; 2 past 20).
- * `letGo`: with `start` or `stand-by`, the agents their Stop cut off there go on too. Otherwise those wait (program#474, 1570),
+ * `letGo`: with `start` or `stand-by`, the agents their Stop holds there go on too. Otherwise those wait (program#474, 1570),
  * so only a button that names them passes it.
  */
 export function actOnOwn(

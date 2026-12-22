@@ -8833,10 +8833,7 @@ void describe("server rendering", () => {
     assert.doesNotMatch(docs, /Until then/);
     // One she stopped with scout at work: its row says so, and only the presses that name scout let it go on.
     const list = await ask("");
-    assert.match(
-      list,
-      /scout was in the middle of something when you stopped it, and waits for you\./,
-    );
+    assert.match(list, /scout waits, since you stopped this codespace\./);
     assert.match(
       list,
       /name="letGo" value="1"[^>]*>\s*<button[^>]*value="start"[^>]*>\s*Start, and scout goes on\s*</,
