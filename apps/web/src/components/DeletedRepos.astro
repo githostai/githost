@@ -12,7 +12,7 @@ import Button from "./Button.astro";
 import Confirm from "./Confirm.astro";
 import Icon from "./Icon.astro";
 import Time from "./Time.astro";
-import { goingAlso, goingWords, type DeletedRow, type Going } from "../lib/account/deleted";
+import { goingAlso, goingWords, type DeletedRow, type Going, type Returning } from "../lib/account/deleted";
 import { profilePath } from "../lib/format";
 
 interface Props {
@@ -27,8 +27,10 @@ interface Props {
   confirming: { readonly id: number; readonly action: "restore" | "purge"; readonly typed: string | null } | null;
   /** The private forks that go for good with the one a purge is asked of; null where that isn't known. */
   going?: Going | null | undefined;
+  /** Who gets access back with the one a restore is asked of; null where that isn't known. */
+  returning?: readonly Returning[] | null | undefined;
 }
-const { owner, rows, here, confirming, going = null, titled = false } = Astro.props;
+const { owner, rows, here, confirming, going = null, returning = null, titled = false } = Astro.props;
 ---
 <section class="set-sec" aria-labelledby="deleted-h">
   <h2 id="deleted-h" class:list={{ "sr-only": titled }}>Deleted repositories</h2>
@@ -73,7 +75,9 @@ const { owner, rows, here, confirming, going = null, titled = false } = Astro.pr
             )}
             {confirming?.id === r.id && confirming.action === "restore" && (
               <Confirm id="restore" title={`Restore ${owner}/${r.name}?`} action={here} value="restore" confirm={`Restore ${owner}/${r.name}`} cancel={here} neutral>
-                It comes back as it was when it was deleted: its branches, tags, pull requests, issues and runs, and who could reach it. The private forks that were deleted with it come back too.{r.deletedBy === null && <> If it's a private fork that was deleted with the repository it was forked from, it comes back when that one is restored, and not before.</>}
+                It comes back as it was when it was deleted: its branches, tags, pull requests, issues and runs. The private forks that were deleted with it come back too, each with whoever could reach it.
+                {r.deletedBy === null && <> If it's a private fork that was deleted with the repository it was forked from, it comes back when that one is restored, and not before.</>}{returning === null ? " Everyone's access comes back too, except what was taken away since." : returning.length === 0 ? " Nobody else gets access back." : " These get their access back:"}
+                {returning !== null && returning.length > 0 && <Fragment slot="facts">{returning.map((l) => <li><strong>{l.lead}:</strong> {l.names}.</li>)}</Fragment>}
                 <input slot="fields" type="hidden" name="id" value={String(r.id)} />
               </Confirm>
             )}

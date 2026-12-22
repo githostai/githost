@@ -35,7 +35,6 @@ can keep it to certain requests.
 
 - **Name:** what programs look for, such as `CLOUDFLARE_API_TOKEN`. It's the variable the stand-in
   is in, and the secret's name in a workflow.
-- **What it's for,** so whoever finds it here later knows.
 - **The key.** Once it's saved, nobody can read it back here, you included. A form that comes
   back with a problem never has the key in it: paste it again.
 - **Address:** the service's host. A pasted URL stands for its host; a port, a path or a
@@ -43,6 +42,8 @@ can keep it to certain requests.
 - **How it's sent:** `Authorization: Bearer`, what most services take, unless you open it and
   choose basic sign-in (as the user name or the password) or another header, with the key and
   nothing else in it.
+- **Workflows in this repository,** never ticked for you: see [below](#workflows).
+- **What it's for,** so whoever finds it here later knows.
 - **What it may be used for there:** only the requests you list, one on a line as a method and a
   path, or any request. In a path, `*` stands for one part and `**` at the end for everything
   under it, the path itself included: `GET /v1/deliveries/**` covers `/v1/deliveries` and
@@ -52,7 +53,8 @@ can keep it to certain requests.
   refused too, as is `TRACE`. With **Any request**, whoever uses it can do everything the service lets
   the key do, making new keys there among it, and may be able to get the key itself, so first make a key at the
   service that can do only what's needed.
-- **Workflows in this repository,** never ticked for you: see [below](#workflows).
+  For a service githost knows, such as npm or Cloudflare, naming its address fills in the requests its usual
+  program makes and how it sends the key, for you to check and change.
 
 The key is sealed to its address and how it's sent. Changing either needs the key again, and so
 does allowing more requests, unless you allowed any request when you saved it. Taking requests

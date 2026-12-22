@@ -1328,6 +1328,24 @@ pub fn env_kept(pass_env: &[String]) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The machine image's own ENV, `NAME=value` with a NUL after each, written as it's built (Dockerfile). A
+/// person's computer has none.
+const IMAGE_ENV: &str = "/opt/githost/image-env";
+
+/// Of what an image's build had in its environment (`said`), what a shell or a session here needs too, such as
+/// where its Rust or Java is: not what every shell sets for itself, what githostd or Claude Code is told, nor
+/// anything in `kept`.
+fn image_env(said: &str, kept: &[(String, String)], pass_env: &[String]) -> Vec<(String, String)> {
+    const ANY_SHELLS: &[&str] = &["HOSTNAME", "PWD", "OLDPWD", "SHLVL", "TERM", "_"];
+    said.split('\0')
+        .filter_map(|l| l.split_once('='))
+        .filter(|(k, _)| crate::secrets::valid(k) && !ANY_SHELLS.contains(k))
+        .filter(|(k, _)| *k != "PATH" && crate::devcontainer::may_set(k, pass_env))
+        .filter(|(k, _)| !kept.iter().any(|(n, _)| n == k))
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect()
+}
+
 /// Secrets Claude Code itself would sign in with: never in its process or its settings (under
 /// Remote Control they stop it starting; otherwise githost's door signs it in, and a key in its
 /// environment stops a background session for an approval nobody gives). The agent's commands get
@@ -3216,6 +3234,8 @@ impl Runner {
     /// from wherever the runner was started.
     pub fn base_env(&self) -> Vec<(String, String)> {
         let mut env = env_kept(&self.cfg.pass_env);
+        let said = std::fs::read_to_string(IMAGE_ENV).unwrap_or_default();
+        env.extend(image_env(&said, &env, &self.cfg.pass_env));
         // The agent's secrets (`secrets`) are process environment only, so Claude Code, the daemon it
         // starts (whose environment its sessions' shells have) and the machine door's shell have
         // them. Never in a settings file (`files`).
@@ -10176,6 +10196,25 @@ mod tests {
 
     /// A keep off a person's codespace (a laptop, an agent's machine) is refused before anything is read
     /// or pushed: githostd is the last to know what kind of machine it's on.
+    #[test]
+    fn a_shell_has_what_its_image_says_its_tools_need() {
+        let said = "HOSTNAME=build\0PATH=/usr/local/cargo/bin:/bin\0RUSTUP_HOME=/usr/local/rustup\0\
+                    HOME=/root\0SHLVL=0\0NVM_DIR=/usr/local/share/nvm\0LANG=C\0EMPTY=\0\
+                    CLAUDE_CONFIG_DIR=/x\0ANTHROPIC_API_KEY=x\0GITHOST_URL=x\0NPM_TOKEN=x\0TZ=Etc/UTC\0a b=c\0";
+        let kept = [("TZ".to_string(), "Asia/Tokyo".to_string())];
+        let got = image_env(said, &kept, &["NPM_TOKEN".into()]);
+        let got: Vec<_> = got.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        assert_eq!(
+            got,
+            [
+                ("RUSTUP_HOME", "/usr/local/rustup"),
+                ("NVM_DIR", "/usr/local/share/nvm"),
+                ("EMPTY", ""),
+            ]
+        );
+        assert!(image_env("", &kept, &[]).is_empty());
+    }
+
     #[test]
     fn a_keep_off_a_codespace_pushes_nothing() {
         let d = crate::util::TestDir::new("keep-off-codespace");
