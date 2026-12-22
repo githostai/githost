@@ -2,6 +2,7 @@
 // reconcile.
 // Every move the runner made, rather than one githost asked for, is told to the agent's Account
 // through the outbox.
+import type * as Inbound from "@githost/lib/inbound";
 import {
   type SessionAsking,
   sessionAskingOfRow,
@@ -51,6 +52,8 @@ interface MoveOptions {
   readonly cut?: string | undefined;
   /** Stopping because a person asked its runner to stop everything it runs: their account (githost#245). */
   readonly by?: number | undefined;
+  /** A retire's answer in a codespace: what became of the agent's work there. */
+  readonly work?: Inbound.RetiredWork | undefined;
 }
 
 function tellOf(
@@ -78,9 +81,25 @@ function tellOf(
       incident: o.incident ?? null,
       cut: o.cut,
       by: o.by,
+      work: o.work ?? null,
     },
     now,
   );
+}
+
+/**
+ * What became of a retired agent's work in a codespace, said of a session that ended before its machine could look:
+ * its agent's Account waits to hear it's saved.
+ */
+function tellRetired(
+  context: Ctx.Context,
+  id: string,
+  o: MoveOptions & { readonly why: string; readonly cause: Cause },
+  now: number,
+): void {
+  const s = SessionsSql.selectSession(context.sql, id);
+  if (s?.state === "ended")
+    tellOf(context, { ...s, why: o.why, cause: o.cause }, o, now);
 }
 
 /**
@@ -536,6 +555,7 @@ export {
   reconcile,
   saySleepsWhy,
   sessionState,
+  tellRetired,
   tellStopping,
   withHeard,
 };

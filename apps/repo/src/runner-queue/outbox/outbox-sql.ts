@@ -12,6 +12,7 @@ import migration0005 from "../../../migrations/runner-queue/outbox/0005-link.sql
 import cut0001 from "../../../migrations/runner-queue/outbox-cut/0001-cut.sql";
 import stop0001 from "../../../migrations/runner-queue/outbox-stop/0001-by.sql";
 import cause0001 from "../../../migrations/runner-queue/outbox-cause/0001-cause.sql";
+import work0001 from "../../../migrations/runner-queue/outbox-work/0001-work.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type { RemoteControlLink } from "@githost/lib/remote-control";
 import { linkOfRow } from "../sessions/sessions-sql.ts";
@@ -36,6 +37,11 @@ const stopMigrations: readonly Migration[] = [
 /** The outbox's `cause`, in an aspect of its own. */
 const causeMigrations: readonly Migration[] = [
   { aspect: "outbox-cause", version: 1, name: "cause", sql: cause0001 },
+];
+
+/** The outbox's `work`, in an aspect of its own. */
+const workMigrations: readonly Migration[] = [
+  { aspect: "outbox-work", version: 1, name: "work", sql: work0001 },
 ];
 
 /** A move as the outbox holds it, before the runner's id is added on the way out. */
@@ -66,6 +72,8 @@ interface OutboxMove {
   readonly cut?: string | null | undefined;
   /** Who asked for a stopping move of the runner itself (stopSessions); absent or null for any other. */
   readonly by?: number | null | undefined;
+  /** A retire's end in a codespace: what became of the agent's work there; null for any other. */
+  readonly work: string | null;
 }
 
 type OutboxRow = {
@@ -87,17 +95,18 @@ type OutboxRow = {
   readonly incident: string | null;
   readonly cut: string | null;
   readonly by: number | null;
+  readonly work: string | null;
 };
 
 const COLUMNS =
   "seq, session, agent_id AS agentId, state, why, cause, native_id AS nativeId, workdir, kept, until, " +
-  "remote_control_url AS remoteControlUrl, remote_control_link AS remoteControlLink, ran, asking, incident, cut, by_id AS by";
+  "remote_control_url AS remoteControlUrl, remote_control_link AS remoteControlLink, ran, asking, incident, cut, by_id AS by, work";
 
 function insertMove(sql: SqlStorage, move: Omit<OutboxMove, "seq">): number {
   return sql
     .exec<{ readonly seq: number }>(
-      "INSERT INTO outbox (session, agent_id, state, why, cause, native_id, workdir, kept, until, remote_control_url, remote_control_link, ran, asking, incident, cut, by_id) " +
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING seq",
+      "INSERT INTO outbox (session, agent_id, state, why, cause, native_id, workdir, kept, until, remote_control_url, remote_control_link, ran, asking, incident, cut, by_id, work) " +
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING seq",
       move.session,
       move.agentId,
       move.state,
@@ -118,6 +127,7 @@ function insertMove(sql: SqlStorage, move: Omit<OutboxMove, "seq">): number {
       move.incident,
       move.cut ?? null,
       move.by ?? null,
+      move.work,
     )
     .one().seq;
 }
@@ -222,6 +232,7 @@ export {
   cutMigrations,
   stopMigrations,
   causeMigrations,
+  workMigrations,
   outboxMigrations as migrations,
   clearSend,
   deleteThrough,

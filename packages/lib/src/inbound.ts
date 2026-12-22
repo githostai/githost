@@ -227,6 +227,17 @@ interface InboundKeptWork {
 }
 
 /**
+ * What became of a retired agent's work in the codespace it ran in: all of it is on githost (`saved`); some is still
+ * only there, to try again (`later`), or that githost can't take, whose clone is of another host or not its person's to
+ * push to (`left`); its folder wasn't there (`none`); or the codespace was deleted first (`gone`).
+ */
+const RETIRED_WORK = ["saved", "later", "left", "none", "gone"] as const;
+type InboundRetiredWork = (typeof RETIRED_WORK)[number];
+
+const retiredWorkOf = (v: unknown): InboundRetiredWork | undefined =>
+  RETIRED_WORK.find((w) => w === v);
+
+/**
  * A runner moved an agent's session. `seq` is the RunnerQueue's outbox seq for this session's moves:
  * Account applies a move only when its seq is past the last one it applied for that session, so a
  * move that arrives after a newer one changes nothing.
@@ -289,6 +300,12 @@ interface InboundSessionMovedMessage {
    * as it does a stop asked of the agent. Absent for any other move.
    */
   readonly by?: number | undefined;
+  /**
+   * A retire's answer in a person's codespace: what became of the agent's work there (RetiredWork). It's said of a
+   * session that had ended already, too. Absent for any other move. Any short word passes here, as `cause` does: one
+   * the reader doesn't have yet is read as none (retiredWorkOf).
+   */
+  readonly work?: string | undefined;
 }
 
 /**
@@ -1113,7 +1130,9 @@ function isSessionMovedMessage(v: unknown): v is InboundSessionMovedMessage {
       (typeof v["cut"] === "string" &&
         v["cut"] !== "" &&
         v["cut"].length <= INCIDENT_MAX)) &&
-    (v["by"] === undefined || isId(v["by"]))
+    (v["by"] === undefined || isId(v["by"])) &&
+    (v["work"] === undefined ||
+      (typeof v["work"] === "string" && v["work"].length <= MAX_CAUSE))
   );
 }
 
@@ -1166,6 +1185,7 @@ export type {
   InboundWakeQueueMessage as WakeQueueMessage,
   InboundSessionState as SessionState,
   InboundKeptWork as KeptWork,
+  InboundRetiredWork as RetiredWork,
   InboundRunnerDiskMessage as RunnerDiskMessage,
   InboundRunnerMachineMessage as RunnerMachineMessage,
   InboundRunnerCodespaceMessage as RunnerCodespaceMessage,
@@ -1228,6 +1248,7 @@ export {
   isRunnerHeldMessage,
   isRunnerRemovedMessage,
   isSessionMovedMessage,
+  retiredWorkOf,
   isMemberLeftMessage,
   isUsageNoticeMessage,
   isModStartMessage,

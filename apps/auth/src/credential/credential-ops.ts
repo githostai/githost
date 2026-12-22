@@ -649,6 +649,9 @@ async function verifyCodespaceToken(
   if (found === undefined) {
     const keep = CodespaceSql.selectKeepToken(context.sql, hash);
     if (keep !== undefined) return await verifyKeepToken(context, params, keep);
+    const saves = CodespaceSql.selectSave(context.sql, hash);
+    if (saves !== undefined)
+      return await verifySaveToken(context, params, saves);
   }
   if (
     entity.type !== "User" ||
@@ -744,8 +747,66 @@ async function verifyKeepToken(
     codespace.on === null
   )
     throw badCredentials();
-  const expiresAt = keep.tokenEndsAt;
-  const refs = [keep.ref, keep.ref + "-*"];
+  return await sealKeep(
+    context,
+    params,
+    { id: "keep:" + keep.id, ref: keep.ref, expiresAt: keep.tokenEndsAt },
+    { kind: "keep", codespace: codespace.id, repo: codespace.on.repoId },
+  );
+}
+
+/**
+ * Verify what saves a retired agent's work from a codespace (codespace-save-ops.ts): while its half hour lasts, its
+ * person is live and the codespace is theirs to open, each read at every use. As a keep's, only git's front asks
+ * for it, and it creates refs under its one ref; unlike a keep's, nowhere but where its person may push now.
+ */
+async function verifySaveToken(
+  context: Account.Context,
+  params: CredentialVerifyParams,
+  found: NonNullable<ReturnType<typeof CodespaceSql.selectSave>>,
+): Promise<Credential.Verified> {
+  const { entity } = context;
+  const { save, codespace } = found;
+  if (
+    params.via !== "git" ||
+    !params.aud.includes("repo") ||
+    entity.type !== "User" ||
+    entity.revokedAt !== null ||
+    entity.retiredAt !== null ||
+    save.expiresAt <= params.now ||
+    Codespace.shutBy(codespace) !== undefined
+  )
+    throw badCredentials();
+  return await sealKeep(
+    context,
+    params,
+    {
+      id: "retired:" + codespace.id,
+      ref: save.ref,
+      expiresAt: save.expiresAt,
+    },
+    {
+      kind: "keep",
+      codespace: codespace.id,
+      repo: null,
+      agent: save.agent,
+    },
+  );
+}
+
+/** The seal of either: its person's, for repo alone, creating refs under `ref` until `expiresAt`. */
+async function sealKeep(
+  context: Account.Context,
+  params: CredentialVerifyParams,
+  {
+    id,
+    ref,
+    expiresAt,
+  }: { readonly id: string; readonly ref: string; readonly expiresAt: number },
+  credential: Extract<Principal["credential"], { readonly kind: "keep" }>,
+): Promise<Credential.Verified> {
+  const { entity } = context;
+  const refs = [ref, ref + "-*"];
   const limits: Credential.Limits = {
     permissions: { contents: "write" },
     // Its own repository, and any other its person may still push to (repo's can.ts keepRole).
@@ -753,7 +814,6 @@ async function verifyKeepToken(
     refs,
     paths: null,
   };
-  const id = "keep:" + keep.id;
   const seal = await signPrincipal(
     context,
     {
@@ -772,11 +832,7 @@ async function verifyKeepToken(
         expiresAt,
         agentsOrg: null,
       },
-      credential: {
-        kind: "keep",
-        codespace: codespace.id,
-        repo: codespace.on.repoId,
-      },
+      credential,
       session: null,
     },
     // repo's, and auth's for git's charge on the cached seal (POST /service/rate/charge), as git asks.

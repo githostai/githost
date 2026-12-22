@@ -96,6 +96,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...OutboxSql.stopMigrations,
   ...OutboxSql.causeMigrations,
   ...SessionsSql.askingMigrations,
+  ...OutboxSql.workMigrations,
   ...BootSql.migrations,
   ...CodespaceSql.migrations,
   ...HeldSql.migrations,
@@ -544,7 +545,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
           storage.transactionSync(() => {
             // It asked for work, so its container is up: the boot is settled.
             BootSql.settle(context.sql);
-            CodespaceOps.isUp(context);
+            CodespaceOps.isUp(context, now);
             // What its person's Account asked it to keep goes first, and once: it's cleared as it's handed.
             const keep = CodespaceSql.selectKeep(context.sql);
             if (keep !== undefined) CodespaceSql.setKeep(context.sql, null);

@@ -377,4 +377,4 @@ function answer(
   });
 }
 
-export { answer, ask, inDays, open, tellOwner, tellOwners };
+export { answer, ask, endedTime, inDays, open, tellOwner, tellOwners };

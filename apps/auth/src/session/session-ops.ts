@@ -4028,6 +4028,24 @@ async function stopAgent(
   };
 }
 
+/** What a retired agent's page says once its codespace went with work still to save there. */
+const GONE_UNSAVED_WHY =
+  "retired; its codespace was deleted before what it hadn't pushed was saved";
+
+/** And once that codespace has started, and the agent's folder wasn't in it. */
+const NOT_THERE_WHY =
+  "retired; its folder wasn't in its codespace any more when that next started";
+
+const SAVES_LATER_WHY =
+  "retired; what it hadn't pushed is saved when its codespace next starts";
+
+/** Whether `session` is a retired agent's in a person's codespace, whose disk keeps its work until it's saved. */
+const savesThere = (context: Account.Context, session: Session.Val): boolean =>
+  context.entity.type === "Bot" &&
+  context.entity.retiredAt !== null &&
+  context.entity.revokedAt === null &&
+  session.place === "codespace";
+
 const OVERDUE_WHY =
   "stopped; its runner didn't finish stopping within the hour";
 
@@ -4041,11 +4059,20 @@ function endOverdue(
   session: Session.Val,
   now: number,
 ): void {
-  const why = session.stopsBy === null ? OVERDUE_WHY : LOST_OVERDUE_WHY;
-  SessionSql.move(context.sql, session, "ended", now, {
-    why,
-    cause: "stop-unconfirmed",
-  });
+  if (savesThere(context, session)) {
+    // Its codespace is asleep: nothing runs, and what it hadn't pushed is on that disk until the next start.
+    SessionSql.move(context.sql, session, "ended", now, {
+      why: SAVES_LATER_WHY,
+      cause: "retired",
+    });
+    SessionSql.setRetiredWork(context.sql, session, "later", SAVES_LATER_WHY);
+  } else {
+    const why = session.stopsBy === null ? OVERDUE_WHY : LOST_OVERDUE_WHY;
+    SessionSql.move(context.sql, session, "ended", now, {
+      why,
+      cause: "stop-unconfirmed",
+    });
+  }
   recompact(context);
   TranscriptOps.sessionEnded(context, session.id, now);
   endSeals(context, now);
@@ -4364,8 +4391,10 @@ async function tellStop(
   // Its runner's hour, or the day a session left on a computer that's gone waits for it (leaveLost).
   const endsAt = Session.endsBy(session);
   const overdue = Session.isOverdue(session, Date.now());
+  let asked = false;
   try {
     await queueStop({ context, rid: crypto.randomUUID() }, session, message.by);
+    asked = true;
     if (!overdue && stillOpen())
       QueueSql.enqueue(
         context.sql,
@@ -4381,6 +4410,9 @@ async function tellStop(
     const ended = context.storage.transactionSync(() => {
       if (!stillOpen()) return false;
       endOverdue(context, session, now);
+      // Its codespace may not have heard, or may be gone: asked until it answers for the work there.
+      if (!asked && savesThere(context, session))
+        askSaved(context, session, now);
       return true;
     });
     if (ended && context.entity.type === "Bot") {
@@ -4397,7 +4429,8 @@ async function tellStop(
           "unsaved",
           now,
         );
-      else await tellStopUnconfirmed(access, context.entity, now);
+      else if (!savesThere(context, session))
+        await tellStopUnconfirmed(access, context.entity, now);
     }
     return;
   }
@@ -4431,6 +4464,13 @@ function reclaimFolder(
     context.entity.accountId,
   );
   if (last === undefined) return;
+  // Its last end left some of it only there.
+  if (
+    savesThere(context, last) &&
+    last.state === "ended" &&
+    last.kept?.some((k) => k.result === "failed") === true
+  )
+    SessionSql.setRetiredWork(context.sql, last, "later", SAVES_LATER_WHY);
   QueueSql.enqueue(
     context.sql,
     { type: "session/retire", session: last.id, by: by.login },
@@ -4481,6 +4521,18 @@ async function tellRetire(
     done = true;
   } catch (error) {
     done = isFinalRefusal(error);
+    // Its codespace is gone, and what was only there with it. Refused for anything else, the work is there still.
+    if (done && session.retiredWork === "later")
+      context.storage.transactionSync(() => {
+        if (error instanceof HttpError && error.type === "revoked")
+          SessionSql.setRetiredWork(
+            context.sql,
+            session,
+            "gone",
+            GONE_UNSAVED_WHY,
+          );
+        else askSaved(context, session, Date.now() + SAVE_AGAIN_MS);
+      });
     console.error(
       done ? "session/retire: refused" : "session/retire: failed",
       error,
@@ -6109,7 +6161,8 @@ async function sessionById(
 /**
  * GET /session/token?session=: a token for the session, for the runner that holds it (its runner
  * claims name the session's runner and owner). Minted by the credential aspect, an hour; refused
- * once the session ended (a retired agent's stopping one, for an hour after the retire).
+ * once the session ended (a retired agent's stopping one, for an hour after the retire). One whose work is still to
+ * be saved in a codespace gets what saves it alone (saveToken, 1).
  */
 async function sessionToken(
   access: Account.ContextAccess,
@@ -6132,8 +6185,45 @@ async function sessionToken(
     row.runnerOwnerId !== claims.owner
   )
     return { refused: "no-session" };
-  if (!Session.mayHoldToken(agent, row, now)) return { refused: "ended" };
-  return await CredentialOps.mintSessionToken(context, { session, now });
+  if (Session.mayHoldToken(agent, row, now))
+    return await CredentialOps.mintSessionToken(context, { session, now });
+  return row.retiredWork === "later" &&
+    agent.retiredAt !== null &&
+    agent.revokedAt === null
+    ? await saveToken(access, agent, row)
+    : { refused: "ended" };
+}
+
+/**
+ * What saves a retired agent's work from its person's codespace, once its own token is over (1): that person's, for
+ * one new ref (codespace-save-ops.ts).
+ */
+async function saveToken(
+  access: RunnerAccess,
+  agent: Account.BotDef,
+  session: Session.Val,
+): Promise<Session.Token> {
+  const { env } = access.context;
+  try {
+    return await CodespaceClient.saveCredential(
+      {
+        AccountDomain: env.AccountDomain,
+        token: await signService({
+          keys: env.SERVICE_KEYS,
+          purpose: "retired-work",
+          aud: ["auth"],
+          acting: { for: agent.accountId },
+          rid: access.rid,
+        }),
+      },
+      { accountId: session.runnerOwnerId },
+      { codespace: session.runner, agent: agent.login },
+    );
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 404)
+      return { refused: "ended" };
+    throw error;
+  }
 }
 
 /**
@@ -7393,6 +7483,8 @@ async function sessionMoved(
     // Nothing moved: only that this one was heard, so a retry of it changes nothing.
     if (after === undefined)
       SessionSql.advanceMoveSeq(context.sql, ref, body.seq);
+    if (body.state === "ended" && cause === "retired")
+      noteSaved(context, session, body, after === undefined, now);
     // Asleep already, and now refused a wake: the sleep hasn't changed, but why it goes on has.
     // The wake it was asked is over, refused as before or not: nothing woke it, so nothing says so.
     // Whether or not the move wrote its row, as one with a new native id does.
@@ -7524,8 +7616,12 @@ async function sessionMoved(
         foldOf(cause, starting, body.incident ?? undefined),
       );
   }
+  // Said once: as it ended, or, ended before its codespace could look, at the first try there.
   const left =
-    moved?.state === "ended" ? leftLine(context.entity, body.kept) : undefined;
+    moved?.state === "ended" ||
+    (session.retiredWork === "later" && session.kept === null)
+      ? leftLine(context.entity, body.kept)
+      : undefined;
   if (left !== undefined)
     await tellAbout(
       access,
@@ -7567,6 +7663,63 @@ async function sessionMoved(
   // Each time a wait begins: at most once a reset, since it must have run since the last.
   else if (until !== null && session.waitsUntil === null && !backAsleep)
     await tellWaiting(access, context.entity, until, now);
+}
+
+/** How long after a try that couldn't save all of a retired agent's work the next is asked for. */
+const SAVE_AGAIN_MS = 24 * 3600_000;
+
+/**
+ * In the caller's transaction: what a retire's answer says of the agent's work in a person's codespace. While some of
+ * it is still to save it's asked for again a day on, which waits there for the codespace's next start. That ends once
+ * it's saved, or never can be. An answer that says nothing of it leaves that as it was.
+ */
+function noteSaved(
+  context: Account.Context,
+  session: Session.Val,
+  body: Session.MovedBody,
+  /** It had ended already, so its move wrote nothing. */
+  ended: boolean,
+  now: number,
+): void {
+  const { sql } = context;
+  if (ended && body.kept !== null && body.kept.length > 0)
+    SessionSql.setKept(sql, session, body.kept);
+  const work = Inbound.retiredWorkOf(body.work);
+  if (work === undefined) return;
+  const waited = session.retiredWork === "later";
+  if (work === "later") {
+    if (!savesThere(context, session)) return;
+    askSaved(context, session, now + SAVE_AGAIN_MS);
+  } else if (
+    !waited &&
+    // Saved before, or never there: a folder or a codespace gone since took nothing with it.
+    (work === "gone" || work === "none") &&
+    (session.retiredWork === "saved" || session.nativeId === null)
+  )
+    return;
+  SessionSql.setRetiredWork(
+    sql,
+    session,
+    work,
+    waited && work === "gone"
+      ? GONE_UNSAVED_WHY
+      : waited && work === "none"
+        ? NOT_THERE_WHY
+        : (body.why ?? "retired"),
+  );
+}
+
+/** In the caller's transaction: its codespace is asked, at `at`, to save what a retired agent left there. */
+function askSaved(
+  context: Account.Context,
+  session: Session.Ref,
+  at: number,
+): void {
+  QueueSql.enqueue(
+    context.sql,
+    { type: "session/retire", session: session.id },
+    { priority: Queue.PRIORITY_FOREGROUND, scheduled: at },
+  );
 }
 
 /**

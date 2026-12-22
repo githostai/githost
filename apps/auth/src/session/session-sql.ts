@@ -22,6 +22,7 @@ import overflowed0002 from "../../migrations/session-overflowed/0002-removed.sql
 import overflowed0003 from "../../migrations/session-overflowed/0003-cannot-start.sql";
 import link0001 from "../../migrations/session-link/0001-link.sql";
 import place0001 from "../../migrations/session-place/0001-githost.sql";
+import retiredWork0001 from "../../migrations/session-retired-work/0001-retired-work.sql";
 import from0001 from "../../migrations/session-from/0001-initial.sql";
 import limit0001 from "../../migrations/session-limit/0001-limit.sql";
 import open0001 from "../../migrations/session-open/0001-indexes.sql";
@@ -148,6 +149,13 @@ const fromMigrations: readonly Migration[] = [
   { aspect: "session-place", version: 1, name: "githost", sql: place0001 },
   // The question open in it (githost#760): a column of Session, after session-place.
   { aspect: "session-asking", version: 1, name: "asking", sql: asking0001 },
+  // What a retired agent left to save in a codespace (githost/program#474): a column of Session, after session-place.
+  {
+    aspect: "session-retired-work",
+    version: 1,
+    name: "retired-work",
+    sql: retiredWork0001,
+  },
   // Sessions past those kept as rows of Session (githost#765): an aspect of its own,
   // after everything that makes Session's columns.
   { aspect: "session-past", version: 1, name: "past", sql: past0001 },
@@ -187,7 +195,7 @@ const COLUMNS =
   "message, renews, resumes, resumed, freshWhy, nativeId, workdir, endedAt, endedWhy, unheardAt, " +
   "goalSetAt, goalSetBy, goalVersion, endedBy, wokenBy, wokenAt, wokenFrom, overflowed, kept, lastMoveSeq, wakeRefused, cause, waitsUntil, " +
   "remoteControlUrl, remoteControlLink, activity, activitySince, activityAt, activityWaits, activityWakeAt, activityStarted, metered, " +
-  "model, effort, modelFrom, effortFrom, ranModel, ranEffort, place, wokenAlso, stopsBy, asking";
+  "model, effort, modelFrom, effortFrom, ranModel, ranEffort, place, wokenAlso, stopsBy, asking, retiredWork";
 
 /** A session row with its guide's columns: the one SELECT every read shares. */
 const SELECT =
@@ -643,7 +651,7 @@ function insertSession(
       "INSERT INTO Session (" +
         COLUMNS +
         ", limitModels, limitEffort, startKey) VALUES (?, ?, ?, ?, ?, 'starting', ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, " +
-        "NULL, NULL, ?, ?, 0, NULL, NULL, NULL, NULL, ?, NULL, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, NULL, NULL, ?, ?, ?) RETURNING id",
+        "NULL, NULL, ?, ?, 0, NULL, NULL, NULL, NULL, ?, NULL, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, NULL, NULL, NULL, ?, ?, ?) RETURNING id",
       def.accountId,
       def.id,
       def.runner,
@@ -1086,6 +1094,36 @@ function advanceMoveSeq(
         seq,
       )
       .toArray().length > 0
+  );
+}
+
+/** What became of what a retired agent's ended session hadn't pushed, and `why` as its page says it. */
+function setRetiredWork(
+  sql: SqlStorage,
+  ref: Session.Ref,
+  work: Inbound.RetiredWork,
+  why: string,
+): void {
+  sql.exec(
+    "UPDATE Session SET retiredWork = ?, endedWhy = ? WHERE accountId = ? AND id = ? AND state = 'ended'",
+    work,
+    why,
+    ref.accountId,
+    ref.id,
+  );
+}
+
+/** What became of its work, as its runner said it after it had ended. */
+function setKept(
+  sql: SqlStorage,
+  ref: Session.Ref,
+  kept: readonly Inbound.KeptWork[],
+): void {
+  sql.exec(
+    "UPDATE Session SET kept = ? WHERE accountId = ? AND id = ?",
+    JSON.stringify(kept),
+    ref.accountId,
+    ref.id,
   );
 }
 
@@ -2235,6 +2273,8 @@ export {
   reopenSession as reopen,
   sessionMigrations as migrations,
   advanceMoveSeq,
+  setKept,
+  setRetiredWork,
   clearGuide,
   clearListed,
   clearWoken,
