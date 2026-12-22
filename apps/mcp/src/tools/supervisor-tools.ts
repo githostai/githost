@@ -1097,7 +1097,10 @@ function askedSince(
 ): string | null {
   if (rest === null || live?.usage?.activity === "working") return null;
   return rest.what.some(
-    (w) => w.asks === true && w.account === ctx.principal.id,
+    (w) =>
+      w.asks === true &&
+      w.account === ctx.principal.id &&
+      w.answeredAt === undefined,
   )
     ? iso(rest.at)
     : null;

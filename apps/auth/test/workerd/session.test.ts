@@ -48,6 +48,7 @@ import * as RunnerSql from "../../src/runner/runner-sql.ts";
 import * as Session from "../../src/session/session.ts";
 import * as Ending from "../../src/session/ending.ts";
 import * as SessionClient from "../../src/session/session-client.ts";
+import * as GoalSql from "../../src/goal/goal-sql.ts";
 import * as SessionOps from "../../src/session/session-ops.ts";
 import * as SessionQueue from "../../src/session/session-queue.ts";
 import * as PlaceSql from "../../src/place/place-sql.ts";
@@ -6129,6 +6130,77 @@ describe("what a move writes (#373)", () => {
 });
 
 describe("the wake check", () => {
+  it("takes what whoever it asked wrote since as their answer: it waits for them no more, and its list hears when (githost#666)", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(moveOf(id, 2, "asleep"));
+    const at = Date.now();
+    const what = {
+      on: "mention",
+      account: ACCOUNTS.person,
+      repoId: 7,
+      thing: "issue/12",
+      asks: true,
+    } as const;
+    await inAccount(AGENT, (c) => {
+      const live = SessionSql.selectLive(c.sql, AGENT);
+      if (live === undefined) throw new Error("no session");
+      SessionOps.keepRest(c, live, {
+        as: "waiting",
+        on: ["mention"],
+        what: [what],
+        personOnly: true,
+        at,
+        wakeAt: null,
+        lookAt: null,
+      });
+    });
+    const rest = async (): Promise<unknown> =>
+      await inAccount(AGENT, (c) => {
+        const live = SessionSql.selectLive(c.sql, AGENT);
+        return live === undefined ? null : GoalSql.selectRest(c.sql, live);
+      });
+    const told = async (): Promise<unknown> => {
+      await inAccount(AGENT, (c) => StreamOps.deliverNow(c, "test"));
+      return (await sentTo(env.TenantDomain, "t" + String(ACCOUNTS.person)))
+        .flatMap((s) => {
+          const events = field(s.body, "events");
+          const list: readonly unknown[] = Array.isArray(events) ? events : [];
+          return list.filter((e) => field(e, "type") === "account/run");
+        })
+        .at(-1);
+    };
+    expect(await told()).toMatchObject({
+      asks: ACCOUNTS.person,
+      answered: null,
+    });
+    // Somebody else there, the person elsewhere, and what they wrote before it asked answer nothing.
+    const here = { repoId: 7, number: 12 };
+    await wakeCheck({
+      wrote: [
+        { by: ACCOUNTS.person + 1, at: at + 5, on: here },
+        { by: ACCOUNTS.person, at: at + 5, on: { repoId: 7, number: 13 } },
+        { by: ACCOUNTS.person, at: at - 5, on: here },
+      ],
+    });
+    expect(await rest()).toMatchObject({ what: [what] });
+    expect(await told()).toMatchObject({ asks: ACCOUNTS.person });
+    // The person, where it asked: said once, however often what waits is told again.
+    for (const later of [9, 20])
+      await wakeCheck({
+        wrote: [{ by: ACCOUNTS.person, at: at + later, on: here }],
+      });
+    expect(await rest()).toMatchObject({
+      what: [{ ...what, answeredAt: at + 9 }],
+    });
+    expect(await told()).toMatchObject({
+      asks: null,
+      answered: ACCOUNTS.person,
+      answeredAt: at + 9,
+    });
+  });
+
   it("wakes an asleep session whoever caused what waits, and says who", async () => {
     await world();
     expect(await wakeCheck({})).toEqual({ wake: false, why: "no-session" });

@@ -1635,6 +1635,7 @@ describe("the owner's listing row", () => {
         },
         null,
         asks,
+        null,
         more.crashed === true
           ? {
               cause: "harness-failed",
@@ -2526,6 +2527,10 @@ describe("the owner's listing row", () => {
       state: "running" | "asleep",
       resting: number | null,
       asks: number | null,
+      wrote: {
+        readonly answered: number | null;
+        readonly answeredAt: number | null;
+      } = { answered: null, answeredAt: null },
     ): Ingest.StreamEvent => ({
       type: "account/run",
       seq,
@@ -2544,8 +2549,7 @@ describe("the owner's listing row", () => {
       asksThing: null,
       asksMachine: null,
       asksMachineName: null,
-      answered: null,
-      answeredAt: null,
+      ...wrote,
       goal: null,
       stopped: null,
     });
@@ -2590,7 +2594,7 @@ describe("the owner's listing row", () => {
     });
     // They write back before it goes on: it waits for them no more, and the row says when (githost#666).
     await deliver(AGENT, [
-      { ...run(5, "asleep", null, null), answered: A.person, answeredAt: 48 },
+      run(5, "asleep", null, null, { answered: A.person, answeredAt: 48 }),
     ]);
     expect(await row()).toMatchObject({
       asks: null,
@@ -2598,7 +2602,7 @@ describe("the owner's listing row", () => {
     });
     // In its next turn it has their words, and its rest said again without the ask leaves neither.
     await deliver(AGENT, [
-      { ...run(6, "running", null, null), answered: A.person, answeredAt: 48 },
+      run(6, "running", null, null, { answered: A.person, answeredAt: 48 }),
     ]);
     expect((await row())?.wroteBack).toBeNull();
     await deliver(AGENT, [run(7, "asleep", null, null)]);
@@ -2613,8 +2617,8 @@ describe("the owner's listing row", () => {
         events: [
           {
             type: "account/run",
-            seq: 6,
-            at: 60,
+            seq: 8,
+            at: 80,
             accountId: AGENT,
             state: "asleep",
             since: 20,
@@ -2902,6 +2906,8 @@ describe("the owner's listing row", () => {
       sql.exec("ALTER TABLE agent_listing DROP COLUMN run_asks_thing");
       sql.exec("ALTER TABLE agent_listing DROP COLUMN run_asks_machine");
       sql.exec("ALTER TABLE agent_listing DROP COLUMN run_asks_machine_name");
+      sql.exec("ALTER TABLE agent_listing DROP COLUMN run_answered");
+      sql.exec("ALTER TABLE agent_listing DROP COLUMN run_answered_at");
       sql.exec("DELETE FROM _migrations WHERE aspect = 'listing-asks'");
       ListingSql.insert(sql, A.person, {
         accountId: AGENT,

@@ -372,3 +372,62 @@ void test("a start held on its person's codespace says what to do to them, and o
   );
   assert.equal(head.held?.yours, true);
 });
+
+void test("asleep, with whom it asked having written back: it waits for them no more, and says when they wrote (githost#666)", () => {
+  const asleep: AgentSession = {
+    ...endedSession,
+    state: "asleep",
+    since: 1_000,
+    endedAt: null,
+    endedWhy: null,
+    stopCause: null,
+  };
+  const head = (
+    resting: HeaderFacts["resting"],
+    asleepWhy: AgentSession["asleepWhy"] = null,
+  ) => {
+    const live = { ...asleep, asleepWhy };
+    return headerOf(
+      facts({
+        resting,
+        sessions: {
+          sessions: [live],
+          compact: { state: "asleep", since: 1_000, session: "s1" },
+          live,
+          budget: null,
+          yourLogin: false,
+        },
+      }),
+      { id: 1, login: "ada" },
+      { fundedAt: null, now: 9_000 },
+      [],
+    );
+  };
+  const rests = {
+    kind: "waiting",
+    clauses: [],
+    since: 1_000,
+    asking: null,
+    wroteBack: null,
+  } as const;
+  const asked = head({ ...rests, asking: "ada" });
+  assert.deepEqual(
+    [asked.state.label, asked.wroteBack],
+    ["Waiting for you", null],
+  );
+  const back = { login: "ada", at: 2_000 };
+  const wrote = head({ ...rests, wroteBack: back });
+  assert.deepEqual([wrote.state.label, wrote.wroteBack], ["Waiting", back]);
+  // What holds it now is said in its state's own words, with theirs still said beside it.
+  const out = head({ ...rests, wroteBack: back }, {
+    cause: "limit",
+    why: "it's out of Claude usage",
+    detail: null,
+    until: 20_000,
+    next: "wait",
+  } as unknown as AgentSession["asleepWhy"]);
+  assert.deepEqual(
+    [out.state.label, out.wroteBack],
+    ["Out of Claude usage", back],
+  );
+});

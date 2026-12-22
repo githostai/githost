@@ -1500,6 +1500,7 @@ const started = (
     last: null,
   },
   asks: null,
+  wroteBack: null,
   goal: null,
   held: null,
   stop: null,
@@ -1704,6 +1705,7 @@ function builderMade(): Listing.Listed[] {
         last: null,
       },
       asks: null,
+      wroteBack: null,
       spend: {
         spent: 4_500_000,
         budget: 20_000_000,
@@ -4154,6 +4156,7 @@ const teamRow = (
     last: null,
   },
   asks: null,
+  wroteBack: null,
   goal: null,
   held: null,
   stop: null,
@@ -4188,6 +4191,7 @@ const TEAM: readonly Listing.Listed[] = [
       last: null,
     },
     asks: null,
+    wroteBack: null,
     status: {
       id: 41,
       text: "Large files stream now.",
@@ -4267,6 +4271,7 @@ const SPOKEN: readonly Listing.Listed[] = [
       last: null,
     },
     asks: null,
+    wroteBack: null,
     status: {
       id: 41,
       text: "Large files stream now. I asked for more budget for ledger-bot. Next is acceptance/atlas#3.",

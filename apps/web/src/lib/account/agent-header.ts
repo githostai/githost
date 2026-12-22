@@ -54,6 +54,8 @@ export interface HeaderFacts extends Pick<
 export interface AgentHead {
   /** Why it's resting, said beside "Done for now" only: a turn under way has moved past it. */
   readonly resting: RestShown | null;
+  /** Whoever it asked wrote back, and it hasn't gone on: who, by login, and when. Said whatever holds it now. */
+  readonly wroteBack: { readonly login: string; readonly at: number } | null;
   readonly login: string;
   readonly short: string;
   readonly name: string | null;
@@ -251,25 +253,33 @@ export function headerOf(
   };
   // Said only between turns, asleep or still up, and the header saying so ("Done for now", never
   // Waking or a stop): a turn under way has moved past the rest it last said.
-  const between =
-    head.state.state === "done" &&
-    (sessions?.compact.state === "asleep" || restingSince(live) !== null);
+  const rested =
+    sessions?.compact.state === "asleep" || restingSince(live) !== null;
+  const between = head.state.state === "done" && rested;
   const until =
     head.state.at === null
       ? null
       : head.state === state
         ? head.state.at + WAKING_MS
         : null;
-  if (!between) return { ...head, resting: null, until };
+  const wroteBack =
+    rested && head.state.live && a.resting?.kind === "waiting"
+      ? a.resting.wroteBack
+      : null;
+  if (!between) return { ...head, resting: null, wroteBack, until };
   // It said whose answer it can't go on without: that, never "Done for now".
   const asking = a.resting?.kind === "waiting" ? a.resting.asking : null;
   return {
     ...head,
     resting: a.resting,
+    wroteBack,
     until,
     state:
       asking === null
-        ? head.state
+        ? // Their words wait for it, so it isn't done for now, and nothing says it's at work on them.
+          wroteBack === null
+          ? head.state
+          : { ...head.state, label: "Waiting", at: null }
         : {
             ...head.state,
             state: "asking",

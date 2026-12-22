@@ -2530,6 +2530,7 @@ async function fakeTenant(
             mayCall: false,
             creatorLeft: false,
             asks: null,
+            wroteBack: null,
           },
         ],
         next: null,
