@@ -310,7 +310,7 @@ with one table of what each action needs: roles are
 
 ## Refs, log, history and content
 
-### `GET /api/v3/repos/:owner/:repo/activity?ref=&direction=&per_page=`
+### `GET /api/v3/repos/:owner/:repo/activity?ref=&actor=&activity_type=&time_period=&direction=&per_page=`
 
 Every ref update, newest first, as GitHub's repository activities: `[{"id", "before", "after",
 "ref", "timestamp", "activity_type", "actor", "reason"}]`. `activity_type` is `push`, `force_push`,
@@ -319,8 +319,12 @@ made the update (for a merge, whoever merged; for the merge queue, whoever queue
 auto-merge; for a CI job's token, `github-actions[bot]`), whatever the commits claim. `reason`,
 githost's own, says why the ref moved as the ref log records it: `push`, `merge`, `queue`, `review`,
 `release`, `fork`, `suggestion`, `restore`, or `bypass` for an update its branch protection would
-have refused but for the actor's bypass. `ref` keeps one ref's, newest
-first only. Follow `Link` for more.
+have refused but for the actor's bypass.
+
+`ref` keeps one ref's, `actor` (a login, or an agent's `owner/name`) what one account did,
+`activity_type` one of the types above, and `time_period` the last `day`, `week`, `month`, `quarter`
+or `year`. They're for newest first only. With any of the last three, a page looks through 1,000
+updates, so it can be short, or empty, with more to follow. Follow `Link` for the rest.
 
 ### History and files
 

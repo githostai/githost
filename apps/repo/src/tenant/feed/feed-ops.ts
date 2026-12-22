@@ -533,12 +533,17 @@ async function pull(
   };
   switch (q.kind) {
     case "repos": {
+      const only = q.repos?.affiliations;
+      const as = DirectoryOps.affiliationOf(context, reader);
+      if (only !== undefined && (as === undefined || !only.includes(as)))
+        return { repos: [], cursor: null, ...ranked };
       const page = await DirectoryOps.listRepos(context, reader, {
         ownerId: null,
         sort: q.order?.sort ?? "name",
         direction: q.order?.direction ?? "asc",
         cursor: q.cursor,
         limit: q.limit,
+        privacy: q.repos?.privacy,
       });
       return { repos: page.repos, cursor: page.next, ...ranked };
     }

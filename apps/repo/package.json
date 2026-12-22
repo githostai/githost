@@ -27,6 +27,7 @@
     "./issues": "./src/issues/issues.ts",
     "./issues-client": "./src/issues/issues-client.ts",
     "./codespaces": "./src/codespaces/codespaces.ts",
+    "./runner-queue-parse": "./src/runner-queue/runner-queue-parse.ts",
     "./org-variables": "./src/org-variables/org-variables.ts",
     "./org-variables-client": "./src/org-variables/org-variables-client.ts",
     "./codespaces-client": "./src/codespaces/codespaces-client.ts",

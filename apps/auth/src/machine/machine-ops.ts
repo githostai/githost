@@ -51,6 +51,19 @@ function parseBeginBody(body: unknown): Machine.BeginBody {
   return { nativeId, machine: parseRef(body["machine"]) };
 }
 
+function parseBackBody(body: unknown): Machine.BackBody {
+  const begin = parseBeginBody(body);
+  const typedAgo = isObj(body) ? (body.typedAgo ?? null) : null;
+  if (
+    typedAgo !== null &&
+    (typeof typedAgo !== "number" ||
+      !Number.isSafeInteger(typedAgo) ||
+      typedAgo < 0)
+  )
+    throw invalid("`typedAgo` is how long ago its person typed, in ms");
+  return { ...begin, typedAgo };
+}
+
 function parseEndBody(body: unknown): Machine.EndBody {
   if (!isObj(body)) throw invalid("The body is {session, how}");
   const { session, how } = body;
@@ -536,6 +549,7 @@ export {
   parseChoiceBody,
   setChoice,
   parseAskBody,
+  parseBackBody,
   parseBeginBody,
   parseEndBody,
 };
