@@ -356,8 +356,9 @@ export const CEILINGS: Record<string, number> = {
   "settings/instance/organizations.astro": 14,
   // The shell's 2 and the sign-in info, then auth's one answer.
   "settings/instance/version.astro": 4,
-  // The shell's 2, the person's identities, the enabled providers.
-  "settings/sign-in.astro": 4,
+  // The shell's 2, the person's identities, the enabled providers, the browsers they're signed in on;
+  // and signing out everywhere with no linked account, whether they're a stand-in.
+  "settings/sign-in.astro": 6,
   "settings/index.astro": 2,
   // Every watch you keep (one Inbox DO read; the first 100), plus the shell's fixed calls; Unwatch adds its one write.
   "settings/watching.astro": 6, // +1 the repositories watched whole
