@@ -239,7 +239,8 @@ export async function budgetActions({
       // 208 R alone, statement by statement (rows-actions.ts, 2026-12-21): each account also looks for a line
       // that asks a person for money, which money moving may settle (githost#730). 212 R in two full
       // runs on GitHub's machines, where an account slept between runs and read itself in again.
-      rows: { read: 215, written: 68 },
+      // And its place in each Tenant's log by when: 2 more written.
+      rows: { read: 215, written: 70 },
       act: async () => {
         await rest("PUT", budgetOf(given.login), keeping, {
           budget_usd: budget - 1,
