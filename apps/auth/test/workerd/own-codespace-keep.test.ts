@@ -481,6 +481,25 @@ describe("keeping its work once its person's access ended", () => {
     ).toBe(1);
   });
 
+  it("says only what couldn't be saved where nothing was, as in a repository that's deleted", async () => {
+    await world();
+    await mayUse(false);
+    const [keep] = await sql((s) =>
+      s.exec<{ id: string }>("SELECT id FROM CodespaceKeep").toArray(),
+    );
+    const clone = { path: "/w", repository: "acme/harbor", own: true };
+    expect(
+      await kept(keep?.id ?? "", { clones: [{ ...clone, unkept: "gone" }] }),
+    ).toBe(204);
+    const [told] = await noticed(
+      "person",
+      "codespace-kept:" + String(keep?.id),
+    );
+    expect(told?.title).toContain(
+      "ended, so it closed. Work you hadn't pushed in acme/harbor couldn't be saved to githost, and goes with the codespace. If",
+    );
+  });
+
   it("asks nothing once its person's access comes back, and keeps afresh when it ends again", async () => {
     await world();
     await mayUse(false);

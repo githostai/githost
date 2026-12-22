@@ -5,13 +5,46 @@ import { queueAnswerHolds, refusedByQueue } from "../src/lib/left-queue.ts";
 
 const added = { event: "added_to_merge_queue" };
 const out = (reason: string) => ({ event: "removed_from_merge_queue", reason });
+const tide = {
+  name: "tide-tables",
+  missing: false,
+  check_run_id: 7,
+  workflow: true,
+  url: null,
+};
 
 void test("put out by the queue, it says why, whatever was said since", () => {
   assert.equal(
-    refusedByQueue([added, out("CI_FAILURE"), { event: "labeled" }]),
+    refusedByQueue([added, out("CI_FAILURE"), { event: "labeled" }])?.why,
     "checks failed on its queued merge",
   );
-  assert.match(refusedByQueue([added, out("CI_TIMEOUT")]) ?? "", /in time/);
+  assert.match(
+    refusedByQueue([added, out("CI_TIMEOUT")])?.why ?? "",
+    /in time/,
+  );
+});
+
+void test("it names the checks its queued merge didn't pass, and whether they failed, were late or never came", () => {
+  assert.deepEqual(
+    refusedByQueue([added, { ...out("CI_FAILURE"), checks: [tide] }]),
+    {
+      why: "checks failed on its queued merge",
+      how: "failed",
+      checks: [tide],
+    },
+  );
+  const late = (...missing: boolean[]) =>
+    refusedByQueue([
+      added,
+      {
+        ...out("CI_TIMEOUT"),
+        checks: missing.map((m) => ({ ...tide, missing: m })),
+      },
+    ])?.how;
+  assert.equal(late(), "late");
+  assert.equal(late(true, false), "late");
+  assert.equal(late(true, true), "missing");
+  assert.deepEqual(refusedByQueue([added, out("CI_FAILURE")])?.checks, []);
 });
 
 void test("in line again, pushed to or moved to another base, the old refusal is over", () => {

@@ -10,6 +10,7 @@ import migration0011 from "../../../migrations/slots/0011-fewer-indexes.sql";
 import migration0012 from "../../../migrations/slots/0012-asks-filled.sql";
 import migration0013 from "../../../migrations/slots/0013-written-at.sql";
 import migration0014 from "../../../migrations/slots/0014-assigned-read.sql";
+import migration0015 from "../../../migrations/slots/0015-newest-asked.sql";
 import type * as Inbound from "@githost/lib/inbound";
 import type { Migration } from "@githost/lib/migrate";
 import { scopeTerm } from "../inbox-scope.ts";
@@ -26,6 +27,7 @@ const slotsMigrations: readonly Migration[] = [
   { aspect: "slots", version: 12, name: "asks-filled", sql: migration0012 },
   { aspect: "slots", version: 13, name: "written-at", sql: migration0013 },
   { aspect: "slots", version: 14, name: "assigned-read", sql: migration0014 },
+  { aspect: "slots", version: 15, name: "newest-asked", sql: migration0015 },
 ];
 
 /**
@@ -102,7 +104,7 @@ function askSet(
     : { sql: ", ask = ?, ask_at = ?", args: [ask, ask === null ? null : t] };
 }
 
-/** The ask to write: `next` where it differs from what the slot holds, else undefined (askSet). */
+/** The ask to write: `next` where it differs from what the slot holds, else undefined (askSet). One asked again is written whole (deliverSlot). */
 const askChange = (
   held: string | null,
   next: Inbox.AskKind | null,
@@ -152,7 +154,7 @@ function upsertSlot(sql: SqlStorage, w: SlotWrite): void {
         "reason = excluded.reason, seen_facets = excluded.seen_facets, now_facets = excluded.now_facets, actor = excluded.actor, " +
         "by = excluded.by, watch = excluded.watch, retired_mention_id = excluded.retired_mention_id, retired_mention_at = excluded.retired_mention_at, admin = excluded.admin, " +
         "reach = excluded.reach, asked = excluded.asked, " +
-        // An ask keeps its place however much is said after it, and isn't written again.
+        // An ask keeps its place however much is said after it, and isn't written again until it's asked again.
         (w.ask === undefined
           ? ""
           : "ask = excluded.ask, ask_at = excluded.ask_at, ") +
@@ -812,31 +814,32 @@ function hearSlot(
     .toArray();
 }
 
-/**
- * The next repository with a ready ask of `kind` (slots_ask), past `after`: undefined starts at the
- * first, an account's own (null) before any repository's. One seek, a row read, however many wait in
- * the repository before it. Undefined when there's none.
- */
-function readyRepo(
+/** A live ask as its index holds it: enough to say where it comes, with no slot read. */
+type AskAt = {
+  readonly key: string;
+  readonly repoId: number | null;
+  readonly at: number;
+};
+
+/** One kind's live asks, the newest asked first, newer than `since` when given: at most `limit` entries of slots_ask. */
+function newestAsks(
   sql: SqlStorage,
-  kind: Inbox.AskKind,
-  after: number | null | undefined,
-): { readonly repoId: number | null } | undefined {
-  const past =
-    after === undefined
-      ? ""
-      : after === null
-        ? " AND repo_id IS NOT NULL"
-        : " AND repo_id > ?";
+  q: {
+    readonly kind: Inbox.AskKind;
+    readonly since: number | null;
+    readonly limit: number;
+  },
+): AskAt[] {
   return sql
-    .exec<{ repoId: number | null }>(
-      "SELECT repo_id AS repoId FROM slots INDEXED BY slots_ask WHERE ask = ?" +
-        past +
-        " ORDER BY repo_id LIMIT 1",
-      kind,
-      ...(after === undefined || after === null ? [] : [after]),
+    .exec<AskAt>(
+      "SELECT key, repo_id AS repoId, ask_at AS at FROM slots INDEXED BY slots_ask WHERE ask = ?" +
+        (q.since === null ? "" : " AND ask_at > ?") +
+        " ORDER BY ask_at DESC LIMIT ?",
+      q.kind,
+      ...(q.since === null ? [] : [q.since]),
+      q.limit,
     )
-    .toArray()[0];
+    .toArray();
 }
 
 type AskRow = {
@@ -851,37 +854,23 @@ type AskRow = {
   readonly read: number;
 };
 
-/**
- * One kind's asks in one repository (null: the account's own), the longest waiting first, at most
- * `limit`, within the scope and newer than `since` when given: read in the index's order.
- */
-function readyGroup(
+/** What a live ask says, by its key; undefined where its reader can't see it yet (held), or the scope doesn't reach it. */
+function selectAsk(
   sql: SqlStorage,
-  q: {
-    readonly kind: Inbox.AskKind;
-    readonly repoId: number | null;
-    readonly since: number | null;
-    readonly limit: number;
-  },
+  on: AskAt,
   scope: Inbox.Scope | null,
-): AskRow[] {
-  const scoped = scopeTerm(scope, "s", q.repoId);
+): AskRow | undefined {
+  const scoped = scopeTerm(scope, "s", on.repoId);
   return sql
     .exec<AskRow>(
       "SELECT s.key, s.repo, s.subject, s.reason, s.seen_facets AS seen, s.now_facets AS now, s.ask_at AS at, " +
-        "ifnull(t.unread = 0, 0) AS read FROM slots s INDEXED BY slots_ask LEFT JOIN threads t ON t.key = s.key " +
-        "WHERE s.ask = ? AND s.held = 0 AND s.repo_id IS ?" +
-        (q.since === null ? "" : " AND s.ask_at > ?") +
-        " AND " +
-        scoped.sql +
-        " ORDER BY s.ask_at LIMIT ?",
-      q.kind,
-      q.repoId,
-      ...(q.since === null ? [] : [q.since]),
+        "ifnull(t.unread = 0, 0) AS read FROM slots s LEFT JOIN threads t ON t.key = s.key " +
+        "WHERE s.key = ? AND s.held = 0 AND " +
+        scoped.sql,
+      on.key,
       ...scoped.args,
-      q.limit,
     )
-    .toArray();
+    .toArray()[0];
 }
 
 /** What one subject's row holds, by its key, where the scope lets it be seen. One row. */
@@ -990,6 +979,7 @@ function dropSlots(sql: SqlStorage, keys: readonly string[]): void {
 }
 
 export type {
+  AskAt,
   HeardRow,
   DueRow,
   Held,
@@ -1016,15 +1006,15 @@ export {
   unackedRings,
   selectHeard,
   askChange,
+  newestAsks,
+  selectAsk,
   heldOf,
   lookSlot as look,
   nextDue,
   nextWaitEnd,
   readSlot as read,
   readySlots as ready,
-  readyGroup,
   selectAsked,
-  readyRepo,
   quietSlot as quiet,
   rewriteSlot as rewrite,
   selectLine,

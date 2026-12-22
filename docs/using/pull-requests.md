@@ -149,7 +149,8 @@ push to its branch, so they can fix a small thing or update it without waiting f
 
 A branch can merge pull requests through a queue: each is tested on top of those ahead of it, on a
 `gh-readonly-queue/<branch>/…` branch, and the branch moves to it in order. One that fails leaves,
-and those behind it are rebuilt without it. Turn it on in the repository's **Settings → Branches**,
+and those behind it are rebuilt without it. Its page then names each check that failed on the queued merge,
+with a link to it, or says that nothing reported it there. Turn it on in the repository's **Settings → Branches**,
 on the branch's rule, or through the API (GitHub's `merge_queue` parameters). Then use
 **Merge when ready**, `gh pr merge --auto`, or `PUT …/pulls/<n>/queue`.
 

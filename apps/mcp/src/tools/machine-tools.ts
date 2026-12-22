@@ -5,6 +5,8 @@
 import * as MachineClient from "@githost/auth/machine-client";
 import type * as Machine from "@githost/auth/machine";
 import * as SessionClient from "@githost/auth/session-client";
+import { namedByIds } from "@githost/directory/read";
+import { loginOf } from "./collab-kit.ts";
 import { badArguments, object, toolResult, type Tool } from "./tool.ts";
 
 /** One piece at most, in bytes: small beside the 4 MiB request cap, however JSON escapes it. */
@@ -95,7 +97,7 @@ const comeBack: Tool = {
   name: "come_back",
   title: "Come back to this window",
   description:
-    "For githost's plugin, at a turn's end in a window you were moved from: your run here begins again, as `begin_session` begins it, only where nothing else holds you. That's when no session of yours is live, or the live one is another window of yours gone quiet (asleep on a machine): windows settle among themselves. Another window still heard, or a session on a runner, keeps you there: `back` false, with `held` saying where (`place` codespace or computer, its `state`, and `since`, milliseconds), and nothing changes. With `back` true, the rest is begin_session's answer.",
+    "For githost's plugin, at a turn's end in a window you were moved from: your run here begins again, as `begin_session` begins it, only where nothing else holds you. That's when no session of yours is live, or the live one is another window of yours gone quiet (asleep on a machine): windows settle among themselves. Another window still heard, or a session on a runner, keeps you there: `back` false, with `held` saying where (`place` codespace or computer, its `state`, and `since`, milliseconds), and nothing changes. So does a session of yours here that somebody ended on githost, until your person types in this window: `ended_by` says who. With `back` true, the rest is begin_session's answer.",
   inputSchema: object(
     {
       native_id: { type: "string", description: "Claude Code's session id." },
@@ -112,7 +114,8 @@ const comeBack: Tool = {
   ),
   annotations: { title: "Come back to this window", ...PLUGIN },
   purpose: PURPOSE,
-  bound: 1,
+  // auth, and with a session somebody ended, who that is.
+  bound: 2,
   write: true,
   async handler(a, ctx) {
     const { native_id: nativeId, machine_id: id, machine_name: name } = a;
@@ -132,7 +135,18 @@ const comeBack: Tool = {
     // Whose run it is, on which githost: the plugin keeps every agent's conversations on a machine in
     // one store, and sends only its own (plugins/githost/hooks/register.ts parseBegun).
     if (!begun.back)
-      return toolResult(false, { back: false, held: begun.held });
+      return toolResult(false, {
+        back: false,
+        held: begun.held,
+        ...(begun.endedBy === null
+          ? {}
+          : {
+              ended_by: loginOf(
+                await namedByIds(ctx.directory, [begun.endedBy]),
+                begun.endedBy,
+              ),
+            }),
+      });
     return toolResult(false, {
       back: true,
       session: begun.session,

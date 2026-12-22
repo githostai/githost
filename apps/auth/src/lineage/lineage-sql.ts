@@ -3,10 +3,17 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../migrations/lineage/0001-initial.sql";
+import migration0002 from "../../migrations/lineage/0002-only-older-accounts.sql";
 
 /** The lineage aspect's migrations, spread into the Domain's list after every table they name. Append only. */
 const lineageMigrations: readonly Migration[] = [
   { aspect: "lineage", version: 1, name: "initial", sql: migration0001 },
+  {
+    aspect: "lineage",
+    version: 2,
+    name: "only-older-accounts",
+    sql: migration0002,
+  },
 ];
 
 /** `ids`, and everything any of them was made from. */
@@ -105,7 +112,7 @@ function deleteBrowsersFrom(
   );
 }
 
-/** Delete the web sessions they signed in to before any kept what it was made from. */
+/** Delete the web sessions they signed in to before any kept what it was made from: none, on an account made since. */
 function deleteBrowsersBefore(sql: SqlStorage, accountId: number): void {
   sql.exec(
     "DELETE FROM Token INDEXED BY TokenSignedIn WHERE accountId = ? AND kind = 's' AND openedBy IS NULL " +
