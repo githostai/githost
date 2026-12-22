@@ -9958,9 +9958,9 @@ jobs:
       });
       writeFileSync(
         join(hw, "x.ts"),
-        "const a = 2;\n// <b>still not markup</b>\n",
+        "const a = 1;\n// <b>still not markup</b>\n",
       );
-      await git(hw, "commit", "-qam", "a is 2");
+      await git(hw, "commit", "-qam", "Say it still isn't");
       await git(hw, "push", "-q", hremote, "code");
       const head = (
         await until(
