@@ -7,7 +7,9 @@
 // Worker binds nothing of the platform's.
 import { CLAIMS_MS } from "@githost/lib/claims";
 import { importSigningKey, signClaims } from "@githost/lib/claims-sign";
+import * as KeyPlace from "@githost/lib/key-place";
 import { openBox } from "@githost/lib/sealed-box";
+import { mayCallClaude } from "@githost/lib/secret-names";
 import type * as ClaudeUsage from "./claude-usage.ts";
 
 /** Whose container it is. From repo's seal and row at boot, never from anything the container says. */
@@ -68,6 +70,8 @@ type AgentSpend =
       readonly may: true;
       readonly kind: "key" | "token";
       readonly key: string;
+      /** Where its owner lets it go: each call to Claude is held to it. Null: any. */
+      readonly place: KeyPlace.Place | null;
       /** The agent whose budget let the call go, and takes what it used; undefined: githost said none. */
       readonly budgetId?: number | undefined;
     }
@@ -297,21 +301,37 @@ async function spendOf(
           ? "token"
           : "key",
       key,
+      place: placeIn(part("place")),
     }),
   );
+}
+
+/** The place githost answered with a credential; none from an api deployed before it said one. */
+function placeIn(value: unknown): KeyPlace.Place | null {
+  if (value === null || value === undefined) return null;
+  const place = KeyPlace.readPlace(value);
+  if (typeof place === "string")
+    throw new Error("githost answered a Claude credential's place: " + place);
+  return place;
 }
 
 /**
  * Whether Anthropic still takes the key (GET /v1/models, which costs nothing), asked as a container
  * starts: a key withdrawn since it was given refuses the start in Anthropic's words, rather than
  * starting a container whose every call fails. undefined when it takes the key, or doesn't answer
- * well, which is no word about the key. Only for an API key, sent only where spendOf allowed it.
+ * well, which is no word about the key. Only for an API key, sent only where spendOf allowed it, and not for one
+ * whose owner left this call out: the agent's first message finds a bad one.
  */
 async function keyRefused(
   githost: AgentGithost,
   spend: AgentSpend,
 ): Promise<string | undefined> {
-  if (!spend.may || spend.kind !== "key") return undefined;
+  if (
+    !spend.may ||
+    spend.kind !== "key" ||
+    !mayCallClaude(spend.place, "GET", "/v1/models")
+  )
+    return undefined;
   let response: Response;
   try {
     response = await githost.send(

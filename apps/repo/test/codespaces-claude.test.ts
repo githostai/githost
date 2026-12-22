@@ -256,6 +256,79 @@ describe("the runtime credential", () => {
   });
 });
 
+describe("a credential limited to other hosts or calls", () => {
+  const header = [{ header: "x-api-key", how: "bare" }];
+  const at = (hosts: string[], calls: unknown = null) => ({
+    hosts,
+    headers: header,
+    calls,
+  });
+  /** Set the person's secret, kept for `place`. */
+  const kept = async (
+    p: Awaited<ReturnType<typeof person>>,
+    secret: string,
+    place: unknown,
+  ) => {
+    const token = await auth(p.id, "codespaces-user");
+    const put = await call(p.name, token, "PUT", "/secrets/" + secret, {
+      ...writer(p.id),
+      value: await sealedAt(p.name, token, "made-up-gateway-key"),
+      place,
+    });
+    expect([200, 201, 204]).toContain(put.status);
+  };
+  const answers = async (p: { readonly id: number; readonly name: string }) => {
+    const asAuth = await testSeal({
+      iss: "auth",
+      key: TEST_KEYS.authPrivate,
+      sub: { kind: "service", purpose: "codespaces-claude", for: p.id },
+    });
+    const of = { agentId: AGENT };
+    return [
+      (await claude<CodespacesClaude.Runtime>(p.name, "/runtime", of)).body,
+      (await call(p.name, asAuth, "POST", "/claude/kept", of)).body,
+    ];
+  };
+
+  it("is no credential to run an agent on, said by name, at a start and at a call", async () => {
+    const p = await person();
+    await kept(p, "ANTHROPIC_API_KEY", at(["gateway.example.com"]));
+    const none = { elsewhere: "ANTHROPIC_API_KEY" };
+    expect(await answers(p)).toEqual([
+      { runtime: null, ...none },
+      { kept: false, ...none },
+    ]);
+    // At Claude's own host, but for other calls.
+    await kept(
+      p,
+      "ANTHROPIC_API_KEY",
+      at(
+        ["api.anthropic.com"],
+        [{ name: "batch", method: "POST", path: "/v1/messages/batches" }],
+      ),
+    );
+    expect((await answers(p))[1]).toEqual({ kept: false, ...none });
+  });
+
+  it("is passed over for one that may, whose place goes with it", async () => {
+    const p = await person();
+    await kept(p, "CLAUDE_CODE_OAUTH_TOKEN", at(["gateway.example.com"]));
+    const messages = [
+      { name: "message", method: "POST", path: "/v1/messages" },
+    ];
+    await kept(
+      p,
+      "ANTHROPIC_API_KEY",
+      at(["api.anthropic.com", "gateway.example.com"], messages),
+    );
+    const [runtime, said] = await answers(p);
+    expect(runtime).toMatchObject({
+      runtime: { name: "ANTHROPIC_API_KEY", place: { calls: messages } },
+    });
+    expect(said).toEqual({ kept: true, name: "ANTHROPIC_API_KEY" });
+  });
+});
+
 describe("the login's lease", () => {
   it("gives the login once per container start, to one holder at a time", async () => {
     const p = await person();

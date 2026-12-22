@@ -271,9 +271,9 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
       )}
     </div>
     <div class="ah-side">
-      {budget !== null && (budget.spent > 0 || limited) && (
+      {budget !== null && (budget.spent > 0 || limited || timeUsed !== null) && (
         <div class="ah-spend" id="budget">
-          <p><span class="ah-usd">{usd(budget.spent)}</span><span class="ah-of">{budget.budget !== null ? ` of ${usd(budget.budget)}` : " spent"}</span></p>
+          {(budget.spent > 0 || limited) && <p><span class="ah-usd">{usd(budget.spent)}</span><span class="ah-of">{budget.budget !== null ? ` of ${usd(budget.budget)}` : " spent"}</span></p>}
           {limited && <div class="ah-meter" aria-hidden="true"><span style={`--spent: ${spentShare}`} class:list={{ out: budget.exhausted }}></span>{givenShare > 0 && <span class="given" style={`--spent: ${givenShare}`}></span>}</div>}
           {limited && budget.allotted > 0 && <p class="ah-given"><slot name="given">{usd(budget.allotted)} given to the agents it started{low === null && <> · {usd(left)} left</>}</slot></p>}
           {low !== null && <p class="ah-low">{low}</p>}

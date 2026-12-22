@@ -2037,6 +2037,12 @@ void describe("server rendering", () => {
       await res.text(),
       /<p class="ah-time"[^>]*>Since <time[^>]*>Dec 22<\/time>, with the agents below it: <a href="\/agents\/tree\?under=ada%2Fbuilder-1"[^>]*>31 machine hours<\/a>, 42 CI minutes<\/p>/,
     );
+    // With no model calls and no limit, the CI is said alone, with no "$0.00 spent" over it.
+    const none = await fetch(`${base}/agents/ada/old-bot`, { headers });
+    assert.match(
+      await none.text(),
+      /<div class="ah-spend"[^>]*>\s*<p class="ah-time"[^>]*>12 CI minutes<\/p>\s*<\/div>/,
+    );
   });
 
   void test("an agent's page says it has an app, and the way to see it (program#474)", async () => {
