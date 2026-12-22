@@ -50,7 +50,8 @@
 //   the push fails. In an agent's machine nothing is pushed (`agents-machine`): it would go out as the agent.
 // - `auto=1` on `file` or `ls`: the page asks by itself, on news, so nobody counts as being there.
 // Each answer carries `x-limited-at` (ms) where the account's month of machine time has a limit that is
-// reached, or will be this month as it's going: the machine stops ten minutes after.
+// reached, or will be this month as it's going: the machine stops ten minutes after. One from a computer of the
+// viewer's own names it: `x-computer-id`, and `x-computer-name` percent-encoded.
 //
 // Refusals come as JSON `{message, type}`: 403 `machine-login-person-only` (it runs on someone's Claude
 // login), 403 `over-limit` (the month's machine time is used up), 409 `not-running` (asleep: no machine to open yet), 409 `starting` (starting or held: it opens once it runs; `codespace` says which of the person's codespaces holds it, and why), 409 `in-codespace` (it works in a codespace of the viewer's own, which `codespace` names), 404 (no such agent, or not yours to open).

@@ -294,8 +294,8 @@ page. Either way the choice is kept:
   then you're told it couldn't start because the computer was off, with a button to start it again.
 - **On githost,** in a container of its own, on [the Claude credential](#which-claude-credential-an-agent-uses) you keep
   here, which it's billed to. There's no computer to keep on.
-- **On your computer, or on githost when it's off or full.** githost decides at each start and doesn't
-  move the agent afterwards. If that computer doesn't take agents from whoever starts it, the start is refused
+- **On your computer, or on githost when it's off or full.** githost decides at each start. The
+  agent stays there until its next start, unless [its computer goes offline](#set-up-a-computer-to-run-agents). If that computer doesn't take agents from whoever starts it, the start is refused
   and stays off githost. A start on githost spends your Claude credential, so this needs one, and
   each start asks for the most the agent may spend.
 - **In your codespaces,** for your own agents, with the Claude signed in there: any of them where agents may work,
@@ -330,7 +330,9 @@ organization's computers. So:
 A start that resumes a stopped session goes on with its conversation on the machine that has it. If that
 computer goes offline with the agent on it, it [waits 15 minutes for the computer](#set-up-a-computer-to-run-agents) before it starts
 anywhere else. In another place it begins a new conversation,
-with the same goal and role, and what the last one hadn't pushed stays where it was. Each session says where it ran. It also says when it's on githost because your
+with the same goal and role, and the agent is told
+where to read the last one. What it hadn't pushed when it was stopped is on a branch named `ended/<agent>/<time>` in each
+repository. If its computer went offline instead, that stays there until the computer is back. Each session says where it ran. It also says when it's on githost because your
 computer was offline or full, and when it's on another computer because the one it last ran on was offline.
 
 ### Which Claude credential an agent uses

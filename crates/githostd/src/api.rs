@@ -99,6 +99,9 @@ pub struct Job {
     /// For `start`: where the agent was, when it moved here because its computer was gone.
     #[serde(default)]
     pub moved_from: Option<MovedFrom>,
+    /// For `start`: the session it was stopped in, when that ran on another machine (githost#742).
+    #[serde(default)]
+    pub stopped_on: Option<MovedFrom>,
     /// Who asked, for the record and the ended-work commit.
     #[serde(default)]
     pub by: Option<String>,

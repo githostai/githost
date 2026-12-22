@@ -1883,6 +1883,25 @@ describe("starting", () => {
     expect((await jobs()).at(-1)).toMatchObject({
       spec: { kind: "stop", session: lost },
     });
+    // Its computer is back and ends it: it moved, and nobody stopped it, on the page or in that terminal.
+    expect(
+      Reflect.get(Object((await jobs()).at(-1)), "spec"),
+    ).not.toHaveProperty("by");
+    await move(
+      moveOf(lost, 9, "ended", {
+        why: "stopped by githost",
+        cause: "stopped",
+      }),
+    );
+    const ended = await inAccount(AGENT, (c) =>
+      SessionSql.select(c.sql, { accountId: AGENT, id: lost }),
+    );
+    expect(ended).toMatchObject({
+      state: "ended",
+      endedBy: null,
+      stopCause: "moved",
+      endedWhy: "moved: its computer was offline",
+    });
   });
 
   it("an agent asleep on a computer that's gone keeps its session when the start elsewhere fails after the pick", async () => {
@@ -4369,7 +4388,14 @@ describe("a sign-in Claude turned away", () => {
       }),
     );
     const now = await newest();
-    expect(now).toMatchObject({ state: "asleep", stopCause: "credential" });
+    // In githost's own container it's the owner's kept secret that was turned away: nobody can sign in there (#470).
+    expect(now).toMatchObject({ state: "asleep", stopCause: "key-refused" });
+    const heard = JSON.stringify(
+      await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)),
+    );
+    expect(heard).toContain(
+      "Claude refused its key or sign-in. Save a new one, and it goes on by itself",
+    );
     const again = await start();
     expect(again.status, JSON.stringify(again.body)).toBe(202);
     expect(again.body).toMatchObject({ id, again: false });

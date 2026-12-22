@@ -57,6 +57,7 @@ import { Search } from "./Search.tsx";
 import { Tree, treeKeys } from "./Tree.tsx";
 import { usePaced, type Looked } from "./usePaced.ts";
 import type { AgentRun } from "../MachineShell.tsx";
+import type { Reach } from "../TerminalView.tsx";
 
 const MachineShell = lazy(() => import("../MachineShell.tsx"));
 
@@ -114,16 +115,15 @@ interface Props {
   beside?: Beside | undefined;
   /** A commit can go out from here as this person: their own codespace, and never an agent's machine. */
   pushes?: boolean | undefined;
-  /** The machine is down, and how many times it has come back since: its terminals went with it each time. */
-  stopped: boolean;
+  /** Whether the machine can be reached. While it's "unheard", the page doesn't say that nothing is there. */
+  reach: Reach;
   /** The agents here, by login, that wait since their person stopped them. */
   held: readonly string[];
-  /** What the page shows is how it is: while it can't look, it doesn't say that nothing is there. */
-  live: boolean;
   /** The agent has a question open for its person. */
   asking: boolean;
   /** Whether the agent's session is what's in front. */
   onSession: (inFront: boolean) => void;
+  /** How many times it has come back, or gone to another machine: its terminals went with it each time. */
   starts: number;
   /** The person opened or typed in something themselves. */
   onTheirOwn?: (() => void) | undefined;
@@ -207,9 +207,8 @@ export default function Workspace({
   now,
   beside,
   pushes = false,
-  stopped,
+  reach,
   held,
-  live,
   asking,
   onSession,
   starts,
@@ -1093,7 +1092,7 @@ export default function Workspace({
             onDragOver={onDragOver}
             onDrop={onDrop}
           />
-          {live && nothingYet(listings.get("")) && (
+          {reach !== "unheard" && nothingYet(listings.get("")) && (
             <p className="mc-cut">
               {whose.as !== undefined || whose.agent !== undefined
                 ? `${short} hasn't put any files here yet.`
@@ -1215,7 +1214,7 @@ export default function Workspace({
               whose={whose}
               path={t.path}
               login={login}
-              stopped={stopped}
+              stopped={reach === "stopped" || reach === "offline"}
               shown={on === t.path}
               at={t.at}
               focus={t.focus}
@@ -1294,7 +1293,7 @@ export default function Workspace({
                 key={starts}
                 whose={whose}
                 short={short}
-                stopped={stopped}
+                reach={reach}
                 shown={terminalShows}
                 full={onlyTerminal}
                 run={run}

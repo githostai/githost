@@ -14,8 +14,10 @@ interface Candidate {
   readonly signedIn: boolean | null;
   readonly state: MachineState;
   readonly capacity: number;
-  /** Its person's agents with a live session there. */
+  /** Its person's agents running, starting or waking there, which take its places. Those asleep take none. */
   readonly live: number;
+  /** All of their agents there, asleep ones included. */
+  readonly placed: number;
 }
 
 type At = Pick<Candidate, "id" | "name" | "displayName">;
@@ -75,7 +77,7 @@ const rankOf = (c: Candidate, stopped: Stopped): number => {
   return waits === "full" ? 2 : waits === "sign-in" ? 4 : 5;
 };
 
-/** The first a start goes to: by rank, up before asleep, the most room, so agents spread; then the lower id. */
+/** The first a start goes to: by rank, up before asleep, the most room and the fewest asleep there, so agents spread; then the lower id. */
 const first = (
   codespaces: readonly Candidate[],
   stopped: Stopped,
@@ -86,6 +88,7 @@ const first = (
         rankOf(x, stopped) - rankOf(y, stopped),
         Number(isUp(y)) - Number(isUp(x)),
         roomIn(y) - roomIn(x),
+        x.placed - y.placed,
       ].find((by) => by !== 0) ?? (x.id < y.id ? -1 : 1),
   )[0];
 

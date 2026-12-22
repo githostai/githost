@@ -4663,6 +4663,9 @@ impl Runner {
         if let Some(from) = &job.moved_from {
             p += &moved_line(from, &job.agent.login);
         }
+        if let Some(from) = &job.stopped_on {
+            p += &stopped_line(from, &job.agent.login);
+        }
         if let Some(m) = job.message.as_deref().filter(|m| !m.trim().is_empty()) {
             p += &format!(
                 "\n\nFrom {}, who started you{}:\n{}",
@@ -9045,6 +9048,28 @@ fn moved_line(from: &crate::api::MovedFrom, login: &str) -> String {
             )
         },
     );
+    format!(
+        "\nYou moved here because {why}. You were in the middle of your work, and this is a new \
+         conversation in a new folder. {work} See what's already pushed before you do anything \
+         again.{}",
+        left_there(from, login)
+    )
+}
+
+/// What a stopped agent that's started again on another machine is told: nothing it said or did there
+/// came with it.
+fn stopped_line(from: &crate::api::MovedFrom, login: &str) -> String {
+    format!(
+        "\nYou were stopped, and you're started again on another machine: this is a new conversation \
+         in a new folder. What you hadn't pushed was pushed to a branch named `ended/{login}/<time>` in \
+         each repository, unless that failed: look for it, and for what else is pushed, before you do \
+         anything again.{}",
+        left_there(from, login)
+    )
+}
+
+/// Where to read the conversation an agent left on another machine, and what it was started with there.
+fn left_there(from: &crate::api::MovedFrom, login: &str) -> String {
     let read = if from.transcript {
         format!(
             " `gh api users/{}/sessions/{}/transcript` is your last conversation, as far as githost has \
@@ -9062,11 +9087,7 @@ fn moved_line(from: &crate::api::MovedFrom, login: &str) -> String {
         .map_or_else(String::new, |m| {
             format!("\nWhat you were started with there:\n{}", quoted(m))
         });
-    format!(
-        "\nYou moved here because {why}. You were in the middle of your work, and this is a new \
-         conversation in a new folder. {work} See what's already pushed before you do anything \
-         again.{read}{told}"
-    )
+    format!("{read}{told}")
 }
 
 fn goal_line(g: &serde_json::Value, by: Option<&str>) -> String {
@@ -9323,6 +9344,32 @@ mod tests {
             "{told}"
         );
         assert!(line(json!({ "session": "s1" })).contains("What you hadn't pushed stayed there."));
+        let stopped = stopped_line(
+            &serde_json::from_value(
+                json!({ "session": "s1", "transcript": true, "message": "Read the logs." }),
+            )
+            .unwrap(),
+            "ada/wren",
+        );
+        assert!(
+            stopped.starts_with(
+                "\nYou were stopped, and you're started again on another machine: this is a new \
+                 conversation in a new folder."
+            ),
+            "{stopped}"
+        );
+        assert!(
+            stopped.contains("pushed to a branch named `ended/ada/wren/<time>` in each repository"),
+            "{stopped}"
+        );
+        assert!(
+            stopped.contains("`gh api users/ada%2Fwren/sessions/s1/transcript`"),
+            "{stopped}"
+        );
+        assert!(
+            stopped.ends_with("\nWhat you were started with there:\n> Read the logs."),
+            "{stopped}"
+        );
     }
 
     #[test]

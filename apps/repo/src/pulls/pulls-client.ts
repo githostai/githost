@@ -163,20 +163,24 @@ const orderedQuery = (page: OrderedPage): string =>
     skip: skipOf(page),
   });
 
-/** `GET /pulls/:n/reviews`: submitted reviews. */
+/** `GET /pulls/:n/reviews`: submitted reviews, of `states` alone when given. */
 async function listReviews(
   access: CollabAccess,
   repoId: number,
   number: number,
-  page: OrderedPage = {},
+  page: OrderedPage & {
+    readonly states?: readonly Pulls.SubmittedState[] | undefined;
+  } = {},
 ): Promise<Repo.Page<Pulls.ReviewVal>> {
+  const asked = query({
+    cursor: page.cursor ?? null,
+    limit: page.limit ?? null,
+    order: page.order ?? null,
+    skip: skipOf(page),
+    states: page.states?.join(",") ?? null,
+  });
   return (
-    await callRepo(
-      access,
-      repoId,
-      "GET",
-      pullPath(number) + "/reviews" + orderedQuery(page),
-    )
+    await callRepo(access, repoId, "GET", pullPath(number) + "/reviews" + asked)
   ).json<Repo.Page<Pulls.ReviewVal>>();
 }
 
@@ -443,7 +447,7 @@ async function listThreads(
   repoId: number,
   number: number,
   page: OrderedPage = {},
-): Promise<Repo.Page<Pulls.ReviewThreadVal>> {
+): Promise<Pulls.ReviewThreadsPage> {
   return (
     await callRepo(
       access,
@@ -451,7 +455,7 @@ async function listThreads(
       "GET",
       pullPath(number) + "/threads" + orderedQuery(page),
     )
-  ).json<Repo.Page<Pulls.ReviewThreadVal>>();
+  ).json<Pulls.ReviewThreadsPage>();
 }
 
 /** `GET /pulls/:n/reviews/:id`: a submitted review, or the caller's own pending one. */
@@ -499,7 +503,7 @@ async function getThread(
   repoId: number,
   number: number,
   threadId: number,
-): Promise<Pulls.ReviewThreadVal> {
+): Promise<Pulls.ReviewThreadRead> {
   return (
     await callRepo(
       access,
@@ -507,7 +511,7 @@ async function getThread(
       "GET",
       pullPath(number) + "/threads/" + seg(threadId),
     )
-  ).json<Pulls.ReviewThreadVal>();
+  ).json<Pulls.ReviewThreadRead>();
 }
 
 /** `GET /pulls/comments`: every pull's line comments, oldest first. */
