@@ -23,6 +23,10 @@ interface Props {
   full: boolean;
   /** The command the agent is writing or running, while somebody follows it. */
   run?: AgentRun | undefined;
+  /** The agent has a question open for its person in its session. */
+  asking?: boolean | undefined;
+  /** Counts the times the page asked for the agent's session in front: each brings it there. */
+  toSession?: number | undefined;
   onFill: () => void;
   onBeside: () => void;
   /** What's listening in the machine, as links to open it (workspace/Running.tsx). */
@@ -65,6 +69,8 @@ export default function MachineShell({
   shown,
   full,
   run,
+  asking = false,
+  toSession = 0,
   onFill,
   onBeside,
   running,
@@ -119,6 +125,15 @@ export default function MachineShell({
     setEnd("no");
     setAsked((a) => ({ n: a.n + 1, join, take }));
   };
+  const toIt = useRef(() => {});
+  toIt.current = () => {
+    chose.current = true;
+    if (inSession) setOnRun(false);
+    else open(session?.id ?? itsOwn, false);
+  };
+  useEffect(() => {
+    if (toSession > 0) toIt.current();
+  }, [toSession]);
   return (
     <section
       ref={box}
@@ -160,6 +175,14 @@ export default function MachineShell({
               }}
             >
               {short}'s session
+              {asking && (
+                <span
+                  className="ws-dot choose"
+                  title="It waits for your answer"
+                >
+                  <span className="sr-only">, waits for your answer</span>
+                </span>
+              )}
             </button>
           )}
           {own.map((t, i) => (

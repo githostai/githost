@@ -1176,6 +1176,7 @@ function Open({
           pushes={pushes === true}
           stopped={up.kind !== "up"}
           live={stale === undefined}
+          asking={following.asking}
           starts={starts}
         />
         {following.words}

@@ -39,6 +39,8 @@ type Doing =
       readonly failed: boolean;
     }
   | { readonly kind: "waiting"; readonly since: number }
+  /** It has a question open for its person, and does nothing until it's answered. */
+  | { readonly kind: "asking" }
   | { readonly kind: "away"; readonly why: string };
 
 /** Where its face is: a file, or the command it's writing or running. */
@@ -80,6 +82,8 @@ export interface Following {
   readonly words: ReactNode;
   /** How it is, in a word, as its machine says it: "awake", "asleep". Undefined until the machine has said. */
   readonly how: string | undefined;
+  /** It has a question open for its person, in its session. */
+  readonly asking: boolean;
   /** What it's doing, for the page to draw by: `thinking` makes its face breathe. */
   readonly doing: Doing["kind"];
   /** The person went somewhere of their own: the page stops going after the agent. */
@@ -114,6 +118,7 @@ export function useFollowing({
   const commands = useRef(new Map<string, Command>());
   /** Its turn is over, so a command without an end was cut off and isn't running: it slept, or was stopped. */
   const turnOver = useRef(false);
+  const askingNow = useRef(false);
   const from = useRef<DOMRect | undefined>(undefined);
   const followingNow = useRef(true);
   followingNow.current = following;
@@ -153,6 +158,7 @@ export function useFollowing({
         began: Date.now() - command.ranFor,
         over: sight.kind === "ran" ? command.over : undefined,
       });
+      if (askingNow.current) return;
       if (sight.kind === "run") setDoing({ kind: "running", command });
       else setDoing({ kind: "ran", command, failed: sight.failed });
     },
@@ -187,6 +193,11 @@ export function useFollowing({
         setRun((had) =>
           had?.writing === false && had.over === undefined ? undefined : had,
         );
+      askingNow.current = now.asking;
+      if (now.asking) {
+        setDoing({ kind: "asking" });
+        return;
+      }
       setDoing((had) => {
         // Waiting on its model, after a call's result, is the pause in which it reads what came back: to
         // somebody watching, it's thinking. Only a turn that has ended is over.
@@ -217,7 +228,11 @@ export function useFollowing({
         }
         // What it's writing stays until the call it was for begins, or it stops writing.
         if (had.kind === "writing") return { kind: "idle" };
-        if (had.kind === "thinking" || had.kind === "waiting")
+        if (
+          had.kind === "thinking" ||
+          had.kind === "waiting" ||
+          had.kind === "asking"
+        )
           return { kind: "idle" };
         return had;
       });
@@ -370,6 +385,15 @@ export function useFollowing({
       ) : (
         <Words doing={doing} short={short} />
       )}
+      {doing.kind === "asking" && (
+        <button
+          type="button"
+          className="btn btn-sm btn-primary"
+          onClick={() => workspace.current?.showSession()}
+        >
+          See the question
+        </button>
+      )}
       {latest !== undefined && (
         // On a phone, where its words aren't beside the files: its latest sentence, and all of them when pressed.
         <button
@@ -423,6 +447,7 @@ export function useFollowing({
               <RunPanel
                 run={{ ...run, text: inFolder(run.text, folder) }}
                 short={short}
+                asking={doing.kind === "asking"}
                 face={face?.at === "run" ? mark : undefined}
               />
             ),
@@ -442,6 +467,7 @@ export function useFollowing({
       ),
     doing: doing.kind,
     how,
+    asking: doing.kind === "asking",
     theirOwn: () => setFollowing(false),
   };
 }
@@ -464,6 +490,12 @@ function Words({ doing, short }: { doing: Doing; short: string }): ReactNode {
       );
     case "waiting":
       return <p className="fl-w">{short} has finished its turn.</p>;
+    case "asking":
+      return (
+        <p className="fl-w">
+          <b className="fl-asks">{short} waits for your answer.</b>
+        </p>
+      );
     case "away":
       return <p className="fl-w">{doing.why}</p>;
     case "writing":
@@ -500,10 +532,13 @@ const clock = (ms: number): string => {
 function RunPanel({
   run,
   short,
+  asking,
   face,
 }: {
   run: Run;
   short: string;
+  /** It waits for its person's answer, so it isn't running yet. */
+  asking: boolean;
   face: ReactNode;
 }): ReactNode {
   const [now, setNow] = useState(() => Date.now());
@@ -539,6 +574,8 @@ function RunPanel({
             ) : (
               <b className="fl-good">done</b>
             )
+          ) : asking ? (
+            "waits for your answer"
           ) : run.began !== undefined ? (
             `running, ${clock(now - run.began)}`
           ) : null}

@@ -1299,6 +1299,18 @@ tr.ch-del {
   font-family: var(--font-mono);
   font-size: var(--text-xs);
 }
+/* It waits for its person: said in ink, with the way to its question right beside it. */
+.fl-asks {
+  color: var(--fg-default);
+}
+.fl .fl-w:has(.fl-asks) {
+  flex: 0 1 auto;
+}
+.mc-term-tabs button:has(> .ws-dot) {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-pair);
+}
 .fl-bad {
   color: var(--fg-danger);
   font-weight: var(--fw-medium);

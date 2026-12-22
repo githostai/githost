@@ -33,6 +33,8 @@ export interface Command {
 /** What it's doing between things, each since when. */
 export interface Now {
   readonly turn: number | undefined;
+  /** Claude Code has a question open for its person, such as whether it may run a command. Nothing goes on until then. */
+  readonly asking: boolean;
   readonly thinking: number | undefined;
   /** Waiting on its model: a request has gone, and none of the answer has come yet. */
   readonly waiting: number | undefined;
@@ -124,6 +126,7 @@ export class Follower {
       changed: [],
       now: {
         turn: number(now, "turn_since"),
+        asking: field(now, "asking") !== undefined,
         thinking: number(now, "thinking_since"),
         waiting: number(now, "waiting_since"),
         writing:

@@ -108,10 +108,16 @@ void test("words are said, a pause says since when, and what it doesn't know is 
   const thinking = { now: { turn_since: 1, thinking_since: 4, running: [] } };
   assert.deepEqual(f.hear(thinking).now, {
     turn: 1,
+    asking: false,
     thinking: 4,
     waiting: undefined,
     writing: undefined,
   });
+  const asking = { for: "permission prompt", since: 5 };
+  assert.equal(
+    f.hear({ now: { turn_since: 1, running: ["c"], asking } }).now?.asking,
+    true,
+  );
   assert.equal(f.hear({ away: "It's asleep." }).away, "It's asleep.");
   for (const odd of [null, 3, "x", {}, { step: 4 }, { changed: 1 }])
     assert.deepEqual(f.hear(odd).sights, []);
