@@ -7,16 +7,19 @@ import type { Walk } from "./look.ts";
 const REPO = "harbor/gauges";
 type Rgb = readonly [number, number, number];
 
-/** A PNG drawn a pixel at a time. */
+/** A PNG drawn a pixel at a time; undefined is transparent. */
 function png(
   width: number,
   height: number,
-  at: (x: number, y: number) => Rgb,
+  at: (x: number, y: number) => Rgb | undefined,
 ): string {
-  const rows = Buffer.alloc(height * (1 + width * 3));
+  const rows = Buffer.alloc(height * (1 + width * 4));
   for (let y = 0; y < height; y++)
-    for (let x = 0; x < width; x++)
-      rows.set(at(x, y), y * (1 + width * 3) + 1 + x * 3);
+    for (let x = 0; x < width; x++) {
+      const color = at(x, y);
+      if (color !== undefined)
+        rows.set([...color, 255], y * (1 + width * 4) + 1 + x * 4);
+    }
   const part = (type: string, data: Buffer): Buffer => {
     const body = Buffer.concat([Buffer.from(type), data]);
     const out = Buffer.alloc(body.length + 8);
@@ -28,7 +31,7 @@ function png(
   const head = Buffer.alloc(13);
   head.writeUInt32BE(width, 0);
   head.writeUInt32BE(height, 4);
-  head.set([8, 2, 0, 0, 0], 8);
+  head.set([8, 6, 0, 0, 0], 8);
   return Buffer.concat([
     Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
     part("IHDR", head),
@@ -149,7 +152,12 @@ export default async function walk(w: Walk): Promise<void> {
 
   const OLD = tide(720, 360, false);
   const NEW = tide(960, 420, true);
-  const TALL = tide(390, 1600, false);
+  const TALL = tide(390, 3200, false);
+  // A ring in dark ink and one in white, on nothing.
+  const CLEAR = png(320, 160, (x, y) => {
+    const ring = (cx: number) => Math.abs(Math.hypot(x - cx, y - 80) - 50) < 7;
+    return ring(80) ? [13, 17, 23] : ring(240) ? [255, 255, 255] : undefined;
+  });
   await send("POST", "/orgs/harbor/repos", { name: "gauges", private: true });
   await put(REPO, "art/tide.png", OLD, "main");
   await put(REPO, "art/old-pier.png", tide(480, 270, true), "main");
@@ -169,6 +177,7 @@ export default async function walk(w: Walk): Promise<void> {
     await shaOf(REPO, "art/tide.png", "main"),
   );
   await put(REPO, "art/phone.png", TALL, "high-water");
+  await put(REPO, "art/mark.png", CLEAR, "high-water");
   await put(REPO, "art/lock.png", tide(300, 300, false), "high-water");
   await remove("lock.png", "high-water");
   await remove("art/old-pier.png", "high-water");
@@ -184,7 +193,7 @@ export default async function walk(w: Walk): Promise<void> {
   await put(
     REPO,
     "art/survey.png",
-    png(1300, 1200, () => [noise(), noise(), noise()]),
+    png(1300, 1100, () => [noise(), noise(), noise()]),
     "high-water",
   );
   const pull = (await send("POST", `/repos/${REPO}/pulls`, {
@@ -195,13 +204,33 @@ export default async function walk(w: Walk): Promise<void> {
 
   await page.goto(`${base}/${REPO}/pull/${String(pull.number)}/files`);
   await says("files", "art/tide.png", "Before 720 × 360 | After 960 × 420");
-  await says("files", "art/phone.png", "Added 390 × 1600");
+  await says("files", "art/phone.png", "Added 390 × 3200");
   await says("files", "art/old-pier.png", "Deleted 480 × 270");
   await says("files", "art/lock.png", "Before 300 × 300 | After 300 × 300");
   await says("files", "art/not-one.png", "Added can't be shown as a picture");
-  await says("files", "art/survey.png", "Added 1300 × 1200");
+  await says("files", "art/survey.png", "Added 1300 × 1100");
   await looks("changed", "art/tide.png");
   await looks("added-tall", "art/phone.png");
+  await looks("transparent", "art/mark.png");
+  const tall = section("art/phone.png");
+  const height = async (): Promise<number> =>
+    (await tall.locator(".pd-view").boundingBox())?.height ?? 0;
+  await drawn("art/phone.png");
+  const cut = await height();
+  await tall.getByRole("button", { name: "Show the whole picture" }).click();
+  const whole = await height();
+  check("a tall picture shows its top", cut > 300 && cut < 700, cut);
+  check("and all of it when asked", whole >= 3200, whole);
+  check(
+    "the focus goes to what it opened",
+    await page.evaluate<boolean>(
+      'document.activeElement?.matches(".pd-view") === true',
+    ),
+  );
+  check(
+    "a short one offers nothing more",
+    !(await section("art/tide.png").locator("[data-whole]").isVisible()),
+  );
   await looks("deleted", "art/old-pier.png");
   await looks("not-a-picture", "art/not-one.png");
 

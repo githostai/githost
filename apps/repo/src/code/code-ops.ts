@@ -1643,7 +1643,8 @@ async function planArchive(call: CodeCall, p: Params): Promise<StreamPlanned> {
     prefix: `${handle}-${shortRef(ref, oid)}/`,
     ...(optBool(p, "head") ? { head: true } : {}),
   });
-  const granted = await codeGrant(call.context, call.forId, "code", call.pull, [
+  // This repository's packs alone, whatever pull is named: nothing here checks that one brings the commit.
+  const granted = await codeGrant(call.context, call.forId, "code", null, [
     oid,
   ]);
   return {
@@ -1711,7 +1712,8 @@ async function planObject(call: CodeCall, p: Params): Promise<StreamPlanned> {
   const encoding = optString(p, "encoding");
   if (encoding !== undefined && encoding !== "base64")
     return fail(400, "encoding must be base64");
-  const granted = await codeGrant(call.context, call.forId, "code", call.pull);
+  // As an archive: a blob by its id says no commit a pull could bring.
+  const granted = await codeGrant(call.context, call.forId, "code", null);
   return {
     ok: true,
     plan: {
