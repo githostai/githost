@@ -53,6 +53,9 @@
   "-/read/transcript.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
+  "-/read/unread.ts": [
+    "opened is read: an issue's page marks its notification read once it's looked at, never what came after it, and Mark as unread brings it back"
+  ],
   "-/read/where.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],

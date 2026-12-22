@@ -481,17 +481,18 @@ describe("RepoService /code", () => {
       ok: true,
       value: {
         commit: MAIN,
-        path: "",
+        path: "docs",
         entries: [],
         truncated: false,
         total: 0,
       },
     }));
+    // A folder: the root's files are the front page's, kept in the repository (code-front.test.ts).
     const read = (claim: string) =>
       codeClient.read(access(claim, serviceEngine([])), {
         repo: { owner: "acme", name: "cached" },
         action: "tree",
-        params: {},
+        params: { path: "docs" },
       });
     const first = await read(owner);
     expect(await read(owner)).toEqual(first);
