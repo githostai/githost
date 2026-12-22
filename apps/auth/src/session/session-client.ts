@@ -563,13 +563,14 @@ async function getUsageDays(
   return response.json<Session.Days>();
 }
 
-/** `GET /transcripts/:session`: a page of a session's transcript, from a byte or the latest one. */
+/** `GET /transcripts/:session`: a page of a session's transcript, from a byte, up to one, or the latest. */
 async function getTranscript(
   access: Client.AccountAccess,
   ref: Account.Ref,
   session: string,
   q:
     | { readonly from: number; readonly limit?: number | undefined }
+    | { readonly before: number }
     | { readonly latest: true },
 ): Promise<Session.TranscriptPage> {
   const response = await Client.callAccount(
@@ -581,9 +582,11 @@ async function getTranscript(
       query(
         "latest" in q
           ? { latest: 1 }
-          : q.limit === undefined
-            ? { from: q.from }
-            : { from: q.from, limit: q.limit },
+          : "before" in q
+            ? { before: q.before }
+            : q.limit === undefined
+              ? { from: q.from }
+              : { from: q.from, limit: q.limit },
       ),
     null,
   );

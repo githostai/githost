@@ -243,8 +243,8 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "inbox")],
     subrequests: 1,
     summary:
-      "Mark subjects read (a page the principal looked at). `asOf`, when what they saw was read: one something has happened on since stays as it is. `viewingUntil`: a push about them waits till then. Answers the unread count, to at most 10.",
-    rows: { read: 34, written: 9 },
+      "Mark subjects read (a page the principal looked at). `asOf`, when what they saw was read: one something has happened on since stays as it is. `viewingUntil`: a push about them waits till then. Answers the unread count, to at most 10, and for one subject its thread, now read.",
+    rows: { read: 35, written: 9 },
   },
   {
     aspect: "threads",

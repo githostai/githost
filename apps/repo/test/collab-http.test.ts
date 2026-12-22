@@ -5031,3 +5031,159 @@ describe("labels and milestones in rows, beside few issues and many", () => {
     expect(problems).toEqual([]);
   });
 });
+
+describe("a send with its box's id (githost#787)", () => {
+  const ID = "6f1c0f0e-7f0e-4b52-9d59-0c9a1c0d1787";
+  /** `path`, posted twice with one id. */
+  const twice = async (
+    stub: DurableObjectStub<RepoDomain>,
+    who: number,
+    path: string,
+    body: object,
+  ) => [
+    await call(stub, who, "POST", path, { ...body, sentId: ID }),
+    await call(stub, who, "POST", path, { ...body, sentId: ID }),
+  ];
+  const settle = (stub: DurableObjectStub<RepoDomain>, who: number, id = ID) =>
+    call(stub, who, "POST", "/sends/" + id + "/settle");
+
+  it("makes one comment, one issue, one review and one line comment of two, tells nobody twice, and answers with the first", async () => {
+    for (const kind of ["issue", "comment", "review", "line-comment"]) {
+      const f = fakes(new Map([[MEMBER, "write"]]));
+      const { stub, repoId } = await repo("public", f);
+      await call(stub, OWNER, "POST", "/pulls", {
+        title: "Wrap the header",
+        head: { ref: "wrap", oid: B, repoId },
+        base: { ref: "main", oid: A, repoId },
+      });
+      await drained(stub);
+      f.told.length = 0;
+      const send = {
+        issue: { path: "/issues", body: { title: "Tides", body: "Are late" } },
+        comment: { path: "/issues/1/comments", body: { body: "Looks right" } },
+        review: {
+          path: "/pulls/1/reviews",
+          body: { event: "APPROVE", body: "Good" },
+        },
+        "line-comment": {
+          path: "/pulls/1/comments",
+          body: { body: "Here", path: "a.ts", line: 1, side: "RIGHT" },
+        },
+      }[kind];
+      if (send === undefined) throw new Error(kind);
+      const [first, again] = await twice(stub, MEMBER, send.path, {
+        ...send.body,
+        mentions: [OTHER],
+      });
+      expect([kind, first?.status, again?.status]).toEqual([kind, 201, 201]);
+      expect(again?.body).toEqual({
+        ...(first?.body as object),
+        sentBefore: { same: true },
+      });
+      await drained(stub);
+      expect([
+        kind,
+        f.told.filter((t) => t.startsWith(String(OTHER) + " ")).length,
+      ]).toEqual([kind, 1]);
+      const settled = await settle(stub, MEMBER);
+      expect(settled.body).toEqual({
+        sent: expect.objectContaining({
+          kind,
+          number: kind === "issue" ? 2 : 1,
+        }) as unknown,
+      });
+    }
+  });
+
+  it("answers other words with the first's and says they differ, and an edit since doesn't make them", async () => {
+    const { stub } = await repo("public", fakes());
+    await call(stub, OWNER, "POST", "/issues", { title: "A" });
+    const at = "/issues/1/comments";
+    const [first] = await twice(stub, OTHER, at, { body: "Sent" });
+    const commentId = (first?.body as { commentId: number } | undefined)
+      ?.commentId;
+    await call(stub, OTHER, "PATCH", "/issues/comments/" + String(commentId), {
+      body: "Edited",
+    });
+    const same = await call(stub, OTHER, "POST", at, {
+      body: "Sent",
+      sentId: ID,
+    });
+    expect(same.body).toMatchObject({
+      commentId,
+      body: "Edited",
+      sentBefore: { same: true },
+    });
+    const other = await call(stub, OTHER, "POST", at, {
+      body: "Other",
+      sentId: ID,
+    });
+    expect(other.body).toMatchObject({
+      commentId,
+      sentBefore: { same: false },
+    });
+  });
+
+  it("keeps an id to its author, its kind and its issue, and never posts again what's been deleted", async () => {
+    const { stub } = await repo("public", fakes());
+    await call(stub, OWNER, "POST", "/issues", { title: "A" });
+    await call(stub, OWNER, "POST", "/issues", { title: "B" });
+    const send = (who: number, on: number) =>
+      call(stub, who, "POST", "/issues/" + String(on) + "/comments", {
+        body: "Sent",
+        sentId: ID,
+      });
+    const first = await send(OTHER, 1);
+    expect((await send(OWNER, 1)).body).not.toHaveProperty("sentBefore");
+    expect((await send(OTHER, 2)).status).toBe(422);
+    expect(
+      (await call(stub, OTHER, "POST", "/issues", { title: "C", sentId: ID }))
+        .status,
+    ).toBe(422);
+    const { commentId } = first.body as { commentId: number };
+    await call(stub, OTHER, "DELETE", "/issues/comments/" + String(commentId));
+    expect((await send(OTHER, 1)).status).toBe(410);
+    expect(
+      (
+        await call(stub, OTHER, "POST", "/issues/1/comments", {
+          body: "x",
+          sentId: "two words",
+        })
+      ).status,
+    ).toBe(422);
+  });
+
+  it("holds to 'it wasn't posted' once it's said so, and keeps nothing of a send that was refused", async () => {
+    const { stub } = await repo("public", fakes());
+    await call(stub, OWNER, "POST", "/issues", { title: "A" });
+    const at = "/issues/1/comments";
+    // Blank, so refused: the id still works.
+    expect(
+      (await call(stub, OTHER, "POST", at, { body: " ", sentId: ID })).status,
+    ).toBe(422);
+    expect(
+      (await call(stub, OTHER, "POST", at, { body: "Sent", sentId: ID }))
+        .status,
+    ).toBe(201);
+    const late = "9a0b7c52-1f0e-4b52-9d59-0c9a1c0d1787";
+    expect((await settle(stub, OTHER, late)).body).toEqual({ sent: null });
+    expect((await settle(stub, OTHER, late)).body).toEqual({ sent: null });
+    const refused = await call(stub, OTHER, "POST", at, {
+      body: "Late",
+      sentId: late,
+    });
+    expect(refused.status).toBe(409);
+    expect(JSON.stringify(refused.body)).toContain("wasn't posted");
+    // Another's is untouched by it.
+    expect(
+      (await call(stub, OWNER, "POST", at, { body: "Mine", sentId: late }))
+        .status,
+    ).toBe(201);
+  });
+
+  it("answers somebody who can't read a private repository as it answers anyone, before the id", async () => {
+    const { stub } = await repo("private", fakes());
+    await call(stub, OWNER, "POST", "/issues", { title: "A", sentId: ID });
+    expect((await settle(stub, OTHER)).status).toBe(404);
+  });
+});

@@ -105,6 +105,10 @@ export async function syncFork(
 
 export type ForkRow = Forks.ForkShape;
 
+/** Whether the viewer can open it: a private repository's owner is told of forks they can't. */
+export const opens = (f: Pick<ForkRow, "permissions">): boolean =>
+  f.permissions?.pull !== false;
+
 /** A page of the forks of `owner/name` the viewer may see, newest first. */
 export async function forksOf(
   s: Services,
