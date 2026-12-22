@@ -2179,19 +2179,14 @@ async function startAs(
     ) {
       if (asksAnother(live, body)) throw goesOnAsItWas(agent.login);
       // Its place may have been chosen again since, as the Start form does before it starts it: never passed over
-      // (1 call). Somewhere else only for want of its computer isn't a choice: it waits for that one, as any wake does.
-      const goes = await pickRunner(access, agent, by, {
-        runner: body.runner,
+      // (1 call). While what's chosen still allows where it is, it goes on there, and waits for a computer that's off.
+      await pickRunner(access, agent, by, {
+        runner: live.runner,
         renews: false,
         resumes: live.runner,
         asked: was.asked,
+        stays: body.runner === null,
       });
-      if (
-        goes.id !== live.runner &&
-        (goes.overflowed === undefined ||
-          (goes.on.kind === "codespace" && live.place !== "codespace"))
-      )
-        throw goesOnAsItWas(agent.login);
       requireAsleepStill(context, live);
       return await goOn(access, live, by, body, was, now);
     }
@@ -4271,6 +4266,8 @@ async function pickRunner(
     readonly asked: boolean;
     /** It's to leave the codespace its session is asleep in, which only one its person stopped lets it. */
     readonly leaves?: boolean;
+    /** It's asleep at `runner` and the start named nowhere: only while the place chosen for it still allows that. */
+    readonly stays?: boolean;
   },
 ): Promise<{
   readonly id: string;
@@ -4304,7 +4301,8 @@ async function pickRunner(
     },
   );
   if (!picked.picked) {
-    if (picked.why === "live") throw busy();
+    if (picked.why === "live")
+      throw ask.stays === true ? goesOnAsItWas(agent.login) : busy();
     throw PickRefused.refused(picked, agent.login, by.login, runner);
   }
   const { id, container, stoppedIn } = picked;

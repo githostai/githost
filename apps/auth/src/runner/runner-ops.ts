@@ -76,7 +76,7 @@ const MAX_RUNNER_ID = 128;
 /** POST /runners/pick's body. */
 function parsePickBody(body: unknown): Runner.PickBody {
   if (!AccountOps.isRecord(body)) throw invalid("Expected an object");
-  const { agentId, by, runner, renews, resumes, asked, leaves } = body;
+  const { agentId, by, runner, renews, resumes, asked, leaves, stays } = body;
   if (!AccountOps.isId(agentId)) throw invalid("agentId: an agent's id");
   if (!AccountOps.isId(by)) throw invalid("by: the id of who starts it");
   if (
@@ -92,6 +92,8 @@ function parsePickBody(body: unknown): Runner.PickBody {
     throw invalid("asked: true or false");
   if (leaves !== undefined && typeof leaves !== "boolean")
     throw invalid("leaves: true or false");
+  if (stays !== undefined && typeof stays !== "boolean")
+    throw invalid("stays: true or false");
   if (
     resumes !== undefined &&
     resumes !== null &&
@@ -107,6 +109,7 @@ function parsePickBody(body: unknown): Runner.PickBody {
     ran: parseRan(body.ran),
     asked: asked ?? false,
     leaves: leaves ?? false,
+    stays: stays ?? false,
   };
 }
 
@@ -1609,6 +1612,28 @@ function decide(
   );
 }
 
+/** Whether the place chosen for the agent, if any, allows `runner`, where its session is. */
+function stillAllowed(
+  context: Account.Context,
+  body: Runner.PickBody,
+): boolean {
+  const { holds } = nextPlace(context, body.agentId, body.ran ?? null);
+  if (holds === null) return true;
+  if (isContained(context, body)) return Place.onGithost(holds.place);
+  if (holds.place === "codespaces")
+    return (
+      body.runner !== null &&
+      RunnerSql.select(context.sql, {
+        accountId: context.entity.accountId,
+        id: body.runner,
+      })?.kind === "codespace"
+    );
+  return (
+    Place.onComputer(holds.place) &&
+    (holds.runner === null || holds.runner === body.runner)
+  );
+}
+
 /**
  * Where the start goes (`pickPlace`), and whether the codespace it leaves was one its person had stopped: read
  * first, since a start of theirs that names that codespace brings it up.
@@ -1624,7 +1649,10 @@ async function pickRunner(
     from !== null && CodespaceSql.selectStopped(sql).has(from)
       ? CodespaceSql.selectNamed(sql, from)
       : undefined;
-  if (body.leaves === true && stoppedIn === undefined)
+  if (
+    (body.leaves === true && stoppedIn === undefined) ||
+    (body.stays === true && !stillAllowed(access.context, body))
+  )
     return { picked: false, why: "live" };
   const pick = await pickPlace(access, body, now);
   if (!pick.picked) return pick;

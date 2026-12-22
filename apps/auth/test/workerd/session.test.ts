@@ -61,6 +61,7 @@ import * as LeftSql from "../../src/left/left-sql.ts";
 import * as OwedOps from "../../src/session/owed-ops.ts";
 import * as SessionOps from "../../src/session/session-ops.ts";
 import * as SessionQueue from "../../src/session/session-queue.ts";
+import type * as Place from "../../src/place/place.ts";
 import * as PlaceSql from "../../src/place/place-sql.ts";
 import type { RemoteControlCause } from "@githost/lib/remote-control";
 import * as SessionSql from "../../src/session/session-sql.ts";
@@ -5282,7 +5283,9 @@ describe("an agent something stopped, started again by hand (githost#821)", () =
   });
 
   /** Its owner chose githost's machine for it, and keeps a secret it can use there. */
-  const chosenGithost = async (): Promise<void> => {
+  const chosenGithost = (): Promise<void> =>
+    chosen({ place: "githost", runner: null });
+  const chosen = async (choice: Place.Choice): Promise<void> => {
     await runInDurableObject(
       env.KeysDomain.getByName("a" + String(ACCOUNTS.person)),
       async (_instance, state) => {
@@ -5291,14 +5294,47 @@ describe("an agent something stopped, started again by hand (githost#821)", () =
       },
     );
     await inAccount(ACCOUNTS.person, (c) => {
-      PlaceSql.set(
-        c.sql,
-        AGENT,
-        { place: "githost", runner: null },
-        { id: ACCOUNTS.person, at: Date.now() },
-      );
+      PlaceSql.set(c.sql, AGENT, choice, {
+        id: ACCOUNTS.person,
+        at: Date.now(),
+      });
     });
   };
+
+  it("on githost's machine since its computer was off, is woken there though that computer is on again", async () => {
+    await world();
+    await chosen({ place: "computer-or-githost", runner: null });
+    const id = await started({ runner: "githost" });
+    const runner = text(await newest(), "runner");
+    await move(moveOf(id, 1, "running", { runner }));
+    await move(
+      moveOf(id, 2, "asleep", {
+        runner,
+        why: "failed: its last turn failed: API Error: 400 refused",
+        cause: "turn-refused",
+      }),
+    );
+    const again = await start(AGAIN);
+    expect(again.status, JSON.stringify(again.body)).toBe(202);
+    expect(again.body).toMatchObject({ id, wokenBy: 101 });
+  });
+
+  it("isn't woken where it is once another computer is chosen, though that one is off and githost would do", async () => {
+    const id = await stoppedOn("turn-refused");
+    await laptopGone(true);
+    await inAccount(ACCOUNTS.person, (c) => {
+      RunnerSql.touch(
+        c.sql,
+        { accountId: ACCOUNTS.person, id: "r3" },
+        Date.now() - 24 * 3600_000,
+      );
+    });
+    await chosen({ place: "computer-or-githost", runner: "r3" });
+    const again = await start(AGAIN);
+    expect(again.status, JSON.stringify(again.body)).toBe(409);
+    expect(JSON.stringify(again.body)).toContain("stop its session first");
+    expect(await newest()).toMatchObject({ id, wokenBy: null });
+  });
 
   it("is woken where it is by a start that names that place, whatever is chosen for it", async () => {
     const id = await stoppedOn("turn-refused");
