@@ -37,7 +37,6 @@ const VIEW: Session.View = {
   modelFrom: null,
   effortFrom: null,
   ran: null,
-  failed: null,
   goalSetAt: 1000,
   goalSetBy: 101,
   goalVersion: 0,
@@ -90,6 +89,7 @@ function sessionAccount(s: Sent): Answer | undefined {
         chosen: { model: null, effort: null },
         yourLogin: false,
         held: null,
+        lost: null,
         prunedBefore: null,
       } satisfies Session.List,
     };

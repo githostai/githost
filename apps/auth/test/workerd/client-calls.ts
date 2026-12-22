@@ -779,6 +779,24 @@ const CALLS = {
     sent: Sent[],
   ) =>
     CodespaceClient.verifyMachine(account(f, sent), refOf(f), f.body.codespace),
+  "POST /codespaces/start-secrets": (
+    f: Fixture<{ readonly codespace: string }, unknown>,
+    sent: Sent[],
+  ) =>
+    CodespaceClient.startSecrets(account(f, sent), refOf(f), f.body.codespace),
+  "POST /codespaces/org-secrets": (
+    f: Fixture<
+      { readonly codespace: string; readonly names: readonly string[] },
+      unknown
+    >,
+    sent: Sent[],
+  ) =>
+    CodespaceClient.giveOrgSecrets(
+      account(f, sent),
+      refOf(f),
+      f.body.codespace,
+      f.body.names,
+    ),
   "POST /codespaces/tunnel": (f: AnyFixture, sent: Sent[]) =>
     CodespaceClient.tunnel(
       account(f, sent),

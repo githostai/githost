@@ -1,14 +1,14 @@
 // A walk, not a test: an agent at work on its person's computer when githost-runner dies there (githost#237,
 // githost#229). The person chose "a computer, or githost when it's off" for it. githostd is killed with
 // SIGKILL and its session's Claude Code goes on, as it does on a real computer. Past the grace, the person is
-// told; woken, the agent starts again in githost's own container and says why; and the session left behind
+// told; woken, the agent waits fifteen minutes for its computer, then starts again in githost's own container and says why; and the session left behind
 // can't act on the token it still holds, only save its work.
 //
 //   cargo build -p githostd && docker build -f crates/githostd/Dockerfile -t githost-agent:walk . &&
 //     GITHOST_AGENT_IMAGE=githost-agent:walk node tests/system/walk-computer-gone.ts      (Linux, away.ts)
 //
 // The computer's sessions are the fake `claude` (crates/githostd/tests/fake-claude.ts), and so is the
-// container's, as in walk-wake-refused.ts. About ten minutes, most of it the five-minute grace.
+// container's, as in walk-wake-refused.ts. About twenty-five minutes: the five-minute grace, then the fifteen it waits.
 import {
   type ChildProcess,
   execFileSync,
@@ -42,6 +42,8 @@ const COMPUTER = "studio";
 const GONE_SECS = 420;
 /** The longest a container may take to start. */
 const UP_SECS = 240;
+/** How long an agent something woke waits for its computer before it moves (session-ops.ts LOST_WAIT_MS). */
+const WAIT_SECS = 15 * 60;
 const KEY = "sk-ant-stand-in-" + "w".repeat(40);
 
 const scratch = mkdtempSync(join(tmpdir(), "walk-computer-gone-"));
@@ -387,7 +389,7 @@ try {
   const lost = (await sessions()).find((s) => s.id === started);
   console.log(`${clock()}  the session now: ${JSON.stringify(lost)}`);
 
-  // Woken by its person: it starts again on githost, and says why.
+  // Woken by its person: it waits for its computer, then starts again on githost, and says why.
   const woke = await call(
     "POST",
     `/api/v3/users/${path}/sessions/${started}/wake`,
@@ -395,10 +397,17 @@ try {
   );
   console.log(`${clock()}  wake → ${String(woke.status)} ${woke.text}`);
   let moved: Row | undefined;
-  const up = await until(UP_SECS, async () => {
+  const up = await until(WAIT_SECS + UP_SECS, async () => {
     moved = (await sessions()).find((s) => s.id !== started);
     return moved?.state === "running" && containers().length > 0;
   });
+  const at = (row: Row | undefined, name: string): number =>
+    Date.parse(String(field(row, name)));
+  check(
+    "it waited fifteen minutes from when its computer was found offline",
+    at(moved, "started_at") - at(lost, "since") >= WAIT_SECS * 1000,
+    `asleep ${String(field(lost, "since"))}, started ${String(field(moved, "started_at"))}`,
+  );
   check(
     "woken, it starts again in githost's container, saying its computer was offline",
     up !== null &&

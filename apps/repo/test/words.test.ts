@@ -305,7 +305,8 @@ describe("words taken back leave every copy", () => {
     );
     expect(out.kept).toEqual([]);
     expect(out.was).toEqual([SECRET, "Fix it", SECRET]);
-    expect(out.by).toEqual([SECRET + " again", SECRET]);
+    // One in another repository is told with its title, which nothing here keeps.
+    expect(out.by).toEqual([SECRET + " again", ""]);
   });
 
   it("an event recorded with a title loses it, and says where it's kept (migrations/event-titles)", async () => {

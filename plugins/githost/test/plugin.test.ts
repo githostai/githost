@@ -225,6 +225,7 @@ void describe("the message", () => {
     said: [],
     at: undefined,
     endedFirst: undefined,
+    givenBefore: undefined,
   };
 
   void test("says when a line went first to a session that ended, so the agent checks what was done (githost#279)", () => {
@@ -3127,6 +3128,7 @@ void describe("in Claude Code", () => {
       "mcp__githost__take_delivery",
       "mcp__githost__ack_delivery",
       "mcp__githost__waiting_delivery",
+      "mcp__githost__recheck_deliveries",
       "mcp__githost__session",
       "mcp__githost__report_usage",
       "mcp__githost__status_since",

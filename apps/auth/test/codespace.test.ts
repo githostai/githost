@@ -160,15 +160,24 @@ void describe("why a start waits in a codespace", () => {
     ...over,
   });
   void it("is the most pressing reason, and none once nothing holds it", () => {
-    strictEqual(Codespace.heldOf(val({})).held, null);
-    strictEqual(Codespace.heldOf(val({ signedIn: false })).held, "sign-in");
-    // Not signed in is unknown yet: not a reason.
-    strictEqual(Codespace.heldOf(val({ signedIn: null })).held, null);
+    strictEqual(Codespace.heldOf(val({}), false).held, null);
+    // Everyone who can start there is running: it waits for one to finish, once nothing asks its person.
+    strictEqual(Codespace.heldOf(val({}), true).held, "full");
     strictEqual(
-      Codespace.heldOf(val({ standingBy: false, signedIn: false })).held,
+      Codespace.heldOf(val({ signedIn: false }), true).held,
+      "sign-in",
+    );
+    strictEqual(
+      Codespace.heldOf(val({ signedIn: false }), false).held,
+      "sign-in",
+    );
+    // Not signed in is unknown yet: not a reason.
+    strictEqual(Codespace.heldOf(val({ signedIn: null }), false).held, null);
+    strictEqual(
+      Codespace.heldOf(val({ standingBy: false, signedIn: false }), false).held,
       "not-standing-by",
     );
-    deepStrictEqual(Codespace.heldOf(val({ standingBy: false })), {
+    deepStrictEqual(Codespace.heldOf(val({ standingBy: false }), false), {
       name: "wren-x1",
       displayName: "wren",
       held: "not-standing-by",

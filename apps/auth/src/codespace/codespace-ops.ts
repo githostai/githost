@@ -17,6 +17,7 @@ import * as AccountSql from "../account/account-sql.ts";
 import * as CredentialOps from "../credential/credential-ops.ts";
 import * as Credential from "../credential/credential.ts";
 import type * as Runner from "../runner/runner.ts";
+import * as RunnerSql from "../runner/runner-sql.ts";
 import * as CodespaceSql from "./codespace-sql.ts";
 import * as Codespace from "./codespace.ts";
 
@@ -149,6 +150,21 @@ async function verifyMachine(
   id: string,
   now: number,
 ): Promise<Runner.Verified> {
+  const { person, codespace } = requireMachineOf(access, id);
+  const seal = await CredentialOps.sealRunner(access.context, {
+    runner: codespace.id,
+    owner: person.accountId,
+    rid: access.rid,
+    now,
+  });
+  return { seal, runner: codespace.id, ownerId: person.accountId };
+}
+
+/** Whose codespace `id` is, on the engine's claim for its machine; the one 401 for anything else. */
+function requireMachineOf(
+  access: Account.ContextAccess,
+  id: string,
+): { readonly person: Account.Val; readonly codespace: Codespace.Val } {
   const { caller, context } = access;
   const refused = (): HttpError =>
     new HttpError({ status: 401, ...Credential.BAD_CREDENTIALS });
@@ -166,13 +182,7 @@ async function verifyMachine(
     throw refused();
   const codespace = CodespaceSql.selectById(context.sql, id);
   if (codespace === undefined) throw refused();
-  const seal = await CredentialOps.sealRunner(context, {
-    runner: codespace.id,
-    owner: person.accountId,
-    rid: access.rid,
-    now,
-  });
-  return { seal, runner: codespace.id, ownerId: person.accountId };
+  return { person, codespace };
 }
 
 /** GET /codespaces: a page of this person's. */
@@ -219,7 +229,15 @@ function held(access: Account.ContextAccess, id: string): Codespace.Held {
     throw gone();
   const codespace = CodespaceSql.selectById(context.sql, id);
   if (codespace === undefined) throw gone();
-  return Codespace.heldOf(codespace);
+  // The start that asks is placed there too, so it's one past what the codespace runs.
+  const load = RunnerSql.selectCodespaceLoads(
+    context.sql,
+    context.entity.accountId,
+  ).find((l) => l.runner.id === id);
+  return Codespace.heldOf(
+    codespace,
+    load !== undefined && load.live > load.runner.capacity,
+  );
 }
 
 export {
@@ -230,6 +248,7 @@ export {
   personSeal,
   livePerson,
   requireLivePerson,
+  requireMachineOf,
   requireOwn,
   requirePerson,
   verifyMachine,

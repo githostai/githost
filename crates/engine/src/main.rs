@@ -165,10 +165,20 @@ impl Cfg {
 }
 
 /// The fill locks by marker path (an entry no fill holds is dropped as others are added), what
-/// receives read without filling (ranged.rs), and the requests being served (`Serving`): the state
-/// one server's requests share, each `Cfg` holding it.
+/// receives read without filling (ranged.rs), the requests being served (`Serving`), and the most
+/// bytes a fill's range asks for: the state one server's requests share, each `Cfg` holding it.
 #[derive(Default)]
-pub(crate) struct Fills(Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>, ranged::Cache, std::sync::atomic::AtomicUsize);
+pub(crate) struct Fills(Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>, ranged::Cache, std::sync::atomic::AtomicUsize, FillPart);
+
+/// The most bytes each range of a fill asks for (`fetch_stored`). 16 MiB; a test makes its own
+/// server's small, so that its pack is many ranges, and no other test's packs are.
+struct FillPart(u64);
+
+impl Default for FillPart {
+    fn default() -> Self {
+        FillPart(16 << 20)
+    }
+}
 
 /// The fill lock of one repository's pack key.
 pub(crate) fn fill_lock(cfg: &Cfg, repo: &str, key: &str) -> Arc<Mutex<()>> {
@@ -1320,10 +1330,8 @@ fn fetch_and_index(cfg: &Cfg, repo: &str, key: &str, until: std::time::Instant, 
     o
 }
 
-/// The ranges of a pack fetched at once, and the most bytes each asks for (`fetch_stored`).
+/// The ranges of a pack fetched at once (`fetch_stored`), each of FillPart at most.
 const FILL_PARTS: usize = 4;
-/// 16 MiB; a test makes it small, so that its pack is many ranges.
-static FILL_PART: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(16 << 20);
 
 /// Most ranges streamed into the cache at once, by every fill of the process together: each holds
 /// a 1 MiB buffer (never its whole range) and a connection to the gateway, so a wave of cold
@@ -1364,7 +1372,7 @@ impl Drop for FillStream {
 }
 
 /// Take the pack under `key` into the cache with the index stored beside it in R2 (`<id>.idx`,
-/// ranged.rs `store_index`): both are plain downloads, the pack in FILL_PART ranges FILL_PARTS at
+/// ranged.rs `store_index`): both are plain downloads, the pack in ranges of FillPart, FILL_PARTS at
 /// once (and FILL_STREAMS in the process), each streamed to its place in the file through a 1 MiB
 /// buffer, and nothing is indexed here. Re-indexing every object of every pack, on all cores, was
 /// most of a cold fill's work and its memory. None: R2 has no index for it.
@@ -1381,7 +1389,7 @@ fn fetch_stored(cfg: &Cfg, repo: &str, key: &str, until: std::time::Instant, roo
     let (tmp_pack, tmp_idx) = (tmp("pack"), tmp("idx"));
     // One range, at `start`, written where it goes → the pack's length, from its content-range.
     let file = std::fs::File::options().read(true).write(true).create_new(true).open(&tmp_pack.0)?;
-    let size = FILL_PART.load(std::sync::atomic::Ordering::Relaxed);
+    let FillPart(size) = cfg.fill.3;
     // A flight's fill hears each range's bytes as they land (flight.rs `Filling`).
     let shown = flight::filling();
     let part = |start: u64| -> Res<u64> {
@@ -7508,10 +7516,10 @@ mod fill_tests {
         // p3: p0's bytes beside p2's index.
         std::fs::copy(remote.join("r_p0.pack"), remote.join("r_p3.pack")).unwrap();
         std::fs::copy(remote.join("r_p2.idx"), remote.join("r_p3.idx")).unwrap();
-        FILL_PART.store(4 << 10, std::sync::atomic::Ordering::Relaxed);
         let gets = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let url = gateway(remote, Net { rtt: std::time::Duration::ZERO, mbps: None }, gets.clone());
-        let cfg = Cfg { data: root.join("data"), ..crate::upload_tests::cfg(&url) };
+        let fill = Arc::new(Fills(Default::default(), Default::default(), Default::default(), FillPart(4 << 10)));
+        let cfg = Cfg { data: root.join("data"), fill, ..crate::upload_tests::cfg(&url) };
         let keys: Vec<String> = (0..3).map(|i| format!("r/p{i}.pack")).collect();
         let mut filled = Filled::default();
         drop(ensure_packs_counted(&cfg, "r", &keys, &mut filled).unwrap());
@@ -7534,7 +7542,6 @@ mod fill_tests {
         assert_eq!(marks(), 2);
         verify_filled(&cfg, "r", &keys).unwrap();
         assert_eq!(marks(), 0);
-        FILL_PART.store(16 << 20, std::sync::atomic::Ordering::Relaxed);
         std::fs::remove_dir_all(&root).ok();
     }
 
@@ -7561,7 +7568,7 @@ mod fill_tests {
                         continue;
                     }
                     // The first range of a pack far larger than any disk.
-                    let part = FILL_PART.load(std::sync::atomic::Ordering::Relaxed);
+                    let FillPart(part) = FillPart::default();
                     let range = tiny_http::Header::from_bytes("content-range", format!("bytes 0-{}/{}", part - 1, 1u64 << 60)).unwrap();
                     req.respond(tiny_http::Response::from_data(vec![0u8; usize::try_from(part).unwrap()]).with_header(range)).ok();
                 }
@@ -7605,11 +7612,10 @@ mod fill_tests {
         assert_eq!(filled.fetched, n, "{filled}");
         // Every pack at once, its index beside its first range: up to 2n. Four packs at a time,
         // index then range, was 4. The ranges share the process's FILL_STREAMS with whatever else
-        // runs, so only the indexes are sure to be in flight together, and not all n of them where the
-        // machine is slow to start their threads. Half of them is still twice what the waves allowed.
+        // runs, so only the indexes are sure to be in flight together, and few of them where the
+        // machine is slow to start their threads (6 of 16, once). Waves of 4 never pass 4, so any more is wide.
         let most = peak.1.load(std::sync::atomic::Ordering::SeqCst);
-        assert!(n / 2 > 4, "too few packs for half of them to tell a wide fill from waves of 4");
-        assert!(most >= n / 2, "{most} gets in flight at once for {n} packs");
+        assert!(most > 4, "{most} gets in flight at once for {n} packs");
         std::fs::remove_dir_all(&root).ok();
     }
 
