@@ -218,6 +218,7 @@ async function reactorsOf(
   ];
   const items: Issues.ReactorsVal[] = [];
   const mine: Issues.Reacted[] = [];
+  let left = Issues.MAX_REACTORS_NAMED;
   let refused: HttpError | undefined;
   let read = false;
   for (const action of actions)
@@ -228,7 +229,15 @@ async function reactorsOf(
         const ids = rows
           .filter((x) => (x.isPull !== 0) === (action === "pulls:read"))
           .map((x) => x.id);
-        items.push(...IssuesSql.selectReactors(sql, subject, ids, ask.most));
+        const found = IssuesSql.selectReactors(
+          sql,
+          subject,
+          ids,
+          ask.most,
+          left,
+        );
+        items.push(...found);
+        left -= found.reduce((n, i) => n + i.people.length, 0);
         if (acting !== null)
           mine.push(
             ...IssuesSql.selectReacted(

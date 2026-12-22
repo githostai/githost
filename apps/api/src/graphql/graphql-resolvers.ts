@@ -1604,28 +1604,38 @@ function reactionGroups(c: Issues.ReactionCounts, on: Reactable | null) {
     // A count alone reads nothing.
     const people = (only: "User" | null) => (a: PageArgs) => {
       const first = givenNumber(a.first) ?? 0;
-      const items = async () => {
-        const got = total === 0 ? null : await read(Math.max(1, first));
-        if (got === null || on === null) return [];
+      /** The first to leave it: fewer than `first` where a busy page named all it could. */
+      const named = async () => {
+        const got = total === 0 || first === 0 ? null : await read(first);
+        if (got === null) return [];
         return (got.value.items.find(isThis)?.people ?? [])
           .slice(0, first)
-          .map((p) => ({ ...p, by: accountOf(got.names, p.account) }))
-          .filter((p) => only === null || p.by.type === only)
-          .map((p, i) => ({
-            cursor: encodeCursor({ from: "", skip: i + 1 }),
-            node: new ActorNode(on.ctx, p.by),
-            reactedAt: iso(p.at),
-          }));
+          .map((p) => ({ ...p, by: accountOf(got.names, p.account) }));
       };
+      const edges = async () =>
+        (await named()).flatMap((p, i) =>
+          on === null || (only !== null && p.by.type !== only)
+            ? []
+            : [
+                {
+                  cursor: encodeCursor({ from: "", skip: i + 1 }),
+                  node: new ActorNode(on.ctx, p.by),
+                  reactedAt: iso(p.at),
+                },
+              ],
+        );
       return {
         totalCount: total,
-        nodes: async () => (await items()).map((e) => e.node),
-        edges: items,
-        pageInfo: {
-          hasNextPage: total > first,
-          hasPreviousPage: false,
-          startCursor: encodeCursor({ from: "", skip: 1 }),
-          endCursor: encodeCursor({ from: "", skip: first }),
+        nodes: async () => (await edges()).map((e) => e.node),
+        edges,
+        pageInfo: async () => {
+          const n = (await named()).length;
+          return {
+            hasNextPage: total > n,
+            hasPreviousPage: false,
+            startCursor: n === 0 ? null : encodeCursor({ from: "", skip: 1 }),
+            endCursor: n === 0 ? null : encodeCursor({ from: "", skip: n }),
+          };
         },
       };
     };
@@ -1634,7 +1644,7 @@ function reactionGroups(c: Issues.ReactionCounts, on: Reactable | null) {
       users: people("User"),
       reactors: people(null),
       viewerHasReacted: async () =>
-        total > 0 && ((await read(1))?.value.mine.some(isThis) ?? false),
+        total > 0 && ((await read(0))?.value.mine.some(isThis) ?? false),
     };
   });
 }

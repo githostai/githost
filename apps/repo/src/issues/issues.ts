@@ -979,10 +979,13 @@ interface IssueTexts {
 /** How many issues and comments one reactors read takes: a page of them. */
 const MAX_REACTED = 100;
 
-/** How many people one reactors read may name for one reaction, over all it's asked of. */
+/** How many people one reactors read may be asked for one reaction, over all it's asked of. */
 const MAX_REACTORS = 1000;
 
-/** What a reactors read asks: who reacted to each issue and comment, `most` people a reaction. */
+/** How many people one reactors read names in all, over every reaction: what one read of names takes. */
+const MAX_REACTORS_NAMED = 2000;
+
+/** What a reactors read asks: who reacted to each issue and comment, `most` people a reaction (0: the caller's own alone). */
 interface IssueReactorsAsk {
   readonly issues: readonly number[];
   readonly comments: readonly number[];
@@ -998,8 +1001,8 @@ interface IssueReactorsVal extends IssueReacted {
 }
 
 /**
- * GET /issues/reactors: who reacted to a page's issues and comments, each reaction that has any,
- * and which of them are the caller's own.
+ * GET /issues/reactors: who reacted to a page's issues and comments, each reaction that has any
+ * (MAX_REACTORS_NAMED people in all, so fewer than were asked on a busy page), and which of them are the caller's own.
  */
 interface IssueReactors {
   readonly items: readonly IssueReactorsVal[];
@@ -1292,6 +1295,7 @@ export {
   MAX_TEXTS,
   MAX_REACTED,
   MAX_REACTORS,
+  MAX_REACTORS_NAMED,
   MAX_SUB_DEPTH,
   TYPES_HELD_MS,
   MAX_SUB_ISSUES,

@@ -733,7 +733,7 @@ function parseReactors(url: URL): Issues.ReactorsAsk {
   };
   const issues = ids("issues");
   const comments = ids("comments");
-  const most = Math.max(1, queryInt(url, "most") ?? 1);
+  const most = Math.max(0, queryInt(url, "most") ?? 0);
   const asked = issues.length + comments.length;
   if (asked > Issues.MAX_REACTED || asked * most > Issues.MAX_REACTORS)
     return contract(

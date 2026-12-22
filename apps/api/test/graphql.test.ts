@@ -1781,7 +1781,7 @@ describe("POST /api/graphql", () => {
     ).toEqual([[], ["HEART"], []]);
     // The issue's own, and its comments' together: the one no one reacted to isn't asked about.
     expect(asked.toSorted()).toEqual([
-      "?comments=1%2C2&most=1",
+      "?comments=1%2C2&most=0",
       "?issues=1&most=2",
     ]);
   });

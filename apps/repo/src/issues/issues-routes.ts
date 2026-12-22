@@ -695,8 +695,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "React to an issue: 201 when new, 200 when the caller already had it.",
-    // Rows: measured at most 30 R / 9 W past the floor (rows, system and api suites, 2026-12-20: api-2 30/9), and a quarter more.
-    rows: { read: 50, written: 14 },
+    // Rows: measured at most 30 R / 9 W past the floor (rows, system and api suites, 2026-12-20: api-2 30/9), and a quarter more; one more row written since for reactions_by_content.
+    rows: { read: 50, written: 16 },
   },
   {
     aspect: "issues",
@@ -705,8 +705,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: write,
     subrequests: 1,
     summary: "Remove the caller's own reaction. 204.",
-    // Rows: measured at most 30 R / 9 W past the floor (rows, system and api suites, 2026-12-20: api-2 30/9), and a quarter more.
-    rows: { read: 50, written: 14 },
+    // Rows: measured at most 30 R / 9 W past the floor (rows, system and api suites, 2026-12-20: api-2 30/9), and a quarter more; one more row written since for reactions_by_content.
+    rows: { read: 50, written: 16 },
   },
   {
     aspect: "issues",
@@ -724,8 +724,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: write,
     subrequests: 1,
     summary: "React to a comment: 201 when new, 200 when already there.",
-    // Rows: measured at most 18 R / 9 W past the floor (rows, system and api suites, 2026-12-20: api-2 18/9), and a quarter more.
-    rows: { read: 40, written: 14 },
+    // Rows: measured at most 18 R / 9 W past the floor (rows, system and api suites, 2026-12-20: api-2 18/9), and a quarter more; one more row written since for reactions_by_content.
+    rows: { read: 40, written: 16 },
   },
   {
     aspect: "issues",
@@ -734,8 +734,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: write,
     subrequests: 1,
     summary: "Remove the caller's own reaction to a comment. 204.",
-    // Rows: 25 R / 7 W beside a few issues, 25 R / 7 W beside 120 with as many comments and labels (collab-http.test.ts), and a quarter more.
-    rows: { read: 40, written: 10 },
+    // Rows: 25 R / 7 W beside a few issues, 25 R / 7 W beside 120 with as many comments and labels (collab-http.test.ts), and a quarter more; one more row written since for reactions_by_content.
+    rows: { read: 40, written: 12 },
   },
   {
     aspect: "issues",
@@ -885,8 +885,9 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: read,
     subrequests: 2,
     summary:
-      "Who reacted to each of `issues` and `comments` (comma-separated, at most 100 together): each reaction's first `most` people, at most 1000 for one reaction over all it's asked of, and which are the caller's own: Issues.Reactors, for a page that shows several. Judged as reading each is, an issue's by issues:read (1) and a pull request's by pulls:read (1); one the caller may not read is left out.",
-    rows: { read: 1500, written: 0 },
+      "Who reacted to each of `issues` and `comments` (comma-separated, at most 100 together): each reaction's first `most` people, at most 1000 asked for one reaction over them all and 2000 named in all, and which are the caller's own: Issues.Reactors, for a page that shows several. Judged as reading each is, an issue's by issues:read (1) and a pull request's by pulls:read (1); one the caller may not read is left out.",
+    // Rows: a page of 100 comments with every reaction, 2000 people named, its most (collab-http.test.ts).
+    rows: { read: 6000, written: 0 },
   },
   {
     aspect: "issues",

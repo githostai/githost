@@ -586,17 +586,19 @@ function planOf(
         const people = groups.filter(
           (g) =>
             (g.name.value === "users" || g.name.value === "reactors") &&
-            asksItems(g),
+            below(g.selectionSet).some(
+              (n) => !["totalCount", "__typename"].includes(n.name.value),
+            ),
         );
         const reads =
           people.length > 0 ||
           groups.some((g) => g.name.value === "viewerHasReacted");
         if (reads) chargeOnce(sourceOf("reactors"), argsKey);
         const most = Math.max(
-          1,
+          0,
           ...people.map((g) => {
             const first = args(g)["first"];
-            return typeof first === "number" ? first : 1;
+            return typeof first === "number" ? first : 0;
           }),
         );
         if (

@@ -16,7 +16,7 @@ import { reads } from "@githost/directory/d1";
 import { AGENT_IDS } from "@githost/directory/read";
 import type { Principal } from "@githost/lib/claims";
 import * as StreamOps from "../src/inbox/stream/stream-ops.ts";
-import type * as Issues from "../src/issues/issues.ts";
+import * as Issues from "../src/issues/issues.ts";
 import type * as Merge from "../src/merge/merge.ts";
 import type * as Pulls from "../src/pulls/pulls.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
@@ -650,9 +650,148 @@ describe("who reacted, for a page of issues and comments (githost#614)", () => {
     const one = await read(null, 1);
     expect(one.items.map((i) => i.people.length)).toEqual([1, 1, 1]);
     expect(one.mine).toEqual([]);
+    // The caller's own alone, as a query that asks only that.
+    const own = await read(MEMBER, 0);
+    expect(own.items).toEqual([]);
+    expect(own.mine).toHaveLength(3);
     expect((await call(stub, OWNER, "GET", path + "&most=1000")).status).toBe(
       400,
     );
+  });
+});
+
+describe("what a read of who reacted may say, and what it costs (githost#614)", () => {
+  it("answers a token that reads issues or pull requests alone with that half, and one that reads neither with a refusal", async () => {
+    const { stub, repoId } = await repo("private", fakes(new Map()));
+    await call(stub, OWNER, "POST", "/issues", { title: "It breaks" });
+    await call(stub, OWNER, "POST", "/pulls", {
+      title: "The fix",
+      head: { ref: "wrap", oid: B, repoId },
+      base: { ref: "main", oid: A, repoId },
+    });
+    const comments: number[] = [];
+    for (const n of [1, 2]) {
+      const said = await call(
+        stub,
+        OWNER,
+        "POST",
+        "/issues/" + String(n) + "/comments",
+        { body: "Hello" },
+      );
+      const { commentId } = said.body as Issues.CommentVal;
+      comments.push(commentId);
+      for (const on of [
+        "/issues/" + String(n),
+        "/issues/comments/" + String(commentId),
+      ])
+        await call(stub, OWNER, "POST", on + "/reactions", {
+          content: "heart",
+        });
+    }
+    const read = async (
+      scopes: Readonly<Record<string, "read" | "write">>,
+    ): Promise<{ status: number; body: unknown }> => {
+      const seal = await testSeal({
+        iss: "auth",
+        key: TEST_KEYS.authPrivate,
+        sub: {
+          ...user(OWNER),
+          token: {
+            id: "t1",
+            scopes,
+            repos: "all",
+            refs: null,
+            paths: null,
+            expiresAt: null,
+            agentsOrg: null,
+          },
+        },
+      });
+      const res = await stub.fetch(
+        "https://repo/issues/reactors?most=1&issues=1,2&comments=" +
+          comments.join(","),
+        { headers: { Authorization: "Bearer " + seal } },
+      );
+      return { status: res.status, body: await res.json() };
+    };
+    const [onIssue, onPull] = comments;
+    for (const [scopes, number, comment] of [
+      [{ issues: "read" }, 1, onIssue],
+      [{ pull_requests: "read" }, 2, onPull],
+    ] as const) {
+      const { body } = await read(scopes);
+      const { items, mine } = body as Issues.Reactors;
+      for (const half of [items, mine])
+        expect(half.map((i) => [i.subject, i.subjectId])).toEqual([
+          ["issue", number],
+          ["issue-comment", comment],
+        ]);
+    }
+    expect((await read({ contents: "read" })).status).toBe(403);
+  });
+
+  it("names 2000 people at most on the busiest page, within the rows it declares, and seeks a rare reaction", async () => {
+    const { stub } = await repo("public", fakes(new Map()));
+    await call(stub, OWNER, "POST", "/issues", { title: "Busy" });
+    const ids: number[] = [];
+    for (let i = 0; i < 100; i++)
+      ids.push(
+        (
+          (
+            await call(stub, OWNER, "POST", "/issues/1/comments", {
+              body: "Comment " + String(i),
+            })
+          ).body as Issues.CommentVal
+        ).commentId,
+      );
+    // Every reaction on each comment, by OWNER and 11 others; and on the issue 3000 hearts and one 👀.
+    await runInDurableObject(
+      stub,
+      (_i: RepoDomain, state: DurableObjectState) => {
+        state.storage.sql.exec(
+          "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 11) " +
+            "INSERT INTO reactions (subject_kind, subject_id, account_id, content, at) " +
+            "SELECT 'issue-comment', c.value, CASE i WHEN 0 THEN ? ELSE 5000 + i END, r.value, i " +
+            "FROM json_each(?) c, json_each(?) r, n",
+          OWNER,
+          JSON.stringify(ids),
+          JSON.stringify(Issues.REACTIONS),
+        );
+        state.storage.sql.exec(
+          "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 2999) " +
+            "INSERT INTO reactions (subject_kind, subject_id, account_id, content, at) SELECT 'issue', 1, 9000 + i, 'heart', i FROM n",
+        );
+        state.storage.sql.exec(
+          "INSERT INTO reactions (subject_kind, subject_id, account_id, content, at) VALUES ('issue', 1, 5001, 'eyes', 9999)",
+        );
+      },
+    );
+    const asking = async (path: string) => {
+      let body: unknown;
+      const used = await rowsOf(stub, async () => {
+        const r = await call(stub, OWNER, "GET", path);
+        expect(r.status).toBe(200);
+        body = r.body;
+      });
+      return { body, read: used.read };
+    };
+    const routes = OBJECT_ROUTES["RepoDomain"] ?? [];
+    const floor = OBJECT_ROWS["RepoDomain"]?.request ?? { read: 0, written: 0 };
+    const most = declared(routes, "GET", "/issues/reactors");
+    const busy = await asking(
+      "/issues/reactors?most=10&comments=" + ids.join(","),
+    );
+    const { items, mine } = busy.body as Issues.Reactors;
+    expect(items.reduce((n, i) => n + i.people.length, 0)).toBe(2000);
+    expect(mine).toHaveLength(800);
+    expect(busy.read).toBeLessThanOrEqual((most?.read ?? 0) + floor.read);
+    // The declared figure is this one's, and not far above it.
+    expect(busy.read).toBeGreaterThan((most?.read ?? 0) / 2);
+    const rare = await asking("/issues/reactors?most=10&issues=1");
+    expect(rare.read).toBeLessThan(60);
+    const listed = await asking("/issues/1/reactions?content=eyes");
+    expect((listed.body as { items: unknown[] }).items).toHaveLength(1);
+    expect(listed.read).toBeLessThan(30);
   });
 });
 

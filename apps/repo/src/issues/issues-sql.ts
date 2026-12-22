@@ -17,6 +17,7 @@ import migration0029 from "../../migrations/issues/0029-list-orders.sql";
 import migration0030 from "../../migrations/issues/0030-hidden.sql";
 import migration0031 from "../../migrations/issues/0031-no-source-titles.sql";
 import migration0032 from "../../migrations/issues/0032-asks.sql";
+import migration0033 from "../../migrations/issues/0033-reactors.sql";
 import issueDependencies0002 from "../../migrations/issue-dependencies/0002-tables.sql";
 import eventTitles0001 from "../../migrations/event-titles/0001-out-of-the-log.sql";
 import issueLinks0002 from "../../migrations/issue-links/0002-tables.sql";
@@ -46,6 +47,7 @@ const issuesMigrations: readonly Migration[] = [
     sql: migration0031,
   },
   { aspect: "issues", version: 32, name: "asks", sql: migration0032 },
+  { aspect: "issues", version: 33, name: "reactors", sql: migration0033 },
   {
     aspect: "issue-dependencies",
     version: 2,
@@ -3387,21 +3389,34 @@ function selectReactions(
   } = {},
 ): ReactionPage {
   const a = after ?? { at: -1, account: -1, content: "" };
-  const rows = sql
-    .exec<{ account: number; content: string; at: number }>(
-      "SELECT account_id AS account, content, at FROM reactions WHERE subject_kind = ?1 AND subject_id = ?2 " +
-        "AND (at, account_id, content) > (?3, ?4, ?5) AND (?6 IS NULL OR content = ?6) " +
-        "ORDER BY at, account_id, content LIMIT ?7 OFFSET ?8",
-      subject,
-      subjectId,
-      a.at,
-      a.account,
-      a.content,
-      q.content ?? null,
-      limit + 1,
-      q.skip ?? 0,
-    )
-    .toArray();
+  // One reaction's people are a range of their own index; every reaction's, of the one by time.
+  const rows = (
+    q.content === undefined
+      ? sql.exec<{ account: number; content: string; at: number }>(
+          "SELECT account_id AS account, content, at FROM reactions INDEXED BY reactions_at " +
+            "WHERE subject_kind = ? AND subject_id = ? AND (at, account_id, content) > (?, ?, ?) " +
+            "ORDER BY at, account_id, content LIMIT ? OFFSET ?",
+          subject,
+          subjectId,
+          a.at,
+          a.account,
+          a.content,
+          limit + 1,
+          q.skip ?? 0,
+        )
+      : sql.exec<{ account: number; content: string; at: number }>(
+          "SELECT account_id AS account, content, at FROM reactions INDEXED BY reactions_by_content " +
+            "WHERE subject_kind = ? AND subject_id = ? AND content = ? AND (at, account_id) > (?, ?) " +
+            "ORDER BY at, account_id LIMIT ? OFFSET ?",
+          subject,
+          subjectId,
+          q.content,
+          a.at,
+          a.account,
+          limit + 1,
+          q.skip ?? 0,
+        )
+  ).toArray();
   const page = rows.slice(0, limit);
   const last = page.at(-1);
   return {
@@ -3457,14 +3472,19 @@ function selectReactable(
     .toArray();
 }
 
-/** Who reacted to each of `ids`: every reaction one has, with its first `most` people. */
+/**
+ * Who reacted to each of `ids`: every reaction one has, with its first `most` people, until `all`
+ * people are named: a reaction past those has fewer than `most`, or none.
+ */
 function selectReactors(
   sql: SqlStorage,
   subject: Issues.ReactionSubject,
   ids: readonly number[],
   most: number,
+  all: number,
 ): Issues.ReactorsVal[] {
-  if (ids.length === 0) return [];
+  if (ids.length === 0 || most === 0) return [];
+  let left = all;
   return sql
     .exec<{ id: number; content: string }>(
       "SELECT subject_id AS id, content FROM reaction_counts WHERE subject_kind = ? " +
@@ -3474,14 +3494,24 @@ function selectReactors(
     )
     .toArray()
     .flatMap((row) =>
-      Issues.REACTIONS.filter((r) => r === row.content).map((content) => ({
-        subject,
-        subjectId: row.id,
-        content,
-        people: selectReactions(sql, subject, row.id, most, undefined, {
-          content,
-        }).items.map((r) => ({ account: r.account, at: r.at })),
-      })),
+      Issues.REACTIONS.filter((r) => r === row.content).map((content) => {
+        const limit = Math.min(most, left);
+        const people =
+          limit === 0
+            ? []
+            : sql
+                .exec<{ account: number; at: number }>(
+                  "SELECT account_id AS account, at FROM reactions INDEXED BY reactions_by_content " +
+                    "WHERE subject_kind = ? AND subject_id = ? AND content = ? ORDER BY at, account_id LIMIT ?",
+                  subject,
+                  row.id,
+                  content,
+                  limit,
+                )
+                .toArray();
+        left -= people.length;
+        return { subject, subjectId: row.id, content, people };
+      }),
     );
 }
 
