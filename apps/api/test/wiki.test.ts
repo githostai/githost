@@ -57,9 +57,10 @@ describe("a wiki over REST", () => {
             // answered the repository, contents, readme, commits, issues, collaborators and branches
             // with equal bodies and equal headers, none of them an etag (all but date, cf-ray,
             // report-to and the rate limit's reset and remaining, which change every request).
-            headers: [...r.headers].filter(
-              ([k]) => k !== "date" && k !== "etag",
-            ),
+            // The limit's reset is the end of this minute, and a minute can end between two answers.
+            headers: [...r.headers]
+              .filter(([k]) => k !== "date" && k !== "etag")
+              .map(([k, v]) => [k, k === "x-ratelimit-reset" ? "" : v]),
             body: JSON.stringify(r.body)
               .replaceAll("~" + name, name)
               .replaceAll(name, "<name>"),

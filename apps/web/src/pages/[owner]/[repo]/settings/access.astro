@@ -256,7 +256,7 @@ const writes = (p: Permission) => order[p] <= order.push;
                         <p class="set-row-h"><a href={accountPath(c.login, c.type)} class="set-name">{c.login}</a>{c.type === "Bot" && <> <Label size="sm">Agent</Label></>}</p>
                         {/* What it can do here, which for an agent its person's own role may hold below what it was given. */}
                         {may === null ? (
-                          <p class="set-row-d"><Label variant="attention" size="sm">no access</Label></p>
+                          <p class="set-row-d"><Label variant="attention" size="sm">{isPublic ? "only reads" : "no access"}</Label></p>
                         ) : (
                           <p class="set-row-d">
                             <span class="ac-perm">{permissionLabel(may)}</span>

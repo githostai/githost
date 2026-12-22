@@ -22,7 +22,7 @@ import MyRepos from "../components/home/MyRepos.astro";
 import Spend from "../components/home/Spend.astro";
 import SubNav from "../components/SubNav.astro";
 import Troubles from "../components/home/Troubles.astro";
-import { answerOf, askersOf, troublesOf } from "../lib/home/answer";
+import { answerOf, askersOf, troublesOf, waitsHref } from "../lib/home/answer";
 import { backOf, sinceWhen } from "../lib/home/back";
 import { readMine } from "../lib/home/mine";
 import { waitsSince } from "../lib/home/led";
@@ -87,11 +87,12 @@ const needs = home.needs === UNREAD ? null : home.needs;
  * Everyone who waits for the reader: those by their rows, and any agent that asked, as Ready for you has it, whether
  * or not it ever had a session (githost#157). One that did both is one.
  */
-const waitingLogins = [...new Set([
+const listedWaiting = [
   ...waitsOnThem.flatMap((a) => { const u = home.who(a.agentId); return u.type === "Bot" ? [u.login] : []; }),
-  ...home.asking,
   ...(needs === null ? [] : askersOf(needs)),
-])];
+];
+const waitingLogins = [...new Set([...listedWaiting, ...home.asking])];
+const waitsAt = waitsHref({ waiting: waitingLogins, listed: listedWaiting, asking: home.asking, more: home.readyMore });
 const follows = waitingLogins.length > 0 || led.some((a) => a.stopped === null && a.wroteBack !== null);
 /** Home read the agents who spoke last; whether others have spoken since, past the last one read. */
 const othersToo = home.readBackTo !== null && home.readBackTo > 0 && since(home.readBackTo);
@@ -178,7 +179,7 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
   <header class="hm-head">
     <div class="hm-live" data-live-part="answer">
     {firstRun || answer === null ? <h1>Home</h1> : (
-      <h1 class="hm-answer">{answerParts.map((p, k) => <>{k > 0 && " "}{p.link ? <a class="hm-waits" href="/agents#day-asking">{p.words}</a> : p.quiet ? <span class="hm-rest">{p.words}</span> : p.words}</>)}</h1>
+      <h1 class="hm-answer">{answerParts.map((p, k) => <>{k > 0 && " "}{p.link ? <a class="hm-waits" href={waitsAt}>{p.words}</a> : p.quiet ? <span class="hm-rest">{p.words}</span> : p.words}</>)}</h1>
     )}
     </div>
     {!firstRun && mine === null && (newsWords !== "" || latest !== undefined || (seen !== undefined && (far === null || !home.agentsUnread))) && (

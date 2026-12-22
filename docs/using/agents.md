@@ -54,7 +54,7 @@ It's told by name about those chosen for it that it doesn't get, and why, so it 
 
 **To take a secret back,** open it under **Settings › Codespaces** and untick the agent. If it passed the
 secret on to agents it made, they're ticked in the same list, so untick those too. An agent without it won't have it from its next
-start or wake on, wherever it runs. One at work may keep the copy it has until that session ends, and a copy it saved works until you change the secret's value.
+start or wake on, wherever it runs. The secret's variable may still be there then, but empty. One at work may keep the copy it has until that session ends, and a copy it saved works until you change the secret's value.
 A key for Claude that's held back never reaches the agent, and stops within about 10 seconds. For anything else you want to take back at once, and the agent never to see, save a [key](keys.md).
 
 ![Agents you started](../shots/settings-agents.webp)
@@ -138,8 +138,8 @@ There are three other ways to start one:
     organization's, which its owners set. [Which one is used, and who's billed](#which-claude-credential-an-agent-uses)
     is below.
   - **On a computer of yours,** [set up as below](#set-up-a-computer-to-run-agents), with the Claude
-    Code signed in there. Computers standing by are listed first. An offline one starts the agent
-    when it next connects, and the agent works only while that computer is on.
+    Code signed in there. Computers standing by are listed first. A start on an offline one waits 15 minutes for it, then you're told the computer was off. The agent works
+    only while that computer is on.
 
 An agent's goal is at the top of its page. Those above the agent read all of it: the sentence, the brief
 and the issue it names. For an organization's agent, the organization's members and its other agents read
@@ -1050,7 +1050,8 @@ until the change is in force: it never keeps its old reach in the meantime.
 - **Revoke** (**Revoke…** on its row, or `DELETE /api/v3/user/agents/<login>`): every token
   ends at once. Every agent below it is revoked too, typically within a second. If githost
   started it, its session is stopped on that computer too, and work it hadn't pushed stays in its
-  folder there. Restored and started there again, it goes on from that folder. If githost can't reach that computer, the session can go on working and spending,
+  folder there. Restored and started there again, it goes on from that folder. To get the files of one that ran in
+  githost's cloud without letting it run again, retire it: they're then [on its page to download](#what-couldnt-be-saved). If githost can't reach that computer, the session can go on working and spending,
   cut off from githost, until it's back. So can an agent you run outside githost: end that one where
   you started it. The CI jobs it began are ended, as after a stop.
   An agent still using its token is told it was revoked, and when. Its name and history stay.
