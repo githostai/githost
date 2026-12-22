@@ -7,7 +7,8 @@
 //     GITHOST_AGENT_IMAGE=githost-agent:walk node tests/system/walk-retired-folders.ts      (Linux, away.ts)
 //
 // drafter leaves a file outside any repository and one in its clone it never committed; tidy leaves nothing; late is
-// retired while the codespace sleeps. Its person opens drafter's in the workspace too, and saves, commits and pushes there
+// retired while the codespace sleeps, and its work, saved at the next start, is still known to be saved after another
+// sleep. Its person opens drafter's in the workspace too, and saves, commits and pushes there
 // as themselves (githost/program#489). WALK_PICTURES=1 prints the settings page on the way, as walk-app.ts does.
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -522,6 +523,43 @@ try {
     looked: await looked("drafter"),
   });
   check("drafter's folder goes too", last.includes("is deleted"), last);
+
+  // ---- after it has slept again: its disk is put back, which gives every file a new time ----
+  const seen = await looked("late");
+  await rest("POST", `/user/codespaces/${name}/stop`);
+  await reaches("Shutdown");
+  console.log("       Start:", await press({ action: "start" }));
+  await reaches("Available");
+  const lookedAfter = (than: string): Promise<string> =>
+    until(
+      "late's folder is looked in again",
+      async () => {
+        const now = await looked("late");
+        return now !== "" && Number(now) > Number(than) ? now : undefined;
+      },
+      420,
+    );
+  const woken = await lookedAfter(seen);
+  const kept = rowOf(await words(), "late") ?? "";
+  check(
+    "late's work is still known to be saved",
+    /saved there, on ended\//.test(kept) && !kept.includes("Never pushed"),
+    kept,
+  );
+  inside(`echo later >> ${late}/garden/unsaved.txt`);
+  // Asked about as it was seen before, it's looked in again.
+  await press({
+    action: "clear",
+    agent: `${PERSON}/late`,
+    looked: woken,
+  });
+  await lookedAfter(woken);
+  const changed = rowOf(await words(), "late") ?? "";
+  check(
+    "a file changed there since is only there",
+    /Never pushed/.test(changed) && !/saved there, on ended\//.test(changed),
+    changed,
+  );
 } catch (e) {
   failed = true;
   console.log(`FAILED ${String(e)}`);
