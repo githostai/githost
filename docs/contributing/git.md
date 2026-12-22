@@ -71,7 +71,7 @@ The Container's size follows the repository's (`apps/engine/src/engine-size.ts`)
 
 ## Reclaiming what nothing reaches
 
-In time, the engine rewrites a pack without the objects nothing needs any more. **This is the part of githost that could lose somebody's work,** so most of it is about knowing what to keep. The code is `apps/repo/src/packs/reclaim-ops.ts` and `crates/engine/src/reclaim.rs`.
+In time, the engine rewrites a pack without the objects nothing needs anymore. **This is the part of githost that could lose somebody's work,** so most of it is about knowing what to keep. The code is `apps/repo/src/packs/reclaim-ops.ts` and `crates/engine/src/reclaim.rs`.
 
 **What to keep is whatever the roots reach.** A root is a ref, a kept tip, a pull request's head, base or merge commit, a release's target, a merge queue's entry, or an object made through the API. Each aspect lists its own in a `ROOTS` query. Reading every root for every job cost millions of rows an hour on a busy repository, so:
 

@@ -305,6 +305,16 @@ function authorsMove(
     : null;
 }
 
+/** Whose review made `move` the author's: the newest that stands for it (decide's own read). */
+const movedBy = (
+  sql: SqlStorage,
+  row: PullsSql.PullRow,
+  move: Pulls.AuthorsMove,
+): Repo.AccountId | null =>
+  PullsSql.selectStanding(sql, row.number, row.revision).findLast(
+    (r) => r.state === (move === "changes" ? "CHANGES_REQUESTED" : "APPROVED"),
+  )?.authorId ?? null;
+
 /**
  * `row`'s waiting-on as it now stands, for the caller to store, when that isn't what it holds.
  * Everyone asked to review hears whether it's the author's move when that changes, and one just
@@ -324,12 +334,17 @@ function nextWaiting(
       PullsChecks.failingRequired(context.sql, row).length > 0,
   });
   const yours = authorsMove(access, row, waits);
-  const next: Pulls.StoredWaitingOn =
-    yours === null ? waits : { ...waits, yours };
-  if (yours !== PullsSql.authorsMoveOf(row.waitingOn)) {
+  const by = yours === null ? null : movedBy(context.sql, row, yours);
+  const next: Pulls.StoredWaitingOn = {
+    ...waits,
+    ...(yours === null ? {} : { yours }),
+    ...(by === null ? {} : { yoursBy: by }),
+  };
+  const before = PullsSql.authorsMoveOf(row.waitingOn);
+  if (yours !== before.move || by !== before.by) {
     const now = Date.now();
     ReplicationOps.batched(context, now, (outbox) => {
-      NotifyRecord.recordYours(context, number, yours, outbox, now);
+      NotifyRecord.recordYours(context, number, yours, by, outbox, now);
     });
   }
   const onAuthor = next.kind === "author";

@@ -29,7 +29,7 @@ interface FakeJob {
   /** `runs-on: self-hosted`: what it asks of a computer. */
   readonly computer?: Plan.Computer;
   /** Where it deploys. */
-  readonly environment?: Plan.Deploys;
+  readonly environment?: Pick<Plan.Deploys, "name" | "deployment">;
   readonly permissions?: { readonly [scope: string]: string };
   /** It calls the reusable workflow at this path, passing these of its secrets on: the called name, then its own. */
   readonly uses?: string;
@@ -172,6 +172,7 @@ function start(i: Plan.Start): Plan.Started {
         github: {
           repository: i.event.repo,
           sha: i.event.sha,
+          ref: i.event.ref,
           actor: i.event.actor,
           server_url: i.event.serverUrl ?? "",
           run_id: RUN_ID,
@@ -333,7 +334,13 @@ function step(i: Plan.Step): Plan.Stepped {
           ...(def.computer === undefined ? {} : { computer: def.computer }),
           ...(def.environment === undefined
             ? {}
-            : { environment: def.environment }),
+            : {
+                environment: {
+                  ...def.environment,
+                  secrets: def.secrets ?? [],
+                  allSecrets: def.allSecrets ?? false,
+                },
+              }),
         });
       }
     }

@@ -207,6 +207,17 @@ interface TokenLine {
 const lineText = (line: TokenLine | null): string | null =>
   line === null ? null : JSON.stringify(line);
 
+/** A line as `made_with` holds it, read back. */
+function lineOf(text: string | null): TokenLine | null {
+  if (text === null) return null;
+  const value: unknown = JSON.parse(text);
+  const account: unknown = Reflect.get(Object(value), "account");
+  const tokens: unknown = Reflect.get(Object(value), "tokens");
+  if (typeof account !== "number" || !Array.isArray(tokens))
+    throw new Error("made_with: malformed line");
+  return { account, tokens: tokens.map(String) };
+}
+
 /** Link an identity to a person, as it's first used; refused when the person has MAX_IDENTITIES. */
 function insertIdentityQuery(
   identity: IdentityVal,
@@ -686,6 +697,7 @@ export {
   endActQuery,
   putOffChangesQuery,
   issueLinkQueries,
+  lineOf,
   liveLinkQuery,
   revokeLinkQuery,
   forgetQueries,

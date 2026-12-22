@@ -200,7 +200,53 @@ export default async function walk(w: Walk): Promise<void> {
   await open("/settings/runners");
   await says("so does the list", /No Claude sign-in found/i);
   await four("runners-signed-out");
-  await page.goto(its);
+  // What stops every agent there, which githost-runner is certain of, in its own sentences (crates/githostd).
+  const stops = [
+    {
+      why: "claude-missing",
+      word: /Status Needs Claude Code/i,
+      says: [
+        "no agent starts on this computer, as Claude Code isn't here (`claude`: No such file or directory (os error 2)): install it and sign in, as https://code.claude.com/docs/en/setup says",
+      ],
+      then: /starts on githost if you keep a Claude credential there/,
+    },
+    {
+      why: "signing-in",
+      word: /Status Waiting for sign-in/i,
+      says: [],
+      then: /No agent starts here until the Claude sign-in/,
+    },
+    {
+      why: "not-trusted",
+      word: /Status Folder not trusted/i,
+      says: [
+        "Claude Code doesn't trust ~/.githost-runner/agents yet, so `claude --bg` will refuse to start sessions there: run `githost-runner trust`",
+      ],
+      then: /starts on githost if you keep a Claude credential there/,
+    },
+  ];
+  for (const s of stops) {
+    const stopped = await fetch(new URL("/api/runner/report", base), {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${String(got["token"])}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        sessions: [],
+        folders: [],
+        disk_free: 120e9,
+        budgets: true,
+        cannot_start: s.why,
+        conditions: s.says,
+      }),
+    });
+    check(`${s.why}: its report is taken`, stopped.ok, stopped.status);
+    await page.goto(its);
+    await says(`${s.why}: its badge says so`, s.word);
+    await says(`${s.why}: it says what happens`, s.then);
+    await four(`runner-${s.why}`);
+  }
   await page.getByRole("link", { name: /^Remove computer/ }).click();
   await page.waitForLoadState("load");
   await four("runner-remove");

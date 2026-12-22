@@ -1,8 +1,8 @@
 ---
 title: "Start a repository with files in it"
 date: "2026-12-22"
-order: 2
-added: "2026-12-22T07:31:35Z"
+order: 5
+added: "2026-12-22T08:20:41Z"
 docs:
   label: "With files already in it"
   href: "/docs/using/repositories#with-files-already-in-it"

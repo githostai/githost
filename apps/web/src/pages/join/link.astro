@@ -19,8 +19,11 @@ const me = Astro.locals.me;
 // No sign-in info: no providers to offer.
 const info = me === null ? await Astro.locals.services.signInInfo().catch(() => noSignInInfo) : noSignInInfo;
 const dead = err === "link";
+// It couldn't be checked, so there may be no cookie to continue with: opening it again is the way on.
+const later = err === "later";
 const error = dead ? null : errorText(err);
 if (dead) Astro.response.status = 410;
+if (later) Astro.response.status = 503;
 ---
 <AuthSheet
   title={dead ? "This sign-in link doesn't work" : login ? `Sign in as ${login}` : "Sign in with your link"}
@@ -32,9 +35,11 @@ if (dead) Astro.response.status = 410;
       <p>You're signed in as <strong>{me.name}</strong>. Sign out first, then open the link again{login ? <> to sign in as <strong>{login}</strong></> : ""}. The link stays unused until then.</p>
       <form method="post" action="/signin/out"><input type="hidden" name="next" value="/signin" /><Button variant="primary" type="submit" size="lg" block>Sign out</Button></form>
     </>
+  ) : later ? (
+    <Flash variant="attention" title="Not signed in yet." focus>{error}</Flash>
   ) : dead ? (
     <>
-      <p>It has expired, it was already used, or an administrator replaced it with a newer one. Ask an administrator for a new link, or sign in the way you did before.</p>
+      <p>It has expired, it was already used, or it was replaced or ended. Ask an administrator for a new link, or sign in the way you did before.</p>
       <Button href="/signin" size="lg" block>Sign in</Button>
     </>
   ) : (

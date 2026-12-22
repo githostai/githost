@@ -766,10 +766,32 @@ async function deleteRef(
 }
 
 /**
+ * A merged pull's head branch while deleting it loses nothing and nothing forbids it: this repository's,
+ * still at the merged head (a push since has work the merge didn't), not the default branch, and
+ * its protection allows deletions. Its full name, or undefined.
+ */
+function mergedHead(
+  context: Repo.Context,
+  head: { readonly ref: string; readonly oid: Repo.Oid },
+): string | undefined {
+  const { sql, entity } = context;
+  const short = head.ref.startsWith(HEADS)
+    ? head.ref.slice(HEADS.length)
+    : head.ref;
+  const ref = HEADS + short;
+  if (short === entity.defaultBranch) return undefined;
+  if (RefsSql.select(sql, ref)?.oid !== head.oid) return undefined;
+  const rule = mostSpecific(
+    ref,
+    ProtectionSql.list(sql).map(protectionSummary),
+  );
+  return rule !== null && (rule.lock || !rule.deletions) ? undefined : ref;
+}
+
+/**
  * The repository's delete_branch_on_merge, inside the merge's transaction (synchronous): delete the
- * merged pull's head branch when it's this repository's (a fork's head isn't ours to delete), is
- * still at the merged head (a push since keeps it), isn't the default branch, and protection allows
- * its deletion. Open pulls into it move to the base it merged into (merge-base-gone.ts). Written as the
+ * merged pull's head branch when it's this repository's (a fork's head isn't ours to delete) and
+ * `mergedHead` says it may go. Open pulls into it move to the base it merged into (merge-base-gone.ts). Written as the
  * merge's own update, by the merger; the tip is kept, so it can be restored. Whether it was deleted.
  */
 function deleteMergedHead(
@@ -778,19 +800,9 @@ function deleteMergedHead(
   head: { readonly ref: string; readonly oid: Repo.Oid },
   now: number,
 ): boolean {
-  const { sql, entity } = access.context;
-  if (!entity.settings.deleteBranchOnMerge) return false;
-  const short = head.ref.startsWith(HEADS)
-    ? head.ref.slice(HEADS.length)
-    : head.ref;
-  const ref = HEADS + short;
-  if (short === entity.defaultBranch) return false;
-  if (RefsSql.select(sql, ref)?.oid !== head.oid) return false;
-  const rule = mostSpecific(
-    ref,
-    ProtectionSql.list(sql).map(protectionSummary),
-  );
-  if (rule !== null && (rule.lock || !rule.deletions)) return false;
+  if (!access.context.entity.settings.deleteBranchOnMerge) return false;
+  const ref = mergedHead(access.context, head);
+  if (ref === undefined) return false;
   const [result] = applyRefs(
     access,
     [{ name: ref, old: head.oid, new: ZERO_OID, forced: false }],
@@ -870,6 +882,7 @@ export {
   branch,
   branches,
   deleteMergedHead,
+  mergedHead,
   deleteRef,
   recordPushed,
   mayChoose,

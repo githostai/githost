@@ -288,8 +288,15 @@ function endToGive(
   tokenId: string,
   now: number,
 ): number | null {
-  if (isEnded(context, tokenId, now)) throw badCredentials();
-  return endOf(context, tokenId);
+  const { accountId } = context.entity;
+  const token = CredentialSql.select(context.sql, { accountId, tokenId });
+  if (
+    token === undefined
+      ? isEnded(context, tokenId, now)
+      : !Credential.isLive(token, now)
+  )
+    throw badCredentials();
+  return token?.expiresAt ?? null;
 }
 
 /**
@@ -642,6 +649,9 @@ async function verifyCodespaceToken(
   if (found === undefined) {
     const keep = CodespaceSql.selectKeepToken(context.sql, hash);
     if (keep !== undefined) return await verifyKeepToken(context, params, keep);
+    const saves = CodespaceSql.selectSave(context.sql, hash);
+    if (saves !== undefined)
+      return await verifySaveToken(context, params, saves);
   }
   if (
     entity.type !== "User" ||
@@ -737,8 +747,66 @@ async function verifyKeepToken(
     codespace.on === null
   )
     throw badCredentials();
-  const expiresAt = keep.tokenEndsAt;
-  const refs = [keep.ref, keep.ref + "-*"];
+  return await sealKeep(
+    context,
+    params,
+    { id: "keep:" + keep.id, ref: keep.ref, expiresAt: keep.tokenEndsAt },
+    { kind: "keep", codespace: codespace.id, repo: codespace.on.repoId },
+  );
+}
+
+/**
+ * Verify what saves a retired agent's work from a codespace (codespace-save-ops.ts): while its half hour lasts, its
+ * person is live and the codespace is theirs to open, each read at every use. As a keep's, only git's front asks
+ * for it, and it creates refs under its one ref; unlike a keep's, nowhere but where its person may push now.
+ */
+async function verifySaveToken(
+  context: Account.Context,
+  params: CredentialVerifyParams,
+  found: NonNullable<ReturnType<typeof CodespaceSql.selectSave>>,
+): Promise<Credential.Verified> {
+  const { entity } = context;
+  const { save, codespace } = found;
+  if (
+    params.via !== "git" ||
+    !params.aud.includes("repo") ||
+    entity.type !== "User" ||
+    entity.revokedAt !== null ||
+    entity.retiredAt !== null ||
+    save.expiresAt <= params.now ||
+    Codespace.shutBy(codespace) !== undefined
+  )
+    throw badCredentials();
+  return await sealKeep(
+    context,
+    params,
+    {
+      id: "retired:" + codespace.id,
+      ref: save.ref,
+      expiresAt: save.expiresAt,
+    },
+    {
+      kind: "keep",
+      codespace: codespace.id,
+      repo: null,
+      agent: save.agent,
+    },
+  );
+}
+
+/** The seal of either: its person's, for repo alone, creating refs under `ref` until `expiresAt`. */
+async function sealKeep(
+  context: Account.Context,
+  params: CredentialVerifyParams,
+  {
+    id,
+    ref,
+    expiresAt,
+  }: { readonly id: string; readonly ref: string; readonly expiresAt: number },
+  credential: Extract<Principal["credential"], { readonly kind: "keep" }>,
+): Promise<Credential.Verified> {
+  const { entity } = context;
+  const refs = [ref, ref + "-*"];
   const limits: Credential.Limits = {
     permissions: { contents: "write" },
     // Its own repository, and any other its person may still push to (repo's can.ts keepRole).
@@ -746,7 +814,6 @@ async function verifyKeepToken(
     refs,
     paths: null,
   };
-  const id = "keep:" + keep.id;
   const seal = await signPrincipal(
     context,
     {
@@ -765,11 +832,7 @@ async function verifyKeepToken(
         expiresAt,
         agentsOrg: null,
       },
-      credential: {
-        kind: "keep",
-        codespace: codespace.id,
-        repo: codespace.on.repoId,
-      },
+      credential,
       session: null,
     },
     // repo's, and auth's for git's charge on the cached seal (POST /service/rate/charge), as git asks.
@@ -1930,6 +1993,49 @@ function isEnded(
   now: number,
 ): boolean {
   return ConnectorOps.makerEnded(context, tokenId, now);
+}
+
+/** POST /tokens/link-stands's body: 422 when malformed. */
+function parseLinkMade(body: unknown): Credential.LinkMadeBody {
+  if (!AccountOps.isRecord(body)) throw invalid("Expected an object");
+  const { madeAt, tokens } = body;
+  if (typeof madeAt !== "number" || !Number.isSafeInteger(madeAt))
+    throw invalid("madeAt: a time");
+  if (
+    !Array.isArray(tokens) ||
+    tokens.length > CredentialSql.LINE_MAX ||
+    !tokens.every((id) => typeof id === "string")
+  )
+    throw invalid("tokens: a token's line");
+  return { madeAt, tokens };
+}
+
+/**
+ * Whether a sign-in link this administrator made still works: not once their account has ended, they're no
+ * longer an administrator, they've signed out everywhere since, or the token they made it on, or one that
+ * came from, was revoked. One that only ran out leaves it, as it leaves the tokens it made. One that isn't
+ * here ends it: a row is kept for months after its end, and a link lasts a week at most. Asked as the link is opened and used, so a revoke
+ * needn't find the links, and none is missed that was made beside it.
+ */
+function linkStands(
+  context: Account.Context,
+  { madeAt, tokens }: Credential.LinkMadeBody,
+): boolean {
+  const { sql, entity } = context;
+  if (
+    entity.revokedAt !== null ||
+    entity.retiredAt !== null ||
+    !entity.siteAdmin
+  )
+    return false;
+  const signedOut = CodespaceSql.selectSignedOut(sql);
+  if (signedOut !== undefined && madeAt <= signedOut) return false;
+  return tokens.every((tokenId) => {
+    const made =
+      CredentialSql.select(sql, { accountId: entity.accountId, tokenId }) ??
+      ConnectorSql.selectGrant(sql, tokenId);
+    return made !== undefined && made.revokedAt === null;
+  });
 }
 
 /**
@@ -3214,6 +3320,8 @@ export {
   parseIssueBody,
   earlier,
   endGivenBy,
+  linkStands,
+  parseLinkMade,
   endOf,
   endToGive,
   endSession,

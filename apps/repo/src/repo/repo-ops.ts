@@ -16,6 +16,7 @@ import * as AuditActs from "../audit/audit-acts.ts";
 import type * as Forks from "../forks/forks.ts";
 import * as CiDefaultOps from "../ci/ci-default-ops.ts";
 import * as CiRunsSql from "../ci/ci-runs-sql.ts";
+import * as CiReviewsSql from "../ci/ci-reviews-sql.ts";
 import * as CiSecretsSql from "../ci/ci-secrets-sql.ts";
 import * as CiSql from "../ci/ci-sql.ts";
 import * as DefaultChecksOps from "../default-checks/default-checks-ops.ts";
@@ -1016,6 +1017,7 @@ function leaveBehind(sql: SqlStorage, now: number): void {
   ProtectionSql.dropBypass(sql, now);
   WebhooksSql.deleteAll(sql);
   CiSecretsSql.deleteAll(sql);
+  CiReviewsSql.deleteSecrets(sql, undefined);
   // Its last owner's yes was to their own repositories, never to the next owner's.
   CiSql.setLends(sql, false);
   ProjectItemsSql.endAutoAdds(sql);
@@ -1029,7 +1031,7 @@ async function leftBehind(
   const { sql } = access.context;
   return {
     hooks: WebhooksSql.count(sql),
-    secrets: CiSecretsSql.countSecrets(sql),
+    secrets: CiSecretsSql.countSecrets(sql) + CiReviewsSql.countAllSecrets(sql),
     variables: CiSecretsSql.countVariables(sql),
     bypassRules: ProtectionSql.countBypass(sql),
   };

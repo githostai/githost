@@ -3,10 +3,12 @@
 // on or on a new branch started from it, after which they open a pull request from it.
 //
 // Bounds, in subrequests: whether the branch exists and where its tip is, 1 (branchTip); the
-// save, 1.
+// save, 1; the pull request it went to, 1 (none on the default branch).
 
+import { HttpError } from "@githost/lib/http-error";
 import type * as Commits from "@githost/repo/commits";
 import * as CommitsClient from "@githost/repo/commits-client";
+import * as PullsClient from "@githost/repo/pulls-client";
 import * as RefsClient from "@githost/repo/refs-client";
 import type { Services } from "../services/request";
 import { badBranchName } from "./branch-writes";
@@ -149,6 +151,33 @@ export async function saveFile(
       ...file,
     }),
   );
+}
+
+/**
+ * The open pull request a commit made straight to `branch` went to, by number: its newest from here.
+ * One call; none for the default branch, and nothing said where it can't be read.
+ */
+export async function pullCommittedTo(
+  s: Services,
+  repo: { readonly repoId: number; readonly defaultBranch: string },
+  target: Target,
+): Promise<number | undefined> {
+  if (target.kind === "branch" || target.branch === repo.defaultBranch)
+    return undefined;
+  try {
+    const page = await onRepo(s, "repo pull of a branch", (a) =>
+      PullsClient.list(a, repo.repoId, {
+        state: "open",
+        head: { repoId: repo.repoId, ref: target.branch },
+        limit: 1,
+      }),
+    );
+    return page.items[0]?.number;
+  } catch (e) {
+    // The commit is made: its page says so whatever this answers.
+    if (e instanceof HttpError) return undefined;
+    throw e;
+  }
 }
 
 /** The files of a folder as an upload page opened it: names, and the commit they were read at. */

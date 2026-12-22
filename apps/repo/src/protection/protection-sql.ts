@@ -75,6 +75,13 @@ function selectRuleId(sql: SqlStorage, pattern: string): number | undefined {
     .toArray()[0]?.id;
 }
 
+/** Every protected pattern (at most MAX_RULES). */
+const patterns = (sql: SqlStorage): string[] =>
+  sql
+    .exec<{ pattern: string }>("SELECT pattern FROM protection ORDER BY number")
+    .toArray()
+    .map((r) => r.pattern);
+
 /** How many patterns are protected. */
 function countRules(sql: SqlStorage): number {
   return sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM protection").one()
@@ -145,6 +152,7 @@ export {
   selectRule as select,
   selectRuleId as idOf,
   countRules as count,
+  patterns,
   putRule as put,
   deleteRule as remove,
   dropBypass,

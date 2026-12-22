@@ -245,7 +245,8 @@ have to reload to learn what became of it, or meet a page still saying what was 
   carries `pressed()` and the page follows for two minutes at most, or until it's there (`lib/press.ts`).
 - **Each ask is one of its reader's pages for the hour,** so `on` is for what ends. A page that only might change isn't moving.
 - **What somebody acts on stays what they read.** A pull request's merge box is named for its head and base, so when somebody
-  pushes, the page stops there, `data-live-gone` says why, and Merge is refused for the older head.
+  pushes, the page stops there and `data-live-gone` says why. The box then reads as past (`data-live-past`) with its buttons
+  off, and Merge is refused for the older head either way.
 
 ### Fields most people leave alone
 

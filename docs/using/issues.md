@@ -173,7 +173,7 @@ issues then link each other, with the other's title and whether it's open. The i
 **Blocked** beside an issue while any issue blocking it is open, and stops by itself when the last one
 closes. The × beside a link takes it off.
 
-When nothing in the same repository blocks it any more, because the last open issue blocking it
+When nothing in the same repository blocks it anymore, because the last open issue blocking it
 closed or its link was taken off, its assignees are told once ("Nothing blocks this now: #12
 "Billing" closed"). With nobody assigned, whoever is [subscribed](notifications.md#subscriptions) to
 it is told instead. A blocker in another repository closing tells nobody yet.

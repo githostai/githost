@@ -11,9 +11,11 @@
 // thread does (repo's threads-named.ts): the caller may have lost the repository since. An invitation
 // to a repository always says what it is: it's how someone who can't read it yet is told of it.
 //
+// Each ask says who asked it (`by`), as the Inbox keeps it.
+//
 // Calls: the Inbox's GET /ready, then the merged reads' readable for the page's repositories (≤ 20,
 // within MAX_READABLE), none when no ask names one, beside the names of the caller and of whoever
-// mentioned them, none when nobody did (3).
+// asked or mentioned them, none when nobody did (3).
 
 import { passageFor, subjectLinks } from "@githost/github-shapes/notifications";
 import { iso } from "@githost/github-shapes/time";
@@ -70,7 +72,7 @@ interface ReadyRepo {
   readonly archived: boolean;
 }
 
-/** The caller's login and the authors', to quote the words that mention the caller. */
+/** The caller's login, and those of who asked and who wrote, to name them and quote the words that mention the caller. */
 interface Said {
   readonly reader: string | undefined;
   readonly names: Names | undefined;
@@ -91,6 +93,8 @@ function askShape(
     readonly html_url: string;
   };
   readonly ready_since: string | null;
+  /** Whose act asked it; null where that isn't known, or their account is gone. */
+  readonly by: string | null;
   /** The newest words there that @mention the caller, until they've read them, and who wrote them. */
   readonly mention: {
     /** Null where their account is gone. */
@@ -115,14 +119,16 @@ function askShape(
       ...subjectLinks(origin, fullName, a.subject.type, a.subject.url),
     },
     ready_since: iso(a.at),
+    by: a.by === null ? null : (names?.accounts.get(a.by)?.login ?? null),
     mention: mentions[0] ?? null,
   };
 }
 
-/** An ask whose repository couldn't be checked: its kind, its reason and when, and no words of it. */
+/** An ask whose repository couldn't be checked: its kind, its reason and when, and nothing of who or what. */
 const hidden = (origin: string, a: ReadyAsk): ReadyAsk => ({
   ...a,
   subject: { type: a.subject.type, title: "", url: origin + INBOX_PAGE },
+  by: null,
   mentions: [],
 });
 
@@ -160,7 +166,7 @@ export interface ReadyPort {
   readonly readable: (ids: readonly number[]) => Promise<ReadableAnswer>;
   /** The caller. */
   readonly accountId: number;
-  /** Accounts' logins, to quote the words that mention the caller. Undefined where a front shows none. */
+  /** Accounts' logins, to say who asked and quote the words that mention the caller. Undefined where a front shows neither. */
   readonly names: ((ids: readonly number[]) => Promise<Names>) | undefined;
 }
 
@@ -220,15 +226,16 @@ export async function readyThrough(
       answer.groups.flatMap((g) => (g.repoId === null ? [] : [g.repoId])),
     ),
   ];
-  const authors = answer.groups.flatMap((g) =>
-    g.asks.flatMap((a) => a.mentions.map((m) => m.by)),
+  const people = answer.groups.flatMap((g) =>
+    g.asks.flatMap((a) => [
+      ...(a.by === null ? [] : [a.by]),
+      ...a.mentions.map((m) => m.by),
+    ]),
   );
   const [{ found, unread }, names] = await Promise.all([
     readableAmong(port, ids),
-    // The caller's own login picks the passage that mentions them: asked only when there's one to pick.
-    authors.length === 0
-      ? undefined
-      : port.names?.([port.accountId, ...authors]),
+    // The caller's own login picks the passage that mentions them: asked only when somebody is to be named.
+    people.length === 0 ? undefined : port.names?.([port.accountId, ...people]),
   ]);
   const said: Said = {
     reader: names?.accounts.get(port.accountId)?.login,

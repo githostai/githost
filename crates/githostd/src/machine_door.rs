@@ -868,7 +868,7 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
                 Ok(Saved::Changed { now, beside }) => {
                     let mut why = match now {
                         Some(_) => "not saved: the file has changed since you opened it",
-                        None => "not saved: the file isn't there any more",
+                        None => "not saved: the file isn't there anymore",
                     }
                     .to_string();
                     if let Some(name) = beside {
