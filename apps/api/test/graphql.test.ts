@@ -747,12 +747,15 @@ function pinned(x: unknown): unknown {
     return Object.fromEntries(
       Object.entries(x).map(([k, v]) => [
         k,
-        // Logins gh resolved on the host it ran against: mona here, and an agent for a slug.
-        (k === "actorLogins" || k === "userLogins") && Array.isArray(v)
-          ? v.map(() => "mona")
-          : (k === "teamSlugs" || k === "botLogins") && Array.isArray(v)
-            ? v.map(() => "acceptance-agents/w")
-            : pinned(v),
+        // An owner by the id REST gave gh there: mona's here.
+        k === "ownerId"
+          ? btoa("U_101")
+          : // Logins gh resolved on the host it ran against: mona here, and an agent for a slug.
+            (k === "actorLogins" || k === "userLogins") && Array.isArray(v)
+            ? v.map(() => "mona")
+            : (k === "teamSlugs" || k === "botLogins") && Array.isArray(v)
+              ? v.map(() => "acceptance-agents/w")
+              : pinned(v),
       ]),
     );
   return x;
