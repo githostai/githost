@@ -47,8 +47,8 @@ pull request needs now, in one sentence. Below it:
   Line comments stay on their lines either way. githost remembers both choices for you, on a commit
   and a comparison too, and the address carries them as `?w=1` and `?diff=split`, as GitHub's
   does, so a link you share shows the same thing.
-  A picture somebody added, deleted or changed is shown, with before beside after, or above it on a phone. An SVG
-  shows as its lines.
+  A changed picture is drawn before and after, side by side, or one above the other on a phone, wherever githost
+  shows a diff. An SVG shows its changed lines, and **Show before and after** above those lines draws the SVG.
   From the keyboard, a diff's lines are one Tab stop: the arrow keys move between them, and Home and End go
   to the first and the last.
 - **Other branches changing these files:** other branches changing the same paths (see below).
@@ -68,8 +68,6 @@ Under **Review**, you have three equal answers:
 
 On **Files changed**, press a line's number to comment on that line, or **Comment** at the head of a file
 to comment on the whole of it: that it belongs in another folder, say, or what's wrong with a picture.
-A changed picture is drawn as it was and as it is, side by side, there and wherever githost shows a diff.
-An SVG shows its changed lines, and **Show before and after** above them draws it.
 Later pushes to the file leave a comment on the whole of it in place. It's marked **outdated** once the pull
 request no longer changes that file.
 
