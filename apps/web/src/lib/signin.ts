@@ -27,6 +27,8 @@ export const SIGNIN_ERRORS: Record<string, string> = {
   session: "Your session changed while linking. Sign in and try again.",
   linked_other:
     "That identity is already linked to another account here. Sign in with it to use that account, or unlink it there first.",
+  stand_in:
+    "This account is a stand-in, which nobody signs in as, so it has no sign-in methods. A site administrator can make it a new token.",
   linked_full:
     "You've linked as many sign-in methods as an account may have. Unlink one first.",
   busy: "Too many attempts from here. Wait a minute, then try again.",
