@@ -57,6 +57,7 @@ const standIn = shut ? undefined : await standInOf(services, codespace);
       <span class="mark critter square mc-bigmark" style="--size: 64px" aria-hidden="true"><Fragment set:html={mark.day + mark.night} /></span>
       <h1 id="mc-gone-h">{awayName} isn't at work in {short}</h1>
       {agents.length === 0 ? <p>No agent is there now.</p> : <p>There now: {agents.map((a, i) => <Fragment>{i > 0 && ", "}<a href={placeInCodespace(codespace.name, a.login)}>{a.name}</a></Fragment>)}.</p>}
+      <p>If it worked there before, its folder is still there, with what it hadn't committed. Unless it's retired, starting it in {short} again goes on from there.</p>
       <div class="mc-acts"><a class="btn btn-primary" href={home}>Your files in {short}</a><a class="btn" href={agentPath(away)}>{awayName}'s page</a></div>
     </section>
   ) : agent === undefined ? (

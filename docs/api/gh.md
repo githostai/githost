@@ -128,7 +128,7 @@ and the resulting state over REST:
 
 - `gh api`: REST (GET, `--paginate`, `-f`/`-F` fields, `-X PATCH`, `--jq`; 401 and 404 refusals) and
   `gh api graphql` (variables; an outsider gets GitHub's `NOT_FOUND`);
-- `gh repo view` (also `--json`), `gh repo clone`, `gh repo create --private [--clone]`, also as
+- `gh repo view` (also `--json`), `gh repo clone`, `gh repo create --private [--clone]` (`--add-readme`, `--license`, `--gitignore` and `--template` too), also as
   `<owner>/<name>` for an organization or, by an agent, its owner; `gh repo edit --description`;
   `gh repo list [<owner>]`;
 - `gh repo fork --clone=false`, `gh repo sync <fork>` and `gh repo delete --yes`;

@@ -6829,6 +6829,27 @@ void describe("server rendering", () => {
       final: false,
       end: 0,
     });
+    // A picture in it: its bytes, as nothing that can run. One not kept, or deleted with its conversation, is a
+    // 404, and a name that isn't one is refused.
+    const picture = (id: string, method = "GET") =>
+      fetch(
+        `${base}/-/read/picture?agent=ada/builder-1&session=s2&picture=${id}`,
+        { method, headers: { cookie: `githost_session=${SESSION}` } },
+      );
+    const kept = await picture("a".repeat(64));
+    assert.equal(await kept.text(), "a picture");
+    assert.equal(kept.headers.get("content-type"), "image/png");
+    assert.equal(kept.headers.get("x-content-type-options"), "nosniff");
+    assert.match(kept.headers.get("content-security-policy") ?? "", /^sandbox/);
+    assert.match(kept.headers.get("cache-control") ?? "", /^private/);
+    assert.deepEqual(
+      await Promise.all(
+        ["b".repeat(64), "d".repeat(64), "../x"].map(
+          async (id) => (await picture(id, "HEAD")).status,
+        ),
+      ),
+      [404, 404, 400],
+    );
     // A page cut mid-line comes back to its last newline; the next chunk starts the cut line.
     assert.deepEqual(
       await (
@@ -9133,7 +9154,7 @@ void describe("server rendering", () => {
       'data-live-part="about:harbor-2222222222222222"',
     );
     const answered = landed.slice(from, landed.indexOf("</li>", from));
-    assert.match(answered, /Agents working/);
+    assert.match(answered, /Agents awake/);
     assert.match(answered, /The agents you stopped here go on now\./);
     assert.doesNotMatch(answered, /scout waits|Let scout go on/);
     // Those three are the only forms that carry it: Select's Start, for several, names nobody.
@@ -9455,6 +9476,14 @@ void describe("server rendering", () => {
     );
   });
 
+  void test("a codespace whose repository is still being cloned shows it from githost meanwhile", async () => {
+    const res = await fetch(`${base}/codespaces/harbor-2-1111111111111111`, {
+      headers: { cookie: `githost_session=${SESSION}` },
+    });
+    const html = (await res.text()).replaceAll("&quot;", '"');
+    assert.match(html, /"standIn":\[0,\{"repo":\[0,"acceptance\/atlas"\]/);
+  });
+
   void test("a codespace's page is its person's, and an agent at work there has a place of its own", async () => {
     const C = "/codespaces/harbor-2222222222222222";
     const read = async (path: string) => {
@@ -9471,6 +9500,8 @@ void describe("server rendering", () => {
     assert.equal(yours.status, 200);
     assert.match(yours.html, /<title>Codespace harbor\b/);
     assert.doesNotMatch(yours.html, /"as":\[0,/);
+    // Up with its repository, nothing stands in for it.
+    assert.doesNotMatch(yours.html, /"standIn":\[0,\{/);
     // The awake one comes first.
     assert.match(yours.html, /acceptance\/scout[\s\S]*ada\/builder-1/);
     // An agent's own place, by its name as somebody might type it.

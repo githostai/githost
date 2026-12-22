@@ -600,6 +600,7 @@ const PIN_ENTRY = {
   archived: true,
   hasWiki: true,
   hasIssues: false,
+  isTemplate: false,
   defaultBranch: "main",
   parentId: null,
   updatedAt: 2,
@@ -746,12 +747,15 @@ function pinned(x: unknown): unknown {
     return Object.fromEntries(
       Object.entries(x).map(([k, v]) => [
         k,
-        // Logins gh resolved on the host it ran against: mona here, and an agent for a slug.
-        (k === "actorLogins" || k === "userLogins") && Array.isArray(v)
-          ? v.map(() => "mona")
-          : (k === "teamSlugs" || k === "botLogins") && Array.isArray(v)
-            ? v.map(() => "acceptance-agents/w")
-            : pinned(v),
+        // An owner by the id REST gave gh there: mona's here.
+        k === "ownerId"
+          ? btoa("U_101")
+          : // Logins gh resolved on the host it ran against: mona here, and an agent for a slug.
+            (k === "actorLogins" || k === "userLogins") && Array.isArray(v)
+            ? v.map(() => "mona")
+            : (k === "teamSlugs" || k === "botLogins") && Array.isArray(v)
+              ? v.map(() => "acceptance-agents/w")
+              : pinned(v),
       ]),
     );
   return x;
@@ -1504,11 +1508,13 @@ describe("the plan's sources", () => {
     expect([
       sourceOf("createPullRequest").cost,
       sourceOf("createRepository").cost,
+      sourceOf("cloneTemplateRepository").cost,
       sourceOf("assignableUsers").cost,
     ]).toEqual([
       RestPulls.BOUNDS.openStoredPull,
       // An organization's, its directory row read first: the dearer of the two.
       RestRepos.BOUNDS.createOrgRepo,
+      RestRepos.BOUNDS.cloneTemplateRepo,
       RestCollaborators.BOUNDS.listCollaborators,
     ]);
   });
@@ -1571,6 +1577,44 @@ describe("POST /api/graphql", () => {
       { message: expect.stringContaining("teamId") as unknown },
     ]);
     expect(created()).toBe(2);
+    // gh repo create --template owner/name: gh's own mutation, by the template's and the owner's ids.
+    const ids = answerOf(
+      await gql(
+        w,
+        '{ viewer { id } repository(owner: "acceptance", name: "pin") { id databaseId isTemplate } }',
+      ),
+    ).data as {
+      viewer: { id: string };
+      repository: { id: string; databaseId: number; isTemplate: boolean };
+    };
+    expect(ids.repository.isTemplate).toBe(false);
+    const clone = await gql(
+      w,
+      "mutation CloneTemplateRepository($input: CloneTemplateRepositoryInput!) { cloneTemplateRepository(input: $input) { repository { id name owner { login } url } } }",
+      {
+        input: {
+          repositoryId: ids.repository.id,
+          ownerId: ids.viewer.id,
+          name: "n",
+          visibility: "PUBLIC",
+          includeAllBranches: true,
+        },
+      },
+    );
+    expect(answerOf(clone).errors).toEqual([]);
+    bounded(clone);
+    expect(
+      w.sent.findLast((s) => s.to === "repo-service" && s.path === "/repos")
+        ?.body,
+    ).toMatchObject({
+      name: "n",
+      visibility: "public",
+      template: {
+        id: ids.repository.databaseId,
+        name: "acceptance/pin",
+        everyBranch: true,
+      },
+    });
   });
 
   it("charges the plan's points to the graphql bucket, and says so in the headers", async () => {
@@ -1994,6 +2038,7 @@ describe("a fork head's repository", () => {
     archived: false,
     hasWiki: true,
     hasIssues: true,
+    isTemplate: false,
     createdAt: 1,
     description: "mona's fork",
     topics: [],
@@ -4048,6 +4093,7 @@ describe("links to issues in other repositories", () => {
                 archived: false,
                 hasWiki: true,
                 hasIssues: true,
+                isTemplate: false,
                 description: null,
                 topics: [],
                 defaultBranch: "main",
