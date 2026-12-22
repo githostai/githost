@@ -609,7 +609,13 @@ function listEver(
     .map((r) => pastOf(r.record));
   if (past.length === 0) return kept;
   return [...kept, ...past]
-    .sort((a, b) => b.startedAt - a.startedAt || (a.id < b.id ? 1 : -1))
+    .sort((a, b) =>
+      a.startedAt === b.startedAt
+        ? a.id < b.id
+          ? 1
+          : -1
+        : b.startedAt - a.startedAt,
+    )
     .slice(0, limit);
 }
 
