@@ -13,6 +13,7 @@
 //! signed in to Claude, and nothing has changed then.
 
 use crate::runner::Runner;
+use crate::say;
 use crate::sign_in::{GOES_ON, STANDS_BY, STOPPED_ELSEWHERE};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -75,7 +76,7 @@ pub fn retry_setup(home: &Path) -> Option<Result<(), String>> {
             match line.map_err(gone)?.as_str() {
                 SET_UP => return Ok(true),
                 NOT_SET_UP => return Ok(false),
-                line => println!("{line}"),
+                line => say!("{line}"),
             }
         }
         Err("this codespace's githost-runner stopped before the setup was over".to_string())
@@ -246,7 +247,7 @@ fn stay(mut s: UnixStream, claude: &str) -> Result<(), String> {
     let mut first = next()?;
     if first.as_deref() == Some(NEEDS_SIGN_IN) {
         // Whether anybody is signed in after it is the codespace's runner's to say, below.
-        let _ = crate::sign_in::open(claude);
+        let _ = crate::sign_in::open(claude, || false);
         STOP.store(false, Ordering::SeqCst);
         writeln!(s, "{up}").map_err(gone)?;
         first = next()?;
@@ -259,37 +260,37 @@ fn stay(mut s: UnixStream, claude: &str) -> Result<(), String> {
         }
     }
     if first.as_deref() == Some(STOPPED_ELSEWHERE) {
-        println!("{FROM_ITS_PAGE}");
+        say!("{FROM_ITS_PAGE}");
         return Ok(());
     }
-    println!("{}", first.unwrap_or_default());
+    say!("{}", first.unwrap_or_default());
     let mut asks = s.try_clone().map_err(gone)?;
     std::thread::spawn(move || {
         while !STOP.load(Ordering::SeqCst) {
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
-        println!("Stopping, and the agents at work here with it…");
+        say!("Stopping, and the agents at work here with it…");
         let _ = writeln!(asks, "down");
     });
     while let Some(line) = next()? {
         if line == STOPPED || line == STOPPED_UNTOLD {
             if line == STOPPED_UNTOLD {
-                println!(
+                say!(
                     "githost can't be reached just now, so it doesn't know yet. It's told as soon as it \
                      can be; nothing starts here meanwhile."
                 );
             }
-            println!(
+            say!(
                 "Stopped. Your agents can't start in this codespace until you run `githost-runner` again; \
                  those that were at work here carry on then."
             );
             return Ok(());
         }
         if line == STOPPED_ELSEWHERE {
-            println!("{FROM_ITS_PAGE}");
+            say!("{FROM_ITS_PAGE}");
             return Ok(());
         }
-        println!("{line}");
+        say!("{line}");
     }
     Err(
         "this codespace's githost-runner stopped. It stands by again when the codespace is back"

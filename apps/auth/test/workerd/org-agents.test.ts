@@ -18,11 +18,14 @@ import type * as Credential from "../../src/credential/credential.ts";
 import * as EndingOps from "../../src/credential/ending-ops.ts";
 import * as EndingSql from "../../src/credential/ending-sql.ts";
 import * as NoticeSql from "../../src/notice/notice-sql.ts";
+import { countRowsAt, expectWithinRoute } from "./rows-at.ts";
+import * as SessionSql from "../../src/session/session-sql.ts";
 import { AGENTS_FIXTURES } from "../fixtures/agents.ts";
 import {
   ACCOUNTS,
   type Account as FixtureAccount,
 } from "../fixtures/fixture.ts";
+import { makePast } from "./past-sessions.ts";
 import {
   construct,
   ownsRepos,
@@ -1464,6 +1467,29 @@ describe("a token whose end has moved closer since its seal was made", () => {
     expect(endIn(restored, "token")).toBe(at);
   });
 
+  it("is looked up a fixed few times as it makes a person's own agent, within the route's rows", async () => {
+    const person = ACCOUNTS.person;
+    const seal = await sealFor(person, (await fullToken()).token);
+    // The first takes a block of ids.
+    for (const name of ["first", "second"]) {
+      const count = await countRowsAt("person");
+      const made = await call(
+        person,
+        seal,
+        "POST",
+        "/agents",
+        agentBody(name, null),
+      );
+      expect(made.status).toBe(201);
+      const rows = count();
+      const looked = rows.statements.filter(
+        ({ query }) => query.startsWith("SELECT") && / FROM Token /.test(query),
+      );
+      expectWithinRoute("POST /agents", rows);
+      expect(looked.length).toBeLessThanOrEqual(2);
+    }
+  });
+
   it("holds an agent's own token to its row, for an agent it makes", async () => {
     const person = ACCOUNTS.person;
     const made = await call(
@@ -1729,6 +1755,7 @@ describe("an organization's agent on a member's own machine (requirements §7)",
     id: number,
     token: string,
     machine = MACHINE,
+    nativeId = "5f0c7a52-1e2b-4c3d-8e9f-0a1b2c3d4e5f",
   ): Promise<string> => {
     const r = await call(
       id,
@@ -1736,7 +1763,7 @@ describe("an organization's agent on a member's own machine (requirements §7)",
       "POST",
       "/session/machine",
       {
-        nativeId: "5f0c7a52-1e2b-4c3d-8e9f-0a1b2c3d4e5f",
+        nativeId,
         machine,
       },
     );
@@ -1871,9 +1898,80 @@ describe("an organization's agent on a member's own machine (requirements §7)",
     expect(await read(session)).toBe(200);
     expect(await read(other)).toBe(404);
 
+    // Past the sessions the agent keeps, it's as it was (githost#765).
+    await runInDurableObject(
+      env.AccountDomain.getByName(Account.objectName({ accountId: made.id })),
+      (_i, state) => {
+        const { sql } = state.storage;
+        for (const id of [session, other])
+          SessionSql.move(sql, { accountId: made.id, id }, "ended", 1, {});
+        makePast(sql, made.id);
+        const kept = SessionSql.select(sql, {
+          accountId: made.id,
+          id: session,
+        });
+        expect(kept).toBeUndefined();
+      },
+    );
+    expect(await read(session)).toBe(200);
+    expect(await read(other)).toBe(404);
+
     // They leave the organization: theirs no longer.
     await setMembers("org", ["person"], ["person"]);
     expect(await read(session)).toBe(404);
+  });
+
+  it("keeps when a resumed conversation began, however many sessions ago that was (githost#765)", async () => {
+    const made = await makeAgent(await signedIn("person"), "scout");
+    await setMembers("org", ["stranger"], ["person", "stranger"]);
+    const first = await begin(made.id, made.token);
+    const stub = env.AccountDomain.getByName(
+      Account.objectName({ accountId: made.id }),
+    );
+    await runInDurableObject(stub, (_i, state) => {
+      const { sql } = state.storage;
+      SessionSql.move(
+        sql,
+        { accountId: made.id, id: first },
+        "ended",
+        Date.now(),
+        {},
+      );
+      makePast(sql, made.id);
+      // Those newer than it are out of the way of what follows, by the clock.
+      sql.exec("DELETE FROM Session WHERE id GLOB 'newer-*'");
+    });
+    await new Promise((r) => setTimeout(r, 5));
+    // It changes hands, and its first person's conversation is resumed on their computer.
+    const adopted = await call(
+      made.id,
+      await signedIn("stranger"),
+      "PUT",
+      "/creator",
+      { creatorId: ACCOUNTS.stranger },
+    );
+    expect(adopted.status, JSON.stringify(adopted.body)).toBe(200);
+    await new Promise((r) => setTimeout(r, 5));
+    const read = async (session: string): Promise<number> =>
+      (
+        await call(
+          made.id,
+          await signedIn("stranger"),
+          "GET",
+          "/transcripts/" + session,
+        )
+      ).status;
+    const resumed = await begin(made.id, made.token);
+    expect(resumed).not.toBe(first);
+    expect(await read(resumed)).toBe(404);
+    // Another conversation there is theirs to read.
+    const afresh = await begin(
+      made.id,
+      made.token,
+      MACHINE,
+      "0d9c8b7a-6f5e-4d3c-8b2a-190807060504",
+    );
+    expect(await read(afresh)).toBe(200);
   });
 
   it("takes the person's answer for one agent alone in place of the machine's, theirs alone to give", async () => {

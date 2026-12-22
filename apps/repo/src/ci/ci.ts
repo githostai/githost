@@ -2,6 +2,7 @@
 // and caches. Repo's own shapes: GitHub's `*_url`,
 // `node_id` and REST fields are built from these by @githost/github-shapes.
 import type { GrantScope, LogsZipJob } from "@githost/engine/contract";
+import type * as Deployments from "../deployments/deployments.ts";
 import type * as Repo from "../repo/repo.ts";
 
 type CiStatus =
@@ -176,15 +177,83 @@ interface CheckRef extends Repo.Ref {
 }
 
 /**
+ * A job at its environment's rules (ci-reviews-ops.ts): `waiting` for a reviewer, `approved` (or needing
+ * no approval) and waiting for the time its environment asks, `rejected`, `passed` once it went,
+ * `dropped` when its environment was deleted, or `ended` before any of that.
+ */
+type CiReviewState =
+  | "waiting"
+  | "approved"
+  | "rejected"
+  | "passed"
+  | "dropped"
+  | "ended";
+
+interface CiReview {
+  readonly jobId: number;
+  readonly runId: number;
+  readonly environmentId: number;
+  /** The environment's name then. */
+  readonly environment: string;
+  readonly askedAt: Repo.Millis;
+  readonly state: CiReviewState;
+  /** Who approved or rejected it; null while nobody has, or nobody had to. */
+  readonly by: Repo.Actor | null;
+  /** What they wrote; "" for nothing. */
+  readonly note: string;
+  readonly decidedAt: Repo.Millis | null;
+}
+
+/** An environment that jobs of a run wait at. */
+interface CiWaitingAt {
+  readonly environment: Deployments.EnvironmentVal;
+  readonly jobs: readonly CiReview[];
+  /** Why the caller can't approve them, or null when they can. */
+  readonly whyNot: string | null;
+  /** What stands there now, which these would replace; null for nothing. */
+  readonly last: {
+    readonly sha: Repo.Oid;
+    readonly at: Repo.Millis;
+    readonly url: string;
+  } | null;
+}
+
+/** `GET /ci/runs/:id/reviews`. */
+interface CiReviews {
+  readonly waiting: readonly CiWaitingAt[];
+  /** Every approval and rejection, of each attempt's jobs. */
+  readonly decided: readonly CiReview[];
+}
+
+/** `POST /ci/runs/:id/reviews`: the environments by id, all their waiting jobs or only `jobs`. */
+interface CiReviewDecision {
+  readonly environments: readonly number[];
+  readonly jobs: readonly number[] | undefined;
+  readonly state: "approved" | "rejected";
+  readonly note: string;
+}
+
+/**
  * What a queued job waits for: the `jobs` it needs, its (or its run's) concurrency `group`, a `place`
  * among the jobs its owner's account may run at once, or the `start` of its machine, which githost has
  * asked for and asks for again: `tries` failed so far, the last of them saying `error`. A `self-hosted`
  * job waits for a `computer` offered here to take it, and `error` says which could and why none has.
+ * One that deploys waits first for a reviewer of its `environment` (`review`), then for the time that
+ * asks (`timer`).
  */
 interface CiWait {
-  readonly for: "jobs" | "group" | "place" | "start" | "computer";
+  readonly for:
+    | "jobs"
+    | "review"
+    | "timer"
+    | "group"
+    | "place"
+    | "start"
+    | "computer";
   readonly tries: number;
   readonly error: string | null;
+  /** The environment whose rules it waits for; null for anything else. */
+  readonly environment: string | null;
 }
 
 /**
@@ -723,6 +792,11 @@ export type {
   CiCancelWhy as CancelWhy,
   CiCalledFrom as CalledFrom,
   CiWait as Wait,
+  CiReview as Review,
+  CiReviewDecision as ReviewDecision,
+  CiReviews as Reviews,
+  CiReviewState as ReviewState,
+  CiWaitingAt as WaitingAt,
   CiRanOn as RanOn,
   CiJobEnvironment as JobEnvironment,
   WorkflowState,

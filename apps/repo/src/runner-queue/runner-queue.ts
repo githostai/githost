@@ -6,6 +6,8 @@
 // ReportAnswer, KeptWork) is snake_case, because githostd speaks it.
 // githost's own side (the row, enqueue, the session view, the moves) is keyed by account ids.
 
+import type * as Inbound from "@githost/lib/inbound";
+import type { CannotStart } from "@githost/lib/cannot-start";
 import type { MachineSetup } from "@githost/lib/machine-setup";
 import type { MachineUnpushed } from "@githost/lib/machine-unpushed";
 import type { AgentImage } from "@githost/lib/agent-image";
@@ -129,6 +131,8 @@ interface RunnerQueueVal extends RunnerQueueDef {
   readonly workflowsRefused: string | null;
   /** Whether Claude Code is signed in on it, as githostd last said; null: not said. */
   readonly claudeSignedIn: boolean | null;
+  /** What stops every agent from starting on it, as githostd last said; null: nothing, or not said. */
+  readonly cannotStart: CannotStart | null;
   /** What its owner's Account was last told it says of itself (said-actor.ts); null: nothing yet. */
   readonly saidTold: string | null;
 }
@@ -263,6 +267,8 @@ interface Placement {
   readonly online: boolean;
   /** How many more sessions it runs at once, less the starts already waiting for it. */
   readonly room: number;
+  /** What stops every agent from starting on it now, whatever room it has: a start waits there. */
+  readonly cannotStart: CannotStart | null;
 }
 
 /** How a self-hosted runner's socket closed: §8's `ShuttingDown`/`Shutdown`, or `Failed`. */
@@ -519,6 +525,8 @@ interface JobResult {
     | undefined;
   /** A remove's: whether its saved home was saved again without the folder; false says `why`. */
   readonly saved?: boolean | undefined;
+  /** A retire's: what became of the agent's work (Inbound.RetiredWork); absent from a githostd older than it. */
+  readonly work?: Inbound.RetiredWork | undefined;
   /**
    * In a container: why the agent's folder couldn't be saved before this was answered, so what's only
    * in it goes with the container.
@@ -664,6 +672,8 @@ interface Report {
     | undefined;
   /** Whether Claude Code is signed in there. Absent: githostd can't say. */
   readonly claude_signed_in?: boolean | undefined;
+  /** What stops every agent from starting there. Absent: nothing githostd knows of. */
+  readonly cannot_start?: CannotStart | undefined;
   /** A codespace's: how its setup stands. Absent: there's been no word of one. */
   readonly setup?: MachineSetup | undefined;
   /**

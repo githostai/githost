@@ -970,6 +970,87 @@ const DEPLOYMENT_CALLS: readonly (readonly [
     PIN_ + "/environments/production",
     undefined,
   ],
+  [
+    "GET",
+    R_ + "/environments/:environment_name/deployment-branch-policies",
+    PIN_ + "/environments/production/deployment-branch-policies",
+    undefined,
+  ],
+  [
+    "POST",
+    R_ + "/environments/:environment_name/deployment-branch-policies",
+    PIN_ + "/environments/production/deployment-branch-policies",
+    { name: "main" },
+  ],
+  [
+    "GET",
+    R_ +
+      "/environments/:environment_name/deployment-branch-policies/:branch_policy_id",
+    PIN_ + "/environments/production/deployment-branch-policies/1",
+    undefined,
+  ],
+  [
+    "PUT",
+    R_ +
+      "/environments/:environment_name/deployment-branch-policies/:branch_policy_id",
+    PIN_ + "/environments/production/deployment-branch-policies/1",
+    { name: "main" },
+  ],
+  [
+    "DELETE",
+    R_ +
+      "/environments/:environment_name/deployment-branch-policies/:branch_policy_id",
+    PIN_ + "/environments/production/deployment-branch-policies/1",
+    undefined,
+  ],
+  [
+    "GET",
+    R_ + "/environments/:environment_name/secrets",
+    PIN_ + "/environments/production/secrets",
+    undefined,
+  ],
+  [
+    "GET",
+    R_ + "/environments/:environment_name/secrets/public-key",
+    PIN_ + "/environments/production/secrets/public-key",
+    undefined,
+  ],
+  [
+    "GET",
+    R_ + "/environments/:environment_name/secrets/:secret_name",
+    PIN_ + "/environments/production/secrets/TOKEN",
+    undefined,
+  ],
+  [
+    "PUT",
+    R_ + "/environments/:environment_name/secrets/:secret_name",
+    PIN_ + "/environments/production/secrets/TOKEN",
+    { value: "v" },
+  ],
+  [
+    "DELETE",
+    R_ + "/environments/:environment_name/secrets/:secret_name",
+    PIN_ + "/environments/production/secrets/TOKEN",
+    undefined,
+  ],
+  [
+    "GET",
+    R_ + "/actions/runs/:run_id/pending_deployments",
+    PIN_ + "/actions/runs/1/pending_deployments",
+    undefined,
+  ],
+  [
+    "POST",
+    R_ + "/actions/runs/:run_id/pending_deployments",
+    PIN_ + "/actions/runs/1/pending_deployments",
+    { environment_ids: [1], state: "approved", comment: "" },
+  ],
+  [
+    "GET",
+    R_ + "/actions/runs/:run_id/approvals",
+    PIN_ + "/actions/runs/1/approvals",
+    undefined,
+  ],
 ];
 
 /** The CI and protection area's routes, each called by a person. */
@@ -5819,6 +5900,12 @@ describe("each route's subrequest bound", () => {
         CALLER + Actions.BOUNDS.rerunRun,
       "POST /actions/runs/:run_id/cancel": CALLER + Actions.BOUNDS.cancelRun,
       "POST /actions/runs/:run_id/approve": CALLER + Actions.BOUNDS.approveRun,
+      "GET /actions/runs/:run_id/pending_deployments":
+        CALLER + Deployments.BOUNDS.pendingDeployments,
+      "POST /actions/runs/:run_id/pending_deployments":
+        CALLER + Deployments.BOUNDS.reviewDeployments,
+      "GET /actions/runs/:run_id/approvals":
+        CALLER + Deployments.BOUNDS.approvals,
       "POST /actions/jobs/:job_id/rerun": CALLER + Actions.BOUNDS.rerunJob,
       "GET /check-suites/:check_suite_id": CALLER + Ci.BOUNDS.getCheckSuite,
       "GET /check-runs/:check_run_id": CALLER + Ci.BOUNDS.getCheckRun,
@@ -5968,6 +6055,21 @@ describe("each route's subrequest bound", () => {
         CALLER + Deployments.BOUNDS.putEnvironment,
       "DELETE /environments/:environment_name":
         CALLER + Deployments.BOUNDS.deleteEnvironment,
+      "GET /environments/:environment_name/deployment-branch-policies":
+        CALLER + Deployments.BOUNDS.refPolicies,
+      "POST /environments/:environment_name/deployment-branch-policies":
+        CALLER + Deployments.BOUNDS.refPolicies,
+      "GET /environments/:environment_name/deployment-branch-policies/:branch_policy_id":
+        CALLER + Deployments.BOUNDS.refPolicies,
+      "PUT /environments/:environment_name/deployment-branch-policies/:branch_policy_id":
+        CALLER + Deployments.BOUNDS.refPolicies,
+      "DELETE /environments/:environment_name/deployment-branch-policies/:branch_policy_id":
+        CALLER + Deployments.BOUNDS.refPolicies,
+      "GET /environments/:environment_name/secrets": CALLER + 2,
+      "GET /environments/:environment_name/secrets/public-key": CALLER + 2,
+      "GET /environments/:environment_name/secrets/:secret_name": CALLER + 2,
+      "PUT /environments/:environment_name/secrets/:secret_name": CALLER + 2,
+      "DELETE /environments/:environment_name/secrets/:secret_name": CALLER + 2,
     });
     expect(
       Object.fromEntries(

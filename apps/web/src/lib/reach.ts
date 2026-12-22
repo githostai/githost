@@ -9,6 +9,7 @@
  * at most a handful a draft), with the session cookie; api has the same read for tokens. Where it
  * answers 404 (a person, or nobody), no line shows.
  */
+import type * as Session from "@githost/auth/session";
 import {
   agentPath,
   issuePath,
@@ -63,7 +64,7 @@ export interface ReachRead {
   held: {
     person: string;
     on: "codespace" | "computer";
-    reason: "runner" | "sign-in" | "offline" | "stopped";
+    reason: Session.MachineAskReason;
     /** Which one: to that person alone. */
     machine: { name: string; display_name: string } | null;
   } | null;

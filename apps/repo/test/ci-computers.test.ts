@@ -8,8 +8,10 @@ import { describe, expect, it } from "vitest";
 import type * as Repo from "../src/repo/repo.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Ci from "../src/ci/ci.ts";
+import * as AuditActs from "../src/audit/audit-acts.ts";
 import * as CiComputersOps from "../src/ci/ci-computers-ops.ts";
 import * as CiComputersSql from "../src/ci/ci-computers-sql.ts";
+import * as DeploymentsSql from "../src/deployments/deployments-sql.ts";
 import * as CiSql from "../src/ci/ci-sql.ts";
 import * as CiPlansSql from "../src/ci/ci-plans-sql.ts";
 import {
@@ -23,6 +25,7 @@ import {
   reportSeal,
   world,
   type World,
+  withAccess,
 } from "./fixtures/ci-world.ts";
 import { workflow } from "./fixtures/planner-fake.ts";
 import { TEST_KEYS } from "./keys.ts";
@@ -281,6 +284,53 @@ describe("a self-hosted job", () => {
       { status: "in_progress" },
     );
     expect(res.status).toBe(403);
+  });
+
+  it("isn't handed over once its environment's rules have changed since it was sent", async () => {
+    const w = await world();
+    await offered(w);
+    w.files = [
+      workflow({
+        jobs: {
+          ship: {
+            computer: { os: "macos" },
+            environment: { name: "production", deployment: true },
+          },
+        },
+      }),
+    ];
+    await pushed(w, "refs/heads/main", ZERO, A);
+    await drive(w);
+    const jobId = (await jobsNow(w))["ship"]?.id ?? 0;
+    expect(w.toComputers).toHaveLength(1);
+    await withAccess(w, (access) =>
+      AuditActs.byCaller(access, { now: 1 }, () => {
+        const { sql } = access.context;
+        const env = DeploymentsSql.ensureEnvironment(
+          sql,
+          w.repoId,
+          "production",
+          1,
+        );
+        DeploymentsSql.setRules(
+          sql,
+          env,
+          { ...env.rules, reviewers: [{ kind: "account", id: 51 }] },
+          1,
+        );
+      }),
+    );
+    const refused = await call(
+      w,
+      "POST",
+      "/ci/computer-jobs/" + String(jobId) + "/take",
+      await runnerSeal("rstudio"),
+    );
+    expect(refused.status).toBe(409);
+    expect(await refused.text()).toContain("rules changed");
+    await drive(w);
+    expect((await jobsNow(w))["ship"]?.status).toBe("queued");
+    expect(w.toComputers).toHaveLength(1);
   });
 
   it("isn't handed over once whoever set it going can't push any more", async () => {

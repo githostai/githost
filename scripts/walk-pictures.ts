@@ -3,7 +3,15 @@
 // while the page is open, one githost never got, and who can't fetch one.
 //
 //   node scripts/look.ts --walk scripts/walk-pictures.ts
+import type { Page } from "playwright-core";
 import type { Walk } from "./look.ts";
+
+// tests/ui is checked under its own config, with the DOM lib: imported by a name tsc doesn't follow, as look.ts does.
+interface Capture {
+  capture: (page: Page) => Promise<Buffer>;
+}
+const captureModule = "../tests/ui/capture.ts";
+const { capture } = (await import(captureModule)) as Capture;
 
 /** Running, on the seeded computer, with no conversation sent yet. */
 const NAME = "main-fix";
@@ -69,9 +77,9 @@ export default async function ({
   // What a real one is: a page as a phone shows it.
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${base}/agents`, { waitUntil: "load" });
-  const phone = new Uint8Array(await page.screenshot());
+  const phone = new Uint8Array(await capture(page));
   await page.setViewportSize({ width: 1440, height: 900 });
-  const wide = new Uint8Array(await page.screenshot());
+  const wide = new Uint8Array(await capture(page));
   const [phoneId, wideId] = [await hex(phone), await hex(wide)];
   const image = (picture: string, width: number, height: number) => ({
     type: "image",

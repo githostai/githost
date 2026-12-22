@@ -17,8 +17,8 @@
 // --also-at is another address its sign-in works at, for rehearsing a move to it (`pnpm selfhost
 // --take-address-from`). --saved-keys-from is `pnpm selfhost`'s, for a trial that a restore goes onto.
 //
-// --namespace is the first of eight rate limiters' ids, which are the account's: take ones no other
-// instance has (githost's default is 3001 on).
+// --directory-in is where a new trial's directory has its primary (wnam, enam, weur, eeur, apac or oc), for
+// reading it from far away, as people on other continents do: its nearest read replica answers.
 import { spawn } from "node:child_process";
 import { generateKeyPairSync, randomBytes } from "node:crypto";
 import {
@@ -60,6 +60,7 @@ const { values: flags } = parseArgs({
     dir: { type: "string" },
     acceptance: { type: "boolean", default: false },
     "also-at": { type: "string" },
+    "directory-in": { type: "string" },
     "saved-keys-from": { type: "string" },
   },
 });
@@ -71,6 +72,12 @@ if (!/^[a-z][a-z0-9-]{0,20}$/.test(prefix))
 
 if (flags["also-at"] !== undefined && !validHost(flags["also-at"]))
   throw new Error("--also-at <hostname>");
+const directoryIn = flags["directory-in"];
+if (
+  directoryIn !== undefined &&
+  !["wnam", "enam", "weur", "eeur", "apac", "oc"].includes(directoryIn)
+)
+  throw new Error("--directory-in wnam, enam, weur, eeur, apac or oc");
 
 const ADMIN = "operator";
 const root = resolve(import.meta.dirname, "../..");
@@ -107,6 +114,11 @@ if (problems.length > 0)
     `prefix ${prefix} can't have ${host}:\n  ${problems.join("\n  ")}\nCheck --host and --prefix.`,
   );
 
+if (directoryIn !== undefined && existsSync(at("signin.json")))
+  throw new Error(
+    "--directory-in is for a new trial: a database doesn't move once it's made",
+  );
+
 // The provider's values, made once and kept. Without them this is a new trial, so nothing may be there
 // yet under its prefix: on an instance people use, the provider would let its passphrase be any of them.
 if (!existsSync(at("signin.json"))) {
@@ -118,6 +130,14 @@ if (!existsSync(at("signin.json"))) {
     throw new Error(
       `${prefix}- is an instance this didn't make (${there.left.slice(0, 3).join(", ")}…): take another prefix`,
     );
+  // `pnpm selfhost` uses the database it finds under this name, so this one is made first, where it's asked for.
+  if (directoryIn !== undefined) {
+    const made = await cf.run([
+      ...["d1", "create", "--name", `${prefix}-directory`],
+      ...["--primary-location-hint", directoryIn],
+    ]);
+    if (made.code !== 0) throw new Error(`the directory: ${said(made)}`);
+  }
   const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   writeFileSync(

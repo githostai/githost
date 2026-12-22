@@ -51,6 +51,10 @@ A check that fails is tried twice more, 45 seconds apart, before it counts. A ch
 other than 200, on a 200 that isn't the expected answer (such as an error page or a parked domain), or
 on no answer within 20 seconds.
 
+**What it doesn't see:** anything that breaks only for someone signed in, since none of the four signs in. Checking that would
+mean keeping an account's credential on GitHub, and would still speak for only that one account. After a deploy, look at
+the Workers' logs for errors as well ([After a deploy](deploy.md#after-a-deploy)).
+
 ## What it does
 
 - **When the instance stops serving,** the watch opens one issue labeled `outage` in the GitHub
