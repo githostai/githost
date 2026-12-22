@@ -15,7 +15,7 @@
 import { gist } from "../../lib/feedrows";
 import Login from "../Login.astro";
 import type { AgentKeys } from "../../lib/account/agent-keys";
-import { atRest, NOT_STARTED, type AgentState } from "../../lib/account/agent-state";
+import { atRest, NOT_STARTED, type AgentState, goesAlong } from "../../lib/account/agent-state";
 import type { HeldShown } from "../../lib/account/agent-header";
 import type { RestShown } from "../../lib/account/rest-words";
 import type { Outran } from "../../lib/account/spend-since";
@@ -43,7 +43,7 @@ interface Props {
   name?: string | null | undefined;
   state: AgentState;
   viewer: string;
-  /** Who made it, by login: a person or an agent; "started by" where it has had no session. */
+  /** Who made it, by login: a person or an agent; "made by" where it has had no session. */
   creator: string | null;
   /** Its newest session: how that started is the line's "started by". */
   newest?: Started | undefined;
@@ -233,7 +233,9 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
       {heldHere !== null && <p class="ah-need">{heldPlace === null ? heldHere.words.line : <>{heldPlace.before}<a href={heldPlace.href}>{heldPlace.name}</a>{heldPlace.after}</>}</p>}
       {steer && !halted && state.label === NOT_STARTED && <p class="ah-need">Its goal is set. {short} works on it once you start it.</p>}
       {/* Beside the press that moves it, on every page under its tabs; the card under them leaves it out. */}
-      {heldHere === null && state.lost !== undefined && <p class="ah-need"><LostComputer {...state.lost} /></p>}
+      {heldHere === null && state.lost !== undefined && <p class="ah-need"><LostComputer {...state.lost} />{steer && !halted && state.lost.movesAt === null && <> {goesAlong(state.lost.computer)}</>}</p>}
+      {/* Its person stopped that computer: what the press beside it takes along, before it's pressed. */}
+      {heldHere === null && steer && !halted && state.stoppedOn !== undefined && <p class="ah-need">You can start it elsewhere. {goesAlong(state.stoppedOn)}</p>}
       {/* What it said it needs, or only wrote, before anything else is read. One that only wrote goes once it's been
           read, by SinceLooked's script: read, it's news they have. */}
       {wrote !== null && (state.state === "asking" || atRest(state)) && (
@@ -242,10 +244,10 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
       {state.state === "asking" && noRole.length > 0 && (
         <p class="ah-wrote ink-links">It has no role yet in {noRole.map((r, i) => <>{i > 0 && (i === noRole.length - 1 ? " or " : ", ")}<a href={repoPath(r)}>{r}</a></>)}. {giveHere !== null ? <a href={giveHere}>Give it one</a> : ownOnly ? "You can give it one in each repository's Access settings." : noRole.length === 1 ? <>Whoever administers it can give it one: its <a href={peoplePath(noRole[0]!)}>People</a> page says who.</> : "Whoever administers each can give it one, as its People page says."}</p>
       )}
-      {wroteBack !== null && <p class="ah-need">{wroteBack.login === viewer ? "You" : <a href={whoHref(wroteBack.login)}>{wroteBack.login}</a>} wrote back <Time at={wroteBack.at} />.</p>}
+      {wroteBack !== null && <p class="ah-need">{wroteBack.login === viewer ? "You" : <a href={whoHref(wroteBack.login)}>{wroteBack.login}</a>} wrote back <Time at={wroteBack.at} />{state.state === "waiting" && ", and it hasn't read that yet"}.</p>}
       {waits !== null && <Resting rest={waits} viewer={viewer} stateAt={state.at} />}
       <p class="ah-line facts-line">
-        {sameHand ? <span>started and ended by <a href={whoHref(state.by!)}>{who(state.by!)}</a></span> : newest !== undefined ? <span><StartedBy s={newest} viewer={viewer} short lower /></span> : creator !== null && <span>started by <a href={whoHref(creator)}>{who(creator)}</a></span>}
+        {sameHand ? <span>started and ended by <a href={whoHref(state.by!)}>{who(state.by!)}</a></span> : newest !== undefined ? <span><StartedBy s={newest} viewer={viewer} short lower /></span> : creator !== null && <span>made by <a href={whoHref(creator)}>{who(creator)}</a></span>}
         {forWhom !== null && <span>for <a href={profilePath(forWhom)}>{who(forWhom)}</a></span>}
         {org !== null && !login.startsWith(`${org}/`) && <span>in <a href={orgPath(org)}>{org}</a></span>}
       </p>
@@ -291,7 +293,7 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
           {/* Its computer offline, there's nothing there to wake: the press starts it somewhere else. */}
           {state.lost !== undefined
             ? <Button type="submit" name="action" value="move" icon="play">Move it now</Button>
-            : state.stoppedThere === true
+            : state.stoppedOn !== undefined
             ? <Button type="submit" name="action" value="move" icon="play">Start it elsewhere</Button>
             : <Button type="submit" name="action" value="wake" icon="play">{state.keptFailing === true ? "Start it again" : "Wake"}</Button>}
         </form>
