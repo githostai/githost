@@ -85,6 +85,7 @@ import { spokeOfListed } from "./spoke";
 import { workingIn } from "./stopped-together";
 import { timeUsedOf, type TimeUsed } from "./time-used";
 import type * as SessionApps from "@githost/auth/session-apps";
+
 import { outranOf, workSeen, type Outran } from "./spend-since";
 import { needsYou, type Spoke } from "./spoke-words";
 import {
@@ -733,7 +734,7 @@ export interface StartedAgent {
   /** Dollars spent, and its budget; null for none. */
   readonly spent: number | null;
   readonly budget: number | null;
-  /** Stopped by someone, or its creator left the organization. */
+  /** Stopped, by someone or by itself, or its creator left the organization. */
   readonly stopped: boolean;
   readonly said: StreamStatus | null;
   /** The viewer may not read its newest status, so `said` null says nothing; `spent` null alike, where they don't answer for it. */
@@ -743,6 +744,12 @@ export interface StartedAgent {
   /** Something holds it, and the viewer isn't told what. */
   readonly unavailable: boolean;
 }
+
+/** Its budget ran out. */
+const out = (m: Listing.Listed): boolean =>
+  m.spend !== null &&
+  (m.spend.exhaustedAt !== null ||
+    (m.spend.budget !== null && m.spend.spent >= m.spend.budget));
 
 export interface AgentStream {
   /**
@@ -1626,13 +1633,11 @@ async function profileOf(
         m.spend === null || m.spend.budget === null
           ? null
           : m.spend.budget / 1_000_000,
-      stopped: m.stop !== null || m.creatorLeft,
+      stopped:
+        m.stop !== null || m.creatorLeft || (m.incident !== null && !out(m)),
       said: m.status === null ? null : statusOf(m.status),
       saidWithheld: m.statusWithheld,
-      exhausted:
-        m.spend !== null &&
-        (m.spend.exhaustedAt !== null ||
-          (m.spend.budget !== null && m.spend.spent >= m.spend.budget)),
+      exhausted: out(m),
       unavailable: m.unavailable,
     })),
     uses,
