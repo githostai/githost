@@ -5826,6 +5826,37 @@ const TENANTS: Record<
         made: [],
       });
     }
+    // ada/tern's (auth.ts TERN), never started: what ada wrote to it, unread.
+    if (
+      method === "GET" &&
+      url.pathname === "/timeline" &&
+      url.searchParams.get("accountId") === String(2 ** 40 + 42)
+    )
+      return json({
+        latest: null,
+        made: [],
+        events: [
+          {
+            id: "t1",
+            at: Date.now() - 4 * 60_000,
+            agentId: 2 ** 40 + 42,
+            kind: "message",
+            direction: "received",
+            fromId: 101,
+            fromKind: "user",
+            toId: 2 ** 40 + 42,
+            toKind: "agent",
+            text: "Start with the parser's tests, please.",
+            session: null,
+            via: null,
+            steering: true,
+            heard: null,
+          },
+        ],
+        next: null,
+        retainedSince: 0,
+        unheard: 1,
+      });
     // ada/old-scribe's (auth.ts OLD_SCRIBE), retired: its home still answers for it, and it said nothing.
     if (
       method === "GET" &&
@@ -6567,6 +6598,7 @@ export class InboxDomain {
                 by: null,
                 mentions: [],
                 read: false,
+                asks: false,
               },
             ],
             more: false,
@@ -6588,6 +6620,7 @@ export class InboxDomain {
                 reason: "mention",
                 by: BUILDER,
                 read: true,
+                asks: true,
                 mentions: [
                   {
                     by: BUILDER,
