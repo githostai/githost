@@ -1,0 +1,22 @@
+# The plugin people have installed, against the githost about to go up. People keep the plugin they
+# installed while githost moves on under it. An install brings the plugin of `live`, the version
+# githost.ai runs, until a deploy is done and moves it, so before that it's the one they have.
+#
+# It runs when a deploy's branch is pushed, with `live`'s own checks: each passed with that plugin when it
+# landed, so a red isn't about something only the new plugin does. What a red means, and what this
+# doesn't cover: docs/contributing/agents.md, "Trying the plugin in a real Claude Code".
+name: installed-plugin
+
+on:
+  push:
+    branches: ["deploy/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    if: github.server_url == 'https://github.com'
+    uses: ./.github/workflows/real-githost.yml
+    with:
+      plugin: live
