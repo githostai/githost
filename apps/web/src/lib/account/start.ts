@@ -138,7 +138,7 @@ export function startedWords(
   agent: string,
   r: Pick<Acted, "place" | "overflowed" | "waits" | "on">,
 ): string {
-  if (r.place === "codespace")
+  if (r.place === "githost")
     return r.overflowed === null
       ? `Started. ${agent} starts on githost in a minute or so.`
       : `Started on githost, ${overflowWords(r.overflowed)}. ${agent} starts in a minute or so.`;

@@ -140,8 +140,8 @@ void test("asleep on a computer that's off, it says so and what starts it again,
   };
   assert.equal(on(stopped, false).label, "Asleep: laptop is off");
   // The press beside it starts it elsewhere; there's nothing to move where nothing was under way.
-  assert.equal(on(stopped, false).stoppedThere, true);
-  assert.equal(off.stoppedThere, undefined);
+  assert.equal(on(stopped, false).stoppedOn, "laptop");
+  assert.equal(off.stoppedOn, undefined);
   // On, it's done for now; gone without a word is its own case (githost#237).
   assert.equal(on(null, true).state, "done");
   assert.equal(
@@ -187,7 +187,10 @@ void test("asleep on a person's own machine, it says githost can't start it ther
     gone: null,
   });
   assert.equal(s.state, "done");
-  assert.match(s.why ?? "", /^Claude Code isn't open on its machine/);
+  assert.match(
+    s.why ?? "",
+    /^githost can't hear from Claude Code on its machine/,
+  );
   assert.equal(s.next, "none");
 });
 
@@ -470,5 +473,26 @@ void test("a message it hasn't heard says it's on its way while it wakes", () =>
   assert.equal(
     notHeard({ ...st, why: "As many are running as may" }),
     "Not read yet",
+  );
+});
+
+void test("a message to an agent whose computer is offline says what it waits for", () => {
+  const st = {
+    state: "waiting",
+    label: undefined,
+    at: 1,
+    live: true,
+    by: null,
+    why: "Its computer, studio, is offline",
+    session: null,
+    next: "none",
+  } as const;
+  assert.equal(
+    notHeard({ ...st, lost: { computer: "studio", since: 1, movesAt: 2 } }),
+    "Not read yet. It reads this once studio is back, or when it starts somewhere else.",
+  );
+  assert.equal(
+    notHeard({ ...st, lost: { computer: "studio", since: 1, movesAt: null } }),
+    "Not read yet. It reads this once studio is back.",
   );
 });

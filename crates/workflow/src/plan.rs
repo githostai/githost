@@ -286,6 +286,16 @@ pub struct Ready {
     /// `self-hosted`: what it asks of a computer offered to the repository. None: a Container.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub computer: Option<crate::runs_on::Computer>,
+    /// Where it deploys, when it says.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub environment: Option<Deploys>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Deploys {
+    pub name: String,
+    /// Whether that's recorded as a deployment.
+    pub deployment: bool,
 }
 
 /// Which workflows an event starts, each with its jobs.
@@ -545,6 +555,10 @@ impl Files<'_> {
     fn job(&self, j: &JobNow) -> Option<&Job> {
         self.of(j)?.job(&j.id)
     }
+    /// Why a called job's file isn't to be had: a re-run asks for it again, and it may be gone or refused by then.
+    fn lost(&self, j: &JobNow) -> Option<&String> {
+        self.called.get(&j.call.as_ref()?.path)?.as_ref().err()
+    }
 }
 
 /// The run's contexts as a job reads them: a called job's `inputs` are its call's.
@@ -573,7 +587,7 @@ pub fn step(i: &StepIn) -> Result<StepOut, String> {
     let mut jobs = i.jobs.clone();
     let mut out = StepOut::default();
     for j in &jobs {
-        if files.job(j).is_none() {
+        if files.job(j).is_none() && files.lost(j).is_none() {
             let path = j.call.as_ref().map_or(i.path.as_str(), |c| c.path.as_str());
             return Err(format!("{path} has no job {:?}", j.id));
         }
@@ -671,6 +685,9 @@ fn job_scope(files: &Files, base: &Scope, job: &Job, jobs: &[JobNow], now: &JobN
 
 fn turn(files: &Files, i: &StepIn, run_base: &Scope, jobs: &[JobNow], n: usize) -> Turn {
     let now = &jobs[n];
+    if let Some(why) = files.lost(now) {
+        return if i.cancelled { Turn::End("cancelled", None) } else { Turn::End("failure", Some(why.clone())) };
+    }
     let Some(wf) = files.of(now) else { return Turn::Wait };
     let Some(job) = wf.job(&now.id) else { return Turn::Wait };
     if i.cancelled || (now.fail_fast() && sibling_failed(files, run_base, jobs, now)) {
@@ -680,6 +697,10 @@ fn turn(files: &Files, i: &StepIn, run_base: &Scope, jobs: &[JobNow], n: usize) 
     let needed = || jobs.iter().filter(|q| job.needs.iter().any(|id| now.needs_from(q, id)));
     if needed().any(|q| q.state != State::Done) {
         return Turn::Wait;
+    }
+    // A call that passed earlier and whose file is gone now has no outputs to give: never as if they were empty.
+    if let Some(why) = needed().filter(|q| q.result() == "success").find_map(|q| files.lost(q)) {
+        return Turn::End("failure", Some(format!("the outputs of {} can't be read again: {why}", job.needs.join(", "))));
     }
     let needs = needs_context(files, job, jobs, now);
     let mut scope = base.clone();
@@ -736,6 +757,10 @@ fn turn(files: &Files, i: &StepIn, run_base: &Scope, jobs: &[JobNow], n: usize) 
         Ok(c) => c,
         Err(e) => return wrong(format!("jobs.{}.{e}", job.id)),
     };
+    let environment = match job.environment.as_ref().map(|e| e.eval(&scope)).transpose() {
+        Ok(e) => e.flatten().map(|(name, deployment)| Deploys { name, deployment }),
+        Err(e) => return wrong(format!("jobs.{}.{e}", job.id)),
+    };
     let continues = match job.continue_on_error.as_ref().map(|v| expr::eval_deep(v, &scope)).transpose() {
         Ok(v) => v.is_some_and(|v| expr::truthy(&v)),
         Err(e) => return wrong(format!("jobs.{}.continue-on-error: {e}", job.id)),
@@ -745,7 +770,7 @@ fn turn(files: &Files, i: &StepIn, run_base: &Scope, jobs: &[JobNow], n: usize) 
         Some(c) => passed_on(names, all_secrets, c),
         None => (names, all_secrets),
     };
-    Turn::Ready(Box::new(Ready { key: now.key.clone(), needs, concurrency, continues, secrets: names.into_iter().collect(), all_secrets, instance, computer }))
+    Turn::Ready(Box::new(Ready { key: now.key.clone(), needs, concurrency, continues, secrets: names.into_iter().collect(), all_secrets, instance, computer, environment }))
 }
 
 fn holds(job: &Job, scope: &Scope) -> Result<bool, String> {

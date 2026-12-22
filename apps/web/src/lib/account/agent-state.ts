@@ -48,8 +48,8 @@ export interface AgentState {
    * nothing moves it by itself, so it goes on when the computer is back (githost#237).
    */
   readonly lost?: Session.Lost;
-  /** Its person stopped githost-runner on its computer while it worked: it waits there, unless a press starts it elsewhere. */
-  readonly stoppedThere?: true;
+  /** Its person stopped githost-runner on its computer while it worked: that computer, where it waits unless a press starts it elsewhere. */
+  readonly stoppedOn?: string;
 }
 
 /** The causes that wait for the month to turn, or for the limit to be raised. */
@@ -170,6 +170,10 @@ export const offWords = (off: string, stopped = false) => ({
     : `It goes on once githost-runner runs on ${off} again`,
 });
 
+/** What an agent that starts away from `computer`, which is off, takes with it, and what stays there (githost#237). */
+export const goesAlong = (computer: string): string =>
+  `There it begins a new conversation, knowing what it was asked to do. Work it hadn't pushed is saved to githost only if ${computer} is back within a day.`;
+
 /**
  * How fast an agent answers when it's reached (githost#145; these numbers are
  * said on the pages, so they change here only): its first act within
@@ -225,8 +229,20 @@ export function notHeard(st: AgentState): string {
   // Waking or starting, with nothing in its way: on its way, which a person waits through gladly (githost#230).
   if (st.state === "starting" && st.why === null)
     return "Not read yet. It's waking, and reads this as it starts.";
+  // Its computer is offline (githost#237): nothing is waking there, so the line says what it waits for.
+  if (st.lost !== undefined)
+    return st.lost.movesAt === null
+      ? `Not read yet. It reads this once ${st.lost.computer} is back.`
+      : `Not read yet. It reads this once ${st.lost.computer} is back, or when it starts somewhere else.`;
   return "Not read yet";
 }
+
+/**
+ * Asleep on a person's own machine with no runner there. githost hears nothing from it, which is as true of
+ * a window that's open and cut off as of one that's closed, so it says no more than that (githost#167).
+ */
+export const CLOSED_THERE =
+  "githost can't hear from Claude Code on its machine, and can't start it there. What you send waits until it's open and connected again";
 
 export const WAITS_FOR_PLACE =
   "As many of its owner's agents are running as may at once. It starts by itself when one finishes or is stopped";
@@ -392,7 +408,9 @@ export function agentState(f: AgentStateFacts): AgentState {
         ).goesOn,
         session: compact.session,
         next: "none",
-        ...(newest.asleepWhy === null ? {} : { stoppedThere: true as const }),
+        ...(newest.asleepWhy === null || f.off == null
+          ? {}
+          : { stoppedOn: f.off }),
       };
     // Asleep with something against it isn't done for now: its last turn was refused, or it waits
     // on its Claude usage. Why is its session's to say, as its session page does.
@@ -453,7 +471,7 @@ export function agentState(f: AgentStateFacts): AgentState {
       why: out
         ? "Its budget is spent: it waits, its memory kept, until it's funded"
         : closed
-          ? "Claude Code isn't open on its machine, and githost can't start it there. What you send waits until someone opens it"
+          ? CLOSED_THERE
           : null,
       session: compact.session,
       next: out ? "fund" : "none",

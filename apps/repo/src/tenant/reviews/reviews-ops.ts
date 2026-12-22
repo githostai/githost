@@ -471,12 +471,19 @@ function list(
     const own = namedFrom(true);
     if (own !== undefined) return fromNamed(own);
   }
+  // Stopped short of a full page with more to walk: what it lists isn't all there is so far. A first
+  // page has then walked all that a count would (MAX_COUNT entries of the order), so what it found is
+  // the count, "at least"; waiting's is counted from the person's own rows.
+  const short = out.length < q.limit;
+  const total =
+    short && !waiting && narrow.count === true && q.cursor === null
+      ? { total: totalOf({ n: out.length, cut: true }) }
+      : withTotal();
   return {
     reviews: out,
     cursor: after === null ? null : cursorOf(after, order),
-    ...withTotal(),
-    // Stopped short of a full page with more to walk: what it lists isn't all there is so far.
-    ...(out.length < q.limit ? { incomplete: true as const } : {}),
+    ...total,
+    ...(short ? { incomplete: true as const } : {}),
     ...withheld,
   };
 }

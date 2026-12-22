@@ -167,13 +167,14 @@ type EndingRow = Omit<Credential.EndingListed, "givenWith"> & {
 };
 
 /**
- * Whether a token of this account's (?1) that made one of `agents`, or gave it a token, was revoked
- * since, or is gone (an ended token's row is kept 90 days). What a stolen token made reads so.
+ * Whether a token of this account's (?1), or an app they connected, that made one of `agents`, or gave it a
+ * token, was revoked since, or is gone (an ended token's row is kept 90 days, a connection's not for long). What a stolen token made reads so.
  */
 const madeWithOf = (agents: string): string =>
-  "(SELECT CASE WHEN sum(t.revokedAt IS NOT NULL) > 0 THEN 'revoked' " +
-  "WHEN sum(t.tokenId IS NULL) > 0 THEN 'gone' END FROM TokenAgent AS a " +
+  "(SELECT CASE WHEN sum(t.revokedAt IS NOT NULL OR g.revokedAt IS NOT NULL) > 0 THEN 'revoked' " +
+  "WHEN sum(t.tokenId IS NULL AND g.id IS NULL) > 0 THEN 'gone' END FROM TokenAgent AS a " +
   "LEFT JOIN Token AS t ON t.accountId = ?1 AND t.tokenId = a.tokenId " +
+  "LEFT JOIN ConnectorGrant AS g ON g.id = a.tokenId " +
   "WHERE " +
   agents +
   ")";

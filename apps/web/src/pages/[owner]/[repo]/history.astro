@@ -84,7 +84,7 @@ const WHAT: Record<string, string> = {
   pull: `#${id}'s ${part === "base" ? "base branch" : part ?? "state"}`,
 };
 const what = WHAT[kind ?? ""] ?? thing;
-const reasonOf = (r: string) => (r === "edit" ? "edited" : r === "delete" ? "deleted" : r.startsWith("restore v") ? `restored version ${r.slice(9)}` : r);
+const reasonOf = (r: string) => (r === "edit" ? "it was edited" : r === "delete" ? "it was deleted" : r.startsWith("restore v") ? `version ${r.slice(9)} was restored` : `it was changed (${r})`);
 ---
 <Layout title={`History of ${what} · ${name}`} repo={{ name, tab: kind === "pull" || kind?.startsWith("review") === true || kind === "thread" ? "pulls" : "issues", detail: found.detail, openPulls: found.openPulls }}>
   <div class="stack-lg">
@@ -100,7 +100,7 @@ const reasonOf = (r: string) => (r === "edit" ? "edited" : r === "delete" ? "del
           return (
             <li class="history-version" id={`v${v.version}`}>
               <p class="history-head">
-                <strong>Version {v.version}</strong>, before it was {reasonOf(v.reason)}
+                <strong>Version {v.version}</strong>, before {reasonOf(v.reason)}
                 {by !== undefined && <> by <Who name={by.login} kind={by.type} size={16} forWhom={by.agent_owner?.login} /></>} <Time at={v.at} />
               </p>
               {((k) => k.kind === "text" ? <>

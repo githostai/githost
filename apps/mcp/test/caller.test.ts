@@ -410,3 +410,40 @@ describe("the request's log line", () => {
     expect(lines.join("\n")).not.toContain(w.accounts.agent.token);
   });
 });
+
+/** `w`, with auth's Worker answering `ms` after it's asked. */
+function slowAuth(
+  w: ReturnType<typeof fakeWorld>,
+  ms: number,
+): ReturnType<typeof fakeWorld> {
+  const { AuthService } = w.bindings;
+  return {
+    ...w,
+    bindings: {
+      ...w.bindings,
+      AuthService: {
+        ...AuthService,
+        fetch: (...args: Parameters<typeof AuthService.fetch>) => {
+          vi.setSystemTime(Date.now() + ms);
+          return AuthService.fetch(...args);
+        },
+      },
+    },
+  };
+}
+
+describe("a slow auth", () => {
+  it("is believed: its seal is judged by the clock once it answers, not by when it was asked", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const w = slowAuth(fakeWorld(), 20_000);
+      const r = await rpc(w, {
+        token: w.accounts.person.token,
+        method: "tools/list",
+      });
+      expect(r.status).toBe(200);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

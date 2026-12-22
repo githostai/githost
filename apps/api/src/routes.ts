@@ -646,6 +646,15 @@ const REST_ROUTES: readonly Route[] = [
   },
   {
     aspect: "rest",
+    method: "PATCH",
+    path: "/api/v3/user/codespaces/:codespace_name",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "GitHub's update, of one of the caller's own codespaces, as gh codespace edit sends it: {display_name, machine}, whichever are given. Their Account's PATCH /codespaces/:name, which decides and answers it changed (1), their name and its repository, if they read it (3). A new machine type is its next start's: one that's running goes on as it is. 404 for any other; 422 for an agent's machine, which takes both from its agent. rest changeOwnCodespace.",
+  },
+  {
+    aspect: "rest",
     method: "GET",
     path: "/api/v3/repos/:owner/:repo/codespaces/machines",
     accepts: [raw, anonymous],
@@ -714,7 +723,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 4,
     summary:
-      "The machine types a codespace may run on, for one who may open it (getOwnCodespace's 4). {total_count, machines}.",
+      "The machine types a codespace may run on, an agent's machine or one of the caller's own, for one who may open it (getOwnCodespace's 4). {total_count, machines}.",
   },
   {
     aspect: "rest",
@@ -3150,6 +3159,24 @@ const REST_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 2,
     summary:
       "GitHub's {days, maximum_allowed_days}: how many days the repository keeps CI logs and logs ZIPs (90 until set, at most 90): directory repoByName (1), the Repo's GET /ci/retention, which decides who reads it (an admin: members:admin) (1).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/repos/:owner/:repo/actions/permissions/access",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "GitHub's {access_level}: whether the owner's other repositories may call this one's workflows while it isn't public: none, or user or organization by whose it is: directory repoByName (1), the Repo's GET /ci/lends, an admin's (members:admin) (1).",
+  },
+  {
+    aspect: "rest",
+    method: "PUT",
+    path: "/api/v3/repos/:owner/:repo/actions/permissions/access",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{access_level}: none, or user or organization by whose the repository is (422 otherwise). 204, as of the next run that calls one of its workflows: directory repoByName (1), the Repo's PUT /ci/lends, an admin's (members:admin) (1).",
   },
   {
     aspect: "rest",
@@ -5719,6 +5746,15 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
   {
     aspect: "principals",
     method: "GET",
+    path: "/api/v3/users/:agent/sessions/:session_id/transcript/pictures/:sha256",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "A picture the session's agent looked at, by the SHA-256 its transcript names it by, streamed from R2: the agent (1), auth's GET /transcripts/:session/pictures/:sha256 (1), to whoever may read the transcript. 404 once it's no longer kept: an agent keeps its last 200.",
+  },
+  {
+    aspect: "principals",
+    method: "GET",
     path: "/api/v3/users/:agent/sessions/:session_id/changes",
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
@@ -6476,9 +6512,9 @@ const RUNNER_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/api/runner/secrets",
     accepts: [raw],
-    subrequests: 7,
+    subrequests: 9,
     summary:
-      "The codespace secrets an agent's container start gets, on the engine's claim for that container alone (codespace-secrets.md): auth's POST /runner/start-secrets at the owner (1; the agent, the person it answers to, its goal's repository, Remote Control), the directory for that repository (1), the repository's Repo (1; it counts only if the agent may write it as it stands), and the keys objects of the person, of the repository's organization and of the repository (1 each), the nearer level's name winning. For a person's own codespace, POST /codespaces/start-secrets at the person in its place, and the organization's it's given kept there first (POST /codespaces/org-secrets, 1). {secrets: [{name, level, scope, box | null, standIn | null}], more}. A badly signed claim charges the limiter instead of the keys objects.",
+      "The codespace secrets an agent's container start gets, on the engine's claim for that container alone (codespace-secrets.md): auth's POST /runner/start-secrets at the owner (1; the agent, the person it answers to, its goal's repository, Remote Control), the directory for that repository (1), the repository's Repo (1; it counts only if the agent may write it as it stands), and the keys objects of the person, of the repository's organization and of the repository (1 each), the nearer level's name winning. For a person's own codespace, POST /codespaces/start-secrets at the person in its place, and the organization's it's given kept there first (POST /codespaces/org-secrets, 1). {session} there asks for those of the agent whose session it is: verify (1), its RunnerQueue for the agent (1), and POST /codespaces/agent-secrets in /start-secrets's place, with what it can't use there in left: [{name, why: held-back | other-owner}]; 409 when that isn't its live session there or the codespace gives nobody any. {secrets: [{name, level, scope, box | null, standIn | null}], more}. A badly signed claim charges the limiter instead of the keys objects.",
   },
   {
     aspect: "runner",
@@ -6668,6 +6704,15 @@ const RUNNER_ROUTES: readonly Route[] = [
     subrequests: 3,
     summary:
       "{clones: [{path, branch, commits, total, unsure, files: [{path, was, added, deleted, gone, new}]}]}, ≤ 128 KiB: what a session's agent has changed and not pushed, names and line counts only, replacing what was there: verify (1), the session's agent (1), the agent's PUT /transcripts/:session/changes (1). 409 where its conversation isn't kept.",
+  },
+  {
+    aspect: "runner",
+    method: "PUT",
+    path: "/api/runner/sessions/:id/transcript/pictures/:sha256",
+    accepts: [raw],
+    subrequests: 3,
+    summary:
+      "A picture the session's agent looked at, its bytes the body, ≤ 4 MiB (413 before any call past it), sent before the line that names it: verify (1), the session's agent (1), the agent's PUT /transcripts/:session/pictures/:sha256 (1), which puts it in R2. 415 for no PNG, JPEG, GIF or WebP; 409 where its conversation isn't kept.",
   },
   {
     aspect: "runner",

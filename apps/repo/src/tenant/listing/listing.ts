@@ -346,9 +346,10 @@ interface ListingWithMe {
   readonly next: ListingMessage | null;
   /**
    * Where it's waiting for the reader (`asks`), the newest message it sent them: what it asked. Null
-   * where it isn't waiting for them, or sent them nothing.
+   * where it isn't waiting for them, or sent them nothing. `id` is the message's, so an answer can say
+   * which one it answers (githost#730).
    */
-  readonly asked: ListingMessage | null;
+  readonly asked: (ListingMessage & { readonly id: string }) | null;
 }
 
 /** GET /agents/listing's question. */

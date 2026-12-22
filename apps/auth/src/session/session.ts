@@ -18,7 +18,7 @@ import type * as Stop from "../stop/stop.ts";
 import type * as Budget from "../budget/budget.ts";
 import * as Inbound from "@githost/lib/inbound";
 import { isCause, type Cause } from "@githost/lib/causes";
-import { cutTo, MAX_DETAIL, type Place } from "./ending.ts";
+import { cutTo, isPlace, MAX_DETAIL, type Place } from "./ending.ts";
 
 /** Sessions an agent keeps (newest); ended ones past it go as new ones start. */
 const KEEP_SESSIONS = 200;
@@ -296,7 +296,7 @@ interface SessionView {
   readonly overflowed: SessionOverflow | null;
   readonly kept: readonly Inbound.KeptWork[] | null;
   readonly guide: SessionGuide | null;
-  /** Where it runs: githost's own container or a person's computer; null where it isn't known. */
+  /** Where it runs: githost's own container, a person's codespace or their computer; null where it isn't known. */
   readonly place: Place | null;
 }
 
@@ -704,6 +704,16 @@ interface SessionStartOf {
   readonly remoteControlBy: number | null;
 }
 
+/**
+ * What GET /session/start-of is asked about on a machine several agents share: the session has to be the agent's
+ * live one, and there. Absent for an agent's own container, which holds no other.
+ */
+interface SessionStartOn {
+  readonly session: string;
+  /** The machine's runner, its asker's own. */
+  readonly runner: string;
+}
+
 /** GET /session/ends's answer, to its owner's runner: since when the agent shouldn't be running, each null if it may. */
 interface SessionEnds {
   readonly revokedAt: number | null;
@@ -1079,6 +1089,14 @@ interface SessionChanges {
 type ChangesTaken =
   | { readonly at: number }
   | { readonly refused: TranscriptRefusal };
+
+/**
+ * PUT /transcripts/:session/pictures/:sha256's answer. `not-a-picture`: its first bytes are none of the
+ * kinds githost shows. A refusal is for good, and the conversation goes without it.
+ */
+type PictureTaken =
+  | { readonly kept: true }
+  | { readonly refused: TranscriptRefusal | "not-a-picture" };
 
 /** GET /transcripts/:session?from=: a page of the transcript, as JSON lines. */
 interface TranscriptPage {
@@ -1464,8 +1482,7 @@ function fromSessionRow(row: SessionRow): SessionVal {
           }
         : null,
     metered: row.metered === 1,
-    place:
-      row.place === "codespace" || row.place === "computer" ? row.place : null,
+    place: isPlace(row.place) ? row.place : null,
     cause: row.cause === null ? null : (JSON.parse(row.cause) as SessionCause),
   };
 }
@@ -1820,6 +1837,7 @@ export type {
   SessionToken as Token,
   SessionEnds as Ends,
   SessionStartOf as StartOf,
+  SessionStartOn as StartOn,
   SessionMovedBody as MovedBody,
   SessionWakeCheckBody as WakeCheckBody,
   SessionWokenAlso as WokenAlso,
@@ -1852,6 +1870,7 @@ export type {
   TranscriptRefusal,
   TranscriptCheck,
   TranscriptAppended,
+  PictureTaken,
   TranscriptPage,
   TranscriptWholeState,
   ChangedClone,

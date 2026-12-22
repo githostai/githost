@@ -15,7 +15,7 @@
 import { gist } from "../../lib/feedrows";
 import Login from "../Login.astro";
 import type { AgentKeys } from "../../lib/account/agent-keys";
-import { atRest, NOT_STARTED, type AgentState } from "../../lib/account/agent-state";
+import { atRest, NOT_STARTED, type AgentState, goesAlong } from "../../lib/account/agent-state";
 import type { HeldShown } from "../../lib/account/agent-header";
 import type { RestShown } from "../../lib/account/rest-words";
 import type { Outran } from "../../lib/account/spend-since";
@@ -45,7 +45,7 @@ interface Props {
   name?: string | null | undefined;
   state: AgentState;
   viewer: string;
-  /** Who made it, by login: a person or an agent; "started by" where it has had no session. */
+  /** Who made it, by login: a person or an agent; "made by" where it has had no session. */
   creator: string | null;
   /** Its newest session: how that started is the line's "started by". */
   newest?: Started | undefined;
@@ -159,6 +159,8 @@ const reviewWaits = steer && !halted && reviews.length > 0;
 const reviewBadge = reviewWaits && !waitsOnGoal && heldHere === null && state.live && state.state !== "asking";
 const reviewWhat = reviews.length === 1 ? reviews[0]! : null;
 const endedOnly = steer && !halted && answerAt !== null && heldHere === null && !reviewWaits && state.label === "Session ended" && state.next === "restart";
+// What it's doing while something waits for the viewer: a wake they just pressed shows here, since the badge can't say it.
+const meanwhile = state.state === "running" ? " It's still working meanwhile." : state.label === "Waking" ? " It's waking." : "";
 const needsNothing = !waitsOnGoal && heldHere === null && !reviewWaits && steer && !halted && state.state === "running" && state.unheard === undefined && wrote === null;
 // Done for now, its machine may be shut down. Looking at its page leaves it so: a start spends, and adds a turn to
 // its history nobody asked for (githost#470). What's sent to it starts it, and so does Wake, for whoever may steer it.
@@ -227,8 +229,8 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
           {state.unheard !== undefined && steer && !halted && <a href={`${sessionsPath(login, { confirm: "renew" })}#renew`}>Restart…</a>}
         </span>}
       </p>
-      {waitsOnGoal && <p class="ah-need">It says it's done, and waits for {reviewWaits && <>your review of {reviewWhat !== null ? <a href={reviewWhat.href}>{reviewWhat.title}</a> : <a href="#open-h">{reviews.length} of its pull requests</a>} and </>}your Done or Not yet on its goal.{state.state === "running" && " It's still working meanwhile."}</p>}
-      {reviewWaits && !waitsOnGoal && <p class="ah-need">{reviewWhat !== null ? <>Its pull request <a href={reviewWhat.href}>{reviewWhat.title}</a> waits for your review.</> : <><a href="#open-h">{reviews.length} of its pull requests</a> wait for your review.</>}{reviewBadge && state.state === "running" && " It's still working meanwhile."}</p>}
+      {waitsOnGoal && <p class="ah-need">It says it's done, and waits for {reviewWaits && <>your review of {reviewWhat !== null ? <a href={reviewWhat.href}>{reviewWhat.title}</a> : <a href="#open-h">{reviews.length} of its pull requests</a>} and </>}your Done or Not yet on its goal.{meanwhile}</p>}
+      {reviewWaits && !waitsOnGoal && <p class="ah-need">{reviewWhat !== null ? <>Its pull request <a href={reviewWhat.href}>{reviewWhat.title}</a> waits for your review.</> : <><a href="#open-h">{reviews.length} of its pull requests</a> wait for your review.</>}{reviewBadge && meanwhile}</p>}
       {needsNothing && <p class="ah-need">It needs nothing from you.</p>}
       {/* Its session ended and nothing else holds it: a message from whoever may write to it starts it again, going on
           from the session that ended (githost#279, seen on githost.ai). Start it again does the same, beside it. */}
@@ -239,7 +241,9 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
       {heldHere !== null && <p class="ah-need">{heldPlace === null ? heldHere.words.line : <>{heldPlace.before}<a href={heldPlace.href}>{heldPlace.name}</a>{heldPlace.after}</>}</p>}
       {steer && !halted && state.label === NOT_STARTED && <p class="ah-need">Its goal is set. {short} works on it once you start it.</p>}
       {/* Beside the press that moves it, on every page under its tabs; the card under them leaves it out. */}
-      {heldHere === null && state.lost !== undefined && <p class="ah-need"><LostComputer {...state.lost} /></p>}
+      {heldHere === null && state.lost !== undefined && <p class="ah-need"><LostComputer {...state.lost} />{steer && !halted && state.lost.movesAt === null && <> {goesAlong(state.lost.computer)}</>}</p>}
+      {/* Its person stopped that computer: what the press beside it takes along, before it's pressed. */}
+      {heldHere === null && steer && !halted && state.stoppedOn !== undefined && <p class="ah-need">You can start it elsewhere. {goesAlong(state.stoppedOn)}</p>}
       {/* What it said it needs, or only wrote, before anything else is read. One that only wrote goes once it's been
           read, by SinceLooked's script: read, it's news they have. */}
       {wrote !== null && (state.state === "asking" || atRest(state)) && (
@@ -248,10 +252,10 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
       {state.state === "asking" && noRole.length > 0 && (
         <p class="ah-wrote ink-links">It has no role yet in {noRole.map((r, i) => <>{i > 0 && (i === noRole.length - 1 ? " or " : ", ")}<a href={repoPath(r)}>{r}</a></>)}. {giveHere !== null ? <a href={giveHere}>Give it one</a> : ownOnly ? "You can give it one in each repository's Access settings." : noRole.length === 1 ? <>Whoever administers it can give it one: its <a href={peoplePath(noRole[0]!)}>People</a> page says who.</> : "Whoever administers each can give it one, as its People page says."}</p>
       )}
-      {wroteBack !== null && <p class="ah-need">{wroteBack.login === viewer ? "You" : <a href={whoHref(wroteBack.login)}>{wroteBack.login}</a>} wrote back <Time at={wroteBack.at} />.</p>}
+      {wroteBack !== null && <p class="ah-need">{wroteBack.login === viewer ? "You" : <a href={whoHref(wroteBack.login)}>{wroteBack.login}</a>} wrote back <Time at={wroteBack.at} />{state.state === "waiting" && ", and it hasn't read that yet"}.</p>}
       {waits !== null && <Resting rest={waits} viewer={viewer} stateAt={state.at} />}
       <p class="ah-line facts-line">
-        {sameHand ? <span>started and ended by <a href={whoHref(state.by!)}>{who(state.by!)}</a></span> : newest !== undefined ? <span><StartedBy s={newest} viewer={viewer} short lower /></span> : creator !== null && <span>started by <a href={whoHref(creator)}>{who(creator)}</a></span>}
+        {sameHand ? <span>started and ended by <a href={whoHref(state.by!)}>{who(state.by!)}</a></span> : newest !== undefined ? <span><StartedBy s={newest} viewer={viewer} short lower /></span> : creator !== null && <span>made by <a href={whoHref(creator)}>{who(creator)}</a></span>}
         {forWhom !== null && <span>for <a href={profilePath(forWhom)}>{who(forWhom)}</a></span>}
         {org !== null && !login.startsWith(`${org}/`) && <span>in <a href={orgPath(org)}>{org}</a></span>}
       </p>
@@ -297,7 +301,7 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
           {/* Its computer offline, there's nothing there to wake: the press starts it somewhere else. */}
           {state.lost !== undefined
             ? <Button type="submit" name="action" value="move" icon="play">Move it now</Button>
-            : state.stoppedThere === true
+            : state.stoppedOn !== undefined
             ? <Button type="submit" name="action" value="move" icon="play">Start it elsewhere</Button>
             : <Button type="submit" name="action" value="wake" icon="play">{state.keptFailing === true ? "Start it again" : "Wake"}</Button>}
         </form>

@@ -10,6 +10,7 @@ import type { MachineSetup } from "@githost/lib/machine-setup";
 import type { MachineUnpushed } from "@githost/lib/machine-unpushed";
 import type { AgentImage } from "@githost/lib/agent-image";
 import type { RanOn } from "@githost/lib/agent-model";
+import type { SessionAsking } from "@githost/lib/session-asking";
 import type { RemoteControlLink } from "@githost/lib/remote-control";
 import type { RunnerVersions } from "@githost/lib/runner-versions";
 import type { AgentSize } from "@githost/lib/agent-size";
@@ -373,6 +374,8 @@ interface Job {
   readonly message?: string | undefined;
   /** A start's, when its agent moved here: the session it left, and the computer that went offline. */
   readonly moved_from?: JobMovedFrom | undefined;
+  /** Where the agent was stopped, for a start on another machine, which has none of that conversation (githost#742). */
+  readonly stopped_on?: JobMovedFrom | undefined;
   readonly repos?:
     | readonly { readonly url: string; readonly dir?: string | undefined }[]
     | undefined;
@@ -618,6 +621,8 @@ interface Report {
     readonly remote_control_link?: RemoteControlLink | undefined;
     /** What its newest answer really ran on, once a turn has said. */
     readonly ran?: RanOn | undefined;
+    /** The question Claude Code has open in it, or had when it went to sleep with nobody having answered. */
+    readonly asking?: SessionAsking | undefined;
     readonly state: "running" | "asleep" | "ended";
     readonly why?: string | undefined;
     /** Ended: what ended it, as the causes table names it. */
@@ -666,8 +671,6 @@ interface Report {
    * can't be read, so nobody knows. Absent: not a codespace.
    */
   readonly unpushed?: MachineUnpushed | null | undefined;
-  /** A codespace's: why Claude Code's sandbox can't start there, in its own words. Absent: it runs. */
-  readonly sandbox_refused?: string | undefined;
   /**
    * A codespace's: what its person chose in its terminal, which githost hasn't answered for yet, and the
    * number of the choice before it as githostd knew it.

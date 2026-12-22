@@ -1922,6 +1922,25 @@ describe("starting", () => {
     expect((await jobs()).at(-1)).toMatchObject({
       spec: { kind: "stop", session: lost },
     });
+    // Its computer is back and ends it: it moved, and nobody stopped it, on the page or in that terminal.
+    expect(
+      Reflect.get(Object((await jobs()).at(-1)), "spec"),
+    ).not.toHaveProperty("by");
+    await move(
+      moveOf(lost, 9, "ended", {
+        why: "stopped by githost",
+        cause: "stopped",
+      }),
+    );
+    const ended = await inAccount(AGENT, (c) =>
+      SessionSql.select(c.sql, { accountId: AGENT, id: lost }),
+    );
+    expect(ended).toMatchObject({
+      state: "ended",
+      endedBy: null,
+      stopCause: "moved",
+      endedWhy: "moved: its computer was offline",
+    });
   });
 
   it("an agent asleep on a computer that's gone keeps its session when the start elsewhere fails after the pick", async () => {
@@ -4408,7 +4427,14 @@ describe("a sign-in Claude turned away", () => {
       }),
     );
     const now = await newest();
-    expect(now).toMatchObject({ state: "asleep", stopCause: "credential" });
+    // In githost's own container it's the owner's kept secret that was turned away: nobody can sign in there (#470).
+    expect(now).toMatchObject({ state: "asleep", stopCause: "key-refused" });
+    const heard = JSON.stringify(
+      await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)),
+    );
+    expect(heard).toContain(
+      "Claude refused its key or sign-in. Save a new one, and it goes on by itself",
+    );
     const again = await start();
     expect(again.status, JSON.stringify(again.body)).toBe(202);
     expect(again.body).toMatchObject({ id, again: false });
@@ -6565,9 +6591,9 @@ describe("the wake check", () => {
     ]);
     await press("PUT");
     expect(await stopped()).toBe(1);
-    // Let go on, it's still not running: a message waits until it's started.
+    // Let go on, nothing holds it any more, whether or not a session of it has started since.
     await press("DELETE");
-    expect(await stopped()).toBe(1);
+    expect(await stopped()).toBe(0);
     await started();
     expect(await stopped()).toBe(0);
   });
@@ -7041,6 +7067,39 @@ describe("an agent whose session was canceled", () => {
     inAccount(AGENT, (c) => {
       c.sql.exec("UPDATE Session SET startedBy = ? WHERE id = ?", by, id);
     });
+
+  it("isn't said to keep a message waiting once its stop is lifted, whether or not it ever ran (githost#200)", async () => {
+    await world();
+    const press = async (method: "PUT" | "DELETE"): Promise<void> => {
+      const done = await call(
+        AGENT,
+        await seal("person"),
+        method,
+        "/stop",
+        null,
+      );
+      expect(done.status, JSON.stringify(done.body)).toBeLessThan(300);
+    };
+    const told = (): Promise<unknown> =>
+      inAccount(
+        AGENT,
+        (c) => SessionSql.selectState(c.sql, AGENT)?.toldWaits ?? null,
+      );
+    // Never started, as one that works outside githost on its own token.
+    await press("PUT");
+    expect(await told()).toBe("stopped");
+    await press("DELETE");
+    expect(await told()).toBeNull();
+    // Stopped as it worked: what its person writes once that's lifted starts it again.
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await press("PUT");
+    await move(moveOf(id, 2, "ended", { why: "stopped" }));
+    expect(await told()).toBe("stopped");
+    await press("DELETE");
+    expect(await told()).toBeNull();
+    expect(await asking()).toEqual({ wake: false, why: "started" });
+  });
 
   it("goes on with its conversation for what's addressed to it since, once however often it's asked", async () => {
     await world();

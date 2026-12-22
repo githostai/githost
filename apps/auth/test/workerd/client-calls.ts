@@ -175,15 +175,21 @@ const CALLS = {
     const ref = refOf(f);
     return CredentialClient.verifyForFront(access, ref, f.body);
   },
-  "POST /sessions": (f: AnyFixture, sent: Sent[]) => {
+  "POST /sessions": (
+    f: Fixture<{ from: Credential.SignInFrom }, unknown>,
+    sent: Sent[],
+  ) => {
     const access = account(f, sent);
     const ref = refOf(f);
-    return CredentialClient.openSession(access, ref);
+    return CredentialClient.openSession(access, ref, f.body.from);
   },
-  "POST /sessions/oidc": (f: AnyFixture, sent: Sent[]) => {
+  "POST /sessions/oidc": (
+    f: Fixture<Credential.OidcBody, unknown>,
+    sent: Sent[],
+  ) => {
     const access = account(f, sent);
     const ref = refOf(f);
-    return CredentialClient.openOidcSession(access, ref);
+    return CredentialClient.openOidcSession(access, ref, f.body);
   },
   "POST /browser/code": (
     f: Fixture<Credential.BrowserCodeBody, unknown>,
@@ -206,6 +212,10 @@ const CALLS = {
     const ref = refOf(f);
     return CredentialClient.endSession(access, ref);
   },
+  "GET /web-sessions": (f: AnyFixture, sent: Sent[]) =>
+    CredentialClient.listWebSessions(account(f, sent), refOf(f), null, null),
+  "DELETE /web-sessions/:id": (f: AnyFixture, sent: Sent[]) =>
+    CredentialClient.endWebSession(account(f, sent), refOf(f), "none"),
   "GET /apps/:appId": (f: AnyFixture, sent: Sent[]) => {
     const access = account(f, sent);
     const ref = refOf(f);
@@ -792,6 +802,23 @@ const CALLS = {
     sent: Sent[],
   ) =>
     CodespaceClient.startSecrets(account(f, sent), refOf(f), f.body.codespace),
+  "POST /codespaces/agent-secrets": (
+    f: Fixture<
+      {
+        readonly codespace: string;
+        readonly agentId: number;
+        readonly session: string;
+      },
+      unknown
+    >,
+    sent: Sent[],
+  ) =>
+    CodespaceClient.agentSecrets(
+      account(f, sent),
+      refOf(f),
+      f.body.codespace,
+      f.body,
+    ),
   "POST /codespaces/org-secrets": (
     f: Fixture<
       { readonly codespace: string; readonly names: readonly string[] },
@@ -850,6 +877,8 @@ const CALLS = {
       arg(f, 0),
       f.body,
     ),
+  "DELETE /proposals/:id": (f: AnyFixture, sent: Sent[]) =>
+    ProposalClient.giveUpProposal(account(f, sent), refOf(f), arg(f, 0)),
   "PUT /proposals/:id/plan": (
     f: Fixture<Proposal.PressBody, unknown>,
     sent: Sent[],
@@ -1278,6 +1307,16 @@ const CALLS = {
       account(f, sent),
       refOf(f),
       arg(f, 0),
+      new Uint8Array(),
+    ),
+  "GET /transcripts/:session/pictures/:sha256": (f: AnyFixture, sent: Sent[]) =>
+    SessionClient.getPicture(account(f, sent), refOf(f), arg(f, 0), arg(f, 1)),
+  "PUT /transcripts/:session/pictures/:sha256": (f: AnyFixture, sent: Sent[]) =>
+    SessionClient.putPicture(
+      account(f, sent),
+      refOf(f),
+      arg(f, 0),
+      arg(f, 1),
       new Uint8Array(),
     ),
   "GET /budget": (f: AnyFixture, sent: Sent[]) => {

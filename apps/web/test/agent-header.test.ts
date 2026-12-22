@@ -152,13 +152,13 @@ void test("written to while asleep, it reads Waking from the message's own time,
     endedWhy: null,
     wokenAt: null,
   };
-  const at = (sentAt: number | null) =>
+  const at = (sentAt: number | null, runner = asleep.runner) =>
     headerOf(
       facts({
         sessions: {
-          sessions: [asleep],
+          sessions: [{ ...asleep, runner }],
           compact: { state: "asleep", since: 1_000, session: "s1" },
-          live: asleep,
+          live: { ...asleep, runner },
           budget: null,
           yourLogin: false,
         },
@@ -171,6 +171,10 @@ void test("written to while asleep, it reads Waking from the message's own time,
   // A message from before it fell asleep woke nothing, and none at all leaves it done for now.
   assert.equal(at(900).state, "done");
   assert.equal(at(null).state, "done");
+  // On a person's own machine with no runner, nothing wakes it: it says the message waits (githost#167).
+  const there = at(2_000, "machine:0b5e2a4c");
+  assert.equal(there.state, "done");
+  assert.match(there.why ?? "", /What you send waits/);
 });
 
 void test("Fund… is offered to whoever may fund it, however their browser was signed in: a person, and an agent giving from its own budget", () => {
@@ -229,7 +233,7 @@ void test("its box says when it reads what's written: working, done for now, and
     at("exhausted", { next: "wait", why: "Out of Claude usage" }),
     "scout reads it once its Claude usage is back.",
   );
-  // Claude Code isn't open on its machine: the page says so, and nothing brings it back.
+  // Closed or cut off on its person's machine: the page says so, and nothing brings it back.
   assert.equal(at("done", { why: "Claude Code isn't open" }), null);
   assert.equal(waitsFor({ ...head, stateKnown: false }), null);
   // A start held for a machine is on no step: it reads what's sent as it starts.

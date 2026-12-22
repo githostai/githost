@@ -55,9 +55,7 @@ export type PortStanding =
     }
   | { readonly kind: "waking"; readonly machine: PortMachine }
   /** Gone, never there, or somebody else's: one answer, so it doesn't say which. */
-  | { readonly kind: "none" }
-  /** A session a token opened: only one the person signed in to opens an app. */
-  | { readonly kind: "sign-in" };
+  | { readonly kind: "none" };
 
 /**
  * `sent`: the app's address found the machine down, so the browser isn't sent straight back there, or the
@@ -101,7 +99,6 @@ export async function standingOf(
     });
   } catch (error) {
     if (!(error instanceof HttpError)) throw error;
-    if (error.type === "sign-in-required") return { kind: "sign-in" };
     if (error.status === 404 || error.status === 403) return { kind: "none" };
     throw error;
   }
