@@ -62,7 +62,6 @@ const TOLD_REASONS: readonly Inbox.Reason[] = REASON_NAMES.filter(
   (r) => REASONS[r].told,
 );
 
-/** Whom an event tells by name: its payload's `tell`, `[{accountId, reason}]`, as far as it reads. */
 /** The agents whose question an event answers (its payload's `answers`). */
 function answersOf(event: Events.Val): readonly number[] {
   const { answers } = event.payload;
@@ -100,6 +99,7 @@ function choiceFor(
   );
 }
 
+/** Whom an event tells by name: its payload's `tell`, `[{accountId, reason}]`, as far as it reads. */
 function toldOf(event: Events.Val): Told[] {
   const tell = event.payload.tell;
   if (!Array.isArray(tell)) return [];
