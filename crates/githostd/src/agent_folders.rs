@@ -43,43 +43,59 @@ pub struct Found {
 
 /// How far behind the clock a file's time may be: Linux stamps files by its last tick.
 const TICK_MS: i64 = 20;
+/// The same on a disk that keeps only whole seconds, or every other one.
+const COARSE_MS: i64 = 2000;
 
-/// When this was last changed, ms: its contents, its name or its mode, where the system keeps that.
-fn changed_at(m: &std::fs::Metadata) -> Option<i64> {
+/// Whether a file's time (ns) is before `at` (ms), however coarsely its disk keeps it.
+fn before(time: i128, at: i64) -> bool {
+    let coarse = time % 1_000_000_000 == 0;
+    let behind = if coarse { COARSE_MS } else { TICK_MS };
+    time < i128::from(at - behind) * 1_000_000
+}
+
+/// When this was last changed, ns: its contents, its name or its mode, where the system keeps that.
+fn changed_at(m: &std::fs::Metadata) -> Option<i128> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        Some(m.ctime() * 1000 + m.ctime_nsec() / 1_000_000)
+        Some(i128::from(m.ctime()) * 1_000_000_000 + i128::from(m.ctime_nsec()))
     }
     #[cfg(not(unix))]
     {
         use std::time::{SystemTime, UNIX_EPOCH};
-        let ms = |t: SystemTime| {
+        let ns = |t: SystemTime| {
             t.duration_since(UNIX_EPOCH)
                 .ok()?
-                .as_millis()
+                .as_nanos()
                 .try_into()
                 .ok()
         };
         // One copied in keeps the time it was changed elsewhere, so when it came counts too.
-        Some(ms(m.modified().ok()?)?.max(ms(m.created().ok()?)?))
+        Some(ns(m.modified().ok()?)?.max(ns(m.created().ok()?)?))
     }
 }
 
 /// Whether nothing in the clone changed since `at`, its branches, stashes and index included. False where it
 /// can't tell. git's objects aren't looked at: a fetch adds some, and none counts until something names it.
 fn unchanged_since(clone: &Path, at: i64, until: Instant) -> bool {
-    let objects = clone.join(".git").join("objects");
-    let before = |p: &Path| {
+    let git = clone.join(".git");
+    // A linked worktree's branch, index and stashes are in another clone. And a clock set back since makes a later
+    // change look older.
+    let here = std::fs::symlink_metadata(&git).is_ok_and(|m| m.is_dir());
+    if !here || crate::util::now_ms() < at {
+        return false;
+    }
+    let objects = git.join("objects");
+    let folder_before = |p: &Path| {
         let m = std::fs::symlink_metadata(p).ok()?;
-        (changed_at(&m)? < at - TICK_MS).then_some(m.is_dir())
+        before(changed_at(&m)?, at).then_some(m.is_dir())
     };
     let mut next = vec![clone.to_path_buf()];
     while let Some(p) = next.pop() {
         if Instant::now() > until {
             return false;
         }
-        match before(&p) {
+        match folder_before(&p) {
             None => return false,
             Some(false) => continue,
             Some(true) => {}
@@ -349,6 +365,10 @@ mod tests {
         rest();
         std::fs::write(clone.join("a"), "2").unwrap();
         assert!(said(&first).is_null());
+        // Its clock was set back.
+        let mut ahead = kept("kept", &[]);
+        ahead["began"] = json!(crate::util::now_ms() + 60_000);
+        assert!(said(&ahead).is_null());
         // A commit changes no file outside `.git`.
         let next = kept("kept", &[]);
         assert!(!said(&next).is_null());
@@ -356,5 +376,22 @@ mod tests {
         git(&["add", "a"]);
         git(&["commit", "-qm", "one"]);
         assert!(said(&next).is_null());
+        // A worktree of it has its branch and index in the clone.
+        git(&["worktree", "add", "-q", "../linked"]);
+        std::fs::write(d.join("linked/b"), "1").unwrap();
+        rest();
+        let now = crate::util::now_ms();
+        let until = Instant::now() + Duration::from_secs(20);
+        assert!(unchanged_since(&clone, now, until));
+        assert!(!unchanged_since(&d.join("linked"), now, until));
+    }
+
+    #[test]
+    fn a_time_in_whole_seconds_may_be_two_behind() {
+        let ms = 1_000_000;
+        assert!(before(9_970 * ms, 10_000) && !before(9_990 * ms, 10_000));
+        assert!(before(7_000 * ms, 10_000) && !before(9_000 * ms, 10_000));
+        // One that only happens to be near a whole second.
+        assert!(before(9_000 * ms + 1, 10_000));
     }
 }

@@ -3987,7 +3987,7 @@ impl Runner {
         // githost keeps it for as long as this sleeps: what's here that a delete would lose.
         // Both looks at once, so its sleep waits for one look's time.
         std::thread::scope(|both| {
-            both.spawn(|| self.look_at_folders(None));
+            both.spawn(|| self.look_at_folders());
             if self.cfg.codespace() {
                 *self.unpushed.lock().unwrap() = Some(self.unpushed_here());
             }
@@ -7217,37 +7217,48 @@ impl Runner {
         all
     }
 
-    /// Look at the agents' folders now, for the next report to tell (agent_folders.rs): `only` those, or all.
-    /// They share the time one look has, so a codespace on its way to sleep isn't held up for each.
-    pub fn look_at_folders(&self, only: Option<&BTreeSet<String>>) {
-        let _one = self
-            .folders_looking
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+    /// Look at the agents' folders as a codespace goes to sleep, all of them in the time one look has: its sleep
+    /// waits for this, and not for a look under way beside the tick.
+    fn look_at_folders(&self) {
         let until = Instant::now() + left_here::LOOK;
-        for (agent, (path, last_used_at, retired)) in self.folders_now() {
-            if only.is_some_and(|o| !o.contains(&agent)) {
-                continue;
-            }
-            let looked_at = now_ms();
-            let saved = self.with_state(|st| st.ended.get(&agent).map(|f| f.saved.clone()));
-            // One its agent has a session in may be changing, so nobody looks.
-            let found = last_used_at.map(|_| {
-                let saved = saved.unwrap_or_default();
-                agent_folders::look(&path, self.cfg.host(), &saved, looked_at, until)
-            });
-            let f = agent_folders::Folder {
-                agent: agent.clone(),
-                bytes: disk::size(&path),
-                path,
-                last_used_at,
-                retired,
-                looked_at,
-                found,
-            };
-            self.folders.lock().unwrap().0.insert(agent, f);
+        for (agent, folder) in self.folders_now() {
+            self.look_at_folder(agent, folder, until, Some(until));
         }
-        self.folders.lock().unwrap().1 = true;
+    }
+
+    /// Look at one, for the next report to tell (agent_folders.rs), until `until`, and size it until `sized`.
+    fn look_at_folder(
+        &self,
+        agent: String,
+        (path, last_used_at, retired): (PathBuf, Option<i64>, bool),
+        until: Instant,
+        sized: Option<Instant>,
+    ) {
+        let looked_at = now_ms();
+        let saved = self.with_state(|st| st.ended.get(&agent).map(|f| f.saved.clone()));
+        // One its agent has a session in may be changing, so nobody looks.
+        let found = last_used_at.map(|_| {
+            let saved = saved.unwrap_or_default();
+            agent_folders::look(&path, self.cfg.host(), &saved, looked_at, until)
+        });
+        let (bytes, whole) = disk::size_until(&path, sized);
+        let mut folders = self.folders.lock().unwrap();
+        let had = folders.0.get(&agent);
+        // Two looks can cross: the one that began later is kept.
+        if had.is_some_and(|f| f.looked_at > looked_at) {
+            return;
+        }
+        let f = agent_folders::Folder {
+            agent: agent.clone(),
+            bytes: had.filter(|_| !whole).map_or(bytes, |f| f.bytes),
+            path,
+            last_used_at,
+            retired,
+            looked_at,
+            found,
+        };
+        folders.0.insert(agent, f);
+        folders.1 = true;
     }
 
     /// Look at the folders whose agents began, ended or were retired since they were looked at, beside the tick: a
@@ -7258,21 +7269,32 @@ impl Runner {
         let had = folders.0.len();
         folders.0.retain(|login, _| now.contains_key(login));
         folders.1 |= folders.0.len() < had;
-        let changed: BTreeSet<String> = now
+        let changed: Vec<_> = now
             .into_iter()
             .filter(|(login, (_, last_used_at, retired))| {
                 folders.0.get(login).map(|f| (f.last_used_at, f.retired))
                     != Some((*last_used_at, *retired))
             })
-            .map(|(login, _)| login)
             .collect();
         drop(folders);
-        let looking = self.folders_looking.try_lock().is_err();
-        if changed.is_empty() || looking {
+        if changed.is_empty() || self.folders_looking.try_lock().is_err() {
             return;
         }
         let me = self.clone();
-        std::thread::spawn(move || me.look_at_folders(Some(&changed)));
+        std::thread::spawn(move || {
+            // One at a time. Another tick's thread may have got here first.
+            let Ok(_one) = me.folders_looking.try_lock() else {
+                return;
+            };
+            for (agent, folder) in changed {
+                // Its sleep looks at all of them.
+                if me.resting.load(Ordering::SeqCst) {
+                    return;
+                }
+                // Each has its own time: it isn't looked at again until its agent begins, ends or is retired.
+                me.look_at_folder(agent, folder, Instant::now() + left_here::LOOK, None);
+            }
+        });
     }
 
     /// The report of the agents' folders, where one is owed; it's owed no more.
