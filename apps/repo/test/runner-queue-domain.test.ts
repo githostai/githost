@@ -5182,6 +5182,26 @@ describe("a person's own codespace", () => {
     expect(f.boots).toEqual([]);
   });
 
+  it("goes on saying it's shutting down after its person's Stop, whatever its githostd still says, until they want it back", async () => {
+    const f = await fresh(CS);
+    await ready();
+    await putOk({ start: true });
+    await later(0);
+    await takeOne();
+    const up = { state: "Available", since: 1, idle_timeout_minutes: 30 };
+    await report({ machine: up });
+    expect(states(f).at(-1)).toBe("Available");
+    expect((await enter("down", A.person, A.person)).status).toBe(200);
+    const before = states(f).length;
+    // Saving its disk, it still answers, and says something else that's news.
+    await report({ machine: up, claude_signed_in: false });
+    await report({ machine: up, claude_signed_in: true });
+    expect(new Set(states(f).slice(before))).toEqual(new Set(["ShuttingDown"]));
+    await putOk({ start: true });
+    await report({ machine: up, claude_signed_in: false });
+    expect(states(f).at(-1)).toBe("Available");
+  });
+
   it("stays stopped through what its agent had under way, and starts for its person alone (program#474)", async () => {
     const wake = (asked?: RunnerQueue.EnqueueBody["asked"]): Promise<unknown> =>
       ok(CS, "POST", "/jobs", session("wake"), {
