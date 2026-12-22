@@ -6809,14 +6809,15 @@ function isBack(
 
 /**
  * Why a move left it not working (causeSaid). In githost's own container there's no sign-in for anyone to
- * redo: it calls Claude with its person's kept key or sign-in, so one Claude turned away is `key-refused`
- * (githost#470).
+ * redo: it calls Claude with its person's kept key or sign-in (`metered`), so one Claude turned away is
+ * `key-refused` (githost#470). On Remote Control it runs on a person's own login, which they do redo.
  */
-function causeOfMove(body: Session.MovedBody): Cause | null {
+function causeOfMove(
+  body: Session.MovedBody,
+  { metered }: Pick<Session.Val, "metered">,
+): Cause | null {
   const cause = causeSaid(body);
-  return cause === "credential" && body.runner === Runner.CONTAINER_RUNNER
-    ? "key-refused"
-    : cause;
+  return cause === "credential" && metered ? "key-refused" : cause;
 }
 
 /**
@@ -7144,7 +7145,7 @@ async function sessionMoved(
   const until = waitOf(body, now);
   // Set inside the write below: a property, since a closure's assignment to a `let` isn't seen here.
   const caught = { notRenewed: false, resaid: false };
-  const cause = causeOfMove(body);
+  const cause = causeOfMove(body, session);
   const moved = context.storage.transactionSync(() => {
     if (body.seq <= session.lastMoveSeq) return undefined;
     // A renewal that didn't start: its runner never said it ended the old session, so that one goes
