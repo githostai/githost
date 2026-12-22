@@ -667,8 +667,7 @@ fn internal(cmd: &str, mut args: Vec<String>) {
     };
     let home = opt("--home").map(PathBuf::from);
     let socket = opt("--socket");
-    // The flag is what sessions started by an earlier githostd still run.
-    let nonce = opt("--session").or_else(|| std::env::var("GITHOST_SESSION").ok());
+    let nonce = std::env::var("GITHOST_SESSION").ok();
     #[cfg(unix)]
     let shell = opt("--shell");
     match cmd {

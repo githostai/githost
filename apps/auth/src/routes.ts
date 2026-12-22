@@ -599,9 +599,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "DELETE",
     path: "/org-deleted",
     accepts: [service(["auth"], "org-deleted")],
-    subrequests: 2,
+    subrequests: 3,
     summary:
-      "At an organization's agent, from its restore's walk: un-revoked as POST /restore does, with no new token, and its stop standing, so it waits until someone starts it. Its version reaches its home Tenant (1), and the listing hears (1). One a site administrator revoked stays revoked. 204.",
+      "At an organization's agent, from its restore's walk: un-revoked as POST /restore does, with no new token, and its stop standing, so it waits until someone starts it. Its version reaches its home Tenant (1), and the listing (1) and its own Inbox (1) hear. One a site administrator revoked stays revoked. 204.",
     // Measured as POST /restore's, without its token.
     rows: { read: 80, written: 56 },
   },
@@ -752,12 +752,12 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "PUT",
     path: "/creator",
     accepts: [principal, service(FRONTS, "agents")],
-    subrequests: 12,
+    subrequests: 13,
     // Measured in auth's own tests (rows-from-units.ts): at most 54 read and 41 written past the floor. Under another
     // person, each token that ends besides, as POST /tokens/made-by ends them, bounded by the tokens cap (5,000).
     rows: { read: 60580, written: 45554 },
     summary:
-      "Adopt an agent (main's POST /users/:login/adopt): a person, its person owner or an owner of its organization (whichMembers, 1), on a full credential, becomes its creator, heading its chain. An agent adopts none (githost#530). At work on somebody's computer, it stops there unless its owner says that computer takes them (1). Where another person headed its chain, its personal tokens end but those the adopter made, each named in the answer, and its home hears before this answers (1). Never a retired agent (409). The adopter's Account records the child first (1); the owner's list hears, and the directory through it (1, best effort); the old creator drops it (1, best effort). Its home hears on its own queue, and the list again after a failure.",
+      "Adopt an agent (main's POST /users/:login/adopt): a person, its person owner or an owner of its organization (whichMembers, 1), on a full credential, becomes its creator, heading its chain. An agent adopts none (githost#530). At work on somebody's computer, it stops there unless its owner says that computer takes them (1). Where another person headed its chain, its personal tokens end but those the adopter made, each named in the answer, and its home hears before this answers (1). Never a retired agent (409). The adopter's Account records the child first (1); the owner's list hears, and the directory through it (1, best effort), and its own Inbox whom it answers to now (1, best effort); the old creator drops it (1, best effort). Its home hears on its own queue, and the list again after a failure.",
   },
   {
     aspect: "agents",

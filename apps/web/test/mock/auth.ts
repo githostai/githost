@@ -2077,7 +2077,11 @@ async function sessionRoutes(
         cascade: null,
         stopped:
           tidy && !tidyTaken
-            ? { reason: "creator_left", orgId: 1 }
+            ? // builder-1 only sees it in acceptance's list, so it isn't told why.
+              request.headers.get("authorization") ===
+              "Bearer v2.seal.builder-1"
+              ? { reason: "unavailable" }
+              : { reason: "creator_left", orgId: 1 }
             : stops.has(accountId)
               ? {
                   reason: "stopped",

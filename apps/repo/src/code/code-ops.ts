@@ -351,6 +351,34 @@ function intParam(p: Params, k: string, def: number, max: number): number {
   return n === 0 ? def : Math.min(n, max);
 }
 
+/** What one history request passes over, at most: as many commits as the engine walks for one. */
+const MAX_HISTORY_SKIP = 20_000;
+
+/** A time in epoch ms, under its own name; nothing when it isn't asked. */
+function timeParam(p: Params, k: string): Record<string, number> {
+  const v = p[k];
+  if (v === undefined) return {};
+  return typeof v === "number" && Number.isSafeInteger(v)
+    ? { [k]: v }
+    : fail(400, `${k} must be a time in ms`);
+}
+
+/** The most addresses one person's commits are found by. */
+const MAX_ADDRESSES = 50;
+
+/** A person's addresses, under their own name; nothing when nobody's asked for. */
+function addressesParam(p: Params, k: string): Record<string, string[]> {
+  const v = p[k];
+  if (v === undefined) return {};
+  if (!Array.isArray(v) || v.length > MAX_ADDRESSES)
+    return fail(400, `${k} must be at most ${MAX_ADDRESSES} addresses`);
+  return {
+    [k]: v.map((a: unknown) =>
+      typeof a === "string" ? a : fail(400, `${k} must be addresses`),
+    ),
+  };
+}
+
 /** Blame's ranges: [[start, end], …], 1-based, start ≤ end; null for the whole file. */
 function rangesParam(p: Params): [number, number][] | null {
   const v = p.ranges;
@@ -1022,6 +1050,7 @@ async function history(call: CodeCall, p: Params): Answer<"history"> {
     return { commits: [], next: null, scanned: 0 };
   const { oid } = await resolve(call, ref);
   const cursor = optString(p, "cursor");
+  const skip = intParam(p, "skip", 0, MAX_HISTORY_SKIP);
   // The walk's frontier, as the last page gave it back: commits the caller names.
   for (const c of cursor?.split(",") ?? []) if (c !== "") byId(call, c);
   const h = await engine<
@@ -1033,6 +1062,11 @@ async function history(call: CodeCall, p: Params): Answer<"history"> {
     path: optString(p, "path") ?? "",
     limit: intParam(p, "limit", 50, 500),
     ...(cursor !== undefined ? { cursor } : {}),
+    ...(skip > 0 ? { skip } : {}),
+    ...timeParam(p, "since"),
+    ...timeParam(p, "until"),
+    ...addressesParam(p, "authors"),
+    ...addressesParam(p, "committers"),
   });
   const commits = joinCommits(call, h.commits);
   if (!optBool(p, "whose")) return { ...h, commits };
