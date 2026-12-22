@@ -192,6 +192,47 @@ fn write_bundle(
     Ok((format!("{KEPT_DIR}/{name}.bundle"), bytes))
 }
 
+/// The bundles ends kept in an agent's folder ([`KEPT_DIR`]), oldest first: each one's path from the folder,
+/// and its size.
+pub fn bundles(workdir: &Path) -> Vec<(String, u64)> {
+    let mut found: Vec<(String, u64)> = std::fs::read_dir(workdir.join(KEPT_DIR))
+        .map(|d| {
+            d.flatten()
+                .filter_map(|x| {
+                    let name = x.file_name().into_string().ok()?;
+                    let len = x.metadata().ok()?.len();
+                    name.ends_with(".bundle")
+                        .then(|| (format!("{KEPT_DIR}/{name}"), len))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    found.sort();
+    found
+}
+
+/// What to tell a person of work in an ended agent's repositories that githost doesn't have. `kept` is
+/// whether its last end saved all of it: bundles from an end before that stay until somebody deletes them.
+pub fn not_taken(workdir: &Path, kept: bool) -> Option<String> {
+    let bundles = bundles(workdir);
+    let named: Vec<String> = bundles
+        .iter()
+        .map(|(n, len)| format!("{n} ({})", crate::disk::human(*len)))
+        .collect();
+    let named = named.join(", ");
+    match (kept, bundles.is_empty()) {
+        (true, true) => None,
+        (true, false) => Some(format!(
+            "work from its repositories that githost didn't take, as git bundles: {named}"
+        )),
+        (false, true) => Some("work in its repositories that wasn't all saved".into()),
+        (false, false) => Some(format!(
+            "work in its repositories that wasn't all saved. What githost didn't take is also there as git \
+             bundles: {named}"
+        )),
+    }
+}
+
 /// A file name from free text: letters, digits, `-` and `_`, the rest as `-`.
 fn file_name(s: &str) -> String {
     let n: String = s
@@ -354,7 +395,7 @@ const NAMED: usize = 3;
 
 /// [`Loose`] in `workdir`, nearest first. A folder that can't be read may
 /// hold some, so it isn't `whole`. What's never the agent's work isn't counted: githost-runner's own
-/// folder, and the Finder's `.DS_Store`.
+/// folder, and the Finder's `.DS_Store`. Nor are the bundles an end kept, which [`not_taken`] names.
 pub fn loose(workdir: &Path) -> Loose {
     let until = Instant::now() + Reach::FAR.time;
     let mut out = Loose {
@@ -386,7 +427,7 @@ pub fn loose(workdir: &Path) -> Loose {
         entries.sort_by_key(std::fs::DirEntry::file_name);
         for x in entries {
             let name = x.file_name();
-            if name == ".DS_Store" || (d == workdir && name == RUNNERS_OWN) {
+            if name == ".DS_Store" || (d == workdir && (name == RUNNERS_OWN || name == KEPT_DIR)) {
                 continue;
             }
             if x.file_type().is_ok_and(|t| t.is_dir()) {
