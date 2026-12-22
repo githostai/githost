@@ -68,12 +68,17 @@ export async function claudeHere(
 
 /**
  * Where an account's Claude API key is set: its Codespaces secret ANTHROPIC_API_KEY, the form filled in but for the key.
- * githost holds it back to Anthropic, so no agent sees it.
+ * githost holds it back to Anthropic, so no agent sees it. `elsewhere`: the secret already kept for other hosts or
+ * calls, if any. When that's the key itself, a key for Claude goes in its place, on its own page.
  */
-export function claudeKeyPath(owner: {
-  readonly login: string;
-  readonly org: boolean;
-}): string {
+export function claudeKeyPath(
+  owner: { readonly login: string; readonly org: boolean },
+  elsewhere?: string,
+): string {
+  if (elsewhere === "ANTHROPIC_API_KEY")
+    return owner.org
+      ? `/orgs/${encodeURIComponent(owner.login)}/settings/secrets/codespaces/${elsewhere}`
+      : secretPath(elsewhere);
   const at = owner.org
     ? `/orgs/${encodeURIComponent(owner.login)}/settings/secrets/codespaces/new`
     : "/settings/codespaces/secrets/new";

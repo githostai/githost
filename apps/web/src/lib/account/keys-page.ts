@@ -337,7 +337,7 @@ function gave(
     title,
     text:
       agents.length === 0
-        ? `${new Intl.ListFormat("en").format(all)} have it when they next start. githost hasn't told them.`
+        ? `Agents working in ${new Intl.ListFormat("en").format(repositories)} have the key when they next start. githost hasn't told them.`
         : `${new Intl.ListFormat("en").format(all)} can use it. An agent named here that's at work has it within seconds and is told, and any other has it when it next starts.`,
   };
 }

@@ -49,7 +49,8 @@ interface ClaudeHere {
   /** null: no agent was named, or this instance runs no containers. */
   readonly credential:
     | { readonly state: "kept"; readonly secret?: string | undefined }
-    | { readonly state: "none" }
+    /** `elsewhere`: a secret kept under a credential's name, limited to other hosts or calls than messages to Claude. */
+    | { readonly state: "none"; readonly elsewhere?: string | undefined }
     | { readonly state: "not-chosen"; readonly secret: string }
     | null;
 }

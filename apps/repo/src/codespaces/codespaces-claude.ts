@@ -10,6 +10,7 @@
 // Only api calls these, on its own `codespaces-claude` claim, with the agent auth vouched for; auth, on its own for the
 // account, asks the two that answer no box (`kept`, `login/holder`). Every box here is
 // sealed to the engine's keys ring; nothing in this Worker opens one.
+import type * as KeyPlace from "@githost/lib/key-place";
 import * as Codespaces from "./codespaces.ts";
 
 /** The runtime credential's names, in the order they're preferred. */
@@ -27,11 +28,18 @@ interface RuntimeAsk {
   readonly agentId: number;
 }
 
-/** Its answer: the credential's name and its box, or none at this level for this agent. */
+/** Its answer: the credential's name, its box and where it may go, or none at this level for this agent. */
 interface Runtime {
-  readonly runtime: { readonly name: RuntimeName; readonly box: string } | null;
+  readonly runtime: {
+    readonly name: RuntimeName;
+    readonly box: string;
+    /** The engine holds each call to it. Null: any call to Claude. */
+    readonly place: KeyPlace.Place | null;
+  } | null;
   /** With none: one that's kept here, but that its person hasn't chosen this agent for. */
   readonly notChosen?: RuntimeName;
+  /** With none, nor one to choose: one that's kept here for other hosts or calls than messages to Claude. */
+  readonly elsewhere?: RuntimeName;
 }
 
 /**
@@ -44,6 +52,7 @@ interface RuntimeKept {
   readonly name?: RuntimeName;
   /** As Runtime's. */
   readonly notChosen?: RuntimeName;
+  readonly elsewhere?: RuntimeName;
 }
 
 /** POST /codespaces/claude/login/ask: the pair for a container start that hasn't had it, and the lease. */
