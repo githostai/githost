@@ -82,6 +82,17 @@ function chooseDefault(
   if (name === undefined || name === was) return;
   const rules = ProtectionSql.list(context.sql).map(protectionSummary);
   if (mostSpecific(HEADS + was, rules) !== null) return;
+  setDefault(context, name, write.act, now);
+}
+
+/** An empty repository's default branch is `name`, by `act`: inside the caller's transaction. */
+function setDefault(
+  context: Repo.Context,
+  name: string,
+  act: Acts.Def,
+  now: number,
+): void {
+  const was = context.entity.defaultBranch;
   const after = RepoSql.update(
     context.sql,
     context.entity,
@@ -93,7 +104,7 @@ function chooseDefault(
     context,
     {
       type: "repo.edited",
-      actor: Acts.actorOf(write.act),
+      actor: Acts.actorOf(act),
       subject: { kind: "repo", id: String(after.repoId) },
       payload: {
         name: after.name,
@@ -105,7 +116,7 @@ function chooseDefault(
       },
     },
     now,
-    { act: ActsSql.put(context.sql, write.act) },
+    { act: ActsSql.put(context.sql, act) },
   );
 }
 
@@ -861,5 +872,6 @@ export {
   removeAllKept,
   removeKept,
   restoreKept,
+  setDefault,
   withoutTakenBack,
 };
