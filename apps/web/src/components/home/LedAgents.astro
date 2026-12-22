@@ -8,7 +8,7 @@
  * @example <LedAgents agents={led} goals={orders.length === 0} me={me} who={home.who} />
  */
 import { leadWords, waitsSince, type LedAgent } from "../../lib/home/led";
-import { heldAsk, isQuestion, questionLine } from "../../lib/account/spoke-words";
+import { heldAsk, isQuestion, questionLine, type HeldAsk } from "../../lib/account/spoke-words";
 import { askedHref } from "../../lib/account/asked-in";
 import { askShown, askWords, onOf, type AskedThere } from "../../lib/account/ask-words";
 import StateLabel from "../StateLabel.astro";
@@ -40,6 +40,9 @@ const names = (text: string, i: Issue) =>
 
 /** What it waits for the reader for: an answer, or their Done or Not yet on its goal. */
 const waits = (a: LedAgent) => (waitsSince(a) === null ? null : a.asksYou !== null ? "answer" : "done");
+/** Where that's done: what holds its start, where it's theirs to move, since writing to it moves nothing; or its page. */
+const answerHref = (login: string, asksYou: LedAgent["asksYou"], held: HeldAsk | null) =>
+  held !== null && held.at !== null ? held.at.href : `${accountPath(login, "agent")}${asksYou === null ? "#goal" : "#write-text"}`;
 const rows = agents.flatMap((a) => {
   const u = who(a.agentId);
   if (u.type !== "Bot") return [];
@@ -63,7 +66,7 @@ const rows = agents.flatMap((a) => {
         <p class="hl-who">
           <a class="hl-name" href={accountPath(r.login, "agent")} title={r.login}>{r.shown}</a><span class="sr-only"> (agent)</span>
           {r.for !== undefined && <span class="hl-for ink-links">for <a href={`/${r.for}`}>{r.for}</a></span>}
-          {waitsSince(r) !== null && <span class="hl-asks"><a href={`${accountPath(r.login, "agent")}${r.asksYou === null ? "#goal" : "#write-text"}`}><StateLabel kind="session" state="asking" size="sm" /><span class="sr-only">: answer {r.shown}</span></a> {(r.asked === null || r.asked.held !== null) && <Time at={waitsSince(r)!} format="lasting" />}</span>}
+          {waitsSince(r) !== null && <span class="hl-asks"><a href={answerHref(r.login, r.asksYou, r.asked?.held ?? null)}><StateLabel kind="session" state="asking" size="sm" /><span class="sr-only">: {r.asked !== null && r.asked.held !== null && r.asked.held.at !== null ? `${r.asked.held.at.label} for` : "answer"} {r.shown}</span></a> {(r.asked === null || r.asked.held !== null) && <Time at={waitsSince(r)!} format="lasting" />}</span>}
         </p>
         {goals && r.goal !== null && (
           <p class="hl-goal">{r.goal.sentence}{r.goal.state !== "open" && waits(r) !== "done" && <span class="hl-goal-state">{" "}{r.goal.state === "done" ? "Done" : "It says it's done"}</span>}</p>

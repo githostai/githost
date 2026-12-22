@@ -8,12 +8,15 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   IMAGE_TOOLS,
+  type Hook,
+  withRun,
   MAX_IMAGE_FILES_BYTES,
   namesImageFile,
   register,
   sendWithImages,
   withImageFiles,
 } from "../hooks/register.ts";
+import { bareHost } from "./stub.ts";
 
 const PNG = Uint8Array.from([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 1, 2,
@@ -167,18 +170,61 @@ const CALL = {
   images: [{ path: "/w/shot.png", alt: "The page" }],
 };
 
-void test("a file is read only once the call is allowed: no tool.call hook touches a comment", () => {
-  const hooked: { event: string; tools: unknown }[] = [];
-  register((event: string, matcher: unknown) => {
-    if (typeof matcher === "object" && matcher !== null && "tool" in matcher)
-      hooked.push({ event, tools: matcher.tool });
+void test("a file is read only once the call is allowed: before that, a comment passes with its file's name and nothing touched", async () => {
+  const hooked: { event: string; handler: Hook }[] = [];
+  register((event: string, matcher: unknown, handler?: Hook) => {
+    if (
+      handler !== undefined &&
+      typeof matcher === "object" &&
+      matcher !== null &&
+      "tool" in matcher &&
+      [matcher.tool].flat().includes(CALL.tool)
+    )
+      hooked.push({ event, handler });
   });
-  assert.deepEqual(
-    hooked
-      .filter(({ tools }) => [tools].flat().includes("mcp__githost__comment"))
-      .map(({ event }) => event),
-    ["tool.run"],
+  // `tool.call` comes before whoever is asked says yes, and `tool.run` after.
+  assert.deepEqual(hooked.map(({ event }) => event).sort(), [
+    "tool.call",
+    "tool.run",
+  ]);
+  const untouched = new Proxy(bareHost(), {
+    get: (_t, key) =>
+      assert.fail(`$.${String(key)} was used before the call was allowed`),
+  });
+  const passed: unknown[] = [];
+  await hooked
+    .find(({ event }) => event === "tool.call")
+    ?.handler(untouched, CALL, (e) => {
+      passed.push(e);
+      return Promise.resolve();
+    });
+  assert.deepEqual(passed, [CALL]);
+});
+
+void test("a comment with a picture keeps the run it names (githost#127)", async () => {
+  const g = githost({
+    content: [{ type: "text", text: '{"id":7}' }],
+    isError: false,
+    structuredContent: { id: 7 },
+  });
+  const run = "0123456789abcdef0123";
+  await sendWithImages(
+    { ...disk({ "/w/shot.png": PNG }), mcp: g.mcp },
+    withRun(CALL, run),
   );
+  assert.deepEqual(g.calls, [
+    [
+      "githost",
+      "comment",
+      {
+        repo: "o/r",
+        number: 1,
+        markdown: "hi",
+        session: run,
+        images: [{ alt: "The page", content_base64: b64(PNG) }],
+      },
+    ],
+  ]);
 });
 
 void test("an allowed call goes to githost with the file's bytes and only the tool's own arguments", async () => {

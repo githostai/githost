@@ -1236,6 +1236,8 @@ const claudeUsed = {
   body: {
     call: "c1",
     at: 0,
+    stream: "0b0e7c1a-1111-4222-8333-000000000000",
+    seq: 1,
     usage: {
       model: "claude-opus-5-5",
       input: 10,
