@@ -5,12 +5,12 @@
 import { FOUND_RETRIES } from "@githost/directory/read";
 
 /**
- * 22, a fixed count far inside the Workers Paid limit. Home sets it, 19 of its own and the shell's 2
- * (lib/home/read.ts), and so does an agent's page (lib/account/profile.ts), plus found()'s one
- * primary retry for the directory, the one database a page reads through it (d1.ts FOUND_RETRIES).
+ * 24, a fixed count far inside the Workers Paid limit. The Agents list sets it, at 23 with the shell's
+ * (pages/agents/index.astro: whose agents, their words, what stopped, and what was asked of the reader), plus
+ * found()'s one primary retry for the directory, the one database a page reads through it (d1.ts FOUND_RETRIES).
  * Each page's own count is held by its ceiling, not by this.
  */
-export const BUDGET = 21 + FOUND_RETRIES;
+export const BUDGET = 23 + FOUND_RETRIES;
 
 /**
  * Calls a page may make again, apart from its BUDGET, when a seal is refused for its grant

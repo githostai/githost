@@ -325,8 +325,9 @@ const PROJECTS_ROUTES: readonly Route[] = [
     summary:
       "Projects.DraftAdd (a writer's) → 201 the draft's item. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), the directory's counts (1).",
     // §4's figure: the items counted on the Project's row, so a draft costs the same at any size. Its
-    // burn-up row (item_states and its index) is an allowance in both: 4 read, 2 written.
-    rows: { read: 44, written: 17 },
+    // burn-up row (item_states and its index) is an allowance in both: 4 read, 2 written. The mark
+    // that the directory is behind, set and cleared, is 6 read and 2 written (projects-ops.ts tell).
+    rows: { read: 50, written: 17 },
   },
   {
     aspect: "projects",
