@@ -80,6 +80,17 @@ export function ownersIn(
   return { ids: ids.slice(0, MAX_OWNERS), past: ids.slice(MAX_OWNERS) };
 }
 
+/** One of them alone, however many the person answers for; 404 where it isn't theirs to answer for. */
+function onlyOwner({ ids, past }: Owners, owner: number): Owners {
+  if (!ids.includes(owner) && !past.includes(owner))
+    throw new HttpError({
+      status: 404,
+      type: "not_found",
+      message: "Not Found",
+    });
+  return { ids: [owner], past: [] };
+}
+
 /** One owner's answer. */
 interface Read<T> {
   readonly owner: number;
@@ -196,13 +207,20 @@ const loginIn =
  * `GET /user/home/stops`: what stopped the agents the person answers for that nobody chose, by cause
  * and what it's about, most agents first, at most Tenant.Listing.MAX_INCIDENTS of them over every
  * owner. Calls: the person's organizations (1), each owner's GET /agents/incidents (≤ MAX_OWNERS, at
- * once), and the owners' names (1).
+ * once), and the owners' names (1). With `only`, one owner's by its id, past the last included.
  */
-export async function homeStops(deps: Deps) {
+export async function homeStops(
+  deps: Deps,
+  { only }: { readonly only?: number | undefined } = {},
+) {
+  const all = await ownersOf(deps);
   return stopsShape(
     deps.origin,
-    await eachOwner(deps, "home/stops", await ownersOf(deps), (tenantId) =>
-      Tenant.incidents(deps.tenant, { tenantId }),
+    await eachOwner(
+      deps,
+      "home/stops",
+      only === undefined ? all : onlyOwner(all, only),
+      (tenantId) => Tenant.incidents(deps.tenant, { tenantId }),
     ),
   );
 }
@@ -280,7 +298,7 @@ export async function homeNeeds(deps: Deps) {
 }
 
 function stopsShape(origin: string, r: OwnersRead<Tenant.Listing.Incidents>) {
-  const { ids, names, read, leftOut } = r;
+  const { names, read, leftOut } = r;
   const login = loginIn(r);
   const incidents = read
     .flatMap(({ owner, a }) => a.incidents.map((i) => ({ owner, i })))
@@ -318,7 +336,7 @@ function stopsShape(origin: string, r: OwnersRead<Tenant.Listing.Incidents>) {
       agents_url:
         origin +
         "/api/v3/" +
-        (owner === ids[0] ? "user" : "orgs/" + login(owner)) +
+        (names.get(owner)?.type === "User" ? "user" : "orgs/" + login(owner)) +
         "/agents?" +
         new URLSearchParams({
           sort: "incident",
