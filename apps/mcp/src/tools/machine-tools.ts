@@ -14,6 +14,9 @@ const ID = /^[A-Za-z0-9-]{8,64}$/;
 /** A githost session id. */
 const SESSION_ID = /^[0-9a-f]{20}$/;
 
+/** Which yes of a person's a piece is sent under, as auth marks them. */
+const YES = /^[0-9a-f.]{1,64}$/;
+
 const PURPOSE = "session";
 
 const PLUGIN = {
@@ -27,7 +30,7 @@ const beginSession: Tool = {
   name: "begin_session",
   title: "Begin your session on this machine",
   description:
-    "For githost's plugin, on a person's own machine with no runner: your run for this Claude Code session, begun the first time and found again after (the same native_id is the same run). You work in one window at a time: beginning here moves you here from any other, and a conversation you moved from takes its own run back. `live` is the generation to name in take_delivery, so a window you've left hears it has moved. `transcripts` says whether its transcript may go up: `githost` once your person said so for this machine, else `unasked` or `machine`, and then it stays on the machine. With `githost`, `earlier` says whether what the conversation held before this may go too; otherwise it goes from here on.",
+    "For githost's plugin, on a person's own machine with no runner: your run for this Claude Code session, begun the first time and found again after (the same native_id is the same run). You work in one window at a time: beginning here moves you here from any other, and a conversation you moved from takes its own run back. `live` is the generation to name in take_delivery, so a window you've left hears it has moved. `transcripts` says whether its transcript may go up: `githost` once your person said so for this machine, else `unasked` or `machine`, and then it stays on the machine. With `githost`, `earlier` says whether what the conversation held before this may go too; otherwise it goes from here on. `yes` says which yes it is: name it with each piece you send (append_transcript).",
   inputSchema: object(
     {
       native_id: { type: "string", description: "Claude Code's session id." },
@@ -67,6 +70,7 @@ const beginSession: Tool = {
       session: begun.session,
       transcripts: begun.transcripts,
       earlier: begun.earlier,
+      ...(begun.yes === undefined ? {} : { yes: begun.yes }),
       again: begun.again,
       live: begun.live,
       login: ctx.principal.login,
@@ -123,6 +127,7 @@ const comeBack: Tool = {
       session: begun.session,
       transcripts: begun.transcripts,
       earlier: begun.earlier,
+      ...(begun.yes === undefined ? {} : { yes: begun.yes }),
       again: begun.again,
       live: begun.live,
       login: ctx.principal.login,
@@ -169,12 +174,17 @@ const appendTranscript: Tool = {
   name: "append_transcript",
   title: "Append to your transcript",
   description:
-    "For githost's plugin: the next piece of your session's transcript (whole JSON lines, scrubbed on the machine), at `offset`, the bytes githost has. Answers `bytes` (now held), `have` (githost holds a different amount: send from there), or `refused`: `not-chosen` (your person hasn't said this machine's transcripts go to githost: keep it on the machine), `closed`, `too-big`, `no-session`. At most 1 MiB a piece; empty `text` asks how much githost has, and then `earlier` says whether what was said before your person's yes may go too: false, send what's said from when you first heard the yes. While it's true, a session closed by its last piece still takes what you kept on the machine.",
+    "For githost's plugin: the next piece of your session's transcript (whole JSON lines, scrubbed on the machine), at `offset`, the bytes githost has. Answers `bytes` (now held), `have` (githost holds a different amount: send from there), or `refused`: `not-chosen` (your person hasn't said this machine's transcripts go to githost: keep it on the machine), `changed` (your person has answered again since the yes you name: ask, with empty `text`, before sending more), `closed`, `too-big`, `no-session`. At most 1 MiB a piece; empty `text` asks how much githost has, and then `earlier` says whether what was said before your person's yes may go too: false, send what's said from when you first heard the yes; and `yes` names that yes. While it's true, a session closed by its last piece still takes what you kept on the machine.",
   inputSchema: object(
     {
       session: { type: "string", description: "Your session's id." },
       offset: { type: "integer", minimum: 0 },
       text: { type: "string" },
+      yes: {
+        type: "string",
+        description:
+          "Which yes of your person's this is sent under: `yes`, as begin_session or an empty piece last answered it. Any `text` needs it.",
+      },
       last: {
         type: "boolean",
         description: "The session has ended and this is its last piece.",
@@ -187,7 +197,7 @@ const appendTranscript: Tool = {
   bound: 1,
   write: true,
   async handler(a, ctx) {
-    const { session, offset, text } = a;
+    const { session, offset, text, yes } = a;
     if (typeof session !== "string" || !SESSION_ID.test(session))
       return badArguments("session is your session's id");
     if (
@@ -198,6 +208,10 @@ const appendTranscript: Tool = {
       return badArguments("offset is the byte githost's copy ends at");
     if (typeof text !== "string")
       return badArguments("text is whole JSON lines");
+    if (yes !== undefined && (typeof yes !== "string" || !YES.test(yes)))
+      return badArguments(
+        "yes is what begin_session or an empty piece answered",
+      );
     if (new TextEncoder().encode(text).byteLength > MAX_PIECE)
       return badArguments("text is at most " + String(MAX_PIECE) + " bytes");
     // A question, not an append: where githost's copy ends, and whether it may take more (0 W).
@@ -217,6 +231,7 @@ const appendTranscript: Tool = {
               bytes: offset,
               final: false,
               earlier: checked.earlier === true,
+              ...(checked.yes === undefined ? {} : { yes: checked.yes }),
             }
           : checked,
       );
@@ -227,7 +242,7 @@ const appendTranscript: Tool = {
         { accountId: ctx.principal.id },
         session,
         text,
-        { start: offset, final: a.last === true },
+        { start: offset, final: a.last === true, yes },
       ),
     );
     return toolResult(false, appended);

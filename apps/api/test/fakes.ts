@@ -1067,6 +1067,7 @@ function fakeAdminAccount(s: Sent): Answer | undefined {
           revokedAt: null,
           retiredAt: null,
           placeholder: false,
+          standIn: false,
         }
       : agent
         ? {
@@ -1081,6 +1082,7 @@ function fakeAdminAccount(s: Sent): Answer | undefined {
             revokedAt: null,
             retiredAt: null,
             placeholder: false,
+            standIn: false,
           }
         : {
             accountId: 101,
@@ -1094,6 +1096,7 @@ function fakeAdminAccount(s: Sent): Answer | undefined {
             revokedAt: null,
             retiredAt: null,
             placeholder: false,
+            standIn: false,
           };
   // GET /whoami: the account as GET / gives it, and an agent's current session (s-1).
   if (s.method === "GET" && s.path === "/whoami")
@@ -1366,6 +1369,7 @@ function fakeAccount(s: Sent): Answer {
         revokedAt: null,
         retiredAt: null,
         placeholder: false,
+        standIn: false,
       } satisfies Account.Val,
     };
   if (s.method === "POST" && s.path === "/tokens/full")

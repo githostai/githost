@@ -308,6 +308,8 @@ page. Either way the choice is kept:
   own names. Otherwise it's as your own computer is.
 
 The choice holds from the agent's next start, and for the agents it starts: those run only where it may.
+A session it already has stays where it is, so an agent asleep on your laptop still wakes there. Its Sessions tab says
+so, with **Stop**: stop it, then start it again, and it runs where you chose.
 An agent can't choose another place, for itself or for one it starts.
 
 Until you choose, an agent starts where it last ran. One that has never run starts on your computers if you've
@@ -459,8 +461,8 @@ whoever added it, as below. Its row under **Removed** says which.
    **An agent whose computer has gone offline waits 15 minutes for it,** counted from when githost
    says it went offline. If you start the agent or something wakes it meanwhile, and the computer isn't back by then, it starts
    somewhere else: on another computer that whoever started it may use, or on githost where you chose that.
-   To start it sooner, choose where. Woken by nothing, it stays asleep. If you stopped `githost-runner` yourself, its
-   agents wait for that computer however long it takes, unless you start one somewhere else. An agent that moves
+   To start it sooner, press **Move it now** on its page, or choose where. Woken by nothing, it stays asleep. If you stopped `githost-runner` yourself, its
+   agents wait for that computer however long it takes, unless you press **Start it elsewhere** on one's page. An agent that moves
    starts as whoever started it before, never as whoever wrote to it. It begins a new conversation with
    its goal and role, and its session says why. Moved by a wake, whoever answers for it hears where it runs now. Its old session stops on the first computer once that's
    back within a day, and what it hadn't pushed is pushed then. With nowhere else to go, it waits for its computer, and

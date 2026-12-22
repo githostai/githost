@@ -55,6 +55,8 @@ export interface LedAgent extends AgentSaid {
     /** Someone stopped it: a choice, and nothing gone wrong. */
     readonly chosen: boolean;
     readonly since: number | null;
+    /** When githost starts it again by itself, as when its Claude usage is back; null where nothing says. */
+    readonly until: number | null;
   } | null;
 }
 
@@ -75,7 +77,12 @@ function stoppedOf(
   const c = conditionOf(a, viewer);
   return c.why === null || c.state === "unheard"
     ? null
-    : { why: c.why, chosen: c.chosen, since: c.since };
+    : {
+        why: c.why,
+        chosen: c.chosen,
+        since: c.since,
+        until: a.stop === null ? (a.incident?.until ?? null) : null,
+      };
 }
 
 /** Each owner's, as one list: whoever spoke last first, at most LED_SHOWN, and whether there are more. */

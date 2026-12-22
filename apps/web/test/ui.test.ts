@@ -6673,7 +6673,7 @@ void describe("server rendering", () => {
     ).text();
     assert.match(
       limited,
-      /Out of Claude usage\. It starts again by itself <time/,
+      /Out of Claude usage\. It goes on by itself where it left off, <time/,
     );
     // On a computer that's off nothing wakes it until githost-runner runs there again.
     // s11 was at work as ada stopped it there, so it says that was her doing.

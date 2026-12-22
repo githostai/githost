@@ -1007,23 +1007,30 @@ interface TranscriptCheckBody {
 
 /**
  * Why a part isn't taken. `not-chosen`: the agent's own session on a person's machine, whose person
- * hasn't said its transcripts go to githost (requirements §7); it stays on the machine.
+ * hasn't said its transcripts go to githost (requirements §7); it stays on the machine. `changed`: it
+ * names another yes than the one that stands, or none (githost/githost#657).
  */
 type TranscriptRefusal =
   | "closed"
   | "too-big"
   | "no-session"
   | "not-chosen"
+  | "changed"
   /** A person deleted it for good: nothing more of it is taken. */
   | "deleted";
 
 /**
  * PUT's answer: go ahead, or the bytes already held. Going ahead with the agent's own session on a
  * person's machine, `earlier` says whether what was said there before the person's yes may go too
- * (githost/githost#479); a runner's sends all of it, and has none.
+ * (githost/githost#479), and `yes` which yes it is, for the parts to name; a runner's sends all of it,
+ * and has neither.
  */
 type TranscriptCheck =
-  | { readonly ok: true; readonly earlier?: boolean | undefined }
+  | {
+      readonly ok: true;
+      readonly earlier?: boolean | undefined;
+      readonly yes?: string | undefined;
+    }
   | { readonly have: number }
   | { readonly refused: TranscriptRefusal };
 
