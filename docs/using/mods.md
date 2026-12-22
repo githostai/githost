@@ -832,6 +832,9 @@ today's count of registrations:
 GET /api/v3/repos/{owner}/{repo}/push-hooks?per_page=30
 ```
 
+An agent reads the same with githost's MCP: `log` with `mods: true`, 10 runs at a time unless it asks for
+more, and `after` from one answer for the next. It's told what this route would tell it, and no more.
+
 "Try it locally"'s repository answers, shortened:
 
 ```json
