@@ -194,6 +194,20 @@ function inFlight(sql: SqlStorage, session: string): boolean {
   );
 }
 
+/** Whether a job that ends `session` isn't done: a stop, or its agent's retire. */
+function isEnding(sql: SqlStorage, session: string): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM " +
+          BY_SESSION +
+          " AND session = ? AND kind IN ('stop', 'retire') LIMIT 1",
+        session,
+      )
+      .toArray().length > 0
+  );
+}
+
 /** How many jobs for `session` aren't done. */
 function countOpenFor(sql: SqlStorage, session: string): number {
   return sql
@@ -384,17 +398,22 @@ function renewHeld(sql: SqlStorage, now: number, until: number): JobRow[] {
     .sort((a, b) => a.seq - b.seq);
 }
 
-/** The jobs nobody holds, oldest first (at most 20 a call): queued, or their lease lapsed. */
-function selectTakeable(sql: SqlStorage, now: number): JobRow[] {
+/** The most selectTakeable reads. */
+const TAKEABLE = 20;
+
+/** The jobs nobody holds past seq `after`, oldest first (at most TAKEABLE a call): queued, or their lease lapsed. */
+function selectTakeable(sql: SqlStorage, now: number, after = 0): JobRow[] {
   return sql
     .exec<JobRow>(
       "SELECT " +
         COLUMNS +
         " FROM " +
         OPEN +
-        " AND (state = 'queued' OR (state = 'leased' AND lease_until <= ?)) " +
-        "ORDER BY seq LIMIT 20",
+        " AND seq > ? AND (state = 'queued' OR (state = 'leased' AND lease_until <= ?)) " +
+        "ORDER BY seq LIMIT ?",
+      after,
       now,
+      TAKEABLE,
     )
     .toArray();
 }
@@ -550,6 +569,8 @@ export {
   countOpen,
   countToDo,
   countOpenFor,
+  isEnding,
+  TAKEABLE,
   countQueued,
   inFlight,
   insertJob,

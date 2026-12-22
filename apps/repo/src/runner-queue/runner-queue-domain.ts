@@ -122,6 +122,7 @@ async function receive(
     case "outbox/send":
       return OutboxActor.receive(access, message);
     case "boot/ask":
+    case "boot/limited":
       return BootActor.receive(access, message);
     case "boot/forget":
       return ForgetActor.receive(access, message);

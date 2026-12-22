@@ -7076,6 +7076,53 @@ describe("the queue's other messages, within their declared rows", () => {
     expect(left).toEqual({ open: 880, failed: 19, sessions: 0 });
   });
 
+  it("boot/limited costs no more than its declared rows with 900 held, and leaves a stop its turn", async () => {
+    await fresh(CN);
+    const stub = env.RunnerQueueDomain.getByName(CN);
+    await ok(CN, "POST", "/jobs", session("session"), firstJob("c-1"));
+    await runInDurableObject(
+      stub,
+      (_i: RunnerQueueDomain, state: DurableObjectState) => {
+        const { sql } = state.storage;
+        copies(sql, "jobs", 899, (i) => ({
+          seq: 2000 + i,
+          job_id: "q-" + String(i),
+          session: "s-" + String(i),
+          kind: i === 0 ? "stop" : "start",
+        }));
+        copies(sql, "sessions", 899, (i) => ({
+          session_id: "s-" + String(i),
+          agent_id: 2000 + i,
+        }));
+      },
+    );
+    const used = await measured(CN, (context) =>
+      BootActor.receive(
+        { context },
+        {
+          type: "boot/limited",
+          why: BootActor.LIMITED,
+          cause: "machine-limit",
+          after: 0,
+        },
+      ),
+    );
+    within("boot/limited", used, BootActor.policies["boot/limited"].rows);
+    const left = await runInDurableObject(
+      stub,
+      (_i: RunnerQueueDomain, state: DurableObjectState) =>
+        state.storage.sql
+          .exec<{ open: number; asleep: number; next: number }>(
+            "SELECT (SELECT count(*) FROM jobs WHERE state = 'queued') AS open, " +
+              "(SELECT count(*) FROM sessions WHERE state = 'asleep') AS asleep, " +
+              "(SELECT count(*) FROM actor_queue WHERE type = 'boot/limited') AS next",
+          )
+          .one(),
+    );
+    // All still wait, the stop among them; the 19 starts of this page say why, and the next page is queued.
+    expect(left).toEqual({ open: 900, asleep: 19, next: 1 });
+  });
+
   it("says whether any job is open, waits, or ends a session, and when the next lease lapses, as counting them would", async () => {
     await fresh(CN);
     const stub = env.RunnerQueueDomain.getByName(CN);
