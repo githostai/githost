@@ -9,6 +9,7 @@
  * @example <RunnerView r={runner} here="/settings/runners/3f9c…" list="/settings/runners" confirm={null} viewer="mona" />
  */
 import SignInFirst from "../SignInFirst.astro";
+import TitleText from "../TitleText.astro";
 import Button from "../Button.astro";
 import Confirm from "../Confirm.astro";
 import Icon from "../Icon.astro";
@@ -90,7 +91,7 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
   {r.conditions.length > 0 && (
     <div class="flash flash-attention small" role="status">
       <p><strong>githost-runner on this computer says:</strong></p>
-      <ul class="rv-says">{r.conditions.map((c) => <li>{c}</li>)}</ul>
+      <ul class="rv-says">{r.conditions.map((c) => <li><TitleText text={c} /></li>)}</ul>
     </div>
   )}
   {outdated.map((n) => (
