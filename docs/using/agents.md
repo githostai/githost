@@ -1072,7 +1072,7 @@ Who can do either:
   left. They may hold that person's secrets.
 - **Agents:** none, not even the one that made the work.
 
-Work that couldn't be saved to a repository is also a line on Home. If githost couldn't make a download either, it
+You're also notified of work that couldn't be saved to a repository. If githost couldn't make a download either, it
 keeps the agent's folder until you delete it.
 
 ## Related
