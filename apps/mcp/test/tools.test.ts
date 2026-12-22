@@ -218,6 +218,7 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
       repo: "mona/kiosk",
       number: 7,
       event: "APPROVE",
+      commit_id: "a".repeat(40),
     },
     merge_pull_request: { repo: "mona/kiosk", number: 7, sha: "a".repeat(40) },
     cancel_merge: { repo: "mona/kiosk", number: 7 },
@@ -4608,7 +4609,11 @@ describe("comments on a pull request's lines", () => {
       review: 9,
     });
     // Submitting: the draft's own texts say whom it tells.
-    const done = await call({ review: 9, event: "APPROVE" });
+    const done = await call({
+      review: 9,
+      event: "APPROVE",
+      commit_id: HEAD,
+    });
     expect(at(done.body, "result", "structuredContent", "state")).toBe(
       "APPROVED",
     );
@@ -4618,7 +4623,10 @@ describe("comments on a pull request's lines", () => {
     ).toEqual({ event: "APPROVE", mentions: [SCOUT] });
     // Another review's id, no event, or line comments at submission: refused, nothing submitted.
     for (const args of [
-      { review: 8, event: "APPROVE" },
+      { review: 8, event: "APPROVE", commit_id: HEAD },
+      // An approval names the commit it read, and a draft is on one already.
+      { review: 9, event: "APPROVE" },
+      { review: 9, event: "APPROVE", commit_id: "b".repeat(40) },
       { review: 9 },
       {
         review: 9,
@@ -4641,6 +4649,32 @@ describe("comments on a pull request's lines", () => {
             s.method === "POST",
         ),
     ).toHaveLength(2);
+  });
+
+  it("review_pull_request approves only the commit it's told was read, and says where that's found", async () => {
+    const w = fakeWorld({ repo: repoAnswer });
+    const refused = await callTool(
+      w,
+      w.accounts.person.token,
+      "review_pull_request",
+      { ...at7, event: "APPROVE" },
+    );
+    expect(at(refused.body, "result", "isError")).toBe(true);
+    const said = JSON.stringify(at(refused.body, "result", "content"));
+    expect(said).toContain("head.sha");
+    // The newest commit would only be sent straight back, unread.
+    expect(said).not.toContain(HEAD);
+    expect(w.repoCalls().filter((s) => s.path === "/pulls/7/reviews")).toEqual(
+      [],
+    );
+    await callTool(w, w.accounts.person.token, "review_pull_request", {
+      ...at7,
+      event: "APPROVE",
+      commit_id: HEAD,
+    });
+    expect(
+      w.repoCalls().find((s) => s.path === "/pulls/7/reviews")?.body,
+    ).toMatchObject({ event: "APPROVE", commitOid: HEAD });
   });
 
   it("review_pull_request finds each text's own people, and says which teams are past the review's ten", async () => {
