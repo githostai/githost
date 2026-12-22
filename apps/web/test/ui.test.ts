@@ -1952,6 +1952,7 @@ void describe("server rendering", () => {
     // It will never be on anything again, and said nothing: no Status card.
     assert.doesNotMatch(html, /hasn't said what it's on/);
     assert.doesNotMatch(html, /id="on-h"/);
+    assert.doesNotMatch(html, /Couldn(?:&#39;|')t read/);
     assert.match(
       html,
       /The \$3\.25 it hadn't spent went back to <a href="\/agents\/ada\/builder-1"[^>]*>ada\/builder-1<\/a>/,
@@ -3398,7 +3399,7 @@ void describe("server rendering", () => {
     assert.ok(line !== undefined, String(theirs.status));
     assert.match(
       line,
-      /From pull request #9 .*Not a githost page · not part of atlas|Not a githost page · From pull request #9, not part of atlas/,
+      /^ ?class="rp-who"[^>]*> Not a githost page From pull request #9, not part of atlas\. Pushed by your agent builder-1\. The commit names “Builder One”\. /,
     );
     // Opened by itself, or framed by another site, it's the file's page.
     for (const other of [
@@ -7194,6 +7195,7 @@ void describe("server rendering", () => {
       sentLater: [],
       line: 1,
       next: null,
+      before: null,
       final: false,
       end: 0,
     });
@@ -7230,6 +7232,7 @@ void describe("server rendering", () => {
         sentLater: [],
         line: 2,
         next: 47,
+        before: null,
         final: false,
         end: 47,
       },
@@ -7256,6 +7259,29 @@ void describe("server rendering", () => {
       newest,
       /href="\/agents\/ada\/builder-1\/sessions\/s3">From the start of the conversation</,
     );
+    // What came just before it is one step back, not a walk from the start (githost#801).
+    assert.match(
+      newest,
+      /href="\/agents\/ada\/builder-1\/sessions\/s3\?before=5000000#tx-end">\s*What came before this\s*</,
+    );
+    assert.doesNotMatch(fromStart, /What came before this/);
+    const earlier = await (
+      await get("/agents/ada/builder-1/sessions/s3?before=5000000")
+    ).text();
+    assert.match(earlier, /Earlier words\./);
+    // It says when it's from, and goes on both ways: further back, and to the part they came from.
+    assert.match(earlier, /Dec 17[^·]*·/);
+    assert.match(
+      earlier,
+      /href="\/agents\/ada\/builder-1\/sessions\/s3\?before=4000000#tx-end">\s*What came before this\s*</,
+    );
+    assert.match(
+      earlier,
+      /href="\/agents\/ada\/builder-1\/sessions\/s3\?offset=5000000[^"]*">What comes next</,
+    );
+    assert.doesNotMatch(earlier, />More of the conversation</);
+    // The end its link names is in the page as it's served, so the browser goes there by itself.
+    assert.match(earlier, /<p[^>]*id="tx-end"/);
     const tick = (await (
       await get("/-/read/session?agent=ada/builder-1&session=s2")
     ).json()) as {
@@ -10712,13 +10738,23 @@ void describe("in a browser", () => {
         await says.textContent(),
         "This page asks for a script from cdn.example.com, which isn't loaded here.",
       );
+      const frameTop = (): Promise<number> =>
+        page
+          .locator("[data-page]")
+          .evaluate((e) => e.getBoundingClientRect().top + scrollY);
+      const top = await frameTop();
       await shown.getByRole("button", { name: "Add one" }).click();
       await shown.getByRole("button", { name: "Add one" }).click();
       assert.equal(await count(), "2");
+      // Nothing moved under the thumb that pressed, though the page has saved something now.
+      await page
+        .getByRole("button", { name: "More about this page" })
+        .waitFor();
+      assert.equal(await frameTop(), top);
       // Whose it is stays in sight, and on a phone nothing else of the file's page does.
       assert.match(
         (await page.locator(".rp-who").innerText()).replace(/\s+/g, " "),
-        /^Made by .+ Not a githost page · atlas$/,
+        /^From your agent builder-1 atlas ?· Saved in this browser$/,
       );
       assert.equal(
         await page.locator("[data-file-bar]").isVisible(),
@@ -10730,22 +10766,36 @@ void describe("in a browser", () => {
           await page.locator(".rp-who").evaluate((who) => {
             const strong = who.querySelector("strong");
             const inside = who.querySelector(".rp-in");
-            who.classList.add("rp-theirs");
             const before = who.getBoundingClientRect().height;
             if (strong !== null)
-              strong.textContent = "Made by your agent " + "tide-".repeat(20);
+              strong.textContent = "From your agent " + "tide-".repeat(20);
             if (inside !== null)
-              inside.textContent = " · harbor/" + "tide-".repeat(20);
-            const not = who.querySelector<HTMLElement>(".rp-not");
+              inside.textContent = "harbor/" + "tide-".repeat(20);
+            const saved = who.querySelector<HTMLElement>("[data-saved]");
+            const line = who.getBoundingClientRect();
             return {
-              taller: who.getBoundingClientRect().height - before,
-              cut: not !== null && not.scrollWidth > not.clientWidth,
+              taller: line.height - before,
+              out:
+                (saved?.getBoundingClientRect().right ?? Infinity) > line.right,
             };
           }),
-          { taller: 0, cut: false },
+          { taller: 0, out: false },
         );
       await page.reload();
       assert.equal(await count(), "2");
+      // Somebody else's says first that it isn't githost's, and is said whole.
+      const cut = await page.locator(".rp-who").evaluate((who) => {
+        const was = who.innerHTML;
+        who.classList.remove("rp-own");
+        who.innerHTML = `<strong>Not a githost page</strong><span class="rp-where"><span class="rp-in">Made by ${"tide-".repeat(20)}, in harbor/${"tide-".repeat(20)}</span></span>`;
+        const out = [...who.querySelectorAll("*")].some(
+          (e) => e.scrollWidth > who.clientWidth + 1,
+        );
+        who.classList.add("rp-own");
+        who.innerHTML = was;
+        return out;
+      });
+      assert.equal(cut, false);
 
       // The page can scroll what's around it, and the line that says whose it is stays in sight all the same.
       const scrolledTo = async (): Promise<number> => {
