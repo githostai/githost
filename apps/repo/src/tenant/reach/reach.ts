@@ -191,6 +191,39 @@ type KeyStanding =
     }
   | { readonly may: false; readonly why: KeyRefusal };
 
+/** `GET /reach/account-key-standing`, at a person's or an organization's own Tenant: may an agent use its keys now. */
+interface AccountKeyQuery {
+  readonly accountId: number;
+  readonly homeId: number;
+  /** The repository the agent works in, for a key given to that; null: only what it was given by name. */
+  readonly repoId: number | null;
+}
+
+/** `POST /reach/account-keys-admit`, at the agents' home, as they're about to be given a key of `accountId`'s. */
+interface AccountKeysAdmit {
+  readonly accountId: number;
+  readonly agentIds: readonly number[];
+}
+
+interface AccountKeysAdmitted {
+  readonly agentId: number;
+  readonly grant: KeyGrant;
+}
+
+/** How one key an agent was given stands: its name, or null once it's gone. */
+interface AgentKeyName {
+  readonly agentId: number;
+  readonly number: number;
+  readonly name: string | null;
+  readonly until: number | null;
+}
+
+/** `PUT /reach/agent-key-names`, from the keys object `scope` (`r12`, `a5`). */
+interface AgentKeyNames {
+  readonly scope: string;
+  readonly keys: readonly AgentKeyName[];
+}
+
 /** `GET /reach/key-saver`, at an agent's home: whether `above` is above it now (reach-keys-ops.ts keySaver). */
 interface KeySaverQuery {
   readonly accountId: number;
@@ -216,6 +249,8 @@ type KeyGrant =
 interface AgentKeys {
   readonly repoIds: readonly number[];
   readonly more: boolean;
+  /** The accounts whose key it was given: a person's, or its organization's. Never too few. */
+  readonly accountIds: readonly number[];
   /** Whether an agent below it may have one: it can start those, and tell them what to do with it. */
   readonly below: boolean;
 }
@@ -945,6 +980,28 @@ interface ShutOutAnswer {
   readonly next: number | null;
 }
 
+/** `GET /reach/repos/:repoId/returning`: who gets access back when a deleted repository is restored. */
+interface ReturningAnswer {
+  /** Those with a role on it alone, people before agents. */
+  readonly accounts: readonly {
+    readonly accountId: number;
+    readonly role: Role;
+  }[];
+  readonly teams: readonly {
+    readonly slug: string;
+    readonly name: string;
+    readonly role: Role;
+  }[];
+  /** What every member of its organization has on each of its repositories; null for none, or a person's. */
+  readonly base: Role | null;
+  /** How many agents reach it by a role on all of the owner's repositories. */
+  readonly all: number;
+  /** How many invitations to it can still be accepted once it's back. */
+  readonly invited: number;
+  /** There's more of one of these than is said here. */
+  readonly more: boolean;
+}
+
 /** `GET /reach/repos/:repoId/teams`: the teams granted a repository, and their roles. */
 interface RepoTeamsAnswer {
   readonly teams: readonly (Team & { readonly role: Role })[];
@@ -997,6 +1054,11 @@ export type {
   KeysBy,
   KeysByRepo,
   KeyUseGiven,
+  AccountKeyQuery,
+  AccountKeysAdmit,
+  AccountKeysAdmitted,
+  AgentKeyName,
+  AgentKeyNames,
   KeyGrant,
   KeyQuery,
   AgentKeys,
@@ -1064,6 +1126,7 @@ export type {
   Team,
   GrantPut,
   GrantsAnswer,
+  ReturningAnswer,
   ShutOutAnswer,
   GrantChange,
   InvitationKind,
