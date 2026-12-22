@@ -4,6 +4,7 @@
 //
 //   node --test plugins/githost/test/cut-off.test.ts
 
+import { noTimers } from "./stub.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type Host, register } from "../hooks/register.ts";
@@ -48,6 +49,7 @@ void test("a window opened while githost is out of reach begins its session once
     return tool === "take_delivery" ? { delivery: null } : {};
   };
   const $: Host = {
+    tool: noTimers,
     fs: {
       write: async () => undefined,
       rename: async () => undefined,

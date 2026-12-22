@@ -11,13 +11,11 @@ import {
   leftUnasked,
   type Hook,
   type Host,
-  nextFire,
   parseTurnEnd,
   runsInBackground,
-  wakesAt,
 } from "../hooks/register.ts";
 import type * as Plugin from "../hooks/register.ts";
-import { NO_FILES, NO_PROCESS, NO_TRANSCRIPT } from "./stub.ts";
+import { NO_FILES, NO_PROCESS, NO_TRANSCRIPT, noTimers } from "./stub.ts";
 
 /**
  * 34 real endings, by number: what was pending when the agent stopped, and whether a person reading
@@ -563,36 +561,6 @@ void describe("continue or rest", () => {
     });
   });
 
-  void test("a wake-up's time, from its cron schedule in this computer's time", () => {
-    // Friday, 18 December 2026, 14:30:20.
-    const now = new Date(2026, 11, 18, 14, 30, 20).getTime();
-    const at = (d: number, h: number, m: number) =>
-      new Date(2026, 11, d, h, m).getTime();
-    for (const [schedule, next] of [
-      ["45 14 18 12 *", at(18, 14, 45)],
-      ["*/5 * * * *", at(18, 14, 35)],
-      ["30 14 * * *", at(19, 14, 30)],
-      ["0 9 * * 1-5", at(21, 9, 0)],
-      ["0 9 * * 7", at(20, 9, 0)],
-      ["0 9 20 * 6", at(19, 9, 0)],
-      ["7/20 15,16 * * *", at(18, 15, 7)],
-      ["0 9 1 6 *", undefined],
-      ["@hourly", undefined],
-      ["0 9 * * mon", undefined],
-      ["61 * * * *", undefined],
-    ] as const)
-      assert.equal(nextFire(schedule, now), next, schedule);
-    const crons = (...schedules: string[]) => ({
-      session_crons: schedules.map((schedule) => ({ schedule })),
-    });
-    assert.equal(
-      wakesAt(crons("0 9 * * *", "@hourly", "45 14 * * *"), now),
-      at(18, 14, 45),
-    );
-    assert.equal(wakesAt(crons("@hourly"), now), undefined);
-    assert.equal(wakesAt({}, now), undefined);
-  });
-
   void test("a finished background task doesn't hold it; a running one does", () => {
     const at = (status: string) => ({ background_tasks: [{ status }] });
     assert.equal(runsInBackground(at("running")), true);
@@ -625,6 +593,7 @@ async function started(agent: boolean) {
   const asked: string[] = [];
   const ticks: (() => unknown)[] = [];
   const host: Host = {
+    tool: noTimers,
     mcp: {
       call: async (_server, tool) => {
         asked.push(tool);

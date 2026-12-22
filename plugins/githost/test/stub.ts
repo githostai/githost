@@ -83,6 +83,11 @@ export interface Stub {
 
 const MAX_LINES = 20;
 
+/** Claude Code's tools as the plugin calls them, with no timer set. */
+export const noTimers = {
+  call: () => Promise.resolve({ result: { jobs: [] } }),
+};
+
 export async function startStub(
   opts: { port?: number; leaseMs?: number } = {},
 ): Promise<Stub> {
@@ -631,6 +636,7 @@ export function bareHost(): Host {
     throw new Error("not in this test");
   };
   return {
+    tool: noTimers,
     mcp: { call: none, connect: async () => ({ isConnected: false }) },
     prompt: { submit: async () => ({}) },
     session: { ...NO_TRANSCRIPT, messages: async () => [] },

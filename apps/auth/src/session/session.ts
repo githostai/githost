@@ -25,6 +25,7 @@ import type { MachineState } from "@githost/lib/machine-state";
 import type * as Account from "../account/account.ts";
 import type * as InCodespaces from "../place/in-codespaces.ts";
 import type * as Stop from "../stop/stop.ts";
+import type * as Timer from "../timer/timer.ts";
 import type * as Budget from "../budget/budget.ts";
 import * as Inbound from "@githost/lib/inbound";
 import { isCause, type Cause } from "@githost/lib/causes";
@@ -786,6 +787,8 @@ interface SessionList {
   readonly afresh: boolean;
   /** What its starting session waits on its person for; null when nothing holds it (program#474). */
   readonly held: SessionListHeld | null;
+  /** The next of the timers it set itself, null with none to come (githost#861). */
+  readonly timer: Timer.Next | null;
   readonly next: number | null;
 }
 
@@ -1905,7 +1908,9 @@ type SessionOwedKind =
   | "wake-refused"
   | "lost"
   | "disk"
-  | "removed-moved";
+  | "removed-moved"
+  /** A message or an assignment was to start it, and couldn't. */
+  | "not-started";
 
 /** What one account is told it has to put right about the agent, until that's over (owed-ops.ts). */
 interface SessionOwed {
@@ -1920,7 +1925,7 @@ interface SessionOwed {
   readonly url: string;
   /** Since when, and its event's key. */
   readonly at: number;
-  /** The session it's about. */
+  /** The session it's about; "" for a start that made none. */
   readonly session: string;
   /** The line it shares with other agents of the same cause; absent, it's the agent's own. */
   readonly fold?: SessionFold | undefined;
