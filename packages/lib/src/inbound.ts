@@ -152,6 +152,8 @@ interface InboundWakeMessage {
    * on it wakes nothing (causes.ts needsNews). Absent: judged as new.
    */
   readonly newest?: number | undefined;
+  /** When the Inbox says it again, on its clock, if nothing takes what waits by then. Absent: this is the last. */
+  readonly again?: number | undefined;
   /** The Inbox's clock when it found nothing taking. */
   readonly at: number;
 }
@@ -786,6 +788,7 @@ function isWakeQueueMessage(v: unknown): v is InboundWakeQueueMessage {
     (v["asked"] === undefined || isWakeAsked(v["asked"])) &&
     (v["wrote"] === undefined || isWakeWrote(v["wrote"])) &&
     (v["newest"] === undefined || isTime(v["newest"])) &&
+    (v["again"] === undefined || isTime(v["again"])) &&
     isStrings(v["reasons"])
   );
 }
