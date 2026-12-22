@@ -1789,7 +1789,52 @@ type SessionStateRow = {
   readonly linkTold: string | null;
   /** The start or wake held on its person (SessionMachineAsk, JSON); null for none. */
   readonly machineAsk: string | null;
+  /** What somebody was told they have to put right about it (SessionOwed[], JSON); null for none. */
+  readonly owed: string | null;
 };
+
+/** A line several agents share, or one said again in place. */
+interface SessionFold {
+  readonly incident: string;
+  /** Absent, it's one agent's own line: said again in place, and marked done when it's over. */
+  readonly many?: string;
+  /** The same without how many, for a phone, where the number can't go on counting. */
+  readonly uncounted?: string;
+}
+
+/** What went wrong that somebody has to put right, as the line's event says it (owed-ops.ts). */
+type SessionOwedKind =
+  | "ended"
+  /** Its stop was asked for, and nothing confirmed it: it may still be running, retired or not. */
+  | "unconfirmed"
+  | "wake-refused"
+  | "lost"
+  | "disk"
+  | "removed-moved";
+
+/** What one account is told it has to put right about the agent, until that's over (owed-ops.ts). */
+interface SessionOwed {
+  readonly to: number;
+  /** Told as whoever made the agent: another maker takes it over. */
+  readonly maker: boolean;
+  readonly kind: SessionOwedKind;
+  readonly title: string;
+  readonly url: string;
+  /** Since when, and its event's key. */
+  readonly at: number;
+  /** The session it's about. */
+  readonly session: string;
+  /** The line it shares with other agents of the same cause; absent, it's the agent's own. */
+  readonly fold?: SessionFold | undefined;
+  /** It has been said. */
+  readonly sent: boolean;
+  /** `to` may have a line of the agent's own, to be settled once it's over. */
+  readonly line: boolean;
+}
+
+/** SessionState's `owed` column. */
+const owedOfRow = (kept: string | null): readonly SessionOwed[] =>
+  kept === null ? [] : (JSON.parse(kept) as readonly SessionOwed[]);
 
 /**
  * When a stopping session ends if its runner hasn't stopped it, and its token with it: LAST_HOUR_MS
@@ -1933,6 +1978,8 @@ const NO_SESSION: SessionCompact = {
   session: null,
 };
 
+export { owedOfRow as owedOf };
+export type { SessionFold as Fold, SessionOwed as Owed };
 export type {
   SessionRef as Ref,
   SessionDef as Def,

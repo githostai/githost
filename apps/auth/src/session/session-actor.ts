@@ -8,6 +8,7 @@
 // (session/retire).
 import * as Queue from "@githost/lib/queue";
 import type * as Account from "../account/account.ts";
+import * as OwedOps from "./owed-ops.ts";
 import type * as Session from "./session.ts";
 import * as SessionOps from "./session-ops.ts";
 
@@ -155,6 +156,15 @@ interface SessionUnheardMessage {
 }
 
 /**
+ * Tell `to` how what they have to put right about the agent stands (owed-ops.ts); `attempt`: failures before it.
+ */
+interface SessionOwedMessage {
+  readonly type: "session/owed";
+  readonly to: number;
+  readonly attempt?: number | undefined;
+}
+
+/**
  * Look at the agent's Remote Control link: the down one that began at `since`, once it has lasted, or,
  * null, whether the one its person was told of is over (SessionOps.tellLink). `attempt`: failures before it.
  */
@@ -188,6 +198,7 @@ type SessionMessage =
   | SessionRestingMessage
   | SessionPrepareMessage
   | SessionUnheardMessage
+  | SessionOwedMessage
   | SessionLinkMessage
   | SessionComingUpMessage
   | SessionListedMessage
@@ -217,6 +228,12 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
     why: "An agent that runs but takes none of its messages looks at work on every page, and only this tells anyone otherwise: lost, it can sit so for good. Scheduled for a while after the mark, so a session that was only slow to listen says nothing. The receiver never throws: a send that may pass later queues its own successor with backoff; one refused for good is logged and let go. Its event is the mark's own time, so a repeat lands once.",
     cost: 2,
     rows: { read: 6, written: 4 },
+  },
+  "session/owed": {
+    kind: "must-not-be-lost",
+    why: "An agent that can't go on is one account's to put right, and this line is all that tells them; lost once it's over, it asks for good for what nobody has to do. Ensured in the step that writes what it's about, so a restart between them loses nothing. The receiver never throws: it says how things stand as it runs, so a try again can't bring old news; a send that may pass later queues its own successor with backoff, and one refused for good is logged and let go. Its event is when it went wrong, so a repeat lands once.",
+    cost: 2,
+    rows: { read: 14, written: 6 },
   },
   "session/link": {
     kind: "must-not-be-lost",
@@ -348,6 +365,12 @@ async function receiveSessionMessage(
       return await SessionOps.tellPrepare(access.context, message);
     case "session/unheard":
       return await SessionOps.tellUnheard(access.context, message);
+    case "session/owed":
+      return await OwedOps.tell(
+        access.context,
+        message.to,
+        message.attempt ?? 0,
+      );
     case "session/link":
       return await SessionOps.tellLink(access.context, message);
     case "session/coming-up":

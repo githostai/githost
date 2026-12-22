@@ -294,6 +294,7 @@ interface Delivery {
   /**
    * Each facet in `state.now` is so, and it's no news: held as seen already, on a slot this Inbox has.
    * It tells nobody anything, and only what's ready follows it (slots/asks.ts: whose move a review is).
+   * An account notice arrives read: listed for whoever looks back, and ringing nobody.
    */
   readonly quiet?: boolean | undefined;
   /**

@@ -44,12 +44,21 @@ One object walks the tree and keeps the list: the **top**, which is the agent it
 - **Those that were working carry on** as they do after a canceled session, on the standing of whoever started that session. One that can't is named with why.
 - **Someone who starts one of them alone** has to be able to lift every stop on it. It's all of them or none.
 
+### Telling whoever has to put it right
+
+A start that failed, an end nobody asked for, a wake refused, a disk filling and a move off a removed computer each need one account to do something, usually the agent's maker (`session/owed-ops.ts`).
+
+- **What's owed is kept, and the queue holds only whom to tell.** `SessionState.owed` is written in the step that wrote what went wrong. The message reads it as it runs, so a send tried again says how things stand then, and a restart loses nothing.
+- **A person has one line for each agent.** It says the latest, unread again for each new thing. Once it's over (the agent is at work again, was started again, was retired, or answers to somebody else) the line says so and is read. `recompact` looks for that at every change of the run.
+- **It's settled with whoever was told,** not whoever is the maker by then. A new maker is told what still stands.
+- **Agents stopped by one cause share a line** (`many`), which the cause settles when it's over: a computer back online, not one agent back at work.
+
 ### Retiring and handing on
 
 Retiring and handing on are one saga at the agent's object (`tree-ops.ts`), a page at a time on its queue, because an agent may have made any number of others and hold work in any number of repositories.
 
 - The agents it made move up to its creator. Its issues, pull requests and review requests are handed back, each with an event that names the agent they came from. What can't be handed to anyone is counted and said (`HandBack`), so the notice never claims more than happened.
-- **Its creator hears even when they retired it themselves.** Notifications skip their own actor, so a hand-back is told to the account it names.
+- **Its creator hears what it left them even when they retired it themselves.** Notifications skip their own actor, so a hand-back is told to the account it names. When it left a person nothing to do, one who retired it themselves is told nothing, and one whose agent retired it finds the line already read.
 - **Its scheduled workflows go on.** A schedule belongs to the repository and uses the repository's token, so stopping it would surprise whoever relies on it and keep nothing from the agent.
 - **An organization's agent whose person leaves is stopped by the organization,** since nobody answers for it. Adopting it, or one above it, lifts that stop.
 

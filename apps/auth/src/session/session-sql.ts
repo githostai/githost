@@ -33,6 +33,7 @@ import state0001 from "../../migrations/session-state/0001-no-compact.sql";
 import stops0001 from "../../migrations/session-stops/0001-stops-by.sql";
 import resting0001 from "../../migrations/session-resting/0001-told.sql";
 import machineAsk0001 from "../../migrations/session-machine-ask/0001-ask.sql";
+import owed0001 from "../../migrations/session-owed/0001-owed.sql";
 import linkTold0001 from "../../migrations/session-link-told/0001-told.sql";
 import stopCause0001 from "../../migrations/session-stop-cause/0001-stop-cause.sql";
 import moments0001 from "../../migrations/session-moments/0001-gone.sql";
@@ -162,6 +163,8 @@ const fromMigrations: readonly Migration[] = [
   { aspect: "session-past", version: 1, name: "past", sql: past0001 },
   // SessionState no longer says which sessions were let go: after everything that made its columns.
   { aspect: "session-pruned", version: 1, name: "gone", sql: pruned0001 },
+  // What somebody has to put right about it (githost#821): a column of SessionState, after session-pruned.
+  { aspect: "session-owed", version: 1, name: "owed", sql: owed0001 },
 ];
 
 /**
@@ -212,7 +215,7 @@ const SELECT =
 
 const STATE_COLUMNS =
   "accountId, heardAt, listedGeneration, listedDirty, stopped, heldAt, restingSince, " +
-  "toldState, toldSince, toldSession, toldCause, toldLast, toldComputer, toldWaits, linkTold, machineAsk";
+  "toldState, toldSince, toldSession, toldCause, toldLast, toldComputer, toldWaits, linkTold, machineAsk, owed";
 
 const LIVE = "('starting', 'running', 'asleep')";
 /**
@@ -1871,7 +1874,7 @@ function ensureState(sql: SqlStorage, accountId: number): Session.StateRow {
     .exec<Session.StateRow>(
       "INSERT INTO SessionState (" +
         STATE_COLUMNS +
-        ") VALUES (?, 0, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL) RETURNING " +
+        ") VALUES (?, 0, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL) RETURNING " +
         STATE_COLUMNS,
       accountId,
     )
@@ -1977,6 +1980,21 @@ function setLinkTold(
     .exec(
       "UPDATE SessionState SET linkTold = ? WHERE accountId = ? RETURNING accountId",
       link === null ? null : JSON.stringify(link),
+      accountId,
+    )
+    .toArray();
+}
+
+/** What its people have to put right about it, as it stands. */
+function setOwed(
+  sql: SqlStorage,
+  accountId: number,
+  owed: readonly Session.Owed[],
+): void {
+  sql
+    .exec(
+      "UPDATE SessionState SET owed = ? WHERE accountId = ? RETURNING accountId",
+      owed.length === 0 ? null : JSON.stringify(owed),
       accountId,
     )
     .toArray();
@@ -2314,6 +2332,7 @@ export {
   setModelChoice,
   setRan,
   setLinkTold,
+  setOwed,
   setRemoteControlLink,
   setRemoteControlUrl,
   deletePrepare,

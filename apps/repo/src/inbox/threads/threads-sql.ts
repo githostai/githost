@@ -304,15 +304,20 @@ function foldThread(sql: SqlStorage, w: ThreadWrite): void {
 }
 
 /** An account notice is its own thread, keyed by its event: once written, a resend changes nothing. */
-function insertNotice(sql: SqlStorage, w: ThreadWrite): number | undefined {
+function insertNotice(
+  sql: SqlStorage,
+  w: ThreadWrite,
+  unread: boolean,
+): number | undefined {
   return sql
     .exec<{ threadId: number }>(
       "INSERT INTO threads (key, repo_id, repo, subject, reason, unread, done, updated_at, actor, retired_mention_id, watch) " +
-        "VALUES (?, NULL, NULL, ?, ?, 1, 0, ?, ?, ?, NULL) ON CONFLICT (key) DO NOTHING " +
+        "VALUES (?, NULL, NULL, ?, ?, ?, 0, ?, ?, ?, NULL) ON CONFLICT (key) DO NOTHING " +
         "RETURNING thread_id AS threadId",
       w.key,
       JSON.stringify(w.subject),
       w.reason,
+      unread ? 1 : 0,
       w.at,
       json(w.actor),
       w.retiredMentionId,
