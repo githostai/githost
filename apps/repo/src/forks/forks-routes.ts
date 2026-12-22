@@ -241,9 +241,9 @@ const FORKS_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/forks",
     accepts: [anonymous, principal, job, COLLAB],
-    subrequests: 1,
+    subrequests: 2,
     summary:
-      "The direct forks the caller may see (public, or its own), newest first: ?per_page (≤ 100), ?cursor from the last page's `next`. Keyset on (created_at, repo id). allows(contents:read).",
+      "The direct forks the caller may see (public, or its own; every one, with `every`, for a private repository's owner as themselves, whom its organization's Tenant names), newest first: ?per_page (≤ 100), ?cursor from the last page's `next`. Keyset on (created_at, repo id). allows(contents:read).",
     rows: { read: 10, written: 0 },
   },
 ];

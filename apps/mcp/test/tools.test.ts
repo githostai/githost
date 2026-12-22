@@ -840,6 +840,7 @@ function accountAnswer(s: Sent): Answer {
         // As githost stores it: each line at the length it came in.
         text: '{"type":"user"}      \n          \n{"type":"user","message":"a ',
         next: null,
+        before: null,
         final: false,
         pluginOld: false,
       } satisfies Session.TranscriptPage,
