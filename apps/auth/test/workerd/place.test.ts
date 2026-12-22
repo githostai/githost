@@ -341,6 +341,21 @@ describe("a start in its person's codespaces (program#474)", () => {
       });
   });
 
+  it("is kept from a chat they connected, which is them (githost#583)", async () => {
+    await world();
+    await codespaces({ harbor: ready });
+    const chat = await principalSeal("person", "session", true);
+    const kept = await call(
+      "person",
+      chat,
+      "PUT",
+      "/places/" + String(ACCOUNTS.agent),
+      on("codespaces"),
+    );
+    expect(kept.status, JSON.stringify(kept.body)).toBe(200);
+    expect(await pick()).toMatchObject({ picked: true, id: "harbor" });
+  });
+
   it("tells an agent the same of a codespace's name as of one that isn't there, and never lands it on a computer of that name", async () => {
     await world();
     await codespaces({ harbor: ready });
@@ -425,8 +440,23 @@ describe("a start in its person's codespaces (program#474)", () => {
       sql.exec("UPDATE Codespace SET state = 'Shutdown', wantedAt = 5");
       sql.exec("UPDATE Codespace SET wantedAt = NULL WHERE id = 'alder'");
     });
-    expect(await pick({ asked: false })).toMatchObject({ id: "birch" });
+    const passes = await pick({ asked: false });
+    expect(passes).toMatchObject({ id: "birch" });
+    expect(passes).not.toHaveProperty("waits");
     expect(await pick({ asked: true })).toMatchObject({ id: "alder" });
+    // With its conversation there, or named, it waits for its person, and says so.
+    const back = { resumes: "alder" };
+    expect(await pick({ ...back, asked: false })).toMatchObject({
+      id: "alder",
+      waits: "stopped",
+    });
+    expect(await pick({ ...back, asked: true })).not.toHaveProperty("waits");
+    await choose(on("computer", "alder"));
+    expect(await pick({ asked: false })).toMatchObject({
+      id: "alder",
+      waits: "stopped",
+    });
+    expect(await pick({ asked: true })).not.toHaveProperty("waits");
   });
 
   it("isn't renewed on a computer it was on before, and is renewed in its codespace by whoever may", async () => {

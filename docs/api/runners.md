@@ -360,7 +360,8 @@ not, since its queue holds the start until it has a place. An agent that has nev
 owner has neither a computer nor a Claude credential, with both ways to fix it.
 
 The answer says where it went: `place` is `computer`, or `codespace` in githost's own container, and `waits` is `offline` or `full`
-when its computer can't run it yet, else null. A session on githost because its computer couldn't take
+when its computer can't run it yet, else null. In a person's codespace it's `full`, `sign-in` while nobody is signed
+in to Claude there, `not-standing-by` where the person has stopped agents, or `stopped` where they stopped the codespace. A session on githost because its computer couldn't take
 it has `overflowed`, `offline` or `full`. So does one on another computer than its conversation's, which was
 offline: `overflowed` is `offline`, and it begins a new conversation. One back on githost because the computer it
 ran on was removed, with none left and nobody having chosen where it runs (or only that computer), has `overflowed` `removed`, and whoever
@@ -417,7 +418,8 @@ of your agents runs, from its next start. An organization's owners use
   every agent below it. A start goes back to the codespace its last conversation is in. Otherwise it goes to one
   signed in to Claude with room, one that's up before one asleep, which it wakes. With none like that, it waits in
   one for room or for the person to sign in. Codespaces the person has stopped agents in are left alone, and with no
-  other, the start is refused: 422 `no-codespace`. An organization's agents can't be kept there. For a single
+  other, the start is refused: 422 `no-codespace`. One the person stopped comes up only for a start they make; anyone
+  else's goes to another with room, or waits there until the person lets it go on. An organization's agents can't be kept there. For a single
   codespace, use `computer` with its id as `runner`. One start can go there too, with `"runner": "codespaces"`.
 - `runner` is one computer's id, or one of your codespaces'. Left out, it's any of the owner's. Removing that computer ends the choice
   of it: chosen with `computer`, the choice goes, and the agent goes by what's chosen for the agent above it, else starts as though nobody had chosen; with
