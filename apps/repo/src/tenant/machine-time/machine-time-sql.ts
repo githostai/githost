@@ -7,6 +7,7 @@ import migration0001 from "../../../migrations/machine-time/0001-machine-time.sq
 import migration0002 from "../../../migrations/machine-time/0002-reached.sql";
 import migration0003 from "../../../migrations/machine-time/0003-own.sql";
 import migration0004 from "../../../migrations/machine-time/0004-running.sql";
+import migration0005 from "../../../migrations/machine-time/0005-agent.sql";
 import type * as MachineTime from "./machine-time.ts";
 
 const migrations: readonly Migration[] = [
@@ -19,6 +20,7 @@ const migrations: readonly Migration[] = [
   { aspect: "machine-time", version: 2, name: "reached", sql: migration0002 },
   { aspect: "machine-time", version: 3, name: "own", sql: migration0003 },
   { aspect: "machine-time", version: 4, name: "running", sql: migration0004 },
+  { aspect: "machine-time", version: 5, name: "agent", sql: migration0005 },
 ];
 
 type RunningMachine = MachineTime.Machine & {
@@ -235,6 +237,17 @@ function selectMachine(
     .flatMap(machineOf)[0];
 }
 
+/** Up to when each machine of agent `agentId`'s that runs now is charged: one, or none. */
+function selectAgentChargedTo(sql: SqlStorage, agentId: number): number[] {
+  return sql
+    .exec<{ chargedTo: number }>(
+      "SELECT charged_to AS chargedTo FROM machines WHERE agent_id = ? AND agent_id > 0",
+      agentId,
+    )
+    .toArray()
+    .map((m) => m.chargedTo);
+}
+
 /** The machines running now, by size: how many, and the sum of the times each is charged up to. */
 type Running = {
   readonly size: string;
@@ -326,6 +339,7 @@ export {
   putMachine,
   putWait,
   raiseNoticed,
+  selectAgentChargedTo,
   selectLimit,
   selectMachine,
   selectMost,

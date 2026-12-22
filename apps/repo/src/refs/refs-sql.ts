@@ -681,6 +681,7 @@ function fromRefLogRow(
     at: r.at,
     kept: r.kept !== 0,
     replaced: r.replaced !== 0,
+    ...Acts.throughIn(act.credential),
   };
 }
 

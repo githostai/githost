@@ -157,6 +157,7 @@ describe("a repository deleted, and restored", () => {
     expect(sent.flat()[0]).toEqual({
       kind: "repo/stands",
       agentId: FIRST + 1,
+      writes: true,
       repo: { id: REPO, name: "mona/site" },
       deleted: true,
       at: seq,
@@ -166,6 +167,33 @@ describe("a repository deleted, and restored", () => {
     await drain();
     expect(told()).toEqual([1, 3, 4]);
     expect(sent.flat()[0]).toMatchObject({ deleted: false, at: seq });
+  });
+
+  it("says which of them may write there, by either role", async () => {
+    await roles([1, 2, 3], [], [3, 4]);
+    await runInDurableObject(tenant(), (_instance, { storage }) => {
+      storage.sql.exec(
+        `INSERT INTO audit_act (id, head) VALUES (1, '{"v":1,"act":"a test","at":1,"by":null}')`,
+      );
+      storage.sql.exec(
+        "UPDATE access SET role = 'read' WHERE account_id IN (?, ?)",
+        FIRST + 2,
+        FIRST + 3,
+      );
+      storage.sql.exec(
+        "UPDATE agent_all SET role = 'read' WHERE account_id = ?",
+        FIRST + 4,
+      );
+      storage.sql.exec("DELETE FROM audit_act");
+    });
+    await say({ type: "repo/deleted" });
+    await drain();
+    expect(sent.flat().map((m) => [m.agentId - FIRST, m.writes])).toEqual([
+      [1, true],
+      [2, undefined],
+      [3, true],
+      [4, undefined],
+    ]);
   });
 
   it("says nothing of one that's made, or moved here", async () => {

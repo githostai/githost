@@ -189,6 +189,8 @@ interface HttpErrorInit {
   readonly accepted?: string | undefined;
   /** GitHub's `errors[]`, for a validation failure that names what was wrong. */
   readonly errors?: readonly FieldError[] | undefined;
+  /** What it came from, for a log (errorText). Never sent to whoever asked. */
+  readonly cause?: Error | undefined;
 }
 
 /** The header GitHub names what a refused request needed in, for a fine-grained token or an app. */
@@ -242,7 +244,10 @@ class HttpError extends Error {
   readonly accepted: string | undefined;
   readonly errors: readonly FieldError[] | undefined;
   constructor(init: HttpErrorInit) {
-    super(init.message);
+    super(
+      init.message,
+      init.cause === undefined ? undefined : { cause: init.cause },
+    );
     this.name = "HttpError";
     this.status = init.status;
     this.type = init.type;
@@ -321,10 +326,18 @@ async function fromHttpErrorResponse(
     });
   // Not our error's body (a platform error page, an empty 502): the status is all there is.
   // DomainResponse has no statusText, which HTTP/2 doesn't carry anyway.
+  // The engine's own failures say why in `error`: kept as the cause, for a log and never for whoever asked.
   return new HttpError({
     status: response.status,
     message: "Status " + String(response.status),
     retryAfter: retryAfterOf(response),
+    cause:
+      typeof body === "object" &&
+      body !== null &&
+      "error" in body &&
+      typeof body.error === "string"
+        ? new Error(body.error)
+        : undefined,
   });
 }
 

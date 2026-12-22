@@ -5,7 +5,7 @@
  * it was looked at, so what goes is what its person saw. Only a running codespace can delete one; asleep, one Start
  * stands for them all, and it leaves stopped agents stopped. Nothing at all where no retired agent left a folder.
  *
- * @example <RetiredFolders c={codespace} here={here} asking="ada/scout" />
+ * @example <RetiredFolders c={codespace} here={here} asking="ada/scout" gone={null} again={false} limited={false} />
  */
 import type { AgentFolder } from "@githost/lib/agent-folders";
 import Button from "../Button.astro";
@@ -27,8 +27,10 @@ interface Props {
   gone: { readonly agent: string; readonly looked: number } | null;
   /** Something in it changed as they pressed Delete, so this question is a second one. */
   again: boolean;
+  /** A limit for the month holds, so it can't start: the page says so above, and until when. */
+  limited: boolean;
 }
-const { c, here, asking, gone, again } = Astro.props;
+const { c, here, asking, gone, again, limited } = Astro.props;
 const folders = (c.folders?.folders ?? []).filter((f) => f.retired && !(gone !== null && f.agent === gone.agent && f.looked_at <= gone.looked));
 const more = moreFolders(c.folders?.more ?? 0);
 const up = c.state === "Available";
@@ -57,8 +59,8 @@ const askAt = (f: AgentFolder) => `${here}?${new URLSearchParams({ folder: f.age
       )}
       <div class="set-sheet">
         <div class="set-row">
-          <div class="set-row-main"><p class="set-row-d">What each left here stays until you delete it.{!up && <>{" "}{still ? `${c.displayName} has to be running for that.` : `${c.displayName} is starting.`}</>}</p></div>
-          {!up && still && c.locked === null && <form method="post" action={here}><Button type="submit" name="action" value="start">Start {c.displayName}</Button></form>}
+          <div class="set-row-main"><p class="set-row-d">What each left here stays until you delete it.{!up && <>{" "}{still ? `${c.displayName} has to be running for that${limited ? ", and it can't start until this month's limit lifts" : ""}.` : `${c.displayName} is starting.`}</>}</p></div>
+          {!up && still && c.locked === null && !limited && <form method="post" action={here}><Button type="submit" name="action" value="start">Start {c.displayName}</Button></form>}
         </div>
         <ul class="set-rows" aria-labelledby="rf-h">
           {folders.map((f) => (

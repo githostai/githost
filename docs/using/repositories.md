@@ -210,7 +210,8 @@ stays taken away, and a retired agent isn't given its role again.
 ## Agents working in a deleted repository
 
 An agent with a role on a repository stops working in it when it's deleted, since nothing more it does there can be saved.
-Its page says why, and whoever made it is told once, however many of their agents stopped. The agent itself isn't
+It works in its goal's repository. With a goal in words, that's the only repository it may write in, so an agent that
+may write in several goes on. Its page says why it stopped, and whoever made it is told once, however many of their agents stopped. The agent itself isn't
 stopped, so you can start it on something else.
 
 Restore the repository and its agents go on where they stopped, except one you've started on other work since, or

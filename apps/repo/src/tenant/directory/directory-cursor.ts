@@ -47,8 +47,10 @@ function isEntry(v: unknown): v is { kid: string; key: string } {
   );
 }
 
-/** DATA_KEYS as cursor keys, each derived by HKDF for this one use; a malformed entry is left out. */
-async function readRing(text: string): Promise<readonly CursorKey[]> {
+/** DATA_KEYS' keys, to derive a use's own from; a malformed entry is left out. */
+function rawRing(
+  text: string,
+): readonly { readonly kid: string; readonly raw: Uint8Array<ArrayBuffer> }[] {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
@@ -56,16 +58,21 @@ async function readRing(text: string): Promise<readonly CursorKey[]> {
     return [];
   }
   if (!Array.isArray(parsed)) return [];
+  return parsed.filter(isEntry).flatMap(({ kid, key }) => {
+    const raw = Uint8Array.from(atob(key), (c) => c.charCodeAt(0));
+    return raw.length === 32 ? [{ kid, raw }] : [];
+  });
+}
+
+/** Each derived by HKDF for this one use. */
+async function readRing(text: string): Promise<readonly CursorKey[]> {
   const ring: CursorKey[] = [];
-  for (const e of parsed) {
-    if (!isEntry(e)) continue;
-    const raw = Uint8Array.from(atob(e.key), (c) => c.charCodeAt(0));
-    if (raw.length !== 32) continue;
+  for (const { kid, raw } of rawRing(text)) {
     const base = await crypto.subtle.importKey("raw", raw, "HKDF", false, [
       "deriveKey",
     ]);
     ring.push({
-      kid: e.kid,
+      kid,
       key: await crypto.subtle.deriveKey(
         {
           name: "HKDF",
@@ -201,4 +208,4 @@ function isSealed(cursor: string): boolean {
 }
 
 export type { CursorBinding };
-export { isSealed, openCursor, sealCursor };
+export { isSealed, openCursor, rawRing, sealCursor };
