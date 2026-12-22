@@ -2,23 +2,29 @@
 // and each queued start told so to its agent's Account (program#474). Every statement reads by a key or an
 // index, and touches at most the runner's open jobs (MAX_OPEN_JOBS).
 import type { SqlStorage } from "@cloudflare/workers-types";
+import { type CannotStart, cannotStartOf } from "@githost/lib/cannot-start";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../../migrations/runner-queue/held/0001-tables.sql";
 import migration0002 from "../../../migrations/runner-queue/held/0002-stopped.sql";
+import migration0003 from "../../../migrations/runner-queue/held/0003-cannot-start.sql";
 
 const heldMigrations: readonly Migration[] = [
   { aspect: "held", version: 1, name: "tables", sql: migration0001 },
   { aspect: "held", version: 2, name: "stopped", sql: migration0002 },
+  { aspect: "held", version: 3, name: "cannot-start", sql: migration0003 },
 ];
 
-/** What holds every start on the runner's person: a codespace's two reasons, or a computer that's offline. */
-type HeldRunnerReason = "runner" | "sign-in" | "offline";
+/** What holds every start on the runner's person: a codespace's two reasons, or a computer that's offline or where no agent can start now. */
+type HeldRunnerReason = "runner" | "sign-in" | "offline" | CannotStart;
 
 /** What holds one start: what holds them all, or that its person stopped their codespace on it. */
 type HeldReason = HeldRunnerReason | "stopped";
 
 const isRunnerReason = (v: unknown): v is HeldRunnerReason =>
-  v === "runner" || v === "sign-in" || v === "offline";
+  v === "runner" ||
+  v === "sign-in" ||
+  v === "offline" ||
+  cannotStartOf(v) !== null;
 
 const isReason = (v: unknown): v is HeldReason =>
   isRunnerReason(v) || v === "stopped";
