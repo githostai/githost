@@ -84,6 +84,8 @@ pub struct State {
     pub too_large: BTreeSet<String>,
     /// Whether every session's token is refused (`refuse_tokens`).
     pub no_tokens: bool,
+    /// Whether githost is away to whoever asks for a session's token (a 503).
+    pub tokens_away: bool,
     /// Repositories that can't take a push just now, and how many more asks each tells to wait, by
     /// the ask (`<name>.git/info/refs`, a 503 with Retry-After; `<name>.git/git-receive-pack`, a
     /// 200 whose report refuses it).
@@ -698,6 +700,10 @@ fn handle(
                         409,
                         serde_json::json!({"error": "This session has ended"}),
                     );
+                }
+                if g.tokens_away {
+                    drop(g);
+                    return json(rq, 503, serde_json::json!({"error": "Try again shortly"}));
                 }
                 g.minted += 1;
                 let token = format!("tok-{sid}-{}", g.minted);

@@ -66,8 +66,9 @@ pub struct Ctx<'a> {
     /// The agent's commit identity, as githost gives it.
     pub name: &'a str,
     pub email: &'a str,
-    /// The session token the agent's pushes use.
-    pub token: &'a str,
+    /// The session token the agent's pushes use. None: githost gives it none any more, as for a revoked agent's, so
+    /// what it hadn't pushed is bundled.
+    pub token: Option<&'a str>,
     /// The branch, without `refs/heads/`: `ended/<login>/<yyyymmddThhmmssZ>`.
     pub branch: &'a str,
     /// One line for the commit message: which session, and why it ended.
@@ -855,6 +856,14 @@ fn keep_inner(
             refused = Some(why);
             fetched
         }
+        // The agent's access ended with its tokens, as a revoked one's does. On its own machine nobody else gets at
+        // its work until it's bundled (githost#846).
+        Some(Err(Refused {
+            status: Some(401), ..
+        })) if ctx.agents_own && ctx.bundle => {
+            refused = Some(format!("{} {NO_ACCESS}", ctx.login));
+            fetched(&repo)
+        }
         Some(Err(r)) => return Err(format!("githost refused reading {url}'s refs: {}", r.why)),
     };
     let haves: Vec<ObjectId> = advertised
@@ -1191,12 +1200,23 @@ fn hash(kind: Kind, data: &[u8]) -> Res<ObjectId> {
     gix::objs::compute_hash(gix::hash::Kind::Sha1, kind, data).map_err(e)
 }
 
-fn basic(ctx: &Ctx) -> String {
-    format!(
+/// What the agent's pushes sign in with. Without a token, refused as githost refuses one that has ended.
+fn basic(ctx: &Ctx) -> Result<String, Refused> {
+    let Some(token) = ctx.token else {
+        return Err(Refused {
+            status: Some(401),
+            why: NO_ACCESS.into(),
+            again_in: None,
+        });
+    };
+    Ok(format!(
         "Basic {}",
-        b64(format!("{}:{}", ctx.login, ctx.token).as_bytes())
-    )
+        b64(format!("{}:{token}", ctx.login).as_bytes())
+    ))
 }
+
+/// Why githost takes nothing from an agent whose tokens have ended.
+const NO_ACCESS: &str = "can't push anything any more";
 
 pub fn b64(b: &[u8]) -> String {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -1330,7 +1350,7 @@ fn answered(r: Result<Response, ureq::Error>) -> Result<Response, Refused> {
 
 fn advertise(http: &ureq::Agent, url: &str, ctx: &Ctx) -> Result<Vec<(String, ObjectId)>, Refused> {
     let u = format!("{url}/info/refs?service=git-receive-pack");
-    let mut r = answered(http.get(&u).header("Authorization", basic(ctx)).call())?;
+    let mut r = answered(http.get(&u).header("Authorization", basic(ctx)?).call())?;
     let mut body = Vec::new();
     r.body_mut()
         .as_reader()
@@ -1373,7 +1393,7 @@ fn push(
     body.extend_from_slice(pack);
     let mut r = answered(
         http.post(format!("{url}/git-receive-pack"))
-            .header("Authorization", basic(ctx))
+            .header("Authorization", basic(ctx)?)
             .header("Content-Type", "application/x-git-receive-pack-request")
             .send(&body[..]),
     )

@@ -233,27 +233,24 @@ function onlyToAnthropic(githost: AgentGithost, spend: AgentSpend): AgentSpend {
 }
 
 /**
- * May this agent call Claude now, and with what key: asked before every call (`call`: a message's id,
- * which its budget is asked for) and every start, and
+ * May this agent call Claude now, and with what key: asked before every call (`ask`: a message's id,
+ * which its budget is asked for, or undefined for one that spends nothing) and every start, and
  * kept by nobody, so a key removed or an agent revoked stops at the next. Throws when githost doesn't
  * answer, which is no answer about the key.
  */
 async function spendOf(
   githost: AgentGithost,
   of: AgentOf,
-  call?: {
-    readonly call: string;
-    readonly model: string | null;
-    readonly effort: string | null;
-  },
+  ask:
+    | {
+        readonly call: string;
+        readonly model: string | null;
+        readonly effort: string | null;
+      }
+    | { readonly start: true }
+    | undefined,
 ): Promise<AgentSpend> {
-  const response = await callAs(
-    githost,
-    of,
-    "POST",
-    "/api/runner/claude",
-    call,
-  );
+  const response = await callAs(githost, of, "POST", "/api/runner/claude", ask);
   if (!response.ok) {
     await response.body?.cancel();
     throw new Error("githost answered " + String(response.status));

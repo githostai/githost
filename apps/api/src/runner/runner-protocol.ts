@@ -205,10 +205,10 @@ const isRefusedCredential = (error: unknown): boolean =>
   error instanceof HttpError && (error.status === 401 || error.status === 403);
 
 /**
- * The message call the engine asks for ({call}), or null with no body: a container's start or a token
- * count.
+ * What the engine asks for: a message call ({call}), a container's start ({start: true}), or null with no body: a call
+ * that spends nothing, such as a token count.
  */
-async function callOf(request: Request): Promise<Claude.Call | null> {
+async function askOf(request: Request): Promise<Claude.Ask> {
   const text = await request.text();
   if (text === "") return null;
   let body: unknown;
@@ -217,6 +217,7 @@ async function callOf(request: Request): Promise<Claude.Call | null> {
   } catch {
     throw refuse(400, "The body isn't JSON");
   }
+  if (Reflect.get(Object(body), "start") === true) return { start: true };
   const call: unknown = Reflect.get(Object(body), "call");
   // A body that names no call asks as an empty one does: the claim is checked at auth before
   // anything else, so a caller whose claim doesn't verify is refused and charged for that.
@@ -260,7 +261,7 @@ async function keysAccess(
 async function claude(call: ProtocolCall): Promise<Response> {
   const container = containerOf(call, credentialOf(call));
   if (container === undefined) throw refuse(404, "Not Found");
-  const asked = await callOf(call.request);
+  const asked = await askOf(call.request);
   try {
     const spend = await ClaudeClient.spend(
       container.access,

@@ -72,7 +72,9 @@ On the web, it's **Settings › Codespaces**, and **Settings › Computers** lin
   output and installed dependencies (a folder tagged as a cache, like cargo's `target`, or
   `node_modules`): the agent makes them again. Its clones are saved whole, history and all.
 - **Retiring the agent deletes its saved folder,** its conversation included, once its unpushed work is in
-  `ended/…` branches. If that work couldn't be pushed, the folder is kept for 30 days first.
+  `ended/…` branches. Its person can download what couldn't be pushed within an hour of the retire, and the
+  folder is kept for 30 days first. An agent revoked before it was retired pushes nothing, so all it left is
+  downloaded.
 - **If it stops while the agent is working,** githost starts it again and the agent goes on from its last
   save, told what happened. After three times in a row it stays asleep, and the next message wakes it.
   That includes a container that still looks up but whose githost-runner has gone silent: after 10 minutes

@@ -2672,6 +2672,32 @@ describe("an agent revoked or retired while its session runs", () => {
     expect((await jobs()).slice(before)).toHaveLength(2);
   });
 
+  it("revoked and then retired, nothing but the retire is asked of its runner (githost#846)", async () => {
+    const { id } = await running();
+    const by = await seal("person");
+    await move(moveOf(id, 2, "ended", { why: "stopped" }));
+    for (const path of ["/revoke", "/retire"])
+      expect((await call(AGENT, by, "POST", path, {})).status).toBeLessThan(
+        300,
+      );
+    await runDurableObjectAlarm(stubOf("agent"));
+    const before = await jobs();
+    expect(before.at(-1)).toEqual(retireJob(id, "mona"));
+    for (const [path, body] of [
+      ["/session", startBody()],
+      ["/session/wake", null],
+      ["/machine/wake", null],
+    ] as const)
+      expect(
+        (await call(AGENT, by, "POST", path, body)).status,
+        path,
+      ).toBeGreaterThan(399);
+    // A message to it.
+    expect(await wakeCheck({})).not.toMatchObject({ wake: true });
+    await runDurableObjectAlarm(stubOf("agent"));
+    expect(await jobs()).toEqual(before);
+  });
+
   it("retired, ends when its runner hasn't stopped it in an hour, and its home hears", async () => {
     const { id, held } = await running();
     let tries = 0;
