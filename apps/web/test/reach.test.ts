@@ -311,7 +311,7 @@ void test("an assignment: read, on its way, or what it waits for, and nothing to
         machine: { name: "studio-1", display_name: "studio" },
       },
     }) ?? "",
-    /^ isn't running yet\. Held since you stopped studio\. .* Open it…$/,
+    /^ isn't running yet\. studio was put to sleep, so it waits for you there\. .* Open it…$/,
   );
   assert.equal(
     line({
