@@ -1,15 +1,15 @@
 // Home's reads: what's ready for the viewer, from their own Inbox (./ready.ts, githost#386); where
 // "since" counts from, the visit before this one, from the Inbox too; what the
-// agents they answer for said last (./agents.ts), what stopped them and what they spent
+// agents they answer for said last (./agents.ts), which of them need somebody and what they spent
 // (@githost/rest/home); the top of the order their work is in (./order.ts); and the people and
 // repositories these name, from the directory in one batch each.
 //
 // Each section's read stands alone: one that fails leaves its section saying so (githost#135), and
 // the rest of Home still shows. Only a spent subrequest budget fails the page, since that's a bug.
 //
-// Bounds, in subrequests, 19 (and 1 for a site administrator: whether a security fix is waiting) and the shell's 2: 5 first (what's ready, 3, the visit, and whose agents
+// Bounds, in subrequests, 21 (and 1 for a site administrator: whether a security fix is waiting) and the shell's 2: 5 first (what's ready, 3, the visit, and whose agents
 // they answer for); then for the same owners, at most HOME_OWNERS, their
-// agents' newest words and their totals (3 and 3), beside the owners' names (1); then which Projects
+// agents' newest words and their totals (3 and 3), beside the owners' names (1) and which of the viewer's need somebody (2); then which Projects
 // the named issues are on (at most ORDER_REPOS) and the orders shown (at most ORDERS_SHOWN), 4
 // together, beside the people (1), which of the repositories the agents and the asks name the
 // viewer reads (1), and what the agents they lead asked them, in their words (1, only when one did). Somebody
@@ -50,11 +50,15 @@ export async function orUnread<T>(p: Promise<T>): Promise<T | Unread> {
 
 export interface Home {
   /**
-   * What stopped the agents the viewer answers for that nobody chose, by cause, and what those agents
-   * spent, in the viewer's days (@githost/rest/home): UNREAD where it failed, null for an agent or a
-   * stranger, who answer for none. An owner that failed alone is in its `left_out`.
+   * What the agents the viewer answers for spent, in the viewer's days (@githost/rest/home): UNREAD where it
+   * failed, null for an agent or a stranger, who answer for none. An owner that failed alone is in its `left_out`.
    */
   readonly totals: HomeRest.Home | Unread | null;
+  /**
+   * Which of the viewer's agents need somebody, in every organization they have some in (githost#157); UNREAD where
+   * it failed, null for an agent or a stranger.
+   */
+  readonly needs: HomeRest.Needs | Unread | null;
   /** What someone asked of the viewer by name, from their Inbox (./ready.ts): a few, the Inbox's order. */
   readonly ready: readonly ReadyLine[];
   /** More is ready than these: the rest are on Notifications. */
@@ -134,7 +138,16 @@ function doneOf(
   });
 }
 
-/** What the owners' agents stopped on and spent, in the viewer's days: a call to each owner, and their names. */
+/** Which of the viewer's agents need somebody: their own Tenant, which every other tells, and the names. */
+function needsOf(s: Services): Promise<HomeRest.Needs> {
+  return s.withSeal(async (on) => {
+    s.budget.spend("tenant needs");
+    s.budget.spend("directory names of what needs them");
+    return HomeRest.homeNeeds(await s.rest(on));
+  });
+}
+
+/** What the owners' agents spent, in the viewer's days, and what got done: a call to each owner, and their names. */
 function totalsOf(
   s: Services,
   owners: HomeRest.Owners,
@@ -164,13 +177,13 @@ export async function readHome(
   const teams = readsOf(s);
   // A page left open all night asks again for itself, and still "since you last looked" is since they did (githost#746).
   const visit = opened ? orUnread(visitSince(s)) : Promise.resolve(undefined);
-  const [ready, seen, saying, totals, version] = await Promise.all([
+  const [ready, seen, saying, totals, needs, version] = await Promise.all([
     orUnread(readReady(s, viewer)),
     visit,
     // Whose agents (1), then their words, HOME_OWNERS at most; its own failures are its `unread`.
     teams.then((t) => agentsSaid(s, t, viewer)),
     // And beside the words, once the visit says where "since" is, one call to each owner and their
-    // names: what stopped, what they spent, and what a merge got done since.
+    // names: what they spent, and what a merge got done since.
     Promise.all([teams, visit]).then(([t, v]) =>
       t.owners === null
         ? t.unread
@@ -188,6 +201,9 @@ export async function readHome(
               ) ?? 0,
             ),
           ),
+    ),
+    teams.then((t) =>
+      t.owners === null ? (t.unread ? UNREAD : null) : orUnread(needsOf(s)),
     ),
     // An administrator's alone (1): whether a security fix is waiting.
     admin ? orUnread(readVersion(s)) : null,
@@ -236,6 +252,7 @@ export async function readHome(
       : doneOf(totals.done.closed, names);
   return {
     totals,
+    needs,
     ready: lines,
     readyMore: ready !== UNREAD && ready.more,
     asking: ready === UNREAD ? [] : ready.asking,

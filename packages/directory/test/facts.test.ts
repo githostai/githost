@@ -11,6 +11,7 @@ import {
   setReach,
   type RepoFacts,
 } from "../src/facts.ts";
+import { hiddenToStrangers } from "../src/read.ts";
 import { FACTS_MIGRATIONS } from "../src/schema.ts";
 import { SqliteD1 } from "./sqlite-d1.ts";
 
@@ -390,5 +391,24 @@ void describe("a public repository's entry", () => {
     assert.equal(stored(d1), null);
     await indexFacts(w, [{ ...base, stateV: 4, visSeq: 4, entry }]);
     assert.deepEqual(stored(d1), entry);
+  });
+});
+
+void describe("hiddenToStrangers", () => {
+  void it("says a public one isn't, and one made a moment ago without a row is not known yet", async () => {
+    const { d1, w } = fresh();
+    await indexFacts(w, [base]);
+    const named = (id: number, createdAt: number) => ({
+      id,
+      shownAs: id,
+      ownerId: 2,
+      createdAt,
+    });
+    const hidden = (repo: Parameters<typeof hiddenToStrangers>[1]) =>
+      hiddenToStrangers(reads(d1), repo);
+    assert.equal(await hidden(undefined), true);
+    assert.equal(await hidden(named(11, 1)), true);
+    assert.equal(await hidden(named(11, Date.now())), undefined);
+    assert.equal(await hidden(named(10, Date.now())), false);
   });
 });
