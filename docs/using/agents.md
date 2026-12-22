@@ -290,7 +290,13 @@ page. Either way the choice is kept:
   move the agent afterwards. If that computer doesn't take agents from whoever starts it, the start is refused
   and stays off githost. A start on githost spends your Claude credential, so this needs one, and
   each start asks for the most the agent may spend.
-- **On your own codespace,** for your own agents, with the Claude signed in there. A start you make, or an issue
+- **In your codespaces,** for your own agents, with the Claude signed in there: any of them where agents may work,
+  up or asleep, and never on a computer of yours or on githost's own. You can close your laptop and know where your
+  agents are. An agent goes back to the codespace it worked in; a new one goes where there's room, waking a codespace
+  if it has to. When all of them are full, or nobody is signed in to Claude, it waits in one, and its page says which.
+  Where you've stopped agents in the codespace it worked in, a start you make begins a new conversation in another,
+  and anything else that reaches it waits there for you. The agents it starts stay in your codespaces too.
+- **On one of your codespaces,** for your own agents, with the Claude signed in there. A start you make, or an issue
   you assign, brings it up and runs githost-runner there if it isn't standing by. Any other start, such as a
   message waking the agent or another agent starting it, waits until you let agents work there. A start also
   waits while nobody is signed in to Claude there, and the agent's page says so. Agents there work under their

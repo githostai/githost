@@ -7407,6 +7407,19 @@ describe("the owner's list", () => {
     await move(moveOf(id, 1, "running"));
     expect(await lastRun()).toMatchObject({ state: "running", asks: null });
     expect(await heldIn("person")).toBeNull();
+    // Asleep, its next wake held since its person stopped the codespace, it says so; one from before doesn't.
+    await move(moveOf(id, 2, "asleep"));
+    await held(null);
+    await held({ ...ask, reason: "stopped", at: Date.now() });
+    expect(await lastRun()).toMatchObject({
+      state: "asleep",
+      asks: ACCOUNTS.person,
+      asksOn: "codespace",
+      asksThing: "stopped",
+    });
+    expect(await heldIn("person")).toMatchObject({ reason: "stopped" });
+    await held(null);
+    expect(await lastRun()).toMatchObject({ state: "asleep", asks: null });
   });
 
   it("is told why its run isn't working: a refused wake's cause, and with none live, the run that ended and its cause (#209)", async () => {

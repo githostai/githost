@@ -1281,7 +1281,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     rows: { read: 200, written: 260 },
     summary:
-      "{names}, to 20: start each, by its queue after (codespace/ask). A result each, in order: {name, done}, `not-found`, or `access-ended` for one whose person's access to its repository has ended, which doesn't come up. 403 `machine-limit` for all of them once the month's machine time is used up (the Tenant, 1). 404 to anyone but the person.",
+      "{names, letGo?}, to 20: start each, by its queue after (codespace/ask). Its agents' work that its person's Stop held stays held; `letGo`: it goes on too. A result each, in order: {name, done}, `not-found`, or `access-ended` for one whose person's access to its repository has ended, which doesn't come up. 403 `machine-limit` for all of them once the month's machine time is used up (the Tenant, 1). 404 to anyone but the person.",
   },
   {
     aspect: "codespace",
@@ -1422,7 +1422,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 2,
     rows: { read: 60, written: 0 },
     summary:
-      "Where an owned agent runs: {chosen, holds, next}, each {place, runner}, the first two null while nobody chose. `chosen` is its own; `holds` is its own within what the agents above it have; `next` is where its next start goes, or `no-computer` where it runs on a computer and its owner has none now. The runners' readers (whichMembers, 1); where it last ran is its own record's (GET /session/ran, 1).",
+      "Where an owned agent runs: {chosen, holds, next, codespaces}, the first three each {place, runner}, and `chosen` and `holds` null while nobody chose. `chosen` is its own; `holds` is its own within what the agents above it have; `next` is where its next start goes, or `no-computer` where it runs on a computer and its owner has none now. `codespaces` is how a start in its person's codespaces stands, to that person alone. The runners' readers (whichMembers, 1); where it last ran is its own record's (GET /session/ran, 1).",
   },
   {
     aspect: "place",
@@ -1432,7 +1432,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 2,
     rows: { read: 70, written: 1 },
     summary:
-      "Choose where an owned agent runs: {place: computer | githost | computer-or-githost, runner: a computer of the owner's, or null for any}, or null to take the choice back. Who may change a runner (whichMembers, 1). One row, read at each start. Answers as GET (1).",
+      "Choose where an owned agent runs: {place: computer | codespaces | githost | computer-or-githost, runner: a computer of the owner's, or null for any}, or null to take the choice back. Who may change a runner (whichMembers, 1). One row, read at each start. Answers as GET (1).",
   },
   {
     aspect: "port",
@@ -2286,7 +2286,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 7,
     summary:
       "The agent itself reports its turns' usage on a session, its own or, late, one of its sessions that has ended: each turn once, however late it's told again (its writer's mark, 1 read and 1 write; 410 too-late a week after its session ended), priced, and written to the budget it spends from: its own, or one above it (POST /budget/below/spend, 1, and 1 for each it's passed on to), 503 when that can't be reached, so the same report is sent again. Answers how that budget stands. Who hears that it's spent or running low hears it from the budget's queue. What an agent in githost's own container used is counted at its door instead (POST /usage/claude). A report that records turns marks the owner's list to hear it (session/listed, from the agent's queue afterwards).",
-    rows: { read: 31, written: 33 },
+    // The first turn after its home was told it rests also tells its home it's at work again, with
+    // recompact's reads (SessionOps.activityMoved). That takes 45 seconds between two turns, so a suite
+    // seldom does it: 47 R and 21 W when one did, its object's waking included.
+    rows: { read: 40, written: 33 },
   },
   {
     aspect: "usage",

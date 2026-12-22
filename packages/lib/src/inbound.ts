@@ -323,6 +323,23 @@ interface InboundRunnerCodespaceMessage {
   readonly at: number;
 }
 
+/** Whom a person's Stop holds in their codespace: how many agents, and the logins of the first HELD_NAMES. */
+interface InboundCodespaceHeldBy {
+  readonly count: number;
+  readonly names: readonly string[];
+}
+
+const HELD_NAMES = 5;
+
+/** Whom its person's Stop holds in a codespace changed (RunnerQueue's held/): the newest by `at` stands. */
+interface InboundRunnerCodespaceHeldMessage {
+  readonly kind: "runner/codespace-held";
+  readonly ownerId: number;
+  readonly runner: string;
+  readonly held: InboundCodespaceHeldBy;
+  readonly at: number;
+}
+
 /**
  * A computer's socket to githost opened, or its last one closed (RunnerQueue's link/told-actor.ts): its
  * owner's Account keeps it, for the list of runners and the pick of one.
@@ -386,7 +403,7 @@ interface InboundRunnerBackMessage {
 
 /**
  * A start waits on its runner's person (program#474; RunnerQueue's held/): in their codespace, while
- * githost-runner isn't standing by or nobody is signed in to Claude; or on their own computer while it's offline. Or it no longer does (`ask` null). The agent's
+ * githost-runner isn't standing by or nobody is signed in to Claude, or since they stopped it; or on their own computer while it's offline. Or it no longer does (`ask` null). The agent's
  * Account records it as an ask of that person (session's setMachineAsk), so every list says what the
  * start needs from them. Told again only when it changes.
  */
@@ -402,7 +419,7 @@ interface InboundRunnerHeldAsk {
   /** The person, by account id. */
   readonly account: number;
   readonly on: "codespace" | "computer";
-  readonly reason: "runner" | "sign-in" | "offline";
+  readonly reason: "runner" | "sign-in" | "offline" | "stopped";
   /** `name`: the codespace's address or the computer's name; `displayName`: what it shows. */
   readonly runner: { readonly name: string; readonly displayName: string };
   /** Since when this start has been held on them. */
@@ -890,6 +907,33 @@ function isRunnerBackMessage(v: unknown): v is InboundRunnerBackMessage {
   );
 }
 
+/** Whom a Stop holds, from JSON; undefined for anything else. */
+function codespaceHeldByOf(v: unknown): InboundCodespaceHeldBy | undefined {
+  if (!isRecord(v) || !isBytes(v["count"])) return undefined;
+  const names: unknown = v["names"];
+  if (
+    !Array.isArray(names) ||
+    names.length > HELD_NAMES ||
+    !names.every((n) => typeof n === "string")
+  )
+    return undefined;
+  return { count: v["count"], names };
+}
+
+/** Is `v` whom a codespace's Stop holds, which auth's `githost-session-moved` consumer accepts too? */
+function isRunnerCodespaceHeldMessage(
+  v: unknown,
+): v is InboundRunnerCodespaceHeldMessage {
+  return (
+    isRecord(v) &&
+    v["kind"] === "runner/codespace-held" &&
+    isId(v["ownerId"]) &&
+    typeof v["runner"] === "string" &&
+    codespaceHeldByOf(v["held"]) !== undefined &&
+    isBytes(v["at"])
+  );
+}
+
 /** Is `v` a held start's ask, or its end, which auth's `githost-session-moved` consumer accepts too? */
 function isRunnerHeldMessage(v: unknown): v is InboundRunnerHeldMessage {
   if (
@@ -911,7 +955,7 @@ function isRunnerHeldMessage(v: unknown): v is InboundRunnerHeldMessage {
     typeof runner["displayName"] === "string" &&
     ((ask["on"] === "computer" && reason === "offline") ||
       (ask["on"] === "codespace" &&
-        (reason === "runner" || reason === "sign-in")))
+        (reason === "runner" || reason === "sign-in" || reason === "stopped")))
   );
 }
 
@@ -1029,6 +1073,8 @@ export type {
   InboundRunnerDiskMessage as RunnerDiskMessage,
   InboundRunnerMachineMessage as RunnerMachineMessage,
   InboundRunnerCodespaceMessage as RunnerCodespaceMessage,
+  InboundRunnerCodespaceHeldMessage as RunnerCodespaceHeldMessage,
+  InboundCodespaceHeldBy as CodespaceHeldBy,
   InboundRunnerLinkMessage as RunnerLinkMessage,
   RunnerLinkStopped,
   InboundRunnerSaidMessage as RunnerSaidMessage,
@@ -1048,6 +1094,7 @@ export type {
   InboundAssignStartMessage as AssignStartMessage,
 };
 export {
+  HELD_NAMES,
   NOT_RENEWED,
   WHOLE_FOLDER,
   WAKE_QUEUE,
@@ -1073,6 +1120,8 @@ export {
   isRunnerDiskMessage,
   isRunnerMachineMessage,
   isRunnerCodespaceMessage,
+  isRunnerCodespaceHeldMessage,
+  codespaceHeldByOf,
   isRunnerLinkMessage,
   isRunnerSaidMessage,
   isRunnerBackMessage,

@@ -5,6 +5,7 @@
 // is answered exactly as one that doesn't exist.
 import { isAgentImage, type AgentImage } from "@githost/lib/agent-image";
 import type { AgentSize } from "@githost/lib/agent-size";
+import * as Inbound from "@githost/lib/inbound";
 import type { RunnerCodespaceMessage } from "@githost/lib/inbound";
 import { isAgentSize } from "@githost/lib/agent-size";
 import { isCodespaceName } from "@githost/lib/app-address";
@@ -294,6 +295,8 @@ interface CodespaceVal extends CodespaceSettings {
    * other repositories. Null: it's up, or nobody has looked.
    */
   readonly unpushed: MachineUnpushed | null;
+  /** Whom its person's Stop holds there, until they let them go on; null: nobody. */
+  readonly held: Inbound.CodespaceHeldBy | null;
 }
 
 /**
@@ -325,10 +328,10 @@ interface CodespaceChange extends Partial<CodespaceSettings> {
 
 /**
  * Why an agent's start waits in a person's codespace, most pressing first: its person hasn't let agents work
- * there, or nobody is signed in to Claude there. Null: nothing holds it, so it's only starting. Claude Code's
+ * there, nobody is signed in to Claude there, or it runs as many as it may, and one finishing makes room. Null: nothing holds it, so it's only starting. Claude Code's
  * sandbox holds nothing: where it can't run, agents run without it, as on a laptop.
  */
-type CodespaceHeldWhy = "sign-in" | "not-standing-by";
+type CodespaceHeldWhy = "sign-in" | "not-standing-by" | "full";
 
 /** GET /codespaces/held/:id: which codespace an agent's start waits in, and why, for its page. */
 interface CodespaceHeld {
@@ -341,6 +344,8 @@ interface CodespaceHeld {
 /** Why a start waits there, from what its record says now. */
 function heldOf(
   c: Pick<CodespaceVal, "name" | "displayName" | "standingBy" | "signedIn">,
+  /** Whether more agents are placed there than it runs at once. */
+  full: boolean,
 ): CodespaceHeld {
   return {
     name: c.name,
@@ -349,7 +354,9 @@ function heldOf(
       ? "not-standing-by"
       : c.signedIn === false
         ? "sign-in"
-        : null,
+        : full
+          ? "full"
+          : null,
   };
 }
 
@@ -419,6 +426,8 @@ interface CodespaceOpened {
 interface CodespaceAsk {
   readonly up: boolean | null;
   readonly standing: boolean | null;
+  /** With `up`: what their Stop held goes on too; false, they only opened it. */
+  readonly letGo: boolean;
   readonly asks: number;
 }
 
@@ -503,6 +512,7 @@ type CodespaceRow = {
   readonly orgSecrets: string;
   readonly setup: string | null;
   readonly unpushed: string | null;
+  readonly held: string | null;
 };
 
 function onOfRow(row: CodespaceRow): CodespaceOn | null {
@@ -585,6 +595,10 @@ function fromCodespaceRow(row: CodespaceRow): CodespaceVal {
       row.unpushed === null
         ? null
         : (machineUnpushedOf(JSON.parse(row.unpushed)) ?? null),
+    held:
+      row.held === null
+        ? null
+        : (Inbound.codespaceHeldByOf(JSON.parse(row.held)) ?? null),
   };
 }
 
