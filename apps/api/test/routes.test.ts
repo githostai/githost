@@ -302,7 +302,7 @@ const pullsRoute = (path: string): boolean =>
 
 /** A write of the accounts and repositories area: its key is `METHOD path`. */
 const accountRoute = (key: string): boolean =>
-  /^(POST \/api\/v3\/(user|orgs\/:org)\/repos|(PATCH|DELETE) \/api\/v3\/repos\/:owner\/:repo|PATCH \/api\/v3\/user|\w+ \/api\/v3\/users\/:username\/site_admin|GET \/api\/v3\/users\/:username\/received_events|(PUT|DELETE) \/api\/v3\/repos\/:owner\/:repo\/collaborators\/:username|GET \/api\/v3\/repos\/:owner\/:repo\/collaborators|\w+ \/api\/v3\/user\/repository_invitations(\/:invitation_id)?|GET \/api\/v3\/repos\/:owner\/:repo\/(activity|events)|\w+ \/api\/v3\/repos\/:owner\/:repo\/(forks|merge-upstream|transfer)|\w+ \/api\/v3\/repos\/:owner\/:repo\/archived-refs(\/(restore|removed|removals|removals\/:id|removals\/:id\/confirm))?|DELETE \/api\/v3\/repos\/:owner\/:repo\/git\/refs\/\*ref|POST \/api\/v3\/repos\/:owner\/:repo\/provenance\/sessions|GET \/api\/v3\/repos\/:owner\/:repo\/push-hooks|GET \/api\/v3\/repos\/:owner\/:repo\/(commits|provenance)\/:ref|POST \/api\/v3\/repos\/:owner\/:repo\/files|GET \/api\/v3\/repos\/:owner\/:repo\/(commits|compare\/\*basehead|blame\/\*path|tarball\/\*ref|zipball\/\*ref|contents\/\*path|readme|readme\/\*dir|git\/trees\/:sha|git\/blobs\/:sha|tags|git\/refs|git\/(refs|matching-refs|ref)\/\*ref|git\/(tags|commits)\/:sha)|POST \/api\/v3\/repos\/:owner\/:repo\/git\/\w+|PATCH \/api\/v3\/repos\/:owner\/:repo\/git\/refs\/\*ref|(PUT|DELETE) \/api\/v3\/repos\/:owner\/:repo\/contents\/\*path)$/.test(
+  /^(POST \/api\/v3\/(user|orgs\/:org)\/repos|(PATCH|DELETE) \/api\/v3\/repos\/:owner\/:repo|PATCH \/api\/v3\/user|\w+ \/api\/v3\/users\/:username\/site_admin|GET \/api\/v3\/users\/:username\/(received_events|events(\/public)?)|(PUT|DELETE) \/api\/v3\/repos\/:owner\/:repo\/collaborators\/:username|GET \/api\/v3\/repos\/:owner\/:repo\/collaborators|\w+ \/api\/v3\/user\/repository_invitations(\/:invitation_id)?|GET \/api\/v3\/repos\/:owner\/:repo\/(activity|events)|\w+ \/api\/v3\/repos\/:owner\/:repo\/(forks|merge-upstream|transfer)|\w+ \/api\/v3\/repos\/:owner\/:repo\/archived-refs(\/(restore|removed|removals|removals\/:id|removals\/:id\/confirm))?|DELETE \/api\/v3\/repos\/:owner\/:repo\/git\/refs\/\*ref|POST \/api\/v3\/repos\/:owner\/:repo\/provenance\/sessions|GET \/api\/v3\/repos\/:owner\/:repo\/push-hooks|GET \/api\/v3\/repos\/:owner\/:repo\/(commits|provenance)\/:ref|POST \/api\/v3\/repos\/:owner\/:repo\/files|GET \/api\/v3\/repos\/:owner\/:repo\/(commits|compare\/\*basehead|blame\/\*path|tarball\/\*ref|zipball\/\*ref|contents\/\*path|readme|readme\/\*dir|git\/trees\/:sha|git\/blobs\/:sha|tags|git\/refs|git\/(refs|matching-refs|ref)\/\*ref|git\/(tags|commits)\/:sha)|POST \/api\/v3\/repos\/:owner\/:repo\/git\/\w+|PATCH \/api\/v3\/repos\/:owner\/:repo\/git\/refs\/\*ref|(PUT|DELETE) \/api\/v3\/repos\/:owner\/:repo\/contents\/\*path)$/.test(
     key,
   );
 
@@ -3778,6 +3778,67 @@ const CASES: readonly Case[] = [
       return w;
     },
   },
+  ...(["", "/public"] as const).map((kind) => ({
+    method: "GET",
+    route: "/api/v3/users/:username/events" + kind,
+    name: "what one person or agent did, in the repositories the caller reads",
+    exact: false,
+    async run() {
+      const w = fakeWorld({
+        service: (s) =>
+          s.path.startsWith("/reads/events?")
+            ? {
+                status: 200,
+                body: {
+                  events: [
+                    {
+                      tenantId: 1,
+                      seq: 9,
+                      at: Date.now(),
+                      repoId: 501,
+                      actorId: 101,
+                      kind: "issues.opened",
+                      payload: { action: "opened", number: 5 },
+                      subject: { kind: "issue", id: "5" },
+                      title: "It breaks",
+                    },
+                  ],
+                  cursor: null,
+                },
+              }
+            : undefined,
+      });
+      const ask = (who: string, auth?: string) =>
+        call(
+          w,
+          "GET",
+          "/api/v3/users/" + who + "/events" + kind,
+          auth === undefined ? {} : { auth },
+        );
+      const auth = "Bearer " + w.accounts.admin.token;
+      expect((await ask("nobody-at-all", auth)).status).toBe(404);
+      expect((await ask("mona")).status).toBe(401);
+      for (const agent of ["mona/scout", "mona%2Fscout"])
+        expect((await ask(agent, auth)).status, agent).toBe(200);
+      w.sent.length = 0;
+      const r = await ask("mona", auth);
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      // The reads are asked for this one's alone.
+      expect(
+        w.sent.find((s) => s.path.startsWith("/reads/events?"))?.path,
+      ).toContain("actorId=101");
+      expect(r.body).toMatchObject([
+        {
+          id: "1:9",
+          type: "IssuesEvent",
+          actor: { login: "mona" },
+          repo: { name: "acceptance/pin" },
+          public: true,
+        },
+      ]);
+      return w;
+    },
+  })),
   {
     method: "GET",
     route: "/api/v3/user/:account_id",
@@ -6407,6 +6468,10 @@ describe("each route's subrequest bound", () => {
         CALLER + Events.BOUNDS.listRepoEvents,
       "GET /api/v3/users/:username/received_events":
         CALLER + Events.BOUNDS.listReceivedEvents,
+      "GET /api/v3/users/:username/events":
+        CALLER + Events.BOUNDS.listUserEvents,
+      "GET /api/v3/users/:username/events/public":
+        CALLER + Events.BOUNDS.listUserEvents,
       "POST /api/v3/repos/:owner/:repo/forks": CALLER + Forks.BOUNDS.createFork,
       "GET /api/v3/repos/:owner/:repo/forks": CALLER + Forks.BOUNDS.listForks,
       "POST /api/v3/repos/:owner/:repo/merge-upstream":

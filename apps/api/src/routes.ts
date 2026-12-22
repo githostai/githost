@@ -2895,6 +2895,24 @@ const REST_ROUTES: readonly Route[] = [
   {
     aspect: "rest",
     method: "GET",
+    path: "/api/v3/users/:username/events",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "What a person or an agent (`owner/name`, one segment or two) did in the repositories the caller reads, as GitHub's events, newest first, none older than 90 days, Link's next: who it is (1), repo's merged reads by them (1), then the names (1) and the repositories as the caller reads them (1). rest listUserEvents.",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/users/:username/events/public",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "Those in public repositories alone, by the same calls: rest listUserEvents.",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
     path: "/api/v3/repos/:owner/:repo/activity",
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 3,
