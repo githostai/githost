@@ -1565,6 +1565,40 @@ void describe("server rendering", () => {
       (await get("/agents/made-by?by=grace", AGENT_SESSION)).status,
       404,
     );
+    // The browsers they're signed in on: this one first, then the last used, then those their tokens opened,
+    // each with its own Sign out, which ends that one and says so.
+    const where = await (await get("/settings/sign-in")).text();
+    assert.match(
+      where,
+      /Safari on iPhone[\s\S]*?This browser[\s\S]*?Portland, United States[\s\S]*?action="\/signin\/out"[\s\S]*?Chrome on Windows[\s\S]*?Lisbon, Portugal[\s\S]*?GitHub, by an administrator(?:'|&#39;)s sign-in link[\s\S]*?signed in before githost kept[\s\S]*?Opened with your tokens[\s\S]*?A program \(curl\)[\s\S]*?deploy &lt;script&gt;/,
+    );
+    const signOut = async (browser: string) => {
+      const r = await fetch(`${base}/settings/sign-in`, {
+        method: "POST",
+        body: new URLSearchParams({
+          action: "sign-out-browser",
+          browser,
+          named: "Chrome on Windows",
+        }),
+        headers: {
+          ...as(SESSION),
+          origin: base,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        redirect: "manual",
+      });
+      assert.equal(r.status, 303);
+      assert.equal(
+        r.headers.get("set-cookie")?.includes("githost_session"),
+        false,
+      );
+      return new URL(r.headers.get("location")!, base).searchParams.get("done");
+    };
+    assert.equal(
+      await signOut("laptop"),
+      "Signed out of Chrome on Windows. It stops within a minute.",
+    );
+    assert.equal(await signOut("gone"), "That browser was signed out already.");
     // A person signs themselves out everywhere from their sign-in methods: asked first, then every
     // session ends, this one too, so they land where they sign in again and go on to their agents.
     const asks = await (

@@ -88,13 +88,15 @@ async function callAccount(
   method: ClientMethod,
   path: string,
   body: ClientBody,
+  /** What else the call says, beside its own headers. */
+  headers: Readonly<Record<string, string>> = {},
 ): Promise<DomainResponse> {
   const stub = access.AccountDomain.getByName(Account.objectName(ref));
-  const response = await fetchDomain(
-    stub,
-    "https://account.local" + path,
-    requestInit(access.token, method, body),
-  );
+  const init = requestInit(access.token, method, body);
+  const response = await fetchDomain(stub, "https://account.local" + path, {
+    ...init,
+    headers: { ...init.headers, ...headers },
+  });
   if (!response.ok) throw await fromHttpErrorResponse(response);
   return response;
 }
