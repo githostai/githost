@@ -43,7 +43,8 @@ function actorOf(access: Account.ContextAccess): Audit.Actor {
 
 /**
  * What an actor acted on, as whatever they make keeps it (Token's madeWith and madeWithId): the kind of
- * credential, and with "token" that token's id, at its own account. Both null for nobody.
+ * credential, and with "token" that token's id, or with "connector" the connection's, at its own account.
+ * Both null for nobody.
  */
 interface Maker {
   readonly madeWith: string | null;
@@ -52,7 +53,10 @@ interface Maker {
 
 const makerOf = ({ through }: Audit.Actor): Maker => ({
   madeWith: through?.kind ?? null,
-  madeWithId: through?.kind === "token" ? through.id : null,
+  madeWithId:
+    through?.kind === "token" || through?.kind === "connector"
+      ? through.id
+      : null,
 });
 
 /** An act: who, when, and what else it says. */

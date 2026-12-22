@@ -1137,7 +1137,6 @@ async function runnerRoutes(
                   standingBy: true,
                   state: "Available",
                   signedIn: true,
-                  sandboxRefused: null,
                 },
               ]
             : [],

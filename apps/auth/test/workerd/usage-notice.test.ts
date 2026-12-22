@@ -51,7 +51,7 @@ describe("usage notices", () => {
     const after = await titles();
     expect(after.length).toBe(before.length + 1);
     expect(after[0]).toMatch(
-      /: CI minutes 1700 of 2000 \(85%\) for December on the free plan\.$/,
+      /: CI minutes 1700 of 2000 \(85%\) for December on the free plan\. Agents and codespaces on githost's machines use them too\.$/,
     );
   });
 
