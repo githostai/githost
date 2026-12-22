@@ -100,6 +100,14 @@ export function record(b: Body, key: string): Body | undefined {
 }
 
 /** An ISO 8601 time field, as milliseconds. */
+/** A query's time (`since`, as GitHub's lists take it) in epoch ms, or 422; undefined when it's not asked. */
+export function timeAsked(raw: string | null, key: string): number | undefined {
+  if (raw === null) return undefined;
+  const ms = Date.parse(raw);
+  if (Number.isNaN(ms)) throw invalid(key + " must be an ISO 8601 time");
+  return ms;
+}
+
 export function time(b: Body, key: string): number | undefined {
   const v = text(b, key);
   if (v === undefined) return undefined;

@@ -3,7 +3,7 @@
 
 /**
  * The act a notice about an agent asks, named by the page it opens: githost says it in the link it
- * gives (apps/auth session-ops `failure`), so the line can offer it as a button (program#393). A
+ * gives (apps/auth telling-ops `failure`), so the line can offer it as a button (program#393). A
  * Claude login to sign in again, an agent to start again or to fund; undefined for anything else,
  * and for anything in a repository, whose title says what it asks.
  */

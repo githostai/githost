@@ -177,6 +177,8 @@ Each says why on the check run.
 | The container ended first                          | Its object reports it at once, with the exit code. On 137 it suggests a larger machine | `machine-lost`  |
 | Nothing is heard at all                            | The repository has had no report for 15 minutes (`SILENT_MS`)                          | `machine-lost`  |
 
+**An end is said until it's heard.** While githost can't take a job's log or its end, the runner goes on sending them for up to 14 minutes in all, so a job that passed isn't recorded as lost because githost was away for a moment. The object does the same for a container's end, for 15 minutes, by which time the repository has given up on the job itself. Each stops at once when githost refuses: the job is over.
+
 **The pulse beats as bytes move, not only as steps end.** Otherwise a long checkout or a slow cache download would count as stuck, since neither reports while it works. If you add work the runner does itself, have it beat the pulse. `tests/system/stuck-job.test.ts` stalls a checkout to check this.
 
 **A deploy doesn't stop a job.** Cloudflare's rollouts replace instances only under its default scheduling policy, and githost's Containers use `durable-object` (`config/worker-config.ts`).

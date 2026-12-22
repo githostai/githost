@@ -1868,7 +1868,7 @@ interface SessionFold {
   readonly uncounted?: string;
 }
 
-/** A line about the agent that didn't arrive, as it was said at `at` (SessionOps.tellAbout). */
+/** A line about the agent that didn't arrive, as it was said at `at` (TellingOps.tellAbout). */
 interface SessionAbout {
   readonly to: number;
   readonly title: string;

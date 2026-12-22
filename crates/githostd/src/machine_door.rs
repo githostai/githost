@@ -2495,6 +2495,11 @@ impl Pty {
                     libc::WEXITED | libc::WNOWAIT,
                 );
                 let by_signal = info.si_code != libc::CLD_EXITED;
+                // macOS answers for a shell that was only stopped, whatever it was asked for.
+                if r == 0 && matches!(info.si_code, libc::CLD_STOPPED | libc::CLD_CONTINUED) {
+                    std::thread::sleep(Duration::from_millis(200));
+                    continue;
+                }
                 (r, info.si_status() + if by_signal { 128 } else { 0 })
             };
             if r == 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::EINTR) {
@@ -3804,6 +3809,34 @@ mod tests {
             eprintln!("skipped: this process may not open a pseudo-terminal ({e})");
             true
         })
+    }
+
+    #[test]
+    fn a_shell_that_was_only_stopped_hasnt_ended() {
+        let mut shell = std::process::Command::new("sleep")
+            .arg("60")
+            .spawn()
+            .unwrap();
+        let pid = shell.id() as libc::pid_t;
+        let master = std::fs::File::open("/dev/null").unwrap();
+        let (done, ended) = std::sync::mpsc::channel();
+        std::thread::spawn(move || done.send(Pty { pid, master }.wait()));
+        // SAFETY: signals to our own child, not yet reaped.
+        let signal = |s| assert_eq!(unsafe { libc::kill(pid, s) }, 0);
+        std::thread::sleep(Duration::from_millis(200));
+        let early = [libc::SIGSTOP, libc::SIGCONT].map(|s| {
+            signal(s);
+            ended.recv_timeout(Duration::from_millis(500))
+        });
+        // Killed before anything is asserted, so a failure leaves no stopped child behind.
+        signal(libc::SIGKILL);
+        let code = ended.recv_timeout(Duration::from_secs(10));
+        assert!(
+            early.iter().all(Result::is_err),
+            "taken as ended: {early:?}"
+        );
+        assert_eq!(code, Ok(128 + libc::SIGKILL));
+        let _ = shell.wait();
     }
 
     #[test]

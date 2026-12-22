@@ -60,6 +60,11 @@ export async function rowsIn(
   act: () => Promise<unknown>,
   own = false,
 ): Promise<RowsUsed> {
+  // One of its own, left by a test that counted another way, would run its statements past this count.
+  if (Object.hasOwn(sql, "exec"))
+    throw new Error(
+      "this SqlStorage has an exec of its own: take it off first",
+    );
   const proto = Object.getPrototypeOf(sql) as object;
   const exec: unknown = Reflect.get(proto, "exec");
   if (typeof exec !== "function") throw new Error("no SqlStorage.exec");
