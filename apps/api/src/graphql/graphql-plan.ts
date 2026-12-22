@@ -219,7 +219,7 @@ function fieldDef(
 /** A cursor argument as the resolvers read it: an empty one is no cursor. */
 const isCursor = (v: unknown): v is string => typeof v === "string" && v !== "";
 
-/** A Commit's fields its pull request's list of commits answers. */
+/** A Commit's fields past its name (graphql-sources.ts COMMIT_INFO). */
 const COMMIT_INFO_FIELDS: ReadonlySet<string> = new Set(COMMIT_INFO.split(" "));
 
 /**
@@ -638,17 +638,11 @@ function planOf(
         COMMIT_INFO_FIELDS.has(name) &&
         !w.have.has("commitInfo") &&
         !w.have.has("prHead")
-      )
-        errors.push(
-          err(
-            "UNPROCESSABLE",
-            "A commit's `" +
-              name +
-              "` is answered on a pull request's `commits` here.",
-            f,
-            fieldPath,
-          ),
-        );
+      ) {
+        // A commit reached alone (a branch's tip past `target`, a review's, a merge's) reads itself.
+        charge(sourceOf("commitLog"), "");
+        w.have.add("commitInfo");
+      }
       if (key === "Ref.branchProtectionRule" && !w.have.has("baseRule"))
         errors.push(
           err(
@@ -730,6 +724,11 @@ function planOf(
           w.have.has("found"))
       )
         childHave.add("itemRepo");
+      // A branch's tip comes read, message and all.
+      if (key === "Ref.target" && !w.have.has("refPoint"))
+        childHave.add("commitInfo");
+      // Its commits are commits of their own, not the head whose pull's view holds its checks.
+      if (key === "Commit.history") childHave.delete("prHead");
       if (listed && key === "PullRequest.commits") childHave.add("countsOnly");
       // A pull request's commits past its head are its list of commits, each with its message,
       // dates and authors: one read for the pull, whatever page is asked.
