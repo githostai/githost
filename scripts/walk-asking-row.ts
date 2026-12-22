@@ -51,12 +51,17 @@ export default async function walk(w: Walk): Promise<void> {
     list.includes(SCHEMA),
     around(list, SCHEMA),
   );
-  const home = await words("/");
-  check(
-    "Home says who waits for her",
-    home.includes("ledger-check"),
-    around(home, "ledger-check"),
-  );
+  // Home's row of an agent she leads herself, which isn't Ready for you: that lets a question go once it's read.
+  const homeRow = async (): Promise<string> => {
+    await words("/");
+    const rows = await page.locator(".hl-agent").allInnerTexts();
+    return (
+      rows.find((r) => r.includes("ledger-check")) ??
+      `no row; Home's are: ${rows.join(" | ").slice(0, 400)}`
+    ).replace(/\s+/g, " ");
+  };
+  let home = await homeRow();
+  check("Home's row of it quotes it", home.includes(LEDGER), home);
   await views("list-asked", "/agents");
   await views("home-asked", "/");
 
@@ -101,12 +106,8 @@ export default async function walk(w: Walk): Promise<void> {
     list.includes(LEDGER),
     around(list, LEDGER),
   );
-  const homeRead = await words("/");
-  check(
-    "and on Home",
-    homeRead.includes(LEDGER),
-    around(homeRead, "ledger-check"),
-  );
+  home = await homeRow();
+  check("and on Home's", home.includes(LEDGER), home);
   await views("home-read", "/");
   await views("list-read", "/agents");
 
