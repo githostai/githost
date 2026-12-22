@@ -1644,6 +1644,8 @@ type SessionStateRow = {
   readonly toldWaits: string | null;
   /** The down Remote Control link its person was told of (JSON), until they hear it's over. */
   readonly linkTold: string | null;
+  /** The start or wake held on its person (SessionMachineAsk, JSON); null for none. */
+  readonly machineAsk: string | null;
 };
 
 /**

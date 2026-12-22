@@ -162,10 +162,35 @@ function causeOfWire(v: unknown): Cause | null {
 }
 
 /**
+ * What holds an agent's start on a person, on their machine (auth's MachineAsk): why, and what's said of it
+ * to whoever writes to the agent, `on` being what the machine shows as.
+ */
+const HELD_ON_PERSON = {
+  "codespace-stopped": (on: string) =>
+    `is in ${on}, which its person stopped: it reads this when they start it again`,
+  "codespace-sign-in": (on: string) =>
+    `is in ${on}, where nobody is signed in to Claude: it reads this once its person signs in there`,
+  "codespace-runner": (on: string) =>
+    `is in ${on}, where agents can't run until its person allows it: it reads this then`,
+  "computer-offline": (on: string) =>
+    `is on ${on}, which is offline: it reads this once that's back`,
+} as const satisfies Record<string, (on: string) => string>;
+
+type HeldOnPerson = keyof typeof HELD_ON_PERSON;
+
+const isHeldOnPerson = (v: string): v is HeldOnPerson =>
+  Object.hasOwn(HELD_ON_PERSON, v);
+
+/**
  * Why a message to an agent waits, said to whoever wrote it (githost#200), after the agent's name:
  * "is out of budget: it reads this once it's funded". A cause where a message wakes it says nothing.
+ * `on`: the codespace or computer it's held on, for one of HELD_ON_PERSON.
  */
-function waitWords(cause: string): string | undefined {
+function waitWords(cause: string, on?: string): string | undefined {
+  if (isHeldOnPerson(cause))
+    return HELD_ON_PERSON[cause](
+      on ?? (cause === "computer-offline" ? "a computer" : "a codespace"),
+    );
   if (!isCause(cause))
     return "isn't running: it reads this when it's started again";
   const row = causeRow(cause);
@@ -183,12 +208,21 @@ function waitWords(cause: string): string | undefined {
       return "is retired";
     case "revoked":
       return "is revoked: nobody reads this";
+    case "machine-lost":
+      return "is on a computer that isn't answering: it reads this once that's back, or when it's started somewhere else";
     default:
       return row.asked
         ? "is stopped: it reads this when it's started again"
-        : `isn't running (${cause}): it reads this when it's started again`;
+        : "isn't running: it reads this when it's started again";
   }
 }
 
-export type { AuditedCause, Cause, CauseConclusion, CauseNext, CauseRow };
+export type {
+  AuditedCause,
+  Cause,
+  CauseConclusion,
+  CauseNext,
+  CauseRow,
+  HeldOnPerson,
+};
 export { CAUSES, causeOfWire, causeRow, isCause, waitWords };
