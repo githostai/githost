@@ -2123,21 +2123,35 @@ describe("an agent asks for a key it lacks", () => {
     });
     expect(await ask()).toMatchObject({ id, reached: ["p" + String(OWNER)] });
     // Nor does it end the looking that only a saver it doesn't answer to was told.
+    const [open] = await asksOf(own);
+    if (open === undefined) throw new Error("no ask");
+    const saver = await AsksTell.tellAsk(
+      env,
+      {
+        repo: { repoId: own, tenantId: OWNER, visibility: "private" },
+        scope: "r" + String(own),
+        page: "/settings/keys",
+        what: "MAPS_TOKEN",
+      },
+      open,
+      "scout",
+      [],
+      { id: WRITER, login: "p" + String(WRITER) },
+      async () => true,
+    );
     await runInDurableObject(keysOf(own), (_held: unknown, state) => {
       state.storage.sql
-        .exec(
-          "UPDATE keys_asks SET told = ?",
-          JSON.stringify([{ id: WRITER, login: "p2", chain: false }]),
-        )
+        .exec("UPDATE keys_asks SET told = ?", JSON.stringify(saver.told))
         .toArray();
     });
     expect(await ask()).toMatchObject({ id, reached: ["p" + String(OWNER)] });
-    // That saver, who isn't told this time, still hears when it's over: the ask waits among theirs till then.
-    const [kept] = await asksOf(own);
-    expect(kept?.told).toEqual([
-      { id: OWNER, login: "p" + String(OWNER), chain: true },
-      { id: WRITER, login: "p2", chain: false },
-    ]);
+    for (const who of [OWNER, WRITER])
+      expect(await readyFor(who, own)).toEqual(["key"]);
+    // That saver, who isn't told this time, still hears when it's over.
+    await ok(asPerson(own, "DELETE", "/keys/asks/" + String(id), {}));
+    await sendKeys(own);
+    for (const who of [OWNER, WRITER])
+      expect(await readyFor(who, own)).toEqual([]);
   });
 
   it("a person answers with the key: saved, and the agent given it, in one write; the ask goes", async () => {
