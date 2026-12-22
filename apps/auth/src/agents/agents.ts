@@ -98,6 +98,11 @@ interface AgentsCreateBody {
    * (githost/program#191). Its session gets a credential of its own.
    */
   readonly firstToken?: false | undefined;
+  /**
+   * It's started next, on this runner (null: none named): 422 where that start would have nowhere to go, and
+   * nothing is made (program#492).
+   */
+  readonly start?: { readonly runner: string | null } | undefined;
 }
 
 /** POST /repositories' answer: those named that it wasn't given after all. */

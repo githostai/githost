@@ -1,7 +1,7 @@
 ---
 title: "Delete a merged branch from its pull request"
 date: "2026-12-22"
-order: 3
+order: 5
 added: "2026-12-22T08:49:33Z"
 docs:
   label: "Merge"
