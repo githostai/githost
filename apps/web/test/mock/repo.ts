@@ -4423,6 +4423,30 @@ const SPOKEN: readonly Listing.Listed[] = [
       machineName: null,
     },
   }),
+  // Asleep since Claude refused the key it runs on: a new one wakes it (githost#470).
+  teamRow(2 ** 40 + 41, "tide-reader", 0, {
+    saidAt: now - 96 * H,
+    run: {
+      state: "asleep",
+      since: now - 4 * H,
+      session: "s6",
+      resting: null,
+      cause: "key-refused",
+      last: null,
+    },
+    incident: {
+      cause: "key-refused",
+      about: `account:${String(2 ** 40 + 41)}`,
+      since: now - 4 * H,
+      until: null,
+    },
+    status: {
+      id: 9,
+      text: "Reading the tide tables.",
+      issue: null,
+      at: now - 96 * H,
+    },
+  }),
 ];
 
 /**
@@ -6712,6 +6736,7 @@ function ownAuditPage(
     projects: [],
     repository: null,
     signIn: null,
+    reason: null,
     ...more,
     entry: {
       v: 1,
@@ -6954,6 +6979,7 @@ function auditPage(now: number): Audit.Page {
     seq,
     origin: null,
     signIn: null,
+    reason: null,
     names: [
       { id: 101, name: "ada" },
       { id: 103, name: "hopper" },

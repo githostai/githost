@@ -1434,6 +1434,20 @@ function Open({
                 : "stopped"
           }
           held={held.map((a) => a.login)}
+          showApp={
+            (whose.agent ?? itself?.login) === undefined || trouble !== null
+              ? undefined
+              : {
+                  short,
+                  // What a person would type, theirs to send or change: an agent answers it with a picture.
+                  ask: () =>
+                    following.propose(
+                      window.matchMedia("(max-width: 47.99rem)").matches
+                        ? "Show me the app, as it looks on a phone."
+                        : "Show me the app.",
+                    ),
+                }
+          }
           asking={following.asking}
           onSession={setAtSession}
           starts={starts}

@@ -55,17 +55,6 @@ function countSources(sql: SqlStorage, accountId: number): number {
     .one().n;
 }
 
-/** The Tenants that count this account among their members. */
-function selectMemberSources(sql: SqlStorage, accountId: number): number[] {
-  return sql
-    .exec<{ readonly sourceId: number }>(
-      "SELECT source_id AS sourceId FROM sources WHERE account_id = ? AND role IS NOT NULL",
-      accountId,
-    )
-    .toArray()
-    .map((r) => r.sourceId);
-}
-
 /** An account's sources, by id: one pass of its primary key's range. */
 function selectSources(
   sql: SqlStorage,
@@ -836,7 +825,6 @@ export {
   selectPending,
   selectReceived,
   countSources,
-  selectMemberSources,
   selectSources,
   setApplied,
   setSignature,
