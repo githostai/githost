@@ -87,6 +87,37 @@ pub fn size(path: &Path) -> u64 {
     total
 }
 
+/// Whether anything in `folder` was made, changed, moved or taken out since `at` (milliseconds): by when each was
+/// last touched in any way, since a copy can keep its file's old date. What can't be read says nothing.
+pub fn changed_since(folder: &Path, at: i64) -> bool {
+    let mut stack = vec![folder.to_path_buf()];
+    while let Some(p) = stack.pop() {
+        let Ok(md) = std::fs::symlink_metadata(&p) else {
+            continue;
+        };
+        #[cfg(unix)]
+        let touched = {
+            use std::os::unix::fs::MetadataExt;
+            md.ctime() * 1000 + md.ctime_nsec() / 1_000_000
+        };
+        #[cfg(windows)]
+        let touched = md
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_millis() as i64);
+        if touched >= at {
+            return true;
+        }
+        if md.is_dir()
+            && let Ok(rd) = std::fs::read_dir(&p)
+        {
+            stack.extend(rd.flatten().map(|e| e.path()));
+        }
+    }
+    false
+}
+
 /// Remove a folder, making sure it's inside `root` first. Returns the bytes it held.
 pub fn remove(root: &Path, folder: &Path) -> Result<u64, String> {
     let root = root.real().map_err(|e| e.to_string())?;

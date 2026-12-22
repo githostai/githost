@@ -319,6 +319,7 @@ export function machineUrl(
     | "watch"
     | "follow"
     | "unpushed"
+    | "clear"
     | "shell"
     | "wake",
   query: Readonly<Record<string, string>> = {},

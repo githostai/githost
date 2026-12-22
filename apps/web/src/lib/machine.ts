@@ -48,6 +48,10 @@
 //   viewer, on a new `branch` when it's given, and pushes. Answers a JSON object a line: `{said}` as git and its hooks
 //   print, then `{done:{commit,pushed,why}}`, `why` as crates/githostd/src/commit.rs has it. The commit stays when
 //   the push fails. In an agent's machine nothing is pushed (`agents-machine`): it would go out as the agent.
+// - PUT `clear?retired=<owner/name>&looked=<ms>`, in the viewer's own codespace: deletes the folder that retired agent
+//   left there, as it was when githost-runner looked at it (`looked`, its report's). `{bytes}` freed. Nothing goes on
+//   409 `changed` (something in it has changed since: ask again with what's there now), `not-retired` or `busy`, or
+//   404 `no-folder`. On a person's own computer it's 404: they delete those themselves.
 // - `auto=1` on `file` or `ls`: the page asks by itself, on news, so nobody counts as being there.
 // Each answer carries `x-limited-at` (ms) where the account's month of machine time has a limit that is
 // reached, or will be this month as it's going: the machine stops ten minutes after. One from a computer of the
@@ -87,6 +91,7 @@ const OPS: Readonly<Record<string, readonly string[]>> = {
   search: ["GET"],
   unpushed: ["GET"],
   commit: ["PUT"],
+  clear: ["PUT"],
 };
 
 /** Whether `op` is one of the door's, called with a method it takes. */
