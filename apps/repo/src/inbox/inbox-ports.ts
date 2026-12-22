@@ -64,6 +64,11 @@ function inboxPortsFromEnv(env: Env): Ctx.Ports {
         await InboxClient.held(await forwardAccess(env), { accountId: agent });
       },
     },
+    starts: {
+      async send(message) {
+        await env.ModStartQueue.send(message);
+      },
+    },
     asker: {
       async answered(personId, body) {
         await InboxClient.answered(

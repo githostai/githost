@@ -2,7 +2,7 @@
 // part is exactly what its own route answers them, or the status it refuses them with, and one part
 // refused leaves the others. Who the caller is to the agent is asked of the organization's Tenant once.
 import type { Given } from "@githost/lib/agent-roles";
-import { env } from "cloudflare:test";
+import { env, runInDurableObject } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import * as Account from "../../src/account/account.ts";
 import type * as Agents from "../../src/agents/agents.ts";
@@ -319,6 +319,7 @@ describe("GET /page", () => {
       give: false,
       revoke: true,
       restore: true,
+      startAsAdmin: false,
       revokeAsAdmin: false,
       restoreAsAdmin: false,
       retire: true,
@@ -335,6 +336,7 @@ describe("GET /page", () => {
       give: false,
       revoke: false,
       restore: false,
+      startAsAdmin: false,
       revokeAsAdmin: false,
       restoreAsAdmin: false,
       retire: false,
@@ -357,6 +359,7 @@ describe("GET /page", () => {
         // Revoking and restoring it are an administrator's, so its page asks them why (githost#766).
         {
           ...all,
+          startAsAdmin: true,
           revokeAsAdmin: true,
           restoreAsAdmin: true,
           manages: false,
@@ -382,5 +385,34 @@ describe("GET /page", () => {
     const owner = await principalSeal("person", "session");
     expect((await pageOf(agent.id, owner)).may.restore).toBe(false);
     expect((await pageOf(agent.id, admin)).may.restore).toBe(true);
+  });
+
+  it("has what was used besides model calls beside the budget, and the budget alone where that can't be asked", async () => {
+    const agent = await ofOrg("worker");
+    const owner = await principalSeal("person", "session");
+    const home = env.TenantDomain.getByName("t" + String(ACCOUNTS.org));
+    const says = (time: unknown): Promise<void> =>
+      runInDurableObject(home, (_, state) => state.storage.put("time", time));
+    const timeOf = async () => {
+      const { budget } = await pageOf(agent.id, owner);
+      if (!("value" in budget)) throw new Error("the budget was refused");
+      expect(budget.value.state).toMatchObject({ spent: 0 });
+      return budget.value.time;
+    };
+    const used = {
+      machineMs: 9 * 3_600_000,
+      ciSeconds: 2520,
+      own: { machineMs: 3_600_000, ciSeconds: 60 },
+    };
+    // Counting began before the agent was made: it's all counted.
+    await says({ ...used, countedSince: 1 });
+    expect(await timeOf()).toEqual({ ...used, since: null });
+    // It began after: what came before is missing, and the page can say so.
+    const later = Date.now() + 60_000;
+    await says({ ...used, countedSince: later });
+    expect(await timeOf()).toEqual({ ...used, since: later });
+    // Not known isn't none.
+    await says("away");
+    expect(await timeOf()).toBeUndefined();
   });
 });

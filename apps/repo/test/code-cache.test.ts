@@ -94,7 +94,10 @@ describe("code cache", () => {
     const whole = engine({ ok: true, value: { oid: "c", hl: [1] } });
     const read = (ask: typeof late.ask | typeof whole.ask) =>
       cachedRead<unknown>(k.store, SCOPE, "commit", PARAMS, ask);
-    expect(await read(late.ask)).toEqual({ ok: true, value: { oid: "c" } });
+    expect(await read(late.ask)).toEqual({
+      ok: true,
+      value: { oid: "c", hlLate: true },
+    });
     expect(k.values.size).toBe(0);
     expect(await read(whole.ask)).toEqual({
       ok: true,

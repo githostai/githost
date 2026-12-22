@@ -1329,6 +1329,57 @@ describe("a start", () => {
     });
   });
 
+  it("in a codespace its person names says if it's asleep, and if Claude is signed in there as it last said (program#492)", async () => {
+    await world();
+    await harbor({ standingBy: true, up: false });
+    const { body } = await start("rharbor");
+    expect(body).toMatchObject({
+      runner: "rharbor",
+      waits: "offline",
+      on: {
+        kind: "codespace",
+        codespace: { asleep: true, signedIn: null },
+      },
+    });
+    expect(
+      String(field(field(field(body, "on"), "codespace"), "name")),
+    ).toMatch(/^harbor-/);
+  });
+
+  it("in a codespace its person names that's up waits for room, or for nothing, and never as if it were off", async () => {
+    await world();
+    await harbor({ standingBy: true, up: false });
+    const sql = async (query: string): Promise<void> => {
+      await runInDurableObject(stubOf("person"), (_i, state) => {
+        state.storage.sql.exec(query);
+      });
+    };
+    await sql(
+      "UPDATE Codespace SET state = 'Available', signedIn = 1, everSignedIn = 1",
+    );
+    await sql("UPDATE Runner SET capacity = 1 WHERE id = 'rharbor'");
+    // The agent's own child works there now.
+    await sql(
+      `INSERT INTO RunnerPlacement (accountId, agentId, runnerId, since) VALUES (${String(ACCOUNTS.person)}, ${String(CHILD)}, 'rharbor', 1)`,
+    );
+    const codespace = { asleep: false, signedIn: true };
+    expect((await start("rharbor")).body).toMatchObject({
+      waits: "full",
+      on: { codespace },
+    });
+  });
+
+  it("in a codespace that's up, with room, waits for nothing", async () => {
+    await world();
+    await harbor({ standingBy: true, up: false });
+    await runInDurableObject(stubOf("person"), (_i, state) => {
+      state.storage.sql.exec("UPDATE Codespace SET state = 'Available'");
+    });
+    const { body } = await start("rharbor");
+    expect(body).toMatchObject({ runner: "rharbor" });
+    expect(body).not.toHaveProperty("waits");
+  });
+
   it("that waits for a computer that's off names it, and where else its person could start it now (githost#583)", async () => {
     await world();
     await harbor({ standingBy: false, up: false });

@@ -2002,6 +2002,7 @@ describe("an organization's agent on a member's own machine (requirements §7)",
       name: MACHINE.name,
       transcripts: "machine",
       pictures: false,
+      subagents: false,
       choice: "machine",
       earlier: false,
     });
