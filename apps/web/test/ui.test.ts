@@ -9281,6 +9281,14 @@ void describe("server rendering", () => {
       assert.ok(from !== -1, name);
       return page.slice(from, page.indexOf("</li>", from));
     };
+    // Those with an agent waiting for this press lead their group, ahead of the others by name.
+    const group = page.slice(
+      page.lastIndexOf("<section", page.search(/id="week-numbers-\d{16}"/)),
+    );
+    assert.match(
+      /class="tt-q-row[^"]*" id="([^"]+)"/.exec(group)?.[1] ?? "",
+      /^week-numbers-/,
+    );
     const asleep = row("week-numbers");
     assert.match(asleep, /scout waits, since you stopped this codespace/);
     assert.match(asleep, /value="start"[^>]*>\s*Wake\s*</);

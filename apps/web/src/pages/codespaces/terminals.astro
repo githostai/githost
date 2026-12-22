@@ -7,8 +7,8 @@
 // its person; those with no terminal are grouped by why, said once with one press for all of them, since this
 // page exists for doing ten at once.
 //
-// While one is starting, stopping or waiting for its sign-in, the page asks for itself again (lib/live-ask.ts)
-// and what it says of each moves on by itself. A terminal is never touched by that, and nothing changes place
+// While one is up, or could be woken by its agents' news, the page asks for itself again (lib/live-ask.ts), for as
+// long as it's in front of somebody, and what it says of each moves on by itself. A terminal is never touched by that, and nothing changes place
 // under somebody working down the page: one that's signed in stays where it is, saying so, until the next load.
 //
 // Calls: a page of them and their repositories (3, lib/account/codespaces.ts), beside the shell's; a press 1 (2
@@ -81,7 +81,7 @@ const note = flash(Astro.url);
 /** The one whose stopped agents a press here just let go on. Its queue takes a few seconds to hear, and the message above is out of sight on a phone, so its row answers the press. */
 const letIn = note?.kind === "ok" ? Astro.url.searchParams.get("let") : null;
 const wentOn = (c: OwnCodespace): string | undefined => (c.name === letIn && c.state === "Available" ? whoWentOn(note?.text ?? "") : undefined);
-/** Waiting for a sign-in first, then the ones with a terminal to show, then asleep, then failed; by name within each, so working down the page keeps its place. */
+/** Waiting for a sign-in first, then the ones with a terminal to show, then asleep, then failed; within each, those with an agent waiting to be let go on, then by name, so working down the page keeps its place. */
 const RANK: Record<OwnCodespace["standing"], number> = {
   sign_in: 0,
   working: 1,
@@ -95,12 +95,14 @@ const RANK: Record<OwnCodespace["standing"], number> = {
   access_ended: 5,
   locked: 5,
 };
+/** Somebody stopped an agent there, and it waits for its person's press. */
+const waits = (c: OwnCodespace) => c.held.count > 0;
 const byName = new Intl.Collator("en", { numeric: true });
 /** One whose access to its repository ended, or that's locked, doesn't open, so it isn't here; the list says why. */
 const shown = page.rows
   .filter((c) => c.accessEnded === null && c.locked === null)
   .map((c) => (wentOn(c) !== undefined ? { ...c, held: NOBODY_HELD } : c))
-  .toSorted((a, b) => RANK[a.standing] - RANK[b.standing] || byName.compare(a.displayName, b.displayName));
+  .toSorted((a, b) => RANK[a.standing] - RANK[b.standing] || Number(waits(b)) - Number(waits(a)) || byName.compare(a.displayName, b.displayName));
 /** Whether there's a terminal to join, or one on its way. */
 const live = (c: OwnCodespace) => c.state === "Available" || c.state === "Starting" || c.state === "Queued";
 /** Signed in and standing by: nothing waits on its person, so it folds to its line and the page leads with those that do. */
@@ -126,6 +128,7 @@ for (const c of shown.filter((c) => !live(c) || ready(c))) {
   if (into === undefined) quiet.push({ key, ready: isReady, failed, signIn, why: failed ? c.why : null, rows: [c] });
   else into.rows.push(c);
 }
+quiet.sort((a, b) => Number(b.rows.some(waits)) - Number(a.rows.some(waits)));
 /** What a group says once, above its rows. */
 const headOf = (q: Quiet): string => {
   const n = q.rows.length;
