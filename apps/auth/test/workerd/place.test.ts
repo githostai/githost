@@ -853,7 +853,7 @@ describe("with nobody having chosen, the page and the start agree", () => {
       return id;
     });
     await choose(on("githost"));
-    expect((await start()).body).toMatchObject({ place: "codespace" });
+    expect((await start()).body).toMatchObject({ place: "githost" });
     const [job, left] = await runInDurableObject(
       stubOf("agent"),
       (_i, state): [unknown, unknown[]] => [
