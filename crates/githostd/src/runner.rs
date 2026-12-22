@@ -55,6 +55,10 @@ pub struct Session {
     /// middle of its turn), so it may have stopped in the middle of something. Until a wake tells it.
     #[serde(default)]
     pub cut: bool,
+    /// Its codespace came back with its disk older than its last work: a conversation kept outside it was
+    /// later than the disk's own. Until a wake tells it.
+    #[serde(default)]
+    pub went_back: bool,
     /// Claude Code died in the middle of its turn with nobody stopping it (githost#240): githost hears
     /// `harness-failed` as it goes to sleep, wakes it to carry on, and the wake says what happened.
     /// Until a wake tells it.
@@ -1630,7 +1634,7 @@ pub fn remember(home: &Path, cfg: &Config, token: &str) -> Res<Memory> {
             "clones_later": r.clones_later, "clone_bytes_later": r.clone_bytes_later,
         }),
     );
-    settle_in(home, cfg, &person)?;
+    settle_in(home, cfg, &person, false)?;
     Ok(memory)
 }
 
@@ -1657,6 +1661,9 @@ pub fn wake_codespace(home: &Path, cfg: &Config, token: &str) -> Res<Memory> {
             done => break done,
         }
     };
+    // After an ordinary stop there's nothing later to put back: the disk is saved last. One that couldn't be
+    // asked may have been.
+    let went_back = restored.as_ref().map_or(true, |files| !files.is_empty());
     match restored {
         Ok(files) if files.is_empty() => {}
         Ok(files) => record(home, json!({ "conversations_later": files.len() })),
@@ -1666,7 +1673,7 @@ pub fn wake_codespace(home: &Path, cfg: &Config, token: &str) -> Res<Memory> {
             json!({ "warning": format!("putting back the agents' conversations: {e}") }),
         ),
     }
-    settle_in(home, cfg, &person)?;
+    settle_in(home, cfg, &person, went_back)?;
     Ok(kept)
 }
 
@@ -1694,7 +1701,8 @@ fn conversations(st: &State, home: &Path, claude: &Path) -> Vec<PathBuf> {
 
 /// A new container on what the last one kept: nothing it was running is still there, Claude Code's first
 /// run is behind it, and it trusts the agents' folder.
-fn settle_in(home: &Path, cfg: &Config, person: &Path) -> Res<()> {
+/// `went_back`: its disk is older than what was kept of its last work.
+fn settle_in(home: &Path, cfg: &Config, person: &Path, went_back: bool) -> Res<()> {
     for p in &CLAUDE_PROCESSES.map(|p| person.join(".claude").join(p)) {
         if p.is_dir() {
             std::fs::remove_dir_all(p).map_err(|e| format!("{}: {e}", p.display()))?;
@@ -1717,6 +1725,7 @@ fn settle_in(home: &Path, cfg: &Config, person: &Path) -> Res<()> {
             serde_json::from_slice(&b).map_err(|e| format!("{}: {e}", record.display()))?;
         for s in st.sessions.values_mut() {
             lay_down(s);
+            s.went_back |= went_back;
         }
         crate::util::write_private(&record, &serde_json::to_vec_pretty(&st).unwrap())
             .map_err(|e| e.to_string())?;
@@ -1770,11 +1779,12 @@ const SIGNED_IN: &str = "Claude stopped taking the sign-in on this computer in t
 /// as they were; in a container, its home folder is as last saved. A person's codespace that they stopped, or
 /// that went to sleep, saved its whole disk first; one that ended by itself has it as last saved, which `how`
 /// says the age of.
-fn cut_off(how: Option<&str>, in_container: bool, codespace: bool) -> String {
-    if how == Some(SIGNED_OUT) {
+fn cut_off(how: Option<&str>, in_container: bool, codespace: bool, went_back: bool) -> String {
+    if how == Some(SIGNED_OUT) && !went_back {
         return SIGNED_IN.to_string();
     }
-    let saved_first = codespace && how == Some(PUT_TO_SLEEP);
+    // Told its files are whole when they aren't, it would never look, so both signs have to say so.
+    let saved_first = codespace && how == Some(PUT_TO_SLEEP) && !went_back;
     if codespace && !saved_first {
         return format!(
             "{CUT_OFF} while this session was running{}. It was started again, and you're in the same \
@@ -5109,6 +5119,7 @@ impl Runner {
             workdir: workdir.clone(),
             state: "running".into(),
             cut: false,
+            went_back: false,
             crashed: false,
             stopped_here: false,
             launched_size: 0,
@@ -6012,6 +6023,7 @@ impl Runner {
             workdir: workdir.clone(),
             state: "running".into(),
             cut: false,
+            went_back: false,
             crashed: false,
             stopped_here: false,
             launched_size: 0,
@@ -6205,6 +6217,7 @@ impl Runner {
                 job.cut.as_deref(),
                 self.cfg.container.is_some(),
                 self.own.is_some(),
+                s.went_back,
             );
         }
         match self.unheard(&s).filter(|w| {
@@ -8162,6 +8175,7 @@ impl Runner {
                     "asleep".into()
                 },
                 cut: false,
+                went_back: false,
                 crashed: false,
                 stopped_here: false,
                 launched_size: 0,
@@ -11990,23 +12004,25 @@ mod tests {
 
     #[test]
     fn one_whose_sign_in_ended_isnt_told_its_machine_stopped() {
-        let told = cut_off(Some(SIGNED_OUT), true, true);
+        let told = cut_off(Some(SIGNED_OUT), true, true, false);
         assert!(told.starts_with("Claude stopped taking the sign-in"));
         assert!(!told.contains("new one") && !told.contains("packages"));
-        assert!(cut_off(Some(PUT_TO_SLEEP), true, true).starts_with(CUT_OFF));
     }
 
     #[test]
-    fn in_a_codespace_only_one_that_ended_by_itself_is_said_to_have_lost_files() {
-        let stopped = cut_off(Some(PUT_TO_SLEEP), true, true);
+    fn in_a_codespace_an_agent_is_told_its_files_are_whole_only_when_both_signs_say_so() {
+        let told = |how, went_back| cut_off(Some(how), true, true, went_back);
+        let stopped = told(PUT_TO_SLEEP, false);
+        assert!(stopped.starts_with(CUT_OFF));
         assert!(stopped.contains("with your files as they were when it stopped"));
-        assert!(!stopped.contains("went back"));
-        let ended = cut_off(
-            Some("its machine ended, saved 9 minutes before"),
-            true,
-            true,
-        );
-        assert!(ended.contains("Its whole disk went back further"));
+        // A crash, in the engine's words; a crash githostd told of first; and one after a sign-in ended.
+        for older in [
+            told("its container stopped", false),
+            told(PUT_TO_SLEEP, true),
+            told(SIGNED_OUT, true),
+        ] {
+            assert!(older.contains("Its whole disk went back further"));
+        }
     }
 
     #[test]
