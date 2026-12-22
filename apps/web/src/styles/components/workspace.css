@@ -1054,10 +1054,13 @@
 .mc-term-h:has(> .ws-running) {
   position: relative;
 }
+/* The tabs and the apps each have the width they need, and give way together once the bar is full. */
+.mc-term-h:has(> .ws-running) > .mc-term-tabs {
+  flex: 1 1 auto;
+}
 .ws-running {
   display: flex;
   flex: 0 1 auto;
-  max-width: 60%;
   gap: var(--space-inline);
   min-width: 0;
   overflow-x: auto;
@@ -1075,7 +1078,6 @@
   .ws-running {
     order: 1;
     flex-basis: 100%;
-    max-width: none;
   }
 }
 .ws-app {
