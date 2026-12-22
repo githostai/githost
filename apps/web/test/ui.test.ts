@@ -1956,6 +1956,22 @@ void describe("server rendering", () => {
     );
   });
 
+  void test("an agent's page says it has an app, and the way to see it (program#474)", async () => {
+    const headers = { cookie: `githost_session=${SESSION}` };
+    const page = async (login: string) =>
+      (await fetch(`${base}/agents/${login}`, { headers })).text();
+    // On ada's own computer, which githost can't open: its address there.
+    assert.match(
+      await page("ada/builder-1"),
+      /It has an app running on laptop\. In a browser there, open localhost:5173\./,
+    );
+    // Stopped as it went to sleep in her codespace: its place there, which offers to start it again.
+    assert.match(
+      await page("ada/ledger-bot"),
+      /Its app is stopped\. <a href="\/codespaces\/[^"]*\?agent=ada\/ledger-bot"[^>]*>See it<\/a>/,
+    );
+  });
+
   void test("a live agent's page says what an earlier session left in a codespace, and opens it", async () => {
     const headers = { cookie: `githost_session=${SESSION}` };
     const html = await (

@@ -302,6 +302,7 @@ may steer, while it's working or asleep, choose **Open its machine**. One that w
   in the conversation, above what the agent says of it. Press it to see it whole. If your own computer's
   `githost-runner` is too old to send it, a link to the agent's sessions shows there instead. When the agent works on your own computer, it says which one
   and where: "It's running on ada's MacBook. In a browser there, open localhost:5173."
+  The agent's own page says it has an app running too, with **See it**, so you needn't open its machine to find out.
   An app stops when its agent goes to sleep. With nothing else to do, the agent stays up about half an hour after the
   turn that started the app, so you can look at it. Then the app is marked **stopped**, and pressing it offers **Start
   it again**, which writes to the agent for you.
