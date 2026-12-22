@@ -293,7 +293,7 @@ export function assignedPieces(
         }).line,
       },
     ];
-    if (machine !== null && on === "codespace")
+    if (machine !== null && on === "codespace" && reason !== "full")
       p.push(
         { text: " " },
         {
