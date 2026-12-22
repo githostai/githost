@@ -347,13 +347,13 @@ export function requiredChecksOf(
 }
 
 /** A merge group's required check as the queue page and merge box draw it. */
-function groupCheckOf(c: Merge.RequiredCheck): GroupCheck {
+function groupCheckOf(c: MergeQueue.GroupCheck): GroupCheck {
   return {
     name: c.context,
     state: c.unreported === true ? "missing" : c.state,
-    check_run_id: null,
-    workflow: false,
-    url: null,
+    check_run_id: c.report?.checkId ?? null,
+    workflow: (c.report?.runId ?? null) !== null,
+    url: webUrl(c.report?.url ?? null),
     app_id: c.runner ? RUNNER_APP_ID : null,
     reported_by: null,
   };
@@ -373,6 +373,7 @@ export function pullOf(
     body: i.body,
     user: who(i.author.accountId),
     via: i.author.via ?? null,
+    session: i.session,
     labels: i.labels.map(labelOf),
     milestone: i.milestone === null ? null : milestoneOf(i.milestone),
     assignees: i.assignees.map(who),
@@ -713,6 +714,7 @@ export function commentOf(
     ...(html === undefined ? {} : { body_html: html }),
     user,
     via: c.author.via ?? null,
+    session: c.session,
     actor: user,
     created_at: writtenAt(c.createdAt),
     updated_at: writtenAt(c.updatedAt ?? c.createdAt),
@@ -921,6 +923,17 @@ export function eventOf(
         ...base,
         reason: d.code,
         detail: d.detail,
+        ...(d.checks === undefined
+          ? {}
+          : {
+              checks: d.checks.map((c) => ({
+                name: c.context,
+                missing: c.unreported === true,
+                check_run_id: c.checkId,
+                workflow: c.runId !== null,
+                url: webUrl(c.url),
+              })),
+            }),
         ...stopped(d.stopped),
       };
     default:
@@ -1083,6 +1096,7 @@ export function issueOf(
     ...(html === undefined ? {} : { body_html: html }),
     user: who(i.author.accountId),
     via: i.author.via ?? null,
+    session: i.session,
     labels: i.labels.map(labelOf),
     assignees: i.assignees.map(who),
     milestone: i.milestone === null ? null : milestoneOf(i.milestone),
@@ -1320,6 +1334,7 @@ export function reviewOf(r: Pulls.ReviewVal, who: People): PullReview | null {
     id: r.reviewId,
     user: who(r.author.accountId),
     via: r.author.via ?? null,
+    session: r.session,
     body: r.body === "" ? null : r.body,
     state: r.state,
     commit_id: r.commitOid,
@@ -1359,6 +1374,7 @@ export function lineCommentOf(
     original_commit_id: c.originalCommitOid,
     user: who(c.author.accountId),
     via: c.author.via ?? null,
+    session: c.session,
     body: c.body,
     created_at: iso(c.createdAt),
     updated_at: iso(c.updatedAt ?? c.createdAt),
@@ -1367,7 +1383,8 @@ export function lineCommentOf(
     line: c.line,
     original_line: c.originalLine,
     side: c.side,
-    subject_type: "line",
+    subject_type: c.subject,
+    outdated: c.outdated,
     reactions: reactionsOf(
       c.reactions,
       mineOn(viewer, "review-comment", c.commentId),
@@ -1393,11 +1410,15 @@ export function pendingOf(
   p: Pulls.PendingReviewVal,
   who: People,
   now: number,
+  head: string,
 ): PendingReview {
   const r = p.review;
   // Repo keeps no time on a draft, so the page shows none (ReviewThread); `now` only orders the
   // drafts after the posted comments.
   const at = iso(now);
+  // Nor does it look at a draft's line again after a push, so one written against an earlier head isn't
+  // placed on a line. A draft on a whole file has no line to lose.
+  const earlier = r.commitOid !== "" && r.commitOid !== head;
   return {
     review: {
       id: r.reviewId,
@@ -1419,7 +1440,8 @@ export function pendingOf(
       line: c.line,
       original_line: c.line,
       side: c.side ?? "RIGHT",
-      subject_type: "line",
+      subject_type: c.line === null ? "file" : "line",
+      outdated: earlier && c.line !== null,
       reactions: NO_REACTIONS,
     })),
   };

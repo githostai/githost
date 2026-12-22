@@ -37,6 +37,10 @@ const REFUSAL_CALLS = 2 + 3;
  */
 const BESIDE_CALLS = 2;
 
+/** Whether a route is under a repository's path, so that REFUSAL_CALLS and BESIDE_CALLS are past its number. */
+const underRepo = (path: string): boolean =>
+  /^\/api\/(v3\/)?repos\/:owner\/:repo(\/|$)/.test(path);
+
 /**
  * POST /api/graphql's bound: the most any query's plan may make (graphql-plan.ts refuses a plan
  * past it before any call), the caller's three and opening its repositories included. 11 for what a
@@ -125,7 +129,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "?limit (≤500)&after (a login): every person and organization, by login, from the directory's primary (1), after the caller and auth's site-admin (1). 200 [{name, id, type, revoked, createdAt}], a full page linking the next.",
+      "?limit (≤500)&after (a login): every account, live agents among them (type Bot, named owner/name), by login, from the directory's primary (1), after the caller and auth's site-admin (1). 200 [{name, id, type, revoked, createdAt}], a full page linking the next.",
   },
   {
     aspect: "admin",
@@ -794,6 +798,15 @@ const REST_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 3,
     summary:
       "Restore one of a person's revoked agents: the directory's name, auth's resolveAgent and POST /restore (≤3); answers it with its new token, shown once.",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/user/home/needs",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "The person's agents that can't go on without somebody or wait for them, in every organization they have some in: how many are stuck, ask, wait until a time or haven't been heard from, and the first 20, stuck first, each with why, since when and the agent that would have acted if it could. What each owner's Tenant last told the person's own (1), then the names (1): rest homeNeeds (≤2). An agent is 403.",
   },
   {
     aspect: "rest",
@@ -2167,7 +2180,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "?limit=&kinds=&since=: githost's own, what's ready for the caller, a person or an agent, in groups of one kind in one repository: gone wrong first, then what asks them by name, the longest waiting first; a repository they no longer read drops out, and an archived one keeps only an invitation or a key: rest listReady (Inbox ready 1, reads readable 1, names 1).",
+      "?limit=&kinds=&since=: githost's own, what's ready for the caller, a person or an agent, in groups of one kind in one repository, the newest asked first; a repository they no longer read drops out, and an archived one keeps only an invitation or a key: rest listReady (Inbox ready 1, reads readable 1, names 1).",
   },
   {
     aspect: "rest",
@@ -2419,7 +2432,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "The direct grant withdrawn at once (204) by the owner's Tenant on the caller's seal, a repository admin's: rest deleteCollaborator (≤2).",
+      "The direct grant withdrawn at once (204) by the owner's Tenant on the caller's seal, a repository admin's or, to leave, the person's own: rest deleteCollaborator (≤2).",
   },
   {
     aspect: "rest",
@@ -6787,6 +6800,15 @@ const RUNNER_ROUTES: readonly Route[] = [
   {
     aspect: "runner",
     method: "POST",
+    path: "/api/runner/secrets/key",
+    accepts: [raw],
+    subrequests: 6,
+    summary:
+      "May an agent at work have a saved key it was just given (githost#757), by the rules its next start would go by: {key, repoId, instead, session?}, on the engine's claim for that container alone. `repoId` is where it works, as /api/runner/secrets said; `instead`, the key its machine has under that name already, or null. auth's POST /runner/start-secrets (1), or in a person's own codespace, for {session}: verify (1), the codespace's RunnerQueue for the agent (1), auth's POST /codespaces/agent-secrets (1), and the directory for whose the key is, a repository's (1). Then the key's object (1) and the other key's, when that's another (1), on api's claim for the agent. {key: a key as /api/runner/secrets lists one, or null, kept: whether `instead` is still the agent's}.",
+  },
+  {
+    aspect: "runner",
+    method: "POST",
     path: "/api/runner/session-keys/use",
     accepts: [raw],
     subrequests: 5,
@@ -6985,6 +7007,15 @@ const RUNNER_ROUTES: readonly Route[] = [
   {
     aspect: "runner",
     method: "PUT",
+    path: "/api/runner/sessions/:id/apps",
+    accepts: [raw],
+    subrequests: 3,
+    summary:
+      "{apps: [{port, program}]}: what a session has listening on its machine, replacing what was there (program#474): verify (1), the session's agent (1), the agent's PUT /session/:id/apps (1). 404 for a session this runner doesn't have open.",
+  },
+  {
+    aspect: "runner",
+    method: "PUT",
     path: "/api/runner/sessions/:id/transcript/pictures/:sha256",
     accepts: [raw],
     subrequests: 3,
@@ -7092,9 +7123,7 @@ function apiMaxSubrequests(): number {
   return Math.max(
     maxSubrequests(API_ROUTES, []),
     maxSubrequests(
-      API_ROUTES.filter((r) =>
-        /^\/api\/(v3\/)?repos\/:owner\/:repo(\/|$)/.test(r.path),
-      ),
+      API_ROUTES.filter((r) => underRepo(r.path)),
       [],
     ) +
       REFUSAL_CALLS +
@@ -7117,4 +7146,5 @@ export {
   RUNNER_ROUTES,
   TUNNEL_ROUTES,
   apiMaxSubrequests,
+  underRepo,
 };

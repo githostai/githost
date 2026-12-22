@@ -5,6 +5,7 @@
 //
 //   /api/runner/…      the runner protocol, with the engine's claim for this agent's container
 //   /claude/v1/…       Claude's API, with the Claude key its owner gave
+//   /agent-key/<session>   a saved key the agent was just given, set on this running machine's key door (githost#757)
 //   /disk/<name>       the agent's saved home folder (a codespace's agents' conversations), under its own prefix in R2: each object's
 //                      SHA-256 checked by R2 as it's written (x-githost-sha256), and an etag with
 //                      If-Match / If-None-Match, so a write lands only over the version its writer saw
@@ -15,7 +16,7 @@
 // answer whose container it is (the props, set by ContainerDomain at the start), never what a call
 // says, and do only what this one agent may. Whatever credential a call carries is dropped.
 //
-// Subrequests: the runner protocol 1, the disk 1 (R2, a page of names included), Claude 3 (may it, the call, and what it
+// Subrequests: the runner protocol 1, a key 1 (the machine's object, which asks githost once), the disk 1 (R2, a page of names included), Claude 3 (may it, the call, and what it
 // used, handed to the container's object after the answer ends, once more if that fails: 4).
 import * as AgentLogin from "./agent-login.ts";
 import type { R2Bucket, R2Object } from "@cloudflare/workers-types";
@@ -38,7 +39,10 @@ const RUNNER_CALLS: Door.Place["calls"] = [
   ["POST", /^\/api\/runner\/jobs\/[A-Za-z0-9_-]+\/ack$/],
   ["POST", /^\/api\/runner\/report$/],
   ["POST", /^\/api\/runner\/sessions\/[A-Za-z0-9_-]+\/(?:state|token)$/],
-  ["PUT", /^\/api\/runner\/sessions\/[A-Za-z0-9_-]+\/(?:transcript|changes)$/],
+  [
+    "PUT",
+    /^\/api\/runner\/sessions\/[A-Za-z0-9_-]+\/(?:transcript|changes|apps)$/,
+  ],
   // A picture its agent looked at (githost#764).
   [
     "PUT",
@@ -117,6 +121,7 @@ interface AgentEgress {
   readonly afterwards: (work: Promise<unknown>) => void;
   /** What a call to Claude used, kept by the container's object until githost has counted it. */
   readonly owe: (used: AgentGithost.Used) => Promise<void>;
+  readonly give: Give;
 }
 
 /** Where the saved folder of the agent whose container is `runnerId` is kept. */
@@ -152,8 +157,17 @@ interface CodespaceEgress {
   readonly hold: (
     session: string,
     held: readonly AgentKeys.HeldKey[],
+    plain: readonly string[],
+    repoId: number | null,
   ) => Promise<Readonly<Record<string, string>>>;
+  readonly give: Give;
 }
+
+/** A key just given to the agent of `session`, for this running machine's key door (ContainerDomain's give). */
+type Give = (
+  session: string,
+  key: { readonly id: string; readonly name: string },
+) => Promise<CodespaceSecrets.Given>;
 
 /** Where githostd in a codespace asks for its disk to be saved: answered {size, at} once it is. */
 const SAVED_DISK = "/saved-disk";
@@ -177,10 +191,35 @@ async function agentSecrets(
       session,
       egress.githost.keys.open,
       egress.elsewhere,
-      (held) => egress.hold(session, held),
+      (held, plain, repoId) => egress.hold(session, held, plain, repoId),
     ),
     { headers: { "cache-control": "no-store" } },
   );
+}
+
+/** Where githostd asks for a saved key its agent was just given, while its session is there: {id, name}. */
+const AGENT_KEY = /^\/agent-key\/([\w-]{1,200})$/;
+
+/** Set on the key door, or why not. One call to the machine's object, which asks githost once. */
+async function agentKey(
+  request: Request,
+  session: string,
+  give: Give,
+): Promise<Response> {
+  if (request.method !== "POST")
+    throw new HttpError({ status: 405, type: "method", message: "POST" });
+  const body: unknown = await request.json().catch(() => undefined);
+  const id: unknown = Reflect.get(Object(body), "id");
+  const name: unknown = Reflect.get(Object(body), "name");
+  if (typeof id !== "string" || typeof name !== "string")
+    throw new HttpError({
+      status: 400,
+      type: "contract",
+      message: "{id, name}: a saved key's",
+    });
+  return Response.json(await give(session, { id, name }), {
+    headers: { "cache-control": "no-store" },
+  });
 }
 
 /** One image's set of githost's own programs. One R2 call. */
@@ -780,6 +819,8 @@ async function agentEgress(
       return await AgentLogin.login(request, url, { ...egress, boot });
     }
     if (url.hostname !== GATEWAY_HOST) throw notServed();
+    const given = AGENT_KEY.exec(url.pathname)?.[1];
+    if (given !== undefined) return await agentKey(request, given, egress.give);
     if (url.pathname.startsWith("/claude/"))
       return await claude(request, url, egress);
     const upload = DISK_UPLOAD.exec(url.pathname);
@@ -810,6 +851,8 @@ async function codespaceEgress(
       return await disk(request, url, egress);
     const tools = MachineTools.TOOLS_PATH.exec(url.pathname)?.[1];
     if (tools !== undefined) return await machineTools(request, tools, egress);
+    const given = AGENT_KEY.exec(url.pathname)?.[1];
+    if (given !== undefined) return await agentKey(request, given, egress.give);
     const session = AGENT_SECRETS.exec(url.pathname)?.[1];
     if (session !== undefined)
       return await agentSecrets(request, session, egress);

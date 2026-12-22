@@ -70,7 +70,8 @@ interface CountsAs {
 /** Who caps an agent's role on a repository (RoleAnswer.cappedBy), and what they hold there. */
 interface CappedBy {
   readonly accountId: number;
-  readonly login: string;
+  /** Null where the owner's Tenant doesn't know them, as somebody with nothing there. */
+  readonly login: string | null;
   readonly role: Role | null;
 }
 
@@ -221,6 +222,8 @@ interface AgentKeyName {
   readonly number: number;
   readonly name: string | null;
   readonly until: number | null;
+  /** The agent asked for it, so waits to hear it has it. */
+  readonly asked: boolean;
 }
 
 /** `PUT /reach/agent-key-names`, from the keys object `scope` (`r12`, `a5`). */
@@ -747,7 +750,7 @@ interface PeopleAnswer {
   readonly trimmed: boolean;
   /**
    * With `affiliation=direct`: where the reader's own role comes from, highest first, since the list leaves out
-   * whoever isn't added directly. Absent on the other lists, which have the reader's own row.
+   * whoever isn't added directly. Absent on this read's other lists, which have the reader's own row.
    */
   readonly you?: readonly Source[];
 }
@@ -857,6 +860,8 @@ interface PeopleByRoleAnswer {
   /** As PeopleAnswer's, for the people this read looked at. */
   readonly shutOut: readonly ShutOut[];
   readonly trimmed: boolean;
+  /** Where the reader's own role comes from, highest first: their row may be past what's shown. Absent with no role. */
+  readonly you?: readonly Source[];
 }
 
 /** `GET /reach/users`: the Users list, a page at a time by login. */
@@ -914,6 +919,12 @@ interface InvitationListed extends Invitation {
    * an owner of the organization that owns it.
    */
   readonly answerable: boolean;
+  /**
+   * For an invited agent, in one repository's list as its admins read it: the role there of the person it works for,
+   * from every source, which holds it once it's accepted (githost#825); null, none. Left out where nobody can say who
+   * that person is.
+   */
+  readonly personRole?: Role | null | undefined;
 }
 
 /** Most organizations owning invited agents that one GET /reach/invitations asks about (1 each). */

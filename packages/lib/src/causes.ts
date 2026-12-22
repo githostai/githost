@@ -9,6 +9,15 @@
 /** GitHub's run conclusion a cause ends a run with; null while it only waits (a status, not an end). */
 type CauseConclusion = "cancelled" | "failure" | null;
 
+/**
+ * Whose move a stop is (githost#157), so that a person's Home says what's theirs and leaves the rest:
+ * - `person`: only a person can put it right, such as a sign-in or a limit of theirs.
+ * - `maker`: the agent that made it can, and is told, while it can act itself; otherwise the person's.
+ * - `nobody`: it goes on by itself. Where the stop should say until when and doesn't, it's the person's.
+ * - `none`: somebody asked for it, so it's never counted.
+ */
+type CauseMove = "person" | "maker" | "nobody" | "none";
+
 /** The one act a person sees beside the reason. */
 type CauseNext = "restart" | "fund" | "wait" | "none";
 
@@ -21,6 +30,8 @@ interface CauseRow {
   readonly conclusion: CauseConclusion;
   /** It's a reason the audit log records an authority change for (`AuditWhy`). */
   readonly audited: boolean;
+  /** Whose move it is. */
+  readonly move: CauseMove;
   /**
    * A message to the agent wakes it and is taken up (githost#200): githost, or the message itself,
    * carries it on. False where a message waits for someone's act or for time to pass.
@@ -44,18 +55,21 @@ const asked: CauseRow = {
   next: "none",
   conclusion: "cancelled",
   audited: false,
+  move: "none",
 };
 const failed: CauseRow = {
   asked: false,
   next: "restart",
   conclusion: "failure",
   audited: false,
+  move: "maker",
 };
 const waits: CauseRow = {
   asked: false,
   next: "restart",
   conclusion: null,
   audited: false,
+  move: "maker",
 };
 
 /** The causes, each with its properties. A new cause is a row here, and nowhere else. */
@@ -82,7 +96,7 @@ const CAUSE_TABLE = {
   /** The budget it draws on is spent: it waits for funds, and funding it goes on where it stopped. */
   budget: { ...waits, next: "fund", audited: true },
   /** Its provider's usage or rate limit: asleep until it resets (`until`). */
-  limit: waits,
+  limit: { ...waits, move: "nobody" },
   /** Its machine stopped answering, or lost its session (a replaced machine). */
   "machine-lost": failed,
   /** The computer it was on was taken off githost: its folder and conversation stay there. */
@@ -99,22 +113,27 @@ const CAUSE_TABLE = {
   /** No machine was free to run it. */
   "no-machine": failed,
   /** Its owner's machine minutes for the month are used up: the month turned, or a plan with more, it goes on. */
-  "machine-minutes": waits,
+  "machine-minutes": { ...waits, move: "person" },
   /** Its account's cloud machines reached their monthly limit: raised, or the month turned, it goes on. */
-  "machine-limit": waits,
+  "machine-limit": { ...waits, move: "person" },
   /** As many of its owner's agents are running as may at once: it starts when one of them finishes. */
-  "no-place": waits,
+  "no-place": { ...waits, move: "nobody" },
   /** No machine ever took its start. */
-  "never-taken": failed,
+  "never-taken": { ...failed, move: "person" },
   /** Its machine has no working credential for its model provider. */
-  credential: { ...failed, onceGiven: true },
+  credential: { ...failed, move: "person", onceGiven: true },
   /**
    * Its provider refused the key it was given, as it started or in the middle of its work: a new one is saved
    * first, or it fails the same way again. Asleep, it goes on once there is one.
    */
-  "key-refused": { ...failed, onceGiven: true },
+  "key-refused": { ...failed, move: "person", onceGiven: true },
+  /**
+   * Its provider refused the sign-in its person saved for Remote Control, which it runs on in githost's own
+   * container. Only that person saves another, in their own settings; asleep, it goes on once there is one.
+   */
+  "sign-in-refused": { ...failed, move: "person", onceGiven: true },
   /** Its machine's disk is full. */
-  "disk-full": failed,
+  "disk-full": { ...failed, move: "person" },
   /** The secrets chosen for it couldn't be read as its machine started, so it didn't start without them. */
   "secrets-unread": failed,
   /** Its saved memory couldn't be restored or saved. */
@@ -126,7 +145,7 @@ const CAUSE_TABLE = {
   /** There's no model by the name it was started with, or none it can use: it's started again on another. */
   "no-model": waits,
   /** There's no Claude secret it can use, removed or not chosen for it: asleep, it goes on once there is. */
-  "no-key": { ...waits, onceGiven: true },
+  "no-key": { ...waits, move: "person", onceGiven: true },
   /** Its provider failed, its own retries included: nobody's doing here, and its next message wakes it. */
   "provider-away": { ...waits, messageWakes: true },
   /** The program that runs it stopped without being asked to; its session is kept, asleep. */
@@ -216,6 +235,9 @@ const isHeldOnPerson = (v: string): v is HeldOnPerson =>
 /** Claude Code has a question open in the agent's session: what's sent waits behind it (githost#760). */
 const QUESTION_OPEN = "question-open";
 
+/** The kind that's no question: nobody is signed in to Claude on the agent's computer (session-asking.ts). */
+const SIGN_IN = "sign-in";
+
 /**
  * Why a message to an agent waits, said to whoever wrote it (githost#200), after the agent's name:
  * "is out of budget: it reads this once it's funded". A cause where a message wakes it says nothing.
@@ -223,6 +245,8 @@ const QUESTION_OPEN = "question-open";
  * question, said only to who may answer it.
  */
 function waitWords(cause: string, on?: string): string | undefined {
+  if (cause === QUESTION_OPEN && on === SIGN_IN)
+    return "can't answer until you sign in to Claude on its computer";
   if (cause === QUESTION_OPEN)
     return on === undefined
       ? "is waiting for its person to answer a question: it reads this after that"
@@ -308,6 +332,7 @@ export type {
   AuditedCause,
   Cause,
   CauseConclusion,
+  CauseMove,
   CauseNext,
   CauseRow,
   HeldOnPerson,

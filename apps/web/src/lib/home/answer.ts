@@ -30,6 +30,8 @@ export interface Trouble {
     | { readonly kind: "fund" | "restart"; readonly agent: string }
     /** Where the account's keys are saved: `org`, or null for the reader's own. */
     | { readonly kind: "key"; readonly org: string | null }
+    /** Where the reader's own sign-in for Remote Control is saved. */
+    | { readonly kind: "sign-in" }
     | { readonly kind: "agents" }
     | null;
 }
@@ -140,6 +142,19 @@ export function troubleOf(i: Incident, viewer: string | null): Trouble {
         // An agent on githost's own machine runs on a key its owner saved, whoever started it. Starting it
         // again on the one that was refused would be refused again.
         act: { kind: "key", org: i.owner === viewer ? null : i.owner },
+      };
+    case "sign-in-refused":
+      return {
+        ...base,
+        title: `${who} can't use the Claude sign-in saved for Remote Control`,
+        detail:
+          i.asleep === true
+            ? `Save a new one, and ${it} ${n === 1 ? "goes" : "go"} on by ${n === 1 ? "itself" : "themselves"}.`
+            : i.asleep === false
+              ? `Save a new one, then start ${n === 1 ? "it" : "them"} again.`
+              : `Save a new one. Those that were working go on by themselves; those that couldn't start need starting again.`,
+        // It's one person's own. For an organization's agent that may be somebody else, whom its page names.
+        act: i.owner === viewer ? { kind: "sign-in" } : many,
       };
     case "disk-full":
       return {
@@ -309,7 +324,14 @@ export function answerOf(i: {
   readonly anyAgents: boolean;
   /** Those that wait for the viewer's word, by name, and whether the viewer has others (githost#388). */
   readonly waiting?:
-    | { readonly names: readonly string[]; readonly others: boolean }
+    | {
+        readonly names: readonly string[];
+        /** They're all the viewer's own; else some are other people's, who asked the viewer. */
+        readonly yours: boolean;
+        readonly others: boolean;
+        /** Everything asked of the viewer was read: without it, one that waits may be missing. */
+        readonly whole: boolean;
+      }
     | undefined;
 }): Answer {
   const { stops, spend, troubles, anyAgents } = i;
@@ -319,7 +341,7 @@ export function answerOf(i: {
       ? ""
       : names.length === 1
         ? `${names[0] ?? ""} is waiting for you.`
-        : `${String(names.length)} of your agents are waiting for you.`;
+        : `${String(names.length)} ${i.waiting?.yours === true ? "of your agents" : "agents"} are waiting for you.`;
   const failing = i.failing ?? [];
   const usual = spend === null ? null : usualOf(spend);
   const costly = usual?.high === true ? timesWords(usual.times) : null;
@@ -365,7 +387,10 @@ export function answerOf(i: {
     };
   }
   // Owners past the last Home reads are named under this line, so it speaks only for the agents it read.
-  const past = stops.left_out.some((l) => l.reason === "past-the-last");
+  // So it does where not everything asked of the viewer was read.
+  const past =
+    stops.left_out.some((l) => l.reason === "past-the-last") ||
+    i.waiting?.whole === false;
   const others = past
     ? "None of the others counted here is stuck."
     : "None of the others is stuck.";

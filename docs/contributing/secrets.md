@@ -49,7 +49,7 @@ Each rule in `apps/engine/src/door.ts` answers a way that a key gets out, and it
 
 ### What the machine has to trust
 
-The engine has to read HTTPS, so a machine that holds keys adds a certificate to the system's list before anything else runs (`crates/githostd/trust-intercept.sh`). Variables such as `NODE_EXTRA_CA_CERTS` point programs with a list of their own at the system's (`agent-keys.ts`). A machine with no key has none of this, and starts as it always did. A codespace always has it, because an agent with a held-back secret can come after its start, and Cloudflare makes the certificate only for a machine that starts with a host to answer for.
+The engine has to read HTTPS, so a machine that holds keys adds a certificate to the system's list before anything else runs (`crates/githostd/trust-intercept.sh`). Variables such as `NODE_EXTRA_CA_CERTS` point programs with a list of their own at the system's (`agent-keys.ts`). Every codespace and every agent's own machine has it from the start, with or without a key, because a key can be given later, and Cloudflare makes the certificate only for a machine that starts with a host to answer for.
 
 It's been run with 18 command-line programs, npm, pip, gh, curl and wrangler among them. A program that pins a certificate refuses the engine's.
 
@@ -62,7 +62,8 @@ It swaps only a whole credential in a header: a bearer token, a basic sign-in's 
 - **A saved key stops at the next request.** Every request asks, and nobody keeps the answer.
 - **A person's secret taken from an agent goes from those it passed it on to.** An agent gives what it makes only the secrets it uses itself, checked in the transaction that gives them (`selectAgent`). Each giving keeps who gave it, so taking one back follows it down, and an agent the person gave it to as well keeps it (`takeFrom`).
 - **A start's secrets don't hang on its goal** (`apps/api/src/runner/secrets-reach.ts`, githost#755). A person's own goes to an agent chosen for it that may write in any of its repositories. A repository's goes with the goal's, or with the only one the agent may write in. The agent's home says where to ask, and each repository decides, so a list a moment behind never gives one away. At most 8 repositories are asked for a person's secrets and 5 for the rest, and what's left out is named to the agent (`GITHOST_SECRETS_LEFT`, or `left` in a codespace).
-- **A saved key belongs to a repository, a person or an organization** (githost#757), each in a keys object of its own. An agent has the nearest of each name, chosen once as it starts (`start-keys.ts`), since choosing at each use would let a key saved later change what a running program sends. The keys come in the same answer as the start's secrets, so a start has both or is asked again, and what an agent can't have is named to it.
+- **A saved key belongs to a repository, a person or an organization** (githost#757), each in a keys object of its own. An agent has the nearest of each name, chosen once as it starts (`start-keys.ts`), since choosing at each use would let a key saved later change what a running program sends. The keys come in the same answer as the start's secrets, so a start has both or is asked again, and what an agent can't have is named to it. It's also told which variables hold a stand-in and for which hosts (`GITHOST_STAND_INS`, or `standIns` in a codespace), so it doesn't take one for a broken key.
+- **A key given to an agent at work is set in the machine it has.** An agent that asked for a key is waiting for it, and somebody would have to restart it. The agent's home hears from the key's object that it's newly given, and sends the machine a `key` job. The engine then opens the way to the key's hosts and hands over the stand-in, asking api again whether the agent may have it. Commands the agent runs from then on have it, because they read `secrets-now.sh` as they start. What it began before doesn't, a program or an MCP server included. An agent that asked is told once, when the key is really there or with why it isn't, and is woken for it. Nothing already set is replaced: a nearer key of the same name waits for the next start, as the program running may be using the one it has. No machine is started for a key, and a key given to a whole repository is in each agent's machine from its next start.
 - **The engine keeps where an agent works, and says it at each use.** An organization's key given to a repository is for work there, and the machine would say whatever got it the key. So the repository is settled by api as the agent starts and kept beside the stand-in (`KeySwap.StandIn`).
 - **In a person's codespace a key's id also names the session** (`r12.7@<session>`), so a use ends with it. Each use asks again that it's that agent's live session, and that the key is of the codespace's person or its repository's owner (`useKeyThere`): anyone else's setup could run beside their key.
 - **An agent passes a key on only below itself, and for no longer than it has it.** Taking it from one agent takes it from everyone it reached from there, unless they were given it another way.
@@ -75,6 +76,17 @@ Who may use a key is written beside the key and not in the agent's permissions, 
 **A key that an agent saved is that agent's to give,** and only to agents below it, never to the workflows or the mirror. Once it has retired, those above it and the people who administer the repository may give it instead. An agent given a key that a person saved may pass it on below itself, unless that person said not to.
 
 Each repository's keys have an object of their own, and so do each person's and organization's, so that a deploy doesn't wait behind pushes and reviews. Many agents using one key all ask that object (githost/githost#419).
+
+## The Claude sign-in for Remote Control
+
+An agent under Remote Control on githost's own machine has a real Claude sign-in there, because Remote Control doesn't go through the engine's door. It's the one its person saved as the Codespaces secret `REMOTE_CONTROL_CREDENTIALS_JSON`, and `apps/engine/src/agent-login.ts` says how it's handed over.
+
+- **It's lent to one machine at a time, by a lease.** Claude Code replaces the sign-in as it renews it, and the one before stops working. Two machines renewing the same one would sign each other out.
+- **What the machine renews is kept for the next one,** and only when it's for the same Claude account. The file is on a machine where the agent runs commands, so what comes back from it isn't taken at its word: the engine asks Claude whose it is, and keeps the account's id in the sealed box, beside the sign-in. A different account's is left out, and the next machine starts from the person's own.
+- **Only its person changes the account,** by saving another sign-in. A machine that's running is given the new one, and what it had is dropped.
+- **One that Claude turns away puts its agent to sleep,** for a cause of its own (`sign-in-refused`), because it's put right somewhere else than a key or a computer that's signed out. Its person is told which to save again, and where. Saving another wakes the agent in the session it had.
+
+`tests/system/walk-login-refresh.ts` runs all of it in real containers, with made-up sign-ins.
 
 ## The mirror
 

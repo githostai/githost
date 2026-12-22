@@ -493,6 +493,7 @@ function deliverSlot(
   const row = SlotsSql.select(sql, key);
   const seen: Held = row === undefined ? {} : SlotsSql.heldOf(row.seen);
   const now: Held = row === undefined ? {} : SlotsSql.heldOf(row.now);
+  const held: Held = { ...now };
   const waiting = row !== undefined && differing(seen, now).length > 0;
   let moved = false;
   let earlier = false;
@@ -555,6 +556,13 @@ function deliverSlot(
     watch = old === undefined ? d.watch : widen(old, d.watch);
   }
   forgetWords(seen, now);
+  const ask = Asks.askOf({
+    reason,
+    subjectType: d.subject.type,
+    seen,
+    now,
+    done: row?.askDone ?? 0,
+  });
   noteAsk(
     context,
     key,
@@ -577,16 +585,7 @@ function deliverSlot(
     admin: d.admin,
     reach: foldReach(waiting ? (reachOf(row.reach) ?? null) : undefined, next),
     asked: addressedBy(context, d, reason, row?.asked ?? null),
-    ask: ((next) =>
-      row === undefined ? next : SlotsSql.askChange(row.ask, next))(
-      Asks.askOf({
-        reason,
-        subjectType: d.subject.type,
-        seen,
-        now,
-        done: row?.askDone ?? 0,
-      }),
-    ),
+    ask: row === undefined ? ask : askWritten(row.ask, ask, held, now),
     firstAt,
     due,
     at: d.at,
@@ -626,11 +625,50 @@ function lookSlot(context: Ctx.Context, d: Inbox.Delivery, t: number): void {
       now[k] = [value, st.v, n0?.[2] ?? row.reason];
   }
   answered(seen, now);
+  keepLook(sql, row, seen, now, t);
+}
+
+/** Keep what a look left of the slot; with nothing newer pending, it's closed and its thread read. */
+function keepLook(
+  sql: Ctx.Context["sql"],
+  row: SlotsSql.SlotRow,
+  seen: Held,
+  now: Held,
+  t: number,
+): void {
+  const { key } = row;
   const open = differing(seen, now).length > 0;
   SlotsSql.look(sql, key, seen, now, t, open, rowAsk(row, seen, now));
   if (open) return;
   AsksSql.forget(sql, key);
   ThreadsSql.readKeys(sql, [key], t);
+}
+
+/**
+ * The principal answered somewhere else what `by.from` had asked them here by `by.at` (its goal called done):
+ * the question is over, and read with the mention that brought it, which has its version. An issue opened
+ * with both a question and an assignment still assigns them, which stands until they read it. A question is
+ * compared by when it was asked, since whoever says this knows no event of the repository's.
+ */
+function answeredElsewhere(
+  context: Ctx.Context,
+  key: string,
+  by: { readonly from: number; readonly at: number },
+  t: number,
+): void {
+  const row = SlotsSql.select(context.sql, key);
+  if (row === undefined) return;
+  const seen = SlotsSql.heldOf(row.seen);
+  const now = SlotsSql.heldOf(row.now);
+  const question = now[Asks.ANSWER];
+  if (Asks.awaited(now) === undefined || question?.[3] !== by.from) return;
+  // Under another ask (an assignment), when that was asked says nothing of this: the newest thing there does.
+  if ((row.ask === "mention" ? (row.askAt ?? row.at) : row.at) > by.at) return;
+  const [, version] = question;
+  now[Asks.ANSWER] = ["", version, question[2]];
+  for (const [k, n] of Object.entries(now))
+    if (n[1] === version && k !== "assigned") seen[k] = [n[0], version, "r"];
+  keepLook(context.sql, row, seen, now, t);
 }
 
 /**
@@ -744,7 +782,7 @@ function rewriteKey(
  * A line that was only a question (its `ask`: an invitation, a budget asked for) is read once that's
  * answered or runs out: there's nothing left in it for anyone (githost#388).
  */
-function quietSlot(context: Ctx.Context, d: Inbox.Delivery, t: number): void {
+function quietSlot(context: Ctx.Context, d: Inbox.Delivery): void {
   const sql = context.sql;
   const key = keyOf(d);
   const row = SlotsSql.select(sql, key);
@@ -766,7 +804,8 @@ function quietSlot(context: Ctx.Context, d: Inbox.Delivery, t: number): void {
   }
   if (!moved) return;
   answered(seen, now);
-  SlotsSql.quiet(sql, key, seen, now, rowAsk(row, seen, now), t);
+  // Asked when it happened, as what a delivery asks is, so the two are in one order.
+  SlotsSql.quiet(sql, key, seen, now, rowAsk(row, seen, now), d.at);
   if (now["ask"]?.[0] === "0") ThreadsSql.withdraw(sql, key);
 }
 
@@ -2428,20 +2467,32 @@ function unread(context: Ctx.Context, key: string, t: number): void {
 }
 
 /**
- * What's ready on a slot as it's about to hold `seen` and `now` (slots/asks.ts), where that differs
- * from what it holds; undefined when it doesn't, so the write leaves the ask's index alone.
+ * The ask to write as a slot goes from `before` to `now`: `next` where it's another, or was asked again
+ * (Asks.askedIn), which moves it up; else undefined, so the write leaves the ask's index alone.
  */
+const askWritten = (
+  ask: string | null,
+  next: Inbox.AskKind | null,
+  before: Held,
+  now: Held,
+): Inbox.AskKind | null | undefined =>
+  next !== null && Asks.askedIn(next, now) > Asks.askedIn(next, before)
+    ? next
+    : SlotsSql.askChange(ask, next);
+
+/** What's ready on a slot as it's about to hold `seen` and `now` (slots/asks.ts), as askWritten says it. */
 function rowAsk(
   row: {
     readonly reason: string;
     readonly subject: string;
     readonly askDone: number;
     readonly ask: string | null;
+    readonly now: string;
   },
   seen: Held,
   now: Held,
 ): Inbox.AskKind | null | undefined {
-  return SlotsSql.askChange(
+  return askWritten(
     row.ask,
     Asks.askOf({
       reason: row.reason,
@@ -2450,6 +2501,8 @@ function rowAsk(
       now,
       done: row.askDone,
     }),
+    SlotsSql.heldOf(row.now),
+    now,
   );
 }
 
@@ -2497,6 +2550,7 @@ function messageState(
 }
 
 export {
+  answeredElsewhere,
   acknowledged,
   giveAgain,
   carryOn,

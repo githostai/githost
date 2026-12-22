@@ -353,7 +353,7 @@ function waitsOnBudget(
 /**
  * Whether a live session is asleep only for what it calls Claude with: there's no secret it can use (githost's
  * own door refused its turn: githostd's cause.rs, NoKey), Claude refused its key as its container started, or
- * Claude turned away the sign-in it had (Credential); or a message's wake since. Starting it again once that's put right wakes it where it stopped, as a message does.
+ * Claude turned away the sign-in it had (Credential, or the one saved for Remote Control); or a message's wake since. Starting it again once that's put right wakes it where it stopped, as a message does.
  */
 function waitsOnKey(
   session: Pick<SessionVal, "state" | "wakeRefused" | "stopCause">,
@@ -363,6 +363,7 @@ function waitsOnKey(
     session.wakeRefused !== null &&
     (session.stopCause === "no-key" ||
       session.stopCause === "key-refused" ||
+      session.stopCause === "sign-in-refused" ||
       session.stopCause === "credential")
   );
 }
@@ -610,6 +611,11 @@ type SessionLine =
       /** The goal now and before, as goalKey says them ("" for none). */
       readonly now: string;
       readonly was: string;
+      /**
+       * It has no goal now, and no words came with that: news for its next turn, which wakes nobody (githost#819).
+       * Absent: it's told at once.
+       */
+      readonly over?: true | undefined;
       readonly by: number;
       readonly at: number;
     }
@@ -1810,7 +1816,57 @@ type SessionStateRow = {
   readonly linkTold: string | null;
   /** The start or wake held on its person (SessionMachineAsk, JSON); null for none. */
   readonly machineAsk: string | null;
+  /** What somebody was told they have to put right about it (SessionOwed[], JSON); null for none. */
+  readonly owed: string | null;
 };
+
+/** A line several agents share, or one said again in place. */
+interface SessionFold {
+  readonly incident: string;
+  /** Absent, it's one agent's own line: said again in place, and marked done when it's over. */
+  readonly many?: string;
+  /** The same without how many, for a phone, where the number can't go on counting. */
+  readonly uncounted?: string;
+}
+
+/** What went wrong that somebody has to put right, as the line's event says it (owed-ops.ts). */
+type SessionOwedKind =
+  | "ended"
+  /** Its stop was asked for, and nothing confirmed it: it may still be running, retired or not. */
+  | "unconfirmed"
+  | "wake-refused"
+  | "lost"
+  | "disk"
+  | "removed-moved";
+
+/** What one account is told it has to put right about the agent, until that's over (owed-ops.ts). */
+interface SessionOwed {
+  readonly to: number;
+  /**
+   * Told as whom: who made the agent, or the person it answers to, and whoever is that next takes it over;
+   * `above`: whoever could hear it then, and it stays theirs.
+   */
+  readonly as: "maker" | "person" | "above";
+  readonly kind: SessionOwedKind;
+  readonly title: string;
+  readonly url: string;
+  /** Since when, and its event's key. */
+  readonly at: number;
+  /** The session it's about. */
+  readonly session: string;
+  /** The line it shares with other agents of the same cause; absent, it's the agent's own. */
+  readonly fold?: SessionFold | undefined;
+  /** It has been said. */
+  readonly sent: boolean;
+  /** `to` may have a line of the agent's own, to be settled once it's over. */
+  readonly line: boolean;
+  /** The incident of a line shared with other agents that may count this one still; null for none. */
+  readonly shared: string | null;
+}
+
+/** SessionState's `owed` column. */
+const owedOfRow = (kept: string | null): readonly SessionOwed[] =>
+  kept === null ? [] : (JSON.parse(kept) as readonly SessionOwed[]);
 
 /**
  * When a stopping session ends if its runner hasn't stopped it, and its token with it: LAST_HOUR_MS
@@ -1961,6 +2017,8 @@ const NO_SESSION: SessionCompact = {
   session: null,
 };
 
+export { owedOfRow as owedOf };
+export type { SessionFold as Fold, SessionOwed as Owed };
 export type {
   SessionRef as Ref,
   SessionDef as Def,

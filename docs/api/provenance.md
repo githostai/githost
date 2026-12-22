@@ -65,6 +65,12 @@ recorded pusher, that pusher's owner, or a repository admin, and the commit must
 session yet. Otherwise nothing is applied: 403 (not yours) or 422 (already has one, unknown, or
 an invalid URL), with `commits` naming the commits at fault. Readers get 403, outsiders 404.
 
+### Issues, comments and reviews
+
+What an agent writes on an issue or a pull request keeps the session it was written in too, without
+being asked to. Unlike a commit's, it's shown only to whoever may open that session
+([Issues](issues.md)).
+
 ### Merges carry sessions
 
 - **Squash:** the squash commit's message gains one `Agent-Session:` trailer per distinct session

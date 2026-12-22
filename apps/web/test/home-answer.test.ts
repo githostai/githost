@@ -198,7 +198,7 @@ void test("with owners past the last one read, it speaks only for the agents it 
     spend: null,
     troubles: [],
     anyAgents: true,
-    waiting: { names: ["scout"], others: true },
+    waiting: { names: ["scout"], yours: true, others: true, whole: true },
   });
   assert.equal(waits.rest, "None of the others counted here is stuck.");
 });
@@ -386,6 +386,30 @@ void test("a refused key says what's true of the agents it stopped, and where a 
   );
 });
 
+void test("other people's agents that asked aren't called the reader's, and with asks unread none is said to be fine (githost#157)", () => {
+  const says = (names: string[], yours: boolean, whole: boolean) =>
+    answerOf({
+      stops: stops([]),
+      spend: null,
+      troubles: [],
+      anyAgents: true,
+      waiting: { names, yours, others: true, whole },
+    });
+  assert.equal(
+    says(["scout", "tide"], false, true).lead,
+    "2 agents are waiting for you.",
+  );
+  assert.equal(
+    says([], true, false).lead,
+    "None of the agents counted here is stuck.",
+  );
+  assert.equal(
+    says(["scout"], true, false).rest,
+    "None of the others counted here is stuck.",
+  );
+  assert.equal(says([], true, true).lead, "None of your agents is stuck.");
+});
+
 void test("one that waits for the reader leads, and none is said to be free of it (githost#388)", () => {
   const says = (names: string[], others: boolean, wrong: Incident[] = []) => {
     const a = answerOf({
@@ -393,7 +417,7 @@ void test("one that waits for the reader leads, and none is said to be free of i
       spend: null,
       troubles: troublesOf(stops(wrong), "ada"),
       anyAgents: true,
-      waiting: { names, others },
+      waiting: { names, yours: true, others, whole: true },
     });
     return [a.lead, a.rest];
   };
@@ -423,4 +447,22 @@ void test("the one agent a cause stopped is named, whatever the cause (githost#4
     troubleOf(incident("limit", 2), "ada").title,
     "2 agents are out of Claude usage",
   );
+});
+
+void test("a sign-in saved for Remote Control is the reader's own to save again, and only for their own agent", () => {
+  const act = (viewer: string) => {
+    const i = {
+      ...incident("sign-in-refused", 1),
+      asleep: true,
+      agent: { login: "harbor/scout" },
+    };
+    const [t] = troublesOf(stops([i]), viewer);
+    return [t?.title, t?.detail, t?.act?.kind];
+  };
+  const [title, detail] = [
+    "scout can't use the Claude sign-in saved for Remote Control",
+    "Save a new one, and it goes on by itself.",
+  ];
+  assert.deepEqual(act("harbor"), [title, detail, "sign-in"]);
+  assert.deepEqual(act("mara"), [title, detail, "agents"]);
 });

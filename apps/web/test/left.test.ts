@@ -40,6 +40,7 @@ void test("says what it is, its size, and why it wasn't pushed", () => {
     ["Files in no repository", null],
   );
   assert.equal(leftSize(files), "1 file, 3.4 MB");
+  assert.equal(leftSize(row({ files: 0 })), "3.4 MB");
   assert.equal(leftTitle(row({ folder: "old", repository: null })), "old");
   assert.equal(
     leftTitle(row({ folder: ".", repository: null })),
@@ -86,7 +87,7 @@ void test("says above the rows why they're there, and what their reader can have
       "What it hadn't pushed couldn't be saved to githost. You can download it here.",
       "What it hadn't pushed couldn't be saved to githost. You can download some of it here.",
       "What it hadn't pushed couldn't be saved to githost.",
-      "Files it kept in no repository weren't saved to githost. You can download them here.",
+      "githost saves only what's in a repository. You can download them here.",
     ],
   );
 });

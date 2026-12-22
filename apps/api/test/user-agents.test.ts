@@ -196,6 +196,61 @@ describe("GET /api/v3/user/home/stops", () => {
     expect((await call(w, "GET", "/api/v3/user/home/stops")).status).toBe(401);
   });
 
+  it("answers which of a person's agents need somebody, in every organization, in two calls", async () => {
+    const w = fakeWorld();
+    const r = await call(w, "GET", "/api/v3/user/home/needs", {
+      auth: "Bearer " + w.accounts.admin.token,
+    });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({
+      // The two whose limit has lifted, and which haven't gone on, are stuck like the rest, named or not.
+      stuck_count: 32,
+      asks_count: 2,
+      waits_count: 3,
+      unheard_count: 1,
+      more: false,
+      groups: [
+        {
+          need: "stuck",
+          why: "budget",
+          agents_count: 30,
+          yours: false,
+          about: { login: "mona/scout" },
+          lead: { login: "mona/scout" },
+        },
+        {
+          need: "waits",
+          why: "limit",
+          agents_count: 3,
+          until: "2096-10-02T07:06:40Z",
+        },
+        // The same cause from two organizations, said once.
+        { need: "stuck", why: "limit", agents_count: 2, until: null },
+        { need: "asks", why: null, agents_count: 2 },
+        { need: "unheard", why: null, agents_count: 1 },
+      ],
+      agents: [
+        {
+          agent: { login: "mona/scout", type: "Bot" },
+          need: "stuck",
+          why: "budget",
+          since: "2023-11-14T22:13:20Z",
+          until: null,
+          lead: null,
+        },
+        { need: "stuck", why: "limit", until: "2023-11-14T22:16:40Z" },
+      ],
+    });
+    expect(calls(w.sent, "tenant")).toEqual(["GET /views/needs"]);
+    expect(
+      (
+        await call(w, "GET", "/api/v3/user/home/needs", {
+          auth: "Bearer " + w.accounts.agent.token,
+        })
+      ).status,
+    ).toBe(403);
+  });
+
   it("answers what they spent in the reader's days, what's left and when it runs out", async () => {
     const w = fakeWorld();
     const r = await call(

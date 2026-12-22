@@ -210,6 +210,10 @@ hr {
 .stack-lg > * + * {
   margin-top: var(--gap-section);
 }
+/* What fills in a page's late parts (server:defer) is a script, first in the column where the first part is late. */
+.stack-lg > script:first-child + * {
+  margin-top: 0;
+}
 /* What a row of tabs opens sits as close under it here as on every other page. */
 .stack-lg > .pull-header + * {
   margin-top: var(--gap-rows);

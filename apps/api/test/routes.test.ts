@@ -124,7 +124,8 @@ function runnerWorld(): FakeWorld {
           ? { status: 200, body: { token: "t", expiresAt: 1000 } }
           : /^\/transcripts\/s-1\/(?:pictures|subagents)\//.test(s.path)
             ? { status: 200, body: { kept: true } }
-            : s.path === "/transcripts/s-1/changes"
+            : s.path === "/transcripts/s-1/changes" ||
+                s.path === "/session/s-1/apps"
               ? { status: 200, body: { at: 1 } }
               : s.path.startsWith("/transcripts/")
                 ? { status: 200, body: { bytes: 1, final: false } }
@@ -265,6 +266,13 @@ const RUNNER_CALLS: readonly (readonly [
     "/api/runner/sessions/:id/changes",
     "/api/runner/sessions/s-1/changes",
     '{"clones":[]}',
+    true,
+  ],
+  [
+    "PUT",
+    "/api/runner/sessions/:id/apps",
+    "/api/runner/sessions/s-1/apps",
+    '{"apps":[]}',
     true,
   ],
 ];
@@ -625,6 +633,7 @@ const USER_AGENTS_CALLS: readonly (readonly [
 ])[] = [
   ["GET", "/api/v3/user/agents", "/api/v3/user/agents", undefined],
   ["GET", "/api/v3/user/home/stops", "/api/v3/user/home/stops", undefined],
+  ["GET", "/api/v3/user/home/needs", "/api/v3/user/home/needs", undefined],
   ["GET", "/api/v3/user/home/spend", "/api/v3/user/home/spend", undefined],
   [
     "GET",
@@ -681,7 +690,7 @@ const deletedRoute = (path: string): boolean =>
 
 /** A route of the caller's own agents, but creating one (principals-ops.ts). */
 const userAgentsRoute = (key: string): boolean =>
-  /^(GET \/api\/v3\/user\/(agents|home\/(stops|spend|statuses))|(DELETE|PATCH) \/api\/v3\/user\/agents\/:login|POST \/api\/v3\/user\/agents\/:login\/restore)$/.test(
+  /^(GET \/api\/v3\/user\/(agents|home\/(stops|needs|spend|statuses))|(DELETE|PATCH) \/api\/v3\/user\/agents\/:login|POST \/api\/v3\/user\/agents\/:login\/restore)$/.test(
     key,
   );
 
@@ -4546,6 +4555,70 @@ const CASES: readonly Case[] = [
   },
   {
     method: "POST",
+    route: "/api/runner/secrets/key",
+    name: "a key just given to an agent at work in a person's codespace, where another has its name: verify, its queue, auth, whose the key's repository is, and both keys' objects",
+    exact: true,
+    async run() {
+      const w = fakeWorld({
+        account: (s) =>
+          s.path === "/codespaces/machine"
+            ? {
+                status: 200,
+                body: { seal: "v2.seal.x", runner: "runner-c", ownerId: 101 },
+              }
+            : s.path === "/codespaces/agent-secrets"
+              ? {
+                  status: 200,
+                  body: {
+                    start: {
+                      agentId: 7,
+                      ownerId: 101,
+                      personId: 101,
+                      chain: [101],
+                      repo: "acceptance/pin",
+                      remoteControl: false,
+                      remoteControlBy: null,
+                      repoOwnerId: 1,
+                    },
+                  },
+                }
+              : undefined,
+        runnerQueue: () => ({ status: 200, body: { agentId: 7 } }),
+        keys: (s) => ({
+          status: 200,
+          body: {
+            keys: [
+              {
+                key: s.name + ".1",
+                name: "SHIP_KEY",
+                hosts: ["api.example.com"],
+                shape: { prefix: "", length: 40, alphabet: "base62" },
+              },
+            ],
+            more: false,
+            left: [],
+          },
+        }),
+      });
+      const r = await call(w, "POST", "/api/runner/secrets/key", {
+        auth: "Bearer v2.engine-claim.signature",
+        headers: {
+          "x-githost-owner": "101",
+          "x-githost-codespace": "runner-c",
+        },
+        body: {
+          session: "s-1",
+          repoId: 501,
+          key: "r501.1",
+          instead: "a101.1",
+        },
+      });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      return w;
+    },
+  },
+  {
+    method: "POST",
     route: "/api/runner/session-keys/use",
     name: "a saved key's use by an agent's session in a person's codespace: verify, its queue, auth, whose the key's repository is, and its keys object",
     exact: true,
@@ -5770,6 +5843,7 @@ describe("each route's subrequest bound", () => {
           AgentsRest.BOUNDS.listOwnListing,
         ),
       "GET /api/v3/user/home/stops": CALLER + HomeRest.BOUNDS.homeStops,
+      "GET /api/v3/user/home/needs": CALLER + HomeRest.BOUNDS.homeNeeds,
       "GET /api/v3/user/home/spend": CALLER + HomeRest.BOUNDS.homeSpend,
       "GET /api/v3/user/home/statuses": CALLER + HomeRest.BOUNDS.homeStatuses,
       "DELETE /api/v3/user/agents/:login":
@@ -6593,6 +6667,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/runner/claude/used": 2,
       "POST /api/runner/claude-login": 3,
       "POST /api/runner/secrets": 50,
+      "POST /api/runner/secrets/key": 6,
       "POST /api/runner/secrets/use": 22,
       "POST /api/runner/session-keys/use": 5,
       "PUT /api/runner/claude-login": 3,
@@ -6618,6 +6693,7 @@ describe("each route's subrequest bound", () => {
       "PUT /api/runner/sessions/:id/transcript": 3,
       "PUT /api/runner/sessions/:id/transcript/pictures/:sha256": 3,
       "PUT /api/runner/sessions/:id/transcript/subagents/:call": 3,
+      "PUT /api/runner/sessions/:id/apps": 3,
       "PUT /api/runner/sessions/:id/changes": 3,
       ...Object.fromEntries(
         [

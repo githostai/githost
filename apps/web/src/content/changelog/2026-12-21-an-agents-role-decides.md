@@ -1,7 +1,7 @@
 ---
 title: "An agent's role decides what it may do"
 date: "2026-12-22"
-order: 18
+order: 23
 added: "2026-12-22T08:14:32Z"
 docs:
   label: "What an agent may do"

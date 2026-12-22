@@ -1,0 +1,610 @@
+// How a person's agents stand (githost#157): the Tenant that lists an agent works out whose move it is and tells
+// that person's own Tenant, whole, however many organizations they have agents in. So Home can say "none of your
+// agents is stuck" and mean all of them.
+import { runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import type { DurableObjectState, SqlStorage } from "@cloudflare/workers-types";
+import { CAUSES, causeRow } from "@githost/lib/causes";
+import type { Principal } from "@githost/lib/claims";
+import { beforeEach, describe, expect, it } from "vitest";
+import type * as Ingest from "../src/tenant/ingest/ingest.ts";
+import * as ListingSql from "../src/tenant/listing/listing-sql.ts";
+import { policies } from "../src/tenant/needs/needs-actor.ts";
+import * as NeedsOps from "../src/tenant/needs/needs-ops.ts";
+import * as Needs from "../src/tenant/needs/needs.ts";
+import type { TenantDomain } from "../src/tenant/tenant-domain.ts";
+import { applyDirectory } from "./directory.ts";
+import { ACCOUNTS } from "./fixtures/fixture.ts";
+import { TEST_KEYS } from "./keys.ts";
+import { testSeal } from "./seal.ts";
+
+const { person: ADA, stranger: BO, org: ORG } = ACCOUNTS;
+const LEAD = 2 ** 40 + 10;
+const WORKER = 2 ** 40 + 11;
+const OTHER = 2 ** 40 + 12;
+
+const stub = (tenant: number) =>
+  env.TenantDomain.getByName("t" + String(tenant));
+
+const service = (purpose: string): Promise<string> =>
+  testSeal({
+    iss: "auth",
+    key: TEST_KEYS.authPrivate,
+    sub: { kind: "service", purpose, anonymous: true },
+  });
+
+const seal = (id: number): Promise<string> => {
+  const sub: Principal = {
+    kind: "user",
+    id,
+    login: "u" + String(id),
+    owner: null,
+    chain: [],
+    token: null,
+    credential: { kind: "signed-in" },
+    session: null,
+    grantVersion: null,
+  };
+  return testSeal({ iss: "auth", key: TEST_KEYS.authPrivate, sub });
+};
+
+async function call(
+  tenant: number,
+  method: string,
+  path: string,
+  token: string,
+  body?: unknown,
+): Promise<unknown> {
+  const res = await stub(tenant).fetch("https://tenant.local" + path, {
+    method,
+    headers: {
+      Authorization: "Bearer " + token,
+      "Content-Type": "application/json",
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  const text = await res.text();
+  if (res.status >= 300)
+    throw new Error(`${method} ${path} ${String(res.status)} ${text}`);
+  return text === "" ? null : JSON.parse(text);
+}
+
+/** Each account's stream so far. */
+const seqs = new Map<string, number>();
+
+type Said = Ingest.StreamEvent extends infer E
+  ? E extends Ingest.StreamEvent
+    ? Omit<E, "seq" | "at" | "accountId">
+    : never
+  : never;
+
+async function say(
+  tenant: number,
+  id: number,
+  ...said: readonly Said[]
+): Promise<void> {
+  const key = `${String(tenant)}/${String(id)}`;
+  const events = said.map((e) => {
+    const seq = (seqs.get(key) ?? 0) + 1;
+    seqs.set(key, seq);
+    return { ...e, seq, at: seq, accountId: id };
+  });
+  await call(
+    tenant,
+    "POST",
+    "/replication/deliver",
+    await service("replication"),
+    { stream: { kind: "account", id }, events },
+  );
+}
+
+const run = (over: Partial<Ingest.AccountRunEvent> = {}): Said => ({
+  type: "account/run",
+  state: "asleep",
+  since: 5,
+  session: "s1",
+  resting: null,
+  cause: null,
+  last: null,
+  asks: null,
+  asksAt: null,
+  asksOn: null,
+  asksRepo: null,
+  asksThing: null,
+  asksMachine: null,
+  asksMachineName: null,
+  answered: null,
+  answeredAt: null,
+  goal: null,
+  stopped: null,
+  ...over,
+});
+const stoppedBy = (
+  cause: string,
+  about = "account:1",
+  until: number | null = null,
+): Said => {
+  const [kind, id] = about.split(":");
+  return run({
+    stopped: {
+      cause,
+      about: { kind: kind === "runner" ? "runner" : "account", id: id! },
+      since: 7,
+      until,
+    },
+  });
+};
+let version = 0;
+const stands = (by: string | null): Said => ({
+  type: "account/standing",
+  version: ++version,
+  state: "live",
+  stopped: by === null ? null : { at: 9, by, why: "" },
+  given: null,
+});
+const chain = (...ids: number[]): Said => ({
+  type: "account/chain",
+  chain: ids,
+});
+
+const made = (tenant: number, id: number, ...above: number[]): Promise<void> =>
+  say(
+    tenant,
+    id,
+    {
+      type: "account/created",
+      login: "o/a" + String(id - 2 ** 40),
+      kind: "Bot",
+      ownerId: tenant,
+      name: "",
+    },
+    chain(...above),
+  );
+
+/** Each queue run whatever its messages wait for, until none has a telling or a delivery left. */
+async function drain(...tenants: number[]): Promise<void> {
+  for (const tenant of tenants)
+    for (let i = 0; i < 10; i++) {
+      const left = await runInDurableObject(
+        stub(tenant),
+        async (domain: TenantDomain, state: DurableObjectState) => {
+          state.storage.sql.exec("UPDATE actor_queue SET scheduled = 0");
+          await domain.alarm();
+          return state.storage.sql
+            .exec(
+              "SELECT 1 FROM actor_queue WHERE type IN ('needs/tell', 'views/deliver')",
+            )
+            .toArray().length;
+        },
+      );
+      if (left === 0) break;
+    }
+}
+
+/** What a person's own Tenant says of their agents. */
+async function told(id: number): Promise<Needs.Answer> {
+  await drain(ORG, ADA, BO);
+  return (await call(
+    id,
+    "GET",
+    "/views/needs",
+    await seal(id),
+  )) as Needs.Answer;
+}
+const brief = async (id: number) =>
+  (await told(id)).standings.flatMap((s) =>
+    s.agents.map((a) => [s.sourceId, a.agentId, a.need, a.why, a.lead]),
+  );
+
+/** `act` within one Tenant. */
+const within = <R>(
+  tenant: number,
+  act: (state: DurableObjectState, domain: TenantDomain) => R,
+): Promise<R> =>
+  runInDurableObject(stub(tenant), (domain: TenantDomain, state) =>
+    act(state, domain),
+  );
+
+/** What `act` reads, in rows. */
+function rowsRead(sql: SqlStorage, act: (on: SqlStorage) => void): number {
+  const cursors: { rowsRead: number }[] = [];
+  act(
+    new Proxy(sql, {
+      get: (at, key) =>
+        key === "exec"
+          ? (query: string, ...bound: unknown[]) => {
+              const cursor = at.exec(query, ...bound);
+              cursors.push(cursor);
+              return cursor;
+            }
+          : (Reflect.get(at, key) as unknown),
+    }),
+  );
+  return cursors.reduce((n, c) => n + c.rowsRead, 0);
+}
+
+const ORG_ENTITY = { tenantId: ORG, kind: "Organization" } as Parameters<
+  typeof NeedsOps.standing
+>[1];
+
+describe("how a person's agents stand", () => {
+  beforeEach(async () => {
+    seqs.clear();
+    await applyDirectory(env.directory);
+    for (const [id, kind] of [
+      [ADA, "User"],
+      [BO, "User"],
+      [ORG, "Organization"],
+    ] as const) {
+      await call(id, "DELETE", "/", await service("delete"));
+      await call(id, "POST", "/", await service("construct"), {
+        tenantId: id,
+        kind,
+        firstOwner: kind === "User" ? null : BO,
+      });
+    }
+  });
+
+  it("tells the person at the head, in an organization they don't own, and takes it back when it's over", async () => {
+    await made(ORG, WORKER, ADA);
+    await say(ORG, WORKER, stoppedBy("key-refused"));
+    expect(await told(ADA)).toEqual({
+      standings: [
+        {
+          sourceId: ORG,
+          agents: [
+            {
+              agentId: WORKER,
+              need: "stuck",
+              why: "key-refused",
+              since: 7,
+              until: null,
+              lead: null,
+            },
+          ],
+          groups: [
+            {
+              need: "stuck",
+              cause: "key-refused",
+              count: 1,
+              since: 7,
+              firstUntil: null,
+              lastUntil: null,
+              about: null,
+              lead: null,
+            },
+          ],
+          more: false,
+        },
+      ],
+    });
+    // The organization's owner didn't make it, and doesn't hear.
+    expect(await told(BO)).toEqual({ standings: [] });
+    await say(ORG, WORKER, run({ state: "running" }));
+    expect(await told(ADA)).toEqual({ standings: [] });
+  });
+
+  it("tells a person of their own agents at their own Tenant", async () => {
+    await made(ADA, WORKER, ADA);
+    await say(ADA, WORKER, stoppedBy("disk-full", "runner:r1"));
+    expect(await brief(ADA)).toEqual([
+      [ADA, WORKER, "stuck", "disk-full", null],
+    ]);
+  });
+
+  it("leaves a lead's move to the lead, unless somebody stopped the lead", async () => {
+    await made(ORG, LEAD, ADA);
+    await made(ORG, WORKER, LEAD, ADA);
+    await say(ORG, WORKER, stoppedBy("budget", `account:${String(LEAD)}`));
+    expect(await brief(ADA)).toEqual([]);
+    await say(ORG, LEAD, stands("bo"));
+    expect(await brief(ADA)).toEqual([[ORG, WORKER, "stuck", "budget", LEAD]]);
+    await say(ORG, LEAD, stands(null));
+    expect(await brief(ADA)).toEqual([]);
+    // Stuck itself, the lead can't either: both are the person's.
+    await say(ORG, LEAD, stoppedBy("no-key"));
+    expect(await brief(ADA)).toEqual([
+      [ORG, LEAD, "stuck", "no-key", null],
+      [ORG, WORKER, "stuck", "budget", LEAD],
+    ]);
+  });
+
+  it("is a person's where a budget is theirs to fund, or only they can sign in, whoever made the agent", async () => {
+    await made(ORG, LEAD, ADA);
+    await made(ORG, WORKER, LEAD, ADA);
+    await say(ORG, WORKER, stoppedBy("budget", `account:${String(ADA)}`));
+    expect(await brief(ADA)).toEqual([[ORG, WORKER, "stuck", "budget", null]]);
+    await say(ORG, WORKER, stoppedBy("credential", "runner:r1"));
+    expect(await brief(ADA)).toEqual([
+      [ORG, WORKER, "stuck", "credential", null],
+    ]);
+  });
+
+  it("is a retired lead's person's, before its agents' new chains arrive and after", async () => {
+    await made(ORG, LEAD, ADA);
+    await made(ORG, WORKER, LEAD, ADA);
+    await say(ORG, WORKER, stoppedBy("machine-lost", "runner:r1"));
+    expect(await brief(ADA)).toEqual([]);
+    await say(ORG, LEAD, { type: "account/retired" });
+    expect(await brief(ADA)).toEqual([
+      [ORG, WORKER, "stuck", "machine-lost", LEAD],
+    ]);
+    await say(ORG, WORKER, chain(ADA));
+    expect(await brief(ADA)).toEqual([
+      [ORG, WORKER, "stuck", "machine-lost", null],
+    ]);
+  });
+
+  it("follows an agent that's handed on while a telling is on its way", async () => {
+    await made(ORG, WORKER, ADA);
+    await say(ORG, WORKER, stoppedBy("no-key"));
+    // Not drained: the first telling still waits.
+    await say(ORG, WORKER, chain(BO));
+    expect(await brief(ADA)).toEqual([]);
+    expect(await brief(BO)).toEqual([[ORG, WORKER, "stuck", "no-key", null]]);
+    await say(ORG, WORKER, chain(ADA));
+    expect(await brief(BO)).toEqual([]);
+    expect(await brief(ADA)).toEqual([[ORG, WORKER, "stuck", "no-key", null]]);
+  });
+
+  it("tells whoever was asked, though the agent isn't theirs; an organization or a stopped agent asked is the head's", async () => {
+    await made(ORG, WORKER, ADA);
+    const asks = (who: number): Said =>
+      run({ asks: who, asksAt: 8, asksOn: "mention" });
+    await say(ORG, WORKER, asks(BO));
+    expect(await brief(BO)).toEqual([[ORG, WORKER, "asks", "mention", null]]);
+    expect(await brief(ADA)).toEqual([]);
+    await say(ORG, WORKER, asks(ORG));
+    expect(await brief(BO)).toEqual([]);
+    expect(await brief(ADA)).toEqual([[ORG, WORKER, "asks", "mention", null]]);
+    await made(ORG, OTHER, BO);
+    await say(ORG, WORKER, asks(OTHER));
+    expect(await brief(ADA)).toEqual([]);
+    // Stopping the one it asked, which answers to somebody else, tells this one's person.
+    await say(ORG, OTHER, stands("bo"));
+    expect(await brief(ADA)).toEqual([[ORG, WORKER, "asks", "mention", OTHER]]);
+  });
+
+  it("counts a goal said done as asking whoever set it", async () => {
+    await made(ORG, LEAD, ADA);
+    await made(ORG, WORKER, LEAD, ADA);
+    const goal = (state: "says_done" | "done", setBy: number): Said => ({
+      type: "account/goal",
+      state,
+      sentence: "Ship it",
+      setBy,
+      setAt: 3,
+      claim: state === "done" ? null : { at: 12, evidence: [] },
+      lastCall: null,
+      version: 1,
+    });
+    await say(ORG, WORKER, goal("says_done", LEAD));
+    expect(await brief(ADA)).toEqual([]);
+    await say(ORG, LEAD, goal("says_done", ADA));
+    expect((await told(ADA)).standings[0]?.agents).toEqual([
+      {
+        agentId: LEAD,
+        need: "asks",
+        why: Needs.GOAL,
+        since: 12,
+        until: null,
+        lead: null,
+      },
+    ]);
+    await say(ORG, LEAD, goal("done", ADA));
+    expect(await brief(ADA)).toEqual([]);
+  });
+
+  it("says a limit that lifts is nobody's move, with when, and one that doesn't say is the person's", async () => {
+    await made(ORG, WORKER, ADA);
+    await say(ORG, WORKER, stoppedBy("limit", "runner:r1", 9_000));
+    expect((await told(ADA)).standings[0]).toMatchObject({
+      agents: [{ need: "waits", why: "limit", until: 9_000 }],
+      groups: [{ need: "waits", cause: "limit", count: 1, lastUntil: 9_000 }],
+    });
+    await say(ORG, WORKER, stoppedBy("limit", "runner:r1"));
+    expect(await brief(ADA)).toEqual([[ORG, WORKER, "stuck", "limit", null]]);
+    // Its machine not heard from: nobody knows, so it's said, and never as stuck.
+    await say(ORG, WORKER, run({ state: "unheard" }));
+    expect(await brief(ADA)).toEqual([[ORG, WORKER, "unheard", null, null]]);
+  });
+
+  it("tells once for a hundred that stop together, in rows that hold to its policy, and nothing when nothing changed", async () => {
+    await made(ORG, LEAD, ADA);
+    for (let i = 0; i < 100; i++) {
+      await made(ORG, LEAD + 100 + i, LEAD, ADA);
+      await say(ORG, LEAD + 100 + i, stoppedBy("no-key"));
+    }
+    const waiting = (type: string) =>
+      within(
+        ORG,
+        (state) =>
+          state.storage.sql
+            .exec("SELECT 1 FROM actor_queue WHERE type = ?", type)
+            .toArray().length,
+      );
+    expect(await waiting("needs/tell")).toBe(1);
+    const used = await within(ORG, (state) =>
+      rowsRead(state.storage.sql, (on) => {
+        NeedsOps.standing(on, ORG_ENTITY, ADA);
+      }),
+    );
+    expect(used).toBeLessThan(220);
+    expect(policies["needs/tell"].rows?.read).toBeGreaterThan(3 * 200);
+    const { standings } = await told(ADA);
+    expect(standings[0]?.groups).toMatchObject([
+      { need: "stuck", cause: "no-key", count: 100 },
+    ]);
+    expect(standings[0]?.agents).toHaveLength(Needs.MAX_NAMED);
+    const sent = () =>
+      within(
+        ORG,
+        (state) =>
+          state.storage.sql
+            .exec<{ n: number }>(
+              "SELECT last_seq AS n FROM views_cursor WHERE home = ?",
+              ADA,
+            )
+            .one().n,
+      );
+    const before = await sent();
+    // The lead stops and starts: marked twice, and nothing said, since none of these is the lead's move.
+    await say(ORG, LEAD, stands("bo"));
+    await say(ORG, LEAD, stands(null));
+    await drain(ORG);
+    expect(await sent()).toBe(before);
+  });
+
+  it("fills a listing kept before it by the same rule, and tells its people", async () => {
+    await made(ORG, WORKER, ADA);
+    await made(ORG, OTHER, BO);
+    await say(ORG, WORKER, stoppedBy("no-key"));
+    await say(ORG, OTHER, run({ state: "running" }));
+    await within(ORG, (state) => {
+      const { sql } = state.storage;
+      sql.exec("UPDATE agent_listing SET needs = NULL, needs_who = NULL");
+      sql.exec("DELETE FROM actor_queue");
+      const fill = ListingSql.migrations.find(
+        (m) => m.aspect === "listing-needs" && m.version === 2,
+      );
+      if (fill === undefined || !("run" in fill)) throw new Error("no fill");
+      fill.run(state.storage);
+      expect(
+        sql
+          .exec("SELECT account_id AS id, needs FROM agent_listing ORDER BY 1")
+          .toArray(),
+      ).toEqual([
+        { id: WORKER, needs: "stuck" },
+        { id: OTHER, needs: null },
+      ]);
+    });
+    expect(await brief(ADA)).toEqual([[ORG, WORKER, "stuck", "no-key", null]]);
+    expect(await brief(BO)).toEqual([]);
+  });
+
+  it("fills by columns that are there when it runs, whatever later ones the listing reads", async () => {
+    await made(ORG, WORKER, ADA);
+    await say(ORG, WORKER, stoppedBy("no-key"));
+    await within(ORG, (state) => {
+      const { sql } = state.storage;
+      // A later migration's column, as this one finds the table: the listing reads it, and it isn't there yet.
+      sql.exec("ALTER TABLE agent_listing DROP COLUMN run_asks_machine_name");
+      sql.exec("UPDATE agent_listing SET needs = NULL, needs_who = NULL");
+      const fill = ListingSql.migrations.find(
+        (m) => m.aspect === "listing-needs" && m.version === 2,
+      );
+      if (fill === undefined || !("run" in fill)) throw new Error("no fill");
+      fill.run(state.storage);
+      expect(sql.exec("SELECT needs FROM agent_listing").one()).toEqual({
+        needs: "stuck",
+      });
+    });
+  });
+
+  it("reads within its policy with as many as it counts of each kind, each under a lead of its own", async () => {
+    await within(ORG, (state) => {
+      const { sql } = state.storage;
+      const row = (id: number, head: number, who: number | null): void => {
+        sql.exec(
+          "INSERT INTO agent_listing (account_id, login, name, created_at, path, changed_at, said_at, creator_id, " +
+            "head_id, incident_cause, incident_about, incident_since, needs, needs_who) " +
+            "VALUES (?, ?, '', 1, '', 1, 1, ?, ?, 'turn-refused', 'account:1', 1, ?, ?)",
+          id,
+          "a" + String(id),
+          id + 10_000,
+          head,
+          who === null ? "stuck" : "asks",
+          who,
+        );
+      };
+      for (let i = 0; i < 250; i++) {
+        row(LEAD + 1_000 + i, ADA, null);
+        row(LEAD + 2_000 + i, BO, ADA);
+      }
+      const used = rowsRead(sql, (on) => {
+        const stands = NeedsOps.standing(on, ORG_ENTITY, ADA);
+        expect(stands.more).toBe(true);
+      });
+      expect(used).toBeLessThanOrEqual(policies["needs/tell"].rows?.read ?? 0);
+    });
+  });
+
+  it("says when the first of those that wait should have gone on, though it isn't among those named", async () => {
+    await made(ORG, LEAD, ADA);
+    for (let i = 0; i < Needs.MAX_NAMED; i++) {
+      await made(ORG, LEAD + 100 + i, LEAD, ADA);
+      await say(ORG, LEAD + 100 + i, stoppedBy("no-key"));
+    }
+    await made(ORG, WORKER, LEAD, ADA);
+    await say(ORG, WORKER, stoppedBy("limit", "account:1", 1_234));
+    await made(ORG, OTHER, LEAD, ADA);
+    await say(ORG, OTHER, stoppedBy("limit", "account:1", 5_678));
+    const { standings } = await told(ADA);
+    expect(standings[0]?.agents.map((a) => a.need)).not.toContain("waits");
+    expect(standings[0]?.groups).toMatchObject([
+      { need: "stuck", count: Needs.MAX_NAMED },
+      { need: "waits", count: 2, firstUntil: 1_234, lastUntil: 5_678 },
+    ]);
+  });
+
+  it("says a group by its cause, and counts it down as they start again, retire or are handed on", async () => {
+    const at = (i: number) => LEAD + 100 + i;
+    const group = async (id: number) =>
+      (await told(id)).standings.flatMap((s) =>
+        s.groups.map((g) => [g.need, g.cause, g.count, g.about, g.lead]),
+      );
+    await made(ORG, LEAD, ADA);
+    await say(ORG, LEAD, stands("bo"));
+    for (let i = 0; i < 30; i++) {
+      await made(ORG, at(i), LEAD, ADA);
+      await say(ORG, at(i), stoppedBy("budget", `account:${String(LEAD)}`));
+    }
+    expect(await group(ADA)).toEqual([["stuck", "budget", 30, LEAD, LEAD]]);
+    // One whose money is the person's own: they no longer share who can put it right.
+    await say(ORG, at(0), stoppedBy("budget", `account:${String(ADA)}`));
+    expect(await group(ADA)).toEqual([["stuck", "budget", 30, null, null]]);
+    // Started again, retired, and handed to somebody else, who hears of theirs.
+    await say(ORG, at(0), run({ state: "running" }));
+    await say(ORG, at(1), { type: "account/deleted" });
+    await say(ORG, at(2), chain(BO));
+    expect(await group(ADA)).toEqual([["stuck", "budget", 27, LEAD, LEAD]]);
+    // Whoever has it now isn't told of the agent that funds it, which isn't theirs.
+    expect(await group(BO)).toEqual([["stuck", "budget", 1, null, null]]);
+    for (let i = 3; i < 30; i++)
+      await say(ORG, at(i), run({ state: "running" }));
+    expect(await group(ADA)).toEqual([]);
+  });
+
+  it("doesn't say who else funds an agent, only that its budget is spent", async () => {
+    await made(ORG, WORKER, ADA);
+    await say(ORG, WORKER, stoppedBy("budget", `account:${String(BO)}`));
+    const { standings } = await told(ADA);
+    expect(standings[0]?.groups).toMatchObject([
+      { cause: "budget", count: 1, about: null },
+    ]);
+  });
+
+  it("leaves it to a lead that's listed again, after a retirement that was taken back", async () => {
+    await made(ORG, LEAD, ADA);
+    await made(ORG, WORKER, LEAD, ADA);
+    await within(ORG, (state) => {
+      state.storage.sql.exec(
+        "DELETE FROM agent_listing WHERE account_id = ?",
+        LEAD,
+      );
+    });
+    await say(ORG, WORKER, stoppedBy("machine-lost", "runner:r1"));
+    expect(await brief(ADA)).toHaveLength(1);
+    await within(ORG, (state) => {
+      ListingSql.fill(state.storage.sql, ORG, LEAD);
+    });
+    expect(await brief(ADA)).toEqual([]);
+  });
+
+  it("says whose move every cause is, and none for what somebody asked for", () => {
+    for (const cause of CAUSES) {
+      const row = causeRow(cause);
+      expect(row.move === "none", cause).toBe(row.asked);
+    }
+  });
+});

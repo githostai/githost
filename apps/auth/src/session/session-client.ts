@@ -386,6 +386,28 @@ async function claudeSaved(
   });
 }
 
+/** `POST /session/key-given`: the agent was given a saved key (auth `runner-queue/moved`). */
+async function keyGiven(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Inbound.KeyGivenMessage,
+): Promise<void> {
+  await Client.callAccount(access, ref, "POST", "/session/key-given", {
+    json: body,
+  });
+}
+
+/** `POST /session/runner-key`: what became of one in its running machine (auth `runner-queue/moved`). */
+async function runnerKey(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Inbound.RunnerKeyMessage,
+): Promise<void> {
+  await Client.callAccount(access, ref, "POST", "/session/runner-key", {
+    json: body,
+  });
+}
+
 /** `POST /remove`: remove a folder from the agent's home; answered {job}. */
 async function removeFolder(
   access: Client.AccountAccess,
@@ -587,6 +609,7 @@ async function getTranscript(
   q:
     | { readonly from: number; readonly limit?: number | undefined }
     | { readonly before: number }
+    | { readonly at: number }
     | { readonly latest: true },
 ): Promise<Session.TranscriptPage> {
   const response = await Client.callAccount(
@@ -600,9 +623,11 @@ async function getTranscript(
           ? { latest: 1 }
           : "before" in q
             ? { before: q.before }
-            : q.limit === undefined
-              ? { from: q.from }
-              : { from: q.from, limit: q.limit },
+            : "at" in q
+              ? { at: q.at }
+              : q.limit === undefined
+                ? { from: q.from }
+                : { from: q.from, limit: q.limit },
       ),
     null,
   );
@@ -1016,6 +1041,8 @@ export {
   runnerMachine,
   runnerRemoved,
   claudeSaved,
+  keyGiven,
+  runnerKey,
   runnerBack,
   sessionMoved,
   startByAssign,

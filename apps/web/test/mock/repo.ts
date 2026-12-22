@@ -132,6 +132,18 @@ const files = [
   },
 ];
 
+/** A patch's colors, line by line: its keywords alone, which is enough to see that a line has some. */
+const colorsOf = (text: string): ([string, string][] | null)[] =>
+  text.split("\n").map((line) =>
+    line.startsWith("@@") || line.startsWith("\\")
+      ? null
+      : line
+          .slice(1)
+          .split(/\b(export|function|const|return|if)\b/)
+          .map((t, i): [string, string] => [i % 2 === 1 ? "t-k" : "", t])
+          .filter(([, t]) => t !== ""),
+  );
+
 const README =
   '# atlas\n\nA CSV toolkit written by agents.\n\n```\nparse("a,b")\n```\n';
 
@@ -412,7 +424,13 @@ function code(action: string, p: Record<string, unknown>): Response {
         : answered({
             ...c,
             stats: { additions: 5, deletions: 1, total: 6 },
-            files,
+            // The first file's colors are never ready at once, so a page that doesn't wait asks again.
+            files: files.map((f, i) =>
+              p.hl !== true || f.patch === null || (p.hlWait === 0 && i === 0)
+                ? f
+                : { ...f, hl: colorsOf(f.patch) },
+            ),
+            ...(p.hl === true && p.hlWait === 0 ? { hlLate: true } : {}),
             filesTruncated: false,
             totalFiles: files.length,
           });
@@ -1496,6 +1514,13 @@ export default {
       return action === "blob"
         ? legacyBlob(body.params)
         : legacyCode(action, body.params);
+    // ada's fork of atlas has its README, for the front page.
+    if (
+      body.repo.owner === "ada" &&
+      body.repo.name === "notes" &&
+      action === "readme"
+    )
+      return code(action, body.params);
     if (body.repo.owner !== "acceptance" || body.repo.name !== "atlas")
       return json({ refused: "not-found", message: "repository not found" });
     // The test's switch for atlas's code (`__fail` on the object "code"): an answer this many ms late, or a
@@ -1851,6 +1876,9 @@ function listed<T>(
  * ada's own notes (10): the repository her settings change and delete. Its view, a PATCH answering
  * the row as edited, a DELETE, and its one branch.
  */
+/** How long ada's fork takes to be compared with atlas; below zero, it fails. */
+let standingMs = 0;
+
 async function notesRepo(request: Request): Promise<Response> {
   if (request.headers.get("authorization") === null)
     return json({ type: "not-found", message: "Not Found" }, 404);
@@ -1875,6 +1903,19 @@ async function notesRepo(request: Request): Promise<Response> {
       },
       201,
     );
+  // How it stands beside atlas: at once, or as slow as `__standing` last said; a negative one fails.
+  if (url.pathname === "/__standing") {
+    standingMs = Number(await request.text());
+    return new Response(null, { status: 204 });
+  }
+  if (url.pathname === "/forks/upstream") {
+    if (standingMs < 0) return json({ type: "internal", message: "no" }, 500);
+    await new Promise((r) => setTimeout(r, standingMs));
+    return json({
+      branch: url.searchParams.get("branch"),
+      counts: { ahead: 2, behind: 1 },
+    });
+  }
   const row = {
     repoId: 10,
     ownerId: 101,
@@ -3362,6 +3403,8 @@ export class RepoDomain {
         commitOid: p.head.oid,
         originalCommitOid: p.head.oid,
         originalLine: 2,
+        subject: "line",
+        outdated: false,
         diffHunk:
           '@@ -1,2 +1,3 @@\n export function parse(line: string) {\n+  // Quotes inside quotes are doubled.\n   return line.split(",");',
         inReplyTo: null,
@@ -5086,6 +5129,7 @@ const TENANTS: Record<
             invitedBy: 102,
             createdAt: now - 3 * H,
             answerable: true,
+            personRole: null,
             expiresAt: now + 4 * 24 * H,
           },
           {
@@ -5308,6 +5352,7 @@ const TENANTS: Record<
         }),
         shutOut: answer.shutOut,
         trimmed: answer.trimmed,
+        you: yours,
       });
     }
     // The org's audit log: ada accepts an invitation, gives scout Write on one branch, takes it from core.
@@ -6165,6 +6210,9 @@ const TENANTS: Record<
   },
 };
 
+/** Where the reader's own role on atlas comes from, on its Members page; the test's switch sets it. */
+let yours: readonly object[] = [{ kind: "org", role: "admin" }];
+
 /**
  * The reads a test has made fail (failRead in ui.test.ts): `<tenant> <METHOD> <path>` to the status
  * it answers, until the test puts it back. For what a page says when a read it depends on is refused
@@ -6263,6 +6311,10 @@ export class TenantDomain {
       else FAILING.set(key, status);
       return new Response(null, { status: 204 });
     }
+    if (url.pathname === "/__yours") {
+      yours = (await request.json()) as readonly object[];
+      return new Response(null, { status: 204 });
+    }
     const failing =
       FAILING.get(`${this.name} ${request.method} ${url.pathname}`) ??
       FAILING.get(`${this.name} ANY *`);
@@ -6316,6 +6368,14 @@ export class TenantDomain {
           Number(url.searchParams.get("limit") ?? "50"),
         ),
       );
+    // Nobody is added directly to ada's own notes.
+    if (
+      request.method === "GET" &&
+      url.pathname === "/reach/people" &&
+      request.headers.get("authorization") !== null &&
+      this.name === "t101"
+    )
+      return json({ people: [], shutOut: [], next: null, trimmed: false });
     // A stranger lists an owner's public repositories and the acceptance org's public members (ada's), and nothing else.
     if (request.headers.get("authorization") === null) {
       if (this.name === "t1" && url.pathname === "/reach/public-members")
@@ -6610,6 +6670,7 @@ export class InboxDomain {
                 by: null,
                 mentions: [],
                 read: false,
+                asks: false,
               },
             ],
             more: false,
@@ -6631,6 +6692,7 @@ export class InboxDomain {
                 reason: "mention",
                 by: BUILDER,
                 read: true,
+                asks: true,
                 mentions: [
                   {
                     by: BUILDER,

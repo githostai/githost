@@ -1,7 +1,6 @@
 // `GET /user/ready` (githost's own): what's ready for the caller, a person or an agent, from their own
 // Inbox's GET /ready. It's the one read of it: Home lists it, and an agent's wake reads the same asks,
-// so a page and a wake can't disagree. What went wrong comes first (the account's own notices, a build
-// that failed), then what asks the caller by name, the longest waiting first within each.
+// so a page and a wake can't disagree. The newest asked comes first, whatever its kind (githost#793).
 //
 // The Inbox knows each ask's repository by id, as it was when the ask arrived. Whether the caller
 // still reads it, and whether it's archived since, is the repository's now, so one merged read asks
@@ -9,7 +8,8 @@
 // only what archiving leaves open still asks (an invitation, a key). An owner whose repositories
 // couldn't be read just now keeps its asks, but says nothing of them beyond their kind and when, as a
 // thread does (repo's threads-named.ts): the caller may have lost the repository since. An invitation
-// to a repository always says what it is: it's how someone who can't read it yet is told of it.
+// to a repository always says what it is, for as long as the repository is there: it's how someone who can't
+// read it yet is told of it.
 //
 // Each ask says who asked it (`by`), as the Inbox keeps it.
 //
@@ -103,6 +103,8 @@ function askShape(
   } | null;
   /** Read already, and still waiting on the caller. */
   readonly read: boolean;
+  /** A person who mentioned the caller, or an agent that can't go on without them, waits for their answer there. */
+  readonly asks: boolean;
 } {
   const { reader, names } = said;
   const mentions = a.mentions.flatMap((m) => {
@@ -124,6 +126,7 @@ function askShape(
     by: a.by === null ? null : (names?.accounts.get(a.by)?.login ?? null),
     mention: mentions[0] ?? null,
     read: a.read,
+    asks: a.asks,
   };
 }
 
@@ -133,11 +136,12 @@ const hidden = (origin: string, a: ReadyAsk): ReadyAsk => ({
   subject: { type: a.subject.type, title: "", url: origin + INBOX_PAGE },
   by: null,
   mentions: [],
+  asks: false,
 });
 
 export type ReadyItem = ReturnType<typeof askShape>;
 
-/** A kind in one repository (or none: the account's own), the longest waiting first. */
+/** A kind in one repository (or none: the account's own), the newest asked first. */
 export interface ReadyGroupShape {
   readonly kind: AskKind;
   readonly repository: ReadyRepo | null;
@@ -271,6 +275,8 @@ export async function readyThrough(
       if (!invited && !unread.has(g.repoId)) return [];
       // The caller can't read it yet, so it isn't given as a repository; its name is only for the page that asks.
       const to = invited ? names?.repos.get(g.repoId) : undefined;
+      // The repository was deleted since: there's nothing to accept. Restored, it asks again (githost#388).
+      if (invited && names !== undefined && to === undefined) return [];
       const invitedName = to === undefined ? null : to.owner + "/" + to.name;
       return [
         {

@@ -334,10 +334,7 @@ fn leave(home: &std::path::Path, without_saving: bool) {
             root.display()
         ),
     }
-    // Its copy of the person's file goes too, unless that file no longer reads.
-    if let Err(e) = githostd::trust::drop_backup(&state) {
-        warn!("githost-runner: {e}");
-    }
+    let _ = std::fs::remove_file(githostd::trust::old_copy(&state));
     // All it kept here but the agents' folders and its log: its settings and credential, what helpers
     // found it by, its copy of the plugin, its scratch space and its lock.
     for f in [
@@ -672,6 +669,10 @@ fn internal(cmd: &str, mut args: Vec<String>) {
             if githostd::ssh_shell::show().is_err() {
                 std::process::exit(1);
             }
+        }
+        #[cfg(unix)]
+        "before-command" => {
+            githostd::first_shell::before_command(&config::codespaces_home(), &runner::workspaces())
         }
         #[cfg(unix)]
         "first-shell" => {

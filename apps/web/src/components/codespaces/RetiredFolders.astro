@@ -15,6 +15,7 @@ import FolderRow from "../FolderRow.astro";
 import Time from "../Time.astro";
 import type { OwnCodespace } from "../../lib/account/codespaces";
 import { folderLines, mayLoseWork, moreFolders, notLooked, shortAgent } from "../../lib/folder-words";
+import { placeInCodespace } from "../../lib/machine-view";
 import { bytesWords } from "../../lib/sessions";
 
 interface Props {
@@ -65,6 +66,7 @@ const askAt = (f: AgentFolder) => `${here}?${new URLSearchParams({ folder: f.age
         <ul class="set-rows" aria-labelledby="rf-h">
           {folders.map((f) => (
             <FolderRow agent={f.agent} bytes={f.bytes} at={f.last_used_at} retired only={folderLines(f, on)} warn={mayLoseWork(f)}>
+              {up && !f.session && <Button size="sm" href={placeInCodespace(c.name, f.agent)} aria-label={`Open ${f.agent}'s folder`}>Open</Button>}
               {up && !f.session && f.agent !== ask?.agent && <Button size="sm" variant="outline-danger" href={askAt(f)} aria-label={`Delete ${f.agent}'s folder…`}>Delete…</Button>}
             </FolderRow>
           ))}

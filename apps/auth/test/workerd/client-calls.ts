@@ -43,6 +43,7 @@ import type * as Session from "../../src/session/session.ts";
 import type * as Goal from "../../src/goal/goal.ts";
 import * as GoalClient from "../../src/goal/goal-client.ts";
 import * as RepoStandsClient from "../../src/repo-stands/repo-stands-client.ts";
+import * as SessionAppsClient from "../../src/session-apps/session-apps-client.ts";
 import * as SessionClient from "../../src/session/session-client.ts";
 import type * as Removal from "../../src/removal/removal.ts";
 import * as RemovalClient from "../../src/removal/removal-client.ts";
@@ -1072,6 +1073,15 @@ const CALLS = {
     const ref = refOf(f);
     return SessionClient.getReach(access, ref);
   },
+  "GET /session/apps": (f: AnyFixture, sent: Sent[]) =>
+    SessionAppsClient.get(account(f, sent), refOf(f)),
+  "PUT /session/:id/apps": (f: AnyFixture, sent: Sent[]) =>
+    SessionAppsClient.put(
+      account(f, sent),
+      refOf(f),
+      arg(f, 0),
+      new Uint8Array(),
+    ),
   "GET /session/:id": (f: AnyFixture, sent: Sent[]) => {
     const access = account(f, sent);
     const ref = refOf(f);
@@ -1187,6 +1197,14 @@ const CALLS = {
     f: Fixture<Inbound.ClaudeSavedMessage, unknown>,
     sent: Sent[],
   ) => SessionClient.claudeSaved(account(f, sent), refOf(f), f.body),
+  "POST /session/key-given": (
+    f: Fixture<Inbound.KeyGivenMessage, unknown>,
+    sent: Sent[],
+  ) => SessionClient.keyGiven(account(f, sent), refOf(f), f.body),
+  "POST /session/runner-key": (
+    f: Fixture<Inbound.RunnerKeyMessage, unknown>,
+    sent: Sent[],
+  ) => SessionClient.runnerKey(account(f, sent), refOf(f), f.body),
   "POST /remove": (
     f: Fixture<{ readonly path: string }, unknown>,
     sent: Sent[],
