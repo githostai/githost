@@ -340,9 +340,9 @@ describe("the runner protocol's calls", () => {
       expect(r.status).toBe(200);
       const sent = w.sent.find((s) => s.path === "/report")?.body;
       expect(sent).toMatchObject({ sessions: [{ session: "s1" }] });
-      expect(
-        Reflect.get(Object(Reflect.get(Object(sent), "sessions")[0]), "asking"),
-      ).toEqual(heard);
+      const sessions: unknown = Reflect.get(Object(sent), "sessions");
+      const session: unknown = Reflect.get(Object(sessions), 0);
+      expect(Reflect.get(Object(session), "asking")).toEqual(heard);
     }
   });
 

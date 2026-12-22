@@ -1665,8 +1665,8 @@ pub fn remember(home: &Path, cfg: &Config, token: &str) -> Res<Memory> {
     // githostd's record. The clones in the agent's folder, most of a home's bytes, come back after, on
     // a thread of their own (Runner::restore_behind), each folder appearing whole (liveness.md: a cold start's first
     // act within 15 s typically, 60 s at worst).
-    let mut memory = Memory::new(&person, not_saved(&person, home), Box::new(store))
-        .record_first(&home.join("state.json"));
+    let mut memory =
+        Memory::new(&person, not_saved(&person, home), Box::new(store)).records_first(is_record);
     let found = memory
         .restore_but_clones(
             home.join("state.json")
@@ -1698,8 +1698,7 @@ pub fn wake_codespace(home: &Path, cfg: &Config, token: &str) -> Res<Memory> {
     let person = person_home();
     let c = cfg.container.as_ref().ok_or("not in a container")?;
     let store = crate::memory::Http::new(&format!("{}/disk", c.gateway), token);
-    let mut kept =
-        Memory::new(&person, vec![], Box::new(store)).record_first(&home.join("state.json"));
+    let mut kept = Memory::new(&person, vec![], Box::new(store)).records_first(is_record);
     // What can't be read is lost at the next save, which keeps the disk's older ones instead, so it's asked for
     // through a short outage. Not for longer: its person's terminal waits on this.
     let from = Instant::now();
@@ -1724,12 +1723,25 @@ pub fn wake_codespace(home: &Path, cfg: &Config, token: &str) -> Res<Memory> {
     Ok(kept)
 }
 
-/// What a codespace keeps outside its disk: githostd's record, and each agent session's conversation, by its id.
-/// A person's own are never among them, even one begun in an agent's folder.
+/// A session's own folder under the runner's home: its settings, and its plugin's notes.
+fn files_of(home: &Path, s: &Session) -> PathBuf {
+    home.join("sessions")
+        .join(s.files_of.as_deref().unwrap_or(&s.session))
+}
+
+/// Which files say how much of a conversation githost has, and which of it stays here.
+fn is_record(rel: &str) -> bool {
+    rel.ends_with("/state.json") || rel.ends_with(&format!("/{DATA_RULES}"))
+}
+
+/// What a codespace keeps outside its disk: githostd's record, and each agent session's conversation, by its id,
+/// with what of it stays here. A person's own are never among them, even one begun in an agent's folder.
 fn conversations(st: &State, home: &Path, claude: &Path) -> Vec<PathBuf> {
     let projects = claude.join("projects");
     let mut kept = vec![home.join("state.json")];
     for s in st.sessions.values() {
+        // What of the conversation stays here. Without it, what's of it that githost hasn't got is held back.
+        kept.push(files_of(home, s).join(DATA_RULES));
         let mut id = Some(&s.native.session_id);
         // A copy's own, and what it copied (a few copies deep, at most).
         for _ in 0..8 {
@@ -6995,11 +7007,8 @@ impl Runner {
         json!({ "reports": reports.len() })
     }
 
-    /// The session's own folder under the runner's home: its settings, and its plugin's notes.
     fn files_dir(&self, s: &Session) -> PathBuf {
-        self.home
-            .join("sessions")
-            .join(s.files_of.as_deref().unwrap_or(&s.session))
+        files_of(&self.home, s)
     }
 
     /// Is the session's process gone, after `claude stop` answered `stopped`? One still there is
@@ -11545,6 +11554,20 @@ mod tests {
     }
 
     const KEPT_LINE: &str = "{\"type\":\"mode\"}\n";
+
+    #[test]
+    fn what_stays_of_a_conversation_is_kept_with_it_and_read_first() {
+        for more in [json!({}), json!({ "files_of": "s0" })] {
+            let h = holding("data-rules-kept", "http://127.0.0.1:1", more, KEPT_LINE);
+            let rules = h.r.files_dir(&h.session()).join(DATA_RULES);
+            let kept =
+                h.r.with_state(|st| conversations(st, &h.r.home, Path::new("/none")));
+            assert!(kept.contains(&rules), "{kept:?}");
+            assert!(is_record(&rules.to_string_lossy()));
+        }
+        assert!(is_record(".githost/state.json"));
+        assert!(!is_record(".claude/projects/w/n1.jsonl"));
+    }
 
     fn said_line(text: &str) -> String {
         json!({ "type": "user", "message": { "content": [{ "type": "text", "text": text }] } })
