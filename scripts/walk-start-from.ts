@@ -211,7 +211,7 @@ export default async function walk(w: Walk): Promise<void> {
   const told = await words();
   check(
     "it's said before anything is made",
-    /harbor\/closed-starter is private, and in a public repository anyone could read/.test(
+    /Not created yet\. harbor\/closed-starter is private, and in a public repository anyone could read/.test(
       told,
     ),
     told.slice(0, 500),
