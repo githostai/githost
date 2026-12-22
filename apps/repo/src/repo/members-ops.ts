@@ -21,9 +21,8 @@ function changed(
 ): void {
   const id = String(change.accountId);
   context.storage.transactionSync(() => {
-    const newest = EventsSql.lastSeq(context.sql);
     if (
-      EventsSql.selectAfter(context.sql, newest - AGAIN, AGAIN).some(
+      EventsSql.newest(context.sql, AGAIN).some(
         (e) =>
           e.subject.kind === "member" &&
           e.subject.id === id &&
