@@ -427,12 +427,27 @@ function sessions(
     waitsUntil: null,
     wokenAt: Date.now() - 5_000,
   });
+  // builder-1's, from when it ran in ada's codespace harbor: what it hadn't pushed waits for harbor to start (githost#780).
+  const s17: Session.Detail = {
+    ...s1,
+    id: "s17",
+    runner: "cs1",
+    place: "codespace",
+    startedAt: at - 14_400_000,
+    since: at - 10_800_000,
+    endedAt: at - 10_800_000,
+    endedWhy: "stopped",
+    stopCause: null,
+    renewedBy: null,
+    kept: null,
+    retiredWork: "later",
+  };
   const budget = SESSION_FIXTURES.budgetView.answer.state;
   return {
     [`a${String(AGENT + 1)}`]: {
       byId:
         limit === "none"
-          ? { s1, s2, s3, s4, s6, s7, s8, s10, s11, s12, s13 }
+          ? { s1, s2, s17, s3, s4, s6, s7, s8, s10, s11, s12, s13 }
           : { s1, s15 },
       budget: SESSION_FIXTURES.budgetView.answer,
     },
