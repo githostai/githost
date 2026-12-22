@@ -9,6 +9,7 @@ import migration0010 from "../../../migrations/slots/0010-asks.sql";
 import migration0011 from "../../../migrations/slots/0011-fewer-indexes.sql";
 import migration0012 from "../../../migrations/slots/0012-asks-filled.sql";
 import migration0013 from "../../../migrations/slots/0013-written-at.sql";
+import migration0014 from "../../../migrations/slots/0014-assigned-read.sql";
 import type * as Inbound from "@githost/lib/inbound";
 import type { Migration } from "@githost/lib/migrate";
 import { scopeTerm } from "../inbox-scope.ts";
@@ -24,6 +25,7 @@ const slotsMigrations: readonly Migration[] = [
   { aspect: "slots", version: 11, name: "fewer-indexes", sql: migration0011 },
   { aspect: "slots", version: 12, name: "asks-filled", sql: migration0012 },
   { aspect: "slots", version: 13, name: "written-at", sql: migration0013 },
+  { aspect: "slots", version: 14, name: "assigned-read", sql: migration0014 },
 ];
 
 /**
@@ -845,6 +847,8 @@ type AskRow = {
   readonly seen: string;
   readonly now: string;
   readonly at: number;
+  /** Its owner has read it: 0 while its thread is unread, or before it has one. */
+  readonly read: number;
 };
 
 /**
@@ -861,15 +865,16 @@ function readyGroup(
   },
   scope: Inbox.Scope | null,
 ): AskRow[] {
-  const scoped = scopeTerm(scope, "", q.repoId);
+  const scoped = scopeTerm(scope, "s", q.repoId);
   return sql
     .exec<AskRow>(
-      "SELECT key, repo, subject, reason, seen_facets AS seen, now_facets AS now, ask_at AS at FROM slots INDEXED BY slots_ask " +
-        "WHERE ask = ? AND held = 0 AND repo_id IS ?" +
-        (q.since === null ? "" : " AND ask_at > ?") +
+      "SELECT s.key, s.repo, s.subject, s.reason, s.seen_facets AS seen, s.now_facets AS now, s.ask_at AS at, " +
+        "ifnull(t.unread = 0, 0) AS read FROM slots s INDEXED BY slots_ask LEFT JOIN threads t ON t.key = s.key " +
+        "WHERE s.ask = ? AND s.held = 0 AND s.repo_id IS ?" +
+        (q.since === null ? "" : " AND s.ask_at > ?") +
         " AND " +
         scoped.sql +
-        " ORDER BY ask_at LIMIT ?",
+        " ORDER BY s.ask_at LIMIT ?",
       q.kind,
       q.repoId,
       ...(q.since === null ? [] : [q.since]),
