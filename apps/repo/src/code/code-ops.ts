@@ -260,7 +260,8 @@ function byPrefix(
 /**
  * The commits each abbreviated id in `prefixes` starts (the engine's `prefix`, one call over every
  * pack's index), only those a read by id may be given. Never kept in the code cache: a push can
- * make one ambiguous without changing the cache's epoch.
+ * make one ambiguous without changing the cache's epoch. This repository's own packs, whatever pull
+ * is named: a fork's commit is named by its whole id, as every link to one does.
  */
 async function lookUp(
   call: CodeCall,
@@ -274,7 +275,7 @@ async function lookUp(
   };
   const answer = await context.ports.engine.code<
     CodeActions["prefix"]["answer"]
-  >(await codeGrant(context, call.forId, "code", call.pull), "prefix", params);
+  >(await codeGrant(context, call.forId, "code"), "prefix", params);
   if (!answer.ok)
     throw new EngineFail(answer.status, {
       ...answer.detail,

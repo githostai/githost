@@ -699,6 +699,7 @@ async function commitFiles(
           session: sessionOf(access, req, answer, login),
           choosesDefault: RefsOps.mayChoose(answer),
           addsToHead: true,
+          applies: req.applies,
           // Made from its files and its parent's trees alone: on a parent a clone may reach, it
           // reaches into no hidden pack.
           ...(parent === null || visibleAmong(context, [parent]).has(parent)
