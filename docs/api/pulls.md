@@ -765,9 +765,10 @@ Reactions: `…/pulls/comments/:id/reactions` as for issue comments.
 
 #### `GET|POST|DELETE /api/v3/repos/:owner/:repo/pulls/:number/requested_reviewers`
 
-`{"reviewers": [login]}` (triage) → pull. Anyone given a role in the repository can be asked, read
-included; on a public repository, someone with no role is a 422. GET → `{"users", "teams": []}`. Submitting a
-review removes the reviewer from the list.
+`{"reviewers": [login], "team_reviewers": [slug]}` (the author, or triage) → pull. Anyone given a role in the
+repository can be asked, read included; on a public repository, someone with no role is a 422. `team_reviewers` are
+teams of the organization that owns the repository, and one it doesn't have is a 422. GET → `{"users", "teams"}`, the
+teams for somebody inside the organization. Submitting a review removes the reviewer from the list.
 
 #### Code owners
 

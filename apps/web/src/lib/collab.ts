@@ -211,6 +211,14 @@ export function queueAbilities(
   return { enqueue: of("can_enqueue"), dequeue: of("can_dequeue") };
 }
 
+/** A team asked to review: `named` only for somebody inside its organization (lib/repo/asked-teams.ts). */
+export interface AskedTeam {
+  id: number;
+  named:
+    | { readonly org: string; readonly slug: string; readonly name: string }
+    | undefined;
+}
+
 export interface Issue {
   number: number;
   state: "open" | "closed";
@@ -346,6 +354,8 @@ export interface IssueEvent {
   label?: { name: string; color?: string };
   assignee?: User;
   requested_reviewer?: User;
+  /** review_requested and _removed, in place of requested_reviewer: the team that was asked. */
+  requested_team?: AskedTeam | undefined;
   /** Retiring an agent: the one whose work this hands back (assigned, unassigned, review_requested, review_request_removed, auto_merge_disabled). */
   handed_from?: User | undefined;
   /** Ours: the issue template that did it as the issue was opened; its actor is null. */
@@ -428,6 +438,7 @@ export interface Pull {
   milestone: Milestone | null;
   assignees: User[];
   requested_reviewers: User[];
+  requested_teams: AskedTeam[];
   /** `fork`: the head is in another repository, so its commits open through the pull (pullCommitPath). */
   head: {
     ref: string;

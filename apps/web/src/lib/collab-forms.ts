@@ -110,6 +110,25 @@ export interface Earlier {
   readonly since: string;
 }
 
+/** Whose reviews a form asks for or withdraws: people and agents by login, and teams by id. */
+export interface Reviewers {
+  readonly people: readonly string[];
+  readonly teams: readonly number[];
+}
+
+/** The team ids a form's `field`s name. */
+const teamsIn = (form: FormData, field: string): number[] =>
+  form
+    .getAll(field)
+    .map(Number)
+    .filter((n) => Number.isSafeInteger(n) && n > 0);
+
+/** People and agents alone. */
+const people = (logins: readonly string[]): Reviewers => ({
+  people: logins,
+  teams: [],
+});
+
 /**
  * The writes the pull request forms make (pullAction): reviews and line comments, the merge
  * and its queue, on repo's clients (lib/repo/pull-writes.ts). People are named by login; ids
@@ -117,13 +136,10 @@ export interface Earlier {
  */
 export interface PullWrites {
   /**
-   * GitHub's review requests (requested_reviewers), by login: request `add`, then withdraw
-   * `remove`'s, so a refused request leaves who was asked as it was.
+   * GitHub's review requests (requested_reviewers): request `add`, then withdraw `remove`'s, so a refused
+   * request leaves who was asked as it was.
    */
-  requestReviewers(
-    add: readonly string[],
-    remove: readonly string[],
-  ): Promise<void>;
+  requestReviewers(add: Reviewers, remove: Reviewers): Promise<void>;
   /** A comment on its conversation, as issueAction's "comment" posts. */
   comment(body: string, sendId?: string): Promise<{ id: number }>;
   submitReview(r: {
@@ -467,7 +483,10 @@ export async function pullAction(
         const mine = formText(form, "handing_on");
         if (to.toLowerCase() === mine.toLowerCase())
           throw new ApiError(422, "Your review is already requested.");
-        await w.requestReviewers([to], mine !== "" ? [mine] : []);
+        await w.requestReviewers(
+          people([to]),
+          people(mine !== "" ? [mine] : []),
+        );
         const done =
           mine !== ""
             ? `Requested a review from ${to}. Your own request is withdrawn.`
@@ -588,14 +607,25 @@ export async function pullAction(
       const was = new Set(form.getAll("requested").map(String).filter(Boolean));
       const add = [...ticked].filter((l) => !was.has(l));
       const remove = [...was].filter((l) => !ticked.has(l));
-      if (add.length === 0 && remove.length === 0)
+      const tickedTeams = teamsIn(form, "team");
+      const wasTeams = teamsIn(form, "requested_team");
+      const addTeams = tickedTeams.filter((t) => !wasTeams.includes(t));
+      const removeTeams = wasTeams.filter((t) => !tickedTeams.includes(t));
+      const teamed = (n: number): string[] =>
+        n === 0 ? [] : [n === 1 ? "a team" : `${n} teams`];
+      const adding = [...add, ...teamed(addTeams.length)];
+      const removing = [...remove, ...teamed(removeTeams.length)];
+      if (adding.length === 0 && removing.length === 0)
         return { done: "Reviewers unchanged.", anchor: "side-reviewers" };
-      await w.requestReviewers(add, remove);
+      await w.requestReviewers(
+        { people: add, teams: addTeams },
+        { people: remove, teams: removeTeams },
+      );
       return {
         done: [
-          add.length > 0 ? `Requested a review from ${names(add)}.` : "",
-          remove.length > 0
-            ? `Withdrew the request from ${names(remove)}.`
+          adding.length > 0 ? `Requested a review from ${names(adding)}.` : "",
+          removing.length > 0
+            ? `Withdrew the request from ${names(removing)}.`
             : "",
         ]
           .filter(Boolean)
@@ -603,11 +633,24 @@ export async function pullAction(
         anchor: "side-reviewers",
       };
     }
+    case "withdraw_team": {
+      const team = Number(formText(form, "team"));
+      if (!Number.isSafeInteger(team) || team <= 0)
+        throw new ApiError(422, "Name the team whose request to withdraw.");
+      await w.requestReviewers(people([]), { people: [], teams: [team] });
+      return {
+        done: "Withdrew the request from the team.",
+        anchor: "side-reviewers",
+      };
+    }
     case "request_review": {
       const who = formText(form, "reviewer").trim().replace(/^@/, "");
       if (who === "") throw new ApiError(422, "Name whose review to request.");
       const withdraw = formText(form, "mode") === "withdraw";
-      await w.requestReviewers(withdraw ? [] : [who], withdraw ? [who] : []);
+      await w.requestReviewers(
+        people(withdraw ? [] : [who]),
+        people(withdraw ? [who] : []),
+      );
       return {
         done: withdraw
           ? `Withdrew the request from ${who}.`

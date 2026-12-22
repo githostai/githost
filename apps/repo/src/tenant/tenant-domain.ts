@@ -2093,7 +2093,11 @@ class TenantDomain extends DurableObject<Env> {
         );
       case "GET /reach/assignable":
         return json(
-          ReachOps.assignable(access, requiredIntParam(url, "repoId")),
+          ReachOps.assignable(
+            access,
+            requiredIntParam(url, "repoId"),
+            url.searchParams.get("reviews") === "1",
+          ),
         );
       case "GET /reach/people": {
         const answer: PeopleAnswer = await ReachOps.people(access, {

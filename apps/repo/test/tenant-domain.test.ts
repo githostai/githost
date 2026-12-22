@@ -6251,6 +6251,102 @@ describe("team maintainers", () => {
   });
 });
 
+describe("who can be asked to review", () => {
+  beforeEach(buildWorld);
+
+  const path = "/reach/assignable?repoId=" + String(REPOS.orgRepo);
+  const give = (accountId: number, role: Reach.Role) =>
+    runInDurableObject(
+      env.TenantDomain.getByName(tenantName("org")),
+      (_: TenantDomain, state) => {
+        seeded(state, () => {
+          ReachSql.putAccess(
+            state.storage.sql,
+            REPOS.orgRepo,
+            accountId,
+            { role, refs: null, paths: null },
+            Date.now(),
+          );
+        });
+      },
+    );
+  const base = (role: Reach.Role | null) =>
+    runInDurableObject(
+      env.TenantDomain.getByName(tenantName("org")),
+      (_: TenantDomain, state) => {
+        seeded(state, () => {
+          ReachSql.putBase(state.storage.sql, role);
+        });
+      },
+    );
+
+  it("whoever else has a role here, to somebody at triage or above alone, and only when asked for", async () => {
+    const o = tenantName("org");
+    await give(A.stranger, "read");
+    const owner = await ok(o, "GET", path + "&reviews=1", as("person"));
+    expect(owner).toMatchObject({ readers: [A.stranger], more: false });
+    expect(Reflect.get(Object(owner), "ids")).not.toContain(A.stranger);
+    expect(await ok(o, "GET", path, as("person"))).toMatchObject({
+      readers: [],
+      teams: [],
+    });
+    // The reader themselves is outside the organization, and below triage: nobody is named to them.
+    expect(await ok(o, "GET", path + "&reviews=1", as("stranger"))).toEqual({
+      ids: [],
+      readers: [],
+      teams: [],
+      more: false,
+    });
+    // At triage they are, but not the organization's teams, which only somebody inside it sees.
+    await ok(o, "POST", "/reach/teams", as("person"), {
+      slug: "core",
+      name: "Core",
+    });
+    await base("read");
+    await give(A.stranger, "triage");
+    expect(
+      await ok(o, "GET", path + "&reviews=1", as("stranger")),
+    ).toMatchObject({ readers: [A.stranger], teams: [] });
+  });
+
+  it("the teams that can open it: every one where each member can, else those given a role on it", async () => {
+    const o = tenantName("org");
+    const team = async (slug: string, name: string): Promise<number> =>
+      Number(
+        Reflect.get(
+          Object(
+            await ok(o, "POST", "/reach/teams", as("person"), { slug, name }),
+          ),
+          "teamId",
+        ),
+      );
+    const core = await team("core", "Core");
+    const docs = await team("docs", "Docs");
+    const teams = async (): Promise<unknown> =>
+      Reflect.get(
+        Object(await ok(o, "GET", path + "&reviews=1", as("person"))),
+        "teams",
+      );
+    await base(null);
+    expect(await teams()).toEqual([]);
+    await ok(
+      o,
+      "PUT",
+      "/reach/teams/" + String(docs) + "/grants/" + String(REPOS.orgRepo),
+      as("person"),
+      { role: "read" },
+    );
+    expect(await teams()).toEqual([
+      { teamId: docs, slug: "docs", name: "Docs" },
+    ]);
+    await base("read");
+    expect(await teams()).toEqual([
+      { teamId: core, slug: "core", name: "Core" },
+      { teamId: docs, slug: "docs", name: "Docs" },
+    ]);
+  });
+});
+
 describe("whom a run held for approval tells", () => {
   beforeEach(buildWorld);
 

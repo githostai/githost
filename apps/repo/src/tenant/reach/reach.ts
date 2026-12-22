@@ -719,10 +719,21 @@ interface ApproversAnswer {
   readonly ids: readonly number[];
 }
 
+/** A team that can be asked to review. */
+interface AskableTeam {
+  readonly teamId: number;
+  readonly slug: string;
+  readonly name: string;
+}
+
 /** `GET /reach/assignable`: who an issue or pull request may be assigned to, by id. */
 interface AssignableAnswer {
-  /** By id; at most 500. */
+  /** By id; at most 500, with `readers`. */
   readonly ids: readonly number[];
+  /** Whoever else has a role, by id: they can be asked to review. None unless asked for (`?reviews=1`), or below triage. */
+  readonly readers: readonly number[];
+  /** The org's teams that can open it, for a reader inside the org. None unless asked for (`?reviews=1`). */
+  readonly teams: readonly AskableTeam[];
   /** The scan stopped at a bound (500 kept, or 2,000 ranked) with candidates left. */
   readonly more: boolean;
 }
@@ -1169,6 +1180,7 @@ export type {
   PeopleAnswer,
   PeopleByRoleAnswer,
   ApproversAnswer,
+  AskableTeam,
   AssignableAnswer,
   Refusal,
 };

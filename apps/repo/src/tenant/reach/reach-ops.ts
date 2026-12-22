@@ -82,6 +82,7 @@ import {
   type PeopleByRoleAnswer,
   type PeopleByRoleQuery,
   type ApproversAnswer,
+  type AskableTeam,
   type AssignableAnswer,
   type Person,
   type ShutOut,
@@ -3704,6 +3705,8 @@ function mergeGrants(
 const MAX_ASSIGNABLE_IDS = 500;
 /** Whom one held run tells at most: an event's tells are capped at as many (notify-record TELL_MAX). */
 const MAX_APPROVERS = 20;
+/** Teams one read offers for a review at most. */
+const MAX_ASKED_TEAMS = 100;
 /** Candidates one read ranks at most, kept or not: an org's members who can't be assigned still cost. */
 const MAX_ASSIGNABLE_SCANNED = 2_000;
 
@@ -3735,6 +3738,18 @@ function approvers(
   };
 }
 
+/** The org's teams whose members can open a repository: all of them where every member can, else those given a role on it. */
+function teamsHere(context: Tenant.Context, repoId: number): AskableTeam[] {
+  const { sql } = context;
+  const all =
+    ReachSql.selectBase(sql) !== null ||
+    DirectorySql.selectRepo(sql, repoId)?.visibility === "public";
+  const teams = all
+    ? ReachSql.listTeams(sql, 0, MAX_ASKED_TEAMS)
+    : ReachSql.repoTeams(sql, repoId, 0, MAX_ASKED_TEAMS);
+  return teams.map((t) => ({ teamId: t.teamId, slug: t.slug, name: t.name }));
+}
+
 /**
  * `GET /reach/assignable`: who an issue or pull request here may be assigned to, as GitHub has it:
  * anyone the rule ranks write or above, and the org's members who can read it. Ids only, by id:
@@ -3743,10 +3758,16 @@ function approvers(
  * see the repository (404), and gets the list only from inside the Tenant (its members see one
  * another) or where it may assign (triage or above): to anyone else it's empty, since it names the
  * org's members, and membership isn't public here.
+ *
+ * With `reviews`, a reader at triage or above also gets `readers`: whoever else has a role here, who can't be
+ * assigned but can be asked to review. Nobody below triage does, since those are outside collaborators, whom
+ * only the people running the repository see listed. The two lists share the bounds. And a reader inside the
+ * org gets `teams`: those that can open the repository, at most MAX_ASKED_TEAMS.
  */
 function assignable(
   access: Tenant.ContextAccess,
   repoId: number,
+  reviews: boolean,
 ): AssignableAnswer {
   const context = access.context;
   requireRepo(context, repoId);
@@ -3760,13 +3781,21 @@ function assignable(
     readerRank < ReachSql.rankOf("triage") &&
     !TenantAuth.isInside(access, reader)
   )
-    return { ids: [], more: false };
+    return { ids: [], readers: [], teams: [], more: false };
   const ids: number[] = [];
+  const readers: number[] = [];
+  const listsReaders = reviews && readerRank >= ReachSql.rankOf("triage");
+  const teams =
+    reviews && TenantAuth.isInside(access, reader)
+      ? teamsHere(context, repoId)
+      : [];
   const write = ReachSql.rankOf("write");
   let cursor = 0;
   // Stopped at a bound: more only when a candidate is left past the last one ranked.
   const stopped = (): AssignableAnswer => ({
     ids,
+    readers,
+    teams,
     more: ReachSql.candidates(context.sql, repoId, cursor, 1).length > 0,
   });
   for (let scanned = 0; ; scanned += 100) {
@@ -3787,9 +3816,10 @@ function assignable(
         continue;
       const member = ReachSql.selectMember(context.sql, id) !== undefined;
       if (rank >= write || (member && rank > 0)) ids.push(id);
-      if (ids.length === MAX_ASSIGNABLE_IDS) return stopped();
+      else if (listsReaders && rank > 0) readers.push(id);
+      if (ids.length + readers.length === MAX_ASSIGNABLE_IDS) return stopped();
     }
-    if (page.length < 100) return { ids, more: false };
+    if (page.length < 100) return { ids, readers, teams, more: false };
   }
 }
 

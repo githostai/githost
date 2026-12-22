@@ -19,6 +19,7 @@ import {
   reposByIds,
 } from "@githost/directory/read";
 import { bodiesHtml, candidates } from "@githost/rest/bodies";
+import type { TeamNames } from "./asked-teams";
 import { NOBODY } from "@githost/repo/issues";
 import type * as Issues from "@githost/repo/issues";
 import * as IssuesClient from "@githost/repo/issues-client";
@@ -376,6 +377,7 @@ export function pullOf(
   p: Pulls.Stored | Pulls.Listed,
   who: People,
   repo: string | null = null,
+  teams: TeamNames = new Map(),
 ): Pull {
   const i = p.issue;
   return {
@@ -390,6 +392,10 @@ export function pullOf(
     milestone: i.milestone === null ? null : milestoneOf(i.milestone),
     assignees: i.assignees.map(who),
     requested_reviewers: p.requestedReviewers.map(who),
+    requested_teams: p.requestedTeams.map((id) => ({
+      id,
+      named: teams.get(id),
+    })),
     head: {
       ref: p.head.ref.replace(/^refs\/heads\//, ""),
       sha: p.head.oid,
@@ -679,11 +685,9 @@ export async function readableNames(
   });
 }
 
-const windowItems = (w: Issues.TimelineWindow): Issues.TimelineItem[] => [
-  ...w.head,
-  ...(w.middle?.items ?? []),
-  ...w.tail,
-];
+export const windowItems = (
+  w: Issues.TimelineWindow,
+): Issues.TimelineItem[] => [...w.head, ...(w.middle?.items ?? []), ...w.tail];
 
 /** The viewer's own reactions on one comment of a page (Issues.Viewer.reacted). */
 export const mineOn = (
@@ -764,6 +768,8 @@ export interface Places {
   readonly readable?: ReadonlyMap<number, string> | undefined;
   /** The mentions from other repositories that the viewer may see (sourcesNow). */
   readonly sources?: ReadonlyMap<string, SourceNow> | undefined;
+  /** The teams asked to review that the viewer may know of (asked-teams.ts). */
+  readonly teams?: TeamNames | undefined;
 }
 
 function sourceOf(
@@ -918,6 +924,11 @@ export function eventOf(
       return {
         ...base,
         ...(d.reviewer === null ? {} : { requested_reviewer: who(d.reviewer) }),
+        ...(d.team === null
+          ? {}
+          : {
+              requested_team: { id: d.team, named: places.teams?.get(d.team) },
+            }),
         ...from(d.handedFrom),
       };
     case "auto_merge_disabled":

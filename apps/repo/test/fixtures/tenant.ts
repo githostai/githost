@@ -344,7 +344,12 @@ const TENANT_FIXTURES = {
     caller: { kind: "seal", as: "member" },
     body: null,
     status: 200,
-    answer: { ids: [ACCOUNTS.person, ACCOUNTS.member], more: false },
+    answer: {
+      ids: [ACCOUNTS.person, ACCOUNTS.member],
+      readers: [],
+      teams: [],
+      more: false,
+    },
     match: ["ids", "more"],
   } satisfies Fixture<null, Reach.AssignableAnswer>,
   aMemberListsARepositorysPeople: {

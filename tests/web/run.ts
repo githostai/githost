@@ -12624,6 +12624,58 @@ jobs:
         (access.html.split('id="teams-h"')[1] ?? "").includes("reviewers"),
         "g-repo's Collaborators and teams doesn't list reviewers",
       );
+      // A pull request there offers the team, says it was asked by name, and takes the request back.
+      const g = "/api/v3/repos/guild/g-repo";
+      await api("PUT", `${g}/contents/a.md`, {
+        body: { message: "Start", content: btoa("one\n") },
+      });
+      const { object } = await api<{ object: { sha: string } }>(
+        "GET",
+        `${g}/git/ref/heads/main`,
+      );
+      await api("POST", `${g}/git/refs`, {
+        body: { ref: "refs/heads/two", sha: object.sha },
+      });
+      await api("PUT", `${g}/contents/b.md`, {
+        body: { message: "Two", content: btoa("two\n"), branch: "two" },
+      });
+      const { number: gn } = await api<{ number: number }>(
+        "POST",
+        `${g}/pulls`,
+        { body: { title: "Two files", head: "two", base: "main" } },
+      );
+      const gp = `/guild/g-repo/pull/${gn}`;
+      const reviewers = async () =>
+        (await b.get(gp)).html
+          .split('id="side-reviewers"')[1]
+          ?.split("</section>")[0] ?? "";
+      const teamId =
+        /name="team" value="(\d+)"/.exec(await reviewers())?.[1] ?? "";
+      expect(teamId !== "", "the reviewers menu doesn't offer the team");
+      ok(await b.post(gp, { action: "reviewers", team: teamId }), "ask a team");
+      const teamAsked = await b.get(gp);
+      inBudget(gp, teamAsked);
+      expect(
+        (await reviewers()).includes(
+          'aria-label="Withdraw the request from reviewers"',
+        ),
+        "the sidebar doesn't name the team that was asked",
+      );
+      expect(
+        /requested a review from[\s\S]{0,600}\/orgs\/guild\/teams\/reviewers/.test(
+          teamAsked.html,
+        ),
+        "the timeline doesn't name the team that was asked",
+      );
+      ok(
+        await b.post(gp, { action: "withdraw_team", team: teamId }),
+        "withdraw the team's request",
+      );
+      expect(
+        (await api<{ requested_teams: unknown[] }>("GET", `${g}/pulls/${gn}`))
+          .requested_teams.length === 0,
+        "the team is still asked",
+      );
       expect(
         (
           await b.get(`${tp}?confirm=remove-team-member&login=ada`)
