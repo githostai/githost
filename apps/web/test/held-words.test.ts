@@ -7,7 +7,7 @@ import { heldWords } from "../src/lib/repo/held-words.ts";
 const ada = { login: "ada/scout", heldTo: "ada" };
 const lab = { login: "lab/scout", heldTo: null };
 
-test("an invited agent's row says whether its person's role lets it in", () => {
+void test("an invited agent's row says whether its person's role lets it in", () => {
   assert.equal(
     heldWords({ ...ada, personRole: null }),
     "ada/scout can't open this repository until ada has a role here too.",
@@ -18,7 +18,7 @@ test("an invited agent's row says whether its person's role lets it in", () => {
   );
 });
 
-test("an organization's agent works for whoever started it, unnamed", () => {
+void test("an organization's agent works for whoever started it, unnamed", () => {
   assert.equal(
     heldWords({ ...lab, personRole: null }),
     "lab/scout can't open this repository until whoever started it has a role here too.",
@@ -29,7 +29,7 @@ test("an organization's agent works for whoever started it, unnamed", () => {
   );
 });
 
-test("it says if only where the role isn't known", () => {
+void test("it says if only where the role isn't known", () => {
   assert.equal(
     heldWords({ ...ada, personRole: undefined }),
     "Once ada accepts for it, it can do no more here than ada can, whatever its role. If ada has no role here, add them too.",
