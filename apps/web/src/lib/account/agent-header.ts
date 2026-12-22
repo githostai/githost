@@ -391,6 +391,8 @@ export function waitsFor(
     return h.held.didnt
       ? `${h.short} reads this when it's started again.`
       : `${h.short} reads this once it starts.`;
+  if (h.state.windowEnded === true)
+    return `${h.short}'s session has ended. It reads this once somebody types in its Claude Code window, or starts it.`;
   // Out of budget and out of Claude usage look alike; only one of them waits for money (githost#470).
   if (h.state.state === "exhausted")
     return h.state.next === "wait"

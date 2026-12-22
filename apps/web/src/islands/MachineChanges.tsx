@@ -28,6 +28,8 @@ interface Commit {
   readonly id: string;
   readonly at: number;
   readonly subject: string;
+  /** Its author, as git has the name: whose name it goes out under. Absent from a machine that doesn't say. */
+  readonly by?: string | undefined;
   readonly pushed: boolean;
 }
 export interface Clone {

@@ -60,7 +60,17 @@ interface Table {
 /** Each Worker's table, from its own src/routes.ts. */
 const TABLES: Readonly<Record<Role, Table>> = {
   web: { routes: [Web.WEB_ROUTES] },
-  api: { routes: [Api.API_ROUTES] },
+  api: {
+    routes: [
+      // What every request under a repository's path may ask beside its route, past the route's number.
+      Api.API_ROUTES.map((r) => ({
+        method: r.method,
+        path: r.path,
+        subrequests:
+          r.subrequests + (Api.underRepo(r.path) ? Api.BESIDE_CALLS : 0),
+      })),
+    ],
+  },
   mcp: { routes: [Mcp.MCP_ROUTES, Mcp.SESSION_ROUTES] },
   auth: {
     routes: [

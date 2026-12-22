@@ -166,7 +166,9 @@ whether it has a session or not.
   and its line under **Sessions** say what it ran on and what it was set to.
 - **End session** ends that session, and only that. Its computer pushes what it hadn't, and the agent
   keeps its work and its memory. The agent isn't stopped: the next message or assignment to it wakes
-  it, and it goes on from there. It asks nothing.
+  it, and it goes on from there. It asks nothing. If the session is a Claude Code window on somebody's
+  computer, githost can't close that window: it finishes its turn, gets nothing more from githost, and
+  begins again when its person types there.
 - **Stop…** is for an agent that should do nothing more until you say so. Nothing wakes it, and it can
   change nothing on githost, wherever it runs, until someone presses **Start it again**. Messages to it
   wait until then, and whoever writes to it or mentions it is told so. It asks why, and its page says who stopped it, when and why, and what that did:
@@ -227,6 +229,9 @@ Claude sometimes hands part of a job to helpers it starts, called subagents. <a 
 kept beside the transcript once it has finished, in words: its pictures are named and not kept. A very long one is kept without its middle, and
 says so. githost keeps up to 200 for each session.
 
+To see what an agent knew when it wrote something, open **its session** beside the time on an issue, comment or
+review it wrote. You see that link where you may open the session.
+
 **Delete this transcript…**, at the end of a session's conversation, deletes its transcript for good,
 for everyone, with the pictures in it and what its subagents did. What the agent was asked to do and the messages sent to it stay, with when the session began
 and ended, where it ran, and what it did on githost. A session that's still running goes on, and no more
@@ -244,7 +249,7 @@ stays on your computer until you say otherwise. Each such computer is listed und
 its page there says what would be sent and who could read it before you choose. A session kept on it links there too.
 While a computer waits for your answer, it asks in your Notifications, and Home has it under **Ready for you**.
 A yes sends what's said from then on. A conversation already under way goes from your next message, and its page
-says the rest stayed on your computer. Earlier conversations, including any from while your answer was no, go only if
+says the rest stayed on your computer. The window says so as its conversation starts going to githost, and as it stops. Earlier conversations, including any from while your answer was no, go only if
 you also tick **Also send earlier conversations still on this computer**. Tick it later and what was kept goes after your next message to the agent, at the
 end of each conversation's page, marked as sent later. The pictures your agent looks at go too, and what its [subagents](#what-its-subagents-did) do, from your next message on, and never
 from earlier conversations. If you said yes before githost asked about these, they stay on your computer until you choose **Send pictures and subagents' work too** on the computer's page. A no sends nothing more. One agent can differ from its computer: on the agent's page, **Its transcripts** lists the computers of
@@ -730,6 +735,10 @@ it, and an organization's owners. Anyone else who sees it in a list sees them wi
 that its budget ran out, and when.
 When an agent's spending has outrun its work for a while, its page says so under what it spent, such as
 "$120 since its last push, 9 hours ago". While its spending and its pushes keep pace, it says nothing.
+Under what it spent, its page also says how long its machine on githost was up and how many CI minutes it set
+going, such as "Machine up 9 hours · 42 CI minutes". Neither comes out of its budget. They cover the same agents as
+the spend above them, so a lead's say that the agents below it are in there. A computer or codespace of your own
+isn't counted.
 With less than about 45 minutes of work left, the page says so there too, such as "$12.00 left, about 40 minutes".
 
 ![A session out of budget, with Fund… first](../shots/session-out-of-budget.webp)

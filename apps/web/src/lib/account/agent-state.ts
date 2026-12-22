@@ -64,12 +64,21 @@ export interface AgentState {
    * header says what it waits for (AgentHead's `held`).
    */
   readonly held?: { readonly didnt: boolean };
+  /**
+   * Its session, ended since, was a Claude Code window on a person's own computer. No runner can go on from one, so a
+   * message starts nothing: it waits until somebody types there or starts the agent (githost#818).
+   */
+  readonly windowEnded?: true;
 }
 
-/** `mine`: the viewer may answer it. `permission`: it asks whether it may do something. `asleep`: nobody answered in time. */
+/**
+ * `mine`: the viewer may answer it. `permission`: it asks whether it may do something. `signIn`: it's no question,
+ * and nobody is signed in to Claude on its computer. `asleep`: nobody answered in time.
+ */
 export interface OpenQuestion {
   readonly mine: boolean;
   readonly permission: boolean;
+  readonly signIn: boolean;
   readonly asleep: boolean;
 }
 
@@ -84,18 +93,32 @@ export function questionOf(
   const mine = s.asking.for !== null;
   const asleep = s.state === "asleep";
   return (s.state === "running" || asleep) && (mine || !asleep)
-    ? { mine, permission: s.asking.for === "permission prompt", asleep }
+    ? {
+        mine,
+        permission: s.asking.for === "permission prompt",
+        signIn: s.asking.for === "sign-in",
+        asleep,
+      }
     : null;
 }
 
-/** What holds it, as its header says it; `person` may answer, null where the page doesn't know them. */
-export function questionWords(q: OpenQuestion, person: string | null): string {
+/**
+ * What holds it, as its header says it; `person` may answer, null where the page doesn't know them. `on` is the computer
+ * or codespace its session is on, null where the page can't name it: whoever may answer has to go there.
+ */
+export function questionWords(
+  q: OpenQuestion,
+  person: string | null,
+  on: string | null,
+): string {
   if (!q.mine)
     return `It waits until ${person ?? "its person"} answers a question in its session.`;
+  if (q.signIn)
+    return `Nobody is signed in to Claude on ${on ?? "its computer"}. Sign in there, then write to it and it goes on.`;
   const what = q.permission ? "for your permission" : "you a question";
   return q.asleep
     ? `It asked ${what}, nobody answered, and it went to sleep. Write to it and it goes on.`
-    : `It's asking ${what} in its session, and waits until you answer there.`;
+    : `It's asking ${what} in its session${on === null ? "" : ` on ${on}`}, and waits until you answer there.`;
 }
 
 /** The causes that wait for the month to turn, or for the limit to be raised. */
@@ -269,6 +292,10 @@ const sentence = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 export function notHeard(st: AgentState): string {
   if (st.unbegun === true)
     return "Not read yet. It reads this once it's started.";
+  if (st.windowEnded === true)
+    return "Not read yet. It reads this once somebody types in its Claude Code window, or starts it.";
+  if (st.question?.signIn === true)
+    return "It can't answer this until you sign in to Claude on its computer.";
   if (st.question !== undefined && !st.question.asleep)
     return `Not read yet. It reads this once ${st.question.mine ? "you've answered it" : "its question is answered"}.`;
   if (st.unheard !== undefined)
@@ -587,6 +614,7 @@ export function agentState(f: AgentStateFacts): AgentState {
       why: null,
       session: newest.id,
       next: e?.next ?? "restart",
+      ...(onMachine(newest.runner) ? { windowEnded: true as const } : {}),
     };
   return {
     state:

@@ -25,6 +25,7 @@ import StateLabel from "../../../components/StateLabel.astro";
 import Layout from "../../../layouts/Layout.astro";
 import { actOnOwn, changeOwn, onlyHere, ownCodespace } from "../../../lib/account/codespaces";
 import { ownMachineLimit } from "../../../lib/account/machine-limit";
+import { offeredAt, whileLimited } from "../../../lib/codespace-words";
 import { formText } from "../../../lib/form";
 import { codespaceSettingsPath, codespacesPath, ownCodespacePath } from "../../../lib/format";
 import { shortAgent } from "../../../lib/folder-words";
@@ -35,8 +36,10 @@ import { bytesWords } from "../../../lib/sessions";
 const { services, me } = Astro.locals;
 if (me === null) return Astro.redirect(`/signin?next=${encodeURIComponent(Astro.url.pathname)}`, 303);
 if (me.kind !== "user") return Astro.rewrite("/404");
-const [c, limit] = await Promise.all([load(Astro, () => ownCodespace(services, Astro.params.name ?? "")), ownMachineLimit(services)]);
-if (c instanceof Response) return c;
+const [found, limit] = await Promise.all([load(Astro, () => ownCodespace(services, Astro.params.name ?? "")), ownMachineLimit(services)]);
+if (found instanceof Response) return found;
+/** At a limit it reads as it does on Your codespaces, where nothing it can't do is asked for. */
+const [c = found] = limit === undefined ? [] : whileLimited([found], limit.kind);
 const here = codespaceSettingsPath(c.name);
 /** Once access ended, what's on this disk and nowhere else: Delete says so, plainly. */
 const only = onlyHere(c);
@@ -108,7 +111,7 @@ const gone = q.get("gone");
 <Layout title={`Settings · ${c.displayName}`} crumbs={[{ label: "Your codespaces", href: codespacesPath() }]}>
   <PageHeader title={c.displayName}>
     <StateLabel slot="status" kind="codespace" state={c.standing} size="sm" />
-    {(limit === undefined || (limit.kind === "minutes" && c.state === "Available")) && <LetGo slot="actions" c={c} />}
+    {offeredAt(limit?.kind, c.state).letGo && <LetGo slot="actions" c={c} />}
     {c.accessEnded === null && <Button slot="actions" href={ownCodespacePath(c.name)}>Open</Button>}
   </PageHeader>
   <div class="stack cst">

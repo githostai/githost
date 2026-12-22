@@ -167,6 +167,27 @@
   color: var(--fg-default);
 }
 
+/* What was found in the folder an agent left. */
+.mc-note.mc-leftby {
+  padding-block: var(--space-inline);
+}
+.mc-left .btn-link {
+  min-height: 0;
+  padding: 0;
+  font: inherit;
+  color: var(--fg-accent);
+  cursor: pointer;
+}
+.mc-left summary {
+  width: fit-content;
+  padding-block: var(--space-pair);
+  cursor: pointer;
+}
+.mc-left p {
+  margin: 0 0 var(--space-pair);
+  overflow-wrap: anywhere;
+}
+
 /* What a codespace was asked to run on and isn't, until it's put away. */
 .mc-note.mc-image {
   display: flex;

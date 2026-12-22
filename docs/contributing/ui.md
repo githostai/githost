@@ -218,7 +218,7 @@ through `lib/services/timed.ts`) and then says what isn't answering, and opens b
 
 - **A part that can be slow on its own** needn't hold up the page. A README is nearly always a few tenths of a second, and now
   and then several seconds, so the Overview and Code give it one (`lib/repo/front.ts`), then go out saying it's being read, and an
-  island puts it in its place (`LateFront.astro`). Signed out they wait, since an island answers nobody signed out.
+  island puts it in its place (`LateFront.astro`). How a fork stands beside its parent comes the same way (`LateFork.astro`). Signed out they wait, since an island answers nobody signed out.
   Where nothing on the page follows the slow part, it needs no island: a commit's page (`LateCommit.astro`) sends the rest,
   then the commit's message, then the commit, in the same answer as each comes, signed out too. Its status and title have gone by then, so what fails
   is said in its place, and it goes out with `no-transform`, since compressing can hold the first part back.

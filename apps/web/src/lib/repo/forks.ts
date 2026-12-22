@@ -18,6 +18,7 @@ import type { Services } from "../services/request";
 import { ACCEPTANCE } from "../format";
 import { viewerCan } from "../can";
 import { onRepo } from "./collab";
+import { LATE, orLate } from "./front";
 import type { FoundRepo } from "./page";
 
 /** How a fork's branch stands against the same branch of its parent. */
@@ -27,11 +28,21 @@ export interface Standing {
   readonly behind: number;
 }
 
+/** Still being worked out when its page went out, which can take an engine's start: what to ask it with. */
+export interface StandingLate {
+  readonly late: true;
+  readonly repoId: number;
+  readonly branch: string;
+}
+
 export interface ForkOf {
   /** `owner/name`; null where the viewer can't open the parent, or it's gone. */
   readonly parent: string | null;
-  /** Null where there's nothing to compare, or the comparison failed: the page goes without it. */
-  readonly standing: Standing | null;
+  /**
+   * Null where there's nothing to compare, or the comparison failed: the page goes without it. One that's
+   * late comes after the page (LateFork.astro).
+   */
+  readonly standing: Standing | StandingLate | null;
 }
 
 /** Who else may push to a fork: its parent's writers, through the open pull requests that let them. */
@@ -91,25 +102,44 @@ export async function forkOf(
       .catch(() => false),
     branch === null || s.viewerId === null
       ? null
-      : onRepo(s, "repo fork standing", (a) =>
-          ForksClient.upstreamStanding(a, found.repoId, branch),
-        ).catch(() => null),
+      : orLate(standingOf(s, found.repoId, branch).catch(() => null)),
   ]);
   const row = rows.get(parentId);
   if (row === undefined || !reads) return { parent: null, standing: null };
-  const counts = standing?.counts ?? null;
   return {
     parent: `${row.owner}/${row.name}`,
     standing:
-      counts === null || standing === null
-        ? null
-        : { branch: standing.branch, ...counts },
+      standing === LATE
+        ? branch === null
+          ? null
+          : { late: true, repoId: found.repoId, branch }
+        : standing,
   };
 }
 
-/** Whether a fork's card (components/repo/ForkStanding.astro) shows: a fork whose parent the viewer reads. */
+/**
+ * How the fork's `branch` (short name) stands against its parent's; null when there's nothing to compare. One
+ * subrequest. Where the two differ, the Repo asks its engine each time.
+ */
+export async function standingOf(
+  s: Services,
+  repoId: number,
+  branch: string,
+): Promise<Standing | null> {
+  const standing = await onRepo(s, "repo fork standing", (a) =>
+    ForksClient.upstreamStanding(a, repoId, branch),
+  );
+  return standing.counts === null
+    ? null
+    : { branch: standing.branch, ...standing.counts };
+}
+
+/** Whether a fork's card (components/repo/ForkStanding.astro) is on the page as it's sent: a fork whose parent the viewer reads. */
 export const forkShown = (fork: ForkOf | null): boolean =>
-  fork !== null && fork.parent !== null && fork.standing !== null;
+  fork !== null &&
+  fork.parent !== null &&
+  fork.standing !== null &&
+  !("late" in fork.standing);
 
 /** GitHub's "Sync fork" for `branch`: what it did, as a sentence. */
 export async function syncFork(

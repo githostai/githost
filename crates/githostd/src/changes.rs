@@ -340,8 +340,9 @@ fn commits(c: &Clone, here: &[ObjectId]) -> Vec<serde_json::Value> {
         .filter_map(|id| {
             let k = c.repo.find_commit(id).ok()?;
             let subject = k.message().ok()?.summary().to_str_lossy().into_owned();
+            let by = k.author().ok()?.name.to_str_lossy().into_owned();
             Some(serde_json::json!({
-                "id": id.to_string(), "at": k.time().ok()?.seconds * 1000, "subject": subject,
+                "by": by, "id": id.to_string(), "at": k.time().ok()?.seconds * 1000, "subject": subject,
                 "pushed": !unpushed.contains(&id),
             }))
         })
@@ -939,6 +940,7 @@ mod tests {
         assert_eq!((&h["new"], &h["added"]), (&true.into(), &1.into()));
         assert_eq!(c["commits"][0]["subject"], "Rename it");
         assert_eq!(c["commits"][0]["pushed"], false);
+        assert_eq!(c["commits"][0]["by"], "a");
     }
 
     #[test]
