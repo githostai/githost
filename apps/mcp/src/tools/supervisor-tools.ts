@@ -210,7 +210,7 @@ const GOAL = {
 const MESSAGE = {
   type: "string",
   description:
-    "Your words to it, up to 10,000 characters: it hears them as yours, with the goal.",
+    "Your words to it, up to 10,000 characters: it hears them as yours, with the goal. Name a person by their login (`@login`), since it knows nobody by another name.",
 };
 const ROLE = {
   type: "string",
@@ -1581,8 +1581,7 @@ const startAgent: Tool = {
         (started.state === "starting"
           ? startingWords(
               report.login,
-              started.runner,
-              started.pending,
+              placeWords(started),
               // A codespace comes up for its person's start, rather than being waited for.
               started.on?.kind === "codespace" &&
                 (started.waits ?? "offline") === "offline"
@@ -1591,7 +1590,13 @@ const startAgent: Tool = {
                   : undefined
                 : started.waits,
             )
-          : "Started " + report.login + " on runner " + started.runner + ".") +
+          : "Started " +
+            report.login +
+            // A chat is told where in a sentence of its own (connector-tools).
+            (isConnector(ctx.principal) && started.on !== undefined
+              ? ""
+              : " " + placeWords(started)) +
+            ".") +
         (started.filesIn === undefined
           ? ""
           : " " + leftFilesWords(started.filesIn.name)) +
@@ -1628,26 +1633,31 @@ async function keepInCodespaces(
   }
 }
 
+/** Where a start went, as a person calls it; a start asked again says only its runner. */
+function placeWords(started: Pick<Session.Started, "on" | "runner">): string {
+  const { on, runner } = started;
+  if (on?.kind === "githost") return "in githost's own container";
+  if (on?.kind === "codespace")
+    return on.name === null ? "in a codespace" : "in " + on.name;
+  return "on " + (on?.name ?? "runner " + runner);
+}
+
 /**
- * A start accepted and not yet running, said so it can't be read as running: what's still to do,
- * how to watch it, and that one that can't finish says so (agents read this answer literally).
+ * A start accepted and not yet running, said so it can't be read as running: what it waits for,
+ * how to watch it, and that one that can't finish says so (agents read this answer literally). What githost
+ * still does by itself is in the answer's `pending`.
  */
 function startingWords(
   login: string,
-  runner: string,
-  pending: readonly Session.Pending[],
+  place: string,
   waits: Session.StartWaits | undefined,
 ): string {
-  const left = pending.map((p) =>
-    p === "guide" ? "its role's guide to read" : "its job to queue",
-  );
   return (
     "Accepted, not yet running: " +
     login +
-    " is starting on runner " +
-    runner +
-    waitsHow(waits) +
-    (left.length > 0 ? " githost still has " + left.join(" and ") + "." : "")
+    " is starting " +
+    place +
+    waitsHow(waits)
   );
 }
 
@@ -2178,12 +2188,7 @@ const renewAgent: Tool = {
       "Renewed " +
         report.login +
         ". " +
-        startingWords(
-          report.login,
-          renewed.runner,
-          renewed.pending,
-          renewed.waits,
-        ),
+        startingWords(report.login, placeWords(renewed), renewed.waits),
     );
   },
 };

@@ -314,12 +314,13 @@ export function notHeard(st: AgentState): string {
   if (st.limited === true)
     return "Not read yet. It reads this when it carries on.";
   if (st.trying === true) return TRYING_READS;
-  if (st.state === "running")
-    return "Not read yet. It reads this after the step it's on.";
+  // Held before it could start: on no step yet, though its session is the live one.
   if (st.held !== undefined)
     return st.held.didnt
       ? "Not read yet. It reads this when it's started again."
       : "Not read yet. It reads this once it starts.";
+  if (st.state === "running")
+    return "Not read yet. It reads this after the step it's on.";
   // Waking or starting, with nothing in its way: on its way, which a person waits through gladly (githost#230).
   if (st.state === "starting" && st.why === null)
     return "Not read yet. It's waking, and reads this as it starts.";
