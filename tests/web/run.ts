@@ -12256,7 +12256,7 @@ jobs:
         absent.status === 303 &&
           (absent.location ?? "").includes("did=ask-absent") &&
           text((await get(absent.location ?? list)).html).includes(
-            "That ask isn't waiting anymore.",
+            "That ask isn't here anymore.",
           ),
         `an ask that isn't there: ${absent.status}`,
       );
