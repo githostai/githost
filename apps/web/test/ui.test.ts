@@ -6755,7 +6755,7 @@ void describe("server rendering", () => {
     const there = await (await get("/agents/ada/builder-1/sessions/s8")).text();
     assert.match(
       there,
-      /Claude Code isn(&#39;|')t open on its machine, and githost can(&#39;|')t start it there\./,
+      /githost can(&#39;|')t hear from Claude Code on its machine, and can(&#39;|')t start it there\./,
     );
     assert.doesNotMatch(there, /value="wake"/);
     // Nothing of its conversation has come, and the page names the computer it's on, with ada's way to choose.
