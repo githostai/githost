@@ -42,6 +42,8 @@ export interface StandIn {
 export interface MachineListing {
   readonly entries: readonly MachineEntry[];
   readonly truncated: boolean;
+  /** Tells its names from another listing's, for the watch; not on one cut short. */
+  readonly names?: string | undefined;
 }
 
 /** One file that changed lately, by its path in the agent's folder. */
@@ -212,9 +214,20 @@ export interface MachinePort {
   readonly address: string | null;
 }
 
+/** An app that stopped as its agent last did: the page says so, and offers to ask for it again. */
+export interface StoppedApp {
+  readonly port: number;
+  readonly program: string;
+  /** Its agent's Claude Code died, where otherwise the agent went to sleep. */
+  readonly crashed: boolean;
+  /** Whose it was, `owner/name`. */
+  readonly agent: string;
+}
+
 /** `GET /-/machine/ports`: what listens, and the name `gh codespace ports forward -c` knows the machine by. */
 export interface MachinePorts {
   readonly ports: readonly MachinePort[];
+  readonly stopped: readonly StoppedApp[];
   readonly codespace: string;
   /** On a person's own computer, what it's called (empty where it has no name); null in a machine of githost's. */
   readonly computer: string | null;
