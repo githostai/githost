@@ -117,10 +117,19 @@ const headOf = (q: Quiet): string => {
   if (q.signIn) return `${n === 1 ? "One is" : `${String(n)} are`} asleep before you've signed in. Wake ${n === 1 ? "it, and its link opens" : "them, and their links open"} here.`;
   return `${n === 1 ? "One is" : `${String(n)} are`} asleep. Wake ${n === 1 ? "it" : "them"} to see ${n === 1 ? "its terminal" : "their terminals"}; until then nothing runs.`;
 };
+/** The words on the button for a whole group, which shows only for more than one. */
+const pressOf = (q: Quiet): string => {
+  const them = q.rows.length === 2 ? "both" : `all ${String(q.rows.length)}`;
+  return q.failed ? `Start ${them} again` : `Wake ${them}`;
+};
+/** The rest of its name, for somebody who hears the buttons without the groups they're in. */
+const pressFor = (q: Quiet): string => (q.failed ? (q.why === null ? "" : `. ${q.why}`) : q.signIn ? ", to sign in to Claude" : ", to see their terminals");
 const waiting = page.waiting.count;
 const one = waiting === 1 && !page.waiting.more;
 /** A link to open shows only in one that's up. Those asleep say how to get theirs. */
-const next = tiles.some((c) => c.standing === "sign_in") ? (one ? " Open the link in it, and paste the code back." : " Open the link in each, and paste the code back.") : "";
+const open = tiles.filter((c) => c.standing === "sign_in").length;
+const which = one ? "it" : open === waiting && !page.waiting.more ? "each" : open === 1 ? "the one that's awake" : "each one that's awake";
+const next = open > 0 ? ` Open the link in ${which}, and paste the code back.` : "";
 const lead =
   waiting > 0
     ? `${plural(waiting, "codespace")}${page.waiting.more ? "+" : ""} ${one ? "is" : "are"} waiting for you to sign in to Claude.${next}`
@@ -175,7 +184,7 @@ const moving = shown.some((c) => MOVING.has(c.standing) && c.state !== "Shutdown
                 {q.rows.length > 1 && !q.ready && (
                   <form method="post" action={here}>
                     {q.rows.map((c) => <input type="hidden" name="name" value={c.name} />)}
-                    <Button type="submit" size="sm" name="action" value="start">{q.failed ? `Start all ${String(q.rows.length)} again` : `Wake all ${String(q.rows.length)}`}</Button>
+                    <Button type="submit" size="sm" name="action" value="start">{pressOf(q)}<span class="sr-only">{pressFor(q)}</span></Button>
                   </form>
                 )}
               </div>

@@ -275,7 +275,7 @@ function selectNext(
   sql: SqlStorage,
   now: number,
   room: number,
-  /** Only a stop or a retire: the rest are held (codespace/standing-by.ts). */
+  /** Only what ends something: the rest are held (jobs-ops.ts endsOnly), and one held isn't waited behind. */
   endsOnly = false,
 ): JobRow | undefined {
   // A workflow job is handed as it's queued, and never waits to be taken (jobs-ops.ts enqueueWorkflow).
@@ -283,7 +283,11 @@ function selectNext(
     " AND kind != 'workflow'" +
     " AND (state = 'queued' OR (state = 'leased' AND lease_until <= ?))" +
     " AND NOT EXISTS (SELECT 1 FROM jobs AS earlier INDEXED BY jobs_open_agent" +
-    " WHERE earlier.state != 'done' AND earlier.agent_id = jobs.agent_id AND earlier.seq < jobs.seq)" +
+    " WHERE earlier.state != 'done' AND earlier.agent_id = jobs.agent_id AND earlier.seq < jobs.seq" +
+    (endsOnly
+      ? " AND (earlier.state = 'leased' OR earlier.kind IN ('stop', 'retire', 'remove'))"
+      : "") +
+    ")" +
     " ORDER BY seq LIMIT 1";
   // An end first: what's waiting to end a session is a few rows of its own index.
   const end = sql
@@ -295,7 +299,18 @@ function selectNext(
       now,
     )
     .toArray()[0];
-  if (end !== undefined || endsOnly) return end;
+  if (end !== undefined) return end;
+  if (endsOnly)
+    return sql
+      .exec<JobRow>(
+        "SELECT " +
+          COLUMNS +
+          " FROM jobs INDEXED BY jobs_roomless" +
+          " WHERE state != 'done' AND kind NOT IN ('start', 'wake', 'resume') AND kind = 'remove'" +
+          takeable,
+        now,
+      )
+      .toArray()[0];
   // Then the oldest; with no room, the oldest that needs none (NEEDS_ROOM, as jobs_roomless).
   return sql
     .exec<JobRow>(
@@ -477,8 +492,8 @@ function selectPrunedBefore(sql: SqlStorage): number | null {
 }
 
 /**
- * How many open jobs give the runner something to do: every one, but for those its codespace holds until it
- * stands by and somebody has signed in. They'd keep it awake for as long as nobody did.
+ * How many open jobs give the runner something to do: every one, but for those held (jobs-ops.ts endsOnly).
+ * They'd keep its machine awake, and charged for, for as long as they are.
  */
 function countToDo(sql: SqlStorage, now: number, held: boolean): number {
   const open = countOpen(sql);
@@ -491,7 +506,7 @@ function countToDo(sql: SqlStorage, now: number, held: boolean): number {
 function countQueued(
   sql: SqlStorage,
   now: number,
-  /** Only the jobs that end a session: the rest are held (codespace/standing-by.ts). */
+  /** Only the jobs that end a session: the rest are held (jobs-ops.ts endsOnly). */
   endsOnly = false,
 ): number {
   return sql

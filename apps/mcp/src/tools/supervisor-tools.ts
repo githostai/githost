@@ -250,22 +250,6 @@ interface FoundReport extends Report {
 }
 
 /** The owner whose agents the caller names by bare name: its own, or an agent's person owner. */
-/** A session's failure as it's answered; absent from an auth older than it, as none. */
-function failedOut(
-  f:
-    | {
-        readonly why: string;
-        readonly detail: string | null;
-        readonly at: number;
-      }
-    | null
-    | undefined,
-): { why: string; detail: string | null; at: string } | null {
-  return f === null || f === undefined
-    ? null
-    : { why: f.why, detail: f.detail, at: new Date(f.at).toISOString() };
-}
-
 function ownerLogin(ctx: ToolContext): string {
   const login = ctx.principal.login;
   const slash = login.indexOf("/");
@@ -497,7 +481,6 @@ function sessionView(s: Session.View, named: Named): Record<string, unknown> {
       ? { waiting_until: iso(s.waitsUntil) }
       : {}),
     // What it can't get past by itself, while that lasts, in the runner's own words.
-    ...(failedOut(s.failed) !== null ? { failed: failedOut(s.failed) } : {}),
     // Why it isn't working, in a person's words, with the one act beside it.
     ...endingOut(s, named),
     ...(s.state === "ended"
@@ -1429,7 +1412,7 @@ function startingWords(
   login: string,
   runner: string,
   pending: readonly Session.Pending[],
-  waits: Session.Short | undefined,
+  waits: Session.StartWaits | undefined,
 ): string {
   const left = pending.map((p) =>
     p === "guide" ? "its role's guide to read" : "its job to queue",
@@ -1440,12 +1423,24 @@ function startingWords(
     " is starting on runner " +
     runner +
     (left.length > 0 ? ", with " + left.join(" and ") + "," : "") +
-    (waits === undefined
-      ? " and runs when its runner takes it. Watch it with `agent`. A start that can't finish within ten minutes ends failed, `agent` says why, and its maker is told."
-      : waits === "offline"
-        ? " which is off: the start waits 15 minutes for it, then ends failed. `agent` says how it stands."
-        : " which is full: the start waits for room. `agent` says how it stands.")
+    waitsHow(waits)
   );
+}
+
+/** After the runner it starts on: what the start waits for there. */
+function waitsHow(waits: Session.StartWaits | undefined): string {
+  switch (waits) {
+    case undefined:
+      return " and runs when its runner takes it. Watch it with `agent`. A start that can't finish within ten minutes ends failed, `agent` says why, and its maker is told.";
+    case "offline":
+      return " which is off: the start waits 15 minutes for it, then ends failed. `agent` says how it stands.";
+    case "full":
+      return " which is full: the start waits for room. `agent` says how it stands.";
+    case "sign-in":
+      return ", its person's codespace, where nobody is signed in to Claude: the start waits until they sign in there. `agent` says how it stands.";
+    case "not-standing-by":
+      return ", its person's codespace, where they've stopped agents: the start waits until they let agents work there again. `agent` says how it stands.";
+  }
 }
 
 const cancelSession: Tool = {

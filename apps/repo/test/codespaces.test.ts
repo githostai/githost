@@ -659,6 +659,47 @@ describe("a person's secrets, by agent, and held back (access.md §5, the wiki's
     return { id, name, token, put, start, use };
   }
 
+  it("gives the person themself every one of theirs for the repository, whichever agents it's for", async () => {
+    const p = await person();
+    const put = (name: string, body: Record<string, unknown> = {}) =>
+      p.put(name, { value: { value: VALUE }, selected: [501], ...body });
+    expect((await put("MINE")).status).toBe(201);
+    expect((await put("PLACED", { place: WHERE })).status).toBe(201);
+    const ask = async <T>(path: string, body: Record<string, unknown>) =>
+      await call<T>(
+        p.name,
+        await claim("api", "codespaces-start", p.id),
+        "POST",
+        path,
+        { private: false, ...body },
+      );
+    const names = async (repoId: number | null, person?: unknown) =>
+      (
+        await ask<Codespaces.StartAnswer>("/start", { repoId, person })
+      ).body.secrets.map((s) => [s.name, s.box === null]);
+    // For none of their agents, until they choose.
+    expect(await names(501)).toEqual([]);
+    expect(await names(501, true)).toEqual([
+      ["MINE", false],
+      ["PLACED", true],
+    ]);
+    expect(await names(502, true)).toEqual([]);
+    const use = async (repoId: number, person?: true) =>
+      (
+        await ask<Codespaces.UseAnswer>("/use", {
+          name: "PLACED",
+          repoId,
+          person,
+        })
+      ).body.may;
+    expect(await use(501, true)).toBe(true);
+    expect(await use(501)).toBe(false);
+    expect(await use(502, true)).toBe(false);
+    expect((await ask("/start", { repoId: 501, person: "yes" })).status).toBe(
+      422,
+    );
+  });
+
   it("asks Anthropic whether it takes a Claude API key, and keeps none it refuses", async () => {
     const p = await person();
     const save = (key: string, more: Record<string, unknown> = {}) =>

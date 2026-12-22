@@ -921,6 +921,9 @@ export const queuePath = (repo: string, branch: string) =>
     .map((s) => encodeURIComponent(s))
     .join("/")}`;
 
+/** The program a person acted through, by the name they gave its token, as it follows theirs (components/Via.astro). */
+export const viaWords = (token: string): string => `via “${token}”`;
+
 /**
  * An agent's name as it reads beside its owner: "builder-1" where "for ada" follows
  * or is said, the full "ada/builder-1" anywhere else. `owner` undefined: the full name.

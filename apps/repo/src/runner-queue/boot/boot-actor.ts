@@ -26,6 +26,7 @@ import type { HttpError } from "@githost/lib/http-error";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as JobsOps from "../jobs/jobs-ops.ts";
 import * as JobsSql from "../jobs/jobs-sql.ts";
+import * as LinkOps from "../link/link-ops.ts";
 import * as MachineOps from "../machine-ops.ts";
 import type * as Ctx from "../runner-queue-context.ts";
 import type * as MachineTime from "../../tenant/machine-time/machine-time.ts";
@@ -128,12 +129,14 @@ async function giveUp(
 /**
  * A limit of its account's for the month holds what waits: nothing failed. What would run a session waits, told
  * when it lifts (limit/limit-ops.ts), and no ask is made meanwhile but for a job that ends something. Its
- * codespace is asleep, as it was (1 send).
+ * codespace is asleep, as it was (1 send). `goesOn`: it's still asked up for what ends something, whose wait this
+ * is, and nothing held is handed there.
  */
 async function hold(
   context: Ctx.Context,
   refused: HttpError,
   now: number,
+  goesOn = false,
 ): Promise<void> {
   const why = limitWords(refused);
   const cause = limitCause(refused);
@@ -145,12 +148,44 @@ async function hold(
     }),
   );
   context.storage.transactionSync(() => {
+    dropPages(context);
     tellHeld(context, { type: "boot/limited", why, cause, after: 0 }, now);
-    BootSql.settle(context.sql);
+    holdStarts(context);
     unwant(context);
-    if (JobsSql.anyQueuedEnd(context.sql, now)) queueAsk(context, now);
+    if (goesOn) return;
+    BootSql.settle(context.sql);
+    if (keeping(context) || JobsSql.anyQueuedEnd(context.sql, now))
+      queueAsk(context, now);
   });
   await MachineOps.noteLimited(context, now);
+}
+
+/** The pages still to be told: what they'd say is over, or about to be said again. */
+function dropPages(context: Ctx.Context): void {
+  for (const page of QueueSql.messages<BootLimitedMessage>(
+    context.sql,
+    "boot/limited",
+  ))
+    QueueSql.delete<BootMessage>(context.sql, page);
+}
+
+/**
+ * A container that isn't up is handed only what ends something, until letStart. One that's up goes on taking
+ * its work: the limit holds what more would have started.
+ */
+function holdStarts(context: Ctx.Context): void {
+  const { machineState } = context.entity;
+  if (machineState === null || MachineOps.isDown(machineState))
+    BootSql.setEndsOnly(context.sql, true);
+}
+
+/** It has its minutes and its place: a container that came up only to end something is handed the rest too. */
+function letStart(context: Ctx.Context): void {
+  if (!BootSql.isEndsOnly(context.sql)) return;
+  context.storage.transactionSync(() =>
+    BootSql.setEndsOnly(context.sql, false),
+  );
+  LinkOps.offer(context, Date.now());
 }
 
 /** A page of what waits hears why, and the next is queued. In the caller's transaction. */
@@ -205,29 +240,36 @@ async function receiveAsk(context: Ctx.Context): Promise<void> {
     await giveUp(context, asked.lastError ?? NEVER_ASKED, false, now);
     return;
   }
-  // What would start a session needs its owner's minutes, asked once a wait (its first ask), and a
-  // place among its owner's agents running at once. A stop or a retire is never held up for either.
   // Read before what follows waits: its githostd asking for work meanwhile clears it, and a stop under way
   // would then go on though its person's last press was start.
   const pressed = wanted(context);
-  // Nor is a codespace's keep: it's its repository's owner's code going back to them.
-  const starts =
-    !keeping(context) && (pressed || !JobsSql.anyQueuedEnd(sql, now));
-  if (starts && asked.asks === 1) {
-    const refused = await context.ports.admitMinutes(ownerId, runnerId);
+  // A stop or a retire is never held up for its owner's minutes or for a place, nor is a codespace's keep: it's
+  // its repository's owner's code going back to them. A container that isn't up is asked up for that alone, and
+  // handed nothing else: what would start a session is asked about once the end is taken.
+  const ends = keeping(context) || JobsSql.anyQueuedEnd(sql, now);
+  // What would start a session needs its owner's minutes, asked once a wait (its first ask) and as long as
+  // the container may be handed only ends, then a place among its owner's agents running at once.
+  let refused: HttpError | null = null;
+  if (ends && !pressed) storage.transactionSync(() => holdStarts(context));
+  else if (asked.asks === 1 || BootSql.isEndsOnly(sql)) {
+    refused = await context.ports.admitMinutes(ownerId, runnerId);
     if (refused !== null) {
-      await hold(context, refused, Date.now());
-      return;
-    }
+      await hold(context, refused, Date.now(), ends);
+      if (!ends) return;
+    } else storage.transactionSync(() => dropPages(context));
   }
-  if (starts && !(await placed(context, runnerId, ownerId, machine))) return;
+  const presses = pressed && refused === null;
+  if (!keeping(context) && (presses || !ends)) {
+    if (!(await placed(context, runnerId, ownerId, machine))) return;
+    letStart(context);
+  }
   const answer = await context.ports.boot({
     runnerId,
     ownerId,
     ...user,
     ...(size === null ? {} : { size }),
     ...(image === null ? {} : { image }),
-    ...(pressed ? { pressed } : {}),
+    ...(presses ? { pressed: presses } : {}),
   });
   const after = Date.now();
   if (answer.kind === "refused") {
@@ -395,7 +437,6 @@ async function receiveBootMessage(
     return;
   }
   context.storage.transactionSync(() => {
-    // Lifted since, one still waiting hears it all the same: it says so until it's taken.
     tellHeld(context, message, Date.now());
   });
 }
@@ -432,6 +473,7 @@ export {
   NEVER_ASKED,
   bootPolicies as policies,
   givePlaceBack,
+  dropPages,
   queueAsk,
   renewPlace,
   receiveBootMessage as receive,

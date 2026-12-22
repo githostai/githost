@@ -20,6 +20,7 @@ import UnderlineNav, { type UnderlineItem } from "../components/UnderlineNav.ast
 import { orgPath, profilePath } from "../lib/format";
 import type { SectionKey } from "../lib/nav";
 import Layout from "./Layout.astro";
+import { filled } from "../lib/slots";
 
 interface Props {
   /** The account's login: shown as its name and used for its mark. */
@@ -54,7 +55,7 @@ const kindWord = kind === "user" || kind === "User" ? "User" : kind === "Organiz
 const section = Astro.props.section !== undefined ? Astro.props.section : kindWord === "Agent" ? "agents" : null;
 // The facts as rendered: a slot whose every fact is conditional can render nothing, and an empty
 // list would still draw its rule.
-const facts = Astro.slots.has("facts") ? (await Astro.slots.render("facts")).trim() : "";
+const facts = await filled(Astro.slots, "facts");
 ---
 <Layout title={title ?? login} section={section}>
   {solo ? (

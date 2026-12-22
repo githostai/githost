@@ -379,6 +379,22 @@ async function postBack(
   return new Response(null, { status: 204 });
 }
 
+/** POST /session/claude-saved: a claude/saved message, as the githost-session-moved consumer passes it on. */
+async function postClaudeSaved(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const body = await AccountOps.readJson(request);
+  if (!Inbound.isClaudeSavedMessage(body))
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message: "A claude/saved message",
+    });
+  await SessionOps.claudeSaved(access, body);
+  return new Response(null, { status: 204 });
+}
+
 /** POST /session/mod: a mod's start, answered as {key, session, why}. */
 async function postMod(
   access: Account.ContextAccess,
@@ -507,6 +523,7 @@ export {
   postRemove,
   postRemoved,
   postBack,
+  postClaudeSaved,
   postMoved,
   postSession,
   postUndo,

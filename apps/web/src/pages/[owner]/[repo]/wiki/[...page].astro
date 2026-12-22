@@ -38,6 +38,7 @@ import WikiSideFoot from "../../../../components/wiki/WikiSideFoot.astro";
 import { ApiError } from "../../../../lib/api-error";
 import { HttpError } from "@githost/lib/http-error";
 import { outline, splitTitle } from "../../../../lib/doc";
+import { headingLinks } from "../../../../lib/heading-links";
 import { blobPath, commitPath, plural, repoParam, repoPath, subject } from "../../../../lib/format";
 import { proseDiff } from "../../../../lib/prose-diff";
 import { editorOf, fileEdited, isOid, touched, undoMessage, versionsOf, type Editor } from "../../../../lib/wiki-history";
@@ -576,7 +577,7 @@ const merged = Astro.url.searchParams.get("merged") === "1";
                 </p>
               )}
             </div>
-            <div class="markdown docs-prose" set:html={body} />
+            <div class="markdown docs-prose" set:html={headingLinks(body)} />
             <footer class="docs-foot">
               {footHtml !== null && <div class="markdown docs-prose wk-footer" set:html={footHtml} />}
               {(prev !== undefined || next !== undefined) && (

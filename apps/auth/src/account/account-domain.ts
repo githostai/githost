@@ -665,6 +665,10 @@ class AccountDomain extends DurableObject<Env> {
         );
       case "POST /codespaces/machine":
         return await CodespaceDomain.postMachine(access, request);
+      case "POST /codespaces/start-secrets":
+        return await CodespaceDomain.postStartSecrets(access, request);
+      case "POST /codespaces/org-secrets":
+        return await CodespaceDomain.postOrgSecrets(access, request);
       case "GET /codespaces/held/:id":
         return CodespaceDomain.held(access, params["id"] ?? "");
       case "POST /codespaces/owner-stop":
@@ -859,6 +863,8 @@ class AccountDomain extends DurableObject<Env> {
         return await SessionDomain.postRemoved(access, request);
       case "POST /session/back":
         return await SessionDomain.postBack(access, request);
+      case "POST /session/claude-saved":
+        return await SessionDomain.postClaudeSaved(access, request);
       case "POST /remove":
         return await SessionDomain.postRemove(access, request);
       case "POST /session/wake-check":

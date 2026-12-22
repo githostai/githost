@@ -32,6 +32,7 @@ import {
   type MachineListing,
   type HeldIn,
   type MachineRefusal,
+  placeInCodespace,
   placeOf,
   type StandIn,
   refusalOf,
@@ -511,8 +512,15 @@ export default function Machine(props: Props): ReactNode {
             agent you let work in it.
           </p>
           <div className="mc-acts">
-            <a className="btn btn-primary" href={ownCodespacePath(r.in.name)}>
-              Open {r.in.displayName}
+            <a
+              className="btn btn-primary"
+              href={
+                whose.agent === undefined
+                  ? ownCodespacePath(r.in.name)
+                  : placeInCodespace(r.in.name, whose.agent)
+              }
+            >
+              Open {short} in {r.in.displayName}
             </a>
             <a className="btn" href={back}>
               Back to {backTo}
@@ -719,11 +727,15 @@ function Starting({
   return (
     <>
       <h1 id="mc-refused-h">{words.head}</h1>
-      <p>{words.line} This page looks again by itself.</p>
+      {/* The heading has said its first sentence. */}
+      <p>
+        {words.line.replace(`${words.head}. `, "")} This page looks again by
+        itself.
+      </p>
       <div className="mc-acts">
         <a
           className="btn btn-primary"
-          href={`/codespaces/${encodeURIComponent(held.name)}`}
+          href={`${ownCodespacePath(held.name)}?view=terminal`}
         >
           Open {held.displayName}
         </a>
