@@ -323,6 +323,104 @@ describe("pulls: applying suggestions", () => {
     expect(PullsApplied.suggestionOf("No block here.")).toBeNull();
   });
 
+  it("marks what a commit applied once, on a comment that's still there, of a pull headed at that branch", async () => {
+    const B = "b".repeat(40);
+    const out = await withCollab((access) => {
+      const { sql, entity } = access.context;
+      const admin = acting(OWNER, "admin");
+      const head = { ref: "wrap", oid: B, repoId: entity.repoId };
+      const n = PullsOps.openPull(
+        access,
+        admin,
+        {
+          create: {
+            title: "Wrap",
+            head,
+            base: { ref: "main", oid: A, repoId: entity.repoId },
+          },
+          mentions: [],
+        },
+        T0 + 20,
+      ).issue.number;
+      const [kept = 0, deleted = 0] = [30, 31].map(
+        (at) =>
+          PullsOps.commentOnLine(
+            access,
+            admin,
+            n,
+            { path: "a.ts", line: 2, body: "```suggestion\nTWO\n```" },
+            T0 + at,
+          ).commentId,
+      );
+      sql.exec(
+        "UPDATE review_comments SET deleted_at = 1 WHERE comment_id = ?",
+        deleted,
+      );
+      const applied = (): unknown[] =>
+        sql
+          .exec(
+            "SELECT applied_oid AS oid FROM review_comments ORDER BY comment_id",
+          )
+          .toArray()
+          .map((r) => r["oid"]);
+      const mark = (ref: string, number: number, commit: string): number => {
+        const before = sql
+          .exec<{ n: number }>("SELECT total_changes() AS n")
+          .one().n;
+        PullsApplied.mark(
+          sql,
+          { repoId: entity.repoId, ref },
+          { number, comments: [kept, deleted] },
+          commit,
+        );
+        return (
+          sql.exec<{ n: number }>("SELECT total_changes() AS n").one().n -
+          before
+        );
+      };
+      const edited = (body: string): null => {
+        PullsOps.editLineComment(access, admin, kept, body, T0 + 60);
+        return null;
+      };
+      const C = "c".repeat(40);
+      return [
+        // Another branch's push, and another pull's number.
+        [mark("other", n, C), applied()],
+        [mark("wrap", n + 1, C), applied()],
+        [mark("wrap", n, C), applied()],
+        // Said again, and then applied again as another commit.
+        [mark("wrap", n, C), applied()],
+        [mark("wrap", n, A), applied()],
+        // Its words rewritten, it's the same suggestion; its suggestion rewritten, it isn't.
+        [edited("Louder:\n```suggestion\nTWO\n```"), applied()],
+        [edited("Louder:\n```suggestion\nTWO!\n```"), applied()],
+      ];
+    });
+    const C = "c".repeat(40);
+    expect(out).toEqual([
+      [0, [null, null]],
+      [0, [null, null]],
+      [1, [C, null]],
+      [0, [C, null]],
+      [1, [A, null]],
+      [null, [A, null]],
+      [null, [null, null]],
+    ]);
+  });
+
+  it("refuses a fork's word on more comments than one commit applies", () => {
+    const ids = Array.from(
+      { length: PullsApplied.MAX_APPLIED + 1 },
+      (_, i) => i + 1,
+    );
+    expect(() =>
+      PullsApplied.parseApplies({ number: 1, comments: ids }),
+    ).toThrow(/1 to 50 comment ids/);
+    expect(
+      PullsApplied.parseApplies({ number: 1, comments: ids.slice(1) }).comments,
+    ).toHaveLength(PullsApplied.MAX_APPLIED);
+  });
+
   it("commits the suggestions on the head branch, which the pull follows, and refuses what it can't apply", async () => {
     const a = "one\ntwo\nthree\n";
     const fake: Fake = {

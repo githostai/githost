@@ -35,6 +35,10 @@ function suggestionOf(body: string): readonly string[] | null {
   return lines.slice(open + 1, close);
 }
 
+/** Whether a comment's text `now` suggests something else than `was` did; the words around it don't count. */
+const resuggested = (was: string, now: string): boolean =>
+  JSON.stringify(suggestionOf(was)) !== JSON.stringify(suggestionOf(now));
+
 /** `applies` as a request brings it: a pull's number and its comments' ids, or a 400. */
 function parseApplies(v: unknown): Pulls.Applies {
   const b = Parse.record(v);
@@ -78,4 +82,11 @@ function mark(
   PullsSql.setApplied(sql, ids, commit);
 }
 
-export { MAX_APPLIED, mark, parseApplies, parseAppliesIn, suggestionOf };
+export {
+  MAX_APPLIED,
+  mark,
+  parseApplies,
+  parseAppliesIn,
+  resuggested,
+  suggestionOf,
+};

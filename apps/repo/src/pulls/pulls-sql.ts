@@ -2192,20 +2192,26 @@ function selectRepoReviewComments(
   return selectCommentPage(sql, repoId, "1 = 1", [], after, limit, skip);
 }
 
-/** `relation`, as updateReview's. */
+/**
+ * `relation`, as updateReview's. With another suggestion than it had (`resuggested`), it's no longer the
+ * one a commit applied.
+ */
 function updateReviewCommentBody(
   sql: SqlStorage,
   commentId: number,
   body: string,
+  resuggested: boolean,
   relation: Issues.AuthorRelation | undefined,
   now: Repo.Millis,
 ): void {
   sql
     .exec(
-      "UPDATE review_comments SET body = ?, author_relation = COALESCE(?, author_relation), updated_at = ?, version = version + 1 WHERE comment_id = ? RETURNING comment_id",
+      "UPDATE review_comments SET body = ?, author_relation = COALESCE(?, author_relation), updated_at = ?, version = version + 1, " +
+        "applied_oid = CASE WHEN ? THEN NULL ELSE applied_oid END WHERE comment_id = ? RETURNING comment_id",
       body,
       relation ?? null,
       now,
+      resuggested ? 1 : 0,
       commentId,
     )
     .toArray();
