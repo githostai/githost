@@ -1284,7 +1284,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     rows: { read: 200, written: 260 },
     summary:
-      "{names}, to 20, and evenIfLocked: start each, by its queue after (codespace/ask). A result each, in order: {name, done}, `not-found`, or `access-ended` for one whose person's access to its repository has ended, which doesn't come up, or `locked` for one stopped since the token that made it was revoked, unless `evenIfLocked`, with which its person starts it. 403 `machine-limit` for all of them once the month's machine time is used up (the Tenant, 1). 404 to anyone but the person.",
+      "{names, letGo?}, to 20, and evenIfLocked: start each, by its queue after (codespace/ask). Its agents' work that its person's Stop held stays held; `letGo`: it goes on too. A result each, in order: {name, done}, `not-found`, or `access-ended` for one whose person's access to its repository has ended, which doesn't come up, or `locked` for one stopped since the token that made it was revoked, unless `evenIfLocked`, with which its person starts it. 403 `machine-limit` for all of them once the month's machine time is used up (the Tenant, 1). 404 to anyone but the person.",
   },
   {
     aspect: "codespace",
@@ -1304,7 +1304,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     rows: { read: 200, written: 120 },
     summary:
-      "{names, on}, to 20: whether the person's agents may work in each, by its queue after, which counts each press. A result each, as for start. 404 to anyone but the person.",
+      "{names, on, letGo?}, to 20: whether the person's agents may work in each, and with `letGo` that its agents' work that its person's Stop held goes on, by its queue after, which counts each press. A result each, as for start. 404 to anyone but the person.",
   },
   {
     aspect: "codespace",
@@ -2428,6 +2428,13 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // only when the plugin can't reach githost. A person learning their agent can't hear them is
     // worth those rows. A normal append stays within 20 read and 6 written. Measured with the mark:
     // 32 read and 12 written, past the class floor; declared with a fifth over that.
+    // What a piece costs, agreed with architect (#373): 2 rows, its part and its transcript, and about
+    // 3 more as its share of folding small parts together and clearing up after. One piece goes at a
+    // turn's end, and one at most every 30 seconds during a turn while anybody has the session's page
+    // open (LIVE_TAIL_SECS), however many do. So the most an hour of watching costs is 120 pieces: 587
+    // rows and 128 R2 puts, about $0.0012 (transcript.test.ts, "an hour somebody watches"). It's
+    // bounded by the clock, not by what the agent says. Holding pieces in memory until the turn ends
+    // would save little and lose the reader's place whenever the object restarts.
     rows: { read: 40, written: 15 },
   },
   {

@@ -676,6 +676,7 @@ function rateCaps(caps: unknown): Rate.Caps | null {
   return {
     core: cap("core"),
     graphql: cap("graphql"),
+    web: cap("web"),
     writesPerMinute: cap("writesPerMinute"),
     writesPerHour: cap("writesPerHour"),
   };
@@ -1114,6 +1115,7 @@ function fakeAdminAccount(s: Sent): Answer | undefined {
         caps: {
           core: 9000,
           graphql: null,
+          web: null,
           writesPerMinute: null,
           writesPerHour: null,
         },
@@ -5044,6 +5046,7 @@ function agentRow(
     name: g.name,
     retired_at: "retired_at" in g ? g.retired_at : null,
     revoked: 0,
+    stopped: "stopped" in g ? 1 : 0,
     created_at: 1,
     placeholder: 0,
     owner_deleted_at: null,

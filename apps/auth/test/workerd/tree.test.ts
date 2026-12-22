@@ -1855,6 +1855,7 @@ describe("an organization's agent's rate caps", () => {
       caps: {
         core: 1000,
         graphql: null,
+        web: null,
         writesPerMinute: null,
         writesPerHour: null,
       },
