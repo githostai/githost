@@ -4283,6 +4283,46 @@ describe("a person's own codespace", () => {
     expect(await takeOne()).toMatchObject({ session: "b-1" });
   });
 
+  it("says why to every agent held at the limit, past the 20 one call reads", async () => {
+    const f = await fresh(CS);
+    await ready();
+    f.minutesRefused = "The month's minutes are used up";
+    for (let i = 0; i < 25; i++)
+      await ok(
+        CS,
+        "POST",
+        "/jobs",
+        session("session"),
+        job("a-" + String(i), 901 + i),
+      );
+    for (let i = 0; i < 4; i++) await later(60_000);
+    const view: unknown = await ok(CS, "GET", "/", seal);
+    expect(JSON.stringify(view)).not.toContain('"state":"starting"');
+  });
+
+  it("stays up when the limit holds one more agent's start there", async () => {
+    const f = await fresh(CS);
+    await ready();
+    await ok(CS, "POST", "/jobs", session("session"), job("a-1", 901));
+    await later(0);
+    const taken = String(Reflect.get(Object(await takeOne()), "id"));
+    await ok(CS, "POST", "/jobs/" + taken + "/ack", seal, {
+      ok: true,
+      native_id: "n-1",
+    });
+    const running = {
+      sessions: [{ session: "a-1", agent: "a901", state: "running" }],
+    };
+    await report(running);
+    expect(states(f).at(-1)).toBe("Available");
+    f.minutesRefused = "The month's minutes are used up";
+    // Not taken before the ask: no room there, or its socket is down.
+    await ok(CS, "POST", "/jobs", session("session"), job("b-1", 902));
+    await later(0);
+    await report(running);
+    expect(states(f).at(-1)).toBe("Available");
+  });
+
   it("is always within reach, asleep too", async () => {
     await fresh(CS);
     await putOk();
@@ -5440,6 +5480,23 @@ describe("a container runner", () => {
       ...firstJob("c-1"),
       spec: { kind: "wake", agent: firstJob("c-1").spec.agent, session: "c-1" },
     });
+
+  it("puts a session back to sleep when its renewal is refused at the limit, though its own wake waits", async () => {
+    const { f } = await asleep();
+    f.minutesRefused = LIMIT;
+    f.limited = true;
+    await wake();
+    await later(0);
+    const first = firstJob("c-1");
+    await ok(CN, "POST", "/jobs", session("session"), {
+      ...first,
+      spec: { ...first.spec, kind: "fresh", session: "c-2", ends: "c-1" },
+    });
+    await later(0);
+    expect(await ok(CN, "GET", "/", seal)).toMatchObject({
+      sessions: [{ id: "c-1", state: "asleep" }],
+    });
+  });
 
   it("tells the cause the engine named for a container it couldn't start (githost#712)", async () => {
     const { f, said } = await asleep();
