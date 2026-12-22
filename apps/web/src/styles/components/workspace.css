@@ -752,6 +752,18 @@
 .ws-starting .btn {
   margin-inline-start: auto;
 }
+/* Why it can't start, and what to do about it: the sentence has the row, and its buttons sit together. */
+.ws-limited {
+  padding-block: var(--space-inline);
+}
+.ws-limited > span[role="status"] {
+  flex: 1;
+  min-width: 0;
+}
+.ws-limited .btn {
+  flex: none;
+  margin-inline-start: 0;
+}
 
 /* Finding a file by its name, over everything. */
 .ws-find {
@@ -923,6 +935,15 @@
   }
   .ws-standin .ws-starting {
     display: flex;
+  }
+  .ws-standin .ws-limited {
+    flex-wrap: wrap;
+  }
+  .ws-limited > svg {
+    display: none;
+  }
+  .ws-limited > span[role="status"] {
+    flex-basis: 100%;
   }
   .ws-tree .mc-row-open {
     min-height: 2.75rem;
