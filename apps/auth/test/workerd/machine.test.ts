@@ -127,6 +127,9 @@ async function sessionOf(
   return await call(AGENT, bearer, "GET", "/session/" + id, null);
 }
 
+/** A line of the conversation, which is all that's stored of a transcript. */
+const LINE = '{"type":"user","message":{"content":"hi"}}\n';
+
 describe("an agent's session on a person's own machine", () => {
   it("asks its person in their Inbox while it waits, and takes the question back when they answer (githost#481)", async () => {
     await makeWorld(SESSION_FIXTURES.start);
@@ -225,7 +228,7 @@ describe("an agent's session on a person's own machine", () => {
     expect(first).toMatchObject({ transcripts: "unasked", again: false });
 
     // Nothing is taken before the person answers.
-    expect(await append(first.session, 0, '{"a":1}\n')).toEqual({
+    expect(await append(first.session, 0, LINE)).toEqual({
       refused: "not-chosen",
     });
 
@@ -268,12 +271,12 @@ describe("an agent's session on a person's own machine", () => {
       again: true,
       live: first.live,
     });
-    expect(await append(first.session, 0, '{"a":1}\n')).toEqual({
-      bytes: 8,
+    expect(await append(first.session, 0, LINE)).toEqual({
+      bytes: LINE.length,
       final: false,
     });
     // By offset, as the runner's: a repeat says what githost has.
-    expect(await append(first.session, 0, '{"a":1}\n')).toEqual({ have: 8 });
+    expect(await append(first.session, 0, LINE)).toEqual({ have: LINE.length });
 
     // Its owner reads it; a stranger finds no such session, and no transcript.
     const read = await call(
@@ -284,7 +287,7 @@ describe("an agent's session on a person's own machine", () => {
       null,
     );
     expect(read.status).toBe(200);
-    expect(read.body).toMatchObject({ text: '{"a":1}\n' });
+    expect(read.body).toMatchObject({ text: LINE });
     expect(
       (
         await call(
@@ -477,14 +480,14 @@ describe("an agent's session on a person's own machine", () => {
 
     // The first conversation waited on the machine, unasked: the person's yes opens it too, ended
     // as it is.
-    expect(await append(first.session, 0, '{"a":1}\n')).toEqual({
+    expect(await append(first.session, 0, LINE)).toEqual({
       refused: "not-chosen",
     });
     await call(PERSON, await person(), "PUT", "/machines/" + MACHINE.id, {
       answer: "githost",
     });
-    expect(await append(first.session, 0, '{"a":1}\n')).toEqual({
-      bytes: 8,
+    expect(await append(first.session, 0, LINE)).toEqual({
+      bytes: LINE.length,
       final: false,
     });
     expect(await begin("9a8b7c6d-5e4f-4a3b-2c1d-0e9f8a7b6c5d")).toMatchObject({
