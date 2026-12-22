@@ -207,6 +207,15 @@ interface ListingGoal {
   readonly version: number | null;
 }
 
+/** Its goal as its row holds it. */
+interface ListingHeldGoal extends ListingGoal {
+  /**
+   * Since when it has been stopped with this goal not done, nothing in its way, and nobody it answers to having
+   * written to it (needs.ts `idle`); null where that isn't what it needs.
+   */
+  readonly idleSince: number | null;
+}
+
 /**
  * Its machine (program#394: a codespace, in GitHub's terms; account/machine): the container githost
  * runs it in, which only an agent that has run in githost's own container has.
@@ -338,7 +347,7 @@ interface ListingRow {
   /** What its live session is on (`owner/name#12`), or null. */
   readonly goal: string | null;
   /** The goal it was set, with its claim and last call; null when none ever was. */
-  readonly held: ListingGoal | null;
+  readonly held: ListingHeldGoal | null;
   readonly stop: ListingStop | null;
   /** What stopped it that nobody chose, counted or not (a stop may stand on it as well). */
   readonly incident: ListingIncident | null;
@@ -552,6 +561,7 @@ export type {
   ListingIncidents as Incidents,
   ListingEvidence as Evidence,
   ListingGoal as Goal,
+  ListingHeldGoal as HeldGoal,
   ListingGoalCall as GoalCall,
   ListingGoalClaim as GoalClaim,
   ListingGoalState as GoalState,

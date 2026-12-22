@@ -143,6 +143,8 @@ interface EventsAnswer {
    * aren't here, but for a public repository's. Absent when it lacks none.
    */
   readonly withheld?: readonly string[];
+  /** One actor's, who acted in more of a source's repositories than are read (Feed.EventsAnswer's). */
+  readonly incomplete?: true;
 }
 
 interface SearchQuery {

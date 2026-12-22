@@ -29,13 +29,14 @@ import {
   type MergedEvent,
 } from "@githost/repo/reads";
 import type { Deps } from "./deps.ts";
-import { namesOf, notFound } from "./names.ts";
+import { accountNamed, namesOf, notFound, signedIn } from "./names.ts";
 import { cursorOf, keyOf, limitOf, type Page, type PageQuery } from "./page.ts";
 
 /** Each function's subrequests at most: directory queries and Domain calls together. */
 export const BOUNDS = {
   listRepoEvents: 4,
   listReceivedEvents: 3,
+  listUserEvents: 4,
   feed: 4,
 } as const;
 
@@ -440,6 +441,8 @@ export interface FeedAnswer {
    * repository's: so a short feed isn't taken for a quiet one.
    */
   readonly withheld?: readonly string[];
+  /** With one actor: they acted in too many of an owner's repositories to read, and the rest aren't here. */
+  readonly incomplete?: true;
   /** Owners followed from now on: what happened there before isn't in `events`. */
   readonly joined?: readonly string[];
 }
@@ -584,6 +587,7 @@ export async function feed(deps: Deps, q: FeedQuery): Promise<FeedResult> {
       older: answer.cursor,
       ...(answer.omitted === undefined ? {} : { omitted: answer.omitted }),
       ...(withheld.length === 0 ? {} : { withheld }),
+      ...(answer.incomplete === true ? { incomplete: true } : {}),
       ...(joined.length === 0
         ? {}
         : { joined: joined.map((id) => people(id).login) }),
@@ -719,4 +723,28 @@ export async function listReceivedEvents(
   if (names.accounts.get(me)?.login.toLowerCase() !== username.toLowerCase())
     throw notFound();
   return { items, next };
+}
+
+/**
+ * `GET /users/:username/events`, and `…/events/public` for those in public repositories alone: what a
+ * person or an agent (`owner/name`, retired too) did in the repositories the caller reads, newest first,
+ * none older than 90 days. 4 calls: who it is (1), the reads (1), the names and the repositories (2).
+ */
+export async function listUserEvents(
+  deps: Deps,
+  username: string,
+  q: PageQuery,
+  publicOnly: boolean,
+  now: number = Date.now(),
+): Promise<Page<NonNullable<ReturnType<typeof eventShape>>>> {
+  signedIn(deps);
+  const who = username.includes("/")
+    ? (await agentsByLogins(deps.directory, [username], "retired-too")).get(
+        username.toLowerCase(),
+      )
+    : await accountNamed(deps, username);
+  if (who === undefined) throw notFound();
+  const { recent, next } = await recentEvents(deps, q, who.id, now);
+  const { items } = await shapedForCaller(deps, recent);
+  return { items: publicOnly ? items.filter((e) => e.public) : items, next };
 }

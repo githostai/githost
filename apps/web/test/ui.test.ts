@@ -8241,6 +8241,19 @@ void describe("server rendering", () => {
     // person by login, with how many repositories each person owns.
     const own = await getAs("/agents", SESSION);
     assert.match(own, /href="\/agents\?everyone=1"[\s\S]{0,200}?Everyone here/);
+    // Stopped with its goal not done (githost#834): with those waiting for ada where the goal is hers, with a way to
+    // write to it; said on its row alone where it's its lead's.
+    const lamp = own.slice(own.indexOf('data-agent="ada/lamp-keeper"'));
+    assert.ok(own.indexOf('id="day-asking"') < own.indexOf(lamp));
+    assert.match(
+      lamp.slice(0, lamp.indexOf("</li>")),
+      /Stopped <time[\s\S]*?goal not done\.[\s\S]*?data-write-open="ada\/lamp-keeper"/,
+    );
+    const bell = own.slice(own.indexOf('data-agent="ada/bell-ringer"'));
+    assert.match(
+      bell.slice(0, bell.indexOf("</li>")),
+      /class="sr-chosen"[^>]*>Stopped <time[\s\S]*?goal not done\.</,
+    );
     const admin = await getAs("/agents?everyone=1", SESSION);
     const everyone = admin.slice(admin.indexOf('id="people-h"'));
     const agentsList = admin.slice(0, admin.indexOf('id="people-h"'));

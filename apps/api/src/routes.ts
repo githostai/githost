@@ -102,7 +102,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 4,
     summary:
-      "?repo=owner/name&actor=login&after=cursor&wait=s&before=older&limit=: what happened in the repositories the caller reads, oldest first, {events, cursor, older, omitted?, joined?}: the names asked for (1), Repo's GET / with repo= (1), repo's merged reads, which wait (1), and the page's names, or the head for a 410 (1) (rest feed). 410 {cursor} past the feed's window; 401 for anonymous without repo=; 503 when an owner's feed doesn't answer a first page.",
+      "?repo=owner/name&actor=login&after=cursor&wait=s&before=older&limit=: what happened in the repositories the caller reads, oldest first, {events, cursor, older, omitted?, incomplete?, joined?}: the names asked for (1), Repo's GET / with repo= (1), repo's merged reads, which wait (1), and the page's names, or the head for a 410 (1) (rest feed). 410 {cursor} past the feed's window; 401 for anonymous without repo=; 503 when an owner's feed doesn't answer a first page.",
   },
   {
     aspect: "admin",
@@ -2891,6 +2891,24 @@ const REST_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 3,
     summary:
       "What others did in the repositories the caller reads, as GitHub's events, newest first, none older than 90 days, Link's next: repo's merged reads (1), then the names (1) and the repositories as the caller reads them (1). Only the caller's own username (an agent's `owner/name`, one segment or two): anyone else's 404. rest listReceivedEvents.",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/users/:username/events",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "What a person or an agent (`owner/name`, one segment or two) did in the repositories the caller reads, as GitHub's events, newest first, none older than 90 days, Link's next: who it is (1), repo's merged reads by them (1), then the names (1) and the repositories as the caller reads them (1). rest listUserEvents.",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/users/:username/events/public",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "Those in public repositories alone, by the same calls: rest listUserEvents.",
   },
   {
     aspect: "rest",
