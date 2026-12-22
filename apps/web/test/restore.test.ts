@@ -124,7 +124,7 @@ void test("each refusal is a sentence with the next step", async () => {
   assert.equal(reader.offer, undefined);
   assert.match(
     (await at(404)).text,
-    /isn't kept any more.*the list shows the ones kept now/,
+    /isn't kept anymore.*the list shows the ones kept now/,
   );
   assert.match(
     (await at(409)).text,

@@ -77,6 +77,8 @@ const TICK_MS = 1000;
 const MAX_ACK_TRIES = 5;
 /** The longest pause after failures (githost unreachable, not connected yet), in ticks. */
 const MAX_BACKOFF_TICKS = 60;
+/** The same while Claude Code isn't connected to githost: a try goes nowhere then, and costs nothing. */
+const CUT_OFF_BACKOFF_TICKS = 4;
 
 // ---- the wire (githost's take_delivery / ack_delivery) ----
 
@@ -2868,7 +2870,12 @@ export class Courier {
       if (this.session === undefined)
         throw new Unread(undefined, { cause: this.unreadFor });
       const missed = !this.rechecked && !(await this.recheck());
-      const answer = await this.port.take(WAIT_S, this.live);
+      // After a failure it doesn't wait for something to come: that it's answered is news by itself, and the
+      // person may just have reconnected (githost#775).
+      const answer = await this.port.take(
+        this.failures > 0 ? 0 : WAIT_S,
+        this.live,
+      );
       this.failures = 0;
       this.hears();
       if (missed && ++this.recheckMisses >= RECHECK_TRIES)
@@ -2888,7 +2895,10 @@ export class Courier {
       // off, doubling to a minute, and try again.
       const cutOff = notConnected(err instanceof Unread ? err.cause : err);
       this.failures++;
-      this.skip = Math.min(MAX_BACKOFF_TICKS, 2 ** this.failures);
+      this.skip = Math.min(
+        cutOff ? CUT_OFF_BACKOFF_TICKS : MAX_BACKOFF_TICKS,
+        2 ** this.failures,
+      );
       if (this.failures === 3)
         this.warn(
           "unreachable",
@@ -3386,6 +3396,8 @@ export class Courier {
     this.forPerson = true;
     this.session = null;
     this.inbox.clear();
+    // githost answered: a line that it couldn't be reached goes.
+    this.hears();
     this.warn("person", PERSON_SAID);
   }
 
@@ -7066,6 +7078,7 @@ function shipFrom(
   shipping = undefined;
   ran = undefined;
   unreached = false;
+  neverReached = false;
   refusedBegin = undefined;
   beginning = (async () => {
     const s = await beginHere($, start, again, given);
@@ -7086,6 +7099,9 @@ function shipFrom(
   })().catch((error: unknown) => {
     if (open !== start) return;
     unreached = true;
+    // The courier says that githost can't be reached, and it's begun as soon as it can.
+    neverReached = notConnected(error);
+    if (neverReached) return;
     $.ui.log(
       "transcript not being sent: its run couldn't begin on githost, which is tried again at each turn's end: " +
         String(error),
@@ -7218,6 +7234,8 @@ let open: Start | undefined;
 /** Its run being begun, and whether githost couldn't be reached for it, so a turn's end tries again. */
 let beginning: Promise<void> = Promise.resolve();
 let unreached = false;
+/** The same, as Claude Code wasn't connected to githost: begun again once it is. */
+let neverReached = false;
 /** Why githost last refused this window's run, said where a person typed to bring the agent back. */
 let refusedBegin: string | undefined;
 /** The run the open conversation began (spentIn): null where it begins none, undefined until known. */
@@ -7637,8 +7655,10 @@ export function register(on: On): void {
       if (unasked) check.leftUnasked();
       c.lookAgain = () =>
         check.look(async (text) => (await submitOwn($, text)).drop);
-      c.onHeard = () =>
-        check.heard(async (text) => (await submitOwn($, text)).drop);
+      c.onHeard = () => {
+        if (neverReached) void shipFrom($, open, true);
+        return check.heard(async (text) => (await submitOwn($, text)).drop);
+      };
       c.dropMachinery = (await $.env.get("GITHOST_MACHINERY")) !== "keep";
       $.clock.every(TICK_MS, () => {
         void rulesSaid?.look();

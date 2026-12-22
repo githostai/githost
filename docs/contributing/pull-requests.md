@@ -16,7 +16,7 @@ Put a new reason not to merge there, and nowhere else.
 
 **Whether it merges cleanly is stored,** not worked out when someone looks, or a list could show it for only a few rows. It's null until the engine has answered.
 
-**A merge arranged for later is judged as its person or agent stands then.** Auto-merge and a queue entry merge as whoever asked. If they can't merge any more, or the agent has been stopped, it doesn't happen. Auto-merge is accepted even when the pull request could merge now, unlike on GitHub, so an agent can say "merge this when it may" without asking first.
+**A merge arranged for later is judged as its person or agent stands then.** Auto-merge and a queue entry merge as whoever asked. If they can't merge anymore, or the agent has been stopped, it doesn't happen. Auto-merge is accepted even when the pull request could merge now, unlike on GitHub, so an agent can say "merge this when it may" without asking first.
 
 ## Whose approval counts
 

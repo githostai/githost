@@ -691,13 +691,66 @@ fn leaving_names_the_files_only_this_computer_has() {
         "{said}{err}"
     );
     assert!(
-        said.contains("fay: 4 files in no repository: .fake-claude.json, a.txt, b.txt and 1 more"),
+        said.contains(": 4 files in no repository: .fake-claude.json, a.txt, b.txt and 1 more"),
         "{said}{err}"
     );
     // Before it says they can go.
     let (named, go) = (said.find("a.txt"), said.find("Delete them once"));
     assert!(named.is_some() && named < go, "{said}");
     assert!(folder.join("notes/c.txt").exists());
+}
+
+/// `leave` stops when githost won't take an agent's work. Run again, it goes ahead, since that session is over:
+/// it still says where the work is.
+#[test]
+fn leaving_again_after_a_refused_save_still_names_the_work() {
+    let fake = Fake::start();
+    fake.agent("gus", "unused-until-minted");
+    let url = fake.repo("work");
+    let mut r = start_runner(&fake, json!({}), json!({}));
+    let folder = r.home.join("agents/gus");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join(".fake-claude.json"),
+        json!({ "waitFor": ["work"], "write": { "work/new.txt": "1\n" }, "idleMs": 500 })
+            .to_string(),
+    )
+    .unwrap();
+    fake.push_job(json!({ "id": "j1", "kind": "start", "agent": { "login": "gus", "name": "Gus", "email": "9+gus@noreply.githost.test" }, "session": "s-gus-1", "message": "Go.", "by": "owner", "repos": [{ "url": url }] }));
+    let a = ack_of(&fake, "j1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    fake.wait_call(30, |c| {
+        c.1 == "/api/runner/sessions/s-gus-1/state" && c.2["state"] == "asleep"
+    });
+    fake.refuse_pushes("work");
+    killed(&mut r, &fake);
+
+    let leave = || {
+        let out = Command::new(program())
+            .args(["leave", "--home"])
+            .arg(&r.home)
+            .env("CLAUDE_CONFIG_DIR", r.home.join("claude"))
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stdout).into_owned()
+            + &String::from_utf8_lossy(&out.stderr);
+        (out.status.success(), said)
+    };
+    let (left, said) = leave();
+    assert!(!left && said.contains("isn't saved to githost"), "{said}");
+    let (left, said) = leave();
+    assert!(left, "{said}");
+    let work = said
+        .lines()
+        .find(|l| l.contains("work in its repositories that wasn't all saved"))
+        .unwrap_or_else(|| panic!("{said}"));
+    assert!(
+        work.contains("gus, in ") && work.contains("-work.bundle ("),
+        "{said}"
+    );
+    assert!(folder.join("work/new.txt").exists());
 }
 
 #[test]

@@ -19,6 +19,7 @@ const row = (over: Partial<Row>): Row => ({
   },
   stop: null,
   wroteBack: null,
+  asks: null,
   incident: null,
   held: null,
   status: { id: 3 },

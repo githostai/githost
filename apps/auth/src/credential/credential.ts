@@ -474,8 +474,6 @@ interface CredentialPrincipal {
 interface CredentialViewer {
   /** Display-only: whether a link shows. Every administrator's route asks the caller's Account. */
   readonly siteAdmin: boolean;
-  /** It's a person's: they signed in, or their full-access token opened it. False for an agent's. */
-  readonly signedIn: boolean;
   /** The token that opened it; null where they signed in. A way to sign in added here keeps it. */
   readonly openedBy: string | null;
 }
