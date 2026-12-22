@@ -8,6 +8,12 @@ export const AGENTS_FILE = "AGENTS.md";
 export const ROLE_FILES = [LEAD_ROLE, "worker", "project-lead"] as const;
 export type RoleFile = (typeof ROLE_FILES)[number];
 
+/** A start's files, where the roles are kept in `folder`; `roles` in a repository it makes. */
+export const filesIn = (folder: string): string[] => [
+  AGENTS_FILE,
+  ...ROLE_FILES.map((r) => `${folder}/${r}.md`),
+];
+
 /** The most characters the issue's title takes from what they said. */
 const TITLE = 100;
 

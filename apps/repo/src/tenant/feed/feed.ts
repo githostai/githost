@@ -79,7 +79,7 @@ const NO_SIG = "none";
 const MAX_PULL_SCAN = 2000;
 
 interface PullAnswer {
-  readonly repos?: readonly Directory.RepoEntry[] | undefined;
+  readonly repos?: readonly Directory.OwnedEntry[] | undefined;
   readonly reviews?: readonly Reviews.Listed[] | undefined;
   /** Reviews and search: the matches, when the narrowing asked to count and this was a first page. */
   readonly total?: Reviews.Total | undefined;

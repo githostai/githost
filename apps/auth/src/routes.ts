@@ -1120,10 +1120,11 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "claude",
     method: "GET",
     path: "/claude",
-    accepts: [principal],
+    // A chat about to start a program says first where it could run.
+    accepts: [principal, service(["mcp"], "proposal")],
     subrequests: 2,
     summary:
-      "Whether this instance runs agents in its containers and, with ?agent=, whether that agent, or one made next (?agent=new), could run there now: the person itself, or an org member (whichMembers, 1), and the account's keys object (1), which says only whether a Claude credential is kept for it.",
+      "Whether this instance runs agents in its containers and, with ?agent=, whether that agent, or one made next (?agent=new), could run there now: the person itself, or an org member (whichMembers, 1), and the account's keys object (1), which says only whether a Claude credential is kept for it, and as which secret.",
     rows: { read: 10, written: 0 },
   },
   {
@@ -1352,6 +1353,26 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 10, written: 0 },
     summary:
       "{codespace}: the engine's claim for one of this person's own codespaces, signed for this call, to runner claims for its RunnerQueue. The one 401 unless it's theirs and they're live.",
+  },
+  {
+    aspect: "codespace",
+    method: "POST",
+    path: "/codespaces/start-secrets",
+    accepts: [service(["engine"], "codespace-machine")],
+    subrequests: 2,
+    rows: { read: 40, written: 14 },
+    summary:
+      "{codespace}: whose Codespaces secrets the start of one of this person's own codespaces gets, and for which repository: {personId, repoId: number | null}. Whether they may still use codespaces there is asked first, and kept: the repository, as them (1), then its owner's rule (1). null once they may not. The one 401 unless it's theirs and they're live.",
+  },
+  {
+    aspect: "codespace",
+    method: "POST",
+    path: "/codespaces/org-secrets",
+    accepts: [service(["engine"], "codespace-machine")],
+    subrequests: 0,
+    rows: { read: 12, written: 4 },
+    summary:
+      "{codespace, names}: the organization's Codespaces secrets this start gives one of this person's own codespaces, kept before they're given, for the organization's owners to see: {given}, false once the person's access to its repository has ended. The one 401 unless it's theirs and they're live.",
   },
   {
     aspect: "codespace",

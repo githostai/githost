@@ -13,7 +13,7 @@ import { nothingUnpushed } from "@githost/lib/machine-unpushed";
 import { onlyHere, type OwnCodespace } from "../../lib/account/codespaces";
 import { ownCodespacePath, plural } from "../../lib/format";
 import { machineUrl } from "../../lib/machine-view";
-import { NOT_LOOKED, unpushedLines } from "../../lib/unpushed-words";
+import { foundWork, NOT_LOOKED, unpushedLines } from "../../lib/unpushed-words";
 
 interface Props {
   /** At least one. */
@@ -38,12 +38,14 @@ const title =
       ? names.join("")
       : `${names.slice(0, -1).join(", ")} and ${names.at(-1) ?? ""}`
     : plural(of.length, "codespace");
+/** Whether "Never pushed" leads its lines: not where nobody could look, since there may be none. */
+const never = (c: OwnCodespace): boolean => c.savedAs !== null || foundWork(c.unpushed);
 /** Where the browser asks what's in one now; undefined for one that isn't up, or doesn't open for them. */
 const askAt = (c: OwnCodespace): string | undefined =>
   c.state === "Available" && c.accessEnded === null ? machineUrl({ codespace: c.name }, "unpushed", { auto: "1" }) : undefined;
 const [it, its, it2] = one === undefined ? ["They", "their", "them"] : ["It", "its", "it"];
 ---
-<Confirm id="delete-codespace" title={`Delete ${title}?`} action={action} value="delete" confirm={one === undefined ? `Delete ${plural(of.length, "codespace")}` : `Delete ${title}`} cancel={cancel}>
+<Confirm id="delete-codespace" level={2} title={`Delete ${title}?`} action={action} value="delete" confirm={one === undefined ? `Delete ${plural(of.length, "codespace")}` : `Delete ${title}`} cancel={cancel}>
   {/* Only one that opens: not once access ended, and not one that couldn't start. */}
   {one !== undefined && one.accessEnded === null && one.state !== "Failed" && kept.length > 0 && (
     <form slot="first" method="get" action={ownCodespacePath(one.name)} data-push-first><button class="btn btn-primary">Open it to push first</button></form>
@@ -56,12 +58,14 @@ const [it, its, it2] = one === undefined ? ["They", "their", "them"] : ["It", "i
   <Fragment slot="facts">
     {kept.map((c) => (
       <li>
-        <strong data-never={one === undefined ? undefined : ""}>{one === undefined ? <><span data-never>Never pushed from </span>{c.accessEnded === null ? <a href={ownCodespacePath(c.name)}>{c.displayName}</a> : c.displayName}:</> : "Never pushed:"}</strong>{" "}
+        <strong data-never={one === undefined ? undefined : ""} hidden={one !== undefined && !never(c)}>{one === undefined ? <><span data-never hidden={!never(c)}>Never pushed from </span>{c.accessEnded === null ? <a href={ownCodespacePath(c.name)}>{c.displayName}</a> : c.displayName}:</> : "Never pushed:"}</strong>{" "}
         {c.savedAs !== null ? <>saved to its repository as <code>{c.savedAs}</code>, for its owners.</> : (
-          <ul class="dc-work" data-unpushed={askAt(c)} role={askAt(c) === undefined ? undefined : "status"}>
-            {(c.unpushed === null ? [NOT_LOOKED] : unpushedLines(c.unpushed)).map((line) => <li>{line}</li>)}
-            {c.unpushed !== null && <li>githost looked <Time at={c.unpushed.at} />.</li>}
-          </ul>
+          <div role={askAt(c) === undefined ? undefined : "status"}>
+            <ul class="dc-work" data-unpushed={askAt(c)}>
+              {(c.unpushed === null ? [NOT_LOOKED] : unpushedLines(c.unpushed)).map((line) => <li>{line}</li>)}
+              {c.unpushed !== null && <li>githost looked <Time at={c.unpushed.at} />.</li>}
+            </ul>
+          </div>
         )}
       </li>
     ))}
@@ -81,7 +85,7 @@ const [it, its, it2] = one === undefined ? ["They", "their", "them"] : ["It", "i
 </Confirm>
 <script>
   import { machineUnpushedOf, nothingUnpushed } from "@githost/lib/machine-unpushed";
-  import { NOT_LOOKED, unpushedLines } from "../../lib/unpushed-words";
+  import { foundWork, NOT_LOOKED, unpushedLines } from "../../lib/unpushed-words";
 
   const say = (at: HTMLElement, lines: readonly string[]): void => {
     at.replaceChildren(
@@ -101,7 +105,7 @@ const [it, its, it2] = one === undefined ? ["They", "their", "them"] : ["It", "i
       .catch(() => undefined);
     say(at, found === undefined ? [NOT_LOOKED] : [...unpushedLines(found), "githost looked just now."]);
     const pushed = found !== undefined && nothingUnpushed(found);
-    for (const head of at.closest("li")?.querySelectorAll<HTMLElement>("[data-never]") ?? []) head.hidden = pushed;
+    for (const head of at.closest("li")?.querySelectorAll<HTMLElement>("[data-never]") ?? []) head.hidden = found === undefined || !foundWork(found);
     // It comes back only when there may be something to push, so Delete never slides to where it was.
     if (first !== null) first.hidden = pushed;
   };

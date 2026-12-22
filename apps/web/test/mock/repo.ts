@@ -5400,6 +5400,18 @@ const TENANTS: Record<
         repos: [{ repoId: 10, tenantId: 101, role: "admin", effective: true }],
         next: null,
       });
+    // None of the agents builder-1 made has stopped (/agents/stopped).
+    if (
+      method === "GET" &&
+      url.pathname === "/agents/listing" &&
+      url.searchParams.get("sort") === "stopped" &&
+      url.searchParams.get("creator") !== null
+    )
+      return json({
+        agents: [],
+        next: null,
+        total: null,
+      } satisfies Listing.Page);
     // The agents builder-1 made, whoever spoke last first: ledger-bot, at work, on atlas#3; helper,
     // which ada stopped, its last words withheld.
     if (

@@ -57,8 +57,9 @@ cancel it.
   reason. The app links to the pages on githost.
 
   You can also say what you want made: "I'd like a field guide to our valley's birds, for my walking group." Claude shows
-  you what it would set up and the most it can cost, and its link opens the same thing on githost, where you can change
-  any of it and press **Start** ([Start a program](../program/start.md)). Ask it later how that's going.
+  you what it would set up and the most it can cost. Say "go ahead" and it starts, or open its link to the same thing on
+  githost, where you can change any of it and press **Start** ([Start a program](../program/start.md)). Ask it later how
+  that's going.
 
 - **It works through githost's MCP server.** Its credential works at `/mcp`; the API and git take your own token.
 - **It stays connected while you use it.** The app refreshes its access by itself. A connection
