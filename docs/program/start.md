@@ -10,8 +10,10 @@ Open [Start a program](https://githost.ai/new/program), from the **+** menu. Say
 person. Who it's for and what must not go wrong help most. Everything else on the page has an answer already, and you can change any
 of it.
 
-You can also say it to Claude, once you've [connected it](../using/connect.md). Claude writes it down, tells you the most it can
-cost, and gives you a link to this page with everything filled in. Nothing is made until you press **Start** here.
+You can also say it to Claude, once you've [connected it](../using/connect.md). Claude writes it down, and tells you what it would
+make, the most it can cost, and whether that's on your Claude plan or billed to an API key. Say "go ahead" and it starts, on githost.
+Or open the link it gives you: this page, with everything filled in, where you can change any of it and press **Start**. Nothing is
+made until you do one or the other. In a repository you have, or before githost has a Claude credential of yours, it starts here.
 
 Before you press **Start**, the page lists what it will make:
 
