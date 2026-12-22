@@ -4,8 +4,11 @@
 //
 // The rule is auth's for a session's page (session-ops.ts isReader), answered without asking auth about
 // each agent: an act keeps whom its agent answered to, and the directory which organizations the reader
-// owns. So it's as things stood when the agent acted: whoever was handed the agent since isn't told of a session
-// from before, and one who has left its organization since may be told of one auth then refuses to open.
+// owns. So it isn't the same as auth's own `sees` (packages/rest reach.ts), which asks about one agent as things stand
+// now. This is as they stood when the agent acted, and differs in two cases:
+// - whoever was handed the agent since isn't told of a session from before, though they could open it;
+// - a maker who has left its organization since is still told of one, and auth answers 404 when they open it
+//   (org-agents.test.ts holds that). The directory doesn't say who a member is, only who an owner is.
 import { ownedAmong } from "@githost/directory/org-owners";
 import { fullCredential } from "../repo/acting.ts";
 import { decidingClaims } from "../repo/can.ts";
