@@ -6832,9 +6832,9 @@ void describe("server rendering", () => {
       headers: { cookie: `githost_session=${SESSION}` },
     });
     assert.equal(res.status, 200);
-    // However many agents (lib/account/spoke.ts), and what's ready for her where a row asked her in a
-    // comment, 3 (lib/account/asked-in.ts).
-    assert.ok(Number(res.headers.get("x-githost-web-subrequests")) <= 21);
+    // However many agents (lib/account/spoke.ts), and what a row asked her in a comment, 2
+    // (lib/account/asked-in.ts).
+    assert.ok(Number(res.headers.get("x-githost-web-subrequests")) <= 20);
     const mine = await res.text();
     // One waiting for her answer first, under its own heading, and not again under its day (githost#653);
     // then what each agent last said, newest first.
@@ -6855,6 +6855,11 @@ void describe("server rendering", () => {
     assert.match(
       inComment,
       /Asked you on <a href="\/acceptance\/atlas\/issues\/3"[^>]*>acceptance\/atlas#3<\/a>/,
+    );
+    // Its question is quoted, though she has read it (githost#666).
+    assert.match(
+      inComment,
+      /<q[^>]*>Which format should the export use\?<\/q>/,
     );
     assert.match(
       inComment,
