@@ -81,7 +81,7 @@ function partOf(b: unknown): object | undefined {
     return {
       type,
       tool_use_id: b.tool_use_id,
-      is_error: b.is_error === true,
+      ...("is_error" in b ? { is_error: b.is_error === true } : {}),
       content: answerOf(b.content),
     };
   return undefined;
@@ -136,6 +136,18 @@ function conversation(line: unknown): object | undefined {
   if ((type !== "user" && type !== "assistant") || !isObj(line.message))
     return undefined;
   const said = line.message.content;
+  // A person's words as a string stay one: as a list of parts they could be longer than their line.
+  if (type === "user" && typeof said === "string") {
+    if (line.isMeta === true)
+      return line.hookText === true &&
+        saidByGithost([{ type: "text", text: said }])
+        ? { ...when, isMeta: true, hookText: true, message: { content: said } }
+        : undefined;
+    if (line.isCompactSummary === true)
+      return { ...when, isCompactSummary: true, message: { content: "" } };
+    const text = toldIn(said);
+    return text === "" ? undefined : { ...when, message: { content: text } };
+  }
   const parts = (
     Array.isArray(said) ? said : [{ type: "text", text: said }]
   ).flatMap((b: unknown) => partOf(b) ?? []);

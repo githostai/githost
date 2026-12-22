@@ -403,6 +403,7 @@ function check(context: Ctx.Context, listening: boolean, at: number): Judgment {
             ...namedOf(w),
             ...(w.asked === undefined ? {} : { asked: w.asked }),
             reasons: w.reasons,
+            newest: w.newest,
             at,
           },
         };
@@ -477,6 +478,7 @@ function checkWake(
       ...namedOf(w),
       ...(w.asked === undefined ? {} : { asked: w.asked }),
       reasons: w.reasons,
+      newest: w.newest,
       at,
     },
     before: row,

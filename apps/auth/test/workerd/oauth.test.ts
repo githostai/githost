@@ -363,7 +363,7 @@ describe("a connected app in its person's audit log", () => {
       );
       expect(() =>
         sql.exec(
-          "INSERT INTO ConnectorGrant SELECT 'x', clientId, clientName, redirectUri, resource, scope, createdAt, endsAt, lastUsedAt, NULL FROM ConnectorGrant",
+          "INSERT INTO ConnectorGrant SELECT 'x', clientId, clientName, redirectUri, resource, scope, createdAt, endsAt, lastUsedAt, NULL, madeWith, madeWithId FROM ConnectorGrant",
         ),
       ).toThrow(/NOT NULL/);
     });
@@ -375,7 +375,7 @@ describe("a connected app in its person's audit log", () => {
       const { storage } = state;
       storage.sql.exec("DROP TRIGGER audit_app_ai");
       storage.sql.exec(
-        "INSERT INTO ConnectorGrant SELECT 'over', clientId, clientName, redirectUri, resource, scope, 1, 2, 1, NULL FROM ConnectorGrant",
+        "INSERT INTO ConnectorGrant SELECT 'over', clientId, clientName, redirectUri, resource, scope, 1, 2, 1, NULL, NULL, NULL FROM ConnectorGrant",
       );
       const start = ConnectorSql.migrations.find(
         (m) => m.name === "audit-start",
