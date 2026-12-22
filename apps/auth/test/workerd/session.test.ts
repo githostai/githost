@@ -60,6 +60,7 @@ import * as Codespace from "../../src/codespace/codespace.ts";
 import * as LeftSql from "../../src/left/left-sql.ts";
 import * as OwedOps from "../../src/session/owed-ops.ts";
 import * as SessionOps from "../../src/session/session-ops.ts";
+import * as TellingOps from "../../src/session/telling-ops.ts";
 import * as SessionQueue from "../../src/session/session-queue.ts";
 import type * as Place from "../../src/place/place.ts";
 import * as PlaceSql from "../../src/place/place-sql.ts";
@@ -5171,7 +5172,7 @@ describe("goal and role", () => {
           )
           .toArray();
         const before = Date.now();
-        await SessionOps.tellLine(
+        await TellingOps.tellLine(
           {
             ...c,
             env: {
@@ -7860,7 +7861,7 @@ describe("a session's run, for its supervisors", () => {
     ).filter((s) => s.path === "/deliver");
     expect(told).toHaveLength(lostBefore);
     expect(
-      SessionOps.lostFold(
+      TellingOps.lostFold(
         "machine-lost: studio went offline",
         "runner-lost:r1:1000",
       ),
@@ -11420,7 +11421,7 @@ describe("a line about an agent that didn't arrive", () => {
     inAccount(AGENT, async (c) => {
       if (c.entity.type !== "Bot") throw new Error("not an agent");
       const InboxDomain = answering(c.env.InboxDomain, status);
-      await SessionOps.tellMaker(
+      await TellingOps.tellMaker(
         { context: { ...c, env: { ...c.env, InboxDomain } }, rid: "test" },
         c.entity,
         "mona/scout stopped: mona/site was deleted",
@@ -11466,7 +11467,7 @@ describe("a line about an agent that didn't arrive", () => {
       [61, 0],
     ] as const) {
       await inAccount(AGENT, async (c) => {
-        await SessionOps.tellAboutAgain(
+        await TellingOps.tellAboutAgain(
           {
             ...c,
             env: { ...c.env, InboxDomain: answering(c.env.InboxDomain, 503) },
