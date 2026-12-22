@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { readCalled } from "../src/called-files.ts";
-import { MAX_CALLED } from "../src/routes.ts";
+import { MAX_CALLED } from "../src/plan.ts";
 
 const FILE = ".github/workflows/build.yml";
 const USES = "docs/shared/" + FILE;

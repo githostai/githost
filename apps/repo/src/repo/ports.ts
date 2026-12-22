@@ -457,6 +457,24 @@ function directoryPort(env: Env, r: Reads): Directory.Port {
       for (const found of rows) for (const r of found) out.set(r.asked, r.id);
       return out;
     },
+    async kin(repoId, parentId, ids, names) {
+      const [own, named, moved, parent] = await DirectoryRead.batch(r, [
+        DirectoryRead.accountsByIdsQuery(ids),
+        DirectoryRead.accountsByLoginsQuery(names),
+        DirectoryRead.movedFromQuery(repoId),
+        DirectoryRead.restorableReposByIdsQuery(
+          parentId === null ? [] : [parentId],
+        ),
+      ]);
+      const out = new Map<string, number>();
+      for (const a of own) out.set(a.login.toLowerCase(), a.id);
+      for (const a of named) out.set(a.asked, a.id);
+      return {
+        ids: out,
+        movedFrom: moved.map((m) => m.ownerId),
+        parentOwner: parent[0]?.owner_id ?? null,
+      };
+    },
     async logins(ids) {
       const named = await DirectoryRead.namedByIds(r, ids);
       const out = new Map<number, string>();
@@ -755,6 +773,9 @@ function planPort(env: Env): PlanPort.Port {
     },
     async step(input) {
       return PlanClient.step(await access(), input);
+    },
+    async called(input) {
+      return PlanClient.called(await access(), input);
     },
   };
 }

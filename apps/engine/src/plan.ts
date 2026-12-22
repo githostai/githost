@@ -155,6 +155,12 @@ type PlanCallFile =
   | { readonly path: string; readonly content: string }
   | { readonly path: string; readonly why: string };
 
+/**
+ * Most reusable workflows in other repositories the runs of one event may call together: what one POST
+ * /plan/called reads, two requests each.
+ */
+const MAX_CALLED = 20;
+
 /** POST /plan/called: the workflows a run calls in repositories on github.com, each by its whole `uses`. */
 interface PlanCallsAsked {
   readonly uses: readonly string[];
@@ -244,3 +250,4 @@ export type {
   PlanStepped as Stepped,
   Planned,
 };
+export { MAX_CALLED };

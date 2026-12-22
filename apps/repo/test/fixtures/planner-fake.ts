@@ -199,13 +199,23 @@ function start(i: Plan.Start): Plan.Started {
 
 function step(i: Plan.Step): Plan.Stepped {
   const w = read(i.source);
-  const called = new Map((i.calls ?? []).map((f) => [f.path, read(f.content)]));
+  const called = new Map(
+    (i.calls ?? []).flatMap((f) =>
+      "why" in f ? [] : [[f.path, read(f.content)] as const],
+    ),
+  );
+  const unread = new Map(
+    (i.calls ?? []).flatMap((f) =>
+      "why" in f ? [[f.path, f.why] as const] : [],
+    ),
+  );
   const jobs = i.jobs.map((j) => ({ ...j }));
   const out = {
     expand: [] as { key: string; jobs: Plan.Job[] }[],
     end: [] as {
       key: string;
       conclusion: "failure" | "cancelled" | "skipped";
+      error?: string;
     }[],
     ready: [] as Plan.Ready[],
     cancel: [] as string[],
@@ -246,7 +256,15 @@ function step(i: Plan.Step): Plan.Stepped {
         needs.some((q) => result(q) !== "success")
       )
         end("skipped");
-      else if (j.late) {
+      else if (unread.has(def.uses ?? "")) {
+        jobs[n] = { ...j, state: "done", conclusion: "failure" };
+        out.end.push({
+          key: j.key,
+          conclusion: "failure",
+          error: unread.get(def.uses ?? "") ?? "",
+        });
+        changed = true;
+      } else if (j.late) {
         const values = JSON.parse(
           needs[0]?.outputs["values"] ?? "[]",
         ) as string[];
@@ -317,6 +335,12 @@ function step(i: Plan.Step): Plan.Stepped {
 const fakePlanner = (log: {
   readonly asked: (Plan.Start | Plan.Step)[];
   readonly down: () => boolean;
+  /** The workflows on github.com, by `uses`; one it hasn't isn't there. */
+  readonly elsewhere: ReadonlyMap<
+    string,
+    { readonly commit: string; readonly content: string }
+  >;
+  readonly reads: string[][];
 }): PlanPort.Port => {
   const answer = <I extends Plan.Start | Plan.Step, T>(
     i: I,
@@ -330,13 +354,29 @@ const fakePlanner = (log: {
       return Promise.resolve({ error: String(e) });
     }
   };
-  return { start: (i) => answer(i, start), step: (i) => answer(i, step) };
+  return {
+    start: (i) => answer(i, start),
+    step: (i) => answer(i, step),
+    called: ({ uses }) => {
+      log.reads.push([...uses]);
+      if (log.down()) return Promise.reject(new Error("github.com is down"));
+      return Promise.resolve({
+        files: uses.map((u) => {
+          const f = log.elsewhere.get(u);
+          return f === undefined
+            ? { uses: u, why: u + " isn't there" }
+            : { uses: u, ...f };
+        }),
+      });
+    },
+  };
 };
 
 /** A planner for tests that start no run. */
 const NO_PLANNER: PlanPort.Port = {
   start: () => Promise.reject(new Error("no planner in this test")),
   step: () => Promise.reject(new Error("no planner in this test")),
+  called: () => Promise.reject(new Error("no planner in this test")),
 };
 
 export type { FakeJob, FakeWorkflow };

@@ -264,3 +264,150 @@ describe("a call of a reusable workflow", () => {
     expect((await standing(w))["d / each (c)"]).not.toBeUndefined();
   });
 });
+
+const THEIRS = "docs/shared/.github/workflows/ship.yml@v1";
+const at = (commit: string, w: FakeWorkflow) => ({
+  commit: commit.repeat(40),
+  content: shared(w).content,
+});
+
+/** A run calling `uses`, its first step made. */
+const callingElsewhere = async (
+  uses: string,
+  set: (w: World) => void = () => undefined,
+) => {
+  const w = await world();
+  await withSecrets(w);
+  w.elsewhere.set(
+    THEIRS,
+    at("c", {
+      jobs: { build: {}, ship: { needs: ["build"], secrets: ["K"] } },
+    }),
+  );
+  set(w);
+  w.files = [workflow({ jobs: { d: { uses, pass: { K: "TOKEN" } } } })];
+  await pushed(w, "refs/heads/main", ZERO, A);
+  await drive(w);
+  return w;
+};
+
+/** Why job `key` ended, as its page says. */
+const whyOf = async (w: World, key: string) => {
+  const id = (await jobsNow(w))[key]?.id ?? 0;
+  return withAccess(w, (a) =>
+    JSON.stringify(
+      a.context.sql
+        .exec("SELECT * FROM ci_checks WHERE check_id = ?", id)
+        .toArray(),
+    ),
+  );
+};
+
+describe("a call of a workflow on github.com", () => {
+  it("runs the file as it was read, with the secrets passed, and says which commit it was", async () => {
+    const w = await callingElsewhere(THEIRS);
+    expect(w.elsewhereReads).toEqual([[THEIRS]]);
+    expect(await runNow(w)).toMatchObject({
+      noSecrets: null,
+      called: [{ uses: THEIRS, commit: "c".repeat(40) }],
+    });
+    expect(sent(w, "d / build")).toMatchObject({
+      workflow: { path: THEIRS, source: w.elsewhere.get(THEIRS)?.content },
+      secrets: {},
+    });
+    await end(w, "d / build");
+    expect(sent(w, "d / ship")?.secrets).toEqual({ K: "the TOKEN" });
+  });
+
+  it("runs failed jobs again from the same commit, and the whole run from what the ref names now", async () => {
+    const w = await callingElsewhere(THEIRS);
+    await end(w, "d / build");
+    await end(w, "d / ship", "failure");
+    const pinned = THEIRS.replace("@v1", "@" + "c".repeat(40));
+    const first = w.elsewhere.get(THEIRS);
+    if (first !== undefined) w.elsewhere.set(pinned, first);
+    w.elsewhere.set(THEIRS, at("d", { jobs: { newer: {} } }));
+
+    await rerun(w, { kind: "failed" });
+    await drive(w);
+    expect(w.elsewhereReads.at(-1)).toEqual([pinned]);
+    expect(sent(w, "d / ship")?.workflow).toEqual({
+      path: THEIRS,
+      source: first?.content,
+    });
+    expect((await runNow(w)).called).toEqual([
+      { uses: THEIRS, commit: "c".repeat(40) },
+    ]);
+    await end(w, "d / ship");
+
+    await rerun(w, { kind: "all" });
+    await drive(w);
+    expect(w.elsewhereReads.at(-1)).toEqual([THEIRS]);
+    expect(Object.keys(await jobsNow(w))).toEqual(["d / newer"]);
+    expect((await runNow(w)).called).toEqual([
+      { uses: THEIRS, commit: "d".repeat(40) },
+    ]);
+  });
+
+  it("fails the calling job, saying why, when the file isn't there", async () => {
+    const w = await callingElsewhere("docs/none/.github/workflows/x.yml@v1");
+    expect(await standing(w)).toEqual({ d: "failure" });
+    expect(await whyOf(w, "d")).toContain("isn't there");
+    expect((await runNow(w)).called).toEqual([]);
+  });
+
+  it("never reads there for a name of this repository's own family", async () => {
+    const owner = 11;
+    const family: [string, (w: World) => void, string][] = [
+      ["its owner", (w) => void (w.kin = kin(owner)), "not yet one of docs's"],
+      [
+        "whom its redirects say it moved from",
+        (w) => void (w.kin = { ...kin(70), movedFrom: [70] }),
+        "This repository was docs's",
+      ],
+      [
+        "whose repository it's a fork of",
+        (w) => void (w.kin = { ...kin(71), parentOwner: 71 }),
+        "a fork of one of docs's",
+      ],
+    ];
+    for (const [who, set, why] of family) {
+      const w = await callingElsewhere(THEIRS, set);
+      expect(w.kinReads, who).toEqual([["docs"]]);
+      expect(w.elsewhereReads, who).toEqual([]);
+      expect(await standing(w), who).toEqual({ d: "failure" });
+      expect(await whyOf(w, "d"), who).toContain(why);
+    }
+    // An account here that has nothing to do with it: the name is github.com's.
+    const w = await callingElsewhere(THEIRS, (x) => void (x.kin = kin(72)));
+    expect(w.elsewhereReads).toEqual([[THEIRS]]);
+  });
+
+  it("remembers whom it moved from when no redirect does", async () => {
+    const w = await callingElsewhere(THEIRS, (x) => void (x.kin = kin(72)));
+    await end(w, "d / build");
+    await end(w, "d / ship");
+    await withAccess(w, (a) => {
+      a.context.sql.exec("INSERT INTO repo_past_owners (owner_id) VALUES (72)");
+    });
+    w.elsewhereReads.length = 0;
+    await rerun(w, { kind: "all" });
+    await drive(w);
+    expect(w.elsewhereReads).toEqual([]);
+    expect(await whyOf(w, "d")).toContain("This repository was docs's");
+  });
+
+  it("asks nobody anything for a run that calls only its own", async () => {
+    const w = await world();
+    w.files = [workflow({})];
+    await pushed(w, "refs/heads/main", ZERO, A);
+    await drive(w);
+    expect([w.kinReads, w.elsewhereReads]).toEqual([[], []]);
+  });
+});
+
+const kin = (docs: number) => ({
+  ids: new Map([["docs", docs]]),
+  movedFrom: [],
+  parentOwner: null,
+});

@@ -32,6 +32,7 @@ import type * as RunnerQueue from "../../src/runner-queue/runner-queue.ts";
 import type { RepoDomain } from "../../src/repo/repo-domain.ts";
 import type { Answer as CanAnswer } from "../../src/repo/can.ts";
 import { pathGate } from "../../src/repo/path-gate.ts";
+import type * as Directory from "../../src/repo/directory-port.ts";
 import type * as Repo from "../../src/repo/repo.ts";
 import type * as Tenant from "../../src/repo/tenant-port.ts";
 import type * as Places from "../../src/tenant/places/places.ts";
@@ -57,6 +58,15 @@ interface World {
   /** What the planner was asked, and whether it fails. */
   readonly planned: (Plan.Start | Plan.Step)[];
   plannerDown: boolean;
+  /** The workflows on github.com, by `uses`, and what was asked of it. */
+  readonly elsewhere: Map<
+    string,
+    { readonly commit: string; readonly content: string }
+  >;
+  readonly elsewhereReads: string[][];
+  /** Whose names the directory knows, and whom it says the repository moved from; and each ask of it. */
+  kin: Directory.Kin;
+  readonly kinReads: (readonly string[])[];
   /** The payer's places: what was asked, and how many may be taken; null fails the ask. */
   readonly asks: Places.Ask[];
   places: number | null;
@@ -126,6 +136,7 @@ const unusedDirectory: Repo.Ports["directory"] = {
   askHearers: unused,
   takenNames: unused,
   ids: unused,
+  kin: unused,
 };
 
 let next = 1;
@@ -140,6 +151,10 @@ async function world(): Promise<World> {
     stub,
     planned: [],
     plannerDown: false,
+    elsewhere: new Map(),
+    elsewhereReads: [],
+    kin: { ids: new Map(), movedFrom: [], parentOwner: null },
+    kinReads: [],
     asks: [],
     places: 20,
     started: [],
@@ -303,6 +318,10 @@ async function world(): Promise<World> {
       },
       directory: {
         ...unusedDirectory,
+        kin: (_repo, _parent, _ids, names) => {
+          w.kinReads.push(names);
+          return Promise.resolve(w.kin);
+        },
         logins: (ids: readonly number[]) =>
           Promise.resolve(
             new Map(
@@ -363,7 +382,12 @@ async function world(): Promise<World> {
           });
         },
       },
-      planner: fakePlanner({ asked: w.planned, down: () => w.plannerDown }),
+      planner: fakePlanner({
+        asked: w.planned,
+        down: () => w.plannerDown,
+        elsewhere: w.elsewhere,
+        reads: w.elsewhereReads,
+      }),
       jobs: {
         start: (job) => {
           w.started.push(job);

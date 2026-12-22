@@ -529,6 +529,14 @@ export async function reposByIds(
   return new Map(rows.map((x) => [x.id, repo(x)]));
 }
 
+/** The owners whose old names for repository `repoId` still redirect to it: one query, by its index. */
+export function movedFromQuery(repoId: number): Query<{ ownerId: number }[]> {
+  return {
+    sql: "SELECT DISTINCT owner_id AS ownerId FROM repo_redirects WHERE repo_id = ?",
+    params: [repoId],
+  };
+}
+
 /** One page of an owner's ready repositories by name, after `after` (exclusive); one more than `limit` says there's a next. */
 export function ownerReposQuery(
   ownerId: number,

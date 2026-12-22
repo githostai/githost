@@ -97,7 +97,7 @@ A job with `uses:` never runs itself. When its turn comes, the planner puts the 
 place, in the same run (`expand_call` in `crates/workflow/src/plan.rs`), and answers for the call when they
 end: `needs.<call>.result` is their worst, and its outputs are worked out from theirs.
 
-- **The run keeps the files it calls,** as they are at its commit (`ci_plan_calls`), since the planner holds
+- **The run keeps the files it calls,** as they are at its commit or were read elsewhere (`ci_plan_calls`), since the planner holds
   nothing between steps. They go with the run's plan when it ends.
 - **A called job runs from its own file.** The runner takes one file and one job id, so it's sent the called
   file, the job's id in it and the call's inputs, and needn't know there was a call.
@@ -107,6 +107,17 @@ end: `needs.<call>.result` is their worst, and its outputs are worked out from t
 - **Permissions are the lesser of the two,** the calling job's and the called job's, scope by scope.
 - **A run is trusted only if every file it calls is.** `ownFiles` judges each one, or an outsider's pull
   request could leave the calling file alone, change the called one, and read the repository's secrets.
+  A file in another repository is the caller's own choice, judged with the file that names it.
+- **A workflow on github.com is read by the engine** (`apps/engine/src/called-files.ts`) when the run is
+  registered, without a sign-in: the commit from git's `ls-refs`, since GitHub's API allows 60 calls an hour
+  that way, then the file at that commit. A redirect is refused, since it means the repository has another
+  name now and anyone may take the old one. If github.com doesn't answer, the dispatch is tried again.
+- **Whose name it is comes first** (`ci-called-ops.ts`). `acme` here and `acme` on github.com may be two
+  people, and a workflow can be handed secrets. So a call that names this repository's owner, one it moved
+  from (`repo_past_owners`, and the directory's redirects for moves before that table) or its fork parent's
+  owner is refused, never read there. An unrelated account's name here goes to github.com, as an action's does.
+- **The run keeps each file's commit** (`ci_runs.called`), for its page, for `referenced_workflows` in REST,
+  and so that a re-run of some of its jobs reads the same file.
 - **A call that can't be made fails its own job,** saying why, and the rest of the run goes on.
 
 ## A fork's pull request
