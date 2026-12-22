@@ -64,6 +64,7 @@ const REPO_FIXTURES = {
         deleteBranchOnMerge: false,
         publicStatuses: false,
         secretScanningPushProtection: true,
+        isTemplate: false,
       },
       version: "1",
       createdAt: 0,
