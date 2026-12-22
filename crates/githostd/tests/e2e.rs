@@ -3912,6 +3912,51 @@ fn an_agent_in_a_killed_codespace_goes_on_with_its_conversation_on_an_older_disk
     assert!(!own.exists(), "a person's own conversation was kept");
 }
 
+/// What an agent was told and did is kept as its turn ends, not up to a minute later: a codespace killed soon after
+/// an answer has it (githost#742). Here the minute's save never comes.
+#[test]
+fn a_codespace_keeps_its_agents_conversation_as_each_turn_ends() {
+    let fake = Fake::start();
+    fake.agent("ivy", "x");
+    fake.state.0.lock().unwrap().codespace = Some(
+        json!({ "name": "cs1", "repository": { "name": "none", "ref": "main" }, "refused": "not in a test", "devcontainer": null }),
+    );
+    fake.state.0.lock().unwrap().standing_by = Some(json!({ "on": true, "choice": 1 }));
+    let person = home();
+    let c = Contained::start_as(
+        &fake,
+        &person,
+        &[
+            ("GITHOST_MACHINE", "codespace"),
+            ("GITHOSTD_SAVE_SECS", "3600"),
+            ("GITHOSTD_IDLE_SECS", "3600"),
+        ],
+    );
+    let folder = c.folder("ivy");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join(".fake-claude.json"),
+        json!({ "busyMs": 8_000 }).to_string(),
+    )
+    .unwrap();
+    let agent = json!({ "login": "ivy", "name": "ivy", "email": "7+a@noreply.githost.test" });
+    fake.push_job(json!({ "id": "j1", "kind": "start", "agent": agent, "session": "s-ivy" }));
+    let a = ack_of(&fake, "j1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    let saved = || {
+        let g = fake.state.0.lock().unwrap();
+        g.disk.values().map(|(_, version)| *version).max()
+    };
+    // The save its answer brings, before its turn has ended.
+    std::thread::sleep(Duration::from_secs(4));
+    let at_its_answer = saved();
+    let until = Instant::now() + Duration::from_secs(60);
+    while saved() == at_its_answer {
+        assert!(Instant::now() < until, "nothing kept after its turn");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 /// Its container is told to stop while a retire waits for a clone: it says nothing, since any answer
 /// would be githost's last word on the agent, and the next container keeps the work.
 #[test]

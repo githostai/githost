@@ -93,6 +93,7 @@ const WHAT: Readonly<Record<string, string>> = {
   "computer-use": "who may use a computer",
   codespaces: "who may use codespaces",
   codespace: "codespace",
+  "workflow-calls": "whether other repositories may call its workflows",
   "writers-bring": "whether people may bring their own agents",
   block: "blocked",
   computer: "computer",
@@ -138,7 +139,7 @@ const WHY: Readonly<Record<string, string>> = {
   "maker-left": "as its maker left the organization",
   "maker-demoted": "as its maker is no longer an owner of the organization",
   "token-ended": "as the token it was added with ended",
-  "maker-token-revoked": "as the token it was made with was revoked",
+  "maker-token-revoked": "as the token or app it was made with was revoked",
   "maker-not-admin": "as its maker can no longer act as a site administrator",
   "adder-gone": "as whoever added it can no longer add one there",
   "adopted-above": "as an agent above it was adopted",
@@ -634,6 +635,10 @@ function sentenceOf(
         : `${by} stopped ${whose} codespace on ${r.on}`;
     case "block":
       return made ? `${by} blocked ${who}` : `${by} unblocked ${who}`;
+    case "workflow-calls":
+      return after?.["allowed"] === true
+        ? `${by} let the owner's other repositories call ${r.on}'s workflows`
+        : `${by} stopped the owner's other repositories calling ${r.on}'s workflows`;
     case "writers-bring":
       return after?.["allowed"] === false
         ? `${by} stopped people bringing their own agents to ${r.on}'s private repositories`
