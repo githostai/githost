@@ -1,11 +1,11 @@
 // A session's transcript tail, same origin:
-// `GET /-/read/transcript?agent=<owner/name>&session=<id>&from=<n>&line=<n>&repo=<owner/name>`
+// `GET /-/read/transcript?agent=<owner/name>&session=<id>&from=<n>&line=<n>&to=<n>&repo=<owner/name>`
 // answers the transcript's next chunk from byte `from`, read into the conversation's rows (lines
 // numbered from `line`) with its words drawn, a `#n` alone in `repo`, the session goal's repository, as
-// `{from, rows, answers, line, next, final, end}` (lib/account/transcript-view.ts TranscriptRows):
+// `{from, rows, answers, line, next, before, final, end}` (lib/account/transcript-view.ts TranscriptRows):
 // `next` the `from` for the chunk after it (null: the end so far), `final` once the session closed
 // it, `end` the byte this chunk reaches. The island (islands/Transcript.tsx) polls it from `end`
-// while the session lives, and stops on `final`. `repo` only says where a
+// while the session lives, and stops on `final`. `to`: read no further than that byte. `repo` only says where a
 // `#n` links, so any name is safe: nothing is read from it.
 //
 // Each chunk is the Account's own page (bounded there). An agent or session the viewer can't read
@@ -30,6 +30,7 @@ export const GET: APIRoute = async ({ url, locals }) => {
   const agent = url.searchParams.get("agent") ?? "";
   const session = url.searchParams.get("session") ?? "";
   const from = Number(url.searchParams.get("from") ?? "0");
+  const to = url.searchParams.get("to");
   const line = Number(url.searchParams.get("line") ?? "1");
   const repo = url.searchParams.get("repo") ?? "";
   if (
@@ -37,6 +38,7 @@ export const GET: APIRoute = async ({ url, locals }) => {
     session === "" ||
     !Number.isSafeInteger(from) ||
     from < 0 ||
+    (to !== null && !/^\d{1,15}$/.test(to)) ||
     !Number.isSafeInteger(line) ||
     line < 1
   )
@@ -45,7 +47,10 @@ export const GET: APIRoute = async ({ url, locals }) => {
     return json(
       200,
       rowsOf(
-        await transcriptChunk(locals.services, agent, session, from),
+        await transcriptChunk(locals.services, agent, session, {
+          from,
+          to: to === null ? null : Number(to),
+        }),
         line,
         /^[\w.-]+\/[\w.-]+$/.test(repo) ? repo : null,
       ),

@@ -109,8 +109,8 @@ function findChrome() {
   return candidates.find((p) => p !== undefined && existsSync(p));
 }
 
-/** The notification page's subrequests: identify, the unread count, three Inbox reads each with the directory's names, the reader's orgs, and what waits on them to merge (the review index and its authors' and repositories' names, 3), and which of the asks' repositories are archived. */
-const SUBREQUESTS_NOTIFICATIONS = "14";
+/** The notification page's subrequests: identify, the unread count, three Inbox reads each with the directory's names, the reader's orgs, and what waits on them to merge (the review index and its authors' and repositories' names, 3), which of the asks' repositories are archived, and which agents wait on them (whose, their owners' answers and the names). */
+const SUBREQUESTS_NOTIFICATIONS = "18";
 
 // Pages as ada sees them, signed in; "signed out" pages as a stranger does (/signin's form is
 // only shown signed out: signed in, it says who you are); "joining" ones as someone new does,
@@ -1952,6 +1952,7 @@ void describe("server rendering", () => {
     // It will never be on anything again, and said nothing: no Status card.
     assert.doesNotMatch(html, /hasn't said what it's on/);
     assert.doesNotMatch(html, /id="on-h"/);
+    assert.doesNotMatch(html, /Couldn(?:&#39;|')t read/);
     assert.match(
       html,
       /The \$3\.25 it hadn't spent went back to <a href="\/agents\/ada\/builder-1"[^>]*>ada\/builder-1<\/a>/,
@@ -2184,6 +2185,26 @@ void describe("server rendering", () => {
       );
       // ada and grace reach it through the org: they're on People, not here.
       assert.doesNotMatch(text, /\b(grace|ada)\b/, path);
+      // An owner knows what lets them in.
+      assert.doesNotMatch(text, /You have access/, path);
+    }
+  });
+
+  void test("somebody let in by their team is told so beside who is added directly", async () => {
+    for (const path of ["/acceptance/atlas", "/acceptance/atlas/tree"]) {
+      const res = await fetch(`${base}${path}`, {
+        headers: { cookie: `githost_session=${AGENT_SESSION}` },
+      });
+      assert.equal(res.status, 200, path);
+      const panel =
+        (await res.text()).split('id="access-h"')[1]?.split("</section>")[0] ??
+        "";
+      assert.match(
+        panel.replace(/<[^>]+>/g, "").replace(/\s+/g, " "),
+        /You have access through the core team\./,
+        path,
+      );
+      assert.match(panel, /href="[^"]*\/teams\/core"/, path);
     }
   });
 
@@ -2550,12 +2571,13 @@ void describe("server rendering", () => {
     });
     assert.equal(res.status, 200);
     const page = await res.text();
-    // Ready for you comes first, an account notice leading it, then the review requested; then
-    // what's only information (a comment where ada takes part).
+    // Ready for you comes first, with the review requested; then what's only information: a comment where ada
+    // takes part, and an account's notice she's read (githost#793).
     assert.match(
       page,
-      /<h2 id="g-ready"[^>]*>Ready for you<\/h2>[\s\S]*?used 80% of your plan[\s\S]*?Quote-aware CSV parsing[\s\S]*?<h2 id="g-info"[\s\S]*?Empty input crashes parse\(\)/,
+      /<h2 id="g-ready"[^>]*>Ready for you<\/h2>[\s\S]*?Quote-aware CSV parsing[\s\S]*?<h2 id="g-info"[\s\S]*?Empty input crashes parse\(\)/,
     );
+    assert.match(page, /<h2 id="g-info"[\s\S]*?used 80% of your plan/);
     // Each line opens through its thread, which reads it and goes on to the one act it asks.
     // Said as /agents says it (lib/ready.ts): the sender, "requested your review on", the item, and a Review button.
     assert.match(
@@ -2592,7 +2614,7 @@ void describe("server rendering", () => {
       page,
       /<h2 id="g-ready"[^>]*>Ready for you<\/h2>\s*<span/,
     );
-    // identify, the unread count, three reads of the Inbox (the page's, what's ready, the newest 100) each with the directory's names, the reader's orgs (2), what waits on them to merge (3), and which repositories asking something are archived.
+    // identify, the unread count, three reads of the Inbox (the page's, what's ready, the newest 100) each with the directory's names, the reader's orgs (2), what waits on them to merge (3), which repositories asked something are archived, and which agents wait on them (4 here).
     assert.equal(
       res.headers.get("x-githost-web-subrequests"),
       SUBREQUESTS_NOTIFICATIONS,
@@ -3398,7 +3420,7 @@ void describe("server rendering", () => {
     assert.ok(line !== undefined, String(theirs.status));
     assert.match(
       line,
-      /From pull request #9 .*Not a githost page · not part of atlas|Not a githost page · From pull request #9, not part of atlas/,
+      /^ ?class="rp-who"[^>]*> Not a githost page From pull request #9, not part of atlas\. Pushed by your agent builder-1\. The commit names “Builder One”\. /,
     );
     // Opened by itself, or framed by another site, it's the file's page.
     for (const other of [
@@ -4010,6 +4032,136 @@ void describe("server rendering", () => {
     );
     assert.equal(saved.status, 303);
     assert.doesNotMatch(saved.headers.get("location") ?? "", /failed=/);
+  });
+
+  void test("a comment nobody can say was posted is sent again as it was, and posted once (githost#787)", async () => {
+    if (server === undefined) throw new Error("the workers aren't up");
+    const ns = await server.getDurableObjectNamespace(
+      "RepoDomain",
+      "githost-web",
+    );
+    const going = async (how: "silent" | "lost" | null): Promise<unknown> => {
+      const res = await ns
+        .get(ns.idFromName("r7"))
+        .fetch("https://repo/__going", {
+          method: "PUT",
+          body: JSON.stringify({ going: how }),
+        });
+      return ((await res.json()) as { made: unknown }).made;
+    };
+    const from = "/acceptance/atlas/issues/5";
+    const send = async (to: string, fields: Record<string, string>) => {
+      const res = await fetch(base + to, {
+        method: "POST",
+        redirect: "manual",
+        headers: {
+          cookie: `githost_session=${SESSION}`,
+          origin: base,
+          referer: base + from,
+          "sec-fetch-dest": "document",
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams(fields).toString(),
+      });
+      return {
+        status: res.status,
+        to: decodeURIComponent(res.headers.get("location") ?? "").replaceAll(
+          "+",
+          " ",
+        ),
+        page: await res.text(),
+      };
+    };
+    const comment = (id: string, body: string) => ({
+      sent_id: id,
+      action: "comment",
+      body,
+      kept_typed: JSON.stringify([["body", "Comment", "textarea"]]),
+    });
+    // The form carries an id of its own.
+    const form = await (
+      await fetch(base + from, {
+        headers: { cookie: `githost_session=${SESSION}` },
+      })
+    ).text();
+    const id = /name="sent_id" value="([0-9a-f-]{36})"/.exec(form)?.[1] ?? "";
+    assert.notEqual(id, "");
+    const first = comment(id, "Seen in Lyon");
+    try {
+      // Posted, and the answer lost.
+      await going("lost");
+      const lost = await send(from, first);
+      assert.equal(lost.status, 503);
+      assert.match(
+        lost.page,
+        /We can(’|'|&#39;)t tell yet whether this was posted/,
+      );
+      assert.match(lost.page, /acceptance\/atlas didn(’|'|&#39;)t answer/);
+      assert.match(lost.page, /<dd[^>]*>Seen in Lyon</);
+      assert.match(lost.page, new RegExp(`name="sent_id" value="${id}"`));
+      assert.match(lost.page, /name="sent_tries" value="1"/);
+      assert.doesNotMatch(lost.page, /Not saved|wasn(’|'|&#39;)t saved/);
+      // Told to stop while nothing answers: it says so, and goes on asking that.
+      await going("silent");
+      const stop = { ...first, sent_to: from, sent_tries: "1" };
+      const stopping = await send("/-/sent", { ...stop, sent_do: "stop" });
+      assert.equal(stopping.status, 503);
+      assert.match(stopping.page, /You asked not to post it/);
+      assert.match(stopping.page, /<h1[^>]*>Checking whether this was posted</);
+      // It answers again: sent again it's posted once, and stopping it says that it's there.
+      await going(null);
+      const again = await send(from, { ...first, sent_tries: "1" });
+      assert.equal(again.status, 303);
+      assert.match(again.to, /done=Comment posted\..*#issuecomment-52$/);
+      const late = await send("/-/sent", { ...stop, sent_do: "stop" });
+      assert.equal(late.status, 303);
+      assert.match(
+        late.to,
+        /issues\/5\?done=This had already been posted\.#issuecomment-52$/,
+      );
+      assert.deepEqual(await going(null), [
+        { said: "Seen in Lyon", path: "/issues/5/comments" },
+      ]);
+      // Changed since it was posted: nothing's dropped, and the new words can replace it.
+      const other = await send(from, { ...first, body: "Seen in Nice" });
+      assert.equal(other.status, 409);
+      assert.match(other.page, /<h1[^>]*>Already posted<\/h1>/);
+      assert.match(other.page, /Seen in Nice/);
+      assert.match(other.page, /name="sent_made" value="comment:52"/);
+      assert.doesNotMatch(other.page, new RegExp(`value="${id}"`));
+      const replaced = await send("/-/sent", {
+        ...first,
+        body: "Seen in Nice",
+        sent_to: from,
+        sent_made: "comment:52",
+        sent_do: "update",
+      });
+      assert.equal(replaced.status, 303);
+      assert.match(
+        replaced.to,
+        /issues\/5\?done=Updated with your new words\.#issuecomment-52$/,
+      );
+      assert.deepEqual(await going(null), [
+        { said: "Seen in Nice", path: "/issues/5/comments" },
+      ]);
+      // Stopped before it was posted: its words are there with an id of their own, and the first can't come late.
+      const second = comment(id.replace(/^.{8}/, "00000000"), "Not this one");
+      const stopped = await send("/-/sent", {
+        ...second,
+        sent_to: from,
+        sent_tries: "1",
+        sent_do: "stop",
+      });
+      assert.equal(stopped.status, 200);
+      assert.match(stopped.page, /<h1[^>]*>Not posted<\/h1>/);
+      assert.match(stopped.page, /Not this one/);
+      const tooLate = await send(from, second);
+      assert.equal(tooLate.status, 422);
+      assert.match(tooLate.page, /You stopped this one/);
+      assert.doesNotMatch(tooLate.page, new RegExp(second.sent_id));
+    } finally {
+      await going(null);
+    }
   });
 
   void test("a session past its limit gets the 429 page, its header drawn, asking auth nothing more", async () => {
@@ -6915,6 +7067,11 @@ void describe("server rendering", () => {
     assert.match(page, /acceptance\/scout|scout/);
     assert.match(page, /limited to/);
     assert.match(page, /via team/);
+    // One that has retired is listed while its last session saves its work, and says so.
+    assert.match(
+      page,
+      /data-login="ada\/old-scribe"[\s\S]*?retired, and keeps this role until its work is saved/,
+    );
     // Each role its own group, in GitHub's order; the row doesn't repeat it at its side.
     const heads = [...page.matchAll(/id="people-(\w+)"/g)].map((m) => m[1]);
     assert.deepEqual(
@@ -7194,6 +7351,7 @@ void describe("server rendering", () => {
       sentLater: [],
       line: 1,
       next: null,
+      before: null,
       final: false,
       end: 0,
     });
@@ -7230,6 +7388,7 @@ void describe("server rendering", () => {
         sentLater: [],
         line: 2,
         next: 47,
+        before: null,
         final: false,
         end: 47,
       },
@@ -7256,6 +7415,29 @@ void describe("server rendering", () => {
       newest,
       /href="\/agents\/ada\/builder-1\/sessions\/s3">From the start of the conversation</,
     );
+    // What came just before it is one step back, not a walk from the start (githost#801).
+    assert.match(
+      newest,
+      /href="\/agents\/ada\/builder-1\/sessions\/s3\?before=5000000#tx-end">\s*What came before this\s*</,
+    );
+    assert.doesNotMatch(fromStart, /What came before this/);
+    const earlier = await (
+      await get("/agents/ada/builder-1/sessions/s3?before=5000000")
+    ).text();
+    assert.match(earlier, /Earlier words\./);
+    // It says when it's from, and goes on both ways: further back, and to the part they came from.
+    assert.match(earlier, /Dec 17[^·]*·/);
+    assert.match(
+      earlier,
+      /href="\/agents\/ada\/builder-1\/sessions\/s3\?before=4000000#tx-end">\s*What came before this\s*</,
+    );
+    assert.match(
+      earlier,
+      /href="\/agents\/ada\/builder-1\/sessions\/s3\?offset=5000000[^"]*">What comes next</,
+    );
+    assert.doesNotMatch(earlier, />More of the conversation</);
+    // The end its link names is in the page as it's served, so the browser goes there by itself.
+    assert.match(earlier, /<p[^>]*id="tx-end"/);
     const tick = (await (
       await get("/-/read/session?agent=ada/builder-1&session=s2")
     ).json()) as {
@@ -10770,13 +10952,23 @@ void describe("in a browser", () => {
         await says.textContent(),
         "This page asks for a script from cdn.example.com, which isn't loaded here.",
       );
+      const frameTop = (): Promise<number> =>
+        page
+          .locator("[data-page]")
+          .evaluate((e) => e.getBoundingClientRect().top + scrollY);
+      const top = await frameTop();
       await shown.getByRole("button", { name: "Add one" }).click();
       await shown.getByRole("button", { name: "Add one" }).click();
       assert.equal(await count(), "2");
+      // Nothing moved under the thumb that pressed, though the page has saved something now.
+      await page
+        .getByRole("button", { name: "More about this page" })
+        .waitFor();
+      assert.equal(await frameTop(), top);
       // Whose it is stays in sight, and on a phone nothing else of the file's page does.
       assert.match(
         (await page.locator(".rp-who").innerText()).replace(/\s+/g, " "),
-        /^Made by .+ Not a githost page · atlas$/,
+        /^From your agent builder-1 atlas ?· Saved in this browser$/,
       );
       assert.equal(
         await page.locator("[data-file-bar]").isVisible(),
@@ -10788,22 +10980,36 @@ void describe("in a browser", () => {
           await page.locator(".rp-who").evaluate((who) => {
             const strong = who.querySelector("strong");
             const inside = who.querySelector(".rp-in");
-            who.classList.add("rp-theirs");
             const before = who.getBoundingClientRect().height;
             if (strong !== null)
-              strong.textContent = "Made by your agent " + "tide-".repeat(20);
+              strong.textContent = "From your agent " + "tide-".repeat(20);
             if (inside !== null)
-              inside.textContent = " · harbor/" + "tide-".repeat(20);
-            const not = who.querySelector<HTMLElement>(".rp-not");
+              inside.textContent = "harbor/" + "tide-".repeat(20);
+            const saved = who.querySelector<HTMLElement>("[data-saved]");
+            const line = who.getBoundingClientRect();
             return {
-              taller: who.getBoundingClientRect().height - before,
-              cut: not !== null && not.scrollWidth > not.clientWidth,
+              taller: line.height - before,
+              out:
+                (saved?.getBoundingClientRect().right ?? Infinity) > line.right,
             };
           }),
-          { taller: 0, cut: false },
+          { taller: 0, out: false },
         );
       await page.reload();
       assert.equal(await count(), "2");
+      // Somebody else's says first that it isn't githost's, and is said whole.
+      const cut = await page.locator(".rp-who").evaluate((who) => {
+        const was = who.innerHTML;
+        who.classList.remove("rp-own");
+        who.innerHTML = `<strong>Not a githost page</strong><span class="rp-where"><span class="rp-in">Made by ${"tide-".repeat(20)}, in harbor/${"tide-".repeat(20)}</span></span>`;
+        const out = [...who.querySelectorAll("*")].some(
+          (e) => e.scrollWidth > who.clientWidth + 1,
+        );
+        who.classList.add("rp-own");
+        who.innerHTML = was;
+        return out;
+      });
+      assert.equal(cut, false);
 
       // The page can scroll what's around it, and the line that says whose it is stays in sight all the same.
       const scrolledTo = async (): Promise<number> => {

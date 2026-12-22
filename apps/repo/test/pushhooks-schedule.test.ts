@@ -421,6 +421,8 @@ function standingWorld(access0: Repo.ContextAccess, standing: Standing) {
               refs: [],
               paths: [],
               countsAs: null,
+              named: false,
+              blocked: false,
               cappedBy: null,
               version: 1,
               ended: false,

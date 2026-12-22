@@ -19,6 +19,7 @@ import * as CiReviewsSql from "../ci/ci-reviews-sql.ts";
 import * as CiSecretsSql from "../ci/ci-secrets-sql.ts";
 import * as CiSql from "../ci/ci-sql.ts";
 import * as DefaultChecksOps from "../default-checks/default-checks-ops.ts";
+import * as CodeFront from "../code/code-front.ts";
 import * as ForksOps from "../forks/forks-ops.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
 import * as TemplatesOps from "../templates/templates-ops.ts";
@@ -355,6 +356,8 @@ async function editRepo(
     const current = liveRow(context);
     if (hooks !== null) PushHooksWrite.commitSwitch(access, hooks, act, now);
     const after = RepoSql.update(context.sql, current, edit, now);
+    // Another default branch: another front page.
+    if (hooks !== null) CodeFront.noteTip(context.sql, now);
     RecordEvent.event(
       context,
       {

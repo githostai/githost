@@ -12,8 +12,8 @@ export interface KeyAct {
 
 /** The last use of a key that ended: whose, who ended it, and when. */
 export interface KeyTaken {
-  readonly who: "agent" | "workflows" | "mirror";
-  /** The agent's `owner/name` and id; null for the repository's workflows or its mirror. */
+  readonly who: "agent" | "repository" | "workflows" | "mirror";
+  /** The agent's `owner/name` and id; null for a repository, its workflows or its mirror. */
   readonly agent: {
     readonly id: number;
     readonly login: string | undefined;
@@ -29,12 +29,18 @@ export interface KeyTaken {
 /** Another key of the same name: whose, and its own page. */
 export interface OtherKey {
   readonly level: "repository" | "organization" | "person";
-  /** `ada/atlas`, or the organization's or person's login. */
-  readonly of: string;
-  readonly href: string;
+  /** `ada/atlas`, or the organization's or person's login; undefined for one the reader can't open, or that's gone. */
+  readonly of: string | undefined;
+  readonly href: string | undefined;
 }
 
-/** Where an agent runs, as its last start had it. It can use keys on githost only. */
+/** Where an agent was working as it used a key: in a repository, in none, or in one the reader can't open. */
+export type UsedIn =
+  | { readonly kind: "repository"; readonly name: string }
+  | { readonly kind: "none" }
+  | { readonly kind: "hidden" };
+
+/** Where an agent runs, as its last start had it. It can use no key on somebody's own computer. */
 export type RunsOn = "githost" | "codespace" | "computer";
 
 /** An agent a key was given to. */
@@ -51,11 +57,8 @@ export interface KeyHolder {
   readonly stopped: boolean;
   /** Undefined for one that has never started, or where that isn't known. */
   readonly runsOn: RunsOn | undefined;
-  /** When it last sent a request with it in each repository it was working in (null: in none), latest first. */
-  readonly used: readonly {
-    readonly at: number;
-    readonly repository: string | null;
-  }[];
+  /** When it last sent a request with it in each place it was working, latest first. */
+  readonly used: readonly { readonly at: number; readonly in: UsedIn }[];
   /** The agents below it that it passed the key on to: they have it for as long as it does. */
   readonly passedTo: readonly {
     readonly agentId: number;
@@ -68,11 +71,16 @@ export interface KeyHolder {
 /** A repository an organization's key was given to: every agent that may write there has it, while it works there. */
 export interface KeyRepository {
   readonly repoId: number;
-  readonly name: string;
+  /** Undefined once it's gone. */
+  readonly name: string | undefined;
   readonly from: string | undefined;
   readonly fromViewer: boolean;
-  /** How many agents may write there now. */
-  readonly agents: number;
+  /** The last moment its agents may use it there; null: until it's taken away. */
+  readonly until: number | null;
+  /** Whether it's still the organization's: once it isn't, nobody has the key there. */
+  readonly ours: boolean;
+  /** How many agents may write there now; null when that wasn't counted. */
+  readonly agents: number | null;
 }
 
 /** The last request anyone sent with a key. */
@@ -80,7 +88,7 @@ export interface KeyLastUse {
   readonly at: number;
   /** The agent; undefined when the directory has it no more. */
   readonly by: string | undefined;
-  readonly repository: string | null;
+  readonly in: UsedIn;
 }
 
 /** Everyone a key was given to. */
@@ -90,7 +98,11 @@ export interface KeyHeld {
   readonly repositories: readonly KeyRepository[];
 }
 
+/** A key as the list has it: the first few that have it, and how many more do. */
 export interface AccountKeyRow extends KeyHeld {
+  /** Agents that have it, and repositories where any may, past those named here. */
+  readonly moreAgents: number;
+  readonly moreRepositories: number;
   readonly number: number;
   readonly name: string;
   readonly about: string;
@@ -98,7 +110,10 @@ export interface AccountKeyRow extends KeyHeld {
   readonly lastUsed: KeyLastUse | null;
 }
 
-export interface AccountKey extends AccountKeyRow {
+export interface AccountKey extends Omit<
+  AccountKeyRow,
+  "moreAgents" | "moreRepositories"
+> {
   readonly version: number;
   readonly where: KeyPlace.Place;
   readonly saved: KeyAct;
@@ -108,13 +123,11 @@ export interface AccountKey extends AccountKeyRow {
   readonly restored: boolean;
 }
 
-/** Why an agent that runs somewhere else can't use a key it's given; undefined where it can. */
+/** Why an agent that runs on somebody's own computer can't use a key it's given; undefined where it can. */
 export const outOfReach = (on: RunsOn | undefined): string | undefined =>
   on === "computer"
     ? "Runs on a computer, where agents can't use keys"
-    : on === "codespace"
-      ? "Runs in a codespace, where agents can't use keys"
-      : undefined;
+    : undefined;
 
 const names = new Intl.ListFormat("en", { type: "conjunction" });
 
@@ -126,14 +139,16 @@ export function passedText(to: KeyHolder["passedTo"]): string {
     : `${String(to.length)} agents`;
 }
 
-/** Whether an agent's time with a key has run out. */
+/** Whether a time with a key has run out. */
 export const ended = (h: Pick<KeyHolder, "until">, now: number): boolean =>
   h.until !== null && h.until <= now;
 
 /** Who has the key now: agents whose time hasn't run out, and repositories where any agent may write. */
 export function whoHas(held: KeyHeld, now: number) {
   const agents = held.agents.filter((h) => !ended(h, now));
-  const repositories = held.repositories.filter((r) => r.agents > 0);
+  const repositories = held.repositories.filter(
+    (r) => r.ours && r.agents !== 0 && !ended(r, now),
+  );
   return {
     agents,
     repositories,

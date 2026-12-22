@@ -47,6 +47,8 @@ import * as SessionClient from "../../src/session/session-client.ts";
 import type * as Removal from "../../src/removal/removal.ts";
 import * as RemovalClient from "../../src/removal/removal-client.ts";
 import * as StopClient from "../../src/stop/stop-client.ts";
+import type * as Left from "../../src/left/left.ts";
+import * as LeftClient from "../../src/left/left-client.ts";
 import * as DeletionClient from "../../src/deletion/deletion-client.ts";
 import * as WalkClient from "../../src/stop/stop-walk-client.ts";
 import type * as Walk from "../../src/stop/stop-walk.ts";
@@ -1102,6 +1104,16 @@ const CALLS = {
     DeletionClient.getDeletion(account(f, sent), refOf(f)),
   "PUT /deletion": (f: AnyFixture, sent: Sent[]) =>
     DeletionClient.deleteOrg(account(f, sent), refOf(f)),
+  "GET /left": (f: AnyFixture, sent: Sent[]) =>
+    LeftClient.view(account(f, sent), refOf(f)),
+  "GET /left/:id": (f: AnyFixture, sent: Sent[]) =>
+    LeftClient.open(machineAccount(f, sent), refOf(f), Number(arg(f, 0))),
+  "DELETE /left/:id": (f: AnyFixture, sent: Sent[]) =>
+    LeftClient.remove(account(f, sent), refOf(f), Number(arg(f, 0))),
+  "POST /left/reads": (f: Fixture<Left.ReadsBody, unknown>, sent: Sent[]) =>
+    LeftClient.reads(account(f, sent), refOf(f), f.body),
+  "POST /left/notices": (f: Fixture<Left.Notice, unknown>, sent: Sent[]) =>
+    LeftClient.notice(account(f, sent), refOf(f), f.body),
   "DELETE /deletion": (f: AnyFixture, sent: Sent[]) =>
     DeletionClient.restoreOrg(account(f, sent), refOf(f)),
   "PUT /agents-stopped": (f: AnyFixture, sent: Sent[]) =>
@@ -1315,6 +1327,17 @@ const CALLS = {
       refOf(f),
       arg(f, 0),
       arg(f, 1),
+      new Uint8Array(),
+    ),
+  "GET /transcripts/:session/subagents/:call": (f: AnyFixture, sent: Sent[]) =>
+    SessionClient.getSubagent(account(f, sent), refOf(f), arg(f, 0), arg(f, 1)),
+  "PUT /transcripts/:session/subagents/:call": (f: AnyFixture, sent: Sent[]) =>
+    SessionClient.putSubagent(
+      account(f, sent),
+      refOf(f),
+      arg(f, 0),
+      arg(f, 1),
+      "finished",
       new Uint8Array(),
     ),
   "GET /budget": (f: AnyFixture, sent: Sent[]) => {

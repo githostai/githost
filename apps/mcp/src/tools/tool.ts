@@ -64,7 +64,13 @@ interface ToolContext {
    * error is answered only to a caller who can read it. One for each call, which the calls every
    * request may make count on (routes.ts `MCP_FIXED_CALLS`).
    */
-  readonly about: { repo?: { readonly id: number; readonly full: string } };
+  readonly about: {
+    repo?: {
+      readonly id: number;
+      readonly ownerId: number;
+      readonly full: string;
+    };
+  };
   /**
    * One client call to `callee`, made with `token`, mcp's service claim for the tool's purpose (or
    * `purpose`, one of its otherPurposes) on the caller's seal. `fn` makes exactly one client call. A Domain's 401 `grant-stale` re-verifies

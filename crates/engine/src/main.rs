@@ -3790,6 +3790,16 @@ pub(crate) fn write_pack_with(
     };
     built.walk = walking.elapsed();
     built.commits = full.len() + additions.len();
+    // A long history (a shallow client asking for the rest, a client back after months) is counted
+    // under a clone's weight, not a fetch's: the count itself holds what it finds.
+    let mut more = None;
+    if let Some(a) = &built.admitted
+        && built.commits > MANY_COMMITS
+    {
+        let waiting = std::time::Instant::now();
+        more = flight::top_up(a.held, a.objects, a.cap)?;
+        built.topped = more.as_ref().map(|_| waiting.elapsed());
+    }
     let counting = std::time::Instant::now();
     let f = &spec.filter;
     let mut counts = if let Some(limit) = f.depth().filter(|_| f.opens_trees()) {
@@ -3827,12 +3837,13 @@ pub(crate) fn write_pack_with(
         count(db, ids, AsIs)?
     } else {
         let opens = f.opens_trees();
-        let mut counts = if opens && shallow.is_none() && spec.common.is_empty() && f.is_none() {
-            // Nothing in common, every ancestor sent and nothing filtered (a whole clone): what
-            // each commit adds, over all of them, is everything their trees hold. One walk of the
-            // trees with one seen set finds it in a pass over each object, where new_objects diffs
-            // every commit against its parents (githost, 132k objects: 1.4 s against 7.3 s).
-            count(db, additions.into_iter().chain(trees).collect(), TreeContents)?
+        let mut counts = if opens && f.is_none() && (shallow.is_some() || spec.common.is_empty()) {
+            // Nothing filtered, and each commit sent has every parent sent too or is sent with its
+            // whole tree (a whole clone; a shallow one, whose boundary is `full`): what each adds,
+            // over all of them, is everything their trees hold. One walk of the trees with one seen
+            // set finds it in a pass over each object, where new_objects diffs every commit against
+            // its parents (githost, 132k objects: 1.4 s against 7.3 s; unshallowed at 399k, 31 s).
+            count(db, full.into_iter().chain(additions).chain(trees).collect(), TreeContents)?
         } else if opens {
             let mut c = count(db, full.into_iter().chain(trees).collect(), TreeContents)?;
             let added = new_objects(db, &additions, &|ids| db.prefetch(ids))?;
@@ -3891,23 +3902,35 @@ pub(crate) fn write_pack_with(
     }
     built.count = counting.elapsed();
     built.objects = counts.len();
-    // A fetch with haves was admitted at a fixed weight before its count; one that turns out to bring
-    // deep history (a shallow client below its line, a client back after months) waits for the rest
-    // of its weight in the builds' lane before the write, which is where that memory goes.
-    let _more = match built.admitted {
-        Some((held, cap)) => {
-            let waiting = std::time::Instant::now();
-            let more = flight::top_up(held, counts.len() as u64, cap)?;
-            built.topped = more.as_ref().map(|_| waiting.elapsed());
-            more
-        }
-        None => None,
-    };
+    // A few commits can still bring a great many objects (a shallow clone of a very large tree):
+    // the rest of that weight, in the builds' lane, before the write.
+    if let Some(a) = &built.admitted
+        && more.is_none()
+    {
+        let waiting = std::time::Instant::now();
+        more = flight::top_up(a.held, counts.len() as u64, a.cap)?;
+        built.topped = more.as_ref().map(|_| waiting.elapsed());
+    }
+    let _more = more;
     let writing = std::time::Instant::now();
     let done = write_counts(db, counts, out, &mut built.written, index);
     built.write = writing.elapsed();
     done
 }
+
+/// What a build admitted as a fetch holds, and what it may still take (flight.rs `top_up`).
+pub(crate) struct Admitted {
+    /// Its permit's weight.
+    pub(crate) held: u64,
+    /// How long a top-up may wait.
+    pub(crate) cap: std::time::Duration,
+    /// Every object it could count: its packs'.
+    pub(crate) objects: u64,
+}
+
+/// More commits than this are weighed as a clone (`Admitted`): below it, what a fetch's count holds
+/// fits its permit.
+const MANY_COMMITS: usize = 10_000;
 
 /// Where one pack build's time went: the commits to send (`walk`), the trees and blobs they bring
 /// (`count`), and the entries written (`write`, which ends when the client has read the last).
@@ -3920,8 +3943,8 @@ pub(crate) struct Built {
     objects: usize,
     write: std::time::Duration,
     written: Written,
-    /// What a fetch's permit was admitted at before its count, and how long a top-up may wait.
-    pub(crate) admitted: Option<(u64, std::time::Duration)>,
+    /// A fetch's permit, taken before its walk and its count (`Admitted`); None: weighed whole.
+    pub(crate) admitted: Option<Admitted>,
     /// How long a top-up waited, if the count needed one.
     topped: Option<std::time::Duration>,
 }
@@ -4849,16 +4872,22 @@ pub(crate) fn upload_pack_from(cfg: &Cfg, db: impl Odb, objects: &Objects, repo:
         Objects::Cache(v) => Some(v.objects().join("pack")),
         Objects::Range(..) => None,
     };
-    let clone = spec.common.is_empty();
+    // A shallow clone of a few commits sends about what its tree holds, however long the history is:
+    // it's weighed and planned as a fetch, and topped up by its count. One of many commits, and a
+    // shallow clone asking for the rest, waits here for all of its weight: once the answer has
+    // opened, being turned away can only cut it short, and git doesn't say why.
+    let deep = shallow.as_ref().map(|s| s.commits.len() > MANY_COMMITS);
+    let clone = deep.unwrap_or(spec.common.is_empty());
     // Borrowed grants (a fork's base's packs) read under this request's own grant: never shared.
-    let whole = shares_a_flight(&spec, judge.is_some() || !cfg.grants.is_empty());
+    let shared = shares_a_flight(&spec, judge.is_some() || !cfg.grants.is_empty());
     let plan = flight::Plan {
         repo: repo.to_owned(),
         r2: follow,
-        key: pack_dir.as_deref().filter(|_| whole).map(|d| flight::key(repo, &view_packs(d), &spec.wants, &spec.tags)),
+        key: pack_dir.as_deref().filter(|_| shared).map(|d| flight::key(repo, &view_packs(d), &spec.wants, &spec.tags, depth_of(&spec))),
         // Built already, its memory held by its own permit: the pack, its size known.
         weight: match (&prebuilt, &pack_dir) {
             (Some(_), _) => 0,
+            (None, Some(d)) if deep == Some(true) => flight::fetch_weight(flight::objects_in(d)),
             (None, Some(d)) if clone => flight::build_weight(flight::objects_in(d)),
             _ => flight::FETCH_WEIGHT,
         },
@@ -4871,7 +4900,8 @@ pub(crate) fn upload_pack_from(cfg: &Cfg, db: impl Odb, objects: &Objects, repo:
         fetch: !clone,
     };
     if plan.fetch && prebuilt.is_none() {
-        built.admitted = Some((plan.weight, cfg.wait));
+        let objects = pack_dir.as_deref().map_or(0, flight::objects_in);
+        built.admitted = Some(Admitted { held: plan.weight, cap: cfg.wait, objects });
     }
     // Followed from R2: the parts are planned from the estimate, with no
     // ceiling (flight.rs part_size): a pack of any size is 40 parts at most.
@@ -4893,6 +4923,12 @@ pub(crate) fn upload_pack_from(cfg: &Cfg, db: impl Odb, objects: &Objects, repo:
     };
     let waited = waiting.elapsed();
     let how = format!("{start:?}");
+    // How deep it was asked to go: a shallow clone is told from a whole one in the log.
+    let depth = match spec.deepen {
+        None => "whole history".to_owned(),
+        Some(Deepen::Depth(n)) => format!("depth {n}"),
+        Some(_) => "deepened".to_owned(),
+    };
     // Built alone (no room for a flight's file, even after eviction): streamed in the answer as
     // before flights, with no flight header, which RepoService reads as a stream.
     if follow && !matches!(start, flight::Start::Alone(..)) {
@@ -4905,6 +4941,8 @@ pub(crate) fn upload_pack_from(cfg: &Cfg, db: impl Odb, objects: &Objects, repo:
             githost_wire::push_pkt(&mut head, &band);
         }
         let said = objects.said();
+        // The build writes it, and the line said once the build is over reads it.
+        let built = std::cell::RefCell::new(built);
         fly(
             cfg,
             start,
@@ -4914,11 +4952,11 @@ pub(crate) fn upload_pack_from(cfg: &Cfg, db: impl Odb, objects: &Objects, repo:
             req,
             |w| match &prebuilt {
                 Some((pack, _)) => Ok(w.write_all(pack)?),
-                None => write_pack(&db, &spec, shallow.as_ref(), w, &mut built),
+                None => write_pack(&db, &spec, shallow.as_ref(), w, &mut built.borrow_mut()),
             },
             |built_line| {
                 let (wants, common) = (spec.wants.len(), spec.common.len());
-                eprintln!("upload-pack {repo}: {built_line}, {wants} wants, {common} common, in {:?}: view {:?} ({said}), gate {waited:?}, {how}, shallow {shallow_walked:?}; {}", timer.elapsed(), objects.took(), flight::line());
+                eprintln!("upload-pack {repo}: {built_line}, {wants} wants, {common} common, in {:?}: view {:?} ({said}), gate {waited:?}, {how}, {depth} {shallow_walked:?}, {}; {}", timer.elapsed(), objects.took(), built.borrow(), flight::line());
             },
         );
         return None;
@@ -4954,7 +4992,7 @@ pub(crate) fn upload_pack_from(cfg: &Cfg, db: impl Odb, objects: &Objects, repo:
     // fails (githost.ai, 2026-12-16: githost/program's clones queued for minutes with no line at
     // all), and a slow one says which part was slow.
     let (wants, common) = (spec.wants.len(), spec.common.len());
-    let phases = format!("view {:?} ({}), gate {waited:?}, {how}, shallow {shallow_walked:?}, {built}, {bytes} bytes; {}", objects.took(), objects.said(), flight::line());
+    let phases = format!("view {:?} ({}), gate {waited:?}, {how}, {depth} {shallow_walked:?}, {built}, {bytes} bytes; {}", objects.took(), objects.said(), flight::line());
     match sent {
         Ok(()) => {
             eprintln!("upload-pack {repo}: sent, {wants} wants, {common} common, in {:?}: {phases}", timer.elapsed());
@@ -5139,11 +5177,21 @@ fn engine_label() -> &'static str {
     })
 }
 
-/// Whether a fetch's pack is the same for every request of its wants (flight.rs): a whole clone,
-/// with nothing in common, nothing shallow, no filter, and no path-restricted reader (`restricted`,
-/// a `judge`), whose pack mustn't be one built for, or read by, anyone else.
+/// Whether a fetch's pack is the same for every request of its wants (flight.rs) at its depth: a
+/// clone, whole or `--depth <n>`, with nothing in common, no shallow client, no filter, and no
+/// path-restricted reader (`restricted`, a `judge`), whose pack mustn't be one built for, or read by,
+/// anyone else. The other ways to deepen (a date, a ref to stop at) are rare, and build alone.
 fn shares_a_flight(spec: &FetchSpec, restricted: bool) -> bool {
-    spec.common.is_empty() && spec.client_shallow.is_empty() && spec.deepen.is_none() && spec.filter.is_none() && !restricted
+    let narrowed = !matches!(spec.deepen, None | Some(Deepen::Depth(_)));
+    spec.common.is_empty() && spec.client_shallow.is_empty() && !narrowed && spec.filter.is_none() && !restricted
+}
+
+/// The depth a clone asks for (`--depth <n>`), part of what its flight is known by; None: all of it.
+fn depth_of(spec: &FetchSpec) -> Option<u32> {
+    match spec.deepen {
+        Some(Deepen::Depth(n)) => Some(n),
+        _ => None,
+    }
 }
 
 /// The packs a view holds, by name (`pack-<checksum>`): what a pack built from it can hold.
@@ -6946,6 +6994,23 @@ mod keepalive_tests {
         addr
     }
 
+    /// Connections that arrive together are each read at once, whatever the others are waiting for:
+    /// a short clone never waits for a long one to finish before the engine has seen it.
+    #[test]
+    fn a_burst_of_connections_is_read_at_once() {
+        for _ in 0..20 {
+            let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+            let addr = server.server_addr().to_ip().unwrap();
+            let mut clients: Vec<TcpStream> = (0..32).map(|_| TcpStream::connect(addr).unwrap()).collect();
+            for c in &mut clients {
+                c.write_all(b"GET / HTTP/1.1\r\nHost: e\r\n\r\n").unwrap();
+            }
+            // None is answered, so every connection stays open.
+            let held: Vec<_> = std::iter::from_fn(|| server.recv_timeout(std::time::Duration::from_secs(5)).unwrap()).take(clients.len()).collect();
+            assert_eq!(held.len(), clients.len(), "requests read while none is answered");
+        }
+    }
+
     /// One response's status, its body read by its length, so the next starts where it ends.
     fn response(r: &mut BufReader<TcpStream>) -> u16 {
         let mut line = String::new();
@@ -7206,17 +7271,19 @@ mod merge_fetch_tests {
         assert_eq!(refs_said(&[c(&long)]), format!("{}…", &long[..REF_SAID_CHARS]));
     }
 
-    /// Only a whole clone with no restricted reader shares a flight: anything that narrows or thins
-    /// the pack, or a reader whose wants are judged, builds its own.
+    /// Only a clone, whole or to a depth, with no restricted reader shares a flight: anything else that
+    /// narrows or thins the pack, or a reader whose wants are judged, builds its own.
     #[test]
-    fn only_an_unrestricted_whole_clone_shares_a_flight() {
+    fn only_an_unrestricted_clone_shares_a_flight() {
         let id = ObjectId::from_hex(b"1111111111111111111111111111111111111111").unwrap();
         let whole = || FetchSpec { wants: vec![id], common: Vec::new(), client_shallow: HashSet::new(), deepen: None, filter: filter::Filter::default(), tags: Vec::new() };
         assert!(shares_a_flight(&whole(), false));
         assert!(!shares_a_flight(&whole(), true), "a restricted reader");
         assert!(!shares_a_flight(&FetchSpec { common: vec![id], ..whole() }, false), "haves");
         assert!(!shares_a_flight(&FetchSpec { client_shallow: HashSet::from([id]), ..whole() }, false), "a shallow client");
-        assert!(!shares_a_flight(&FetchSpec { deepen: Some(Deepen::Depth(1)), ..whole() }, false), "deepen");
+        assert!(shares_a_flight(&FetchSpec { deepen: Some(Deepen::Depth(1)), ..whole() }, false), "the same depth");
+        assert!(!shares_a_flight(&FetchSpec { deepen: Some(Deepen::Depth(1)), ..whole() }, true), "a restricted reader's depth");
+        assert!(!shares_a_flight(&FetchSpec { deepen: Some(Deepen::Since(1)), ..whole() }, false), "since a date");
         assert!(!shares_a_flight(&FetchSpec { filter: filter::parse(Some("blob:none")).unwrap_or_else(|_| panic!("a filter")), ..whole() }, false), "a filter");
     }
 
@@ -7245,20 +7312,49 @@ mod merge_fetch_tests {
         let (tip, side) = (r.head(), ObjectId::from_hex(r.git(&["rev-parse", "side"]).trim().as_bytes()).unwrap());
         let mut db = gix::odb::at(r.dir.join(".git/objects"), gix::hash::Kind::Sha1).unwrap();
         db.prevent_pack_unload();
-        let sent = |common: &[ObjectId]| -> HashSet<String> {
-            let mut out = Vec::new();
-            write_pack_between(&db, &[tip], common, &mut out).unwrap();
+        let listed = |pack: &[u8]| -> HashSet<String> {
             let file = r.dir.join("sent.pack");
-            std::fs::write(&file, &out).unwrap();
+            std::fs::write(&file, pack).unwrap();
             r.git(&["index-pack", file.to_str().unwrap()]);
             let listed = r.git(&["verify-pack", "-v", r.dir.join("sent.idx").to_str().unwrap()]);
             listed.lines().filter_map(|l| l.split_whitespace().next().filter(|id| id.len() == 40).map(str::to_owned)).collect()
+        };
+        let sent = |common: &[ObjectId]| -> HashSet<String> {
+            let mut out = Vec::new();
+            write_pack_between(&db, &[tip], common, &mut out).unwrap();
+            listed(&out)
         };
         let reached = |range: &[&str]| -> HashSet<String> {
             r.git(&[&["rev-list", "--objects"][..], range].concat()).lines().map(|l| l[..40].to_owned()).collect()
         };
         let all = reached(&[&tip.to_string()]);
         assert_eq!(sent(&[]), all);
+        // To a depth, or since a commit: the commits git's own shallow walk names, and all their trees
+        // hold. The same for a client that has the tip already and asks for what lies below it.
+        let dates: Vec<i64> = r.git(&["log", "--format=%ct"]).lines().map(|l| l.parse().unwrap()).collect();
+        let deepenings = [Deepen::Depth(1), Deepen::Depth(2), Deepen::Depth(3), Deepen::Depth(u32::MAX), Deepen::Since(dates[0] + 1), Deepen::Not { not: vec![side], since: None }];
+        for deepen in deepenings {
+            for common in [vec![], vec![tip]] {
+                let spec = FetchSpec { wants: vec![tip], client_shallow: common.iter().copied().collect(), common, deepen: Some(deepen.clone()), filter: filter::Filter::default(), tags: Vec::new() };
+                let shallow = shallow_walk(&db, &spec, &deepen).unwrap();
+                let mut out = Vec::new();
+                write_pack(&db, &spec, Some(&shallow), &mut out, &mut Built::default()).unwrap();
+                let hold: HashSet<String> = shallow
+                    .commits
+                    .iter()
+                    .flat_map(|c| {
+                        let tree = r.git(&["rev-parse", &format!("{c}^{{tree}}")]).trim().to_owned();
+                        let below = r.git(&["ls-tree", "-r", "-t", "--format=%(objectname)", &c.to_string()]);
+                        below.lines().map(str::to_owned).chain([c.to_string(), tree]).collect::<Vec<_>>()
+                    })
+                    .collect();
+                assert!(!shallow.commits.is_empty());
+                assert_eq!(listed(&out), hold);
+                if matches!(deepen, Deepen::Depth(u32::MAX)) {
+                    assert_eq!(hold, all, "every generation is the whole history");
+                }
+            }
+        }
         // With a have, per commit against its parents (new_objects): all the side lacks, and less
         // than a clone. Per path, so a blob the side holds elsewhere may come again.
         let fetched = sent(&[side]);

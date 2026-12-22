@@ -22,8 +22,9 @@ interface Props {
 const { name, oid, from, dv, reading } = Astro.props;
 // The page's status has gone: what fails now is said here.
 const read = await reading.catch((error: unknown) => {
+  if (failedStatus(error) === 404) return "missing" as const;
   console.error(`LateCommit: ${name} ${oid}:`, error);
-  return failedStatus(error) === 404 ? "missing" as const : "failed" as const;
+  return "failed" as const;
 });
 ---
 <div class="commit-come">

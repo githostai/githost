@@ -63,12 +63,14 @@ export interface ReadyLine {
   readonly words: string;
   readonly act: string;
   readonly title: string;
-  /** What was written there that mentions them, in its author's words, until they've read it (githost#157). */
+  /** What was written there that mentions them, in its author's words, for as long as it waits on them (githost#157, #793). */
   readonly quote: ReadyShape["groups"][number]["asks"][number]["mention"];
   /** `owner/name`, or null for an invitation to one they can't read yet. */
   readonly repo: string | null;
   readonly repoId: number | null;
   readonly href: string;
+  /** They've read it, and somebody still waits on them for it (githost#793): said more quietly. */
+  readonly read: boolean;
 }
 
 /** What's ready: Home's lines, and whether more waits than these. */
@@ -141,6 +143,7 @@ export function readyOf(answer: ReadyShape, viewer: string | null): Ready {
           kind === "review" && /\/pull\/\d+$/.test(page)
             ? page + "/files"
             : page,
+        read: a.read,
       };
     });
   });

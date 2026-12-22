@@ -840,6 +840,7 @@ function accountAnswer(s: Sent): Answer {
         // As githost stores it: each line at the length it came in.
         text: '{"type":"user"}      \n          \n{"type":"user","message":"a ',
         next: null,
+        before: null,
         final: false,
         pluginOld: false,
       } satisfies Session.TranscriptPage,
@@ -2124,9 +2125,61 @@ describe("the tool table", () => {
     });
     const said = JSON.stringify(r.body);
     expect(at(r.body, "result", "isError")).toBe(true);
-    expect(said).toContain("couldn't check that repository just now");
+    expect(said).toContain("Part of githost isn't answering just now");
+    expect(said).not.toContain("mona/kiosk isn't");
     expect(said).not.toContain("what only a reader is told");
     expect(said).not.toContain("no repository");
+  });
+
+  it("names a repository that isn't answering to whoever reads it, and to anybody else it isn't there (githost#787)", async () => {
+    const say = async (
+      tool: string,
+      args: Readonly<Record<string, unknown>>,
+      readable: readonly number[] | undefined,
+    ) => {
+      const w = fakeWorld({
+        repo: () => {
+          throw new Error("Durable Object storage: https://repo/internal");
+        },
+        tenant: (s) =>
+          s.path === "/projects/standing" && readable !== undefined
+            ? {
+                status: 200,
+                body: {
+                  standing: "outside",
+                  cap: null,
+                  membersOnly: null,
+                  unasked: [],
+                  teams: [],
+                  readable:
+                    readable.length > 0 ? at(s.body, "repos") : readable,
+                },
+              }
+            : { status: 503, body: { message: "Service Unavailable" } },
+      });
+      const r = await callTool(w, w.accounts.person.token, tool, args);
+      return JSON.stringify(at(r.body, "result"));
+    };
+    const issue = (repo: string) => ({ repo, number: 7 });
+    const reader = await say("issue", issue("mona/kiosk"), [1]);
+    expect(reader).toContain("mona/kiosk isn't answering just now");
+    expect(reader).not.toContain("https://repo");
+    expect(reader).not.toContain("look before you send it again");
+    const wrote = await say(
+      "update_issue",
+      { ...issue("mona/kiosk"), title: "Tides" },
+      [1],
+    );
+    expect(wrote).toContain("look before you send it again");
+    const hidden = await say("issue", issue("mona/kiosk"), []);
+    const missing = await say("issue", issue("mona/nowhere"), []);
+    expect(hidden.replaceAll("mona/kiosk", "<repo>")).toBe(
+      missing.replaceAll("mona/nowhere", "<repo>"),
+    );
+    // Its owner's Tenant silent too: that something isn't answering, and not what.
+    const unsure = await say("issue", issue("mona/kiosk"), undefined);
+    expect(unsure).toContain("Part of githost isn't answering just now");
+    expect(unsure).not.toContain("mona/kiosk");
   });
 
   it("says the Repo's own refusal, never to try again, to an agent whose person has no role there", async () => {
@@ -5592,6 +5645,17 @@ describe("the supervisor tools", () => {
     expect(standing.text).toContain(
       "githost-runner isn't standing by in your codespace garden.",
     );
+    // Asleep at a limit: what has to change first, and not what it needs once it's up.
+    const limited = await said({
+      person: 101,
+      on: "codespace",
+      reason: "limit",
+      machine,
+      since,
+    });
+    expect(limited.text).toContain(
+      "It hasn't started: codespace garden can't start, since your cloud machines have reached a limit for the month. It can once that's raised or the month turns.",
+    );
     // Stopped with it in the middle of something: what lets it go on.
     const stopped = await said({
       person: 101,
@@ -5842,8 +5906,10 @@ describe("the supervisor tools", () => {
       body: WORKER,
     },
     started?: Answer,
+    tenant?: () => Answer,
   ) =>
     fakeWorld({
+      ...(tenant === undefined ? {} : { tenant }),
       reads: (s) => ({
         status: 200,
         body: {
@@ -6011,6 +6077,42 @@ describe("the supervisor tools", () => {
       expect(JSON.stringify(r.body)).toContain(told);
       expect(w.repoCalls().some((c) => c.path === "/session")).toBe(false);
     }
+  });
+
+  it("start_agent passes on keys the caller has before it starts, and says which it can't", async () => {
+    const pass = async (answer: { status: number; body: unknown }) => {
+      const w = making(undefined, undefined, () => answer);
+      const r = await callTool(w, w.accounts.agent.token, "start_agent", {
+        agent: "worker",
+        new: {},
+        keys: ["npm_token", "NPM_TOKEN", "SITE"],
+      });
+      return { r, calls: w.repoCalls() };
+    };
+    const id = String(2 ** 40 + 9);
+    const good = await pass({ status: 204, body: null });
+    expect(good.calls.map((c) => [c.name, c.method, c.path, c.body])).toEqual([
+      expect.arrayContaining(["a101", "POST", "/agents"]),
+      ...["NPM_TOKEN", "SITE"].map((name) => [
+        "t101",
+        "PUT",
+        "/account-keys/passed/" + name + "/agents/" + id,
+        { ownerId: 101, until: null, scope: null },
+      ]),
+      expect.arrayContaining(["a" + id, "POST", "/session"]),
+    ]);
+    const claim = await claimAt(good.calls[1]!, "repo");
+    expect(claim.purpose).toBe("keys");
+    const bad = await pass({
+      status: 403,
+      body: { type: "not-yours-to-pass", message: "you may not pass it on" },
+    });
+    expect(at(bad.r.body, "result", "isError")).toBe(true);
+    expect(at(bad.r.body, "result", "structuredContent")).toMatchObject({
+      made: true,
+      error: "it can't have your key NPM_TOKEN: you may not pass it on",
+    });
+    expect(bad.calls.some((c) => c.path === "/session")).toBe(false);
   });
 
   it("start_agent says so when the agent was made but didn't start", async () => {

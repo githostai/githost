@@ -61,6 +61,38 @@ const RELEASE = `A release goes out every weekday at ten, and whoever is on call
 If something breaks, roll back first and look for the cause afterwards.
 `;
 
+// A page an agent made for somebody, in one file, in light and dark.
+const PACK = `<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>What to pack for the lake</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; padding: 24px; font: 17px/1.5 system-ui, sans-serif; background: light-dark(#fff, #14181f); }
+  h1 { margin: 0; font-size: 24px; }
+  p { margin: 4px 0 16px; }
+  label { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid light-dark(#dde1e6, #333a45); }
+  input { width: 20px; height: 20px; margin: 0; accent-color: #1f7a55; }
+</style>
+<h1>What to pack for the lake</h1>
+<p><output id="left"></output></p>
+<label><input type="checkbox">Tent</label>
+<label><input type="checkbox">Sleeping bags</label>
+<label><input type="checkbox">Stove and gas</label>
+<label><input type="checkbox">Swimsuits</label>
+<label><input type="checkbox">Rain jackets</label>
+<script>
+  const boxes = [...document.querySelectorAll("input")];
+  const say = () => {
+    left.value = boxes.filter((b) => !b.checked).length + " things left to pack";
+  };
+  addEventListener("change", say);
+  say();
+</script>
+</html>
+`;
+
 interface Field {
   id: number;
   name: string;
@@ -391,6 +423,45 @@ body:
       },
     }),
   );
+
+  await part("a web page, running", async () => {
+    const path = "tools/what-to-pack.html";
+    const { token } = await api<{ token: string }>(
+      "POST",
+      "/api/v3/user/agents",
+      { name: "planner", repositories: ["harbor/host"], role: "write" },
+    );
+    await api(
+      "PUT",
+      `${HOST}/contents/${path}`,
+      {
+        message: "Add a packing list for the lake",
+        content: Buffer.from(PACK).toString("base64"),
+      },
+      token,
+    );
+    await cut(
+      "running-page",
+      `/harbor/host/blob?${new URLSearchParams({ path }).toString()}`,
+      {
+        el: "section.rp",
+        window: 780,
+        pad: 0,
+        // Its frame is most of the window's height, so a low window leaves no empty page under the list.
+        ready: async (view) => {
+          const size = view.viewportSize();
+          await view.setViewportSize({
+            width: size?.width ?? 780,
+            height: size?.width === 390 ? 440 : 520,
+          });
+          const list = view.frameLocator("section.rp iframe");
+          // By the keyboard: a click this soon after the window changed size ticks nothing.
+          await list.getByLabel("Tent").press("Space");
+          await list.getByLabel("Sleeping bags").press("Space");
+        },
+      },
+    );
+  });
 
   await part("a Project", async () => {
     await page.goto(`${base}/orgs/harbor/projects`);

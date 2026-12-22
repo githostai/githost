@@ -1331,6 +1331,7 @@ const readyAsk = (
   at: Date.UTC(2026, 0, at),
   by: repoId === null || kind === "mention" ? null : HUBBER,
   mentions,
+  read: kind === "review",
 });
 
 /**

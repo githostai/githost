@@ -539,6 +539,38 @@ describe("a start in its person's codespaces (program#474)", () => {
     });
   });
 
+  it("waits for a limit on their cloud machines first, where that keeps it asleep, and not in one that's up (githost#163)", async () => {
+    for (const [state, waits] of [
+      ["Shutdown", "limit"],
+      ["Available", "sign-in"],
+    ] as const) {
+      await world();
+      await codespaces({ harbor: { standingBy: true, signedIn: false } });
+      await runInDurableObject(stubOf("person"), (_i, { storage }) => {
+        CodespaceSql.setState(storage.sql, "harbor", {
+          state,
+          at: Date.now(),
+          why: null,
+          stoppedBy: null,
+          limited: false,
+        });
+      });
+      await choose(on("codespaces"));
+      await runInDurableObject(
+        env.TenantDomain.getByName("t" + String(ACCOUNTS.person)),
+        async (_i, { storage }) => {
+          await storage.put("refused", {
+            message: "no more this month",
+            limit: { code: "machine_time_limit" },
+          });
+        },
+      );
+      const { status, body } = await start();
+      expect(status, JSON.stringify(body)).toBe(202);
+      expect(body).toMatchObject({ runner: "harbor", waits });
+    }
+  });
+
   it("is one person's word for one start too, and not an agent's where nobody chose", async () => {
     await world();
     await codespaces({ harbor: ready });

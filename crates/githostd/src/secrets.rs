@@ -174,6 +174,31 @@ pub fn left_words(left: &[Left]) -> Option<String> {
             "Chosen for more repositories than githost looks at as you start, so you get them when you start with a goal in one of those: {names}."
         )
     });
+    let too_many = of(&["too-many"]).map(|names| {
+        format!(
+            "You have more keys, or keys for more hosts, than a machine takes at once, so not these: {names}. Taking away some you don't need makes room, which the person you answer to can do."
+        )
+    });
+    let no_host = of(&["no-host"]).map(|names| {
+        format!(
+            "Keys only for githost's own hosts or Claude's, which no saved key is sent to: {names}."
+        )
+    });
+    let not_looked = left.iter().any(|l| l.why == "not-looked").then(|| {
+        let places: Vec<String> = left
+            .iter()
+            .filter(|l| l.why == "not-looked" && !l.name.is_empty())
+            .map(|l| l.name.clone())
+            .collect();
+        let named = if places.is_empty() {
+            String::new()
+        } else {
+            format!(" These are among them: {}.", places.join(", "))
+        };
+        format!(
+            "More repositories and organizations may have given you keys than githost looks at as you start, and it didn't look at them all.{named} Start with a goal in a repository to have the keys it gave you."
+        )
+    });
     let goals: Vec<String> = left
         .iter()
         .filter(|l| l.why == "goal")
@@ -191,6 +216,9 @@ pub fn left_words(left: &[Left]) -> Option<String> {
         nowhere,
         no_repository,
         unasked,
+        too_many,
+        no_host,
+        not_looked,
         goals,
         unread,
     ]
@@ -242,6 +270,38 @@ mod tests {
              repository or an organization whose owner isn't this codespace's repository's, so not given here: `ORG`. \
              These couldn't be read to set them, so setting them again may help: `OLD`."
         );
+    }
+
+    #[test]
+    fn an_agent_is_told_of_a_saved_key_with_no_room_or_nowhere_to_go() {
+        let left: Vec<Left> = serde_json::from_str(
+            r#"[{"name":"EXTRA","why":"too-many"},{"name":"CLAUDE","why":"no-host"}]"#,
+        )
+        .unwrap();
+        assert_eq!(
+            left_words(&left).unwrap(),
+            "Some secrets aren't set for you here. You have more keys, or keys for more hosts, than a \
+             machine takes at once, so not these: `EXTRA`. Taking away some you don't need makes room, which \
+             the person you answer to can do. Keys only for githost's own hosts or Claude's, which no saved \
+             key is sent to: `CLAUDE`."
+        );
+    }
+
+    #[test]
+    fn an_agent_given_keys_in_too_many_places_is_told_which_were_not_looked_at() {
+        let told = |json: &str| {
+            let left: Vec<Left> = serde_json::from_str(json).unwrap();
+            left_words(&left).unwrap()
+        };
+        assert_eq!(
+            told(
+                r#"[{"name":"harbor/site","why":"not-looked"},{"name":"","why":"not-looked"},{"name":"acme","why":"not-looked"}]"#
+            ),
+            "Some secrets aren't set for you here. More repositories and organizations may have given you \
+             keys than githost looks at as you start, and it didn't look at them all. These are among \
+             them: harbor/site, acme. Start with a goal in a repository to have the keys it gave you."
+        );
+        assert!(!told(r#"[{"name":"","why":"not-looked"}]"#).contains("among them"));
     }
 
     #[test]

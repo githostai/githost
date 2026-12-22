@@ -221,6 +221,8 @@ async function repository(
                   },
                 ],
           countsAs: tenant.countsAs,
+          named: false,
+          blocked: false,
           cappedBy: null,
           version: null,
           ended: false,

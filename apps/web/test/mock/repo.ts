@@ -392,6 +392,18 @@ function code(action: string, p: Record<string, unknown>): Response {
         totalFiles: pullDiff.length,
       });
     case "history":
+      // The page that runs is ada's agent's own work: pushed and written by it.
+      if (path === "tally.html")
+        return answered({
+          commits: commits.slice(0, 1).map((c) => ({
+            ...c,
+            pushedBy: { ...c.pushedBy, agent: "ada/builder-1" },
+            provenance: provenance("ada/builder-1"),
+            came: { kind: "own" },
+          })),
+          next: null,
+          scanned: 3,
+        });
       return answered({ commits: commits.slice(0, 1), next: null, scanned: 3 });
     case "commit": {
       const c = commits.find((x) => x.oid === p.oid);
@@ -2518,6 +2530,9 @@ function atlasLog() {
   ];
 }
 
+/** How atlas goes, for a test of sending: null as ever. */
+type Going = "silent" | "lost" | null;
+
 export class RepoDomain {
   /** Which repository this object is: `r7` is atlas, `r8` empty-repo (no refs, no collab), `r9`
    * hopper's private diary, which refuses the viewer as a stranger's private repository does. */
@@ -2527,6 +2542,9 @@ export class RepoDomain {
   readonly notes: boolean;
   /** `r15` is acceptance/tides, `r16` hopper's private letters: they don't answer, until told to (`__answer`). */
   silent: boolean;
+  going: Going = null;
+  /** What each send's id made: its words, or null for one that was withdrawn. */
+  readonly sends = new Map<string, { said: string; path: string } | null>();
   /** `r13` is legacy, its history pushed in one go. */
   readonly legacy: boolean;
   /** `r11` is ada's deleted old-notes, `r12` the org's deleted retired. */
@@ -2541,6 +2559,49 @@ export class RepoDomain {
     this.deleted =
       ctx.id.name === "r11" || ctx.id.name === "r12" ? ctx.id.name : null;
   }
+  /** One id posts once, as the Repo has it (apps/repo/src/sends): "none" for what carries none, "made" the first time. */
+  async sendOnce(request: Request): Promise<Response | "none" | "made"> {
+    const { pathname } = new URL(request.url);
+    const settled = /^\/sends\/([^/]+)\/settle$/.exec(pathname)?.[1];
+    if (settled !== undefined) {
+      const was = this.sends.get(settled) ?? null;
+      if (was === null) this.sends.set(settled, null);
+      return json({
+        sent:
+          was === null
+            ? null
+            : {
+                kind: "comment",
+                number: Number(was.path.split("/")[2]),
+                made: 52,
+                at: now,
+              },
+      });
+    }
+    if (!/^\/(?:issues|pulls)\/\d+\/(?:comments|reviews)$/.test(pathname))
+      return "none";
+    const b = (await request.json()) as { sentId?: string; body?: string };
+    if (b.sentId === undefined) return "none";
+    const was = this.sends.get(b.sentId);
+    const said = b.body ?? "";
+    if (was === undefined) {
+      this.sends.set(b.sentId, { said, path: pathname });
+      return "made";
+    }
+    return was === null
+      ? json({ type: "withdrawn", message: "This wasn't posted" }, 409)
+      : json(
+          {
+            repoId: 7,
+            commentId: 52,
+            reviewId: 21,
+            body: was.said,
+            reactions: { total: 0, counts: NO_REACTIONS },
+            sentBefore: { same: was.said === said },
+          },
+          201,
+        );
+  }
   async fetch(request: Request): Promise<Response> {
     // The test's switch: it answers again, as an empty repository.
     if (new URL(request.url).pathname === "/__answer") {
@@ -2548,7 +2609,29 @@ export class RepoDomain {
       this.empty = true;
       return new Response(null, { status: 204 });
     }
-    if (this.silent) return new Promise((r) => setTimeout(r, 60_000));
+    // The test's switch over atlas: "silent" answers nothing; "lost" makes what's sent, and never says so.
+    if (new URL(request.url).pathname === "/__going") {
+      this.going = ((await request.json()) as { going: Going }).going;
+      return json({ made: [...this.sends.values()] });
+    }
+    if (this.silent || this.going === "silent")
+      return new Promise((r) => setTimeout(r, 60_000));
+    // The comment a send posted (sendOnce), changed.
+    if (
+      request.method === "PATCH" &&
+      new URL(request.url).pathname === "/issues/comments/52"
+    ) {
+      const { body } = (await request.json()) as { body: string };
+      for (const [id, one] of this.sends)
+        if (one !== null) this.sends.set(id, { ...one, said: body });
+      return json({ repoId: 7, commentId: 52, body });
+    }
+    if (request.method === "POST") {
+      const once = await this.sendOnce(request.clone());
+      if (this.going === "lost" && once !== "none")
+        return new Promise((r) => setTimeout(r, 60_000));
+      if (once instanceof Response) return once;
+    }
     if (this.hidden)
       return json({ type: "not-found", message: "Not Found" }, 404);
     if (this.empty) return emptyRepo(request);
@@ -5035,6 +5118,15 @@ const TENANTS: Record<
             refs: null,
             paths: null,
           },
+          // old-scribe, retired: its last session is still saving its work.
+          {
+            accountId: 1_099_511_627_816,
+            role: "write",
+            sources: [{ kind: "direct", role: "write" }],
+            refs: null,
+            paths: null,
+            saving: true,
+          },
           {
             accountId: SCOUT,
             role: "write",
@@ -5083,7 +5175,22 @@ const TENANTS: Record<
         next: null,
         trimmed: false,
       };
-      if (url.pathname === "/reach/people") return json(answer);
+      // Where the reader's own role comes from, on the direct list alone: ada's an owner, and builder-1
+      // stands in for somebody a team lets in.
+      if (url.pathname === "/reach/people")
+        return json(
+          url.searchParams.get("affiliation") === "direct"
+            ? {
+                ...answer,
+                you: agent
+                  ? [
+                      { kind: "team", team: "core", role: "write" },
+                      { kind: "org", role: "read" },
+                    ]
+                  : [{ kind: "org", role: "admin" }],
+              }
+            : answer,
+        );
       // Members' groups: highest role first, people (ids under 2^40) before agents, all on one page.
       const asked = url.searchParams.get("role");
       const roles =
@@ -5637,6 +5744,20 @@ const TENANTS: Record<
         made: [],
       });
     }
+    // ada/old-scribe's (auth.ts OLD_SCRIBE), retired: its home still answers for it, and it said nothing.
+    if (
+      method === "GET" &&
+      url.pathname === "/timeline" &&
+      url.searchParams.get("accountId") === String(2 ** 40 + 40)
+    )
+      return json({
+        latest: null,
+        made: [],
+        events: [],
+        next: null,
+        retainedSince: 0,
+        unheard: null,
+      });
     // ledger-bot's: ada asked, and it answered with what it needs from her.
     if (
       method === "GET" &&
@@ -6363,6 +6484,7 @@ export class InboxDomain {
                 reason: "transcript_ask",
                 by: null,
                 mentions: [],
+                read: false,
               },
             ],
             more: false,
@@ -6383,6 +6505,7 @@ export class InboxDomain {
                 },
                 reason: "mention",
                 by: BUILDER,
+                read: true,
                 mentions: [
                   {
                     by: BUILDER,

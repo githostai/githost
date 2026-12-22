@@ -497,9 +497,13 @@ type SessionShort = "offline" | "full" | CannotStart;
 /**
  * What a start waits for where it went: its computer, or in its person's codespaces (program#474), one there
  * to finish, a sign-in to Claude, or its person: to let agents work there again, or, where they stopped the
- * codespace, to let this one go on.
+ * codespace, to let this one go on. Or for a limit for the month on their cloud machines, which keeps it asleep.
  */
-type SessionStartWaits = SessionShort | InCodespaces.Waits | "stopped";
+type SessionStartWaits =
+  | SessionShort
+  | InCodespaces.Waits
+  | "limit"
+  | "stopped";
 
 /**
  * Why a session is on githost or another computer rather than where it would have gone: its computer
@@ -986,6 +990,16 @@ interface UsageTurnTokens {
   readonly cacheCreation1h: number;
 }
 
+/** What one call to Claude used, with what else sets its price: only the engine, which reads each answer, knows it. */
+interface UsageCallTokens extends UsageTurnTokens {
+  /** Answered in fast mode. */
+  readonly fast: boolean;
+  /** Run in the US alone. */
+  readonly us: boolean;
+  /** Web searches Claude made for it. */
+  readonly searches: number;
+}
+
 /** One turn as the plugin reports it. */
 interface UsageTurn {
   /** The plugin's id for the turn: a retry reuses it. */
@@ -1149,12 +1163,29 @@ type PictureTaken =
   | { readonly kept: true }
   | { readonly refused: TranscriptRefusal | "not-a-picture" };
 
+/** How a subagent ended: with its answer, or because its session ended first. */
+type SubagentState = "finished" | "cut-off";
+
+/** PUT /transcripts/:session/subagents/:call's answer. `full`: its session has as many as githost keeps. */
+type SubagentTaken =
+  | { readonly kept: true }
+  | { readonly refused: TranscriptRefusal | "full" };
+
+/** The header that says, of what a subagent did, how it ended. */
+const SUBAGENT_STATE = "x-githost-subagent-state";
+/** Its 404's type where it may still come: the subagent hasn't finished. */
+const SUBAGENT_NOT_YET = "subagent-not-yet";
+/** The type of the 404 for one that isn't kept, told only to who may read the conversation. */
+const SUBAGENT_NOT_KEPT = "no-subagent";
+
 /** GET /transcripts/:session?from=: a page of the transcript, as JSON lines. */
 interface TranscriptPage {
   readonly from: number;
   readonly text: string;
   /** The `from` for the next page; null: the end so far. */
   readonly next: number | null;
+  /** The `before` for the page that ends where this one starts; null: nothing earlier is kept. */
+  readonly before: number | null;
   readonly final: boolean;
   /**
    * The rest isn't here because githost's plugin, on the person's computer it ran on, is too old for
@@ -1637,12 +1668,14 @@ const isCompactState = (value: unknown): value is SessionCompact["state"] =>
 
 /**
  * Why a start or a wake is held on its person: githost-runner, a sign-in, their computer offline or where no
- * agent can start now (githost#639), or that they stopped their codespace and haven't let it go on. Or it's
+ * agent can start now (githost#639), that they stopped their codespace and haven't let it go on, or a limit on
+ * their cloud machines that keeps it asleep (githost#163). Or it's
  * full, which nobody is asked to do anything about.
  */
 type MachineAskReason =
   | "runner"
   | "sign-in"
+  | "limit"
   | "offline"
   | "stopped"
   | "full"
@@ -1651,6 +1684,7 @@ type MachineAskReason =
 const MACHINE_ASK_REASONS: readonly MachineAskReason[] = [
   "runner",
   "sign-in",
+  "limit",
   "offline",
   "stopped",
   "full",
@@ -1954,6 +1988,7 @@ export type {
   UsageTokens as Tokens,
   UsageModelTokens as ModelTokens,
   UsageWaits as Waits,
+  UsageCallTokens as CallTokens,
   UsageTurnTokens as TurnTokens,
   UsageDay as Day,
   UsageDays as Days,
@@ -1968,6 +2003,8 @@ export type {
   TranscriptCheck,
   TranscriptAppended,
   PictureTaken,
+  SubagentState,
+  SubagentTaken,
   TranscriptPage,
   TranscriptWholeState,
   ChangedClone,
@@ -1990,6 +2027,9 @@ export { MACHINE_ASK_REASONS, MAX_MACHINE_NAME };
 export {
   MAX_REST_ON,
   NO_SESSION,
+  SUBAGENT_STATE,
+  SUBAGENT_NOT_KEPT,
+  SUBAGENT_NOT_YET,
   fromSessionRow as fromRow,
   goalKey,
   goalRepo,

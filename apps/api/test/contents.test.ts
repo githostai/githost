@@ -214,6 +214,36 @@ describe("PUT /api/v3/repos/:owner/:repo/contents/*path", () => {
   });
 });
 
+describe("a branch that isn't there (githost#806)", () => {
+  it("the contents routes say to make it first, and only /files to start it with from", async () => {
+    const w = fakeWorld();
+    for (const [method, path, body] of [
+      ["PUT", "/contents/a.md", { message: "m", content: "YQo=" }],
+      ["DELETE", "/contents/a.md", { message: "m", sha: SHA }],
+    ] as const) {
+      const r = await call(w, method, R + path, {
+        auth: as(w),
+        body: { ...body, branch: "nowhere" },
+      });
+      expect(r.status).toBe(404);
+      expect(r.body).toMatchObject({
+        type: "not-found",
+        message: `Branch nowhere not found: make it first, with POST ${R.replace("/api/v3", "")}/git/refs`,
+      });
+    }
+    const files = await call(w, "POST", R + "/files", {
+      auth: as(w),
+      body: {
+        branch: "nowhere",
+        expect: SHA,
+        edits: [{ path: "a.md", content: "a" }],
+      },
+    });
+    expect(files.status).toBe(404);
+    expect(JSON.stringify(files.body)).toContain("start it with from");
+  });
+});
+
 describe("DELETE /api/v3/repos/:owner/:repo/contents/*path", () => {
   it("deletes the file at sha: 200 with no content", async () => {
     const w = fakeWorld();

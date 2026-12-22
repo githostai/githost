@@ -19,7 +19,7 @@ import Transcript from "../../../../islands/Transcript.tsx";
 import ProfileLayout from "../../../../layouts/ProfileLayout.astro";
 import { goalRepo, goalTitle, rowsOf } from "../../../../lib/account/transcript-view";
 import { HttpError } from "@githost/lib/http-error";
-import { deleteTranscript, sessionPage, type SessionPage } from "../../../../lib/account/sessions";
+import { deleteTranscript, sessionPage, type ChunkAt, type SessionPage } from "../../../../lib/account/sessions";
 import { CLOSED_THERE, asleepOff, offOf, offWords, restingSince } from "../../../../lib/account/agent-state";
 import { notPushedOf, notPushedWhere } from "../../../../lib/account/not-pushed";
 import { placesOf } from "../../../../lib/account/profile";
@@ -47,10 +47,12 @@ const name = loginParam(Astro.params.name);
 const id = Astro.params.id!;
 const { services, me } = Astro.locals;
 // Where in the conversation the page starts: its first words; a byte, from the page before it, with when
-// that one's last row was; or its latest words.
+// that one's last row was; the part that ends at a byte, where the page after it starts; or its latest words.
 const asked = Astro.url.searchParams;
-const offset = asked.get("latest") === "1" ? "latest" as const : Math.max(0, Math.trunc(Number(asked.get("offset") ?? 0)) || 0);
-const since = offset !== "latest" && offset > 0 && Number(asked.get("since") ?? 0) > 0 ? Number(asked.get("since")) : null;
+const byteOf = (key: string): number => Math.max(0, Math.trunc(Number(asked.get(key) ?? 0)) || 0);
+const offset = byteOf("offset");
+const at: ChunkAt = asked.get("latest") === "1" ? { latest: true } : byteOf("before") > 0 ? { before: byteOf("before") } : { from: offset, to: null };
+const since = "from" in at && offset > 0 && Number(asked.get("since") ?? 0) > 0 ? Number(asked.get("since")) : null;
 // The page is the agent's own, under its owner (lib/format.ts pageWhere): its owner's agents read by
 // their short names, in the page, its Who and its transcript alike.
 const where = pageWhere(Astro.params, Astro.url.pathname) ?? "";
@@ -78,7 +80,7 @@ if (Astro.request.method === "POST") {
 }
 let read: SessionPage;
 try {
-  read = await sessionPage(services, name, id, offset);
+  read = await sessionPage(services, name, id, at);
 } catch (e) {
   if (e instanceof HttpError && (e.status === 403 || e.status === 404)) return Astro.rewrite("/404");
   throw e;
@@ -163,6 +165,7 @@ const goalText = s.goal !== null && "repo" in s.goal ? (s.goal.text ?? null) : n
 const tabs = tabsUnder(name, "sessions");
 const api = `/-/read/transcript?${new URLSearchParams({ agent: name, session: id, ...(goalFull !== null ? { repo: goalFull } : {}) })}`;
 const pictures = `/-/read/picture?${new URLSearchParams({ agent: name, session: id })}&picture=`;
+const subagents = `/-/read/subagent?${new URLSearchParams({ agent: name, session: id, ...(goalFull !== null ? { repo: goalFull } : {}) })}&call=`;
 /** A login as its reader is told it: themself as "you", as the header has it. */
 const you = (l: string): string => (l === me?.name ? "you" : l);
 const ended = !isLive ? endedWords(s, newer?.startedBy ?? null, me?.name) : null;
@@ -319,7 +322,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
           Its conversation is kept on {keptOn}, and none of it has been sent.
           {mine !== undefined && <> <a href={machinePage}>Choose whether it comes to githost</a>.</>}
         </p>
-      ) : <Transcript client:load agent={name} naming={{ where, me: Astro.locals.me === null ? null : { name: Astro.locals.me.name, kind: Astro.locals.me.kind } }} session={id} page={here} api={api} pictures={pictures} start={s.startedAt} end={s.endedAt} state={woken === "waking" ? "starting" : s.queued && state !== "exhausted" ? "queued" : state} waking={woken === "waking"} resting={restingSince(s) !== null} first={first} part={offset === "latest" ? first.from > 0 : offset > 0} latest={offset === "latest"} since={since} acts={acts} reported={s.usage !== null} noMore={pluginOld} />}
+      ) : <Transcript client:load agent={name} naming={{ where, me: Astro.locals.me === null ? null : { name: Astro.locals.me.name, kind: Astro.locals.me.kind } }} session={id} page={here} api={api} pictures={pictures} subagents={subagents} start={s.startedAt} end={s.endedAt} state={woken === "waking" ? "starting" : s.queued && state !== "exhausted" ? "queued" : state} waking={woken === "waking"} resting={restingSince(s) !== null} first={first} part={"from" in at ? offset > 0 : first.before !== null} until={"before" in at ? at.before : null} latest={"latest" in at} since={since} acts={acts} reported={s.usage !== null} noMore={pluginOld} />}
     </section>
 
     {confirmDelete ? (
@@ -455,6 +458,11 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   .tx-step-detail { display: flex; flex-direction: column; gap: var(--space-pair); margin: var(--space-pair) 0 var(--space-parts); }
   .tx-label { margin: 0; font-size: var(--text-xs); font-weight: var(--fw-medium); color: var(--fg-muted); }
   .tx-pre { margin: 0 0 var(--space-inline); padding: var(--space-inline) var(--space-parts); max-height: 24rem; overflow: auto; background: var(--bg-inset); border-radius: var(--radius-control); font-family: var(--font-mono); font-size: var(--text-meta); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fg-default); }
+  /* What a subagent did, under the call that started it: its words and its steps, in the step's own size. */
+  .tx-sub { list-style: none; margin: 0; padding: 0 0 0 var(--space-parts); border-left: 2px solid var(--border-muted); display: flex; flex-direction: column; gap: var(--space-parts); color: var(--fg-default); }
+  .tx-sub > li { min-width: 0; padding-left: 0; }
+  .tx-sub .tx-md { font-size: var(--text-sm); }
+  .tx-sub-end { margin: 0; color: var(--fg-muted); }
   .tx-pics { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-inline); margin-top: var(--space-inline); }
   .tx-pic { display: block; max-width: 100%; border: 1px solid var(--border-muted); border-radius: var(--radius-control); overflow: hidden; }
   .tx-pic img { display: block; max-width: 100%; height: auto; object-fit: contain; background: var(--bg-inset); }
@@ -473,6 +481,8 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   .tx-dot-danger { color: var(--fg-danger); }
   .tx-dot-attention { color: var(--fg-attention); }
   .tx-more-page { margin: 0; font-size: var(--text-sm); }
+  /* Reading back opens at a part's end: what was said last is above it, not off the top. */
+  .tx-end { scroll-margin-top: 85vh; }
   .tx .jump-latest { position: sticky; bottom: var(--space-3); display: flex; justify-content: flex-end; pointer-events: none; }
   .tx .jump-latest .btn { pointer-events: auto; box-shadow: var(--shadow-overlay); }
   @media (max-width: 37.49rem) {

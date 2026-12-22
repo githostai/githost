@@ -17,6 +17,11 @@ interface SwapFound extends KeyPlace.Header {
 interface SwapStandIn {
   readonly key: string;
   readonly standIn: string;
+  /**
+   * A saved key's: the repository its agent works in, as githost said at the start (null: none). Kept here and said at
+   * each use, never the container's word. Absent for a stand-in made before there was one: none.
+   */
+  readonly repoId?: number | null | undefined;
 }
 
 const SCHEME = /^(basic|bearer|token) +(\S+)$/i;

@@ -39,13 +39,14 @@ import * as AgentsSql from "../agents/agents-sql.ts";
 import * as Machine from "../machine/machine.ts";
 import * as MachineOps from "../machine/machine-ops.ts";
 import * as MachineSql from "../machine/machine-sql.ts";
-import type * as Session from "../session/session.ts";
+import * as Session from "../session/session.ts";
 import * as SessionOps from "../session/session-ops.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import * as Transcript from "./transcript.ts";
 import * as TranscriptChanges from "./transcript-changes.ts";
 import * as PicturesSql from "./transcript-pictures-sql.ts";
 import * as TranscriptSql from "./transcript-sql.ts";
+import * as SubagentsSql from "./transcript-subagents-sql.ts";
 
 const noSession = (): HttpError =>
   new HttpError({
@@ -725,10 +726,113 @@ async function readPicture(
   return { picture, body: object.body };
 }
 
+/** `yet`: it may still come, as its session is running and has room for it. */
+const noSubagent = (yet = false): HttpError =>
+  new HttpError({
+    status: 404,
+    type: yet ? Session.SUBAGENT_NOT_YET : Session.SUBAGENT_NOT_KEPT,
+    message: yet
+      ? "What that subagent did comes once it has finished"
+      : "What that subagent did isn't kept",
+  });
+
+/**
+ * PUT /transcripts/:session/subagents/:call: what a subagent did (githost/githost#612), from its session's
+ * runner, in place of what was there under the call that started it. What's stored of it is what's
+ * stored of the session's own conversation (transcript-leaks.ts).
+ */
+async function putSubagent(
+  access: Account.ContextAccess,
+  session: string,
+  callId: string,
+  state: Session.SubagentState,
+  bytes: Uint8Array,
+  now: number,
+): Promise<Session.SubagentTaken> {
+  const appending = await appendersSession(access, session);
+  if (typeof appending === "string") return { refused: appending };
+  const { row } = appending;
+  const { context } = access;
+  const ref = { accountId: context.entity.accountId, session };
+  const refusal = (): Session.SubagentTaken | undefined => {
+    const t = transcriptOf(context, session);
+    if (t.deletedAt !== null) return { refused: "deleted" };
+    if (!stillTaken(t, row.endedAt, now)) return { refused: "closed" };
+    return SubagentsSql.select(context.sql, ref, callId) === undefined &&
+      SubagentsSql.count(context.sql, ref) >= Transcript.MAX_SUBAGENTS
+      ? { refused: "full" }
+      : undefined;
+  };
+  const refused = refusal();
+  if (refused !== undefined) return refused;
+  const stored = await TranscriptLeaks.scanSubagent(access, ref, bytes);
+  const objectKey = Transcript.subagentKey(ref, crypto.randomUUID());
+  await context.env.transcripts.put(objectKey, stored, {
+    httpMetadata: { contentType: "application/x-ndjson" },
+  });
+  // After the put: what the record holds now decides.
+  return context.storage.transactionSync((): Session.SubagentTaken => {
+    const after = now + Transcript.GONE_GRACE_MS;
+    const since = refusal();
+    const old = SubagentsSql.select(context.sql, ref, callId);
+    const goes = since === undefined ? old?.objectKey : objectKey;
+    if (goes !== undefined)
+      TranscriptSql.markGone(context.sql, ref.accountId, goes, after);
+    if (since === undefined)
+      SubagentsSql.put(
+        context.sql,
+        ref,
+        callId,
+        { objectKey, state, bytes: stored.byteLength },
+        now,
+      );
+    // It may have made the row of a session that has ended, which goes when its days pass.
+    if (row.endedAt === null) scheduleGone(context);
+    else scheduleAfterChange(context);
+    return since ?? { kept: true };
+  });
+}
+
+/** GET /transcripts/:session/subagents/:call: one of them, to whoever may read the transcript. */
+async function readSubagent(
+  access: Account.ContextAccess,
+  session: string,
+  callId: string,
+): Promise<{
+  readonly subagent: SubagentsSql.Subagent;
+  readonly body: R2ObjectBody["body"];
+}> {
+  await requireReader(access, session);
+  const { context } = access;
+  if (transcriptOf(context, session).deletedAt !== null) throw deleted();
+  const ref = { accountId: context.entity.accountId, session };
+  const subagent = SubagentsSql.select(context.sql, ref, callId);
+  const object =
+    subagent === undefined
+      ? null
+      : await context.env.transcripts.get(subagent.objectKey);
+  if (subagent === undefined) {
+    const row = SessionSql.select(context.sql, {
+      accountId: ref.accountId,
+      id: session,
+    });
+    // As its session sleeps or ends, its runner sends what there is: what isn't here then isn't coming. A person's
+    // own computer sends none.
+    throw noSubagent(
+      row?.state === "running" &&
+        !Machine.onMachine(row.runner) &&
+        SubagentsSql.count(context.sql, ref) < Transcript.MAX_SUBAGENTS,
+    );
+  }
+  if (object === null) throw noSubagent();
+  return { subagent, body: object.body };
+}
+
 /**
  * GET /transcripts/:session?from=: a page, the part holding `from` read from there (1). Before
  * what's still kept, from the first kept byte; at the end, empty. `latest=1` in its place: from the
  * first whole line in the last PAGE_BYTES, so a reader reaches the newest words of a long one in one read.
+ * `before=`: the same back from that byte, and no further than it, so they read back from there a page at a time.
  */
 async function readTranscript(
   access: Account.ContextAccess,
@@ -740,9 +844,15 @@ async function readTranscript(
   const ref = { accountId: context.entity.accountId, session };
   const t = transcriptOf(context, session);
   if (t.deletedAt !== null) throw deleted();
-  const latest = params.get("latest") === "1";
+  // Read back from here, not on from `from`.
+  const back =
+    params.get("latest") === "1"
+      ? t.bytes
+      : params.has("before")
+        ? Math.min(offsetOf(params, "before", null), t.bytes)
+        : null;
   const from = Math.max(
-    latest ? t.bytes - Transcript.PAGE_BYTES : offsetOf(params, "from", 0),
+    back === null ? offsetOf(params, "from", 0) : back - Transcript.PAGE_BYTES,
     t.keptFrom,
   );
   const final = t.finalAt !== null;
@@ -751,14 +861,26 @@ async function readTranscript(
     ref.accountId,
     session,
   );
-  const part = TranscriptSql.selectPartAt(context.sql, ref, from);
+  // Asked for what came before the first kept byte, there's nothing: it goes on from that byte.
+  const none = back !== null && back <= from;
+  const part = none
+    ? undefined
+    : TranscriptSql.selectPartAt(context.sql, ref, from);
   if (part === undefined)
-    return { from, text: "", next: null, final, pluginOld };
+    return {
+      from,
+      text: "",
+      next: none && from < t.bytes ? from : null,
+      before: from > t.keptFrom ? from : null,
+      final,
+      pluginOld,
+    };
   const at = Math.max(from, part.start);
   // At most `limit` bytes (default and most: PAGE_BYTES), never the whole of a large part.
   const limit = Math.min(
     offsetOf(params, "limit", Transcript.PAGE_BYTES),
     Transcript.PAGE_BYTES,
+    back === null ? Infinity : back - at,
   );
   const partEnd = part.start + part.length;
   const asked = Math.min(partEnd, at + Math.max(1, limit));
@@ -783,16 +905,19 @@ async function readTranscript(
   // A cut inside the part ends before a character, never inside one.
   const kept = asked < partEnd ? charEnd(bytes) : bytes.length;
   const end = object === null ? asked : at + kept;
-  // The last PAGE_BYTES start anywhere in a line: what's left of it is dropped, all of this read when
+  // The PAGE_BYTES before `back` start anywhere in a line: what's left of it is dropped, all of this read when
   // the line runs past it. What's kept starts at a line's start already.
-  const broken = latest && at > t.keptFrom;
+  const broken = back !== null && at > t.keptFrom;
   const newline = broken ? bytes.subarray(0, kept).indexOf(NEWLINE) : -1;
   const skip = !broken ? 0 : newline === -1 ? kept : newline + 1;
   const text = new TextDecoder().decode(bytes.subarray(skip, kept));
+  // All of it one line's end: before it is where this read began, or it would be asked for again.
+  const before = text === "" ? at : at + skip;
   return {
     from: at + skip,
     text,
     next: end < t.bytes ? end : null,
+    before: before > t.keptFrom ? before : null,
     final,
     pluginOld,
   };
@@ -1373,6 +1498,9 @@ export {
   forgetUnstarted,
   putPicture,
   readPicture,
+  noSubagent,
+  putSubagent,
+  readSubagent,
   putChanges,
   readChanges,
   appendTranscript,

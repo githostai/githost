@@ -318,8 +318,9 @@ fn a_followed_clone_is_answered_at_once_and_its_pack_is_in_r2() {
     let packs = "r1/0-base.pack";
     let streamed = clone(&engine.url, packs, &tip);
 
-    let ask = || {
-        let body = pkt(&format!("want {tip} multi_ack_detailed side-band-64k ofs-delta\n")) + "0000" + &pkt("done\n");
+    let ask_at = |depth: Option<u32>| {
+        let deepen = depth.map_or_else(String::new, |n| pkt(&format!("deepen {n}\n")));
+        let body = pkt(&format!("want {tip} multi_ack_detailed side-band-64k ofs-delta shallow\n")) + &deepen + "0000" + &pkt("done\n");
         let mut res = ureq::post(format!("{}/repos/r1/upload-pack", engine.url))
             .header("x-githost-secret", SECRET)
             .header("x-githost-packs", packs)
@@ -332,6 +333,7 @@ fn a_followed_clone_is_answered_at_once_and_its_pack_is_in_r2() {
         assert_eq!(lines.len().to_string(), head, "the answer is the protocol lines alone");
         (hash, plan)
     };
+    let ask = || ask_at(None);
     let (hash, plan) = ask();
     assert_eq!(hash.len(), 64, "{hash}");
     assert!(plan.starts_with("1048576,"), "{plan}");
@@ -349,6 +351,19 @@ fn a_followed_clone_is_answered_at_once_and_its_pack_is_in_r2() {
     drop(kept);
     // Asked again, it's the same flight, built once.
     assert_eq!(ask().0, hash);
+    // A shallow clone (`--depth 1`, as CI asks) is one flight for everyone at its depth, and no other's.
+    // It takes a fetch's permit, whatever the repository holds: none in the lane whole clones wait in.
+    let before = load(&engine.url);
+    let shallow: Vec<String> = std::thread::scope(|s| {
+        let asked: Vec<_> = (0..8).map(|_| s.spawn(|| ask_at(Some(1)).0)).collect();
+        asked.into_iter().map(|a| a.join().expect("a shallow clone")).collect()
+    });
+    assert!(shallow.iter().all(|h| *h == shallow[0] && *h != hash), "{shallow:?}");
+    let after = load(&engine.url);
+    let more = |what: &str, n: &str| after[what][n].as_u64().expect("a count") - before[what][n].as_u64().expect("a count");
+    assert_eq!((more("flights", "led"), more("flights", "joined")), (1, 7), "{after}");
+    assert_eq!((more("fetches", "admitted"), more("builds", "admitted")), (1, 0), "{after}");
+    assert_ne!(ask_at(Some(2)).0, shallow[0], "another depth is another pack");
     // An unknown flight is said so.
     let e = ureq::get(format!("{}/repos/r1/flight/{}?follow&from=0", engine.url, "0".repeat(64))).header("x-githost-secret", SECRET).call();
     assert!(matches!(e, Err(ureq::Error::StatusCode(404))), "{e:?}");

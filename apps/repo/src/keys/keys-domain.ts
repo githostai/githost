@@ -1,4 +1,5 @@
-// The keys Domain's Durable Object (backend-domain): one repository's keys, `r<repoId>`.
+// The keys Domain's Durable Object (backend-domain): one repository's keys, `r<repoId>`, or a person's or an
+// organization's, `a<accountId>`, beside its Codespaces secrets.
 //
 // No explicit construction, as for a fork network's ledger (network-domain.ts): that rule keeps an
 // outsider from making state by guessing names, and nothing outside can here. Repo passes on only what it
@@ -12,14 +13,15 @@ import { toHttpErrorResponse } from "@githost/lib/http-error-response";
 import { Schema } from "@githost/lib/migrate";
 import type { Env } from "../cloudflare.ts";
 import { matchRoute, requireAccepted, type Matched } from "../route-guard.ts";
-import { readObject } from "../tenant/tenant-parse.ts";
+import { contract, readObject } from "../tenant/tenant-parse.ts";
 import type * as Keys from "./keys.ts";
+import * as Audit from "@githost/lib/audit";
 import * as KeysAudit from "./keys-audit.ts";
+import * as KeysHomes from "./keys-homes.ts";
 import * as KeysOps from "./keys-ops.ts";
 import * as KeysParse from "./keys-parse.ts";
 import { KEYS_ROUTES } from "./keys-routes.ts";
 import * as KeysSql from "./keys-sql.ts";
-import type * as Reach from "../tenant/reach/reach.ts";
 import { Shared } from "./shared.ts";
 import * as Codespaces from "../codespaces/codespaces.ts";
 import * as CodespacesHttp from "../codespaces/codespaces-http.ts";
@@ -45,10 +47,34 @@ const noContent = (): Response => new Response(null, { status: 204 });
 /** Where a keys object keeps its own name: no row of its tables says it. */
 const NAME = "name";
 
+/**
+ * An account's keys object takes a person's writes only from that account's own Tenant, on the claim repo makes for its
+ * routes, and has no workflows, mirror, jobs, asks or owner to move to: those are a repository's.
+ */
+function requireAccountRoute(
+  ref: Extract<Keys.Home, { readonly accountId: number }>,
+  { route }: Matched,
+  opened: Awaited<ReturnType<typeof getAuthClaims>>,
+): void {
+  const theirs =
+    ref.actions !== true &&
+    !/^\/(?:owner|asks|jobs|mirror)|\/(?:workflows|mirror)$/.test(route.path);
+  const c = opened?.claims;
+  // Its CI jobs' and mirrors' claims are for a repository's keys.
+  const agents =
+    route.path !== "/use" || (c?.kind === "service" && c.purpose === "key");
+  if (!theirs || !agents)
+    throw new HttpError({
+      status: 404,
+      type: "not-found",
+      message: "Not Found",
+    });
+}
+
 class KeysDomain extends DurableObject<Env> {
-  private readonly standings = new Shared<Reach.KeyStanding>();
+  private readonly standings = new Shared<Keys.Stands>();
   /**
-   * The two schemas a keys object can hold (a repository's saved keys; a level's secrets), both with the
+   * The two schemas a keys object can hold (saved keys; a level's secrets), both with the
    * object's one audit log, each checked once per wake (lib/migrate.ts Schema). A keys object has no
    * construction of its own yet: the first request its claims let in builds the one it uses.
    * Step 8 (secrets) replaces this store.
@@ -116,16 +142,14 @@ class KeysDomain extends DurableObject<Env> {
     return scope;
   }
 
-  /** The repository this object's name says it's for. */
+  /** Whose keys this object's name says it has: a repository's, a person's or an organization's. */
   private home(): Keys.Home {
-    const repoId = Number(/^r([1-9]\d*)$/.exec(this.name())?.[1]);
-    if (!Number.isSafeInteger(repoId))
-      throw new HttpError({
-        status: 404,
-        type: "not-found",
-        message: "Not Found",
-      });
-    return { repoId };
+    const scope = this.scope();
+    return scope.kind === "repository"
+      ? { repoId: scope.repoId }
+      : scope.actions === true
+        ? { accountId: scope.accountId, actions: true }
+        : { accountId: scope.accountId };
   }
 
   private async route(request: Request): Promise<Response> {
@@ -142,24 +166,29 @@ class KeysDomain extends DurableObject<Env> {
       return await this.codespaces(request, url, opened);
     const matched = matchRoute(KEYS_ROUTES, request.method, url.pathname);
     requireAccepted(matched.route, opened);
+    const ref = this.home();
+    const empties =
+      matched.route.method === "DELETE" && matched.route.path === "/";
+    // An organization's Actions secrets have no saved keys beside them: that object is only ever emptied here.
+    if ("accountId" in ref && !empties)
+      requireAccountRoute(ref, matched, opened);
     this.build(true);
     const access: Keys.ContextAccess = {
       context: {
         env: this.env,
         storage: this.ctx.storage,
         sql: this.ctx.storage.sql,
-        ref: this.home(),
+        ref,
         standings: this.standings,
       },
       opened,
     };
-    if (matched.route.method === "DELETE" && matched.route.path === "/")
-      return await this.purge(access, await readObject(request));
+    if (empties) return await this.purge(access, await readObject(request));
     try {
       return await this.answer(request, matched, access);
     } finally {
       // What a write left to copy is sent from the alarm.
-      await KeysAudit.ensureSending(this.ctx.storage);
+      await this.ensureSending();
     }
   }
 
@@ -228,11 +257,12 @@ class KeysDomain extends DurableObject<Env> {
   }
 
   /**
-   * The schemas this object uses, and its name kept: a repository's has both, since its secrets go when it
-   * changes hands or is purged, with entries for the same owner's log; an account's keeps no saved keys.
+   * The schemas this object uses, and its name kept. A repository's has both, since its secrets go when it
+   * changes hands or is purged, with entries for the same owner's log. An account's has its saved keys' tables from
+   * the first request about one.
    */
-  private build(repository: boolean): void {
-    if (repository) this.keysSchema.build();
+  private build(keys: boolean): void {
+    if (keys) this.keysSchema.build();
     this.codespacesSchema.build();
     this.keepName();
   }
@@ -244,7 +274,7 @@ class KeysDomain extends DurableObject<Env> {
   ): Promise<Response> {
     const { storage } = this.ctx;
     if (!KeysOps.purged(access, KeysParse.parsePurge(body), Date.now())) {
-      await KeysAudit.ensureSending(storage);
+      await this.ensureSending();
       throw new HttpError({
         status: 409,
         type: "audit-not-sent",
@@ -259,11 +289,20 @@ class KeysDomain extends DurableObject<Env> {
     return noContent();
   }
 
-  /** Copies of the audit log, a page an alarm (keys-audit.ts). */
+  /** Copies of the audit log, a page an alarm (keys-audit.ts), then what agents' homes haven't heard of their keys. */
   override async alarm(): Promise<void> {
     const { storage } = this.ctx;
-    if (!this.codespacesSchema.built()) return;
-    await KeysAudit.sendCopies(this.env, storage, this.name());
+    if (this.codespacesSchema.built())
+      await KeysAudit.sendCopies(this.env, storage, this.name());
+    if (this.keysSchema.built())
+      await KeysHomes.sendWords(this.env, storage, this.name());
+  }
+
+  /** What a request left to send: the alarm set for it. Every request asks, so what a migration left goes too. */
+  private async ensureSending(): Promise<void> {
+    await KeysAudit.ensureSending(this.ctx.storage);
+    if (this.keysSchema.built())
+      await KeysHomes.ensureSending(this.ctx.storage);
   }
 
   private async answer(
@@ -284,7 +323,11 @@ class KeysDomain extends DurableObject<Env> {
       case "GET /keys":
         return json(KeysOps.list(access));
       case "POST /keys": {
-        const body = KeysParse.parseSave(await readObject(request));
+        const raw = await readObject(request);
+        const body =
+          "accountId" in access.context.ref
+            ? KeysParse.parseAccountSave(raw)
+            : KeysParse.parseSave(raw);
         return json(await KeysOps.save(access, body, Date.now()), 201);
       }
       case "GET /keys/named/:name":
@@ -362,6 +405,40 @@ class KeysDomain extends DurableObject<Env> {
           Date.now(),
         );
         return noContent();
+      case "PUT /keys/:number(\\d+)/passed/:agentId(\\d+)":
+        await KeysOps.pass(
+          access,
+          ref,
+          agentId,
+          KeysParse.parsePass(await readObject(request)),
+          Date.now(),
+        );
+        return noContent();
+      case "DELETE /keys/:number(\\d+)/passed/:agentId(\\d+)": {
+        const actor = Audit.parseActor((await readObject(request))["actor"]);
+        if (actor === null) return contract("actor must say who is acting");
+        KeysOps.takeBack(access, ref, agentId, actor, Date.now());
+        return noContent();
+      }
+      case "PUT /keys/:number(\\d+)/repositories/:repoId(\\d+)":
+        return json(
+          KeysOps.giveRepo(
+            access,
+            ref,
+            Number(params["repoId"]),
+            KeysParse.parseGiveRepo(await readObject(request)),
+            Date.now(),
+          ),
+        );
+      case "DELETE /keys/:number(\\d+)/repositories/:repoId(\\d+)":
+        KeysOps.takeRepo(
+          access,
+          ref,
+          Number(params["repoId"]),
+          KeysParse.parseWrite(await readObject(request)),
+          Date.now(),
+        );
+        return noContent();
       case "GET /by/:accountId(\\d+)":
         return json(
           KeysOps.by(
@@ -403,7 +480,12 @@ class KeysDomain extends DurableObject<Env> {
         );
         return noContent();
       case "GET /held":
-        return json(await KeysOps.held(access));
+        return json(
+          await KeysOps.held(
+            access,
+            KeysParse.parseHeld(new URL(request.url).searchParams),
+          ),
+        );
       case "POST /use": {
         const body = await readObject(request);
         // The engine says whose uses these are by its claim: an agent's (`key`, for it), a job's, or the

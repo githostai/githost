@@ -39,6 +39,7 @@ COPY crates/wire crates/wire
 COPY crates/commit crates/commit
 COPY crates/source-hash.rs crates/source-hash.rs
 COPY vendor/russh vendor/russh
+COPY vendor/tiny_http vendor/tiny_http
 COPY plugins/githost plugins/githost
 RUN for c in crates/*/; do [ -d "$c/src" ] || { mkdir "$c/src" && : > "$c/src/lib.rs" && echo 'fn main() {}' > "$c/src/main.rs"; }; done
 RUN cargo build --release --locked -p githostd

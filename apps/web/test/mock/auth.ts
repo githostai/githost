@@ -1974,6 +1974,9 @@ async function sessionRoutes(
   request: Request,
 ): Promise<Response | undefined> {
   // Its tree: made by its owner, whose chain it is (ada's builder-1; the org's scout by ada).
+  // No agent here left work that githost made a download of.
+  if (method === "GET" && path === "/left")
+    return json(JSON.stringify({ left: [], more: 0 }));
   if (
     Number(at.name.slice(1)) >= 2 ** 40 &&
     method === "GET" &&
@@ -2101,6 +2104,19 @@ async function sessionRoutes(
           from: 5_000_000,
           text: '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"The **newest** words."}]}}\n',
           next: null,
+          before: 5_000_000,
+          final: false,
+          pluginOld: false,
+        }),
+      );
+    // What came before that, ending where it starts.
+    if (id === "s3" && new URL(request.url).searchParams.has("before"))
+      return json(
+        JSON.stringify({
+          from: 4_000_000,
+          text: '{"type":"assistant","timestamp":"2026-12-17T17:43:03.048Z","message":{"role":"assistant","content":[{"type":"text","text":"Earlier words."}]}}\n{"type":"assistant","timestamp":"2026-12-17T17:55:30.471Z","message":{"role":"assistant","content":[{"type":"text","text":"And later ones."}]}}\n',
+          next: 5_000_000,
+          before: 4_000_000,
           final: false,
           pluginOld: false,
         }),
@@ -2112,6 +2128,7 @@ async function sessionRoutes(
           from: 0,
           text: '{"type":"summary","summary":"Read the issue."}\n{"type":',
           next: 55,
+          before: null,
           final: false,
           pluginOld: false,
         }),
@@ -2126,6 +2143,7 @@ async function sessionRoutes(
         from: 0,
         text,
         next: null,
+        before: null,
         final: id === "s1",
         pluginOld,
       }),

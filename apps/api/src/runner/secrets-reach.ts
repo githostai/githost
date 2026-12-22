@@ -41,6 +41,13 @@ type Left =
        */
       readonly why: "no-repository" | "no-write" | "not-asked";
     }
+  /** A saved key, past the most one start gets. */
+  | { readonly name: string; readonly why: "too-many" }
+  /**
+   * Not a key but a place that may have given it one, past the most a start asks: a repository or an organization it may
+   * write in, or "" for one that isn't said.
+   */
+  | { readonly name: string; readonly why: "not-looked" }
   /** A repository's or its organization's: it has it when its goal is in `repo`. */
   | { readonly name: string; readonly why: "goal"; readonly repo: string };
 
@@ -58,11 +65,19 @@ interface Reach {
   readonly only:
     | { readonly repo: DirectoryRepo; readonly private: boolean }
     | undefined;
+  /** With no goal and several it may write in: those, at most Views.WRITES_NAMED. */
+  readonly several: readonly DirectoryRepo[];
   readonly left: readonly Left[];
   readonly elsewhere: readonly Elsewhere[];
 }
 
-const NONE: Reach = { alsoIn: [], only: undefined, left: [], elsewhere: [] };
+const NONE: Reach = {
+  alsoIn: [],
+  only: undefined,
+  several: [],
+  left: [],
+  elsewhere: [],
+};
 
 interface Call {
   readonly env: Bindings;
@@ -177,7 +192,7 @@ const withGoalThere = (e: Elsewhere): Left => ({
 });
 
 /**
- * Neither of these routes answers 404 itself, so one means that its object still runs a version from before the
+ * None of the routes asked through this answers 404 itself, so one means that its object still runs a version from before the
  * route: a busy object keeps its version for some minutes after a deploy. That passes, so it's a 503, which a start
  * is asked again after (the engine takes any 4xx as final).
  */
@@ -255,12 +270,14 @@ async function of(
     return {
       alsoIn,
       only: { repo: one, private: yes.get(one.id) === true },
+      several: [],
       left,
       elsewhere: [],
     };
   return {
     alsoIn,
     only: undefined,
+    several: repos,
     left,
     elsewhere:
       name === null ? await namesIn(keys, agent.agentId, repos, yes) : [],
@@ -268,4 +285,4 @@ async function of(
 }
 
 export type { Elsewhere, Left, Reach };
-export { NONE, of, withGoalThere };
+export { NONE, of, orAgain, withGoalThere };

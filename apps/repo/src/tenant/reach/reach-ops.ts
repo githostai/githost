@@ -3113,6 +3113,13 @@ const topOf = (sql: SqlStorage, accountId: number): number | undefined =>
     (id) => !isAgentId(id),
   );
 
+/** Whether an agent homed here has retired and not ended yet: its last session keeps its roles to save its work. */
+function savingHere(sql: SqlStorage, accountId: number): boolean {
+  if (DirectorySql.selectRetiredAt(sql, accountId) === null) return false;
+  const standing = ReachSql.selectStanding(sql, accountId);
+  return standing !== undefined && standing.state !== "ended";
+}
+
 /**
  * An agent's row (personHere): it holds what its own rows give, as withdrawal marks leave them
  * (docs/contributing/access.md), never a team's role, the base role or the agents' above it. An administrator is
@@ -3165,7 +3172,9 @@ function agentHere(
     ? undefined
     : AccessSetOps.makerOf(sql, repoId, accountId);
   const broughtBy = trimmed || row === undefined ? null : row.broughtBy;
+  const saving = !trimmed && savingHere(sql, accountId);
   return {
+    ...(saving ? { saving } : {}),
     ...(maker === undefined ? {} : { maker }),
     ...(broughtBy === null ? {} : { broughtBy }),
     ...(above === undefined
@@ -3199,6 +3208,17 @@ function peopleHere(
     people.push(p);
   }
   return { people, shutOut };
+}
+
+/** Where the reader's own role comes from, as its row on the whole list would say; undefined with no row. */
+function ownSources(
+  access: Tenant.ContextAccess,
+  r: PeopleReader,
+): readonly Source[] | undefined {
+  const { id } = TenantAuth.principalOf(access);
+  const isOwner = r.owners.some((o) => o.accountId === id);
+  const own = personHere(access.context, r, id, isOwner);
+  return own === null || "shutOut" in own ? undefined : own.sources;
 }
 
 /**
@@ -3294,7 +3314,14 @@ async function people(
         : cursorOf(through);
   const { people: out, shutOut } = peopleHere(context, r, page);
   const people = await actingAsHere(context, r, out);
-  return { people, shutOut, next, trimmed: r.trimmed };
+  const you = q.affiliation === "direct" ? ownSources(access, r) : undefined;
+  return {
+    people,
+    shutOut,
+    next,
+    trimmed: r.trimmed,
+    ...(you === undefined ? {} : { you }),
+  };
 }
 
 /** People one Members read looks at, at most, in its order: people, then agents, each by login. */

@@ -77,6 +77,7 @@ export function workerOptions(
   w: BuildOutputWorker,
   text: Record<string, string>,
   outbound?: Outbound,
+  around?: Around,
 ): WorkerOptions {
   const { manifest, assets, env, exports, ...config } = w.config;
   if (manifest === undefined || w.bundleDir === undefined)
@@ -89,6 +90,9 @@ export function workerOptions(
       ? { type: m.type, contents: bytes.toString("utf8") }
       : { type: m.type, contents: new Uint8Array(bytes) };
   }
+  const outer = around?.(manifest.mainModule);
+  if (outer !== undefined)
+    modules[outer.name] = { type: "esm", contents: outer.contents };
   return {
     config: {
       ...config,
@@ -110,7 +114,7 @@ export function workerOptions(
             ),
           }
         : {}),
-      manifest: { mainModule: manifest.mainModule, modules },
+      manifest: { mainModule: outer?.name ?? manifest.mainModule, modules },
       ...(w.assetsDir !== undefined
         ? {
             assets: {
@@ -181,6 +185,9 @@ export function testReceivers(): Outbound | undefined {
   };
 }
 
+/** A module served in place of a Worker's main one, `main` its name (scripts/silence.ts). */
+export type Around = (main: string) => { name: string; contents: string };
+
 export interface Project {
   /** The app's directory: its Build Output is <dir>/.cloudflare/output/v1. */
   dir: string;
@@ -192,6 +199,7 @@ export interface Project {
   routes?: readonly string[] | undefined;
   /** The Worker's fetches, routed here before the network. Absent: the network, as in production. */
   outbound?: Outbound | undefined;
+  around?: Around | undefined;
 }
 
 /**
@@ -230,6 +238,7 @@ export async function startWorkers({
                 // A counting serve meters its Durable Objects' rows too (lib/row-meter.ts).
                 count ? { ...w.text, GITHOST_ROW_METER: "1" } : w.text,
                 w.outbound,
+                w.around,
               ),
               ...(w.dev !== undefined ? { dev: w.dev } : {}),
             },

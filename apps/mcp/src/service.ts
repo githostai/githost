@@ -1,6 +1,7 @@
 // mcp's service scope (backend-service): every public route is here, since none enters a Domain by
 // its path; /mcp reaches SessionDomain through its client. routes.ts MCP_ROUTES lists them, with
 // what each accepts and its bound.
+import { answeringWithin } from "@githost/lib/answer-within";
 import { boundedBindings } from "./transport/bounded.ts";
 import { Budget, budgeted } from "@githost/lib/subrequest-budget";
 import { mcpMaxSubrequests } from "./routes.ts";
@@ -95,7 +96,9 @@ async function answerMcp(request: Request, env: Bindings): Promise<Response> {
     return await routeMcpService({
       // Every call that leaves the Worker counts, and the one past the most any route declares
       // throws instead of being made, in every mode (main's enforced budget).
-      env: budgeted(boundedBindings(env), new Budget(mcpMaxSubrequests())),
+      env: answeringWithin(
+        budgeted(boundedBindings(env), new Budget(mcpMaxSubrequests())),
+      ),
       url,
       path: url.pathname,
       request,

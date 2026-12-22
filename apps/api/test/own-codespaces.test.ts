@@ -138,6 +138,7 @@ describe("a person's own codespaces through GitHub's Codespaces API", () => {
     const [made] = codespaceCalls(w);
     expect(made?.body).toEqual({
       displayName: "harbor",
+      numbered: false,
       count: 1,
       repoId: 501,
       ref: null,

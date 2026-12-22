@@ -2219,8 +2219,9 @@ interface CredentialFresh {
 async function fresh(
   context: Account.Context,
   kind: Credential.StoredKind,
+  full: boolean,
 ): Promise<CredentialFresh> {
-  const text = Credential.mint(kind, context.entity.accountId);
+  const text = Credential.mint(kind, context.entity.accountId, full);
   return { text, hash: await Credential.hash(text) };
 }
 
@@ -2235,7 +2236,7 @@ async function mint(
   now: number,
   standing: () => void = () => {},
 ): Promise<CredentialMinted> {
-  const next = await fresh(context, params.kind);
+  const next = await fresh(context, params.kind, params.full);
   standing();
   return store(context, params, next, now);
 }
@@ -3175,7 +3176,11 @@ async function replaceTokens(
   by: CredentialGiver,
   now: number,
 ): Promise<{ created: Credential.TokenCreated; bumped: boolean }> {
-  const next = await fresh(context, "p");
+  const next = await fresh(
+    context,
+    REPLACEMENT_TOKEN.kind,
+    REPLACEMENT_TOKEN.full,
+  );
   return AuditActs.act(context, { actor: by.actor, now }, () => {
     // Every token of the account ends, so what any of them made ends too: nothing is left to move to
     // the new one, as rotation moves what its old token made.

@@ -88,7 +88,8 @@ branch is listed under **Deleted branches** for 90 days, where **Restore…** br
 
 ## Read without cloning
 
-The repository's pages show files, history, blame, branches, tags and comparisons. From the API:
+The repository's pages show files, history, blame, branches, tags and comparisons. A commit's page names the pull
+request that brought it in, so blame on a line leads to the commit, and from there to the discussion. From the API:
 
 | Need                    | Ask                                                                                |
 | ----------------------- | ---------------------------------------------------------------------------------- |
@@ -127,8 +128,9 @@ An HTML file opens running, not as its source, so a page an agent made for you w
 the screen. On a computer it runs under **Preview**, and **Open it** fills the window. **Code** shows its source.
 
 - **Whoever can read the file can open it,** and nobody else. There's nothing to publish.
-- **The line above it says who made it,** as githost recorded the push. The page can look like anything, so check that
-  line before you type anything private into it.
+- **The line above it says who pushed it.** The page can look like anything, so check that line before you type
+  anything private into it. "From your agent" means every change came from your agents. "Pushed by you" means your
+  account pushed it, which isn't the same as having read it: it may hold work you fetched from somebody else.
 - **A pull request's page isn't the repository's yet.** Opened from a pull request or by a commit's id, the line says so,
   since anybody who can open a pull request could have written it.
 - **It can't act as you:** it can't read your githost, or do anything there.

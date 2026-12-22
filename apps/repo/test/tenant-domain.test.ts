@@ -14,6 +14,7 @@ import feedNoTitles from "../migrations/feed/0010-no-titles.sql";
 import wordsMigration from "../migrations/reviews/0018-words.sql";
 import viewsNoTitles from "../migrations/views/0019-no-titles.sql";
 import * as MachineTimeOps from "../src/tenant/machine-time/machine-time-ops.ts";
+import * as MachineTimeSql from "../src/tenant/machine-time/machine-time-sql.ts";
 import * as FactsSql from "../src/tenant/facts/facts-sql.ts";
 import * as FeedSql from "../src/tenant/feed/feed-sql.ts";
 import * as ViewsOps from "../src/tenant/views/views-ops.ts";
@@ -2442,6 +2443,44 @@ describe("usage notices", () => {
     expect(await noticesQueued()).toEqual([]);
   });
 
+  it("tells auth at once when a machine limit is set at what's used, or near it, with no machine running", async () => {
+    const now = Date.now();
+    const period = new Date(now).toISOString().slice(0, 7);
+    await runInDurableObject(
+      env.TenantDomain.getByName(t()),
+      (_i: unknown, state: DurableObjectState) => {
+        MachineTimeSql.addSpent(
+          state.storage.sql,
+          period,
+          { agentId: A.agent, size: "standard-1" },
+          1_000_000,
+        );
+      },
+    );
+    const save = (limitMicros: number) =>
+      ok(t(), "PUT", "/usage/machines/own", as("person"), { limitMicros });
+    await save(9_000_000);
+    expect(await noticesQueued()).toEqual([]);
+    await save(1_200_000);
+    expect(await noticesQueued()).toMatchObject([
+      {
+        metric: "machine",
+        level: 80,
+        used: 1_000_000,
+        included: 1_200_000,
+        agents: [{ id: A.agent, micros: 1_000_000 }],
+      },
+    ]);
+    await save(1_200_000);
+    expect(await noticesQueued()).toHaveLength(1);
+    await save(500_000);
+    const both = await noticesQueued();
+    expect(both).toHaveLength(2);
+    expect(both).toContainEqual(
+      expect.objectContaining({ level: 100, included: 500_000 }),
+    );
+  });
+
   it("is held to the default plan as it wakes with no limits kept, as an account from before plans is", async () => {
     const stub = () => env.TenantDomain.getByName(t());
     await runInDurableObject(stub(), (_i: unknown, state: DurableObjectState) =>
@@ -2624,7 +2663,6 @@ describe("usage notices", () => {
         at: 0,
         accountId: A.person,
         assigned: "open",
-        limits,
       },
     ]);
     for (let i = 0; i < 8; i++) await runDurableObjectAlarm(tenant);
@@ -4426,6 +4464,22 @@ describe("lists", () => {
     expect(await people("member", "&affiliation=outside")).toMatchObject({
       people: [{ accountId: A.stranger }],
     });
+    // The direct list leaves the reader out unless they're on it, so it says where their role comes from.
+    for (const [who, you] of [
+      [
+        "member",
+        [
+          { kind: "team", team: "core", role: "write" },
+          { kind: "org", role: "read" },
+        ],
+      ],
+      ["person", [{ kind: "org", role: "admin" }]],
+      ["stranger", [{ kind: "direct", role: "read" }]],
+    ] as const)
+      expect(await people(who, "&affiliation=direct"), who).toMatchObject({
+        people: [{ accountId: A.stranger }],
+        you,
+      });
     // Outside the org and only reading: direct grants alone, and no outside list.
     expect(await people("stranger")).toMatchObject({
       people: [{ accountId: A.stranger }],
@@ -19860,6 +19914,54 @@ describe("a person's agent that retires", () => {
     ]);
     await drain(home, org);
     expect(await rows()).toEqual([]);
+  });
+
+  it("is said to be saving its work on its own home's list, until it has ended (githost#780)", async () => {
+    const home = tenantName("person");
+    const repo = String(REPOS.personRepo);
+    await ownedBy(mine, A.person);
+    await deliver(home, { kind: "account", id: mine }, [
+      {
+        type: "account/created",
+        seq: 1,
+        at: 0,
+        accountId: mine,
+        login: "mine",
+        kind: "Bot",
+        ownerId: A.person,
+        name: "mine",
+      },
+      standingEvent(2, mine, 0),
+    ]);
+    await ok(
+      home,
+      "PUT",
+      "/reach/access/" + repo + "/" + String(mine),
+      as("person"),
+      { role: "write", refs: null, paths: null },
+    );
+    const row = async (): Promise<unknown> => {
+      const people = field(
+        await ok(home, "GET", "/reach/people?repoId=" + repo, as("person")),
+        "people",
+      );
+      return Array.isArray(people)
+        ? people.find((p) => Reflect.get(Object(p), "accountId") === mine)
+        : undefined;
+    };
+    expect(await row()).toMatchObject({ role: "write" });
+    expect(await row()).not.toHaveProperty("saving");
+    // Retired with a session still ending: it keeps the role to save its work, and the list says so.
+    await deliver(home, { kind: "account", id: mine }, [
+      { type: "account/retired", seq: 3, at: 0, accountId: mine },
+      standingEvent(4, mine, 1, "live", { at: 5, by: "mona" }),
+    ]);
+    expect(await row()).toMatchObject({ role: "write", saving: true });
+    await deliver(home, { kind: "account", id: mine }, [
+      standingEvent(5, mine, 2, "ended"),
+    ]);
+    await drain(home);
+    expect(await row()).toBeUndefined();
   });
 });
 

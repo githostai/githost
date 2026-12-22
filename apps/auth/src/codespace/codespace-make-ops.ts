@@ -194,11 +194,15 @@ async function make(
     // One made after the revoke it should be found by, or after they signed out everywhere, would go on.
     CodespaceOps.requireStillIn(access, now);
     const maker = AuditActs.makerOf(AuditActs.actorOf(access));
-    return Codespace.displayNames(
-      body.displayName,
-      body.count,
-      CodespaceSql.displayNamesTaken(context.sql),
-    ).map((displayName) => {
+    const displayNames =
+      body.numbered === false
+        ? [body.displayName]
+        : Codespace.displayNames(
+            body.displayName,
+            body.count,
+            CodespaceSql.displayNamesTaken(context.sql),
+          );
+    return displayNames.map((displayName) => {
       const id = RunnerOps.newRunnerId();
       const name = Codespace.nameOf(displayName);
       RunnerSql.insert(context.sql, {

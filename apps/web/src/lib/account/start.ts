@@ -170,6 +170,7 @@ function beganWords(
       signedIn: r.waits !== "sign-in",
       full: r.waits === "full",
       stopped: r.waits === "stopped",
+      limited: r.waits === "limit",
     }).line;
   }
   if (isComputerWaits(r.waits))

@@ -4,7 +4,9 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { createServer } from "node:net";
 import { createInterface } from "node:readline";
+import { setTimeout as sleep } from "node:timers/promises";
 import { servePort } from "../port.ts";
 import { claimFirstAdminSession, claimIdp } from "../signin/claim.ts";
 import { PEOPLE } from "./seed.ts";
@@ -21,6 +23,34 @@ function killGroup(c: ChildProcess, sig: NodeJS.Signals): void {
     process.kill(-c.pid, sig);
   } catch {
     // gone already
+  }
+}
+
+/**
+ * Done once `port` can be listened on again. A serve's exit isn't yet its workerd's, which holds the port, and
+ * the state's files, for a moment longer; the next version is served on both.
+ */
+export async function letGo(port: number, within = 30_000): Promise<void> {
+  const t0 = performance.now();
+  for (;;) {
+    const free = await new Promise<boolean>((resolve, reject) => {
+      const srv = createServer();
+      srv.once("error", (e: NodeJS.ErrnoException) => {
+        if (e.code === "EADDRINUSE") resolve(false);
+        else reject(e);
+      });
+      srv.listen(port, "127.0.0.1", () => {
+        srv.close(() => {
+          resolve(true);
+        });
+      });
+    });
+    if (free) return;
+    if (performance.now() - t0 > within)
+      throw new Error(
+        `port ${String(port)} is still held ${since(t0)} after its serve ended`,
+      );
+    await sleep(50);
   }
 }
 
@@ -81,6 +111,8 @@ export function instances({
     } = {},
   ): Promise<Served> {
     const token = served ? acceptance : "";
+    // The older version's own `stop` may not wait for this.
+    if (again !== undefined) await letGo(Number(new URL(again.base).port));
     const port = await servePort(
       again === undefined ? undefined : new URL(again.base).port,
     );
@@ -136,8 +168,8 @@ export function instances({
       again === undefined
         ? await claimFirstAdminSession(base, code, ROOT)
         : { token: again.admin, session: again.adminSession };
-    const stop = (): Promise<void> =>
-      new Promise<void>((done) => {
+    const stop = async (): Promise<void> => {
+      await new Promise<void>((done) => {
         void idp.close();
         serves.delete(child);
         if (child.exitCode !== null || child.signalCode !== null) {
@@ -155,6 +187,8 @@ export function instances({
         });
         killGroup(child, "SIGTERM");
       });
+      await letGo(port);
+    };
     return { base, admin, adminSession, acceptance: token, stop };
   }
 
