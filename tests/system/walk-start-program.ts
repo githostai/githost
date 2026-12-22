@@ -781,9 +781,9 @@ try {
     strictEqual(get(ran, "runner"), studio, "the one they chose");
     ok(get(ran, "started_at") !== null && get(ran, "state") !== "failed");
     if (mine.to !== null) await shoot("12-computer", mine.to);
-    // The page and the lead's own say where it runs.
-    const lead = await page(`/agents/${PERSON}/ferry-lead`);
-    ok(lead.html.includes("studio"), "its page names the computer");
+    // Its session, on its own page, says which computer it's on.
+    const lead = await page(`/agents/${PERSON}/ferry-lead?tab=sessions`);
+    ok(lead.html.includes("studio"), "its session names the computer");
   }
 
   // ---- the lead, running ----

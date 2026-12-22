@@ -126,7 +126,7 @@ const progress =
                 </div>
               )}
               {pull?.canMerge === true && <p>{pull.auto ? "It's about to merge by itself." : "Nothing stands in its way, and you can merge it."}</p>}
-              <div><Button href={files.path} variant={pull?.canMerge === true && !pull.auto ? "primary" : undefined}>Open {files.name}</Button></div>
+              <div><Button href={files.path} variant={pull?.canMerge === true && !pull.auto ? "primary" : "default"}>Open {files.name}</Button></div>
             </>
           )}
         </div></section>
