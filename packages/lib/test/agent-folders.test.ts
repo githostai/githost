@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { endedFoldersOf } from "../src/ended-folders.ts";
+import { agentFoldersOf } from "../src/agent-folders.ts";
 
 const said = {
   agent: "ada/scout",
@@ -21,13 +21,13 @@ const said = {
 };
 
 test("a folder reads as its machine said it, and again as it was kept", () => {
-  const read = endedFoldersOf({ folders: [{ ...said, extra: "x" }], more: 0 });
+  const read = agentFoldersOf({ folders: [{ ...said, extra: "x" }], more: 0 });
   assert.deepEqual(read, { folders: [said], more: 0 });
-  assert.deepEqual(endedFoldersOf(JSON.parse(JSON.stringify(read))), read);
+  assert.deepEqual(agentFoldersOf(JSON.parse(JSON.stringify(read))), read);
 });
 
 test("what nobody could look at is null, never nothing found", () => {
-  const f = endedFoldersOf({
+  const f = agentFoldersOf({
     folders: [{ ...said, path: undefined, loose: undefined, unpushed: "no" }],
     more: 0,
   })?.folders[0];
@@ -37,7 +37,7 @@ test("what nobody could look at is null, never nothing found", () => {
 });
 
 test("a folder that can't be read, and those past the limit, are more", () => {
-  const read = endedFoldersOf({
+  const read = agentFoldersOf({
     folders: [
       { ...said, agent: "no slash" },
       ...Array.from({ length: 21 }, () => said),
@@ -49,7 +49,7 @@ test("a folder that can't be read, and those past the limit, are more", () => {
 });
 
 test("a machine names no more files than the page shows", () => {
-  const f = endedFoldersOf({
+  const f = agentFoldersOf({
     folders: [
       {
         ...said,
@@ -67,5 +67,5 @@ test("a machine names no more files than the page shows", () => {
 
 test("anything that isn't a report is undefined", () => {
   for (const v of [null, "x", {}, { folders: [] }, { folders: [], more: -1 }])
-    assert.equal(endedFoldersOf(v), undefined);
+    assert.equal(agentFoldersOf(v), undefined);
 });

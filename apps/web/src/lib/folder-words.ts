@@ -1,0 +1,65 @@
+// What's known to be in an agent's folder on a machine, and nowhere else (githost/githost#778): a sentence
+// each, for its row and for the question before it's deleted. Files git ignores aren't looked for, so with nothing
+// found there's no sentence: a row never says that everything is saved.
+import type { AgentFolder, LooseFiles } from "@githost/lib/agent-folders";
+import { nothingUnpushed } from "@githost/lib/machine-unpushed";
+import { counted, plural } from "./format.ts";
+import { foundWork, unpushedLines } from "./unpushed-words.ts";
+
+/** Whose machine it is: a codespace, by name and whether it's running, or a person's own computer. */
+export type FolderOn =
+  | { readonly codespace: string; readonly up: boolean }
+  | "computer";
+
+/** An agent as its person calls it: `scout` of `ada/scout`. */
+export const shortAgent = (login: string): string =>
+  login.slice(login.lastIndexOf("/") + 1);
+
+function looseLine({ files, named, whole }: LooseFiles): string | null {
+  if (files === 0)
+    return whole ? null : "githost couldn't look everywhere in it.";
+  const rest = files - named.length;
+  const names =
+    rest > 0
+      ? `${named.join(", ")} and ${String(rest)} more`
+      : named.length < 2
+        ? named.join("")
+        : `${named.slice(0, -1).join(", ")} and ${named.at(-1) ?? ""}`;
+  return `${whole ? "" : "At least "}${counted(files, "file")} found that ${files === 1 ? "isn't" : "aren't"} saved anywhere else${named.length === 0 ? "" : `: ${names}`}.`;
+}
+
+/** Whether nobody could look in it, so nothing is known of what's there. */
+export const notLooked = (f: AgentFolder): boolean =>
+  f.loose === null && f.unpushed === null;
+
+/** What's only there, or why nobody knows; empty where nothing was found. */
+export function folderLines(f: AgentFolder, on: FolderOn): readonly string[] {
+  const agent = shortAgent(f.agent);
+  if (f.session)
+    return [
+      f.retired
+        ? on !== "computer" && on.up
+          ? "githost is about to look in it."
+          : `githost looks in it the next time ${on === "computer" ? "githost-runner" : on.codespace} starts.`
+        : `${agent} still has a session there, so githost hasn't looked.`,
+    ];
+  if (notLooked(f))
+    return [
+      "githost couldn't look in it, so it may have work that's nowhere else.",
+    ];
+  const lines: string[] = [];
+  const u = f.unpushed;
+  if (u !== null && !nothingUnpushed(u)) {
+    const said = unpushedLines(u);
+    lines.push(
+      foundWork(u) ? `Never pushed: ${said.join(" ")}` : said.join(" "),
+    );
+  }
+  const loose = f.loose === null ? null : looseLine(f.loose);
+  if (loose !== null) lines.push(loose);
+  return lines;
+}
+
+/** "2 more folders", for those past what a report names; null for none. */
+export const moreFolders = (more: number): string | null =>
+  more === 0 ? null : `And ${plural(more, "more folder")}.`;

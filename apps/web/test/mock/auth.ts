@@ -139,6 +139,44 @@ function ownCodespaces(
     unread: 0,
     cut: false,
   };
+  /** What retired agents left: work of each kind, one nobody could look in, one retired since, and one only stopped. */
+  const left = (agent: string, more: Record<string, unknown>) => ({
+    agent,
+    path: `/home/ada/agents/${agent.split("/")[1] ?? ""}`,
+    bytes: 42_300_000,
+    last_used_at: now - 30 * HOUR,
+    looked_at: now - HOUR,
+    session: false,
+    retired: true,
+    loose: { files: 0, named: [], whole: true },
+    unpushed: looked,
+    ...more,
+  });
+  const folders = {
+    folders: [
+      left("ada/drafter", {
+        loose: {
+          files: 4,
+          named: ["notes.md", "plan.md", "totals.csv"],
+          whole: true,
+        },
+        unpushed: { ...looked, clones: [{ ...clone, commits: 2, files: 1 }] },
+      }),
+      left("ada/indexer", {
+        bytes: 1_800_000_000,
+        last_used_at: now - 90 * HOUR,
+      }),
+      left("ada/fixer", { loose: null, unpushed: null }),
+      left("ada/scribe", {
+        session: true,
+        last_used_at: null,
+        loose: null,
+        unpushed: null,
+      }),
+      left("ada/builder", { retired: false }),
+    ],
+    more: 0,
+  };
   /** Signing out everywhere stopped it, where agents could work. */
   const out = { at: now - HOUR, stood: true, wasUp: true, why: "signed-out" };
   const all = none
@@ -161,6 +199,7 @@ function ownCodespaces(
           working: 1,
           // Opened again since she stopped it, with one still waiting for her.
           held: { count: 1, names: ["ada/scout"] },
+          folders,
         }),
         one(3, "week-numbers", {
           state: "Shutdown",
@@ -170,6 +209,7 @@ function ownCodespaces(
           // She stopped it with an agent in the middle of something.
           held: { count: 1, names: ["ada/scout"] },
           standingBy: true,
+          folders,
           git: { ...clean, ref: "week-numbers", ahead: 3, uncommitted: true },
           // Work in its own repository and in another cloned beside it, and one githost couldn't read.
           unpushed: {
@@ -333,6 +373,11 @@ async function codespacePress(
 ): Promise<Response | undefined> {
   if (!path.startsWith("/codespaces") || path === "/codespaces/claim")
     return undefined;
+  // A retired agent's folder deleted: indexer's goes, and something in drafter's changed since she looked.
+  if (/^\/codespaces\/[^/]+\/machine\/clear$/.test(path))
+    return new URL(request.url).searchParams.get("retired") === "ada/indexer"
+      ? json(JSON.stringify({ bytes: 1_800_000_000 }))
+      : json(JSON.stringify({ type: "changed", message: "Changed" }), 409);
   const body = (await request.clone().json()) as Record<string, unknown>;
   const refuse = (status: number, type: string, message: string): Response =>
     json(JSON.stringify({ type, message }), status);

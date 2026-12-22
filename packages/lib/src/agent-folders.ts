@@ -1,7 +1,7 @@
-// The folders that agents which ended left on a person's computer or in their codespace (githost/githost#778). githost
-// deletes none by itself, so its person is shown what's in each. In a codespace they can delete a retired agent's, as
-// they saw it: `looked_at` goes back with the delete, which is refused where anything has changed since. Its fields are
-// named as githostd sends them, so what's kept reads again as what arrived did.
+// The folders that agents have on a person's computer or in their codespace, those left by agents that ended
+// included (githost/githost#778). githost deletes none by itself, so its person is shown what's in each. In a codespace
+// they can delete a retired agent's, as they saw it: `looked_at` goes back with the delete, which is refused where
+// anything has changed since. Its fields are named as githostd sends them, so what's kept reads again as what arrived.
 import { type MachineUnpushed, machineUnpushedOf } from "./machine-unpushed.ts";
 
 /** Files in no repository, so saved nowhere else. */
@@ -14,17 +14,17 @@ interface LooseFiles {
   readonly whole: boolean;
 }
 
-interface EndedFolder {
+interface AgentFolder {
   /** The agent's `owner/name`, which is never given to another. */
   readonly agent: string;
   /** Where it is on that machine; null for anyone but its person. */
   readonly path: string | null;
   readonly bytes: number;
-  /** When the agent's last session there ended, ms. */
-  readonly last_used_at: number;
+  /** When the agent's last session there ended, ms; null while it has one. */
+  readonly last_used_at: number | null;
   /** When it was looked at, ms, by the machine's own clock. */
   readonly looked_at: number;
-  /** The agent has a session there again, so nobody looked in it. */
+  /** The agent has a session there, so nobody looked in it. */
   readonly session: boolean;
   readonly retired: boolean;
   /** Null: nobody could look, or whoever asks isn't its person. */
@@ -33,8 +33,8 @@ interface EndedFolder {
   readonly unpushed: MachineUnpushed | null;
 }
 
-interface EndedFolders {
-  readonly folders: readonly EndedFolder[];
+interface AgentFolders {
+  readonly folders: readonly AgentFolder[];
   /** How many more there are. */
   readonly more: number;
 }
@@ -66,7 +66,7 @@ function looseOf(v: unknown): LooseFiles | null {
   };
 }
 
-function folderOf(v: unknown): EndedFolder | undefined {
+function folderOf(v: unknown): AgentFolder | undefined {
   if (typeof v !== "object" || v === null) return undefined;
   const agent: unknown = Reflect.get(v, "agent");
   const path: unknown = Reflect.get(v, "path");
@@ -78,7 +78,6 @@ function folderOf(v: unknown): EndedFolder | undefined {
     agent.length > MAX_NAME ||
     !/^[^/\s]+\/[^/\s]+$/.test(agent) ||
     !isCount(bytes) ||
-    !isCount(last_used_at) ||
     !isCount(looked_at)
   )
     return undefined;
@@ -86,7 +85,7 @@ function folderOf(v: unknown): EndedFolder | undefined {
     agent,
     path: typeof path === "string" && path.length <= MAX_PATH ? path : null,
     bytes,
-    last_used_at,
+    last_used_at: isCount(last_used_at) ? last_used_at : null,
     looked_at,
     session: Reflect.get(v, "session") === true,
     retired: Reflect.get(v, "retired") === true,
@@ -100,7 +99,7 @@ function folderOf(v: unknown): EndedFolder | undefined {
  * here, and those past MAX_FOLDERS, are `more`: never nothing. What couldn't be read inside one is null, as where
  * nobody looked.
  */
-function endedFoldersOf(v: unknown): EndedFolders | undefined {
+function agentFoldersOf(v: unknown): AgentFolders | undefined {
   if (typeof v !== "object" || v === null) return undefined;
   const said: unknown = Reflect.get(v, "folders");
   const more: unknown = Reflect.get(v, "more");
@@ -112,5 +111,5 @@ function endedFoldersOf(v: unknown): EndedFolders | undefined {
   return { folders, more: more + said.length - folders.length };
 }
 
-export type { EndedFolder, EndedFolders, LooseFiles };
-export { endedFoldersOf };
+export type { AgentFolder, AgentFolders, LooseFiles };
+export { agentFoldersOf };

@@ -32,7 +32,7 @@ interface Props {
 const { agent, bytes, at, when = "last used", retired = false, only = [] } = Astro.props;
 const end = await filled(Astro.slots);
 ---
-<li class="fr">
+<li class="fr" id={`folder-${agent}`}>
   <div class="fr-main">
     <span class="fr-who"><Who name={agent} kind="agent" link />{retired && <Label size="sm">Retired</Label>}</span>
     <span class="fr-size">{bytesWords(bytes)}</span>
