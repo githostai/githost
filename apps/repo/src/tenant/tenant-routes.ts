@@ -1888,7 +1888,9 @@ const TENANT_ROUTES: readonly Route[] = [
     summary:
       "The reader's best matches (?q=&limit=&in=&owner=) among this Tenant's wiki pages that aren't public, as it reads them now, with the reader's (sig, epoch): a /feed/pull answer.",
     // A row for each match ranked, of the newest WIKI_WALK, and about 700 besides, whoever reads:
-    // 5,698 at 5,000 matches and at 6,000 (reads-wikis.test.ts). Wikis that don't match cost nothing.
+    // 5,698 at 5,000 matches and at 6,000 (reads-wikis.test.ts). A reader held to
+    // what they're given also pays about 4 rows for each such wiki that isn't public, and about 9 to
+    // rank each of the newest, up to MAX_WIKIS + 1 they may read (tests/system/rows.json).
     rows: { read: 6_000, written: 0 },
   },
   {
@@ -2153,6 +2155,17 @@ const TENANT_ROUTES: readonly Route[] = [
     summary:
       "At a person's home, for auth to remove an account nobody used: how many other Tenants give them a role, and the invitations waiting for them, oldest first, at most 100: {tenants, invitations: [{tenantId, inviteId}]}. 404 where it isn't their home.",
     rows: { read: 210, written: 0 },
+  },
+  {
+    aspect: "views",
+    method: "GET",
+    path: "/views/needs",
+    accepts: [principal],
+    subrequests: 0,
+    summary:
+      "How the reader's agents stand wherever they are (githost#157): the last word of each Tenant that lists some that need somebody, {standings: [{sourceId, agents, counts, more}]}. None for a Tenant with nothing to say.",
+    // One row a Tenant that has something to say, by its key's range.
+    rows: { read: 40, written: 0 },
   },
   {
     aspect: "views",

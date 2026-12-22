@@ -2765,7 +2765,8 @@ async function agentHomeToLearn(
 }
 
 /**
- * Who may take a role away here: the repository's administrators, and for an agent, anyone it answers to:
+ * Who may take a role away here: the repository's administrators; a person, their own, which is leaving, as on
+ * GitHub (one with none here hears what anybody would); and for an agent, anyone it answers to:
  * its person or an agent between them, on their own credential (githost#686). It's the same set that may
  * stop it (auth's tree: its person, its organization's owners, who administer every repository here, and
  * its chain). Taking away only narrows, and the agent's own makers decide what it works on, so they needn't
@@ -2780,6 +2781,14 @@ function requireMayRemove(
   path: string | null,
 ): void {
   const p = TenantAuth.principalOf(access);
+  if (
+    p.kind === "user" &&
+    p.id === accountId &&
+    ReachSql.selectAccess(access.context.sql, repoId, accountId) !== undefined
+  ) {
+    TenantAuth.requireWithin(access, p, repoId, "administration", "write");
+    return;
+  }
   const above =
     path === null ? [] : idsOf(path).filter((id) => id !== accountId);
   if (!isAgentId(accountId) || !above.includes(p.id)) {

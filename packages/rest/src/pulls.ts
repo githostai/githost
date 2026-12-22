@@ -757,11 +757,16 @@ export function lineCommentOf(c: unknown, field: string): WireLineComment {
     throw invalid(field + ": position is retired; give line and side");
   const path = text(b, "path");
   const body = text(b, "body");
-  const line = count(b, "line");
+  // GitHub's subject_type: "file" is a comment on the whole file, with no line.
+  const file = oneOf(b, "subject_type", ["line", "file"] as const) === "file";
+  const line = file ? null : count(b, "line");
   if (path === undefined || path === "")
     throw invalid(field + ".path is required");
   if (body === undefined) throw invalid(field + ".body is required");
-  if (line === undefined) throw invalid(field + ".line is required");
+  if (line === undefined)
+    throw invalid(
+      field + '.line is required, or subject_type "file" for the whole file',
+    );
   const sides = ["LEFT", "RIGHT"] as const;
   return {
     path,

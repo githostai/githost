@@ -242,7 +242,7 @@ const writes = (p: Permission) => order[p] <= order.push;
       <Pagination label="Pages of users and agents" previous={links.previous} following={links.next}>
         <div class="set-sheet">
           {collaborators.length === 0 ? (
-            <p class="set-empty">Nobody has been given access here{org !== null ? `: it's reached through ${org}` : ` yet: only ${owner} reaches it`}.</p>
+            <p class="set-empty">Nobody has been given access here{org !== null ? `: it's reached through ${org}` : allows !== null ? " yet" : ` yet: only ${owner} reaches it`}.</p>
           ) : (
             <ul class="set-rows" aria-labelledby="direct-h">
               {collaborators.map((c) => {

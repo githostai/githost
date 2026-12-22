@@ -79,7 +79,7 @@ const unnamedRuns = left === null ? 0 : left.running - left.runs.length;
     {stopping && !silent && " What it hadn't pushed from its repositories is being saved."}
     {!stopping && halt.work?.failed !== true && halt.saved.length > 0 && " What it hadn't pushed from its repositories is saved."}
     {!stopping && halt.work?.failed === true && work !== null && <>{" "}{work.line}{work.more !== null && <> <a href={work.at}>{work.more}</a></>}</>}
-    {!stopping && !hadSession && " githost didn't start it, so it can't stop it running where it is."}
+    {!stopping && !hadSession && " If somebody runs it outside githost, that goes on, and it can do nothing here."}
   </p>
   {own !== undefined && withOthers.map((x) => <p class="halt-p">It was also stopped with <a href={topHref(x.top!)}>{topWords(x.top!)}</a>, by {x.by === viewer ? "you" : x.by}, <Time at={x.at} />. Starting those again leaves this one stopped.</p>)}
   {silent && <p class="halt-p">{heard && runner?.lastCall != null && <>{Computer} was last heard from <Time at={runner.lastCall} />. </>}To stop it sooner, stop it on {computer}.</p>}
