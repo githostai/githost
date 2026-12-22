@@ -125,7 +125,7 @@ works once, and is shown only on the page that made it. Five may wait at once.
 ### From a script, with your own token
 
 Your own full-access token makes the code and says yes through the API, for a computer you set up from
-a script. A browser your full-access token opened may too, and so may an app you connected. A fine-grained token and an agent's are refused (403).
+a script. A browser your full-access token opened may too. A fine-grained token and an agent's are refused (403).
 `…` is `/api/v3/user/runners` for your own computers, or `/api/v3/orgs/<org>/runners` for an
 organization's, whose owners may.
 
@@ -382,6 +382,14 @@ offline: `overflowed` is `offline`, and it begins a new conversation. One back o
 ran on was removed, with none left and nobody having chosen where it runs (or only that computer), has `overflowed` `removed`, and whoever
 answers for it is told.
 
+`on` says more of that place, to whoever starts it just now (null where the same start was asked again): `{"name", "codespace", "others"}`.
+`name` is what the computer or the codespace is called, null in githost's own container. `codespace` is
+`{"name", "asleep", "signed_in"}`: its name in REST's paths, whether it was asleep, and whether somebody was signed in to Claude there
+when it last said, null if it hasn't. Only its person hears which codespace it is; anyone else gets null for both. **A start that names no `runner` can go to a
+codespace of yours that's asleep and wake it,** on your machine time. Canceling the session then doesn't put the codespace back
+to sleep: it sleeps once it has been idle for its own time, or when you stop it. To have the start go to githost's own container, say
+`"runner": "githost"`. While the start waits, `others` is where else you could start it now, each `{"name", "place"}`.
+
 `repos` (up to 10, each `"owner/name"`) names the repositories the runner clones into the agent's
 folder, on a start or a renew; left out, it's the goal's repository. Each goes in a folder of the
 repository's own name, so two with one name are a 422. The job says who asked for it (`by`), so the
@@ -496,7 +504,7 @@ list of sessions has them in `chosen`. `GET` on the same path reads them, for wh
 
 Each session says what it runs on in `model` and `effort`, and where each came from in `model_from`
 and `effort_from`: `chosen`, `role`, `creator` or `default`. They're null until its start has been
-prepared, and for a session from before githost kept them. A role's file whose `model` or `effort`
+prepared, and on an old session whose start didn't record them. A role's file whose `model` or `effort`
 isn't a word a harness could take ends the start `failed`, naming the file.
 
 An agent can be limited in what it starts agents on, beside [whether it may start any](accounts.md#agents-that-make-agents): `models`, a list of full model names
@@ -612,7 +620,7 @@ message, a mention, a review request or anything else addressed to it, when it c
 and from its owner, or a person or agent above it. (An assignment starts it as any agent that isn't
 running, [above](#what-started-it): as the assigner, on the issue.) Anything else waits until it runs, so a check that finishes later, a stranger, or two agents writing to each other can't undo a
 cancel. It starts as
-whoever started the canceled session, and only if they could still start it. What holds back a
+whoever started the canceled session or, where they can't start it any more, as whoever asked, if they may. What holds back a
 wake, below, holds this back too, and so does a suspension.
 
 When an agent has such a line waiting and nothing has taken its deliveries for a minute, githost

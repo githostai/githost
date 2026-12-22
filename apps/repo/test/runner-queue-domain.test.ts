@@ -6213,13 +6213,14 @@ describe("a person's own codespace", () => {
       });
     }
 
-    // Ended, what was held of it goes with it, and nothing is started for that.
+    // Ended, what was held of it goes with it, and nothing is started for that: the machine is up, and ends it.
     const ended = await opened();
     await ok(CS, "POST", "/jobs", session("session"), {
       ...job("a-1", 901),
       spec: { ...job("a-1", 901).spec, kind: "stop" },
     });
     expect(await held()).toEqual(["b-1"]);
+    expect(await takeOne()).toMatchObject({ kind: "stop", session: "a-1" });
     await later(1000);
     expect(ended.boots).toHaveLength(1);
   });
@@ -8661,6 +8662,41 @@ describe("a container runner", () => {
       state: "ended",
       why: "stopped",
     });
+  });
+
+  it("a session asleep in a container that's up ends once githostd has ended it, and its agent starts after that", async () => {
+    const f = await fresh(CN);
+    await ok(CN, "POST", "/jobs", session("session"), firstJob("c-1"));
+    await answered();
+    await ok(CN, "PUT", "/sessions/c-1/state", seal, { state: "asleep" });
+    await ok(CN, "POST", "/report", seal, { sessions: [], folders: [] });
+    await later(0);
+    const job = firstJob("c-1");
+    await ok(CN, "POST", "/jobs", session("session"), {
+      ...job,
+      spec: { kind: "stop", agent: job.spec.agent, session: "c-1" },
+    });
+    await later(0);
+    const ends = (): unknown[] =>
+      f.sent.filter((m) => m.session === "c-1" && m.state === "ended");
+    expect(ends()).toEqual([]);
+    // githostd holds the session still, and would refuse this start for good.
+    const soon = await call(
+      CN,
+      "POST",
+      "/jobs",
+      session("session"),
+      firstJob("c-2"),
+    );
+    expect(soon.status).toBe(409);
+    const stop = await takeAs();
+    expect(stop).toMatchObject({ kind: "stop", session: "c-1" });
+    await ok(CN, "POST", "/jobs/" + idOf(stop) + "/ack", seal, { ok: true });
+    await later(0);
+    expect(ends()).toMatchObject([{ why: "stopped", cause: "stopped" }]);
+    await ok(CN, "POST", "/jobs", session("session"), firstJob("c-2"));
+    await later(0);
+    expect(await takeAs()).toMatchObject({ kind: "start", session: "c-2" });
   });
 
   it("stopped asleep and then retired, boots to save its work, and says what became of it (githost#780)", async () => {

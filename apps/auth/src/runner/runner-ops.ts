@@ -2013,6 +2013,45 @@ async function listAllowed(
 }
 
 /**
+ * GET /runners/:id/takes/:accountId, at the runner's owner: whether they may start agents on it, for the agent auth
+ * acts for, one of this owner's that somebody is taking over while it works there (SessionOps.takesPerson). 404 where
+ * the runner isn't here or was removed.
+ */
+function takes(
+  access: Account.ContextAccess,
+  id: string,
+  accountId: number,
+): Runner.Takes {
+  const { caller, context } = access;
+  const { sql } = context;
+  const agentId =
+    caller.kind === "claims" &&
+    caller.opened.claims.kind === "service" &&
+    caller.opened.claims.acting.kind === "for"
+      ? caller.opened.claims.acting.id
+      : undefined;
+  if (
+    agentId === undefined ||
+    AgentsSql.selectOwned(sql, agentId) === undefined
+  )
+    throw forbidden("Asked for an agent of this owner's");
+  const runner = RunnerSql.select(sql, {
+    accountId: context.entity.accountId,
+    id,
+  });
+  if (runner === undefined || runner.revokedAt !== null) throw noSuchRunner();
+  return {
+    takes: Runner.mayStartOn(
+      runner,
+      accountId,
+      () => RunnerSql.isAllowed(sql, runner, accountId),
+      undefined,
+    ),
+    name: runner.name,
+  };
+}
+
+/**
  * PUT and DELETE /runners/:id/allowed/:accountId: add someone to a computer's list, or take them off.
  * Adding is only for whoever registered it, whatever their role now, since it's their machine. Taking off is theirs too, or an
  * owner's of the organization whose computer it is, since it only narrows. What someone already
@@ -2089,6 +2128,7 @@ export {
   endIfDue,
   queueEnds,
   listAllowed,
+  takes,
   containerAgentOf,
   credentialFor,
   getRunner,

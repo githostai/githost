@@ -361,6 +361,12 @@ interface RunnerAllowedList {
   readonly allowed: readonly RunnerAllowed[];
 }
 
+/** GET /runners/:id/takes/:accountId: whether they may start agents on the runner (mayStartOn), and its name. */
+interface RunnerTakes {
+  readonly takes: boolean;
+  readonly name: string;
+}
+
 /** A change to a computer's list, as it's recorded: who, through what (a token's or a connected app's connection's id, or "session"), when. */
 interface RunnerAllowedChange {
   readonly allowedId: number;
@@ -685,6 +691,7 @@ export type {
   RunnerRefused as Refused,
   RunnerAllowed as Allowed,
   RunnerAllowedList as AllowedList,
+  RunnerTakes as Takes,
   RunnerAllowedChange as AllowedChange,
 };
 export {
