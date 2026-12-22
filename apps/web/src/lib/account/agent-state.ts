@@ -212,6 +212,11 @@ export function notHeard(st: AgentState): string {
   // Waking or starting, with nothing in its way: on its way, which a person waits through gladly (githost#230).
   if (st.state === "starting" && st.why === null)
     return "Not read yet. It's waking, and reads this as it starts.";
+  // Its computer is offline (githost#237): nothing is waking there, so the line says what it waits for.
+  if (st.lost !== undefined)
+    return st.lost.movesAt === null
+      ? `Not read yet. It reads this once ${st.lost.computer} is back.`
+      : `Not read yet. It reads this once ${st.lost.computer} is back, or when it starts somewhere else.`;
   return "Not read yet";
 }
 

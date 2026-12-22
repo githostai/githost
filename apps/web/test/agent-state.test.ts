@@ -454,3 +454,24 @@ void test("a message it hasn't heard says it's on its way while it wakes", () =>
     "Not read yet",
   );
 });
+
+void test("a message to an agent whose computer is offline says what it waits for", () => {
+  const st = {
+    state: "waiting",
+    label: undefined,
+    at: 1,
+    live: true,
+    by: null,
+    why: "Its computer, studio, is offline",
+    session: null,
+    next: "none",
+  } as const;
+  assert.equal(
+    notHeard({ ...st, lost: { computer: "studio", since: 1, movesAt: 2 } }),
+    "Not read yet. It reads this once studio is back, or when it starts somewhere else.",
+  );
+  assert.equal(
+    notHeard({ ...st, lost: { computer: "studio", since: 1, movesAt: null } }),
+    "Not read yet. It reads this once studio is back.",
+  );
+});
