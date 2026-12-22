@@ -8,6 +8,7 @@ import type {
   D1Database,
   DurableObjectNamespace,
   Fetcher,
+  Queue,
   R2Bucket,
   WorkerVersionMetadata,
 } from "@cloudflare/workers-types";
@@ -31,6 +32,9 @@ interface AuthEnv {
   readonly RunnerQueueDomain: DurableObjectNamespace;
   /** repo's too: an account's secrets, asked only whether a model credential is kept for an agent. */
   readonly KeysDomain: DurableObjectNamespace;
+  /** Wakes, as repo's Inbox sends them: asked again here once an agent has waited for its computer (session/move). */
+  readonly WakeQueue: Queue;
+
   /** D1: sign-in's identities, settings and invites (auth's own), and the directory (accounts' writer). */
   readonly signin: D1Database;
   readonly directory: D1Database;

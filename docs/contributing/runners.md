@@ -142,7 +142,7 @@ githostd reports when something changes, with a keepalive every few minutes. The
 - **A session asleep is `waiting`, never failed,** even with its budget spent. Funding it carries it on. So is a running
   one that has been between turns for 45 seconds, as its owner's lists are told.
 - **The model somebody chose and the one that ran are kept apart.** With one value, an inherited model would look chosen. githost keeps no list of models, so a mistyped one is accepted, and the session says so.
-- **Whether a Remote Control link is live is read from what Claude Code prints,** about once a minute, and reported only when it changes. Claude Code prints nothing about some drops, so githost can call a link live when it isn't. The causes are in `packages/lib/src/remote-control.ts`, and a test in `harness.rs` holds githostd's to that list.
+- **Whether a Remote Control link is live is read from what Claude Code prints,** about once a minute, and reported only when it changes. Claude Code prints nothing about some drops, so githost can call a link live when it isn't. The causes are in `packages/lib/src/remote-control.ts`, and a test in `harness.rs` holds githostd's to that list. Down for five minutes, its person hears once, and the line is marked done when the link is back or the session has ended (`tellLink`). A sleep leaves it, so a link that can't come up isn't news again after each wake.
 
 A transcript goes up when a turn ends, and during a turn only while someone has the session's page open. It goes in pieces that end where a line does, because githost reads each line whole: it keeps the conversation in it and nothing else (`packages/lib/src/conversation.ts`), and none of a line that arrives in two pieces.
 
