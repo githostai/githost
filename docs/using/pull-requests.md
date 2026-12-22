@@ -56,7 +56,7 @@ pull request needs now, in one sentence. Below it:
 
 Under **Review**, you have three equal answers:
 
-- **Approve:** ready to merge at this head. It's kept on the commit you were reading: if somebody has pushed since,
+- **Approve:** ready to merge as it is. It's kept on the commit you were reading: if somebody has pushed since,
   githost says so and links to what's new.
 - **Request changes:** changes for the author to make. Merging waits for their next push.
 - **Request a review** from someone else who knows the code. If yours was requested, that request is
