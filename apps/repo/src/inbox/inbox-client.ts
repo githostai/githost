@@ -217,6 +217,27 @@ async function waitingInboxDeliveries(
   ).json<Inbox.TakeAnswer>();
 }
 
+/** `GET /deliveries/acknowledged` (a session of the owner's): the lines it acknowledged last. */
+async function acknowledgedInboxLines(
+  access: Inbox.DomainAccess,
+  ref: Inbox.Ref,
+): Promise<Inbox.AcknowledgedAnswer> {
+  return (
+    await callInbox(access, ref, "GET", "/deliveries/acknowledged")
+  ).json<Inbox.AcknowledgedAnswer>();
+}
+
+/** `POST /deliveries/again` (the same session): its conversation doesn't have these; offered again. */
+async function giveInboxLinesAgain(
+  access: Inbox.DomainAccess,
+  ref: Inbox.Ref,
+  lines: readonly string[],
+): Promise<Inbox.AgainAnswer> {
+  return (
+    await callInbox(access, ref, "POST", "/deliveries/again", { lines })
+  ).json<Inbox.AgainAnswer>();
+}
+
 /** `GET /ready` (the owner): what's ready for them, gone wrong first, at most `limit` (20). */
 async function readyInbox(
   access: Inbox.DomainAccess,
@@ -742,6 +763,8 @@ export {
   heldInbox as held,
   takeInboxDeliveries as take,
   waitingInboxDeliveries as waiting,
+  acknowledgedInboxLines as acknowledged,
+  giveInboxLinesAgain as giveAgain,
   readyInbox as ready,
   askedInbox as asked,
   waitForInboxDelivery as waitForDelivery,
