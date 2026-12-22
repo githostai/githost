@@ -28,6 +28,8 @@ let name = "";
 let description = "";
 let visibility: "private" | "public" = "private";
 let formError: string | null = null;
+/** Paused, not refused: a private template's files are about to be public. */
+let paused = false;
 let readme = false;
 let gitignore = "";
 let license = "";
@@ -65,8 +67,11 @@ if (Astro.request.method === "POST") {
     name === "" ? "Give the repository a name."
     : !/^[A-Za-z0-9._-]+$/.test(name) ? "A name is letters, digits, “.”, “-” and “_” only."
     : !owners.includes(owner) ? "You can create repositories only for yourself or an organization you own."
-    : untold && template !== null ? `${template.name} is private, and in a public repository anyone could read the files copied from it. Choose Private, or create it again to go ahead.`
     : null;
+  if (formError === null && untold && template !== null) {
+    paused = true;
+    formError = `${template.name} is private, and in a public repository anyone could read the files copied from it. Choose Private, or create it again to go ahead.`;
+  }
   if (formError === null) {
     try {
       const start: Start =
@@ -96,7 +101,7 @@ const others = LICENSES.filter((l) => !l.featured);
   </PageHeader>
   <div class="nr">
     <form method="post" action={newRepoPath()} class="nr-sheet">
-      {formError && <Flash variant="danger" title={Astro.request.method === "POST" ? "Couldn't create it." : "No such template."} focus>{formError}</Flash>}
+      {formError && <Flash variant={paused ? "attention" : "danger"} title={paused ? "Not created yet." : Astro.request.method === "POST" ? "Couldn't create it." : "No such template."} focus>{formError}</Flash>}
       {template !== null && (
         <>
           <p class="nr-from">From the template <a href={repoPath(template.name)}>{template.name}</a> · <a href={newRepoPath(owner === me.name ? undefined : owner)}>Start empty instead</a></p>
@@ -137,7 +142,7 @@ const others = LICENSES.filter((l) => !l.featured);
       </fieldset>
       {template !== null ? (
         <>
-          {template.closed && <p class="nr-closed" role="status"><Icon name="alert" /> <span>{template.name} is private. In a public repository, anyone can read the files copied from it.</span></p>}
+          {template.closed && !paused && <p class="nr-closed" role="status"><Icon name="alert" /> <span>{template.name} is private. In a public repository, anyone can read the files copied from it.</span></p>}
           <label class="nr-check">
             <input type="checkbox" name="every_branch" checked={everyBranch} />
             <span>Copy every branch<span class="hint nr-check-d">Otherwise only the default branch is copied. Each branch arrives as one new commit, without the template's history.</span></span>
