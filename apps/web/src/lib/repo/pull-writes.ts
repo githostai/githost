@@ -5,6 +5,7 @@
 // their ids, and submitting a pending review one more for its drafts, which tell no one until then. A review
 // reads the pull request once more, to say so where it isn't on the newest commit.
 import type * as Pulls from "@githost/repo/pulls";
+import { MAX_REVIEWERS } from "@githost/repo/pulls";
 import { pushedSince } from "../earlier-review";
 import { short } from "../format";
 import { leftOutNotice } from "@githost/rest/bodies";
@@ -13,6 +14,7 @@ import { HttpError } from "@githost/lib/http-error";
 import * as MergeClient from "@githost/repo/merge-client";
 import * as MergeQueueClient from "@githost/repo/merge-queue-client";
 import * as PullsClient from "@githost/repo/pulls-client";
+import * as TenantClient from "@githost/repo/tenant";
 import type { Earlier, LineComment, PullWrites } from "../collab-forms";
 import type { Services } from "../services/request";
 import { deleteBranch } from "./branch-writes";
@@ -90,10 +92,42 @@ function headMoved(e: unknown): never {
   throw e;
 }
 
+/** What `teams` are called, where the viewer may ask every one to review here: one the Tenant leaves out can't open it. */
+async function canAsk(
+  s: Services,
+  repo: { readonly repoId: number; readonly ownerId: number },
+  teams: readonly number[],
+): Promise<readonly string[] | undefined> {
+  const { TenantDomain } = await s.env();
+  const known = await s.withSeal((on) => {
+    s.budget.spend("tenant teams to ask");
+    return TenantClient.teamsWhich(
+      { TenantDomain, token: on ?? undefined },
+      { tenantId: repo.ownerId },
+      { ids: teams, opens: repo.repoId },
+    );
+  });
+  const called = new Map(known.teams.map((t) => [t.teamId, t.name]));
+  const named = teams.flatMap((t) => called.get(t) ?? []);
+  return named.length === teams.length ? named : undefined;
+}
+
+/** Refused the answer, somebody outside the organization can ask none. Anything else is a failure. */
+function notTheirs(e: unknown): undefined {
+  if (e instanceof HttpError && (e.status === 403 || e.status === 404))
+    return undefined;
+  throw e;
+}
+
 /** Pull request `number`'s writes in `repo`, as the viewer. */
 export function repoPullWrites(
   s: Services,
-  repo: { readonly repoId: number; readonly full: string },
+  repo: {
+    readonly repoId: number;
+    /** Whose repository it is: its teams are the ones that can be asked. */
+    readonly ownerId: number;
+    readonly full: string;
+  },
   number: number,
 ): PullWrites {
   const { repoId, full } = repo;
@@ -128,37 +162,52 @@ export function repoPullWrites(
     requestReviewers: async (add, remove) => {
       // One directory read for every name, then a request and a withdrawal (repo's 422 for one
       // who can't review: the author, or someone without read).
-      const ids = await accountIds(s, [...add, ...remove]);
+      const ids = await accountIds(s, [...add.people, ...remove.people]);
       const idsOf = (logins: readonly string[]) =>
         logins.map((l) => {
           const id = ids.get(l.toLowerCase());
           if (id === undefined) throw refused(noOne([l]));
           return id;
         });
-      const adding = idsOf(add);
-      const removing = idsOf(remove);
+      const adding = idsOf(add.people);
+      const removing = idsOf(remove.people);
+      // A form can say any id, and each team asked tells its members. The Tenant answers on the viewer's own seal,
+      // so only somebody inside the organization asks one, and only one that can open this (1, as REST does).
+      if (adding.length + add.teams.length > MAX_REVIEWERS)
+        throw refused(`At most ${String(MAX_REVIEWERS)} reviewers at once.`);
+      const asked =
+        add.teams.length === 0
+          ? []
+          : await canAsk(s, repo, add.teams).catch(notTheirs);
+      if (asked === undefined)
+        throw refused(
+          add.teams.length === 1
+            ? "That team can't be asked to review here."
+            : "One of those teams can't be asked to review here.",
+        );
       // Asked first: repo refuses a request whole (the author, or past the most a pull request
       // takes), and by then nobody's request has been withdrawn, so someone is always still asked.
-      if (adding.length > 0)
+      if (adding.length > 0 || add.teams.length > 0)
         await onRepo(s, "repo request reviewers", (a) =>
           PullsClient.requestReviewers(
             a,
             repoId,
             number,
-            { reviewers: adding },
+            { reviewers: adding, teams: add.teams },
             "add",
           ),
         );
-      if (removing.length > 0)
+      if (removing.length > 0 || remove.teams.length > 0)
         await onRepo(s, "repo withdraw reviewers", (a) =>
           PullsClient.requestReviewers(
             a,
             repoId,
             number,
-            { reviewers: removing },
+            { reviewers: removing, teams: remove.teams },
             "remove",
           ),
         );
+      return { asked };
     },
     comment: (body, sendId) =>
       repoIssueWrites(s, repo, number).comment(body, sendId),
