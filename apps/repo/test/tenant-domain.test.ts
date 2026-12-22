@@ -8840,7 +8840,7 @@ describe("a site administrator's step into somebody's own, told to them (githost
     await put(access, outside, write, "  mona asked me to\n let lisa in ");
     expect(await tellAll("org")).toBe(1);
     expect(await lines("person")).toEqual([
-      "chris, a site administrator, gave lisa Write in octo-org/vault. Their reason: “mona asked me to let lisa in”",
+      "chris, a site administrator, gave lisa Write in octo-org/vault. Their reason: “mona asked me to let lisa in.”",
     ]);
     // Not whoever did it, and not whoever it was given to: this line is the owners'.
     expect(await lines("stranger")).toEqual([]);
@@ -8855,6 +8855,71 @@ describe("a site administrator's step into somebody's own, told to them (githost
         { entry: { admin: true }, reason: "mona asked me to let lisa in" },
       ],
     });
+  });
+
+  it("tells a person before their account goes back, to when, and what may work again; asked again, once", async () => {
+    const restore = async (to: number | null): Promise<void> => {
+      const res = await env.TenantDomain.getByName(tenantName("person")).fetch(
+        "https://tenant.local/audit/restores",
+        {
+          method: "POST",
+          headers: {
+            Authorization: "Bearer " + String(await sealFor(outside)),
+            "Content-Type": "application/json",
+            ...reasonHeader("its rows were damaged"),
+          },
+          body: JSON.stringify({ kind: "account", id: A.person, to }),
+        },
+      );
+      expect(res.status, await res.text()).toBe(204);
+    };
+    const to = Date.UTC(2026, 11, 20, 14, 5);
+    await restore(to);
+    // The object wasn't ready, and it's asked again.
+    await restore(to);
+    expect(await tellAll("person")).toBe(1);
+    expect(await lines("person")).toEqual([
+      "chris, a site administrator, asked to put your account back as it was at Dec 20, 2026, 2:05 PM UTC. " +
+        "Their reason: “its rows were damaged.” Tokens and keys ended since then may work again. Look through them.",
+    ]);
+    await restore(to + 60_000);
+    expect(await tellAll("person")).toBe(1);
+  });
+
+  it("tells an act that reaches many agents once, however many copies come", async () => {
+    const act = crypto.randomUUID();
+    const send = async (seq: number): Promise<void> => {
+      const entry: Audit.Entry = {
+        v: 1,
+        act,
+        at: Date.now(),
+        by: { kind: "user", id: A.stranger, owner: null, chain: [] },
+        admin: true,
+        through: null,
+        from: null,
+        what: "agent",
+        who: { kind: "account", id: A.agent + seq },
+        on: { kind: "agent", id: A.agent + seq },
+        before: { revokedAt: null, retiredAt: null },
+        after: { revokedAt: 1, retiredAt: null },
+      };
+      await ok(tenantName("org"), "POST", "/audit/copies", repoSvc("audit"), {
+        origin: "r" + String(seq),
+        copies: [
+          {
+            seq: 1,
+            entry: JSON.stringify(entry),
+            names: [{ id: A.agent + seq, name: "octo-org/bot-" + String(seq) }],
+            reason: "it left",
+          },
+        ],
+      });
+    };
+    await send(1);
+    expect(await tellAll("org")).toBe(1);
+    await send(2);
+    expect(await tellAll("org")).toBe(0);
+    expect(await lines("person")).toHaveLength(1);
   });
 
   it("says so when no reason was given", async () => {
@@ -8915,7 +8980,7 @@ describe("a site administrator's step into somebody's own, told to them (githost
     await send(2, "a-kind-nobody-wrote-words-for");
     await tellAll("person");
     expect(await lines("person")).toEqual([
-      "chris, a site administrator, made a link that signs in to your account. Their reason: “you were locked out”",
+      "chris, a site administrator, made a link that signs in to your account. Their reason: “you were locked out.”",
     ]);
 
     // The link used, by whoever had it: an act of its own that names the link's.
@@ -8942,7 +9007,7 @@ describe("a site administrator's step into somebody's own, told to them (githost
     });
     await tellAll("person");
     expect(await lines("person")).toContain(
-      "Somebody signed in to your account with the link chris, a site administrator, made. Their reason: “you were locked out” If that wasn't you, sign out everywhere.",
+      "Somebody signed in to your account with the link chris, a site administrator, made. Their reason: “you were locked out.” If that wasn't you, sign out everywhere.",
     );
     expect(await lines("person")).toHaveLength(2);
   });

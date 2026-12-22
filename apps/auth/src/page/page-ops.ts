@@ -49,6 +49,12 @@ async function mayOf(
   access: Account.ContextAccess,
   now: number,
 ): Promise<Page.May> {
+  // Each notes how it let the caller in, so each is asked with a note of its own.
+  const apart = (): Account.ContextAccess => ({
+    ...access,
+    admitted: { onlyAsAdmin: false, reason: undefined },
+  });
+  const [revoking, restoring] = [apart(), apart()];
   const [
     goal,
     bio,
@@ -77,8 +83,8 @@ async function mayOf(
       BudgetOps.requireAgentFunder(access);
       return Promise.resolve();
     }),
-    allows(() => TreeOps.requireRevoker(access)),
-    allows(() => TreeOps.requireRestorer(access)),
+    allows(() => TreeOps.requireRevoker(revoking)),
+    allows(() => TreeOps.requireRestorer(restoring)),
     allows(() => TreeOps.requireRetirer(access)),
     allows(() => AgentsOps.requireGrantChooser(access)),
     // Whether the caller turns it at all: off is what every setter may (requireMayStartSetter).
@@ -93,7 +99,9 @@ async function mayOf(
     fund,
     give,
     revoke,
+    revokeAsAdmin: revoking.admitted.onlyAsAdmin,
     restore,
+    restoreAsAdmin: restoring.admitted.onlyAsAdmin,
     retire,
     grant,
     startSwitch,

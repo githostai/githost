@@ -1,7 +1,7 @@
 // A site administrator is about to put a repository or an account back as it was (api's admin-pitr.ts). The owner's
 // Tenant writes it down and queues the telling before it happens (githost#766): what goes back takes its own log with
 // it, and may be somebody's whole account, so nothing written there afterward could be relied on to say it.
-import type * as Audit from "@githost/lib/audit";
+import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import { HttpError } from "@githost/lib/http-error";
 import * as AuditActs from "../audit-acts.ts";
@@ -25,12 +25,27 @@ function parse(body: Readonly<Record<string, unknown>>): Restore {
   });
 }
 
-/** Write it down, as the administrator's act, whose owners are told as of any other. */
+/** Asked for again within this, a restore is the same one tried again: api answers 503 until the object is ready for it. */
+const SAME_ASK_MS = 60 * 60_000;
+
+/**
+ * Write it down, as the administrator's act, whose owners are told as of any other. The same person asking for the
+ * same moment again soon after is one ask, told once. A bookmark's moment isn't known, so each of those is its own.
+ */
 function asked(
   access: Tenant.ContextAccess,
   { on, to }: Restore,
   now: number,
 ): void {
+  const before = AuditSql.last(access.context.sql, on, "restore");
+  const by = Audit.actorOfClaims(access.opened?.claims).by?.id;
+  if (
+    to !== null &&
+    before?.after?.["wasAt"] === to &&
+    before.by?.id === by &&
+    now - before.at < SAME_ASK_MS
+  )
+    return;
   AuditActs.byCaller(
     access,
     now,
@@ -40,7 +55,7 @@ function asked(
         who: null,
         on: on satisfies Audit.On,
         before: null,
-        after: { to },
+        after: { wasAt: to },
       });
     },
     undefined,

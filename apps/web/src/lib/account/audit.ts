@@ -40,6 +40,8 @@ export interface AuditRow {
   /** Who, by the name they had then; null for nobody (a date passing). */
   readonly by: string | null;
   readonly admin: boolean;
+  /** Why a site administrator made it, in their words; null where they gave no reason, or none made it. */
+  readonly reason: string | null;
   /** What a person did it through, where it wasn't a page they signed in to; null for that, and for an agent. */
   readonly through: string | null;
   /** The page where what stands can be changed or ended; null where nothing stands, or no page has it. */
@@ -73,6 +75,7 @@ export type AuditValue = string | { readonly at: number };
 /** Each kind of change in words; one not listed reads as its word. */
 const WHAT: Readonly<Record<string, string>> = {
   repository: "repository",
+  restore: "restore",
   account: "account",
   role: "role",
   "shut-out": "shut out",
@@ -218,6 +221,7 @@ const FIELD: Readonly<Record<string, string>> = {
   refs: "Branches",
   paths: "Folders",
   expiresAt: "Expires",
+  wasAt: "As it was at",
   visibility: "Visibility",
   state: "State",
   pattern: "Branches",
@@ -510,6 +514,8 @@ function changesOf(
           k === "agents" ||
           k === "where",
       )
+      // A restore by a bookmark doesn't know its moment.
+      .filter((k) => what !== "restore" || after[k] !== null)
       // The commit says which register.ts it is.
       .filter((k) => what !== "mods" || (k !== "file" && k !== "declared"))
       // Where a budget's money came from, when that's another budget: its ledger's own words for the row aren't
@@ -720,6 +726,8 @@ function sentenceOf(
       return r.by !== null && r.by === r.who
         ? `${by} used a link to sign in to ${whose} account`
         : `${by} ended a link to sign in to ${whose} account`;
+    case "restore":
+      return `${by} asked to put ${me(r.on) ? "your account" : r.on} back as it was`;
     case "site-admin":
       return made
         ? `${by} made ${who} a site administrator`
@@ -916,6 +924,7 @@ export function rowOf(
     at: e.at,
     by: e.by === null ? null : named(e.by.id),
     admin: e.admin,
+    reason: l.reason,
     what: e.what,
     whatWords: WHAT[e.what] ?? e.what,
     why,

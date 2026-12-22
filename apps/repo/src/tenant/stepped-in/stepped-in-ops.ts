@@ -210,7 +210,7 @@ function did(e: Audit.Entry, tenantId: number, names: Names): string {
         ? "made the repository " + where
         : "changed the repository " + where;
     case "restore": {
-      const to = after?.["to"];
+      const to = after?.["wasAt"];
       return (
         "asked to put " +
         (on.kind === "repository" ? where : account) +
@@ -233,7 +233,9 @@ const lookAt = (e: Audit.Entry): string =>
 
 /** A reason as the line ends with it: in the administrator's words, or that there were none. */
 const because = (reason: string | null): string =>
-  reason === null ? "They gave no reason." : "Their reason: “" + reason + "”";
+  reason === null
+    ? "They gave no reason."
+    : "Their reason: “" + reason + (/[.!?…]$/.test(reason) ? "”" : ".”");
 
 /**
  * The line for act `act`: null where the log has nothing to tell of it. An administrator's says who, what and why.

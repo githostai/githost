@@ -235,7 +235,7 @@ type AuditWhat =
   /** The repository itself: made (whose, and who could see it then), deleted, restored, purged. */
   | "repository"
   /**
-   * A repository or an account a site administrator put back as it was at an earlier moment, `on` it: `{to}`, the
+   * A repository or an account a site administrator put back as it was at an earlier moment, `on` it: `{wasAt}`, that
    * moment (epoch ms), or null where they gave a bookmark. In its owner's Tenant alone, written before it happens:
    * what goes back takes its own log with it.
    */

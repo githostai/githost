@@ -19,19 +19,22 @@ import Icon from "../../../components/Icon.astro";
 import Label from "../../../components/Label.astro";
 import ProviderMark from "../../../components/ProviderMark.astro";
 import PageHeader from "../../../components/PageHeader.astro";
+import WhyStepIn from "../../../components/WhyStepIn.astro";
 import Time from "../../../components/Time.astro";
 import SettingsLayout from "../../../layouts/SettingsLayout.astro";
 import { box, unsent } from "../../../lib/form-fields";
 import { staleLine, untouched } from "../../../lib/edit-conflict";
+import { WHY_MISSING, whyOf } from "../../../lib/account/stepping-in";
 import { flash } from "../../../lib/page";
 import { whoDid } from "../../../lib/format";
 
 const { services, me } = Astro.locals;
 if (!me?.admin) return Astro.rewrite("/404");
 /** auth's sign-in settings routes, acting for the administrator. */
-const access = async () => ({
+const access = async (reason?: string) => ({
   AuthService: (await services.env()).AuthService,
   token: await services.claim("auth", "admin"),
+  reason,
 });
 const here = "/settings/instance/sign-in";
 const back = (k: "done" | "failed", text: string) => Astro.redirect(`${here}?${new URLSearchParams({ [k]: text })}`, 303);
@@ -44,7 +47,7 @@ const LINK_HOURS = [
 ] as const;
 let link: (Service.SignInLink & { lasts: string }) | null = null;
 /** A sign-in link refused: why, beside the form, with the login as it was typed. */
-let linkRefused: { login: string; why: string } | null = null;
+let linkRefused: { login: string; why: string; reason?: string | undefined } | null = null;
 
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
@@ -89,23 +92,27 @@ if (Astro.request.method === "POST") {
       await ServiceClient.deleteInvite(await access(), email);
       return back("done", `Revoked the invite for ${email}.`);
     }
-    if (action === "link") {
+    // Whoever's account it is hears of the link, and why.
+    const reason = whyOf(form);
+    if ((action === "link" || action === "unlink") && reason === undefined)
+      linkRefused = { login: String(form.get("login") ?? "").trim(), why: WHY_MISSING.slice(0, -1) };
+    else if (action === "link") {
       const asked = Number(form.get("hours"));
       const { hours, label } = LINK_HOURS.find((h) => h.hours === asked) ?? LINK_HOURS[1];
       services.budget.spend("auth sign-in link");
-      const made = await ServiceClient.createSignInLink(await access(), { login: String(form.get("login") ?? "").trim(), hours });
+      const made = await ServiceClient.createSignInLink(await access(reason), { login: String(form.get("login") ?? "").trim(), hours });
       link = { ...made, lasts: label };
     }
-    if (action === "unlink") {
+    else if (action === "unlink") {
       const login = String(form.get("login") ?? "").trim();
       services.budget.spend("auth revoke sign-in link");
-      await ServiceClient.deleteSignInLink(await access(), login);
+      await ServiceClient.deleteSignInLink(await access(reason), login);
       return back("done", `Revoked the sign-in link for ${login}.`);
     }
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     if (action === "link" || action === "unlink")
-      linkRefused = { login: String(form.get("login") ?? "").trim(), why: e.message };
+      linkRefused = { login: String(form.get("login") ?? "").trim(), why: e.message, reason: whyOf(form) };
     else return back("failed", `Not saved: ${e.message}.`);
   }
 }
@@ -267,6 +274,7 @@ const MODES: { value: Service.JoinMode; label: string; hint: string }[] = [
               {LINK_HOURS.map((h) => <option value={String(h.hours)} selected={h.hours === 24}>{h.label}</option>)}
             </select>
           </div>
+          <WhyStepIn id="link-why" told="that person" value={linkRefused?.reason} />
           <Button type="submit" name="action" value="link">Create link</Button>
           <Button type="submit" name="action" value="unlink">Revoke the link</Button>
         </form>

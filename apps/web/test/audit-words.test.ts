@@ -25,6 +25,7 @@ const listed = (
   projects: [],
   repository: null,
   signIn: null,
+  reason: null,
   ...l,
   entry: {
     v: 1,

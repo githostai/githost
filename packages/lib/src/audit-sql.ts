@@ -262,6 +262,25 @@ function selectLastEnded(
   return row === undefined ? undefined : (JSON.parse(row.entry) as Audit.Entry);
 }
 
+/** The latest entry of `what` on `on`, this object's own: found as selectLastEnded finds its. */
+function selectLast(
+  sql: SqlStorage,
+  on: Audit.On,
+  what: Audit.What,
+): Audit.Entry | undefined {
+  const row = sql
+    .exec<{ readonly entry: string }>(
+      "SELECT entry FROM audit_log WHERE json_extract(entry, '$.on.kind') = ? " +
+        "AND json_extract(entry, '$.on.id') = ? AND origin IS NULL " +
+        "AND json_extract(entry, '$.what') = ? ORDER BY seq DESC LIMIT 1",
+      on.kind,
+      on.id,
+      what,
+    )
+    .toArray()[0];
+  return row === undefined ? undefined : (JSON.parse(row.entry) as Audit.Entry);
+}
+
 /** The entry of `what` that act `act` made in this object, if it made one: by the index on acts. */
 function selectOfAct(
   sql: SqlStorage,
@@ -591,6 +610,7 @@ export {
   MAX_PAGE,
   selectAuditAfter as selectAfter,
   selectAuditPage as selectPage,
+  selectLast as last,
   selectLastEnded as lastEnded,
   selectOfAct as ofAct,
   selectActEntries as entriesOf,

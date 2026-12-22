@@ -62,8 +62,12 @@ interface PageMay {
   readonly give: boolean;
   /** POST /revoke. */
   readonly revoke: boolean;
+  /** They may only as a site administrator, so its owner is told, and the page asks them why (githost#766). */
+  readonly revokeAsAdmin: boolean;
   /** POST /restore: its person owner, an owner of its organization or a site administrator; only an administrator where one revoked it. */
   readonly restore: boolean;
+  /** As revokeAsAdmin. */
+  readonly restoreAsAdmin: boolean;
   /** POST /retire: its person owner, its chain, an owner of its organization, or a site administrator. */
   readonly retire: boolean;
   /**
