@@ -73,7 +73,7 @@
 .notice strong,
 /* With a button: on a phone a long one goes under the words, and a short one (Undo) stays on their line. */
 .flash-body:has(+ .flash-actions) {
-  min-width: min(14rem, 100% - 2rem);
+  min-width: min(14rem, 100% - 5.5rem);
 }
 .flash strong {
   color: var(--c);
