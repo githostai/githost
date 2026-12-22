@@ -4448,8 +4448,9 @@ describe("its items follow their issues", () => {
     // it can be.
     const late = await issue("Late");
     const gone = { repoId: repo.id, number: late, purged: false };
+    const soon = Date.now() + 3_600_000;
     await ok(
-      call(P, repoSeal, "PUT", "/items/deleted", { ...gone, deletedAt: 2 }),
+      call(P, repoSeal, "PUT", "/items/deleted", { ...gone, deletedAt: soon }),
     );
     const adding = {
       repoId: repo.id,
@@ -4461,7 +4462,7 @@ describe("its items follow their issues", () => {
     const retold = {
       ...stale,
       issue: { ...stale.issue, number: late },
-      readAt: 3,
+      readAt: soon + 1,
     };
     expect(
       (await call(P, repoSeal, "PUT", "/items/facts", retold)).status,
@@ -4478,6 +4479,107 @@ describe("its items follow their issues", () => {
     expect((await members(repo.id)).filter((m) => m.number === secret)).toEqual(
       [],
     );
+  });
+
+  it("adds an issue its repository has again, brought back to an earlier time, or another one under a deleted one's number (githost#551)", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Brought back");
+    const repo = await makeRepo(OWNER);
+    const [P, R] = [projectOf(p.id), repoOf(repo.id)];
+    const numbers = [];
+    for (const title of ["Alone", "In a batch", "Another's number"])
+      numbers.push(
+        (
+          await ok(
+            call<{ number: number }>(R, owner, "POST", "/issues", {
+              title,
+              body: "",
+            }),
+          )
+        ).number,
+      );
+    const [alone = 0, batched = 0, reused = 0] = numbers;
+    const at = { repoId: repo.id, owner: "p4801", repo: repo.name };
+    const add = async (number: number) =>
+      (
+        await ok(
+          call<Projects.FramedItem>(P, owner, "POST", "/items", {
+            ...at,
+            number,
+          }),
+        )
+      ).item;
+    await ok(
+      call(P, owner, "POST", "/fields", { name: "Notes", dataType: "TEXT" }),
+    );
+    const notes =
+      (await ok(call<Projects.Framed>(P, owner, "GET", "/fields"))).fields.find(
+        (f) => f.name === "Notes",
+      )?.fieldId ?? expect.fail("Notes");
+    const items = async () =>
+      (
+        await ok(call<Projects.FramedItems>(P, owner, "GET", "/items"))
+      ).page.rows.map((i) => ({
+        itemId: i.itemId,
+        number: Projects.contentFacts(i.content)?.number,
+        notes: i.values.filter((v) => v.fieldId === notes).length,
+      }));
+    for (const n of numbers)
+      await ok(
+        call(P, owner, "PATCH", "/items/" + String((await add(n)).itemId), {
+          values: [{ fieldId: notes, value: { text: "kept words" } }],
+        }),
+      );
+    const before = await items();
+    // The Project heard of three deletes its repository no longer knows of, and nobody tells it so.
+    const repoSeal = await testSeal({
+      iss: "repo",
+      key: TEST_KEYS.repoPrivate,
+      sub: { kind: "service", purpose: "project-facts", anonymous: true },
+    });
+    for (const number of numbers)
+      await ok(
+        call(P, repoSeal, "PUT", "/items/deleted", {
+          repoId: repo.id,
+          number,
+          deletedAt: Date.now() - 1000,
+          purged: false,
+        }),
+      );
+    expect(await items()).toEqual([]);
+    // The one it kept under the third's number was opened at another time: another issue.
+    await runInDurableObject(P, (_o, state: DurableObjectState) => {
+      state.storage.sql.exec(
+        "UPDATE deleted_items SET kept = json_set(kept, '$.item.facts', json_set(json_extract(kept, '$.item.facts'), '$.createdAt', 1) || '') WHERE number = ?",
+        reused,
+      );
+    });
+
+    await add(alone);
+    const batch = await ok(
+      call<Projects.FramedItemsAdded>(P, owner, "POST", "/items/batch", {
+        ...at,
+        numbers: [batched],
+        values: [],
+        named: [],
+      }),
+    );
+    expect(batch.already).toEqual([batched]);
+    const fresh = await add(reused);
+    const after = await items();
+    expect(after.filter((i) => i.number !== reused)).toEqual(
+      before.filter((i) => i.number !== reused),
+    );
+    expect(after.filter((i) => i.number === reused)).toEqual([
+      { itemId: fresh.itemId, number: reused, notes: 0 },
+    ]);
+    expect(before.map((i) => i.itemId)).not.toContain(fresh.itemId);
+    // The Project's count of open items in the directory's words: all three.
+    expect(
+      (
+        await ok(call<Projects.Burnup>(P, owner, "GET", "/insights/burnup"))
+      ).points.at(-1)?.open,
+    ).toBe(3);
   });
 
   it("records the membership at the add, and a change reaches the item through the Repo's queue, closed → Done", async () => {
