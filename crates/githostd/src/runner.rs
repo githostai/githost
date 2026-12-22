@@ -60,6 +60,42 @@ pub struct LeftUp {
     pub since: i64,
 }
 
+/// What githost was told a session has listening. Not on Windows, where which programs are a session's isn't known, so
+/// nothing is said.
+#[cfg(unix)]
+#[derive(Default, Clone)]
+struct AppsTold {
+    /// When it was last looked at, in seconds.
+    at: i64,
+    /// None until githost has heard, or refused, a first list.
+    has: Option<serde_json::Value>,
+}
+
+#[cfg(unix)]
+/// How long between two looks at what a session has listening while nothing else changes, in seconds: a look asks
+/// every process.
+const APPS_LOOK_SECS: i64 = 60;
+
+#[cfg(unix)]
+/// Whether to look: as a session comes up, whatever it has, since githost may hold what it had before; then
+/// between its turns, when an app is there to be looked at.
+fn apps_due(told: Option<&AppsTold>, in_turn: bool, now: i64) -> bool {
+    told.is_none_or(|t| now - t.at >= APPS_LOOK_SECS && (!in_turn || t.has.is_none()))
+}
+
+#[cfg(unix)]
+/// What githost has once a list was sent. Where the answer was lost it may hold that list or the one before, so
+/// neither counts as told, and the next look sends whatever it finds. One refused for good isn't sent again.
+fn apps_heard(
+    sent: &Result<(), (bool, String)>,
+    report: serde_json::Value,
+) -> Option<serde_json::Value> {
+    match sent {
+        Err((true, _)) => None,
+        Ok(()) | Err((false, _)) => Some(report),
+    }
+}
+
 /// A command an agent left running after its turn that was stopped, having had as long as one may (program#474).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct CommandStopped {
@@ -328,6 +364,9 @@ pub struct EndedFolder {
     /// the next try leaves them as they are.
     #[serde(default)]
     pub saved: Vec<Value>,
+    /// What each of those clones held then (clone_state.rs), by `repo`. Never sent.
+    #[serde(default)]
+    pub holds: BTreeMap<String, String>,
     /// What its last try couldn't save, as answered: on its own machine, a retire asked again makes downloads of
     /// this once nothing can be pushed any more (`Runner::save_again`).
     #[serde(default)]
@@ -335,6 +374,23 @@ pub struct EndedFolder {
     /// The agent was retired: it never comes back to its folder, which its person may delete (`clear`).
     #[serde(default)]
     pub retired: bool,
+}
+
+impl EndedFolder {
+    /// `saved`, each with what its clone held: as agent_folders.rs reads them.
+    fn saves(&self) -> Vec<Value> {
+        let mut saves = self.saved.clone();
+        for s in &mut saves {
+            s["holds"] = json!(s["repo"].as_str().and_then(|r| self.holds.get(r)));
+        }
+        saves
+    }
+}
+
+/// What each clone just saved held, by `repo`.
+fn holds_of(kept: &[ended::Kept]) -> impl Iterator<Item = (String, String)> {
+    let saved = kept.iter().filter(|k| k.result == "kept");
+    saved.filter_map(|k| Some((k.repo.clone(), k.holds.clone()?)))
 }
 
 #[derive(Serialize, Deserialize, Default, Debug)]
@@ -1080,6 +1136,9 @@ pub struct Runner {
     ran_read: Mutex<HashMap<String, u64>>,
     /// Per session: when what it left listening was last looked at (`app_left_up`).
     apps_looked: Mutex<HashMap<String, i64>>,
+    /// Per running session: what githost was told it has listening (`tell_apps`).
+    #[cfg(unix)]
+    apps_told: Mutex<HashMap<String, AppsTold>>,
     /// Per session: since when it has stayed up only for an app its agent left listening, until its next turn.
     up_since: Mutex<HashMap<String, i64>>,
     /// Per sleeping session: the app it stayed up for before that, until it's woken.
@@ -2145,6 +2204,10 @@ fn held(cause: Cause) -> Option<String> {
     ))
 }
 
+/// What a session is said to wait for (`note_asking`) where nobody is signed in to Claude on its computer, beside
+/// Claude Code's own kinds of question.
+const SIGN_IN: &str = "sign-in";
+
 /// How githost says a codespace's sign-in ended under a session (repo's cut-ops.ts SIGNED_OUT).
 const SIGNED_OUT: &str = "nobody was signed in to Claude there any more";
 
@@ -2605,6 +2668,8 @@ impl Runner {
             transcript_at: Mutex::default(),
             ran_read: Mutex::default(),
             apps_looked: Mutex::default(),
+            #[cfg(unix)]
+            apps_told: Mutex::default(),
             up_since: Mutex::default(),
             stayed_up: Mutex::default(),
             save_now: AtomicBool::new(false),
@@ -5798,6 +5863,58 @@ impl Runner {
         up
     }
 
+    #[cfg(unix)]
+    /// Tell githost what a running session has listening, where that's not what it was last told, beside the tick. Sent
+    /// where its conversation isn't kept too: a port and a server's name are none of what was said, and only who may
+    /// open the machine, where they could look, reads them.
+    fn tell_apps(self: &Arc<Self>, s: &Session, in_turn: bool) {
+        {
+            let mut told = self
+                .apps_told
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if !apps_due(told.get(&s.session), in_turn, now()) {
+                return;
+            }
+            // Before the look, so no other tick starts one.
+            told.entry(s.session.clone()).or_default().at = now();
+        }
+        let (me, s) = (self.clone(), s.clone());
+        std::thread::spawn(move || {
+            let there = crate::ports::of_session(&s.nonce, &s.workdir);
+            me.say_apps(&s, crate::ports::told(&there));
+        });
+    }
+
+    #[cfg(unix)]
+    fn say_apps(&self, s: &Session, report: serde_json::Value) {
+        let before = self
+            .apps_told
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&s.session)
+            .cloned();
+        // Asleep since: what it had stopped with it, and the last list says what that was.
+        if before.is_none_or(|t| t.has.as_ref() == Some(&report)) {
+            return;
+        }
+        let sent = self.api.apps(&s.session, &report);
+        if let Err((again, m)) = &sent {
+            record(
+                &self.home,
+                json!({ "session": s.session, "warning": m, "again": again }),
+            );
+        }
+        if let Some(t) = self
+            .apps_told
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get_mut(&s.session)
+        {
+            t.has = apps_heard(&sent, report);
+        }
+    }
+
     /// The session is asleep: which app it stayed up for, if one, for githost to hear with that.
     fn note_stayed_up(&self, s: &Session) {
         let since = self
@@ -5806,6 +5923,11 @@ impl Runner {
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&s.session);
         self.apps_looked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&s.session);
+        #[cfg(unix)]
+        self.apps_told
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&s.session);
@@ -5842,6 +5964,17 @@ impl Runner {
                 x.asking = asking;
             }
         });
+    }
+
+    /// Whether the session, up on a person's own computer, can do nothing until somebody signs in to Claude there:
+    /// Claude refused its last turn for that, and Claude Code doesn't say anybody has signed in since. It's left
+    /// up (`tick`), as they may be signing in in this very session, so githost hears what it waits for.
+    fn wants_sign_in(&self, s: &Session) -> bool {
+        self.on_own_computer()
+            && self.signed_in_now() != Some(true)
+            && self
+                .ended_without_answer(s)
+                .is_some_and(|t| t.cause == Cause::Credential)
     }
 
     /// A running session whose process is gone, put to sleep or dead: what's left of it swept, what
@@ -6253,6 +6386,7 @@ impl Runner {
                             model: None,
                             effort: None,
                             saved: Vec::new(),
+                            holds: BTreeMap::new(),
                             left: Vec::new(),
                             retired: false,
                         }),
@@ -7868,9 +8002,7 @@ impl Runner {
     fn saves(&self) -> Vec<(PathBuf, Vec<Value>)> {
         let st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         let ended = st.ended.values();
-        ended
-            .map(|f| (f.workdir.clone(), f.saved.clone()))
-            .collect()
+        ended.map(|f| (f.workdir.clone(), f.saves())).collect()
     }
 
     /// The clones in folders that ended agents left whose work was saved to githost as they ended, and that nobody has
@@ -7951,7 +8083,7 @@ impl Runner {
         sized: Option<Instant>,
     ) {
         let looked_at = now_ms();
-        let saved = self.with_state(|st| st.ended.get(&agent).map(|f| f.saved.clone()));
+        let saved = self.with_state(|st| st.ended.get(&agent).map(EndedFolder::saves));
         // One its agent has a session in may be changing, so nobody looks.
         let found = last_used_at.map(|_| {
             let saved = saved.unwrap_or_default();
@@ -8058,6 +8190,7 @@ impl Runner {
             bundle: false,
             agents_own: false,
             taken: &taken,
+            digests_until: None,
         };
         // The codespace's own repository, as githost says now, else as it said when the codespace opened.
         let own = self
@@ -8142,6 +8275,11 @@ impl Runner {
             bundle,
             agents_own: self.cfg.agents_machine().is_some(),
             taken: &taken,
+            digests_until: self
+                .cfg
+                .agents_machine()
+                .is_none()
+                .then(|| Instant::now() + left_here::LOOK),
         };
         let found = ended::search(workdir, &[], ended::Reach::FAR);
         let mut kept = Vec::new();
@@ -8239,6 +8377,8 @@ impl Runner {
         now_kept.extend(saved_now);
         let all = all && missing.is_empty();
         let work = ended::work_of(&now_kept, all);
+        let mut holds = folder.holds.clone();
+        holds.extend(holds_of(&now_kept));
         let now_kept: Vec<Value> = now_kept.iter().map(|k| json!(k)).collect();
         let folder = EndedFolder {
             kept: all,
@@ -8248,6 +8388,7 @@ impl Runner {
                 .filter(|k| k["result"] == "kept")
                 .cloned()
                 .collect(),
+            holds,
             left: now_kept
                 .iter()
                 .filter(|k| !matches!(k["result"].as_str(), Some("kept" | "nothing")))
@@ -8342,6 +8483,11 @@ impl Runner {
         // Before its conversation is closed. What was kept on a branch of its own is still listed: `kept` says where.
         self.say_unpushed(&s);
         self.looked.lock().unwrap().remove(session);
+        #[cfg(unix)]
+        self.apps_told
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(session);
         if self.cfg.persons() {
             // What of it may leave this machine is known once it's all been looked at.
             self.upload_transcript(&s, false);
@@ -8366,6 +8512,7 @@ impl Runner {
                         .filter(|k| k.result == "kept")
                         .map(|k| json!(k))
                         .collect(),
+                    holds: holds_of(&kept).collect(),
                     left: kept
                         .iter()
                         .filter(|k| !matches!(k.result, "kept" | "nothing"))
@@ -8629,7 +8776,8 @@ impl Runner {
                     && alive
                     && let Some(r) = row
                 {
-                    self.note_asking(&s, r.asks());
+                    let sign_in = !in_turn && !beginning && self.wants_sign_in(&s);
+                    self.note_asking(&s, r.asks().or(sign_in.then_some(SIGN_IN)));
                     if in_turn {
                         self.up_since
                             .lock()
@@ -8818,6 +8966,8 @@ impl Runner {
                 self.upload_transcript_at_turn_end(&s, in_turn);
                 self.send_subagents(&s, false);
                 self.look_at_unpushed(&s, in_turn);
+                #[cfg(unix)]
+                self.tell_apps(&s, in_turn);
                 let _ = self.token_for(&s.session);
                 // Asked after it was counted as missed (below): it was only slow.
                 if s.missed > 0
@@ -9048,7 +9198,10 @@ impl Runner {
                 if let Some(r) = &s.ran {
                     v["ran"] = json!(r);
                 }
-                if let Some(a) = &s.asking {
+                // Asleep for want of a sign-in, that's its stop's cause, and no question it slept on.
+                if let Some(a) = &s.asking
+                    && (st == "running" || a.kind != SIGN_IN)
+                {
                     v["asking"] = json!(a);
                 }
                 if self.cfg.container.is_some()
@@ -12925,6 +13078,27 @@ mod tests {
         ));
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn what_a_session_has_listening_is_looked_at_as_it_comes_up_and_between_its_turns() {
+        let told = |at, has: Option<serde_json::Value>| AppsTold { at, has };
+        assert!(apps_due(None, true, 1000));
+        // githost couldn't be told: again in a minute, whatever the session is doing.
+        assert!(!apps_due(Some(&told(1000, None)), true, 1059));
+        assert!(apps_due(Some(&told(1000, None)), true, 1060));
+        let has = told(1000, Some(json!({ "apps": [] })));
+        assert!(!apps_due(Some(&has), true, 9000));
+        assert!(apps_due(Some(&has), false, 9000));
+        assert!(!apps_due(Some(&has), false, 1030));
+        // An answer that was lost: githost may hold this list, so the one before it counts as told no more.
+        let vite = json!({ "apps": [{ "port": 4321, "program": "node vite" }] });
+        let lost = Err((true, "apps: githost answered 500".to_string()));
+        assert_eq!(apps_heard(&lost, vite.clone()), None);
+        assert_eq!(apps_heard(&Ok(()), vite.clone()), Some(vite.clone()));
+        let refused = Err((false, "apps: githost answered 404".to_string()));
+        assert_eq!(apps_heard(&refused, vite.clone()), Some(vite));
+    }
+
     #[test]
     fn githost_hears_how_long_a_session_stayed_up_for_an_app() {
         let h = holding("stayed-up", "http://127.0.0.1:9", json!({}), "");
@@ -13025,6 +13199,12 @@ mod tests {
         h.r.with_state(|st| st.sessions.get_mut("s1").unwrap().state = "asleep".into());
         assert_eq!(said(), open);
         h.r.note_asking(&h.session(), None);
+        assert_eq!(said(), json!(null));
+        // A sign-in is waited for only while it's up: asleep, its stop's cause says it.
+        h.r.with_state(|st| st.sessions.get_mut("s1").unwrap().state = "running".into());
+        h.r.note_asking(&h.session(), Some(SIGN_IN));
+        assert_eq!(said()["for"], "sign-in");
+        h.r.with_state(|st| st.sessions.get_mut("s1").unwrap().state = "asleep".into());
         assert_eq!(said(), json!(null));
     }
 
@@ -13185,6 +13365,17 @@ mod tests {
         assert!(!named());
         // Reading it in the workspace changes nothing.
         crate::changes::changes(&folder);
+        assert!(!named());
+        // Put back after the codespace slept, its files have new times and hold the same.
+        let until = Instant::now() + Duration::from_secs(20);
+        let held = crate::clone_state::digest(&folder, &clone, until).unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        std::fs::write(clone.join("a.txt"), "1").unwrap();
+        assert!(named());
+        r.with_state(|st| {
+            let f = st.ended.get_mut("ann/fay").unwrap();
+            f.holds = [("work".to_string(), held.clone())].into();
+        });
         assert!(!named());
         std::thread::sleep(Duration::from_millis(100));
         std::fs::write(clone.join("mine.txt"), "2").unwrap();

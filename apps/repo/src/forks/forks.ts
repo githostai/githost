@@ -4,6 +4,7 @@
 // borrows them.
 import type * as Acts from "../acts/acts.ts";
 import type { Principal } from "@githost/lib/claims";
+import type * as Pulls from "../pulls/pulls.ts";
 import type * as Repo from "../repo/repo.ts";
 import {
   HEAD_GONE_STEP,
@@ -173,6 +174,8 @@ interface ForkSynchronized {
   readonly forced: boolean;
   /** Who pushed, as the head recorded them, and what set that off. */
   readonly act: Acts.Told;
+  /** The comments on a pull of the base whose suggestions `after` holds, by the head's word. */
+  readonly applies?: Pulls.Applies | undefined;
 }
 
 /** The most readers one POST /forks/readers asks about (the Tenant's MAX_ROLES_ACCOUNTS). */

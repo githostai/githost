@@ -10,6 +10,8 @@ import Label from "./Label.astro";
 import Time from "./Time.astro";
 import Who from "./Who.astro";
 import Path from "./Path.astro";
+import PictureDiff from "./PictureDiff.astro";
+import { picturesOf, type Sides } from "../lib/picture-diff";
 interface Props {
   files: DiffFile[];
   comments?: Comment[];
@@ -24,12 +26,14 @@ interface Props {
   summary?: boolean;
   /** Where one left-out file's diff loads on its own ("Load diff"): a plain link to the page's fragment URL. */
   load?: ((path: string) => string) | undefined;
+  /** The commits compared: where a changed picture is read from. Absent, it says it's binary. */
+  sides?: Sides | undefined;
   /** Old beside new (DiffOptions' Split). */
   split?: boolean;
   /** Where this diff can be read again with its syntax colors, when some weren't ready (lib/late-colors.ts). */
   colors?: string | undefined;
 }
-const { files, comments = [], idPrefix = "f", tree = false, total, totalNote = "", summary = true, load, split = false, colors } = Astro.props;
+const { files, comments = [], idPrefix = "f", tree = false, total, totalNote = "", summary = true, load, sides, split = false, colors } = Astro.props;
 const adds = files.reduce((s, f) => s + (f.additions ?? 0), 0);
 const dels = files.reduce((s, f) => s + (f.deletions ?? 0), 0);
 // The diff budget (docs/api/repositories.md): why a file's patch isn't here, in the reader's words.
@@ -43,6 +47,7 @@ const left = (f: DiffFile): { say: string; lines: boolean; loads: boolean } =>
   : f.omitted === "budget" ? { say: "Diff not shown here", lines: true, loads: true }
   : f.omitted === "large" && f.lines != null ? { say: "Large diff not shown", lines: true, loads: true }
   : { say: "File too large to diff here.", lines: false, loads: false };
+const picturesIn = (f: DiffFile) => (sides === undefined || f.patch !== null ? undefined : picturesOf({ path: f.path, from: f.oldPath ?? undefined, status: f.status, omitted: f.omitted }, sides));
 const fileNotes = (path: string) => comments.filter((c) => c.path === path && c.line === null);
 // A long path is cut in the middle: its directory gives way first, so the file name stays readable.
 const dirAndName = (path: string) => { const i = path.lastIndexOf("/") + 1; return [path.slice(0, i), path.slice(i)] as const; };
@@ -108,7 +113,9 @@ const blocks = (f: DiffFile) => { const t = (f.additions ?? 0) + (f.deletions ??
           <p class="panel-pad muted left-out">
             {foldSay(f, parsed[i]?.length ?? 0)} · <a href={load(f.path)} data-load-diff={f.path} data-auto={auto(f, parsed[i]?.length ?? 0) ? "" : undefined}>Load diff<span class="sr-only"> of {f.path}</span></a>
           </p>
-        ) : f.patch === null ? (() => {
+        ) : f.patch === "" ? <p class="panel-pad muted left-out">No content changes.</p> : f.patch === null ? (() => {
+          const pictures = picturesIn(f);
+          if (pictures !== undefined) return <PictureDiff path={f.path} pictures={pictures} />;
           const why = left(f);
           return (
             <p class="panel-pad muted left-out">

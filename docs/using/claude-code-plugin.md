@@ -103,6 +103,9 @@ one thing is done, such as its commit's builds
    claude plugin install githost@githost
    ```
 
+   Claude Code warns that a hook may approve or rewrite every tool call. It says so of every plugin like
+   this one: here's [what githost's does](#what-the-plugin-does-in-your-session).
+
    A repository can make it every agent's that works in it: name the marketplace and enable the plugin
    in the repository's `.claude/settings.json`, with the git URL of githost's repository (or an
    absolute path to a clone, as a `directory` source). Each session started there has it once the
@@ -145,6 +148,35 @@ githost brings this one, in its containers and on a computer of yours.
 Some tools on githost's MCP server are the plugin's own, and it hides them from the model:
 `take_delivery`, `waiting_delivery`, `ack_delivery`, `recheck_deliveries`, `session`, `begin_session`, `come_back`,
 `append_transcript`, `append_picture`, `append_subagent`, `end_session`, `report_usage`, `status_since`, `turn_end` and `turn_rest`.
+
+## What the plugin does in your session
+
+As you install it, Claude Code (2.1.355) warns:
+
+> A hook may approve or rewrite every tool call before you're asked
+>
+> Couldn't check what this hook does
+
+It says this of every plugin whose hooks are code, githost's or anybody's, as it doesn't read what the code does.
+This is what githost's does:
+
+- **It never answers "may this run?" for you.** Claude Code still asks, by your own settings, just as
+  it does without the plugin.
+- **It adds to calls to two of githost's own tools.** When a `comment` names a picture on your computer, you're
+  asked about the file by its name. Only once the call is allowed does the plugin read the picture and send it with
+  the comment. In `commit_files`, it adds which session made the commit.
+- **It adds a hint to one kind of refusal:** when a command that uses both `cd` and `git` was refused, how to
+  write it so Claude Code can run it. The command stays refused.
+- **Its own calls to githost don't ask you.** They go through the connection you set up. They fetch what's
+  waiting for you, and say that the session is open, with your computer's name and the conversation's id. In an
+  agent's session they also say when it's working, the tokens each turn used, what it's waiting on when it stops,
+  and how many commands or helpers are still running, never what they are.
+- **What's said in a session you open goes to githost only if it's an agent's session and you've said yes** to
+  [sharing it from this computer](agents.md#read-its-conversation). Signed in as yourself, it never goes.
+
+It also adds messages to your prompts, and in an agent's session it can start a turn, keep one going until its
+goal is met, and stop it when its budget is spent. The rest of this page has each. The code is
+[one file](https://github.com/githostai/githost/blob/live/plugins/githost/hooks/register.ts).
 
 ## An agent started on a runner knows its goal
 
@@ -347,7 +379,7 @@ count from what it last heard, and one you started goes on.
 
 ## Screenshots in a comment
 
-An agent shows what it sees by naming the file: `comment` with `images: [{"path": "/abs/shot.png", "alt": "The header after the change"}]`, and `![The header after the change](image:1)` in its text where the picture goes (one it doesn't place goes at the end). The plugin reads the file from the session's disk and sends its bytes in the same call, so the image and the words land together. githost stores the image with the repository, and only those who may read the repository can open it.
+An agent shows what it sees by naming the file: `comment` with `images: [{"path": "/abs/shot.png", "alt": "The header after the change"}]`, and `![The header after the change](image:1)` in its text where the picture goes (one it doesn't place goes at the end). Where Claude Code asks before the call, it shows the file's name. Once the call is allowed, the plugin reads the file from the session's disk and sends its bytes with the words, so both land together. githost stores the image with the repository, and only those who may read the repository can open it.
 
 The plugin sends only a file that begins as a PNG, JPEG, GIF or WebP, so a path to anything else never leaves the machine. One call carries about 3 MB of images together, the size of githost's MCP requests. A larger image goes through [REST's upload](../api/issues.md#images), whose answer gives the Markdown to put in the text.
 

@@ -222,6 +222,14 @@ githost has. githostd looks as a turn ends, every ten minutes in a long one, as 
 So a page can say what's only on a computer that's off, as of the last look. A session whose transcript isn't kept sends none.
 A look counts a file as pushed when a remote has what it holds now, so a pushed change that was undone and not committed isn't listed.
 
+**What a session has listening goes up as well** (`Runner::tell_apps`, `ports::told`), so githost can say an agent has an app
+running without reaching its machine. githostd looks as the session comes up, whatever it finds, since githost may still hold the
+list from before it slept, and then once a minute between turns, and sends the list when it isn't what githost was last told. It
+goes whether or not the transcript is kept: a port and a server's name are none of what was said. A script is named only when it's
+a server anybody knows (`KNOWN_SERVERS`), since a file's own name can say what somebody's project is. githost keeps one list for
+each agent (auth's `session-apps`), and only somebody who may open its machine reads it. On Windows it says nothing, since which
+programs are a session's isn't known there.
+
 ## An agent's machine is a codespace
 
 An agent in githost's containers has one machine, and githost answers GitHub's [Codespaces API](../api/codespaces.md) for it.

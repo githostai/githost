@@ -6,7 +6,7 @@
  *
  * @example <KeyHolders here={here} name={key.name} held={key} taken={null} taking={undefined} giving={false} />
  */
-import { type AccountKey, type KeyHolder, type KeyRepository, ended, outOfReach, passedText, whoHas } from "../../lib/keys-held";
+import { type AccountKey, type KeyHolder, type KeyRepository, ended, notSetText, outOfReach, passedText, whoHas } from "../../lib/keys-held";
 import { accountPath, dateValue, longDate, repoPath } from "../../lib/format";
 import Button from "../Button.astro";
 import Confirm from "../Confirm.astro";
@@ -53,6 +53,7 @@ const taken = held.taken?.agent !== undefined && held.taken.agent !== null && !h
                     {h.stopped ? <p class="set-row-d key-fact">It's stopped, so it can't use it until it's started again.</p>
                       : outOfReach(h.runsOn) !== undefined && <p class="set-row-d key-fact"><b>Can't use it now.</b> {outOfReach(h.runsOn)}.</p>}
                     <p class="set-row-d key-fact">{h.used[0] === undefined ? "Hasn't used it." : <>Used it {h.used.slice(0, FEW).map((u, i) => <>{i > 0 && (i === Math.min(h.used.length, FEW) - 1 ? " and " : ", ")}<Time at={u.at} /><KeyUsedIn at={u.in} /></>)}.</>}</p>
+                    {notSetText(h.there, h.used[0]?.at ?? null) !== undefined && <p class="set-row-d key-fact">{notSetText(h.there, h.used[0]?.at ?? null)}</p>}
                     {h.instead.map((k) => {
                       const other = k.level === "repository" ? `that repository's ${held.name}` : `${k.of === undefined ? "another account" : k.of}'s ${held.name}`;
                       return <p class="set-row-d key-fact">{k.level === "repository" ? `In ${k.of ?? "a repository you can't open"} it uses ` : "It uses "}{k.href === undefined ? other : <a href={k.href}>{other}</a>}, not this one.</p>;
@@ -63,8 +64,8 @@ const taken = held.taken?.agent !== undefined && held.taken.agent !== null && !h
                 {!asks && <div class="set-row-side"><Button size="sm" href={`${here}?confirm=take&agent=${String(h.agentId)}#take`} aria-label={`Take away from ${shown(h)}`}>Take away…</Button></div>}
               </div>
               {asks && (
-                <Confirm id="take" title={`Take ${held.name} from ${shown(h)}?`} action={here} value="take" confirm={`Take ${held.name} away`} cancel={`${here}#who`}>
-                  {h.passedTo.length > 0 ? "The next use of this key fails for all of them." : "Its next use of this key fails."} You can give it back later.
+                <Confirm id="take" neutral={h.passedTo.length === 0} title={`Take ${held.name} from ${shown(h)}?`} action={here} value="take" confirm={`Take ${held.name} away`} cancel={`${here}#who`}>
+                  {h.passedTo.length > 0 ? "The next use of this key fails for all of them." : "Its next use of this key fails."} You can give it back later{h.passedTo.length > 0 && `, to ${shown(h)} alone`}.
                   {(h.passedTo.length > 0 || h.instead.length > 0 || has.repositories.length > 0) && (
                     <Fragment slot="facts">
                       {h.passedTo.length > 0 && <li><strong>Lose it:</strong> {shown(h)}, and {passedText(h.passedTo)}, which got it from {shown(h)}.</li>}
@@ -94,8 +95,8 @@ const taken = held.taken?.agent !== undefined && held.taken.agent !== null && !h
                 {!asks && <div class="set-row-side"><Button size="sm" href={`${here}?confirm=take&repo=${String(r.repoId)}#take`} aria-label={`Take away from agents in ${place(r)}`}>Take away…</Button></div>}
               </div>
               {asks && (
-                <Confirm id="take" title={`Take ${held.name} from agents in ${place(r)}?`} action={here} value="take" confirm={`Take ${held.name} away`} cancel={`${here}#who`}>
-                  Their next use of it there fails, but for any agent that has it by name above.
+                <Confirm neutral id="take" title={`Take ${held.name} from agents in ${place(r)}?`} action={here} value="take" confirm={`Take ${held.name} away`} cancel={`${here}#who`}>
+                  Their next use of it there fails, but for any agent that has it by name above. You can give it back later.
                   <Fragment slot="fields"><input type="hidden" name="repo" value={String(r.repoId)} /><input type="hidden" name="was" value={held.name} /></Fragment>
                 </Confirm>
               )}

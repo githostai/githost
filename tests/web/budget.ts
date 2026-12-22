@@ -42,11 +42,10 @@ const ISLANDS = new Map([
 /**
  * What a page may cost more on the same URL once there is more to show: a read it makes only when
  * something is there or past one page (who the new rows name, the totals past a full ref picker).
- * The worst case seeds over a hundred of everything, so a call per item is far past this. Three, for
- * Notifications, which has several such reads, one call each: which of the asks' repositories are
- * archived, what a read question asked, and the names of what waits on the reader.
+ * The worst case seeds over a hundred of everything, so a call per item is far past this. A page with
+ * more such reads is asked for again just before that data goes in (run.ts, Notifications).
  */
-const MORE_TO_SHOW = 3;
+const MORE_TO_SHOW = 2;
 
 /**
  * Each page's ceiling, by its file under apps/web/src/pages. A page not listed fails.
@@ -181,7 +180,7 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/settings/environments/[...path].astro": 11, // the shell's and the repository's, the environment, its secrets, the organization's teams, who administers here, and the names of reviewers and teams; a save, at most 3
   "[owner]/[repo]/settings/index.astro": 12, // 7, and a move's confirmation counts what stays behind: the repository's, its keys', its Codespaces secrets', and its Tenant's grants and teams
   "[owner]/[repo]/settings/keys/index.astro": 9, // the keys, whether workflows have secrets, agents' asks and the names, plus the shell's and page's fixed calls
-  "[owner]/[repo]/settings/keys/asks/[id].astro": 10, // the keys, workflow secrets, the asks and the names (keysList), plus the shell's; answering or declining one more
+  "[owner]/[repo]/settings/keys/asks/[id].astro": 11, // the ask, with the key of its name, and the names, who can direct the agent (3), plus the shell's and page's fixed calls; answering or declining one more
   "[owner]/[repo]/settings/hooks/index.astro": 6, // the shell's 3 (6 measured signed in), the repository (2), its webhooks (1)
   "[owner]/[repo]/settings/hooks/[id].astro": 8, // the shell's 3 (8 measured with a delivery open), the repository (2), the hook, a page of its deliveries, and the one opened; a ping, redelivery or delete is 1
   "[owner]/[repo]/settings/hooks/new.astro": 6, // the shell's 3 (5 measured, before an add), the repository (2), the add
@@ -248,7 +247,7 @@ export const CEILINGS: Record<string, number> = {
   "notifications/[id].astro": 10, // the shell's, the thread, marking it read, your replies to an agent (the directory, its timeline), the reader's organizations for someone else's agent (2); a reply sends instead of reading (POST /api/v3/users/:login/messages)
   "orgs/[org]/agents.astro": 19, // for someone outside it, the org (2) and lib/account/org-at-work.ts (3) alone; for a member, an open box's repository (1); the org (who you are in it: 2), what its agents last said (4; again from the newest for a refused cursor, which then reads no stops), which of their issues' repositories you read (1), for its owners what stopped by itself (6), where a row asked you in a comment, what it asked and which of those repositories you read (2, lib/account/asked-in.ts), the titles of what the page names (1), plus the shell's 2 (lib/account/spoke.ts)
   "orgs/[org]/settings/agents.astro": 10, // the org (who you are in it) and its agents, Settings' own (whether the host has plans, for its Billing link), plus the shell's fixed calls; an action is one write in place of a read
-  "orgs/[org]/people.astro": 16, // +2 asking to take somebody off: who they are and the saved keys they gave (one Tenant read); taking unticked ones away is one a repository, 8 at most; the org (3), the shell's 2; a member reads a page of members and their names (2); an owner, members and invitations named in one call (4) and how many owners (1), and asking to take an agent off, its id and how many are below it (2); an owner's change is the Tenant's write (inviting names the invitee first), then a redirect
+  "orgs/[org]/people.astro": 16, // asking to leave reads whether you have a codespace here (3); +2 asking to take somebody off: who they are and the saved keys they gave (one Tenant read); taking unticked ones away is one a repository, 8 at most; the org (3), the shell's 2; a member reads a page of members and their names (2); an owner, members and invitations named in one call (4) and how many owners (1), and asking to take an agent off, its id and how many are below it (2); an owner's change is the Tenant's write (inviting names the invitee first), then a redirect
   // A Project (GitHub's Projects v2, lib/projects/project-page.ts): the shell's 2, the directory's
   // number (1), then the Project's. /projects/:n asks its views (1) for the first, and redirects. A
   // view asks its page (1: the Grid or the roadmap, by the layout applied), which answers the tabs
@@ -358,7 +357,7 @@ export const CEILINGS: Record<string, number> = {
   // The shell's 2, the codespace, its repository's name and whether the viewer still reads it (3).
   "codespaces/[name]/settings.astro": 7, // and whether a limit stops it (1)
   "settings/security-log.astro": 4, // the shell's 2, then their Tenant's log (which reads the directory once for names)
-  "settings/keys/[...path].astro": 14, // a key and its names (3), with the form that gives it (the agents, 1) and who can have an agent use it, on press (7 at most), plus the shell's; the list 5: the keys and their names, auth's claim and the Claude credentials
+  "settings/keys/[...path].astro": 14, // a key and its names (3), with the form that gives it (the agents, 1) and who can have an agent use it, on press (7 at most), plus the shell's; the list 8: the keys and their names, the asks and theirs, auth's claim and the Claude credentials; an ask 3 and its answer 1
   "orgs/[org]/settings/keys/[...path].astro": 19, // as a person's, with the organization's repositories to choose from (1), the org (3) and the sign-in switches (1)
   "settings/codespaces/[...path].astro": 12, // a secret's form (8): auth's claim, the secret, the key, the repositories and the agents it's selected for and their names, and those to choose from (2), plus the shell's; a refused save: both claims, the secret, the store, then the form again
   "orgs/[org]/settings/secrets/[kind]/[...path].astro": 14, // the org (3) and the sign-in switches (whether Billing is listed); a secret's form (6): auth's claim, the secret, the key, the repositories it's selected for and their names, and those to choose from, plus the shell's; a refused save as a person's
@@ -494,25 +493,21 @@ export function pageRoutes(pagesDir: string) {
     );
     return {
       file,
-      // A rest parameter with segments after it (`projects/[...path]/board`): Astro tries its empty
-      // form in the route's own turn (`/projects/board` is that page, not `projects/[...path]`'s).
-      mid:
-        segs.findIndex((x) => x.startsWith("[...")) !== -1 &&
-        !(segs.at(-1) ?? "").startsWith("[..."),
-      re: new RegExp(`^${parts("/.+")}/?$`),
-      // A rest parameter matches nothing too, as Astro's does (`tree/[...path]` serves
-      // `/tree`), but only where no other route matches the path.
-      empty: new RegExp(`^${parts("")}/?$`),
+      // A rest parameter matches nothing too (`tree/[...path]` serves `/tree`), in the route's own turn.
+      re: new RegExp(`^${parts("(?:/.+)?")}/?$`),
       rank,
     };
   });
-  // Astro's priority: more segments first, then static before dynamic segment by segment.
+  // Astro's priority: static before dynamic segment by segment, then more segments first, unless what's more is a
+  // rest parameter (`settings/keys` before `settings/keys/[...path]`).
   routes.sort((a, b) => {
     for (const [i, ra] of a.rank.entries()) {
       const rb = b.rank[i];
       if (rb === undefined) break;
       if (ra !== rb) return ra - rb;
     }
+    if (a.rank[b.rank.length] === 2) return 1;
+    if (b.rank[a.rank.length] === 2) return -1;
     return b.rank.length - a.rank.length;
   });
   const match = (path: string): string | null => {
@@ -522,11 +517,7 @@ export function pageRoutes(pagesDir: string) {
     // /docs is the docs home, a static asset prerendered from docs/[...slug] with an empty rest,
     // answered before any route ([org] would otherwise match it here).
     if (p === "/docs") return "docs/[...slug].astro";
-    return (
-      routes.find((r) => r.re.test(p) || (r.mid && r.empty.test(p)))?.file ??
-      routes.find((r) => r.empty.test(p))?.file ??
-      null
-    );
+    return routes.find((r) => r.re.test(p))?.file ?? null;
   };
   return { files, match };
 }

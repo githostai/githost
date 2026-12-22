@@ -174,10 +174,10 @@ const ask = async (
   access: CollabAccess,
   repoId: number,
   body: unknown,
-): Promise<Keys.AskAnswer> =>
+): Promise<Keys.AskMade> =>
   (
     await callRepo(access, repoId, "POST", "/keys/asks", body)
-  ).json<Keys.AskAnswer>();
+  ).json<Keys.AskMade>();
 
 const asks = async (
   access: CollabAccess,
@@ -196,12 +196,24 @@ const answer = async (
     await callRepo(access, repoId, "PUT", "/keys/asks/" + String(id), body)
   ).json<Keys.View>();
 
+/** One ask, waiting or over, with the key of its name. */
+const askAnswer = async (
+  access: CollabAccess,
+  repoId: number,
+  id: number,
+): Promise<Keys.AskAnswer> =>
+  (
+    await callRepo(access, repoId, "GET", "/keys/asks/" + String(id))
+  ).json<Keys.AskAnswer>();
+
+/** {because?}: why not, for the agent. */
 async function decline(
   access: CollabAccess,
   repoId: number,
   id: number,
+  body: unknown,
 ): Promise<void> {
-  await callRepo(access, repoId, "DELETE", "/keys/asks/" + String(id));
+  await callRepo(access, repoId, "DELETE", "/keys/asks/" + String(id), body);
 }
 
 async function removeNamed(
@@ -274,6 +286,7 @@ export {
   answer,
   by,
   ask,
+  askAnswer,
   asks,
   decline,
   change,

@@ -383,7 +383,7 @@ const methods = [merging.allowMergeCommit && "merge commit", merging.allowSquash
                 )}
               </div>
               {confirm === "statuses" && !merging.publicStatuses && access !== "private" && (
-                <Confirm id="statuses" title="Show what agents say to everyone?" action={here} value="statuses-on" confirm="Show to everyone" cancel={`${here}#agents`} neutral>
+                <Confirm id="statuses" title="Show what agents say to everyone?" action={here} value="statuses-on" confirm="Show to everyone" cancel={`${here}#agents`}>
                   {Anyone} will be able to read what agents say about this repository on its Agents page and on the issues and pull requests they name, including what they've already said. They wrote that for colleagues, so <a href={`${repoPath(name)}/agents`}>read it first</a>, and remove anything you wouldn't want everyone to see. Some statuses stay hidden: ones that also name a repository where this is off, ones from when this repository, or another they name, was private, and ones from before this setting existed.
                 </Confirm>
               )}

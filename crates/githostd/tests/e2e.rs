@@ -2343,6 +2343,13 @@ fn what_an_agent_hasnt_pushed_reaches_githost_when_it_changes() {
     // Several ticks on, it has still been said once.
     std::thread::sleep(std::time::Duration::from_secs(4));
     assert_eq!(said(&fake), [clone(vec![file("draft.txt", 2)])]);
+    // Nothing listens here, and githost hears that once too, since it may hold what an earlier start had.
+    let apps: Vec<_> = fake
+        .calls("/api/runner/sessions/s-finn-1/apps")
+        .into_iter()
+        .map(|c| c.2)
+        .collect();
+    assert_eq!(apps, [json!({ "apps": [] })]);
     std::fs::remove_file(app.join("draft.txt")).unwrap();
     std::fs::write(app.join("later.txt"), "x\n").unwrap();
     fake.push_job(json!({ "id": "f2", "kind": "stop", "agent": agent, "session": "s-finn-1" }));
@@ -3277,6 +3284,49 @@ fn nobody_signed_in_is_said_until_someone_signs_in() {
                 !a.iter()
                     .any(|w| w.as_str().is_some_and(|w| w.starts_with("Couldn't find")))
             })
+    });
+}
+
+/// An agent whose turn Claude refused, on a computer nobody is signed in on, is said to wait for that at once, and
+/// is left up, since its person may be signing in in its own session. Signed in, it waits for nothing (githost#639).
+#[test]
+fn an_agent_up_with_nobody_signed_in_says_it_waits_for_that() {
+    let fake = Fake::start();
+    fake.agent("finn", "x");
+    let r = start_runner(&fake, json!({}), json!({ "signed_out": true }));
+    let folder = r.home.join("agents/finn");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join(".fake-claude.json"),
+        json!({ "stayAlive": true, "answer": { "isApiErrorMessage": true,
+            "message": { "model": "<synthetic>", "content": [{ "type": "text",
+                "text": "Not logged in · Please run /login" }] } } })
+        .to_string(),
+    )
+    .unwrap();
+    let agent = json!({ "login": "finn", "name": "Finn", "email": "9+finn@noreply.githost.test" });
+    fake.push_job(
+        json!({ "id": "f1", "kind": "start", "agent": agent, "session": "s-finn-1",
+        "message": "Water the ferns", "idle_timeout_minutes": 0 }),
+    );
+    assert_eq!(ack_of(&fake, "f1", 60)["ok"], true);
+    let finns = |c: &(String, String, serde_json::Value)| {
+        (c.1 == "/api/runner/report")
+            .then(|| c.2["sessions"].as_array()?.first().cloned())
+            .flatten()
+    };
+    fake.wait_call(60, |c| {
+        finns(c).is_some_and(|s| s["state"] == "running" && s["asking"]["for"] == "sign-in")
+    });
+    std::fs::remove_file(r.home.join("claude/fake/signed-out")).unwrap();
+    let state = r.home.join("claude/.claude.json");
+    let mut kept: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&state).unwrap()).unwrap();
+    kept["oauthAccount"] = json!({});
+    std::fs::write(&state, kept.to_string()).unwrap();
+    fake.wait_call(60, |c| {
+        c.2["claude_signed_in"] == true
+            && finns(c).is_some_and(|s| s["state"] == "running" && s["asking"].is_null())
     });
 }
 

@@ -2181,14 +2181,27 @@ async function startAs(
     on,
     stoppedIn,
   } = await pickRunner(access, agent, by, {
-    runner: body.runner ?? renewed?.runner ?? null,
-    renews: renewed !== undefined,
-    resumes: resumes?.runner ?? null,
+    // One in place of the start a message made is picked as any start, so a place chosen since is never passed over;
+    // with none, it stays where that one is.
+    runner:
+      body.runner ??
+      (was.first === undefined ? (renewed?.runner ?? null) : null),
+    renews: renewed !== undefined && was.first === undefined,
+    resumes:
+      (was.first === undefined ? resumes?.runner : renewed?.runner) ?? null,
     asked: was.asked,
     leaves: inCodespace !== undefined,
   });
   if (renewed !== undefined && runner !== renewed.runner) {
-    if (was.first !== undefined) throw begunAsWritten(agent.login);
+    // It can wait there for hours, as for a laptop that's shut, so what's said is how to have it elsewhere.
+    if (was.first !== undefined)
+      throw new HttpError({
+        status: 409,
+        type: "busy",
+        message:
+          agent.login +
+          " was started already, by a message to it, and hasn't come up yet. To run it somewhere else, cancel that start, then start it there",
+      });
     throw new HttpError({
       status: 422,
       type: "wrong-runner",
@@ -6998,6 +7011,38 @@ async function keyGiven(
     );
 }
 
+/** POST /session/key-declined: the agent's ask for a key was answered with a no: told (1), which wakes it. */
+async function keyDeclined(
+  access: Account.ContextAccess,
+  body: Inbound.KeyDeclinedMessage,
+  now: number,
+): Promise<void> {
+  const { context } = access;
+  requireActingFor(access, context.entity.accountId);
+  if (body.agentId !== context.entity.accountId)
+    throw invalid("agentId: this agent's");
+  const agent = context.entity;
+  if (agent.type !== "Bot") return;
+  const { ask, name, by, because } = body;
+  await tellKey(
+    access,
+    agent,
+    "You won't be given " +
+      name +
+      ", which you asked for: " +
+      (by === null
+        ? (because ?? "the ask has ended")
+        : by +
+          " said no" +
+          (because === null
+            ? ". Go on without it, or ask again if you can say more of why you need it"
+            : ": “" + because + "”")),
+    true,
+    "declined:" + ask,
+    now,
+  );
+}
+
 /** Up to three by name, and how many more. */
 const listed = (hosts: readonly string[]): string => {
   const named = hosts.slice(0, 3);
@@ -10396,6 +10441,7 @@ export {
   runnerMachine,
   runnerRemoved,
   claudeSaved,
+  keyDeclined,
   keyGiven,
   runnerKey,
   runnerBack,

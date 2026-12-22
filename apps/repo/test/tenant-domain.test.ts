@@ -12772,6 +12772,57 @@ describe("the feed and reviews, as a reader sees them", () => {
     });
   });
 
+  it("says an agent waits for a key it asked for, at its home, until the ask is over or a week has gone", async () => {
+    const home = tenantName("person");
+    const agent: Caller = {
+      kind: "service",
+      iss: "mcp",
+      purpose: "status",
+      for: null,
+      on: "agent",
+    };
+    const keys = async (): Promise<unknown> =>
+      (
+        (await ok(home, "GET", "/waiting", agent)) as Waiting.Waiting
+      ).waiting.filter((w) => w.on === "key");
+    const tell = (on: Waiting.Key["on"]) =>
+      ok(
+        home,
+        "PUT",
+        "/waiting/key",
+        { kind: "service", iss: "repo", purpose: "authorize", for: "agent" },
+        { ask: "r7.3", on },
+      );
+    const at = Date.now();
+    const on = { account: A.person, repoId: 7, at };
+    await tell(on);
+    await tell(on);
+    expect(await keys()).toEqual([
+      {
+        on: "key",
+        person: true,
+        until: at + 7 * 24 * 3600_000 + 1,
+        what: { account: A.person, repoId: 7, thing: "key/r7.3" },
+        asks: true,
+      },
+    ]);
+    await tell({ ...on, at: at - 8 * 24 * 3600_000 });
+    expect(await keys()).toEqual([]);
+    await tell(on);
+    await tell(null);
+    await tell(null);
+    expect(await keys()).toEqual([]);
+    // One for no agent says nothing of any.
+    const nobody = await call(
+      home,
+      "PUT",
+      "/waiting/key",
+      { kind: "service", iss: "repo", purpose: "authorize", for: null },
+      { ask: "r7.3", on },
+    );
+    expect(nobody.status).toBe(401);
+  });
+
   it("says what an agent is waiting on, from its pull requests, mentions and messages, until each is answered", async () => {
     const home = tenantName("person");
     const agent: Caller = {
