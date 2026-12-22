@@ -19,10 +19,10 @@ whichever of your agents each is for, and the repository's and its organization'
 set each time it starts, but for a saved Claude login: you sign in to Claude there yourself, and a saved one would
 be used in place of that.
 
-An agent there gets the secrets chosen for it, as it would on githost, each time it starts or wakes. Some it can't
-use there, and it's told their names: any that's held back, and a repository's or an organization's when the
-codespace is on another owner's repository. Secrets of a repository you own reach your agents in any codespace of
-yours.
+An agent there gets the secrets chosen for it, as it would on githost, each time it starts or wakes. One that's
+held back it can use and never see, there too. Those of a repository or an organization it can't use when the
+codespace is on another owner's repository, and it's told their names. Secrets of a repository you own reach your
+agents in any codespace of yours.
 
 A terminal closes when you sign out of the browser it's open in. What runs in it goes on, and is there when you
 open it again.
