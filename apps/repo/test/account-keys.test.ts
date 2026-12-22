@@ -673,7 +673,7 @@ describe("what a page says of a nearer key", () => {
       const heard = async (): Promise<unknown[]> => {
         await sendAll(OWNER);
         for (let i = 0; i < 20; i++)
-          if (!(await runDurableObjectAlarm(tenantOf(OWNER) as never))) break;
+          if (!(await runDurableObjectAlarm(tenantOf(OWNER)))) break;
         return sent.splice(0).filter((m) => JSON.stringify(m).includes(key.id));
       };
       const given = {

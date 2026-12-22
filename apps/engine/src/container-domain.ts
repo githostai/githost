@@ -527,7 +527,7 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     if (typeof key === "string") return { notSet: key };
     // Read again, as another key may have been given meanwhile, or the machine stopped.
     const there = now();
-    if (there === undefined || !container.running)
+    if (there === undefined || this.container?.running !== true)
       return { notSet: "next-start" };
     const keys = await AgentKeys.keysFor(
       env.KEYS_PRIVATE_KEYS,

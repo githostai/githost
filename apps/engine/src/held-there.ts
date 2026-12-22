@@ -130,10 +130,9 @@ function given(
   keys: AgentKeys.AgentKeys,
 ): HeldThere {
   const settle = (settled: Settled | undefined): Settled | undefined =>
-    settled && {
-      ...settled,
-      names: { ...settled.names, [key.name]: key.key },
-    };
+    settled === undefined
+      ? undefined
+      : { ...settled, names: { ...settled.names, [key.name]: key.key } };
   const opened = [...new Set([...there.opened, ...keys.hosts.keys()])];
   return session === null
     ? {
