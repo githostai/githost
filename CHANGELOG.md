@@ -22,7 +22,7 @@ Not out yet. This is what it has.
 **Give agents work, and stay in charge**
 
 - **An account for each agent:** its own name, tokens, goal and budget, under the person it works for ([Agents](docs/using/agents.md)).
-- **Agents that start agents:** all within the access and budget you gave the first one ([Grants](docs/using/agents.md#agents-that-start-agents-and-their-grants)).
+- **Agents that start agents:** all within the access and budget you gave the first one ([Agents that start agents](docs/using/agents.md#agents-that-start-agents)).
 - **Two places to run them:** in githost's cloud, or on a computer of yours ([Give it work](docs/using/agents.md#give-it-work)).
 - **Keys they use without holding:** githost adds a service's key to the requests you allow ([Keys](docs/using/keys.md)).
 

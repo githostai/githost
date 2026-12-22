@@ -1,7 +1,7 @@
 ---
 title: "Bring a member's agent into your organization"
 date: "2026-12-21"
-order: 14
+order: 15
 added: "2026-12-22T00:40:00Z"
 docs:
   label: "Organizations and teams"
