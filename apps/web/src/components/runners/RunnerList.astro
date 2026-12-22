@@ -5,13 +5,12 @@
  * shows it once, in the command to run there, then the page that adds the computer that answers it. The pages own the layout
  * (SettingsLayout for a person, the org's Settings tab) and the POST (lib/sessions.ts runnersPost).
  *
- * @example <RunnerList runners={runners} here="/settings/runners" host="https://githost.ai" whose="you" signedIn={true} />
+ * @example <RunnerList runners={runners} here="/settings/runners" host="https://githost.ai" whose="you" />
  */
 import Button from "../Button.astro";
 import Flash from "../Flash.astro";
 import Icon from "../Icon.astro";
 import RunnerRows from "./RunnerRows.astro";
-import SignInFirst from "../SignInFirst.astro";
 import Time from "../Time.astro";
 import type { Runner } from "../../lib/sessions";
 import type { RemovedRunner } from "../../lib/account/runners";
@@ -30,10 +29,8 @@ interface Props {
   whose: string;
   /** Computers removed in the last 30 days, newest first. */
   removed?: readonly RemovedRunner[];
-  /** Signed in with a sign-in method, not a token: adding a computer takes that (githost#677). */
-  signedIn: boolean;
 }
-const { runners, here, formError, made, host, whose, removed = [], signedIn } = Astro.props;
+const { runners, here, formError, made, host, whose, removed = [] } = Astro.props;
 const listFirst = runners.length > 0 && (made === null || made === undefined) && (formError === null || formError === undefined);
 ---
 {/* Once there's a computer, its list comes first: it's what somebody comes back for. A code just made, or one
@@ -73,7 +70,7 @@ const listFirst = runners.length > 0 && (made === null || made === undefined) &&
         <Button href={`${here}/join/${encodeURIComponent(made.id)}`}>I've run the command</Button>
       </div>
     </div>
-  ) : signedIn ? (
+  ) : (
     <form method="post" action={here} class="set-sheet">
       <div class="set-body stack-sm">
         {formError && <Flash variant="danger" title="No code made." focus>{formError}</Flash>}
@@ -81,13 +78,6 @@ const listFirst = runners.length > 0 && (made === null || made === undefined) &&
         <p><Button type="submit" name="action" value="join" icon="plus">Add a computer</Button></p>
       </div>
     </form>
-  ) : (
-    <div class="set-sheet">
-      <div class="set-body stack-sm">
-        <p>To add a computer, make a code here and run githost-runner with it there. Both sides say yes before it takes any work.</p>
-        <SignInFirst what="Adding a computer" here={here} />
-      </div>
-    </div>
   )}
 </section>
 {!listFirst && runners.length > 0 && <RunnerRows runners={runners} here={here} whose={whose} />}
