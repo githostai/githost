@@ -739,7 +739,7 @@ const notNamed = Astro.url.searchParams.getAll("refused");
 const first = sessionForm === "start" && a !== null && sess !== null && sessions.length === 0 ? firstStart({ login, roles: a.roles, made: madeAsk, without, refused: notNamed, person: a.agent.ownerType === "Organization" ? null : a.agent.owner, tokens: `${manageTokens}&new=1` }) : null;
 const madeQuery = new URLSearchParams([...(madeAsk !== null ? [["made", madeAsk]] : []), ...without.map((r) => ["without", r]), ...notNamed.map((r) => ["refused", r])]);
 // It was made and has done nothing, here or anywhere: its page leads to saying what it should do.
-const idleNew = tab === "overview" && canAct && a !== null && sess !== null && sessions.length === 0 && a.goal === null && feed !== null && feed.events.length === 0 && confirm === null;
+const idleNew = tab === "overview" && canAct && a !== null && !gone && sess !== null && sessions.length === 0 && a.goal === null && feed !== null && feed.events.length === 0 && confirm === null;
 // Who may keep a paused agent going: whose it is, signed in themselves. An organization's is its
 // owners', which only auth knows here.
 const mayCarry = asPerson && a !== null && (a.agent.ownerType === "Organization" || a.agent.owner === me.name);

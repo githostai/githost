@@ -8640,9 +8640,15 @@ void describe("server rendering", () => {
       await yours([{ kind: "org", role: "read" }]);
       const through = await get(`${P}?confirm=leave`);
       assert.match(words(through), /You have Read as a member of acceptance\./);
+      // Where every member has Admin, a member still isn't an owner.
+      await yours([{ kind: "org", role: "admin" }]);
+      assert.match(
+        words(await get(P)),
+        /You have Admin as a member of acceptance\./,
+      );
       assert.doesNotMatch(through, /confirm=leave#leave|id="leave"/);
     } finally {
-      await yours([{ kind: "org", role: "admin" }]);
+      await yours([{ kind: "org", owns: true, role: "admin" }]);
     }
     assert.equal(
       where(await post(P, { action: "leave" })),

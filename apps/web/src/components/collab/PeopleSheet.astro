@@ -27,7 +27,7 @@ interface Props {
 const { owner, groups, id = "people", more } = Astro.props;
 /** Where a source's role comes from, in the row's words: "via team geo", "as a member of acme". */
 const how = (s: PersonSource) =>
-  s.kind === "team" ? "via team" : s.kind === "org" ? (s.role === "admin" ? `as an owner of ${owner}` : `as a member of ${owner}`) : s.kind === "owner" ? "as the owner" : s.kind === "all" ? `on all of ${owner}'s repositories` : "added directly";
+  s.kind === "team" ? "via team" : s.kind === "org" ? (s.owns === true ? `as an owner of ${owner}` : `as a member of ${owner}`) : s.kind === "owner" ? "as the owner" : s.kind === "all" ? `on all of ${owner}'s repositories` : "added directly";
 ---
 <div class="sheet people">
   {groups.map((g) => (
