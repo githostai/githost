@@ -383,6 +383,21 @@ function keptCrashing(
   );
 }
 
+/**
+ * Whether a live session is asleep because something stopped it, or refused to wake it, and nothing but a start, a
+ * wake or a message brings it back: a start by hand goes on with it (githost#821). Not one that sleeps because its
+ * turn is over, or on its owner's Claude limit.
+ */
+function stoppedAsleep(
+  session: Pick<SessionVal, "state" | "wakeRefused" | "waitsUntil">,
+): boolean {
+  return (
+    session.state === "asleep" &&
+    session.wakeRefused !== null &&
+    session.waitsUntil === null
+  );
+}
+
 /** What lists show of an agent's session. */
 interface SessionCompact {
   readonly state: SessionState | "unheard" | "none";
@@ -2116,7 +2131,14 @@ export type {
   SessionMachineAskBody as MachineAskBody,
   MachineAskReason,
 };
-export { keptCrashing, machineAskOf, waitsOnBudget, waitsOnKey, wordsOf };
+export {
+  keptCrashing,
+  machineAskOf,
+  stoppedAsleep,
+  waitsOnBudget,
+  waitsOnKey,
+  wordsOf,
+};
 export { MACHINE_ASK_REASONS, MAX_MACHINE_NAME };
 export {
   MAX_REST_ON,

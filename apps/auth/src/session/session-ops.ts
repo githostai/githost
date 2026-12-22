@@ -1940,11 +1940,19 @@ async function startSession(
   const first = body.fresh ? undefined : begunByMessage(context, live);
   if (first !== undefined && first.state !== "starting")
     throw begunAsWritten(context.entity.login);
+  // Its model isn't there, and this start names another: woken, it would ask for the same one again.
+  const anotherModel =
+    live !== undefined &&
+    Session.stoppedAsleep(live) &&
+    live.stopCause === "no-model" &&
+    typeof body.model === "string";
   return await startAs(
     access,
     by,
-    // It has never run, so there's nothing to resume.
-    first === undefined ? body : { ...body, fresh: true, resume: false },
+    // One a message began has never run, so there's nothing to resume.
+    first === undefined && !anotherModel
+      ? body
+      : { ...body, fresh: true, resume: false },
     { budget, limit, asked: true, first: first?.id },
     null,
     now,
@@ -2121,11 +2129,7 @@ async function startAs(
     // Asleep only for want of budget, and funded since (requireRunnable refused it otherwise): it's
     // woken where it stopped, with its memory, rather than refused as busy (githost#126).
     if (live !== undefined && Session.waitsOnBudget(live))
-      return await wakeHeld(access, live, by, was);
-    // Failed because its Claude Code kept crashing: started again where it stopped, with its memory,
-    // as its page's Start it again does (githost#240).
-    if (live !== undefined && Session.keptCrashing(live))
-      return await wakeHeld(access, live, by, was);
+      return await goOn(access, live, by, body, was, now);
     // Asleep only for want of a Claude secret or sign-in that works: the same, once its owner keeps one
     // it can use. Until then the pick refuses, saying which to choose (1 call).
     if (live !== undefined && Session.waitsOnKey(live)) {
@@ -2135,7 +2139,17 @@ async function startAs(
         resumes: null,
         asked: false,
       });
-      return await wakeHeld(access, live, by, was);
+      return await goOn(access, live, by, body, was, now);
+    }
+    // Stopped by anything else, such as a turn Claude refused or a Claude Code that kept crashing: the same, as its
+    // page's Wake does (githost#240, #821). Its computer gone, what's below decides where it goes.
+    if (
+      live !== undefined &&
+      Session.stoppedAsleep(live) &&
+      goneAsleep(live) === undefined
+    ) {
+      if (asksAnother(live, body)) throw goesOnAsItWas(agent.login);
+      return await goOn(access, live, by, body, was, now);
     }
     if (
       live !== undefined &&
@@ -3829,9 +3843,78 @@ function requireUnspent(
   });
 }
 
+/** Whether a start asks for something a sleeping session's wake can't change: where it runs, or what it runs as. */
+function asksAnother(live: Session.Val, body: Session.StartBody): boolean {
+  const { runner, role } = body;
+  const here =
+    runner === null ||
+    runner === live.runner ||
+    (runner === Runner.CONTAINER_RUNNER && live.place === "githost") ||
+    (runner === Runner.CODESPACES_RUNNER && live.place === "codespace");
+  const sameRole =
+    role === undefined ||
+    (role === null
+      ? live.guide === null
+      : live.guide?.role === role.role && live.guide.program === role.program);
+  return (
+    !here ||
+    !sameRole ||
+    typeof body.model === "string" ||
+    typeof body.effort === "string" ||
+    body.size !== undefined ||
+    body.image !== undefined ||
+    body.remoteControl !== undefined
+  );
+}
+
+const goesOnAsItWas = (login: string): HttpError =>
+  new HttpError({
+    status: 409,
+    type: "busy",
+    message:
+      login +
+      " is asleep, and a start goes on with its conversation as it was. To change its model, its role or where it runs, renew it",
+  });
+
 /**
- * A start on a session asleep for want of a budget or a secret it has since, or Failed because its Claude
- * Code kept crashing: its wake, and the session.
+ * A start on a session something stopped: what the start says goes to it, as a goal set anew does, and it's
+ * woken with its conversation (wakeHeld). Words alone leave its goal, and that goal's brief, as they were.
+ */
+async function goOn(
+  access: Account.ContextAccess,
+  live: Session.Val,
+  by: Pick<Principal, "id" | "login">,
+  body: Pick<Session.StartBody, "goal" | "message">,
+  was: { readonly asked: boolean },
+  now: number,
+): Promise<Session.Started> {
+  const { context } = access;
+  const said = (body.message ?? "").trim() !== "";
+  const another =
+    body.goal !== null &&
+    Session.goalKey(body.goal) !== Session.goalKey(live.goal);
+  if (was.asked && (said || another))
+    AuditActs.byCaller(access, now, () => {
+      if (another)
+        return giveGoal(
+          context,
+          live,
+          { goal: body.goal, message: body.message },
+          by.id,
+          now,
+        );
+      return followGoal(context, {
+        goal: live.goal,
+        message: body.message,
+        by: by.id,
+        now,
+      });
+    });
+  return await wakeHeld(access, live, by, was);
+}
+
+/**
+ * A start on a session asleep, or waiting for its computer: its wake, and the session.
  */
 async function wakeHeld(
   access: Account.ContextAccess,
@@ -5002,43 +5085,55 @@ async function setGoal(
   const agent = refreshAgent(context);
   const live = SessionSql.selectLive(context.sql, agent.accountId);
   if (live === undefined) throw noSession();
-  const after = AuditActs.byCaller(access, now, () => {
-    // The agent's goal is the record (goal-sql.ts); its session's follows it.
-    const held = GoalSql.select(context.sql, agent.accountId);
-    const act = { by: by.id, now };
-    if (body.goal !== null)
-      GoalSql.set(
-        context.sql,
-        agent.accountId,
-        Goal.ofSession(body.goal, body.message),
-        act,
-      );
-    else if (held !== undefined && Goal.isHeld(held.state))
-      GoalSql.clear(context.sql, agent.accountId, act);
-    GoalToldOps.changed(context, now);
-    const set = followGoal(context, { ...body, ...act });
-    // That it was set, and its version: never the words, which stay where they can be taken out.
-    if (set !== undefined)
-      AuditSql.entry(context.sql, {
-        what: "goal",
-        who: { kind: "account", id: agent.accountId },
-        on: { kind: "agent", id: agent.accountId },
-        before: {
-          session: live.id,
-          version: live.goalVersion,
-          set: live.goal !== null,
-        },
-        after: {
-          session: set.id,
-          version: set.goalVersion,
-          set: set.goal !== null,
-        },
-      });
-    return set;
-  });
+  const after = AuditActs.byCaller(access, now, () =>
+    giveGoal(context, live, body, by.id, now),
+  );
   if (after === undefined) throw noSession();
   if (!leavesNothing(body)) await wakeIfAsleep(access, after, by);
   return viewFor(access, after);
+}
+
+/** Set the agent's goal, which `live` follows. In the caller's transaction. */
+function giveGoal(
+  context: Account.Context,
+  live: Session.Val,
+  body: Session.GoalBody,
+  by: number,
+  now: number,
+): Session.Val | undefined {
+  const { accountId } = context.entity;
+  // The agent's goal is the record (goal-sql.ts); its session's follows it.
+  const held = GoalSql.select(context.sql, accountId);
+  const act = { by, now };
+  if (body.goal !== null)
+    GoalSql.set(
+      context.sql,
+      accountId,
+      Goal.ofSession(body.goal, body.message),
+      act,
+    );
+  else if (held !== undefined && Goal.isHeld(held.state))
+    GoalSql.clear(context.sql, accountId, act);
+  GoalToldOps.changed(context, now);
+  const set = followGoal(context, { ...body, ...act });
+  // That it was set, and its version: never the words, which stay where they can be taken out.
+  if (set !== undefined)
+    AuditSql.entry(context.sql, {
+      what: "goal",
+      who: { kind: "account", id: accountId },
+      on: { kind: "agent", id: accountId },
+      before: {
+        session: live.id,
+        version: live.goalVersion,
+        set: live.goal !== null,
+      },
+      after: {
+        session: set.id,
+        version: set.goalVersion,
+        set: set.goal !== null,
+      },
+    });
+  return set;
 }
 
 /** Whether a goal's change gives its agent nothing to do: it has none now, and nobody said anything with it. */

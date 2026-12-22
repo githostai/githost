@@ -5189,6 +5189,81 @@ describe("an agent whose Claude Code kept crashing (githost#240)", () => {
   });
 });
 
+describe("an agent something stopped, started again by hand (githost#821)", () => {
+  /** Asleep on `cause`, as its runner says it. */
+  async function stoppedOn(cause: string): Promise<string> {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(
+      moveOf(id, 2, "asleep", {
+        why: "failed: its last turn failed: API Error: 400 refused",
+        cause,
+      }),
+    );
+    expect(await newest()).toMatchObject({ state: "asleep", stopCause: cause });
+    return id;
+  }
+
+  // As every caller sends it: resume.
+  const AGAIN = { resume: true };
+
+  it.each(["turn-refused", "provider-away", "disk-full"])(
+    "on %s, wakes the same session, as its notice's Start it again says",
+    async (cause) => {
+      const id = await stoppedOn(cause);
+      const queued = (await jobs()).length;
+      const again = await start(AGAIN);
+      expect(again.status, JSON.stringify(again.body)).toBe(202);
+      expect(again.body).toMatchObject({ id, again: false, wokenBy: 101 });
+      expect((await jobs()).slice(queued)).toMatchObject([
+        { spec: { kind: "wake", session: id } },
+      ]);
+    },
+  );
+
+  it("hears what the start says, and keeps the goal it has", async () => {
+    const id = await stoppedOn("turn-refused");
+    const before = await newest();
+    const again = await start({ ...AGAIN, message: "Try the smaller file." });
+    expect(again.status, JSON.stringify(again.body)).toBe(202);
+    const after = await newest();
+    expect(after).toMatchObject({
+      id,
+      message: "Try the smaller file.",
+      goal: before.goal,
+    });
+    expect(Number(after.goalVersion)).toBe(Number(before.goalVersion) + 1);
+  });
+
+  it("takes a new goal the start gives", async () => {
+    const id = await stoppedOn("turn-refused");
+    const again = await start({ ...AGAIN, goal: { text: "The docs build." } });
+    expect(again.status, JSON.stringify(again.body)).toBe(202);
+    expect(await newest()).toMatchObject({
+      id,
+      goal: { text: "The docs build." },
+    });
+  });
+
+  it("is told to renew it where the start asks for another model, and nothing is woken", async () => {
+    const id = await stoppedOn("turn-refused");
+    const queued = (await jobs()).length;
+    const again = await start({ ...AGAIN, model: "claude-haiku-5-5" });
+    expect(again.status).toBe(409);
+    expect(JSON.stringify(again.body)).toContain("renew it");
+    expect(await newest()).toMatchObject({ id });
+    expect((await jobs()).length).toBe(queued);
+  });
+
+  it("whose model isn't there, starts afresh on the one the start names", async () => {
+    const id = await stoppedOn("no-model");
+    const again = await start({ ...AGAIN, model: "claude-haiku-5-5" });
+    expect(again.status, JSON.stringify(again.body)).toBe(202);
+    expect(again.body).toMatchObject({ renews: id });
+  });
+});
+
 describe("a sign-in Claude turned away", () => {
   it("is slept on, and a start wakes the same session", async () => {
     await world();

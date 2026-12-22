@@ -385,6 +385,11 @@ folder, on a start or a renew; left out, it's the goal's repository. Each goes i
 repository's own name, so two with one name are a 422. The job says who asked for it (`by`), so the
 session hears whose words its first message is.
 
+**An agent something stopped, asleep.** When a turn was refused, its Claude Code kept crashing or its disk filled, the
+agent sleeps and keeps its conversation. A start wakes that same session, and it hears the `message` and `goal` the
+start gives. Words alone leave its goal as it was. A start that names another model, effort, role, size or place is a 409:
+renew the session for that. The exception is `no-model`, where a start that names a `model` renews it.
+
 **Resuming.** An agent whose last session was stopped resumes it: a start with no `fresh`
 continues the stopped conversation (its `native_id`) on the runner that held it, with its memory, unless
 the agent runs elsewhere since,
