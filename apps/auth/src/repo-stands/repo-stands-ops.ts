@@ -52,12 +52,13 @@ const queueResume = (
  * Whether `session` works in the repository: its goal's, by any name it has had (1); with a goal in words, the one
  * whose hook or assignment started it, or in githost's container the one its machine was started for. Where none of
  * these names one, it works in the only repository it may write in, as its keys have it (docs/api/keys.md), so in this
- * one unless its home knows of another (1). "All of" an owner's is always several.
+ * one if it `writes` here and its home knows of no other (1). "All of" an owner's is always several.
  */
 async function worksIn(
   access: Account.ContextAccess,
   session: Session.Val,
   repoId: number,
+  writes: boolean,
 ): Promise<boolean> {
   const { context } = access;
   const { goal, cause } = session;
@@ -72,7 +73,7 @@ async function worksIn(
     : null;
   if (startedFor !== null) return startedFor === repoId;
   const { env, entity } = context;
-  if (entity.type !== "Bot") return false;
+  if (!writes || entity.type !== "Bot") return false;
   const { first, several } = await TenantClient.agentWrites(
     {
       TenantDomain: env.TenantDomain,
@@ -138,7 +139,8 @@ async function hear(
   }
   const newest = SessionSql.selectNewest(sql, entity.accountId);
   const here =
-    newest !== undefined && (await worksIn(access, newest, repo.id))
+    newest !== undefined &&
+    (await worksIn(access, newest, repo.id, body.writes === true))
       ? newest
       : undefined;
   if (!isNews()) return;

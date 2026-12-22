@@ -5117,6 +5117,7 @@ describe("the repository it works in deleted, and restored (githost#628)", () =>
     deleted: boolean,
     at: number,
     id = SITE,
+    writes = true,
   ): Promise<void> => {
     await env.directory
       .prepare("UPDATE repos SET state = ? WHERE id = ? RETURNING id")
@@ -5130,6 +5131,7 @@ describe("the repository it works in deleted, and restored (githost#628)", () =>
       {
         kind: "repo/stands",
         agentId: AGENT,
+        ...(writes ? { writes } : {}),
         repo: { id, name: "mona/site" },
         deleted,
         at,
@@ -5257,13 +5259,16 @@ describe("the repository it works in deleted, and restored (githost#628)", () =>
   });
 
   it.each([
-    ["the only repository it may write in", {}, true],
-    ["its home still names it", { first: [SITE] }, true],
-    ["it may write in another", { first: [SITE, SITE + 1] }, false],
-    ["it has all of its owner's", { several: true }, false],
+    ["the only repository it may write in", true, {}, true],
+    ["its home still names it", true, { first: [SITE] }, true],
+    ["it may write in another", true, { first: [SITE, SITE + 1] }, false],
+    ["it has all of its owner's", true, { several: true }, false],
+    // As a reviewer of five repositories, or of all of an organization's.
+    ["it only reads there, and writes nowhere", false, {}, false],
+    ["it only reads there", false, { first: [SITE + 1] }, false],
   ] as const)(
     "with a goal in words, works in it when there's nowhere else it may write: %s",
-    async (_what, writes, stops) => {
+    async (_what, writesHere, writes, stops) => {
       await world();
       await repository(SITE, "site");
       await runInDurableObject(
@@ -5272,7 +5277,7 @@ describe("the repository it works in deleted, and restored (githost#628)", () =>
       );
       const id = await started({ goal: { text: "Tidy the site." } });
       await move(moveOf(id, 1, "running", { nativeId: "n1" }));
-      await word(true, 100);
+      await word(true, 100, SITE, writesHere);
       expect(await newest()).toMatchObject({
         id,
         state: stops ? "stopping" : "running",
@@ -5376,6 +5381,12 @@ describe("the repository it works in deleted, and restored (githost#628)", () =>
     await word(false, 200);
     await settle();
     expect(await newest()).toMatchObject({ id, state: "ended" });
+  });
+
+  it("ends one that only reads there, on an issue of it", async () => {
+    const id = await atWork();
+    await word(true, 100, SITE, false);
+    expect(await newest()).toMatchObject({ id, state: "stopping" });
   });
 
   it("costs the same however many repositories it's heard about", async () => {
