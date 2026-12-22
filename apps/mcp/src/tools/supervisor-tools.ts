@@ -38,6 +38,7 @@ import {
   accountsByLogins,
   agentsByLogins,
   namedByIds,
+  namedByIdsWithRepos,
   type Named,
   reposByIds,
 } from "@githost/directory/read";
@@ -69,6 +70,13 @@ import {
 } from "./tool.ts";
 import { namesNow, type NamesNow } from "./names-now.ts";
 import { type Ask, type WaitingFor, waitingForOf } from "./waiting-for.ts";
+import {
+  PROGRESS_PURPOSES,
+  namesIn,
+  progressOf,
+  progressView,
+  progressWords,
+} from "./progress-kit.ts";
 
 /** Dollars as set or given: to the cent, or as much finer as they were ($0.097, never "$0.10"). */
 const asSet = (usd: number): string => {
@@ -912,7 +920,7 @@ const agent: Tool = {
   name: "agent",
   title: "One report",
   description:
-    "How one of your reports stands: its state and live session, whether it's `suspended` (by whom, when and the reason: `unsuspend_agent` lifts it; null when it isn't), its newest sessions (who started each, with what goal and words; how each ended, what model and effort it ran on and where each came from, and what its runner kept of its work), the model and effort `chosen` for its next session (null: nobody chose, so its role's file, else its maker, decides), the `goal` it has (its `state` is `says_done` when it says it's met and nobody has answered: `answer_goal`, with what it says shows it as `evidence`; null when it has none), whom it's waiting for (`waiting_for`: `who`, you or anybody else; `since` when; what it asked `on`, `message`, or `mention` on an issue or pull request; and the question's page, `url`, null when you can't open it; null when it hasn't said it's waiting, which isn't a promise it isn't), and its grant as set_grant takes it, with the version to give set_grant (`repositories_not_found`: how many of its repositories are gone or you can't open, which giving the grant back leaves out; `grant: null` when it has none and reaches what its roles do; left out when you may not read it, or when its repositories couldn't be read just now: ask again). With `everyone_below`, only how suspending it with everyone below it, or unsuspending them, is going: `counts`, `done`, and those left to look at (`agents`, 50 a page; `after` continues from `next`).",
+    "How one of your reports is getting on, whole, in one call: what it last `said` it was on, its newest `pull_requests` with whose move each is and whether it's `ready_to_merge`, its state and live session, whether it's `suspended` (by whom, when and the reason: `unsuspend_agent` lifts it; null when it isn't), its newest sessions (who started each, with what goal and words; how each ended, what model and effort it ran on and where each came from, and what its runner kept of its work), the model and effort `chosen` for its next session (null: nobody chose, so its role's file, else its maker, decides), the `goal` it has (its `state` is `says_done` when it says it's met and nobody has answered: `answer_goal`, with what it says shows it as `evidence`; null when it has none), whom it's waiting for (`waiting_for`: `who`, you or anybody else; `since` when; what it asked `on`, `message`, or `mention` on an issue or pull request; and the question's page, `url`, null when you can't open it; null when it hasn't said it's waiting, which isn't a promise it isn't), and its grant as set_grant takes it, with the version to give set_grant (`repositories_not_found`: how many of its repositories are gone or you can't open, which giving the grant back leaves out; `grant: null` when it has none and reaches what its roles do; left out when you may not read it, or when its repositories couldn't be read just now: ask again). With `everyone_below`, only how suspending it with everyone below it, or unsuspending them, is going: `counts`, `done`, and those left to look at (`agents`, 50 a page; `after` continues from `next`).",
   inputSchema: object(
     {
       agent: AGENT,
@@ -928,10 +936,12 @@ const agent: Tool = {
   annotations: { title: "One report", ...READ },
   purpose: "session",
   // Its grant is auth's `agents` route, as set_grant reads it.
-  otherPurposes: ["agents", "tree", "reads"],
-  // The directory read, its sessions, their people's names, its grant, its suspension (its tree),
-  // the names of its repositories and the one it asked in, its goal.
-  bound: 7,
+  otherPurposes: ["agents", "tree", ...PROGRESS_PURPOSES],
+  // The directory read, its sessions, the names of people and repositories in one, its grant, its
+  // suspension (its tree), the repositories of its grant and
+  // its question as the caller reads them, its goal, what it last said,
+  // its pull requests.
+  bound: 9,
   write: false,
   async handler(a, ctx) {
     const below = belowOf(a);
@@ -939,7 +949,7 @@ const agent: Tool = {
     if (below) return await readBelow(ctx, a);
     const report = await reportOf(ctx, a);
     if (!isReport(report)) return report;
-    const [list, held, suspended, on] = await Promise.all([
+    const [list, held, suspended, on, progress] = await Promise.all([
       ctx.call("auth", (token) =>
         SessionClient.listSessions(
           at(ctx, token),
@@ -952,12 +962,19 @@ const agent: Tool = {
       ctx.call("auth", (token) =>
         GoalClient.getGoal(at(ctx, token), { accountId: report.id }),
       ),
+      progressOf(ctx, report),
     ]);
-    const named = await namedByIds(ctx.directory, [
-      ...list.sessions.flatMap(sessionIds),
-      ...(list.held === null ? [] : [list.held.person]),
-      ...(on.rest?.what.flatMap((w) => w.account ?? []) ?? []),
-    ]);
+    const within = namesIn(progress);
+    const named = await namedByIdsWithRepos(
+      ctx.directory,
+      [
+        ...list.sessions.flatMap(sessionIds),
+        ...(list.held === null ? [] : [list.held.person]),
+        ...(on.rest?.what.flatMap((w) => w.account ?? []) ?? []),
+        ...within.accounts,
+      ],
+      within.repos,
+    );
     const newest = list.sessions[0];
     const live =
       newest !== undefined && newest.state !== "ended" ? newest : undefined;
@@ -980,6 +997,7 @@ const agent: Tool = {
         state: live?.state ?? "none",
         since: live === undefined ? null : iso(live.since),
         session: live?.id ?? null,
+        ...progressView(ctx, progress, named),
         suspended,
         goal:
           on.goal === null
@@ -1004,7 +1022,16 @@ const agent: Tool = {
           : { grant_version: held.version, grant }),
       },
       [
-        standsWords(ctx, report.login, live, suspended, on, waiting),
+        standsWords(
+          ctx,
+          report.login,
+          live,
+          newest === undefined && list.prunedBefore === null,
+          suspended,
+          on,
+          waiting,
+        ),
+        ...progressWords(ctx, progress, named),
         ...(list.held === null ? [] : [heldWords(ctx, list.held, named)]),
       ].join(" "),
     );
@@ -1097,6 +1124,8 @@ function standsWords(
   ctx: ToolContext,
   login: string,
   live: Session.List["sessions"][number] | undefined,
+  /** It has had no session at all: with a goal, nothing has begun on it (githost#583). */
+  neverStarted: boolean,
   suspended: {
     readonly by: string;
     readonly at: string;
@@ -1120,7 +1149,9 @@ function standsWords(
   } else {
     const state =
       live === undefined
-        ? "isn't running"
+        ? neverStarted
+          ? "hasn't started yet (`start_agent` starts it)"
+          : "isn't running"
         : live.state === "running"
           ? live.usage?.activity === "working"
             ? "is working"

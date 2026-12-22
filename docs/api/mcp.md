@@ -107,7 +107,9 @@ report's session as yours: who started it, set its goal, renewed it or stopped i
 - **`agents`** is your reports at a glance: each one's state, `starting`, `running`, `asleep`,
   `unheard` (running, but taking no deliveries: its plugin isn't listening), `stopping` or `none`.
   With `org`, it's an organization's agents, from the top, for its members.
-  **`agent`** is one report's newest sessions, with how each ended and what its runner `kept`.
+  **`agent`** is how one report is getting on, in one call: the last thing it `said` it was on, its goal,
+  its newest `pull_requests` with whose move each is and whether it's `ready_to_merge`, whom it's
+  waiting for, and its newest sessions, with how each ended and what its runner `kept`.
   Both say whom an agent that asked is waiting for, whoever it is (`waiting_for`): `who`, `since` when,
   and the page of the question (`url`).
 - **`statuses`** is what your reports said they were on, newest first, with what each was taking for
