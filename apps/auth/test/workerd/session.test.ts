@@ -1505,6 +1505,46 @@ describe("starting", () => {
     ]);
   });
 
+  // Its runner can take the job, and somebody can end the agent's work, before the enqueue is answered.
+  it.each([
+    { state: "running", told: ["start"] },
+    { state: "asleep", told: ["start"] },
+    { state: "stopping", told: ["start", "stop"] },
+  ] as const)(
+    "a start that's $state by the time its job is queued is told: $told",
+    async ({ state, told }) => {
+      await world();
+      const asked = await call(
+        AGENT,
+        await seal("person"),
+        "POST",
+        "/session",
+        startBody({ runner: "r1" }),
+      );
+      const id = text(asked.body, "id");
+      await inAccount(AGENT, async (c) => {
+        let moved = false;
+        const RunnerQueueDomain = afterAnswer(c.env.RunnerQueueDomain, () => {
+          if (moved) return;
+          moved = true;
+          SessionSql.move(
+            c.sql,
+            { accountId: AGENT, id },
+            state,
+            Date.now(),
+            {},
+          );
+        });
+        await SessionOps.tellPrepare(
+          { ...c, env: { ...c.env, RunnerQueueDomain } },
+          { session: id },
+        );
+      });
+      expect((await jobs()).map((j) => field(j, "spec", "kind"))).toEqual(told);
+      expect(await stateOf(id)).toBe(state);
+    },
+  );
+
   it("tells the runner of an end again when it didn't get the first word, with nobody asking again", async () => {
     await world();
     const id = await started({ runner: "r1" });
@@ -5194,6 +5234,28 @@ function answering(
             };
           },
         });
+    },
+  });
+}
+
+/** A namespace whose objects answer as they do, with `then` run after each has and before its caller hears. */
+function afterAnswer(
+  namespace: DurableObjectNamespace,
+  then: () => void,
+): DurableObjectNamespace {
+  return new Proxy(namespace, {
+    get(target, prop): unknown {
+      if (prop !== "getByName") {
+        const value: unknown = Reflect.get(target, prop);
+        return value;
+      }
+      return (name: string) => ({
+        fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+          const answer = await target.getByName(name).fetch(input, init);
+          then();
+          return answer;
+        },
+      });
     },
   });
 }
