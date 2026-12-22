@@ -52,16 +52,54 @@ async function changeOf(
   };
 }
 
+type DeliverEnv = Pick<Env, "AccountDomain" | "SERVICE_KEYS">;
+
 /** Take the oldest due changes to their Accounts: how many went, and how many are put off. */
-async function deliverChanges(
-  env: Pick<Env, "AccountDomain" | "SERVICE_KEYS">,
+const deliverChanges = async (
+  env: DeliverEnv,
   signin: Reads,
   now: number,
-): Promise<{ readonly delivered: number; readonly failed: number }> {
-  const rows = await query(
+): Promise<Delivered> =>
+  await deliver(
+    env,
     signin,
-    SignInD1.dueChangesQuery(now, CHANGES_BATCH),
+    await query(signin, SignInD1.dueChangesQuery(now, CHANGES_BATCH)),
+    now,
   );
+
+/**
+ * Take one account's own changes to it now, as its person makes one (3 subrequests). What doesn't go, or
+ * more than CHANGES_BATCH, is the sweep's; the change is made either way, so a failure is only logged.
+ */
+async function deliverChangesOf(
+  env: DeliverEnv,
+  signin: Reads,
+  accountId: number,
+  now: number,
+): Promise<void> {
+  try {
+    const due = SignInD1.accountChangesQuery(accountId, now, CHANGES_BATCH);
+    await deliver(env, signin, await query(signin, due), now);
+  } catch (error) {
+    console.error(
+      `sign-in changes: a${String(accountId)}'s wait for the sweep:`,
+      error,
+    );
+  }
+}
+
+interface Delivered {
+  readonly delivered: number;
+  readonly failed: number;
+}
+
+/** Each account's `rows` to it, then the delivered gone and the rest put off. */
+async function deliver(
+  env: DeliverEnv,
+  signin: Reads,
+  rows: readonly SignInD1.ChangeRow[],
+  now: number,
+): Promise<Delivered> {
   if (rows.length === 0) return { delivered: 0, failed: 0 };
   const accounts = Map.groupBy(rows, (r) => r.account_id);
   const delivered: number[] = [];
@@ -99,4 +137,4 @@ async function deliverChanges(
   return { delivered: delivered.length, failed: failed.length };
 }
 
-export { CHANGES_BATCH, deliverChanges, identityId };
+export { CHANGES_BATCH, deliverChanges, deliverChangesOf, identityId };
