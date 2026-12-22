@@ -27,6 +27,7 @@ import {
   type Account,
 } from "@githost/github-shapes/users";
 import { candidates, loginsIn } from "./bodies.ts";
+import { agentWaits } from "@githost/lib/causes";
 import { MAX_READABLE, readable as readReadable } from "@githost/repo/reads";
 import { HttpError } from "@githost/lib/http-error";
 import { invalid } from "./body.ts";
@@ -215,12 +216,17 @@ export async function namesOf(
         redirected: false,
       });
     else {
+      const waits = agentWaits({
+        retired: r.retired_at !== null,
+        revoked: r.revoked === 1,
+        stopped: r.stopped === 1,
+      });
       accounts.set(r.id, {
         id: r.id,
         login: r.owner + "/" + r.name,
         type: "Bot",
         owner: { login: r.owner, type: r.owner_type },
-        ...(r.stopped === 1 ? { stopped: true as const } : {}),
+        ...(waits === undefined ? {} : { waits }),
       });
       if (r.retired_at !== null) retired.add(r.id);
       if (typeof r.owner_deleted_at === "number") ownerDeleted.add(r.id);
