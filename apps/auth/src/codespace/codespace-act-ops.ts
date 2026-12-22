@@ -253,7 +253,8 @@ function ownerStop(access: Account.ContextAccess): Codespace.Stopped {
 
 /**
  * POST /codespaces/standing: whether their agents may work there, as they pressed; not in one that's locked.
- * `letGo`: what their Stop held there goes on too.
+ * `letGo`: what their Stop held there goes on too. Kept at once, so its page answers the press; its queue hears next
+ * and numbers the choice.
  */
 function stand(
   access: Account.ContextAccess,
@@ -267,6 +268,7 @@ function stand(
   return context.storage.transactionSync(() =>
     each(access, names, (c) => {
       if (on && c.locked !== null) return "locked";
+      CodespaceSql.pressStandingBy(context.sql, c.id, on);
       CodespaceActor.ask(context.sql, c.id, { standing: on, letGo }, now);
       return undefined;
     }),
