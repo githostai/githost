@@ -5077,7 +5077,7 @@ void describe("server rendering", () => {
     };
     const off = await side(77);
     assert.match(off, /name="allow" value="1"/);
-    assert.match(off, /Allow anyone who can write to acceptance\/atlas/);
+    assert.match(off, /Allow anyone who can write to atlas</);
     // Another's: she writes here, so she may turn it off, and never on.
     const on = await side(78);
     assert.match(on, /can push to[\s\S]*fix-typo/);
@@ -5095,13 +5095,12 @@ void describe("server rendering", () => {
       },
       redirect: "manual",
     });
+    const to = allowed.headers.get("location") ?? "";
     assert.match(
-      decodeURIComponent(allowed.headers.get("location") ?? "").replace(
-        /\+/g,
-        " ",
-      ),
-      /done=Maintainers can push to this branch\.#side-maintainers/,
+      decodeURIComponent(to).replace(/\+/g, " "),
+      /done=Maintainers can push to this branch\./,
     );
+    assert.match(to, /#side-maintainers$/);
   });
 
   void test("a merge queue is repo's, in line, and a branch without one has no queue page", async () => {
