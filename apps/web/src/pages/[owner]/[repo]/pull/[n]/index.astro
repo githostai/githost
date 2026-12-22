@@ -320,7 +320,7 @@ for (const r of [...verdictReviews].sort((a, b) => ms(a.submitted_at) - ms(b.sub
 // The viewer's own: a standing approval of this head folds the review sheet to one row.
 const mine = me !== null ? latest.get(me.name) : undefined;
 // What it goes into, for a comparison of two of its heads: once merged, the branch has it, so the commit it was at.
-const into = pull.state === "open" ? pull.base.ref : pull.base.sha;
+const into = { number: pull.number, onto: pull.state === "open" ? pull.base.ref : (pull.base.sha ?? pull.base.ref) };
 // Theirs of an earlier head: which, what's come since, and where to see it.
 const mineSince = mine === undefined ? undefined : pushedSince({ commit: mine.commit_id, revision: mine.revision }, { head: pull.head.sha, revision: pull.revision });
 const mineEarlier = mine === undefined || mine.commit_id === null || mineSince === undefined ? undefined : { approved: mine.state === "APPROVED", at: mine.commit_id, since: mineSince, href: comparePath(name, mine.commit_id, pull.head.sha, into) };

@@ -19,7 +19,7 @@ import type { IssueEvent } from "../../lib/collab";
 import { kindOf, ms } from "../../lib/collab";
 import { LEFT_QUEUE_WHY } from "../../lib/left-queue";
 import { restoredWords } from "../../lib/repo/history-words";
-import { commitPath, comparePath, issuePath, pullPath } from "../../lib/format";
+import { commitPath, comparePath, issuePath, pullPath, type PullInto } from "../../lib/format";
 import type { Pushes } from "../../lib/entries";
 import Icon from "../Icon.astro";
 import type { IconName } from "../icons";
@@ -38,8 +38,8 @@ interface Props {
   chunk?: false | "first" | "rest";
   /** head_ref_pushed: earlier pushes in a row folded into this one (lib/entries.ts foldPushes). */
   pushes?: Pushes | undefined;
-  /** A pull request's: the branch it goes into, or the commit that was at, for what changed between two of its heads. */
-  into?: string | undefined;
+  /** The pull request it's on, for what changed between two of its heads. */
+  into?: PullInto | undefined;
   /** review_requested: the actor withdrew their own request with it (lib/entries.ts foldPassed). */
   passed?: boolean | undefined;
   /** merged: its commits were pushed to this base, and nobody merged it here (#536). */

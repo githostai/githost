@@ -8326,6 +8326,18 @@ describe("the code tools", () => {
       8000 + "\n… (cut at 8000 characters)".length,
     );
     expect(at(file, "hl")).toBeUndefined();
+    // Two heads of a pull request, and the branch it goes into.
+    await callTool(w, w.accounts.person.token, "compare", {
+      repo: "mona/kiosk",
+      base: BASE,
+      head: HEAD,
+      onto: "main",
+    });
+    expect(at(code(w).at(-1), "body", "params")).toMatchObject({
+      base: BASE,
+      head: HEAD,
+      onto: "main",
+    });
     const p = await callTool(w, w.accounts.person.token, "pull_files", {
       repo: "mona/kiosk",
       number: 7,

@@ -115,7 +115,7 @@ export default async function walk(w: Walk): Promise<void> {
   check(
     "rebased with nothing else changed, what's new says so and shows no file",
     nothing.includes(
-      `This pull request's changes are the same at ${p.head.sha.slice(0, 8)} and ${same.slice(0, 8)}.`,
+      `The changes in #${String(p.number)} are the same at ${p.head.sha.slice(0, 8)} and ${same.slice(0, 8)}.`,
     ) && !nothing.includes("main-gained"),
     nothing.slice(0, 900),
   );
@@ -126,7 +126,7 @@ export default async function walk(w: Walk): Promise<void> {
   check(
     "rebased and changed, it's what changed alone",
     changed.includes(
-      `What changed in this pull request between ${p.head.sha.slice(0, 8)} and ${more.slice(0, 8)}.`,
+      `What changed in #${String(p.number)} between ${p.head.sha.slice(0, 8)} and ${more.slice(0, 8)}.`,
     ) &&
       changed.includes("asked-for.md") &&
       !changed.includes("main-gained") &&
@@ -145,7 +145,7 @@ export default async function walk(w: Walk): Promise<void> {
     (await line
       .locator("a", { hasText: "See what changed" })
       .getAttribute("href")) ===
-      `/${REPO}/compare?onto=main&base=${same}&head=${more}`,
+      `/${REPO}/compare?pull=${String(p.number)}&onto=main&base=${same}&head=${more}`,
     await line.innerHTML(),
   );
   await line.scrollIntoViewIfNeeded();
