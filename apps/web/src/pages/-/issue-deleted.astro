@@ -17,7 +17,7 @@ const n = `#${String(deleted.number)}`;
   <div class="stack-lg">
     <h1>Issue {n} was deleted</h1>
     <p>
-      <strong>{d.by.login}</strong> deleted it <Time at={deleted.deletedAt} />.
+      <strong>{d.by.login}</strong> deleted it <Time at={deleted.deletedAt} />.{" "}
       {deleted.restorableUntil !== null
         ? <>An administrator of this repository can restore it, with its comments, until <Time at={deleted.restorableUntil} />. After that it's gone for good.</>
         : <>It's gone for good, and its number won't be used again.</>}

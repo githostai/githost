@@ -4187,6 +4187,17 @@ function issueColumns(sql: SqlStorage): readonly string[] {
     .map((c) => c.name);
 }
 
+/** When issue `number` was made, deleted (while it's kept) or not; undefined: there's none. */
+function selectCreatedAt(sql: SqlStorage, number: number): number | undefined {
+  return sql
+    .exec<{ at: number }>(
+      "SELECT created_at AS at FROM issues WHERE number = ?1 " +
+        "UNION ALL SELECT json_extract(row, '$.created_at') FROM issues_hidden WHERE number = ?1 LIMIT 1",
+      number,
+    )
+    .toArray()[0]?.at;
+}
+
 /** The deleted issue `number`, if it is one. */
 function selectHidden(sql: SqlStorage, number: number): HiddenRow | undefined {
   return sql
@@ -4942,6 +4953,7 @@ export {
   selectWithOpenWork,
   hasDependencies,
   selectUnblockedBy,
+  selectCreatedAt,
   selectHidden,
   selectHiddenParent,
   hideIssue,

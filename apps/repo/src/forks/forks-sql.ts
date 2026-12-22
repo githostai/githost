@@ -217,6 +217,42 @@ function markForkGone(sql: SqlStorage, repoId: number, gone: boolean): void {
   if (setForkGone(sql, repoId, gone)) countFork(sql, gone ? -1 : 1);
 }
 
+/** Its direct forks as Forks.Known has them, newest first: `limit` at most. */
+function selectForksHeld(
+  sql: SqlStorage,
+  limit: number,
+): Forks.Known["forks"][number][] {
+  return sql
+    .exec<{
+      repoId: number;
+      ownerId: number;
+      name: string;
+      visibility: Repo.Visibility;
+      createdAt: number;
+      madeBy: number | null;
+      gone: number;
+    }>(
+      "SELECT repo_id AS repoId, owner_id AS ownerId, name, visibility, created_at AS createdAt, made_by AS madeBy, gone " +
+        "FROM forks ORDER BY created_at DESC, repo_id DESC LIMIT ?",
+      limit,
+    )
+    .toArray()
+    .map((r) => ({ ...r, gone: r.gone === 1 }));
+}
+
+/** Every branch here that heads pulls elsewhere, with each base: `limit` at most. */
+function selectOutgoingHeld(
+  sql: SqlStorage,
+  limit: number,
+): { readonly ref: string; readonly base: number }[] {
+  return sql
+    .exec<{ ref: string; base: number }>(
+      "SELECT head_ref AS ref, base_repo_id AS base FROM fork_outgoing ORDER BY head_ref, base_repo_id LIMIT ?",
+      limit,
+    )
+    .toArray();
+}
+
 /** Fork `repoId`'s row says whether it's deleted: true when that changed and it's public, so the count moves. */
 function setForkGone(sql: SqlStorage, repoId: number, gone: boolean): boolean {
   const [row] = sql
@@ -571,6 +607,8 @@ export {
   setPullHeadDue,
   dropOutgoing,
   hasOutgoing,
+  selectForksHeld,
+  selectOutgoingHeld,
   selectOutgoing,
   selectOutgoingBases,
   trackOutgoing,

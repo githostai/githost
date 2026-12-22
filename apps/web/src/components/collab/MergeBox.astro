@@ -455,8 +455,8 @@ const reviewHead = q === null && !met && !pull.draft && !conflict && !failing &&
         <details>
           <summary class="small">Commit message</summary>
           <div class="stack-sm mb-msg">
-            <div class="field"><label for="commit-title">Title <span class="hint">(merge and squash)</span></label><input id="commit-title" name="commit_title" type="text" placeholder={title} /></div>
-            <div class="field"><label for="commit-message">Message</label><textarea id="commit-message" name="commit_message" rows="3"></textarea></div>
+            <div class="field"><label for="commit-title">Title <span class="hint">(merge and squash)</span></label><input id="commit-title" name="commit_title" data-keep="commit-title" type="text" placeholder={title} /></div>
+            <div class="field"><label for="commit-message">Message</label><textarea id="commit-message" name="commit_message" data-keep="commit-message" rows="3"></textarea></div>
           </div>
         </details>
         {skips.length > 0 && (
