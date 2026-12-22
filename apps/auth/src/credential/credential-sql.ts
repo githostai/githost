@@ -241,7 +241,12 @@ function markUsed(sql: SqlStorage, accountId: number, now: number): void {
 function everUsed(sql: SqlStorage, accountId: number): boolean {
   return (
     sql
-      .exec("SELECT 1 FROM CredentialUsed WHERE accountId = ?", accountId)
+      .exec(
+        // A token's own use too: one first used while a rollback ran code that marks nothing has only that.
+        "SELECT 1 FROM CredentialUsed WHERE accountId = ?1 UNION ALL " +
+          "SELECT 1 FROM Token WHERE accountId = ?1 AND kind = 'p' AND lastUsedAt IS NOT NULL LIMIT 1",
+        accountId,
+      )
       .toArray().length > 0
   );
 }

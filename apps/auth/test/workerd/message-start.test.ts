@@ -8,6 +8,7 @@ import {
 } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import * as Account from "../../src/account/account.ts";
+import * as CredentialSql from "../../src/credential/credential-sql.ts";
 import { ACCOUNT_ROUTES } from "../../src/routes.ts";
 import * as ModStartQueue from "../../src/session/mod-start-queue.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
@@ -201,6 +202,19 @@ describe("a first message's start", () => {
       body: JSON.stringify({ aud: ["repo"], rid: "test", meter: null }),
     });
     expect(used.status).toBe(200);
+    expect(
+      await Money.inAccount(AGENT, ({ sql }) =>
+        sql.exec("SELECT accountId FROM CredentialUsed").toArray(),
+      ),
+    ).toEqual([{ accountId: AGENT }]);
+    // Its own use says so by itself, as where a rollback's code kept no mark.
+    await Money.inAccount(AGENT, ({ sql }) => {
+      sql.exec("DELETE FROM CredentialUsed");
+    });
+    expect((await sessions()).begun).toBe(true);
+    await Money.inAccount(AGENT, ({ sql }) => {
+      CredentialSql.markUsed(sql, AGENT, 1);
+    });
     // Its row goes once it has been over for long enough (pruneEnded).
     await Money.inAccount(AGENT, ({ sql }) => {
       sql.exec("DELETE FROM Token WHERE accountId = ?", AGENT);
