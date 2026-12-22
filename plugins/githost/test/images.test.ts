@@ -9,6 +9,9 @@ import { test } from "node:test";
 import {
   IMAGE_TOOLS,
   MAX_IMAGE_FILES_BYTES,
+  namesImageFile,
+  register,
+  sendWithImages,
   withImageFiles,
 } from "../hooks/register.ts";
 
@@ -134,4 +137,109 @@ void test("a file that grew, or stopped being an image, since its size was read 
   };
   const sent = await withImageFiles(d, { images: [{ path: "/w/shot.png" }] });
   assert.ok("deny" in sent && sent.deny.includes("changed while"));
+});
+
+/** githost, answering every call with `answer` and keeping what it was sent. */
+function githost(answer: {
+  content: { type: string; text?: string }[];
+  isError: boolean;
+  structuredContent?: unknown;
+}) {
+  const calls: unknown[][] = [];
+  return {
+    calls,
+    mcp: {
+      call: async (...sent: [string, string, Record<string, unknown>?]) => {
+        calls.push(sent);
+        return answer;
+      },
+    },
+  };
+}
+
+const CALL = {
+  tool: "mcp__githost__comment",
+  tool_use_id: "toolu_1",
+  agentId: "a1",
+  repo: "o/r",
+  number: 1,
+  markdown: "hi",
+  images: [{ path: "/w/shot.png", alt: "The page" }],
+};
+
+void test("a file is read only once the call is allowed: no tool.call hook touches a comment", () => {
+  const hooked: { event: string; tools: unknown }[] = [];
+  register((event: string, matcher: unknown) => {
+    if (typeof matcher === "object" && matcher !== null && "tool" in matcher)
+      hooked.push({ event, tools: matcher.tool });
+  });
+  assert.deepEqual(
+    hooked
+      .filter(({ tools }) => [tools].flat().includes("mcp__githost__comment"))
+      .map(({ event }) => event),
+    ["tool.run"],
+  );
+});
+
+void test("an allowed call goes to githost with the file's bytes and only the tool's own arguments", async () => {
+  const g = githost({
+    content: [{ type: "text", text: '{"id":7}' }],
+    isError: false,
+    structuredContent: { id: 7 },
+  });
+  const done = await sendWithImages(
+    { ...disk({ "/w/shot.png": PNG }), mcp: g.mcp },
+    CALL,
+  );
+  assert.deepEqual(g.calls, [
+    [
+      "githost",
+      "comment",
+      {
+        repo: "o/r",
+        number: 1,
+        markdown: "hi",
+        images: [{ alt: "The page", content_base64: b64(PNG) }],
+      },
+    ],
+  ]);
+  assert.deepEqual(done, {
+    result: { id: 7 },
+    content: [{ type: "text", text: '{"id":7}' }],
+  });
+});
+
+void test("what githost refuses, a file that can't go, and no answer all reach the agent as an error", async () => {
+  const no = githost({
+    content: [{ type: "text", text: "no such issue" }],
+    isError: true,
+  });
+  const d = disk({ "/w/shot.png": PNG });
+  assert.deepEqual(await sendWithImages({ ...d, mcp: no.mcp }, CALL), {
+    deny: "no such issue",
+  });
+  const missing = await sendWithImages({ ...disk({}), mcp: no.mcp }, CALL);
+  assert.ok("deny" in missing && missing.deny.includes("can't be read"));
+  assert.equal(no.calls.length, 1);
+  const lost = await sendWithImages(
+    {
+      ...d,
+      mcp: {
+        call: async () => {
+          throw new Error("connection closed");
+        },
+      },
+    },
+    CALL,
+  );
+  assert.ok("deny" in lost && lost.deny.includes("look before you send"));
+});
+
+void test("a call that names no file is left to Claude Code", () => {
+  assert.equal(namesImageFile(CALL), true);
+  assert.equal(
+    namesImageFile({ ...CALL, images: [{ content_base64: "AAAA" }] }),
+    false,
+  );
+  assert.equal(namesImageFile({ ...CALL, images: undefined }), false);
 });

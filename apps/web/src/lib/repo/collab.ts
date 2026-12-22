@@ -1385,6 +1385,7 @@ export function lineCommentOf(
     side: c.side,
     subject_type: c.subject,
     outdated: c.outdated,
+    ...(c.applied === undefined ? {} : { applied_as: c.applied }),
     reactions: reactionsOf(
       c.reactions,
       mineOn(viewer, "review-comment", c.commentId),

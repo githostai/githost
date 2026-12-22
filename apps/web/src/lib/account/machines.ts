@@ -2,7 +2,7 @@
 // answer for whether those agents' transcripts come to githost (auth's machine aspect, on the
 // viewer's own Account with their seal: nobody else is answered).
 //
-// Bounds, in subrequests: readMachine 1 (the Account's list); listMachines 1; answerMachine 1;
+// Bounds, in subrequests: readMachine 1 (the Account's list); listMachines 1; answerMachine 1; removeMachine 1;
 // chooseForAgent 2 (the directory, then the agent's Account).
 import * as MachineClient from "@githost/auth/machine-client";
 import { HttpError } from "@githost/lib/http-error";
@@ -68,6 +68,27 @@ export async function answerMachine(
     });
   } catch (e) {
     if (e instanceof HttpError && e.status === 404) return null;
+    throw e;
+  }
+}
+
+/** One of the viewer's computers off their list, their answer with it; false when it isn't one of theirs. */
+export async function removeMachine(s: Services, id: string): Promise<boolean> {
+  try {
+    await s.withSeal(async (on) => {
+      s.budget.spend("auth machine remove");
+      await MachineClient.removeMachine(
+        {
+          AccountDomain: (await s.env()).AccountDomain,
+          token: on ?? undefined,
+        },
+        viewerRef(s),
+        id,
+      );
+    });
+    return true;
+  } catch (e) {
+    if (e instanceof HttpError && e.status === 404) return false;
     throw e;
   }
 }

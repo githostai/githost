@@ -165,12 +165,7 @@ function ensureMachine(
     const all = listMachines(sql, accountId);
     const unasked = all.filter((m) => m.answer === "unasked");
     evicted = (unasked.length > 0 ? unasked : all).at(-1);
-    if (evicted !== undefined)
-      sql.exec(
-        "DELETE FROM MachineAnswer WHERE accountId = ? AND machineId = ?",
-        accountId,
-        evicted.machineId,
-      );
+    if (evicted !== undefined) deleteMachine(sql, accountId, evicted.machineId);
   }
   sql.exec(
     "INSERT INTO MachineAnswer (accountId, machineId, name, answer, askedAt, answeredAt) " +
@@ -194,6 +189,19 @@ function ensureMachine(
     stored: true,
     evicted,
   };
+}
+
+/** The machine and its answer go (1 W): one that connects again is a new one, unasked. */
+function deleteMachine(
+  sql: SqlStorage,
+  accountId: number,
+  machineId: string,
+): void {
+  sql.exec(
+    "DELETE FROM MachineAnswer WHERE accountId = ? AND machineId = ?",
+    accountId,
+    machineId,
+  );
 }
 
 /** Which yes the machine's answer is, or last was: null where there's been none. */
@@ -562,6 +570,7 @@ function deleteSessionMachines(
 
 export type { Chosen, Ensured };
 export {
+  deleteMachine,
   deleteSessionMachines,
   makeLive,
   selectLive,

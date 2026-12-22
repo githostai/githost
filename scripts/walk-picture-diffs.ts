@@ -224,6 +224,8 @@ export default async function walk(w: Walk): Promise<void> {
     "a short one offers nothing more",
     !(await section("art/tide.png").locator("[data-whole]").isVisible()),
   );
+  await looks("tall-opened", "art/phone.png");
+  await shot("tall-opened-page", true);
   await looks("deleted", "art/old-pier.png");
   await looks("not-a-picture", "art/not-one.png");
 
@@ -232,6 +234,7 @@ export default async function walk(w: Walk): Promise<void> {
   await looks("commit", "art/tide.png");
   await page.goto(`${base}/${REPO}/compare?base=main&head=high-water`);
   await says("compare", "art/tide.png", "Before 720 × 360 | After 960 × 420");
+  await looks("compare", "art/tide.png");
 
   // From a fork, whose commits are only here through the pull request.
   const fork = (await send("POST", `/repos/${REPO}/forks`, {})) as {
@@ -255,6 +258,7 @@ export default async function walk(w: Walk): Promise<void> {
     "art/tide.png",
     "Before 720 × 360 | After 960 × 420",
   );
+  await looks("fork", "art/tide.png");
   await page.goto(
     `${base}/${REPO}/commit/${forked}?pull=${String(from.number)}`,
   );

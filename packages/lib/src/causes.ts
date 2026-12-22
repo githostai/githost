@@ -127,6 +127,11 @@ const CAUSE_TABLE = {
    * first, or it fails the same way again. Asleep, it goes on once there is one.
    */
   "key-refused": { ...failed, move: "person", onceGiven: true },
+  /**
+   * Its provider refused the sign-in its person saved for Remote Control, which it runs on in githost's own
+   * container. Only that person saves another, in their own settings; asleep, it goes on once there is one.
+   */
+  "sign-in-refused": { ...failed, move: "person", onceGiven: true },
   /** Its machine's disk is full. */
   "disk-full": { ...failed, move: "person" },
   /** The secrets chosen for it couldn't be read as its machine started, so it didn't start without them. */
