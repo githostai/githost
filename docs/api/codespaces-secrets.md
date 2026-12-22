@@ -38,7 +38,8 @@ Set it with `held_back` in the same PUT as the value:
 }
 ```
 
-- `hosts`: exact public host names, at most 8.
+- `hosts`: exact public host names, at most 8. githost's own are refused with 422 and `"type": "own-address"`,
+  since an agent already reaches githost as itself.
 - `headers`: where in the request the value goes. `how` is `bearer`, `basic` or `bare` (the header's
   whole value). Left out, it's `authorization` as a bearer token, or
   for [Claude's credentials](#claudes-credentials) the header Anthropic reads them from.
