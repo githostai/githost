@@ -5100,7 +5100,8 @@ describe("a send with its box's id (githost#787)", () => {
     await call(stub, OWNER, "POST", "/issues", { title: "A" });
     const at = "/issues/1/comments";
     const [first] = await twice(stub, OTHER, at, { body: "Sent" });
-    const { commentId } = first?.body as { commentId: number };
+    const commentId = (first?.body as { commentId: number } | undefined)
+      ?.commentId;
     await call(stub, OTHER, "PATCH", "/issues/comments/" + String(commentId), {
       body: "Edited",
     });
