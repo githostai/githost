@@ -9,6 +9,7 @@ import {
   mentionIds,
   mentions,
   moreWords,
+  nextPieces,
   nowWords,
   statePieces,
   type ReachHere,
@@ -27,6 +28,7 @@ const read = (over: Partial<ReachRead> = {}): ReachRead => ({
   starting: false,
   halted: false,
   held: null,
+  limited_until: null,
   ...over,
 });
 const words = (login: string, r: ReachRead, here: ReachHere | null) =>
@@ -420,5 +422,66 @@ void test("a pull request: assigned or asked to review, each asked about by itse
   assert.equal(
     say(true),
     " is working on T #11. It reads this after the step it's on.",
+  );
+});
+
+void test("next: an agent that can't go on for now says what gets it going, and what it can do then", () => {
+  const next = (over: Partial<ReachRead>, viewer = "ines") =>
+    nextPieces("builder-7", read(over), "finish this draft", viewer)
+      ?.map((p) => p.text)
+      .join("") ?? null;
+  assert.equal(
+    next({ state: "exhausted", manage: true }),
+    "builder-7 is out of budget. Once you fund it, builder-7 can finish this draft. Fund it…",
+  );
+  // Whoever may fund it is told they can, though another agent's budget made it; nobody else is.
+  assert.equal(
+    next({ state: "exhausted", funder: "ines/lead", manage: true }),
+    "builder-7 is out of budget. Once you fund it, builder-7 can finish this draft. Fund it…",
+  );
+  assert.equal(
+    next({ state: "exhausted" }, "bo"),
+    "builder-7 is out of budget. Once ines funds it, builder-7 can finish this draft.",
+  );
+  assert.equal(
+    next({ state: "stopped", halted: true, manage: true }),
+    "builder-7 is stopped. Once you start it again, builder-7 can finish this draft. Start it…",
+  );
+  assert.equal(
+    next(
+      {
+        state: "asleep",
+        held: {
+          person: "ines",
+          on: "codespace",
+          reason: "limit",
+          machine: null,
+        },
+      },
+      "bo",
+    ),
+    "builder-7 isn't running yet. Waiting for ines before it can start. It starts by itself then.",
+  );
+  const until = { limited_until: "2026-12-22T21:00:00Z" };
+  assert.equal(
+    next({ state: "asleep", ...until }),
+    "builder-7 is waiting for its Claude usage limit, which resets . Then builder-7 can finish this draft.",
+  );
+  assert.equal(
+    words("builder-7", read({ state: "asleep", ...until }), pull),
+    "builder-7 is waiting for its Claude usage limit, which resets . It reads this then.",
+  );
+  // It can go on, or this reader isn't told: the page's own sentence stands.
+  for (const state of ["working", "elsewhere", "asleep", "away"] as const)
+    assert.equal(next({ state }), null);
+  assert.equal(next({ state: "stopped" }), null);
+  assert.equal(
+    nextPieces(
+      "builder-7",
+      { login: "ines/builder-7", state: "uncertain", owner: "ines" },
+      "finish this draft",
+      "bo",
+    ),
+    null,
   );
 });

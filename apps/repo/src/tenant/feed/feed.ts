@@ -98,7 +98,7 @@ interface PullAnswer {
    * a visitor reads whole.
    */
   readonly withheld?: readonly string[] | undefined;
-  /** Reviews: one person's newest first stopped at MAX_COUNT of theirs (Reviews.ReviewsAnswer's). Wikis: stopped before the last of the reader's pages. */
+  /** Reviews: one person's newest first stopped at MAX_COUNT of theirs (Reviews.ReviewsAnswer's). Wikis: stopped before the last of the reader's pages. Events: EventsAnswer's. */
   readonly incomplete?: true | undefined;
   /** The reader's role signature in this Tenant, as the rule computed it now; NO_SIG: never cache. */
   readonly sig: string;
@@ -126,6 +126,13 @@ interface EventsAnswer {
   readonly events: readonly FeedItem[];
   /** Resumes below the last row scanned; null once the feed is done. */
   readonly cursor: string | null;
+  /** One actor's, who acted in more repositories here than are read (MAX_ACTED): the rest aren't in it. */
+  readonly incomplete?: true;
+}
+
+/** The events after a position, oldest first; `head` as PullAnswer has it. */
+interface TailAnswer extends EventsAnswer {
+  readonly head: number;
 }
 
 interface AgentStats {
@@ -188,6 +195,7 @@ export type {
   PullQuery,
   RepoOrder,
   PullAnswer,
+  TailAnswer,
   Head,
   EventsQuery,
   EventsAnswer,

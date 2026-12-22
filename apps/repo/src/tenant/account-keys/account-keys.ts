@@ -12,7 +12,7 @@ interface OtherKey {
 interface User extends Keys.UserView {
   /** Whether it can use no key now: stopped, cut off or retired. Null when its home wasn't asked. */
   readonly stopped: boolean | null;
-  /** The nearer keys of this name it was given, which it uses in place of this one where each is its key. */
+  /** The nearer keys of this name it was given, or last started with, which it uses in place of this one where each is its key. */
   readonly instead: readonly OtherKey[];
 }
 

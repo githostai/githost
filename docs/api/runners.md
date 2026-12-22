@@ -1328,7 +1328,8 @@ started, funded, or opened again on its machine.
 
 ```json
 {"login": "maya/writer", "state": "working", "goal": {"repo": "maya/notes", "number": 7, "title": "Write the plan"},
- "owner": "maya", "funder": "maya", "manage": true, "starting": false, "halted": false, "held": null}
+ "owner": "maya", "funder": "maya", "manage": true, "starting": false, "halted": false, "held": null,
+ "limited_until": null}
 ```
 
 - **`login`:** the agent's whole name. `<agent>` may leave the owner out: it's then the agent of that
@@ -1349,6 +1350,8 @@ started, funded, or opened again on its machine.
   or `computer`) and `reason` (`runner`: githost-runner isn't standing by there; `sign-in`; `limit`: the codespace is asleep, and a limit
   for the month on its person's cloud machines keeps it from starting; `stopped`; `offline`).
   `machine` names it to that person alone. Null when nothing holds it.
+- **`limited_until`:** when the Claude usage limit it's waiting on resets, to whoever may read its sessions. It goes on
+  by itself then, and nothing wakes it before. Null when it isn't waiting on one.
 - **`read`:** with `&issue=<n>`, whether the agent has read its newest assignment to that issue or pull
   request: `{"at": "2026-12-21T18:40:00Z", "session": "…"}`, `at` null while it hasn't. Null when the agent
   took it itself. With `&review=1` as well, it's the newest request for its review. The issue's or pull
