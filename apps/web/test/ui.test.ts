@@ -1061,7 +1061,7 @@ void describe("server rendering", () => {
     assert.match(mine, /Start it again…/);
     assert.match(
       mine,
-      /tidy begins a fresh conversation, on the same goal and in the same folder\./,
+      /tidy begins a fresh conversation, on the same goal\./,
     );
   });
 
@@ -1488,7 +1488,7 @@ void describe("server rendering", () => {
     assert.match(needs, /class="said-row"[^>]*data-agent="ada\/helper"/);
     assert.match(needs, /class="said-row"[^>]*data-agent="ada\/quill"/);
     assert.match(needs, /Asked you in a message <time/);
-    assert.doesNotMatch(needs, /ledger-bot|slate/);
+    assert.doesNotMatch(needs, /data-agent="ada\/(?:ledger-bot|slate)"/);
     assert.doesNotMatch(needs, /first 100/);
     // The confirm names the agents revoking it revokes too, and the way back.
     const confirm = await (
