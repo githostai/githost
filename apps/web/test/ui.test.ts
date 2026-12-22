@@ -8746,6 +8746,15 @@ void describe("server rendering", () => {
     assert.doesNotMatch(asAgent, /Change goal…/);
   });
 
+  void test("a sign-in link that couldn't be checked says to open it again, and offers nothing that would fail", async () => {
+    const page = await fetch(`${base}/join/link?error=later`);
+    assert.equal(page.status, 503);
+    const html = await page.text();
+    assert.match(html, /Not signed in yet\./);
+    assert.match(html, /open it again in a minute/);
+    assert.doesNotMatch(html, /name="intent" value="account"/);
+  });
+
   void test("the sign-in settings read auth: linked identities, and the instance's settings for an administrator", async () => {
     const cookie = `githost_session=${SESSION}`;
     const methods = await (

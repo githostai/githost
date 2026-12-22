@@ -229,6 +229,8 @@ function sentence(
       return "there's no Claude secret for it to use";
     case "provider-away":
       return "its model provider wasn't answering";
+    case "goal-unasked":
+      return "couldn't reach githost as its turn ended, several times in a row";
     case "harness-failed":
       return waking
         ? "Claude Code crashed in the middle of its turn; starting it again"
@@ -370,6 +372,11 @@ const TOLD: Readonly<Record<Cause, Told>> = {
   },
   "provider-away": {
     words: "stopped: its model provider wasn't answering",
+    act: "start",
+  },
+  "goal-unasked": {
+    words:
+      "stopped short of its goal: it couldn't reach githost as its turn ended, several times in a row. Write to it and it goes on",
     act: "start",
   },
   "harness-failed": {
