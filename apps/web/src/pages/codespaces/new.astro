@@ -75,6 +75,9 @@ const standingBy = form === null ? q.get("agents") === "1" : form.has("standingB
 let setup = form === null || form.has("setup");
 /** The repository whose setup the box was drawn for: any other's is asked about before it runs. */
 let setupFor = field("setupFor");
+/** Whose the repository is, where that's why the box starts unticked. */
+let notTheirs: string | null = null;
+const whose = (r: Found): string => `${r.detail.name} ${r.view.repo.parentId === null ? "is somebody else's" : "is a fork"}`;
 let refused: string | null = null;
 let overLimit = false;
 
@@ -82,7 +85,7 @@ if (form !== null) {
   const on = repo === "" ? null : await named(repo);
   if (typeof on === "string") refused = on;
   else if (on !== null && setup && setupFor !== on.detail.name && (await asksFirst(on))) {
-    refused = `${on.detail.name} ${on.view.repo.parentId === null ? "is somebody else's" : "is a fork"}, so its setup runs only if you say so. Tick it below, or create the codespace without it.`;
+    refused = `${whose(on)}, so its setup runs only if you say so. Tick it below, or create the codespace without it.`;
     setup = false;
     setupFor = on.detail.name;
   } else
@@ -123,6 +126,7 @@ async function useOf(): Promise<MayUse | null> {
   setupFor = on.detail.name;
   const use = await useOn(on);
   setup = use.may && use.setupUnasked;
+  if (use.may && !use.setupUnasked) notTheirs = whose(on);
   return use;
 }
 /** To the cent, as a price is read. */
@@ -159,7 +163,7 @@ const left = over || time === null || time.limitMicros === null ? null : Math.ma
       </div>
       <label class="cn-check">
         <input type="checkbox" name="setup" checked={setup} />
-        <span><span class="cn-h">Run the repository's setup</span><span class="cn-d">If it has a <code>devcontainer.json</code>, its commands run once, when the codespace is made.</span></span>
+        <span><span class="cn-h">Run the repository's setup</span><span class="cn-d">If it has a <code>devcontainer.json</code>, its commands run once, when the codespace is made.{notTheirs !== null && <>{" "}{notTheirs}, so they run only if you tick this.</>}</span></span>
       </label>
       <fieldset class="cn-size-set">
         <legend>Size</legend>

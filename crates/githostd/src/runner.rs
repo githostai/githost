@@ -1328,6 +1328,24 @@ pub fn env_kept(pass_env: &[String]) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The machine image's own ENV, `NAME=value` with a NUL after each, written as it's built (Dockerfile). A
+/// person's computer has none.
+const IMAGE_ENV: &str = "/opt/githost/image-env";
+
+/// Of what an image's build had in its environment (`said`), what a shell or a session here needs too, such as
+/// where its Rust or Java is: not what every shell sets for itself, what githostd or Claude Code is told, nor
+/// anything in `kept`.
+fn image_env(said: &str, kept: &[(String, String)], pass_env: &[String]) -> Vec<(String, String)> {
+    const ANY_SHELLS: &[&str] = &["HOSTNAME", "PWD", "OLDPWD", "SHLVL", "TERM", "_"];
+    said.split('\0')
+        .filter_map(|l| l.split_once('='))
+        .filter(|(k, _)| crate::secrets::valid(k) && !ANY_SHELLS.contains(k))
+        .filter(|(k, _)| *k != "PATH" && crate::devcontainer::may_set(k, pass_env))
+        .filter(|(k, _)| !kept.iter().any(|(n, _)| n == k))
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect()
+}
+
 /// Secrets Claude Code itself would sign in with: never in its process or its settings (under
 /// Remote Control they stop it starting; otherwise githost's door signs it in, and a key in its
 /// environment stops a background session for an approval nobody gives). The agent's commands get
@@ -1499,14 +1517,19 @@ impl crate::machine_door::Machine for OnDoor {
         let r = &self.0;
         r.cfg.codespace().then(|| {
             let cleared = r.clear(agent, looked);
-            // The folder's row goes with the next report, so that's now.
-            if cleared.is_ok() {
-                let r = r.clone();
+            // The page reads what's here from the last report, so it hears of this before the answer: the folder gone,
+            // or what's in it now. An answer never waits on githost for long.
+            if matches!(&cleared, Ok(_) | Err((_, "changed" | "no-folder", _))) {
+                let (r, login) = (r.clone(), agent.to_string());
+                let (said, heard) = std::sync::mpsc::channel();
                 std::thread::spawn(move || {
+                    r.look_again(&login);
                     if let Err(e) = r.report() {
                         record(&r.home, json!({ "warning": format!("report: {e}") }));
                     }
+                    let _ = said.send(());
                 });
+                let _ = heard.recv_timeout(CLEAR_SAID);
             }
             cleared
         })
@@ -1562,6 +1585,9 @@ const REMOTE_URL_WAIT: Duration = Duration::from_secs(10);
 
 /// How often the lease is renewed; it lasts five minutes.
 const LEASE_RENEW: Duration = Duration::from_secs(60);
+
+/// How long deleting a folder waits for githost to hear of it (`clear`).
+const CLEAR_SAID: Duration = Duration::from_secs(10);
 
 /// How soon the lease is asked again while the file's token has expired unrefreshed.
 const LEASE_RETRY: Duration = Duration::from_secs(10);
@@ -3208,6 +3234,8 @@ impl Runner {
     /// from wherever the runner was started.
     pub fn base_env(&self) -> Vec<(String, String)> {
         let mut env = env_kept(&self.cfg.pass_env);
+        let said = std::fs::read_to_string(IMAGE_ENV).unwrap_or_default();
+        env.extend(image_env(&said, &env, &self.cfg.pass_env));
         // The agent's secrets (`secrets`) are process environment only, so Claude Code, the daemon it
         // starts (whose environment its sessions' shells have) and the machine door's shell have
         // them. Never in a settings file (`files`).
@@ -7243,6 +7271,18 @@ impl Runner {
         }
     }
 
+    /// Look at one agent's folder now, or find it gone, for the report to tell.
+    fn look_again(&self, login: &str) {
+        let until = Instant::now() + left_here::LOOK;
+        if let Some(folder) = self.folders_now().remove(login) {
+            self.look_at_folder(login.to_string(), folder, until, Some(until));
+        } else {
+            let mut folders = self.folders.lock().unwrap();
+            folders.0.remove(login);
+            folders.1 = true;
+        }
+    }
+
     /// Look at one, for the next report to tell (agent_folders.rs), until `until`, and size it until `sized`.
     fn look_at_folder(
         &self,
@@ -7826,8 +7866,8 @@ impl Runner {
             let Some(s) = self.session(&s.session) else {
                 continue;
             };
-            // In a turn, as the harness says (busy), or unknown when it couldn't be listed: no
-            // transcript upload until the turn ends.
+            // In a turn, as the harness says (busy), or unknown when it couldn't be listed. Busy can also be a
+            // command left running after the turn (`turn_goes_on`).
             let in_turn = rows.as_ref().is_none_or(|rows| {
                 rows.iter().any(|r| {
                     (r.session_id.as_deref() == Some(&s.native.session_id)
@@ -8070,6 +8110,7 @@ impl Runner {
                 }
             }
             if s.state == "running" {
+                let in_turn = turn_goes_on(in_turn, self.transcript_path(&s).as_deref());
                 self.upload_transcript_at_turn_end(&s, in_turn);
                 self.look_at_unpushed(&s, in_turn);
                 let _ = self.token_for(&s.session);
@@ -8548,9 +8589,9 @@ impl Runner {
     }
 
     /// Send githost what it hasn't got of the transcript, by offset, in pieces of at most 4 MiB
-    /// that end where a line does, when a turn has ended (docs/contributing/runners.md): the harness
-    /// says the session isn't in a turn (`in_turn` false) and the file has stopped growing since the
-    /// last tick, so the turn's last records are in. During a long turn, only while someone watches
+    /// that end where a line does, when a turn has ended (docs/contributing/runners.md): the session
+    /// isn't in a turn (`turn_goes_on`) and the file has stopped growing since the last tick, so the
+    /// turn's last records are in. During a long turn, only while someone watches
     /// (`LIVE_TAIL_SECS`). Sleep and end send at once, whole. A quiet
     /// session sends nothing. Until it's sent, the conversation file on this machine's disk is the
     /// turn's write-ahead copy, and githost's offset (409) is how a later upload catches up.
@@ -10126,12 +10167,39 @@ impl Drop for TakenJob {
     }
 }
 
+/// Whether a session Claude Code lists as busy is in a turn, by its conversation. It's listed so for as long as a
+/// command it runs in the background goes on, such as an app left up for its person to look at, and what it said as
+/// its turn ended can't wait for that. Between two things said in one turn this can say no, and what's done as a
+/// turn ends is then done once more.
+fn turn_goes_on(busy: bool, conversation: Option<&Path>) -> bool {
+    busy && conversation.is_none_or(crate::harness::mid_turn)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     /// A keep off a person's codespace (a laptop, an agent's machine) is refused before anything is read
     /// or pushed: githostd is the last to know what kind of machine it's on.
+    #[test]
+    fn a_shell_has_what_its_image_says_its_tools_need() {
+        let said = "HOSTNAME=build\0PATH=/usr/local/cargo/bin:/bin\0RUSTUP_HOME=/usr/local/rustup\0\
+                    HOME=/root\0SHLVL=0\0NVM_DIR=/usr/local/share/nvm\0LANG=C\0EMPTY=\0\
+                    CLAUDE_CONFIG_DIR=/x\0ANTHROPIC_API_KEY=x\0GITHOST_URL=x\0NPM_TOKEN=x\0TZ=Etc/UTC\0a b=c\0";
+        let kept = [("TZ".to_string(), "Asia/Tokyo".to_string())];
+        let got = image_env(said, &kept, &["NPM_TOKEN".into()]);
+        let got: Vec<_> = got.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        assert_eq!(
+            got,
+            [
+                ("RUSTUP_HOME", "/usr/local/rustup"),
+                ("NVM_DIR", "/usr/local/share/nvm"),
+                ("EMPTY", ""),
+            ]
+        );
+        assert!(image_env("", &kept, &[]).is_empty());
+    }
+
     #[test]
     fn a_keep_off_a_codespace_pushes_nothing() {
         let d = crate::util::TestDir::new("keep-off-codespace");
@@ -12053,9 +12121,19 @@ mod tests {
         std::fs::rename(home.join("old"), folder.join("notes/b.txt")).unwrap();
         assert_eq!(why("ann/fay", saw), "changed");
         assert!(folder.join("notes/a.txt").exists());
+        // githost hears what's in it now, so they can say yes to that.
+        r.look_again("ann/fay");
+        let told = r.folders_owed().unwrap();
+        assert_eq!(told["folders"][0]["agent"], "ann/fay", "{told}");
+        assert!(
+            told["folders"][0]["looked_at"].as_i64() > Some(saw),
+            "{told}"
+        );
 
         r.clear("ann/fay", looked()).unwrap();
         assert!(!folder.exists());
+        r.look_again("ann/fay");
+        assert_eq!(r.folders_owed().unwrap()["folders"], json!([]));
         assert_eq!(why("ann/fay", looked()), "no-folder");
         let _ = std::fs::remove_dir_all(&home);
     }
@@ -12611,6 +12689,30 @@ mod tests {
             assert_eq!(got, format!("{before}{two}{three}"), "{name}");
             server.unblock();
         }
+    }
+
+    #[test]
+    fn a_turn_is_over_once_its_answer_is_in_whatever_it_left_running() {
+        let started = json!({ "type": "assistant", "message": { "content": [{ "type": "tool_use", "id": "t",
+            "name": "Bash", "input": { "command": "npm run dev", "run_in_background": true } }] } });
+        let answer = json!({ "type": "assistant", "message": { "content": [{ "type": "text", "text": "It's up." }] } });
+        let h = holding(
+            "left-running",
+            "http://127.0.0.1:1",
+            json!({}),
+            &said_line("go"),
+        );
+        assert!(turn_goes_on(true, Some(&h.file)));
+        h.write(&format!("{started}\n"));
+        assert!(turn_goes_on(true, Some(&h.file)));
+        h.write(&format!("{answer}\n{KEPT_LINE}"));
+        assert!(!turn_goes_on(true, Some(&h.file)));
+        // Told something more, it's in a turn again.
+        h.write(&said_line("and on a phone?"));
+        assert!(turn_goes_on(true, Some(&h.file)));
+        assert!(!turn_goes_on(false, Some(&h.file)));
+        // Where its conversation can't be found, Claude Code's word is all there is.
+        assert!(turn_goes_on(true, None));
     }
 
     #[test]

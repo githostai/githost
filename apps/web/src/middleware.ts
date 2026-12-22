@@ -630,7 +630,14 @@ const handle = async (
           origin: ctx.url.origin,
           reserved: TOP,
         });
-        out.headers.set("cache-control", "private, no-store");
+        // A page still being written as it's sent stays uncompressed (commit/[oid].astro).
+        const whole = !(forwarded.headers.get("cache-control") ?? "").includes(
+          "no-transform",
+        );
+        out.headers.set(
+          "cache-control",
+          whole ? "private, no-store" : "private, no-store, no-transform",
+        );
         out.headers.set("x-githost-cache", "pages");
         const rendered = forwarded.headers.get("x-githost-web-subrequests");
         if (rendered !== null)
