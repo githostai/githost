@@ -512,7 +512,7 @@ impl JobNow {
         self.strategy["fail-fast"].as_bool().unwrap_or(true)
     }
     fn of(n: &NewJob) -> JobNow {
-        JobNow { id: n.id.clone(), key: n.key.clone(), matrix: n.matrix.clone(), strategy: n.strategy.clone(), call: n.call.clone(), ..Default::default() }
+        JobNow { id: n.id.clone(), key: n.key.clone(), matrix: n.matrix.clone(), strategy: n.strategy.clone(), late: n.late, call: n.call.clone(), ..Default::default() }
     }
     /// Whether it's of the same call as `other`, or both are the run's own.
     fn beside(&self, other: &JobNow) -> bool {
