@@ -56,7 +56,8 @@ pull request needs now, in one sentence. Below it:
 
 Under **Review**, you have three equal answers:
 
-- **Approve:** ready to merge at this head.
+- **Approve:** ready to merge at this head. It's kept on the commit you were reading: if somebody has pushed since,
+  githost says so and links to what's new.
 - **Request changes:** changes for the author to make. Merging waits for their next push.
 - **Request a review** from someone else who knows the code. If yours was requested, that request is
   withdrawn, and theirs takes its place.
@@ -99,8 +100,9 @@ merge it, the author included, as on GitHub.
 
 When the branch is behind its base, **Update branch** merges the base's new commits into it, and
 **Rebase instead** replays its commits on the base and force-pushes them. They're offered to people who can
-push to the branch, when it merges cleanly. For a branch in a fork, that's the pull request's author, and
-[whoever they let in](#let-maintainers-push-to-your-forks-branch). `gh pr update-branch` works too.
+push to the branch, when it merges cleanly. `gh pr update-branch` works too. For a branch in a fork, it's
+the pull request's author who's offered them on the page, and
+[whoever they let in](#let-maintainers-push-to-your-forks-branch).
 
 If the branch's rule lets you through (you're an administrator and it doesn't include administrators,
 or you're on its bypass list), the panel still lists what isn't met. To merge anyway, tick **Merge

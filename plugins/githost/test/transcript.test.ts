@@ -273,6 +273,8 @@ function world(opts: {
   earlier?: boolean;
   /** The yes covers pictures too: true unless said. */
   pictures?: boolean;
+  /** The yes covers subagents too: true unless said. */
+  subagents?: boolean;
 }) {
   let file = new Uint8Array();
   /** Each githost session's copy, and those closed: RUN's is `held`, and `final` says it's closed. */
@@ -288,6 +290,12 @@ function world(opts: {
   const pictured: string[] = [];
   let answer = opts.answer;
   let pictures = opts.pictures ?? true;
+  let subagents = opts.subagents ?? true;
+  /** Files beside the transcript, by path. */
+  const beside = new Map<string, { text: string; mtimeMs: number }>();
+  /** What githost keeps of each subagent, by its call, and every one handed to it. */
+  const helpers = new Map<string, { state: string; text: string }>();
+  const handed: string[] = [];
   let yeses = 1;
   const state = {
     get answer(): Heard["transcripts"] {
@@ -305,6 +313,14 @@ function world(opts: {
     set pictures(now) {
       if (pictures && !now) yeses++;
       pictures = now;
+    },
+    get subagents(): boolean {
+      return subagents;
+    },
+    /** As with pictures. */
+    set subagents(now) {
+      if (subagents && !now) yeses++;
+      subagents = now;
     },
     earlier: opts.earlier ?? true,
     final: false,
@@ -341,16 +357,43 @@ function world(opts: {
         final: closed.has(session),
         earlier: state.earlier,
         pictures: state.pictures,
+        subagents: state.subagents,
         yes: mark(),
       };
     },
+    subagent: async (_session, call, how, text, yes) => {
+      handed.push(call);
+      if (state.answer !== "githost" || !state.subagents) return "not-chosen";
+      if (yes !== mark()) return "changed";
+      const bytes = enc.encode(text);
+      assert.equal(
+        new TextDecoder().decode(keepConversation(bytes, false)),
+        text,
+      );
+      helpers.set(call, { state: how, text });
+      return undefined;
+    },
+    list: async (folder) =>
+      [...beside]
+        .filter(([p]) => p.startsWith(folder + "/"))
+        .map(([p, f]) => ({
+          name: p.slice(folder.length + 1),
+          size: byteLength(f.text),
+          mtimeMs: f.mtimeMs,
+        })),
     picture: async (_session, { name }, yes) => {
       pictured.push(name.slice(0, 6));
       if (state.answer !== "githost" || !state.pictures) return "not-chosen";
       return yes === mark() ? undefined : "changed";
     },
     size: async () => file.byteLength,
-    read: async (_p, offset, length) => file.slice(offset, offset + length),
+    read: async (p, offset, length) => {
+      const other = beside.get(p);
+      return (other === undefined ? file : enc.encode(other.text)).slice(
+        offset,
+        offset + length,
+      );
+    },
     redact,
     home: async () => "/Users/ada",
     rules: async () => state.rules,
@@ -375,9 +418,13 @@ function world(opts: {
     transcripts: state.answer,
     earlier: state.earlier,
     pictures: state.pictures,
+    subagents: state.subagents,
     yes: mark(),
   });
   return {
+    beside,
+    helpers,
+    handed,
     pictured,
     dock,
     heard,
@@ -1973,6 +2020,420 @@ void describe("a yes sends what's said from then on (githost/githost#479)", () =
     assert.equal(tries, 3);
   });
 
+  /** The agent starts a subagent, by the call `id`. */
+  const starts = (id: string, at = NOW, prompt = "go"): string =>
+    line(
+      "assistant",
+      {
+        message: {
+          content: [{ type: "tool_use", id, name: "Agent", input: { prompt } }],
+        },
+      },
+      at,
+    );
+  const answersWith = (text: string, at = NOW): string =>
+    line("assistant", message(text), at);
+  /** Its file as Claude Code keeps it, finished and still unless said. */
+  const helper = (
+    w: ReturnType<typeof world>,
+    call: string,
+    text: string,
+    how: { finished?: boolean; ago?: number } = {},
+  ): void => {
+    const at = "/t/subagents/agent-" + call;
+    const mtimeMs = Date.now() - (how.ago ?? 60_000);
+    w.beside.set(at + ".jsonl", { text, mtimeMs });
+    const about = { toolUseId: call, finished: how.finished ?? true };
+    w.beside.set(at + ".meta.json", { text: JSON.stringify(about), mtimeMs });
+  };
+
+  void test("what a subagent did goes once it has answered, and again where it's worked on since (#612)", async () => {
+    const w = world({ answer: "githost", earlier: false });
+    const ship = new Shipper(w.dock);
+    await begin(w, ship, "n1", RUN);
+    const prompt = "Look in /Users/ada/x"; // paths-ok: a made-up home, what hideHome masks
+    w.write(
+      starts("c1", NOW, prompt) +
+        starts("c2", NOW, prompt) +
+        starts("c3", NOW, prompt),
+    );
+    const asked = say(prompt);
+    helper(w, "c1", asked + answersWith(`Found ${TOKEN}`));
+    // Still working, and finished a moment ago: its last lines may be on their way.
+    helper(w, "c2", asked, { finished: false });
+    helper(w, "c3", asked + answersWith("Half"), { ago: 10 });
+    await ship.ship(N1);
+    assert.deepEqual([...w.helpers.keys()], ["c1"]);
+    assert.deepEqual(w.helpers.get("c1"), {
+      state: "finished",
+      text:
+        say("Look in ~/x") + answersWith(`Found ghp_${"*".repeat(43)}.1.4242`),
+    });
+    assert.equal(ship.settling, true);
+    helper(w, "c3", asked + answersWith("Half") + answersWith("All"));
+    await ship.ship(N1);
+    assert.equal(ship.settling, false);
+    assert.match(w.helpers.get("c3")?.text ?? "", /All/);
+    // Asked more: Claude Code still says it's finished, and its last words that it isn't.
+    const more = asked + answersWith("one") + say("And y?");
+    helper(w, "c1", more);
+    await ship.ship(N1);
+    assert.deepEqual(w.handed, ["c1", "c3"]);
+    helper(w, "c1", more + answersWith("two"));
+    await ship.ship(N1);
+    await ship.ship(N1);
+    assert.deepEqual(w.handed, ["c1", "c3", "c1"]);
+  });
+
+  void test("one still at work as the session ends goes as far as it got, before the last piece (#612)", async () => {
+    const w = world({ answer: "githost", earlier: false });
+    const ship = new Shipper(w.dock);
+    await begin(w, ship, "n1", RUN);
+    w.write(starts("c1"));
+    helper(w, "c1", say("go"), { finished: false, ago: 0 });
+    const put = w.dock.subagent.bind(w.dock);
+    w.dock.subagent = async (...a) => {
+      assert.equal(w.state.final, false);
+      return await put(...a);
+    };
+    await ship.ended(N1);
+    await ship.ship(N1);
+    assert.deepEqual(w.helpers.get("c1"), {
+      state: "cut-off",
+      text: say("go"),
+    });
+    assert.equal(w.state.final, true);
+  });
+
+  void test("a yes that doesn't name subagents sends nothing of them; one that does, those started from the next prompt on (#612)", async () => {
+    const w = world({ answer: "githost", earlier: true, subagents: false });
+    const ship = new Shipper(w.dock);
+    await begin(w, ship, "n1", RUN);
+    w.write(starts("c1"));
+    helper(w, "c1", say("go") + answersWith("done"));
+    await ship.ship(N1);
+    w.state.subagents = true;
+    // The end of the turn that was under way as they chose.
+    w.write(starts("c2"));
+    helper(w, "c2", say("go") + answersWith("done"));
+    await ship.ship(N1);
+    assert.deepEqual(w.handed, []);
+    await ship.hear(N1, true, forever);
+    await asks();
+    w.write(starts("c3"));
+    helper(w, "c3", say("go") + answersWith("done"));
+    // One from before, sent another message since, stays too.
+    helper(
+      w,
+      "c1",
+      say("go") + answersWith("done") + say("x") + answersWith("y"),
+    );
+    await ship.ship(N1);
+    assert.deepEqual(w.handed, ["c3"]);
+  });
+
+  void test("taken back and given again: one started before stays, though it answers after (#612)", async () => {
+    const w = world({ answer: "githost", earlier: false });
+    const ship = new Shipper(w.dock);
+    await begin(w, ship, "n1", RUN);
+    w.write(starts("c1"));
+    helper(w, "c1", say("go"), { finished: false });
+    await ship.ship(N1);
+    w.state.subagents = false;
+    helper(w, "c1", say("go") + answersWith("done"));
+    // Refused by githost, unheard here, and not tried again under the next yes.
+    await ship.ship(N1);
+    assert.equal(w.helpers.size, 0);
+    w.state.subagents = true;
+    await ship.hear(N1, true, forever);
+    await asks();
+    w.write(starts("c2"));
+    helper(w, "c2", say("go") + answersWith("done"));
+    await ship.ship(N1);
+    assert.deepEqual([...w.helpers.keys()], ["c2"]);
+  });
+
+  void test("what a subagent's file holds from before its call stays, as a copy of the conversation is (#612)", async () => {
+    const w = world({ answer: "githost", earlier: false });
+    const ship = new Shipper(w.dock);
+    await begin(w, ship, "n1", RUN);
+    w.write(starts("c1", NOW + 1_000));
+    helper(
+      w,
+      "c1",
+      say("said under a no") +
+        starts("c0") +
+        line("user", message("go"), NOW + 1_001) +
+        answersWith("done", NOW + 1_002),
+    );
+    // Its copy names a call from before the yes: that one's doesn't go either.
+    helper(w, "c0", say("before") + answersWith("done"));
+    await ship.ship(N1);
+    assert.deepEqual(w.handed, ["c1"]);
+    assert.equal(
+      w.helpers.get("c1")?.text,
+      line("user", message("go"), NOW + 1_001) +
+        answersWith("done", NOW + 1_002),
+    );
+  });
+
+  void test("a copy whose lines say they were written after the call stays all the same, and one with no line that begins its work (#612)", async () => {
+    const w = world({ answer: "githost", earlier: false });
+    const ship = new Shipper(w.dock);
+    await begin(w, ship, "n1", RUN);
+    w.write(starts("c1") + starts("c2"));
+    const copy =
+      say("said under a no", NOW + 1) +
+      starts("c0", NOW + 1) +
+      answersWith("old", NOW + 1);
+    helper(w, "c1", copy + say("go", NOW + 2) + answersWith("done", NOW + 3));
+    helper(
+      w,
+      "c2",
+      copy + say("Fork: go", NOW + 2) + answersWith("done", NOW + 3),
+    );
+    helper(w, "c0", say("go", NOW + 1) + answersWith("before", NOW + 1));
+    await ship.ship(N1);
+    assert.deepEqual(w.handed, ["c1"]);
+    assert.equal(
+      w.helpers.get("c1")?.text,
+      say("go", NOW + 2) + answersWith("done", NOW + 3),
+    );
+  });
+
+  void test("an ordinary one's file has what the person typed before it, which stays, and ends with its report (#612)", async () => {
+    const w = world({ answer: "githost", earlier: false });
+    const ship = new Shipper(w.dock);
+    await begin(w, ship, "n1", RUN);
+    w.write(starts("c1", NOW + 5));
+    // As Claude Code 2.1.355 writes one, with made-up words.
+    const typed = (prompt: string, at: number): string =>
+      line(
+        "attachment",
+        {
+          isMeta: true,
+          attachment: {
+            type: "queued_command",
+            prompt,
+            forwardedIntent: { lineage: "u1", source: "typed" },
+          },
+        },
+        at,
+      );
+    const part = (type: string, b: object, at: number): string =>
+      line(type, { message: { content: [b] } }, at);
+    const report = part(
+      "assistant",
+      {
+        type: "tool_use",
+        id: "h1",
+        name: "SubagentHandback",
+        input: { message: "Done" },
+      },
+      NOW + 8,
+    );
+    const taken = part(
+      "user",
+      { type: "tool_result", tool_use_id: "h1", is_error: false, content: "" },
+      NOW + 9,
+    );
+    const blob =
+      JSON.stringify({
+        type: "api-request-blob",
+        message: { content: [{ type: "text", text: "typed under a no" }] },
+      }) + "\n";
+    const file =
+      typed("typed under a no", NOW) +
+      blob +
+      line("user", { message: { content: "go" } }, NOW + 6) +
+      typed("typed under a no", NOW + 7) +
+      say("<system-reminder>Hand back</system-reminder>", NOW + 7);
+    helper(w, "c1", file);
+    await ship.ship(N1);
+    assert.deepEqual(w.handed, []);
+    helper(w, "c1", file + report + taken);
+    await ship.ship(N1);
+    assert.deepEqual(w.helpers.get("c1"), {
+      state: "finished",
+      text: say("go", NOW + 6) + report + taken,
+    });
+  });
+
+  void test("a fork goes from the answer to its call, and nothing before it (#612)", async () => {
+    const w = world({ answer: "githost", earlier: false });
+    const ship = new Shipper(w.dock);
+    await begin(w, ship, "n1", RUN);
+    w.write(starts("c1"));
+    const answer = line(
+      "user",
+      {
+        message: {
+          content: [
+            {
+              type: "tool_result",
+              tool_use_id: "c1",
+              is_error: false,
+              content: [{ type: "text", text: "You're a fork: go" }],
+            },
+          ],
+        },
+      },
+      NOW + 3,
+    );
+    // As Claude Code 2.1.354 writes one: where its context is, its call, that answer, and its own lines.
+    helper(
+      w,
+      "c1",
+      JSON.stringify({ type: "fork-context-ref" }) +
+        "\n" +
+        starts("c1") +
+        answer +
+        answersWith("done", NOW + 9),
+    );
+    await ship.ship(N1);
+    assert.deepEqual(w.helpers.get("c1"), {
+      state: "finished",
+      text: answer + answersWith("done", NOW + 9),
+    });
+  });
+
+  void test("one a subagent started goes where that one did (#612)", async () => {
+    const w = world({ answer: "githost", earlier: false });
+    const ship = new Shipper(w.dock);
+    await begin(w, ship, "n1", RUN);
+    w.write(starts("c1"));
+    helper(w, "c1", say("go") + starts("inner"), { finished: false });
+    helper(w, "inner", say("go") + answersWith("done"));
+    helper(w, "stray", say("go") + answersWith("done"));
+    await ship.ship(N1);
+    assert.deepEqual(w.handed, []);
+    helper(w, "c1", say("go") + starts("inner") + answersWith("done"));
+    await ship.ship(N1);
+    assert.deepEqual(w.handed, ["c1", "inner"]);
+  });
+
+  void test("a data rule holds what subagents did with the rest (#612)", async () => {
+    const w = world({ answer: "githost", earlier: false });
+    const ship = new Shipper(w.dock);
+    await begin(w, ship, "n1", RUN);
+    w.write(starts("c1"));
+    await ship.ship(N1);
+    helper(w, "c1", say("go") + answersWith("done"));
+    w.state.rules = "held";
+    await ship.ship(N1);
+    assert.deepEqual(w.handed, []);
+  });
+
+  void test("a window closed before it asked again: another sends its words, and no subagent that wrote since (#612)", async () => {
+    const w = world({ answer: "githost", earlier: false });
+    const ship = new Shipper(w.dock);
+    await begin(w, ship, "n1", RUN);
+    w.write(starts("c1") + starts("c2"));
+    helper(w, "c1", say("go"), { finished: false });
+    helper(w, "c2", say("go"), { finished: false });
+    await ship.ship(N1);
+    // Closed with no more asked: a line of the words is vouched for, and a subagent writes one more.
+    const own = await ship.kept(N1);
+    assert.ok(own?.clearAt !== undefined);
+    w.kept.set("transcript/" + N1, { ...own, ended: true });
+    helper(w, "c1", say("go") + answersWith("under a rule nobody read"), {
+      ago: -1_000,
+    });
+    const other = new Shipper(w.dock);
+    await begin(w, other, "n2", { ...RUN, session: "f".repeat(20) });
+    await other.ship(N1);
+    assert.equal(w.state.final, true);
+    assert.deepEqual([...w.helpers.keys()], ["c2"]);
+  });
+
+  void test("a record that doesn't say when it last asked sends no subagent from another window (#612)", async () => {
+    const w = world({ answer: "githost", earlier: false });
+    const ship = new Shipper(w.dock);
+    await begin(w, ship, "n1", RUN);
+    w.write(starts("c1"));
+    await ship.ship(N1);
+    const own = await ship.kept(N1);
+    assert.ok(own !== undefined);
+    w.kept.set("transcript/" + N1, {
+      ...own,
+      clearAt: undefined,
+      ended: true,
+    });
+    helper(w, "c1", say("go") + answersWith("done"));
+    const other = new Shipper(w.dock);
+    await begin(w, other, "n2", { ...RUN, session: "f".repeat(20) });
+    await other.ship(N1);
+    assert.deepEqual(w.handed, []);
+  });
+
+  void test("one at work while Claude Code couldn't say its data rules stays, and one started once it can goes (#612)", async () => {
+    const w = world({ answer: "githost", earlier: false });
+    const ship = new Shipper(w.dock);
+    await begin(w, ship, "n1", RUN);
+    w.write(starts("c1"));
+    await ship.ship(N1);
+    w.state.rules = "unknown";
+    await ship.ship(N1);
+    w.state.rules = "clear";
+    helper(w, "c1", say("go") + answersWith("done"));
+    await ship.ship(N1);
+    const later = Date.now() + 1_000;
+    w.write(starts("c2", later));
+    helper(w, "c2", say("go", later) + answersWith("done", later));
+    await ship.ship(N1);
+    assert.deepEqual(w.handed, ["c2"]);
+  });
+
+  void test("a long one goes without its middle, and says how much is missing (#612)", async () => {
+    const w = world({ answer: "githost", earlier: false });
+    const ship = new Shipper(w.dock);
+    await begin(w, ship, "n1", RUN);
+    w.write(starts("c1"));
+    const words = Array.from({ length: 30 }, (_, i) =>
+      answersWith(String(i) + " " + 'say "it" '.repeat(12_000)),
+    );
+    helper(w, "c1", say("go") + words.join(""));
+    await ship.ship(N1);
+    const text = w.helpers.get("c1")?.text ?? "";
+    assert.ok(byteLength(text) <= 1_900_000);
+    // As a call's argument, it stays under githost's 4 MiB.
+    assert.ok(byteLength(JSON.stringify(text)) < 4 << 20);
+    const lines = text.trimEnd().split("\n");
+    const gap = lines.findIndex((l) => l.includes("left_out"));
+    assert.ok(gap > 0);
+    const kept = [...lines.slice(1, gap), ...lines.slice(gap + 1)];
+    const all = words.map((l) => l.trimEnd());
+    assert.deepEqual(kept, [
+      ...all.slice(0, gap - 1),
+      ...all.slice(all.length - (lines.length - gap - 1)),
+    ]);
+    const missing = all.length - kept.length;
+    const size =
+      byteLength(words.join("")) - byteLength(kept.join("\n") + "\n");
+    assert.ok(missing > 0);
+    assert.deepEqual(JSON.parse(lines[gap] ?? ""), {
+      type: "githost",
+      left_out: size,
+    });
+  });
+
+  void test("subagents githost can't take never hold the words up (#612)", async () => {
+    const w = world({ answer: "githost", earlier: false });
+    const ship = new Shipper(w.dock);
+    await begin(w, ship, "n1", RUN);
+    w.dock.subagent = () => Promise.reject(new Unreached("no answer"));
+    w.write(starts("c1"));
+    helper(w, "c1", say("go") + answersWith("done"));
+    await ship.ship(N1);
+    assert.equal(w.githost(), starts("c1"));
+    // Ended, too: it's tried twice more, and its last piece closes it all the same.
+    await ship.ended(N1);
+    await ship.ship(N1);
+    assert.equal(w.state.final, false);
+    await ship.ship(N1);
+    assert.equal(w.state.final, true);
+  });
+
   /** Every ask fails, or every answer to one, until it's `back`: githost can't be reached. */
   const unreachable = (w: ReturnType<typeof world>): { back: () => void } => {
     const append = w.dock.append.bind(w.dock);
@@ -2227,6 +2688,7 @@ void describe("a yes sends what's said from then on (githost/githost#479)", () =
       transcripts: "githost",
       earlier: false,
       pictures: false,
+      subagents: false,
       yes: undefined,
     });
     await ship.hear(N1, true, forever);

@@ -1,6 +1,7 @@
 // The form posts that issue and pull request pages share: comment, react, close / reopen, edit
 // the title and text, labels, assignees, milestone. Each page posts back to itself, then
 // redirects (303) with `done=` or `failed=` so a reload never repeats an action.
+import { reviewSaid } from "./earlier-review";
 import { notAllowed, refusedByRule } from "./rule-words";
 import { HttpError } from "@githost/lib/http-error";
 import { ApiError } from "./api";
@@ -102,6 +103,12 @@ export interface LineComment {
   head?: string | undefined;
 }
 
+/** Where a review isn't on the newest commit: the commit it's on, and what's been pushed since, in words. */
+export interface Earlier {
+  readonly at: string;
+  readonly since: string;
+}
+
 /**
  * The writes the pull request forms make (pullAction): reviews and line comments, the merge
  * and its queue, on repo's clients (lib/repo/pull-writes.ts). People are named by login; ids
@@ -123,7 +130,7 @@ export interface PullWrites {
     body?: string | undefined;
     head?: string | undefined;
     sendId?: string | undefined;
-  }): Promise<{ id: number }>;
+  }): Promise<{ id: number; earlier?: Earlier | undefined }>;
   /** The viewer's pending review (`draft`), submitted with this verdict. */
   submitPending(
     draft: number,
@@ -132,6 +139,7 @@ export interface PullWrites {
     id: number;
     /** Who its summary and drafts named and weren't told, in words (bodies.ts leftOutNotice). */
     leftOut?: string | undefined;
+    earlier?: Earlier | undefined;
   }>;
   /** A line comment into the viewer's pending review (`draft`; 0 starts one). */
   addPending(draft: number, c: LineComment): Promise<void>;
@@ -476,12 +484,15 @@ export async function pullAction(
           event,
           ...(body !== "" ? { body } : {}),
         });
-        const sent =
+        const sent = reviewSaid(
           event === "APPROVE"
             ? "Approved, with your review comments."
             : event === "REQUEST_CHANGES"
               ? "Review sent: the author sees your comments together."
-              : "Review sent.";
+              : "Review sent.",
+          event,
+          r.earlier,
+        );
         return {
           done: r.leftOut === undefined ? sent : `${sent} ${r.leftOut}`,
           anchor: `pullrequestreview-${r.id}`,
@@ -496,12 +507,15 @@ export async function pullAction(
         sendId: sendIdOf(form),
       });
       return {
-        done:
+        done: reviewSaid(
           event === "APPROVE"
             ? "Approved."
             : event === "REQUEST_CHANGES"
               ? "Feedback sent. The author sees it in the conversation and its event feed."
               : "Review comment posted.",
+          event,
+          r.earlier,
+        ),
         anchor: `pullrequestreview-${r.id}`,
       };
     }
