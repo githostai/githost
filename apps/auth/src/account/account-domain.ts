@@ -393,15 +393,23 @@ class AccountDomain extends DurableObject<Env> {
       case "POST /verify/front":
         return await CredentialDomain.postVerifyFront(access, request);
       case "POST /sessions":
-        return await CredentialDomain.postSessions(access);
+        return await CredentialDomain.postSessions(access, request);
       case "POST /sessions/oidc":
-        return await CredentialDomain.postSessionsOidc(access);
+        return await CredentialDomain.postSessionsOidc(access, request);
       case "POST /browser/code":
         return await CredentialDomain.postBrowserCode(access, request);
       case "POST /browser/sessions":
         return await CredentialDomain.postBrowserSessions(access, request);
       case "DELETE /sessions/current":
         return await CredentialDomain.deleteSessionCurrent(access);
+      case "GET /web-sessions":
+        return CredentialDomain.getWebSessions(
+          access,
+          request,
+          url.searchParams,
+        );
+      case "DELETE /web-sessions/:id":
+        return CredentialDomain.deleteWebSession(access, params["id"] ?? "");
       case "DELETE /credentials":
         return await CredentialDomain.deleteCredentials(access);
       case "GET /tokens":
@@ -719,6 +727,9 @@ class AccountDomain extends DurableObject<Env> {
             Date.now(),
           ),
         );
+      case "DELETE /proposals/:id":
+        ProposalOps.giveUp(access, params["id"] ?? "", Date.now());
+        return AccountOps.json({});
       case "PUT /proposals/:id/plan":
         return AccountOps.json(
           ProposalOps.press(

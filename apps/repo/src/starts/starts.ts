@@ -45,4 +45,27 @@ interface Roles {
   readonly more: boolean;
 }
 
-export type { Front, Guide, RoleHere, Roles, Transcripts };
+/** POST /starts/pull: the pull request a program's start put its files in. */
+interface PullMade {
+  readonly number: number;
+}
+
+/** GET /starts/pull/:number: how it stands. `wrong`: why a start in the role would be refused, from what was merged. */
+type PullStands =
+  | { readonly state: "open" }
+  | { readonly state: "closed"; readonly by: string | null }
+  | {
+      readonly state: "merged";
+      readonly commit: string;
+      readonly wrong: string | null;
+    };
+
+export type {
+  Front,
+  Guide,
+  PullMade,
+  PullStands,
+  RoleHere,
+  Roles,
+  Transcripts,
+};
