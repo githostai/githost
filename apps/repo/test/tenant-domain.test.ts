@@ -17965,6 +17965,18 @@ describe("the feed and reviews, as a reader sees them", () => {
       teams: [],
       more: false,
     });
+    // Asked for as reviewers, the first 100 of them, which take no place from who can be assigned.
+    const asked = Object(
+      await ok(
+        t,
+        "GET",
+        "/reach/assignable?reviews=1&repoId=" + String(REPOS.orgRepo),
+        as("member"),
+      ),
+    ) as { ids: number[]; readers: number[]; more: boolean };
+    expect(asked.ids).toEqual([A.person, A.member]);
+    expect(asked.readers).toHaveLength(100);
+    expect(asked.more).toBe(true);
     await readers(1_900, 2_050);
     expect(await assignable()).toEqual({
       ids: [A.person, A.member],

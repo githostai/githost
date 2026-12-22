@@ -5,6 +5,7 @@
 // their ids, and submitting a pending review one more for its drafts, which tell no one until then. A review
 // reads the pull request once more, to say so where it isn't on the newest commit.
 import type * as Pulls from "@githost/repo/pulls";
+import { MAX_REVIEWERS } from "@githost/repo/pulls";
 import { pushedSince } from "../earlier-review";
 import { short } from "../format";
 import { leftOutNotice } from "@githost/rest/bodies";
@@ -171,6 +172,8 @@ export function repoPullWrites(
       const removing = idsOf(remove.people);
       // A form can say any id, and each team asked tells its members. The Tenant answers on the viewer's own seal,
       // so only somebody inside the organization asks one, and only one that can open this (1, as REST does).
+      if (adding.length + add.teams.length > MAX_REVIEWERS)
+        throw refused(`At most ${String(MAX_REVIEWERS)} reviewers at once.`);
       if (
         add.teams.length > 0 &&
         !(await canAsk(s, repo, add.teams).catch(notTheirs))

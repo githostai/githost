@@ -1703,8 +1703,11 @@ export async function agentsByLogins(
   return new Map(rows.map((x) => [x.asked, agent(x)]));
 }
 
-/** The most ids an assignable read filters: a repository's collaborators, as its object lists them. */
-export const MAX_ASSIGNABLE_IDS = 500;
+/**
+ * The most ids an assignable read filters: a repository's collaborators, as its object lists them. That's 500 who can
+ * be assigned and 100 who can only be asked to review (apps/repo's tenant/reach/reach-ops.ts), sent as one list.
+ */
+export const MAX_ASSIGNABLE_IDS = 600;
 /** The most rows one assignable read answers. */
 export const MAX_ASSIGNABLE = 100;
 

@@ -3701,7 +3701,7 @@ function mergeGrants(
     );
 }
 
-/** Most assignable ids one read answers: what the directory's assignable() names in one query. */
+/** Most assignable ids one read answers. With MAX_ASKED_READERS, as many as the directory's assignable() names at once. */
 const MAX_ASSIGNABLE_IDS = 500;
 /** Whom one held run tells at most: an event's tells are capped at as many (notify-record TELL_MAX). */
 const MAX_APPROVERS = 20;
