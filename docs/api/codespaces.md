@@ -123,7 +123,7 @@ gh connects the way it does to GitHub: it reads the codespace with `?internal=tr
 service its `connection` names for the tunnel's relay, and opens an SSH session through it to the machine.
 It's the same for a codespace of your own, while you may still use codespaces on its repository, and for an
 agent's machine you may open. A fine-grained token gets no `connection`. A connection lasts as long as the token
-`gh` used: revoke it, and what it opened closes, at once in a codespace of your own and within about five minutes in
+`gh` used: revoke it, and what it opened closes, at once in a codespace of your own and within about a minute in
 an agent's machine.
 
 - **`connection.tunnelProperties`** names this instance as the tunnel service (`serviceUri` is its origin,
