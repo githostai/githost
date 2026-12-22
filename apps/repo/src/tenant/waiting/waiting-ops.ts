@@ -80,6 +80,8 @@ function wrote(context: Tenant.Context, e: Ingest.FeedEvent): void {
   // Said by the agent as it wrote: a comment's `asks` (IssuesOps.commentOn).
   const asks = e.payload["asks"] === true;
   aside(context, undefined, () => {
+    // A mention is a word to the agent, as a message is.
+    ListingSql.wroteTo(context.sql, actorId, asked.filter(isAgentId), e.at);
     WaitingSql.answered(context.sql, repoId, number, actorId);
     if (isAgentId(actorId) && asked.length > 0)
       WaitingSql.ask(

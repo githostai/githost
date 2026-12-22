@@ -9,6 +9,7 @@
 import * as Audit from "@githost/lib/audit";
 import { isOwnAgentToken } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
+import * as KeyPlace from "@githost/lib/key-place";
 import type * as Keys from "../../keys/keys.ts";
 import * as KeysClient from "../../keys/keys-client.ts";
 import * as KeysParse from "../../keys/keys-parse.ts";
@@ -118,6 +119,20 @@ const isNearer = (context: Tenant.Context, other: string): boolean =>
   (context.entity.kind === "User" &&
     other !== "a" + String(context.entity.tenantId));
 
+/** The nearer keys an agent has: those it was given itself, and the one its last start chose, its repository's included. */
+function nearerOf(
+  context: Tenant.Context,
+  given: readonly AccountKeys.OtherKey[],
+  chosen: string | null,
+): readonly AccountKeys.OtherKey[] {
+  const own = given.filter((k) => isNearer(context, k.scope));
+  const key = chosen === null ? undefined : KeyPlace.parseKeyId(chosen);
+  return key === undefined ||
+    own.some((k) => k.scope === key.scope && k.number === key.number)
+    ? own
+    : [...own, key];
+}
+
 /** The key `key` says: its number, or its name (1 more call), which never starts with a digit. */
 async function refOf(
   { keys, home }: Front,
@@ -167,7 +182,7 @@ async function shown<T extends Shown>(
       return {
         ...user,
         stopped: known?.stopped ?? null,
-        instead: (known?.keys ?? []).filter((k) => isNearer(context, k.scope)),
+        instead: nearerOf(context, known?.keys ?? [], user.nearer),
       };
     }),
     repositories: key.repositories.map((r) => ({

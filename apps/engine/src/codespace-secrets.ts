@@ -369,7 +369,7 @@ async function forAgent(
   let keys: ReturnType<typeof savedOf>;
   try {
     const answer: unknown = await response.json();
-    // Only an answer about an agent's session has `left`. One without it lists what the codespace's person is given.
+    // An answer without it is one it can't read, and what the agent isn't given would go unsaid.
     if (!isRecord(answer) || !Array.isArray(answer.left))
       throw new Error("no left");
     notGiven = answer.left;
@@ -453,14 +453,14 @@ async function forStart(
     }
     const answer: unknown = await response.json();
     read = entriesOf(answer);
-    // None is an api on the version before a deploy: asked again, since nothing would say a key is missing.
+    // An answer without them is one it can't read: asked again, since nothing would say a key is missing.
     keys =
       "agentId" in of
         ? savedOf(answer, elsewhere)
         : { saved: [], left: [], repoId: null };
-    // An api from before `left` says nothing of it.
-    notGiven =
-      isRecord(answer) && Array.isArray(answer.left) ? leftOf(answer.left) : [];
+    if (!isRecord(answer) || !Array.isArray(answer.left))
+      throw new Error("/api/runner/secrets: nothing of what it isn't given");
+    notGiven = leftOf(answer.left);
   } catch (error) {
     if (error instanceof ContainerLife.StartRefused) throw error;
     // Not answered, or not understood: asked again, it may be. The start never goes on without them,

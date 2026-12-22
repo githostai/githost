@@ -6,6 +6,7 @@ import {
   folderLines,
   leftThere,
   mayLoseWork,
+  workLeftBy,
 } from "../src/lib/folder-words.ts";
 
 const FOLDER: AgentFolder = {
@@ -168,6 +169,20 @@ void describe("what's only in an ended agent's folder", () => {
     );
     assert.equal(mayLoseWork({ ...FOLDER, unpushed: null }), true);
     assert.equal(mayLoseWork({ ...FOLDER, loose: one, retired: false }), false);
+  });
+
+  void it("names whose work would be left on a removed computer, and says nothing where it isn't known", () => {
+    const stopped = { ...FOLDER, retired: false };
+    const one = { files: 1, named: ["a.md"], whole: true };
+    const of = (...folders: AgentFolder[]) => workLeftBy({ folders, more: 0 });
+    assert.deepEqual(of(stopped), []);
+    assert.deepEqual(of(stopped, { ...stopped, agent: "ada/b", loose: one }), [
+      "ada/b",
+    ]);
+    assert.deepEqual(of({ ...stopped, unpushed: null }), ["ada/scout"]);
+    assert.equal(of({ ...stopped, session: true }), undefined);
+    assert.equal(workLeftBy({ folders: [stopped], more: 1 }), undefined);
+    assert.equal(workLeftBy(undefined), undefined);
   });
 
   void it("says when nobody has looked, and when githost will", () => {
