@@ -199,7 +199,10 @@ const past = (totals?.stops.left_out ?? []).filter((l) => l.reason === "past-the
     </section>
   ) : (
     <>
+      {/* Always there, so what's put right leaves an open Home with the heading that named it. */}
+      <div class="hm-live" data-live-part="troubles">
       {troubles.length + failing.length > 0 && <Troubles troubles={troubles} failing={failing} more={(totals?.stops.incidents_count ?? 0) - troubles.length} said={saidBy} />}
+      </div>
 
       <div class="hm-cols">
       <div class="hm-col">

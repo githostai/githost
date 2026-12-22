@@ -95,6 +95,7 @@ import * as BudgetSpendOps from "../budget/budget-spend-ops.ts";
 import * as BudgetToldOps from "../budget/budget-told-ops.ts";
 import * as Ledger from "../budget/ledger.ts";
 import * as LedgerSql from "../budget/ledger-sql.ts";
+import * as CredentialSql from "../credential/credential-sql.ts";
 import type * as Credential from "../credential/credential.ts";
 import * as CredentialClient from "../credential/credential-client.ts";
 import * as CredentialOps from "../credential/credential-ops.ts";
@@ -772,6 +773,7 @@ const HELD_WHY: Readonly<
   stopped: "codespace-stopped",
   "sign-in": "codespace-sign-in",
   limit: "codespace-limit",
+  setup: "codespace-setup",
   runner: "codespace-runner",
   offline: "computer-offline",
   "claude-missing": "computer-claude-missing",
@@ -3192,6 +3194,119 @@ async function startByAssign(
   return SessionSql.insertModStart(sql, entity.accountId, answer, Date.now());
 }
 
+/** Why a message doesn't start this agent as one that has never been at work; undefined when it may. */
+function begunAlready(
+  { sql, entity }: Account.Context,
+  m: Pick<Inbound.MessageStartMessage, "at">,
+): string | undefined {
+  if (entity.type !== "Bot" || entity.retiredAt !== null) return "retired";
+  if (SessionSql.selectOpen(sql, entity.accountId) !== undefined)
+    return "a session is open";
+  if (SessionSql.everBegan(sql, entity.accountId)) return "it has run";
+  if (CredentialSql.everUsed(sql, entity.accountId))
+    return "its own credential has been used";
+  // A start that never came up isn't having run. Only what's written after it ended tries again, so one message
+  // makes one try, and nothing written before somebody called it off starts it.
+  const newest = SessionSql.selectNewest(sql, entity.accountId);
+  return newest !== undefined && m.at <= (newest.endedAt ?? Infinity)
+    ? "written before its last start ended"
+    : undefined;
+}
+
+/**
+ * POST /session/first: someone wrote to this agent, which has never called its Inbox (githost#813), and githost
+ * starts it as them, as a start by hand would be checked, where Start would put it. Its words stay in its Inbox,
+ * where the session reads who wrote them. One that has ever been at work is left as it is: it may be at work
+ * somewhere else, on its own token, and a start would put a second one beside it. One that a credential hasn't
+ * been used for yet isn't told apart from one nobody runs.
+ *
+ * A writer who could have started it is told why it wasn't, in Notifications (1); anyone else hears nothing, as
+ * they'd learn how it stands. What may pass on another try is thrown, so the message is tried again.
+ */
+async function startByMessage(
+  access: Account.ContextAccess,
+  m: Inbound.MessageStartMessage,
+  now: number,
+): Promise<Session.ModStart> {
+  const { context } = access;
+  const { sql, entity } = context;
+  const had = SessionSql.selectModStart(sql, entity.accountId, m.key);
+  if (had !== undefined) return had;
+  const left = (why: string): Session.ModStart => ({
+    key: m.key,
+    session: null,
+    why,
+  });
+  // Not kept: what makes it so doesn't change back, but for a session that's open, and then the message is older
+  // than its end.
+  const begun = begunAlready(context, m);
+  if (begun !== undefined) return left(begun);
+  const [by] = await StopOps.standingsOf(access, [m.by]);
+  if (by === null || by === undefined) return left("the writer can't start it");
+  let answer: Session.ModStart;
+  try {
+    const mark = StopOps.markOf(context);
+    // Lifting a stop is a deliberate start, as with an assignment.
+    if (mark !== undefined)
+      throw refusedByAssign(
+        "it was stopped by " + mark.by.login + "; start it again first",
+      );
+    const limit =
+      by.rank === "agent"
+        ? limitOf(await AgentsOps.requireStartsNow(access, by))
+        : undefined;
+    const budget = await BudgetSpendOps.standing(context, access.rid);
+    // After those calls: a window or a script of its own may have begun meanwhile.
+    const since = begunAlready(context, m);
+    if (since !== undefined) return left(since);
+    const started = await startAs(
+      access,
+      by,
+      // On the goal it was made with, if it has one (startAs).
+      {
+        runner: null,
+        goal: null,
+        message: null,
+        fresh: false,
+        resume: false,
+      },
+      // A person's message is their act; an agent's is not, as with an assignment.
+      { budget, limit, asked: m.by.kind !== "agent" },
+      null,
+      now,
+      undefined,
+      { owner: m.byOwner },
+    );
+    answer = { key: m.key, session: started.id, why: null };
+    SessionSql.markWoken(
+      sql,
+      { accountId: entity.accountId, id: started.id },
+      m.by.id,
+      now,
+      { by: m.by.id, what: "message", id: m.message },
+    );
+  } catch (error) {
+    if (!isFinalRefusal(error) || !(error instanceof HttpError)) throw error;
+    // Started meanwhile by someone else: that session reads the message.
+    if (error.type === "busy") return left("a session is open");
+    const why = assignWhy(error, entity.login);
+    answer = left(why);
+    if (entity.type === "Bot")
+      await tellAbout(
+        access,
+        entity,
+        m.by.id,
+        {
+          title: entity.login + " wasn't started by your message: " + why,
+          url: agentPage(entity.login),
+        },
+        "message-refused",
+        now,
+      );
+  }
+  return SessionSql.insertModStart(sql, entity.accountId, answer, Date.now());
+}
+
 /**
  * POST /session/program: a program's lead started for `person`, who pressed Start (proposal-steps.ts), as a start
  * by hand would be judged: they could start it themselves, it isn't suspended, and it has budget left. What it
@@ -3292,7 +3407,7 @@ async function assignStart(
     );
   const limit =
     by.rank === "agent"
-      ? limitOf(await AgentsOps.requireStartsAgents(access, by))
+      ? limitOf(await AgentsOps.requireStartsNow(access, by))
       : undefined;
   const budget = await BudgetSpendOps.standing(context, access.rid);
   const cause: Session.AssignmentCause = {
@@ -6255,6 +6370,10 @@ async function listSessions(
     }),
     chosen: SessionSql.selectModelChoice(context.sql, context.entity.accountId),
     yourLogin: nextOnTheirLogin(access),
+    begun:
+      open !== undefined ||
+      SessionSql.everBegan(context.sql, context.entity.accountId) ||
+      CredentialSql.everUsed(context.sql, context.entity.accountId),
     held: heldOf(context, open, personAsking(access)),
     lost: lostOf(context, open),
     next,
@@ -9945,6 +10064,7 @@ export {
   stopCodespace,
   tellPrepare,
   startByAssign,
+  startByMessage,
   startByProgram,
   startByMod,
   compactOf,
