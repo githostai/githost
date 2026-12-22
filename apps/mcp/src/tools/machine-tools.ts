@@ -296,7 +296,7 @@ const appendPicture: Tool = {
       return badArguments("content_base64 is its bytes, base64");
     let bytes: Uint8Array<ArrayBuffer>;
     try {
-      bytes = Uint8Array.fromBase64(content);
+      bytes = Uint8Array.from(atob(content), (c) => c.charCodeAt(0));
     } catch {
       return badArguments("content_base64 is its bytes, base64");
     }

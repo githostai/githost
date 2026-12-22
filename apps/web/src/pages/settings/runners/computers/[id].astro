@@ -20,9 +20,12 @@ if (Astro.request.method === "POST") {
   if (answer !== "githost" && answer !== "machine") return Astro.redirect(here, 303);
   // Beside the yes, and off unless ticked: a yes alone sends what's said from then on (githost/githost#479).
   const earlier = answer === "githost" && form.get("earlier") === "1";
-  const m = await answerMachine(services, id, answer, earlier);
+  // The page that asked says pictures go too: one drawn before it did doesn't send this (githost/githost#764).
+  const pictures = answer === "githost" && form.get("pictures") === "1";
+  const m = await answerMachine(services, id, answer, earlier, pictures);
   if (m === null) return Astro.rewrite("/404");
   const done = answer === "machine" ? `Nothing more from ${m.name} is sent. What was sent already stays until it's deleted.`
+    : form.get("only") === "pictures" ? `The pictures your agents look at on ${m.name} from your next message on go to githost too.`
     : earlier ? `Transcripts from ${m.name} go to githost, including the earlier ones still on it.`
     : `What your agents say on ${m.name} from now on goes to githost. Earlier conversations stay on it.`;
   return Astro.redirect(`${here}?${new URLSearchParams({ done })}`, 303);
@@ -40,6 +43,7 @@ const title = `Keep transcripts from ${m.name} on githost?`;
       <p class="tr-d">
         A transcript is the conversation an agent had while it worked.
         {m.answer === "unasked" ? " None has been sent. Until you choose, they stay on the computer." : m.answer === "githost" ? (m.earlier ? " You chose to keep them on githost, earlier ones included." : " You chose to keep them on githost from when you said yes.") : " You chose to keep them on the computer, so nothing more is sent."}
+        {m.answer === "githost" && !m.pictures && " The pictures your agents look at stay on the computer."}
       </p>
     </header>
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Saved." : "Not saved."} focus>{note.text}</Flash>}
@@ -49,6 +53,7 @@ const title = `Keep transcripts from ${m.name} on githost?`;
         <dt>What's sent</dt>
         <dd>
           <p>What a session's page shows: what the agent was told, what it said and thought, and what its tools read and printed, including the contents of files.</p>
+          <p>From your yes on, the pictures it looks at too: screenshots, charts and photos.</p>
           <p>If you type a command yourself with <code>!</code>, what it prints isn't sent. Claude reads it, though, and Claude's answers are sent, so they can repeat it.</p>
         </dd>
       </div>
@@ -61,7 +66,7 @@ const title = `Keep transcripts from ${m.name} on githost?`;
       </div>
       <div>
         <dt>What's hidden first</dt>
-        <dd><p>Before anything leaves the computer: known kinds of keys, every email address, and your home folder's name wherever it's in a path. <strong>Another kind of secret, or your name in a file, can still get through.</strong></p></dd>
+        <dd><p>In the text, before anything leaves the computer: known kinds of keys, every email address, and your home folder's name wherever it's in a path. <strong>Another kind of secret, or your name in a file, can still get through.</strong></p><p>Nothing is hidden in a picture: it goes as the agent saw it.</p></dd>
       </div>
       <div>
         <dt>Who can read them</dt>
@@ -84,7 +89,17 @@ const title = `Keep transcripts from ${m.name} on githost?`;
       </div>
     </dl>
 
+    {m.answer === "githost" && !m.pictures && (
+      <form method="post" action={here} class="tr-pictures">
+        <input type="hidden" name="pictures" value="1" />
+        <input type="hidden" name="only" value="pictures" />
+        {m.earlier && <input type="hidden" name="earlier" value="1" />}
+        <p>You said yes before pictures could go too, so they aren't sent. A conversation's page says where one was.</p>
+        <Button type="submit" name="answer" value="githost">Send pictures too</Button>
+      </form>
+    )}
     <form method="post" action={here} class="tr-form" aria-describedby="tr-after">
+      <input type="hidden" name="pictures" value="1" />
       <div class="tr-earlier">
         <input type="checkbox" id="tr-earlier" name="earlier" value="1" checked={m.answer === "githost" && m.earlier} aria-describedby="tr-earlier-d" />
         <div>
@@ -113,6 +128,8 @@ const title = `Keep transcripts from ${m.name} on githost?`;
   .tr-facts dd { margin: var(--space-inline) 0 0; }
   .tr-facts p { margin: 0; }
   .tr-facts p + p { margin-top: var(--space-inline); }
+  .tr-pictures { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-pair); margin-bottom: 0; }
+  .tr-pictures > p { margin: 0; flex: 1 1 20rem; }
   .tr-form { display: flex; flex-direction: column; gap: var(--space-pair); margin-bottom: 0; }
   .tr-earlier { display: flex; align-items: flex-start; gap: var(--space-inline); }
   .tr-earlier > input { flex: none; }

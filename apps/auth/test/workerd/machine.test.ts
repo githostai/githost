@@ -709,9 +709,10 @@ describe("an agent's session on a person's own machine", () => {
         0,
         ++n,
       ]);
-      const sha256 = new Uint8Array(
-        await crypto.subtle.digest("SHA-256", bytes),
-      ).toHex();
+      const sha256 = Array.from(
+        new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
+        (b) => b.toString(16).padStart(2, "0"),
+      ).join("");
       const response = await env.AccountDomain.getByName(
         Account.objectName({ accountId: AGENT }),
       ).fetch(
@@ -1122,8 +1123,8 @@ describe("a person's machines", () => {
             1_000 + i,
           );
         // m0 and m1, the oldest, are answered; m2 is the oldest still waiting.
-        MachineSql.setAnswer(sql, PERSON, "m0", "githost", false, 5_000);
-        MachineSql.setAnswer(sql, PERSON, "m1", "machine", false, 5_000);
+        MachineSql.setAnswer(sql, PERSON, "m0", "githost", false, false, 5_000);
+        MachineSql.setAnswer(sql, PERSON, "m1", "machine", false, false, 5_000);
         const listed = ids();
         MachineSql.ensureMachine(sql, PERSON, { id: "new", name: "m" }, 9_000);
         const afterOne = ids();
@@ -1134,9 +1135,18 @@ describe("a person's machines", () => {
             "m" + String(i),
             "githost",
             false,
+            false,
             5_000,
           );
-        MachineSql.setAnswer(sql, PERSON, "new", "githost", false, 5_000);
+        MachineSql.setAnswer(
+          sql,
+          PERSON,
+          "new",
+          "githost",
+          false,
+          false,
+          5_000,
+        );
         MachineSql.ensureMachine(
           sql,
           PERSON,
