@@ -87,6 +87,7 @@ const ports: Repo.Ports = {
     reserve: () => Promise.reject(new Error("collab ops never reserve")),
     countImages: () => Promise.resolve(),
     chargeCi: () => Promise.resolve(),
+    addAgentCi: () => Promise.resolve(),
     places: () => Promise.reject(new Error("no places here")),
     admitCi: () => Promise.resolve({ ok: true as const }),
     settle: () => Promise.reject(new Error("collab ops never settle")),

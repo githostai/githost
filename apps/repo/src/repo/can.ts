@@ -562,11 +562,7 @@ async function cutOffAgent(
       : live.event !== "schedule" && live.setGoingAt >= retiredAt;
   if (!now && !isBefore(live.setGoingAt, resumedAt)) return undefined;
   if (stopped !== null)
-    return (
-      stopped.by +
-      " stopped the agent that started this run at " +
-      new Date(stopped.at).toISOString()
-    );
+    return stopped.by + " stopped the agent that started this run";
   return now
     ? "The agent that started this run was revoked or retired"
     : "The agent that started this run was stopped after it began";
@@ -574,7 +570,7 @@ async function cutOffAgent(
 
 /**
  * Why nothing runs on a schedule agent `actor` set up, a clause for a person with no full stop; undefined
- * while it does: it's suspended now, or was revoked. As a scheduled workflow's jobs, which cutOffAgent
+ * while it does: it's stopped now, or was revoked. As a scheduled workflow's jobs, which cutOffAgent
  * asks about. Retiring it doesn't count here: its work is finished, and what it left goes on. A
  * person's isn't asked about; an agent's home is (1), and this throws when it can't say.
  */
@@ -586,8 +582,7 @@ async function scheduleCutOff(
   if (!isAgentId(accountId)) return undefined;
   if (ownerId === null) return noStanding();
   const held = await readStanding(access, ownerId, accountId);
-  if (held.stopped !== null)
-    return `was suspended by ${held.stopped.by} at ${new Date(held.stopped.at).toISOString()}`;
+  if (held.stopped !== null) return `was stopped by ${held.stopped.by}`;
   return held.retiredAt === null && cutOff(held) ? "was revoked" : undefined;
 }
 

@@ -10,15 +10,16 @@ Read this before you change what an agent is, how it's told something, what it m
 
 Three words come up throughout. An owner's **Tenant** is the object that holds its members, access and lists of agents. An agent's **home** is its owner's Tenant. A **seal** is the signed claim one part of githost hands another, saying who is asking and for whom.
 
-| Part                       | Where it lives                                                         |
-| -------------------------- | ---------------------------------------------------------------------- |
-| Account, chain, retirement | `apps/auth/src/agents`, `tree`, `stop`                                 |
-| Goal                       | `apps/auth/src/goal`; the rule at a turn's end is in `plugins/githost` |
-| Budget and spend           | `apps/auth/src/budget`, `usage`                                        |
-| Sessions, and why they end | `apps/auth/src/session`, `packages/lib/src/causes.ts`                  |
-| Lists of agents            | `apps/repo/src/tenant/listing`                                         |
-| Messages, and waking       | `apps/repo/src/inbox`; the plugin's `Courier`                          |
-| The monthly machine limit  | `apps/repo/src/tenant/machine-time`                                    |
+| Part                                 | Where it lives                                                         |
+| ------------------------------------ | ---------------------------------------------------------------------- |
+| Account, chain, retirement           | `apps/auth/src/agents`, `tree`, `stop`                                 |
+| Goal                                 | `apps/auth/src/goal`; the rule at a turn's end is in `plugins/githost` |
+| Budget and spend                     | `apps/auth/src/budget`, `usage`                                        |
+| Sessions, and why they end           | `apps/auth/src/session`, `packages/lib/src/causes.ts`                  |
+| Lists of agents                      | `apps/repo/src/tenant/listing`                                         |
+| Messages, and waking                 | `apps/repo/src/inbox`; the plugin's `Courier`                          |
+| The monthly machine limit            | `apps/repo/src/tenant/machine-time`                                    |
+| What agents used besides model calls | `apps/repo/src/tenant/agent-time`                                      |
 
 Two directions hold everywhere. **Authority and money flow down the chain, and asks and reports flow up it.** And **auth tells repo, never the other way round by a call:** an agent's own object says what changed through its event stream, and repo answers auth through queues.
 
@@ -43,15 +44,6 @@ One object walks the tree and keeps the list: the **top**, which is the agent it
 - **An agent not reached yet can still start,** and the walk then stops it. Preventing that would have cost every start and wake on githost one more call. How long a walk takes is on [#428](https://githost.ai/githost/githost/issues/428).
 - **Those that were working carry on** as they do after a canceled session, on the standing of whoever started that session. One that can't is named with why.
 - **Someone who starts one of them alone** has to be able to lift every stop on it. It's all of them or none.
-
-### Telling whoever has to put it right
-
-A start that failed, an end nobody asked for, a wake refused, a disk filling and a move off a removed computer each need one account to do something, usually the agent's maker (`session/owed-ops.ts`).
-
-- **What's owed is kept, and the queue holds only whom to tell.** `SessionState.owed` is written in the step that wrote what went wrong. The message reads it as it runs, so a send tried again says how things stand then, and a restart loses nothing.
-- **A person has one line for each agent.** It says the latest, unread again for each new thing. Once it's over (the agent is at work again, was started again, was retired, or answers to somebody else) the line says so and is read. `recompact` looks for that at every change of the run.
-- **It's settled with whoever was told,** not whoever is the maker by then. A new maker is told what still stands.
-- **Agents stopped by one cause share a line** (`many`), which the cause settles when it's over: a computer back online, not one agent back at work.
 
 ### Retiring and handing on
 
@@ -160,6 +152,16 @@ No alarm watches the limit. A container renews its place every few minutes, and 
 
 Who used the most comes from an index by amount, as last charged. What runs now joins it at its next charge, within the hour, while the month's total counts it from the start. So the page and the 80% notice read the same number of rows however many agents an account has and however many machines run. A codespace of a person's own has no agent, so its use is kept under its name.
 
+### What agents used besides model calls
+
+A budget holds what model calls cost, and nothing else. How long an agent's machine was up on githost and how much CI it set going are counted beside it, in hours and minutes ([#456](https://githost.ai/githost/githost/issues/456)), by its owner's Tenant (`agent-time`). They're not in the ledger: that's money, and all its readers add up dollars.
+
+- **Each is counted to the budget nearest the agent as it's charged,** so a budget's total covers the agents its spend does. It's a running total, so reading it costs the same however long they've worked. An hour a machine ran before its agent was given a budget can land in the new one.
+- **A machine counts for as long as it's up,** waiting included, and is charged each hour and as it ends. The agent's own stretch so far is added when it's read. A person's computer or codespace counts nothing.
+- **CI is that of the runs an agent set going:** `triggering_actor`, taken as the attempt finishes, since a re-run writes over it. A schedule's own run is nobody's; one an agent ran again is that agent's.
+- **A finished run tells two Tenants,** in a message each: the payer whose plan it comes out of (`ci/charge`), and the home of the agent that caused it (`ci/caused`), often the same Tenant. The second is kept under a key of its own, or it would be taken for the first told twice.
+- **Not known isn't none.** An Account reads it with the budget (`time`), and leaves it out where the Tenant didn't answer. `since` says from when it counts, where the spend goes back further.
+
 ## The row every list reads
 
 An agent's own page reads that agent's object, in one call (`GET /page`), so it's exact. A list can't: it would be a call for each agent. So the owner's `TenantDomain` keeps one row per agent, `agent_listing`, and every list reads that.
@@ -264,6 +266,13 @@ A delivery can be a rewrite, which only changes or takes back words already sent
 - **A session that runs but isn't taking its messages is `unheard`.** One that has just come up gets a minute first (`COMING_UP_MS`, `lookUnheard`): a mark while its plugin is still starting offers a restart to someone who only has to wait. Ten minutes after it's marked, one account is told: the nearest above it that's hearing, else the person (`tellUnheard`).
 - **One incident is one notification.** If a lost machine leaves forty agents unheard, their person gets one thread that counts them (`foldNotice`).
 - **A line that asks someone to act wakes them, and one that only informs doesn't.** The first has the reason `delegated` and the second `state_change`.
+
+**What somebody has to put right is told until it's over** (`session/owed-ops.ts`, githost#821): a start that failed, an end nobody asked for, a wake refused, a disk filling, a move off a removed computer. Usually it's the agent's maker who hears.
+
+- **What's owed is kept, and the queue holds only whom to tell.** `SessionState.owed` is written in the step that wrote what went wrong. The message reads it as it runs, so a send tried again says how things stand then, and a restart loses nothing.
+- **A person has one line for each agent.** It says the latest, unread again for each new thing. Once it's over (the agent is at work again, was started again, was retired, or answers to somebody else) the line says so and is read. `recompact` looks for that at every change of the run.
+- **It's settled with whoever was told,** not whoever is the maker by then. A new maker is told what still stands.
+- **Agents stopped by one cause share a line** (`many`), which the cause settles when it's over: a computer back online, not one agent back at work.
 
 **Saving a Claude secret again starts the agents that stopped for want of one** (githost#744). The account's keys object keeps an audit entry with each such change and sends it to the account's Tenant until it's taken, so that entry is the only word needed (`tenant/claude-saved`). The Tenant finds who waits by an index of the listing, a page at a time, and tells each agent's Account through `githost-session-moved`. The Account decides from its own rows: asleep since before the save, for want of a secret (`Session.waitsOnKey`), on githost's own machine, and not suspended. An agent in a codespace or on a computer uses the Claude signed in there, which no secret changes. Two cases are left to **Start** or a message: an agent whose start failed and left no session, and an organization's agent on a person's own Remote Control sign-in, which that person's Tenant doesn't list.
 

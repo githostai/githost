@@ -4,8 +4,8 @@
 // stays set until the owner has the generation told (session-ops.ts tellListed). And telling the
 // agent's own Inbox that its goal or role was set anew (session/line), after the request that set
 // it, so the request's calls stay its own. And the stop of a revoked or retired agent's session, to its
-// runner (session/stop), and a retired agent's folder reclaimed there when no session was open to stop
-// (session/retire).
+// runner (session/stop), and the folder of an ended session asked for there: a retired agent's to reclaim, a live
+// one's to save what it left (session/retire).
 import * as Queue from "@githost/lib/queue";
 import type * as Account from "../account/account.ts";
 import * as OwedOps from "./owed-ops.ts";
@@ -122,14 +122,14 @@ interface SessionRestedMessage {
 }
 
 /**
- * Tell the runner of a retired agent's newest session, ended already, that the agent is retired, so
- * it reclaims the agent's folder there once its work is kept; `attempt`: failures before it.
+ * Ask the runner of an ended session for its agent's folder there: a retired agent's is reclaimed once its work is kept,
+ * and what a live one left there as it went on somewhere else is saved (githost#780); `attempt`: failures before it.
  */
 interface SessionRetireMessage {
   readonly type: "session/retire";
   readonly session: string;
   readonly by?: string | undefined;
-  /** Asks nothing: the hour its work had to be saved in is up (SessionOps.reclaimFolder). */
+  /** Asks nothing: the hour its work had to be saved in is up (SessionOps.askFolder). */
   readonly over?: boolean | undefined;
   readonly attempt?: number | undefined;
 }
@@ -347,8 +347,9 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
   },
   "session/retire": {
     kind: "must-not-be-lost",
-    why: "Queued with the retire of an agent with no open session: nothing else tells its runner, so if this is lost the agent's folder stays on its computer for good. The receiver never throws: a send that may pass later queues its own successor with backoff; one refused for good (the runner removed, say) is logged and let go.",
-    cost: 1,
+    why: "Queued with an agent's retire, or its start somewhere else, for a machine that has a folder of its: nothing else tells its runner, so if this is lost the folder stays there for good, or what it hadn't pushed isn't saved. The receiver never throws: a send that may pass later queues its own successor with backoff; one refused for good (the runner removed, say) is logged and let go.",
+    // The job, or what became of the work told to the agent.
+    cost: 2,
     rows: { read: 20, written: 4 },
   },
 };

@@ -624,10 +624,11 @@ async function retire(
       const ender = enderOf(access);
       // Its open session is retired on its runner, which reclaims its folder after; with none open,
       // its last session's runner is told to reclaim it, and may still have its work to save.
-      const saves =
-        SessionOps.stopEnded(context, ender, now) ||
-        SessionOps.reclaimFolder(context, ender, now);
-      if (saves && by !== undefined) StopOps.putRetired(context, by, now);
+      // So are the machines it left before, which have a folder of its each (githost#780).
+      const stops = SessionOps.stopEnded(context, ender, now);
+      const saves = SessionOps.reclaimFolders(context, ender, now);
+      if ((stops || saves) && by !== undefined)
+        StopOps.putRetired(context, by, now);
       // Nobody has anything to put right about it any more.
       OwedOps.lookNow(context);
       // Its home stops listing it as its maker's. What its session may still save is judged by its
