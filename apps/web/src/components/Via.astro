@@ -1,0 +1,23 @@
+---
+/**
+ * The program a person acted through, after their name: "mona via “agent-programs”" (githost#112). It's the name they
+ * gave their token, so it's in quotes as a token's name is in any sentence, quiet and never a link: the person answers
+ * for it. In plain text (a title, an aria-label) use lib/format.ts viaWords.
+ *
+ * @example <strong>mona</strong> <Via name="deploy script" of="mona" />
+ */
+import { viaWords } from "../lib/format";
+
+interface Props {
+  /** The token's name. */
+  name: string;
+  /** Whose token it is, as the line names them; undefined for the viewer's own. */
+  of?: string | undefined;
+}
+
+const { name, of } = Astro.props;
+---
+<span class="via" title={`named by ${of === undefined ? "your" : `${of}'s`} token`}>{viaWords(name)}</span>
+<style>
+  .via { color: var(--fg-muted); font-weight: var(--fw-normal); overflow-wrap: anywhere; }
+</style>
