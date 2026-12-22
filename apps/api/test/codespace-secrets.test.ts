@@ -42,6 +42,7 @@ const account =
         chain: [101],
         repo: start.repo,
         remoteControl: start.remoteControl ?? false,
+        zone: "Asia/Kathmandu",
         remoteControlBy: start.remoteControl === true ? 101 : null,
       },
     };
@@ -277,6 +278,7 @@ describe("an agent's secrets in a person's own codespace", () => {
                             chain: [101],
                             repo: "acceptance/pin",
                             remoteControl: false,
+                            zone: "Asia/Kathmandu",
                             remoteControlBy: null,
                             repoOwnerId: 1,
                             ...start,
@@ -512,6 +514,7 @@ describe("a container start's codespace secrets", () => {
       left: [],
       more: false,
       remoteControl: false,
+      zone: "Asia/Kathmandu",
     });
     const asked = w.sent.filter(ofLevel);
     expect(asked.map((s) => [s.name, s.method, s.path, s.body])).toEqual(
@@ -957,6 +960,7 @@ describe("an agent's saved keys at its start (githost#757)", () => {
           chain: [101],
           repo: g.repo ?? null,
           remoteControl: false,
+          zone: "Asia/Kathmandu",
           remoteControlBy: null,
         };
         if (s.path === "/runner/start-secrets")

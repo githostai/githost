@@ -392,14 +392,16 @@ async function machineCall(
   request: Request,
   /**
    * The person auth let in, for a call into the door: the container refuses anyone else when it holds a
-   * person's own secrets. Null for what the container answers itself (`state`, `down`).
+   * person's own secrets. Null for what the container answers itself (`state`, `down`). In a codespace of
+   * theirs, with the time zone their terminals there keep time by; null: not known.
    */
-  by: number | null,
+  by: { readonly person: number; readonly zone: string | null } | null,
 ): Promise<Response> {
   const stub = access.RunnerQueueDomain.getByName(objectName(ref));
   const url = new URL(request.url);
   const headers = new Headers(formatAuthorization(access.token));
-  if (by !== null) headers.set("x-githost-by", String(by));
+  if (by !== null) headers.set("x-githost-by", String(by.person));
+  if (by !== null && by.zone !== null) headers.set("x-githost-zone", by.zone);
   for (const name of [
     "upgrade",
     "sec-websocket-protocol",

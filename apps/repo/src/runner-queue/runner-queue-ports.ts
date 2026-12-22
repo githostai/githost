@@ -170,6 +170,8 @@ async function machine(
     "x-githost-find",
     // Who auth let in, for the container's own check (a machine holding a person's secrets).
     "x-githost-by",
+    // The time zone its person's terminals keep time by, in a codespace of theirs.
+    "x-githost-zone",
   ]) {
     const value = request.headers.get(name);
     if (value !== null) headers.set(name, value);

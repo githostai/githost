@@ -524,7 +524,7 @@ async function down(
       method: "POST",
       headers: kept ? { "x-githost-shut": "access-ended" } : {},
     }),
-    entity.accountId,
+    { person: entity.accountId, zone: null },
   );
   if (answer.status === 404) return false;
   if (!answer.ok)

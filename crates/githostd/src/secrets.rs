@@ -106,6 +106,8 @@ pub fn persons(pass_env: &[String]) -> Secrets {
 #[derive(serde::Deserialize)]
 pub struct OfAgent {
     pub secrets: std::collections::BTreeMap<String, String>,
+    /// The time zone its session's clock keeps, its owner's (clock.rs). None: githost doesn't know one.
+    pub zone: Option<String>,
     #[serde(flatten)]
     pub told: Told,
 }

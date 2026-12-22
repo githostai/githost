@@ -1090,6 +1090,8 @@ interface UsageRecorded {
   readonly budget: Budget.State;
   /** Who last lowered it, and when; null when nobody has. */
   readonly lowered: Budget.Lowered | null;
+  /** The session it's for has ended: a window still at work in it learns so here (githost#818). */
+  readonly ended: boolean;
 }
 
 /** What an agent spent on one goal (goalKey), in micro-dollars: each turn credited when reported. */

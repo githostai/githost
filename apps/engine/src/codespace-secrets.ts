@@ -77,6 +77,8 @@ interface StartSecrets {
   readonly left: readonly Left[];
   /** Where the agent works, as githost says; null: in no one repository, or a person's own codespace. */
   readonly repoId: number | null;
+  /** The time zone the agent's clock keeps, as githost says (AgentsSecrets). */
+  readonly zone: string | null;
 }
 
 const NONE: StartSecrets = {
@@ -87,6 +89,7 @@ const NONE: StartSecrets = {
   held: [],
   left: [],
   repoId: null,
+  zone: null,
 };
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
@@ -115,10 +118,14 @@ function heldOf(name: string, raw: unknown): AgentKeys.HeldKey | undefined {
   return one;
 }
 
-function entriesOf(answer: unknown): {
-  entries: Entry[];
-  remoteControl: boolean;
-} {
+/** What of an answer is the same for every start. */
+interface Read {
+  readonly entries: Entry[];
+  readonly remoteControl: boolean;
+  readonly zone: string | null;
+}
+
+function entriesOf(answer: unknown): Read {
   if (!isRecord(answer) || !Array.isArray(answer.secrets))
     throw new Error("/api/runner/secrets: an answer of no known form");
   const entries: Entry[] = [];
@@ -144,7 +151,11 @@ function entriesOf(answer: unknown): {
     });
   }
   // Absent or anything but false: on, so the two names are left out rather than kept.
-  return { entries, remoteControl: answer.remoteControl !== false };
+  return {
+    entries,
+    remoteControl: answer.remoteControl !== false,
+    zone: typeof answer.zone === "string" ? answer.zone : null,
+  };
 }
 
 /**
@@ -270,6 +281,8 @@ interface AgentsSecrets {
   readonly left: readonly Left[];
   /** Which of `secrets` are stand-ins. */
   readonly standIns: readonly StandInOf[];
+  /** The time zone its session's clock keeps, its owner's (githost#864); null: not known, so it stays the machine's. */
+  readonly zone: string | null;
 }
 
 /** Why an agent's couldn't be read at a launch, as an answer: an error's status is lost between objects. */
@@ -338,7 +351,7 @@ async function forAgent(
   ) => Promise<Readonly<Record<string, string>>>,
 ): Promise<AgentsSecrets> {
   if (opens === undefined || opens.trim() === "")
-    return { secrets: {}, left: [], standIns: [] };
+    return { secrets: {}, left: [], standIns: [], zone: null };
   const unread = (status: number, said: string): HttpError =>
     new HttpError({
       status,
@@ -364,7 +377,7 @@ async function forAgent(
       "answered " + String(response.status),
     );
   }
-  let read: ReturnType<typeof entriesOf>;
+  let read: Read;
   let notGiven: readonly unknown[];
   let keys: ReturnType<typeof savedOf>;
   try {
@@ -412,6 +425,7 @@ async function forAgent(
   }
   return {
     secrets,
+    zone: read.zone,
     standIns: standInsOf(held, standIns),
     left: [
       ...leftOf(notGiven),
@@ -431,7 +445,7 @@ async function forStart(
   elsewhere: ReadonlySet<string>,
 ): Promise<StartSecrets> {
   if (opens === undefined || opens.trim() === "") return NONE;
-  let read: { entries: Entry[]; remoteControl: boolean };
+  let read: Read;
   let notGiven: Left[];
   let keys: ReturnType<typeof savedOf>;
   try {
@@ -519,8 +533,9 @@ async function forStart(
   const secretNames = Object.keys(env).sort();
   const told = [...notGiven, ...keys.left, ...unreadable(left)];
   return secretNames.length === 0 && held.length === 0 && told.length === 0
-    ? { ...NONE, repoId: keys.repoId }
+    ? { ...NONE, repoId: keys.repoId, zone: read.zone }
     : {
+        zone: read.zone,
         repoId: keys.repoId,
         env:
           secretNames.length === 0
@@ -601,6 +616,7 @@ const atLaunch = (
   secrets: valuesOf(secrets, made),
   left: secrets.left,
   standIns: standInsOf(secrets.held, made),
+  zone: secrets.zone,
 });
 
 /**

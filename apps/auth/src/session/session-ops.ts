@@ -870,6 +870,8 @@ function tellEnds(context: Account.Context, next: Session.Run): boolean {
         asksMachineName: null,
         answered: null,
         answeredAt: null,
+        // Its newer run, told after this, says whether the agent waits.
+        waits: true,
         goal: null,
         stopped: null,
       },
@@ -1112,6 +1114,7 @@ function recordRun(
           }),
       answered: answered?.account ?? null,
       answeredAt: answered?.at ?? null,
+      waits: (rest ?? restOfLast(context, compact))?.as === "waiting",
       goal:
         live === undefined || live.goal === null
           ? null
@@ -1121,6 +1124,19 @@ function recordRun(
     now,
   );
   StreamOps.scheduleRecorded(context, now);
+}
+
+/** What the session that just ended said at its last turn's end, with none live. */
+function restOfLast(
+  context: Account.Context,
+  compact: Session.Run,
+): Session.Rest | null {
+  return compact.last === null
+    ? null
+    : GoalSql.selectRest(context.sql, {
+        accountId: context.entity.accountId,
+        id: compact.last,
+      });
 }
 
 /**
@@ -1191,6 +1207,7 @@ function answeredOf(
  * What waits for the agent holds words of someone it said it can't go on without, written since it asked:
  * it waits for them no more, whether or not it can go on now (githost#666). Anything they wrote where it
  * asked, or a message, counts: whether that's the answer is the agent's to say, by asking again.
+ * Never for a key it asked for: only giving it, or a no, answers that, and the agent is told of either.
  */
 function takeAnswers(
   context: Account.Context,
@@ -1203,7 +1220,7 @@ function takeAnswers(
       live === undefined ? null : GoalSql.selectRest(context.sql, live);
     if (live === undefined || rest === null || asksOf(rest) === null) return;
     const answer = (w: Session.RestOn): number | undefined =>
-      w.asks === true && w.answeredAt === undefined
+      w.asks === true && w.answeredAt === undefined && w.on !== "key"
         ? wrote.find(
             (x) =>
               x.by === w.account &&
@@ -1688,6 +1705,8 @@ async function enqueueWake(
 /**
  * An asleep session gets a wake (its goal or role set anew); a refusal leaves the change standing.
  * One with nothing left of its budget isn't woken: funding it wakes it, and it hears the change then.
+ * Never throws: the change is saved, and its line is on its way to the agent's Inbox (session/line), which wakes it
+ * too. So a failed wake only makes it hear later, and isn't the caller's failure (githost#858).
  */
 async function wakeIfAsleep(
   access: RunnerAccess,
@@ -1695,14 +1714,17 @@ async function wakeIfAsleep(
   by: Pick<Principal, "id" | "login">,
 ): Promise<void> {
   if (session.state !== "asleep") return;
-  const { spentAt } = await BudgetSpendOps.standing(access.context, access.rid);
-  if (spentAt !== null) return;
   try {
+    const { spentAt } = await BudgetSpendOps.standing(
+      access.context,
+      access.rid,
+    );
+    if (spentAt !== null) return;
     await enqueueWake(access, session, by, {
       asked: by.id !== access.context.entity.accountId,
     });
   } catch (error) {
-    if (!(error instanceof HttpError) || error.status !== 409) throw error;
+    console.error("session: waking it to hear a change", session.id, error);
   }
 }
 
@@ -4545,7 +4567,7 @@ async function stopAgent(
   const delivered = changed
     ? await StreamOps.deliverNow(context, access.rid)
     : "done";
-  if (open !== undefined && !overdue) await queueStop(access, open, by.login);
+  if (open !== undefined && !overdue) await tellStopNow(access, open, by.login);
   if (delivered === "failed") throw undelivered("The agent is stopped");
   // Whose stop stands: this one, or one above it made before.
   const stopped = StopOps.homeFactOf(context) ?? {
@@ -4701,7 +4723,7 @@ async function endSession(
   });
   // Its owner's list hears the session's state (1); a failure stays queued, and the end stands.
   if (changed) await StreamOps.deliverNow(context, access.rid);
-  if (!overdue) await queueStop(access, open, by.login);
+  if (!overdue) await tellStopNow(access, open, by.login);
 }
 
 /** PUT /stop's body: none, or `{why}` (a string of at most Stop.MAX_WHY characters, or null). */
@@ -4875,6 +4897,23 @@ function stopEnded(
   else askToStop(context, open, by, now, now);
   recompact(context);
   return true;
+}
+
+/**
+ * Tell its runner of a stop that's saved, on the request's own call (1). Never throws: the agent's queue tells the
+ * runner again until the session has ended (askToStop), so the stop stands, and the answer says it's stopping
+ * (githost#858).
+ */
+async function tellStopNow(
+  access: RunnerAccess,
+  open: Session.Val,
+  by: string | undefined,
+): Promise<void> {
+  try {
+    await queueStop(access, open, by);
+  } catch (error) {
+    console.error("session: telling its runner to stop", open.id, error);
+  }
 }
 
 /** How long after a stop its runner is told again from the agent's queue, in case the stop's own call never got there. */
@@ -6212,7 +6251,8 @@ async function carryMachine(
     { runnerId: live.runner },
     op,
     request,
-    by,
+    // It works as the agent, on the clock its session keeps.
+    { person: by, zone: null },
   );
   // A person's codespace opens only as that person's own, never through an agent working in it, so its queue
   // answers this as a missing one. To the person whose codespace it is, that says where to open it (1 more).
@@ -7302,7 +7342,8 @@ async function claudeSaved(
 /**
  * POST /session/key-given: the agent was given a saved key (repo's key-given-actor.ts, githost#757). In a machine
  * that's running, a job sets it (1), and runnerKey tells how that went. One that isn't sets it as it next starts:
- * telling an agent that asked (1) wakes it, so it has the key then. On a computer no saved key is ever set.
+ * telling an agent that asked (1) wakes it, so it has the key by the time it reads the line, which says so. On a
+ * computer no saved key is ever set.
  */
 async function keyGiven(
   access: Account.ContextAccess,
@@ -7355,9 +7396,9 @@ async function keyGiven(
       agent,
       "You've been given " +
         name +
-        ", which you asked for: $" +
+        ", which you asked for. Your machine sets $" +
         name +
-        " is set in your machine from its next start",
+        " as it starts, so you should have it now. If it isn't set, your machine was already starting when the key was given, and sets it at its next start",
       asked,
       "given:" + id,
       now,

@@ -204,7 +204,8 @@ with one. A `ListRow`'s meta line has it already.
 
 **Every moment is in the reader's own zone,** and names it. Use `Time`, whose `format` says which form goes where. The zone
 comes from a cookie the browser sets, or from a guess on someone's first page, and the browser then writes each time again in
-its own (`lib/zone.ts`, `lib/local-times.ts`). So a wrong guess corrects itself.
+its own (`lib/zone.ts`, `lib/local-times.ts`). So a wrong guess corrects itself. A page left open keeps its times true too:
+"just now" becomes "3 minutes ago", and a time in a live region changes without being read aloud.
 
 - **A page cached for strangers is drawn with no zone,** so it can't hand one person's to another.
 - **The zone belongs to the request,** never to a module, which requests share.
