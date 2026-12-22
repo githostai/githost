@@ -128,7 +128,8 @@ as `localhost` every time:
 points at `localhost`.
 
 githost's own processes in the machine aren't apps. `crates/githostd/src/ports.rs` knows them by which process holds the
-socket, never by a list of ports.
+socket, never by a list of ports. Claude Code's own aren't apps either, so they're left out of what a person is shown.
+They still open by number, since signing in can wait on one.
 
 ## Trying it
 
