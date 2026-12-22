@@ -275,7 +275,8 @@ have to reload to learn what became of it, or meet a page still saying what was 
 - **An act on what they read says so when that's no longer the newest.** Approve is kept on the commit the page showed, so
   after a push its answer is "Approved, but at an earlier commit" and what has come since, never "Approved" alone.
 - **What somebody acts on stays what they read.** A pull request's merge box is named for its head and base, so when somebody
-  pushes, the page stops there and `data-live-gone` says why. The box then reads as past (`data-live-past`) with its buttons
+  pushes, the page stops there and `data-live-gone` says why. A form further down says it again beside its button, in a line
+  that's hidden until then (`data-live-gone-too`). The box then reads as past (`data-live-past`) with its buttons
   off, and Merge is refused for the older head either way.
 
 ### Fields most people leave alone

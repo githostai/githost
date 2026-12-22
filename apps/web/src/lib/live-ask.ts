@@ -26,6 +26,23 @@ const reloads = (): HTMLButtonElement => {
   return b;
 };
 
+/** What somebody is typing in stays where it is on their screen while what's above it changes (Safari doesn't see to it). */
+const holdPlace = (held: Element | null): (() => void) => {
+  if (held === null || held === document.body) return () => undefined;
+  const top = held.getBoundingClientRect().top;
+  // Two frames on, so a browser that holds the place by itself has done it, and nothing's left to move.
+  return () => {
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        if (!held.isConnected) return;
+        const by = held.getBoundingClientRect().top - top;
+        if (Math.abs(by) >= 1)
+          window.scrollBy({ top: by, behavior: "instant" });
+      });
+    });
+  };
+};
+
 /** Keep `[data-live-page][data-live]` current, saying its `data-state` in `[data-live-say]` as it changes. */
 export function keepAsking(saying: (state: string) => string): void {
   const page = document.querySelector<HTMLElement>(
@@ -82,6 +99,7 @@ export function keepAsking(saying: (state: string) => string): void {
         ? new DOMParser().parseFromString(await res.text(), "text/html")
         : null;
       const held = document.activeElement;
+      const inPlace = holdPlace(held);
       const gone = read === null ? undefined : movedOn(document, read);
       if (gone !== undefined) {
         sayNotLive(undefined);
@@ -90,6 +108,11 @@ export function keepAsking(saying: (state: string) => string): void {
         off?.append(again);
         // What it says is past, and what it offers would be refused.
         gone.setAttribute("data-live-past", "");
+        // Said again where somebody further down is about to act on what they read.
+        for (const too of page.querySelectorAll<HTMLElement>(
+          "[data-live-gone-too]",
+        ))
+          too.hidden = false;
         for (const b of gone.querySelectorAll<HTMLButtonElement>(
           "button[type=submit]",
         )) {
@@ -98,6 +121,7 @@ export function keepAsking(saying: (state: string) => string): void {
         }
         page.removeAttribute("data-live");
         delete page.dataset["asking"];
+        inPlace();
         return;
       }
       const moving = read === null ? null : update(document, read);
@@ -110,6 +134,7 @@ export function keepAsking(saying: (state: string) => string): void {
         if (standing(page) !== stood) moved = Date.now();
         localizeAll(page);
         document.dispatchEvent(new Event(WRITTEN));
+        inPlace();
         // The control that had focus went: focus goes to the page's title.
         if (held instanceof HTMLElement && !held.isConnected) {
           const h1 = document.querySelector<HTMLElement>("h1");
