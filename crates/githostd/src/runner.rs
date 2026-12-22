@@ -7826,8 +7826,8 @@ impl Runner {
             let Some(s) = self.session(&s.session) else {
                 continue;
             };
-            // In a turn, as the harness says (busy), or unknown when it couldn't be listed: no
-            // transcript upload until the turn ends.
+            // In a turn, as the harness says (busy), or unknown when it couldn't be listed. Busy can also be a
+            // command left running after the turn (`turn_goes_on`).
             let in_turn = rows.as_ref().is_none_or(|rows| {
                 rows.iter().any(|r| {
                     (r.session_id.as_deref() == Some(&s.native.session_id)
@@ -8070,6 +8070,7 @@ impl Runner {
                 }
             }
             if s.state == "running" {
+                let in_turn = turn_goes_on(in_turn, self.transcript_path(&s).as_deref());
                 self.upload_transcript_at_turn_end(&s, in_turn);
                 self.look_at_unpushed(&s, in_turn);
                 let _ = self.token_for(&s.session);
@@ -8548,9 +8549,9 @@ impl Runner {
     }
 
     /// Send githost what it hasn't got of the transcript, by offset, in pieces of at most 4 MiB
-    /// that end where a line does, when a turn has ended (docs/contributing/runners.md): the harness
-    /// says the session isn't in a turn (`in_turn` false) and the file has stopped growing since the
-    /// last tick, so the turn's last records are in. During a long turn, only while someone watches
+    /// that end where a line does, when a turn has ended (docs/contributing/runners.md): the session
+    /// isn't in a turn (`turn_goes_on`) and the file has stopped growing since the last tick, so the
+    /// turn's last records are in. During a long turn, only while someone watches
     /// (`LIVE_TAIL_SECS`). Sleep and end send at once, whole. A quiet
     /// session sends nothing. Until it's sent, the conversation file on this machine's disk is the
     /// turn's write-ahead copy, and githost's offset (409) is how a later upload catches up.
@@ -10124,6 +10125,14 @@ impl Drop for TakenJob {
             }
         }
     }
+}
+
+/// Whether a session Claude Code lists as busy is in a turn, by its conversation. It's listed so for as long as a
+/// command it runs in the background goes on, such as an app left up for its person to look at, and what it said as
+/// its turn ended can't wait for that. Between two things said in one turn this can say no, and what's done as a
+/// turn ends is then done once more.
+fn turn_goes_on(busy: bool, conversation: Option<&Path>) -> bool {
+    busy && conversation.is_none_or(crate::harness::mid_turn)
 }
 
 #[cfg(test)]
@@ -12611,6 +12620,30 @@ mod tests {
             assert_eq!(got, format!("{before}{two}{three}"), "{name}");
             server.unblock();
         }
+    }
+
+    #[test]
+    fn a_turn_is_over_once_its_answer_is_in_whatever_it_left_running() {
+        let started = json!({ "type": "assistant", "message": { "content": [{ "type": "tool_use", "id": "t",
+            "name": "Bash", "input": { "command": "npm run dev", "run_in_background": true } }] } });
+        let answer = json!({ "type": "assistant", "message": { "content": [{ "type": "text", "text": "It's up." }] } });
+        let h = holding(
+            "left-running",
+            "http://127.0.0.1:1",
+            json!({}),
+            &said_line("go"),
+        );
+        assert!(turn_goes_on(true, Some(&h.file)));
+        h.write(&format!("{started}\n"));
+        assert!(turn_goes_on(true, Some(&h.file)));
+        h.write(&format!("{answer}\n{KEPT_LINE}"));
+        assert!(!turn_goes_on(true, Some(&h.file)));
+        // Told something more, it's in a turn again.
+        h.write(&said_line("and on a phone?"));
+        assert!(turn_goes_on(true, Some(&h.file)));
+        assert!(!turn_goes_on(false, Some(&h.file)));
+        // Where its conversation can't be found, Claude Code's word is all there is.
+        assert!(turn_goes_on(true, None));
     }
 
     #[test]
