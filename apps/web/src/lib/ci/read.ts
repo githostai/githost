@@ -551,8 +551,9 @@ export async function checkPage(
     headOid: c.headOid,
     headBranch: c.headBranch,
     annotationsExpiredAt: isoOrNull(c.annotationsExpiredAt),
-    summaryHtml,
-    textHtml,
+    // Rendered together, so the one it didn't write comes back too, as nothing.
+    summaryHtml: (c.output.summary ?? "") === "" ? undefined : summaryHtml,
+    textHtml: (c.output.text ?? "") === "" ? undefined : textHtml,
     annotations: (found?.items ?? []).map((x): CheckAnnotation => ({
       path: x.path,
       start_line: x.startLine,
