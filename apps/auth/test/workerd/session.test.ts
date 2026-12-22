@@ -2789,25 +2789,55 @@ describe("an agent revoked or retired while its session runs", () => {
     expect(await newest()).toMatchObject({ id, state: "ended" });
   });
 
-  it("woken as its wait ends, its budget passed on as often as it may be, within what its message declares (githost#855)", async () => {
-    await world();
-    const holders = Array.from(
-      { length: Budget.MAX_PASSES },
-      (_, i) => 1_099_511_790_000 + i,
-    );
-    for (const [i, holder] of holders.entries()) {
-      const next = holders[i + 1];
-      await Money.holder(holder, next === undefined ? 5_000_000 : 0);
-      if (next !== undefined)
-        await inAccount(holder, (c) => {
-          Money.spendsFrom(c, next);
+  /** A budget the agent may spend from that's passed on as often as it may be before one answers. */
+  const passedOn = async (): Promise<number> => {
+    const first = 1_099_511_790_000;
+    for (let i = 0; i < Budget.MAX_PASSES; i++) {
+      const last = i === Budget.MAX_PASSES - 1;
+      await Money.holder(first + i, last ? 5_000_000 : 0);
+      if (!last)
+        await inAccount(first + i, (c) => {
+          Money.spendsFrom(c, first + i + 1);
         });
     }
+    return first;
+  };
+
+  it("given a role as it sleeps, reads its guide and wakes it within what its message declares (githost#855)", async () => {
+    await world();
+    const from = await passedOn();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(moveOf(id, 2, "asleep"));
+    const caller = await callerOf(await seal("person"));
+    const calls = await inAccount(AGENT, async (context) => {
+      Money.spendsFrom(context, from);
+      await SessionOps.setRole(
+        {
+          context,
+          caller,
+          rid: "test",
+          admitted: { onlyAsAdmin: false, reason: undefined },
+        },
+        { role: { role: "lead", program: "mona/program" } },
+        Date.now(),
+      );
+      return await callsWithin("session/prepare", context, (counted) =>
+        SessionOps.tellPrepare(counted, { session: id }),
+      );
+    });
+    // And the directory's read of the program's id, which goes through the unit's own Reads, uncounted here.
+    expect(calls + 1).toBe(Budget.MAX_PASSES + 3);
+  });
+
+  it("woken as its wait ends, its budget passed on as often as it may be, within what its message declares (githost#855)", async () => {
+    await world();
+    const from = await passedOn();
     const id = await started();
     await move(moveOf(id, 1, "running"));
     await move(moveOf(id, 2, "asleep", { until: Date.now() + 60_000 }));
     const calls = await inAccount(AGENT, async (c) => {
-      Money.spendsFrom(c, holders[0] ?? 0);
+      Money.spendsFrom(c, from);
       c.sql.exec(
         "UPDATE Session SET waitsUntil = ? WHERE id = ?",
         Date.now() - 1,

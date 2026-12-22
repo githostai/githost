@@ -2743,7 +2743,7 @@ function prepareRetryMs(attempt: number): number {
  * record it; then read a start's devcontainer.json from its goal's repository (withDevcontainer, 2) and
  * queue its job on its runner (1); one back on githost because its computer was removed tells whoever
  * answers for it so (1, githost#237). A recast's guide is said to the agent
- * (session/line) and wakes it if asleep (1), as setRole did when it read the guide itself. Tried
+ * (session/line) and wakes it if asleep (its budget asked, then 1), as setRole did when it read the guide itself. Tried
  * again with backoff; a refusal that will answer the same (no such role, a runner that refuses), or
  * PREPARE_MS gone by, fails the start (its session ends `failed: …`), or lets a recast go with the
  * role as it was. Done or let go, its row goes. Never throws.

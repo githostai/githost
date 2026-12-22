@@ -1316,6 +1316,7 @@ export {
   spendBelow,
   standing,
   standingHere,
+  unreachable,
   closesBefore,
   tellRaised,
   usedOf,

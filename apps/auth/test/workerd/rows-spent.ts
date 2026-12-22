@@ -42,14 +42,14 @@ const spentBy = (
 
 /**
  * The calls `run` makes through the bindings of the context it's given, held to what `type` declares: its cost
- * alone, without the retry the drain allows every message.
+ * alone, without the retry the drain allows every message. A receiver with no bound is stopped at 100.
  */
 async function callsWithin(
   type: keyof typeof AccountActor.policies,
   context: Account.Context,
   run: (context: Account.Context) => unknown,
 ): Promise<number> {
-  const calls = new Budget(Number.POSITIVE_INFINITY);
+  const calls = new Budget(100);
   await run({ ...context, env: budgeted(context.env, calls) });
   expect(
     calls.used,

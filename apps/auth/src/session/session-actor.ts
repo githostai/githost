@@ -264,7 +264,9 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
   "session/prepare": {
     kind: "must-not-be-lost",
     why: "A start answers once its session is recorded, and only this reads its guide and queues its runner's job: if it's lost, the session stays starting for good and the agent never runs. Queued because a program's engine may take minutes to read a guide, longer than a request should wait, and so a failed read or enqueue is tried again with backoff. The receiver never throws: a try that may pass later queues its own successor, and one refused for good, or still failing after ten minutes, ends the start as failed, so none is left starting.",
-    cost: 4,
+    // A role's guide read (2), then what follows it. For a start: what its maker runs on (1), its devcontainer (2) and
+    // its job (1). For a role changed as the agent sleeps, its wake, which is more.
+    cost: 2 + WAKE_COST,
     rows: { read: 30, written: 7 },
   },
   "session/listed": {
