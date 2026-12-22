@@ -16,7 +16,7 @@ import type { Abilities } from "../../lib/collab";
 import type { BudgetedFile } from "../../lib/diff-budget";
 import { WHITESPACE_ONLY } from "../../lib/diff-view";
 import { indentStyle, parsePatch, splitRows, tokenLookup, type DiffLine, type Tokens } from "../../lib/diff";
-import { marksOf } from "../../lib/diff-marks";
+import { editsOf } from "../../lib/diff-marks";
 import Hl from "../Hl.astro";
 import type { Thread } from "../../lib/threads";
 import Icon from "../Icon.astro";
@@ -67,7 +67,7 @@ const lines = f.patch ? parsePatch(f.patch) : [];
 // Highlighting (the Files tab asks for hl=1): per line, plain text when absent or not matching.
 const tok = tokenLookup(lines, f.hl);
 // What changed within each edited line.
-const marks = marksOf(lines, { spaces: !hidden });
+const { marks, became } = editsOf(lines, { spaces: !hidden });
 const at = (side: "LEFT" | "RIGHT", line: number | null) => (line === null ? [] : threads.filter((t) => !t.outdated && !t.file && t.side === side && t.line === line));
 const placed = new Set<number>();
 for (const l of lines) if (l.t !== "hunk" && l.t !== "meta") for (const t of [...at("RIGHT", l.new), ...at("LEFT", l.old)]) placed.add(t.id);
@@ -124,7 +124,7 @@ const rowOf = (left: Code | null, right: Code | null, same: boolean): Row => {
   };
 };
 const rows: Row[] = split
-  ? splitRows(lines).map((p) => (p.t === "pair" ? rowOf(codeAt(p.left), codeAt(p.right), p.left === p.right) : { t: "hunk", text: (lines[p.at] as { text: string }).text }))
+  ? splitRows(lines, became).map((p) => (p.t === "pair" ? rowOf(codeAt(p.left), codeAt(p.right), p.left === p.right) : { t: "hunk", text: (lines[p.at] as { text: string }).text }))
   : lines.map((l, i) => (l.t === "hunk" || l.t === "meta" ? { t: "hunk", text: l.text } : rowOf(codeAt(i), null, false)));
 // Five blocks, GitHub's diffstat: green for added, red for removed, gray for the rest.
 const blocks = (() => { const t = f.additions + f.deletions; if (!t) return Array(5).fill("n"); const a = Math.round((f.additions / t) * 5); return [...Array(a).fill("a"), ...Array(5 - a).fill("d")]; })();

@@ -12,7 +12,7 @@
  */
 import type { Comment, DiffFile } from "../lib/api";
 import { indentStyle, splitRows, type DiffLine } from "../lib/diff";
-import { marksOf } from "../lib/diff-marks";
+import { editsOf } from "../lib/diff-marks";
 import Hl from "./Hl.astro";
 import Time from "./Time.astro";
 import Who from "./Who.astro";
@@ -27,8 +27,8 @@ interface Props {
   hidden?: boolean;
 }
 const { file: f, rows, notes, split = false, hidden = false } = Astro.props;
-const marks = marksOf(rows, { spaces: !hidden });
-const pairs = split ? splitRows(rows) : [];
+const { marks, became } = editsOf(rows, { spaces: !hidden });
+const pairs = split ? splitRows(rows, became) : [];
 /** A side of a pair: its line, or nothing. */
 const sideOf = (i: number | null) => {
   const l = i === null ? undefined : rows[i];
