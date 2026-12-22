@@ -139,6 +139,25 @@ export async function transcriptChunk(
   return transcriptPage(s, agent.id, session, from);
 }
 
+/** A picture in agent `login`'s conversation `session`, by its bytes' SHA-256: auth's answer, its body unread. */
+export async function transcriptPicture(
+  s: Services,
+  login: string,
+  session: string,
+  picture: string,
+): Promise<Awaited<ReturnType<typeof SessionClient.getPicture>>> {
+  const agent = await agentNamed(s, login, "retired-too");
+  return s.withSeal(async (on) => {
+    s.budget.spend("auth picture");
+    return SessionClient.getPicture(
+      { AccountDomain: (await s.env()).AccountDomain, token: on ?? undefined },
+      { accountId: agent.id },
+      session,
+      picture,
+    );
+  });
+}
+
 /** The agent's Account, on the viewer's seal. */
 export const onAccount = <T>(
   s: Services,
