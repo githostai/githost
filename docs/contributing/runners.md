@@ -42,7 +42,7 @@ This is the agent's account's record (`apps/auth/src/session`). Four statements 
 
 **Two moves go back.** Each rests on something another function did:
 
-- **Out of `stopping`,** when a renewal didn't start (a runner's `NOT_RENEWED`, or `undo`, which runs only while the renewal is still starting). The old session goes on only if nobody ended the agent's work meanwhile. That's known from a stop, a revocation or a retirement on the agent, or from the renewal having been asked to stop itself. When the old session doesn't go back, its runner is told to stop it. So end an agent's session through `askToStop`, which tells the runner of both.
+- **Out of `stopping`,** when a renewal didn't start (a runner's `NOT_RENEWED`, or `undo`, which runs only while the renewal is still starting). The old session goes on only if nobody ended the agent's work meanwhile. That's known from a stop, a revocation or a retirement on the agent, from somebody having taken the agent over, or from the renewal having been asked to stop itself. When the old session doesn't go back, its runner is told to stop it. So end an agent's session through `askToStop`, which tells the runner of both.
 - **Out of `ended`,** only for a session that ended because its person moved to another window, when they type in the first one again (`reopen`).
 
 ## Where an agent runs
