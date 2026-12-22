@@ -219,9 +219,29 @@ export default async function walk(w: Walk): Promise<void> {
     org.slice(-1200),
   );
   check(
-    "and says nothing of codespaces, since she has none there",
-    !org.includes("Your codespaces"),
+    "and says nothing of codespaces or agents of harbor's, since she has none there",
+    !org.includes("Your codespaces") &&
+      !org.includes("harbor's agents that you made"),
     org.slice(-1200),
+  );
+  // With an agent of harbor's that she made, the question says who gets the agent, files and all. Only an
+  // owner makes one, so she's an owner for a moment.
+  const rank = (role: string) =>
+    must("PUT", "/api/admin/orgs/harbor/members/ines", seed.token, { role });
+  await rank("owner");
+  await must("POST", "/api/v3/orgs/harbor/agents", ines.token, {
+    name: "tally",
+    repositories: ["harbor/hotel"],
+    role: "read",
+  });
+  await rank("member");
+  await page.reload();
+  const withOne = await said();
+  check(
+    "with an agent of harbor's that she made, it says who gets the agent and what was told",
+    withOne.includes("harbor's agents that you made will stop") &&
+      withOne.includes("can ask the agents what you told them"),
+    withOne.slice(-1200),
   );
   await shots("leave-org-ask");
   await press("button", "Leave harbor");
