@@ -67,7 +67,7 @@ export interface OpenQuestion {
  * The question open in session `s`, as the viewer meets it: only the person who may answer it is told its kind, so
  * a kind says it's theirs. One it fell asleep on is theirs alone to hear of: anyone's message wakes it.
  */
-function questionOf(
+export function questionOf(
   s: Pick<AgentSession, "state" | "asking"> | undefined,
 ): OpenQuestion | null {
   if (s === undefined || s.asking === null) return null;
