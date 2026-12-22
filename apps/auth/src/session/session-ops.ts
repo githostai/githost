@@ -8528,6 +8528,7 @@ async function sessionMoved(
       noteLink(context, ref, body.remoteControlLink, now);
     // The question open in it, or that it's gone, likewise.
     if (
+      (body.asking !== null || session.asking !== null) &&
       SessionSql.setAsking(context.sql, ref, body.asking) &&
       after === undefined
     )

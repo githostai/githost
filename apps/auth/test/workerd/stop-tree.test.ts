@@ -559,6 +559,11 @@ describe("stopping an agent with everyone under it", () => {
           nativeId: "n1",
           workdir: "/w",
           kept: null,
+          until: null,
+          remoteControlUrl: null,
+          remoteControlLink: null,
+          asking: null,
+          ran: null,
         },
       );
       expect(moved.status, JSON.stringify(moved.body)).toBe(204);
@@ -661,6 +666,11 @@ describe("stopping an agent with everyone under it", () => {
           nativeId: "n1",
           workdir: "/w",
           kept: null,
+          until: null,
+          remoteControlUrl: null,
+          remoteControlLink: null,
+          asking: null,
+          ran: null,
         },
       );
       expect(moved.status, JSON.stringify(moved.body)).toBe(204);
@@ -736,6 +746,11 @@ describe("stopping an agent with everyone under it", () => {
           nativeId: "n1",
           workdir: "/w",
           kept: null,
+          until: null,
+          remoteControlUrl: null,
+          remoteControlLink: null,
+          asking: null,
+          ran: null,
         },
       );
       expect(moved.status, JSON.stringify(moved.body)).toBe(204);
@@ -810,6 +825,11 @@ describe("stopping an agent with everyone under it", () => {
           nativeId: "n1",
           workdir: "/w",
           kept: null,
+          until: null,
+          remoteControlUrl: null,
+          remoteControlLink: null,
+          asking: null,
+          ran: null,
         },
       );
       expect(moved.status, JSON.stringify(moved.body)).toBe(204);
@@ -929,6 +949,11 @@ describe("stopping an agent with everyone under it", () => {
           nativeId: "n1",
           workdir: "/w",
           kept: null,
+          until: null,
+          remoteControlUrl: null,
+          remoteControlLink: null,
+          asking: null,
+          ran: null,
         },
       );
       expect(moved.status, JSON.stringify(moved.body)).toBe(204);
@@ -1226,6 +1251,11 @@ describe("stopping an agent with everyone under it", () => {
           nativeId: "n1",
           workdir: "/w",
           kept: null,
+          until: null,
+          remoteControlUrl: null,
+          remoteControlLink: null,
+          asking: null,
+          ran: null,
         },
       );
       expect(moved.status, JSON.stringify(moved.body)).toBe(204);

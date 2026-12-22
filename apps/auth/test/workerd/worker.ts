@@ -264,6 +264,7 @@ class FakeRepoDomainBase extends DurableObject<Env> {
       const id = Number(url.pathname.split("/").at(-1));
       return Response.json({
         repoIds: keyed?.given.includes(id) === true ? [1] : [],
+        accountIds: [],
         more: false,
         below: keyed?.above.includes(id) === true,
       });
@@ -443,7 +444,10 @@ class FakeRepoDomainBase extends DurableObject<Env> {
         cut: false,
         text,
         kit: (await this.ctx.storage.get<unknown>("kit")) ?? null,
-        runsOn: await this.ctx.storage.get<unknown>("runsOn"),
+        runsOn: (await this.ctx.storage.get<unknown>("runsOn")) ?? {
+          model: null,
+          effort: null,
+        },
       });
     }
     // An Inbox's open work, from what a test stored (`openWork`: {repoId, key}), paged by ?limit=,

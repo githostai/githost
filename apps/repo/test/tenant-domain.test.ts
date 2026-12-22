@@ -19253,8 +19253,7 @@ describe("repository facts, and the updated and pushed orders", () => {
       refs: 0,
       openPulls: 0,
       archived: false,
-      hasWiki: false,
-      // On until its repository says otherwise, as a new one is.
+      hasWiki: true,
       hasIssues: true,
     });
     expect((await page("sort=updated")).ids).toEqual([OTHER, REPOS.orgRepo]);

@@ -134,6 +134,7 @@ async function sessionOf(as: "person" | "stranger"): Promise<string> {
     await serviceSeal("auth", "sign-in", { for: id }),
     "POST",
     "/sessions/oidc",
+    {},
   );
   expect(opened.status).toBe(201);
   return text(opened.body, "session");
@@ -245,7 +246,7 @@ describe("a person's token", () => {
     const person = ACCOUNTS.person;
     const session = await signedIn("person");
     const { token: full } = await fullToken();
-    const opened = await call(person, full, "POST", "/sessions");
+    const opened = await call(person, full, "POST", "/sessions", {});
     expect(opened.status).toBe(201);
     const fine = await makeToken("person");
 
@@ -553,7 +554,7 @@ describe("a token with an end", () => {
     expect(child.status).toBe(201);
     expect(endOf(child, "token")).toBe(at);
     // A web session it opens is as strong as the token, and its tokens and agents end no later.
-    const opened = await call(id, token, "POST", "/sessions");
+    const opened = await call(id, token, "POST", "/sessions", {});
     const session = await sealFor(id, text(opened.body, "session"));
     const minted = await call(id, session, "POST", "/tokens", {
       ...FINE,
@@ -638,6 +639,7 @@ describe("a token with an end", () => {
       text(made.body, "token"),
       "POST",
       "/sessions",
+      {},
     );
     expect(field(opened.body, "expiresAt")).toBe(at);
   });
@@ -983,7 +985,13 @@ describe("carrying an agent on", () => {
       expires: { kind: "at", at: Date.now() + 30 * DAY },
     });
     const { id, token } = await makeAgent(limited.seal, "worker");
-    const opened = await call(ACCOUNTS.person, full.token, "POST", "/sessions");
+    const opened = await call(
+      ACCOUNTS.person,
+      full.token,
+      "POST",
+      "/sessions",
+      {},
+    );
     expect(opened.status).toBe(201);
     for (const seal of [
       limited.seal,
@@ -1020,7 +1028,7 @@ describe("replacing an agent's token", () => {
   it("ends the old tokens and the sessions they opened, and keeps the agent, what it may do and its children", async () => {
     const { seal, tokenId } = await makeToken("person");
     const { id, token } = await makeAgent(seal, "deployer");
-    const opened = await call(id, token, "POST", "/sessions");
+    const opened = await call(id, token, "POST", "/sessions", {});
     expect(opened.status).toBe(201);
     const session = text(opened.body, "session");
     const second = await call(
@@ -1551,7 +1559,7 @@ describe("the agents a token made or issued a token for", () => {
     const person = ACCOUNTS.person;
     const session = await signedIn("person");
     const { token, tokenId } = await fullToken();
-    const opened = await call(person, token, "POST", "/sessions");
+    const opened = await call(person, token, "POST", "/sessions", {});
     const byToken = await sealFor(person, token);
     const bySession = await sealFor(person, text(opened.body, "session"));
 
