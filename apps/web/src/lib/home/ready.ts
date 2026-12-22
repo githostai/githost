@@ -37,8 +37,6 @@ export interface ReadyLine {
   readonly title: string;
   /** What was written there that mentions them, in its author's words, until they've read it (githost#157). */
   readonly quote: ReadyShape["groups"][number]["asks"][number]["mention"];
-  /** The newest words there that @mention them, read or not: what was asked of them until it's answered (githost#681). */
-  readonly said: ReadyShape["groups"][number]["asks"][number]["said"];
   /** `owner/name`, or null for an invitation to one they can't read yet. */
   readonly repo: string | null;
   readonly repoId: number | null;
@@ -54,11 +52,7 @@ export interface Ready {
 }
 
 /** What's ready for the viewer: the Inbox, then the repositories its asks are in and who wrote to them (3), none for a stranger. */
-/** What's ready for the viewer, the newest `limit` (Home shows READY_SHOWN; the Inbox gives at most 20). */
-export async function readReady(
-  s: Services,
-  limit = READY_SHOWN,
-): Promise<Ready> {
+export async function readReady(s: Services): Promise<Ready> {
   if (s.viewerId === null) return { lines: [], more: false, partial: false };
   return s.withSeal(async (on) => {
     s.budget.spend("inbox ready");
@@ -66,7 +60,7 @@ export async function readReady(
     s.budget.spend("directory names of who mentioned them");
     return readyOf(
       await listReady(await s.rest(on), {
-        limit,
+        limit: READY_SHOWN,
         kinds: Object.keys(ASKED),
       }),
     );
@@ -102,7 +96,6 @@ export function readyOf(answer: ReadyShape): Ready {
           : {}),
         title: a.subject.title,
         quote: a.mention,
-        said: a.said,
         repo: g.repository?.full_name ?? null,
         repoId: g.repository?.id ?? null,
         // A review is given on the pull request's changes.

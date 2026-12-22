@@ -24,6 +24,7 @@
  */
 import Icon from "./Icon.astro";
 import { pageWindow } from "../lib/paging";
+import { filled } from "../lib/slots";
 interface Props {
   /** The navigation landmark's name ("Member pages"). */
   label: string;
@@ -52,10 +53,11 @@ const pages = numbered ? pageWindow(page, last ?? end) : [];
 const keyed = previous !== undefined || following !== undefined;
 const show = numbered ? end > 1 : keyed || Boolean(newest || newer || older);
 // Without a list to wrap (a page whose list is several sections), the pager stands in the page's stack.
-const wraps = Astro.slots.has("default");
+const list = await filled(Astro.slots);
+const wraps = list !== "";
 ---
 <div class:list={["paged", { "paged-bare": !wraps }]}>
-<slot />
+<Fragment set:html={list} />
 {show && (numbered ? (
   <nav class="pagination pages" aria-label={label}>
     {page > 1 ? <a class="btn pg-step" href={href(page - 1)} rel="prev"><Icon name="chevron-left" /><span class="pg-word" aria-hidden="true">Previous</span><span class="sr-only">Previous</span></a> : <span class="btn pg-step" aria-disabled="true"><Icon name="chevron-left" /><span class="pg-word" aria-hidden="true">Previous</span><span class="sr-only">Previous</span></span>}
