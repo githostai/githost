@@ -525,6 +525,18 @@ function releaseHeld(sql: SqlStorage): JobRow[] {
     .toArray();
 }
 
+/** The keys waiting to be set in the machine (at most 100 a call: past it, the next container is asked to). */
+function selectKeys(sql: SqlStorage): JobRow[] {
+  return sql
+    .exec<JobRow>(
+      "SELECT " +
+        COLUMNS +
+        " FROM jobs INDEXED BY jobs_roomless WHERE state != 'done' AND kind NOT IN ('start', 'wake', 'resume')" +
+        " AND kind = 'key' ORDER BY seq LIMIT 100",
+    )
+    .toArray();
+}
+
 /** Leases that lapsed for the last time, or SILENT_MS ago (at most 20 a call). */
 function selectDead(sql: SqlStorage, now: number): JobRow[] {
   return sql
@@ -828,6 +840,7 @@ export {
   selectHeldStarts,
   selectCutWakes,
   selectJob,
+  selectKeys,
   selectNext,
   taken,
   selectNextLapse,

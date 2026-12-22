@@ -129,6 +129,14 @@ function enqueue(
       message:
         "Removing a folder is for an agent's container; on a computer of its owner's, they remove it there",
     });
+  // Set only in a machine that's running: any other sets it as it starts, and one started for this alone would run
+  // for nothing.
+  if (spec.kind === "key") {
+    if (!RunnerQueue.isCloud(r.kind))
+      return refuse("no-keys-here", "No saved key is set on a computer");
+    if (r.machineState !== "Available" && r.machineState !== "Starting")
+      return refuse("not-up", "Its machine isn't running");
+  }
   // What an agent left on a computer is its person's, and its session's end there saved what it could.
   if (spec.kind === "save" && !RunnerQueue.isCloud(r.kind))
     throw new HttpError({
@@ -236,9 +244,9 @@ function enqueue(
       spec.kind === "wake" ? JobsSql.selectUntaken(sql, s.id) : undefined;
     if (opening !== undefined && OPENS.has(opening.kind))
       return { jobId: opening.id };
-    // Each remove is its own: two for different folders are two jobs.
+    // Each remove is its own, and each key: two for different folders are two jobs.
     const waiting =
-      spec.kind === "remove"
+      spec.kind === "remove" || spec.kind === "key"
         ? undefined
         : JobsSql.selectWaiting(sql, spec.session, spec.kind);
     if (waiting !== undefined) {
@@ -572,6 +580,8 @@ function releaseHeld(context: Ctx.Context, now: number): number {
     // A stop is done: the container that ended has stopped its session. Queued again, it would only
     // boot another container, maybe into the same full disk. A retire goes again, for its folder.
     if (j.kind === "stop") finish(context, j, { ok: true }, now);
+    // The next container starts with it, and isn't started for it.
+    else if (j.kind === "key") finish(context, j, { ok: false }, now);
     else {
       if (j.kind === "wake")
         SessionsOps.moveSession(context, j.session, "asleep", now, {
@@ -579,6 +589,8 @@ function releaseHeld(context: Ctx.Context, now: number): number {
         });
       again++;
     }
+  for (const j of JobsSql.selectKeys(context.sql))
+    finish(context, j, { ok: false }, now);
   // One its person held as they stopped it was the container's until now: its agent is told it waits.
   if (JobsSql.selectHeldStarts(context.sql).length > 0)
     HeldOps.queueSweep(context);
@@ -844,6 +856,10 @@ function finish(
     case "remove":
       // No session moves: whoever asked hears how it went, and the agent too.
       AnswerActor.queueAnswer(context, j, result, now);
+      break;
+    case "key":
+      // The one place its agent hears of it, whatever became of the job.
+      AnswerActor.queueKeyAnswer(context, j, result, now);
       break;
     case "save":
       // No session moves, and its folder stays: the agent's Account hears what became of what was left in it.

@@ -155,6 +155,12 @@ async function applySuggestions(
         "not-found",
         `review comment ${String(id)} isn't on this pull request`,
       );
+    if (c.subject === "file")
+      fail(
+        422,
+        "validation",
+        `comment ${String(id)} is on a whole file: there are no lines to apply its suggestion to`,
+      );
     // The lines changed since: a conflict with what's there now, 409 as for a moved head
     // (docs/api/pulls.md), not a request that could never have worked.
     if (c.line === null)

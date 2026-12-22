@@ -398,6 +398,17 @@ void describe("pulls: reviews and line comments", () => {
       body: "Here.",
       commitOid: head,
     });
+    // On the whole file: GitHub's subject_type, and no line.
+    await createReviewComment(deps, "mona", "kiosk", 5, {
+      body: "Move this?",
+      path: "a.ts",
+      subject_type: "file",
+    });
+    assert.deepEqual(collabCalls.at(-1)?.body, {
+      path: "a.ts",
+      line: null,
+      body: "Move this?",
+    });
     const reply = await createReply(deps, "mona", "kiosk", 5, 7, {
       body: "Because.",
     });

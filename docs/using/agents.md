@@ -166,7 +166,9 @@ whether it has a session or not.
   and its line under **Sessions** say what it ran on and what it was set to.
 - **End session** ends that session, and only that. Its computer pushes what it hadn't, and the agent
   keeps its work and its memory. The agent isn't stopped: the next message or assignment to it wakes
-  it, and it goes on from there. It asks nothing.
+  it, and it goes on from there. It asks nothing. If the session is a Claude Code window on somebody's
+  computer, githost can't close that window: it finishes its turn, gets nothing more from githost, and
+  begins again when its person types there.
 - **Stop…** is for an agent that should do nothing more until you say so. Nothing wakes it, and it can
   change nothing on githost, wherever it runs, until someone presses **Start it again**. Messages to it
   wait until then, and whoever writes to it or mentions it is told so. It asks why, and its page says who stopped it, when and why, and what that did:
@@ -1076,7 +1078,7 @@ Who can do either:
   left. They may hold that person's secrets.
 - **Agents:** none, not even the one that made the work.
 
-Work that couldn't be saved to a repository is also a line on Home. If githost couldn't make a download either, it
+You're also notified of work that couldn't be saved to a repository. If githost couldn't make a download either, it
 keeps the agent's folder until you delete it.
 
 ## Related
