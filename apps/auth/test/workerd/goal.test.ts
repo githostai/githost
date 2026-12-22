@@ -392,6 +392,33 @@ describe("an agent's goal", () => {
     expect((await judge("done", "lead")).status).toBe(403);
   });
 
+  it("called done, tells the Inbox of whoever called it that what the agent asked on its issue is answered", async () => {
+    const issue = { repository: "mona/done-here", number: 7 };
+    await env.directory
+      .prepare(
+        "INSERT INTO repos (id, owner_id, name, name_lc, created_at, state, at) VALUES (?, ?, 'done-here', 'done-here', 1, 'ready', 1) ON CONFLICT DO NOTHING",
+      )
+      .bind(90_793, ACCOUNTS.person)
+      .run();
+    const told = async () => {
+      await runDurableObjectAlarm(stubOf("agent"));
+      return (
+        await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person))
+      ).filter((s) => s.path.endsWith("/subjects/answered"));
+    };
+    await set({ ...WORDS, issue });
+    expect((await judge("not_yet")).status).toBe(201);
+    expect(await told()).toEqual([]);
+    expect((await judge("done")).status).toBe(201);
+    const [one, ...more] = await told();
+    expect(more).toEqual([]);
+    expect(one?.body).toMatchObject({ repoId: 90_793, number: 7, from: AGENT });
+    // One with no issue asked nothing on one.
+    await set();
+    await judge("done");
+    expect(await told()).toHaveLength(1);
+  });
+
   it("ranks who may call by the chain: a setter gone from it holds nobody back", () => {
     const [a, b, gone] = [2 ** 40 + 1, 2 ** 40 + 2, 2 ** 40 + 3];
     const chain = [a, b, 11];
