@@ -32,6 +32,9 @@
   "-/read/pick.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
+  "-/read/picture.ts": [
+    "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
+  ],
   "-/read/reach.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
@@ -95,6 +98,7 @@
   "[owner]/[repo]/actions/runs/[id].astro": [
     "Actions: 256 jobs with one failure among the last 20: the run's page names it first, and offers Re-run failed jobs; axe-clean",
     "Actions: a fork's run waits for approval; the PR and the run page offer Approve to writers only, and it's axe-clean",
+    "Actions: a job that deploys waits for its environment's reviewer, who approves it on the run's page; axe-clean",
     "Actions: a queued job says what it waits for, and is axe-clean",
     "Actions: a reader sees runs but no re-run or cancel",
     "Actions: re-run failed jobs and cancel through the run page's forms",
@@ -141,6 +145,7 @@
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
   "[owner]/[repo]/blob.astro": [
+    "Actions: a fork's run waits for approval; the PR and the run page offer Approve to writers only, and it's axe-clean",
     "Edit a file: two people with it open both keep their text; the same lines reopen the editor on both edits",
     "Watch: a toggle on a folder and a file whose glob comes from the page; Settings › Watching lists it with Unwatch",
     "page /acceptance/atlas/blob?ref=main&path=README.md renders real data and is axe-clean",
@@ -166,8 +171,8 @@
   "[owner]/[repo]/commit/[oid].astro": [
     "URLs: every html_url the API gives (repo, pull, issue, commit, run, job, workflow) opens a page",
     "compare highlights a diff as escaped text: markup in a blob stays text",
-    "page /acceptance/atlas/commit/6e46d12e625d6f318f6a8d8105a8b5b116c31300 renders CI and is axe-clean",
-    "page /acceptance/atlas/commit/6e46d12e625d6f318f6a8d8105a8b5b116c31300 renders real data and is axe-clean",
+    "page /acceptance/atlas/commit/59ae77f8d69a593ef1929ab7ec64e0dc9ee8f1ca renders CI and is axe-clean",
+    "page /acceptance/atlas/commit/59ae77f8d69a593ef1929ab7ec64e0dc9ee8f1ca renders real data and is axe-clean",
     "search: Repositories, Commits and Issues tabs show results, axe-clean",
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client"
   ],
@@ -245,6 +250,7 @@
     "fork: the header offers Fork; its page makes one, and says why it can't",
     "forks: a fork says what it was forked from; its parent's forks page to a reader; a reader syncs nothing",
     "mods: a reader sees what runs in a repository, who answers for it and when each schedule next runs; so does a stranger to a public one; only who can write there reads why one failed; the Overview opens the page; axe-clean",
+    "new repository from a template: chosen before the form or typed in it; its files arrive, and its page asks for them, tries again and starts empty; axe-clean",
     "new repository: + menu → /new, create ada/e2e-new, land on it; a taken name is refused on the form; axe-clean",
     "page /acceptance/atlas renders real data and is axe-clean",
     "people: a reader sees everyone with a role on the repository, grouped Admin / Write / Read, each with its source; the code page links it; axe-clean",
@@ -311,6 +317,7 @@
     "mods: a reader sees what runs in a repository, who answers for it and when each schedule next runs; so does a stranger to a public one; only who can write there reads why one failed; the Overview opens the page; axe-clean"
   ],
   "[owner]/[repo]/open.astro": [
+    "Actions: a fork's run waits for approval; the PR and the run page offer Approve to writers only, and it's axe-clean",
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
   "[owner]/[repo]/people.astro": [
@@ -459,6 +466,15 @@
     "repository settings: General, Collaborators, Branches on a side nav, read-only, axe-clean",
     "repository settings: a branch rule's page lists its required checks with their sources, and links from Branches"
   ],
+  "[owner]/[repo]/settings/environments/[...path].astro": [
+    "Actions: a job that deploys waits for its environment's reviewer, who approves it on the run's page; axe-clean",
+    "page /acceptance/atlas/settings/environments/preview%2Fparser renders real data and is axe-clean",
+    "page /acceptance/atlas/settings/environments/production/secrets renders real data and is axe-clean",
+    "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
+  ],
+  "[owner]/[repo]/settings/environments/index.astro": [
+    "page /acceptance/atlas/settings/environments renders real data and is axe-clean"
+  ],
   "[owner]/[repo]/settings/hooks/[id].astro": [
     "webhooks: an admin sees where the repository's events go and how each delivery went, opens one to read what was sent and what came back; anyone else is told it isn't theirs; axe-clean"
   ],
@@ -508,11 +524,11 @@
   "[owner]/[repo]/similar.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
-  "[owner]/[repo]/subscription.ts": [
-    "Watch a repository from its header: all activity, ignore and back, on every page; Settings › Watching lists it; signed out it leads to sign in (githost/githost#205)"
-  ],
   "[owner]/[repo]/starting.ts": [
     "new repository from a template: chosen before the form or typed in it; its files arrive, and its page asks for them, tries again and starts empty; axe-clean"
+  ],
+  "[owner]/[repo]/subscription.ts": [
+    "Watch a repository from its header: all activity, ignore and back, on every page; Settings › Watching lists it; signed out it leads to sign in (githost/githost#205)"
   ],
   "[owner]/[repo]/sync.ts": [
     "forks: a fork says what it was forked from; its parent's forks page to a reader; a reader syncs nothing"
@@ -943,11 +959,12 @@
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
   "settings/sign-in.astro": [
-    "settings: sign-in methods and the instance's sign-in settings, axe-clean"
+    "settings: sign-in methods and the instance's sign-in settings, axe-clean",
+    "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
   "settings/tokens.astro": [
     "a full-access token: made on the Tokens page from a session signed in through the provider, shown once, makes an org's agent where a fine-grained one gets 403; it makes another, a fine-grained one doesn't; another site's form is refused",
-    "agents: write: a fine-grained token from a signed-in session makes an org's agent inside itself, gives it a role, sets its grant, replaces its token and revokes it; nothing wider, no person, no restore; revoking the token leaves its agent working and listed",
+    "agents: write: a fine-grained token from a signed-in session makes an org's agent inside itself, gives it a role, says whether it may start agents, replaces its token and revokes it; nothing wider, no person, no restore; revoking the token leaves its agent working and listed",
     "settings: create a token, see it once, use it, revoke it; profile and tokens axe-clean",
     "settings: your agents (create, revoke: sticky, minting refused; restore) and an editable profile; axe-clean"
   ],
