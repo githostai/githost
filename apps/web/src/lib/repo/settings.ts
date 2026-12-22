@@ -189,6 +189,17 @@ export async function setWiki(
   );
 }
 
+/** Makes the repository a template, which anyone who can read it can start one of their own with, or no longer. */
+export async function setTemplate(
+  s: Services,
+  repoId: number,
+  isTemplate: boolean,
+): Promise<void> {
+  await onRepo(s, "repo edit", (a) =>
+    RepoClient.edit(a, repoId, { settings: { isTemplate } }),
+  );
+}
+
 /**
  * Shows what agents say about the repository to everyone who can read it, or only to people with a
  * role in it. Any change of who can read the repository turns it off, and a private one refuses it.

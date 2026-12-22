@@ -7,6 +7,7 @@
  */
 import * as MergeQueueClient from "@githost/repo/merge-queue-client";
 import Blankslate from "../../../../components/Blankslate.astro";
+import Follow from "../../../../components/Follow.astro";
 import PageHeader from "../../../../components/PageHeader.astro";
 import Time from "../../../../components/Time.astro";
 import Who from "../../../../components/Who.astro";
@@ -65,7 +66,7 @@ const why = (e: QueueEntry): { text: string; tone: "ok" | "bad" | "author" | nul
 };
 ---
 <Layout title={`Merge queue · ${q.branch} · ${name}`} repo={{ name, tab: "pulls", detail: repo, openPulls: found.openPulls }}>
-  <div class="stack-lg">
+  <Follow on={q.entries.length > 0} now={q.entries.length === 0 ? "The queue is empty" : `${String(q.entries.length)} in line`}><div class="stack-lg" data-live-part="queue">
     <PageHeader title={`Merge queue for ${q.branch}`} description={`Merges by ${method}${checks.length ? `, once ${checks.length === 1 ? "the required check passes" : "the required checks pass"} on each queued merge: ${checks.join(", ")}` : ""}.`} />
     {/* An empty queue is its empty state alone: a sheet head saying "Empty" over it said it twice. */}
     {q.entries.length === 0 ? (
@@ -78,7 +79,7 @@ const why = (e: QueueEntry): { text: string; tone: "ok" | "bad" | "author" | nul
         const w = why(e);
         const g = e.merge_group;
         return (
-          <ListRow kind="pull" class="mq-row" state="open" position={e.position} href={pullPath(name, e.pull_number)} title={e.title ?? `Pull request #${e.pull_number}`} whyTone={w.tone} whyIcon={w.icon}>
+          <ListRow kind="pull" class="mq-row" live={String(e.pull_number)} state="open" position={e.position} href={pullPath(name, e.pull_number)} title={e.title ?? `Pull request #${e.pull_number}`} whyTone={w.tone} whyIcon={w.icon}>
             <Fragment slot="meta">
               <span>#{e.pull_number}</span>
               {e.user && <Who name={e.user.login} kind={kindOf(e.user)} size={16} forWhom={ownersOf(undefined, [e.user]).get(e.user.login)} />}
@@ -91,7 +92,7 @@ const why = (e: QueueEntry): { text: string; tone: "ok" | "bad" | "author" | nul
       })}
     </ListSheet>}
     <p class="muted mq-how">Each pull request is tested on top of those ahead of it, on a <code>gh-readonly-queue/{q.branch}/…</code> branch, then {q.branch} moves to it, in order, several at once when their checks have passed. One that fails leaves once those ahead of it have passed, and those behind it are rebuilt without it.</p>
-  </div>
+  </div></Follow>
 </Layout>
 <style>
   /* How the queue works: the page's one explanation, at the size of the description above. */

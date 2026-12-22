@@ -36,6 +36,7 @@ import * as PullsChecks from "./pulls-checks.ts";
 import * as OverlapsOps from "../overlaps/overlaps-ops.ts";
 import * as PullsSql from "./pulls-sql.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
+import { isEnded } from "../refs/refs.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import * as Reach from "../tenant/reach/reach.ts";
 
@@ -614,6 +615,9 @@ function openProposal(
   const title = IssuesOps.checkTitle(proposal.title);
   const body = IssuesOps.checkBody(proposal.body);
   const here = context.entity.repoId;
+  // Saved work can't be merged into, and its difference would show it: for everyone, as no branch.
+  if (isEnded("refs/heads/" + proposal.base))
+    invalid("base branch " + proposal.base + " doesn't exist");
   return context.storage.transactionSync(() => {
     const base = tipOf(
       context.sql,

@@ -3,6 +3,7 @@
 // D1 and the two limiters. Each records the calls it receives, so a test counts subrequests and reads
 // what was sent. Every fake callee opens the claim it was sent with lib's committed test keys and
 // refuses one its real route wouldn't take, so the claims api signs are the ones production carries.
+import * as Codespace from "@githost/auth/codespace";
 import type * as Waiting from "@githost/repo/waiting";
 import { env } from "cloudflare:workers";
 import type * as Account from "@githost/auth/account";
@@ -320,7 +321,8 @@ type AccountName =
   | "narrow"
   | "adminNarrow"
   | "wide"
-  | "manager";
+  | "manager"
+  | "codespace";
 
 /** Each world's accounts, with fresh tokens: the seal cache is per isolate, shared by tests. */
 function newAccounts(): Readonly<Record<AccountName, FakeAccount>> {
@@ -405,6 +407,23 @@ function newAccounts(): Readonly<Record<AccountName, FakeAccount>> {
         token: {
           id: "t-wide",
           scopes: { administration: "write", contents: "write" },
+          repos: "all",
+          refs: null,
+          paths: null,
+          expiresAt: null,
+          agentsOrg: null,
+        },
+      },
+      kind: "p",
+    },
+    // What `git` and `gh` use in a codespace of hubot's.
+    codespace: {
+      token: newToken("p", 102) + "c",
+      principal: {
+        ...PERSON,
+        token: {
+          id: "codespace:r-harbor",
+          scopes: Codespace.TOKEN_MAY,
           repos: "all",
           refs: null,
           paths: null,
