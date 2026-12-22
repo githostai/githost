@@ -6,82 +6,21 @@
 
 import type { Listed } from "./reviews/read";
 
-/**
- * What a line ready for you is. Notifications knows them all, from the Inbox's reasons (threadKind);
- * readyFor makes review and merge from the review index.
- * - incident: one cause stopped many agents.
- * - failure: an agent you answer for stopped, ran out of budget, can't sign in, or handed you its work
- *   as it was retired (the account's own notices).
- * - build: a build of yours failed.
- * - review, merge, mention, assign: a pull request or issue, as it asks you.
- * - ask: anything else asked of you by name (a key, an invitation, a goal handed to you, next on a board).
- */
-export type ReadyKind =
-  | "incident"
-  | "failure"
-  | "build"
-  | "review"
-  | "merge"
-  | "mention"
-  | "assign"
-  | "ask";
-
-/** Something gone wrong, which Home says in a part of its own, and Notifications puts first. */
-export const wrong = (kind: ReadyKind): boolean =>
-  kind === "incident" || kind === "failure" || kind === "build";
-
-/**
- * Where a line comes, by one rule for every page: what's gone wrong (an incident first), then what
- * asks you by name, then what your agents wait on you for. Within each, the longest waiting first.
- */
-export function readyTier(kind: ReadyKind, askedByName: boolean): number {
-  if (kind === "incident") return 0;
-  if (wrong(kind)) return 1;
-  return askedByName ||
-    kind === "mention" ||
-    kind === "assign" ||
-    kind === "ask"
-    ? 2
-    : 3;
+/** A line of Ready for you, as its order needs it. */
+interface Line {
+  /** One cause on githost itself stopped many agents: above everything else. */
+  readonly incident: boolean;
+  /** When it was asked, in ms. */
+  readonly since: number;
 }
 
-/** Order two lines: tier (readyTier), then the longest waiting first. */
-export const readyOrder = (
-  a: { readonly tier: number; readonly since: number },
-  b: { readonly tier: number; readonly since: number },
-): number => (a.tier === b.tier ? a.since - b.since : a.tier - b.tier);
-
 /**
- * An Inbox thread's kind, from its reason and subject: what Notifications lists as ready for you.
- * The account's own notices (an AccountNotice, or reason `account`, with no repository) are failures,
- * an Incident above them.
+ * Order two lines: an incident first, then the newest, whatever it is (githost#793). A new line is somebody held
+ * up now, whom its reader can still help quickly; at the top of a long list, the oldest would be what they've
+ * passed over before. Each line says how long it's waited.
  */
-export function threadKind(t: {
-  readonly reason: string;
-  readonly subject: { readonly type: string };
-  readonly repository: unknown;
-}): ReadyKind {
-  if (t.subject.type === "Incident") return "incident";
-  // The account's own notices, whatever their reason (a budget spent comes as reason "budget").
-  if (
-    t.repository === null &&
-    (t.subject.type === "AccountNotice" || t.reason === "account")
-  )
-    return "failure";
-  switch (t.reason) {
-    case "ci_activity":
-      return "build";
-    case "review_requested":
-      return "review";
-    case "mention":
-    case "team_mention":
-      return "mention";
-    case "assign":
-      return "assign";
-    default:
-      return "ask";
-  }
-}
+export const readyOrder = (a: Line, b: Line): number =>
+  a.incident === b.incident ? b.since - a.since : a.incident ? -1 : 1;
 
 /**
  * Whether a thread still asks anything where its repository is archived. An archived repository is

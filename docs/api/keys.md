@@ -58,7 +58,9 @@ curl -X POST https://githost.ai/api/accounts/mona/keys \
 - **A person's key is for agents that answer to them,** and an organization's for its own agents, by name. An
   organization's key can also go to a repository: any agent that may write there has it, only while it works there.
 - **`until`** is a time in ms, when the use ends by itself.
-- **A key given works from the agent's next start.** Taking it back works at once: the next request is refused.
+- **A key given to an agent by name is set while it works,** in githost's container or a codespace, usually within
+  seconds: the commands it runs from then on have it. If its machine isn't running, or has another key of that name,
+  it has it from its next start, as every agent has a key given to its repository. Taking it back works at once: the next request is refused.
 
 ## Which key an agent gets
 

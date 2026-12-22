@@ -2365,6 +2365,34 @@ void describe("server rendering", () => {
     assert.match(cookie, /HttpOnly/i);
   });
 
+  void test("a commit's colors that aren't ready don't hold up its page, which says where the rest are", async () => {
+    const at = `/acceptance/atlas/commit/${"a0".repeat(20)}`;
+    const cookie = `githost_session=${SESSION}`;
+    const read = async (path: string): Promise<Response> =>
+      fetch(`${base}${path}`, { headers: { cookie } });
+    const fileOf = (html: string): string =>
+      /data-path="src\/parse\.ts"[\s\S]*?<\/section>/.exec(html)?.[0] ?? "";
+    const page = await (await read(at)).text();
+    assert.match(page, new RegExp(`data-colors="${at}/colors"`));
+    assert.match(fileOf(page), /splitOutsideQuotes/);
+    assert.doesNotMatch(fileOf(page), /class="t-k"/);
+    const colors = await read(`${at}/colors`);
+    assert.equal(colors.status, 200);
+    const html = await colors.text();
+    assert.match(fileOf(html), /class="t-k"/);
+    // The diff alone: no page around it, and nothing more to ask for.
+    assert.doesNotMatch(html, /<header|data-colors=/);
+    // The reader's own view of the diff is the one that's colored.
+    assert.match(
+      await (await read(`${at}?w=1&diff=split`)).text(),
+      new RegExp(`data-colors="${at}/colors\\?w=1&(?:amp;|#38;)?diff=split"`),
+    );
+    assert.equal(
+      (await read(`/acceptance/atlas/commit/${"ee".repeat(20)}/colors`)).status,
+      404,
+    );
+  });
+
   void test("a post that isn't a form, to a page that reads one, is a 400 that says so", async () => {
     const text = (value: string): Uint8Array<ArrayBuffer> =>
       new TextEncoder().encode(value);
