@@ -3359,6 +3359,14 @@ function standsByHash(
       codespace.codespace.on !== null &&
       Codespace.shutBy(codespace.codespace) === undefined
     );
+  // What saves a retired agent's work from a codespace (codespace-save-ops.ts), as verifySaveToken.
+  const saves = CodespaceSql.selectSave(context.sql, hash);
+  if (saves !== undefined)
+    return (
+      !retired &&
+      saves.save.expiresAt > now &&
+      Codespace.shutBy(saves.codespace) === undefined
+    );
   return (
     !retired &&
     ConnectorOps.standing(
