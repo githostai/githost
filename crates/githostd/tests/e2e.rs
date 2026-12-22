@@ -3782,6 +3782,24 @@ fn a_persons_secrets_are_for_what_runs_as_them_and_an_agent_there_has_its_own() 
 /// (program#489): over HTTP, with the person's own credential, as from githost.
 #[test]
 fn a_codespaces_files_come_first_and_its_history_before_its_setup() {
+    let said = a_codespace_on(&["two", "three"]);
+    assert!(
+        said.contains("Bringing the rest of harbor's history"),
+        "{said}"
+    );
+    assert!(said.contains("Its history is all here"), "{said}");
+}
+
+/// One whose branch is all there at once still has its other branches and its tags.
+#[test]
+fn a_codespace_on_a_short_branch_has_the_others_too() {
+    let said = a_codespace_on(&["two"]);
+    assert!(!said.contains("Bringing the rest"), "{said}");
+}
+
+/// Opened on `harbor`, with these commits after its first, a tag on that and a branch `tide` of one more commit;
+/// checked once its setup is done. Its log.
+fn a_codespace_on(commits: &[&str]) -> String {
     let fake = Fake::start();
     fake.repo("harbor");
     fake.agent("ada", "ghm_theirs");
@@ -3796,19 +3814,23 @@ fn a_codespaces_files_come_first_and_its_history_before_its_setup() {
             seed.to_str().unwrap(),
         ],
     );
-    for n in ["two", "three"] {
+    for n in commits {
         std::fs::write(seed.join("README.md"), n).unwrap();
         git(&seed, &["commit", "-qam", n]);
     }
-    git(&seed, &["branch", "tide"]);
-    git(&seed, &["push", "-q", "origin", "main", "tide"]);
+    git(&seed, &["tag", "v1", "main~1"]);
+    git(&seed, &["checkout", "-q", "-b", "tide"]);
+    std::fs::write(seed.join("tide.txt"), "in").unwrap();
+    git(&seed, &["add", "."]);
+    git(&seed, &["commit", "-qm", "tide"]);
+    git(&seed, &["push", "-q", "origin", "main", "tide", "v1"]);
     {
         let mut g = fake.state.0.lock().unwrap();
         g.persons_credential =
             Some(json!({ "token": "ghm_theirs", "expires_at": 4_000_000_000_u64, "login": "ada" }));
         g.codespace = Some(json!({
             "name": "cs1", "login": "ada", "repository": { "name": "harbor", "ref": "main" },
-            "devcontainer": { "onCreateCommand": "git log --format=%s > ../seen && git branch -r >> ../seen" }
+            "devcontainer": { "onCreateCommand": "git log --format=%s > ../seen && git branch -r >> ../seen && git tag >> ../seen" }
         }));
     }
     let person = home();
@@ -3836,20 +3858,19 @@ fn a_codespaces_files_come_first_and_its_history_before_its_setup() {
         assert!(Instant::now() < until, "{}\n{}", kept(), log());
         std::thread::sleep(Duration::from_millis(100));
     }
-    let said = log();
-    assert!(
-        said.contains("Bringing the rest of harbor's history"),
-        "{said}"
-    );
-    assert!(said.contains("Its history is all here"), "{said}");
     let seen = std::fs::read_to_string(root.join("seen")).unwrap();
-    for line in ["three", "two", "seed", "  origin/main", "  origin/tide"] {
+    for line in commits
+        .iter()
+        .copied()
+        .chain(["seed", "  origin/main", "  origin/tide", "v1"])
+    {
         assert!(seen.lines().any(|l| l == line), "{seen}");
     }
     let work = root.join("harbor");
     assert!(!work.join(".git/shallow").exists());
     assert!(!root.join(".codespaces/history").exists());
     git(&work, &["fsck", "--connectivity-only"]);
+    log()
 }
 
 /// A closed codespace woken for its work alone (program#474): the person's clones, two of one

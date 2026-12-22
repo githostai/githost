@@ -37,15 +37,16 @@ export function HistoryLine({
     <div role="status">
       {history === "coming" && (
         <p className="mc-note">
-          <b>You can work here now.</b> Its history is still coming, so git log
-          and merges may stop short. Agents start once it's here.
+          <b>You can work and commit now.</b> Its older history is still coming.
+          Until it's here, git log and merges stop short, and reverting anything
+          but the newest commit can delete files. Agents start once it's here.
         </p>
       )}
       {history === "missing" && (
         <p className="mc-note">
-          <b>Only its newest commit is here.</b> The rest of its history
-          couldn't be brought, so git log and merges stop short. To bring it,
-          run <code>git fetch --unshallow</code> in a terminal.
+          <b>Only its newest commits are here.</b> The rest of its history
+          couldn't be brought. Before you merge, read git log or revert an older
+          commit, run <code>git fetch --unshallow</code> in a terminal.
         </p>
       )}
     </div>

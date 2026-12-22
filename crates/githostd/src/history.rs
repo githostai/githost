@@ -1,4 +1,4 @@
-//! The rest of a repository's history, joined to a clone that began with its newest commit alone (program#489).
+//! The rest of a repository's history, joined to a clone that began with its newest commits alone (program#489).
 //!
 //! A person's codespace opens on its files in seconds that way, where a whole clone of a large repository takes
 //! minutes, nearly all of them for history. The history then comes as a whole clone beside it, which githost streams
@@ -21,7 +21,7 @@ const LOCKED: Duration = Duration::from_secs(60);
 /// A lock this old was left by something that's gone: git holds it only while it writes one small file.
 const STALE: Duration = Duration::from_secs(600);
 
-/// What a first clone fetches after its newest commit: every branch, as a whole clone would. `--depth 1` narrows it
+/// What a first clone fetches after its newest commits: every branch, as a whole clone would. A depth narrows it
 /// to the one it was made on.
 pub const EVERY_BRANCH: &str = "+refs/heads/*:refs/remotes/origin/*";
 

@@ -4266,8 +4266,12 @@ impl Runner {
         })
     }
 
-    /// A codespace's repository cloned as its person, or as `session`'s agent: its newest commit alone, so that its
+    /// A codespace's repository cloned as its person, or as `session`'s agent: its newest commits alone, so that its
     /// files are there in seconds, and whole when that can't be had.
+    ///
+    /// Two commits, not one: git takes the last it has for the first there ever was, so with one, an amend loses its
+    /// parent and a revert deletes every file. More would only move that further back, and one big commit among them
+    /// can cost as much as the whole (program#489: 2 s at two, 25 s at five).
     fn clone_own(
         &self,
         r: &crate::own_codespace::Repository,
@@ -4291,7 +4295,7 @@ impl Runner {
             ]);
             let mut files = args.clone();
             files.extend([
-                "--depth=1".into(),
+                "--depth=2".into(),
                 "--".into(),
                 url.clone(),
                 to.display().to_string(),
@@ -4305,13 +4309,19 @@ impl Runner {
                         "remote.origin.fetch",
                         crate::history::EVERY_BRANCH,
                     ];
-                    crate::clones::git(&to.join(".git"), &every, &[], None)?;
-                    return Ok(Cloned::Files);
+                    let git_dir = to.join(".git");
+                    crate::clones::git(&git_dir, &every, &[], None)?;
+                    if git_dir.join("shallow").exists() {
+                        return Ok(Cloned::Files);
+                    }
+                    // That was all of this branch: only the others and the tags are still to come.
+                    crate::clones::git(&git_dir, &["fetch", "-q", "--tags", "origin"], &env, None)?;
+                    return Ok(Cloned::Whole);
                 }
                 Err(e) if !live() => return Err(e),
                 Err(e) => record(
                     &self.home,
-                    json!({ "clone_failed": url, "depth": 1, "why": e }),
+                    json!({ "clone_failed": url, "depth": 2, "why": e }),
                 ),
             }
         }

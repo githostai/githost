@@ -147,8 +147,8 @@ impl History {
         match self {
             History::Coming => HISTORY_COMING,
             History::Missing => {
-                "Only the newest commit is here: the rest of its history couldn't be brought. To bring it, run\n\n  \
-                 git fetch --unshallow"
+                "Only the newest commits are here: the rest of its history couldn't be brought. Before you merge, read \
+                 git log or revert an older commit, run\n\n  git fetch --unshallow"
             }
         }
     }
@@ -163,13 +163,14 @@ impl History {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cloned {
     Whole,
-    /// Its files, at its newest commit: its history and its other branches are still to come.
+    /// Its files, with its newest commits: the rest of its history and its other branches are still to come.
     Files,
 }
 
-/// What a terminal says while a clone's history is on its way.
-const HISTORY_COMING: &str =
-    "You can work here now. Its history is still coming, so git log and merges may stop short.";
+/// What a terminal says while a clone's history is on its way. To git the oldest commit it has is the first there ever
+/// was: reverted, it takes every file with it.
+const HISTORY_COMING: &str = "You can work and commit here now. Its older history is still coming. Until it's here, git log and merges \
+     stop short, and reverting anything but the newest commit can delete files.";
 
 /// What only githostd knows of the machine.
 pub struct Machine<'a> {
@@ -323,8 +324,9 @@ impl OwnCodespace {
         self.history().filter(|h| *h == History::Missing)?;
         let work = self.workspace()?;
         Some(format!(
-            "Only the newest commit of {} is in {}: the rest of its history couldn't be brought. Before you merge, \
-             rebase or read its history there, run `git fetch --unshallow`.",
+            "Only the newest commits of {} are in {}: the rest of its history couldn't be brought. Before you merge, \
+             rebase, revert an older commit or read its history there, run `git fetch --unshallow`: until then git takes \
+             the oldest it has for the first there ever was, and reverting that deletes every file.",
             self.repository().unwrap_or_default(),
             work.display()
         ))
@@ -654,7 +656,7 @@ impl OwnCodespace {
         let _ = std::fs::remove_dir_all(&by);
         came.map_err(|e| {
             format!(
-                "{} has only its newest commit, since the rest of its history couldn't be brought: {}",
+                "{} has only its newest commits, since the rest of its history couldn't be brought: {}",
                 repo.name,
                 e.trim()
             )

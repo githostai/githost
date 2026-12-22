@@ -23,7 +23,7 @@
 //! - `GET /ls?path=`: the folder's entries as JSON, at most `MAX_ENTRIES`. `names` tells this listing's names from
 //!   another's, for `/watch`; absent when it's cut short. `cloning` is true while a person's codespace waits for its
 //!   repository, and what's listed is their home; `history` is `coming` once it's there with its
-//!   newest commit alone, and `missing` if the rest couldn't be brought.
+//!   newest commits alone, and `missing` if the rest couldn't be brought.
 //! - `GET /file?path=&offset=&length=`: a file's bytes, at most `MAX_READ`; a negative offset
 //!   counts from the end. `x-size` and `x-mtime` say the whole file's; `Content-Digest` (RFC 9530,
 //!   `sha-256=:<base64>:`) is the bytes answered's, so the reader can check what reached it.
@@ -199,7 +199,7 @@ pub trait Machine: Send + Sync {
     fn cloning(&self) -> bool {
         false
     }
-    /// That repository is there to work in with its newest commit alone: the rest of its history is `coming`, or
+    /// That repository is there to work in with its newest commits alone: the rest of its history is `coming`, or
     /// `missing` when it couldn't be brought (own_codespace.rs). None: it's all there.
     fn history(&self) -> Option<&'static str> {
         None
