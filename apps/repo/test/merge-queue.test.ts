@@ -610,6 +610,45 @@ describe("a retired agent's work handed back (POST /hand-back)", () => {
     });
   });
 
+  it("keeps a review somebody else asked for on its pull request (#842)", async () => {
+    await withCollab(async (base) => {
+      const access = withRoles(
+        base,
+        [
+          {
+            repoId: base.context.entity.repoId,
+            accountId: PERSON,
+            role: "write",
+          },
+        ],
+        [],
+      );
+      world(access);
+      const { sql } = access.context;
+      const mine = open(access, "a", "1".repeat(40));
+      PullsOps.requestReviewers(
+        access,
+        acting(PERSON, "write", null),
+        { number: mine, accounts: [OTHER], teams: [], mode: "add" },
+        T0,
+      );
+      await AgentWorkOps.handBack(
+        access,
+        {
+          agentId: AGENT,
+          ownerId: OWNER,
+          to: { accountId: PERSON, ownerId: null, chain: [] },
+        },
+        T0 + 1,
+      );
+      expect(PullsSql.selectReviewers(sql, mine).accounts).toEqual([OTHER]);
+      expect(PullsOps.mustPull(access, mine).waitingOn).toMatchObject({
+        kind: "reviewers",
+        accounts: [OTHER],
+      });
+    });
+  });
+
   it("names whoever retired it as who handed its work on, not the one who took it (#723)", async () => {
     await withCollab(async (base) => {
       const access = withRoles(

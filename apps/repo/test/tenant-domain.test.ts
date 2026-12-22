@@ -22877,6 +22877,62 @@ describe("the record of who was given access", () => {
     );
   });
 
+  it("says an account it never kept a name for was deleted, once the directory has let it go", async () => {
+    const [here, removed, retired, fresh] = [7_001, 7_002, 7_003, 7_004];
+    for (const id of [here, retired])
+      await addAccount(env.directory, {
+        id,
+        login: "only-asked-" + String(id),
+      });
+    await env.directory
+      .prepare("UPDATE accounts SET revoked = 1, retired_at = 5 WHERE id = ?")
+      .bind(retired)
+      .run();
+    const invited = (id: number, at: number) => ({
+      v: 1,
+      at,
+      by: { id: A.person, chain: [] },
+      admin: false,
+      act: "invited-" + String(id),
+      from: null,
+      what: "invitation",
+      who: { kind: "account", id },
+      on: { kind: "organization", id: A.org },
+      before: null,
+      after: { role: "member" },
+    });
+    const now = Date.now();
+    await ok(t(), "POST", "/audit/copies", repoSvc("audit"), {
+      origin: "r" + String(REPOS.orgRepo),
+      copies: [
+        invited(here, 10),
+        invited(removed, 10),
+        invited(retired, 10),
+        // The copy of the directory that's read may not have somebody this new yet.
+        invited(fresh, now),
+      ].map((entry, i) => ({
+        seq: 700 + i,
+        entry: JSON.stringify(entry),
+        names: [],
+      })),
+    });
+    const page = (await ok(t(), "GET", "/audit", as("person"))) as Audit.Page;
+    const of = (id: number) => {
+      const l = page.entries.find(
+        (x) => x.entry.act === "invited-" + String(id),
+      );
+      if (l === undefined) throw new Error("not listed");
+      return {
+        name: l.names.find((n) => n.id === id)?.name,
+        deleted: l.deleted,
+      };
+    };
+    expect(of(here)).toEqual({ name: "only-asked-7001", deleted: [] });
+    expect(of(removed)).toEqual({ name: undefined, deleted: [removed] });
+    expect(of(retired)).toEqual({ name: undefined, deleted: [retired] });
+    expect(of(fresh)).toEqual({ name: undefined, deleted: [] });
+  });
+
   it("keeps what a repository sends it, once, with the names it came with, and only from Repo", async () => {
     const entry = JSON.stringify({ v: 1, what: "visibility" });
     const body = {

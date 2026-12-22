@@ -8999,6 +8999,52 @@ jobs:
       );
       await api("DELETE", `${U}/branches/notes/protection`);
 
+      // Where main's rule doesn't mind, it's offered once the repository always suggests it, and holds nothing.
+      const strictly = (strict: boolean) =>
+        api("PUT", `${U}/branches/main/protection`, {
+          body: {
+            required_status_checks: { strict, contexts: ["ci"] },
+            required_pull_request_reviews: null,
+            enforce_admins: true,
+            restrictions: null,
+          },
+        });
+      await strictly(false);
+      page = await b.get(path);
+      expect(
+        !box(page.html).includes(offers),
+        "offered where neither the rule nor the repository asks for it",
+      );
+      const general = "/acceptance/behind/settings";
+      const was = await b.get(general);
+      expect(
+        /name="update_branch"(?![^>]*checked)/.test(was.html),
+        "Settings › General has no unchecked box for it",
+      );
+      await api("PATCH", U, { body: { allow_update_branch: true } });
+      expect(
+        (await api<{ allow_update_branch: boolean }>("GET", U))
+          .allow_update_branch === true,
+        "REST doesn't read back allow_update_branch",
+      );
+      expect(
+        /name="update_branch"[^>]*checked/.test((await b.get(general)).html),
+        "Settings › General doesn't show it on",
+      );
+      page = await b.get(path);
+      expect(
+        box(page.html).includes(offers) &&
+          !box(page.html).includes('data-blocker="strict"') &&
+          !box(page.html).includes("Waiting on ci, and behind"),
+        `not offered as a suggestion (${box(page.html).slice(0, 600)})`,
+      );
+      expect(
+        (await audit(path, page.html)).length === 0,
+        "the suggested update isn't accessible",
+      );
+      await api("PATCH", U, { body: { allow_update_branch: false } });
+      await strictly(true);
+
       // A page read before someone else's push changes nothing.
       let r = await b.post(path, {
         action: "update-branch",

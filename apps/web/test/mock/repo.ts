@@ -3078,6 +3078,7 @@ export class RepoDomain {
         autoMerge: null,
         canMerge: false,
         canAutoMerge: false,
+        suggestUpdate: false,
         codeOwners: null,
         doneWith: null,
         notCounted: [],
@@ -3194,6 +3195,7 @@ export class RepoDomain {
         // Through the queue, not by this caller (the merge_queue blocker is scope "you").
         canMerge: !conflict && p.number !== 2,
         canAutoMerge: true,
+        suggestUpdate: false,
         codeOwners: null,
         doneWith: null,
         notCounted: [],
