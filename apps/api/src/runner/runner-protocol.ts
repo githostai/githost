@@ -773,6 +773,7 @@ async function codespace(call: ProtocolCall, who: Verified): Promise<Response> {
   return answer({
     codespace: {
       name: opened.name,
+      page: opened.page,
       login: opened.login,
       git: opened.git,
       repository:

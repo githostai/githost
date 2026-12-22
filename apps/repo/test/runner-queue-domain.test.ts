@@ -4879,6 +4879,21 @@ describe("a person's own codespace", () => {
     await later(1000);
     expect(one.helds.at(-1)).toMatchObject({ agentId: 901, ask: null });
 
+    // A start they didn't make waits there too, and counts among the held, until they write to its agent.
+    const started = await opened();
+    expect((await enter("down", A.person, A.person)).status).toBe(200);
+    await report();
+    await enqueue("c-1", 903);
+    await putOk({ start: true });
+    await later(1000);
+    expect(await takeOne()).toBeNull();
+    expect(await held()).toEqual(["a-1", "b-1", "c-1"]);
+    await later(1000);
+    expect(started.holds.at(-1)).toMatchObject({ held: { count: 3 } });
+    await wake("c-1", 903, as(A.person));
+    expect(await takeOne()).toMatchObject({ kind: "start", session: "c-1" });
+    expect(await held()).toEqual(["a-1", "b-1"]);
+
     // All of them, on their Start or on letting agents work there, where that says so.
     for (const go of [
       { start: true, letGo: true },

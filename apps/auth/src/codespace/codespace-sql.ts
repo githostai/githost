@@ -557,6 +557,18 @@ function ask(
     );
 }
 
+/** Those down, or going down, since someone pressed Stop, with nobody asking for them up since. */
+function selectStopped(sql: SqlStorage): ReadonlySet<string> {
+  return new Set(
+    sql
+      .exec<{ id: string }>(
+        "SELECT id FROM Codespace WHERE wantedAt IS NULL AND state IN ('ShuttingDown', 'Shutdown')",
+      )
+      .toArray()
+      .map((row) => row.id),
+  );
+}
+
 function selectAsk(sql: SqlStorage, id: string): Codespace.Ask | undefined {
   const row = sql
     .exec<{
@@ -850,6 +862,7 @@ export {
   removeTold,
   select,
   selectAsk,
+  selectStopped,
   selectById,
   selectMade,
   selectToken,
