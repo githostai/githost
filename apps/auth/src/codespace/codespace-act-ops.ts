@@ -1,6 +1,7 @@
 // What a person does to codespaces they have (githost/program#474), and what each one's machine says of
 // itself, at the person's object. An act is written here and asked of the codespace's queue after
 // (hear), so it's never lost, and what a page reads is so whether or not that queue answers now.
+import { agentFoldersOf } from "@githost/lib/agent-folders";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { AGENT_SIZE_ROOM } from "@githost/lib/agent-size";
 import * as Audit from "@githost/lib/audit";
@@ -370,6 +371,9 @@ function told(context: Account.Context, said: Codespace.Told): void {
             ? null
             : (machineUnpushedOf(said.unpushed) ?? null),
         );
+      const folders = agentFoldersOf(said.folders);
+      if (folders !== undefined)
+        CodespaceSql.setFolders(sql, said.runner, folders);
     }
     // Said once, so it's kept though a newer word of its state came first.
     if (said.crash !== undefined)

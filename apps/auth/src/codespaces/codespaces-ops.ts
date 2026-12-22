@@ -128,7 +128,10 @@ async function claim(
         message: SecretNames.siteAdminOnly(body.name),
       });
   }
-  return { token: await keysToken(access), actor: AuditActs.actorOf(access) };
+  return {
+    token: await keysToken(access),
+    actor: AuditActs.sentActorOf(access),
+  };
 }
 
 /** auth's claim for this account's keys object, for whoever was found to have the standing. */

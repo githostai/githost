@@ -47,7 +47,7 @@ leave an organization with nobody to run it. A site administrator's part, on the
   ([`POST /api/admin/accounts/:name/revoke`](auth.md#post-apiadminaccountsnamerevoke-admin)) says it too.
 - `GET /api/admin/orgs/without-owner?cursor=` → `{"organizations": [{"id", "login"}], "next",
   "complete"}`: every organization that has none, newest first, 100 a page.
-- `PUT /api/v3/orgs/:org/memberships/:username` `{"role": "admin"}` names an owner. They own it at
+- `PUT /api/v3/orgs/:org/memberships/:username` `{"role": "admin", "reason"?}` names an owner. They own it at
   once, with no invitation to accept, and the organization's audit log says who named them and
   why. An administrator may name themselves. Where any owner can act, the administrator is
   answered as anyone outside the organization is.
@@ -109,8 +109,9 @@ changed who may reach what in the organization and in each of its repositories: 
 teams, rules, a rule skipped (`bypass`), a repository made (`why=repository-made`), tokens,
 agents, secrets and who gets them (`secret`, `secret-use`), and a repository's mods (`mods`). Each entry has GitHub's keys where it has them (`@timestamp`, `_document_id`, `action`,
 `actor`, `org`, `repo`, `user`), `why` (what it followed from), `origin` (where it was written:
-`null` for the organization's own, `r<id>` a repository's, `a<id>` an account's) and the whole
-`entry`, with ids and what stood `before` and `after`, never a secret's value or free text; a secret is there by its name. `per_page` is
+`null` for the organization's own, `r<id>` a repository's, `a<id>` an account's), `reason` (why a site
+administrator says they did it, else `null`) and the whole
+`entry`, with ids and what stood `before` and `after`, never a secret's value or free text beyond that reason; a secret is there by its name. `per_page` is
 at most 100 (30 when not given); a `Link: <…?after=>; rel="next"` header names the next page. A
 narrow filter reads at most 1000 entries a page, so a page may be short and still have a next. The
 same log is the organization's Settings › Audit log page. A person's own is their Settings › Security log

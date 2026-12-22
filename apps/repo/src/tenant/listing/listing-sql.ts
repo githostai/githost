@@ -793,7 +793,7 @@ function setRun(
   return changed;
 }
 
-/** Its stop, as account/grant carries it (null: none stands). */
+/** Its stop, as account/standing carries it (null: none stands). */
 function setStop(
   sql: SqlStorage,
   accountId: number,

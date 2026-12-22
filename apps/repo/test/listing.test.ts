@@ -2740,10 +2740,15 @@ describe("the owner's listing row", () => {
         machineName: null,
       },
     });
+    // For room there: that much is told, since it asks nothing of anybody (githost#763). Still not where.
+    await deliver(AGENT, [held(4, "starting", "full", A.person + 1)]);
+    expect(await listed()).toMatchObject({
+      asks: { thing: "full", machine: null, machineName: null },
+    });
     // Running, nothing holds it: a held ask is said while it's starting alone.
-    await deliver(AGENT, [held(4, "running", "sign-in")]);
+    await deliver(AGENT, [held(5, "running", "sign-in")]);
     expect((await row())?.asks).toBeNull();
-    await deliver(AGENT, [held(5, "starting", null)]);
+    await deliver(AGENT, [held(6, "starting", null)]);
     expect((await row())?.asks).toBeNull();
   });
 
