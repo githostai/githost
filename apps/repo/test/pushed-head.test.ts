@@ -389,7 +389,7 @@ describe("a push to a pull's head", () => {
         side,
         start: null,
         line,
-        last: was === null ? null : { commit: was, start: null, line },
+        last: was === null ? null : { commit: was, base, start: null, line },
         applied: null,
       });
       return [
@@ -458,6 +458,11 @@ describe("a push to a pull's head", () => {
       const n = world(access);
       const old = comment(access, n, "a.txt", H1, T0 + 1, 3, { side: "LEFT" });
       const next = comment(access, n, "a.txt", H1, T0 + 1, 3);
+      // A reply as it was stored: on the head and the line of the moment.
+      const reply = comment(access, n, "a.txt", H2, T0 + 2, 9, {
+        side: "LEFT",
+        inReplyTo: old,
+      });
       sql.exec("DELETE FROM actor_queue");
       sql.exec("ALTER TABLE review_comments DROP COLUMN original_base_oid");
       const outdate = {
@@ -481,6 +486,7 @@ describe("a push to a pull's head", () => {
       queue("pulls/outdate", outdate);
       queue("queue/group", { steps: [step(outdate, 1), step(kept, 2)] });
       queue("queue/group", { steps: [step({ ...outdate, after: H3 }, 3)] });
+      queue("queue/group", { steps: [step({ ...outdate, after: H3 }, 4)] });
       sql.exec(linesFollow);
       return {
         n,
@@ -490,7 +496,7 @@ describe("a push to a pull's head", () => {
           )
           .toArray()
           .map((r): unknown => JSON.parse(r.payload)),
-        bases: [old, next].map(
+        bases: [old, next, reply].map(
           (id) =>
             sql
               .exec<{ base: string | null }>(
@@ -499,6 +505,7 @@ describe("a push to a pull's head", () => {
               )
               .one().base,
         ),
+        reply: PullsSql.selectReviewCommentRow(sql, reply),
         kept: step(kept, 2),
       };
     });
@@ -513,7 +520,8 @@ describe("a push to a pull's head", () => {
       },
       { steps: [out.kept] },
     ]);
-    expect(out.bases).toEqual([A, null]);
+    expect(out.bases).toEqual([A, null, A]);
+    expect(out.reply).toMatchObject({ originalCommitOid: H1, originalLine: 3 });
   });
 
   it("clears a removed commit's hunks from its threads alone, wherever their lines have got to", async () => {

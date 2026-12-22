@@ -67,7 +67,11 @@ function asksOf(c: PullsSql.LineOrigin): readonly Ask[] {
     last:
       lastLine === null
         ? null
-        : { commit: c.lastCommitOid, ...of(lastLine, c.lastStartLine) },
+        : {
+            commit: c.lastCommitOid,
+            base: c.lastBaseOid,
+            ...of(lastLine, c.lastStartLine),
+          },
     applied:
       c.appliedOid === null
         ? null

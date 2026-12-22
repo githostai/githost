@@ -2297,6 +2297,8 @@ type LineOrigin = LinePlace & {
   readonly lastLine: number | null;
   readonly lastStartLine: number | null;
   readonly lastCommitOid: Repo.Oid;
+  /** The base at that commit, for a line on the old side. */
+  readonly lastBaseOid: Repo.Oid | null;
 };
 
 /** Whether pull `number` has a comment on a line, outdated or not. */
@@ -2329,7 +2331,9 @@ function selectLineOrigins(
         "o.original_commit_oid AS commitOid, o.original_line AS line, o.original_start_line AS startLine, " +
         "o.original_base_oid AS baseOid, c.applied_oid AS appliedOid, " +
         "CASE WHEN c.applied_oid IS NOT NULL THEN c.body END AS body, " +
-        "o.line AS lastLine, o.start_line AS lastStartLine, o.commit_oid AS lastCommitOid " +
+        "o.line AS lastLine, o.start_line AS lastStartLine, o.commit_oid AS lastCommitOid, " +
+        "CASE WHEN o.original_base_oid IS NOT NULL AND o.line IS NOT NULL THEN (SELECT r.base_oid FROM pull_revisions r " +
+        "WHERE r.head_oid = o.commit_oid AND r.number = c.number ORDER BY r.revision DESC LIMIT 1) END AS lastBaseOid " +
         "FROM review_comments c JOIN review_comments o ON o.comment_id = " +
         // The first comment may have been purged: its replies then stand for themselves.
         "COALESCE((SELECT t.comment_id FROM review_comments t WHERE t.comment_id = c.root_id), c.comment_id) " +
