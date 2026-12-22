@@ -13,9 +13,10 @@
 //     422            it can't be started, and asking again won't help: why
 //     501            this githost runs no containers
 //     503            not now: why
-//   POST /forget, the same body    the agent is retired, or the codespace deleted: end it for good and
-//                  delete its saved folder
+//   POST /forget, the same body    the agent is retired, or the codespace deleted, which its body says
+//                  (`deleted: true`): end it for good and delete its saved folder
 //     202            taken; the alarm does it, a page of the folder at a time
+//     409            a codespace, and the body doesn't say it was deleted: nothing is done, and repo asks again
 //   GET|PUT /machine/<op>?…        a person in the agent's machine (machine-door.ts), under repo's seal
 //                  `container.machine` for the agent, who decided they may: carried to githostd's door.
 //                  A codespace's is sealed for its person, and opens only to them, named beside it
@@ -679,7 +680,13 @@ class ContainerDomain extends DurableObject<EngineEnv> {
   }
 
   private async forget(request: Request): Promise<Response> {
-    await this.sealed(request, FORGET);
+    const { of, body } = await this.sealed(request, FORGET);
+    if (!("agentId" in of) && Reflect.get(Object(body), "deleted") !== true)
+      throw new HttpError({
+        status: 409,
+        type: "not-deleted",
+        message: "A codespace is forgotten only once its person deleted it",
+      });
     const { kv } = this.ctx.storage;
     if (kv.get(FORGOTTEN) === undefined) {
       kv.put(FORGOTTEN, "due");
