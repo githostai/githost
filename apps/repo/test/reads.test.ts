@@ -286,6 +286,72 @@ describe("the merged reads", () => {
     });
   });
 
+  it("keeps the list to public or private repositories, and to owners by what the reader is to them", async () => {
+    await addRepo(A.member, 601, "notes", "public");
+    await addRepo(A.member, 602, "diary", "private");
+    await addRepo(A.org, 603, "zeta", "public");
+    const names = async (q: string): Promise<string[]> =>
+      (await readRepos("member", "?limit=30" + q)).names;
+    expect(await names("")).toEqual(["diary", "ledger", "notes", "zeta"]);
+    expect(await names("&privacy=public")).toEqual(["notes", "zeta"]);
+    expect(await names("&privacy=private")).toEqual(["diary", "ledger"]);
+    expect(await names("&affiliations=owner")).toEqual(["diary", "notes"]);
+    expect(await names("&affiliations=organization_member")).toEqual([
+      "ledger",
+      "zeta",
+    ]);
+    expect(await names("&affiliations=collaborator")).toEqual([]);
+    expect(await names("&affiliations=owner,organization_member")).toEqual([
+      "diary",
+      "ledger",
+      "notes",
+      "zeta",
+    ]);
+    expect(await names("&affiliations=owner&privacy=private")).toEqual([
+      "diary",
+    ]);
+    for (const bad of ["affiliations=boss", "privacy=secret"])
+      expect(
+        (
+          await service(
+            "GET",
+            "/reads/repos?" + bad,
+            await readsClaim("member"),
+          )
+        ).status,
+      ).toBe(400);
+  });
+
+  it("reads a repository somebody was given as its collaborator, and not as a member", async () => {
+    const person = await principalSeal("person");
+    await tenant(A.person, "POST", "/reach/invitations", person, {
+      kind: "repo",
+      repoId: REPOS.personRepo,
+      inviteeId: A.member,
+      role: "write",
+    });
+    await tenant(
+      A.person,
+      "POST",
+      "/reach/invitations/1/accept",
+      await principalSeal("member"),
+    );
+    await runInDurableObject(
+      env.TenantDomain.getByName("t" + String(A.person)),
+      async (instance: TenantDomain, state: DurableObjectState) => {
+        state.storage.sql.exec("UPDATE actor_queue SET scheduled = 0");
+        await instance.alarm();
+      },
+    );
+    const names = async (q: string): Promise<string[]> =>
+      (await readRepos("member", "?limit=30" + q)).names;
+    expect(await names("")).toEqual(["kiosk", "ledger"]);
+    expect(await names("&affiliations=collaborator")).toEqual(["kiosk"]);
+    expect(await names("&affiliations=organization_member")).toEqual([
+      "ledger",
+    ]);
+  });
+
   it("carries a source's sealed cursor past rows the reader can't see, and never their names", async () => {
     const person = await principalSeal("person");
     await tenant(A.org, "PUT", "/reach/base", person, { base: null });

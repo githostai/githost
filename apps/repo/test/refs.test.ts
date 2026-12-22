@@ -649,6 +649,89 @@ describe("refs", () => {
     expect((await closed.fetch("https://repo/log")).status).toBe(404);
   });
 
+  it("keeps the log to one account's moves, one kind of move, or a time, a window of it at a time", async () => {
+    const open = await fresh("refs-log-filtered", "public");
+    const tip = (i: number): string => i.toString(16).padStart(40, "0");
+    await runInDurableObject(
+      open,
+      (_instance: RepoDomain, state: DurableObjectState) => {
+        const push = (
+          i: number,
+          who: number,
+          forced: boolean,
+          at: number,
+          ref = "refs/heads/main",
+          old = tip(i),
+          next = tip(i + 1),
+        ): void => {
+          RefsSql.apply(
+            state.storage.sql,
+            [{ name: ref, old, new: next, forced }],
+            pushBy(who, 11),
+            at,
+            true,
+          );
+        };
+        push(0, 7, false, 10, "refs/heads/main", ZERO_OID, tip(1));
+        push(1, 8, false, 20);
+        push(2, 7, true, 30);
+        push(0, 8, false, 40, "refs/heads/topic", ZERO_OID, tip(9));
+        push(0, 7, false, 50, "refs/heads/topic", tip(9), ZERO_OID);
+      },
+    );
+    const asked = async (q: string): Promise<LogPage> => {
+      const res = await open.fetch("https://repo/log?limit=30" + q);
+      expect(res.status).toBe(200);
+      return await res.json<LogPage>();
+    };
+    const seqs = async (q: string): Promise<number[]> =>
+      (await asked(q)).items.map((u) => u.seq);
+    expect(await seqs("&actor=7")).toEqual([5, 3, 1]);
+    expect(await seqs("&actor=8&ref=refs/heads/main")).toEqual([2]);
+    expect(await seqs("&move=branch_creation")).toEqual([4, 1]);
+    expect(await seqs("&move=branch_deletion")).toEqual([5]);
+    expect(await seqs("&move=force_push")).toEqual([3]);
+    expect(await seqs("&move=push")).toEqual([2]);
+    expect(await seqs("&since=30")).toEqual([5, 4, 3]);
+    expect(await seqs("&since=30&actor=7&move=force_push")).toEqual([3]);
+    expect((await asked("&since=30")).next).toBeNull();
+    const first = await (
+      await open.fetch("https://repo/log?limit=2&actor=7")
+    ).json<LogPage>();
+    expect(first.items.map((u) => u.seq)).toEqual([5, 3]);
+    expect(await seqs("&actor=7&before=" + String(first.next))).toEqual([1]);
+    expect((await open.fetch("https://repo/log?move=sideways")).status).toBe(
+      400,
+    );
+    expect((await open.fetch("https://repo/log?after=0&actor=7")).status).toBe(
+      400,
+    );
+
+    // More of somebody else's than a page looks through: an empty page that goes on, then the rest.
+    await runInDurableObject(
+      open,
+      (_instance: RepoDomain, state: DurableObjectState) => {
+        state.storage.sql.exec(
+          "WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1100) " +
+            "INSERT INTO ref_log (ref, old, new, agent_id, agent_owner_id, act, at, reason) " +
+            "SELECT 'refs/heads/main', ?1, ?2, 9, 11, act, 60, 'push' FROM n, (SELECT act FROM ref_log WHERE seq = 1)",
+          A,
+          B,
+        );
+      },
+    );
+    const empty = await asked("&actor=7");
+    expect(empty.items).toEqual([]);
+    expect(empty.next).not.toBeNull();
+    expect(await seqs("&actor=7&before=" + String(empty.next))).toEqual([
+      5, 3, 1,
+    ]);
+    // A page by its number can't count past where it looks, so it's refused rather than empty.
+    expect((await open.fetch("https://repo/log?actor=7&skip=30")).status).toBe(
+      422,
+    );
+  });
+
   it("reads one more row of the log for each it skips, and says which tips are still kept", async () => {
     const stub = await fresh("refs-log-skips", "public");
     await runInDurableObject(

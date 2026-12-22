@@ -27,7 +27,7 @@ const MAX_CHILD_SOURCES = 4;
 const MAX_WAIT_S = 25;
 const PROBE_EVERY_S = 8;
 
-interface ReposQuery {
+interface ReposQuery extends Directory.ReposNarrow {
   /**
    * By name (absent: the default), creation, last update (a reader's recent repositories) or last
    * push (one never pushed counts as never), in `direction`.
@@ -367,8 +367,8 @@ interface SourcesBody {
   readonly repoId: number | null;
   readonly actorId: number | null;
   /**
-   * Reviews, search and wikis (null otherwise): a search's qualifiers, as query parameters
-   * (reviews-narrow.ts, directory-narrow.ts for search, or wiki-text-query.ts for wikis).
+   * Repositories, reviews, search and wikis (null otherwise): what narrows them, as query parameters
+   * (reviews-narrow.ts, directory-narrow.ts for repositories and search, or wiki-text-query.ts for wikis).
    */
   readonly narrow: string | null;
   /** ≤ 16; past MAX_CHILD_SOURCES the child splits. */
