@@ -3,13 +3,14 @@
 // an agent uses, and it has one given just now set in the machine of an agent at work (key-given-actor.ts). The rows are marked by triggers as a use changes, and what's sent is how the use stands as it's sent,
 // so it can be said twice and catches up by itself.
 //
-// Sent from the object's one alarm, beside the audit log's copies (keys-audit.ts): one home an alarm, a page of at
+// Sent from the object's one alarm (keys-alarm.ts): one home an alarm, a page of at
 // most MAX_WORDS.
 import type { DurableObjectStorage } from "@cloudflare/workers-types";
 import { HttpError } from "@githost/lib/http-error";
 import type { Env } from "../cloudflare.ts";
 import { mintRepoSeal } from "../repo/mint.ts";
 import * as TenantClient from "../tenant/tenant-client.ts";
+import * as KeysAlarm from "./keys-alarm.ts";
 import * as KeysSql from "./keys-sql.ts";
 
 const MAX_WORDS = 100;
@@ -18,20 +19,9 @@ const RETRY_CAP_MS = 3_600_000;
 /** Where the tries that have failed in a row are counted. */
 const FAILED = "homes-failed";
 
-/** An alarm no later than `at`: the audit log's may be set already, for later. */
-async function by(storage: DurableObjectStorage, at: number): Promise<void> {
-  const set = await storage.getAlarm();
-  if (set === null || set > at) await storage.setAlarm(at);
-}
-
-/** After a request: an alarm, when a home is waiting to hear and none is set. */
+/** After a request: an alarm, when a home is waiting to hear. */
 async function ensureSending(storage: DurableObjectStorage): Promise<void> {
-  if (KeysSql.homesHeard(storage.sql)) return;
-  // One set for a try after a failed one stands: every request would bring it forward otherwise.
-  if (storage.kv.get<number>(FAILED) === undefined)
-    await by(storage, Date.now());
-  else if ((await storage.getAlarm()) === null)
-    await storage.setAlarm(Date.now());
+  if (!KeysSql.homesHeard(storage.sql)) await KeysAlarm.soon(storage, FAILED);
 }
 
 /** The alarm: tell the first home that's waiting, and set the next while any is. */
@@ -74,7 +64,7 @@ async function sendWords(
         error,
       );
       kv.put(FAILED, failed + 1);
-      await by(
+      await KeysAlarm.by(
         storage,
         Date.now() +
           Math.min(RETRY_CAP_MS, RETRY_BASE_MS * 2 ** Math.min(failed, 20)),
@@ -86,7 +76,7 @@ async function sendWords(
     KeysSql.ackHomesOut(sql, words);
     kv.delete(FAILED);
   });
-  if (!KeysSql.homesHeard(sql)) await by(storage, Date.now());
+  if (!KeysSql.homesHeard(sql)) await KeysAlarm.by(storage, Date.now());
 }
 
-export { by, ensureSending, sendWords };
+export { ensureSending, sendWords };
