@@ -8,7 +8,7 @@ import { joinComputer } from "../tests/runner/join.ts";
 import type { Walk } from "./look.ts";
 
 const WAITS =
-  /Waiting for room on attic(: 1 of 1 are running)?\. It starts by itself when one finishes\./;
+  /Waiting for room on attic(: 1 of 1 are running)?\. It starts by itself when one finishes or goes to sleep\./;
 const NEVER = /\b(working|starting)\b|Waiting for you/i;
 
 const plain = (t: string): string =>
@@ -59,7 +59,7 @@ export default async function walk(w: Walk): Promise<void> {
         await computer("POST", `/jobs/${String(field(job, "id"))}/ack`, {
           ok: true,
           native_id: crypto.randomUUID(),
-          workdir: "/home/mara/agents",
+          workdir: "/srv/harbor/agents",
         });
         return true;
       }

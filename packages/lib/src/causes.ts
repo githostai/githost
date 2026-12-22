@@ -184,9 +184,9 @@ const HELD_ON_PERSON = {
   "computer-signing-in": (on: string) =>
     `is on ${on}, where a sign-in to Claude is under way: it reads this once that's done`,
   "codespace-full": (on: string) =>
-    `is waiting for room in ${on}: it reads this when an agent there finishes`,
+    `is waiting for room in ${on}: it reads this when an agent there finishes or goes to sleep`,
   "computer-full": (on: string) =>
-    `is waiting for room on ${on}: it reads this when an agent there finishes`,
+    `is waiting for room on ${on}: it reads this when an agent there finishes or goes to sleep`,
 } as const satisfies Record<string, (on: string) => string>;
 
 type HeldOnPerson = keyof typeof HELD_ON_PERSON;
