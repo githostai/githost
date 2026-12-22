@@ -4371,11 +4371,9 @@ function afterWrite(
 const mutationFail =
   (op: string) =>
   (e: unknown): never => {
-    if (e instanceof GqlFail && e.type !== "NOT_FOUND")
-      throw new GqlFail(
-        e.type,
-        e.message !== "" ? e.message : "could not " + op,
-      );
+    if (e instanceof GqlFail && e.type !== "NOT_FOUND" && e.message === "")
+      throw new GqlFail(e.type, "could not " + op);
+    // As it is, with what it came of (graphql-ops.ts unansweredIn).
     throw e;
   };
 

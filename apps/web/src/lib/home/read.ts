@@ -22,7 +22,7 @@ import type { LedAgent } from "./led";
 import { orderRepos, readOrders, type Orders } from "./order";
 import { issuesReadable } from "./whose";
 import { failingOf, type Failing } from "./failing";
-import { readReady, type ReadyLine } from "./ready";
+import { readReady, type Question, type ReadyLine } from "./ready";
 import { visitSince } from "../inbox/read";
 import { sinceWhen, type Back } from "./back";
 import { people, type People } from "../repo/collab";
@@ -63,8 +63,8 @@ export interface Home {
   readonly ready: readonly ReadyLine[];
   /** More is ready than these: the rest are on Notifications. */
   readonly readyMore: boolean;
-  /** The agents that wait for the viewer's answer to something they asked, by login (./ready.ts). */
-  readonly asking: readonly string[];
+  /** The agents that wait for the viewer's answer to something they asked, and where (./ready.ts). */
+  readonly asking: readonly Question[];
   /** Every ask was read, so none of those is missing. */
   readonly askingWhole: boolean;
   /** The logins of the accounts the viewer answers for: their own and the organizations they own. Their agents are the viewer's. */
