@@ -48,8 +48,8 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "construct")],
     subrequests: 0,
     summary: "Construct (Account's create). 201, or 409 once constructed.",
-    // Its schema made, table by table, and its record: once in its life. Measured: 396 read, 125 written.
-    rows: { read: 430, written: 140 },
+    // Its schema made, table by table, and its record: once in its life. Measured: 440 read, 138 written.
+    rows: { read: 480, written: 150 },
   },
   {
     aspect: "inbox",
@@ -325,6 +325,31 @@ const INBOX_ROUTES: readonly Route[] = [
   },
   {
     aspect: "slots",
+    method: "GET",
+    path: "/deliveries/acknowledged",
+    accepts: [principal, service(FRONTS, "inbox")],
+    subrequests: 0,
+    summary:
+      "The lines the caller's session acknowledged last, at most 50 and the few acknowledgments before on each: {lines: [{line, at}]}, `line` the 8 hex digits a delivery's id begins that line with. githost's plugin looks for them in the conversation a session starts with (githost#742). Empty for a credential that isn't a session's.",
+    rows: { read: 70, written: 0 },
+  },
+  {
+    aspect: "slots",
+    method: "POST",
+    path: "/deliveries/again",
+    accepts: [principal, service(FRONTS, "inbox")],
+    subrequests: 2,
+    summary:
+      "{lines}: those of /deliveries/acknowledged the session's conversation doesn't have, since it went back to before them. Each is ready again, says it was given before, and says everything lost; at most a delivery's worth, and each at most 3 times. {again}: how many. An ended session's is 409.",
+    // Its items are the lines given again.
+    rows: {
+      read: 80,
+      written: 8,
+      each: { read: 12, written: 12, most: DELIVERY_LINES },
+    },
+  },
+  {
+    aspect: "slots",
     method: "POST",
     path: "/deliveries/:deliveryId/ack",
     accepts: [principal, service(FRONTS, "inbox")],
@@ -338,9 +363,11 @@ const INBOX_ROUTES: readonly Route[] = [
     // From an agent's session, each line it hears also keeps the slot's last acknowledgment, a row and
     // its index entry, so an end heard later can put it back (githost#279): 2 written a line. Measured
     // with a whole delivery of mentions: 166 read and 61 written, where it was 21 written before.
+    // A line that had been put back or given again (githost#742) has its mark read and taken away: 4 read
+    // and 1 written more, each. Measured with a whole delivery of them: 265 read and 81 written.
     rows: {
-      read: 70,
-      written: 28 + 2 * DELIVERY_LINES,
+      read: 70 + 4 * DELIVERY_LINES,
+      written: 28 + 3 * DELIVERY_LINES,
       each: {
         read: 5,
         written: 4,

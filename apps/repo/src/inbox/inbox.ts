@@ -379,6 +379,11 @@ interface Thread {
    */
   readonly handedToEnded?: { readonly endedAt: number } | undefined;
   /**
+   * In a delivery only: this session was given it at `at` and took it in, and its conversation has gone
+   * back to before then (githost#742). Some of it may be done already.
+   */
+  readonly givenBefore?: { readonly at: number } | undefined;
+  /**
    * A review was asked of them, and it isn't their move: the pull request waits on its author, or they
    * gave it, or it was withdrawn or closed. Absent on every other thread.
    */
@@ -478,6 +483,19 @@ interface Scope {
  */
 interface Withheld {
   readonly withheld?: readonly string[];
+}
+
+/** The most lines `/deliveries/acknowledged` names: 50 slots, each with the 4 acknowledgments before its last. */
+const LINES_MAX = 250;
+
+/** `GET /deliveries/acknowledged`: each line as a delivery's id begins it, and when it was acknowledged. */
+interface AcknowledgedAnswer {
+  readonly lines: readonly { readonly line: string; readonly at: number }[];
+}
+
+/** `POST /deliveries/again`: how many lines are offered again. */
+interface AgainAnswer {
+  readonly again: number;
 }
 
 /** `POST /deliveries/take`: what was ready, handed to the taker; null when nothing is. */
@@ -995,6 +1013,8 @@ export type {
   ChannelFrame,
   Scope,
   Withheld,
+  AcknowledgedAnswer,
+  AgainAnswer,
   TakeAnswer,
   AsleepBody,
   WaitsBody,
@@ -1018,6 +1038,7 @@ export {
   ASK_KIND_NAMES,
   DEVICES_FULL_MESSAGE,
   isAskKind,
+  LINES_MAX,
   MAX_DEVICES,
   PUSH_SERVICE_MESSAGE,
   inboxObjectName as objectName,

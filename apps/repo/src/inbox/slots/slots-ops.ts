@@ -217,6 +217,8 @@ const rank = (r: string): number => priorityOf(r);
 
 /** The paths a watch's line names at most. */
 const NAMED_PATHS = 5;
+/** The most a line names of who changed it since it was last heard. */
+const CHANGED_BY = 5;
 const ZERO_OID = "0000000000000000000000000000000000000000";
 
 /** The slot (and thread) a subject is kept under: `<repoId>|<Type>|<id>`, `0|…` with no repository. */
@@ -525,7 +527,11 @@ function deliverSlot(
         );
   const by: number[] =
     row === undefined ? [] : [...(stored(row.by, idsOf) ?? [])];
-  if (d.actor !== null && !by.includes(d.actor.accountId) && by.length < 5)
+  if (
+    d.actor !== null &&
+    !by.includes(d.actor.accountId) &&
+    by.length < CHANGED_BY
+  )
     by.push(d.actor.accountId);
   const next = d.reach ?? null;
   let watch: Inbox.WatchMatch | null = null;
@@ -1792,12 +1798,14 @@ function hand(
         since: t,
         said: { id: saidId(facets), facets },
       });
-      const endedAt = putBack.get(r.key);
+      const back = putBack.get(r.key);
       const shown = placed(context, chain, thread);
       threads.push(
-        endedAt === undefined
+        back === undefined
           ? shown
-          : { ...shown, handedToEnded: { endedAt } },
+          : back.lost
+            ? { ...shown, givenBefore: { at: back.at } }
+            : { ...shown, handedToEnded: { endedAt: back.at } },
       );
     }
     if (threads.length === 0) return null;
@@ -1851,23 +1859,131 @@ function putBackEnded(
   const { sql } = context;
   let back = 0;
   for (const ack of WakeSql.takeAcks(sql, session, endedAt)) {
-    const r = SlotsSql.selectHeard(sql, ack.key, null);
-    if (r === undefined || r.fired === null || r.delivered !== ack.fired)
-      continue;
-    const b = ack.before;
-    SlotsSql.hear(sql, ack.key, {
-      ...b,
-      ask: rowAsk(r, SlotsSql.heldOf(b.seen), SlotsSql.heldOf(r.now)),
-      t,
-    });
-    // A goal or message it heard was marked read (ack): unread again, so it's ready.
-    ThreadsSql.unreadKey(sql, ack.key);
-    WakeSql.putBack(sql, ack.key, endedAt);
-    back++;
+    const from = [...ack.earlier, ack].find((a) => a.at >= endedAt) ?? ack;
+    if (
+      unhear(context, ack, from, t, {
+        at: endedAt,
+        lost: false,
+        times: ack.times,
+      })
+    )
+      back++;
   }
   countItems(back);
   if (back > 0) settleAt(sql, t);
   return back;
+}
+
+/**
+ * A slot goes back to what it was before the acknowledgment `from`, unless something has heard it since
+ * its session's last (`ack`): it's ready again, and its next delivery says why. Whether it went back.
+ * Before its last, its line says only what came after an earlier one: so it settles anew, at once, and
+ * says all that came since `from`.
+ */
+function unhear(
+  context: Ctx.Context,
+  ack: WakeSql.SessionAck,
+  from: WakeSql.Acked,
+  t: number,
+  why: WakeSql.PutBack,
+): boolean {
+  const { sql } = context;
+  const r = SlotsSql.selectHeard(sql, ack.key, null);
+  if (r === undefined || r.fired === null || r.delivered !== ack.fired)
+    return false;
+  const anew = ackedIn(ack).filter((a) => a.at >= from.at);
+  const b: WakeSql.Before =
+    from === ack
+      ? ack.before
+      : {
+          ...from.before,
+          delivered: r.fired,
+          due: t,
+          firstAt: t,
+          by: JSON.stringify(
+            [
+              ...new Set(anew.flatMap((a) => stored(a.before.by, idsOf) ?? [])),
+            ].slice(-CHANGED_BY),
+          ),
+          reach: anew.some((a) => a.before.reach === "now")
+            ? "now"
+            : from.before.reach,
+        };
+  SlotsSql.hear(sql, ack.key, {
+    ...b,
+    ask: rowAsk(r, SlotsSql.heldOf(b.seen), SlotsSql.heldOf(r.now)),
+    t,
+  });
+  // A goal or message it heard was marked read (ack): unread again, so it's ready.
+  ThreadsSql.unreadKey(sql, ack.key);
+  WakeSql.putBack(sql, ack.key, why);
+  return true;
+}
+
+/** The most lines a session is asked about as it starts, the newest it acknowledged. */
+const RECHECKED = 50;
+/** The most times a line is given again as lost: past it, whatever can't find it won't. */
+const AGAIN_MOST = 3;
+
+const ackedIn = (ack: WakeSql.SessionAck): readonly WakeSql.Acked[] => [
+  ...ack.earlier,
+  ack,
+];
+
+/**
+ * `GET /deliveries/acknowledged`: the lines this session acknowledged last, each as a delivery's id names
+ * it (ringId), and when. The plugin looks for each in the conversation it starts with, which can be
+ * older than they are: its machine died and came back from an earlier save (githost#742). Only read.
+ */
+function acknowledged(
+  context: Ctx.Context,
+  session: string | null,
+): Inbox.AcknowledgedAnswer["lines"] {
+  if (session === null) return [];
+  const acks = WakeSql.selectAcks(context.sql, session, RECHECKED);
+  return acks.flatMap((ack) =>
+    ackedIn(ack).map((a) => ({
+      line: ringId({ key: ack.key, fired: a.fired }),
+      at: a.at,
+    })),
+  );
+}
+
+/**
+ * `POST /deliveries/again`: the session's conversation doesn't have these lines, though it acknowledged
+ * them (githost#742). Each goes back to before the oldest of its missing acknowledgments, so the next
+ * delivery says all that was lost, and that it was given before. At most a delivery's worth, the newest,
+ * and none more than AGAIN_MOST times. How many went back. In a transaction.
+ */
+function giveAgain(
+  context: Ctx.Context,
+  session: string | null,
+  missing: ReadonlySet<string>,
+  t: number,
+): number {
+  if (session === null || missing.size === 0) return 0;
+  const { sql } = context;
+  const back: string[] = [];
+  for (const ack of WakeSql.selectAcks(sql, session, RECHECKED)) {
+    if (back.length === DELIVERY_LINES) break;
+    if (ack.times >= AGAIN_MOST) continue;
+    const from = ackedIn(ack).find((a) =>
+      missing.has(ringId({ key: ack.key, fired: a.fired })),
+    );
+    if (
+      from !== undefined &&
+      unhear(context, ack, from, t, {
+        at: from.at,
+        lost: true,
+        times: ack.times + 1,
+      })
+    )
+      back.push(ack.key);
+  }
+  WakeSql.forgetAcks(sql, back);
+  countItems(back.length);
+  if (back.length > 0) settleAt(sql, t);
+  return back.length;
 }
 
 /** `POST /deliveries/take`: what's ready now within the token's scope; no wait. `turn`: one is starting. */
@@ -2017,6 +2133,13 @@ function ack(
     const home = agent ? ChainSql.select(sql)?.owner : undefined;
     let taken = 0;
     let again = false;
+    const putBack =
+      agent && WakeSql.anyPutBack(sql)
+        ? WakeSql.selectPutBack(
+            sql,
+            lines.map((l) => l.key),
+          )
+        : new Map<string, WakeSql.PutBack>();
     for (const line of lines) {
       const { key } = line;
       const r = SlotsSql.selectHeard(sql, key, scope);
@@ -2090,6 +2213,7 @@ function ack(
             due: r.due,
             firstAt: r.firstAt,
           },
+          times: putBack.get(key)?.times ?? 0,
         });
       SlotsSql.hear(sql, key, {
         delivered: r.fired,
@@ -2112,6 +2236,7 @@ function ack(
           accountId: context.entity.accountId,
           at: t,
           session,
+          ...(putBack.get(key)?.lost === true ? { again: true } : {}),
         });
     }
     if (again) settleAt(sql, t);
@@ -2226,6 +2351,8 @@ function messageState(
 }
 
 export {
+  acknowledged,
+  giveAgain,
   putBackEnded,
   LEASE_MS,
   SETTLE_CEILING_MS,

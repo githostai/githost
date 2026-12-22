@@ -28,6 +28,7 @@ export const SERVER = "githost";
 const TAKE = "take_delivery";
 const ACK = "ack_delivery";
 const WAITING = "waiting_delivery";
+const RECHECK = "recheck_deliveries";
 const SESSION = "session";
 const USAGE = "report_usage";
 const SINCE = "status_since";
@@ -38,6 +39,7 @@ export const HIDDEN = [
   TAKE,
   ACK,
   WAITING,
+  RECHECK,
   SESSION,
   USAGE,
   SINCE,
@@ -129,6 +131,11 @@ export interface Line {
    * `handed_to_ended_session`, githost#279); undefined when none was.
    */
   endedFirst: number | undefined;
+  /**
+   * When this session was given it before, its conversation having gone back to before then (githost's
+   * `given_before`, githost#742); undefined when it wasn't.
+   */
+  givenBefore: number | undefined;
 }
 
 /**
@@ -298,6 +305,9 @@ function parseLine(x: unknown): Line | undefined {
     at: timeOf(x, "updated_at"),
     endedFirst: isObj(x.handed_to_ended_session)
       ? timeOf(x.handed_to_ended_session, "ended_at")
+      : undefined,
+    givenBefore: isObj(x.given_before)
+      ? timeOf(x.given_before, "at")
       : undefined,
   };
 }
@@ -522,6 +532,8 @@ const MAX_ANSWER = 900;
 
 export function renderLine(l: Line, now = Date.now()): string {
   const line = lineOf(l, now);
+  if (l.givenBefore !== undefined)
+    return `${line}\n  (You were given this ${dated(l.givenBefore, now)}, and your conversation has since gone back to before then, so you don't remember it. Some of it may be done: check what you pushed and wrote since before you act, then do the rest.)`;
   return l.endedFirst === undefined
     ? line
     : `${line}\n  (This went first to a session of yours that ended ${dated(l.endedFirst, now)}, which took it in. Check whether anything was done about it before you act.)`;
@@ -2345,7 +2357,141 @@ export interface Port {
   session(): Promise<unknown>;
   /** Whether the transcript already holds this text. */
   holds(text: string): Promise<boolean>;
+  /** `recheck_deliveries`: with no `lost`, the lines this session acknowledged last; with it, those are given again. */
+  recheck(lost?: readonly string[]): Promise<unknown>;
+  /** The conversation's file, read from its end; undefined where there's none to read. */
+  file(): Promise<ConversationFile | undefined>;
   log(text: string): void;
+}
+
+/** The conversation's file as it stands. */
+export interface ConversationFile {
+  readonly size: number;
+  read(offset: number, length: number): Promise<Uint8Array>;
+}
+
+/** A line the session acknowledged: how a delivery's id begins it, and when. */
+interface AckedLine {
+  readonly line: string;
+  readonly at: number;
+}
+
+/** The digits of a delivery's id that name a line and its ring; the rest of LINE_ID_LENGTH is what it said. */
+const RING_LENGTH = 8;
+/** How much of the conversation is read at a time, from its end. */
+const LOOK_BYTES = 4 * 1024 * 1024;
+/**
+ * What went in up to this long before a line that's there may still have been acknowledged after it, as
+ * when an acknowledgment was tried again. Anything acknowledged longer before it is there too.
+ */
+const ACK_ORDER_MS = 2 * 60_000;
+
+/** The rings of every delivery named in `text`. */
+function ringsIn(text: string): string[] {
+  return [...text.matchAll(/githost delivery ([0-9a-f]{12,})/g)].flatMap((m) =>
+    lineIdsOf(m[1] ?? "").map((l) => l.slice(0, RING_LENGTH)),
+  );
+}
+
+/**
+ * The rings a line of the conversation's file gave the session. Not one it wrote or read itself, which may
+ * quote an id, nor one Claude Code only queued: the machine may have died with it still waiting.
+ */
+function ringsGiven(line: string): string[] {
+  if (!line.includes("githost delivery ")) return [];
+  let l: unknown;
+  try {
+    l = JSON.parse(line);
+  } catch {
+    return [];
+  }
+  if (!isObj(l) || l.isSidechain === true) return [];
+  if (l.type === "assistant" || l.type === "queue-operation") return [];
+  const content = isObj(l.message) ? l.message.content : undefined;
+  if (
+    Array.isArray(content) &&
+    content.some((b) => isObj(b) && b.type === "tool_result")
+  )
+    return [];
+  return ringsIn(line);
+}
+
+/** How much of a conversation's beginning is read for when it began. */
+const HEAD_BYTES = 64 * 1024;
+
+/** When the conversation began, by its first line that says; undefined where none near its start does. */
+async function beganAt(file: ConversationFile): Promise<number | undefined> {
+  const head = await file.read(0, Math.min(HEAD_BYTES, file.size));
+  const at = /"timestamp":"([^"]+)"/.exec(new TextDecoder().decode(head))?.[1];
+  const t = at === undefined ? NaN : Date.parse(at);
+  return Number.isNaN(t) ? undefined : t;
+}
+
+/**
+ * Of the lines the session acknowledged, those its conversation doesn't have (githost#742). A machine that
+ * died comes back with the conversation as it was last saved, which is always how the whole one began: so
+ * one line that's there says everything acknowledged well before it is too, however long ago that is, and
+ * a wake where nothing was lost reads only the file's end. What was acknowledged before the conversation
+ * began was never in it (somebody cleared it), unless it began as this session started, at `started`: then
+ * the one before couldn't be gone on with. `shown`: rings that went in here already.
+ */
+export async function lostLines(
+  acked: readonly AckedLine[],
+  file: ConversationFile | undefined,
+  shown: ReadonlySet<string>,
+  started: number,
+): Promise<string[]> {
+  const found = new Set(shown);
+  /** When the newest line that's there was acknowledged. */
+  const last = (): number | undefined => {
+    const there = acked.flatMap((a) => (found.has(a.line) ? [a.at] : []));
+    return there.length === 0 ? undefined : Math.max(...there);
+  };
+  const missing = (): AckedLine[] => {
+    const since = (last() ?? 0) - ACK_ORDER_MS;
+    return acked.filter((a) => !found.has(a.line) && a.at > since);
+  };
+  let end = file?.size ?? 0;
+  let tail = new Uint8Array();
+  // Once a line is there, what went in around it is in the same part of the file or the one before.
+  let more = 1;
+  while (file !== undefined && end > 0 && missing().length > 0) {
+    if (last() !== undefined && more-- === 0) break;
+    const from = Math.max(0, end - LOOK_BYTES);
+    const part = await file.read(from, end - from);
+    const bytes = new Uint8Array(part.length + tail.length);
+    bytes.set(part);
+    bytes.set(tail, part.length);
+    // Its first line began in the part before: read with that one.
+    const cut = from === 0 ? 0 : bytes.indexOf(10) + 1;
+    if (from > 0 && cut === 0) tail = bytes;
+    else {
+      tail = bytes.slice(0, cut);
+      for (const line of new TextDecoder()
+        .decode(bytes.subarray(cut))
+        .split("\n"))
+        for (const ring of ringsGiven(line)) found.add(ring);
+    }
+    end = from;
+  }
+  let lost = missing();
+  if (lost.length > 0 && file !== undefined && file.size > 0) {
+    const began = await beganAt(file);
+    if (began !== undefined && began < started - ACK_ORDER_MS)
+      lost = lost.filter((a) => a.at > began);
+  }
+  return [...new Set(lost.map((a) => a.line))];
+}
+
+/** `recheck_deliveries`' lines; undefined when it isn't in a shape known here. */
+function ackedOf(x: unknown): AckedLine[] | undefined {
+  if (!isObj(x) || !Array.isArray(x.lines)) return undefined;
+  return x.lines.flatMap((l: unknown) => {
+    const at = isObj(l) ? timeOf(l, "at") : undefined;
+    return isObj(l) && typeof l.line === "string" && at !== undefined
+      ? [{ line: l.line, at }]
+      : [];
+  });
 }
 
 /** How long what isn't ready for the agent waits for a turn to start anyway, before the plugin starts one. */
@@ -2480,6 +2626,8 @@ export class Courier {
   private out = false;
   /** The session's goal has been said, or needed no saying, since this copy started. */
   private begun = false;
+  /** What the conversation lost since it was acknowledged has been looked for, once, as this copy started. */
+  private rechecked = false;
   /** The session refused the goal (a Stop stands): offered again when a turn ends, not each tick. */
   private goalRefused = false;
   /** Told once a goal set since the start has been said in the session (the status's Nudge). */
@@ -2516,10 +2664,13 @@ export class Courier {
 
   private readonly port: Port;
   private readonly now: () => number;
+  /** When this copy started. */
+  private readonly started: number;
 
   constructor(port: Port, now: () => number = () => Date.now()) {
     this.port = port;
     this.now = now;
+    this.started = now();
   }
 
   /** One tick of the loop: settle owed acks, then one long-poll and what it brings. */
@@ -2543,6 +2694,7 @@ export class Courier {
       // Nothing is taken until githost has said whose session this is: a failed read could be a
       // person's. Thrown, so the loop backs off as for any failure.
       if (this.session === undefined) throw new Unread();
+      if (!this.rechecked) await this.recheck();
       const answer = await this.port.take(WAIT_S, this.live);
       this.failures = 0;
       if (isMoved(answer)) return this.leave();
@@ -2593,6 +2745,48 @@ export class Courier {
     if (this.forPerson) return false;
     this.begun = await this.sayGoal();
     return this.begun;
+  }
+
+  /**
+   * Before the first take: what this session acknowledged and its conversation doesn't have is offered
+   * again (githost#742). Every wake comes through here, nearly always with nothing lost. Thrown on when
+   * githost can't be reached, so it's looked for again; a githost without the tool, or a file that can't
+   * be read, leaves things as they are, and the log says so.
+   */
+  private async recheck(): Promise<void> {
+    let acked: AckedLine[];
+    try {
+      acked = ackedOf(await this.port.recheck()) ?? [];
+    } catch (err) {
+      if (!(err instanceof Refused) && !/unknown tool/i.test(String(err)))
+        throw err;
+      this.rechecked = true;
+      return;
+    }
+    if (acked.length > 0) {
+      let lost: string[];
+      try {
+        lost = await lostLines(
+          acked,
+          await this.port.file(),
+          new Set([...this.shown].map((l) => l.slice(0, RING_LENGTH))),
+          this.started,
+        );
+      } catch (err) {
+        this.rechecked = true;
+        this.port.log(
+          `githost: the conversation couldn't be read, so what it may have lost isn't given again (${String(err)})`,
+        );
+        return;
+      }
+      if (lost.length > 0) {
+        await this.port.recheck(lost);
+        this.port.log(
+          `githost: this conversation went back to before ${lost.length} of what it was given: given again`,
+        );
+      }
+    }
+    this.rechecked = true;
   }
 
   /** The session, read if it isn't known yet: a model request can come before the first tick. */
@@ -3359,6 +3553,30 @@ export function port($: Host): Port {
     submit: async (text) => (await submitOwn($, text)).drop,
     holds: async (text) =>
       (await $.session.messages()).some((m) => m.text.includes(text)),
+    recheck: (lost) =>
+      callWithin($, ANSWER_MS, RECHECK, lost === undefined ? {} : { lost }),
+    file: async () => {
+      const { transcriptPath } = await $.session.info();
+      if (transcriptPath === undefined || transcriptPath === "")
+        return undefined;
+      // A conversation nothing was said in yet has no file.
+      if (!(await $.fs.exists(transcriptPath))) return undefined;
+      const { size } = await $.fs.stat(transcriptPath);
+      return {
+        size,
+        read: async (offset, length) => {
+          const r = await $.fs.read(transcriptPath, {
+            as: "bytes",
+            offset,
+            length,
+          });
+          return Uint8Array.from(
+            atob(typeof r === "string" ? r : r.base64),
+            (c) => c.charCodeAt(0),
+          );
+        },
+      };
+    },
     log: (text) => void $.ui.log(logged(text)),
   };
 }

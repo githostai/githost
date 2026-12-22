@@ -1,0 +1,318 @@
+// What a conversation lost since githost was told it was taken in (githost#742): a machine that died comes
+// back with the conversation as it was last saved, so the plugin looks for each line it acknowledged.
+//
+//   node --test plugins/githost/test/lost.test.ts
+import assert from "node:assert/strict";
+import { after, describe, test } from "node:test";
+import {
+  Courier,
+  type ConversationFile,
+  lostLines,
+  port,
+  renderLine,
+  type Line,
+} from "../hooks/register.ts";
+import { bareHost, startStub, type Stub } from "./stub.ts";
+
+const MINUTE = 60_000;
+const T0 = Date.parse("2026-12-21T12:00:00Z");
+/** The nth line's ring, and the delivery that carried it. */
+const ring = (n: number): string => n.toString(16).padStart(8, "0");
+const delivery = (n: number): string => ring(n) + "beef";
+/** The nth line, acknowledged n minutes after the conversation began. */
+const acked = (n: number) => ({ line: ring(n), at: T0 + n * MINUTE });
+
+const at = (n: number): string => new Date(T0 + n * MINUTE).toISOString();
+const given = (n: number, id = delivery(n)): object => ({
+  type: "user",
+  timestamp: at(n),
+  message: {
+    content: `The githost plugin sent a message: githost delivery ${id}: 1 subject`,
+  },
+});
+const reply = (n: number, text = "Done."): object => ({
+  type: "assistant",
+  timestamp: at(n),
+  message: { content: [{ type: "text", text }] },
+});
+
+/** A conversation's file with these lines, and how much of it was read. */
+function fileOf(
+  lines: readonly object[],
+): ConversationFile & { read_: number } {
+  const bytes = new TextEncoder().encode(
+    lines.map((l) => JSON.stringify(l) + "\n").join(""),
+  );
+  const f = {
+    size: bytes.length,
+    read_: 0,
+    read: async (offset: number, length: number) => {
+      f.read_ += length;
+      return bytes.slice(offset, offset + length);
+    },
+  };
+  return f;
+}
+const none = new Set<string>();
+const later = T0 + 600 * MINUTE;
+
+void describe("what a conversation lost", () => {
+  void test("nothing, when it slept and woke with all it was given", async () => {
+    const file = fileOf([1, 10, 20].flatMap((n) => [given(n), reply(n)]));
+    assert.deepEqual(
+      await lostLines([20, 10, 1].map(acked), file, none, later),
+      [],
+    );
+  });
+
+  void test("what was given after the save it came back from, and nothing before", async () => {
+    const file = fileOf([1, 10].flatMap((n) => [given(n), reply(n)]));
+    assert.deepEqual(
+      await lostLines([30, 20, 10, 1].map(acked), file, none, later),
+      [ring(30), ring(20)],
+    );
+  });
+
+  void test("a line that's there answers for all well before it, so one never shown isn't given at every wake", async () => {
+    // 5 was acknowledged without being shown, as the plugin does with what it drops.
+    const file = fileOf([given(1), given(10)]);
+    assert.deepEqual(
+      await lostLines([10, 5, 1].map(acked), file, none, later),
+      [],
+    );
+  });
+
+  void test("one acknowledged about when another was is looked for itself", async () => {
+    const file = fileOf([given(1), given(10)]);
+    const close = { line: ring(9), at: T0 + 9.5 * MINUTE };
+    assert.deepEqual(await lostLines([acked(10), close], file, none, later), [
+      ring(9),
+    ]);
+  });
+
+  void test("an id it only queued, wrote or read isn't one it was given", async () => {
+    const name = `githost delivery ${delivery(20)}`;
+    const file = fileOf([
+      given(1),
+      {
+        type: "queue-operation",
+        operation: "enqueue",
+        timestamp: at(20),
+        content: name,
+      },
+      reply(20, name),
+      {
+        type: "user",
+        timestamp: at(20),
+        message: { content: [{ type: "tool_result", content: name }] },
+      },
+    ]);
+    assert.deepEqual(await lostLines([20, 1].map(acked), file, none, later), [
+      ring(20),
+    ]);
+    // One that went in mid-turn, from the queue, is.
+    const taken = fileOf([
+      given(1),
+      {
+        type: "attachment",
+        timestamp: at(20),
+        attachment: { type: "queued_command", prompt: name },
+      },
+    ]);
+    assert.deepEqual(
+      await lostLines([20, 1].map(acked), taken, none, later),
+      [],
+    );
+  });
+
+  void test("each line of a delivery that carried several is known by itself", async () => {
+    const file = fileOf([given(1), given(20, delivery(20) + delivery(21))]);
+    assert.deepEqual(
+      await lostLines([22, 21, 20].map(acked), file, none, later),
+      [ring(22)],
+    );
+  });
+
+  void test("nothing from before somebody cleared it, but all of it when it began again as this session started", async () => {
+    const cleared = fileOf([
+      { type: "user", timestamp: at(50), message: { content: "hello" } },
+    ]);
+    assert.deepEqual(
+      await lostLines([60, 40, 1].map(acked), cleared, none, later),
+      [ring(60)],
+    );
+    const began = T0 + 50 * MINUTE;
+    assert.deepEqual(
+      await lostLines([40, 1].map(acked), cleared, none, began),
+      [ring(40), ring(1)],
+    );
+    assert.deepEqual(
+      await lostLines([40, 1].map(acked), undefined, none, later),
+      [ring(40), ring(1)],
+    );
+  });
+
+  void test("nothing from a summarized conversation: its file keeps what the summary replaced", async () => {
+    const file = fileOf([
+      given(1),
+      given(10),
+      { type: "system", subtype: "compact_boundary", timestamp: at(15) },
+      {
+        type: "user",
+        isCompactSummary: true,
+        timestamp: at(15),
+        message: { content: "This session is being continued: two issues." },
+      },
+      reply(16),
+    ]);
+    assert.deepEqual(
+      await lostLines([10, 1].map(acked), file, none, later),
+      [],
+    );
+    // What came after the save, though, is gone from a summarized one as from any other.
+    assert.deepEqual(
+      await lostLines([20, 10, 1].map(acked), file, none, later),
+      [ring(20)],
+    );
+  });
+
+  void test("nothing from a copy Claude Code went on in, which has the lines under another session's name", async () => {
+    const copied = fileOf(
+      [given(1), reply(1), given(10)].map((l) => ({
+        ...l,
+        sessionId: "another",
+      })),
+    );
+    // The copy is made as this session starts; its lines keep their own times.
+    assert.deepEqual(
+      await lostLines([10, 1].map(acked), copied, none, T0 + 30 * MINUTE),
+      [],
+    );
+  });
+
+  void test("a long conversation is read from its end, only as far as it takes", async () => {
+    const big = "x".repeat(1024 * 1024);
+    const file = fileOf([
+      given(1),
+      ...Array.from({ length: 20 }, () => reply(2, big)),
+      given(30),
+      reply(30),
+    ]);
+    assert.deepEqual(
+      await lostLines([30, 1].map(acked), file, none, later),
+      [],
+    );
+    assert.ok(file.read_ < 5 * 1024 * 1024, String(file.read_));
+    // A line that spans what's read at a time is still read whole.
+    const wide = fileOf([
+      given(1),
+      { ...given(5), more: "y".repeat(9 * 1024 * 1024) },
+      reply(6, big.repeat(3)),
+    ]);
+    assert.deepEqual(await lostLines([5, 1].map(acked), wide, none, later), []);
+  });
+});
+
+void describe("the plugin, as its session starts", () => {
+  const stubs: Stub[] = [];
+  after(async () => {
+    for (const s of stubs) await s.close();
+  });
+  const courier = async (
+    file: ConversationFile | undefined,
+    logs: string[],
+  ) => {
+    const stub = await startStub();
+    stubs.push(stub);
+    stub.setAcknowledged([2, 1].map((n) => ({ line: ring(n), at: at(n) })));
+    const base = bareHost();
+    let id = 0;
+    const p = port({
+      ...base,
+      mcp: {
+        connect: async () => ({ isConnected: true }),
+        call: async (_server, name, args) => {
+          const res = await fetch(stub.url, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              jsonrpc: "2.0",
+              id: ++id,
+              method: "tools/call",
+              params: { name, arguments: args ?? {} },
+            }),
+          });
+          return ((await res.json()) as { result: never }).result;
+        },
+      },
+      clock: {
+        every: () => undefined,
+        sleep: (ms) => new Promise((r) => void setTimeout(r, ms).unref()),
+      },
+    });
+    const c = new Courier({
+      ...p,
+      take: async () => ({ delivery: null }),
+      file: async () => file,
+      log: (t) => void logs.push(t),
+    });
+    return { stub, c };
+  };
+
+  void test("names what's missing once, before it takes anything", async () => {
+    const logs: string[] = [];
+    const { stub, c } = await courier(fileOf([given(-10), given(-5)]), logs);
+    await c.tick();
+    await c.tick();
+    assert.deepEqual(stub.lost, [[ring(2), ring(1)]]);
+    assert.match(logs.join("\n"), /went back to before 2 of what it was given/);
+  });
+
+  void test("says nothing on an ordinary wake", async () => {
+    const logs: string[] = [];
+    const { stub, c } = await courier(fileOf([given(1), given(2)]), logs);
+    await c.tick();
+    assert.deepEqual(stub.lost, []);
+    assert.deepEqual(logs, []);
+  });
+
+  void test("gives nothing again when the conversation can't be read", async () => {
+    const logs: string[] = [];
+    const { stub, c } = await courier(
+      { size: 10, read: () => Promise.reject(new Error("no")) },
+      logs,
+    );
+    await c.tick();
+    assert.deepEqual(stub.lost, []);
+    assert.match(logs.join("\n"), /couldn't be read/);
+  });
+});
+
+void test("a line given again says so, and to check what was done", () => {
+  const now = T0 + 60 * MINUTE;
+  const line: Line = {
+    thread: "7",
+    reason: "assign",
+    subject: {
+      type: "issue",
+      repo: "acme/web",
+      number: 7,
+      title: "Four steps",
+      url: "https://git.example.com/acme/web/issues/7",
+    },
+    change: "assigned to you by ana",
+    range: undefined,
+    message: undefined,
+    reach: undefined,
+    meantFor: undefined,
+    tier: "ready_for_you",
+    said: [],
+    at: undefined,
+    endedFirst: undefined,
+    givenBefore: now - 5 * MINUTE,
+  };
+  assert.match(
+    renderLine(line, now),
+    /\(You were given this 5 minutes ago \(.*\), and your conversation has since gone back to before then.*then do the rest\.\)$/,
+  );
+});
