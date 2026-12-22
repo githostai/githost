@@ -259,6 +259,11 @@ function setFolders(sql: SqlStorage, folders: AgentFolders): void {
   );
 }
 
+/** It's deleted: what its last looks found there is nobody's to read any more, and names files (1 W). */
+function clearFound(sql: SqlStorage): void {
+  sql.exec("UPDATE codespace SET unpushed = NULL, folders = NULL WHERE k = 1");
+}
+
 /** What it's to keep, as its githostd takes it; undefined: nothing (1 R). */
 function selectKeep(sql: SqlStorage): RunnerQueue.KeepJob | undefined {
   const row = sql
@@ -307,6 +312,7 @@ export {
   selectCodespace as select,
   setSetup,
   setUnpushed,
+  clearFound,
   selectFolders,
   setFolders,
   selectCrashes,

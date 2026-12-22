@@ -9,6 +9,7 @@
 // generated id could make: those two rows are written directly.
 import type { CannotStart } from "@githost/lib/cannot-start";
 import { COMMAND_STOPPED, GOAL_UNASKED } from "@githost/lib/causes";
+import type { DeletedWith } from "@githost/lib/codespace-deleted";
 import { devcontainerStart } from "@githost/lib/devcontainer";
 import { HttpError } from "@githost/lib/http-error";
 import * as Inbound from "@githost/lib/inbound";
@@ -1615,6 +1616,7 @@ describe("the outbox", () => {
             kept: kept(n),
             until: null,
             work: null,
+            deleted: null,
           });
         // As queueSend does: the mark, and the send.
         if (OutboxSql.markSend(sql))
@@ -6937,7 +6939,9 @@ describe("a person's own codespace", () => {
       await ok(CS, "POST", "/revoke", person);
       await later(0);
       expect(ends(f, "a-1")).toMatchObject([
-        { why: "retired; its codespace was deleted" },
+        { why: "retired; its codespace was deleted", work: "gone" },
+        // Nobody had looked in its folder.
+        { why: null, deleted: { found: null } },
       ]);
     });
   });
@@ -7037,6 +7041,202 @@ describe("a person's own codespace", () => {
     // Said each time: an engine that wasn't told so refuses, and hears it at the next.
     for (const asked of f.forgets)
       expect(asked).toMatchObject({ runnerId: "cs-1", deleted: true });
+  });
+
+  it("deleted, tells each agent there what of its own went with it, in numbers (githost#860)", async () => {
+    const f = await fresh(CS);
+    await putOk({ start: true });
+    await later(0);
+    await takeOne();
+    const folder = (name: string, files: number, commits: number) => ({
+      agent: "ann/" + name,
+      path: "/work/" + name,
+      bytes: 4096,
+      last_used_at: 5,
+      looked_at: 7,
+      session: false,
+      retired: false,
+      loose: { files, named: files === 0 ? [] : ["diary.txt"], whole: true },
+      unpushed: {
+        at: 7,
+        clones: [
+          {
+            path: "/work/" + name + "/site",
+            repository: "ann/site",
+            own: true,
+            branch: "main",
+            commits,
+            behind: 0,
+            files: 0,
+            stashes: 0,
+            unsure: false,
+          },
+        ],
+        more: 0,
+        unread: 0,
+        cut: false,
+      },
+    });
+    await report({
+      agent_folders: {
+        folders: [
+          folder("asleep", 1, 1),
+          folder("gone-on", 0, 2),
+          folder("clean", 0, 0),
+          folder("stopping", 0, 3),
+        ],
+        more: 0,
+      },
+    });
+    await runInDurableObject(
+      env.RunnerQueueDomain.get(env.RunnerQueueDomain.idFromName(CS)),
+      (_instance, state) => {
+        for (const [i, [name, at, nativeId]] of (
+          [
+            ["asleep", "asleep", "n-1"],
+            ["gone-on", "ended", "n-2"],
+            ["clean", "ended", "n-3"],
+            ["asleep", "ended", "n-0"],
+            ["unseen", "asleep", "n-4"],
+            ["never-ran", "starting", null],
+            ["stopping", "asleep", "n-6"],
+            ["let-go", "ended", "n-7"],
+          ] as const
+        ).entries()) {
+          const id = name + (nativeId === "n-0" ? "-0" : "-1");
+          SessionsSql.insertSession(state.storage.sql, {
+            id,
+            agentId: nativeId === "n-0" ? 910 : 910 + i,
+            agentLogin: "ann/" + name,
+            state: at,
+            since: Date.now(),
+            why: null,
+          });
+          if (nativeId !== null)
+            state.storage.sql
+              .exec(
+                "UPDATE sessions SET native_id = ? WHERE session_id = ? RETURNING session_id",
+                nativeId,
+                id,
+              )
+              .toArray();
+        }
+      },
+    );
+    // Its stop is still waiting for the codespace to answer.
+    await ok(CS, "POST", "/jobs", person, {
+      spec: {
+        kind: "stop",
+        agent: {
+          login: "ann/stopping",
+          name: "stopping",
+          email: "s@x.test",
+          budget: false,
+        },
+        session: "stopping-1",
+      },
+      agentId: 916,
+      ownerId: A.person,
+    });
+    await later(0);
+    f.sent.length = 0;
+    const auth: Caller = {
+      kind: "service",
+      iss: "auth",
+      purpose: "runner-removed",
+      for: "person",
+    };
+    await ok(CS, "POST", "/revoke", auth, { deleted: "person" });
+    await later(0);
+    const began = Date.now() - 60_000;
+    /** As it was said, its times since this test began as 0. */
+    const timeless = (d: DeletedWith | undefined): unknown =>
+      JSON.parse(JSON.stringify(d ?? null), (_k, v: unknown) =>
+        typeof v === "number" && v > began ? 0 : v,
+      );
+    const why = "its codespace was deleted";
+    const cause = "codespace-deleted";
+    const nothing = { commits: 0, files: 0, stashes: 0 };
+    expect(
+      f.sent
+        .map((m) => [m.session, m.why, m.cause, timeless(m.deleted)])
+        .toSorted(([a], [b]) => String(a).localeCompare(String(b))),
+    ).toEqual([
+      [
+        "asleep-1",
+        why,
+        cause,
+        {
+          why: "person",
+          at: 0,
+          found: { ...nothing, lookedAt: 7, commits: 1, loose: 1, whole: true },
+        },
+      ],
+      [
+        "clean-1",
+        null,
+        undefined,
+        {
+          why: "person",
+          at: 0,
+          found: { ...nothing, lookedAt: 7, commits: 0, loose: 0, whole: true },
+        },
+      ],
+      [
+        "gone-on-1",
+        null,
+        undefined,
+        {
+          why: "person",
+          at: 0,
+          found: { ...nothing, lookedAt: 7, commits: 2, loose: 0, whole: true },
+        },
+      ],
+      // Its folder was saved and let go before, so the look names none.
+      [
+        "let-go-1",
+        null,
+        undefined,
+        {
+          why: "person",
+          at: 0,
+          found: { ...nothing, lookedAt: 0, commits: 0, loose: 0, whole: true },
+        },
+      ],
+      [
+        "never-ran-1",
+        why,
+        cause,
+        {
+          why: "person",
+          at: 0,
+          found: { ...nothing, lookedAt: 0, commits: 0, loose: 0, whole: true },
+        },
+      ],
+      [
+        "stopping-1",
+        "stopped, not confirmed: " + why,
+        "stop-unconfirmed",
+        null,
+      ],
+      [
+        "stopping-1",
+        null,
+        undefined,
+        {
+          why: "person",
+          at: 0,
+          found: { ...nothing, lookedAt: 7, commits: 3, loose: 0, whole: true },
+        },
+      ],
+      ["unseen-1", why, cause, { why: "person", at: 0, found: null }],
+    ]);
+    expect(JSON.stringify(f.sent)).not.toContain("diary");
+    // Asked again, as auth's queue may: nothing more ends.
+    f.sent.length = 0;
+    await ok(CS, "POST", "/revoke", auth, { deleted: "person" });
+    await later(0);
+    expect(f.sent.filter((m) => m.why !== null)).toEqual([]);
   });
 
   it("tells the engine why it was deleted, each time it asks, as auth said and from nobody else", async () => {
