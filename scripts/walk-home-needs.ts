@@ -140,15 +140,15 @@ export default async function walk(w: Walk): Promise<void> {
   });
   await views("needs-lead-refused");
   await page.goto(`${base}/`);
-  await page.getByRole("link", { name: "Restart lead" }).click();
+  await page.getByRole("link", { name: "Renew lead" }).click();
   await page.waitForTimeout(800);
   check(
-    "the card's button opens the question that restarts the lead",
+    "the card's button opens the question that renews the lead",
     /harbor\/lead/.test(page.url()) &&
       (await page.locator("#renew").first().isVisible()),
     page.url(),
   );
-  await shot("restart-lead", true);
+  await shot("renew-lead", true);
   await page.goto(`${base}/`);
   const count = Number(
     /(\d+) of your agents are waiting for you/.exec(await heading())?.[1],

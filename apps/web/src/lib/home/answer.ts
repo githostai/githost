@@ -299,7 +299,7 @@ function noMessages(n: number, login: string | null): string {
   if (n > 1)
     return "The agents are running, but take nothing that's sent to them. Their computers may have stopped answering, or githost's plugin there.";
   const who = login === null ? "The agent" : shortOf(login);
-  return `${who} is running, but takes nothing that's sent. ${login === null ? "Its" : `${who}'s`} computer may have stopped answering, or githost's plugin there.`;
+  return `${who} is running, but takes nothing that's sent. ${login === null ? "Its" : `${who}'s`} computer may have stopped answering, or githost's plugin there.${login === null ? "" : ` Renewing ${who} starts a fresh session on the same goal.`}`;
 }
 
 /** Agents that wait for a lead that can't act now, and how many. */
