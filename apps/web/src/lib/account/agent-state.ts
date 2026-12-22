@@ -296,9 +296,9 @@ export const TRYING_READS =
 
 /**
  * A message it hasn't read yet, in words that say why where its state does: wherever the page lists
- * one (the "On" card, the stream), so they agree.
+ * one (the "On" card, the stream), so they agree. `sentAt`: when the message was sent.
  */
-export function notHeard(st: AgentState): string {
+export function notHeard(st: AgentState, sentAt: number): string {
   // Neither starts again by itself, and nothing sent to it since arrives (githost#200).
   if (st.label === "Retired") return "Not read before it retired";
   if (st.label === "Revoked")
@@ -321,8 +321,11 @@ export function notHeard(st: AgentState): string {
     return st.held.didnt
       ? "Not read yet. It reads this when it's started again."
       : "Not read yet. It reads this once it starts.";
+  // Sent before it started, as what woke it was: it's on no step this waits behind (githost#200).
   if (st.state === "running")
-    return "Not read yet. It reads this after the step it's on.";
+    return st.at !== null && sentAt <= st.at
+      ? "Not read yet. It has started, and reads this next."
+      : "Not read yet. It reads this after the step it's on.";
   // Waking or starting, with nothing in its way: on its way, which a person waits through gladly (githost#230).
   if (st.state === "starting" && st.why === null)
     return "Not read yet. It's waking, and reads this as it starts.";

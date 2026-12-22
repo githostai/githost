@@ -173,9 +173,14 @@ function waking(
   // On a person's own machine with no runner, nothing githost does wakes it: what's sent waits there.
   if (onMachine(live.runner)) return null;
   // A message sent to it since it fell asleep wakes it, whether or not the wake is recorded yet: right
-  // after you've written to it, it never reads as resting.
+  // after you've written to it, it never reads as resting. Its session keeps the wake before this one, which
+  // says nothing about this sleep (githost#200).
   const wokenAt =
-    live.wokenAt ?? (sentAt !== null && sentAt >= live.since ? sentAt : null);
+    live.wokenAt !== null && live.wokenAt >= live.since
+      ? live.wokenAt
+      : sentAt !== null && sentAt >= live.since
+        ? sentAt
+        : null;
   if (
     wokenAt === null ||
     budget?.exhausted === true ||

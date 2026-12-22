@@ -157,13 +157,17 @@ void test("written to while asleep, it reads Waking from the message's own time,
     endedWhy: null,
     wokenAt: null,
   };
-  const at = (sentAt: number | null, runner = asleep.runner) =>
+  const at = (
+    sentAt: number | null,
+    runner = asleep.runner,
+    wokenAt: number | null = null,
+  ) =>
     headerOf(
       facts({
         sessions: {
-          sessions: [{ ...asleep, runner }],
+          sessions: [{ ...asleep, runner, wokenAt }],
           compact: { state: "asleep", since: 1_000, session: "s1" },
-          live: { ...asleep, runner },
+          live: { ...asleep, runner, wokenAt },
           budget: null,
           yourLogin: false,
         },
@@ -173,6 +177,10 @@ void test("written to while asleep, it reads Waking from the message's own time,
       [],
     ).state;
   assert.deepEqual([at(2_000).label, at(2_000).at], ["Waking", 2_000]);
+  // Nor does the wake before this sleep, which its session still keeps, hide this one (githost#200).
+  const again = at(2_000, asleep.runner, 500);
+  assert.deepEqual([again.label, again.at], ["Waking", 2_000]);
+  assert.equal(at(null, asleep.runner, 500).state, "done");
   // A message from before it fell asleep woke nothing, and none at all leaves it resting.
   assert.equal(at(900).state, "done");
   assert.equal(at(null).state, "done");
@@ -234,7 +242,7 @@ void test("a window's session, once ended, waits for somebody to type there: no 
     "scout's session has ended. It reads this once somebody types in its Claude Code window, or starts it.",
   );
   assert.equal(
-    notHeard(head.state),
+    notHeard(head.state, 2_000),
     "Not read yet. It reads this once somebody types in its Claude Code window, or starts it.",
   );
   // One a runner had is gone on with by a message.
