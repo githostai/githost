@@ -1285,7 +1285,7 @@ describe("starting", () => {
     const unknown = await start({ runner: "studio" });
     expect(unknown.status).toBe(422);
     expect(unknown.body).toMatchObject({ type: "no-runner" });
-    expect(text(unknown.body, "message")).toContain("laptop (r1)");
+    expect(text(unknown.body, "message")).toContain("on: laptop");
     const resumed = await start({ resume: true, runner: " LAPTOP " });
     expect(resumed.status).toBe(202);
     expect(resumed.body).toMatchObject({ resumes: first, runner: "r1" });
