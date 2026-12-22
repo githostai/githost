@@ -36,6 +36,14 @@ void test("an outcome the cookie doesn't stamp isn't shown, nor one with no cook
   );
 });
 
+void test("what may have been done is stamped too, so nobody else's link can say it", async () => {
+  const to = "/repos?unsure=ada%2Fold+may+have+been+deleted.";
+  const set = await cookieFor(to, origin, false);
+  assert.equal(await stamped(new URL(to, origin), valueOf(set)), true);
+  assert.equal(await stamped(new URL(to, origin), undefined), false);
+  assert.equal(without(new URL(to, origin)), "/repos");
+});
+
 void test("a page with no outcome needs no cookie, and an empty one is no outcome", async () => {
   assert.equal(
     await stamped(new URL("/x?q=is%3Aopen", origin), undefined),
