@@ -56,8 +56,9 @@ async function refusalOf(
 /** Ask the engine about one runner's container, under repo's seal for its agent, or its person. */
 async function ask(
   env: Env,
-  path: "boot" | "forget" | "idle",
+  path: "boot" | "forget" | "idle" | "left",
   runner: Ctx.Boot,
+  more: { readonly name?: string; readonly drop?: boolean } = {},
 ): Promise<Response> {
   const seal = await mintRepoSeal(env.SERVICE_KEYS, {
     sub: {
@@ -79,6 +80,7 @@ async function ask(
       body: JSON.stringify({
         kind: "agentId" in runner ? "agent" : "codespace",
         ...runner,
+        ...more,
       }),
     },
   );
@@ -168,6 +170,8 @@ function portsFromEnv(env: Env): Ctx.Ports {
     boot: (runner) => boot(env, runner),
     machine: (runner, op, request) => machine(env, runner, op, request),
     forget: (runner) => taken(env, "forget", runner),
+    left: (runner, name) => ask(env, "left", runner, { name }),
+    dropLeft: (runner, name) => ask(env, "left", runner, { name, drop: true }),
     idle: (runner) => taken(env, "idle", runner),
     async sendMoves(messages) {
       await env.SessionMovedQueue.sendBatch(messages.map((body) => ({ body })));

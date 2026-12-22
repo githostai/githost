@@ -74,6 +74,8 @@ interface Fakes {
   readonly reads: string[];
   readonly boots: Ctx.Boot[];
   readonly forgets: Ctx.Boot[];
+  /** What was asked of a retired agent's downloads. */
+  readonly lefts: (readonly ["read" | "drop", string, string])[];
   readonly idles: Ctx.Boot[];
   /** Whether the engine takes the next idle limits. */
   idleTaken: boolean;
@@ -119,6 +121,7 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
     reads: [],
     boots: [],
     forgets: [],
+    lefts: [],
     idles: [],
     idleTaken: true,
     downSays: undefined,
@@ -209,6 +212,14 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
       async machine(runner, op) {
         if (op === "down" && f.downSays !== undefined) return f.downSays();
         return Response.json({ runner, op });
+      },
+      async left(runner, name) {
+        f.lefts.push(["read", runner.runnerId, name]);
+        return new Response("the zip");
+      },
+      async dropLeft(runner, name) {
+        f.lefts.push(["drop", runner.runnerId, name]);
+        return new Response(null, { status: 204 });
       },
       async forget(runner) {
         f.forgets.push(runner);
@@ -5834,6 +5845,8 @@ describe("a person's own codespace", () => {
     expect(f.boots).toHaveLength(boots);
   });
 
+  const A_MONTH = 30 * 86_400_000;
+
   /** A `boot/forget` as its queue may hold one from before, due `ms` from now. */
   const forgetWaits = (ms: number): Promise<void> =>
     runInDurableObject(
@@ -5873,7 +5886,7 @@ describe("a person's own codespace", () => {
         { ...started, spec: { ...started.spec, kind: "retire" } },
         result,
       );
-      await later(ForgetActor.KEEP_MS);
+      await later(A_MONTH);
       expect(f.sent.at(-1)).toMatchObject({ session: "a-1", state: "ended" });
       expect(f.forgets).toEqual([]);
     });
@@ -5885,9 +5898,9 @@ describe("a person's own codespace", () => {
     await later(0);
     expect(f.forgets).toEqual([]);
     // Dropped, and not queued again.
-    await later(ForgetActor.KEEP_MS);
+    await later(A_MONTH);
     expect(f.forgets).toEqual([]);
-    await forgetWaits(ForgetActor.KEEP_MS);
+    await forgetWaits(A_MONTH);
     await ok(CS, "POST", "/revoke", person);
     await later(0);
     expect(f.forgets).toHaveLength(1);

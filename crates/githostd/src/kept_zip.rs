@@ -23,6 +23,8 @@ fn e(x: impl std::fmt::Display) -> String {
     x.to_string()
 }
 
+/// The answer's `repo` for the files in no repository: a repository's is relative to the agent's folder.
+pub const NO_REPOSITORY: &str = "/files";
 /// The download of the files in no repository.
 const FILES: &str = "left-files.zip";
 /// The note in each, first in it.
@@ -42,6 +44,13 @@ pub struct Left {
     /// The clone's folder, as the answer's `kept` names it; none for the files in no repository.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub repo: Option<String>,
+}
+
+/// Something that couldn't be sent, and why; `repo` as in [`Left`].
+#[derive(Debug, PartialEq)]
+pub struct Unsent {
+    pub repo: Option<String>,
+    pub why: String,
 }
 
 /// A repository's part of a retire whose work is only in the agent's folder.
@@ -164,23 +173,26 @@ pub fn send(
     workdir: &Path,
     refused: &[Refused],
     out: &dyn Out,
-) -> (Vec<Left>, Vec<String>) {
+) -> (Vec<Left>, Vec<Unsent>) {
     let (mut sent, mut failed) = (Vec::new(), Vec::new());
     for (i, r) in refused.iter().take(REPOSITORIES).enumerate() {
         match repository(login, workdir, r, &format!("left-{}.zip", i + 1), out) {
             Ok(left) => sent.push(left),
-            Err(why) => failed.push(format!("{}: {why}", r.repo)),
+            Err(why) => failed.push(Unsent {
+                repo: Some(r.repo.into()),
+                why,
+            }),
         }
     }
     if refused.len() > REPOSITORIES {
-        failed.push(format!(
-            "{} more repositories",
-            refused.len() - REPOSITORIES
-        ));
+        failed.push(Unsent {
+            repo: None,
+            why: format!("{} more repositories", refused.len() - REPOSITORIES),
+        });
     }
     match loose(login, workdir, out) {
         Ok(files) => sent.extend(files),
-        Err(why) => failed.push(why),
+        Err(why) => failed.push(Unsent { repo: None, why }),
     }
     (sent, failed)
 }
