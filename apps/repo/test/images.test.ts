@@ -650,7 +650,12 @@ describe("images", () => {
   });
 
   it("counts an outsider's image in a public repository against whoever pays for them, never the owner", async () => {
-    const f = fakes(new Map([[TRIAGER, "triage"]]));
+    const f = fakes(
+      new Map([
+        [TRIAGER, "triage"],
+        [AGENT, "read"],
+      ]),
+    );
     const repoId = nextRepo++;
     const stub = await repo(repoId, f);
     const payers = (): Promise<unknown[]> =>
@@ -664,7 +669,7 @@ describe("images", () => {
       await upload(STRANGER, repoId, PNG)
     ).json<Images.Val>();
     expect(first.payerId).toBe(STRANGER);
-    // Their agent's is theirs too.
+    // Their agent's is theirs too, once it's given a role there: with none it only reads.
     const agents = await (await upload(AGENT, repoId, PNG)).json<Images.Val>();
     expect(agents).toMatchObject({
       payerId: STRANGER,

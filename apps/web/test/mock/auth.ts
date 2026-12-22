@@ -1011,8 +1011,23 @@ async function runnerRoutes(
                 },
               ]
             : [],
-        // A person's own codespaces (program#474): ada has none here.
-        codespaces: [],
+        // A person's own codespaces (program#474): ada's, where ledger-bot works.
+        codespaces:
+          at.name === "a101"
+            ? [
+                {
+                  id: "cs1",
+                  name: "harbor-2222222222222222",
+                  displayName: "harbor",
+                  capacity: 3,
+                  live: 1,
+                  standingBy: true,
+                  state: "Available",
+                  signedIn: true,
+                  sandboxRefused: null,
+                },
+              ]
+            : [],
       }),
     );
   // A code to add a computer, and the one computer that answered it, ready for the page's yes.
@@ -1711,6 +1726,16 @@ async function sessionRoutes(
       return new Response(null, { status: 204 });
     }
   }
+  // Started again, it's on its way (nothing here goes on to run it). ada's laptop takes no start here.
+  if (
+    method === "POST" &&
+    path === "/session" &&
+    record(await request.clone().json()).runner !== "r1"
+  )
+    return new Response(
+      JSON.stringify({ id: "s9", state: "starting", place: "codespace" }),
+      { status: 202, headers: { "content-type": "application/json" } },
+    );
   const fixture = record(record(JSON.parse(at.env.SESSIONS))[at.name]);
   if (Object.keys(fixture).length === 0) return undefined;
   const byId = record(fixture.byId);

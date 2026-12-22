@@ -25,7 +25,7 @@
 // same message, with `through`, tells each such agent so in one line, never waking it and never told to its
 // person, who saw their own change: "ada's access to acme/web now covers only docs/, so yours reaches no further."
 // It's the line githost#686 says when such a limit is withdrawn.
-import { isAgentId } from "@githost/directory/read";
+import { agentsByIdsNow, isAgentId } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -490,7 +490,7 @@ async function tell(
 }
 
 /**
- * `told/agent-member`: its person's line, one call. None once it's no member any more: they'd be told of
+ * `told/agent-member`: its person's line, one call, after the directory names the agent (1). None once it's no member any more: they'd be told of
  * something that isn't so.
  */
 async function tellMember(
@@ -504,9 +504,10 @@ async function tellMember(
     ReachSql.selectMember(sql, m.accountId) === undefined
   )
     return;
-  // Its login where this Tenant knows it, which it does of an agent that has a place here.
+  // Named by the directory, since a Tenant keeps no name of an agent that's another owner's.
   const agent =
-    DirectorySql.selectAccount(sql, m.accountId)?.login ?? "your agent";
+    (await agentsByIdsNow(context.directory, [m.accountId])).get(m.accountId)
+      ?.name ?? "your agent";
   await send(context, [
     {
       to: m.person,

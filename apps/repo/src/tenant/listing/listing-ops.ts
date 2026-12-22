@@ -41,9 +41,10 @@ function queryOf(params: URLSearchParams): Listing.Query {
     sort !== "changed" &&
     sort !== "status" &&
     sort !== "incident" &&
-    sort !== "machine"
+    sort !== "machine" &&
+    sort !== "stopped"
   )
-    throw invalid("sort: tree, changed, status, incident or machine");
+    throw invalid("sort: tree, changed, status, incident, machine or stopped");
   const cause = params.get("cause");
   const about = params.get("about");
   if ((sort === "incident") !== (cause !== null && about !== null))
@@ -57,8 +58,8 @@ function queryOf(params: URLSearchParams): Listing.Query {
     throw invalid("below: in tree order only");
   if (ready && sort !== "changed")
     throw invalid("ready: in changed order only");
-  if (creator !== null && sort !== "status")
-    throw invalid("creator: in status order only");
+  if (creator !== null && sort !== "status" && sort !== "stopped")
+    throw invalid("creator: in status or stopped order only");
   const repoText = params.get("repo");
   const repo = repoText === null ? null : Number(repoText);
   if (repo !== null && !(Number.isSafeInteger(repo) && repo > 0))

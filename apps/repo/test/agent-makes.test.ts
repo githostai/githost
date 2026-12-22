@@ -172,6 +172,13 @@ async function addAgent(
       name: "",
     },
     standing(id, 2, 0, "live"),
+    {
+      type: "account/chain",
+      seq: 3,
+      at: 0,
+      accountId: id,
+      chain: [PERSON],
+    },
   ];
   await fromAuth(ownerId, "/replication/deliver", "replication", {
     stream: { kind: "account", id },

@@ -232,7 +232,9 @@ export async function budgetActions({
       // Counted by cause, at its costliest run (2026-12-20): 162 R / 49 W, with what both accounts are
       // told and the Tenants' delivery always counted, as for handing some on.
       // With each side's record in the audit log (githost#732): 207 R / 66 W, 2026-12-21.
-      rows: { read: 210, written: 68 },
+      // 212 R / 66 W in two full runs since: each telling also looks for a line that asks a person for
+      // money, which money moving may settle (githost#730). Which reads the five are wasn't counted.
+      rows: { read: 215, written: 68 },
       act: async () => {
         await rest("PUT", budgetOf(given.login), keeping, {
           budget_usd: budget - 1,

@@ -5588,7 +5588,7 @@ describe("the supervisor tools", () => {
     const set = async (args: object) =>
       (
         await callTool(w, w.accounts.agent.token, "set_access", {
-          agent: "scout",
+          agent: "mona/scout",
           ...args,
         })
       ).body;

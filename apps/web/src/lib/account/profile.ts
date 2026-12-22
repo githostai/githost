@@ -1738,7 +1738,7 @@ export interface Acted {
   /** A start's: where it is, why it's on githost rather than on its computer, and what it waits for. */
   readonly place: "computer" | "codespace" | null;
   readonly overflowed: "offline" | "full" | "removed" | null;
-  readonly waits: "offline" | "full" | null;
+  readonly waits: Session.StartWaits | null;
 }
 
 /**

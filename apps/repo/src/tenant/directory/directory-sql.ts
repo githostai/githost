@@ -72,6 +72,8 @@ type RepoFull = RepoRow &
   > & {
     /** A JSON array of names. */
     readonly topics: string;
+    readonly archived: number;
+    readonly hasWiki: number;
   };
 
 type AccountRow = {
@@ -86,11 +88,10 @@ const REPO_COLUMNS =
   "r.repo_id AS repoId, r.name AS name, r.owner_id AS ownerId, r.visibility AS visibility, " +
   "r.created_at AS createdAt, r.description AS description, r.default_branch AS defaultBranch, " +
   "r.parent_id AS parentId, r.updated_at AS updatedAt, r.pushed_at AS pushedAt, " +
-  "r.last_push_ref AS lastPushRef, r.last_push_id AS lastPushId, r.refs AS refs, r.open_pulls AS openPulls, r.topics AS topics";
+  "r.last_push_ref AS lastPushRef, r.last_push_id AS lastPushId, r.refs AS refs, r.open_pulls AS openPulls, r.topics AS topics, " +
+  "r.archived AS archived, r.has_wiki AS hasWiki";
 /** REPO_COLUMNS and what only the read by name shows. */
-const NAMED_COLUMNS =
-  REPO_COLUMNS +
-  ", r.archived AS archived, r.checks AS checks, r.has_wiki AS hasWiki";
+const NAMED_COLUMNS = REPO_COLUMNS + ", r.checks AS checks";
 /** The same columns, unqualified, for RETURNING. */
 const REPO_RETURNING =
   "repo_id AS repoId, name, owner_id AS ownerId, visibility, created_at AS createdAt";
@@ -295,8 +296,6 @@ type ListedRow = RepoFull & {
 
 /** A row of the read by name: whether its default branch passes besides, as JSON (null: not known yet). */
 type NamedRow = ListedRow & {
-  readonly archived: number;
-  readonly hasWiki: number;
   readonly checks: string | null;
 };
 

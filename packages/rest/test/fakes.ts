@@ -553,7 +553,7 @@ const entry = (
   ownerLogin: string,
   visibility: Directory.Visibility,
   role: Directory.RepoEntry["role"] = null,
-): Directory.RepoEntry => ({
+): Directory.OwnedEntry => ({
   repoId,
   name,
   ownerId,
@@ -569,10 +569,12 @@ const entry = (
   lastPush: null,
   refs: 0,
   openPulls: 0,
+  archived: false,
+  hasWiki: false,
   role,
 });
 
-const tenantRepos = new Map<number, readonly Directory.RepoEntry[]>([
+const tenantRepos = new Map<number, readonly Directory.OwnedEntry[]>([
   [
     HUBBER,
     [

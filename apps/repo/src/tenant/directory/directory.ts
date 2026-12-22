@@ -49,6 +49,14 @@ interface RepoEntry {
   readonly role: Reach.Role | null;
 }
 
+/** A repository as its owner's Tenant reads it; a search's, from the public facts, says less. */
+interface OwnedEntry extends RepoEntry {
+  /** Whether it's archived: read-only to everyone, so nothing in it waits on anyone. */
+  readonly archived: boolean;
+  /** Whether its wiki is on. */
+  readonly hasWiki: boolean;
+}
+
 /**
  * Who a listing is for. `all`: Account acting for an account (its deletion and billing), which
  * reads every repository; `public`: a signed-out reader; `account`: a principal and its chain,
@@ -107,7 +115,7 @@ interface ListReposQuery {
 }
 
 interface ListReposAnswer {
-  readonly repos: readonly RepoEntry[];
+  readonly repos: readonly OwnedEntry[];
   /** The cursor for the next page; null at the end. */
   readonly next: string | null;
   /**
@@ -135,11 +143,7 @@ interface ByNameBody {
 }
 
 /** A repository read by name. */
-interface NamedEntry extends RepoEntry {
-  /** Whether it's archived: read-only to everyone, so nothing in it waits on anyone. */
-  readonly archived: boolean;
-  /** Whether its wiki is on. */
-  readonly hasWiki: boolean;
+interface NamedEntry extends OwnedEntry {
   /**
    * Whether its default branch passes its checks, as its Repo last said. Null: not known yet, which
    * isn't "no checks" (`state: "none"`). Absent: the reader's token or grant may not read its
@@ -203,7 +207,7 @@ interface SearchTotal {
 const MAX_SEARCH_COUNT = 1000;
 
 interface SearchAnswer {
-  readonly repos: readonly RepoEntry[];
+  readonly repos: readonly OwnedEntry[];
   readonly cursor: string | null;
   /** The matches, when the narrowing asked to count and this was a first page. */
   readonly total?: SearchTotal | undefined;
@@ -225,6 +229,7 @@ export type {
   Visibility,
   AccountKind,
   RepoEntry,
+  OwnedEntry,
   LastPush,
   AccountEntry,
   ListReposQuery,

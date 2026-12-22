@@ -21,7 +21,7 @@ const tenant = (as: keyof typeof ACCOUNTS) => ({
   name: "t" + String(ACCOUNTS[as]),
 });
 
-const personRepoEntry: Directory.RepoEntry = {
+const personRepoEntry: Directory.OwnedEntry = {
   repoId: REPOS.personRepo,
   name: "kiosk",
   ownerId: ACCOUNTS.person,
@@ -37,6 +37,8 @@ const personRepoEntry: Directory.RepoEntry = {
   lastPush: null,
   refs: 0,
   openPulls: 0,
+  archived: false,
+  hasWiki: false,
   role: null,
 };
 
@@ -456,6 +458,8 @@ const TENANT_FIXTURES = {
           lastPush: null,
           refs: 0,
           openPulls: 0,
+          archived: false,
+          hasWiki: false,
           role: "read",
         },
       ],

@@ -67,7 +67,7 @@ function readerOn(
 function entry(
   reader: Directory.Reader,
   r: DirectorySql.ListedRow,
-): Directory.RepoEntry {
+): Directory.OwnedEntry {
   return {
     repoId: r.repoId,
     name: r.name,
@@ -87,6 +87,8 @@ function entry(
         : { accountId: r.lastPushId, ref: r.lastPushRef },
     refs: r.refs,
     openPulls: r.openPulls,
+    archived: r.archived === 1,
+    hasWiki: r.hasWiki === 1,
     role: reader.kind === "account" ? ReachSql.roleAt(r.rank) : null,
   };
 }
@@ -96,7 +98,7 @@ function entryWithin(
   reader: Directory.Reader,
   r: DirectorySql.ListedRow,
   granted: readonly number[] | null,
-): Directory.RepoEntry {
+): Directory.OwnedEntry {
   return entry(
     granted === null || granted.includes(r.repoId)
       ? reader
@@ -223,7 +225,7 @@ async function listRepos(
   // An owner's list is one a visitor opens; without an owner it's the reader's own.
   const open = q.ownerId !== null;
   const rank = rankSql(reader, q.ownerId !== null);
-  const repos: Directory.RepoEntry[] = [];
+  const repos: Directory.OwnedEntry[] = [];
   let after =
     q.cursor === null
       ? null
@@ -374,8 +376,6 @@ function byName(
       .filter((r) => listable(r, granted, true))
       .map((r) => ({
         ...entryWithin(reader, r, granted),
-        archived: r.archived === 1,
-        hasWiki: r.hasWiki === 1,
         // Its check, and the issue or pull request that's on it, title and all.
         // A public repository shows any credential what it shows a visitor.
         ...(seesChecks || r.visibility === "public"

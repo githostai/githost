@@ -224,9 +224,9 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
   "told/agent-member": {
     kind: "must-not-be-lost",
     why: "Queued in the transaction that made somebody's agent a member of this organization: the only way its person, who wasn't asked, hears of it and that they can take it out (githost#734). A failed call throws, and the drain tries it again; the Inbox keeps one per event.",
-    cost: 1,
-    // The organization, the agent and its member row, each by its key, and the queue's own. Worked out from
-    // the code, not measured.
+    cost: 2,
+    // The organization and the agent's member row, each by its key, and the queue's own. Worked out from the
+    // code, not measured.
     rows: { read: 8, written: 2 },
   },
   "told/below": {

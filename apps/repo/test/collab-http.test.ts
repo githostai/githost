@@ -3125,10 +3125,10 @@ describe("what agents said, over HTTP", () => {
       const r = await send(stub, headers, "POST", "/statuses", body);
       return [r.status, Reflect.get(Object(r.body), "type")];
     };
-    // A public repository's readers may comment; a stranger's agent still isn't one of those here.
+    // A public repository's readers may comment, but not an agent with no role there.
     expect(await refusal(await agent(STRANGE), said(1, 7))).toEqual([
       403,
-      "no-role",
+      "forbidden",
     ]);
     expect(await refusal(await agent(AGENT, "read"), said(5, 7))).toEqual([
       403,

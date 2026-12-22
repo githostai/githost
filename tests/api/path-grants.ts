@@ -376,7 +376,7 @@ export async function run(t: Helpers): Promise<void> {
     "path grants: merging and entering the merge queue are judged on the pull request's changes",
     async () => {
       // The lead opens two pull requests: one changes README.md, the other projects/geo/ only.
-      // The geo writer can't merge or queue the first (the 403 names the path and the grant), and
+      // The geo writer can't merge or queue the first (the 403 names the path and its role), and
       // merges the second.
       const pr = async (branch: string, path: string) => {
         await git(W, "checkout", "-q", "-B", branch, "origin/main");
@@ -405,8 +405,8 @@ export async function run(t: Helpers): Promise<void> {
       });
       eq(m.status, 403, `merging README.md: ${m.text}`);
       expect(
-        m.text.includes("README.md") && m.text.includes(`${w.name}'s grant`),
-        `the refusal names the path and the grant: ${m.text}`,
+        m.text.includes("README.md") && m.text.includes(`${w.name}'s role`),
+        `the refusal names the path and the role: ${m.text}`,
       );
       const q = await call("PUT", `${V}/pulls/${out}/queue`, {
         auth: bearer(w),
