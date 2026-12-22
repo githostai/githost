@@ -3942,6 +3942,12 @@ fn unpushed() -> serde_json::Value {
     })
 }
 
+/// `script`, gone from the agent's folder once it's read, so all that's there is the agent's work.
+fn once(mut script: serde_json::Value) -> serde_json::Value {
+    script["once"] = json!(true);
+    script
+}
+
 /// Kim, asleep in Ada's codespace with uncommitted work in each of `clones`.
 fn kim_in_a_codespace(fake: &Fake, clones: &[&str]) -> (Contained, PathBuf) {
     fake.agent("kim", "x");
@@ -4116,7 +4122,7 @@ fn all_taken(fake: &Fake) {
 fn a_sleeping_agent_stopped_or_retired_keeps_the_work_of_a_clone_not_back_yet() {
     for kind in ["stop", "retire"] {
         let fake = Fake::start();
-        let person = asleep_with_its_home_saved(&fake, "kim", unpushed());
+        let person = asleep_with_its_home_saved(&fake, "kim", once(unpushed()));
         let folder = person.join(".githostd/agents/kim");
         fake.hold_disk(Some(folder.join(".work.githost-restoring")));
         // The container comes up for this alone.
@@ -4185,7 +4191,7 @@ fn a_sleeping_agent_stopped_or_retired_keeps_the_work_of_a_clone_not_back_yet() 
 fn an_answer_lost_with_its_container_is_given_by_the_next_one() {
     for kind in ["stop", "retire"] {
         let fake = Fake::start();
-        let person = asleep_with_its_home_saved(&fake, "ona", unpushed());
+        let person = asleep_with_its_home_saved(&fake, "ona", once(unpushed()));
         let ack = "/api/runner/jobs/j2/ack";
         let job = json!({ "id": "j2", "kind": kind, "agent": { "login": "ona", "name": "ona" }, "session": "s-ona", "by": "owner" });
         fake.state.0.lock().unwrap().lose_acks.insert("j2".into());
@@ -4403,7 +4409,7 @@ fn a_codespace_keeps_its_agents_conversation_as_each_turn_ends() {
 #[test]
 fn a_retire_cut_off_by_its_containers_stop_is_left_to_the_next_one() {
     let fake = Fake::start();
-    let person = asleep_with_its_home_saved(&fake, "pia", unpushed());
+    let person = asleep_with_its_home_saved(&fake, "pia", once(unpushed()));
     let folder = person.join(".githostd/agents/pia");
     fake.hold_disk(Some(folder.join(".work.githost-restoring")));
     let job = json!({ "id": "j2", "kind": "retire", "agent": { "login": "pia", "name": "pia" }, "session": "s-pia", "by": "owner" });

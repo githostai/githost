@@ -70,11 +70,11 @@ const zip = (id: number) => `${here}/left?of=${String(id)}`;
   .left-mark { flex: none; color: var(--fg-attention); }
   .left-about, .left-says { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
   .left-work ul { margin: var(--gap-rows) 0 0; padding: 0; list-style: none; border: 1px solid var(--border-default); border-radius: var(--radius-container); }
-  .left-work li { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 12px 16px; }
+  .left-work li { display: flex; flex-wrap: wrap; gap: var(--space-inline) var(--space-parts); align-items: center; padding: var(--pad-row); }
   .left-work li + li { border-block-start: 1px solid var(--border-default); }
   .left-work li > :global(.confirm) { flex: 1; }
   .left-what { flex: 1 1 16rem; min-inline-size: 0; }
   .left-title { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
   .left-size { font-weight: 400; color: var(--fg-muted); }
-  .left-acts { display: flex; gap: 8px; }
+  .left-acts { display: flex; gap: var(--space-inline); }
 </style>

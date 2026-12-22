@@ -2789,7 +2789,7 @@ describe("an agent revoked or retired while its session runs", () => {
         if (before === "none") c.sql.exec("UPDATE Session SET nativeId = NULL");
         if (before === "past") makePast(c.sql, AGENT);
       });
-      const last = await started({ fresh: true });
+      const last = await started();
       await move(
         moveOf(last, 1, "ended", { why: "failed: no", nativeId: null }),
       );

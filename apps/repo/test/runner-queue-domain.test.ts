@@ -8014,7 +8014,7 @@ describe("a container runner", () => {
     await later(365 * 24 * 60 * 60_000);
     expect(f.forgets).toEqual([]);
     expect((await call(CN, "DELETE", "/left", session("session"))).status).toBe(
-      403,
+      401,
     );
     for (let i = 0; i < 2; i++)
       expect((await call(CN, "DELETE", "/left", session("left"))).status).toBe(
@@ -8040,7 +8040,7 @@ describe("a container runner", () => {
         (await call(CN, "GET", "/left/" + name, session("left"))).status,
       ).toBe(404);
     for (const other of [session("session"), seal, person])
-      expect((await call(CN, "GET", path, other)).status).toBe(403);
+      expect((await call(CN, "GET", path, other)).status).toBe(401);
     expect(f.lefts).toHaveLength(2);
   });
 
@@ -8787,8 +8787,8 @@ describe("the queue's other messages, within their declared rows", () => {
           )
           .one(),
     );
-    // Its session ended, both prunes ran, and the folder kept is queued to be forgotten.
-    expect(left).toEqual({ state: "ended", sessions: 40, forgets: 1 });
+    // Its session ended, both prunes ran, and its folder stays until the agent's account says it may go (githost#780).
+    expect(left).toEqual({ state: "ended", sessions: 40, forgets: 0 });
     within(
       "jobs/unanswered",
       used,
