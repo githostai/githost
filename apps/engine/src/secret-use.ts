@@ -4,6 +4,8 @@
 //
 // - A held-back secret's stand-in id is `<scope>:<NAME>` (`a12:CLOUDFLARE_API_TOKEN`, `r7:DEPLOY_TOKEN`): the
 //   level it's kept at and its name. A saved key's is `r12.7` (lib's KeyPlace.parseKeyId), so the two never meet.
+//   In a person's own codespace, an agent's session has its own, `<scope>:<NAME>@<session>` (held-there.ts), and each
+//   use is asked about that session.
 // - Whether this machine may use it is asked of api's POST /api/runner/secrets/use, on the container's own claim,
 //   which judges by the start's rule afresh: deleted, deselected for the repository or the agent, no longer held
 //   back, or the agent stopped, and it's refused.
@@ -22,10 +24,14 @@ const CACHE_MS = 10_000;
 /** Most answers kept at once in an isolate: past it, the oldest go first. */
 const MAX_CACHED = 1024;
 
-const SECRET_ID = /^([ra][1-9]\d{0,15}):([A-Z_][A-Z0-9_]{0,254})$/;
+const SECRET_ID =
+  /^([ra][1-9]\d{0,15}):([A-Z_][A-Z0-9_]{0,254})(?:@([\w-]{1,200}))?$/;
 
 /** Whether a stand-in's id is a held-back codespace secret's. */
 const isSecretId = (key: string): boolean => SECRET_ID.test(key);
+
+/** The id of the secret `key` as an agent's session in a person's codespace has it. */
+const ofSession = (key: string, session: string): string => key + "@" + session;
 
 /** What a held-back secret's box is sealed for: repo's codespaces.ts boxContext, from the id alone. */
 function boxContextOf(key: string): string | undefined {
@@ -89,9 +95,10 @@ function refusalOf(
   question: KeyEgress.Question,
   why: KeyPlace.Refusal,
 ): string {
+  const [, , name = ""] = SECRET_ID.exec(question.key) ?? [];
   const path = question.path.replace(/[?#].*$/s, "").slice(0, MAX_PATH_SAID);
   return (
-    `${question.key.slice(question.key.indexOf(":") + 1)} ${SAYS[why]}: ` +
+    `${name} ${SAYS[why]}: ` +
     `${question.method} ${question.host}${path}. ` +
     "Whoever sets this secret can let it go there with its `held_back`."
   );
@@ -116,7 +123,7 @@ function keep(id: string, use: Use, now: number): void {
 async function askSecretUse(
   of: AgentGithost.MachineOf,
   question: KeyEgress.Question,
-  call: (secret: string) => Promise<unknown>,
+  call: (secret: string, session: string | undefined) => Promise<unknown>,
   now: number = Date.now(),
 ): Promise<KeyEgress.Answer> {
   const id =
@@ -129,7 +136,9 @@ async function askSecretUse(
   let use: Use;
   if (had !== undefined && had.until > now) use = had.use;
   else {
-    use = useOf(await call(question.key));
+    const [, scope = "", name = "", session] =
+      SECRET_ID.exec(question.key) ?? [];
+    use = useOf(await call(scope + ":" + name, session));
     keep(id, use, now);
   }
   if (!use.may) return { may: false, message: use.message };
@@ -157,4 +166,4 @@ const forget = (): void => {
   cache.clear();
 };
 
-export { CACHE_MS, askSecretUse, boxContextOf, forget, isSecretId };
+export { CACHE_MS, askSecretUse, boxContextOf, forget, isSecretId, ofSession };

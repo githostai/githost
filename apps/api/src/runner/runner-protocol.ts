@@ -415,17 +415,29 @@ async function secrets(call: ProtocolCall): Promise<Response> {
   }
 }
 
-/** An agent's secrets in a person's own codespace: the codespace's queue says whose session it is (verify 1, 1). */
+/** An agent's session in a person's own codespace: the codespace's queue says whose it is (verify 1, 1). */
+async function agentThere(
+  call: ProtocolCall,
+  codespace: string,
+  session: unknown,
+): Promise<SecretsOps.AgentThere> {
+  if (typeof session !== "string" || !/^[\w-]{1,200}$/.test(session))
+    throw refuse(400, "session: a session's id");
+  const agentId = await agentOf(call, await verify(call), session);
+  return { codespace, agentId, session };
+}
+
+/** An agent's secrets in a person's own codespace. */
 async function agentSecrets(
   call: ProtocolCall,
   of: Parameters<typeof SecretsOps.forAgent>[0],
   codespace: string,
   session: unknown,
 ): Promise<Response> {
-  if (typeof session !== "string" || !/^[\w-]{1,200}$/.test(session))
-    throw refuse(400, "session: a session's id");
-  const agentId = await agentOf(call, await verify(call), session);
-  const given = await SecretsOps.forAgent(of, { codespace, agentId, session });
+  const given = await SecretsOps.forAgent(
+    of,
+    await agentThere(call, codespace, session),
+  );
   if (given === undefined)
     throw refuse(
       409,
@@ -437,16 +449,20 @@ async function agentSecrets(
 }
 
 /**
- * POST /api/runner/secrets/use {secret}: the key door's ask for one use of a held-back codespace secret
- * (secrets-ops.ts useSecret), on the engine's claim for that container alone. Answered no-store: a box only the
+ * POST /api/runner/secrets/use {secret, session?}: the key door's ask for one use of a held-back codespace secret
+ * (secrets-ops.ts useSecret), on the engine's claim for that container alone. `session`: in a person's
+ * own codespace, the agent's session whose stand-in it is, as the engine kept it. Answered no-store: a box only the
  * engine opens, and a verdict that's true only now.
  */
 async function secretUse(call: ProtocolCall): Promise<Response> {
   const container = containerOf(call, credentialOf(call));
   if (container === undefined) throw refuse(404, "Not Found");
-  const { secret } = await bodyOf(call.request);
+  const { secret, session } = await bodyOf(call.request);
   if (typeof secret !== "string")
     throw refuse(400, "secret: the stand-in's id, <scope>:<NAME>");
+  const codespace = codespaceOf(call);
+  if (codespace === null && session !== undefined)
+    throw refuse(400, "session: only in a person's own codespace");
   try {
     const response = answer(
       await SecretsOps.useSecret(
@@ -454,9 +470,15 @@ async function secretUse(call: ProtocolCall): Promise<Response> {
           env: call.env,
           directory: call.directory,
           ...container,
-          codespace: codespaceOf(call),
+          codespace,
         },
-        { secret },
+        {
+          secret,
+          agent:
+            codespace === null || session === undefined
+              ? undefined
+              : await agentThere(call, codespace, session),
+        },
       ),
     );
     response.headers.set("Cache-Control", "no-store");
