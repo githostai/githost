@@ -1417,82 +1417,24 @@ export default function Transcript(p: Props) {
   return (
     <PicturesAt.Provider value={p.pictures}>
       <SubagentsAt.Provider value={p.subagents}>
-<ComputerAt.Provider value={p.computer}>
-        <Naming.Provider value={p.naming}>
-          <div className="tx" ref={root}>
-            {p.part && (
-              <p className="tx-more-page">
-                {firstAt !== null && lastAt !== null && (
-                  <>{between(firstAt, lastAt)} · </>
-                )}
-                {p.first.before !== null && (
-                  <>
-                    <a href={`${p.page}?before=${p.first.before}#${END}`}>
-                      What came before this
-                    </a>{" "}
-                    ·{" "}
-                  </>
-                )}
-                <a href={p.page}>From the start of the conversation</a>
-              </p>
-            )}
-            {/* Waiting for a place, the page above says so: no box saying it again. */}
-            {rows.length === 0 && state === "queued" ? null : rows.length ===
-              0 ? (
-              <p className="empty">
-                {startingEmpty
-                  ? STATE_WORDS.starting
-                  : until !== null && stoppedAt !== null
-                    ? "Nothing to show in this part."
-                    : p.part
-                      ? next.current !== null
-                        ? "Still reading."
-                        : live
-                          ? "Nothing after this yet."
-                          : "That's the end of the conversation."
-                      : p.reported
-                        ? "It worked, and no transcript was received."
-                        : live
-                          ? "Nothing here yet: its computer sends the conversation at each turn's end."
-                          : "This session left no transcript."}
-              </p>
-            ) : (
-              <ol className="tx-list" aria-label="Conversation">
-                {heardRuns(out).map((e) =>
-                  "node" in e ? (
-                    e.node
-                  ) : (
-                    <Heard key={`h${e[0]?.delivery?.n ?? ""}`} run={e} />
-                  ),
-                )}
-              </ol>
-            )}
-            {next.current !== null && !hydrated && stoppedAt === null && (
-              <p className="tx-more-page">
-                <a href={after(next.current)}>More of the conversation</a> ·{" "}
-                <a href={`${p.page}?latest=1`}>Its latest words</a>
-              </p>
-            )}
-            {stoppedAt !== null && (
-              <p className="tx-more-page tx-end" id={END} ref={foot}>
-                {until === null && (
-                  <>
-                    This page holds {HOLD_BYTES >> 20} MB of the
-                    conversation.{" "}
-                  </>
-                )}
-                <a href={after(stoppedAt)}>What comes next</a> ·{" "}
-                <a href={`${p.page}?latest=1`}>Its latest words</a>
-              </p>
-            )}
-            <p
-              className={status === "" || startingEmpty ? "sr-only" : "tx-bar"}
-            >
-              {/* Not live just now, or paused, how the session stands isn't known: no mark says it does. */}
-              {status !== "" && paused === null && notLiveUntil === null && (
-                <span className={`tx-dot tx-dot-${look.v}`} aria-hidden="true">
-                  <Svg name={look.icon} size={12} />
-                </span>
+        <ComputerAt.Provider value={p.computer}>
+          <Naming.Provider value={p.naming}>
+            <div className="tx" ref={root}>
+              {p.part && (
+                <p className="tx-more-page">
+                  {firstAt !== null && lastAt !== null && (
+                    <>{between(firstAt, lastAt)} · </>
+                  )}
+                  {p.first.before !== null && (
+                    <>
+                      <a href={`${p.page}?before=${p.first.before}#${END}`}>
+                        What came before this
+                      </a>{" "}
+                      ·{" "}
+                    </>
+                  )}
+                  <a href={p.page}>From the start of the conversation</a>
+                </p>
               )}
               {/* Waiting for a place, the page above says so: no box saying it again. */}
               {rows.length === 0 && state === "queued" ? null : rows.length ===
@@ -1500,17 +1442,19 @@ export default function Transcript(p: Props) {
                 <p className="empty">
                   {startingEmpty
                     ? STATE_WORDS.starting
-                    : p.part
-                      ? next.current !== null
-                        ? "Still reading."
-                        : live
-                          ? "Nothing after this yet."
-                          : "That's the end of the conversation."
-                      : p.reported
-                        ? "It worked, and no transcript was received."
-                        : live
-                          ? "Nothing here yet: its computer sends the conversation at each turn's end."
-                          : "This session left no transcript."}
+                    : until !== null && stoppedAt !== null
+                      ? "Nothing to show in this part."
+                      : p.part
+                        ? next.current !== null
+                          ? "Still reading."
+                          : live
+                            ? "Nothing after this yet."
+                            : "That's the end of the conversation."
+                        : p.reported
+                          ? "It worked, and no transcript was received."
+                          : live
+                            ? "Nothing here yet: its computer sends the conversation at each turn's end."
+                            : "This session left no transcript."}
                 </p>
               ) : (
                 <ol className="tx-list" aria-label="Conversation">
@@ -1523,15 +1467,20 @@ export default function Transcript(p: Props) {
                   )}
                 </ol>
               )}
-              {next.current !== null && !hydrated && (
+              {next.current !== null && !hydrated && stoppedAt === null && (
                 <p className="tx-more-page">
                   <a href={after(next.current)}>More of the conversation</a> ·{" "}
                   <a href={`${p.page}?latest=1`}>Its latest words</a>
                 </p>
               )}
               {stoppedAt !== null && (
-                <p className="tx-more-page">
-                  This page holds {HOLD_BYTES >> 20} MB of the conversation.{" "}
+                <p className="tx-more-page tx-end" id={END} ref={foot}>
+                  {until === null && (
+                    <>
+                      This page holds {HOLD_BYTES >> 20} MB of the
+                      conversation.{" "}
+                    </>
+                  )}
                   <a href={after(stoppedAt)}>What comes next</a> ·{" "}
                   <a href={`${p.page}?latest=1`}>Its latest words</a>
                 </p>
