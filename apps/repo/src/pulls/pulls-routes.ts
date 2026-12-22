@@ -317,7 +317,8 @@ const PULLS_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/pulls/:number(\\d+)/threads",
     accepts: read,
-    subrequests: 1,
+    // One more than its own for whose sessions the reader may open (acts-sessions.ts).
+    subrequests: 2,
     summary:
       "A page of the pull's threads, each with its live comments (at most 100), resolution and whether it's outdated; oldest first, or newest first with ?order=desc.",
     rows: { read: 30, written: 0 },

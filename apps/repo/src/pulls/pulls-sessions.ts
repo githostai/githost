@@ -1,16 +1,54 @@
 // The session a pull request, its reviews and what's said on it were written in, on its page, where the reader may
 // open it (acts-sessions.ts, githost#127).
 import * as ActsSessions from "../acts/acts-sessions.ts";
+import type * as Acts from "../acts/acts.ts";
 import * as IssuesSessions from "../issues/issues-sessions.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as PullsSql from "./pulls-sql.ts";
 import type * as Pulls from "./pulls.ts";
+
+/** The acts of threads' comments, by comment. */
+const threadActs = (
+  access: Repo.ContextAccess,
+  threads: readonly Pulls.ReviewThreadVal[],
+): ReadonlyMap<number, Acts.Id> =>
+  PullsSql.selectReviewCommentActs(
+    access.context.sql,
+    threads.flatMap((t) => t.comments.map((c) => c.commentId)),
+  );
+
+/** `threads`, their comments with their sessions among those `open`. */
+const inThreads = (
+  threads: readonly Pulls.ReviewThreadVal[],
+  open: ActsSessions.Open,
+  acts: ReadonlyMap<number, Acts.Id>,
+): readonly Pulls.ReviewThreadVal[] =>
+  threads.map((t) => ({
+    ...t,
+    comments: t.comments.map((c) =>
+      ActsSessions.withSession(c, open, acts.get(c.commentId)),
+    ),
+  }));
+
+/** A page of threads with their comments' sessions: one directory read at most. */
+async function threads(
+  access: Repo.ContextAccess,
+  shown: Repo.Page<Pulls.ReviewThreadVal>,
+): Promise<Repo.Page<Pulls.ReviewThreadVal>> {
+  if (!ActsSessions.mayOpenAny(access)) return shown;
+  const acts = threadActs(access, shown.items);
+  const open = await ActsSessions.openTo(access, acts.values());
+  return open.size === 0
+    ? shown
+    : { ...shown, items: inThreads(shown.items, open, acts) };
+}
 
 /** A pull request's page with its sessions: one directory read at most for them all. */
 async function page(
   access: Repo.ContextAccess,
   shown: Pulls.PageRead,
 ): Promise<Pulls.PageRead> {
+  if (!ActsSessions.mayOpenAny(access)) return shown;
   const { sql } = access.context;
   const own = PullsSql.selectAct(sql, shown.pull.number);
   const said = IssuesSessions.windowActs(access, shown.timeline);
@@ -18,10 +56,7 @@ async function page(
     sql,
     shown.reviews.map((r) => r.reviewId),
   );
-  const lines = PullsSql.selectReviewCommentActs(
-    sql,
-    shown.threads.items.flatMap((t) => t.comments.map((c) => c.commentId)),
-  );
+  const lines = threadActs(access, shown.threads.items);
   const open = await ActsSessions.openTo(access, [
     own,
     ...said.values(),
@@ -41,14 +76,9 @@ async function page(
     ),
     threads: {
       ...shown.threads,
-      items: shown.threads.items.map((t) => ({
-        ...t,
-        comments: t.comments.map((c) =>
-          ActsSessions.withSession(c, open, lines.get(c.commentId)),
-        ),
-      })),
+      items: inThreads(shown.threads.items, open, lines),
     },
   };
 }
 
-export { page };
+export { page, threads };

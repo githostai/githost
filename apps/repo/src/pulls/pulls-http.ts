@@ -826,13 +826,16 @@ async function routePulls(
     case "GET /pulls/:number(\\d+)/threads": {
       const answer = await can(access, "pulls:read");
       return json(
-        PullsOps.threads(
+        await PullsSessions.threads(
           access,
-          readerOf(access, answer),
-          number(),
-          Parse.queryAfter(url),
-          Parse.queryLimit(url, Pulls.PAGE_THREADS),
-          orderOf(url),
+          PullsOps.threads(
+            access,
+            readerOf(access, answer),
+            number(),
+            Parse.queryAfter(url),
+            Parse.queryLimit(url, Pulls.PAGE_THREADS),
+            orderOf(url),
+          ),
         ),
       );
     }

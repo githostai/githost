@@ -10,7 +10,8 @@ import type * as Issues from "./issues.ts";
 async function comments<T extends Issues.CommentVal>(
   access: Repo.ContextAccess,
   shown: readonly T[],
-): Promise<T[]> {
+): Promise<readonly T[]> {
+  if (!ActsSessions.mayOpenAny(access)) return shown;
   const acts = IssuesSql.selectCommentActs(
     access.context.sql,
     shown.map((c) => c.commentId),
@@ -26,6 +27,7 @@ async function issue(
   access: Repo.ContextAccess,
   shown: Issues.Val,
 ): Promise<Issues.Val> {
+  if (!ActsSessions.mayOpenAny(access)) return shown;
   const act = IssuesSql.selectAct(access.context.sql, shown.number);
   if (act === undefined) return shown;
   const open = await ActsSessions.openTo(access, [act]);
@@ -78,6 +80,7 @@ async function page(
   access: Repo.ContextAccess,
   shown: Issues.PageRead,
 ): Promise<Issues.PageRead> {
+  if (!ActsSessions.mayOpenAny(access)) return shown;
   const own = IssuesSql.selectAct(access.context.sql, shown.issue.number);
   const acts = windowActs(access, shown.timeline);
   const open = await ActsSessions.openTo(access, [

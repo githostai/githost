@@ -297,7 +297,7 @@ function versionsOf(
 const commentsShown = (
   access: Repo.ContextAccess,
   comments: readonly Issues.CommentVal[],
-): Promise<Issues.CommentVal[]> =>
+): Promise<readonly Issues.CommentVal[]> =>
   IssuesSessions.comments(
     access,
     IssuesSql.withMentioned(access.context.sql, comments),

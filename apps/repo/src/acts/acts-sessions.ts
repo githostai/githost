@@ -10,6 +10,7 @@
 // - a maker who has left its organization since is still told of one, and auth answers 404 when they open it
 //   (org-agents.test.ts holds that). The directory doesn't say who a member is, only who an owner is.
 import { ownedAmong } from "@githost/directory/org-owners";
+import type { Principal } from "@githost/lib/claims";
 import { fullCredential } from "../repo/acting.ts";
 import { decidingClaims } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
@@ -21,6 +22,36 @@ type OpenSessions = ReadonlyMap<Acts.Id, string>;
 
 const NONE: OpenSessions = new Map();
 
+/** Who may be shown any session at all: a person or an agent, on a credential that isn't fine-grained. */
+function readerOf(access: Repo.ContextAccess): Principal | undefined {
+  const c = decidingClaims(access.claims);
+  return (c?.kind === "user" || c?.kind === "agent") && fullCredential(access)
+    ? c
+    : undefined;
+}
+
+/** Whether the caller could be shown a session at all: asked first, so a page for nobody reads no act. */
+const mayOpenAny = (access: Repo.ContextAccess): boolean =>
+  readerOf(access) !== undefined;
+
+/**
+ * Which of the organizations `ids` `reader` owns. None when the directory can't say: a page is worth more than
+ * its links, and the reader's own agents' are still shown.
+ */
+async function ownedBy(
+  access: Repo.ContextAccess,
+  reader: Principal,
+  ids: readonly number[],
+): Promise<ReadonlySet<number>> {
+  if (reader.kind !== "user") return new Set();
+  try {
+    return await ownedAmong(access.context.directory, reader.id, ids);
+  } catch (e) {
+    console.error("sessions: whose organizations", e);
+    return new Set();
+  }
+}
+
 /**
  * Of the acts `ids`, those done in a session the caller may open: a seek an act, and one directory read at
  * most, however many there are, asked only where an organization's agent did one and its chain doesn't
@@ -31,30 +62,22 @@ async function openTo(
   access: Repo.ContextAccess,
   ids: Iterable<Acts.Id>,
 ): Promise<OpenSessions> {
-  const reader = decidingClaims(access.claims);
-  if (
-    (reader?.kind !== "user" && reader?.kind !== "agent") ||
-    !fullCredential(access)
-  )
-    return NONE;
-  const { sql, directory } = access.context;
-  const acts = [...ActsSql.selectMany(sql, [...ids]).values()].filter(
-    (a) => a.session !== null,
-  );
+  const reader = readerOf(access);
+  if (reader === undefined) return NONE;
+  const acts = [
+    ...ActsSql.selectMany(access.context.sql, [...ids]).values(),
+  ].filter((a) => a.session !== null);
   const answersTo = (a: Acts.Val): boolean =>
     a.accountId === reader.id ||
     a.ownerId === reader.id ||
     a.chain.includes(reader.id);
-  const owned =
-    reader.kind === "user"
-      ? await ownedAmong(
-          directory,
-          reader.id,
-          acts.flatMap((a) =>
-            answersTo(a) || a.ownerId === null ? [] : [a.ownerId],
-          ),
-        )
-      : new Set<number>();
+  const owned = await ownedBy(
+    access,
+    reader,
+    acts.flatMap((a) =>
+      answersTo(a) || a.ownerId === null ? [] : [a.ownerId],
+    ),
+  );
   return new Map(
     acts.flatMap((a): [Acts.Id, string][] =>
       a.session !== null &&
@@ -76,4 +99,4 @@ function withSession<T extends object>(
 }
 
 export type { OpenSessions as Open };
-export { openTo, withSession };
+export { mayOpenAny, openTo, withSession };

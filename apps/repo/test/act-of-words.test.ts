@@ -255,6 +255,7 @@ describe("who is shown the session something was written in", () => {
   async function shownTo(
     claims: Principal | undefined,
     n = 1,
+    down = false,
   ): Promise<{
     readonly orgs: readonly (string | undefined)[];
     readonly own: string | undefined;
@@ -277,6 +278,7 @@ describe("who is shown the session something was written in", () => {
         withSession: () => ({
           prepare: (sql) => {
             asked += 1;
+            if (down) throw new Error("the directory is down");
             return session.prepare(sql);
           },
           batch: () => Promise.reject(new Error("one query is enough")),
@@ -348,6 +350,18 @@ describe("who is shown the session something was written in", () => {
       });
   });
 
+  it("still answers when the directory can't, with the sessions of the reader's own agents", async () => {
+    const maker = await shownTo(reader(MAKER), 1, true);
+    expect([maker.orgs, maker.own, maker.reads]).toEqual([
+      ["s-0"],
+      undefined,
+      1,
+    ]);
+    expect((await shownTo(reader(ORG_OWNER), 1, true)).orgs).toEqual([
+      undefined,
+    ]);
+  });
+
   it("asks the directory once, however many agents wrote", async () => {
     const [one, many] = [
       await shownTo(reader(ORG_OWNER), 1),
@@ -402,13 +416,20 @@ describe("who is shown the session something was written in", () => {
           ),
           page.reviews.map((r) => r.session),
           page.threads.items.flatMap((t) => t.comments.map((c) => c.session)),
+          // And on the pages after the first, as Files changed reads them.
+          (
+            await PullsSessions.threads(
+              { ...access, claims },
+              PullsOps.threads(access, null, pull, 0, 10, "asc"),
+            )
+          ).items.flatMap((t) => t.comments.map((c) => c.session)),
         ];
       };
       return [await read(reader(OWNER)), await read(reader(STRANGER))];
     });
     expect(shown).toEqual([
-      ["s-wrote", ["s-wrote"], ["s-review"], ["s-review"]],
-      [undefined, [undefined], [undefined], [undefined]],
+      ["s-wrote", ["s-wrote"], ["s-review"], ["s-review"], ["s-review"]],
+      [undefined, [undefined], [undefined], [undefined], [undefined]],
     ]);
   });
 });
