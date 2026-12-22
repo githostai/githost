@@ -5501,7 +5501,7 @@ void describe("server rendering", () => {
     assert.doesNotMatch(box("ada/y-sync"), /checked|disabled/);
     assert.match(
       row("ada/y-sync"),
-      /Made with a token you(&#39;|')ve since replaced or revoked\. Tick it only if you know it/,
+      /Made with a token or app you(&#39;|')ve since replaced or ended\. Tick it only if you know it/,
     );
     assert.doesNotMatch(box("acceptance/relay"), /checked|disabled/);
     assert.match(
@@ -6607,6 +6607,12 @@ void describe("server rendering", () => {
       /Came after<\/dt><dd[^>]*><a href="\/agents\/ada\/builder-1\/sessions\/s8"/,
     );
     assert.doesNotMatch(another, /Renewed|no goal|Still going/);
+    // Its computer's plugin is too old to send the rest: said over what came, with the way to update it (#752).
+    assert.match(another, /Before the update\./);
+    assert.match(
+      another,
+      /The rest of this conversation isn(&#39;|')t here\.[\s\S]*The githost plugin on <strong[^>]*>Ada(&#39;|')s laptop<\/strong> is too old to send it\.[\s\S]*claude plugin marketplace update githost\nclaude plugin update githost@githost</,
+    );
     const ended = await (await get("/agents/ada/builder-1/sessions/s1")).text();
     assert.doesNotMatch(ended, /id="write-h"/);
     assert.match(
@@ -8850,6 +8856,65 @@ void describe("server rendering", () => {
       transcripts: "maybe",
     });
     assert.match(said(odd), /failed=Choose where its transcripts go\./);
+  });
+
+  void test("a limit reached this month is said once on each codespace page, with the way to raise it (githost#739)", async () => {
+    const limited = await startWorkers({
+      workers: [
+        { dir: app, text: { SERVICE_KEYS: makeKeys().service.web ?? "" } },
+        mockAuth(SIGN_IN, true, false, "minutes"),
+        mockRepo(),
+      ],
+      port: 0,
+      persist: join(state, "limited"),
+      onLog: () => undefined,
+    });
+    try {
+      const at = (await limited.ready).origin;
+      await seedDirectory(limited);
+      const ask = (path: string, form?: Record<string, string>) =>
+        fetch(at + path, {
+          headers: {
+            cookie: `githost_session=${SESSION}; tz=America%2FLos_Angeles`,
+            origin: at,
+          },
+          redirect: "manual",
+          ...(form === undefined
+            ? {}
+            : { method: "POST", body: new URLSearchParams(form) }),
+        });
+      // The month turns at midnight UTC: the afternoon before, for this reader. It's marked up as a time, so the
+      // browser writes it again where the server only guessed the zone.
+      const lifts =
+        /start until <time datetime="2027-01-01T00:00:00[^"]*"[^>]*data-f="day-time"[^>]*>Dec 31 at 4:00.PM<\/time>/g;
+      const more = /href="\/settings\/billing\/plan"[^>]*>\s*Get more minutes/g;
+      for (const path of [
+        "/codespaces",
+        "/codespaces/new?repo=acceptance/atlas",
+        "/codespaces/week-numbers-3333333333333333/settings",
+      ]) {
+        const page = await (await ask(path)).text();
+        assert.equal([...page.matchAll(lifts)].length, 1, path);
+        assert.equal([...page.matchAll(more)].length, 1, path);
+      }
+      // A form that can't make one counts down nothing beside the note.
+      const form = await (await ask("/codespaces/new")).text();
+      assert.doesNotMatch(form, /is left\.|data-left=|nobody charges you/);
+      // A start refused for it comes back to the note, and says nothing failed.
+      const start = await ask("/codespaces", {
+        action: "start",
+        name: "week-numbers-3333333333333333",
+      });
+      assert.equal(start.status, 303);
+      assert.equal(start.headers.get("location"), "/codespaces?limit=1");
+    } finally {
+      await limited.dispose();
+    }
+    // With none reached, nothing is said of one.
+    const free = await fetch(`${base}/codespaces`, {
+      headers: { cookie: `githost_session=${SESSION}` },
+    });
+    assert.doesNotMatch(await free.text(), /machine minutes|Get more minutes/);
   });
 
   void test("putting a codespace to sleep says what the agents there wait for (program#474)", async () => {

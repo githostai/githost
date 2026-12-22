@@ -76,7 +76,7 @@ function messageOf(
       setup: row?.setup ?? null,
       unpushed: row?.unpushed ?? null,
       ...(crash === undefined ? {} : { crash }),
-      sandbox: row?.sandboxRefused ?? null,
+      sandbox: null,
       standing: StandingBy.standing(context) ?? { on: false, choice: 0 },
       at,
     };
@@ -183,7 +183,7 @@ const isOff = ({ entity }: Ctx.Context): boolean =>
  * (Shutdown or Failed), or while the next waits for a place (Queued), no report counts until it's asked up again (noteAsked, the only way a
  * container starts): a gone githostd's last report can reach here after the engine's word that it's
  * gone, and a retried one later still, and neither may bring it back (githostd-edge on #471).
- * Answers whether a codespace's standing by, its sign-in or its sandbox changed, so what it held may go.
+ * Answers whether a codespace's standing by or its sign-in changed, so what it held may go.
  */
 async function noteReport(
   context: Ctx.Context,
@@ -209,10 +209,9 @@ async function noteReport(
   const idleMinutes = report.machine?.idle_timeout_minutes ?? null;
   // One message says all of it: the Account takes the newest by `at`, so a second at the same moment is dropped.
   const signedIn = signedInMoved(context, report.claude_signed_in);
-  const sandbox = sandboxMoved(context, report.sandbox_refused ?? null);
   const setUp = setupMoved(context, report.setup);
   const unpushed = unpushedMoved(context, report.unpushed);
-  const moved = signedIn || sandbox || setUp || unpushed || chose;
+  const moved = signedIn || setUp || unpushed || chose;
   if (moved) await tell(context, state, idleMinutes, now, null);
   else await noteMachine(context, state, idleMinutes, now);
   return moved;
@@ -255,18 +254,6 @@ function unpushedMoved(
   return true;
 }
 
-/**
- * Whether a codespace's report changed why Claude Code's sandbox can't start there (null: it runs); kept
- * if so, and its held starts are offered again once it clears (1 R, 1 W).
- */
-function sandboxMoved(context: Ctx.Context, why: string | null): boolean {
-  if (context.entity.kind !== "codespace") return false;
-  const row = CodespaceSql.select(context.sql);
-  if (row === undefined || row.sandboxRefused === why) return false;
-  CodespaceSql.setSandboxRefused(context.sql, why);
-  return true;
-}
-
 /** Its container is gone, or never came. */
 async function noteGone(
   context: Ctx.Context,
@@ -281,6 +268,17 @@ async function noteGone(
     now,
     why,
   );
+}
+
+/**
+ * Its account's limit for the month kept it from starting: asleep, not failed. Told even where it was asleep
+ * already, since its person's press has their Account saying it's on its way. One that's on its way up, up or
+ * going down says so itself: the limit holds only what more would have started there.
+ */
+async function noteLimited(context: Ctx.Context, now: number): Promise<void> {
+  const { machineState } = context.entity;
+  if (machineState !== null && !isDown(machineState)) return;
+  await tell(context, "Shutdown", context.entity.machineIdleMinutes, now, null);
 }
 
 /** A codespace's stopped with nobody asking. */
@@ -343,6 +341,7 @@ export {
   noteAsked,
   noteCrashed,
   noteGone,
+  noteLimited,
   noteQueued,
   noteReport,
   noteStillUp,

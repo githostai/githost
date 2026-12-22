@@ -302,7 +302,11 @@ function fromRunRow(repoId: number, r: RunRow): Ci.RunVal {
             at: r.approvedAt,
           },
     noSecrets: r.noSecrets,
-    called: JSON.parse(r.called) as Ci.RunVal["called"],
+    called: (
+      JSON.parse(r.called) as (Omit<Ci.CalledFrom, "here"> & {
+        readonly here?: boolean;
+      })[]
+    ).map((c) => ({ ...c, here: c.here === true })),
     // A single run's read fills it (selectRun).
     dispatch: null,
     pulls: numbers(r.pulls),

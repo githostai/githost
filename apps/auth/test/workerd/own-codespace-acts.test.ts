@@ -61,6 +61,22 @@ const PLAIN: Codespace.Make = {
 };
 const ON_REPO: Codespace.Make = { ...PLAIN, repoId: REPO, setup: true };
 
+/** What a Tenant past its plan's minutes answers a start with. */
+const OVER = {
+  message: "person has used 1100 minutes of machine time and CI in December",
+  limit: {
+    code: "ci_minutes_limit",
+    account: "person",
+    plan: "free",
+    setBy: "plan",
+    used: 1100,
+    included: 1000,
+    refusedAt: 1100,
+    until: Date.UTC(2027, 0, 1),
+    page: "https://githost.test/settings/billing",
+  },
+};
+
 /** Set what a stand-in for one of repo's objects answers from here. */
 async function set(
   stub: DurableObjectStub,
@@ -90,6 +106,7 @@ async function world(): Promise<void> {
         visibility: "private",
         tenantId: ACCOUNTS.org,
         defaultBranch: "main",
+        parentId: null,
       },
     },
     repoDown: false,
@@ -287,6 +304,37 @@ describe("making codespaces", () => {
     expect(await lastPut(plain.id)).not.toHaveProperty("image");
   });
 
+  it("runs a setup nobody was asked about only where the repository is theirs or their organization's, and no fork", async () => {
+    await world();
+    const path = ".devcontainer/devcontainer.json";
+    await set(repo(), { setup: { devcontainer: { path, commit: OID } } });
+    const unasked = async () => {
+      const { body } = await send(
+        "GET",
+        "/codespaces/use?repo=" + String(REPO),
+        undefined,
+      );
+      const { on } = await makeOne({ ...ON_REPO, setup: "if-yours" });
+      return { body, on };
+    };
+    const runs = (may: boolean) => ({
+      body: { may: true, setupUnasked: may },
+      on: { setupCommit: may ? OID : null, devcontainerPath: path },
+    });
+    expect(await unasked()).toMatchObject(runs(true));
+    await set(tenant(ACCOUNTS.org), { yours: false });
+    expect(await unasked()).toMatchObject(runs(false));
+    // Asked for, it runs there too.
+    expect((await makeOne(ON_REPO)).on).toMatchObject({ setupCommit: OID });
+    await set(tenant(ACCOUNTS.org), { yours: true });
+    await set(repo(), {
+      repoView: {
+        repo: { tenantId: ACCOUNTS.org, defaultBranch: "main", parentId: 77 },
+      },
+    });
+    expect(await unasked()).toMatchObject(runs(false));
+  });
+
   it("says which image its repository asked for, where it runs on the standard one", async () => {
     await world();
     const path = ".devcontainer/devcontainer.json";
@@ -366,7 +414,7 @@ describe("making codespaces", () => {
     await world();
     const use = (bearer?: string): Promise<Answer> =>
       send("GET", "/codespaces/use?repo=" + String(REPO), undefined, bearer);
-    expect((await use()).body).toEqual({ may: true });
+    expect((await use()).body).toEqual({ may: true, setupUnasked: true });
     await set(tenant(ACCOUNTS.org), { mayUse: false });
     expect((await use()).body).toMatchObject({ may: false, why: "off" });
     await set(tenant(ACCOUNTS.org), { mayUse: true, useDown: true });
@@ -404,12 +452,12 @@ describe("making codespaces", () => {
 
   it("makes none past the month's machine time, or past how many a person keeps", async () => {
     await world();
-    await set(tenant(ACCOUNTS.person), { used: 10_000_000 });
+    await set(tenant(ACCOUNTS.person), { refused: OVER });
     expect(await send("POST", "/codespaces", PLAIN)).toMatchObject({
       status: 403,
-      body: { type: "machine-limit" },
+      body: { type: "over-limit", message: OVER.message },
     });
-    await set(tenant(ACCOUNTS.person), { used: undefined });
+    await set(tenant(ACCOUNTS.person), { refused: undefined });
     await make({ ...PLAIN, count: 20 });
     expect(
       await send("POST", "/codespaces", { ...PLAIN, count: 11 }),
@@ -868,21 +916,24 @@ describe("starting and stopping", () => {
     expect(await heard(other.id)).toEqual(["POST /machine/down"]);
   });
 
-  it("starts none once the month's machine time is used up, and says why when it runs out on the way", async () => {
+  it("starts none past a limit for the month, and leaves one asleep that meets it on the way", async () => {
     await world();
     const c = await makeOne({ ...PLAIN, standingBy: true });
     await set(queueOf(c.id), { overLimit: true });
     await settle();
     expect(await read(c.id)).toMatchObject({
-      state: "Failed",
-      stateWhy: "The month's limit is reached",
+      state: "Shutdown",
+      stateWhy: null,
       standingBy: true,
     });
-    await set(tenant(ACCOUNTS.person), { used: 10_000_000 });
+    await set(tenant(ACCOUNTS.person), { refused: OVER });
     expect(
       await send("POST", "/codespaces/start", { names: [c.name] }),
-    ).toMatchObject({ status: 403, body: { type: "machine-limit" } });
-    expect((await read(c.id))?.state).toBe("Failed");
+    ).toMatchObject({
+      status: 403,
+      body: { type: "over-limit", code: "ci_minutes_limit" },
+    });
+    expect((await read(c.id))?.state).toBe("Shutdown");
   });
 
   it("is asked again until its queue answers, and holds up no other", async () => {
@@ -1399,18 +1450,10 @@ describe("what its machine says of it", () => {
       signedIn: true,
       everSignedIn: true,
     });
-    expect((await read(c.id))?.sandboxRefused).toBeNull();
-    // Why its sandbox can't start, in its own words, until a newer word says it runs.
-    const at = Date.now();
-    await machineSays(c.id, { sandbox: "no namespaces", at });
-    expect((await read(c.id))?.sandboxRefused).toBe("no namespaces");
-    await machineSays(c.id, { at: at - 1 });
-    expect((await read(c.id))?.sandboxRefused).toBe("no namespaces");
-    await machineSays(c.id, { at: at + 1 });
-    expect((await read(c.id))?.sandboxRefused).toBeNull();
     await machineSays(c.id, { state: "Shutdown", at: 5 });
     expect((await read(c.id))?.state).toBe("Available");
     // What's unpushed there, from its rest until it's up again. Not said, it stands.
+    const at = Date.now();
     const unpushed = { at: 7, clones: [], more: 0, unread: 1, cut: false };
     expect((await read(c.id))?.unpushed).toBeNull();
     await machineSays(c.id, { unpushed, at: at + 2 });
@@ -1703,12 +1746,10 @@ describe("why an agent's start waits in it", () => {
       signedIn: false,
     });
     expect((await ask(c.id, held)).body).toMatchObject({ held: "sign-in" });
-    // Its sandbox not starting holds nothing: agents there run without it.
     await machineSays(c.id, {
       standing: { on: true, choice: 1 },
       signedIn: true,
     });
-    await machineSays(c.id, { sandbox: "no namespaces", at: Date.now() });
     expect((await ask(c.id, held)).body).toMatchObject({ held: null });
     // A runner that isn't one of theirs is a 404, as a missing one is.
     expect((await ask("r-nobody", held)).status).toBe(404);

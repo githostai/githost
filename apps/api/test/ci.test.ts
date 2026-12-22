@@ -340,6 +340,35 @@ describe("a workflow job and its live log", () => {
   });
 });
 
+describe("who may call a repository's workflows", () => {
+  const PATH = PIN + "/actions/permissions/access";
+
+  it("reads and sets GitHub's access_level by whose the repository is", async () => {
+    const w = fakeWorld();
+    const auth = "Bearer " + w.accounts.person.token;
+    const r = await call(w, "GET", PATH, { auth });
+    expect(r.status).toBe(200);
+    const shared = String(Reflect.get(Object(r.body), "access_level"));
+    expect(["user", "organization"]).toContain(shared);
+    w.sent.length = 0;
+    for (const access_level of [shared, "none"])
+      expect(
+        (await call(w, "PUT", PATH, { auth, body: { access_level } })).status,
+      ).toBe(204);
+    expect(askedOfRepo(w).map((s) => [s.method, s.path, s.body])).toEqual([
+      ["PUT", "/ci/lends", { allowed: true }],
+      ["PUT", "/ci/lends", { allowed: false }],
+    ]);
+    for (const access_level of ["enterprise", 1, undefined])
+      expect(
+        (await call(w, "PUT", PATH, { auth, body: { access_level } })).status,
+      ).toBe(422);
+    expect(
+      (await call(w, "PUT", PATH, { body: { access_level: "none" } })).status,
+    ).toBe(401);
+  });
+});
+
 describe("the CI log retention", () => {
   const PATH = PIN + "/actions/permissions/artifact-and-log-retention";
 
