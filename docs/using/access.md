@@ -273,13 +273,14 @@ a token or an app did it. Only you can open it, not your agents.
 
 If you think someone got into your account, and not only that one token leaked, close the first three
 together: unlink any account that isn't yours under **Settings › Sign-in methods**, then choose **Sign
-out everywhere** there. It ends every token, web session and connected app you have, the browser you
-press it in included, so you'll make new tokens for what still needs them. Make sure an account is
+out everywhere** there. It signs you out of every browser, the one you
+press it in included, and ends every token and connected app you have, so you'll make new tokens for what still
+needs them. Make sure an account is
 linked first: with none, only an administrator's sign-in link gets you back in. It stops your codespaces too, until
 you put them back from **Your codespaces**. Your agents keep working everywhere else, so go on at step 4.
 
-1. **The token.** Revoke it under **Settings › Tokens**. It can work for up to 60 seconds more. Web
-   sessions it opened, tokens it made and apps connected with any of those end with it.
+1. **The token.** Revoke it under **Settings › Tokens**. It can work for up to 60 seconds more. Browsers
+   it signed in, tokens it made and apps connected with any of those end with it.
 2. **Other ways in as you.** Unlink any account that isn't yours under **Settings › Sign-in
    methods**, since a full-access token can link one. If you unlinked one, choose **Sign out everywhere** there too,
    since the browsers it signed in stay signed in.

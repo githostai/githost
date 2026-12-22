@@ -1521,7 +1521,7 @@ void describe("server rendering", () => {
     assert.match(graceCreds, /href="\/grace\?confirm=cut-off#credentials"/);
     assert.match(
       await (await get("/grace?confirm=cut-off")).text(),
-      /Every token, web session and connected app of grace(?:'|&#39;)s ends[\s\S]*?href="\/agents\?everyone=1&(?:amp;|#38;)by=grace"/,
+      /grace is signed out of every browser, and every token and connected app of grace(?:'|&#39;)s ends[\s\S]*?href="\/agents\?everyone=1&(?:amp;|#38;)by=grace"/,
     );
     /** The cookie a form's answer stamps its outcome with, which the page after needs to say it. */
     const stampOf = (answer: Response): string =>
@@ -1540,7 +1540,7 @@ void describe("server rendering", () => {
     assert.equal(cut.status, 303);
     assert.match(
       new URL(cut.headers.get("location")!, base).searchParams.get("done")!,
-      /grace is signed out everywhere: every token, web session and connected app of grace's ends within a minute/,
+      /grace is signed out of every browser, and every token and connected app of grace's ends, within a minute/,
     );
     // The answer leads to the agents she made, which only an administrator may list: triage, and
     // courier, which triage made, for an organization.
