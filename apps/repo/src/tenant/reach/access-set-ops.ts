@@ -1342,6 +1342,19 @@ function retired(context: Tenant.Context, accountId: number, at: number): void {
   );
 }
 
+/** Another owner's agent retired, as its home says: its rows here go, all of them queued. */
+function retiredElsewhere(
+  context: Tenant.Context,
+  accountId: number,
+  at: number,
+): void {
+  QueueSql.enqueue(
+    context.sql,
+    { type: "reach/retired", accountId, at } satisfies RetiredMessage,
+    { priority: Queue.PRIORITY_BACKGROUND, scheduled: at },
+  );
+}
+
 /**
  * `reach/retired`: the next page of them. None where its account was recovered since to before it
  * retired (RecoveredOps.startedOver): the rows it has now are its own, and may have been given since.
@@ -1398,6 +1411,7 @@ export {
   movedStep,
   pathOf,
   retired,
+  retiredElsewhere,
   retiredStep,
   step,
   withdrawBelow,
