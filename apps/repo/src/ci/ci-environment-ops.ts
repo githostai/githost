@@ -102,7 +102,12 @@ function takenBack(
   const { sql, entity } = context;
   const id = job.environment?.deploymentId ?? null;
   const d = id === null ? undefined : DeploymentsSql.selectDeployment(sql, id);
-  CiRunsSql.setEnvironment(sql, job.checkId, null, null);
+  CiRunsSql.setEnvironment(
+    sql,
+    job.checkId,
+    job.environment?.name ?? null,
+    null,
+  );
   if (d === undefined) return;
   addStatus(
     sql,

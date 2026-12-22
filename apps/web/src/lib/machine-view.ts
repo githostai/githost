@@ -264,10 +264,23 @@ export interface StoppedApp {
   readonly agent: string;
 }
 
+/** A command an agent left running that was stopped as it went to sleep, having had as long as one may. */
+export interface StoppedCommand {
+  /** As it was run, or its beginning; null where the machine can't tell which it was. */
+  readonly command: string | null;
+  /** In seconds since the epoch, both. */
+  readonly started: number;
+  readonly stopped: number;
+  /** Whose it was, `owner/name`. */
+  readonly agent: string;
+}
+
 /** `GET /-/machine/ports`: what listens, and the name `gh codespace ports forward -c` knows the machine by. */
 export interface MachinePorts {
   readonly ports: readonly MachinePort[];
   readonly stopped: readonly StoppedApp[];
+  /** Until their agent is next woken. */
+  readonly commands: readonly StoppedCommand[];
   readonly codespace: string;
   /** On a person's own computer, what it's called (empty where it has no name); null in a machine of githost's. */
   readonly computer: string | null;

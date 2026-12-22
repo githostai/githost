@@ -747,6 +747,18 @@ function selectFrom(sql: SqlStorage, accountId: number): number | undefined {
     .toArray()[0]?.budgetId;
 }
 
+/** Since when this agent has spent from the budget it spends from now. */
+function fromSince(context: Account.Context): number {
+  return (
+    context.sql
+      .exec<{ since: number | null }>(
+        "SELECT max(since) AS since FROM SpendsFrom WHERE accountId = ?",
+        context.entity.accountId,
+      )
+      .one().since ?? 0
+  );
+}
+
 /** Whether whose budget this agent spends from is set up. */
 const isSetUp = (context: Account.Context): boolean =>
   selectFrom(context.sql, context.entity.accountId) !== undefined;
@@ -819,6 +831,7 @@ export {
   append,
   booksOf,
   from,
+  fromSince,
   isSetUp,
   ledgerMigrations as migrations,
   addOwn,

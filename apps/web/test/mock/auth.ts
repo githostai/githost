@@ -42,6 +42,8 @@ interface Env {
 
 /** ada/old-scribe, retired (test/mock/repo-worker.ts has its directory row). */
 const OLD_SCRIBE = 2 ** 40 + 40;
+/** ada/tern, which nobody has started (its directory row is there too). */
+const TERN = 2 ** 40 + 42;
 const json = (body: string, status = 200): Response =>
   new Response(body, {
     status,
@@ -155,7 +157,7 @@ function ownCodespaces(
   });
   const folders = {
     folders: [
-      left("ada/drafter", {
+      left("ada/old-scribe", {
         loose: {
           files: 4,
           named: ["notes.md", "plan.md", "totals.csv"],
@@ -374,7 +376,7 @@ async function codespacePress(
 ): Promise<Response | undefined> {
   if (!path.startsWith("/codespaces") || path === "/codespaces/claim")
     return undefined;
-  // A retired agent's folder deleted: indexer's goes, and something in drafter's changed since she looked.
+  // A retired agent's folder deleted: indexer's goes, and something in old-scribe's changed since she looked.
   if (/^\/codespaces\/[^/]+\/machine\/clear$/.test(path))
     return new URL(request.url).searchParams.get("retired") === "ada/indexer"
       ? json(JSON.stringify({ bytes: 1_800_000_000 }))
@@ -775,6 +777,7 @@ export class AccountDomain {
             revoke: true,
             restore: true,
             revokeAsAdmin: false,
+            startAsAdmin: false,
             restoreAsAdmin: false,
             retire: true,
             manages: true,
@@ -1720,6 +1723,7 @@ const PUBLIC: Record<string, ReturnType<typeof view>> = {
       ownerId: 101,
     },
   ),
+  [`a${String(TERN)}`]: view(TERN, "ada/tern", "Bot", "tern", { ownerId: 101 }),
   // Retired: auth still answers its reads (its tree says who retired it).
   [`a${String(OLD_SCRIBE)}`]: view(
     OLD_SCRIBE,
@@ -2061,6 +2065,12 @@ async function sessionRoutes(
       JSON.stringify({ id: "s9", state: "starting", place: "githost" }),
       { status: 202, headers: { "content-type": "application/json" } },
     );
+  if (
+    method === "GET" &&
+    path === "/session/list" &&
+    at.name === `a${String(TERN)}`
+  )
+    return json(JSON.stringify({ sessions: [], begun: false, next: null }));
   const fixture = record(record(JSON.parse(at.env.SESSIONS))[at.name]);
   if (Object.keys(fixture).length === 0) return undefined;
   const byId = record(fixture.byId);
@@ -2072,6 +2082,7 @@ async function sessionRoutes(
         sessions: Object.values(byId).sort(
           (a, b) => Number(record(b).startedAt) - Number(record(a).startedAt),
         ),
+        begun: true,
         next: null,
       }),
     );
