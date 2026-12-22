@@ -90,6 +90,22 @@ export default async function walk(w: Walk): Promise<void> {
     `/api/accounts/harbor/keys/CHART_KEY/repositories/${encodeURIComponent("harbor/host")}`,
     {},
   );
+  // lead passes its key on, so taking it is asked of both.
+  await ready("lead passes CHART_KEY on to team-pages", async () => {
+    const r = await fetch(
+      `${base}/api/keys/CHART_KEY/agents/${encodeURIComponent("harbor/team-pages")}`,
+      {
+        method: "PUT",
+        headers: {
+          authorization: `Bearer ${seed.agents["harbor/lead"] ?? ""}`,
+          "content-type": "application/json",
+        },
+        body: "{}",
+      },
+    );
+    if (!r.ok)
+      throw new Error(`${String(r.status)} ${(await r.text()).slice(0, 200)}`);
+  });
   await ready("tomas is invited to harbor", async () => {
     await page.goto(`${base}/orgs/harbor/people`);
     await page.getByLabel("Login").fill("tomas");
@@ -192,13 +208,20 @@ export default async function walk(w: Walk): Promise<void> {
       .filter((u) => u.searchParams.get("confirm") !== "transfer");
     console.log(`page ${path}: ${String(asks.length)} questions linked`);
     for (const ask of asks) {
-      // One of each kind a page has: the second label asks as the first did.
-      const kind = `${ask.pathname} ${ask.searchParams.get("confirm") ?? ""}`;
+      // One of each kind a page has: the second label asks as the first did. Each agent's key is its own question,
+      // since it says who else loses it.
+      const kind = `${ask.pathname} ${ask.searchParams.get("confirm") ?? ""} ${ask.searchParams.get("agent") ?? ""}`;
       if (seen.has(kind)) continue;
       seen.add(kind);
       await question(ask, `q${String(seen.size).padStart(2, "0")}`);
     }
   }
+  // An agent's budget: one with some left, and one that has spent it all.
+  for (const who of ["lead", "runner-pool"])
+    await question(
+      new URL(`/agents/harbor/${who}?tab=sessions&confirm=unbudget`, base),
+      `budget-${who}`,
+    );
   check("a page's worth of questions was read", seen.size > 15, seen.size);
 
   async function question(ask: URL, n: string): Promise<void> {

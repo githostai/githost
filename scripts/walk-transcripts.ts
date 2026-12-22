@@ -343,6 +343,16 @@ export default async function walk(w: Walk): Promise<void> {
     (await main()).includes(`Nothing more from ${COMPUTER} is sent.`),
   );
   await four("computer-no");
+
+  // Taking the computer off the list is asked first, and Cancel leaves it there.
+  await page.getByRole("link", { name: "Remove computer…" }).click();
+  await page.getByRole("heading", { name: `Remove ${COMPUTER}?` }).waitFor();
+  await four("computer-remove");
+  await page.getByRole("link", { name: "Cancel" }).click();
+  check(
+    "Cancel leaves the computer on the list",
+    (await main()).includes("Remove computer…"),
+  );
   const b = await open("the next session");
   await b.say("B: said while the answer was no");
   await b.looks("image/gif", UNDER_NO);
