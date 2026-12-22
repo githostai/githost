@@ -213,7 +213,7 @@ from its own page.
 A session's page shows its transcript as it works, every message it was given whole. A command a
 person typed there with `!` shows as the command, without what it printed. Beside it is what
 the agent did on githost: in the picture below, a push and a comment, each linked to the place in the transcript that
-made it. A page holds 4 MB of it, and links what comes next, its latest words and the way back to the start.
+made it. A page holds 4 MB of it, and links what comes next, its latest words and the way back to the start. From its latest words, **What came before this** goes back a part at a time, each saying when it's from.
 
 ![A running session: its transcript, and the push and comment it made](../shots/session-live.webp)
 
