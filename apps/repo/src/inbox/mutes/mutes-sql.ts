@@ -52,6 +52,54 @@ function isMuted(
   );
 }
 
+/** A mute's name, which is its subject's title, and what names the mute. */
+type MuteName = {
+  readonly kind: string;
+  readonly key: string;
+  readonly label: string;
+};
+
+/**
+ * The mutes of a subject (its slot key) go by `label` from now on, since its title is gone: each that
+ * had another name, with it. They hold as they did.
+ */
+function nameless(
+  sql: SqlStorage,
+  key: string,
+  label: string,
+): readonly MuteName[] {
+  const rows = sql
+    .exec<MuteName>(
+      "SELECT kind, key, label FROM mutes WHERE kind IN ('thread', 'subject') AND target = ? AND label != ?",
+      key,
+      label,
+    )
+    .toArray();
+  for (const m of rows)
+    sql.exec(
+      "UPDATE mutes SET label = ? WHERE kind = ? AND key = ?",
+      label,
+      m.kind,
+      m.key,
+    );
+  return rows;
+}
+
+/** A mute has its name again, where it still goes by `label`. */
+function named(
+  sql: SqlStorage,
+  m: Readonly<Record<string, string | number | null>>,
+  label: string,
+): void {
+  sql.exec(
+    "UPDATE mutes SET label = ? WHERE kind = ? AND key = ? AND label = ?",
+    m["label"] ?? label,
+    m["kind"] ?? null,
+    m["key"] ?? null,
+    label,
+  );
+}
+
 /** Mutes in force at `now` besides (kind, key): what a new one counts against. */
 function countOthers(
   sql: SqlStorage,
@@ -162,5 +210,7 @@ export {
   isMuted,
   listMutes as list,
   mutesMigrations as migrations,
+  named,
+  nameless,
   putMute as put,
 };

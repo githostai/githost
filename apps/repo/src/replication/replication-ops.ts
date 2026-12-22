@@ -43,6 +43,7 @@ import { deliveryOf, onceOf } from "../inbox/inbox-json.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import type * as Stream from "../inbox/stream/stream.ts";
 import * as NotifyRecord from "../notify/notify-record.ts";
+import * as ToldSql from "../notify/told-sql.ts";
 import type * as Notify from "../notify/notify.ts";
 import { GHOST_ID } from "../export/export-named.ts";
 import { isEnded } from "../refs/refs.ts";
@@ -133,6 +134,8 @@ interface RetellMessage {
     | "mentioned";
   /** The last row told: a label's id, or a milestone's or an issue's number, and a person's place in it (else 0). */
   readonly after: readonly [number, number];
+  /** Only this issue's people: a deleted one restored (retellPeople). */
+  readonly only?: number | undefined;
 }
 
 /** The part after each; none after the last. */
@@ -250,8 +253,23 @@ function sendsOf(
       if (to > 0) sends.push({ to, item });
     },
   });
+  ToldSql.add(sql, inboxesOf(sends));
   return sends;
 }
+
+/**
+ * The accounts whose Inboxes these tell of an issue: what must hear when it's deleted
+ * (notify-stands.ts, whose own word goes to those here already).
+ */
+const inboxesOf = (sends: readonly Send[]): readonly number[] =>
+  sends.flatMap((s) =>
+    typeof s.to === "number" &&
+    s.item.type === "inbox/delivery" &&
+    s.item.delivery.subject.type === "Issue" &&
+    s.item.delivery.stands === undefined
+      ? [s.to]
+      : [],
+  );
 
 /**
  * An event was appended to the log, in the caller's transaction: the fan-out is queued, if it isn't.
@@ -280,6 +298,7 @@ function put(
     ? asked
     : asked.filter((s) => typeof s.to === "number");
   if (all.length === 0) return;
+  ToldSql.add(context.sql, inboxesOf(all));
   EventsSql.appendPut(context.sql, all, now, payerOf(repo));
   ensureFanout(context);
 }
@@ -456,6 +475,23 @@ function retell(context: Recording): void {
 }
 
 /**
+ * In the caller's transaction, once the issue's own entry is on the log: tell the payer's Tenant whom
+ * it has had comment and whom it mentioned, from the queue. The Tenant forgot them with a deleted
+ * issue, and its entry alone doesn't say them.
+ */
+function retellPeople(context: Pick<Recording, "sql">, number: number): void {
+  const message: RetellMessage = {
+    type: "replication/retell",
+    part: "commenters",
+    after: [number, 0],
+    only: number,
+  };
+  QueueSql.enqueue(context.sql, message, {
+    priority: Queue.PRIORITY_BACKGROUND,
+  });
+}
+
+/**
  * Whether a retell is still under way: a page of it queued, or something on the log its Tenant hasn't
  * taken, which on a busy repository may be newer than the retell. False once all of it has been taken.
  */
@@ -505,17 +541,18 @@ function recordDeleted(context: Recording, now: number): void {
     put(context, { to: "tenant", item: { type: "repo/deleted", repoId } }, now);
 }
 
-/** One retell page: what it puts on the log, a row each, and the last row read. */
+/** One retell page: what it puts on the log, a row each, the rows read, and whether its part goes on past `last`. */
 interface RetellPage {
   readonly rows: readonly (Send | readonly Send[])[];
   readonly read: number;
+  readonly more: boolean;
   readonly last: readonly [number, number];
 }
 
 function retellPage(
   sql: Recording["sql"],
   repoId: number,
-  { part, after }: RetellMessage,
+  { part, after, only }: RetellMessage,
 ): RetellPage {
   if (part === "labels" || part === "milestones" || part === "entries") {
     const ids = (
@@ -536,13 +573,17 @@ function retellPage(
             },
       ),
       read: ids.length,
+      more: ids.length === RETELL_PAGE,
       last: [ids.at(-1) ?? after[0], 0],
     };
   }
-  const people =
+  const found =
     part === "commenters"
       ? IssuesSql.selectCommentersAfter(sql, after, RETELL_PAGE)
       : IssuesSql.selectMentionedAfter(sql, after, RETELL_PAGE);
+  // A page that reaches past the one issue is its last.
+  const people =
+    only === undefined ? found : found.filter((p) => p.number === only);
   // Each issue's people on this page, once. Not the ghost, whom a restore puts for an account it
   // doesn't know: that's nobody to find an issue by.
   const byIssue = new Map<number, Set<number>>();
@@ -563,7 +604,8 @@ function retellPage(
   const end = people.at(-1);
   return {
     rows: sends.length === 0 ? [] : [sends],
-    read: people.length,
+    read: found.length,
+    more: people.length === RETELL_PAGE,
     last: end === undefined ? after : [end.number, end.id],
   };
 }
@@ -581,13 +623,14 @@ function retellQueued(context: Repo.Context, message: RetellMessage): void {
     if (message.part === "labels" && message.after.every((n) => n === 0))
       put(context, { to: "tenant", item: facts(sql, repo) }, now);
     for (const row of page.rows) put(context, row, now);
-    const part =
-      page.read === RETELL_PAGE ? message.part : RETELL_NEXT[message.part];
+    const part = page.more ? message.part : RETELL_NEXT[message.part];
     if (part === undefined) return;
+    const { only } = message;
     const next: RetellMessage = {
       type: message.type,
       part,
-      after: part === message.part ? page.last : [0, 0],
+      after: part === message.part ? page.last : [only ?? 0, 0],
+      ...(only === undefined ? {} : { only }),
     };
     QueueSql.enqueue(sql, next, { priority: Queue.PRIORITY_BACKGROUND });
   });
@@ -1247,6 +1290,7 @@ export type {
 export {
   RETELL_PAGE,
   retell,
+  retellPeople,
   telling,
   startOver,
   retellQueued,

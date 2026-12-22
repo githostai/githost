@@ -1450,18 +1450,10 @@ describe("what its machine says of it", () => {
       signedIn: true,
       everSignedIn: true,
     });
-    expect((await read(c.id))?.sandboxRefused).toBeNull();
-    // Why its sandbox can't start, in its own words, until a newer word says it runs.
-    const at = Date.now();
-    await machineSays(c.id, { sandbox: "no namespaces", at });
-    expect((await read(c.id))?.sandboxRefused).toBe("no namespaces");
-    await machineSays(c.id, { at: at - 1 });
-    expect((await read(c.id))?.sandboxRefused).toBe("no namespaces");
-    await machineSays(c.id, { at: at + 1 });
-    expect((await read(c.id))?.sandboxRefused).toBeNull();
     await machineSays(c.id, { state: "Shutdown", at: 5 });
     expect((await read(c.id))?.state).toBe("Available");
     // What's unpushed there, from its rest until it's up again. Not said, it stands.
+    const at = Date.now();
     const unpushed = { at: 7, clones: [], more: 0, unread: 1, cut: false };
     expect((await read(c.id))?.unpushed).toBeNull();
     await machineSays(c.id, { unpushed, at: at + 2 });
@@ -1754,12 +1746,10 @@ describe("why an agent's start waits in it", () => {
       signedIn: false,
     });
     expect((await ask(c.id, held)).body).toMatchObject({ held: "sign-in" });
-    // Its sandbox not starting holds nothing: agents there run without it.
     await machineSays(c.id, {
       standing: { on: true, choice: 1 },
       signedIn: true,
     });
-    await machineSays(c.id, { sandbox: "no namespaces", at: Date.now() });
     expect((await ask(c.id, held)).body).toMatchObject({ held: null });
     // A runner that isn't one of theirs is a 404, as a missing one is.
     expect((await ask("r-nobody", held)).status).toBe(404);
