@@ -35,7 +35,7 @@ const who = over === null ? "" : over.byViewer ? "You" : (over.by ?? "Someone");
 ---
 <p class="key-meta key-up"><a href={list}>Keys</a></p>
 <PageHeader title={over === null ? `${agent} asks for ${ask.name}` : `${agent} asked for ${ask.name}`}>
-  <Fragment slot="description">Asked <Time at={ask.askedAt} />{ask.in?.kind === "repository" && <>, working in <a href={repoPath(ask.in.name)}>{ask.in.name}</a></>}{ask.in?.kind === "hidden" && ", working in a repository you can't open"}.{over === null ? " Nothing is sent until you answer." : <>{" "}{over.by === undefined && !over.byViewer ? "Over" : "Answered"} <Time at={over.at} />.</>}</Fragment>
+  <Fragment slot="description">Asked <Time at={ask.askedAt} />{ask.in?.kind === "repository" && <>, working in <a href={repoPath(ask.in.name)}>{ask.in.name}</a></>}{ask.in?.kind === "hidden" && ", working in a repository you can't open"}.{over === null ? ` Nothing is sent until you answer. ${agent} hears either way, and carries on.` : <>{" "}{over.by === undefined && !over.byViewer ? "Over" : "Answered"} <Time at={over.at} />.</>}</Fragment>
 </PageHeader>
 <div class="stack-lg">
   {over !== null && over.given && <Flash variant="success" title={`${who} let it use the key.`} focus>{became(agent, ask.name, saved)}{saved !== null && <Button slot="actions" size="sm" href={`${list}/${String(saved.number)}`}>Open the key</Button>}</Flash>}
