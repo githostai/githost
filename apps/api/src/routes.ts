@@ -4591,7 +4591,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "An agent, on its own token, asks whoever it belongs to for a key it lacks, to have wherever it works: {name, where: {hosts, headers, calls?}, why, repository? (owner/name: where it's working)}. 201 the ask, with `reached`: the logins of the people told. 409 has-it, 422 asks-full: the repository (1), its home (1).",
+      "An agent, on its own token, asks whoever it belongs to for a key it lacks, to have wherever it works: {name, where: {hosts, headers, calls?}, why, repository? (owner/name: where it's working)}. 201 the ask, with `reached`: the logins of the people told. One it can't read is left out, as one there isn't. 409 has-it, 422 asks-full: whether it reads the repository (1), its home (1).",
   },
   {
     aspect: "rest",

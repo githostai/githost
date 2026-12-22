@@ -2051,6 +2051,16 @@ describe("an agent asks for a key it lacks", () => {
     expect(await keyAsksOf(person(WRITER), repoId)).toEqual([]);
     // It's still there to answer.
     expect((await asksOf(repoId)).map((a) => a.id)).toEqual([asked.id]);
+    // Somebody it answers to may give it by the time it asks again: they're looked for each time, until one is told.
+    const own = await makeRepo();
+    const theirs = await makeAgent(own);
+    const ask = () =>
+      ok(asPerson<Reached>(own, "POST", "/keys/asks", ASK, asAgentOf(theirs)));
+    const { id } = await ask();
+    await runInDurableObject(keysOf(own), (_held: unknown, state) => {
+      state.storage.sql.exec("UPDATE keys_asks SET told = '[]'").toArray();
+    });
+    expect(await ask()).toMatchObject({ id, reached: ["p" + String(OWNER)] });
   });
 
   it("a person answers with the key: saved, and the agent given it, in one write; the ask goes", async () => {

@@ -38,8 +38,12 @@ const USED = {
   in: [PIN, 999],
 };
 
-const world = (answer: (s: Sent) => Answer | undefined = () => undefined) =>
+const world = (
+  answer: (s: Sent) => Answer | undefined = () => undefined,
+  o: Parameters<typeof fakeWorld>[0] = {},
+) =>
   fakeWorld({
+    ...o,
     tenant: (s) =>
       answer(s) ??
       (s.path.startsWith("/account-keys")
@@ -271,15 +275,25 @@ describe("an agent's asks for a key", () => {
         : undefined,
     );
 
-  it("are made at its own home, saying where it works when there's such a repository", async () => {
-    const w = world();
-    for (const repository of ["acceptance/pin", "acceptance/nothing", null]) {
+  it("are made at its own home, saying where it works when it reads that repository; one it can't is one there isn't", async () => {
+    const w = world(undefined, {
+      repos: [{ id: 888, owner_id: 1, name: "not-theirs" }],
+    });
+    const bodies = [];
+    for (const repository of [
+      "acceptance/pin",
+      "acceptance/not-theirs",
+      "acceptance/nothing",
+      null,
+    ]) {
       const r = await call(w, "POST", "/api/keys/asks", {
         auth: "Bearer " + w.accounts.agent.token,
         body: { name: "SITE", where: WHERE, why: "Ships", repository },
       });
       expect(r.status, JSON.stringify(r.body)).toBe(201);
+      bodies.push(r.body);
     }
+    expect(bodies[1]).toEqual(bodies[2]);
     const sent = { name: "SITE", where: WHERE, why: "Ships" };
     const home = "t" + String(w.accounts.agent.principal.owner);
     expect(
@@ -287,7 +301,7 @@ describe("an agent's asks for a key", () => {
         .filter((s) => s.to === "tenant")
         .map((s) => [s.name, s.method, s.path, s.body]),
     ).toEqual(
-      [PIN, null, null].map((repoId) => [
+      [PIN, null, null, null].map((repoId) => [
         home,
         "POST",
         "/account-keys/asks",

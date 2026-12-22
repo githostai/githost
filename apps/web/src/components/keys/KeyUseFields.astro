@@ -1,6 +1,6 @@
 ---
 /**
- * How a key goes in a request, and which requests it may be used for, as fields: under the address they're about
+ * Which requests a key may be used for, then how it goes in one, as fields: under the address they're about
  * (KeyFields). How it goes is folded where it's a bearer token, which most services take.
  *
  * For a service githost knows, naming its address fills in the requests its usual program makes and how it
@@ -36,6 +36,17 @@ const sentAs =
   : typed.how === "basic" ? "a Basic sign-in"
   : "a bearer token";
 ---
+<fieldset class="key-choice">
+  <legend>What may it be used for there?</legend>
+  <label class="key-opt"><input type="radio" name="use" value="named" checked={typed.any === false} required /><span><b>Only these requests</b><span>One on a line. githost stops any other request that uses this key, and says why.</span></span></label>
+  <div class="field key-in key-in-named">
+    <textarea name="requests" data-known={held === undefined ? known : undefined} class="mono" rows="2" aria-label="Requests it may be used for" spellcheck="false" autocapitalize="off" placeholder="GET /v1/deliveries/**" aria-describedby={described("requests", "key-requests-hint")} {...wrong("requests")}>{typed.requests}</textarea>
+    <KeyWhy id="key-requests-why" why={problems.requests} />
+    <p class="key-known" data-known-said hidden></p>
+    <span class="hint" id="key-requests-hint">A method, then a path. <code>*</code> stands for one part of the path, and <code>**</code> at the end for everything under it, the path itself included. Leave out requests that make or show keys.</span>
+  </div>
+  <label class="key-opt"><input type="radio" name="use" value="any" checked={typed.any === true} required /><span><b>Any request</b><span>Whoever uses it can do everything the service lets this key do, making new keys there among it, and may be able to get the key itself. First make a key at the service that can do only what's needed.</span></span></label>
+</fieldset>
 <details class="key-more" open={problems.header !== undefined || (asked && typed.how !== "bearer")}>
   <summary><span class="key-shut">Sent as {sentAs}. Change</span><span class="key-open">How it's sent</span></summary>
   <fieldset class="key-choice key-how">
@@ -52,17 +63,6 @@ const sentAs =
     </div>
   </fieldset>
 </details>
-<fieldset class="key-choice">
-  <legend>What may it be used for there?</legend>
-  <label class="key-opt"><input type="radio" name="use" value="named" checked={typed.any === false} required /><span><b>Only these requests</b><span>One on a line. githost stops any other request that uses this key, and says why.</span></span></label>
-  <div class="field key-in key-in-named">
-    <textarea name="requests" data-known={held === undefined ? known : undefined} class="mono" rows="2" aria-label="Requests it may be used for" spellcheck="false" autocapitalize="off" placeholder="GET /v1/deliveries/**" aria-describedby={described("requests", "key-requests-hint")} {...wrong("requests")}>{typed.requests}</textarea>
-    <KeyWhy id="key-requests-why" why={problems.requests} />
-    <p class="key-known" data-known-said hidden></p>
-    <span class="hint" id="key-requests-hint">A method, then a path. <code>*</code> stands for one part of the path, and <code>**</code> at the end for everything under it, the path itself included. Leave out requests that make or show keys.</span>
-  </div>
-  <label class="key-opt"><input type="radio" name="use" value="any" checked={typed.any === true} required /><span><b>Any request</b><span>Whoever uses it can do everything the service lets this key do, making new keys there among it, and may be able to get the key itself. First make a key at the service that can do only what's needed.</span></span></label>
-</fieldset>
 <script>
   // Naming a service githost knows fills in what its usual program asks for. Only while nobody has typed there.
   for (const box of document.querySelectorAll<HTMLTextAreaElement>("textarea[data-known]")) {

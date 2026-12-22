@@ -771,6 +771,16 @@ describe("an agent asks whoever it belongs to for a key", () => {
       page: asked.page,
       reached: asked.reached,
     });
+    // Had it reached nobody, whoever may give it by now is looked for.
+    await runInDurableObject(keysAt(OWNER), (_held: unknown, state) => {
+      state.storage.sql
+        .exec("UPDATE keys_asks SET told = '[]' WHERE id = ?", asked.id)
+        .toArray();
+    });
+    expect((await askFor(agent, "SHIP_ONE")).body).toMatchObject({
+      id: asked.id,
+      reached: asked.reached,
+    });
     const path = "/asks/" + String(asked.id);
     const { asks } = await ok(at<Keys.AsksAnswer>(OWNER, "GET", "/asks"));
     expect(asks.map((a) => a.id)).toContain(asked.id);

@@ -5,6 +5,7 @@
 import type * as Keys from "@githost/repo/keys";
 import * as TenantClient from "@githost/repo/tenant";
 import * as KeysClient from "@githost/repo/keys-repo-client";
+import { readable } from "@githost/repo/reads";
 import {
   COLLAB_PURPOSE,
   S,
@@ -17,6 +18,8 @@ import { badArguments, object, str, toolResult, type Tool } from "./tool.ts";
 
 /** The purpose a home takes an agent's own keys' calls under. */
 const KEYS_PURPOSE = "keys";
+/** The purpose of repo's merged reads. */
+const READS_PURPOSE = "reads";
 /** What a key goes in when the ask doesn't say: `Authorization: Bearer <key>`. */
 const BEARER = [{ header: "authorization", how: "bearer" }];
 
@@ -99,8 +102,8 @@ const askForKey: Tool = {
     openWorldHint: false,
   },
   purpose: COLLAB_PURPOSE,
-  otherPurposes: [KEYS_PURPOSE],
-  // The directory's batch for the repository, then the ask.
+  otherPurposes: [KEYS_PURPOSE, READS_PURPOSE],
+  // The repository, by the directory's batch or, for one of its owner's, whether the agent reads it; then the ask.
   bound: 2,
   write: true,
   async handler(a, ctx) {
@@ -124,7 +127,10 @@ const askForKey: Tool = {
     // For a key of its owner's, where it's working: said if there's one.
     const r = home !== null && a["repo"] === undefined ? null : repoName(a);
     if (typeof r === "string") return badArguments(r);
-    const names = r === null ? null : await resolve(ctx, r.owner, r.name, []);
+    const names =
+      r === null || home !== null
+        ? null
+        : await resolve(ctx, r.owner, r.name, []);
     if (names !== null && isResult(names)) return names;
     const body = {
       name,
@@ -136,18 +142,33 @@ const askForKey: Tool = {
       },
     };
     let made: Keys.AskMade;
-    if (home !== null)
+    if (home !== null) {
+      // One it can't read is left out as one there isn't: the ask is its owner's, whose people decide with or without it.
+      const at =
+        r === null
+          ? []
+          : (
+              await ctx.call(
+                "repo",
+                (token) =>
+                  readable(
+                    { RepoService: ctx.bindings.RepoService, token },
+                    { names: [{ owner: r.owner, name: r.name }] },
+                  ),
+                READS_PURPOSE,
+              )
+            ).found;
       made = await ctx.call(
         "repo",
         (token) =>
           TenantClient.accountKeys.ask(
             { TenantDomain: ctx.bindings.TenantDomain, token },
             { tenantId: home },
-            { ...body, repoId: names?.repo.id ?? null },
+            { ...body, repoId: at[0]?.repo.repoId ?? null },
           ),
         KEYS_PURPOSE,
       );
-    else if (names !== null)
+    } else if (names !== null)
       made = await ctx.call("repo", (token) =>
         KeysClient.ask(collab(ctx, token), names.repo.id, body),
       );

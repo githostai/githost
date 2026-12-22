@@ -15,6 +15,7 @@ import {
 } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import type * as Keys from "@githost/repo/keys";
+import * as ReadsClient from "@githost/repo/reads";
 import * as TenantClient from "@githost/repo/tenant";
 import type { Deps } from "@githost/rest/deps";
 import { signedIn } from "@githost/rest/names";
@@ -384,14 +385,17 @@ async function askAt(call: RestCall): Promise<Response> {
     (typeof repository !== "string" || !/^[^/]+\/[^/]+$/.test(repository))
   )
     throw invalid("repository: owner/name");
+  // Asked as the agent: one it can't read answers as one there isn't, or the id kept would say it exists.
   const [owner = "", name = ""] = (repository ?? "").split("/");
-  const [repo] =
-    owner === "" ? [] : await reposByNames(deps.directory, [{ owner, name }]);
+  const { found } =
+    owner === ""
+      ? { found: [] }
+      : await ReadsClient.readable(deps.reads, { names: [{ owner, name }] });
   return json(
     await TenantClient.accountKeys.ask(
       deps.tenant,
       { tenantId: ownerId ?? accountId },
-      { ...body, repoId: repo?.id ?? null },
+      { ...body, repoId: found[0]?.repo.repoId ?? null },
     ),
     201,
   );
