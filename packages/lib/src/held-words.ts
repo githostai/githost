@@ -85,10 +85,11 @@ export function heldWords(h: Held): HeldWords {
       head: `Waiting for you to run githost-runner in ${n}`,
       line: `Waiting for you to run githost-runner in ${n}. Type githost-runner in its terminal, or press Let agents work here on its page. It starts by itself then.`,
     };
+  // Nothing tells a sign-in that never was from one Claude has since refused, so the line is true of both.
   if (!h.signedIn)
     return {
       head: `Waiting for you to sign in to Claude in ${n}`,
-      line: `Waiting for you to sign in to Claude in ${n}. Finish the sign-in in its terminal, or type githost-runner there to open it again. It starts by itself then.`,
+      line: `Nobody is signed in to Claude in ${n}, or that sign-in has stopped working. Sign in from its terminal, or type githost-runner there to open the sign-in. It starts by itself then.`,
     };
   if (h.full)
     return {
