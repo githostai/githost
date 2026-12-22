@@ -7,6 +7,7 @@
  * @example <ForkCard name={name} parent={parent} at={standing} sync={canSync} back={back} />
  */
 import Button from "../Button.astro";
+import Coming from "../Coming.astro";
 import Icon from "../Icon.astro";
 import Ref from "../Ref.astro";
 import { comparePath, plural, repoPath, syncForkPath } from "../../lib/format";
@@ -34,7 +35,7 @@ const roomy = sync && (came || "late" in at);
 <section class:list={["box fork-at", { "fork-roomy": roomy }]} aria-label="Against the repository this was forked from">
   <Icon name="git-branch" class="fork-i" />
   {"late" in at ? (
-    <p class="fork-t muted" role="status">Comparing <Ref name={at.branch} max={40} /> with <a href={repoPath(parent)}>{parent}</a>…</p>
+    <div class="fork-t"><Coming what={`how ${at.branch} compares with ${parent}`} href={back}><p class="fork-c muted" role="status">Comparing <Ref name={at.branch} max={40} /> with <a href={repoPath(parent)}>{parent}</a>…</p></Coming></div>
   ) : (
     <p class="fork-t">
       <Ref name={at.branch} max={40} />
@@ -74,6 +75,7 @@ const roomy = sync && (came || "late" in at);
   }
   .fork-at > :global(.fork-i) { color: var(--fg-muted); flex: none; }
   .fork-t { flex: 1 1 14rem; min-width: 0; margin: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
+  .fork-c { margin: 0; }
   .fork-t strong { font-weight: var(--fw-medium); }
   .fork-note { flex: 1 0 100%; order: 3; margin: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
   .fork-bad { color: var(--fg-danger); }
