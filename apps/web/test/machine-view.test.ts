@@ -3,10 +3,15 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   computerOf,
+  folderOf,
   heldInOf,
+  isOwn,
   limitedAtOf,
   limitLookMs,
+  machineUrl,
+  placeInCodespace,
   refusalOf,
+  whoseKey,
 } from "../src/lib/machine-view.ts";
 
 void test("a refusal is read by its type, before its status", () => {
@@ -135,4 +140,39 @@ void test("no session is no machine, and a session in Claude Code through the pl
   });
   // Only an asleep machine reads as asleep, which is the one a page offers to wake.
   assert.deepEqual(refusalOf(409, "not-running", "m"), { kind: "asleep" });
+});
+
+void test("an agent's place in a codespace asks for the agent's folder, and one's own page for one's own", () => {
+  const yours = { codespace: "harbor-3" };
+  const scouts = { codespace: "harbor-3", as: "s1" };
+  assert.equal(machineUrl(yours, "ls"), "/-/machine/ls?codespace=harbor-3");
+  assert.equal(
+    machineUrl(scouts, "file", { path: "a b.md" }),
+    "/-/machine/file?codespace=harbor-3&as=s1&path=a+b.md",
+  );
+  assert.equal(
+    machineUrl({ agent: "ada/tide" }, "ls"),
+    "/-/machine/ls?agent=ada%2Ftide",
+  );
+  assert.deepEqual([yours, scouts, { agent: "ada/tide" }].map(isOwn), [
+    true,
+    false,
+    false,
+  ]);
+  assert.equal(folderOf(scouts, "scout"), "scout's folder");
+  assert.equal(folderOf(yours, "harbor-3"), "harbor-3");
+});
+
+void test("what's typed in an agent's place is kept apart from what's typed in one's own", () => {
+  assert.notEqual(
+    whoseKey({ codespace: "harbor-3" }),
+    whoseKey({ codespace: "harbor-3", as: "s1" }),
+  );
+});
+
+void test("the way to an agent's place names the agent, whose session ends and starts again", () => {
+  assert.equal(
+    placeInCodespace("harbor-3", "ada/scout"),
+    "/codespaces/harbor-3?agent=ada/scout",
+  );
 });
