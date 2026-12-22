@@ -32,8 +32,10 @@ interface Props {
   position?: number;
   /** A checkbox before the state, ticking the row for the list's bar (PickBar): its form's id and the value it sends as `n`. */
   pick?: { form: string; value: string } | undefined;
+  /** On a list that keeps up by itself (Follow): what tells this row from the others, wherever it moves to. */
+  live?: string | undefined;
 }
-const { kind, look = null, state, reason, merged = false, draft = false, href, title, class: cls, whyTone = null, whyIcon = null, whyMine = false, position, pick } = Astro.props;
+const { kind, look = null, state, reason, merged = false, draft = false, href, title, class: cls, whyTone = null, whyIcon = null, whyMine = false, position, pick, live } = Astro.props;
 const [desc, why] = [await filled(Astro.slots, "desc"), await filled(Astro.slots, "why")];
 const TONE: Record<string, string> = { success: "open", danger: "closed", done: "done", attention: "attention", accent: "accent", default: "muted" };
 /** The row's tone as the library's Disc tone (styles/components/disc.css); muted is Disc's own default. */
@@ -49,7 +51,7 @@ const s: { icon: IconName; tone: string; word: string } =
       : reason === "not_planned" ? { icon: "skip", tone: "muted", word: "Closed as not planned" }
       : { icon: "issue-closed", tone: "done", word: "Closed" };
 ---
-<li class:list={["lr", cls, pick !== undefined && "lr-picks"]}>
+<li class:list={["lr", cls, pick !== undefined && "lr-picks"]} data-live-key={live} data-standing={live === undefined ? undefined : state}>
   {pick !== undefined && <input class="lr-pick" type="checkbox" name="n" value={pick.value} form={pick.form} aria-label={`Select: ${title}`} data-pick />}
   {position !== undefined ? (
     <span class="disc lg lr-state lr-pos"><span class="sr-only">Number </span>{position}<span class="sr-only"> in line:</span></span>

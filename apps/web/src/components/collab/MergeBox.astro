@@ -305,7 +305,7 @@ const reviewHead = q === null && !met && !pull.draft && !conflict && !failing &&
           <span class="disc" aria-hidden="true"><Icon name="git-pull-request-draft" /></span>
           <div class="mb-row"><span class="mb-row-t">Draft</span><span class="mb-row-d">{canDraft ? "Marking it ready asks its reviewers, and lets it merge once they approve." : `${pull.user.login} marks it ready for review when it's done.`}</span></div>
           {canDraft && (
-            <form method="post" class="row-act">
+            <form method="post" class="row-act" data-live-key="ready">
               <input type="hidden" name="action" value="ready" />
               <button type="submit" class="btn btn-sm">Ready for review</button>
             </form>
@@ -354,7 +354,7 @@ const reviewHead = q === null && !met && !pull.draft && !conflict && !failing &&
               </span>
             </div>
             {update && (
-              <form method="post" class="row-act row-acts">
+              <form method="post" class="row-act row-acts" data-live-key="update">
                 <input type="hidden" name="action" value="update-branch" />
                 <input type="hidden" name="head" value={pull.head.sha} />
                 <button type="submit" class="btn btn-sm" name="method" value="merge">Update branch</button>
@@ -408,7 +408,7 @@ const reviewHead = q === null && !met && !pull.draft && !conflict && !failing &&
     {qa && (entry || waiting) ? (
         <div class="mb-form mb-queue ink-links">
           {qa.dequeue.ok ? (
-            <form method="post">
+            <form method="post" data-live-key={entry ? "leave-queue" : "cancel"}>
               <input type="hidden" name="action" value="dequeue" />
               <input type="hidden" name="queued" value={entry ? "1" : "0"} />
               <button type="submit" class="btn">{entry ? "Remove from queue" : "Cancel"}</button>
@@ -417,7 +417,7 @@ const reviewHead = q === null && !met && !pull.draft && !conflict && !failing &&
           <a href={queuePath(repo, base)}>View <span class="ref"><span class="ref-t">{base}</span></span>'s queue</a>
         </div>
     ) : qa && qa.enqueue.ok ? (
-        <form method="post" class="mb-form mb-queue">
+        <form method="post" class="mb-form mb-queue" data-live-key={ready ? "queue" : "when-ready"}>
           <input type="hidden" name="action" value="enqueue" />
           <input type="hidden" name="head" value={pull.head.sha} />
           <button type="submit" class="btn btn-merge"><Icon name={ready ? "git-merge" : "clock"} />{ready ? "Add to merge queue" : "Merge when ready"}</button>
@@ -429,7 +429,7 @@ const reviewHead = q === null && !met && !pull.draft && !conflict && !failing &&
       canComment && pull.user.login.toLowerCase() !== (Astro.locals.me?.name ?? "").toLowerCase() && (asked !== null ? (
         <p class="mb-why ink-links" {...(asked.now ? { tabindex: "-1", "data-focus-on-load": "" } : {})}><Icon name="check" /> <span>You asked {sentenceName(pull.user, naming)} to rebase <Time at={asked.at} />. <a href={asked.href}>See your comment</a></span></p>
       ) : (
-        <form method="post" class="mb-form">
+        <form method="post" class="mb-form" data-live-key="ask-rebase">
           <input type="hidden" name="action" value="comment" />
           <input type="hidden" name="at" value="merge" />
           <input type="hidden" name="body" value={askNote} />
@@ -442,7 +442,7 @@ const reviewHead = q === null && !met && !pull.draft && !conflict && !failing &&
         : <p class="mb-why"><Icon name="info" /> <span>{named(qa.enqueue.why).map((p, i) => <>{i > 0 && <span class="ref"><span class="ref-t">{pull.base.ref}</span></span>}{p}</>)}</span></p>)
     ) : !can.ok && !repeats && !(free && caveat === null && q === null) && Astro.locals.me !== null && <p class="mb-why"><Icon name="info" /> <span>{named(can.why).map((p, i) => <>{i > 0 && <span class="ref"><span class="ref-t">{pull.base.ref}</span></span>}{p}</>)}</span></p>}
     {direct && (
-      <form method="post" class="stack mb-form">
+      <form method="post" class="stack mb-form" data-live-key={skips.length > 0 ? "bypass" : "merge"}>
         <input type="hidden" name="action" value="merge" />
         <input type="hidden" name="head" value={pull.head.sha} />
         <input type="hidden" name="base" value={pull.base.ref} />
