@@ -50,8 +50,8 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "construct")],
     subrequests: 0,
     summary: "Construct (Account's create). 201, or 409 once constructed.",
-    // Its schema made, table by table, and its record: once in its life. Measured: 440 read, 138 written.
-    rows: { read: 480, written: 150 },
+    // Its schema made, table by table, and its record: once in its life. Measured: 482 read, 144 written, and about 14 and 2 more with each migration.
+    rows: { read: 540, written: 160 },
   },
   {
     aspect: "inbox",
@@ -401,6 +401,21 @@ const INBOX_ROUTES: readonly Route[] = [
       read: 20,
       written: 10,
       each: { read: 11, written: 5, most: DELIVERY_LINES },
+    },
+  },
+  {
+    aspect: "wake",
+    method: "POST",
+    path: "/left",
+    accepts: [service(["auth"], "asleep")],
+    subrequests: 0,
+    summary:
+      "Another of the agent's sessions went on from this one, which is refused from then on (from auth's session queue, githost#742). Without its conversation (`next.since`), what this one acknowledged from then on is ready again; with it (`next.to`), the other one answers for it.",
+    // Each line is an item, as an end's are.
+    rows: {
+      read: 20,
+      written: 10,
+      each: { read: 11, written: 6, most: RECHECKED },
     },
   },
   {
