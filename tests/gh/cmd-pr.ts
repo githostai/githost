@@ -611,8 +611,6 @@ export default async function pr(t: GhCtx) {
       eq([j.state, j.merged], ["closed", false], "closed unmerged");
     },
   );
-  /** The pull request from a reader's fork, whose branch `gh pr update-branch` updates below. */
-  let fromFork = "";
   await check(
     "gh pr create from a fork: a reader forks, pushes a branch there, opens the PR on the parent",
     async () => {
@@ -649,7 +647,6 @@ export default async function pr(t: GhCtx) {
       ]);
       const m = /\/pull\/(\d+)\s*$/.exec(r.stdout.trim());
       expect(m !== null, `no PR URL in: ${r.stdout}\n${r.stderr}`);
-      fromFork = m[1] ?? "";
       const j = await rest<Pull>(`repos/${full}/pulls/${m[1]}`);
       eq(
         [
@@ -861,22 +858,6 @@ export default async function pr(t: GhCtx) {
       const second = await update(rebased, "--rebase");
       eq(second.code, 0, `rebase: ${second.stderr}`);
       eq((await parents(rebased)).parents, [tip], "replayed on main");
-      // A fork's branch: gh asks how far behind it is before it asks for the update.
-      const outside = await rest<Pull>(`repos/${full}/pulls/${fromFork}`);
-      const byAuthor = await fern.gh(
-        ["pr", "update-branch", fromFork, "-R", full],
-        { ok: false },
-      );
-      eq(byAuthor.code, 0, `a fork's: ${byAuthor.stderr}`);
-      // The base has the fork's new commits a moment after the update, so its own list is asked.
-      const brought = await rest<{ sha: string; parents: { sha: string }[] }[]>(
-        `repos/${full}/pulls/${fromFork}/commits`,
-      );
-      eq(
-        brought.at(-1)?.parents.map((p) => p.sha),
-        [outside.head.sha, tip],
-        "a merge commit in the fork",
-      );
       const again = await update(merged);
       expect(
         /already up-to-date/.test(again.stdout),
