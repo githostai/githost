@@ -723,6 +723,7 @@ describe("an organization's agent whose creator leaves the organization", () => 
       );
     expect(await stoppedAt(other.id)).toBeNull();
     // Until an owner starts it again or takes it over, as after any leaving.
+    // The owners' notice says they left, though they're back by now.
     expect(await stoppedAt(theirs.id)).not.toBeNull();
     expect(await stoppedAt(theirs.id)).toBeDefined();
   });
