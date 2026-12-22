@@ -5,7 +5,11 @@
 // two and settled by construction's own queued message (packs/settle), so neither the count nor the
 // row is lost if this request dies: the reservation expires, and the sweep finishes the row.
 //
-// Bound: 4 subrequests (D1 claim, Tenant reserve, RepoDomain construct, D1 settle). A refusal makes
+// A template (`template`) is asked before the claim, as the caller: what refuses it leaves nothing
+// behind. Its files come after, by the new repository's own queue (templates-ops.ts).
+//
+// Bound: 5 subrequests (the template's loan, D1 claim, Tenant reserve, RepoDomain construct, D1 settle),
+// 4 without a template. A refusal makes
 // fewer: a taken name reads what holds it (2), and a program's start asks that whether its press made it (3); a
 // refused reservation releases the claim (3).
 import {
@@ -34,7 +38,11 @@ import {
 } from "../images/images-service.ts";
 import { routeUploadsService } from "../commits/commits-service.ts";
 import { storageKey } from "../git/git-fetch.ts";
+import type * as Acts from "../acts/acts.ts";
+import type * as Templates from "../templates/templates.ts";
+import { actOfMaker } from "./can.ts";
 import { mintRepoSeal } from "./mint.ts";
+import { templatesPort } from "./ports.ts";
 import { programCause, programPerson } from "./program.ts";
 import { parseCreate } from "./repo-messages.ts";
 import { validName } from "./repo-ops.ts";
@@ -166,6 +174,11 @@ async function postRepos(
         "name: a repository's name is 1 to 100 letters, digits, '.', '-' or '_'",
     });
 
+  const template =
+    create.template === undefined
+      ? undefined
+      : await templateFor(env, opened, create.template);
+
   const claim = await claimAndReserve(directory, tenant, {
     ownerId: create.ownerId,
     name: create.name,
@@ -193,6 +206,7 @@ async function postRepos(
     makers: making.makers,
     cause: making.cause,
     restorer: making.restorer,
+    ...template,
   });
   await settleRepo(w, repoId);
   const created: Repo.Created = {
@@ -201,6 +215,49 @@ async function postRepos(
     owner: { id: create.ownerId },
   };
   return json(created, 201);
+}
+
+/**
+ * The template's part of construction: what it lends its caller now (1 subrequest), a refusal
+ * thrown. The new repository's default branch is the template's, as on GitHub.
+ */
+async function templateFor(
+  env: Env,
+  opened: OpenedClaims | undefined,
+  ask: Templates.Ask,
+): Promise<{
+  readonly template: Templates.Init;
+  readonly defaultBranch: string;
+  readonly act: Acts.Def;
+}> {
+  const { acting } = requireService(opened, CREATE);
+  if (
+    acting.kind !== "on" ||
+    (acting.claims.kind !== "user" && acting.claims.kind !== "agent")
+  )
+    throw new HttpError({
+      status: 403,
+      type: "forbidden",
+      message:
+        "A repository is started from a template by a person or an agent",
+    });
+  const lent = await templatesPort(env).lend(ask.id, {
+    everyBranch: ask.everyBranch,
+    caller: acting.claims,
+    reader: null,
+    heads: null,
+  });
+  return {
+    template: {
+      source: ask.id,
+      name: ask.name,
+      everyBranch: ask.everyBranch,
+      heads: lent.heads,
+      reader: lent.reader,
+    },
+    defaultBranch: lent.defaultBranch,
+    act: actOfMaker(acting.claims),
+  };
 }
 
 /** What claimAndReserve answers: the claimed id, its payer, the slot's reservation, and the writer. */

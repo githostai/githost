@@ -61,7 +61,7 @@ const listFirst = runners.length > 0 && (made === null || made === undefined) &&
             </details>
             <p class="rl-hint">The code works once, for 15 minutes, and is shown only here. Don't send it to anyone. Joining marks the agents' folders as trusted in Claude Code's settings there (<code>~/.claude.json</code>); <code>githost-runner leave</code> undoes it.</p>
           </li>
-          <li><p>githost-runner shows three words and asks whether {whose === "you" ? "your" : `${whose}'s`} agents may work on the computer. This page moves on by itself and shows three words too. If they're the same, answer yes there. If not, answer no.</p></li>
+          <li><p>githost-runner shows three words and asks whether {whose === "you" ? "your" : `${whose}'s`} agents may work on the computer. This page moves on by itself. It shows three words too, or asks you to type the ones you see. Answer yes there only if you made this code yourself, and no if the words differ.</p></li>
           <li><p>Add the computer here. Agents work there while githost-runner is running, and stop when it stops.</p></li>
         </ol>
         <p class="rl-hint">To take the computer off later, stop githost-runner (Ctrl-C) and run <code>{UNINSTALL}</code> there.</p>

@@ -44,15 +44,18 @@ export async function ownCodespace(
 }
 
 /**
- * What `c` shows while it starts: its repository at its branch, as far as the viewer reads it now. Undefined
- * for one that's up, made with no repository, or on one they can't read any more.
+ * What `c` shows while it starts, and until its repository is cloned there: that repository at its branch, as far as
+ * the viewer reads it now. Undefined for one that's up with its repository, made with no repository, or on one they can't read any more.
  */
 export async function standInOf(
   s: Services,
   c: Codespace.Val,
 ): Promise<StandIn | undefined> {
   const on = c.on;
-  if (on === null || c.state === "Available") return undefined;
+  if (on === null) return undefined;
+  // Up, and its machine hasn't said its repository is there.
+  const cloning = c.setup === null || c.setup.state === "cloning";
+  if (c.state === "Available" && !cloning) return undefined;
   const repo = await s.withSeal(async (seal) => {
     s.budget.spend("directory repositories by id");
     s.budget.spend("repo reads readable");

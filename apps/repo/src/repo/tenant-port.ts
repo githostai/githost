@@ -163,12 +163,14 @@ interface TenantPort {
   ): Promise<Reach.TeamsExpandAnswer>;
   /**
    * `GET /reach/approvers`: the people who administer the repository, by id, at most 20, but for
-   * `except`. ci tells them of a run held for approval.
+   * `except`. ci tells them of a run held for approval. `ownerId`, its owner, for a deleted one, which the
+   * Tenant no longer lists.
    */
   approvers(
     tenantId: Repo.AccountId,
     repoId: number,
     except: Repo.AccountId | null,
+    ownerId?: Repo.AccountId,
   ): Promise<readonly Repo.AccountId[]>;
   /** `POST /reach/members/which`: whether this account is an owner of the organization, as it stands. */
   owns(orgId: Repo.AccountId, accountId: Repo.AccountId): Promise<boolean>;

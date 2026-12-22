@@ -332,12 +332,17 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
     "the fork heads this repository stored: a restore is a repository of its own, with every object its pulls reach in its own packs",
   fork_pull_copies:
     "the bytes those hold of pulls whose author can't write: derived, with fork_pull_heads",
+  fork_parent_told:
+    "what this fork last heard of its parent, by the parent's own event numbers: a restored copy hears afresh",
   fork_heads_told:
     "what this repository's fork heads last told it: a restore is a repository of its own",
   fork_held:
     "packs borrowed for a deleted fork's pulls: a restore is a repository of its own, with every object its pulls reach in its own packs",
   pull_outgoing:
     "a fork's pulls into other repositories of its network: a restore is a repository of its own",
+
+  template_start:
+    "a template's files on their way here: a restore is a repository of its own, with the source's branches",
 
   // Imports and packs: work in flight, and derived pack state.
   imports: "imports in flight",
