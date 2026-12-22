@@ -1561,8 +1561,18 @@ describe("the whole transcript (program#390)", () => {
       String(LINE1.length + LINE2.length),
     );
     expect(fresh.headers.get("x-githost-transcript-complete")).toBe("false");
-    // Asked for again at once, as when a download breaks off, it's the same one.
+    // Asked for again at once, as when a download breaks off, it's the same one. That doesn't make it last
+    // longer, or a script that polls would go on getting it.
+    const given = (): Promise<number | null | undefined> =>
+      inAgent(
+        (c) =>
+          TranscriptSql.selectWhole(c.sql, { accountId: AGENT, session: "s1" })
+            ?.givenAt,
+      );
+    const first = await given();
+    expect(first).toEqual(expect.any(Number));
     expect((await whole()).status).toBe(200);
+    expect(await given()).toBe(first);
     // The next to ask, after that, gets what came since.
     await inAgent((c) => {
       c.sql.exec(
