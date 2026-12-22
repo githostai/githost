@@ -262,7 +262,10 @@ function selectLastEnded(
   return row === undefined ? undefined : (JSON.parse(row.entry) as Audit.Entry);
 }
 
-/** The latest entry of `what` on `on`, this object's own: found as selectLastEnded finds its. */
+/** The entries of one thing selectLast looks through. */
+const LAST_SCAN = 50;
+
+/** The latest entry of `what` on `on`, this object's own, among that thing's newest LAST_SCAN: its history has no end. */
 function selectLast(
   sql: SqlStorage,
   on: Audit.On,
@@ -270,11 +273,12 @@ function selectLast(
 ): Audit.Entry | undefined {
   const row = sql
     .exec<{ readonly entry: string }>(
-      "SELECT entry FROM audit_log WHERE json_extract(entry, '$.on.kind') = ? " +
-        "AND json_extract(entry, '$.on.id') = ? AND origin IS NULL " +
-        "AND json_extract(entry, '$.what') = ? ORDER BY seq DESC LIMIT 1",
+      "SELECT entry FROM (SELECT seq, origin, entry FROM audit_log WHERE json_extract(entry, '$.on.kind') = ? " +
+        "AND json_extract(entry, '$.on.id') = ? ORDER BY seq DESC LIMIT ?) " +
+        "WHERE origin IS NULL AND json_extract(entry, '$.what') = ? ORDER BY seq DESC LIMIT 1",
       on.kind,
       on.id,
+      LAST_SCAN,
       what,
     )
     .toArray()[0];

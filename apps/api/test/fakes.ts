@@ -2378,10 +2378,17 @@ function fakeOrgPeople(s: Sent): Answer | undefined {
 async function fakeTenant(
   s: Sent,
   failures: { left: number },
-  granted: readonly number[] = [],
+  granted: readonly number[],
+  restoreNotes: { left: number },
 ): Promise<Answer> {
-  if (s.method === "POST" && s.path === "/audit/restores")
-    return { status: 204, body: null };
+  if (s.method === "POST" && s.path === "/audit/restores") {
+    if (restoreNotes.left === 0) return { status: 204, body: null };
+    restoreNotes.left -= 1;
+    return {
+      status: 503,
+      body: { type: "unavailable", message: "the Tenant is overloaded" },
+    };
+  }
   // What the owner's agents spent (Home, read 2): $3 today, $1 the day before; scout leads.
   if (s.method === "GET" && s.path.startsWith("/agents/spend?at="))
     return {
@@ -5341,6 +5348,8 @@ interface FakeOptions {
   readonly hidden?: boolean | undefined;
   /** How many grant calls the Tenant fails (503) before it answers. */
   readonly grantFailures?: number | undefined;
+  /** How many restores the Tenant fails to write down (503) before it does. */
+  readonly restoreNoteFailures?: number | undefined;
   /** Whether the credential was revoked since its seal was cached: POST /rate/charge answers 401. */
   readonly revoked?: boolean | undefined;
   /** What an Account's POST /rate/charge says: refused, by which limit, or not (null, the default). */
@@ -5630,6 +5639,7 @@ function fakeWorld(options: FakeOptions = {}): FakeWorld {
   const known = Object.values(accounts);
   const log = options.log ?? [];
   const grantFailures = { left: options.grantFailures ?? 0 };
+  const restoreNotes = { left: options.restoreNoteFailures ?? 0 };
   // The acceptance org's members who made theirs public (fakeOrgReach): none to start.
   const shown = new Set<number>();
   return {
@@ -5729,7 +5739,8 @@ function fakeWorld(options: FakeOptions = {}): FakeWorld {
                           (await fakeTenant(
                             s,
                             grantFailures,
-                            options.granted,
+                            options.granted ?? [],
+                            restoreNotes,
                           )))),
           ),
       },

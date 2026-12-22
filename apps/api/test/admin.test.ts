@@ -849,6 +849,47 @@ describe("an administrator's point-in-time recovery (POST /api/admin/pitr)", () 
     });
   });
 
+  it("puts nothing back to a time its owner can't be told of, and a bookmark back all the same", async () => {
+    const world = (restoreNoteFailures: number) => {
+      const w = fakeWorld({ restoreNoteFailures });
+      const ask = async (body: Readonly<Record<string, string>>) =>
+        await call(w, "POST", PITR, {
+          auth: "Bearer " + w.accounts.admin.token,
+          body,
+        });
+      const paths = () =>
+        w.sent
+          .map((s) => s.path)
+          .filter((p) => p === "/pitr" || p === "/audit/restores");
+      return { ask, paths };
+    };
+    for (const what of [
+      { object: "repo", name: "acceptance/pin" },
+      { object: "account", name: "mona" },
+    ]) {
+      const timed = world(1);
+      expect((await timed.ask({ ...what, at: AT })).status).toBe(503);
+      expect(timed.paths()).toEqual(["/audit/restores"]);
+
+      // Told once it has gone back, so there's nothing to warn of.
+      const later = world(1);
+      const told = await later.ask({ ...what, bookmark: "b" });
+      expect(told.status).toBe(200);
+      expect(told.body).not.toHaveProperty("warning");
+      expect(later.paths()).toEqual([
+        "/audit/restores",
+        "/pitr",
+        "/audit/restores",
+      ]);
+
+      const never = await world(2).ask({ ...what, bookmark: "b" });
+      expect(never.status).toBe(200);
+      expect(never.body).toMatchObject({
+        warning: expect.stringContaining("hasn't been told") as unknown,
+      });
+    }
+  });
+
   it("puts a repository back as it was where it had another owner at that moment", async () => {
     const w = fakeWorld();
     const r = await call(w, "POST", PITR, {

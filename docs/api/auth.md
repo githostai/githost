@@ -180,11 +180,14 @@ them; the `member` event carries `"restore": true`.
 recovery of one Durable Object to a moment in the last 30 days, or to a bookmark (an earlier
 answer's `undo` reverses it). An account's answer has a `note`, saying what going back undid (a revoked
 token works again, a stop is lifted), and a `warning` when the account is recovered but hasn't finished
-telling its owner's tenant what it is now: it keeps trying, and the same recovery can be run again. `"registry"` is a `400`: the directory is D1, which
+telling its owner's tenant what it is now: it keeps trying, and the same recovery can be run again. A
+`warning` also says so when the owner couldn't be told. `"registry"` is a `400`: the directory is D1, which
 `wrangler d1 time-travel restore` recovers. `422` when Cloudflare refuses the moment; in local development
 always, since workerd keeps no history. `503` `pitr-waiting`, for `at` only, while something just done
 there is still on its way to its owner's audit log: try again in a few seconds. Before anything goes back,
-the owner's log says who asked, for what moment and why, and they're told. If that can't be written, nothing goes back.
+the owner's log says who asked, for what moment and why, and they're told: every owner of an
+organization but whoever asked. If that can't be written, nothing goes back to a time. A bookmark goes ahead, since it
+undoes a recovery that went wrong, and the owner is told right after it, or the `warning` says they weren't.
 Asking again for the same moment within an hour is told once. [On a bad day](../selfhost/data.md#on-a-bad-day).
 
 ### `POST /api/v3/agents/:owner/:name/token` (the agent's owner)

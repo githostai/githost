@@ -8809,6 +8809,20 @@ describe("a site administrator's step into somebody's own, told to them (githost
     await addAccount(env.directory, { id: A.stranger, login: "chris" });
     await addAccount(env.directory, { id: A.person, login: "mona" });
     await addAccount(env.directory, { id: A.member, login: "lisa" });
+    // The directory outlives a test too, and an account keeps the first name a test gave it.
+    await env.directory.batch(
+      (
+        [
+          [A.stranger, "chris"],
+          [A.person, "mona"],
+          [A.member, "lisa"],
+        ] as const
+      ).map(([id, login]) =>
+        env.directory
+          .prepare("UPDATE accounts SET login = ?, login_lc = ? WHERE id = ?")
+          .bind(login, login, id),
+      ),
+    );
     for (const id of [A.person, A.stranger, A.member]) {
       const seal = await sealFor(auth("construct"));
       await env.InboxDomain.getByName("i" + String(id)).fetch(
@@ -8946,6 +8960,77 @@ describe("a site administrator's step into somebody's own, told to them (githost
     ]);
     await restore(to + 60_000);
     expect(await tellAll("person")).toBe(1);
+  });
+
+  it("tells the other owners when an owner who runs the site puts something back, and not whoever did", async () => {
+    await runInDurableObject(
+      env.TenantDomain.getByName(tenantName("org")),
+      (_i: unknown, state: DurableObjectState) =>
+        seeded(state, () => {
+          state.storage.sql.exec(
+            "INSERT INTO members (account_id, role) VALUES (?, 'owner') " +
+              "ON CONFLICT DO UPDATE SET role = 'owner'",
+            A.member,
+          );
+        }),
+    );
+    // ADMIN acts for the organization's owner.
+    const res = await env.TenantDomain.getByName(tenantName("org")).fetch(
+      "https://tenant.local/audit/restores",
+      {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + String(await sealFor(ADMIN)),
+          "Content-Type": "application/json",
+          ...reasonHeader("a bad push"),
+        },
+        body: JSON.stringify({
+          kind: "repository",
+          id: REPOS.orgRepo,
+          to: null,
+        }),
+      },
+    );
+    expect(res.status, await res.text()).toBe(204);
+    expect(await tellAll("org")).toBe(1);
+    expect(await lines("person")).toEqual([]);
+    expect(await lines("member")).toEqual([
+      "mona, a site administrator, asked to put octo-org/vault back as it was before. Their reason: “a bad push.”",
+    ]);
+  });
+
+  it("tells an act that names one this log never had as its own, and once where it has it", async () => {
+    const send = async (seq: number, act: string, from: string | null) =>
+      await ok(tenantName("org"), "POST", "/audit/copies", repoSvc("audit"), {
+        origin: "r9",
+        copies: [
+          {
+            seq,
+            entry: JSON.stringify({
+              v: 1,
+              act,
+              at: 5,
+              by: { kind: "user", id: A.stranger, owner: null, chain: [] },
+              admin: true,
+              through: null,
+              from: from === null ? null : { act: from, why: "test" },
+              what: "role",
+              who: { kind: "account", id: A.member },
+              on: { kind: "repository", id: REPOS.orgRepo },
+              before: null,
+              after: { role: "write" },
+            }),
+            names: [],
+          },
+        ],
+      });
+    await send(1, "act-followed", "act-elsewhere");
+    expect(await tellAll("org")).toBe(1);
+    expect(await lines("person")).toHaveLength(1);
+    await send(2, "act-first", null);
+    await send(3, "act-second", "act-first");
+    expect(await tellAll("org")).toBe(1);
+    expect(await lines("person")).toHaveLength(2);
   });
 
   it("tells an act that reaches many agents once, however many copies come", async () => {
@@ -9123,6 +9208,35 @@ describe("a site administrator's step into somebody's own, told to them (githost
       });
       expect(res.status, await res.text()).toBe(204);
     };
+    // A long history, of which only the newest entries are looked through.
+    for (const batch of [0, 1])
+      await ok(
+        tenantName("person"),
+        "POST",
+        "/audit/copies",
+        { kind: "service", iss: "auth", purpose: "audit", for: "person" },
+        {
+          origin: "a" + String(A.person),
+          copies: Array.from({ length: 60 }, (_, i) => ({
+            seq: batch * 60 + i + 1,
+            entry: JSON.stringify({
+              v: 1,
+              act: "act-old-" + String(batch * 60 + i),
+              at: 4,
+              by: null,
+              admin: false,
+              through: null,
+              from: { act: null, why: "test" },
+              what: "token",
+              who: null,
+              on: { kind: "account", id: A.person },
+              before: null,
+              after: {},
+            }),
+            names: [],
+          })),
+        },
+      );
     const wrote = await ownRowsOf(home, restore);
     const route = declared(TENANT_ROUTES, "POST", "/audit/restores");
     expect(wrote.read).toBeLessThanOrEqual(route.read);

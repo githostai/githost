@@ -68,6 +68,19 @@ const enqueue = (
   );
 
 /**
+ * The act an entry is told as. What follows from an act elsewhere may be an act of its own, told as the one it came
+ * from; as its own where nothing here says what that one was.
+ */
+function toldAs(sql: Tenant.Kept["sql"], e: Audit.Entry): string {
+  const from = e.from?.act ?? null;
+  return usesLink(e) ||
+    from === null ||
+    AuditSql.entriesOf(sql, from, 1).length === 0
+    ? e.act
+    : from;
+}
+
+/**
  * Queue the telling of each act among the copies `entries` that needs one, in the transaction that kept them. One
  * whose entries came before is told already: revoking somebody sends a copy from each agent they made.
  */
@@ -80,8 +93,7 @@ function queueCopies(
     entries
       // A repository put back writes what that changed as it finishes; the asking was told before it began.
       .filter((e) => (e.admin && e.from?.why !== "restored") || usesLink(e))
-      // What follows from an act elsewhere may be an act of its own: it's told as the one it came from.
-      .map((e) => [usesLink(e) ? e.act : (e.from?.act ?? e.act), e.at]),
+      .map((e) => [toldAs(context.sql, e), e.at]),
   );
   for (const [act, at] of acts) {
     const here = entries.filter((e) => e.act === act).length;

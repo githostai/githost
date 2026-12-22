@@ -198,7 +198,7 @@ What an administrator does to somebody else's account, repository or organizatio
 - **One act is one line,** however many entries it writes. Revoking a person revokes every agent below them, and each account's entry carries the act it came from, with who began it and why (`TreeState.cascadeCause`), so it never names the account in between.
 - **Why is kept beside the entry, not in it.** Entries hold ids and states, never free text. A reason travels in `x-githost-reason` and with the cause (`Audit.Cause`), and the log keeps it in `audit_names` by its act. It's asked for on every page and optional in the API: refusing an act for want of one would teach people to type anything.
 - **A sign-in link is told when it's used too,** to the person it signed in as, whoever used it, because that may not have been them.
-- **A restore is written down before it happens** (`POST /audit/restores`), since the log of whatever goes back goes with it. If the owner's Tenant can't write it, nothing goes back.
+- **A restore is written down before it happens** (`POST /audit/restores`), since the log of whatever goes back goes with it. If the owner's Tenant can't write it, nothing goes back to a time. A bookmark goes ahead, because it's how a recovery that went wrong is undone: the Tenant is asked again after it, and the answer's `warning` says when that failed too. It's an administrator's act even when an owner asks, since only an administrator can, so the other owners hear.
 - **Not told:** a limit, a plan or a cap changed, what an administrator reads, and the removal of an account nobody ever used, which has nobody to tell.
 
 ## Organizations nobody can run

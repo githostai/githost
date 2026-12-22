@@ -11,6 +11,8 @@ const REASON_HEADER = "x-githost-reason";
 /** `text` as one line: spaces and controls run together, and cut to MAX_REASON. Undefined where nothing's left. */
 function reasonOf(text: string): string | undefined {
   const line = text
+    // Half of a surrogate pair can't go in a header.
+    .toWellFormed()
     .replace(
       /[\s\p{Cc}\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069\ufeff]+/gu,
       " ",

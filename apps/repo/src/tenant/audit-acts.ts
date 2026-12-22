@@ -20,11 +20,39 @@ function byCaller<T>(
   why?: Audit.Why,
   repoId?: number,
 ): T {
+  return called(
+    access,
+    now,
+    TenantAuth.onlyAsSiteAdmin(access, repoId),
+    change,
+    why,
+  );
+}
+
+/**
+ * Run `change` in a transaction, as the request's caller, a site administrator: for what only one of those may do,
+ * which stays an administrator's act where they own what it's about. The other owners hear of it.
+ */
+function byAdministrator<T>(
+  access: Tenant.ContextAccess,
+  now: number,
+  change: () => T,
+): T {
+  return called(access, now, true, change);
+}
+
+function called<T>(
+  access: Tenant.ContextAccess,
+  now: number,
+  admin: boolean,
+  change: () => T,
+  why?: Audit.Why,
+): T {
   return AuditSql.act(
     access.context.storage,
     {
       actor: Audit.actorOfClaims(access.opened?.claims),
-      admin: TenantAuth.onlyAsSiteAdmin(access, repoId),
+      admin,
       reason: access.reason,
       now,
       from: why === undefined ? undefined : { act: null, why },
@@ -80,4 +108,4 @@ const causeBy = (by: Audit.By): Audit.Cause => ({
   through: null,
 });
 
-export { byCaller, causeBy, following };
+export { byAdministrator, byCaller, causeBy, following };

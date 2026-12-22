@@ -11,7 +11,9 @@
 // recovered here (its rows are rebuilt from the repositories' and accounts' facts).
 //
 // Before anything goes back, the owner's Tenant writes down who asks, for when and why, and tells the owners
-// (githost#766): what goes back takes its own log with it. Nothing goes back where that can't be written.
+// (githost#766): what goes back takes its own log with it. Nothing goes back to a time where that can't be written. A
+// bookmark, which undoes a recovery that went wrong, goes ahead: the Tenant is asked again after it, and where that
+// fails too the answer's `warning` says the owners weren't told.
 //
 // Checked as main checked: the caller (a site administrator: 401, 403), the object (400), the
 // moment (400), the name (400), then the name on the directory's primary (404 where main would
@@ -26,7 +28,7 @@
 // failed twice, with the command that does it.
 //
 // Subrequests: the caller's (CALLER_CALLS), auth's site-admin (1), the directory's primary (1), a
-// repository's Tenant (1), the Tenant's note of it (1), the object's /pitr and /pitr/restart (2), its /pitr/ended (at most 2), and a repository put back (3: tried twice).
+// repository's Tenant (1), the Tenant's note of it (at most 2), the object's /pitr and /pitr/restart (2), its /pitr/ended (at most 2), and a repository put back (3: tried twice).
 import {
   endPitr,
   pitrAccount,
@@ -127,6 +129,9 @@ const NOT_ENDED =
 const REPO_NOT_ENDED =
   "The repository is recovered, but it hasn't finished. If it was made private since that moment, it may be public: check its visibility now. Its owner's lists and search may still show it as it was before. Run the same recovery again";
 
+const NOT_TOLD =
+  "Its owner hasn't been told, and their audit log doesn't say it went back, because that couldn't be written. Tell them yourself";
+
 const KEPT_NARROWER =
   "More people could read the repository at that moment than may now, so it stays as it is now. Change who can read it in its settings if that's not what you want";
 
@@ -183,21 +188,39 @@ async function postPitr(call: AdminCall): Promise<Response> {
       req.now,
     );
 
-  /** Written down and told before it happens: see the top. */
-  const noteBefore = async (
+  /**
+   * Written down and told before it happens: see the top. Answers what to do once it has gone back: ask again where a
+   * bookmark went ahead untold, and what the answer warns of if that fails too.
+   */
+  const noteFirst = async (
     tenantId: number,
     kind: "repository" | "account" | "agent",
     id: number,
-  ): Promise<void> => {
-    await TenantClient.noteRestore(
-      { TenantDomain: env.TenantDomain, token: await claim("repo"), reason },
-      { tenantId },
-      { on: { kind, id }, to: "at" in ask.to ? ask.to.at : null },
-    );
+  ): Promise<() => Promise<string | undefined>> => {
+    const note = async (): Promise<void> => {
+      await TenantClient.noteRestore(
+        { TenantDomain: env.TenantDomain, token: await claim("repo"), reason },
+        { tenantId },
+        { on: { kind, id }, to: "at" in ask.to ? ask.to.at : null },
+      );
+    };
+    try {
+      await note();
+    } catch (error) {
+      if ("at" in ask.to) throw error;
+      console.error("pitr: not written down before: " + errorText(error));
+      return async () =>
+        await note().then(
+          () => undefined,
+          () => NOT_TOLD,
+        );
+    }
+    return () => Promise.resolve(undefined);
   };
 
   let done: PitrAnswer;
   let warning: string | undefined;
+  let untold: string | undefined;
   let note: string | undefined;
   let name: string;
   if (ask.object === "repo") {
@@ -207,13 +230,14 @@ async function postPitr(call: AdminCall): Promise<Response> {
     const [tenants] = await primary(directory, [
       repoTenantQuery(repo.id),
     ] as const);
-    await noteBefore(
+    const tellAfter = await noteFirst(
       tenants[0]?.tenant ?? repo.owner_id,
       "repository",
       repo.id,
     );
     const set = await RepoClient.pitr(access, repo.id, ask.to);
     done = set;
+    untold = await tellAfter();
     await RepoClient.restart(access, repo.id).catch(() => {});
     const ended = {
       at: Date.now(),
@@ -270,12 +294,13 @@ async function postPitr(call: AdminCall): Promise<Response> {
     };
     const ref = { accountId: account.id };
     note = BACK;
-    await noteBefore(
+    const tellAfter = await noteFirst(
       account.home,
       account.id === account.home ? "account" : "agent",
       account.id,
     );
     done = await pitrAccount(access, ref, ask.to);
+    untold = await tellAfter();
     await restartAccount(access, ref).catch(() => {});
     // The same moment in both, so a second that follows a lost answer changes nothing.
     const at = Date.now();
@@ -286,13 +311,14 @@ async function postPitr(call: AdminCall): Promise<Response> {
         () => NOT_ENDED,
       );
   }
+  const warnings = [warning, untold].filter((w) => w !== undefined);
   return Response.json({
     object: ask.object,
     name,
     bookmark: done.bookmark,
     undo: done.undo,
     ...(note === undefined ? {} : { note }),
-    ...(warning === undefined ? {} : { warning }),
+    ...(warnings.length === 0 ? {} : { warning: warnings.join(". ") }),
   });
 }
 

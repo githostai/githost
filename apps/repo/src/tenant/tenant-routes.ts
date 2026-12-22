@@ -194,8 +194,9 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "{kind: repository | account | agent, id, to}: a site administrator (whom api has asked auth about) is about to put it back as it was at `to` (epoch ms; null where a bookmark says it). Kept in this log as theirs, with why, and its owners are told (told/stepped-in), before anything goes back.",
-    // The entry and its indexes, the reason, the look at people's codespaces and the telling: 17 and 13 measured (tenant-domain.test.ts).
-    rows: { read: 20, written: 16 },
+    // The entry and its indexes, the reason, the look at people's codespaces and the telling (17 and 13 measured,
+    // tenant-domain.test.ts), and up to 50 newer entries about the same thing, for whether it was just asked.
+    rows: { read: 75, written: 16 },
   },
   {
     aspect: "audit",

@@ -29,7 +29,8 @@ function parse(body: Readonly<Record<string, unknown>>): Restore {
 const SAME_ASK_MS = 60 * 60_000;
 
 /**
- * Write it down, as the administrator's act, whose owners are told as of any other. The same person asking for the
+ * Write it down, as an administrator's act even where one of the owners asks: only an administrator can, and the
+ * other owners hear of it. The same person asking for the
  * same moment again soon after is one ask, told once. A bookmark's moment isn't known, so each of those is its own.
  */
 function asked(
@@ -46,21 +47,15 @@ function asked(
     now - before.at < SAME_ASK_MS
   )
     return;
-  AuditActs.byCaller(
-    access,
-    now,
-    () => {
-      AuditSql.entry(access.context.sql, {
-        what: "restore",
-        who: null,
-        on: on satisfies Audit.On,
-        before: null,
-        after: { wasAt: to },
-      });
-    },
-    undefined,
-    on.kind === "repository" ? on.id : undefined,
-  );
+  AuditActs.byAdministrator(access, now, () => {
+    AuditSql.entry(access.context.sql, {
+      what: "restore",
+      who: null,
+      on: on satisfies Audit.On,
+      before: null,
+      after: { wasAt: to },
+    });
+  });
 }
 
 export { asked, parse };

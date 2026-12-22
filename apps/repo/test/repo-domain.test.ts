@@ -1951,7 +1951,7 @@ describe("Repo shell", () => {
         .one(),
     );
   const was = { epoch: 0, version: 40 };
-  /** The last number its audit log gave, and those of the entries that say it was restored. */
+  /** The last number its audit log gave, and those of the entries that say it was restored, by an administrator. */
   const numbered = (
     stub: DurableObjectStub<RepoDomain>,
   ): Promise<readonly [number, readonly number[]]> =>
@@ -1966,7 +1966,7 @@ describe("Repo shell", () => {
             .one().seq,
           sql
             .exec<{ seq: number }>(
-              "SELECT seq FROM audit_log WHERE json_extract(entry, '$.from.why') = 'restored'",
+              "SELECT seq FROM audit_log WHERE json_extract(entry, '$.from.why') = 'restored' AND json_extract(entry, '$.admin')",
             )
             .toArray()
             .map((r) => r.seq),
