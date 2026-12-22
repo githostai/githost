@@ -303,8 +303,11 @@ pub(crate) fn scan(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<serde_json::Value>
         .map(|i| {
             let all = entries(&packs[i]);
             let live_bytes: u64 = all.iter().filter(|(id, _)| live(&packs, i, id, &reach)).map(|(_, n)| n).sum();
-            // Of the live bytes, those only roots past `visible` reach: what no clone may be given.
-            let hidden: u64 = all.iter().filter(|(id, _)| kept.contains(id) && live(&packs, i, id, &reach)).map(|(_, n)| n).sum();
+            // Of the live bytes, those no clone needs from this pack: what only roots past `visible`
+            // reach, and in a hidden pack what a visible one holds too, such as saved work pushed to a
+            // branch since. Without that, a clone would be thought to need the hidden pack.
+            let spare = |id: &ObjectId| kept.contains(id) || (packs[i].hidden && packs.iter().any(|o| !o.hidden && o.index.lookup(id).is_some()));
+            let hidden: u64 = all.iter().filter(|(id, _)| live(&packs, i, id, &reach) && spare(id)).map(|(_, n)| n).sum();
             let unreachable: u64 = all.iter().filter(|(id, _)| !reach.contains(id)).map(|(_, n)| n).sum();
             let duplicates = all.iter().filter(|(id, _)| held_older(&packs, i, id)).count();
             serde_json::json!({"key": packs[i].key, "bytes": packs[i].bytes, "live": live_bytes, "hidden": hidden, "unreachable": unreachable, "duplicates": duplicates})
@@ -1076,7 +1079,11 @@ pub(crate) mod tests {
         let body = serde_json::json!({"packs": [k("out"), k("kept"), k("push")], "roots": [a, c, b], "visible": 2, "hidden": [k("kept")], "reach": "r/2-s.reach"});
         let s = scan(&cfg, repo, &serde_json::to_vec(&body).unwrap()).unwrap();
         assert_eq!(s["packs"][2]["duplicates"], 0, "{s}");
-        assert!(s["packs"][1]["hidden"].as_u64().unwrap() < s["packs"][1]["live"].as_u64().unwrap(), "the hidden pack holds a visible object now: {s}");
+        assert_eq!(s["packs"][1]["hidden"], s["packs"][1]["live"], "no clone needs the hidden pack for it: {s}");
+        // A branch is made at `b` itself, with nothing pushed: only the hidden pack has it.
+        let body = serde_json::json!({"packs": [k("out"), k("kept")], "roots": [a, b], "visible": 2, "hidden": [k("kept")], "reach": "r/3-s.reach"});
+        let s = scan(&cfg, repo, &serde_json::to_vec(&body).unwrap()).unwrap();
+        assert!(s["packs"][1]["hidden"].as_u64().unwrap() < s["packs"][1]["live"].as_u64().unwrap(), "a clone needs the hidden pack: {s}");
 
         std::fs::remove_dir_all(root).ok();
     }

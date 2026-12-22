@@ -249,6 +249,17 @@ async function isSiteAdmin(access: Account.ContextAccess): Promise<boolean> {
   return await isSiteAdminId(access, principal.id);
 }
 
+/**
+ * Let the caller through as a site administrator, where nothing nearer did: isSiteAdmin, noted on the request, so
+ * what they change is marked theirs as one, and whoever it's about is told (githost#766). Ask it last, for a change.
+ * isSiteAdmin is for a read, or to know.
+ */
+async function letInAsAdmin(access: Account.ContextAccess): Promise<boolean> {
+  const yes = await isSiteAdmin(access);
+  if (yes) access.admitted.onlyAsAdmin = true;
+  return yes;
+}
+
 /** Whether account `id` is a site administrator: this one's row, else one call to theirs. */
 async function isSiteAdminId(
   access: Account.ContextAccess,
@@ -343,6 +354,7 @@ function recordStandInToken(
       now,
       admin: cause.admin,
       act: cause.act,
+      reason: cause.reason,
     },
     () => {
       AuditSql.entry(context.sql, {
@@ -365,7 +377,7 @@ async function givesStandIn(access: Account.ContextAccess): Promise<boolean> {
     access.context.entity.standIn &&
     !isSelf(access) &&
     principalOf(access)?.credential.kind !== "connector" &&
-    (await isSiteAdmin(access))
+    (await letInAsAdmin(access))
   );
 }
 
@@ -468,7 +480,7 @@ async function requireSelfOwnerOrAdmin(
 ): Promise<void> {
   if (isSelf(access) || isPersonOwner(access)) return;
   if (await isOrgOwner(access)) return;
-  if (await isSiteAdmin(access)) return;
+  if (await letInAsAdmin(access)) return;
   throw FORBIDDEN();
 }
 
@@ -941,7 +953,7 @@ async function putSiteAdmin(
       throw signInRequired(
         "A site administrator is made or unmade by another administrator themselves.",
       );
-    if (!(await isSiteAdmin(access))) throw FORBIDDEN();
+    if (!(await letInAsAdmin(access))) throw FORBIDDEN();
   }
   if (context.entity.type !== "User")
     throw invalid("Only a person can be a site administrator");
@@ -956,7 +968,7 @@ async function putSiteAdmin(
           now,
           from: { act: null, why: "instance-claimed" },
         }
-      : { actor: AuditActs.actorOf(access), now, admin: true },
+      : { actor: AuditActs.actorOf(access), now },
     () =>
       AccountSql.update(context.sql, {
         accountId: context.entity.accountId,
@@ -997,6 +1009,7 @@ export {
   isRecord,
   isSelf,
   isSiteAdmin,
+  letInAsAdmin,
   json,
   newAccount,
   parseCreateBody,

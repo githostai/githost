@@ -1672,6 +1672,7 @@ async function counted(
       context: { ...context, env: countedEnv },
       caller,
       rid: "test",
+      admitted: { onlyAsAdmin: false, reason: undefined },
     });
   });
   return calls;
