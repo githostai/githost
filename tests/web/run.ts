@@ -728,6 +728,11 @@ try {
   }).catch((e: Error) =>
     console.log(`INFO ada's rate limit not lifted: ${e.message}`),
   );
+  // She makes every organization the checks use, more than the 10 one person may by default.
+  await api("PUT", "/api/admin/accounts/ada/caps", {
+    auth: `Bearer ${ada.token}`,
+    body: { organizations: 50, reason: "the web suite's organizations" },
+  });
   const builder = await api<Principal>("POST", "/acceptance/agents", {
     body: { name: "builder" },
   });
