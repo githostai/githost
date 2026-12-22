@@ -30,6 +30,15 @@ function placesSaid(
     .join(", ");
 }
 
+/**
+ * Whom an agent asks to choose where `login` runs. A choice holds for the agents its agent starts, and one refused as it's made has no
+ * page, so it's the page of the agent that starts it.
+ */
+const askFor = (login: string, by: string): string =>
+  by === login || !by.includes("/")
+    ? `Whoever ${login} answers to can choose that on ${login}'s page`
+    : `Whoever ${by} answers to can choose that on ${by}'s page, and the agents ${by} starts run there too`;
+
 /** A pick that found nowhere, for `login`, started by `by`, who named `runner`: the 422 it's refused with. */
 function refused(
   pick: Runner.Refused,
@@ -55,10 +64,10 @@ function wordsOf(
           pick.chosen && pick.place !== null
             ? `${login} runs ${placeWords(pick.place, pick.name)}: a person chose that, and an agent ` +
               "can't start it anywhere else. Leave the runner out, and it starts there"
-            : `Nobody has chosen ${runner === Runner.CODESPACES_RUNNER ? "codespaces" : "githost"} for ${login}. Ask whoever it answers to to choose it on its page` +
+            : `Nobody has chosen ${runner === Runner.CODESPACES_RUNNER ? "codespaces" : "githost"} for ${login}. ${askFor(login, by)}` +
               (pick.place === null
                 ? ""
-                : ", or leave the runner out, and it starts on its owner's computers"),
+                : ". Or leave the runner out, and it starts on one of its owner's computers, if there is one"),
       };
     case "no-computer":
       return {
@@ -115,7 +124,9 @@ function wordsOf(
         message:
           runner !== null
             ? "There's no runner of this agent's owner by that id or name"
-            : "There's nowhere to run this agent. Its owner can set ANTHROPIC_API_KEY as a Codespaces secret for it, and githost runs it in a container, or add a computer to run it on: Add a computer, in Settings",
+            : by.includes("/")
+              ? `There's nowhere to run ${login}: its owner has no computer, and nobody has chosen githost for it. ${askFor(login, by)}`
+              : `There's nowhere to run ${login}. Keep a Claude credential for it as a Codespaces secret (CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY), and githost runs it in a container, or add a computer to run it on: Add a computer, in Settings`,
       };
   }
 }

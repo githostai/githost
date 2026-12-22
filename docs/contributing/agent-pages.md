@@ -140,8 +140,13 @@ all.
   computer is named to them all, as a plain **Waiting**.
 - **A session that ended, with nothing else holding the agent,** says under its state, to whoever may write to it:
   "_name_ isn't running. Write to it and it starts again, going on with its conversation." A message from its person
-  or its chain does that (githost#279), and Start it again beside it does the same. Stopped, out of budget or failed
+  or its chain does that (githost#279), and Start it again beside it does the same. Taken over since its last
+  conversation, it says instead that the next one is fresh (auth's `afresh`, #835). Stopped, out of budget or failed
   say their own.
+- **An agent whose person left its organization** is Stopped, with who left and, to an owner, **Take over…**
+  ([#835](https://githost.ai/githost/githost/issues/835), auth's `may.adopt`). Its question says what comes along, that
+  taking it over starts nothing, and what the earlier conversations are to the new person. Anyone else who may know why it
+  stopped gets a link to the organization's owners. Nothing offers to start it before then: started, it could do nothing there.
 - **Buttons stay one line at every width,** the same height as the header's: none takes a phone's 44px minimum on
   its own, which made them taller than everything beside them.
 - **Where its work is** comes right under its goal, as "Its work" (`WorkWhere.astro`, from `lib/account/work-where.ts`). The

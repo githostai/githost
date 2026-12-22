@@ -46,6 +46,8 @@ const facts = (over: Partial<HeaderFacts>): HeaderFacts => ({
   lost: null,
   neverRan: false,
   unbegun: false,
+  afresh: false,
+  stopped: null,
   sessions: null,
   ...over,
 });

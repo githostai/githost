@@ -148,7 +148,7 @@ const WHY: Readonly<Record<Audit.Why, string | null>> = {
   "maker-token-revoked": "as the token or app it was made with was revoked",
   "maker-not-admin": "as its maker can no longer act as a site administrator",
   "adder-gone": "as whoever added it can no longer add one there",
-  "adopted-above": "as an agent above it was adopted",
+  "adopted-above": "as somebody took over an agent above it",
   "stopped-above": "with everyone it works with",
   "started-above": "with everyone it works with",
   "team-deleted": "as its team was deleted",
@@ -837,7 +837,7 @@ function sentenceOf(
         : `${by} suspended ${r.on}`;
     case "creator": {
       const to = after?.["creator"];
-      if (r.why === null && to === byId) return `${by} adopted ${r.on}`;
+      if (r.why === null && to === byId) return `${by} took over ${r.on}`;
       return typeof to === "number"
         ? `${by} moved ${r.on} under ${named(to)}`
         : `${by} changed who ${r.on} works for`;
