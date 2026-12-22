@@ -2241,6 +2241,7 @@ describe("the record of who changed whether a repository can be reached", () => 
         q.exec(
           "INSERT INTO ci_variables (name, value, created_at, updated_at) VALUES ('REGION', 'eu', 1, 1)",
         );
+        q.exec("INSERT INTO ci_lends (id, allowed) VALUES (1, 1)");
         q.exec("INSERT INTO auto_add_projects (project_id) VALUES (7)");
         q.exec(
           "INSERT INTO ci_runs (workflow_id, run_number, event, head_oid, actor_id, triggering_actor_id, act, status, " +
@@ -2286,6 +2287,9 @@ describe("the record of who changed whether a repository can be reached", () => 
         adding: q
           .exec<{ n: number }>("SELECT count(*) AS n FROM auto_add_projects")
           .one().n,
+        // Whether the owner's other repositories may call its workflows (ci-lend-ops.ts).
+        lends: q.exec<{ allowed: number }>("SELECT allowed FROM ci_lends").one()
+          .allowed,
         // Whom it moved from, for good: a workflow here may still name them (ci-called-ops.ts).
         past: q
           .exec<{ id: number }>("SELECT owner_id AS id FROM repo_past_owners")
@@ -2297,6 +2301,7 @@ describe("the record of who changed whether a repository can be reached", () => 
       secrets: 0,
       variables: 0,
       adding: 0,
+      lends: 0,
       past: [{ id: OWNER }],
     });
   });

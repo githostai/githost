@@ -250,7 +250,15 @@ function step(i: Plan.Step): Plan.Stepped {
         changed = true;
       };
       if (i.cancelled || sibling(j)) end("cancelled");
-      else if (needs.some((q) => q.state !== "done")) continue;
+      else if (unread.has(j.call?.path ?? "")) {
+        jobs[n] = { ...j, state: "done", conclusion: "failure" };
+        out.end.push({
+          key: j.key,
+          conclusion: "failure",
+          error: unread.get(j.call?.path ?? "") ?? "",
+        });
+        changed = true;
+      } else if (needs.some((q) => q.state !== "done")) continue;
       else if (
         def.always !== true &&
         needs.some((q) => result(q) !== "success")
