@@ -9016,6 +9016,18 @@ void describe("server rendering", () => {
         assert.equal([...page.matchAll(lifts)].length, 1, path);
         assert.equal([...page.matchAll(more)].length, 1, path);
       }
+      // Her agent waits for the month to turn: whose minutes ran out, until when, and where to get more. Nothing
+      // says it failed, or is waking.
+      const waits = await (await ask("/agents/ada/builder-1")).text();
+      assert.match(waits, /id="ah-state"[\s\S]{0,1500}?Waiting</);
+      assert.match(
+        waits,
+        /<p class="ah-need[^>]*>\s*You(?:'|&#39;)ve used December(?:'|&#39;)s machine minutes\. It carries on by itself on <time[^>]*>Dec 31 at 4:00.PM<\/time>, or as soon as there are more minutes\.\s*<a href="\/settings\/billing\/plan"[^>]*>Get more minutes<\/a>/,
+      );
+      assert.doesNotMatch(
+        waits,
+        />(?:Failed|Waking)<|<form[^>]*data-wake-on-open|value="wake"/,
+      );
       // A form that can't make one counts down nothing beside the note.
       const form = await (await ask("/codespaces/new")).text();
       assert.doesNotMatch(form, /is left\.|data-left=|nobody charges you/);
@@ -9084,18 +9096,37 @@ void describe("server rendering", () => {
         ["action", "start"],
         ["name", "harbor-2222222222222222"],
         ["said", "harbor"],
+        ["goes", "scout goes on"],
         ["letGo", "1"],
         ["up", "1"],
       ]),
       headers: { cookie: `githost_session=${SESSION}`, origin: base },
       redirect: "manual",
     });
+    const to = press.headers.get("location") ?? "";
     assert.match(
-      decodeURIComponent(
-        (press.headers.get("location") ?? "").replaceAll("+", " "),
-      ),
-      /done=Agents you stopped in harbor go on now\./,
+      decodeURIComponent(to.replaceAll("+", " ")),
+      /done=harbor is up, and scout goes on now\./,
     );
+    // Its row answers the press, with nothing left to press twice, and the page follows it from there.
+    const stamped = press.headers.getSetCookie().map((c) => c.split(";")[0]);
+    const landed = (
+      await (
+        await fetch(new URL(to, base), {
+          headers: {
+            cookie: [`githost_session=${SESSION}`, ...stamped].join("; "),
+          },
+        })
+      ).text()
+    ).replaceAll("&#39;", "'");
+    assert.match(landed, /<div data-live-page data-live/);
+    const from = landed.indexOf(
+      'data-live-part="about:harbor-2222222222222222"',
+    );
+    const answered = landed.slice(from, landed.indexOf("</li>", from));
+    assert.match(answered, /Agents working/);
+    assert.match(answered, /The agents you stopped here go on now\./);
+    assert.doesNotMatch(answered, /scout waits|Let scout go on/);
     // Those three are the only forms that carry it: Select's Start, for several, names nobody.
     assert.equal([...list.matchAll(/name="letGo"/g)].length, 3);
     assert.doesNotMatch(
