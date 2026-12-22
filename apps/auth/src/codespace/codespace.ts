@@ -404,6 +404,8 @@ type CodespaceTold = Omit<RunnerCodespaceMessage, "kind" | "ownerId">;
 interface CodespaceOpened {
   /** What its person calls it. */
   readonly name: string;
+  /** Its page on githost, in full. */
+  readonly page: string;
   /** Its person's login, which their terminals there name them by. */
   readonly login: string;
   /** What their commits there are made as, until they set their own. */

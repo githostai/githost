@@ -187,6 +187,9 @@ pub struct ReportAnswer {
     /// In a person's codespace, whether it stands by, as githost has it now.
     #[serde(default)]
     pub standing_by: Option<crate::choice::Stands>,
+    /// In a person's codespace, the agents their Stop cut off, which wait until they're let go on: logins.
+    #[serde(default)]
+    pub held: Vec<String>,
 }
 
 /// A session as githost has it (`GET /api/runner`).
