@@ -182,7 +182,6 @@ interface Wrote {
 /** The issue whose closing left nothing open blocking the subject (githost#640). */
 interface Unblocked {
   readonly number: number;
-  readonly title: string;
   /** How it stopped blocking: it closed, or its link was taken off. */
   readonly how: "closed" | "unlinked";
 }
@@ -304,6 +303,12 @@ interface Delivery {
    * settles the line its going offline made, and makes none where its going stopped nobody (githost#229).
    */
   readonly settled?: boolean | undefined;
+  /**
+   * What became of the subject, an issue: it's deleted, back, or deleted for good, as of `at`. Everything
+   * here of it is set aside, put back, or let go (gone-ops.ts). It names no title, and tells nobody
+   * anything.
+   */
+  readonly stands?: Stands | undefined;
   /** The recipient reads the repository as a site administrator. */
   readonly admin: boolean;
   /** How the comment that mentions the recipient asked to be heard; absent or null: no choice. */
@@ -315,6 +320,9 @@ interface Delivery {
   readonly home?: number | undefined;
   readonly at: number;
 }
+
+/** Whether an issue is there: deleted, with some days to bring it back; deleted for good; or back. */
+type Stands = "deleted" | "purged" | "restored";
 
 /**
  * How a mentioned agent hears a comment, as the Repo judged it (issues-reach.ts): `now` interrupts
@@ -825,6 +833,12 @@ interface MessageBody {
    * to them are shown (its page): those from before then have been seen (githost#730). Absent elsewhere.
    */
   readonly shownAt?: number | undefined;
+  /**
+   * The id of the recipient's message to them that this one was written under, for a person who wrote it
+   * where only that one is shown (its row in the Agents list): that one has been seen, and no other
+   * (githost#730). Absent elsewhere.
+   */
+  readonly answers?: string | undefined;
 }
 
 interface MessageAnswer {
@@ -894,6 +908,8 @@ interface AnsweredBody {
   readonly at: number;
   /** They wrote on a page that showed what `from` had sent them by then (MessageBody). */
   readonly shownAt?: number | undefined;
+  /** They wrote under this one message of `from`'s, by its id (MessageBody). */
+  readonly answers?: string | undefined;
 }
 
 /** `PUT /retired`. */
@@ -1045,6 +1061,7 @@ export type {
   SubjectType,
   Subject,
   ReachChoice,
+  Stands,
   Reason,
   WatchMatch,
   SlotState,

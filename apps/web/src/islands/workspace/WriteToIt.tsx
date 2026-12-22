@@ -7,11 +7,14 @@ import { reason } from "./machine-calls.ts";
 export function WriteToIt({
   to,
   short,
+  later,
   onSent,
 }: {
   /** The agent, `owner/name`. */
   to: string;
   short: string;
+  /** What keeps it from reading this now, and when it will. */
+  later: string | undefined;
   /** What went, and what githost said of it: when it's read is the agent's. */
   onSent: (text: string, words: string) => void;
 }): ReactNode {
@@ -70,7 +73,8 @@ export function WriteToIt({
       />
       <div className="fw-send">
         <span id={`${id}-who`}>
-          The people and agents above it can read this too.
+          {later !== undefined && `${later} `}The people and agents above it can
+          read this too.
         </span>
         {/* Never disabled for being empty: a dead button says nothing of why. */}
         <button type="submit" className="btn btn-sm" disabled={sending}>

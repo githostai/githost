@@ -4207,7 +4207,7 @@ const CASES: readonly Case[] = [
   {
     method: "POST",
     route: "/api/runner/secrets",
-    name: "a codespace's secrets, the most a start asks: auth, the directory, the repository's Repo, three levels' keys objects, and auth to keep which are the organization's",
+    name: "an agent's in a person's codespace, the most a start asks: the runner's word, whose session it is, auth, the directory, the repository's Repo, three levels' keys objects, and auth to keep which are the organization's",
     exact: true,
     async run() {
       const claim = "Bearer v2.engine-claim.signature";
@@ -4215,17 +4215,34 @@ const CASES: readonly Case[] = [
         account: (s) =>
           s.authorization !== claim
             ? undefined
-            : s.path === "/codespaces/start-secrets"
+            : s.path === "/codespaces/machine"
               ? {
                   status: 200,
-                  body: { start: { personId: 101, repoId: 501 } },
+                  body: { seal: "v2.seal.x", runner: "runner-c", ownerId: 101 },
                 }
-              : s.path === "/codespaces/org-secrets"
-                ? { status: 200, body: { given: true } }
-                : undefined,
+              : s.path === "/codespaces/agent-secrets"
+                ? {
+                    status: 200,
+                    body: {
+                      start: {
+                        agentId: 7,
+                        ownerId: 101,
+                        personId: 101,
+                        chain: [101],
+                        repo: "acceptance/pin",
+                        remoteControl: false,
+                        remoteControlBy: null,
+                        repoOwnerId: 1,
+                      },
+                    },
+                  }
+                : s.path === "/codespaces/org-secrets"
+                  ? { status: 200, body: { given: true } }
+                  : undefined,
+        runnerQueue: () => ({ status: 200, body: { agentId: 7 } }),
         repo: (s) =>
           s.path === "/codespaces/may-write"
-            ? { status: 200, body: { may: true } }
+            ? { status: 200, body: { may: true, private: false } }
             : undefined,
         keys: (s) =>
           s.path === "/codespaces/start"
@@ -4251,6 +4268,7 @@ const CASES: readonly Case[] = [
           "x-githost-owner": "101",
           "x-githost-codespace": "runner-c",
         },
+        body: { session: "s-1" },
       });
       return w;
     },
@@ -6232,7 +6250,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/runner/claude": 2,
       "POST /api/runner/claude/used": 2,
       "POST /api/runner/claude-login": 3,
-      "POST /api/runner/secrets": 7,
+      "POST /api/runner/secrets": 9,
       "POST /api/runner/secrets/use": 4,
       "PUT /api/runner/claude-login": 3,
       "POST /api/runner/claude-login/lease": 3,

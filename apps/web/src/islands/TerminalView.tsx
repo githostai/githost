@@ -37,6 +37,23 @@ interface Told {
   readonly why?: string;
 }
 
+/**
+ * Whether the machine a terminal is on can be reached: up, stopped with whatever ran in it, or on a computer that's
+ * offline, where what ran may have gone on (a closed lid) or ended (githost-runner stopped).
+ */
+export type Reach = "up" | "unheard" | "stopped" | "offline";
+
+const LOST: Record<Reach, (place: string) => string> = {
+  up: () =>
+    "The connection dropped. It's still running there, and this joins it again by itself.",
+  // githost isn't answering, so what goes on there isn't known.
+  unheard: () => "The connection dropped. This joins it again by itself.",
+  stopped: (place) =>
+    `It stopped with ${place}. A new one opens here once ${place} is running.`,
+  offline: () =>
+    "It can't be reached while the computer is offline. This joins it again by itself once it's back.",
+};
+
 interface Props {
   /** The socket's address on this site, without which terminal or its size. */
   url: string;
@@ -44,8 +61,7 @@ interface Props {
   join: string;
   /** Where it is, as the page says it: "lead's machine". */
   place: string;
-  /** The machine went down, and whatever ran in this with it. */
-  stopped?: boolean | undefined;
+  reach?: Reach | undefined;
   /** Its tab is the one showing. */
   shown: boolean;
   /** Opened by a press that asked for one, so it takes the keyboard. */
@@ -59,6 +75,8 @@ interface Props {
   /** Told which it joined, and all of them at each change. */
   onHere: (id: string) => void;
   onList: (all: readonly TerminalHere[]) => void;
+  /** Whether what's typed gets there now: not while it opens, after a drop, or once it has ended. */
+  onJoined?: ((joined: boolean) => void) | undefined;
   onEnded: (why: string | undefined) => void;
 }
 
@@ -119,18 +137,22 @@ function theme(el: HTMLElement): ITheme {
   return colors;
 }
 
-/** What each key of the touch row sends: the bytes a keyboard's key would. */
+/**
+ * What each key of the touch row sends: the bytes a keyboard's key would. Enter and the arrows lead, so a question is
+ * answered from here with the phone's own keyboard down and the whole question in sight.
+ */
 const KEYS: readonly {
   readonly label: string;
   readonly name: string;
   readonly send: string;
 }[] = [
+  { label: "Enter", name: "Enter", send: "\r" },
+  { label: "↑", name: "Up", send: "\x1b[A" },
+  { label: "↓", name: "Down", send: "\x1b[B" },
   { label: "Esc", name: "Escape", send: "\x1b" },
   { label: "Tab", name: "Tab", send: "\t" },
   { label: "Ctrl‑C", name: "Control C", send: "\x03" },
   { label: "Ctrl‑D", name: "Control D", send: "\x04" },
-  { label: "↑", name: "Up", send: "\x1b[A" },
-  { label: "↓", name: "Down", send: "\x1b[B" },
   { label: "←", name: "Left", send: "\x1b[D" },
   { label: "→", name: "Right", send: "\x1b[C" },
   { label: "|", name: "Pipe", send: "|" },
@@ -165,7 +187,7 @@ export default function TerminalView({
   url: at,
   join,
   place,
-  stopped = false,
+  reach = "up",
   shown,
   take,
   end,
@@ -173,6 +195,7 @@ export default function TerminalView({
   typingWords,
   onHere,
   onList,
+  onJoined,
   onEnded,
 }: Props): ReactNode {
   const host = useRef<HTMLDivElement>(null);
@@ -446,6 +469,12 @@ export default function TerminalView({
     if (shown) fit.current?.fit();
   }, [shown]);
 
+  const tell = useRef(onJoined);
+  tell.current = onJoined;
+  useEffect(() => {
+    tell.current?.(state === "open");
+  }, [state]);
+
   // Said once it's joined, and again if the connection dropped before it was heard.
   useEffect(() => {
     if (end && state === "open") sock.current?.send('{"end":true}');
@@ -457,7 +486,6 @@ export default function TerminalView({
     void navigator.clipboard.readText().then(
       (text) => {
         term.current?.paste(text);
-        term.current?.focus();
       },
       () => setSaid({ kind: "paste" }),
     );
@@ -479,9 +507,7 @@ export default function TerminalView({
             {state === "opening"
               ? `Opening a terminal on ${place}…`
               : state === "lost"
-                ? stopped
-                  ? `It stopped with ${place}. A new one opens here once ${place} is running.`
-                  : "The connection dropped. It's still running there, and this joins it again by itself."
+                ? LOST[reach](place)
                 : (shut ?? endedWords(why))}
           </p>
         )}
@@ -543,7 +569,8 @@ export default function TerminalView({
             ref={button}
             type="button"
             className="btn btn-sm"
-            disabled={state === "ended"}
+            // Lost, what's typed would go nowhere, and the terminal says so above.
+            disabled={state === "ended" || state === "lost"}
             onClick={() => term.current?.focus()}
           >
             {typeWords}
@@ -553,26 +580,29 @@ export default function TerminalView({
       <div
         className="mc-keys"
         role="group"
-        aria-label="Keys a touch keyboard lacks"
+        aria-label="Keys for the terminal"
+        // A press leaves the focus where it is: the phone's keyboard stays up, or stays down.
+        onMouseDown={(e) => e.preventDefault()}
       >
-        <button type="button" className="mc-key-paste" onClick={paste}>
-          Paste
-        </button>
         {KEYS.map((k) => (
           <button
             key={k.label}
             type="button"
             aria-label={k.name}
+            // With nothing joined a press would go nowhere, and it isn't kept for later.
+            disabled={state !== "open"}
             onClick={() => {
               const ws = sock.current;
               if (ws !== null && ws.readyState === WebSocket.OPEN)
                 ws.send(new TextEncoder().encode(k.send));
-              term.current?.focus();
             }}
           >
             {k.label}
           </button>
         ))}
+        <button type="button" disabled={state !== "open"} onClick={paste}>
+          Paste
+        </button>
       </div>
     </div>
   );

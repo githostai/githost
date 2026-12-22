@@ -3,6 +3,8 @@
 // at its private address. Where it doesn't, pressing it says how to forward it with `gh`, with the command to copy.
 // On a person's own computer it says where it's running and how to open it there: whoever looks may be at it, or on
 // their phone. `gh codespace` doesn't reach one (404), so it isn't offered. It opens for its person alone.
+// An app that stopped as its agent went to sleep stays here, marked stopped, until it runs again or the agent's next stop:
+// pressing it says so, and Start it again writes to the agent in the person's name, which wakes it (1621).
 // It asks `/-/machine/ports` by itself (`auto=1`, nobody in it), less and less while nothing changes, and only
 // while the page is in front (usePaced.ts). An agent's app in a walled session isn't seen by the
 // machine, so it isn't here, and nothing says so (program#474, 1407 to 1411).
@@ -12,8 +14,10 @@ import {
   machineUrl,
   type MachinePort,
   type MachinePorts,
+  type StoppedApp,
   type Whose,
 } from "../../lib/machine-view";
+import { reason } from "./machine-calls.ts";
 import { usePaced, type Looked } from "./usePaced.ts";
 
 /** The door's answer, read once at this boundary: anything not shaped as `MachinePorts` is nothing listening. */
@@ -40,23 +44,121 @@ function portsOf(v: unknown): MachinePorts {
         : [];
     },
   );
+  const gone = field(v, "stopped");
+  const stopped = (Array.isArray(gone) ? gone : []).flatMap(
+    (a: unknown): StoppedApp[] => {
+      const port = field(a, "port");
+      const program = field(a, "program");
+      const agent = field(a, "agent");
+      return typeof port === "number" &&
+        typeof program === "string" &&
+        typeof agent === "string"
+        ? [{ port, program, agent, crashed: field(a, "crashed") === true }]
+        : [];
+    },
+  );
   const computer = field(v, "computer");
   return {
     ports,
+    stopped,
     codespace: typeof codespace === "string" ? codespace : "",
     computer: typeof computer === "string" ? computer : null,
   };
 }
 
-export function Running({ whose }: { whose: Whose }): ReactNode {
+const keyOf = (a: StoppedApp): string => `${a.agent} ${String(a.port)}`;
+
+/** An app that stopped: why, and the press that asks its agent for it. Pressed once, it says so until the app is back. */
+function Again({
+  app,
+  held,
+  asked,
+  onAsked,
+}: {
+  app: StoppedApp;
+  /** Its agent waits since its person stopped it: written to, it goes on with everything, and not only the app. */
+  held: boolean;
+  /** What githost said once it was sent: that it was, and what keeps the agent from reading it now, if anything does. */
+  asked: string | undefined;
+  onAsked: (words: string) => void;
+}): ReactNode {
+  const [asking, setAsking] = useState(false);
+  const [failed, setFailed] = useState<string>();
+  const short = app.agent.split("/").at(-1) ?? app.agent;
+  const what = `${app.program} ${String(app.port)}`;
+  const ask = async (): Promise<void> => {
+    setAsking(true);
+    setFailed(undefined);
+    const why = app.crashed
+      ? "It stopped when your last session did."
+      : "It stopped when you went to sleep.";
+    const res = await fetch(machineUrl({ agent: app.agent }, "tell"), {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        text: `Please start your app on port ${String(app.port)} again (${app.program}). ${why}`,
+      }),
+    }).catch(() => null);
+    setAsking(false);
+    if (res?.ok === true)
+      onAsked(((await res.json()) as { done: string }).done);
+    else
+      setFailed(
+        res === null
+          ? "Not sent: githost couldn't be reached."
+          : await reason(res),
+      );
+  };
+  return (
+    <div className="ws-fwd">
+      <p>
+        {app.crashed
+          ? `${what} stopped.`
+          : `${what} stopped when ${short} went to sleep.`}
+      </p>
+      {asked !== undefined ? (
+        <p>
+          {asked} <a href={`/agents/${app.agent}`}>See how it goes</a>
+        </p>
+      ) : (
+        <button
+          type="button"
+          className="btn btn-sm"
+          disabled={asking}
+          onClick={() => void ask()}
+        >
+          {asking
+            ? "Asking…"
+            : held
+              ? `Start it again, and ${short} goes on`
+              : "Start it again"}
+        </button>
+      )}
+      {failed !== undefined && <p role="alert">{failed}</p>}
+    </div>
+  );
+}
+
+export function Running({
+  whose,
+  held,
+}: {
+  whose: Whose;
+  /** The agents here, by login, that wait since their person stopped them. */
+  held: readonly string[];
+}): ReactNode {
   const [seen, setSeen] = useState<MachinePorts>({
     ports: [],
+    stopped: [],
     codespace: "",
     computer: null,
   });
   /** The port whose way to forward is open. */
   const [open, setOpen] = useState<number>();
   const [copied, setCopied] = useState(false);
+  /** Those whose agents were asked to start them again, by `keyOf`, and what githost said of it. */
+  const [asked, setAsked] = useState<ReadonlyMap<string, string>>(new Map());
   const last = useRef("");
   const look = useCallback(async (): Promise<Looked> => {
     // Asked again shortly; a machine waking or a dropped connection says so elsewhere.
@@ -71,6 +173,9 @@ export function Running({ whose }: { whose: Whose }): ReactNode {
     if (said === last.current) return false;
     last.current = said;
     setSeen(next);
+    // Back, or no longer offered: it can be asked for afresh the next time it stops.
+    const still = new Set(next.stopped.map(keyOf));
+    setAsked((had) => new Map([...had].filter(([k]) => still.has(k))));
     return true;
   }, [whose]);
   usePaced(look, true);
@@ -81,6 +186,7 @@ export function Running({ whose }: { whose: Whose }): ReactNode {
     p.program === null ? [] : [{ ...p, program: p.program }],
   );
   const forwarding = apps.find((p) => p.port === open && p.address === null);
+  const gone = seen.stopped.find((a) => a.port === open);
   const command =
     forwarding === undefined
       ? ""
@@ -133,6 +239,32 @@ export function Running({ whose }: { whose: Whose }): ReactNode {
           </a>
         );
       })}
+      {seen.stopped.map((a) => (
+        <button
+          key={keyOf(a)}
+          type="button"
+          className="ws-app ws-app-gone"
+          aria-expanded={open === a.port}
+          onClick={() =>
+            setOpen((was) => (was === a.port ? undefined : a.port))
+          }
+        >
+          <span className="ws-app-what">{a.program}</span>
+          <span className="ws-app-port">{String(a.port)}</span>
+          <span>stopped</span>
+        </button>
+      ))}
+      {gone !== undefined && (
+        <Again
+          key={keyOf(gone)}
+          app={gone}
+          held={held.includes(gone.agent)}
+          asked={asked.get(keyOf(gone))}
+          onAsked={(words) =>
+            setAsked((had) => new Map(had).set(keyOf(gone), words))
+          }
+        />
+      )}
       {forwarding !== undefined && seen.computer !== null && (
         <div className="ws-fwd">
           <p>

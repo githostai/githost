@@ -1,0 +1,37 @@
+---
+/**
+ * The press that lets the agents a person's Stop holds go on, named for them: it starts the codespace, or it's up
+ * already and only they wait, or agents were stopped there too and it lets them work again. Nothing where nobody is
+ * held, or where the codespace won't open for its person. It posts to Your codespaces, which says what came of it
+ * (program#474, 1570).
+ *
+ * @example <LetGo c={codespace} />
+ */
+import Button from "../Button.astro";
+import type { OwnCodespace } from "../../lib/account/codespaces";
+import { codespacesPath } from "../../lib/format";
+import { letAgentsWords, letGoWords, startWords } from "../../lib/held-agents";
+
+interface Props {
+  c: OwnCodespace;
+  size?: "sm" | "md";
+}
+const { c, size = "md" } = Astro.props;
+const up = c.state === "Available";
+const press = c.held.count === 0 || c.accessEnded !== null || c.locked !== null || c.state === "Failed"
+  ? null
+  : !c.standingBy
+    ? { value: "stand-by", word: letAgentsWords(c.held) }
+    : up || c.state === "Shutdown"
+      ? { value: "start", word: up ? letGoWords(c.held) : startWords(c.held) }
+      : null;
+---
+{press !== null && (
+  <form method="post" action={codespacesPath()} class="cs-goes">
+    <input type="hidden" name="name" value={c.name} />
+    <input type="hidden" name="said" value={c.displayName} />
+    <input type="hidden" name="letGo" value="1" />
+    {press.value === "start" && up && <input type="hidden" name="up" value="1" />}
+    <Button type="submit" size={size} name="action" value={press.value} aria-label={`${press.word}: ${c.displayName}`}>{press.word}</Button>
+  </form>
+)}
