@@ -459,6 +459,7 @@ function selectLoadsOf(
       const { taken, saidAt } = row;
       return {
         runner: Runner.fromRow(row),
+        shown: row.name,
         live:
           taken === null || saidAt === null
             ? placed.length

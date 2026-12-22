@@ -215,6 +215,7 @@ async function revoke(
   access: Account.ContextAccess,
   now: number,
   above: Audit.Cause | null = null,
+  withOrg = false,
 ): Promise<Agents.Revoked> {
   const admin = await requireRevoker(access);
   const { context } = access;
@@ -245,6 +246,13 @@ async function revoke(
     let bumped = false;
     // An administrator's revoke outranks an owner's, before or after it; an owner's never lowers it.
     if (admin) TreeSql.setRevokedByAdmin(context.sql, true);
+    // Revoked for itself now, not only with its organization: its home hears that it has ended.
+    const onlyWithOrg = TreeSql.selectState(context.sql).revokedWithOrg;
+    if (already === null) TreeSql.setRevokedWithOrg(context.sql, withOrg);
+    else if (onlyWithOrg && !withOrg) {
+      TreeSql.setRevokedWithOrg(context.sql, false);
+      bumped = AgentsOps.bumpVersion(context, now);
+    }
     if (already === null) {
       AccountOps.endAccountIn(context, { revokedAt }, now);
       // The computers a person added to the organizations they own end there too.
@@ -262,7 +270,13 @@ async function revoke(
       bumped = AgentsOps.bumpVersion(context, now);
       TreeSql.markListed(context.sql, now);
     }
-    TreeSql.startCascade(context.sql, now, AuditSql.currentCause(context.sql));
+    // The organization's walk reaches every agent of it by itself, those this one made among them.
+    if (!withOrg)
+      TreeSql.startCascade(
+        context.sql,
+        now,
+        AuditSql.currentCause(context.sql),
+      );
     queueStep(context, now);
     return bumped;
   });
@@ -421,6 +435,7 @@ async function restore(
       }),
     );
     TreeSql.setRevokedByAdmin(context.sql, false);
+    TreeSql.setRevokedWithOrg(context.sql, false);
     TreeSql.markListed(context.sql, now);
     queueStep(context, now);
     return AgentsOps.bumpVersion(context, now);
@@ -453,9 +468,9 @@ function orgDeleting(access: Account.ContextAccess): number {
 /**
  * PUT /org-deleted, at an organization's agent, from its deletion walk: the agent is stopped as its
  * owner stops it, so nothing starts it until someone does, and revoked as POST /revoke revokes it (its
- * session stopped, its tokens ended). Whether the deletion revoked it, this call or the cascade of an
- * agent above it, which revokes from the deletion's `at` on: false for one revoked before, or retired,
- * which a restore leaves as it was. Repeating it changes nothing.
+ * session stopped, its tokens ended). Its home is told only that it's stopped, so a restore finds its roles and
+ * keys there as they were (AgentsOps.isEnded). Whether the deletion revoked it, from its `at` on: false for one
+ * revoked before, or retired, which a restore leaves as it was. Repeating it changes nothing.
  */
 async function revokeForOrg(
   access: Account.ContextAccess,
@@ -477,7 +492,7 @@ async function revokeForOrg(
   );
   // Never before the deletion by this object's clock: asked again after an answer that was lost, it
   // still says the deletion took it.
-  await revoke(access, Math.max(now, deleted.at));
+  await revoke(access, Math.max(now, deleted.at), null, true);
   return { revoked: was === null || was >= deleted.at };
 }
 
@@ -546,6 +561,7 @@ async function restoreForOrg(
           revokedAt: null,
         }),
       );
+      TreeSql.setRevokedWithOrg(context.sql, false);
       TreeSql.markListed(context.sql, now);
       queueStep(context, now);
       return AgentsOps.bumpVersion(context, now);

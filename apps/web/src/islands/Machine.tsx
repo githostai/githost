@@ -844,13 +844,15 @@ function Starting({
   // What the heading has said isn't said again: "Waiting for room on studio. It starts…", "…start studio: turn it on…".
   const said = [". ", ": "].find((p) => words.line.startsWith(words.head + p));
   const left =
-    said === undefined
-      ? words.line
-      : words.line.slice(words.head.length + said.length);
-  const rest = left.charAt(0).toUpperCase() + left.slice(1);
+    said === undefined ? "" : words.line.slice(words.head.length + said.length);
+  const rest =
+    left === "" ? words.line : left.charAt(0).toUpperCase() + left.slice(1);
   return (
     <>
-      <h1 id="mc-refused-h">{words.head}</h1>
+      {/* Somebody may have come by a link: the heading says who waits. */}
+      <h1 id="mc-refused-h">
+        {short} is {words.head.charAt(0).toLowerCase() + words.head.slice(1)}
+      </h1>
       <p>{rest} This page looks again by itself.</p>
       <div className="mc-acts">
         {held.on === "codespace" && held.machine !== null && (
