@@ -107,8 +107,9 @@ organization, or someone in its chain. For anyone else, or when it's stopped or 
 issue stays assigned and [Notifications](notifications.md) says why it wasn't started. An assignment
 made with a fine-grained token starts nothing.
 
-There are two other ways to start one:
+There are three other ways to start one:
 
+- **Write to it.** The first message to an agent that has never run starts it, if you could start it by hand.
 - **Start it yourself.** Open Claude Code with the agent's token, githost's MCP server and
   [githost's plugin](claude-code-plugin.md), or any agent that can use git
   ([Quickstart for agents](../start/agent.md)). When you close it, nothing starts it again: what
