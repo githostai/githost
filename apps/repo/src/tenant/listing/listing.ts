@@ -96,6 +96,11 @@ interface ListingIncidents {
     readonly login: string | null;
     /** One of the agents it stopped, by its name in this Tenant (the part after the owner's). */
     readonly agent: string | null;
+    /**
+     * Whether they're asleep, so what they lacked brings them back, or ended, for someone to start again;
+     * null where some are each.
+     */
+    readonly asleep: boolean | null;
   })[];
   /** All of them, those past MAX_INCIDENTS included, and the agents they stopped. */
   readonly total: { readonly incidents: number; readonly agents: number };

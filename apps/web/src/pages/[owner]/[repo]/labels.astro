@@ -66,6 +66,7 @@ if (Astro.request.method === "POST") {
     await onRepo(s, "repo label save", (a) =>
       IssuesClient.saveLabel(a, found.repoId, {
         name: was ?? typed,
+        only: was === undefined ? "new" : "existing",
         ...(was !== undefined && was !== typed ? { newName: typed } : {}),
         color,
         description: description === "" ? null : description,

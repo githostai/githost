@@ -3313,25 +3313,20 @@ jobs:
       for (const [ref, says] of [
         [
           `refs/pull/${pr.number}/head`,
-          `From pull request #${pr.number}, not part of `,
+          [`From pull request #${pr.number}`, " not part of "],
         ],
-        [head, `From commit ${head.slice(0, 7)}, maybe not part of `],
+        [head, [`From commit ${head.slice(0, 7)}`, " maybe not part of "]],
       ] as const)
         for (const view of ["blob", "open"]) {
           const at = `/acceptance/atlas/${view}?ref=${encodeURIComponent(ref)}&path=outside.html`;
           const r = await b.get(at);
           const line = (/class="rp-who"[^]*?<\/p>/.exec(r.html)?.[0] ?? "")
             .replace(/<[^>]*>/g, " ")
-            .replace(/\s+/g, " ")
-            // With nobody recorded as pushing it, the two are sentences of their own.
-            .replace(
-              / (Not|Maybe not) part/,
-              (w) => `, ${w.trim().toLowerCase()}`,
-            );
+            .replace(/\s+/g, " ");
           expect(
             r.status === 200 &&
-              line.includes(says) &&
-              line.includes("Not a githost page."),
+              says.every((x) => line.includes(x)) &&
+              line.includes("Not a githost page"),
             `${at}: ${r.status} ${line}`,
           );
         }
@@ -5005,7 +5000,10 @@ jobs:
           ask.html.includes("Sign una out everywhere"),
         "the sign-out confirmation doesn't post to /una",
       );
-      const cutOff = await b.post("/una", { action: "cut-off" });
+      const cutOff = await b.post("/una", {
+        action: "cut-off",
+        step_in_why: "Una asked for it",
+      });
       expect(
         cutOff.location?.startsWith("/una?") === true &&
           (
@@ -5998,9 +5996,9 @@ jobs:
       );
       const shown = await b.get(r.location!);
       expect(
-        shown.html.includes("Merged") &&
-          shown.html.includes("data-focus-on-load"),
-        "outcome not shown",
+        /<p class="mb-merged"[^>]*data-focus-on-load/.test(shown.html) &&
+          !shown.html.includes(as),
+        "the merged card isn't where the focus goes, or a notice says it again",
       );
     },
   );
@@ -10372,7 +10370,12 @@ jobs:
         `policy: ${saved.status} ${saved.location}`,
       );
       // A session ada's full-access token opened is ada: it makes a link, as one she signed in to does.
-      const ask = { action: "link", login: "ada", hours: "1" };
+      const ask = {
+        action: "link",
+        login: "ada",
+        hours: "1",
+        step_in_why: "Ada lost her phone",
+      };
       const t = browser();
       await t.post("/signin", { name: "ada", token: adaClaimed.token });
       const byToken = await t.post("/settings/instance/sign-in", ask);
@@ -10393,6 +10396,7 @@ jobs:
       const unlink = await b.post("/settings/instance/sign-in", {
         action: "unlink",
         login: "ada",
+        step_in_why: "Ada found her phone",
       });
       expect(
         (unlink.location ?? "").includes("done="),
@@ -17578,9 +17582,27 @@ jobs:
       });
       const n = String(pull.number);
       const at = `/ada/after-merge/pull/${n}`;
-      const file = await b.get(
-        `/ada/after-merge/blob/notes/notes.md?to_pull=${n}`,
+      // Edited on the pull request's branch: the page after the commit says which pull request it's in.
+      const editor = "/ada/after-merge/edit?ref=notes&path=notes.md";
+      const open = await b.get(editor);
+      const held = (k: string): string =>
+        new RegExp(`name="${k}" value="([^"]*)"`).exec(open.html)?.[1] ?? "";
+      const saved = await b.post(editor, {
+        base: held("base"),
+        eol: held("eol"),
+        name: "notes.md",
+        content: "More notes\r\n",
+        summary: "",
+        description: "",
+        target: "direct",
+      });
+      expect(
+        saved.status === 303 &&
+          said(saved, "done").startsWith("Committed ") &&
+          outcome(saved).get("to_pull") === n,
+        `the commit doesn't lead on to its pull request: ${saved.status} ${saved.location ?? ""}`,
       );
+      const file = await b.get(saved.location!);
       expect(
         file.status === 200 && file.html.includes(`href="${at}"`),
         `the file's page doesn't lead to its pull request: ${file.status}`,

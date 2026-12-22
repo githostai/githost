@@ -93,6 +93,7 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
     merged_by_id: "account",
     merged_by_owner_id: "account",
   },
+  pull_commits: {},
   pull_revisions: { by_id: "account", by_owner_id: "account" },
   pull_reviewers: {
     reviewer_id: "account", // ? a team id where kind = 'team': IdKind has no "team"

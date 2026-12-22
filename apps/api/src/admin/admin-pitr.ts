@@ -1,7 +1,7 @@
 // Point-in-time recovery of one repository's or account's Durable Object
 // (docs/selfhost/data.md, "On a bad day"):
 //
-//   POST /api/admin/pitr {object: "repo" | "account", name, at | bookmark}
+//   POST /api/admin/pitr {object: "repo" | "account", name, at | bookmark, reason?}
 //     → 200 {object, name, bookmark, undo}
 //
 // A repository is `owner/name`; an account is a person's or organization's login, or an agent's
@@ -9,6 +9,11 @@
 // earlier recovery's `undo`, which recovers to just before it. The directory is D1, which recovers
 // with D1's own Time Travel (`wrangler d1 time-travel restore`), outside the host; a Tenant isn't
 // recovered here (its rows are rebuilt from the repositories' and accounts' facts).
+//
+// Before anything goes back, the owner's Tenant writes down who asks, for when and why, and tells the owners
+// (githost#766): what goes back takes its own log with it. Nothing goes back to a time where that can't be written. A
+// bookmark, which undoes a recovery that went wrong, goes ahead: the Tenant is asked again after it, and where that
+// fails too the answer's `warning` says the owners weren't told.
 //
 // Checked as main checked: the caller (a site administrator: 401, 403), the object (400), the
 // moment (400), the name (400), then the name on the directory's primary (404 where main would
@@ -22,8 +27,8 @@
 // owner at that moment, or wasn't there, is put back as it was, and the answer is 422; 500 where that
 // failed twice, with the command that does it.
 //
-// Subrequests: the caller's (CALLER_CALLS), auth's site-admin (1), the directory's primary (1), the
-// object's /pitr and /pitr/restart (2), its /pitr/ended (at most 2), and a repository put back (3: tried twice).
+// Subrequests: the caller's (CALLER_CALLS), auth's site-admin (1), the directory's primary (1), a
+// repository's Tenant (1), the Tenant's note of it (at most 2), the object's /pitr and /pitr/restart (2), its /pitr/ended (at most 2), and a repository put back (3: tried twice).
 import {
   endPitr,
   pitrAccount,
@@ -34,10 +39,12 @@ import {
   agentsByLoginsQuery,
   primary,
   repoByNameQuery,
+  repoTenantQuery,
 } from "@githost/directory/read";
 import { HttpError, errorText } from "@githost/lib/http-error";
 import type { PitrAnswer, PitrTarget } from "@githost/lib/pitr";
 import * as RepoClient from "@githost/repo/repo-client";
+import * as TenantClient from "@githost/repo/tenant";
 import { serviceClaim } from "../claims/service-claims.ts";
 import { siteAdmin, type AdminCall } from "./admin-ops.ts";
 
@@ -122,11 +129,17 @@ const NOT_ENDED =
 const REPO_NOT_ENDED =
   "The repository is recovered, but it hasn't finished. If it was made private since that moment, it may be public: check its visibility now. Its owner's lists and search may still show it as it was before. Run the same recovery again";
 
+const NOT_TOLD =
+  "Its owner hasn't been told, and their audit log doesn't say it went back, because that couldn't be written. Tell them yourself";
+
 const KEPT_NARROWER =
   "More people could read the repository at that moment than may now, so it stays as it is now. Change who can read it in its settings if that's not what you want";
 
 const NUMBERS_UNKNOWN =
   "Its storage couldn't say how far its issue numbers had got, so a new issue may take the number of one opened after that moment. Projects and notifications elsewhere may take it for the old one";
+
+const SOME_UNTOLD =
+  "Some of its forks, of the repositories with pull requests from it, or of the Projects its issues are in may still go by what it was before";
 
 /** It's another owner's, or nobody's, and couldn't be put back: what it is now, and how to finish. */
 const notPutBack = (name: string, undo: string): HttpError =>
@@ -152,7 +165,7 @@ const BACK =
  * @route POST /api/admin/pitr
  */
 async function postPitr(call: AdminCall): Promise<Response> {
-  const { caller, req } = await siteAdmin(call);
+  const { caller, req, reason } = await siteAdmin(call);
   const ask = await readAsk(call.request);
   const { env, directory } = call;
   const pair = ownerAndName(ask.name);
@@ -181,16 +194,58 @@ async function postPitr(call: AdminCall): Promise<Response> {
       req.now,
     );
 
+  /**
+   * Written down and told before it happens: see the top. Answers what to do once it has gone back: ask again where a
+   * bookmark went ahead untold, and what the answer warns of if that fails too.
+   */
+  const noteFirst = async (
+    tenantId: number,
+    kind: "repository" | "account" | "agent",
+    id: number,
+  ): Promise<() => Promise<string | undefined>> => {
+    // One id for both asks: a first one kept whose answer was lost isn't kept, or told, twice.
+    const act = crypto.randomUUID();
+    const note = async (): Promise<void> => {
+      await TenantClient.noteRestore(
+        { TenantDomain: env.TenantDomain, token: await claim("repo"), reason },
+        { tenantId },
+        { act, on: { kind, id }, to: "at" in ask.to ? ask.to.at : null },
+      );
+    };
+    try {
+      await note();
+    } catch (error) {
+      if ("at" in ask.to) throw error;
+      console.error("pitr: not written down before: " + errorText(error));
+      return async () =>
+        await note().then(
+          () => undefined,
+          () => NOT_TOLD,
+        );
+    }
+    return () => Promise.resolve(undefined);
+  };
+
   let done: PitrAnswer;
   let warning: string | undefined;
+  let untold: string | undefined;
   let note: string | undefined;
   let name: string;
   if (ask.object === "repo") {
     const repo = repos[0] ?? noSuch("repo");
     name = repo.owner + "/" + repo.name;
     const access = { RepoDomain: env.RepoDomain, token: await claim("repo") };
+    const [tenants] = await primary(directory, [
+      repoTenantQuery(repo.id),
+    ] as const);
+    const tellAfter = await noteFirst(
+      tenants[0]?.tenant ?? repo.owner_id,
+      "repository",
+      repo.id,
+    );
     const set = await RepoClient.pitr(access, repo.id, ask.to);
     done = set;
+    untold = await tellAfter();
     await RepoClient.restart(access, repo.id).catch(() => {});
     const ended = {
       at: Date.now(),
@@ -206,6 +261,9 @@ async function postPitr(call: AdminCall): Promise<Response> {
       const notes = [
         ...(keptNarrower ? [KEPT_NARROWER] : []),
         ...(set.was === null ? [NUMBERS_UNKNOWN] : []),
+        ...(set.was === null || set.was.forks.cut || set.was.projects.cut
+          ? [SOME_UNTOLD]
+          : []),
       ];
       if (notes.length > 0) note = notes.join(". ");
     } catch (error) {
@@ -236,9 +294,13 @@ async function postPitr(call: AdminCall): Promise<Response> {
     const agent = agents[0];
     const account =
       person !== undefined
-        ? { id: person.id, login: person.login }
+        ? { id: person.id, login: person.login, home: person.id }
         : agent !== undefined
-          ? { id: agent.id, login: agent.owner + "/" + agent.name }
+          ? {
+              id: agent.id,
+              login: agent.owner + "/" + agent.name,
+              home: agent.owner_id,
+            }
           : noSuch("account");
     name = account.login;
     const access = {
@@ -247,7 +309,13 @@ async function postPitr(call: AdminCall): Promise<Response> {
     };
     const ref = { accountId: account.id };
     note = BACK;
+    const tellAfter = await noteFirst(
+      account.home,
+      account.id === account.home ? "account" : "agent",
+      account.id,
+    );
     done = await pitrAccount(access, ref, ask.to);
+    untold = await tellAfter();
     await restartAccount(access, ref).catch(() => {});
     // The same moment in both, so a second that follows a lost answer changes nothing.
     const at = Date.now();
@@ -258,13 +326,14 @@ async function postPitr(call: AdminCall): Promise<Response> {
         () => NOT_ENDED,
       );
   }
+  const warnings = [warning, untold].filter((w) => w !== undefined);
   return Response.json({
     object: ask.object,
     name,
     bookmark: done.bookmark,
     undo: done.undo,
     ...(note === undefined ? {} : { note }),
-    ...(warning === undefined ? {} : { warning }),
+    ...(warnings.length === 0 ? {} : { warning: warnings.join(". ") }),
   });
 }
 

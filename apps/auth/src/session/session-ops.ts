@@ -62,6 +62,7 @@ import * as GoalSql from "../goal/goal-sql.ts";
 import * as GoalToldOps from "../goal/goal-told-ops.ts";
 import { gitIdentity } from "@githost/lib/git-identity";
 import { HttpError } from "@githost/lib/http-error";
+import { reasonOf } from "@githost/lib/reason";
 import * as QueueSql from "@githost/lib/queue-sql";
 import {
   remoteControlLinkOf,
@@ -448,7 +449,7 @@ async function requireMayRun(
   if (AccountOps.isPersonOwner(access)) return principal;
   if (await AccountOps.isChainMember(access, chainOf(context)))
     return principal;
-  if (await AccountOps.isSiteAdmin(access)) return principal;
+  if (await AccountOps.letInAsAdmin(access)) return principal;
   throw notFound();
 }
 
@@ -4064,6 +4065,7 @@ async function stopAgent(
   const open = SessionSql.selectOpen(context.sql, agent.accountId);
   // Past the hour (its tokens are done), it's ended here, as when the runner has nothing to stop.
   const overdue = open !== undefined && Session.isOverdue(open, now);
+  access.admitted.reason ??= reasonOf(params.why);
   const changed = AuditActs.byCaller(access, now, () => {
     const stopped = StopOps.putStop(context, by, params.why, now);
     const stopping = open !== undefined && open.state !== "stopping";
@@ -4114,6 +4116,28 @@ const savesThere = (context: Account.Context, session: Session.Val): boolean =>
   context.entity.retiredAt !== null &&
   context.entity.revokedAt === null &&
   session.place === "codespace";
+
+const UNSAVED_WHY =
+  "retired; its machine didn't say it saved what it hadn't pushed";
+
+const SAVING_WHY = "retired; what it hadn't pushed is being saved";
+
+/** Whether something `last` had may never have been pushed: it ran, and its end named nothing it saved, or a failure. */
+const leftUnsaved = (last: Session.Val): boolean =>
+  last.state === "ended" &&
+  last.nativeId !== null &&
+  (last.kept === null || last.kept.some((k) => k.result === "failed"));
+
+/** In the caller's transaction: a retired agent's work on githost's own machine is saved, or won't be (reclaimFolder). */
+function endSaving(
+  context: Account.Context,
+  session: Session.Ref,
+  why: string,
+  now: number,
+): void {
+  SessionSql.clearRetiredWork(context.sql, session, why);
+  endSeals(context, now);
+}
 
 const OVERDUE_WHY =
   "stopped; its runner didn't finish stopping within the hour";
@@ -4453,7 +4477,7 @@ async function tellStop(
         Date.now(),
         retired ? "retired" : agent.revokedAt !== null ? "revoked" : "stopped",
       );
-      if (retired) reclaimFolder(context, { login: message.by });
+      if (retired) reclaimFolder(context, { login: message.by }, Date.now());
     });
     return;
   }
@@ -4524,29 +4548,41 @@ async function tellStop(
 /**
  * Retired with no session open (stopEnded found none): the runner of its newest session on one still
  * holds its folder, so that runner is told from the agent's queue (session/retire). Call it in the retire's
- * transaction.
+ * transaction. True when that session ended on githost's own machine with its work unsaved, as a stop while it slept
+ * leaves it (repo's jobs-ops.ts enqueue): its token then stands again for an hour to save it, and the agent stands
+ * stopped (githost#780). In a codespace the work waits for its next start instead.
  */
 function reclaimFolder(
   context: Account.Context,
   by: { readonly login: string | undefined },
-): void {
+  now: number,
+): boolean {
   const last = SessionSql.selectNewestOnRunner(
     context.sql,
     context.entity.accountId,
   );
-  if (last === undefined) return;
-  // Its last end left some of it only there.
-  if (
-    savesThere(context, last) &&
-    last.state === "ended" &&
-    last.kept?.some((k) => k.result === "failed") === true
-  )
+  if (last === undefined) return false;
+  const unsaved = context.entity.revokedAt === null && leftUnsaved(last);
+  const saving = unsaved && last.place === "githost";
+  if (unsaved && savesThere(context, last))
     SessionSql.setRetiredWork(context.sql, last, "later", SAVES_LATER_WHY);
+  if (saving) {
+    SessionSql.setRetiredWork(context.sql, last, "later", SAVING_WHY);
+    QueueSql.enqueue(
+      context.sql,
+      { type: "session/retire", session: last.id, over: true },
+      {
+        priority: Queue.PRIORITY_FOREGROUND,
+        scheduled: now + Session.LAST_HOUR_MS,
+      },
+    );
+  }
   QueueSql.enqueue(
     context.sql,
     { type: "session/retire", session: last.id, by: by.login },
     { priority: Queue.PRIORITY_FOREGROUND },
   );
+  return saving;
 }
 
 /**
@@ -4560,6 +4596,7 @@ async function tellRetire(
   message: {
     readonly session: string;
     readonly by?: string | undefined;
+    readonly over?: boolean | undefined;
     readonly attempt?: number | undefined;
   },
 ): Promise<void> {
@@ -4569,6 +4606,14 @@ async function tellRetire(
     id: message.session,
   });
   if (session === undefined || agent.retiredAt === null) return;
+  const saving = session.place === "githost" && session.retiredWork === "later";
+  if (message.over === true) {
+    if (saving)
+      context.storage.transactionSync(() => {
+        endSaving(context, session, UNSAVED_WHY, Date.now());
+      });
+    return;
+  }
   let done: boolean;
   try {
     const queue = await runnerQueueAccess(
@@ -4593,7 +4638,11 @@ async function tellRetire(
   } catch (error) {
     done = isFinalRefusal(error);
     // Its codespace is gone, and what was only there with it. Refused for anything else, the work is there still.
-    if (done && session.retiredWork === "later")
+    if (done && saving)
+      context.storage.transactionSync(() => {
+        endSaving(context, session, UNSAVED_WHY, Date.now());
+      });
+    else if (done && session.retiredWork === "later")
       context.storage.transactionSync(() => {
         if (error instanceof HttpError && error.type === "revoked")
           SessionSql.setRetiredWork(
@@ -6259,6 +6308,7 @@ async function sessionToken(
   if (Session.mayHoldToken(agent, row, now))
     return await CredentialOps.mintSessionToken(context, { session, now });
   return row.retiredWork === "later" &&
+    row.place === "codespace" &&
     agent.retiredAt !== null &&
     agent.revokedAt === null
     ? await saveToken(access, agent, row)
@@ -7779,6 +7829,12 @@ function noteSaved(
     SessionSql.setKept(sql, session, body.kept);
   const work = Inbound.retiredWorkOf(body.work);
   if (work === undefined) return;
+  // On githost's own machine: whatever came of it, that was its try (reclaimFolder).
+  if (session.place === "githost") {
+    if (session.retiredWork === "later")
+      endSaving(context, session, body.why ?? "retired", now);
+    return;
+  }
   const waited = session.retiredWork === "later";
   if (work === "later") {
     if (!savesThere(context, session)) return;
@@ -8254,6 +8310,7 @@ async function goOnAfterStop(
     context,
     caller: { kind: "anonymous" },
     rid,
+    admitted: { onlyAsAdmin: false, reason: undefined },
   };
   const budget = await BudgetSpendOps.standing(context, rid);
   if (budget.spentAt !== null) return { refused: "its budget is spent" };
@@ -8959,7 +9016,7 @@ const isFinalRefusal = (error: unknown): boolean =>
 /**
  * The session/listed message, at the agent: tell its owner its compact state and the computer its live
  * session is on (computerOf), as they stand when this runs (1), for the owner's RunnerPlacement alone: its
- * state for the owner's lists is the home Tenant's (account/run, account/spend, account/grant). Must
+ * state for the owner's lists is the home Tenant's (account/run, account/spend, account/standing). Must
  * not be lost: the listed mark stays set until the owner has the generation
  * this told, so a push that fails stays pending. The mark clears only when the PUT landed (or was
  * refused for good, as a 404 for an owner that doesn't list it) and the generation is still the one

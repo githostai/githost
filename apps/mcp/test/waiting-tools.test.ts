@@ -133,10 +133,28 @@ describe("waiting_for_me", () => {
     expect(
       lines.map((l) => /^- (.*?) (?:can't go on|says)/.exec(l)?.[1]),
     ).toEqual(["a, b", "spent", "lead"]);
-    expect(text).toContain("start them again");
+    expect(text).toContain("Once that's put right, they go on by themselves.");
     expect(text).toContain("It needs more budget");
     expect(text).not.toContain("halted");
     expect(at(data, "stuck", 0, "agents")).toEqual(["mona/a", "mona/b"]);
+  });
+
+  it("says to start one again whose start failed for want of a key, and only that one", async () => {
+    const incident = {
+      cause: "key-refused",
+      about: "account:101",
+      since: 2,
+      until: null,
+    };
+    const run = { ...agent("x").run, state: "none" as const, session: null };
+    const ended = await ask([agent("a", { held: null, incident, run })]);
+    expect(ended.text).toContain("save a new one, then start it again");
+    expect(ended.text).toContain("Once that's put right, start it again.");
+    const asleep = await ask([agent("a", { held: null, incident })]);
+    expect(asleep.text).toContain("save a new one, and it goes on by itself");
+    expect(asleep.text).toContain(
+      "Once that's put right, it goes on by itself.",
+    );
   });
 
   it("says who can't go on without the person's answer, the longest waiting first, and not who asks someone else", async () => {

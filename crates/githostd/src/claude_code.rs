@@ -28,10 +28,14 @@ pub fn claude_ready(claude: &str, env: &[(String, String)]) -> Result<(), String
         .stdin(std::process::Stdio::null())
         .output()
         .map_err(|e| {
-            format!(
-                "no agent starts on this computer, as Claude Code isn't here (`{claude}`: {e}): install it \
-                 and sign in, as https://code.claude.com/docs/en/setup says"
-            )
+            // Read on githost's page too, by people who may never open this terminal: what's wrong first.
+            if e.kind() == std::io::ErrorKind::NotFound {
+                "Claude Code isn't installed on this computer, so no agent can start. Install it and sign \
+                 in: https://code.claude.com/docs/en/setup"
+                    .to_string()
+            } else {
+                format!("Claude Code couldn't be run on this computer, so no agent can start: `{claude}`: {e}")
+            }
         })?;
     new_enough(&String::from_utf8_lossy(&version.stdout))
 }
@@ -102,10 +106,10 @@ fn new_enough(version: &str) -> Result<(), String> {
     }
     let [a, b, c] = OLDEST;
     Err(format!(
-        "no agent starts on this computer, as its Claude Code ({}) is older than githost-runner works \
-         with: update it to {a}.{b}.{c} or later with `claude update`",
+        "Claude Code on this computer is too old ({}), so no agent can start. Update it to {a}.{b}.{c} or \
+         later: run `claude update`",
         if said.is_empty() {
-            "of no known version"
+            "it didn't say its version"
         } else {
             said
         }

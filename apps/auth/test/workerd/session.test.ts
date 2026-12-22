@@ -656,6 +656,7 @@ async function startDuringPick(
       context: { ...context, env: { ...context.env, AccountDomain } },
       caller: { kind: "claims", opened: await open(await seal("person")) },
       rid: "test",
+      admitted: { onlyAsAdmin: false, reason: undefined },
     };
     try {
       await SessionOps.startSession(access, startBody(), Date.now());
@@ -2704,6 +2705,138 @@ describe("an agent revoked or retired while its session runs", () => {
     expect(await standingTold()).toMatchObject({ state: "ended" });
   });
 
+  /** Stopped as it slept on githost's own machine, which wasn't started to save anything, and then retired. */
+  const retiredStopped = async (
+    place = "githost",
+  ): Promise<{ id: string; held: string }> => {
+    const { id, held } = await running();
+    await inAccount(AGENT, (c) => {
+      c.sql.exec("UPDATE Session SET place = ? WHERE id = ?", place, id);
+    });
+    await move(moveOf(id, 2, "asleep"));
+    await move(moveOf(id, 3, "ended", { why: "stopped", cause: "stopped" }));
+    expect(await stands(held)).toBe(false);
+    const answer = await call(
+      AGENT,
+      await seal("person"),
+      "POST",
+      "/retire",
+      {},
+    );
+    expect(answer.status, JSON.stringify(answer.body)).toBeLessThan(300);
+    await runDurableObjectAlarm(stubOf("agent"));
+    return { id, held };
+  };
+  const waitedWork = (id: string): Promise<string | null | undefined> =>
+    inAccount(
+      AGENT,
+      (c) => SessionSql.select(c.sql, { accountId: AGENT, id })?.retiredWork,
+    );
+
+  it("stopped asleep on githost's machine and then retired, may still save its work until that's answered", async () => {
+    const { id } = await retiredStopped();
+    expect((await jobs()).at(-1)).toEqual(retireJob(id, "mona"));
+    expect(await newest()).toMatchObject({
+      state: "ended",
+      retiredWork: null,
+      endedWhy: "retired; what it hadn't pushed is being saved",
+    });
+    // Stopped at its home, not ended: it keeps its roles, for its own ended/ branch alone.
+    expect(await standingTold()).toMatchObject({ stopped: { by: "mona" } });
+    expect(await standingTold()).not.toMatchObject({ state: "ended" });
+    const token = text(await runnersToken(id), "token");
+    expect(await stands(token)).toBe(true);
+    // Whatever stop is on record, its token says it's only for saving.
+    await inAccount(AGENT, (c) => {
+      const session = SessionSql.select(c.sql, { accountId: AGENT, id });
+      expect(Session.endingSince(session)).toBe(session?.since);
+    });
+    const kept = [
+      {
+        repo: "work",
+        repository: "mona/work",
+        ref: "ended/mona/scout/20261222T080000Z",
+        sha: "0".repeat(40),
+        result: null,
+        notes: [],
+      },
+    ];
+    await move(
+      moveOf(id, 4, "ended", {
+        why: "retired",
+        cause: "retired",
+        work: "saved",
+        kept,
+      }),
+    );
+    await runDurableObjectAlarm(stubOf("agent"));
+    expect(await newest()).toMatchObject({ endedWhy: "retired", kept });
+    expect(await stands(token)).toBe(false);
+    expect(await runnersToken(id)).toEqual({ refused: "ended" });
+    expect(await standingTold()).toMatchObject({ state: "ended" });
+  });
+
+  it("stopped asleep on githost's machine and then retired, ends when nothing has answered in an hour", async () => {
+    const { id } = await retiredStopped();
+    const token = text(await runnersToken(id), "token");
+    const asked = (await jobs()).length;
+    await inAccount(AGENT, async (c) => {
+      const agent = AccountSql.select(c.sql);
+      expect(
+        c.sql
+          .exec(
+            "SELECT scheduled FROM actor_queue WHERE type = 'session/retire'",
+          )
+          .toArray(),
+      ).toEqual([
+        { scheduled: (agent?.retiredAt ?? 0) + Session.LAST_HOUR_MS },
+      ]);
+      // Its hour up, its token is over before that's told: not a codespace's kind of saving.
+      AccountSql.update(c.sql, {
+        accountId: AGENT,
+        retiredAt: (agent?.retiredAt ?? 0) - Session.LAST_HOUR_MS,
+      });
+    });
+    expect(await runnersToken(id)).toEqual({ refused: "ended" });
+    await inAccount(AGENT, async (c) => {
+      await SessionOps.tellRetire(c, { session: id, over: true });
+    });
+    await runDurableObjectAlarm(stubOf("agent"));
+    expect(await waitedWork(id)).toBe(null);
+    expect(await newest()).toMatchObject({
+      endedWhy:
+        "retired; its machine didn't say it saved what it hadn't pushed",
+    });
+    expect(await stands(token)).toBe(false);
+    expect(await standingTold()).toMatchObject({ state: "ended" });
+    expect(await jobs()).toHaveLength(asked);
+  });
+
+  it("stopped asleep in a codespace and then retired, has its work saved at the next start; on a computer, ends as before", async () => {
+    const { id } = await retiredStopped("codespace");
+    expect(await newest()).toMatchObject({ retiredWork: "later" });
+    expect(await standingTold()).toMatchObject({ state: "ended" });
+    expect(await waitedWork(id)).toBe("later");
+    const other = await retiredStopped("computer");
+    expect(await waitedWork(other.id)).toBe(null);
+    expect(await runnersToken(other.id)).toEqual({ refused: "ended" });
+    expect(await standingTold()).toMatchObject({ state: "ended" });
+  });
+
+  it("stopped asleep on githost's machine and revoked before it's retired, saves nothing", async () => {
+    const { id } = await running();
+    await inAccount(AGENT, (c) => {
+      c.sql.exec("UPDATE Session SET place = 'githost' WHERE id = ?", id);
+    });
+    await move(moveOf(id, 2, "asleep"));
+    await move(moveOf(id, 3, "ended", { why: "stopped", cause: "stopped" }));
+    await call(AGENT, await seal("person"), "POST", "/revoke", {});
+    await call(AGENT, await seal("person"), "POST", "/retire", {});
+    await runDurableObjectAlarm(stubOf("agent"));
+    expect(await waitedWork(id)).toBe(null);
+    expect(await runnersToken(id)).toEqual({ refused: "ended" });
+  });
+
   /** It ran in a codespace of its person's, was retired while that slept, and an hour has passed. */
   const retiredAsleep = async (): Promise<{ id: string; held: string }> => {
     const { id, held } = await running();
@@ -3149,6 +3282,7 @@ describe("a renewal that fails while its agent is stopped or ended", () => {
           context: c,
           caller: { kind: "claims", opened: await open(await seal("person")) },
           rid: "test",
+          admitted: { onlyAsAdmin: false, reason: undefined },
         };
         const renew = await SessionOps.startSession(
           access,
@@ -4152,7 +4286,12 @@ describe("goal and role", () => {
     await move(moveOf(first, 1, "running"));
     const bearer = await seal("person");
     await inAccount(AGENT, async (context) => {
-      const access = { context, caller: await callerOf(bearer), rid: "test" };
+      const access = {
+        context,
+        caller: await callerOf(bearer),
+        rid: "test",
+        admitted: { onlyAsAdmin: false, reason: undefined },
+      };
       // The renew reads the Repo first; the recast lands before its read comes back.
       let recast = false;
       const meanwhile = new Proxy(context.env.RepoDomain, {
@@ -4276,6 +4415,7 @@ describe("goal and role", () => {
           context,
           caller: await callerOf(await seal("person")),
           rid: "test",
+          admitted: { onlyAsAdmin: false, reason: undefined },
         };
         await SessionOps.setRole(
           access,
@@ -5317,7 +5457,12 @@ describe("a wake its runner refused", () => {
                 }
                 return async () => {
                   await SessionOps.sessionMoved(
-                    { context: c, caller: queue, rid: "test" },
+                    {
+                      context: c,
+                      caller: queue,
+                      rid: "test",
+                      admitted: { onlyAsAdmin: false, reason: undefined },
+                    },
                     moveOf(id, 3, "asleep", { why }),
                     Date.now(),
                   );
@@ -5333,6 +5478,7 @@ describe("a wake its runner refused", () => {
           context: { ...c, env: { ...c.env, RunnerQueueDomain: refusing } },
           caller,
           rid: "test",
+          admitted: { onlyAsAdmin: false, reason: undefined },
         },
         Date.now(),
       );
@@ -7941,7 +8087,12 @@ describe("an agent whose session was canceled", () => {
         };
         try {
           const answer = await SessionOps.wakeCheck(
-            { context, caller, rid: "test" },
+            {
+              context,
+              caller,
+              rid: "test",
+              admitted: { onlyAsAdmin: false, reason: undefined },
+            },
             { authors: [ACCOUNTS.person], at: Date.now(), ...body },
             Date.now(),
           );
@@ -10039,6 +10190,7 @@ async function counted(
       context: { ...context, env: countedEnv },
       caller,
       rid: "test",
+      admitted: { onlyAsAdmin: false, reason: undefined },
     });
   });
   return calls;
@@ -10088,7 +10240,12 @@ describe("how a session's transcript is kept", () => {
     await inAccount(AGENT, async (context) => {
       const opened = await open(await runnerSeal("r1", "person"));
       return await TranscriptOps.appendTranscript(
-        { context, caller: { kind: "claims", opened }, rid: "test" },
+        {
+          context,
+          caller: { kind: "claims", opened },
+          rid: "test",
+          admitted: { onlyAsAdmin: false, reason: undefined },
+        },
         session,
         new URLSearchParams({ start: "0" }),
         new TextEncoder().encode("{}\n").buffer,
@@ -10826,7 +10983,12 @@ describe("an agent's machine (program#394)", () => {
       return await inAccount(AGENT, async (context) => {
         try {
           await MachineLimitOps.requireRoomToWake(
-            { context, caller, rid: "test" },
+            {
+              context,
+              caller,
+              rid: "test",
+              admitted: { onlyAsAdmin: false, reason: undefined },
+            },
             ACCOUNTS.person,
           );
           return undefined;

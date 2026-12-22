@@ -4392,26 +4392,37 @@ const CASES: readonly Case[] = [
   {
     method: "POST",
     route: "/api/runner/secrets/use",
-    name: "a held-back secret's use at the key door: auth, its goal's repository, which refuses, then as many as a start asks, and the one level's keys object",
+    name: "a held-back secret's use at the key door by an agent's session in a person's codespace: verify, its queue, auth, its goal's repository, which refuses, then as many as a start asks, and the one level's keys object",
     exact: true,
     async run() {
       const claim = "Bearer v2.engine-claim.signature";
       const w = fakeWorld({
         account: (s) =>
-          s.path === "/runner/start-secrets" && s.authorization === claim
-            ? {
-                status: 200,
-                body: {
-                  agentId: 2 ** 40 + 77,
-                  ownerId: 9,
-                  personId: 101,
-                  chain: [101],
-                  repo: "acceptance/pin",
-                  remoteControl: false,
-                  remoteControlBy: null,
-                },
-              }
-            : undefined,
+          s.authorization !== claim
+            ? undefined
+            : s.path === "/codespaces/machine"
+              ? {
+                  status: 200,
+                  body: { seal: "v2.seal.x", runner: "runner-c", ownerId: 101 },
+                }
+              : s.path === "/codespaces/agent-secrets"
+                ? {
+                    status: 200,
+                    body: {
+                      start: {
+                        agentId: 7,
+                        ownerId: 101,
+                        personId: 101,
+                        chain: [101],
+                        repo: "acceptance/pin",
+                        remoteControl: false,
+                        remoteControlBy: null,
+                        repoOwnerId: 1,
+                      },
+                    },
+                  }
+                : undefined,
+        runnerQueue: () => ({ status: 200, body: { agentId: 7 } }),
         repo: SEVERAL.repo,
         repos: SEVERAL.repos,
         tenant: SEVERAL.tenant,
@@ -4423,8 +4434,11 @@ const CASES: readonly Case[] = [
       });
       await call(w, "POST", "/api/runner/secrets/use", {
         auth: claim,
-        headers: { "x-githost-owner": "9" },
-        body: { secret: "a101:CLOUDFLARE_API_TOKEN" },
+        headers: {
+          "x-githost-owner": "101",
+          "x-githost-codespace": "runner-c",
+        },
+        body: { secret: "a101:CLOUDFLARE_API_TOKEN", session: "s-1" },
       });
       return w;
     },
@@ -6356,7 +6370,7 @@ describe("each route's subrequest bound", () => {
         4 + FOUND_RETRIES + AdminOwners.BOUNDS.settled,
       // The caller's, auth's site-admin, the directory, the Tenant.
       "PUT /api/admin/accounts/:name": 5 + FOUND_RETRIES,
-      "POST /api/admin/pitr": 11 + FOUND_RETRIES,
+      "POST /api/admin/pitr": 14 + FOUND_RETRIES,
       "GET /api/admin/instance": 4 + FOUND_RETRIES,
       "POST /api/admin/signin/links": 3 + FOUND_RETRIES,
       "DELETE /api/admin/signin/links/:login": 3 + FOUND_RETRIES,
@@ -6396,7 +6410,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/runner/claude/used": 2,
       "POST /api/runner/claude-login": 3,
       "POST /api/runner/secrets": 32,
-      "POST /api/runner/secrets/use": 20,
+      "POST /api/runner/secrets/use": 22,
       "PUT /api/runner/claude-login": 3,
       "POST /api/runner/claude-login/lease": 3,
       "DELETE /api/runner": 3,

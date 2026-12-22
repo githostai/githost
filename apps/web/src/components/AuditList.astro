@@ -41,6 +41,7 @@ for (const r of rows) {
         <span class="al-sentence">{r.sentence}{r.through !== null && ` ${r.through}`}{r.admin && r.what !== "site-admin" && ", as a site administrator"}{r.whyWords !== null && <>, <a href={`?why=${encodeURIComponent(r.why ?? "")}`}>{r.whyWords}</a></>}</span>
         <span class="al-when"><a href={`?what=${encodeURIComponent(r.what)}`} class="al-what" title={`Show only ${r.whatWords} entries`} aria-label={`${r.whatWords}: show only these entries`}>{r.whatWords}</a> · <Time at={r.at} format="time" />{r.place !== null && <> · <a href={r.place.href} aria-label={`${r.place.label}, where this can be changed`}>{r.place.label}</a></>}</span>
       </p>
+      {r.reason !== null && <p class="al-reason">Their reason: “{r.reason}”</p>}
       {r.changes.length > 0 && (
         <table class="al-changes">
           <caption class="sr-only">What changed</caption>
@@ -68,6 +69,7 @@ for (const r of rows) {
   .al-sentence { flex: 1 1 24rem; min-width: 0; overflow-wrap: anywhere; }
   .al-when { font-size: var(--text-sm); color: var(--fg-muted); white-space: nowrap; }
   .al-what { color: inherit; }
+  .al-reason { margin: var(--space-inline) 0 0; font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
   .al-changes { margin-block-start: var(--space-inline); border-collapse: collapse; font-size: var(--text-sm); }
   .al-changes th { font-weight: var(--fw-normal); color: var(--fg-muted); text-align: start; padding: 0 var(--gap-rows) 0 0; vertical-align: baseline; white-space: nowrap; }
   .al-changes td { padding: 0; overflow-wrap: anywhere; }

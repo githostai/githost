@@ -139,6 +139,11 @@ function actingFor(
   return caller.opened.claims.acting.id;
 }
 
+/** Whether the caller is the account that made this agent, passing its own revoke down. */
+const isCascade = (access: Account.ContextAccess): boolean =>
+  actingFor(access, "cascade") !== undefined ||
+  actingFor(access, "cascade-admin") !== undefined;
+
 /**
  * Who may revoke this account: an agent's person owner, an owner of its organization (its Tenant,
  * 1), or a site administrator (asked of their own Account, 1), each asked only when nothing nearer
@@ -180,7 +185,7 @@ async function requireRevoker(access: Account.ContextAccess): Promise<boolean> {
   AccountOps.requireFullCredential(access);
   if (AccountOps.isPersonOwner(access)) return false;
   if (await AccountOps.isOrgOwner(access)) return false;
-  if (await AccountOps.isSiteAdmin(access)) return true;
+  if (await AccountOps.letInAsAdmin(access)) return true;
   throw forbidden(
     "Only an agent's owner or a site administrator revokes an account",
   );
@@ -204,11 +209,12 @@ function queueStep(context: Account.Context, scheduled: number): void {
  * queue; its token ended here, so what it hadn't pushed stays in its folder there. Its home is told
  * it was revoked, which also cuts off what a retired one was left to finish. Repeating it changes
  * nothing but makes sure the saga runs. An organization is refused (422 `organization`): the saga
- * follows who made each agent, and an organization makes none.
+ * follows who made each agent, and an organization makes none. `above`: the act a cascade says it's part of.
  */
 async function revoke(
   access: Account.ContextAccess,
   now: number,
+  above: Audit.Cause | null = null,
 ): Promise<Agents.Revoked> {
   const admin = await requireRevoker(access);
   const { context } = access;
@@ -221,8 +227,21 @@ async function revoke(
     });
   const already = context.entity.revokedAt;
   const revokedAt = already ?? now;
-  const actor = AuditActs.actorOf(access);
-  const bumped = AuditActs.act(context, { actor, now, admin }, () => {
+  const params: AuditActs.ActParams = isCascade(access)
+    ? // Part of the act that began it, by whoever that was, and never by the account in between.
+      {
+        actor: {
+          by: above?.by ?? (admin ? null : AuditActs.actorOf(access).by),
+          through: above?.through ?? null,
+          login: null,
+        },
+        now,
+        admin,
+        act: above?.act,
+        reason: above?.reason,
+      }
+    : { actor: AuditActs.actorOf(access), now, admin };
+  const bumped = AuditActs.act(context, params, () => {
     let bumped = false;
     // An administrator's revoke outranks an owner's, before or after it; an owner's never lowers it.
     if (admin) TreeSql.setRevokedByAdmin(context.sql, true);
@@ -243,7 +262,7 @@ async function revoke(
       bumped = AgentsOps.bumpVersion(context, now);
       TreeSql.markListed(context.sql, now);
     }
-    TreeSql.startCascade(context.sql, now);
+    TreeSql.startCascade(context.sql, now, AuditSql.currentCause(context.sql));
     queueStep(context, now);
     return bumped;
   });
@@ -318,12 +337,12 @@ async function requireRestorer(access: Account.ContextAccess): Promise<void> {
   AccountOps.requireNotSession(access);
   AccountOps.requireFullCredential(access);
   if (TreeSql.selectState(access.context.sql).revokedByAdmin) {
-    if (await AccountOps.isSiteAdmin(access)) return;
+    if (await AccountOps.letInAsAdmin(access)) return;
     throw outranked();
   }
   if (AccountOps.isPersonOwner(access)) return;
   if (await AccountOps.isOrgOwner(access)) return;
-  if (await AccountOps.isSiteAdmin(access)) return;
+  if (await AccountOps.letInAsAdmin(access)) return;
   throw forbidden("Only an agent's owner or a site administrator restores it");
 }
 
@@ -551,7 +570,7 @@ async function requireRetirer(access: Account.ContextAccess): Promise<void> {
       ?.chain ?? [];
   if (await AccountOps.isChainMember(access, chain)) return;
   if (await AccountOps.isOrgOwner(access)) return;
-  if (await AccountOps.isSiteAdmin(access)) return;
+  if (await AccountOps.letInAsAdmin(access)) return;
   throw forbidden(
     "Only an agent's owner, its chain or a site administrator retires it",
   );
@@ -587,10 +606,11 @@ async function retire(
       if (by !== undefined) TreeSql.setRetiredBy(context.sql, by);
       const ender = enderOf(access);
       // Its open session is retired on its runner, which reclaims its folder after; with none open,
-      // its last session's runner is told to reclaim it.
-      if (!SessionOps.stopEnded(context, ender, now))
-        SessionOps.reclaimFolder(context, ender);
-      else if (by !== undefined) StopOps.putRetired(context, by, now);
+      // its last session's runner is told to reclaim it, and may still have its work to save.
+      const saves =
+        SessionOps.stopEnded(context, ender, now) ||
+        SessionOps.reclaimFolder(context, ender, now);
+      if (saves && by !== undefined) StopOps.putRetired(context, by, now);
       // Its home stops listing it as its maker's. What its session may still save is judged by its
       // seal's chain, not by that list.
       StreamOps.record(
@@ -1140,7 +1160,7 @@ function followChild(
     queueStep(context, now);
   }
   if (context.entity.revokedAt === null) return;
-  TreeSql.startCascade(context.sql, now);
+  TreeSql.startCascade(context.sql, now, null);
   TreeSql.rewindCascade(context.sql, childId);
   queueStep(context, now);
 }
@@ -1363,12 +1383,11 @@ async function revokeChild(
   rid: string,
 ): Promise<boolean> {
   try {
+    const { revokedByAdmin, cascadeCause } = TreeSql.selectState(context.sql);
     const token = await signService({
       keys: context.env.SERVICE_KEYS,
       // The rank goes down the tree: a descendant of an administrator's revoke is one too.
-      purpose: TreeSql.selectState(context.sql).revokedByAdmin
-        ? "cascade-admin"
-        : "cascade",
+      purpose: revokedByAdmin ? "cascade-admin" : "cascade",
       aud: ["auth"],
       acting: { for: context.entity.accountId },
       rid,
@@ -1376,6 +1395,7 @@ async function revokeChild(
     await AgentsClient.revokeAccount(
       { AccountDomain: context.env.AccountDomain, token },
       { accountId: childId },
+      cascadeCause,
     );
     return true;
   } catch (error) {
@@ -2144,6 +2164,7 @@ export {
   retire,
   revoke,
   revokeForOrg,
+  isCascade,
   step,
   stopForOrg,
 };
