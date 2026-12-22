@@ -27,7 +27,7 @@ import type { ReachHere } from "../../lib/reach";
 import LineForm from "./LineForm.astro";
 import Path from "../Path.astro";
 import PictureDiff from "../PictureDiff.astro";
-import { picturesOf, type Sides } from "../../lib/picture-diff";
+import { picturesOf, svgOf, type Sides } from "../../lib/picture-diff";
 interface Props {
   /** The file, its patch left out (`held`) when the page's inline budget doesn't draw it. */
   file: BudgetedFile;
@@ -77,7 +77,10 @@ const tokensAt = (side: "LEFT" | "RIGHT", line: number, text: string): Tokens | 
 const sep = here.includes("?") ? "&" : "?";
 const link = (side: "LEFT" | "RIGHT", line: number) => `${here}${sep}line=${index}:${side}:${line}#f${index}-${side}${line}`;
 const status = { added: "added", removed: "deleted", modified: "modified", renamed: "renamed", copied: "copied", changed: "changed", unchanged: "unchanged" }[f.status];
-const pictures = f.patch ? undefined : picturesOf({ path: f.filename, from: f.previous_filename, status: f.status, omitted: f.omitted }, sides);
+const changed = { path: f.filename, from: f.previous_filename, status: f.status, omitted: f.omitted };
+const pictures = f.patch ? undefined : picturesOf(changed, sides);
+/** An SVG with lines changed in it: drawn beside them when asked. */
+const svg = f.changes > 0 ? svgOf(changed, sides) : undefined;
 /** Why there's no patch to draw, as a commit's page says it (Diff.astro). A side too large to read counts no lines. */
 const undrawn =
   f.omitted === "whitespace" ? WHITESPACE_ONLY
@@ -138,6 +141,7 @@ const blocks = (() => { const t = f.additions + f.deletions; if (!t) return Arra
       {elsewhere.map((t) => <ReviewThread thread={t} canReply={can.can_comment} canApply={can.can_apply_suggestion} canResolve={can.can_resolve} context={!t.file || t.path !== f.filename} tokensAt={tokensAt} head={head} author={author} pending={pending} change={change} owners={owners} moreHref={moreOf?.(t)} moreLabel="Show every reply" here={reach} />)}
     </div>
   )}
+  {svg !== undefined && <PictureDiff path={f.filename} pictures={svg} asked />}
   <div class="body" {...(f.patch ? { tabindex: "0", role: "region", "aria-label": `Diff of ${f.filename}, scrollable` } : {})}>
     {f.held !== undefined ? (
       <p class="panel-pad muted">{f.held === "large" ? "A large diff isn't drawn with the page." : "This page has drawn as much diff as it draws at once."}{load !== undefined && <> <a href={load}>Load diff</a></>}</p>

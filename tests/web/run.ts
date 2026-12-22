@@ -12177,7 +12177,7 @@ jobs:
       const answering = await get(askPage);
       expect(
         answering.status === 200 &&
-          /asks to use it at api\.cloudflare\.com\.example\.net ?; this key is for api\.cloudflare\.com\b/.test(
+          /asks to use the key at api\.cloudflare\.com\.example\.net ?; this key is for api\.cloudflare\.com\b/.test(
             text(answering.html),
           ) &&
           /id="key-hosts"[^>]*(value="api\.cloudflare\.com"|>api\.cloudflare\.com<)/.test(
@@ -12229,7 +12229,7 @@ jobs:
         typing.status === 200 &&
           text(typing.html).includes("asked for api.tides.example") &&
           text(typing.html).includes(
-            "It asked for only this request there, and githost refuses any other: GET /v1/tides/**",
+            "asked to make only this request to the service, and githost refuses any other: GET /v1/tides/**",
           ) &&
           !/id="key-hosts"[^>]*value="[^"]/.test(typing.html) &&
           />GET \/v1\/tides\/\*\*</.test(typing.html) &&
@@ -12293,7 +12293,7 @@ jobs:
       expect(
         herPage.status === 200 &&
           text(herPage.html).includes("asked for api.moon.example") &&
-          text(herPage.html).includes("can use it until you take it away"),
+          text(herPage.html).includes("can use the key until you take it away"),
         `${herAsk}: ${herPage.status}`,
       );
       await audited(herAsk, herPage.html);
@@ -12321,7 +12321,7 @@ jobs:
       const over = await get(herAsk);
       expect(
         over.status === 200 &&
-          text(over.html).includes("You let it use the key."),
+          /You let \S+ use the key\./.test(text(over.html)),
         `an answered ask: ${over.status}`,
       );
       await audited(herAsk, over.html);

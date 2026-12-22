@@ -82,6 +82,8 @@ export async function seedDirectory(mf: Miniflare): Promise<void> {
     ),
     // grace made triage, and triage courier: revoking her stops both (agentsBelow).
     db.prepare("UPDATE agents SET maker_id = 102 WHERE id = 1099511627792"),
+    // ada made lookout: it stops if she leaves the org.
+    db.prepare("UPDATE agents SET maker_id = 101 WHERE id = 1099511627790"),
     db.prepare(
       "UPDATE agents SET maker_id = 1099511627792 WHERE id = 1099511627791",
     ),

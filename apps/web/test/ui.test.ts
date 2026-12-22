@@ -7030,7 +7030,7 @@ void describe("server rendering", () => {
       get(`${P}?${new URLSearchParams({ confirm: "remove-member", login })}`);
     assert.match(
       await removing("grace"),
-      /They lose every role they have here, and so does the agent they made\. Agents of acceptance(?:'|&#39;)s that they made stop until an owner adopts them\.[\s\S]*name="keep"[^>]*> Keep the 3 repositories they were given directly: acceptance\/atlas, acceptance\/site and 1 more/,
+      /They lose every role they have here, and so does the agent they made\. acceptance(?:'|&#39;)s agents that grace made will stop until an owner takes the agents over\. That owner gets the agents(?:'|&#39;) files, and can ask the agents what grace told them\.[\s\S]*name="keep"[^>]*> Keep the 3 repositories they were given directly: acceptance\/atlas, acceptance\/site and 1 more/,
     );
     assert.match(
       await removing("acceptance/scout"),
@@ -8595,6 +8595,10 @@ void describe("server rendering", () => {
       const leaving = words(await get("/orgs/acceptance/people?confirm=leave"));
       assert.match(leaving, /Leave acceptance\?/);
       assert.match(leaving, /Your codespaces on its private and internal/);
+      assert.match(
+        leaving,
+        /acceptance's agents that you made will stop until an owner takes the agents over\. That owner gets the agents' files, and can ask the agents what you told them\./,
+      );
     } finally {
       await put("/__grace-owns", false);
     }
@@ -9436,15 +9440,15 @@ void describe("server rendering", () => {
     const made = await read(2);
     assert.match(made, /is made\. Your lead is next\./);
     assert.match(made, /href="\/ada\/valley-birds"/);
-    assert.match(made, /Your lead will be ada\/lead\./);
+    assert.match(made, /Your lead will be ada\/lead, which can change only/);
     // Stopped before anything was made: it says that once, and which files.
     const files = await read(3);
-    assert.match(files, /It stopped before anything was made\./);
+    assert.match(files, /The start stopped before anything was made\./);
     assert.match(files, /<code[^>]*>roles\/worker\.md<\/code>/);
     assert.doesNotMatch(files, /name="name"/);
     // A taken name is changed here, and one that can't be a name says why and keeps what was typed.
     const lead = await read(4);
-    assert.match(lead, /It stopped partway\./);
+    assert.match(lead, /The start stopped partway\./);
     assert.match(lead, /<input[^>]*name="name"[^>]*value="valley-birds-lead"/);
     assert.doesNotMatch(lead, /Your lead will be/);
     const wrong = await send(4, "two words");
@@ -9472,7 +9476,10 @@ void describe("server rendering", () => {
     assert.doesNotMatch(merged, /give-up/);
     // Closed, and reopened since: who closed it, that it's open again, and going on from there.
     const closed = await read(7);
-    assert.match(closed, /It hasn(?:'|&#39;)t started\.<[^]*closed by hubot/);
+    assert.match(
+      closed,
+      /Your program hasn(?:'|&#39;)t started\.<[^]*closed by hubot/,
+    );
     assert.doesNotMatch(closed, /has its files/);
     assert.match(
       closed,
