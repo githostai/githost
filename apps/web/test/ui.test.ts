@@ -9038,6 +9038,7 @@ void describe("server rendering", () => {
         ["action", "start"],
         ["name", "harbor-2222222222222222"],
         ["said", "harbor"],
+        ["goes", "scout goes on"],
         ["letGo", "1"],
         ["up", "1"],
       ]),
@@ -9047,7 +9048,7 @@ void describe("server rendering", () => {
     const to = press.headers.get("location") ?? "";
     assert.match(
       decodeURIComponent(to.replaceAll("+", " ")),
-      /done=Agents you stopped in harbor go on now\./,
+      /done=harbor is up, and scout goes on now\./,
     );
     // Its row answers the press, with nothing left to press twice, and the page follows it from there.
     const stamped = press.headers.getSetCookie().map((c) => c.split(";")[0]);

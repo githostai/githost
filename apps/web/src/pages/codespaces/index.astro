@@ -64,8 +64,11 @@ if (Astro.request.method === "POST") {
     const [first] = names;
     const went = form.get("letGo") === "1" && names.length === 1 && first !== undefined ? { let: first } : {};
     const pressed = { ...went, pressed: String(Date.now()) };
-    if (act === "start" && form.get("up") === "1") return back({ done: `Agents you stopped in ${what} go on now.`, ...pressed });
-    return back({ done: SAID[act](what, done), ...pressed });
+    // A press that lets agents go on is answered with them, as it named them.
+    const goes = formText(form, "letGo") === "1" ? formText(form, "goes", "those you stopped there go on") : null;
+    if (goes === null) return back({ done: SAID[act](what, done), ...pressed });
+    if (act === "start" && form.get("up") === "1") return back({ done: `${what} is up, and ${goes} now.`, ...pressed });
+    return back({ done: `${SAID[act](what, done).slice(0, -1)}, and ${goes}.`, ...pressed });
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     // The page says why at its top, and until when, in the reader's own time.
