@@ -4555,18 +4555,48 @@ describe("its items follow their issues", () => {
       );
     });
 
+    // Joined by an add that then failed, the new one changes: it's no item here, and the old one's isn't
+    // its own.
+    const changed = await call(P, repoSeal, "PUT", "/items/facts", {
+      repoId: repo.id,
+      repo: repo.name,
+      ownerId: OWNER,
+      issue: await ok(call(R, owner, "GET", "/issues/" + String(reused))),
+      extras: {
+        parentTitle: null,
+        draft: false,
+        linkedPulls: [],
+        reviewers: [],
+      },
+      readAt: Date.now(),
+    });
+    expect(changed.status).toBe(404);
+    expect(await items()).toEqual([]);
     await add(alone);
     const batch = await ok(
       call<Projects.FramedItemsAdded>(P, owner, "POST", "/items/batch", {
         ...at,
         numbers: [batched],
         values: [],
-        named: [],
+        named: [{ field: "Status", value: "Todo" }],
       }),
     );
     expect(batch.already).toEqual([batched]);
     const fresh = await add(reused);
     const after = await items();
+    // The repository names each as the item it is here, at the Status that one has.
+    const known = await runInDurableObject(R, (_o, state: DurableObjectState) =>
+      state.storage.sql
+        .exec(
+          "SELECT number, item_id AS itemId, status_name AS status FROM project_items ORDER BY number",
+        )
+        .toArray(),
+    );
+    expect(known).toEqual(
+      after
+        .toSorted((a, b) => (a.number ?? 0) - (b.number ?? 0))
+        .map((i) => ({ number: i.number, itemId: i.itemId, status: null })),
+    );
     expect(after.filter((i) => i.number !== reused)).toEqual(
       before.filter((i) => i.number !== reused),
     );

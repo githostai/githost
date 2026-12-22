@@ -1927,11 +1927,12 @@ async function addItem(
   );
   const facts = await factsOf(ctx, add, issue, extras);
   if (deletedSince(ctx, facts, readAt)) return notFound();
-  // Added by another call meanwhile, or back from a delete: that one's the item (its Repo learns its id
-  // at the next facts).
+  // Added by another call meanwhile, or back from a delete: that one's the item, and its Repo, which
+  // recorded the id taken above, is told so.
   const raced = ProjectsSql.itemOfContent(ctx.sql, add.repoId, add.number);
   if (raced !== undefined) {
     await recount(ctx);
+    await tellStatus(ctx, facts, raced);
     return withItem(ctx, raced, reads);
   }
   ProjectsSql.insertItem(
@@ -1954,7 +1955,8 @@ async function addItem(
  * column or group). One already here stays as it is; one that isn't there, or the caller can't read,
  * is left out, the two together. A value that doesn't fit its field, or more items than the Project
  * holds, refuses the whole batch before anything is written. Subrequests, whatever the batch: the
- * Tenant (1), the Repo once (1), the directory's logins (1), its counts (1).
+ * Tenant (1), the Repo once (1), the directory's logins (1), its counts (1), and the Repo again when one
+ * was an item by then (1).
  */
 async function addItems(
   ctx: ProjectContext,
@@ -2029,7 +2031,8 @@ async function addItems(
     return deletedSince(ctx, facts, j.readAt) ? [] : [{ ...j, facts }];
   });
   // Added by another call meanwhile (the Repo and the directory were asked since), or back from a
-  // delete: that one's the item, and its Repo learns its id at the next facts.
+  // delete: that one's the item, and its Repo, which recorded the id and Status a new one would have,
+  // is told so.
   const meanwhile = ProjectsSql.itemsOfContent(
     ctx.sql,
     add.repoId,
@@ -2054,6 +2057,18 @@ async function addItems(
   }
   if (made.length > 0) ProjectsSql.touchProject(ctx.sql, ctx.now);
   if (made.length > 0 || meanwhile.size > 0) await recount(ctx);
+  if (meanwhile.size > 0)
+    await tellStatuses(
+      ctx,
+      add.repoId,
+      [...meanwhile].map(([number, itemId]) => ({
+        number,
+        itemId,
+        status: statusOf(ctx, itemId),
+        close: false,
+        reopen: null,
+      })),
+    );
   const unreadable = new Set(got.unreadable);
   const reads: Readable = new Set([add.repoId]);
   const addedItems = made.map((id) =>
@@ -2090,7 +2105,17 @@ async function contentChanged(
   const { repoId } = told;
   const { number } = told.issue;
   const before = find();
+  // Another issue under a deleted one's number, joined by an add that then failed: it's no item here, and
+  // the old one's item isn't its own. Its Repo forgets it, and it can be added again.
+  const another = (kept: ProjectsSql.DeletedItem): boolean =>
+    kept.item !== undefined &&
+    told.readAt > kept.deletedAt &&
+    factsKept(kept.item).createdAt !== told.issue.createdAt;
   const aside = ProjectsSql.selectDeleted(ctx.sql, repoId, number);
+  if (aside !== undefined && another(aside)) {
+    ProjectsSql.dropDeleted(ctx.sql, repoId, number, aside.deletedAt);
+    if (before === undefined) return notFound();
+  }
   // Read before the issue was deleted, and here after: the Repo has told the delete since.
   if (aside?.item !== undefined && told.readAt <= aside.deletedAt)
     return { itemId: aside.item.item.item_id, status: null };
@@ -2118,7 +2143,9 @@ async function contentChanged(
   );
   // Restored in its repository: its item goes back as it was, then takes what changed meanwhile.
   const kept = ProjectsSql.selectDeleted(ctx.sql, repoId, number);
-  if (kept?.item !== undefined) {
+  if (kept !== undefined && another(kept))
+    ProjectsSql.dropDeleted(ctx.sql, repoId, number, kept.deletedAt);
+  else if (kept?.item !== undefined) {
     const { item } = kept;
     // Deleted during that wait: kept for the restore, as above.
     if (told.readAt <= kept.deletedAt)
