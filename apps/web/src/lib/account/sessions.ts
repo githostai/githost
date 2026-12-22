@@ -290,6 +290,7 @@ export function sessionFrom(
     remoteControl: d.remoteControl,
     remoteControlUrl: remoteControlUrlOf(d.remoteControlUrl),
     remoteControlLink: d.remoteControlLink,
+    asking: d.asking,
     resumed: d.resumed,
     freshWhy: d.freshWhy,
     kept: keptListOf(d.kept),

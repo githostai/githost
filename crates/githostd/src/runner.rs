@@ -522,24 +522,13 @@ fn disk_note(folder: &Path) -> String {
 /// For the first words: bundles an earlier session's end kept in the folder because githost
 /// refused its push (ended.rs), each with what it holds. Empty when there are none.
 fn kept_note(folder: &Path) -> String {
-    let mut found: Vec<(String, u64)> = std::fs::read_dir(folder.join(ended::KEPT_DIR))
-        .map(|d| {
-            d.flatten()
-                .filter_map(|e| {
-                    let name = e.file_name().into_string().ok()?;
-                    let len = e.metadata().ok()?.len();
-                    name.ends_with(".bundle").then_some((name, len))
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    let found = ended::bundles(folder);
     if found.is_empty() {
         return String::new();
     }
-    found.sort();
     let list: Vec<String> = found
         .iter()
-        .map(|(n, len)| format!("\n- {}/{n} ({})", ended::KEPT_DIR, disk::human(*len)))
+        .map(|(n, len)| format!("\n- {n} ({})", disk::human(*len)))
         .collect();
     format!(
         "\n\nAn earlier session ended with work githost wouldn't take as a push, so githost-runner kept it \
@@ -9133,8 +9122,8 @@ impl Runner {
         }
         crate::warn!(
             "githost-runner: this computer was removed from githost, so it stopped{}. The agents' \
-             folders are still under {}. To add it again, make a new code under Settings › \
-             Runners; to take githost-runner off, run {}.",
+             folders are still under {}. To add it again, make a new code with Add a \
+             computer in Settings; to take githost-runner off, run {}.",
             if stopped.is_empty() {
                 String::new()
             } else {
@@ -9233,19 +9222,27 @@ impl Runner {
                 }
             }
             // Agents that ended before this too: their folders are here as well.
-            let folders: Vec<(String, PathBuf)> = self.with_state(|st| {
+            let folders: Vec<(String, PathBuf, bool)> = self.with_state(|st| {
                 st.ended
                     .iter()
-                    .map(|(login, f)| (login.clone(), f.workdir.clone()))
+                    .map(|(login, f)| (login.clone(), f.workdir.clone(), f.kept))
                     .collect()
             });
-            for (login, folder) in folders.iter().filter(|(_, f)| f.is_dir()) {
+            for (login, folder, kept) in folders.iter().filter(|(_, f, _)| f.is_dir()) {
+                // Its last end said so where nobody may have looked: a retire's answer, or a `leave` that
+                // stopped for it and is run again.
+                if let Some(work) = ended::not_taken(folder, *kept) {
+                    only_here.push(format!(
+                        "{login}, in {}: {work}",
+                        crate::trust::shown(folder)
+                    ));
+                }
                 let loose = ended::loose(folder);
                 if !loose.none() {
                     only_here.push(format!(
-                        "{login}: {}, in {}",
-                        loose.said(),
-                        crate::trust::shown(folder)
+                        "{login}, in {}: {}",
+                        crate::trust::shown(folder),
+                        loose.said()
                     ));
                 }
             }
