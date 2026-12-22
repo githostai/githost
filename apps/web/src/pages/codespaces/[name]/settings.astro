@@ -167,7 +167,7 @@ const gone = q.get("gone");
         <h2 id="cst-del-h">Delete this codespace</h2>
         <div class="set-sheet danger">
           <div class="set-row">
-            <div class="set-row-main"><p class="set-row-d">{only === null ? "Its disk goes with it: work that was never pushed, the tools installed there, and its Claude sign-in." : <><strong>Only this disk has {only}.</strong> Deleting it loses that for good, along with the tools installed there and its Claude sign-in.</>}</p></div>
+            <div class="set-row-main"><p class="set-row-d">{only === null ? "Its disk goes with it: work that was never pushed, the tools installed there, and its Claude sign-in." : <><strong>Saved nowhere else: {only}.</strong> Deleting it loses that for good, along with the tools installed there and its Claude sign-in.</>}</p></div>
             <Button href={`${here}?confirm=delete`} variant="outline-danger">Delete…</Button>
           </div>
         </div>

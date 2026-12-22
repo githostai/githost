@@ -1852,7 +1852,7 @@ void describe("server rendering", () => {
     );
     assert.doesNotMatch(panel, /A title nobody here reads/);
     assert.match(panel, /and 1 more/);
-    assert.match(panel, /1 CI run it started is being cancelled\./);
+    assert.match(panel, /1 CI run it started is being canceled\./);
     assert.match(
       panel,
       /href="\/acceptance\/atlas\/actions\/runs\/23"[^>]*>ship</,
@@ -10592,7 +10592,7 @@ void describe("server rendering", () => {
     const ledgerSettings = `${C}/ledger-5555555555555555/settings`;
     assert.match(
       await text(send(ledgerSettings)),
-      /<strong[^>]*>Only this disk has what(?:'|&#39;)s in grace\/scratch-notes\.<\/strong> Deleting it loses that for good/,
+      /<strong[^>]*>Saved nowhere else: what(?:'|&#39;)s in grace\/scratch-notes\.<\/strong> Deleting it loses that for good/,
     );
     assert.match(
       await text(send(`${ledgerSettings}?confirm=delete`)),
@@ -10757,7 +10757,7 @@ void describe("server rendering", () => {
     assert.match(page, /Folders of retired agents/);
     assert.match(
       page,
-      /4 files found that aren't saved anywhere else: notes\.md, plan\.md, totals\.csv and 1 more\./,
+      /4 files found that are saved nowhere else: notes\.md, plan\.md, totals\.csv and 1 more\./,
     );
     assert.match(
       page,
