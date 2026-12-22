@@ -37,6 +37,7 @@ import { timeline } from "./timeline-tool.ts";
 import { answerGoal, goalDone, setBio, setGoal } from "./goal-tools.ts";
 import { reportUsage, session, whoami } from "./session-tools.ts";
 import {
+  appendPicture,
   appendTranscript,
   beginSession,
   comeBack,
@@ -51,7 +52,7 @@ import {
   renewAgent,
   retireAgent,
   reassign,
-  setGrant,
+  setAccess,
   removeFolder,
   startAgent,
   cancelSession,
@@ -158,6 +159,7 @@ const AGENT_TOOLS: readonly Tool[] = [
   comeBack,
   endSession,
   appendTranscript,
+  appendPicture,
   turnEnd,
   turnRest,
 ];
@@ -176,7 +178,7 @@ const SUPERVISOR_TOOLS: readonly Tool[] = [
   suspendAgent,
   unsuspendAgent,
   removeFolder,
-  setGrant,
+  setAccess,
   renewAgent,
   retireAgent,
   reassign,
@@ -201,6 +203,7 @@ const AGENT_ONLY: ReadonlySet<Tool> = new Set([
   comeBack,
   endSession,
   appendTranscript,
+  appendPicture,
   turnEnd,
   turnRest,
   takeDelivery,

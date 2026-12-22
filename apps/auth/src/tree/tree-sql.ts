@@ -3,15 +3,17 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0011 from "../../migrations/tree/0011-tables.sql";
+import migration0012 from "../../migrations/tree/0012-no-narrow.sql";
 import handBack0001 from "../../migrations/hand-back/0001-unreached.sql";
 import handBack0002 from "../../migrations/hand-back/0002-above.sql";
 import handBack0003 from "../../migrations/hand-back/0003-retirer.sql";
 import * as Audit from "@githost/lib/audit";
-import * as Agents from "../agents/agents.ts";
+import type * as Agents from "../agents/agents.ts";
 
 /** The tree aspect's migrations, with its hand-back's, spread into the Domain's list. Append only. */
 const treeMigrations: readonly Migration[] = [
   { aspect: "tree", version: 11, name: "tables", sql: migration0011 },
+  { aspect: "tree", version: 12, name: "no-narrow", sql: migration0012 },
   { aspect: "hand-back", version: 1, name: "unreached", sql: handBack0001 },
   { aspect: "hand-back", version: 2, name: "above", sql: handBack0002 },
   { aspect: "hand-back", version: 3, name: "retirer", sql: handBack0003 },
@@ -20,7 +22,7 @@ const treeMigrations: readonly Migration[] = [
 const STATE_COLUMNS =
   "listedDirty, markAt, cascadeAt, after, gen, reached, queued, attempt, " +
   "retirePhase, retireAfter, retireGen, reposCursor, moved, handed, revokedByAdmin, rechainAfter, rechainGen, " +
-  "narrowAfter, narrowGen, workPending, workAfter, workHanded";
+  "workPending, workAfter, workHanded";
 
 /** Where a retirement's hand-back stands. */
 type RetirePhase = "children" | "repos";
@@ -44,8 +46,6 @@ type StateRow = {
   revokedByAdmin: number;
   rechainAfter: number | null;
   rechainGen: number;
-  narrowAfter: number | null;
-  narrowGen: number;
   workPending: number;
   workAfter: string | null;
   workHanded: number;
@@ -78,9 +78,6 @@ interface TreeState {
   /** Children past this are still to hear this agent's new chain; null when none are. */
   readonly rechainAfter: number | null;
   readonly rechainGen: number;
-  /** Children past this are still to hear this agent's narrower grant; null when none are. */
-  readonly narrowAfter: number | null;
-  readonly narrowGen: number;
   /** A retirement's work is still to hand back, after its repositories. */
   readonly workPending: boolean;
   /** Its Inbox's open-work cursor for the next page; null: the first. */
@@ -118,11 +115,9 @@ function fromRow(row: StateRow): TreeState {
     revokedByAdmin: row.revokedByAdmin === 1,
     rechainAfter: row.rechainAfter,
     rechainGen: row.rechainGen,
-    narrowAfter: row.narrowAfter,
     workPending: row.workPending === 1,
     workAfter: row.workAfter,
     workHanded: row.workHanded,
-    narrowGen: row.narrowGen,
   };
 }
 
@@ -235,55 +230,6 @@ function advanceRechain(sql: SqlStorage, gen: number, after: number): void {
       "UPDATE TreeState SET rechainAfter = ? WHERE id = 1 AND rechainGen = ? RETURNING id",
       more ? after : null,
       gen,
-    )
-    .toArray();
-}
-
-/**
- * This agent's grant narrowed, or the child just after `after` was checked against an older one: the
- * children past `after` hear it, and any a page was still to tell.
- */
-function startNarrow(sql: SqlStorage, after: number): void {
-  sql
-    .exec(
-      "UPDATE TreeState SET narrowAfter = min(coalesce(narrowAfter, ?1), ?1), narrowGen = narrowGen + 1 " +
-        "WHERE id = 1 RETURNING id",
-      after,
-    )
-    .toArray();
-}
-
-/** A page of children told the grant of generation `gen`, as advanceRechain. */
-function advanceNarrow(sql: SqlStorage, gen: number, after: number): void {
-  const more =
-    sql
-      .exec("SELECT childId FROM TreeChild WHERE childId > ? LIMIT 1", after)
-      .toArray().length > 0;
-  sql
-    .exec(
-      "UPDATE TreeState SET narrowAfter = ? WHERE id = 1 AND narrowGen = ? RETURNING id",
-      more ? after : null,
-      gen,
-    )
-    .toArray();
-}
-
-/** The newest version of `creatorId`'s grant this agent has heard; undefined: none of that creator's. */
-function selectHeard(sql: SqlStorage, creatorId: number): number | undefined {
-  return sql
-    .exec<{ heardVersion: number }>(
-      "SELECT heardVersion FROM TreeState WHERE id = 1 AND heardFrom = ?",
-      creatorId,
-    )
-    .toArray()[0]?.heardVersion;
-}
-
-function setHeard(sql: SqlStorage, creatorId: number, version: number): void {
-  sql
-    .exec(
-      "UPDATE TreeState SET heardFrom = ?, heardVersion = ? WHERE id = 1 RETURNING id",
-      creatorId,
-      version,
     )
     .toArray();
 }
@@ -492,10 +438,6 @@ interface TreeMove {
   readonly kind: Agents.MoveKind;
   readonly byId: number | null;
   readonly at: number;
-  /** A reassign's: the grant `toId` held when it was asked; null: none, which bounds nothing. */
-  readonly grant: Agents.Grant | null;
-  /** The child was narrowed to `grant` while this account was still its creator. */
-  readonly narrowed: boolean;
   /** The act that moved it: the reassign's; null: not known. */
   readonly cause: Audit.Cause | null;
 }
@@ -507,13 +449,10 @@ type MoveRow = {
   kind: Agents.MoveKind;
   byId: number | null;
   at: number;
-  grant: string | null;
-  narrowed: number;
   cause: string | null;
 };
 
-const MOVE_COLUMNS =
-  'childId, toId, chain, kind, byId, at, "grant", narrowed, cause';
+const MOVE_COLUMNS = "childId, toId, chain, kind, byId, at, cause";
 
 function fromMoveRow(row: MoveRow): TreeMove {
   const value: unknown = JSON.parse(row.chain);
@@ -524,30 +463,24 @@ function fromMoveRow(row: MoveRow): TreeMove {
   return {
     ...row,
     chain,
-    grant: row.grant === null ? null : Agents.decodeGrant(row.grant),
-    narrowed: row.narrowed === 1,
     cause: causeOf(row.cause),
   };
 }
 
-/** Write a child's move, not narrowed yet; false when one is pending for it already (that one stands). */
-function insertMove(
-  sql: SqlStorage,
-  move: Omit<TreeMove, "narrowed">,
-): boolean {
+/** Write a child's move; false when one is pending for it already (that one stands). */
+function insertMove(sql: SqlStorage, move: TreeMove): boolean {
   return (
     sql
       .exec(
         "INSERT INTO TreeMove (" +
           MOVE_COLUMNS +
-          ") VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?) ON CONFLICT (childId) DO NOTHING RETURNING childId",
+          ") VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (childId) DO NOTHING RETURNING childId",
         move.childId,
         move.toId,
         JSON.stringify(move.chain),
         move.kind,
         move.byId,
         move.at,
-        move.grant === null ? null : JSON.stringify(move.grant),
         move.cause === null ? null : JSON.stringify(move.cause),
       )
       .toArray().length > 0
@@ -574,16 +507,6 @@ function pageMoves(sql: SqlStorage, limit: number): TreeMove[] {
     )
     .toArray()
     .map(fromMoveRow);
-}
-
-/** The reassigned child was narrowed to its new creator's grant: not asked again. */
-function markNarrowed(sql: SqlStorage, childId: number): void {
-  sql
-    .exec(
-      "UPDATE TreeMove SET narrowed = 1 WHERE childId = ? RETURNING childId",
-      childId,
-    )
-    .toArray();
 }
 
 /** Whether any move is pending. */
@@ -679,24 +602,19 @@ export {
   pageChildren,
   rewindCascade,
   rewindRetire,
-  selectHeard,
   selectRetiredBy,
   selectRetirer,
   selectState,
-  setHeard,
   setQueued,
   setRetiredBy,
   setRevokedByAdmin,
-  advanceNarrow,
   dropMove,
   finishMove,
   hasChild,
   hasMoves,
   insertMove,
-  markNarrowed,
   pageMoves,
   selectMove,
-  startNarrow,
   startRechain,
   startCascade,
   startRetire,

@@ -65,7 +65,7 @@ interface ReserveBody {
    */
   readonly creator?: number | undefined;
   /**
-   * A create by the owner's own agent: refused unless its grant, held here at its home, and
+   * A create by the owner's own agent: refused unless its roles, held here at its home, and
    * the people in its chain let it make repositories (ReachOps.requireMayMake).
    */
   readonly agent?: MakingAgent | undefined;

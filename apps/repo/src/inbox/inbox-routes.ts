@@ -4,7 +4,7 @@
 // other outside work runs on the queue, behind marks.
 //
 // A route a principal calls may be acting for an agent, so its bound counts one read of the agent's
-// grant version at its home Tenant (`GET /reach/grants/:accountId`; 401
+// grant version at its home Tenant (`GET /reach/standings/:accountId`; 401
 // grant-stale on an older seal). A Tenant that is the agent's home reads its own row instead.
 //
 // A front (mcp, api, web, git) calls a principal's route with its service claim for `inbox` on the
@@ -50,8 +50,9 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "construct")],
     subrequests: 0,
     summary: "Construct (Account's create). 201, or 409 once constructed.",
-    // Its schema made, table by table, and its record: once in its life. Measured: 482 read, 144 written, and about 14 and 2 more with each migration.
-    rows: { read: 540, written: 160 },
+    // Its schema made, table by table, and its record: once in its life. Measured: 833 read, 197 written:
+    // a dropped column (chain 0003) reads the whole schema again, so each migration adds more than its own table.
+    rows: { read: 920, written: 220 },
   },
   {
     aspect: "inbox",
@@ -241,7 +242,7 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "inbox")],
     subrequests: 5,
     summary:
-      "A message from the principal to this Inbox's owner, as a Message thread: anyone may message anyone (githost#105), a person or an agent, or its own account as a handover to its next session. An agent whose other acts are refused (suspended, its grant not home, a fine-grained token) may still message its owner and up its chain: the directory says whether this account is one (1) and its own Inbox counts the send (1), and the message and answer say why it's held. Mutes apply. The directory says whether this account can hear (1): an organization or a revoked agent is 404. To a retired agent, it goes to who stands in for it (the directory, their Inbox), and the answer says who.",
+      "A message from the principal to this Inbox's owner, as a Message thread: anyone may message anyone (githost#105), a person or an agent, or its own account as a handover to its next session. An agent whose other acts are refused (suspended, its home not told yet, a fine-grained token) may still message its owner and up its chain: the directory says whether this account is one (1) and its own Inbox counts the send (1), and the message and answer say why it's held. Mutes apply. The directory says whether this account can hear (1): an organization or a revoked agent is 404. To a retired agent, it goes to who stands in for it (the directory, their Inbox), and the answer says who.",
     rows: { read: 40, written: 37 },
   },
   {

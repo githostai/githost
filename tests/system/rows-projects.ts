@@ -348,8 +348,9 @@ export async function projectActions({
     },
     {
       name: "projects: MCP project_save_view (group, sort, sums, moved first)",
-      // 38 read alone, and 42 in a run where the Account checks the caller's token again (verify/front, 4 R).
-      rows: { read: MCP_WHOLE + 5, written: SAVE_VIEW.written },
+      // 38 read alone, and 47 in a run where the Account checks the caller's token again (verify/front, 4 R) and
+      // the Tenant is asked twice, each asking whether an agent is inside its organization (#734).
+      rows: { read: MCP_WHOLE + 8, written: SAVE_VIEW.written },
       act: () =>
         tool(me, "project_save_view", {
           ...at,
