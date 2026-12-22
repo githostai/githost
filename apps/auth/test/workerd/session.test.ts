@@ -9458,16 +9458,20 @@ describe("an agent whose session was canceled", () => {
       const bearer = await serviceSeal("auth", "inbox/wake", { for: AGENT });
       const caller = await callerOf(bearer);
       return inAccount(AGENT, async (context) => {
-        const proto = Object.getPrototypeOf(context.sql) as {
-          exec: (...args: unknown[]) => { rowsRead: number };
-        };
-        const { exec } = proto;
-        const cursors: { rowsRead: number }[] = [];
-        proto.exec = function (this: unknown, ...args: unknown[]) {
-          const cursor = exec.apply(this, args);
-          cursors.push(cursor);
-          return cursor;
-        };
+        // On the account's own `sql`: an earlier test may have left its own there, and what's put on the
+        // prototype is never called past that.
+        const { sql } = context;
+        const before = Object.getOwnPropertyDescriptor(sql, "exec");
+        const exec = sql.exec.bind(sql);
+        const cursors: { readonly rowsRead: number }[] = [];
+        Object.defineProperty(sql, "exec", {
+          configurable: true,
+          value: (query: string, ...bindings: unknown[]) => {
+            const cursor = exec(query, ...bindings);
+            cursors.push(cursor);
+            return cursor;
+          },
+        });
         try {
           const answer = await SessionOps.wakeCheck(
             {
@@ -9484,7 +9488,8 @@ describe("an agent whose session was canceled", () => {
             read: cursors.reduce((n, c) => n + c.rowsRead, 0),
           };
         } finally {
-          proto.exec = exec;
+          if (before === undefined) Reflect.deleteProperty(sql, "exec");
+          else Object.defineProperty(sql, "exec", before);
         }
       });
     };
@@ -9526,7 +9531,9 @@ describe("an agent whose session was canceled", () => {
     // 18 R woken and 0 canceled, each a row found by an index; the first also makes the row of state the agent has
     // from then on. 3 of them ask whether somebody else took the agent over since the session began (githost#835).
     expect(Math.max(few[0] ?? 0, many[0] ?? 0)).toBeLessThanOrEqual(18);
+    expect(Math.min(few[0] ?? 0, many[0] ?? 0)).toBeGreaterThan(0);
     expect([few[1], many[1]]).toEqual([0, 0]);
+    console.log("ROWS wake check, idle, start: " + JSON.stringify([few, many]));
     // A start lets go of the sessions past those it keeps, which it finds by walking them, once.
     expect((many[2] ?? 0) - (few[2] ?? 0)).toBeLessThanOrEqual(150);
   });
