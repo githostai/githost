@@ -1303,12 +1303,12 @@ export interface CodeActions {
     answer: ({ diffHunk: string; position: number } | null)[];
   };
   /**
-   * Where the lines each comment was written on are in the diff merge-base(base, head)..head, at most 300:
-   * `commit`, `start` and `line` say where it was written, and a LEFT line is on the text at
-   * merge-base(comment.base ?? base, commit). null when a line in the range changed or one was added
-   * inside it, the path or the commit is gone, or the diff doesn't show the line. null too for a
-   * suggestion that's in already (`applied`): its commit is in base..head, or the head reads as `text`,
-   * which holds the range and more.
+   * Where a pull request's line comments are in `head` now, `base` being its base branch's tip: each from the
+   * commit and lines it was written on, a LEFT one's text from that commit's merge base with its own `base` (else
+   * the call's). In order; null for one whose lines changed or had a line added among them, whose file or
+   * commit is gone, whose line the pull's diff doesn't show, whose suggestion was `applied` (by a commit still
+   * in the pull, or its text is there), or past the 32 MiB of files one call reads. At most 300 comments (lines.rs). 422
+   * when `base` and `head` are too far apart.
    */
   lines: {
     params: {
@@ -1316,12 +1316,12 @@ export interface CodeActions {
       head: string;
       comments: {
         commit: string;
-        base?: string;
+        base?: string | null | undefined;
         path: string;
-        side: "LEFT" | "RIGHT";
-        start: number | null;
+        side?: "LEFT" | "RIGHT" | undefined;
+        start?: number | null | undefined;
         line: number;
-        applied?: { oid: string; text: string } | null;
+        applied?: { oid: string; text: string } | null | undefined;
       }[];
     };
     answer: ({ start: number | null; line: number } | null)[];
