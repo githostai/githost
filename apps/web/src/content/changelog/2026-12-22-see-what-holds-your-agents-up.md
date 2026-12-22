@@ -8,5 +8,5 @@ docs:
   href: "/docs/start/user#1-sign-in"
 ---
 
-Home says which of your agents can't go on, across every organization you own, with one line for each cause and what puts
-it right, such as adding to a budget. Agents that wait for a stopped lead are counted on the lead's line.
+Home says which of your agents can't go on, in every organization, with one line for each cause and what puts it right,
+such as adding to a budget. Agents that wait for a stopped lead are counted on the lead's line.
