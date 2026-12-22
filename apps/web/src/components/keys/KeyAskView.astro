@@ -31,6 +31,9 @@ const { ask, over, key: saved, here, list, agent, typed, until, problems, elsewh
 const focus = firstProblem(problems);
 const hostList = (hosts: readonly string[]) => hosts.join(", ");
 const off = saved === null ? [] : beyond(ask.place.hosts, saved.hosts);
+/** After a no, or with no answer, the way to give it after all: the key it has, or a new one with only its name and the agent filled in. */
+const afterAll = saved !== null ? `${list}/${String(saved.number)}` : ask.agent === undefined ? null : `${list}/new?${new URLSearchParams({ name: ask.name, agent: ask.agent }).toString()}`;
+const afterAllText = saved !== null ? "Open the key" : "Save a key after all";
 const who = over === null ? "" : over.byViewer ? "You" : (over.by ?? "Someone");
 ---
 <p class="key-meta key-up"><a href={list}>Keys</a></p>
@@ -41,8 +44,8 @@ const who = over === null ? "" : over.byViewer ? "You" : (over.by ?? "Someone");
   {over !== null && over.given && <Flash variant="success" title={`${who} let it use the key.`} focus>{became(agent, ask.name, saved)}{saved !== null && <Button slot="actions" size="sm" href={`${list}/${String(saved.number)}`}>Open the key</Button>}</Flash>}
   {over !== null && over.given && saved !== null && off.length > 0 && <p class="key-plain">The key goes to <span class="mono">{hostList(saved.hosts)}</span>. {agent} asked for <span class="mono">{hostList(off)}</span>, where githost doesn't send it.</p>}
   {over !== null && !over.given && (over.by === undefined && !over.byViewer
-    ? <Flash title="Nobody answered this." focus>{over.because ?? "It ended by itself, and the agent has been told."}</Flash>
-    : <Flash title={`${who} said no.`} focus>{over.because === null ? `${agent} has been told.` : `${agent} has been told why: “${over.because}”`}</Flash>)}
+    ? <Flash title="Nobody answered this." focus>{over.because ?? "It ended by itself, and the agent has been told."}{afterAll !== null && <Button slot="actions" size="sm" href={afterAll}>{afterAllText}</Button>}</Flash>
+    : <Flash title={`${who} said no.`} focus>{over.because === null ? `${agent} has been told.` : `${agent} has been told why: “${over.because}”`}{afterAll !== null && <Button slot="actions" size="sm" href={afterAll}>{afterAllText}</Button>}</Flash>)}
   {over === null && elsewhere && ask.usual !== null && saved === null && (
     <Flash variant="attention" title="Check where it goes.">
       {agent} asks to use it at <span class="mono">{hostList(ask.place.hosts)}</span>; this key is for <span class="mono">{hostList(ask.usual.hosts)}</span>, {ask.usual.service}'s. {ask.usual.service}'s is filled in below. Change it only if you know the asked address is {ask.usual.service}'s.

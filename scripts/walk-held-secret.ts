@@ -14,6 +14,7 @@ export default async function walk({
   page.setDefaultTimeout(20_000);
   const main = async (): Promise<string> =>
     (await page.locator("main").innerText()).replace(/\s+/g, " ");
+  const save = page.locator('button[name="action"][value="save"]');
   const views = async (name: string): Promise<void> => {
     for (const [width, colorScheme] of [
       [1440, "light"],
@@ -33,13 +34,16 @@ export default async function walk({
       const held = page.locator(".secret-held");
       if (await held.isVisible()) await held.scrollIntoViewIfNeeded();
       await shot(`${name}-${String(width)}-${colorScheme}`);
+      if (width === 390) {
+        await save.scrollIntoViewIfNeeded();
+        await shot(`${name}-${String(width)}-${colorScheme}-end`);
+      }
     }
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.emulateMedia({ colorScheme: "light" });
   };
   const held = page.locator('input[name="held"][value="1"]');
   const hosts = page.locator("#secret-hosts");
-  const save = page.locator('button[name="action"][value="save"]');
   const value = "made-up-" + "v".repeat(24);
 
   for (const [whose, at, keys] of [
@@ -82,6 +86,11 @@ export default async function walk({
     check(
       `${whose}: what's said of codespaces is said of the new name`,
       !/It isn't set in/.test(await main()),
+      await main(),
+    );
+    check(
+      `${whose}: nothing of Claude's key beside another name`,
+      !/ANTHROPIC_API_KEY/.test(await main()),
       await main(),
     );
     await views(`${whose}-other`);

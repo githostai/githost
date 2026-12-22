@@ -292,6 +292,16 @@ export default async function walk(w: Walk): Promise<void> {
     /You said no\..*The notice board is posted by hand/,
   );
   await four("ask-declined");
+  await page.getByRole("link", { name: "Save a key after all" }).click();
+  await page.waitForLoadState("load");
+  check(
+    "a no can be taken back: a new key with its name and the agent filled in",
+    (await page.locator("#key-name").inputValue()) === "NOTICE_BOARD_KEY" &&
+      /its page asks whether harbor\/lead may use it/.test(
+        await page.locator("main").innerText(),
+      ),
+    page.url(),
+  );
   await open("/harbor/host/settings/keys");
   await four("repo-list-asks");
   // The same agent asks its organization, for a key to have wherever it works.
