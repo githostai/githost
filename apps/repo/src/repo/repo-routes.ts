@@ -43,9 +43,9 @@ const REPO_SERVICE_ROUTES: readonly Route[] = [
       service(["api"], "admin"),
       PROGRAM,
     ],
-    subrequests: 4,
+    subrequests: 5,
     summary:
-      "Create ({owner: {id}, name, visibility?, description?} → 201 {repoId, name, owner}): D1 claims the name, the payer's Tenant reserves the slot, RepoDomain constructs (and queues the slot's settle), D1 settles the row. 422 name taken, 409 a deleted repository holds it (restorable_until), 403 a caller the owner's Tenant doesn't let create there (an org's members may; it checks in the reserve, no call of its own) or over the limit, 404 no such owner. From a program's start, `cause` is its person's press, which the audit entry joins.",
+      "Create ({owner: {id}, name, visibility?, description?, template?} → 201 {repoId, name, owner}): a template, when one is named, is asked first, as the caller (1), so its refusal (404, 422) takes no name; D1 claims the name, the payer's Tenant reserves the slot, RepoDomain constructs (and queues the slot's settle), D1 settles the row. 422 name taken, 409 a deleted repository holds it (restorable_until), 403 a caller the owner's Tenant doesn't let create there (an org's members may; it checks in the reserve, no call of its own) or over the limit, 404 no such owner. From a program's start, `cause` is its person's press, which the audit entry joins.",
   },
 ];
 
