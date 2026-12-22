@@ -1624,7 +1624,8 @@ async function ownWikis(
   narrow: WikiText.Narrow,
 ): Promise<{
   readonly found: readonly WikiText.Found[];
-  readonly failed: boolean;
+  /** Whether an owner didn't answer, or its search stopped before the last of what the reader may read. */
+  readonly incomplete: boolean;
   readonly said: Pick<Reads.WikisAnswer, "withheld" | "omitted">;
 }> {
   const { ids, omitted, sigs } = await sourcesOf(env, reader);
@@ -1651,7 +1652,9 @@ async function ownWikis(
   );
   return {
     found: pages.flatMap((p) => p.page?.wikis ?? []),
-    failed: pages.some((p) => p.page === null),
+    incomplete: pages.some(
+      (p) => p.page === null || p.page.incomplete === true,
+    ),
     said: { ...withheldOf(pages.map((p) => p.page)), ...omittedOf(omitted) },
   };
 }
@@ -1718,7 +1721,7 @@ async function searchWikis(
   const end = page * perPage;
   const incomplete =
     answers.length < stores.length ||
-    own?.failed === true ||
+    own?.incomplete === true ||
     open.unread.ids.length > 0;
   return {
     pages: pages.slice(end - perPage, end),

@@ -9,7 +9,9 @@ import type { Principal } from "@githost/lib/claims";
 import { beforeEach, describe, expect, it } from "vitest";
 import type * as Reads from "../src/reads/reads.ts";
 import { handleRepoService } from "../src/service.ts";
+import type * as Directory from "../src/tenant/directory/directory.ts";
 import type * as Ingest from "../src/tenant/ingest/ingest.ts";
+import type * as Tenant from "../src/tenant/tenant.ts";
 import type { TenantDomain } from "../src/tenant/tenant-domain.ts";
 import * as WikiTextOps from "../src/tenant/wiki-text/wiki-text-ops.ts";
 import * as WikiTextSql from "../src/tenant/wiki-text/wiki-text-sql.ts";
@@ -518,6 +520,158 @@ describe("the search across wikis", () => {
     ]);
   });
 
+  it("searches the wikis someone reads, one page or 5,000 in the others", async () => {
+    await repo(
+      ORG,
+      9511,
+      "commons",
+      "private",
+      page(9511, "Zoo.md", "Zoo", "a echidna"),
+    );
+    await repo(ORG, 9512, "vault", "private");
+    const acceptance = await testSeal({
+      iss: "api",
+      key: TEST_KEYS.apiPrivate,
+      sub: { kind: "service", purpose: "acceptance", anonymous: true },
+    });
+    await tenant(ORG, "POST", "/reach/access/9511", acceptance, {
+      grants: [{ id: LISA, role: "read" }],
+    });
+    await drain(ORG);
+    const before = await search(person(LISA), "q=echidna");
+    expect(before).toMatchObject({ pages: [{ name: "Zoo" }], more: false });
+    await runInDurableObject(stub(ORG), (instance: TenantDomain) => {
+      const c = instance.initContext(reads(env.directory));
+      if (c === undefined) throw new Error("not constructed");
+      for (let i = 0; i < 5_000; i++)
+        WikiTextSql.upsertPage(c.sql, {
+          repoId: 9512,
+          path: "Q" + String(i) + ".md",
+          title: "Q",
+          text: "a echidna",
+          updatedAt: null,
+          updatedBy: null,
+        });
+    });
+    expect(await search(person(LISA), "q=echidna")).toEqual(before);
+    // The word a repository has in the index is nobody's to search by.
+    expect((await search(person(LISA), "q=r9511")).pages).toEqual([]);
+  });
+
+  /** One Tenant's search for `q`, and the rows it reads. */
+  const searchedBy = (
+    c: Tenant.Context,
+    reader: Directory.Reader,
+    q: string,
+  ): { read: number; found: number; incomplete: boolean } => {
+    const cursors: { rowsRead: number }[] = [];
+    const sql = new Proxy(c.sql, {
+      get(target, key) {
+        if (key !== "exec") return Reflect.get(target, key) as unknown;
+        return (query: string, ...bindings: unknown[]) => {
+          const cursor = target.exec(query, ...bindings);
+          cursors.push(cursor);
+          return cursor;
+        };
+      },
+    });
+    const { wikis, incomplete } = WikiTextOps.found(
+      { ...c, sql },
+      reader,
+      q,
+      {},
+      100,
+    );
+    return {
+      read: cursors.reduce((t, k) => t + k.rowsRead, 0),
+      found: wikis.length,
+      incomplete: incomplete === true,
+    };
+  };
+
+  it("says when it stopped before the last page someone may read, and reads no more for the rest", async () => {
+    const acceptance = await testSeal({
+      iss: "api",
+      key: TEST_KEYS.apiPrivate,
+      sub: { kind: "service", purpose: "acceptance", anonymous: true },
+    });
+    /** `n` pages of `repoId` that say "ocelot", then LISA's search for it. */
+    const after = (
+      n: number,
+      repoId: (i: number) => number,
+    ): Promise<ReturnType<typeof searchedBy>> =>
+      runInDurableObject(stub(ORG), (instance: TenantDomain) => {
+        const c = instance.initContext(reads(env.directory));
+        if (c === undefined) throw new Error("not constructed");
+        const { have } = c.sql
+          .exec<{ have: number }>("SELECT count(*) AS have FROM wiki_text")
+          .one();
+        for (let i = 0; i < n; i++)
+          WikiTextSql.upsertPage(c.sql, {
+            repoId: repoId(i),
+            path: "O" + String(have + i) + ".md",
+            title: "O",
+            text: "an ocelot",
+            updatedAt: null,
+            updatedBy: null,
+          });
+        return searchedBy(
+          c,
+          {
+            kind: "account",
+            accounts: [LISA],
+            tokenRepos: null,
+            tokenScopes: null,
+          },
+          "ocelot",
+        );
+      });
+    await runInDurableObject(
+      stub(ORG),
+      (_instance: TenantDomain, state: DurableObjectState) => {
+        // 300 private repositories with wikis: LISA is given the first 100 below.
+        state.storage.sql.exec(
+          "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 300) " +
+            "INSERT INTO repos (repo_id, name, owner_id, visibility, has_wiki, created_at, updated_at) " +
+            "SELECT 20000 + i, 'w-' || i, ?, 'private', 1, 0, 0 FROM n",
+          ORG,
+        );
+      },
+    );
+    const give = async (i: number): Promise<void> => {
+      await tenant(
+        ORG,
+        "POST",
+        "/reach/access/" + String(20000 + i),
+        acceptance,
+        { grants: [{ id: LISA, role: "read" }] },
+      );
+    };
+    // Two others are hers since the tests above.
+    const hers = await runInDurableObject(
+      stub(ORG),
+      (instance: TenantDomain) => {
+        const c = instance.initContext(reads(env.directory));
+        if (c === undefined) throw new Error("not constructed");
+        return c.sql
+          .exec(
+            "SELECT DISTINCT repo_id FROM access WHERE account_id = ?",
+            LISA,
+          )
+          .toArray().length;
+      },
+    );
+    for (let i = 1; i <= 100 - hers; i++) await give(i);
+    const full = await after(250, (i) => 20001 + (i % 50));
+    expect(full).toMatchObject({ found: 100, incomplete: false });
+    const others = await after(5_000, () => 20300);
+    expect(others).toEqual(full);
+    const more = await after(1, () => 20001);
+    expect(more).toMatchObject({ found: 100, incomplete: true });
+    console.log("wiki search rows, some of its wikis: " + JSON.stringify(more));
+    expect(more.read).toBeLessThanOrEqual(6_000);
+  });
+
   it("reads rows for the matches it ranks, and no more past the newest 5,000", async () => {
     // MONA owns the organization: every one of its repositories ranks for her, through the rule's
     // own query, as for any reader with a role there.
@@ -549,28 +703,7 @@ describe("the search across wikis", () => {
             updatedAt: null,
             updatedBy: null,
           });
-        const cursors: { rowsRead: number }[] = [];
-        const sql = new Proxy(c.sql, {
-          get(target, key) {
-            if (key !== "exec") return Reflect.get(target, key) as unknown;
-            return (query: string, ...bindings: unknown[]) => {
-              const cursor = target.exec(query, ...bindings);
-              cursors.push(cursor);
-              return cursor;
-            };
-          },
-        });
-        const { wikis } = WikiTextOps.found(
-          { ...c, sql },
-          reader,
-          "wombat",
-          {},
-          100,
-        );
-        return {
-          read: cursors.reduce((t, k) => t + k.rowsRead, 0),
-          found: wikis.length,
-        };
+        return searchedBy(c, reader, "wombat");
       });
     const few = await readsAt(1_000);
     const cap = await readsAt(5_000);
