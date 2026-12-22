@@ -29,6 +29,9 @@ const SCRAP = 2;
 /** The least that counts as having moved across a line break, in characters: less is there by chance. */
 const MOVED = 6;
 
+/** The least of a line's words that must have stayed around a single change, in characters. */
+const WORDS = 4;
+
 /** One side of a block, its lines' words one after another. */
 interface Side {
   readonly lines: readonly string[];
@@ -36,6 +39,8 @@ interface Side {
   readonly ids: readonly number[];
   /** What each word counts for: its length, and nothing for spaces. */
   readonly weighs: readonly number[];
+  /** Whether each is a name or a number, not spaces or punctuation. */
+  readonly names: readonly boolean[];
   /** Where each word starts and ends in its line. */
   readonly at: readonly (readonly [number, number])[];
   /** Each line's first word, and then the count of them all. */
@@ -48,11 +53,13 @@ interface Side {
 
 /** A name whole, each other mark by itself, a run of spaces as one. */
 const WORD = /[\p{L}\p{M}\p{N}_$]+|\s+|[^]/gu;
+const NAME = /[\p{L}\p{N}]/u;
 const isSpace = (text: string): boolean => text.trim() === "";
 
 function sideOf(lines: readonly string[], known: Map<string, number>): Side {
   const ids: number[] = [];
   const weighs: number[] = [];
+  const names: boolean[] = [];
   const at: [number, number][] = [];
   const from = [0];
   const weight: number[] = [];
@@ -65,6 +72,7 @@ function sideOf(lines: readonly string[], known: Map<string, number>): Side {
         const weighed = isSpace(word) ? 0 : word.length;
         ids.push(id);
         weighs.push(weighed);
+        names.push(NAME.test(word));
         at.push([index, index + word.length]);
         sum += weighed;
       }
@@ -72,7 +80,7 @@ function sideOf(lines: readonly string[], known: Map<string, number>): Side {
     weight.push(sum);
   }
   const kept = new Int32Array(ids.length).fill(-1);
-  return { lines, ids, weighs, at, from, weight, kept };
+  return { lines, ids, weighs, names, at, from, weight, kept };
 }
 
 /** Comparisons still to be made, for one file. */
@@ -203,16 +211,23 @@ function stretches(
 
 /**
  * Whether lines weighing `x` and `y` that share `shared` may be one edited: half of the two is the same, or
- * one is the other with something added. `alone`, the only two lines of their block, less will do.
+ * one is the other with something added.
  */
-const likely = (shared: number, x: number, y: number, alone: boolean) =>
-  2 * shared >= (alone ? 0.4 : 0.55) * (x + y) ||
-  shared >= 0.8 * Math.min(x, y);
+const likely = (shared: number, x: number, y: number): boolean =>
+  2 * shared >= 0.55 * (x + y) || shared >= 0.8 * Math.min(x, y);
+
+/** What the words among `same` weigh, without the punctuation. */
+const said = (a: Side, same: readonly Same[]): number =>
+  same.reduce(
+    (sum, [k]) => (a.names[k] === true ? sum + (a.weighs[k] ?? 0) : sum),
+    0,
+  );
 
 /**
  * Line `i` of `a` read as edited into line `j` of `b`, or null when it's clearer to say one went and the
  * other came. Marks are noise when they're many and little is left between them, so the more there are, the
- * more must be the same. One or two are always clear.
+ * more must be the same. Where they're `alone`, with no other line it could be, less will do, and a single change is
+ * clear however much of the line it is, as long as some word outside it stayed: "const key =" is still there.
  */
 function editOf(
   a: Side,
@@ -244,7 +259,7 @@ function editOf(
     .flatMap(({ run }) => run);
   const shared = same.reduce((sum, [k]) => sum + (a.weighs[k] ?? 0), 0);
   const [x, y] = [a.weight[i] ?? 0, b.weight[j] ?? 0];
-  if (shared <= SCRAP || !likely(shared, x, y, alone)) return null;
+  if (shared <= SCRAP || (!alone && !likely(shared, x, y))) return null;
   const alike = (2 * shared) / (x + y);
   const [mine, theirs] = [
     new Set(same.map(([k]) => k)),
@@ -254,17 +269,20 @@ function editOf(
     stretches(a, i, (k) => mine.has(k) || a.weighs[k] === 0).length,
     stretches(b, j, (k) => theirs.has(k) || b.weighs[k] === 0).length,
   );
-  const clear = pieces <= 2 || alike >= Math.min(0.8, 0.5 + 0.03 * pieces);
+  const clear =
+    pieces <= 2
+      ? likely(shared, x, y) ||
+        (alone && (alike >= 0.4 || (pieces === 1 && said(a, same) >= WORDS)))
+      : alike >= Math.min(0.8, 0.5 + 0.03 * pieces);
   return clear ? { alike, same } : null;
 }
 
 type Pair = readonly [number, number, Edit];
 
 /** Which removed lines became which added ones, in order and never crossing: the pairs most alike together. */
-function pairsOf(a: Side, b: Side, left: Left): readonly Pair[] {
+function clearPairs(a: Side, b: Side, left: Left): readonly Pair[] {
   const [n, m] = [a.lines.length, b.lines.length];
-  const edit = (i: number, j: number) =>
-    editOf(a, i, b, j, n === 1 && m === 1, left);
+  const edit = (i: number, j: number) => editOf(a, i, b, j, false, left);
   if (n * m > PAIRS)
     return Array.from({ length: Math.min(n, m) }, (_, i) => i).flatMap(
       (i): Pair[] => {
@@ -294,8 +312,7 @@ function pairsOf(a: Side, b: Side, left: Left): readonly Pair[] {
         most += b.weighs[k] ?? 0;
       }
       const e =
-        most > SCRAP &&
-        likely(most, a.weight[i] ?? 0, b.weight[j] ?? 0, n === 1 && m === 1)
+        most > SCRAP && likely(most, a.weight[i] ?? 0, b.weight[j] ?? 0)
           ? edit(i, j)
           : null;
       if (e !== null) edits.set(i * w + j, e);
@@ -318,6 +335,22 @@ function pairsOf(a: Side, b: Side, left: Left): readonly Pair[] {
   return out;
 }
 
+/** The clear pairs, and between them each removed line that has only one added line it could have become. */
+function pairsOf(a: Side, b: Side, left: Left): readonly Pair[] {
+  const out: Pair[] = [];
+  let [i, j] = [0, 0];
+  const end = [a.lines.length, b.lines.length, undefined] as const;
+  for (const [x, y, edit] of [...clearPairs(a, b, left), end]) {
+    if (x - i === 1 && y - j === 1) {
+      const e = editOf(a, i, b, j, true, left);
+      if (e !== null) out.push([i, j, e]);
+    }
+    if (edit !== undefined) out.push([x, y, edit]);
+    [i, j] = [x + 1, y + 1];
+  }
+  return out;
+}
+
 /** Keep the words that only moved across a line break, between those the pairs keep. Whether any did. */
 function unwrap(a: Side, b: Side, left: Left): boolean {
   let any = false;
@@ -325,13 +358,25 @@ function unwrap(a: Side, b: Side, left: Left): boolean {
   for (let k = 0; k <= a.ids.length; k++) {
     const to = k === a.ids.length ? b.ids.length : (a.kept[k] ?? -1);
     if (to === -1) continue;
+    // Next to words the pairs keep, on both sides, even a short word is the same one.
+    const beside = (run: readonly Same[]): boolean => {
+      const [first, last] = [run[0], run.at(-1)];
+      return (
+        first !== undefined &&
+        last !== undefined &&
+        ((i > 0 && apart(a, i, first[0]) && apart(b, j, first[1])) ||
+          (k < a.ids.length &&
+            apart(a, last[0] + 1, k) &&
+            apart(b, last[1] + 1, to)))
+      );
+    };
     if (k > i && to > j)
       for (const { run, weight } of runsOf(
         a,
         b,
         common(a, [i, k], b, [j, to], left) ?? [],
       ))
-        if (weight >= MOVED) {
+        if (weight >= MOVED || beside(run)) {
           any = true;
           for (const [x, y] of run) {
             a.kept[x] = y;
