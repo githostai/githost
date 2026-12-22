@@ -673,6 +673,18 @@ const CREDENTIAL_FIXTURES = {
     answer: { tokens: ["t1"] },
     match: ["tokens"],
   } satisfies Fixture<null, Credential.TokenLine>,
+  authAsksWhetherASignInLinkStands: {
+    name: "auth asks an administrator's Account whether a sign-in link they made still works",
+    method: "POST",
+    route: "/tokens/link-stands",
+    path: "/tokens/link-stands",
+    account: "admin",
+    caller: { kind: "service", iss: "auth", purpose: "sign-in", for: "admin" },
+    body: { madeAt: 1, tokens: [] },
+    status: 200,
+    answer: { stands: true },
+    match: ["stands"],
+  } satisfies Fixture<Credential.LinkMadeBody, Credential.LinkStands>,
   authRecordsAnAgentUnderAToken: {
     name: "auth records an agent under the token about to issue it one",
     method: "POST",

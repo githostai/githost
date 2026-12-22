@@ -150,7 +150,8 @@
     "Watch: a toggle on a folder and a file whose glob comes from the page; Settings › Watching lists it with Unwatch",
     "page /acceptance/atlas/blob?ref=main&path=README.md renders real data and is axe-clean",
     "search: Repositories, Commits and Issues tabs show results, axe-clean",
-    "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client"
+    "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client",
+    "what follows a change: the file's page leads to the pull request its commit went to; once merged, the pull request's page deletes its branch, once"
   ],
   "[owner]/[repo]/blob/[...path].ts": [
     "search: Repositories, Commits and Issues tabs show results, axe-clean",
@@ -381,6 +382,7 @@
     "pushes in a row to a pull request's head are one line in its conversation, with Compare; a force push is its own; axe-clean",
     "reject, then approve, through the UI",
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client",
+    "what follows a change: the file's page leads to the pull request its commit went to; once merged, the pull request's page deletes its branch, once",
     "what the agents say on /agents, in their own words; nobody signed out reads a word of it"
   ],
   "[owner]/[repo]/pulls/index.astro": [

@@ -170,6 +170,10 @@ pub struct Take {
 pub struct Token {
     pub token: String,
     pub expires_at: i64,
+    /// The one ref it creates, `refs/heads/ended/…`, when it saves a retired agent's work from a codespace: its
+    /// session is over, and this does nothing else.
+    #[serde(default, rename = "ref")]
+    pub ref_name: Option<String>,
 }
 
 /// The answer to `persons_credential`.

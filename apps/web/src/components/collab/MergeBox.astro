@@ -20,6 +20,7 @@ import MergeNote from "./MergeNote.astro";
 import Bypassed from "./Bypassed.astro";
 import { filled } from "../../lib/slots";
 import type * as Issues from "@githost/repo/issues";
+import Button from "../Button.astro";
 import Icon from "../Icon.astro";
 import Oid from "../Oid.astro";
 import Time from "../Time.astro";
@@ -257,6 +258,13 @@ const reviewHead = q === null && !met && !pull.draft && !conflict && !failing &&
     ) : (
     <p class="mb-merged"><Who name={pull.merged_by?.login ?? "someone"} kind={kindOf(pull.merged_by)} showKind /> merged this into <span class="ref"><span class="ref-t">{pull.base.ref}</span></span>{pull.merge_commit_sha && <> as <span class="ink-links merge-oid"><Oid oid={pull.merge_commit_sha} href={commitPath(repo, pull.merge_commit_sha)} /></span></>}{bypass && <Bypassed bypass={bypass} />}.</p>
     )}
+    {pull.done_with && (
+      <form method="post" class="mb-done" data-live-key="delete-branch">
+        <input type="hidden" name="action" value="delete-branch" />
+        <span>Everything on <span class="ref"><span class="ref-t">{pull.done_with}</span></span> is merged, so it can go.</span>
+        <Button type="submit" size="sm" icon="trash">Delete branch</Button>
+      </form>
+    )}
   </section>
 ) : pull.state === "closed" ? (
   <section class:list={["merge-box closed", { frameless: !framed }]} aria-labelledby="merge-h" id="merge">
@@ -269,7 +277,7 @@ const reviewHead = q === null && !met && !pull.draft && !conflict && !failing &&
     <MergeNote note={note} />
     <div class="mb-head">
       <div class="mb-head-text">
-        <h2 id="merge-h" class="mb-title">{parts(hd.headline).map((p, i) => <>{i > 0 && <span class="ref"><span class="ref-t">{pull.base.ref}</span></span>}{p}</>)}</h2>
+        <h2 id="merge-h" class="mb-title"><span class="mb-past">When you opened this: </span>{parts(hd.headline).map((p, i) => <>{i > 0 && <span class="ref"><span class="ref-t">{pull.base.ref}</span></span>}{p}</>)}</h2>
         <p class="mb-sub">{parts(hd.sub).map((p, i) => <>{i > 0 && <span class="ref"><span class="ref-t">{pull.base.ref}</span></span>}{p}</>)}{counts && reviewHead ? " Your approval would count." : ""}</p>
       </div>
     </div>
@@ -476,7 +484,12 @@ const reviewHead = q === null && !met && !pull.draft && !conflict && !failing &&
   .mb-head { --tone: var(--fg-attention); --tint: var(--bg-attention-subtle); padding: var(--pad-sheet); background: var(--tint); border-bottom: 1px solid color-mix(in oklab, var(--tone) 22%, transparent); display: flex; flex-direction: column; gap: var(--space-line); }
   .mb-ok .mb-head { --tone: var(--fg-success); --tint: var(--bg-success-subtle); }
   .mb-bad .mb-head { --tone: var(--fg-danger); --tint: var(--bg-danger-subtle); }
+  /* Somebody pushed since it was read (lib/live-ask.ts): it says so, and no verdict's color stands. */
+  .mb-past { display: none; }
+  :global([data-live-past]) .mb-past { display: inline; } /* global: the page marks its own part */
+  :global([data-live-past]) .mb-open .mb-head { --tone: var(--fg-muted); --tint: var(--bg-subtle); } /* global: the page marks its own part */
   .mb-open .mb-title { font-size: var(--text-lg); letter-spacing: -0.014em; color: var(--fg-default); }
+  :global([data-live-past]) .mb-open .mb-title { display: block; } /* global: the page marks its own part; one run of words, that wraps as one */
   .mb-sub { color: var(--fg-muted); font-size: var(--text-sm); }
   .mb-open > .mb-checks { padding: var(--space-inline) 0; gap: 0; }
   .mb-open > .mb-checks > li { display: grid; grid-template-columns: 1.75rem minmax(0, 1fr); gap: var(--space-parts); align-items: start; padding: var(--space-inline) var(--pad-inline); }
@@ -509,6 +522,7 @@ const reviewHead = q === null && !met && !pull.draft && !conflict && !failing &&
   .mb-title { display: flex; align-items: baseline; gap: var(--space-inline); font-size: var(--text-md); font-weight: var(--fw-semibold); margin: 0; }
   .mb-title > :global(svg) { align-self: baseline; position: relative; top: calc((16px - 1cap) / 2); margin-block-start: calc(1cap - 16px); flex-shrink: 0; } /* an icon among words: on their baseline, dropped so its middle is their cap height's; its margin keeps it from making the line taller */ /* spacing: centers on its line, whatever the type's size */
   .merged .mb-title { color: var(--fg-done); }
+  .mb-done { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-inline) var(--gap-rows); margin-top: var(--space-parts); font-size: var(--text-sm); color: var(--fg-muted); }
   /* Who merged it, as what: 24px targets, so the commit's link can wrap under the name. */
   .mb-merged :global(.who > a), .mb-merged :global(a.oid) { display: inline-block; line-height: 24px; }
   .closed .mb-title { color: var(--fg-danger); }

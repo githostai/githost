@@ -177,8 +177,30 @@ export default async function walk(w: Walk): Promise<void> {
     "and the page says it has changed",
     /has changed since you opened it/,
   );
+  const past = await station.innerText();
+  check(
+    "its merge box reads as past, in one line of words",
+    /When you opened this: Ready to merge/.test(past),
+    past.slice(0, 200),
+  );
+  const pressable = await station
+    .locator("button[type=submit]:enabled")
+    .allInnerTexts();
+  check("with nothing there to press", pressable.length === 0, pressable);
   await page.locator(".live-off").scrollIntoViewIfNeeded();
   await everywhere("pushed-to");
+
+  const box2 = page.locator(".composer textarea").first();
+  await box2.fill("Kept through it");
+  await page.locator(".live-off button", { hasText: "Reload" }).click();
+  await page.waitForFunction("window.stayed !== true");
+  await page.waitForTimeout(1500);
+  check(
+    "Reload shows the newer commit, and keeps what was being written",
+    (await page.locator(heads).first().inputValue()) !== drawnFor &&
+      (await box2.inputValue()) === "Kept through it",
+    await box2.inputValue(),
+  );
 
   // Merged by somebody else while it's open.
   const newest = await call<Made>("GET", `pulls/${String(pull.number)}`);

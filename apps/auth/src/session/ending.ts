@@ -163,6 +163,8 @@ function sentence(
       return "ended" + by(who);
     case "stop-unconfirmed":
       return "ended" + by(who) + "; " + its + " didn't confirm it";
+    case "repo-deleted":
+      return "stopped: its repository was deleted";
     case "retired":
       return "retired" + by(who);
     case "revoked":
@@ -227,6 +229,8 @@ function sentence(
       return "there's no Claude secret for it to use";
     case "provider-away":
       return "its model provider wasn't answering";
+    case "goal-unasked":
+      return "couldn't reach githost as its turn ended, several times in a row";
     case "harness-failed":
       return waking
         ? "Claude Code crashed in the middle of its turn; starting it again"
@@ -281,6 +285,7 @@ const TOLD: Readonly<Record<Cause, Told>> = {
     words: "was stopped, but may still be running: nothing confirmed it ended",
     act: "look",
   },
+  "repo-deleted": { words: "stopped: its repository was deleted", act: "look" },
   retired: { words: null, act: "start" },
   revoked: { words: "its access was revoked", act: "start" },
   renewed: { words: null, act: "start" },
@@ -367,6 +372,11 @@ const TOLD: Readonly<Record<Cause, Told>> = {
   },
   "provider-away": {
     words: "stopped: its model provider wasn't answering",
+    act: "start",
+  },
+  "goal-unasked": {
+    words:
+      "stopped short of its goal: it couldn't reach githost as its turn ended, several times in a row. Write to it and it goes on",
     act: "start",
   },
   "harness-failed": {
@@ -490,6 +500,7 @@ function endInWords(why: string): Cause {
   // Asked for, whatever the runner added: "stopped, not confirmed: …", "retired; its folder was kept: …".
   if (/^stopped, not confirmed|^stopped; its runner didn't/.test(why))
     return "stop-unconfirmed";
+  if (why === "stopped: its repository was deleted") return "repo-deleted";
   // "stopped by ada" is githostd's, of a stop it was sent.
   if (/^stopped(?:[,;:]| by |$)/.test(why)) return "stopped";
   if (why === "revoked") return "revoked";

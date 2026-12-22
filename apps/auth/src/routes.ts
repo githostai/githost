@@ -67,8 +67,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["api"], "admin")],
     subrequests: 2,
     summary:
-      "{at}: after /pitr/restart, on the recovered account: nothing more is added to the running totals it sends the budgets above it, so what it spends next isn't taken for what they have already; and its stream starts over, telling its home what it is now (2: the version held there, the delivery), with its audit log's next entries numbered above all it had sent. 204; again for the same recovery, it changes nothing; 503 while its home can't be reached, which it retries.",
-    rows: { read: 130, written: 100 },
+      "{at}: after /pitr/restart, on the recovered account: nothing more is added to the running totals it sends the budgets above it, so what it spends next isn't taken for what they have already; and its stream starts over, telling its home what it is now (2: the version held there, the delivery), with nothing it numbers next under a number it had given, and each of its codespaces told of again. 204; again for the same recovery, it changes nothing; 503 while its home can't be reached, which it retries.",
+    // Measured with 30 codespaces, all a person keeps unless their cap is raised (stream.test.ts): each is
+    // numbered on and told again.
+    rows: { read: 250, written: 150 },
   },
   {
     aspect: "removal",
@@ -366,6 +368,17 @@ const ACCOUNT_ROUTES: readonly Route[] = [
       "web's /login/device denies a code {code}: the client's next poll is access_denied (signin D1, 2); charged to the person (1).",
     // The grant is signin D1's; measured over auth's tests (rows-from-units).
     rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "credential",
+    method: "POST",
+    path: "/tokens/link-stands",
+    // Each token of a line, at most the 100 it keeps, 2 R each, and when they last signed out everywhere.
+    rows: { read: 225, written: 0 },
+    accepts: [service(["auth"], "sign-in")],
+    subrequests: 0,
+    summary:
+      "auth, at the administrator who made a sign-in link, as somebody opens or uses it: {madeAt, tokens}, when it was made and the line of the token it was made with (empty: signed in). {stands}: false once their account has ended, they're no longer an administrator, they've signed out everywhere since, or a token of the line was revoked.",
   },
   {
     aspect: "credential",
@@ -865,7 +878,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 12 + 2 * 2 /* agents.ts MAX_NAMED_OWNERS */,
     summary:
       "Create an owned agent: a person's own, an organization's by one of its owners (its Tenant says, 1), on a full credential or a token with agents: write for it (then what it's given fits inside the token), or one an agent of this owner makes (its own Account checks its models and effort, the chain and the budget, POST /tree/making, 1; its home gives it at most what its maker has, and all of it where nothing's named), who is its creator, under a name none of the org's teams has (its Tenant says, 1) and no retired agent had. Its POST /, its name in the directory's display index (D1), its first token, the token it's made on at its creator's Account when that isn't the owner (1: when it ends, 401 once it has), the child record there (1); D1's takeIdBlock once per 1,024 agents; the secrets it's given at its person's keys object, when any are named or a retry finishes it (1); and the repositories named in `given` {role, repos}, looked up in the directory (D1), checked first and given last at each owner's Tenant, at most 2 owners (2 each; githost#648): 422 `repositories-not-given` with `errors`, one a repository, making nothing. A half-made agent is finished only by the same request (422 otherwise). `firstToken: false` makes no token.",
-    rows: { read: 20, written: 19 },
+    // A person's own on their token, which is read twice, taking a new block of ids, which one in 1,024 does: 31 R,
+    // 16 W with the request's own 10 R (org-agents.test.ts), and a few to spare.
+    rows: { read: 25, written: 19 },
   },
   {
     aspect: "agents",
@@ -1398,6 +1413,17 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 12, written: 4 },
     summary:
       "{codespace, names}: the organization's Codespaces secrets this start gives one of this person's own codespaces, kept before they're given, for the organization's owners to see: {given}, false once the person's access to its repository has ended. The one 401 unless it's theirs and they're live.",
+  },
+  {
+    aspect: "codespace",
+    method: "POST",
+    path: "/codespaces/save",
+    accepts: [service(["auth"], "retired-work")],
+    subrequests: 0,
+    // Read from the code: the person and the codespace; the agent's row, replaced, with its index.
+    rows: { read: 10, written: 6 },
+    summary:
+      "{codespace, agent}: what saves a retired agent's work from one of this person's own codespaces, as it next starts (program#474): {token, expiresAt, ref}, half an hour, which creates that ref, or one beginning with it and `-`, where the person may push, and does nothing else. Asked only by the agent's own object, for its own session's runner. 404 for one that isn't theirs, or is locked, or whose repository they lost.",
   },
   {
     aspect: "codespace",
@@ -2012,8 +2038,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/session/token",
     accepts: [runner],
-    subrequests: 0,
-    summary: "The live session's token, for the runner that holds it.",
+    subrequests: 1,
+    summary:
+      "The live session's token, for the runner that holds it. For a retired agent whose work in a person's codespace isn't saved yet, what saves it instead, with its `ref`: that person's object is asked (1).",
     rows: { read: 10, written: 7 },
   },
   {
@@ -2119,6 +2146,17 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 30, written: 4 },
     summary:
       "A person saved a Claude secret, or gave this agent one (githost-session-moved's claude/saved, githost#744): an agent asleep since before that for want of one, in a container of its own, is woken where it stopped, by them, if its budget has something left and there's a secret it may use. 204 either way: anything else about it stays as it is.",
+  },
+  {
+    aspect: "repo-stands",
+    method: "POST",
+    path: "/session/repo-stands",
+    accepts: [service(["auth"], "runner-queue/moved")],
+    // The repository its goal names, from the directory (1), and its maker or its person told (1).
+    subrequests: 2,
+    rows: { read: 60, written: 18 },
+    summary:
+      "A repository the agent has a role on was deleted or restored (githost-session-moved's repo/stands, githost#628). Deleted: its session, if it's at work there, ends as DELETE /session ends one, `repo-deleted`, and the agent stays free to be started on something else; on a person's own computer, which githost can't stop, its person is told. Restored: that session goes on, from the agent's queue (repo-stands/resume). 204 either way; a word older than the last changes nothing.",
   },
   {
     aspect: "session",
@@ -3058,7 +3096,7 @@ const PUBLIC_ROUTES: readonly AuthPublic[] = [
     method: "GET",
     path: "/signin/:provider/callback",
     shed: "address",
-    subrequests: 8,
+    subrequests: 10,
     redirects: [
       "/signin",
       "/join",
@@ -3067,7 +3105,7 @@ const PUBLIC_ROUTES: readonly AuthPublic[] = [
       "/settings/sign-in",
     ],
     summary:
-      "The provider's return: the session, when the browser has a cookie (1: a signed-in browser goes to /signin, unless it's linking), the code exchange and the user (≤ 4: GitHub's token, user and emails; OIDC's token, discovery and JWKS), the identity in signin (1), the account's session (1). Sets the session cookie and redirects to `next`; someone new goes to /join with a sealed pending-join cookie; refused by the join policy, /join/refused; a link adds the identity, with the token that opened the browser if one did (1), and goes back to /settings/sign-in; a sign-in link links the identity to its account and uses the link (signin, 1), then the session; a failure, /signin?error=<code>.",
+      "The provider's return: the session, when the browser has a cookie (1: a signed-in browser goes to /signin, unless it's linking), the code exchange and the user (≤ 4: GitHub's token, user and emails; OIDC's token, discovery and JWKS), the identity in signin (1), the account's session (1). Sets the session cookie and redirects to `next`; someone new goes to /join with a sealed pending-join cookie; refused by the join policy, /join/refused; a link adds the identity, with the token that opened the browser if one did (1), and goes back to /settings/sign-in; a sign-in link is checked again (signin, 1; its administrator's Account, 1), links the identity to its account and is used up (signin, 1), then the session; a failure, /signin?error=<code>.",
   },
   {
     method: "POST",
@@ -3100,10 +3138,10 @@ const PUBLIC_ROUTES: readonly AuthPublic[] = [
     method: "GET",
     path: "/signin/link",
     shed: "address",
-    subrequests: 3,
+    subrequests: 4,
     redirects: ["/join/link"],
     summary:
-      "An administrator's one-time sign-in link (`?code=`): the link checked in signin (1) and its person named from the directory (1); the code's hash sealed into a 30-minute cookie, and the browser on to /join/link?for=<login>, or /join/link?error=link.",
+      "An administrator's one-time sign-in link (`?code=`): the link checked in signin (1) and at the Account of the administrator who made it (1: a revoke of the token they made it on ends it), and its person named from the directory (1); the code's hash sealed into a 30-minute cookie, and the browser on to /join/link?for=<login>, or /join/link?error=link.",
   },
   {
     method: "POST",

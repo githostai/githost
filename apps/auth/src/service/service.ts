@@ -56,6 +56,8 @@ const SIGNIN_ERRORS = [
   "host",
   /** The sign-in link expired, was used already, or was replaced or revoked. */
   "link",
+  /** Whether the sign-in link still works couldn't be asked just now: nothing was used up. */
+  "later",
   /** An agent's browser sign-in code was wrong, used, or expired (browser-signin.ts). */
   "agent_code",
 ] as const;

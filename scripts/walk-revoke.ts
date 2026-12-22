@@ -68,16 +68,13 @@ export default async function walk(w: Walk): Promise<void> {
   await send("PUT", "/api/admin/orgs/harbor/members/ines", seed.token, {
     role: "owner",
   });
-  const grant = {
-    permissions: { contents: "read", issues: "write" },
-    repositories: ["harbor/host"],
-  };
+  const given = { repositories: ["harbor/host"], role: "triage" };
   const agent = async (
     path: string,
     token: string,
     name: string,
   ): Promise<string> =>
-    String((await send("POST", path, token, { name, grant }))["token"]);
+    String((await send("POST", path, token, { name, ...given }))["token"]);
   const orgAgents = "/api/v3/orgs/harbor/agents";
   const scribe = await agent("/api/v3/user/agents", ines.token, "scribe");
   const relay = await agent(orgAgents, ines.token, "relay");
