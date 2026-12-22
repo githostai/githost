@@ -186,10 +186,25 @@ function keepCaller(request: Request, caller: RestCaller): void {
   awaited.get(request)?.(caller);
 }
 
+/** What a request's caller has to pass before a route does anything for them (onceKnown). */
+const passes = new WeakMap<Request, (caller: RestCaller) => Promise<void>>();
+
+/** `pass` runs once the caller is known, before the route goes on, and throws to stop it. Ask before the route runs. */
+const onceKnown = (
+  request: Request,
+  pass: (caller: RestCaller) => Promise<void>,
+): void => {
+  passes.set(request, pass);
+};
+
 /** The caller (resolveCaller), kept for depsKnown. */
 async function callerOf(call: RestCall, asked: Meter): Promise<RestCaller> {
   const caller = await resolveCaller(call, asked);
   keepCaller(call.request, caller);
+  const pass = passes.get(call.request);
+  // Once: a route's refusal may ask for the caller again.
+  passes.delete(call.request);
+  await pass?.(caller);
   return caller;
 }
 
@@ -824,6 +839,7 @@ export {
   strangerWatching,
   depsFor,
   depsKnown,
+  onceKnown,
   depsOf,
   getMeta,
   originOf,

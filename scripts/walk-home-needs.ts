@@ -331,5 +331,16 @@ export default async function walk(w: Walk): Promise<void> {
     ) && !asks.includes("hasn't said anything"),
     asks,
   );
+  // Whoever the heading counts is on the list: with a row there, or named after them where another agent started it.
+  const inAll = Number(
+    /(\d+) of your agents are waiting for you/.exec(await heading())?.[1],
+  );
+  const marked = await page.locator(".hl-asks").count();
+  const also = await page.locator(".hl-others a").allTextContents();
+  check(
+    "everyone the heading counts as waiting is on the list",
+    marked + also.length === inAll,
+    { inAll, marked, also },
+  );
   await views("needs-question");
 }

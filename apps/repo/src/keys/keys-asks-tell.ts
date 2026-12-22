@@ -29,7 +29,7 @@ import type * as Inbox from "../inbox/inbox.ts";
 import { mintRepoSeal } from "../repo/mint.ts";
 import * as TenantClient from "../tenant/tenant-client.ts";
 import * as Waiting from "../tenant/waiting/waiting.ts";
-import * as KeysHomes from "./keys-homes.ts";
+import * as KeysAlarm from "./keys-alarm.ts";
 import * as Keys from "./keys.ts";
 import * as KeysSql from "./keys-sql.ts";
 
@@ -201,14 +201,9 @@ async function endWait(env: Env, scope: string, ask: Keys.Ask): Promise<void> {
   }
 }
 
-/** After a request: an alarm, when somebody waits to hear how an ask ended and none is set. */
+/** After a request: an alarm, when somebody waits to hear how an ask ended. */
 async function ensureSending(storage: DurableObjectStorage): Promise<void> {
-  if (!KeysSql.anyUntold(storage.sql)) return;
-  // One set for a try after a failed one stands: every request would bring it forward otherwise.
-  if (storage.kv.get<number>(FAILED) === undefined)
-    await KeysHomes.by(storage, Date.now());
-  else if ((await storage.getAlarm()) === null)
-    await storage.setAlarm(Date.now());
+  if (KeysSql.anyUntold(storage.sql)) await KeysAlarm.soon(storage, FAILED);
 }
 
 /** The alarm: tell how the first ask nobody has heard of ended, and set the next while there's another. */
@@ -243,7 +238,7 @@ async function sendOver(
       error,
     );
     kv.put(FAILED, failed + 1);
-    await KeysHomes.by(
+    await KeysAlarm.by(
       storage,
       Date.now() +
         Math.min(RETRY_CAP_MS, RETRY_BASE_MS * 2 ** Math.min(failed, 20)),
@@ -254,7 +249,7 @@ async function sendOver(
     KeysSql.askTold(sql, ask.id);
     kv.delete(FAILED);
   });
-  if (KeysSql.anyUntold(sql)) await KeysHomes.by(storage, Date.now());
+  if (KeysSql.anyUntold(sql)) await KeysAlarm.by(storage, Date.now());
 }
 
 /** To the asking agent alone, by the ask's row, through its own account, which wakes it: it may be waiting on this. */

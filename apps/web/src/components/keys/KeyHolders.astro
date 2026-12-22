@@ -6,13 +6,14 @@
  *
  * @example <KeyHolders here={here} name={key.name} held={key} taken={null} taking={undefined} giving={false} />
  */
-import { type AccountKey, type KeyHolder, type KeyPassed, type KeyRepository, ended, notSetText, outOfReach, passedText, whoHas } from "../../lib/keys-held";
+import { type AccountKey, type KeyHolder, type KeyLastUse, type KeyPassed, type KeyRepository, ended, notSetText, outOfReach, passedText, whoHas } from "../../lib/keys-held";
 import { accountPath, dateValue, longDate, repoPath } from "../../lib/format";
 import Button from "../Button.astro";
 import Confirm from "../Confirm.astro";
 import Icon from "../Icon.astro";
 import IdentityMark from "../IdentityMark.astro";
 import Time from "../Time.astro";
+import KeyLast from "./KeyLast.astro";
 import KeyUsedIn from "./KeyUsedIn.astro";
 
 interface Props {
@@ -22,8 +23,8 @@ interface Props {
   taking: { readonly agent: number } | { readonly repository: number } | undefined;
   /** The form that gives it is open (the slot). */
   giving: boolean;
-  /** Where its record of use opens, while that's shut and there is one. */
-  record?: string | undefined;
+  /** Where its record of use opens, while that's shut and there is one, and the last use in it: said for a key given to a repository, whose row can't name who used it. */
+  record?: { readonly href: string; readonly last: KeyLastUse } | undefined;
 }
 const { here, held, taking, giving, record } = Astro.props;
 /** How many of the repositories an agent used it in are named, latest first. */
@@ -157,7 +158,7 @@ const taken = held.taken?.agent !== undefined && held.taken.agent !== null && !h
       </ul>
     </div>
   )}
-  <p class="key-meta">Agents can use keys while they run on githost or in a codespace, not on somebody's own computer.{record !== undefined && <> <a href={record}>See everything it was used for</a>, hour by hour.</>}</p>
+  <p class="key-meta">Agents can use keys while they run on githost or in a codespace, not on somebody's own computer.{record !== undefined && <> {held.repositories.length > 0 && <><KeyLast last={record.last} />. </>}<a href={record.href}>See everything it was used for</a>, hour by hour.</>}</p>
 </section>
 <style>
   .kh-had > h3 { margin: 0; padding: var(--space-parts) var(--pad-inline) 0; font-size: var(--text-sm); color: var(--fg-muted); }

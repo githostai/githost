@@ -1564,6 +1564,33 @@ describe("what's written down", () => {
     expect((await homesOf(repoId)).length).toBe(waiting);
   });
 
+  it("a copy goes at once though an agent's home that doesn't answer is tried again only in an hour", async () => {
+    const { repoId } = await ready();
+    await sendKeys(repoId);
+    const stub = keysOf(repoId) as DurableObjectStub<KeysDomain>;
+    const hour = Date.now() + 3_600_000;
+    const alarm = (): Promise<number | null> =>
+      runInDurableObject(stub, (_: KeysDomain, state: DurableObjectState) =>
+        state.storage.getAlarm(),
+      );
+    await runInDurableObject(
+      stub,
+      async (_: KeysDomain, state: DurableObjectState) => {
+        state.storage.sql.exec(
+          "INSERT INTO keys_homes_out (owner_id, agent_id, number, marks) VALUES (999999, 1, 1, 1)",
+        );
+        state.storage.kv.put("homes-failed", 12);
+        await state.storage.setAlarm(hour);
+      },
+    );
+    // Nothing new to copy: the home's next try stays where it was.
+    await homesOf(repoId);
+    await ok(asPerson(repoId, "GET", "/keys"));
+    expect(await alarm()).toBe(hour);
+    await save(repoId, { name: "ANOTHER" });
+    expect(await alarm()).toBeLessThan(hour - 3_000_000);
+  });
+
   it("a purge waits for the copies: 409 audit-not-sent until they arrive", async () => {
     const { repoId } = await ready();
     const token = await testSeal({

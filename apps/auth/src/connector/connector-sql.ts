@@ -1,7 +1,7 @@
 // The connector aspect's DO SQL (migrations/connector/0001-initial.sql), at a person's own object:
 // the grants, codes and tokens githost issues as mcp's OAuth authorization server. Plain synchronous
 // statements; connector-ops.ts runs each exchange in one transaction, so two refreshes of one token
-// can't both see it unused.
+// can't both see it unused. lineage-sql.ts ends grants and codes too, for everything a leaked token made at once.
 import type {
   DurableObjectStorage,
   SqlStorage,
