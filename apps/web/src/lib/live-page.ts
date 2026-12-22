@@ -9,6 +9,9 @@
 // they've moved to. An element marked `data-live-keep` (a box somebody writes in) is never touched,
 // but for a part of its own inside it; and a part whose form the reader is filling in waits.
 
+/** What the document hears each time a page that keeps up by itself has been written afresh. */
+export const WRITTEN = "githost:written";
+
 /** How often an open page asks for itself, and how long after it was refused or unreachable. */
 export const LIVE_MS = 5_000;
 export const REFUSED_MS = 30_000;
