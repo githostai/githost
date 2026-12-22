@@ -81,7 +81,7 @@ const MOST_AGENTS = 50;
  */
 export async function agentsThere(
   s: Services,
-  c: Pick<Codespace.Val, "id">,
+  c: Pick<Codespace.Val, "id" | "state" | "standingBy" | "signedIn">,
 ): Promise<readonly AgentThere[]> {
   return (await sessionsThere(s, c)).map((x) => x.there);
 }
@@ -92,7 +92,7 @@ export async function agentsThere(
  */
 export async function settleHeld(
   s: Services,
-  c: Pick<Codespace.Val, "id">,
+  c: Pick<Codespace.Val, "id" | "state" | "standingBy" | "signedIn">,
   session: string,
   what: "go-on" | "end",
 ): Promise<void> {
@@ -117,10 +117,22 @@ export async function settleHeld(
   });
 }
 
+/** What a start waits for there, once the codespace is up: before that it only waits for that. */
+const needsOf = (
+  c: Pick<Codespace.Val, "state" | "standingBy" | "signedIn">,
+): AgentThere["needs"] =>
+  c.state !== "Available"
+    ? null
+    : !c.standingBy
+      ? "runner"
+      : c.signedIn === false
+        ? "sign-in"
+        : null;
+
 /** Its sessions as its page lists them, each with its agent's id, which stays on the server. */
 async function sessionsThere(
   s: Services,
-  c: Pick<Codespace.Val, "id">,
+  c: Pick<Codespace.Val, "id" | "state" | "standingBy" | "signedIn">,
 ): Promise<
   readonly { readonly agentId: number; readonly there: AgentThere }[]
 > {
@@ -158,6 +170,7 @@ async function sessionsThere(
             name: login.split("/").at(-1) ?? login,
             state: x.state === "running" ? ("awake" as const) : x.state,
             held: x.held,
+            needs: x.state === "starting" ? needsOf(c) : null,
             mark: critter(login, false, 20, `cr-${x.id}`),
           },
         },

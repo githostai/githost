@@ -20,6 +20,7 @@ import {
 } from "react";
 import {
   contentDigest,
+  isWork,
   joinPath,
   lookOf,
   machineUrl,
@@ -58,6 +59,12 @@ import { usePaced, type Looked } from "./usePaced.ts";
 import type { AgentRun } from "../MachineShell.tsx";
 
 const MachineShell = lazy(() => import("../MachineShell.tsx"));
+
+/** Whether a folder has nothing in it but what programs keep for themselves, such as `.cache`. */
+const nothingYet = (listing: MachineListing | undefined): boolean =>
+  listing !== undefined &&
+  !listing.truncated &&
+  listing.entries.every((e) => e.type === "dir" && e.name.startsWith("."));
 
 /** Something to open, and where in it. */
 export interface Opening {
@@ -1063,6 +1070,13 @@ export default function Workspace({
             onDragOver={onDragOver}
             onDrop={onDrop}
           />
+          {nothingYet(listings.get("")) && (
+            <p className="mc-cut">
+              {whose.as !== undefined || whose.agent !== undefined
+                ? `${short} hasn't put any files here yet.`
+                : "No files here yet."}
+            </p>
+          )}
           {(listings.get("")?.truncated ?? false) && (
             <p className="mc-cut">
               There's more in this folder than shows here. The terminal lists
@@ -1207,7 +1221,7 @@ export default function Workspace({
               <Lately
                 whose={whose}
                 short={short}
-                changes={changes}
+                changes={changes.filter((c) => isWork(c.path, clones ?? []))}
                 now={now}
                 onOpen={(path) => opensTheirs({ path })}
                 onRefresh={refreshLately}

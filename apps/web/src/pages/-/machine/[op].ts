@@ -17,12 +17,16 @@ import {
   tunnelCall,
   wakeMachine,
 } from "../../../lib/machine";
+import { writeToAgent } from "../../../lib/account/write-to";
 import {
   agentsThere,
   ownCodespace,
   settleHeld,
 } from "../../../lib/own-codespace";
 import { isOwnName } from "@githost/rest/own-codespaces";
+
+/** The most a message says, as its box on the agent's page. */
+const MOST_WRITTEN = 16_384;
 
 const refuse = (status: number, message: string, type?: string): Response =>
   new Response(JSON.stringify({ message, type }), {
@@ -109,6 +113,37 @@ async function agents(
   return Response.json(await agentsThere(locals.services, c), {
     headers: { "cache-control": "no-store" },
   });
+}
+
+/**
+ * `POST /-/machine/tell?agent=`, `{text}`: a message to the agent, as its own page's box sends one; who may is the
+ * Inbox's to say. Bounds: 2 (writeToAgent).
+ */
+async function tell(
+  url: URL,
+  request: Request,
+  locals: App.Locals,
+): Promise<Response> {
+  if (!sameOrigin(request, url.origin))
+    return refuse(403, "Only githost's own pages send this");
+  if (locals.me === null) return refuse(401, "Sign in first");
+  const agent = url.searchParams.get("agent") ?? "";
+  if (!/^[^/\s]+\/[^/\s]+$/.test(agent))
+    return refuse(400, "agent is <owner>/<name>");
+  const body: unknown = await request.json().catch(() => null);
+  const text: unknown =
+    typeof body === "object" && body !== null
+      ? Reflect.get(body, "text")
+      : undefined;
+  if (typeof text !== "string" || text.length > MOST_WRITTEN)
+    return refuse(422, "text is what to say, 16,384 characters at most");
+  const form = new FormData();
+  form.set("action", "message");
+  form.set("text", text);
+  const written = await writeToAgent(locals.services, agent, form);
+  if (written === null) return refuse(400, "Nothing to send");
+  if ("failed" in written) return refuse(422, written.failed);
+  return Response.json(written, { headers: { "cache-control": "no-store" } });
 }
 
 /** An agent held in the viewer's own codespace goes on, or its session ends. Bounds: 4. */
@@ -229,6 +264,7 @@ export const PUT = handle;
 export const POST: APIRoute = async ({ params, url, request, locals }) => {
   if (params.op === "go-on" || params.op === "end")
     return await settle(params.op, url, request, locals);
+  if (params.op === "tell") return await tell(url, request, locals);
   if (params.op !== "wake") return refuse(404, "Not found");
   if (!sameOrigin(request, url.origin))
     return refuse(403, "Only githost's own pages wake a machine");

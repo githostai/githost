@@ -9170,6 +9170,31 @@ void describe("server rendering", () => {
         404,
       );
     }
+    // Writing to one from its place sends what its own page's box does, and only from here.
+    const tell = (agent: string, body: unknown, from = base) =>
+      fetch(`${base}/-/machine/tell?agent=${agent}`, {
+        method: "POST",
+        headers: {
+          cookie: `githost_session=${SESSION}`,
+          origin: from,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(body),
+      });
+    const told = await tell("ada/builder-1", { text: "Run the tests" });
+    assert.equal(told.status, 200);
+    assert.match(
+      ((await told.json()) as { done: string }).done,
+      /^Sent to builder-1/,
+    );
+    assert.equal((await tell("ada/builder-1", { text: " " })).status, 422);
+    assert.equal((await tell("ada/builder-1", {})).status, 422);
+    assert.equal((await tell("builder-1", { text: "Hi" })).status, 400);
+    assert.equal(
+      (await tell("ada/builder-1", { text: "Hi" }, "https://else.example"))
+        .status,
+      403,
+    );
     // Nobody else's, and nobody's when the list can't be read: one's own files still open.
     assert.equal(
       (await read("/-/machine/agents?codespace=nobodys-1111111111111111"))

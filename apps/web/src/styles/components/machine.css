@@ -1247,6 +1247,22 @@ tr.ch-del {
   .mc-strip {
     flex-wrap: wrap;
   }
+  /* One row, moved sideways, so several agents don't push the files down; its place has a long name whole. */
+  .mc-who {
+    flex: 1 0 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .mc-who li {
+    flex: none;
+  }
+  .mc-who-n {
+    max-inline-size: 12ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   /* The way back lists the others too, and here they'd take a third row from the files. */
   .mc-others {
     display: none;
@@ -1320,11 +1336,14 @@ tr.ch-del {
 }
 .fw {
   min-height: 0;
+  display: flex;
+  flex-direction: column;
   border-inline-start: 1px solid var(--border-default);
   background: var(--bg-canvas);
 }
 .fw ol {
-  height: 100%;
+  flex: 1;
+  min-height: 0;
   margin: 0;
   padding: var(--space-parts);
   overflow: auto;
@@ -1335,6 +1354,31 @@ tr.ch-del {
 }
 .fw p {
   margin: 0;
+}
+.fw-write {
+  display: grid;
+  gap: var(--space-inline);
+  padding: var(--space-parts);
+  border-block-start: 1px solid var(--border-default);
+  font-size: var(--text-xs);
+  color: var(--fg-muted);
+}
+.fw-write textarea {
+  width: 100%;
+  resize: vertical;
+  font-size: var(--text-sm);
+}
+.fw-write p:empty {
+  display: none;
+}
+.fw-send {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-parts);
+}
+.fw-failed {
+  color: var(--fg-danger);
 }
 .fw-who {
   font-size: var(--text-xs);
@@ -1438,6 +1482,12 @@ tr.ch-del {
     animation: none;
   }
 }
+/* On a phone the box is behind this; beside the files it's in view. */
+@media (min-width: 48rem) {
+  .fl-write {
+    display: none;
+  }
+}
 .fl-said,
 .fw-x {
   display: none;
@@ -1467,7 +1517,7 @@ tr.ch-del {
     flex: none;
   }
   .fw.open {
-    display: block;
+    display: flex;
     position: fixed;
     inset: 0;
     z-index: 20;

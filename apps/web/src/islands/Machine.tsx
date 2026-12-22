@@ -33,7 +33,7 @@ import {
   refusalOf,
   type Whose,
 } from "../lib/machine-view";
-import { refusedMs } from "../lib/live-page";
+import { notLive, refusedMs } from "../lib/live-page";
 import { useFollowing } from "./Following.tsx";
 import StandingIn from "./workspace/Starting.tsx";
 import { HeldLine } from "./workspace/HeldLine.tsx";
@@ -756,6 +756,8 @@ function useStanding(
   onEnded: () => void,
 ): {
   readonly up: Up;
+  /** What to say while the page can't hear how things stand, and may show what's old. */
+  readonly stale: string | undefined;
   /** How many times it has come back since the page opened. */
   readonly starts: number;
   readonly limit: {
@@ -770,6 +772,8 @@ function useStanding(
   const [until, setUntil] = useState(0);
   const [up, setUp] = useState<Up>({ kind: "up" });
   const [starts, setStarts] = useState(0);
+  /** Looks in a row that weren't answered. */
+  const [missed, setMissed] = useState(0);
   useEffect(() => {
     let over = false;
     const look = async (): Promise<void> => {
@@ -783,6 +787,10 @@ function useStanding(
               refusalOf(res.status, b.type, b.message, b.body),
             );
       if (over) return;
+      // One that says the machine is down is an answer too.
+      if (res?.ok === true || (r !== undefined && isDown(whose, r)))
+        setMissed(0);
+      else setMissed((n) => n + 1);
       if (res?.status === 429)
         setUntil(Date.now() + refusedMs(res.headers.get("retry-after")));
       if (res?.ok === true) {
@@ -841,6 +849,15 @@ function useStanding(
   }, [whose]);
   return {
     up,
+    // Refused, it says so at once. Unanswered once is a passing hiccup, and twice isn't.
+    stale:
+      up.kind !== "up" || missed === 0
+        ? undefined
+        : until > looked
+          ? notLive(until)
+          : missed > 1
+            ? notLive(undefined)
+            : undefined,
     starts,
     limit:
       at === null || at > looked
@@ -858,8 +875,8 @@ function whoWaits(held: readonly AgentThere[]): string {
   const [one] = held;
   if (one === undefined) return "";
   return held.length === 1
-    ? ` ${one.name} was in the middle of something, and waits. Once it's running, you can let it go on.`
-    : ` ${String(held.length)} agents were in the middle of something, and wait. Once it's running, you can let them go on.`;
+    ? ` ${one.name} waits. Once it's running, you can let it go on.`
+    : ` ${String(held.length)} agents wait. Once it's running, you can let them go on.`;
 }
 
 /**
@@ -940,7 +957,7 @@ function Open({
   limitedAt: limitedAtFirst,
   onEnded,
 }: Props & Opened & { onEnded: () => void }): ReactNode {
-  const { up, starts, limit, start } = useStanding(
+  const { up, stale, starts, limit, start } = useStanding(
     whose,
     limitedAtFirst,
     onEnded,
@@ -958,6 +975,7 @@ function Open({
   const following = useFollowing({
     whose,
     short,
+    to: whose.agent ?? here.agents.find((a) => a.session === whose.as)?.login,
     mark: (
       <span
         className="mark critter square"
@@ -1036,6 +1054,7 @@ function Open({
             githost raises the limit.
           </p>
         )}
+        {stale !== undefined && <p className="mc-note">{stale}</p>}
         {up.kind !== "up" && limit?.stopped !== true && (
           <WentDown
             whose={whose}

@@ -241,6 +241,9 @@ export const whoseKey = (whose: Whose): string =>
   whose.agent ??
   `codespace:${whose.codespace}${whose.as === undefined ? "" : `:${whose.as}`}`;
 
+/** The title a terminal has while githost-runner runs in it (githostd's standing_by.rs). */
+export const RUNNER_TITLE = "githost-runner";
+
 /** An agent at work in a person's own codespace, as its page shows it. */
 export interface AgentThere {
   readonly session: string;
@@ -250,6 +253,8 @@ export interface AgentThere {
   readonly state: "starting" | "awake" | "asleep" | "stopping";
   /** What it was in the middle of waits, since its codespace's person stopped it. */
   readonly held: boolean;
+  /** What its start waits for its person to do in the codespace: sign in to Claude, or run githost-runner. */
+  readonly needs: "sign-in" | "runner" | null;
   /** Its mark, drawn for day and night (lib/critters). */
   readonly mark: { readonly day: string; readonly night: string };
 }
@@ -268,6 +273,7 @@ export function machineUrl(
     | "agents"
     | "go-on"
     | "end"
+    | "tell"
     | "ls"
     | "file"
     | "draft"
@@ -320,6 +326,20 @@ export function limitLookMs(limitedAt: number | null, now: number): number {
 export function joinPath(dir: string, name: string): string {
   return dir === "" ? name : `${dir}/${name}`;
 }
+
+/**
+ * Whether a changed file is somebody's work, rather than what a program keeps for itself: one in a folder such as
+ * `.cache`, outside every clone. In a clone, `.github` and its like are work.
+ */
+export const isWork = (
+  path: string,
+  clones: readonly { readonly path: string }[],
+): boolean =>
+  clones.some((c) => c.path === "" || path.startsWith(`${c.path}/`)) ||
+  !path
+    .split("/")
+    .slice(0, -1)
+    .some((dir) => dir.startsWith("."));
 
 /** The folder a path is in (`""` for the agent's folder), and its last part. */
 export function splitPath(path: string): {

@@ -55,8 +55,14 @@ export function useWhoIsHere(
   return { agents, look: useCallback(() => setAsked((n) => n + 1), []) };
 }
 
-const stateOf = (a: AgentThere, up: boolean): string =>
-  a.held ? "waiting" : up ? a.state : "asleep";
+/** What it says beside its name: where it waits for its person, what for. */
+const stateOf = (a: AgentThere, up: boolean): string => {
+  if (a.held) return "waiting";
+  if (!up) return "asleep";
+  if (a.needs === "sign-in") return "waiting for you to sign in to Claude";
+  if (a.needs === "runner") return "waiting for githost-runner";
+  return a.state;
+};
 
 export function WhoIsHere(props: {
   codespace: string;

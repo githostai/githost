@@ -1,4 +1,4 @@
-// What an agent was in the middle of when its codespace's person stopped it waits for them (program#474, 1558):
+// An agent whose work or start was cut off when its codespace's person stopped it waits for them (program#474, 1558):
 // opening the codespace isn't starting the agent. So they look first, and here they let it go on or end its session.
 // It stays until one of the two is chosen, as an agent that waits with nobody told looks broken.
 import { useState, type ReactNode } from "react";
@@ -94,8 +94,7 @@ export function HeldLine({
       {several && (
         <p>
           <b>
-            {held.length} agents were in the middle of something when you
-            stopped {short}, and wait.
+            {held.length} agents wait, since you stopped {short}.
           </b>
         </p>
       )}
@@ -107,9 +106,7 @@ export function HeldLine({
             agent={a}
             onDone={onDone}
           >
-            {several
-              ? a.name
-              : `${a.name} was in the middle of something when you stopped ${short}, and waits.`}
+            {several ? a.name : `${a.name} waits, since you stopped ${short}.`}
           </Choice>
         ))}
       </div>
