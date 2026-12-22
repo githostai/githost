@@ -79,8 +79,8 @@ however many labels) and `replaceActorsForAssignable` (logins, an agent's as `ow
 directory read); `reopenPullRequest`, `convertPullRequestToDraft`, `markPullRequestReadyForReview`;
 `updatePullRequest` (a new `baseRefName` changes the base, with
 [what that does to approvals](pulls.md)); and `requestReviewsByLogin` (`union: false` replaces the requested set; a
-`teamSlugs` entry is an agent's `owner/name` and requests that agent, as gh sends one; any other
-slug is `UNPROCESSABLE`, and a team is requested with `POST …/pulls/{n}/requested_reviewers`). `Labelable` and `Assignable` are unions here (GitHub's are interfaces): select their
+`teamSlugs` entry that is an agent's `owner/name` requests that agent, as gh sends one; any other is a
+team of the repository's organization, as `slug` or `org/slug`, and `NOT_FOUND` when it has none by that name). `Labelable` and `Assignable` are unions here (GitHub's are interfaces): select their
 fields with `... on Issue` or `... on PullRequest`.
 
 **What someone's on** is GitHub's user status, and githost's [status](statuses.md): an account's newest
