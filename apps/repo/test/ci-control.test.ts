@@ -626,6 +626,26 @@ describe("runs of code that isn't the repository's own", () => {
     expect((await runNow(w)).noSecrets).toBeNull();
   });
 
+  it("runs what a maintainer pushed through a pull request (#800) with no secrets though its workflow file is the default branch's, until someone who writes here pushes", async () => {
+    const w = await world();
+    await main(w);
+    // Main's own workflow file, and a changed script it runs.
+    await pushed(w, "refs/heads/fix", ZERO, B, WRITER, {
+      ...PUSHES,
+      scopes: null,
+      through: { repoId: 2002, number: 12 },
+    });
+    await drive(w);
+    expect(await handed(w)).toEqual(READ_ONLY);
+    expect((await runNow(w)).noSecrets).toContain("can't write to this");
+    const C = "c".repeat(40);
+    w.filesAt.set(C, [WRITES]);
+    await pushed(w, "refs/heads/fix", B, C, WRITER);
+    await drive(w);
+    expect(await handed(w)).toEqual(WHOLE);
+    expect((await runNow(w)).noSecrets).toBeNull();
+  });
+
   it("isn't fooled by two commits: one that changes the workflow, then a branch pushed from it", async () => {
     const w = await world();
     await main(w);

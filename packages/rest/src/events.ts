@@ -382,19 +382,6 @@ function ours(
         state: str(p["state"]),
       },
     };
-  if (type === "overlap.found")
-    return {
-      type,
-      payload: {
-        ref: str(p["ref"]),
-        other_ref: str(p["otherRef"]),
-        paths: strings(p["paths"]),
-        paths_total: num(p["pathsTotal"]),
-        pull: num(p["pull"]),
-        other_pull: num(p["otherPull"]),
-        more: num(p["more"]),
-      },
-    };
   // A session attached to commits by API (docs/api/provenance.md): which, never its words.
   if (type === "provenance.session_attached")
     return {
