@@ -48,6 +48,8 @@ const SIGNIN_ERRORS = [
   "linked_other",
   /** The account has as many identities as it may. */
   "linked_full",
+  /** The account is a stand-in, which nobody signs in as. */
+  "stand_in",
   /** Shed: too many attempts from this address. */
   "busy",
   /** The sign-in started at another address for this instance than its public one. */
@@ -261,6 +263,8 @@ interface ServiceAccountCreateBody {
    * adds its owners after it); otherwise the creator is its first owner.
    */
   readonly ownerless?: boolean | undefined;
+  /** A person nobody signs in as, whom the site's administrators act as (githost#747): a site administrator's only. */
+  readonly standIn?: boolean | undefined;
 }
 
 /** POST /accounts' answer. */

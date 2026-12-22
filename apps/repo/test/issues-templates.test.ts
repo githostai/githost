@@ -114,6 +114,7 @@ describe("issue templates", () => {
           assignees: [],
           type: null,
           body: "What would it do?\n",
+          form: null,
         },
         {
           file: "bug.md",
@@ -124,6 +125,7 @@ describe("issue templates", () => {
           assignees: ["mara"],
           type: "Bug",
           body: "## What happened\n",
+          form: null,
         },
       ],
       // The folder offers templates, so the lone file isn't read.
@@ -136,8 +138,8 @@ describe("issue templates", () => {
           about: "Questions go here",
         },
       ],
-      forms: ["form.yml"],
       wrong: [
+        { file: "form.yml", why: "needs a name and a description" },
         { file: "huge.md", why: "isn't text githost can read" },
         {
           file: "no-front.md",
@@ -173,7 +175,12 @@ describe("issue templates", () => {
       A,
       ["config.yml"],
       false,
-      new Map([[T + "config.yml", "blank_issues_enabled: [\n"]]),
+      new Map([
+        [
+          T + "config.yml",
+          { text: "blank_issues_enabled: [\n", oid: "e".repeat(40) },
+        ],
+      ]),
     );
     expect(out.blank).toBe(true);
     expect(out.wrong[0]).toMatchObject({ file: "config.yml" });

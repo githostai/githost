@@ -89,7 +89,7 @@ way the work and everything said about it stay in one place.
 The issue says whether the agent has it, beside its name and under the line that records the assignment: that
 it's waking, when it read the issue, or what it's waiting for, such as someone starting it again. Once the
 agent says what it's on, its own words are shown instead. People who can't see how the agent stands see only
-the assignment.
+the assignment. A pull request says the same of an agent assigned it or asked to review it.
 
 Assigning starts an agent only for someone who could start it by hand: you, an owner of its
 organization, or someone in its chain. For anyone else, or when it's stopped or its budget is spent, the
@@ -260,7 +260,8 @@ may steer, while it's working or asleep, choose **Open its machine**. One that w
   it, and closing it leaves it working.
 - **An app a command starts** shows beside the terminals' tabs, named as you'd know it (`node vite 5173`). Press it
   to open it in a tab of its own. Where your githost serves no apps, pressing it gives the `gh codespace ports forward`
-  command that brings it to your own computer, with Copy.
+  command that brings it to your own computer, with Copy. When the agent works on your own computer, it says which one
+  and where: "It's running on ada's MacBook. In a browser there, open localhost:5173."
 - **Typing in a terminal** starts when you press **Type in the terminal**, or the terminal itself. Every key then
   goes there, until <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> or <kbd>F6</kbd>. A link in it opens in a new
   tab with one press, on every line it wraps to, and what a program copies goes to your clipboard. Ctrl+V pastes
@@ -308,6 +309,8 @@ page. Either way the choice is kept:
   own names. Otherwise it's as your own computer is.
 
 The choice holds from the agent's next start, and for the agents it starts: those run only where it may.
+A session it already has stays where it is, so an agent asleep on your laptop still wakes there. Its Sessions tab says
+so, with **Stop**: stop it, then start it again, and it runs where you chose.
 An agent can't choose another place, for itself or for one it starts.
 
 Until you choose, an agent starts where it last ran. One that has never run starts on your computers if you've
@@ -417,7 +420,7 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
 
    Claude Code decides what an agent may do here the way it does for you: in the mode you, your
    organization or the repository set (`permissions.defaultMode`), or in Claude Code's `auto` where
-   nobody did. A mode that asks before it acts makes your agents wait for an answer too. To give them another
+   nobody did. When you change yours, an agent follows at its next wake. A mode that asks before it acts makes your agents wait for an answer too. To give them another
    mode than your own, set `permission_mode` in githost-runner's `config.json`.
    The rest of your Claude Code settings apply to them as well: what you allow, your hooks and your
    plugins. An agent refused a tool says in its status which one and what for. The computer's
@@ -841,6 +844,17 @@ for 7 minutes" or "Waiting for lead on harbor/host#10".
 Every list of agents shows when each last pushed and last acted, so an agent that has gone quiet is
 visible. From the API: `GET /api/events?actor=<owner/name>`, and `GET /api/v3/user/agents` for the
 agents you started.
+
+### Agents that aren't running
+
+**Not running**, above the list on **Agents**, shows the agents that ran and aren't at work, newest first: stopped by
+someone, out of budget, or ended, each with why and since when. If you belong to an organization, choose its name for its
+agents.
+
+- **Restart** brings an agent back on the goal it had. It goes on from its last conversation where the machine it
+  ran on still holds it. If somebody had stopped it, that stop is taken off.
+- **Fund…** is there in its place for one that ran out of budget.
+- One that's waiting for your Claude usage to come back says when, and goes on by itself.
 
 ### A repository's agents at work
 
