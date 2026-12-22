@@ -72,6 +72,10 @@ interface ProposalPlan {
 /** What a start has made so far, each written once. */
 interface ProposalMade {
   readonly repoId?: number | undefined;
+  /** Its files go by pull request: the default branch takes changes no other way. */
+  readonly byPull?: true | undefined;
+  /** That pull request. The start waits until it's merged. */
+  readonly pull?: number | undefined;
   /** The commit its files are in, or "none" where there was nothing to write. */
   readonly commit?: string | undefined;
   readonly issue?: number | undefined;
@@ -81,8 +85,17 @@ interface ProposalMade {
   readonly sessionId?: string | undefined;
 }
 
-/** What a stop is about, so the page puts the reason beside the field that fixes it. */
-type ProposalStoppedAt = "name" | "lead" | "files" | "form";
+/**
+ * What a stop is about, so the page puts the reason beside the field that fixes it. `closed`: the pull request with its
+ * files was closed unmerged. `unread`: that pull request can't be read as its person, which says nothing of how it stands.
+ */
+type ProposalStoppedAt =
+  | "name"
+  | "lead"
+  | "files"
+  | "closed"
+  | "unread"
+  | "form";
 
 /** Why a start stopped partway, in words for its person. Pressing again goes on from there. */
 interface ProposalStopped {
@@ -136,6 +149,10 @@ const sameRepository = (a: ProposalPlan, b: ProposalPlan): boolean =>
   a.repository.visibility === b.repository.visibility &&
   a.repository.repoId === b.repository.repoId;
 
+/** Whether a start waits for somebody to merge its files. */
+const waitsForPull = ({ made }: Pick<ProposalVal, "made">): boolean =>
+  made.pull !== undefined && made.commit === undefined;
+
 function stateOf(p: ProposalVal, now: number): ProposalState {
   if (p.doneAt !== null) return "started";
   if (p.expiresAt <= now) return "expired";
@@ -181,12 +198,14 @@ function frozen(
   if (made.repoId !== undefined && !sameRepository(was, now))
     return "the repository";
   if (
-    (made.commit !== undefined || made.issue !== undefined) &&
+    (made.commit !== undefined ||
+      made.pull !== undefined ||
+      made.issue !== undefined) &&
     (was.words !== now.words || was.understood !== now.understood)
   )
     return "what you said";
   if (
-    made.commit !== undefined &&
+    (made.commit !== undefined || made.pull !== undefined) &&
     JSON.stringify(was.files) !== JSON.stringify(now.files)
   )
     return "the files";
@@ -225,4 +244,5 @@ export {
   KEPT_DONE,
   frozen,
   stateOf,
+  waitsForPull,
 };

@@ -13,6 +13,7 @@ import * as CredentialClient from "../credential/credential-client.ts";
 import { signService } from "../sign.ts";
 import * as SignInFlow from "./signin-flow.ts";
 import { randomToken } from "./seal.ts";
+import { signInFrom } from "./sign-in-from.ts";
 
 /** Where a refused code is said to be. */
 const REFUSED = "/signin?error=" + ("agent_code" satisfies Service.SignInError);
@@ -120,7 +121,7 @@ async function signIn(
     opened = await CredentialClient.openBrowser(
       { AccountDomain: access.env.AccountDomain, token },
       { accountId: parsed.accountId },
-      { code },
+      { code, from: signInFrom(request) },
     );
   } catch (error) {
     if (error instanceof HttpError && error.status < 500)
