@@ -542,9 +542,14 @@ interface RunQuery extends Repo.PageParams {
   readonly headOid?: Repo.Oid | undefined;
   /** The account that started the run (GitHub's `actor`, by id here; the fronts resolve a login). */
   readonly actorId?: number | undefined;
+  /** Made at or after this, and at or before that (epoch ms). */
+  readonly createdFrom?: Repo.Millis | undefined;
+  readonly createdTo?: Repo.Millis | undefined;
+  /** The one its check suite is of. */
+  readonly suiteId?: number | undefined;
 }
 
-/** A page of runs, and how many match: null with two filters or more, which no total is kept for. */
+/** A page of runs, and how many match: null with two filters or more, or a time, which no total is kept for. */
 interface CiRunsPage extends Repo.Page<RunVal> {
   readonly total: number | null;
 }

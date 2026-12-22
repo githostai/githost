@@ -21,6 +21,7 @@ import { goalRepo, goalTitle, rowsOf } from "../../../../lib/account/transcript-
 import { HttpError } from "@githost/lib/http-error";
 import { deleteTranscript, sessionPage, type ChunkAt, type SessionPage } from "../../../../lib/account/sessions";
 import { CLOSED_THERE, asleepOff, offOf, offWords, restingSince } from "../../../../lib/account/agent-state";
+import { wentWords } from "../../../../lib/account/left-work";
 import { notPushedOf, notPushedWhere } from "../../../../lib/account/not-pushed";
 import { placesOf } from "../../../../lib/account/profile";
 import NotPushed from "../../../../components/agents/NotPushed.astro";
@@ -172,6 +173,8 @@ const you = (l: string): string => (l === me?.name ? "you" : l);
 const ended = !isLive ? endedWords(s, newer?.startedBy ?? null, me?.name) : null;
 // It never started: what its computer said is how to put it right, so that leads, and nothing says it ran.
 const neverStarted = state === "failed";
+// Its codespace was deleted, and what went with it: the header says so already while it's the agent's last (githost#860).
+const wentHere = head.state.went !== undefined && head.state.session === s.id ? null : s.deletedWith;
 const detail = endedDetail(s);
 const goalLink = s.goal === null ? null : goalHref(s.goal);
 const note = flash(Astro.url);
@@ -256,9 +259,10 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
         It's running, but nothing has taken its messages{s.unheardSince !== null ? <> since <Time at={s.unheardSince} /></> : null}, so it doesn't hear its goal or anyone writing to it. Its githost plugin is usually missing or has stopped. Renewing ends this session, with its work kept, and starts a fresh one on the same goal.{canAct && <> <a href={`${sessionsPath(name, { confirm: "renew" })}#renew`}>Renew…</a></>}
       </Flash>
     )}
-    {((s.kept !== null && s.kept.length > 0) || unpushedWhere !== null) && (
+    {((s.kept !== null && s.kept.length > 0) || unpushedWhere !== null || wentHere !== null) && (
       <section class="ss-kept-box" aria-labelledby="kept-h">
         <h2 id="kept-h" class="ss-h">Its work</h2>
+        {wentHere !== null && <p class="ss-went">{wentWords(short, wentHere)}</p>}
         {unpushed !== null && unpushedWhere !== null && read.notPushed !== null && (
           <NotPushed facts={{ files: unpushed.files, unsure: unpushed.unsure, at: isLive || unpushedWhere.kind === "computer" ? read.notPushed.at : s.endedAt, where: unpushedWhere }} names={unpushed.names} />
         )}
@@ -364,6 +368,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   .ss-latest { margin: var(--space-inline) 0 0; display: flex; flex-direction: column; gap: var(--space-pair); font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
   .ss-latest q { color: var(--fg-default); }
   .ss-h { margin: 0 0 var(--space-inline); font-size: var(--text-md); }
+  .ss-went { margin: 0; font-size: var(--text-sm); }
   .ss-kept { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-pair); min-width: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
   /* The machine's side, folded: its computer, folder and role are there for whoever looks. */
   .ss-details { font-size: var(--text-sm); color: var(--fg-muted); border-top: 1px solid var(--border-muted); border-bottom: 1px solid var(--border-muted); padding: var(--space-inline) 0; }

@@ -1041,6 +1041,92 @@ describe("a comment on a whole file, when the pull's head or base moves", () => 
   });
 });
 
+describe("the threads a page draws on the diff, just after a push", () => {
+  it("are on their lines at the new head before pulls/lines has run, and outdated where that can't be said", async () => {
+    const out = await withCollab(async (access) => {
+      const n = world(access);
+      PullsOps.submitReview(
+        access,
+        acting(PERSON, "write"),
+        n,
+        {
+          event: "COMMENT",
+          comments: [
+            { path: "a.txt", line: 3, body: "One." },
+            { path: "a.txt", line: 9, startLine: 8, body: "Two." },
+            { path: "a.txt", line: null, body: "All of it." },
+          ],
+        },
+        T0 + 1,
+      );
+      const read = (): readonly Pulls.ReviewThreadVal[] =>
+        PullsOps.threads(access, null, n, 0, 100, "asc").items;
+      const placed = async (
+        head: string,
+        engine: Engine.Port,
+      ): Promise<unknown[]> =>
+        (
+          await PullsLines.placeThreads(
+            {
+              ...access.context,
+              ports: { ...access.context.ports, engine },
+            },
+            n,
+            head,
+            read(),
+          )
+        ).map((t) => [
+          t.outdated,
+          ...t.comments.map((c) => [c.startLine, c.line, c.commitOid]),
+        ]);
+      const asked: LinesAsk[] = [];
+      // Line 3 was changed; the rest went down two.
+      const engine = linesEngine(
+        (c) =>
+          c.line === 3
+            ? null
+            : {
+                line: c.line + 2,
+                start: typeof c.start === "number" ? c.start + 2 : null,
+              },
+        asked,
+      );
+      const before = await placed(H1, engine);
+      const unasked = asked.length;
+      move(access, H1, H2, false, T0 + 10);
+      return {
+        before,
+        unasked,
+        after: await placed(H2, engine),
+        asked: asked.length,
+        passed: await placed(H1, engine),
+        down: await placed(H2, down),
+        stored: read().map((t) => t.comments[0]?.line),
+      };
+    });
+    expect(out.before).toEqual([
+      [false, [null, 3, H1]],
+      [false, [8, 9, H1]],
+      [false, [null, null, H1]],
+    ]);
+    expect(out.unasked).toBe(0);
+    expect(out.after).toEqual([
+      [true, [null, null, H1]],
+      [false, [10, 11, H2]],
+      [false, [null, null, H1]],
+    ]);
+    expect(out.asked).toBe(1);
+    // A page that drew the last head, whose lines are still its own.
+    expect(out.passed).toEqual(out.before);
+    expect(out.down).toEqual([
+      [true, [null, null, H1]],
+      [true, [null, null, H1]],
+      [false, [null, null, H1]],
+    ]);
+    expect(out.stored).toEqual([3, 9, null]);
+  });
+});
+
 describe("a pending review, when somebody pushes halfway through it", () => {
   it("places its drafts at the head its page draws in one question, storing nothing", async () => {
     const out = await withCollab(async (access) => {

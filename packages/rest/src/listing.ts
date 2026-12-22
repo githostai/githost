@@ -17,6 +17,12 @@ export interface RepoOrder {
   readonly direction: Directory.Direction | null;
 }
 
+/** Which of one owner's repositories: GitHub's `type`. */
+export interface RepoKinds {
+  readonly privacy?: "public" | "private" | undefined;
+  readonly fork?: boolean | undefined;
+}
+
 /** GitHub's default order: by full name, ascending. */
 export const BY_NAME: RepoOrder = { sort: "name", direction: null };
 
@@ -31,6 +37,7 @@ export async function tenantRepoPage(
   after: string | undefined,
   order: RepoOrder,
   { limit, skip }: { readonly limit: number; readonly skip: number },
+  kinds: RepoKinds = {},
 ): Promise<Page<ReturnType<typeof repoListShape>>> {
   const answer = await listRepos(
     deps.tenant,
@@ -44,6 +51,7 @@ export async function tenantRepoPage(
       cursor: after ?? null,
       limit,
       skip,
+      ...kinds,
     },
   );
   const account = shapeAccount(owner);

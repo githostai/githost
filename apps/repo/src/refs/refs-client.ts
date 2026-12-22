@@ -185,6 +185,9 @@ async function logBefore(
           skip: skipOf(q),
           ref: q.ref ?? null,
           work: q.work === true ? "true" : null,
+          actor: q.actorId ?? null,
+          move: q.move ?? null,
+          since: q.since ?? null,
         }),
     )
   ).json<Repo.Page<Repo.RefUpdate>>();
@@ -341,6 +344,10 @@ interface LogBeforeParams {
   readonly ref?: string | undefined;
   /** Branches and tags only. */
   readonly work?: boolean | undefined;
+  /** Only what this account did, moves of this kind, or what happened since: a page can then be short, with a `next`. */
+  readonly actorId?: number | undefined;
+  readonly move?: Refs.Move | undefined;
+  readonly since?: Repo.Millis | undefined;
 }
 
 /** RepoDomain as a streamed answer needs it: a real Response, its body piped on. */

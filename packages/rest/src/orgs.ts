@@ -46,7 +46,7 @@ import {
   type Page,
   type PageQuery,
 } from "./page.ts";
-import { type RepoOrder, tenantRepoPage } from "./listing.ts";
+import { type RepoKinds, type RepoOrder, tenantRepoPage } from "./listing.ts";
 
 /** Each function's subrequests at most: directory queries and Domain calls together. */
 export const BOUNDS = {
@@ -161,13 +161,18 @@ export async function orgRepos(
   login: string,
   q: PageQuery,
   order: RepoOrder = NEWEST,
+  kinds: RepoKinds = {},
 ): Promise<Page<ReturnType<typeof repoListShape>>> {
   const { limit, skip } = spanOf(q);
   const after = keyOf(q, "name");
-  return tenantRepoPage(deps, await orgNamed(deps, login), after, order, {
-    limit,
-    skip,
-  });
+  return tenantRepoPage(
+    deps,
+    await orgNamed(deps, login),
+    after,
+    order,
+    { limit, skip },
+    kinds,
+  );
 }
 
 /** `?role=` of `GET /orgs/:org/members`. */

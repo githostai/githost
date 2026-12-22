@@ -59,6 +59,8 @@ export interface Sending {
   readonly on: string;
   /** A comment into its writer's own pending review, which nobody else sees yet. */
   readonly draft: boolean;
+  /** A message, which goes to somebody's Inbox: it can't be stopped, taken back or changed. */
+  readonly message: boolean;
   /** How often it has been sent without an answer. */
   readonly tries: number;
   /** Its sender asked to stop it. */
@@ -76,6 +78,23 @@ const textOf = (
 /** A path of this site's from a form's field; undefined for anything else. */
 export const ownPath = (raw: string): string | undefined =>
   /^\/(?![/\\])/.test(raw) ? raw : undefined;
+
+/**
+ * The page of what the box that writes to an agent posts on (components/agents/WriteBox.astro): the repository's,
+ * which its reader may have chosen in it.
+ */
+function writtenOn(
+  sent: readonly (readonly [string, unknown])[],
+): string | undefined {
+  const repo = textOf(sent, "repo");
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) return undefined;
+  const number = textOf(sent, "number");
+  const act = textOf(sent, "action");
+  if (act === "open-issue") return `/${repo}/issues/new`;
+  return act === "comment" && /^[1-9]\d*$/.test(number)
+    ? `/${repo}/issues/${number}`
+    : undefined;
+}
 
 /**
  * The form posted to `from` as one that's posted once; null when it carries no id, or has nothing to post.
@@ -96,15 +115,17 @@ export function sendingOf(
   const there = from === SENT_PAGE;
   if (there && act !== "stop") return null;
   const to = there ? ownPath(textOf(sent, SENT_TO)) : from;
-  if (to === undefined) return null;
+  const message = textOf(sent, "action") === "message";
+  if (to === undefined || (there && message)) return null;
   const tries = Number(textOf(sent, SENT_TRIES));
   return {
     id,
     to,
-    on: ownPath(textOf(sent, SENT_ON)) ?? to,
+    on: ownPath(textOf(sent, SENT_ON)) ?? writtenOn(sent) ?? to,
     draft:
       textOf(sent, "action") === "line-comment" &&
       textOf(sent, "mode") === "review",
+    message,
     tries: Number.isSafeInteger(tries) && tries > 0 ? tries : 0,
     stopping: there,
   };
@@ -168,4 +189,5 @@ export const saidBefore = (draft: boolean): string =>
 export const stillUnsure = (why: string): string =>
   why
     .replace(/,? so this wasn't saved\./, ".")
-    .replace(/^This wasn't saved\.\s*/, "");
+    .replace(/^This wasn't saved\.\s*/, "")
+    .replace(/^Not sent: (.)/, (_, first: string) => first.toUpperCase());

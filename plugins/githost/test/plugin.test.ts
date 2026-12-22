@@ -34,6 +34,8 @@ import {
   CUT_OFF_TEXT,
   DEAF_LINE,
   DEAF_TEXT,
+  REFUSED_LINE,
+  REFUSED_TEXT,
   HEARS_TEXT,
   leftText,
   Refused,
@@ -1824,6 +1826,35 @@ void describe("delivery, against githost's wire", () => {
     why = undefined;
     await pass(2);
     assert.deepEqual(lines, [DEAF_LINE, CUT_OFF_LINE, undefined]);
+  });
+
+  void test("a token githost refused is said as that, never as githost out of reach (githost#835)", async () => {
+    const s = await stub();
+    const logs: string[] = [];
+    let now = Date.parse("2026-12-22T12:00:00Z");
+    const c = new Courier(
+      {
+        ...port(host(s, new Session(), logs)),
+        take: () =>
+          Promise.reject(
+            new Error(
+              'take_delivery: MCP server "githost" rejected the Authorization header in its config (update it, then run /mcp to reconnect)',
+            ),
+          ),
+      },
+      () => now,
+    );
+    const lines: (string | undefined)[] = [];
+    c.onDeaf = (line) => void lines.push(line);
+    for (let i = 0; i < 8 * 30; i++) {
+      now += 2000;
+      await c.tick();
+    }
+    assert.deepEqual(lines, [REFUSED_LINE]);
+    assert.equal((await c.beside())?.text, REFUSED_TEXT);
+    const said = logs.join("\n");
+    assert.match(said, /githost refused this session's token/);
+    assert.doesNotMatch(said, /can't be reached/);
   });
 
   void test("nothing taken for five minutes, whatever the reason: the person and the model hear it once, and once when it's over (githost#758)", async () => {

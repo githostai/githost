@@ -29,6 +29,10 @@ import type * as Timer from "../timer/timer.ts";
 import type * as Budget from "../budget/budget.ts";
 import * as Inbound from "@githost/lib/inbound";
 import { isCause, type Cause } from "@githost/lib/causes";
+import {
+  type DeletedWith,
+  deletedWithOf,
+} from "@githost/lib/codespace-deleted";
 import { cutTo, isPlace, MAX_DETAIL, type Place } from "./ending.ts";
 
 /** Sessions an agent keeps as rows of Session (newest); ended ones past it move to SessionPast as new ones start. */
@@ -336,6 +340,11 @@ interface SessionView {
    * readers aren't told it: `endedWhy` says it.
    */
   readonly retiredWork: Inbound.RetiredWork | null;
+  /**
+   * The codespace it ran in was deleted, why, and what of the agent's went with it, in numbers (githost#860). Null for
+   * any other session, one deleted before githost kept this included.
+   */
+  readonly deletedWith: DeletedWith | null;
 }
 
 /** The runner's own words, cut to MAX_DETAIL; null when there are none. */
@@ -1367,6 +1376,7 @@ type SessionRow = {
   readonly ranEffort: string | null;
   readonly place: string | null;
   readonly retiredWork: string | null;
+  readonly deletedWith: string | null;
   readonly leftAt: number | null;
   readonly gRole: string | null;
   readonly gProgram: string | null;
@@ -1642,6 +1652,10 @@ function fromSessionRow(row: SessionRow): SessionVal {
     metered: row.metered === 1,
     place: isPlace(row.place) ? row.place : null,
     retiredWork: Inbound.retiredWorkOf(row.retiredWork) ?? null,
+    deletedWith:
+      row.deletedWith === null
+        ? null
+        : (deletedWithOf(JSON.parse(row.deletedWith)) ?? null),
     cause: row.cause === null ? null : (JSON.parse(row.cause) as SessionCause),
   };
 }
@@ -1721,6 +1735,7 @@ function viewOfSession(session: SessionVal): SessionView {
     cause: session.cause,
     place: session.place,
     retiredWork: session.place === "codespace" ? session.retiredWork : null,
+    deletedWith: session.deletedWith,
   };
 }
 
