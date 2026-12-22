@@ -50,7 +50,7 @@ import {
   watchMatchOf,
   wroteOf,
 } from "../inbox-json.ts";
-import { DELIVERY_LINES, MAX_ROLE_CALLS } from "../inbox-routes.ts";
+import { DELIVERY_LINES, MAX_ROLE_CALLS, RECHECKED } from "../inbox-routes.ts";
 import { NOTHING, narrower, parseScope, withheldBy } from "../inbox-scope.ts";
 import type * as Inbox from "../inbox.ts";
 import * as MutesSql from "../mutes/mutes-sql.ts";
@@ -1920,8 +1920,6 @@ function unhear(
   return true;
 }
 
-/** The most lines a session is asked about as it starts, the newest it acknowledged. */
-const RECHECKED = 50;
 /** The most times a line is given again as lost: past it, whatever can't find it won't. */
 const AGAIN_MOST = 3;
 
@@ -1952,8 +1950,9 @@ function acknowledged(
 /**
  * `POST /deliveries/again`: the session's conversation doesn't have these lines, though it acknowledged
  * them (githost#742). Each goes back to before the oldest of its missing acknowledgments, so the next
- * delivery says all that was lost, and that it was given before. At most a delivery's worth, the newest,
- * and none more than AGAIN_MOST times. How many went back. In a transaction.
+ * deliveries say all that was lost, and that it was given before: as many as were asked about, since the
+ * oldest is likely where the work began, and none more than AGAIN_MOST times. How many went back. In a
+ * transaction.
  */
 function giveAgain(
   context: Ctx.Context,
@@ -1965,7 +1964,6 @@ function giveAgain(
   const { sql } = context;
   const back: string[] = [];
   for (const ack of WakeSql.selectAcks(sql, session, RECHECKED)) {
-    if (back.length === DELIVERY_LINES) break;
     if (ack.times >= AGAIN_MOST) continue;
     const from = ackedIn(ack).find((a) =>
       missing.has(ringId({ key: ack.key, fired: a.fired })),

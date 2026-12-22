@@ -34,7 +34,11 @@ import * as IssuesOps from "../src/issues/issues-ops.ts";
 import * as PullsOps from "../src/pulls/pulls-ops.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import { declared, ownRowsOf, rowsOf } from "./rows-of.ts";
-import { DELIVERY_LINES, INBOX_ROUTES } from "../src/inbox/inbox-routes.ts";
+import {
+  DELIVERY_LINES,
+  INBOX_ROUTES,
+  RECHECKED,
+} from "../src/inbox/inbox-routes.ts";
 import { isObject } from "../src/tenant/tenant-parse.ts";
 import { deliveryOf } from "../src/inbox/inbox-json.ts";
 import { armMark } from "../src/inbox/inbox-marks.ts";
@@ -1469,6 +1473,60 @@ describe("the Inbox's edge", () => {
     }
     expect(await again(line)).toEqual({ again: 0 });
     expect(await take()).toBeNull();
+  });
+
+  it("gives again everything a session lost, more than one delivery holds, within its rows (githost#742)", async () => {
+    const name = await fresh("agent");
+    const LOST = RECHECKED;
+    for (let n = 1; n <= LOST; n++)
+      await deliver(name, delivery(n, { event: "m" + String(n) }));
+    await settle(name, 2 * 60_000);
+    const seal = await testSeal({
+      iss: "auth",
+      key: TEST_KEYS.authPrivate,
+      sub: { ...principal("agent"), session: "s-7" },
+    });
+    const send = async (path: string, body?: unknown): Promise<unknown> => {
+      const res = await stubOf(name).fetch("https://inbox.local" + path, {
+        method: "POST",
+        headers: { Authorization: "Bearer " + seal },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      expect(res.status, path).toBeLessThan(300);
+      const text = await res.text();
+      return text === "" ? null : JSON.parse(text);
+    };
+    /** Everything that waits, taken and acknowledged: each delivery's lines. */
+    const hearAll = async (): Promise<string[][]> => {
+      const all: string[][] = [];
+      for (;;) {
+        const { delivery: d } = (await send("/deliveries/take")) as {
+          delivery: { deliveryId: string } | null;
+        };
+        if (d === null) return all;
+        await send("/deliveries/" + d.deliveryId + "/ack");
+        all.push(
+          (d.deliveryId.match(/.{12}/g) ?? []).map((l) => l.slice(0, 8)),
+        );
+      }
+    };
+    const lines = (await hearAll()).flat();
+    expect(lines).toHaveLength(LOST);
+    let answer: unknown;
+    const cost = await rowsOf(stubOf(name), async () => {
+      answer = await send("/deliveries/again", { lines });
+    });
+    expect(answer).toEqual({ again: LOST });
+    const rows = INBOX_ROUTES.find((r) => r.path === "/deliveries/again")?.rows;
+    if (rows?.each === undefined) throw new Error("declares nothing each");
+    expect(cost.read).toBeLessThanOrEqual(rows.read + rows.each.read * LOST);
+    expect(cost.written).toBeLessThanOrEqual(
+      rows.written + rows.each.written * LOST,
+    );
+    await settle(name);
+    const back = await hearAll();
+    expect(back.length).toBeGreaterThan(1);
+    expect(back.flat()).toHaveLength(LOST);
   });
 
   it("keeps a session's acknowledgment of a whole delivery, and an end that puts it all back, within their rows (githost#279)", async () => {

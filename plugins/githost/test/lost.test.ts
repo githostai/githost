@@ -8,6 +8,7 @@ import {
   Courier,
   type ConversationFile,
   lostLines,
+  marks,
   port,
   renderLine,
   type Line,
@@ -129,6 +130,23 @@ void describe("what a conversation lost", () => {
     const file = fileOf([given(1), given(20, delivery(20) + delivery(21))]);
     assert.deepEqual(
       await lostLines([22, 21, 20].map(acked), file, none, later),
+      [ring(22)],
+    );
+  });
+
+  void test("each delivery of a message that carried several is known, however it's named", async () => {
+    // As the plugin says it: the first, then the rest in one list.
+    const several = marks([
+      delivery(18),
+      delivery(19) + delivery(20),
+      delivery(21),
+    ]);
+    const file = fileOf([
+      given(1),
+      given(21, several.replace(/^.* delivery /, "")),
+    ]);
+    assert.deepEqual(
+      await lostLines([22, 21, 20, 19, 18].map(acked), file, none, later),
       [ring(22)],
     );
   });
@@ -265,7 +283,10 @@ void describe("the plugin, as its session starts", () => {
     await c.tick();
     await c.tick();
     assert.deepEqual(stub.lost, [[ring(2), ring(1)]]);
-    assert.match(logs.join("\n"), /went back to before 2 of what it was given/);
+    assert.match(
+      logs.join("\n"),
+      /went back to before 2 of what it was given; subjects given again: 2/,
+    );
   });
 
   void test("says nothing on an ordinary wake", async () => {

@@ -122,7 +122,16 @@ export default async function walk(w: Walk): Promise<void> {
     { body: "I'd do this another way." },
     ines.token,
   );
+  // And mara, through her token, does several things in a row: its name follows hers in each (components/Via.astro).
+  await send("POST", `/api/v3/repos${issue}/comments`, {
+    body: "Which way?",
+  });
+  await send("POST", `/api/v3/repos${issue}/labels`, { labels: ["bug"] });
+  await send("POST", `/api/v3/repos${issue}/assignees`, {
+    assignees: ["mara"],
+  });
   await page.goto(base + issue);
+  await shots("via-in-a-list");
   const menu = page.getByLabel("Actions on ines's comment");
   await menu.scrollIntoViewIfNeeded();
   await menu.click();
@@ -183,4 +192,36 @@ export default async function walk(w: Walk): Promise<void> {
     (await page.getByLabel(/Their login/).inputValue()) === "ines",
     page.url(),
   );
+
+  // (mara-work is the sign-in provider's one identity left over here.)
+  // noor administers harbor/host and is a member of harbor, not an owner: the same menu leads to who can block there.
+  await put("/api/admin/accounts/noor", { token: false });
+  const noorLink = (await send(
+    "POST",
+    "/api/admin/signin/links",
+    { login: "noor" },
+    seed.session,
+  )) as { readonly url: string };
+  const noor = await signInByLink(base, noorLink.url, "noor", "mara-work");
+  await put("/api/admin/orgs/harbor/members/noor", { role: "member" });
+  await put("/api/v3/repos/harbor/host/collaborators/noor", {
+    permission: "admin",
+  });
+  await page
+    .context()
+    .addCookies([{ name: "githost_session", value: noor.session, url: base }]);
+  await page.goto(base + issue);
+  await menu.click();
+  await item.click();
+  await page.waitForURL(/blocked_users/);
+  const told = await page.locator("main").innerText();
+  check(
+    "an administrator who isn't an owner is told whom to ask",
+    told.includes("Only harbor's owners can block someone") &&
+      (await page
+        .getByRole("button", { name: "Block", exact: true })
+        .count()) === 0,
+    told.slice(0, 400),
+  );
+  await shots("blocks-not-owner");
 }
