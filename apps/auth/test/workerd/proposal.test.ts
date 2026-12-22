@@ -22,6 +22,8 @@ import {
   setMembers,
   stubOf,
 } from "./replay.ts";
+import { closingReferences } from "../../../repo/src/issues/issues-closing.ts";
+import { pullWords } from "../../src/proposal/proposal-words.ts";
 import type { Answer } from "./worker.ts";
 
 const ID = "0123456789abcdef0123456789abcdef";
@@ -503,14 +505,7 @@ describe("the press", () => {
   it("goes on from where it stopped, and what's made can't be changed by a press", async () => {
     await world();
     await answers(repository(), "POST /commits", [
-      {
-        status: 409,
-        body: {
-          type: "protected",
-          code: "branch_protected",
-          message: "Protected",
-        },
-      },
+      { status: 403, body: { type: "forbidden", message: "Not yours" } },
     ]);
     const first = await press();
     await drain();
@@ -536,6 +531,178 @@ describe("the press", () => {
       state: "started",
     });
     expect(await sent(REPO, "service", "POST /repos")).toHaveLength(1);
+  });
+
+  describe("where the default branch takes changes only by pull request", () => {
+    const PULL = "GET /starts/pull/12";
+    const OPEN: Answer = { status: 200, body: { state: "open" } };
+    const CLOSED: Answer = {
+      status: 200,
+      body: { state: "closed", by: "hubot" },
+    };
+    const MERGED: Answer = {
+      status: 200,
+      body: { state: "merged", commit: "c".repeat(40), wrong: null },
+    };
+    /** Pressed there, its pull request #12 answered so. */
+    const waiting = async (stands: readonly Answer[]): Promise<void> => {
+      await world();
+      await answers(repository(), "POST /commits", [
+        {
+          status: 409,
+          body: {
+            type: "protected",
+            code: "branch_protected",
+            message: "Protected",
+          },
+        },
+      ]);
+      await answers(repository(), "POST /starts/pull", [
+        { status: 200, body: { number: 12 } },
+      ]);
+      await answers(repository(), PULL, stands);
+      await press();
+    };
+    /** When its step runs next, in ms from now, and how many are queued. */
+    const queued = async () =>
+      await runInDurableObject(stubOf("person"), (_instance, state) =>
+        state.storage.sql
+          .exec<{ scheduled: number }>(
+            "SELECT scheduled FROM actor_queue WHERE type = 'proposal/step'",
+          )
+          .toArray()
+          .map((r) => r.scheduled - Date.now()),
+      );
+
+    it("a start's pull request closes no issue its person's words name, says no amount, and keeps their words whole (program#493)", () => {
+      const of = {
+        person: "ada",
+        lead: "ada/lead",
+        files: ["AGENTS.md", "roles/worker.md"],
+      };
+      for (const words of [
+        "Fix #12 and close #15.",
+        // Code of their own among them, an odd number of fences.
+        "Like this:\n```js\nrun()\n```\nFix #12, then\n```\nCloses #15",
+        "`one` ````` Fixes #12 ` resolves #15",
+      ]) {
+        const { title, body } = pullWords({ ...of, words });
+        expect(closingReferences(title), words).toEqual([]);
+        expect(closingReferences(body), words).toEqual([]);
+        expect(body).toContain("#12");
+        expect(body).toContain("#15");
+        expect(body).not.toContain("$");
+      }
+      // Lines of their own stay as they were.
+      const list = "A shop:\n\n- bread\n  - rye\n- cheese";
+      expect(pullWords({ ...of, words: list }).body).toContain(
+        "```text\n" + list + "\n```",
+      );
+      const long = "word ".repeat(60).trim();
+      const { body } = pullWords({ ...of, words: long });
+      const shown = /```text\n([\s\S]*?)\n```/.exec(body)?.[1] ?? "";
+      expect(shown.replaceAll("\n", " ")).toBe(long);
+      expect(
+        Math.max(...shown.split("\n").map((l) => l.length)),
+      ).toBeLessThanOrEqual(72);
+    });
+
+    it("opens one, starts nothing until it's merged, and then goes on by itself", async () => {
+      await waiting([OPEN, OPEN, MERGED]);
+      // One run of the queue: up to the first look at the pull request, whose next is a while away.
+      await drain(1);
+      expect(await read()).toMatchObject({
+        state: "starting",
+        made: { repoId: 7, pull: 12 },
+      });
+      expect(await sent(REPO, "r7", "POST /issues")).toHaveLength(0);
+      expect(await agentsNamed(PLAN.lead)).toHaveLength(0);
+      const [asked] = await sent(REPO, "r7", "POST /starts/pull");
+      expect(asked).toMatchObject({ branch: "githost/start-" + ID });
+      // It says to somebody who never heard of it what it is and what merging it does.
+      const says = String(at(asked, "body"));
+      expect(says).toContain("A site where people can look up old street");
+      expect(says).toContain("mona/street-names-lead");
+      // What the lead may spend is for those above it, and not for everyone who can read the repository.
+      expect(says).not.toContain("$");
+      // Looked at again within a minute; somebody asking brings that forward, and there's still one.
+      const [later = 0, ...more] = await queued();
+      expect(more).toEqual([]);
+      expect(later).toBeGreaterThan(30_000);
+      await press();
+      const now = await queued();
+      expect(now).toHaveLength(1);
+      expect(now[0]).toBeLessThanOrEqual(0);
+      await drain();
+      expect(await read()).toMatchObject({
+        state: "started",
+        made: { pull: 12, commit: "c".repeat(40) },
+      });
+      expect(await sent(REPO, "r7", "POST /starts/pull")).toHaveLength(1);
+      expect(await sent(REPO, "r7", "POST /issues")).toHaveLength(1);
+      expect(await agentsNamed(PLAN.lead)).toHaveLength(1);
+    });
+
+    it("stops when it's closed, says who closed it, and goes on once it's open again and merged", async () => {
+      await waiting([CLOSED, OPEN, MERGED]);
+      await drain();
+      const stopped = await read();
+      expect(stopped).toMatchObject({
+        state: "stopped",
+        stopped: { at: "closed" },
+      });
+      expect(at(stopped, "stopped", "why")).toContain("closed by hubot");
+      expect(await agentsNamed(PLAN.lead)).toHaveLength(0);
+      await press();
+      await drain();
+      expect(await read()).toMatchObject({ state: "started", stopped: null });
+    });
+
+    it("says it can't look, and not that it was closed, where its person can't read it", async () => {
+      await waiting([
+        { status: 404, body: { type: "not-found", message: "Not Found" } },
+      ]);
+      await drain();
+      expect(await read()).toMatchObject({
+        state: "stopped",
+        made: { pull: 12 },
+        stopped: { at: "unread" },
+      });
+    });
+
+    it("starts nothing where the lead's role was taken out before the merge, and names it", async () => {
+      await waiting([
+        {
+          status: 200,
+          body: {
+            state: "merged",
+            commit: "c".repeat(40),
+            wrong: "there's no roles/program-lead.md on main",
+          },
+        },
+      ]);
+      await drain();
+      const stopped = await read();
+      expect(stopped).toMatchObject({ stopped: { at: "files" } });
+      expect(at(stopped, "stopped", "why")).toContain("roles/program-lead.md");
+      expect(await agentsNamed(PLAN.lead)).toHaveLength(0);
+    });
+
+    it("is given up while it waits, by its person alone, and a merge starts nothing then", async () => {
+      await waiting([OPEN, MERGED]);
+      const giveUp = async (bearer: string) =>
+        (await call(bearer, "DELETE", `/proposals/${ID}`)).status;
+      // Its steps are going still.
+      expect(await giveUp(await signedIn())).toBe(409);
+      await drain(1);
+      expect(await giveUp(await chat())).toBe(403);
+      expect(await giveUp(await signedIn())).toBe(200);
+      await drain();
+      expect(
+        (await call(await signedIn(), "GET", `/proposals/${ID}`)).status,
+      ).toBe(404);
+      expect(await agentsNamed(PLAN.lead)).toHaveLength(0);
+    });
   });
 
   it("asks for the same issue and lead again when an answer is lost", async () => {

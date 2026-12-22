@@ -38,7 +38,7 @@ export async function startAgain(
   if (how.by === null)
     return {
       started: true,
-      text: `${short} isn't stopped any more, and can act on githost again. githost never ran it, so start it where it runs.`,
+      text: `${short} isn't stopped any more, and can act on githost again. It hasn't run on githost yet.`,
     };
   try {
     await agentAct(
