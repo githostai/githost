@@ -26,7 +26,11 @@ import {
   overflowWords,
   type ClaudeHere,
 } from "../where";
-import { heldWords } from "@githost/lib/held-words";
+import {
+  type ComputerWaits,
+  heldWords,
+  isComputerWaits,
+} from "@githost/lib/held-words";
 import { choosePlace } from "./place";
 import { agentAct, type Acted } from "./profile";
 import { rolesIn } from "./roles";
@@ -119,7 +123,7 @@ export type StartOutcome =
       /** How it went, for the session's page. */
       readonly said: string;
       /** What it waits for on its computer, which the session's page says with the computer's name (heldWords). */
-      readonly waits: "offline" | "full" | null;
+      readonly waits: ComputerWaits | null;
     }
   | {
       readonly started: false;
@@ -157,7 +161,7 @@ export function startedWords(
       stopped: r.waits === "stopped",
     }).line;
   }
-  if (r.waits === "offline" || r.waits === "full")
+  if (isComputerWaits(r.waits))
     return heldWords({ on: "computer", name: "its computer", waits: r.waits })
       .line;
   return `Started. ${agent} starts when its computer takes it, in a few seconds.`;
@@ -304,10 +308,7 @@ export async function startPost(
       where,
       said: startedWords(to.agent, r),
       waits:
-        r.on?.kind !== "codespace" &&
-        (r.waits === "offline" || r.waits === "full")
-          ? r.waits
-          : null,
+        r.on?.kind !== "codespace" && isComputerWaits(r.waits) ? r.waits : null,
     };
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;

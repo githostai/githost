@@ -461,7 +461,8 @@ interface InboundRunnerHeldAsk {
   /** The person, by account id. */
   readonly account: number;
   readonly on: "codespace" | "computer";
-  readonly reason: "runner" | "sign-in" | "offline" | "stopped";
+  /** Of a codespace the first two and `stopped`; of a computer the rest. */
+  readonly reason: "runner" | "sign-in" | "offline" | "stopped" | CannotStart;
   /** `name`: the codespace's address or the computer's name; `displayName`: what it shows. */
   readonly runner: { readonly name: string; readonly displayName: string };
   /** Since when this start has been held on them. */
@@ -1026,7 +1027,8 @@ function isRunnerHeldMessage(v: unknown): v is InboundRunnerHeldMessage {
     isRecord(runner) &&
     typeof runner["name"] === "string" &&
     typeof runner["displayName"] === "string" &&
-    ((ask["on"] === "computer" && reason === "offline") ||
+    ((ask["on"] === "computer" &&
+      (reason === "offline" || cannotStartOf(reason) !== null)) ||
       (ask["on"] === "codespace" &&
         (reason === "runner" || reason === "sign-in" || reason === "stopped")))
   );

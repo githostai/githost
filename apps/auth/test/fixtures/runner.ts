@@ -334,6 +334,7 @@ const picked = {
     live: 0,
     seenAt: null,
     online: false,
+    cannotStart: null,
     container: null,
   },
   match: [

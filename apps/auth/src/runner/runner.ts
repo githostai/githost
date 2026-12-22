@@ -474,6 +474,8 @@ type RunnerPick =
       readonly live: number;
       readonly seenAt: number | null;
       readonly online: boolean;
+      /** A computer's, as it last said: what stops every agent from starting on it, so a start waits there. */
+      readonly cannotStart: CannotStart | null;
       /** For a container: what its RunnerQueue is constructed with. Null for a computer. */
       readonly container: RunnerContainer | null;
       /** A computer, for an agent that goes to githost when it's offline or full, and can. */
@@ -569,6 +571,11 @@ interface RunnerOther {
 }
 
 /** How a runner stands, as pick answers it. */
+/** What stops every agent from starting on a computer, as it last said; a codespace's own reasons hold it instead. */
+const cannotStartNow = (
+  runner: Pick<RunnerVal, "kind" | "cannotStart">,
+): CannotStart | null => (runner.kind === "local" ? runner.cannotStart : null);
+
 function pickedOf(
   load: RunnerLoad,
   now: number,
@@ -584,6 +591,7 @@ function pickedOf(
     live: load.live,
     seenAt,
     online: isOnline(load.runner, now),
+    cannotStart: cannotStartNow(load.runner),
     container,
   };
 }
@@ -597,7 +605,9 @@ function pickedOf(
 function chooseRunner(loads: readonly RunnerLoad[], now: number): RunnerPick {
   const online = (l: RunnerLoad): boolean => isOnline(l.runner, now);
   const roomy = (l: RunnerLoad): boolean =>
-    online(l) && l.live < l.runner.capacity;
+    online(l) &&
+    l.live < l.runner.capacity &&
+    cannotStartNow(l.runner) === null;
   const room = (l: RunnerLoad): number => l.runner.capacity - l.live;
   const seen = (l: RunnerLoad): number => l.runner.lastUsedAt ?? -1;
   const best = [...loads].sort((x, y) => {
@@ -657,6 +667,7 @@ export {
   SEEN_MS,
   removedRetryMs,
   RUNNER_KINDS,
+  cannotStartNow,
   chooseRunner as choose,
   fromRunnerRow as fromRow,
   pickedOf,

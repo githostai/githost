@@ -312,6 +312,13 @@ void test("heldAsk: a start held on the viewer's codespace or computer, in heldW
     href: "/codespaces/fuzzy-garden-7x9",
     place: "garden",
   });
+  assert.deepEqual(
+    [
+      heldAsk(held("computer", "signing-in"))?.head,
+      heldAsk(held("computer", "signing-in"))?.href,
+    ],
+    ["Waiting for you to sign in to Claude on garden", "/settings/runners"],
+  );
   assert.equal(
     heldAsk(held("codespace", "runner"))?.head,
     "Waiting for you to run githost-runner in garden",

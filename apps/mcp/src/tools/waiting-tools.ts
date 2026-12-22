@@ -232,6 +232,9 @@ const HELD_WORDS: Readonly<Record<string, string>> = {
   runner: "run githost-runner in",
   offline: "start",
   stopped: "start",
+  "claude-missing": "install or update Claude Code on",
+  "not-trusted": "run `githost-runner trust` on",
+  "signing-in": "finish signing in to Claude on",
 };
 
 const asksYouLine = (w: AsksYou, name: Naming): string =>

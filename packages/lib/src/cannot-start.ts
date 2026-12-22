@@ -15,5 +15,5 @@ function cannotStartOf(value: unknown): CannotStart | null {
   return CANNOT_START.find((why) => why === value) ?? null;
 }
 
-export { cannotStartOf };
+export { CANNOT_START, cannotStartOf };
 export type { CannotStart };

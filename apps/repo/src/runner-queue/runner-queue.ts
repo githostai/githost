@@ -266,6 +266,8 @@ interface Placement {
   readonly online: boolean;
   /** How many more sessions it runs at once, less the starts already waiting for it. */
   readonly room: number;
+  /** What stops every agent from starting on it now, whatever room it has: a start waits there. */
+  readonly cannotStart: CannotStart | null;
 }
 
 /** How a self-hosted runner's socket closed: §8's `ShuttingDown`/`Shutdown`, or `Failed`. */

@@ -7,6 +7,7 @@
 // The ports are fakes, so each send and each Tenant read is visible. The world is built through the
 // routes, except the fixtures' running session and queued wake, which only a runner's answers and a
 // generated id could make: those two rows are written directly.
+import type { CannotStart } from "@githost/lib/cannot-start";
 import { devcontainerStart } from "@githost/lib/devcontainer";
 import { HttpError } from "@githost/lib/http-error";
 import * as Inbound from "@githost/lib/inbound";
@@ -3086,6 +3087,28 @@ describe("a computer's socket (docs/contributing/runners.md)", () => {
     await settle();
   });
 
+  it("pushes a held start the moment a report says agents can start there again (githost#639)", async () => {
+    await buildWorld();
+    const { frames } = await connect();
+    const said = (cannot_start?: CannotStart): Promise<unknown> =>
+      ok(RN1, "POST", "/report", runnerSeal, {
+        sessions: [],
+        folders: [],
+        budgets: true,
+        conditions: [],
+        ...(cannot_start === undefined ? {} : { cannot_start }),
+      });
+    await said("not-trusted");
+    await ok(RN1, "POST", "/jobs", person, start("a-1", 901, "ann"));
+    await settle();
+    const starts = (): unknown[] =>
+      frames.filter((x) => JSON.stringify(x).includes('"a-1"'));
+    expect(starts()).toEqual([]);
+    await said();
+    await settle();
+    expect(starts()).toHaveLength(1);
+  });
+
   it("a computer removed is offline at once, its socket closed", async () => {
     await buildWorld();
     const { closes } = await connect();
@@ -3950,6 +3973,64 @@ describe("a start no runner takes", () => {
     expect(ended[0]?.why).toMatch(
       /^failed: never started: no runner took it, and studio was offline$/,
     );
+  });
+
+  it("holds a computer's starts while no agent can start there, says why, and hands them once that's put right (githost#639)", async () => {
+    const f = await fresh(RN1);
+    await register(RN1, 4);
+    const said = (cannot_start?: CannotStart): Promise<unknown> =>
+      ok(RN1, "POST", "/report", runnerSeal, {
+        sessions: [],
+        folders: [],
+        budgets: true,
+        conditions: [],
+        ...(cannot_start === undefined ? {} : { cannot_start }),
+      });
+    const placement = (): Promise<unknown> =>
+      ok(RN1, "GET", "/placement", session("session"));
+    await said("claude-missing");
+    expect(await placement()).toMatchObject({ cannotStart: "claude-missing" });
+    for (const [id, agent, login] of [
+      ["a-1", 901, "ann"],
+      ["b-1", 902, "bob"],
+    ] as const)
+      await ok(
+        RN1,
+        "POST",
+        "/jobs",
+        session("session"),
+        start(id, agent, login),
+      );
+    expect(await take()).toBeNull();
+    await later(0);
+    expect(f.helds).toMatchObject([
+      { agentId: 901, ask: { on: "computer", reason: "claude-missing" } },
+      { agentId: 902, ask: { on: "computer", reason: "claude-missing" } },
+    ]);
+    // Something else stops them now: each is told that instead.
+    await said("signing-in");
+    await later(0);
+    expect(f.helds.slice(2)).toMatchObject([
+      { agentId: 901, ask: { reason: "signing-in" } },
+      { agentId: 902, ask: { reason: "signing-in" } },
+    ]);
+    // A stop is never held.
+    await ok(RN1, "POST", "/jobs", session("session"), {
+      ...start("b-1", 902, "bob"),
+      spec: { ...start("b-1", 902, "bob").spec, kind: "stop" },
+    });
+    await later(0);
+    expect(f.sent.at(-1)).toMatchObject({ session: "b-1", state: "ended" });
+    // In touch, a held start outlives the deadline an offline computer's has.
+    await said("signing-in");
+    await later(UntakenActor.DEADLINE_MS, 60_000);
+    expect(f.sent.filter((m) => m.session === "a-1")).toEqual([]);
+    // Put right: it's handed, and its agent's ask is cleared.
+    await said();
+    expect(await placement()).toMatchObject({ cannotStart: null });
+    await later(0);
+    expect(f.helds.at(-1)).toMatchObject({ agentId: 901, ask: null });
+    expect(await take()).toMatchObject({ kind: "start", session: "a-1" });
   });
 
   it("waits for a computer an object just started hasn't heard yet: its report is held in memory", async () => {

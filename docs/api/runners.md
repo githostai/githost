@@ -356,14 +356,16 @@ names another `runner`. A start with `"wait": false` waits for neither: it goes 
 or is refused 409 `waits-for-computer` where that's nowhere. Failing
 those, a helper started by an agent running on one of them starts beside it while that computer is online and
 has room; otherwise githost picks an online one (its githost-runner is connected, or called in
-the last 3 minutes) with room, the most room first, else the one seen most recently, online or not, full or
+the last 3 minutes) with room and where agents can start, the most room first, else the one seen most recently, online or not, full or
 not, since its queue holds the start until it has a place. An agent that has never run is refused when its
 owner has neither a computer nor a Claude credential, with both ways to fix it.
 
 The answer says where it went: `place` is `githost` in githost's own container, `codespace` in a person's own codespace, or `computer`, and `waits` is `offline` or `full`
-when its computer can't run it yet, else null. In a person's codespace it's `full`, `sign-in` while nobody is signed
+when its computer can't run it yet, or what stops every agent from starting there, as its `githost-runner` last reported it
+(`cannot_start`): `claude-missing`, `not-trusted` or `signing-in`. Its computer's queue holds the start then, still handing
+over stops and retires, and lets it go as soon as a report no longer says so. Otherwise it's null. In a person's codespace it's `full`, `sign-in` while nobody is signed
 in to Claude there, `not-standing-by` where the person has stopped agents, or `stopped` where they stopped the codespace. A session on githost because its computer couldn't take
-it has `overflowed`, `offline` or `full`. So does one on another computer than its conversation's, which was
+it has `overflowed`: `offline`, `full`, `claude-missing` or `not-trusted`. So does one on another computer than its conversation's, which was
 offline: `overflowed` is `offline`, and it begins a new conversation. One back on githost because the computer it
 ran on was removed, with none left and nobody having chosen where it runs (or only that computer), has `overflowed` `removed`, and whoever
 answers for it is told.
@@ -414,7 +416,7 @@ of your agents runs, from its next start. An organization's owners use
 `PATCH /api/v3/orgs/<org>/agents/<name>`.
 
 - `place` is `computer`, `codespaces`, `githost`, or `computer-or-githost`: a computer, and githost when that's
-  offline or full, decided at each start.
+  offline, full or can't start agents, decided at each start.
 - `codespaces` is a person's own codespaces, and never a computer or githost's own containers, for the agent and
   every agent below it. A start goes back to the codespace its last conversation is in. Otherwise it goes to one
   signed in to Claude with room, one that's up before one asleep, which it wakes. With none like that, it waits in
@@ -440,7 +442,9 @@ While nobody has chosen, an agent starts where it last ran, and one that has nev
 computers if there are any, and on githost if there are none. An organization's agent uses the organization's
 computers. A session in somebody's own Claude Code doesn't count as having run.
 
-Only a computer that's offline or full, or none at all, sends a `computer-or-githost` start to githost. Where
+Only a computer that's offline, full or can't start any agent (`claude-missing` or `not-trusted`), or none at all, sends a
+`computer-or-githost` start to githost. A computer that can't start agents keeps an agent whose last conversation is there: the
+start waits. While somebody is signing in to Claude there (`signing-in`), every start waits. Where
 the computer doesn't take agents from whoever starts it, the start is refused, 422 `not-allowed`, saying whom to
 ask.
 

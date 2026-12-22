@@ -2,6 +2,7 @@
 // has said something about that. Pure, over a page's rows (./spoke.ts reads them).
 import { statusWords } from "../status-html.ts";
 import { whoDid } from "../format.ts";
+import { cannotStartOf } from "@githost/lib/cannot-start";
 import { heldWords, type Held } from "@githost/lib/held-words";
 
 /** The issue or pull request a status is indexed by. */
@@ -118,9 +119,11 @@ export function heldAsk(asks: Spoke["asks"]): {
     full: false,
     stopped: r.stopped,
   });
+  const waits =
+    asks.thing === "offline" ? "offline" : cannotStartOf(asks.thing);
   const held: Held | null =
-    asks.on === "computer" && asks.thing === "offline"
-      ? { on: "computer", name, waits: "offline", mine: true }
+    asks.on === "computer" && waits !== null
+      ? { on: "computer", name, waits, mine: true }
       : asks.on !== "codespace"
         ? null
         : asks.thing === "runner"
