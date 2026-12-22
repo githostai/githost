@@ -9057,12 +9057,12 @@ void describe("server rendering", () => {
         JSON.parse(again.html) as {
           session: string;
           login: string;
-          awake: boolean;
+          state: string;
         }[]
-      ).map((a) => [a.session, a.login, a.awake]),
+      ).map((a) => [a.session, a.login, a.state]),
       [
-        ["s1", "acceptance/scout", true],
-        ["s2", "ada/builder-1", false],
+        ["s1", "acceptance/scout", "awake"],
+        ["s2", "ada/builder-1", "asleep"],
       ],
     );
     // Nobody else's, and nobody's when the list can't be read: one's own files still open.
