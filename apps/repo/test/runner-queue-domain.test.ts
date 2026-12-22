@@ -4982,6 +4982,38 @@ describe("a person's own codespace", () => {
     expect(last()).toBeNull();
   });
 
+  it("tells what its agents' folders hold as last said, up or down, and keeps it where nothing can be read", async () => {
+    const f = await fresh(CS);
+    await putOk({ start: true });
+    await later(0);
+    await takeOne();
+    const last = (): unknown =>
+      Reflect.get(Object(f.machines.at(-1)), "folders");
+    const folder = {
+      agent: "ann/scout",
+      path: "/work/ann/scout",
+      bytes: 4096,
+      last_used_at: 5,
+      looked_at: 7,
+      session: false,
+      retired: true,
+      loose: { files: 1, named: ["notes.txt"], whole: true },
+      unpushed: null,
+    };
+    await report({ unpushed: null });
+    expect(last()).toBeUndefined();
+    await report({ agent_folders: { folders: [folder], more: 2 } });
+    expect(last()).toEqual({ folders: [folder], more: 2 });
+    const told = f.machines.length;
+    await report({ agent_folders: { folders: [folder], more: 2 } });
+    await report({ agent_folders: "none" });
+    expect(f.machines).toHaveLength(told);
+    await report({ machine: { state: "ShuttingDown" } });
+    expect(last()).toEqual({ folders: [folder], more: 2 });
+    await report({ agent_folders: { folders: [], more: 0 } });
+    expect(last()).toEqual({ folders: [], more: 0 });
+  });
+
   const enqueue = (id: string, agentId: number) =>
     ok(CS, "POST", "/jobs", session("session"), job(id, agentId));
   /** What was last told to its person's Account of it. */

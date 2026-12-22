@@ -82,6 +82,7 @@ import * as Credential from "@githost/auth/credential";
 import { namedByIds, reposByIds, type Reads } from "@githost/directory/read";
 import * as Inbound from "@githost/lib/inbound";
 import { machineSetupOf } from "@githost/lib/machine-setup";
+import { agentFoldersOf } from "@githost/lib/agent-folders";
 import { machineUnpushedOf } from "@githost/lib/machine-unpushed";
 import { ranOnOf } from "@githost/lib/agent-model";
 import { sessionAskingOf } from "@githost/lib/session-asking";
@@ -758,6 +759,8 @@ function reportOf(b: Record<string, unknown>): RunnerQueue.Report {
       b["unpushed"] === undefined
         ? undefined
         : (machineUnpushedOf(b["unpushed"]) ?? null),
+    // What agents' folders hold there: said after a look alone, so nothing said leaves what was.
+    agent_folders: agentFoldersOf(b["agent_folders"]),
     standing_by: chosenOf(b["standing_by"]),
     // How many it runs at once, from its own config file; its queue checks the range.
     capacity: typeof b["capacity"] === "number" ? b["capacity"] : undefined,

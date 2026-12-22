@@ -16,6 +16,7 @@ import type * as Inbound from "@githost/lib/inbound";
 import type { MachineCrash } from "@githost/lib/machine-crash";
 import type { MachineSetup } from "@githost/lib/machine-setup";
 import type { MachineState } from "@githost/lib/machine-state";
+import type { AgentFolders } from "@githost/lib/agent-folders";
 import type { MachineUnpushed } from "@githost/lib/machine-unpushed";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -75,6 +76,7 @@ function messageOf(
       signedIn: row?.signedIn ?? null,
       setup: row?.setup ?? null,
       unpushed: row?.unpushed ?? null,
+      folders: CodespaceSql.selectFolders(context.sql),
       ...(crash === undefined ? {} : { crash }),
       sandbox: null,
       standing: StandingBy.standing(context) ?? { on: false, choice: 0 },
@@ -227,7 +229,8 @@ async function noteReport(
   const signedIn = signedInMoved(context, report.claude_signed_in);
   const setUp = setupMoved(context, report.setup);
   const unpushed = unpushedMoved(context, report.unpushed);
-  const moved = signedIn || setUp || unpushed || chose;
+  const folders = foldersMoved(context, report.agent_folders);
+  const moved = signedIn || setUp || unpushed || folders || chose;
   if (moved) await tell(context, state, idleMinutes, now, null);
   else await noteMachine(context, state, idleMinutes, now);
   return moved;
@@ -286,6 +289,19 @@ function unpushedMoved(
   const kept = CodespaceSql.select(context.sql)?.unpushed ?? null;
   if (JSON.stringify(kept) === JSON.stringify(unpushed)) return false;
   CodespaceSql.setUnpushed(context.sql, unpushed);
+  return true;
+}
+
+/** Whether a codespace's report says anew what agents' folders hold there; kept if so (1 R, 1 W). */
+function foldersMoved(
+  context: Ctx.Context,
+  folders: AgentFolders | undefined,
+): boolean {
+  if (context.entity.kind !== "codespace" || folders === undefined)
+    return false;
+  const kept = CodespaceSql.selectFolders(context.sql);
+  if (JSON.stringify(kept) === JSON.stringify(folders)) return false;
+  CodespaceSql.setFolders(context.sql, folders);
   return true;
 }
 

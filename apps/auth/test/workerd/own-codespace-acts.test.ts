@@ -1626,6 +1626,36 @@ describe("what its machine says of it", () => {
     expect((await read(c.id))?.unpushed).toEqual(unpushed);
     await machineSays(c.id, { unpushed: null, at: at + 4 });
     expect((await read(c.id))?.unpushed).toBeNull();
+    // What its agents' folders hold is on its own answer, and never in the list. Not said, it stands.
+    const own = async (): Promise<unknown> =>
+      Reflect.get(
+        Object((await send("GET", "/codespaces/" + c.name, undefined)).body),
+        "folders",
+      );
+    expect(await own()).toBeUndefined();
+    const folders = {
+      folders: [
+        {
+          agent: "mona/scout",
+          path: "/work/mona/scout",
+          bytes: 4096,
+          last_used_at: 5,
+          looked_at: 7,
+          session: false,
+          retired: true,
+          loose: { files: 1, named: ["notes.txt"], whole: true },
+          unpushed: null,
+        },
+      ],
+      more: 1,
+    };
+    await machineSays(c.id, { folders, at: at + 5 });
+    await machineSays(c.id, { state: "Shutdown", at: at + 6 });
+    expect(await own()).toEqual(folders);
+    const listed = await send("GET", "/codespaces", undefined);
+    expect(listed.status).toBe(200);
+    expect(JSON.stringify(listed.body)).toContain(c.name);
+    expect(JSON.stringify(listed.body)).not.toContain("notes.txt");
     // One deleted since is nobody's to keep, and isn't an error.
     await machineSays("r-none", { state: "Shutdown" });
   });
