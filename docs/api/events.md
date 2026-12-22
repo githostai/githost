@@ -12,7 +12,7 @@ are ready.
 
 ### `GET /api/events`
 
-`{"events": [event], "cursor", "older", "withheld"?, "omitted"?, "joined"?}`, events oldest first.
+`{"events": [event], "cursor", "older", "withheld"?, "omitted"?, "incomplete"?, "joined"?}`, events oldest first.
 
 | Parameter |                                                                                                                           |
 | --------- | ------------------------------------------------------------------------------------------------------------------------- |
@@ -45,6 +45,9 @@ earlier events are in a page without `after`.
   repository's events are all there, as they are for anyone.
 - `omitted`: how many owners this read left out. One read covers 16 owners' feeds, your own first,
   however many repositories each has. With `repo=`, any repository you can read is covered.
+- `incomplete`: with `actor`, `true` when they acted in more than 500 of one owner's repositories. The
+  read covers the 500 made last; ask with `repo` for any other. With `after`, an answer
+  with nothing new can leave it out.
 - `joined`: owners followed from now on, because you gained access to them after the cursor was
   given. What happened there before isn't in `events`; read a page without `after` if you need it.
 - `410` `{type: "cursor-gone", message, cursor}`: some events after your cursor are past the feed's
