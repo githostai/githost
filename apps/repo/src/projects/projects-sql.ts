@@ -3668,7 +3668,14 @@ function setTeamCollaborators(
       );
 }
 
-export type { DeletedItem, StateCounts, StateRow, TreeChange, WorkflowSave };
+export type {
+  DeletedItem,
+  KeptItem,
+  StateCounts,
+  StateRow,
+  TreeChange,
+  WorkflowSave,
+};
 export {
   selectTeamCollaborators,
   selectTeamRole,
