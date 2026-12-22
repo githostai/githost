@@ -41,6 +41,7 @@ An admin's delete hides an issue at once and keeps it for 90 days, so a restore 
 
 - **Projects** move its item to a table no view reads ([Projects](projects.md)).
 - **The owner's feed, agents' activity and Home's closed issues** keep their rows, and every read leaves out those about an issue in the Tenant's `deleted_issues` (`apps/repo/src/tenant/deleted-issues`). The repository's `review/removed` puts it there and `review/upsert` takes it out. The Tenant passes it on to the home of every agent that acted there, after whatever it sent before.
+- **An issue it mentioned** keeps only which issue mentioned it. One in the same repository is read there, and one in another repository through `POST /reads/named`, for whoever is looking, so a deleted one isn't found.
 
 When you keep an issue's title or words somewhere new, add it here.
 

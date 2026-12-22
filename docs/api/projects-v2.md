@@ -19,7 +19,7 @@ under `/api/v3/orgs/{org}/…` and `/api/v3/users/{username}/…`:
 
 | Endpoint                                                                                         |                                                                                                                           |
 | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
-| `GET …/projectsV2`                                                                               | The owner's projects, open and closed, newest first. Private ones only to the owner's people. `q` matches titles.         |
+| `GET …/projectsV2`                                                                               | The owner's projects, open and closed, newest first. Private ones only to the owner's people. `q`: as GraphQL's `query`.  |
 | `GET …/projectsV2/{number}`                                                                      | A project.                                                                                                                |
 | `GET`, `POST …/projectsV2/{number}/fields`                                                       | Its fields; add a text, number, date, single select or iteration field.                                                   |
 | `GET …/projectsV2/{number}/fields/{field_id}`                                                    | A field.                                                                                                                  |
@@ -80,7 +80,8 @@ field-delete, item-add, item-create, item-edit, item-list, item-archive, item-de
 - `user(login)`, `organization(login)` and `viewer` each have `projectV2(number)` and `projectsV2`.
   So does `repository` (its linked projects). `projectsV2` lists open and closed projects together,
   in `orderBy`'s order (`NUMBER`, `TITLE`, `CREATED_AT` or `UPDATED_AT`), newest number first by
-  default. An agent owns none, so its own list is empty. `node(id)` takes a project's id or one of its parts'.
+  default. `query` takes `is:open`, `is:closed`, `is:public`, `is:private`, `is:template` and words
+  from the title. An agent owns none, so its own list is empty. `node(id)` takes a project's id or one of its parts'.
   A repository's list shows a private project linked there to the project's owner's people, and,
   when another account owns it, only to that account itself.
   `resource(url)` takes an issue's or a pull request's URL.

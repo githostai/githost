@@ -15,6 +15,7 @@ import migration0004 from "../../migrations/connector/0004-acts.sql";
 import migration0005 from "../../migrations/connector/0005-one-yes.sql";
 import migration0006 from "../../migrations/connector/0006-made-with.sql";
 import * as AuditStart from "../audit/audit-start.ts";
+import * as CredentialSql from "../credential/credential-sql.ts";
 
 /** The connector aspect's migrations, spread into the Domain's list. Append only. */
 const connectorMigrations: readonly Migration[] = [
@@ -199,6 +200,35 @@ function revokeGrant(sql: SqlStorage, id: string, now: number): boolean {
     .toArray();
   if (ended.length > 0) ensurePrune(sql);
   return ended.length > 0;
+}
+
+/**
+ * End up to `limit` connections that `root`, a token revoked at `at`, approved, or any token that came
+ * from it did (CredentialSql.MADE_WITH_BELOW); how many. Their own tokens are refused from here on, since
+ * whatever takes one asks whether its connection stands, and connector/prune deletes them: a connection
+ * can have hundreds, so they aren't written here.
+ */
+function revokeGrantsMadeWith(
+  sql: SqlStorage,
+  accountId: number,
+  root: string,
+  at: number,
+  limit: number,
+): number {
+  const ended = sql
+    .exec(
+      CredentialSql.MADE_WITH_BELOW +
+        "UPDATE ConnectorGrant SET revokedAt = ?3 WHERE id IN (" +
+        "SELECT g.id FROM below b CROSS JOIN ConnectorGrant g INDEXED BY ConnectorGrantMadeWithId ON g.madeWithId = b.tokenId " +
+        "WHERE g.revokedAt IS NULL LIMIT ?4) RETURNING id",
+      accountId,
+      root,
+      at,
+      limit,
+    )
+    .toArray().length;
+  if (ended > 0) ensurePrune(sql);
+  return ended;
 }
 
 /** End every grant and token (the account revoked or retired). */
@@ -411,6 +441,7 @@ export {
   pairRotated,
   revokeAll,
   revokeGrant,
+  revokeGrantsMadeWith,
   revokePair,
   rotate,
   selectCode,

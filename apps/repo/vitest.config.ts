@@ -80,6 +80,8 @@ export default defineConfig({
           UsageNoticeQueue: "githost-usage-notice",
           // githost tokens a refused push held (git-receive.ts sendLeaked), consumed in auth.
           CredentialLeakedQueue: "githost-credential-leaked",
+          // What the Tenant tells agents' Accounts of a saved Claude secret, consumed in auth.
+          SessionMovedQueue: "githost-session-moved",
           // Webhook deliveries (webhooks-port.ts): webhooks.test.ts counts sends through a fake port.
           HookDeliveriesQueue: "githost-hook-deliveries",
           // Hooks that may call out (pushhooks-runs.ts): the tests take each run from a fake port.

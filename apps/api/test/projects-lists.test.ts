@@ -56,6 +56,14 @@ describe("GET /users/{user}/projectsV2 and /orgs/{org}/projectsV2", () => {
     expect(got.next).toBeUndefined();
   });
 
+  it("takes is:open, is:closed and words in q", async () => {
+    const w = fakeWorld({ tenant: standing("owner") });
+    const of = async (q: string) =>
+      (await listed(w, "/api/v3/users/mona/projectsV2?q=" + q)).numbers;
+    expect(await of("is:open")).toEqual([4, 2, 1]);
+    expect(await of("road+is:closed")).toEqual([3]);
+  });
+
   it("hides a private Project from a stranger, and shows it to its owner", async () => {
     const w = fakeWorld({ tenant: standing("outside") });
     const stranger = await listed(
