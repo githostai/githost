@@ -697,6 +697,9 @@ pub(crate) fn diff_with(cfg: &Cfg, g: &gix::Repository, o: &Value, merge_base: &
 /// head's objects its new commits point at. When that pack would hold more than `max_objects` (the
 /// class's limit), the merge's own objects counted, it is a 422 with `cap: "objects"`, before
 /// anything is stored, and a dry run answers it too.
+/// `method: "rebase-onto"` rebases the other way (a branch updated from a fork's or its base's): `ours`'
+/// commits replayed on `theirs`, answered as "rebase", "up-to-date" when `ours` has `theirs` already, or
+/// "fast-forward" when `ours` has no commit of its own. `carry` is as ever: `theirs`' objects.
 /// `method` out: "up-to-date" (theirs already in ours), "fast-forward", the method asked for, or
 /// "conflict" (with the paths, and for rebase the head-side commit that conflicted).
 pub(crate) fn merge(cfg: &Cfg, repo: &str, g: gix::Repository, o: &Value, max_objects: Option<u64>) -> Res<Out> {
@@ -716,7 +719,9 @@ pub(crate) fn merge(cfg: &Cfg, repo: &str, g: gix::Repository, o: &Value, max_ob
         Some(Ok(c)) => Some(c),
         None => None,
     };
-    let method = Method::parse(o.get("method").and_then(Value::as_str))?;
+    let asked = o.get("method").and_then(Value::as_str);
+    let onto = asked == Some("rebase-onto");
+    let method = if onto { Method::Rebase } else { Method::parse(asked)? };
     let s = |v: &Value, k: &str, d: &str| v.get(k).and_then(Value::as_str).unwrap_or(d).to_owned();
     let author = o.get("author").filter(|a| a.is_object()).map(|a| Who { name: s(a, "name", "githost"), email: s(a, "email", "githost@githost") });
     let opts = Opts {
@@ -734,7 +739,12 @@ pub(crate) fn merge(cfg: &Cfg, repo: &str, g: gix::Repository, o: &Value, max_ob
     // The new tip as a commit (`commit_json`), for callers that describe it (the merge queue's
     // merge_group.head_commit); never on a dry run, whose objects are in memory only.
     let described = |id: ObjectId| -> Res<Value> { if dry { Ok(Value::Null) } else { commit_json(&g.find_commit(id)?) } };
-    let outcome = match run(&g, ours, theirs, &opts) {
+    let (base, topic) = if onto { (theirs, ours) } else { (ours, theirs) };
+    let outcome = match run(&g, base, topic, &opts) {
+        // Said of `ours`, which was the topic: one already on `theirs` has nothing to take, and one with
+        // nothing of its own moves to it.
+        Ok(Outcome::FastForward(_)) if onto => Outcome::UpToDate,
+        Ok(Outcome::UpToDate) if onto => Outcome::FastForward(theirs),
         Ok(out) => out,
         Err(e) => return too_far(e),
     };
@@ -1515,6 +1525,54 @@ mod carry_tests {
         assert_eq!((v["v"]["merge"]["state"].as_str(), v["v"]["squash"]["state"].as_str(), v["v"]["rebase"]["state"].as_str()), (Some("clean"), Some("clean"), Some("unavailable")), "{v}");
         let v = able(head_only + 6);
         assert!(["merge", "squash", "rebase"].iter().all(|m| v["v"][m]["state"] == "clean"), "{v}");
+    }
+
+    /// A branch rebased onto another repository's (`rebase-onto`): its own commits replayed on `theirs`, and
+    /// with `carry` the pack holds what `theirs` brings, which the branch's repository doesn't, and
+    /// not the branch's old commits, which it does.
+    #[test]
+    fn a_branch_rebased_onto_a_base_elsewhere_carries_the_bases_objects() {
+        let src = Repo::new("carry-onto");
+        let fork_point = src.commit("base.txt", "the base\n", "base");
+        src.git(&["checkout", "-q", "-b", "side"]);
+        let ours = src.commit("head.txt", "the head's own file\n", "head");
+        src.git(&["checkout", "-q", "-"]);
+        let theirs = src.commit("main.txt", "the base moved on\n", "main");
+        let base_blob = src.git(&["rev-parse", "HEAD:main.txt"]).trim().to_owned();
+        let (url, _) = crate::upload_tests::gateway();
+        let cfg = Cfg { data: src.dir.join("engine"), ..crate::upload_tests::cfg(&url) };
+        let repo = "fork3";
+        let pack = super::super::objects_dir(&cfg, repo).join("pack");
+        std::fs::create_dir_all(&pack).unwrap();
+        src.git(&["pack-objects", "-q", "--all", "--delta-base-offset", pack.join("pack").to_str().unwrap()]);
+        let before: std::collections::HashSet<_> = std::fs::read_dir(&pack).unwrap().flatten().map(|e| e.path()).collect();
+        let ask = |ours: ObjectId, theirs: ObjectId, key: &str, max: Option<u64>| -> (u16, Value) {
+            let o = json!({"key": format!("{repo}/{key}.pack"), "ours": ours.to_string(), "theirs": theirs.to_string(), "method": "rebase-onto", "dryRun": false, "carry": true, "now": 1_700_000_000});
+            match merge(&cfg, repo, open(&cfg.data.join(repo)).unwrap(), &o, max).unwrap() {
+                Out::Json(s, v) => (s, v),
+                _ => panic!("not JSON"),
+            }
+        };
+        // The base's commit, tree and file, and the replayed commit, its tree and its file: past five, refused.
+        assert_eq!(ask(ours, theirs, "over", Some(5)).0, 422);
+        let (status, v) = ask(ours, theirs, "onto", Some(6));
+        assert_eq!((status, v["method"].as_str(), v["pack"]["objects"].as_u64()), (200, Some("rebase"), Some(6)), "{v}");
+        assert_eq!(v["rewritten"], json!([[ours.to_string(), v["oid"]]]), "{v}");
+        let stored: Vec<String> = std::fs::read_dir(&pack)
+            .unwrap()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| !before.contains(p) && p.extension().is_some_and(|x| x == "idx"))
+            .flat_map(|p| src.git(&["verify-pack", "-v", p.to_str().unwrap()]).lines().map(str::to_owned).collect::<Vec<_>>())
+            .collect();
+        let holds = |id: &str| stored.iter().any(|l| l.starts_with(id));
+        assert!(holds(&theirs.to_string()) && holds(&base_blob) && holds(v["oid"].as_str().unwrap()), "{stored:?}");
+        assert!(!holds(&ours.to_string()), "{stored:?}");
+        // A branch that has the base already, and one with nothing of its own.
+        let (_, v) = ask(ours, fork_point, "has-it", None);
+        assert_eq!((v["method"].as_str(), v["oid"].as_str()), (Some("up-to-date"), Some(ours.to_string().as_str())), "{v}");
+        let (_, v) = ask(fork_point, theirs, "behind", None);
+        assert_eq!((v["method"].as_str(), v["oid"].as_str()), (Some("fast-forward"), Some(theirs.to_string().as_str())), "{v}");
     }
 
     /// githost's own tokens in what the engine makes: a suggestion's line or a blob made
