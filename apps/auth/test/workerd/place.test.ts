@@ -1,5 +1,6 @@
 // Where an agent runs: who chooses, what a start does with the choice, and that an agent started by an
 // agent runs only where its starter may.
+import { CANNOT_START, type CannotStart } from "@githost/lib/cannot-start";
 import {
   env,
   runDurableObjectAlarm,
@@ -92,13 +93,32 @@ const keep = async (kept: boolean): Promise<void> => {
 };
 
 /** What r1's own queue says of it. */
-const computer = async (online: boolean, room: number): Promise<void> => {
+const computer = async (
+  online: boolean,
+  room: number,
+  cannotStart: CannotStart | null = null,
+): Promise<void> => {
   await runInDurableObject(
     env.RunnerQueueDomain.getByName("rr1"),
     async (_i, state) => {
-      await state.storage.put("placement", { online, room });
+      await state.storage.put("placement", { online, room, cannotStart });
     },
   );
+};
+
+/** `id` is on now, and last said `cannotStart` stops every agent from starting there. */
+const said = async (
+  id: string,
+  cannotStart: CannotStart | null,
+): Promise<void> => {
+  await runInDurableObject(stubOf("person"), (_i, state) => {
+    state.storage.sql.exec(
+      "UPDATE Runner SET lastUsedAt = ?, cannotStart = ? WHERE id = ?",
+      Date.now(),
+      cannotStart,
+      id,
+    );
+  });
 };
 
 async function pick(
@@ -1011,6 +1031,97 @@ describe("a start", () => {
       expect(field(body, "runner")).not.toBe("r1");
       expect(body).toMatchObject({ overflowed: short });
     });
+
+  for (const cannot of ["claude-missing", "not-trusted"] as const) {
+    it(`a first start goes to githost where no agent can start on the computer (${cannot}), and says why (githost#639)`, async () => {
+      await world();
+      await keep(true);
+      await choose(on("computer-or-githost"));
+      await computer(true, 4, cannot);
+      const { status, body } = await start();
+      expect(status).toBe(202);
+      expect(field(body, "runner")).not.toBe("r1");
+      expect(body).toMatchObject({ overflowed: cannot, place: "githost" });
+      expect(body).not.toHaveProperty("waits");
+    });
+
+    it(`an agent whose conversation is on that computer waits there (${cannot})`, async () => {
+      await world();
+      await choose(on("computer-or-githost"));
+      await keep(true);
+      // r1's queue keeps what it said across tests: it can take one again.
+      await computer(true, 4);
+      await ranOn("r1", "computer");
+      // Stopped rather than failed, so a start goes on with its conversation.
+      await runInDurableObject(stubOf("agent"), (_i, state) => {
+        state.storage.sql.exec(
+          "UPDATE Session SET endedWhy = 'stopped', stopCause = 'stopped' WHERE state = 'ended'",
+        );
+      });
+      await computer(true, 4, cannot);
+      expect((await start()).body).toMatchObject({
+        runner: "r1",
+        overflowed: null,
+        waits: cannot,
+      });
+    });
+
+    it(`with no Claude credential for githost, it waits there (${cannot})`, async () => {
+      await world();
+      await choose(on("computer-or-githost"));
+      await said("r1", cannot);
+      await computer(true, 4, cannot);
+      expect((await start()).body).toMatchObject({
+        runner: "r1",
+        overflowed: null,
+        waits: cannot,
+      });
+    });
+  }
+
+  it("never moves for a sign-in under way on its computer: it waits there", async () => {
+    await world();
+    await keep(true);
+    await choose(on("computer-or-githost"));
+    await computer(true, 4, "signing-in");
+    expect((await start()).body).toMatchObject({
+      runner: "r1",
+      overflowed: null,
+      waits: "signing-in",
+    });
+  });
+
+  it("on any of its owner's computers, goes to one where agents can start before a roomier one where none can", async () => {
+    await world();
+    await runInDurableObject(stubOf("person"), (_i, state) => {
+      const { sql } = state.storage;
+      RunnerSql.insert(sql, {
+        accountId: ACCOUNTS.person,
+        id: "r2",
+        name: "small",
+        kind: "local",
+        capacity: 1,
+        hash: "h2",
+        agentId: null,
+        createdBy: ACCOUNTS.person,
+        createdAt: Date.now(),
+      });
+      sql.exec("UPDATE Runner SET lastUsedAt = ? WHERE id = 'r2'", Date.now());
+    });
+    await said("r1", null);
+    expect(await pick()).toMatchObject({ id: "r1", cannotStart: null });
+    for (const cannot of CANNOT_START) {
+      await said("r1", cannot);
+      expect(await pick()).toMatchObject({ id: "r2", cannotStart: null });
+      // Named, or where its conversation is, it's still that one, and the other is offered.
+      expect(await pick({ runner: "r1" })).toMatchObject({
+        id: "r1",
+        cannotStart: cannot,
+        others: [{ id: "r2" }],
+      });
+      expect(await pick({ resumes: "r1" })).toMatchObject({ id: "r1" });
+    }
+  });
 
   it("waits for the computer when that's the only place, asking its queue nothing", async () => {
     await world();

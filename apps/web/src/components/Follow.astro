@@ -1,0 +1,27 @@
+---
+/**
+ * What keeps up by itself while something it shows is moving, such as what the reader just pressed: while `on`,
+ * the page asks for itself again (lib/live-ask.ts) and writes what changed into the parts inside it marked
+ * `data-live-part`, and stops once a fresh one comes back without `on`. `now` says how it stands in a few words,
+ * read out when it changes. One to a page. A list's rows, and a control another could take the place of, carry
+ * their own `data-live-key`.
+ *
+ * @example <Follow on={mirror.pending} now={mirror.pending ? "Pushing" : "Pushed"}><p data-live-part="push">…</p></Follow>
+ */
+interface Props {
+  /** Whether something here is still on its way. */
+  on: boolean;
+  /** How it stands, in words. Left out where something inside says it in `data-state`. */
+  now?: string | undefined;
+}
+const { on, now } = Astro.props;
+---
+<div data-live-page data-live={on ? "" : undefined}>
+  <p class="sr-only" role="status" data-live-say></p>
+  {now !== undefined && <span class="sr-only" hidden data-live-part="now" data-state={now}></span>}
+  <slot />
+</div>
+<script>
+  import { keepAsking } from "../lib/live-ask";
+  keepAsking((state) => (state === "" ? "" : `${state}.`));
+</script>
