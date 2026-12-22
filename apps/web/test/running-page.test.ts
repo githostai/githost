@@ -128,6 +128,12 @@ void test("standing: a pull request's version and a bare commit aren't said to b
     from: "From pull request #9",
     place: "not part of ada/trip",
   });
+  assert.deepEqual(standing("ada/trip", "refs/reviews/x"), {
+    from: "From refs/reviews/x",
+    place: "maybe not part of ada/trip",
+  });
+  for (const mine of ["refs/tags/v1", "trip", ""])
+    assert.equal(standing("ada/trip", mine).from, null);
   for (const id of ["0123456789abcdef0123456789abcdef01234567", "0123456"])
     assert.deepEqual(standing("ada/trip", id), {
       from: "From commit 0123456",

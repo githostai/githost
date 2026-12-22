@@ -39,5 +39,8 @@ export function standing(
       from: `From commit ${version.slice(0, 7)}`,
       place: `maybe not part of ${repo}`,
     };
+  // Any other full name opens too, whatever work is kept under it. A short one only finds a branch or a tag.
+  if (/^refs\/(?!heads\/|tags\/)/.test(version))
+    return { from: `From ${version}`, place: `maybe not part of ${repo}` };
   return { from: null, place: `in ${repo}` };
 }
