@@ -815,6 +815,13 @@ function selectAllowing(
   };
 }
 
+/** No pull lets maintainers push to its branch any more. */
+function forgetMaintainers(sql: SqlStorage): void {
+  sql.exec(
+    "UPDATE pulls SET maintainers_act = NULL WHERE maintainers_act IS NOT NULL",
+  );
+}
+
 /** The newest pull from this repository's branch `ref`, open or not. */
 function selectNewestFrom(
   sql: SqlStorage,
@@ -3029,6 +3036,7 @@ export {
   selectPulls as list,
   selectAllowing,
   selectMaintained,
+  forgetMaintainers,
   selectNewestFrom,
   selectOpenPullsWithHead,
   selectMergedFrom,

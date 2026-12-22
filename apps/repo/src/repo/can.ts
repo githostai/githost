@@ -807,20 +807,39 @@ interface CanLacks {
 }
 
 /**
- * Why the caller's credential leaves this repository out (a token's list, a job's own), or that
- * an agent has no role here, or null. Tokens name `repoId` (grantedId); a job's token is only ever its own's
- * (`ownId`).
+ * Why the caller's credential leaves this repository out (a token's list, a job's own), or null.
+ * Tokens name `repoId` (grantedId); a job's token is only ever its own's (`ownId`).
  */
-function outsideOf(
+function ungranted(
   f: CanFacts,
   c: Claims | undefined,
   repoId: number,
   ownId: number,
+): CanLacks | null {
+  if (
+    f.token !== null &&
+    f.token.repos !== "all" &&
+    !f.token.repos.includes(repoId)
+  )
+    return {
+      code: "token_limit",
+      message: "this token is not granted this repository",
+    };
+  if (c?.kind === "job" && c.repoId !== ownId)
+    return {
+      code: "token_limit",
+      message: "this job's token is another repository's",
+    };
+  return null;
+}
+
+/** Why the caller is outside this repository: an agent with no role here, or `ungranted`; or null. */
+function outsideOf(
+  f: CanFacts,
+  credential: CanLacks | null,
   visibility: Repo.Visibility,
   read: boolean,
 ): CanLacks | null {
-  const without = (repos: readonly number[] | "all"): boolean =>
-    repos !== "all" && !repos.includes(repoId);
   if (f.ended) return { code: "agent_ended", message: AGENT_ENDED };
   // An agent works where it holds a role (githost#609, #734), and nowhere on what a signed-in account may do
   // without one: it reads what's public, as a visitor may. In private, no role is already nothing
@@ -836,17 +855,7 @@ function outsideOf(
       message: "this agent has no role on this repository",
       hint: "an administrator of the repository can give it one",
     };
-  if (f.token !== null && without(f.token.repos))
-    return {
-      code: "token_limit",
-      message: "this token is not granted this repository",
-    };
-  if (c?.kind === "job" && c.repoId !== ownId)
-    return {
-      code: "token_limit",
-      message: "this job's token is another repository's",
-    };
-  return null;
+  return credential;
 }
 
 /** The refusal for a permission the token or the job's token lacks, or null. */
@@ -1664,7 +1673,7 @@ async function canModCall(
  * yes from both sides, each asked now and neither kept:
  * - the parent says there's an open pull request from the branch whose author lets its maintainers push
  *   there, and that this caller may write all of it (forks/maintained, 1);
- * - and that author could push to the branch here now, as they let them (canStill, ≤2).
+ * - and that author could push to the branch here now, whatever folder, as they let them (canStill, ≤2).
  * Only a person or an agent with its own seal, only a branch that's there, and never the default one,
  * whose workflows and register.ts run as the repository's own. A fork an organization owns takes none, as on GitHub. What
  * this repository says no to by name stays no: an agent kept out of it here, and a block, a stop, an
@@ -1710,7 +1719,9 @@ async function throughPull(
   if (said === "gone" || said.pull === null) return undefined;
   const { number, act } = said.pull;
   try {
-    await canStill(access, act, "contents:write", { ref });
+    const author = await canStill(access, act, "contents:write", { ref });
+    // Held to some folders, they can't let anyone write the others.
+    if (author.paths.scopes.some((s) => s.except !== true)) return undefined;
   } catch (error) {
     if (error instanceof HttpError && error.status < 500) return undefined;
     throw error;
@@ -1759,11 +1770,15 @@ async function canAs(
   checkGrantVersion(f);
   const role =
     f.keep !== null ? keepRole(f, f.keep, repo.repoId, action, params) : f.role;
-  const outside = outsideOf(
+  const credential = ungranted(
     f,
     decidingClaims(access.claims),
     grantedId(repo),
     repo.repoId,
+  );
+  const outside = outsideOf(
+    f,
+    credential,
     repo.visibility,
     action.endsWith(":read"),
   );
@@ -1788,8 +1803,14 @@ async function canAs(
       )),
       visitor: true,
     };
-  // An agent with no role of its own here may still be let in by a pull request, which is asked last.
-  const stray = asMaintainer && outside?.code === "role_required";
+  // An agent with no role of its own on a public fork may still be let in by a pull request, which is asked
+  // last; never past a credential that leaves the fork out.
+  const stray =
+    asMaintainer &&
+    outside?.code === "role_required" &&
+    credential === null &&
+    repo.visibility === "public" &&
+    repo.parentId !== null;
   if (outside !== null && !stray) {
     // 403, not a visitor's 401: the credential is good, and git would ask for another.
     if (repo.visibility === "public")

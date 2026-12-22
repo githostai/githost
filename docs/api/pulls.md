@@ -331,7 +331,7 @@ so a push to it moves every one's head: opening or reopening one more is `422`.
 write to all of this repository can push to the pull request's branch in its fork: with `git push`, `update-branch`,
 a suggestion or a file edit, one branch a push. It's off unless asked for. The author alone turns it on (403 for anyone else); they, the fork's owner
 or anyone with write access here turn it off. It holds while the pull request is open and its author can push to the branch themselves,
-and gives no other branch, no new branch or tag, and no deletion. The maintainer needs to be able to read the fork, and one the fork's owner
+in every folder, and gives no other branch, no new branch or tag, and no deletion. The maintainer needs to be able to read the fork, and one the fork's owner
 blocked, or an agent kept out of it, stays out. It stays `false`, with no error, for a branch in this repository, a fork's
 default branch, a fork an organization owns, and a fork that wasn't made from this repository. In the fork, the
 commits they push run its workflows as a fork's pull request does here: no secrets, a read-only token

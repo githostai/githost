@@ -219,6 +219,23 @@ describe("a push to a fork through a pull request", () => {
       ).through,
     ).toEqual({ repoId: PARENT, number: 12 });
     expect(refusal((await ask({ parent: theirs })).said)).toBe(403);
+    // Or may write only some of its folders, which isn't the whole branch to let anyone into.
+    expect(
+      refusal(
+        (
+          await ask({
+            parent: theirs,
+            author: {
+              role: "write",
+              inside: true,
+              paths: [
+                { accountId: OTHER, login: "other", patterns: ["docs/**"] },
+              ],
+            },
+          })
+        ).said,
+      ),
+    ).toBe(403);
     // And one who let them with a credential that couldn't push.
     const act = actOf(OWNER, null, {
       credential: {
@@ -258,6 +275,8 @@ describe("a push to a fork through a pull request", () => {
       // From a Tenant that doesn't say yet.
       [{ caller: { org: undefined } }, 403],
       [{ claims: person(PERSON, token) }, 403],
+      // An agent's own is held to its repositories as a person's is.
+      [{ claims: person(AGENT, token, "agent") }, 403],
       [
         {
           claims: person(PERSON, {
@@ -269,6 +288,8 @@ describe("a push to a fork through a pull request", () => {
         403,
       ],
       [{ entity: { visibility: "private" } }, 404],
+      [{ claims: agent, entity: { visibility: "internal" } }, 404],
+      [{ claims: agent, entity: { parentId: null } }, 403],
       [{ entity: { parentId: null } }, 403],
     ];
     for (const [given, status] of cases) {
@@ -431,6 +452,16 @@ describe("a pull request that lets maintainers push to its branch", () => {
       expect(ForksOps.allowed(access.context, 4004).pulls).toEqual([]);
       edit(access, acting(OTHER, "read"), number, { state: "closed" });
       expect(list().pulls).toEqual([]);
+    });
+  });
+
+  it("is off after the parent goes back to an earlier moment, which would undo one taken back since", async () => {
+    await inParent(true, (access, number) => {
+      ForksOps.recovered(access.context, null, T0 + 1, T0 + 1);
+      expect(
+        PullsSql.selectRow(access.context.sql, number)?.maintainersAct,
+      ).toBeNull();
+      expect(ForksOps.allowed(access.context, 3003).pulls).toEqual([]);
     });
   });
 

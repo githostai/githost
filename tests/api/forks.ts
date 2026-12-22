@@ -477,21 +477,28 @@ export async function run(t: Helpers) {
   await check(
     "forks: a pull request that allows maintainers' edits lets the base's writer push to its branch in the fork, and nowhere else (#800)",
     async () => {
-      const open = `fk-${R}-open`;
-      await t.mkRepo(open, {
-        admins: [adm.name],
-        writers: [alice.name],
-        readers: [rita.name],
+      // A person's own, since the acceptance organization's are never public.
+      const name = `fk-${R}-open`;
+      const open = `${adm.name}/${name}`;
+      await ok("POST", "/api/v3/user/repos", {
+        auth: bearer(adm),
+        body: { name, private: false },
       });
+      const invited = await ok<{ id: number }>(
+        "PUT",
+        `${V(open)}/collaborators/${encodeURIComponent(alice.name)}`,
+        { auth: bearer(adm), body: { permission: "push" } },
+      );
+      await ok(
+        "PATCH",
+        `/api/v3/user/repository_invitations/${String(invited.id)}`,
+        { auth: `Bearer ${String(alice.session)}` },
+      );
       const src = join(tmp, "fk-open");
       await git(tmp, "init", "-q", "-b", "main", src);
       await commit(src, "a.txt", "one\ntwo\n", "one");
       await git(src, "push", "-q", remote(open, alice), "main");
-      await ok("PATCH", V(open), {
-        auth: bearer(adm),
-        body: { private: false },
-      });
-      const mine = `${rita.name}/${open}`;
+      const mine = `${rita.name}/${name}`;
       await ok("POST", `${V(open)}/forks`, { auth: bearer(rita), body: {} });
       await git(src, "switch", "-q", "-c", "fix");
       await commit(src, "b.txt", "one\ntwo\n", "fix");
