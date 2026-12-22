@@ -1692,6 +1692,15 @@ function saveLabel(
   const { sql, entity } = context;
   return context.storage.transactionSync(() => {
     const current = IssuesSql.selectLabelByName(sql, entity.repoId, save.name);
+    if (save.only === "existing" && current === undefined)
+      return notFound("label not found");
+    if (save.only === "new" && current !== undefined)
+      throw new HttpError({
+        status: 422,
+        type: "validation",
+        message: "a label named " + current.name + " exists",
+        errors: [{ resource: "Label", field: "name", code: "already_exists" }],
+      });
     const name = save.newName ?? save.name;
     if (name.trim() === "") invalid("name cannot be blank");
     const taken = IssuesSql.selectLabelByName(sql, entity.repoId, name);

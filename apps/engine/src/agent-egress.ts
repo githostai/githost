@@ -23,6 +23,7 @@ import { HttpError } from "@githost/lib/http-error";
 import * as AgentGithost from "./agent-githost.ts";
 import { GATEWAY_HOST } from "./agent-start.ts";
 import * as ClaudeUsage from "./claude-usage.ts";
+import type * as AgentKeys from "./agent-keys.ts";
 import * as CodespaceSecrets from "./codespace-secrets.ts";
 import * as Door from "./door.ts";
 import * as MachineTools from "./machine-tools.ts";
@@ -133,6 +134,11 @@ interface CodespaceEgress {
   }>;
   /** Put it to sleep, without waiting for its disk to be saved (ContainerDomain's kept). */
   readonly sleep: () => Promise<void>;
+  /** Stand-ins for the held-back secrets of a session there, by name (ContainerDomain's hold). */
+  readonly hold: (
+    session: string,
+    held: readonly AgentKeys.HeldKey[],
+  ) => Promise<Readonly<Record<string, string>>>;
 }
 
 /** Where githostd in a codespace asks for its disk to be saved: answered {size, at} once it is. */
@@ -141,7 +147,7 @@ const SAVED_DISK = "/saved-disk";
 /** Where githostd in a codespace asks for the secrets of the agent whose session it's launching there. */
 const AGENT_SECRETS = /^\/agent-secrets\/([\w-]{1,200})$/;
 
-/** What that agent is given (codespace-secrets.ts). One call to githost. */
+/** What that agent is given (codespace-secrets.ts). One call to githost, and one to the codespace's object. */
 async function agentSecrets(
   request: Request,
   session: string,
@@ -156,6 +162,7 @@ async function agentSecrets(
       egress.of,
       session,
       egress.githost.keys.open,
+      (held) => egress.hold(session, held),
     ),
     { headers: { "cache-control": "no-store" } },
   );

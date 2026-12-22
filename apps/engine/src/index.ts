@@ -117,6 +117,8 @@ export class ContainerEgress extends WorkerEntrypoint<
           saveDisk: () =>
             this.env.ContainerDomain.getByName(of.runnerId).saveDisk(),
           sleep: () => this.env.ContainerDomain.getByName(of.runnerId).kept(),
+          hold: (session, held) =>
+            this.env.ContainerDomain.getByName(of.runnerId).hold(session, held),
         });
       return await agentEgress(req, {
         of,

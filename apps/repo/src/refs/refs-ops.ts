@@ -29,7 +29,7 @@ import { can, decidingClaims } from "../repo/can.ts";
 import type { Answer as CanAnswer } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Refs from "./refs.ts";
-import { isEnded, isRefName, keptName, ZERO_OID } from "./refs.ts";
+import { isEnded, isStarts, isRefName, keptName, ZERO_OID } from "./refs.ts";
 import * as RefsSql from "./refs-sql.ts";
 import * as OverlapsOps from "../overlaps/overlaps-ops.ts";
 import * as ProtectionSql from "../protection/protection-sql.ts";
@@ -143,6 +143,9 @@ function applyRefs(
           access.context,
           commands.flatMap((c) => (c.new === ZERO_OID ? [] : [c.new])),
         );
+  // Saved work in a public repository is in hidden packs (git-receive.ts), and no clone may reach it.
+  const apart = (c: Refs.Command): boolean =>
+    access.context.entity.visibility === "public" && isEnded(c.name);
   const onDefault = HEADS + access.context.entity.defaultBranch;
   const results = RefsSql.apply(
     access.context.sql,
@@ -160,7 +163,8 @@ function applyRefs(
     commands.flatMap((c, i) =>
       results[i]?.ok === true &&
       c.new !== ZERO_OID &&
-      !c.name.startsWith(QUEUE_REFS)
+      !c.name.startsWith(QUEUE_REFS) &&
+      !apart(c)
         ? [c.new]
         : [],
     ),
@@ -179,7 +183,8 @@ function applyRefs(
           (c, i) =>
             results[i]?.ok === true &&
             c.new !== ZERO_OID &&
-            !reachable.has(c.new),
+            !reachable.has(c.new) &&
+            !apart(c),
         ),
     },
     now,
@@ -784,7 +789,8 @@ function mergedHead(
 }
 
 /**
- * The repository's delete_branch_on_merge, inside the merge's transaction (synchronous): delete the
+ * The repository's delete_branch_on_merge, and a program's start's own branch without it, inside the
+ * merge's transaction (synchronous): delete the
  * merged pull's head branch when it's this repository's (a fork's head isn't ours to delete) and
  * `mergedHead` says it may go. Open pulls into it move to the base it merged into (merge-base-gone.ts). Written as the
  * merge's own update, by the merger; the tip is kept, so it can be restored. Whether it was deleted.
@@ -795,7 +801,11 @@ function deleteMergedHead(
   head: { readonly ref: string; readonly oid: Repo.Oid },
   now: number,
 ): boolean {
-  if (!access.context.entity.settings.deleteBranchOnMerge) return false;
+  if (
+    !access.context.entity.settings.deleteBranchOnMerge &&
+    !isStarts(head.ref)
+  )
+    return false;
   const ref = mergedHead(access.context, head);
   if (ref === undefined) return false;
   const [result] = applyRefs(

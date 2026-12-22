@@ -49,6 +49,8 @@ function underMcp(opened: OpenedClaims | undefined) {
 // The whole Project, which its export reads, bounded by its limits. Written here for the same reason as MAX_TEXT_REPOS.
 const MAX_ITEMS: typeof Projects.MAX_ITEMS = 50_000;
 const MAX_FIELDS: typeof Projects.MAX_FIELDS = 50;
+const HELD_PAGE: typeof Projects.HELD_PAGE = 50;
+const HELD_ASIDE: typeof Projects.HELD_ASIDE = 10;
 /**
  * The rows a Project holds at its limits: each item with a value in every field, its kept-from-archive
  * row and its number, four rows of its burn-up history (added, closed, reopened, closed: an allowance,
@@ -653,6 +655,26 @@ const PROJECTS_ROUTES: readonly Route[] = [
     // measured); nothing when it's told what it has. One that goes back: its row, its values (each with
     // its place and count in its field's column), its state changes and the burn-up's levels.
     rows: { read: 100 + 6 * MAX_FIELDS, written: 60 + 4 * MAX_FIELDS },
+  },
+  {
+    aspect: "projects",
+    method: "PUT",
+    path: "/items/held",
+    accepts: [FACTS],
+    subrequests: 1,
+    summary:
+      "Projects.HeldAsk, from a repository recovered to an earlier moment (S(repo, project-facts)): what this Project holds from it, HELD_PAGE a page → Projects.HeldAnswer; and each issue it no longer has (`aside`, at most HELD_ASIDE) leaves the Project, kept as a deleted one's item is. 404 when the Project is gone. The directory's counts, where any left (1).",
+    // A page: two rows an item at most, live or kept. Each set aside: what PUT /items/deleted reads and
+    // writes for one.
+    rows: {
+      read: 60 + 2 * HELD_PAGE,
+      written: 4,
+      each: {
+        read: 100 + 6 * MAX_FIELDS,
+        written: 60 + 4 * MAX_FIELDS,
+        most: HELD_ASIDE,
+      },
+    },
   },
   {
     aspect: "projects",

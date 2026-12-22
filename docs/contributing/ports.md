@@ -131,6 +131,29 @@ githost's own processes in the machine aren't apps. `crates/githostd/src/ports.r
 socket, never by a list of ports. Claude Code's own aren't apps either, so they're left out of what a person is shown.
 They still open by number, since signing in can wait on one.
 
+## Switching it on
+
+It runs in tests and on your own computer. No deployed githost serves apps yet, githost.ai included: `pnpm selfhost`
+refuses a config that sets `APPS_DOMAIN` (`scripts/selfhost-system.ts`). Until one does, a page offers
+`gh codespace ports forward`, and asking the agent for a picture. It needs these, in this order:
+
+1. **A domain used for nothing else,** as a zone in the Cloudflare account githost deploys to, and never one of
+   githost's own names. Buying it is the owner's. Three years at once is worth it: the Public Suffix List takes only a
+   domain with more than two years left, and asking to be on it is the owner's call too.
+2. **A deploy token that reaches that zone,** to read it, edit its DNS and write its Worker routes. The one githost.ai
+   deploys with hasn't been checked for that: a token can't read its own limits, so somebody looks in the dashboard.
+3. **The deploy's part, which isn't written.** With `APPS_DOMAIN` set, it puts up the `ports` Worker, makes its signing
+   key and gives every Worker the public half, then makes one proxied wildcard record (`*`, AAAA `100::`) and one Worker
+   route (`*.<apps domain>/*`). A custom domain can't be a wildcard, so this is the first name we'd deploy that isn't
+   one. As with any other name, it stops if something else owns the record or the route, and removing the instance
+   removes both. By Cloudflare's documentation, Universal SSL covers one level under a zone's name, so there's no
+   certificate to buy.
+4. **A look at the real thing,** since a wildcard route has never been tried here: `tests/system/walk-app.ts`' steps by
+   hand, in Chrome and Safari, live updates and signing out included.
+
+Nothing changes in the pages: where `APPS_DOMAIN` is set, each app shown beside the terminals becomes a link to its own
+address. Why each choice was made is on githost/program#474, in comments 898, 1232 and 1336.
+
 ## Trying it
 
 `tests/system/walk-app.ts` opens a real Vite app in Chrome and WebKit against a githost of its own, and tries what a page

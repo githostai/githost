@@ -590,7 +590,7 @@ describe("MergePath", () => {
     // Its base's tip and a head here: made from their trees alone.
     expect(await hiddenMark(false)).toEqual([]);
     // A fork's head is no root here, and what's carried was looked for in every listed pack.
-    expect(await hiddenMark(true)).toEqual([PacksSql.UNKNOWN_TIP]);
+    expect(await hiddenMark(true)).toEqual([PacksSql.MOVED_TIP]);
   });
 
   it("refuses a fork's pull past the object limit before any merge: mergeability's carry answers 422", async () => {
@@ -849,6 +849,12 @@ describe("MergePath", () => {
         return {
           done,
           feature: RefsSql.select(sql, "refs/heads/feature")?.oid ?? null,
+          left: sql
+            .exec<{ name: string }>(
+              "SELECT name FROM refs WHERE name LIKE 'refs/heads/%' ORDER BY name",
+            )
+            .toArray()
+            .map((r) => r.name),
           log: sql
             .exec<{ old: string; new: string; reason: string; login: string }>(
               "SELECT l.old, l.new, l.reason, a.login FROM ref_log l JOIN acts a ON a.id = l.act WHERE l.ref = 'refs/heads/feature'",
@@ -895,6 +901,17 @@ describe("MergePath", () => {
       );
     });
     expect(based.feature).toBeNull();
+    // The branch githost made for a program's start goes without the setting (program#493).
+    const starts = "githost/start-" + "0123456789abcdef".repeat(2);
+    const started = await run(false, (access) => {
+      access.context.sql.exec(
+        "UPDATE refs SET name = ? WHERE name = 'refs/heads/feature'",
+        "refs/heads/" + starts,
+      );
+      access.context.sql.exec("UPDATE pulls SET head_ref = ?", starts);
+    });
+    expect(started.done).toMatchObject({ ok: true, merged: true });
+    expect(started.left).toEqual(["refs/heads/main"]);
     const protectedHead = await run(true, (access) => {
       Rules.put(
         access.context.sql,
@@ -1455,8 +1472,8 @@ describe("MergePath", () => {
       };
     });
     expect(out.visible).toEqual([]);
-    expect(out.gone).toEqual([PacksSql.UNKNOWN_TIP]);
-    expect(out.carried).toEqual([PacksSql.UNKNOWN_TIP]);
+    expect(out.gone).toEqual([PacksSql.MOVED_TIP]);
+    expect(out.carried).toEqual([PacksSql.MOVED_TIP]);
   });
 
   it("a queue's group ref names its enqueuer in the ref log, as its landing does (githost#18)", async () => {

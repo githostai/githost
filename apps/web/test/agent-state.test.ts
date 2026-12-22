@@ -1,5 +1,5 @@
 // An agent's state as its page says it (lib/account/agent-state.ts): working, and whether it gets its
-// messages; done for now between turns, and why it stopped, with the one next act, where something is
+// messages; resting between turns, and why it stopped, with the one next act, where something is
 // against it.
 
 import assert from "node:assert/strict";
@@ -87,14 +87,14 @@ void test("past its account's limit for the month it waits, and nothing says it 
   }
 });
 
-void test("asleep with nothing against it is done for now", () => {
+void test("asleep with nothing against it is resting", () => {
   const s = asleep(null);
   assert.equal(s.state, "done");
   assert.equal(s.why, null);
   assert.equal(s.next, "none");
 });
 
-void test("woken, its session running while the listing still says asleep, it's working, not done for now", () => {
+void test("woken, its session running while the listing still says asleep, it's working, not resting", () => {
   const woken = Object.assign(session(null), {
     state: "running" as const,
     since: 9,
@@ -117,7 +117,7 @@ void test("woken, its session running while the listing still says asleep, it's 
   assert.equal(stale.state, "done");
 });
 
-void test("asleep on a computer that's off, it says so and what starts it again, never done for now", () => {
+void test("asleep on a computer that's off, it says so and what starts it again, never resting", () => {
   const on = (why: AsleepWhy | null, online: boolean) =>
     agentState({
       compact: { state: "asleep", since: 5, session: "s1" },
@@ -143,7 +143,7 @@ void test("asleep on a computer that's off, it says so and what starts it again,
   // The press beside it starts it elsewhere; there's nothing to move where nothing was under way.
   assert.equal(on(stopped, false).stoppedOn, "laptop");
   assert.equal(off.stoppedOn, undefined);
-  // On, it's done for now; gone without a word is its own case (githost#237).
+  // On, it's resting; gone without a word is its own case (githost#237).
   assert.equal(on(null, true).state, "done");
   assert.equal(
     on({ ...stopped, detail: "machine-lost: laptop went offline" }, false)
@@ -350,7 +350,7 @@ const stateOf = (newest: AgentSession, state: "running" | "unheard") =>
     gone: null,
   });
 
-void test("its turn over and its session still up, it's done for now, since the turn ended", () => {
+void test("its turn over and its session still up, it's resting, since the turn ended", () => {
   const s = stateOf(up("idle", 160), "running");
   assert.equal(s.state, "done");
   assert.equal(s.label, undefined);
@@ -358,7 +358,7 @@ void test("its turn over and its session still up, it's done for now, since the 
   assert.equal(s.live, true);
 });
 
-void test("its turn over with something it started still going, it's waiting, not done for now (githost#470)", () => {
+void test("its turn over with something it started still going, it's waiting, not resting (githost#470)", () => {
   const s = stateOf(
     up("idle", 160, "running", { waits: "started", wakeAt: null }),
     "running",
@@ -450,7 +450,7 @@ void test("another session's turn says nothing of this one", () => {
   assert.equal(s.label, "Working");
 });
 
-void test("a conversation followed live turns from working to done for now and back", () => {
+void test("a conversation followed live turns from working to resting and back", () => {
   assert.equal(agentWord("running", false).label, "Working");
   assert.equal(agentWord("running", true).state, "done");
 });
@@ -525,7 +525,7 @@ void test("a question open in its session is waited on, never work (githost#760)
   assert.equal(theirs.label, "Waiting for an answer");
   assert.ok(theirs.question !== undefined);
   assert.match(questionWords(theirs.question, "ada"), /until ada answers/);
-  // Nobody answered in time: its person's message brings it back, and to anyone else it's done for now.
+  // Nobody answered in time: its person's message brings it back, and to anyone else it's resting.
   const slept = on("asleep", "input needed");
   assert.ok(slept.question !== undefined);
   assert.match(
@@ -533,4 +533,16 @@ void test("a question open in its session is waited on, never work (githost#760)
     /Write to it and it goes on/,
   );
   assert.equal(on("asleep", null).state, "done");
+});
+
+void test("a refused key is told from its other failures, asleep or ended, so its page can say where a new one goes", () => {
+  const why = {
+    cause: "key-refused",
+    why: "Claude refused its key or sign-in: save a new one, and it goes on by itself",
+    until: null,
+    next: "restart",
+    detail: null,
+  } as const;
+  assert.equal(asleep(why).keyRefused, true);
+  assert.equal(asleep({ ...why, cause: "turn-refused" }).keyRefused, undefined);
 });

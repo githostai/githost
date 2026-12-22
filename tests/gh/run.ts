@@ -2,7 +2,7 @@
 // The real GitHub CLI against githost (docs/api/gh.md, "gh"): a pinned gh release
 // (tests/gh/fetch-gh.ts) drives the host as an agent, the way it would drive GitHub.
 //
-//   node tests/gh/run.ts --serve [--only api,repo,issue,pr,run,more] [--record]
+//   node tests/gh/run.ts --serve [--only api,repo,issue,pr,run,more,auth,project,mcp] [--record]
 //
 // --serve starts the host (`pnpm serve:system`) and claims it for a person, `gwen`, through the
 // mock IdP (tests/signin/claim.ts): the acceptance interface's agents own no repository, so what
@@ -23,7 +23,7 @@
 //
 // With --serve, GITHOST_COUNT_SUBREQUESTS=1 ends the run with the rows each route read and wrote.
 //
-// Groups (one module each, tests/gh/cmd-<group>.ts): api, repo, issue, pr, run, more, auth, project. Node
+// Groups (one module each, tests/gh/cmd-<group>.ts): api, repo, issue, pr, run, more, auth, project, and mcp (GitHub's own MCP server). Node
 // built-ins only.
 // Exit status 0 iff every check passes.
 import { execFile, execFileSync, spawn } from "node:child_process";
@@ -67,6 +67,7 @@ const GROUPS = [
   "more",
   "auth",
   "project",
+  "mcp",
 ].filter((g) => existsSync(join(here, `cmd-${g}.ts`)));
 const argOf = (k: string) => process.argv.find((a, i, all) => all[i - 1] === k);
 const onlyArg = argOf("--only") ?? "";
@@ -121,6 +122,8 @@ for (const [sig, code] of [
 // the host, through the proxy it was given (tests/gh/egress.ts). Any is a failure.
 const egress = await startEgress(PORT, join(tmp, "egress-refused.log"));
 process.on("exit", () => egress.close());
+/** GitHub's MCP server asks this as it starts: whether the host's raw files have a host of their own. */
+const RAW_PING = "GET http://raw.127.0.0.1/_ping";
 
 // ---- the catalog ----
 const CATALOG = join(here, "catalog.json");
@@ -611,7 +614,9 @@ for (const g of GROUPS.filter((g) => only.includes(g))) {
   await check(
     `group ${g}: nothing tried to reach beyond the host (no request refused by the proxy)`,
     async () => {
-      const seenNow = egress.refused();
+      const seenNow = egress
+        .refused()
+        .filter((r) => g !== "mcp" || r !== RAW_PING);
       expect(seenNow.length === 0, `refused: ${seenNow.join("; ")}`);
     },
   );

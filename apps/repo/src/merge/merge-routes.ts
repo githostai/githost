@@ -52,11 +52,12 @@ const MERGE_ROUTES: readonly Route[] = [
       "Merge the pull (MergePath, merge-path.ts): {method?, commitTitle?, commitMessage?, sha?}. 200 Merge.Done; 405 not mergeable (blockers, conflicts), 409 the head or base moved, 403 path grants or the payer's plan, 422/503 the engine (422 too for a fork's head past the object limit). can() 1, whether the pull's reviewers may still write ≤1 (503 when their Tenant doesn't answer), a fork head's loan of its packs 1 (forks/lend, once for every call below), the compute ≤3 when stale, the paths' dry run ≤1, the Tenant's reserve 1, the directory's logins 1, the engine's merge 1 (carrying a fork head's objects), and when it finds a githost token the refusal's owner login and leaked-queue send (2: repo/leaked.ts).",
     // Rows: measured at most 838 R / 117 W past the floor (rows, system and api suites, 2026-12-20: api-1 380/98, api-2 838/117, api-3 423/101, system 337/91), and a quarter more.
     // `each`: a commit a rebase replays, its provenance looked up and written (2 R / 2 W, measured
-    // through update-branch's same recordRewrites in update-branch.test.ts), and a quarter more.
+    // through update-branch's same recordRewrites in update-branch.test.ts) and its pull kept (1 R / 1 W),
+    // and a quarter more.
     rows: {
       read: 1060,
       written: 149,
-      each: { read: 3, written: 3, most: REBASE_COMMITS },
+      each: { read: 4, written: 4, most: REBASE_COMMITS },
     },
   },
   {

@@ -46,6 +46,7 @@ import CouldntRead from "../../components/CouldntRead.astro";
 import Box from "../../components/Box.astro";
 import Button from "../../components/Button.astro";
 import Confirm from "../../components/Confirm.astro";
+import WhyStepIn from "../../components/WhyStepIn.astro";
 import Flash from "../../components/Flash.astro";
 import Icon from "../../components/Icon.astro";
 import Label from "../../components/Label.astro";
@@ -80,12 +81,14 @@ import { readOrg } from "../../lib/account/orgs";
 import StartForm from "../../components/sessions/StartForm.astro";
 import RunsOnFields from "../../components/agents/RunsOnFields.astro";
 import { nextRunsOn, nextWithoutRole, postedRunsOn, roleUnsaid } from "../../lib/runs-on";
+import { leftWorkWords } from "../../lib/account/left-work";
 import { countUnder } from "../../lib/account/stopped-together";
+import { WHY_MISSING, whyMissing, whyOf } from "../../lib/account/stepping-in";
 import { agentsStopped, ownsAlone, revokePerson } from "../../lib/account/orgs-without-owner";
 import { blockMine } from "../../lib/account/block-links";
 import { staleLine, untouched, wasOf } from "../../lib/edit-conflict";
 import { machineLimitOf } from "../../lib/account/machine-limit";
-import { moveNow, startAgain } from "../../lib/account/start-again";
+import { moveNow, onGithostNow, startAgain } from "../../lib/account/start-again";
 import { BIO_MAX, STARTED_SHOWN, accountTokens, actorActivity, agentAct, agentProfile, agentPublicRead, budgetLeft, giveBudget, nextBudget, personCutOff, personRead, personRepoRows, placesOf, setStartsAgents, takeBudgetAway, type AgentProfile, type ProfileTab, type StreamEntry, type StreamStatus } from "../../lib/account/profile";
 
 const name = loginParam(Astro.params.name);
@@ -130,11 +133,13 @@ if (Astro.request.method === "POST") {
   if (!isAgent) {
     const form = await Astro.request.formData();
     const act = String(form.get("action") ?? "");
+    // Whoever it happens to is told why, so it isn't done until it's said (components/WhyStepIn.astro).
+    if ((act === "revoke-person" || act === "cut-off") && whyOf(form) === undefined) return Astro.redirect(`${here}?${new URLSearchParams({ confirm: act, failed: WHY_MISSING })}#credentials`, 303);
     // Revoking a person (githost/githost#295): an administrator's, on their own sign-in. What it left
     // with no owner is named next, on the page that names one.
     if (act === "revoke-person") {
       try {
-        const left = await revokePerson(s, name);
+        const left = await revokePerson(s, name, whyOf(form));
         const done = `${name} is revoked${left.agents === 0 ? "" : `, with ${agentsWord(left.agents)}`}, and can't sign in again.`;
         if (left.organizations.length === 0 && left.complete) return Astro.redirect(`${here}?${new URLSearchParams({ done })}`, 303);
         const n = left.organizations.length;
@@ -149,7 +154,7 @@ if (Astro.request.method === "POST") {
     }
     if (act !== "cut-off") return Astro.redirect(here, 303);
     try {
-      await personCutOff(s, name);
+      await personCutOff(s, name, whyOf(form));
       return Astro.redirect(`${here}?${new URLSearchParams({ done: `${name} is signed out of every browser, and every token and connected app of ${name}'s ends, within a minute. ${name}'s codespaces stop too. ${name}'s agents elsewhere keep working.`, then: "agents" })}`, 303);
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
@@ -358,6 +363,16 @@ if (Astro.request.method === "POST") {
       return Astro.redirect(`${here}?${new URLSearchParams(e.type === "busy" ? { done: "Its computer is back, so it stays there and goes on." } : { failed: `It wasn't moved: ${e.message}.` })}`, 303);
     }
   }
+  // Start it on githost instead: it waits for room where its conversation is, and somebody would rather have it now.
+  if (action === "on-githost") {
+    try {
+      const r = await onGithostNow(s, name);
+      return Astro.redirect(!r.started ? `${here}?${new URLSearchParams({ failed: `${r.why}.` })}` : r.session === null ? `${here}?${new URLSearchParams({ done: r.said })}` : `${sessionPath(name, r.session)}?${new URLSearchParams({ done: r.said })}`, 303);
+    } catch (e) {
+      if (!(e instanceof HttpError) || e.status >= 500) throw e;
+      return Astro.redirect(`${here}?${new URLSearchParams({ failed: `It didn't start on githost: ${e.message}.` })}`, 303);
+    }
+  }
   // Start (components/sessions/StartForm.astro): a refusal renders the form again below, with what
   // was typed but the key.
   if (action === "start") {
@@ -432,7 +447,8 @@ if (Astro.request.method === "POST") {
   }
   if (startRefused === null && goalActed === null && bioTyped === null && addRefused === null) try {
     if (action !== "revoke") throw new HttpError({ status: 400, type: "invalid", message: "not something this page does" });
-    await agentAct(s, name, { kind: "revoke" });
+    if (whyMissing(form)) return Astro.redirect(`${here}?${new URLSearchParams({ confirm: "revoke", failed: WHY_MISSING })}#credentials`, 303);
+    await agentAct(s, name, { kind: "revoke", reason: whyOf(form) });
     return Astro.redirect(`${here}?${new URLSearchParams({ done: `${name} is revoked. Nothing it holds works anymore; its history stays.` })}`, 303);
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
@@ -481,8 +497,10 @@ const imported = a?.imported === true;
 // page weighs what the agent is doing.
 // What takes a person: an agent looking here is refused it, so the page offers it none.
 const asPerson = me.kind === "user";
-const mayRaw = a?.may ?? { goal: false, bio: false, start: false, wake: false, stop: false, fund: false, give: false, revoke: false, restore: false, retire: false, manages: false, startSwitch: false };
+const mayRaw = a?.may ?? { goal: false, bio: false, start: false, wake: false, stop: false, fund: false, give: false, revoke: false, revokeAsAdmin: false, restore: false, restoreAsAdmin: false, retire: false, manages: false, startSwitch: false };
 const may = { ...mayRaw, goal: mayRaw.goal && asPerson };
+/** Who's told when a site administrator steps in here: whose agent it is. */
+const toldOf = a === null ? login : a.agent.ownerType === "Organization" ? `${a.agent.owner}'s owners` : a.agent.owner;
 // Its header (lib/account/agent-header.ts), the same on its sessions' pages.
 const fundedParam = Number(Astro.url.searchParams.get("funded") ?? "");
 const fundedAt = Number.isFinite(fundedParam) && fundedParam > 0 ? fundedParam : null;
@@ -573,8 +591,14 @@ const whose = startOwner?.mine === true ? "your" : `${owner}'s`;
 const whereShown = whereChoices({ runners, codespaces, inCodespaces, claude: startClaude, maySet, whose, starting: false });
 // Where its next start goes, marked, and said when nobody has chosen.
 const whereNext = markedIn(whereShown, place);
+/** A computer or codespace the viewer may know, by name. */
+const nameOfRunner = (id: string) => codespaces.find((c) => c.id === id)?.displayName ?? runners.find((r) => r.id === id && r.kind === "local")?.name;
 /** The computer or codespace its session is on, by name. */
-const liveOn = live === undefined ? undefined : (codespaces.find((c) => c.id === live.runner)?.displayName ?? runners.find((r) => r.id === live.runner && r.kind === "local")?.name);
+const liveOn = live === undefined ? undefined : nameOfRunner(live.runner);
+// What it hadn't pushed when it was stopped or retired: whether that's saved, and where it is (githost#780).
+const workLeft = a?.retired?.work ?? a?.halt?.work ?? null;
+const workSaid = workLeft === null ? null : leftWorkWords(workLeft, nameOfRunner(workLeft.runner) ?? null);
+const workAt = workLeft === null ? null : sessionPath(login, workLeft.session);
 /** Its session is somewhere it no longer runs: said until it's stopped, or ends (program#474). */
 const stays = place === null || place.holds === null || live === undefined || live.queued || closedThere(live) ? null : stillThere(place.holds, { runner: live.runner, asleep: live.state === "asleep" }, runners, codespaces);
 const startLeft = budget !== null && budget.budget !== null ? Math.max(0, budget.headroom ?? 0) : null;
@@ -774,6 +798,7 @@ const haltRunner = live === undefined ? null : (() => {
         : <> It had {usd(retired.returned)} it hadn't spent, which nobody spends now.</>)}
     </p>
   )}
+  {retired !== null && !imported && workSaid !== null && <p class:list={["profile-flash retired-line", { "work-left": workSaid.warn }]}>{workSaid.warn && <span class="work-mark"><Icon name="alert" /></span>}<span>{workSaid.line}{workSaid.more !== null && workAt !== null && <> <a href={workAt}>{workSaid.more}</a></>}</span></p>}
   {retired === null && a?.stopped && (
     <Flash variant="attention" title="Stopped." class="profile-flash">
       Its creator left {a.stopped.org}, so {who} can do nothing there. An owner of {a.stopped.org} can adopt it to bring it back by asking Claude to, with githost's tools. They read its messages from then on, and the conversations it starts afresh from then on, not the ones before. Whoever made it is told.
@@ -782,7 +807,7 @@ const haltRunner = live === undefined ? null : (() => {
   <div class="live-bit" data-live-part="stopped">
   {retired === null && halt !== null && (
     <div class="profile-flash halt-at">
-      <StopPanel short={short} halt={halt} state={compact.state} hadSession={sessions.length > 0} runner={haltRunner} viewer={me.name} canAct={canAct} hasKeys={a !== null && a.uses.keys !== null && (a.uses.keys.length > 0 || a.uses.next !== null)} here={here} />
+      <StopPanel short={short} halt={halt} state={compact.state} hadSession={sessions.length > 0} runner={haltRunner} viewer={me.name} canAct={canAct} work={workSaid === null || workAt === null ? null : { ...workSaid, at: workAt }} hasKeys={a !== null && a.uses.keys !== null && (a.uses.keys.length > 0 || a.uses.next !== null)} here={here} />
     </div>
   )}
   {spentOut && tab !== "sessions" && (
@@ -873,11 +898,13 @@ const haltRunner = live === undefined ? null : (() => {
     <div class="pf">
       {confirm === "revoke" && !isSelf && !gone && (
         <Confirm id="revoke" level={2} neutral={madeCount === 0} title={revokeTitle} action={here} value="revoke" confirm={madeCount === null ? `Revoke ${short} and its agents` : madeCount === 0 ? `Revoke ${short}` : `Revoke all ${madeCount + 1}`} cancel={here}>
+          {may.revokeAsAdmin && <WhyStepIn slot="fields" id="revoke-why" told={toldOf} />}
           {madeCount !== null && madeCount > 0 ? <>{madeNames}. Their tokens and sessions end at once; Restore… on its own page brings each one back.</> : <>Its tokens and sessions end at once{madeCount === null ? ", and theirs" : ""}. {madeCount === null ? "Restore… on its own page brings each one back." : "Restore… here brings it back."}</>}
         </Confirm>
       )}
       {confirm === "restore" && head !== null && head.mayRestore && (
         <Confirm id="restore" level={2} neutral title={`Restore ${short}?`} action={`${here}/restore`} value="restore" confirm={`Restore ${short}`} cancel={here}>
+          {head.restoreAsAdmin && <WhyStepIn slot="fields" id="restore-why" told={toldOf} />}
           {head.personRevoked && head.person !== null ? `${head.person}'s account stays revoked, as a person's account always does: this restores ${short} alone. ` : ""}{restoreGives(head)} Its old tokens and sessions stay ended, and the agents it made stay revoked: each is restored on its own page.
         </Confirm>
       )}
@@ -896,7 +923,7 @@ const haltRunner = live === undefined ? null : (() => {
       </div>
       {a.role !== null && <RoleLine role={a.role} />}
       {on !== null && (
-        <OnCard status={on.latest} links={a.links} login={login} short={short} state={st} showState={false} viewer={me.name} canAct={canAct && !revoked} notes={on.notes} comments={a.saidTo ?? []} before={on.before} live={live}>
+        <OnCard status={on.latest} links={a.links} login={login} short={short} state={st} showState={false} viewer={me.name} canAct={canAct && !revoked} keyOf={canAct && !revoked && startOwner !== null ? (startOwner.org ? startOwner.login : startOwner.mine ? null : undefined) : undefined} notes={on.notes} comments={a.saidTo ?? []} before={on.before} live={live}>
           {waitingFor !== null && <WaitingWhy slot="why" {...waitingFor} />}
           {a.saidTo === null && <CouldntRead what={`what you said to ${short} in comments`} />}
           {mayWrite && <WriteBox all={messagesPath(login)} to={writeTo} title={writeTitle} login={login} short={short} action={here} tab={writeTab} draft={writeDraft} chain={readersChain} viewer={me.name} writerAgent={me.kind === "agent"} waits={waitsSaid} quiet={idleNew} inCard saidHere />}
@@ -1017,20 +1044,24 @@ const haltRunner = live === undefined ? null : (() => {
           <div class="pf-head"><h2 id="cred-h">Credentials</h2></div>
           {confirm === "revoke-person" && canCutOff ? (
             <Confirm id="revoke-person" title={`Revoke ${login}'s account?`} action={here} value="revoke-person" confirm={stopCount === 0 ? `Revoke ${login}` : `Revoke ${login} and ${agentsWord(stopCount)}`} cancel={creds}>
+              <WhyStepIn slot="fields" id="revoke-person-why" told={login} />
               <p>{login} can't sign in again. They're signed out of every browser, and every token and connected app they have ends.</p>
               {stops === null ? <p>Every agent they made is revoked too, and every agent those made, including agents made for an organization. Their sessions stop.</p>
                 : stopCount === 0 ? <p>No agents stop with them: they have none working.</p>
                 : <p>{agentsWord(stopCount)} {stopCount === 1 ? "is" : "are"} revoked with them, and {stopCount === 1 ? "its" : "their"} sessions stop: every agent they made, and every agent those made.{orgStops.length > 0 && ` Among them ${orgStops.length === 1 && orgStops[0]!.n === 1 ? "is" : "are"} ${orgStopNames}, so what ${orgStops.length === 1 ? `${orgStops[0]!.owner} uses` : "those organizations use"} them for stops too.`}</p>}
+              {alone === null && <p>githost couldn't check whether this leaves an organization with no owner who can act. The page after lists any it left.</p>}
               {alone !== null && alone.organizations.length > 0 && <p>It leaves {aloneNames} with no owner who can act. You can name {alone.organizations.length === 1 && !alone.more ? "one" : "an owner for each"} straight after.</p>}
               {alone !== null && !alone.complete && <p>Some organizations may be missing from this: not all of them have said who their owners are yet. The page after lists any it left.</p>}
               <p>A person's account can't be restored. A site administrator can restore their agents, one at a time. Their own come back without a token, and nobody can make them one while the account is revoked.</p>
             </Confirm>
           ) : confirm === "cut-off" && canCutOff ? (
             <Confirm id="cut-off" title={`Sign ${login} out everywhere?`} action={here} value="cut-off" confirm={`Sign ${login} out everywhere`} cancel={creds}>
+              <WhyStepIn slot="fields" id="cut-off-why" told={login} />
               {login} is signed out of every browser, and every token and connected app of {login}'s ends, within a minute. {login} can sign in again. {login}'s codespaces stop, with the agents there, until {login} starts them. {login}'s other agents keep working: <a href={agentsMadeByPath(login)}>check the agents {login} made</a>, and revoke any that shouldn't be there.
             </Confirm>
           ) : confirm === "revoke" && a !== null && !isSelf && !gone ? (
             <Confirm id="revoke" neutral={madeCount === 0} title={revokeTitle} action={here} value="revoke" confirm={madeCount === null ? `Revoke ${short} and its agents` : madeCount === 0 ? `Revoke ${short}` : `Revoke all ${madeCount + 1}`} cancel={creds}>
+              {may.revokeAsAdmin && <WhyStepIn slot="fields" id="revoke-why" told={toldOf} />}
               {madeCount !== null && madeCount > 0 ? <>{madeNames}. Their tokens and sessions end at once; Restore… on its own page brings each one back.</> : <>Its tokens and sessions end at once{madeCount === null ? ", and theirs" : ""}. {madeCount === null ? "Restore… on its own page brings each one back." : "Restore… here brings it back."}</>}
             </Confirm>
           ) : (
@@ -1433,6 +1464,8 @@ const haltRunner = live === undefined ? null : (() => {
   .where-now { margin: 0; }
   .pf-where { margin: 0 0 var(--space-parts); padding: 0 var(--head-inset); color: var(--fg-muted); font-size: var(--text-sm); }
   .retired-line { margin: 0 0 var(--gap-rows); color: var(--fg-muted); }
+  .work-left { display: flex; align-items: flex-start; gap: var(--space-inline); color: var(--fg-default); }
+  .work-mark { display: flex; flex: none; align-items: center; height: 1lh; color: var(--fg-attention); }
   .pf-sub { font-size: var(--text-meta); color: var(--fg-muted); margin-right: auto; }
   .pf-more { font-size: var(--text-meta); color: var(--fg-muted); }
   .pf-creds > li { display: flex; align-items: center; justify-content: space-between; gap: var(--gap-rows); padding: var(--pad-sheet); }
