@@ -953,6 +953,28 @@ interface ShutOutAnswer {
   readonly next: number | null;
 }
 
+/** `GET /reach/repos/:repoId/returning`: who gets access back when a deleted repository is restored. */
+interface ReturningAnswer {
+  /** Those with a role on it alone, people before agents. */
+  readonly accounts: readonly {
+    readonly accountId: number;
+    readonly role: Role;
+  }[];
+  readonly teams: readonly {
+    readonly slug: string;
+    readonly name: string;
+    readonly role: Role;
+  }[];
+  /** What every member of its organization has on each of its repositories; null for none, or a person's. */
+  readonly base: Role | null;
+  /** How many agents reach it by a role on all of the owner's repositories. */
+  readonly all: number;
+  /** How many invitations to it can still be accepted once it's back. */
+  readonly invited: number;
+  /** There's more of one of these than is said here. */
+  readonly more: boolean;
+}
+
 /** `GET /reach/repos/:repoId/teams`: the teams granted a repository, and their roles. */
 interface RepoTeamsAnswer {
   readonly teams: readonly (Team & { readonly role: Role })[];
@@ -1072,6 +1094,7 @@ export type {
   Team,
   GrantPut,
   GrantsAnswer,
+  ReturningAnswer,
   ShutOutAnswer,
   GrantChange,
   InvitationKind,

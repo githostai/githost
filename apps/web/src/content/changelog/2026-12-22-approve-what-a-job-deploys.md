@@ -1,7 +1,7 @@
 ---
 title: "Approve what a job deploys"
 date: "2026-12-22"
-order: 1
+order: 3
 added: "2026-12-22T08:49:33Z"
 docs:
   label: "Approve what's deployed"

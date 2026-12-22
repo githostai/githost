@@ -162,6 +162,22 @@ triage. Closing a pull request here closes it unmerged; a merged one can't be re
 `{"lock_reason"?}` (triage) → 204. A locked issue takes no new comments, and a locked pull
 request no new reviews either, except from those with write (403).
 
+#### Sending again without posting twice (`Idempotency-Key`)
+
+When a comment, a review, a line comment or an issue gets no answer, it may have been posted all the same. Give
+it an `Idempotency-Key` header, 1 to 255 visible ASCII characters such as a UUID, and send it again with the same
+one: it's posted once, however often it's sent.
+
+- **Sent again,** it answers with what the first one made, and `"sent_before": {"same": true}`. Nothing is
+  posted, and nobody is told twice. `same` is false when the words differ from those sent the first time, which
+  stand: edit it to change them.
+- **Deleted since:** `410`. It isn't posted again.
+- **Refused:** nothing is kept, so the same key works once what was wrong is put right.
+- A key is yours alone, and for one thing: used again for another issue, or another kind of thing, it's `422`.
+  A repository's workflows all post as one author, so in a workflow put the run's id in the key.
+- It's taken by `POST …/issues`, `…/issues/:number/comments`, `…/pulls/:number/reviews`,
+  `…/pulls/:number/comments` and its replies. There's no limit on how much later you may send again.
+
 #### `GET|POST /api/v3/repos/:owner/:repo/issues/:number/comments`
 
 List (`?since=`), or `{"body"}` → `201 comment`: `{"id", "node_id", "url", "html_url",

@@ -501,6 +501,22 @@ void describe("server rendering", () => {
       section("agents-h").replace(/<[^>]+>/g, ""),
       /You wrote back\s+1\s+hour\s+ago\./,
     );
+    // While one of them waits for her, or for its turn after she wrote, Home asks for itself again. That's nobody
+    // looking, so it leaves her last look where it is: one call fewer (githost#746).
+    assert.match(html, /data-live-page data-live[ >]/);
+    const again = await fetch(`${base}/`, {
+      headers: {
+        cookie: `githost_session=${SESSION}`,
+        "sec-fetch-dest": "empty",
+      },
+    });
+    const kept = await again.text();
+    assert.equal(again.status, 200);
+    assert.match(kept, /data-live-part="agents"/);
+    assert.equal(
+      Number(again.headers.get("x-githost-web-subrequests")),
+      used - 1,
+    );
     // builder-1's pull request mentions her: ready for her, as her Inbox says, with its one act. Nothing
     // asks her to review or merge it.
     assert.match(
@@ -3517,7 +3533,12 @@ void describe("server rendering", () => {
     const read = "/code/commit";
     const get = async (
       oid: string,
-    ): Promise<{ res: Response; first: number; page: string }> => {
+    ): Promise<{
+      res: Response;
+      first: number;
+      saidAt: number;
+      page: string;
+    }> => {
       const began = Date.now();
       const res = await fetch(`${base}/acceptance/atlas/commit/${oid}`, {
         headers: {
@@ -3529,17 +3550,20 @@ void describe("server rendering", () => {
       const text = new TextDecoder();
       let page = "";
       let first = 0;
+      let saidAt = 0;
       assert.ok(res.body !== null);
       for await (const part of res.body) {
         page += text.decode(part, { stream: true });
         if (first === 0 && page.includes("Reading what it changed…"))
           first = Date.now() - began;
+        if (saidAt === 0 && page.includes("parse: split on commas"))
+          saidAt = Date.now() - began;
       }
-      return { res, first, page };
+      return { res, first, saidAt, page };
     };
     try {
       await failRead("code", "POST", read, 3_000);
-      const { res, first, page } = await get("a1".repeat(20));
+      const { res, first, saidAt, page } = await get("a1".repeat(20));
       assert.equal(res.status, 200);
       assert.ok(
         first > 0 && first < 2_800,
@@ -3547,6 +3571,15 @@ void describe("server rendering", () => {
       );
       assert.match(res.headers.get("cache-control") ?? "", /no-transform/);
       assert.match(page, /class="commit-come"[\s\S]*parse: split on commas/);
+      // Its message comes with the line that says the rest is coming, before the commit itself.
+      assert.match(
+        page,
+        /class="cs"[\s\S]*parse: split on commas[\s\S]*class="commit-come"/,
+      );
+      assert.ok(
+        saidAt > 0 && saidAt < 2_800,
+        `said its message at ${saidAt} ms`,
+      );
       const missing = await get("0f".repeat(20));
       assert.match(missing.page, /There's no commit 0f0f/);
     } finally {
@@ -3771,6 +3804,30 @@ void describe("server rendering", () => {
       assert.doesNotMatch(page, /isn(’|'|&#39;)t answering/);
     }
     assert.equal(home.res.status, 200);
+  });
+
+  void test("a repository and its owner's Tenant that both don't answer: signed in, not named and never not found; signed out, not found", async () => {
+    const ask = async (session: string | null) => {
+      const res = await fetch(`${base}/hopper/letters`, {
+        headers:
+          session === null ? {} : { cookie: `githost_session=${session}` },
+      });
+      return { status: res.status, page: await res.text() };
+    };
+    await failRead("t103", "ANY", "*", 0);
+    try {
+      const [reader, stranger] = await Promise.all([ask(SESSION), ask(null)]);
+      assert.equal(reader.status, 503);
+      assert.match(
+        reader.page,
+        /This page isn(’|'|&#39;)t answering right now/,
+      );
+      assert.doesNotMatch(reader.page, /letters isn/);
+      assert.equal(stranger.status, 404);
+      assert.doesNotMatch(stranger.page, /isn(’|'|&#39;)t answering/);
+    } finally {
+      await failRead("t103", "ANY", "*", null);
+    }
   });
 
   void test("a 404 is the same whatever the reason: its headers name no call and no count", async () => {
@@ -7983,10 +8040,25 @@ void describe("server rendering", () => {
     assert.match(mine, /ada\/old-notes/);
     assert.match(mine, /Restorable until<\/dt><dd[^>]*><time/);
     assert.doesNotMatch(mine, /acceptance\/retired/);
+    // It says who gets access back before anybody presses, by role.
+    const question = await get("/settings/repositories?confirm=restore&id=11");
+    assert.match(question, /Restore ada\/old-notes\?/);
+    const said = question.replace(/<[^>]*>/g, "").replace(/&#39;/g, "'");
+    assert.match(said, /These get their access back:/);
+    assert.match(said, /Write: grace and [^.]*scout[^.]*\./);
+    assert.match(said, /Read: hopper and 1 more\./);
+    assert.match(said, /Everyone: it's public, so anyone can read it\./);
+    assert.match(said, /Invited: one person or agent, whose invitation/);
     assert.match(
-      await get("/settings/repositories?confirm=restore&id=11"),
-      /Restore ada\/old-notes\?/,
+      said,
+      /Agents: the 2 with a role on all of ada's repositories\./,
     );
+    const orgs = (
+      await get("/orgs/acceptance/settings/repositories?confirm=restore&id=12")
+    ).replace(/<[^>]*>/g, "");
+    assert.match(orgs, /Maintain: the Core team\./);
+    assert.match(orgs, /Read: every member of acceptance\./);
+    assert.doesNotMatch(orgs, /anyone can read it/);
     const back = await post("/settings/repositories", {
       action: "restore",
       id: "11",
@@ -10579,6 +10651,46 @@ void describe("in a browser", () => {
     ]);
     return ctx;
   }
+
+  void test("Home and the agents' list keep up while one waits for the reader, but not under a box they opened (githost#746)", async (t) => {
+    if (browser === undefined) return t.skip(browserError);
+    const ctx = await signedIn("light", 390);
+    try {
+      const page = await ctx.newPage();
+      const old = (sel: string) =>
+        page
+          .locator(sel)
+          .first()
+          .evaluate((e) => {
+            e.textContent = "Waiting for you";
+          });
+      await page.goto(`${base}/`);
+      await old(".hl-back");
+      await page
+        .locator(".hl-back", { hasText: "You wrote back" })
+        .waitFor({ timeout: 20_000 });
+      await page.goto(`${base}/agents`);
+      await page.locator("[data-write-open]").first().click();
+      const box = page.locator("[data-row-box]");
+      await box.waitFor();
+      await page.locator("h1").click();
+      await old(".sr-back");
+      await page.waitForResponse(
+        (r) =>
+          new URL(r.url()).pathname === "/agents" &&
+          r.request().resourceType() === "fetch",
+        { timeout: 20_000 },
+      );
+      await new Promise((r) => setTimeout(r, 500));
+      assert.equal(await box.count(), 1);
+      assert.equal(
+        await page.locator(".sr-back").first().textContent(),
+        "Waiting for you",
+      );
+    } finally {
+      await ctx.close();
+    }
+  });
 
   for (const width of [390, 1280])
     void test(`a web page in a repository runs, remembers, and can't leave (githost#773, ${width})`, async (t) => {

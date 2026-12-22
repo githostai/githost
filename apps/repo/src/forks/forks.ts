@@ -253,8 +253,10 @@ interface ForkParentToldAnswer {
   readonly goes: boolean;
 }
 
-/** GET /forks/going: the forks that go for good with a deleted repository. */
+/** GET /forks/going: the forks that go for good with a deleted repository, and who could read it. */
 interface ForkGoing {
+  /** The deleted repository's own, which a restore brings back. */
+  readonly visibility: Repo.Visibility;
   readonly count: number;
   /** It has more forks than were looked through. */
   readonly more: boolean;
