@@ -17435,6 +17435,10 @@ jobs:
       expect(v.length === 0, v.join("\n    "));
       const gone = await b.post(at, { action: "delete-branch" });
       expect(said(gone, "done") !== "", `delete-branch: ${gone.location}`);
+      expect(
+        (await b.get(gone.location!)).html.includes("Deleted notes. "),
+        "the page doesn't say the branch is deleted",
+      );
       const branches = await api<{ name: string }[]>("GET", `${R}/branches`, {
         auth,
       });

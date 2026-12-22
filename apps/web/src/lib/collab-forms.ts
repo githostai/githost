@@ -839,10 +839,10 @@ export function refusedRelationship(
   };
 }
 
-/** The actions whose forms are in the merge box. */
 /** A comment's outcome. Where it was the merge box's "Ask … to rebase", the box's "You asked …" says it instead. */
 export const COMMENT_POSTED = "Comment posted.";
 
+/** The actions whose forms are in the merge box. */
 export const MERGE_BOX: ReadonlySet<string> = new Set([
   "merge",
   "enqueue",

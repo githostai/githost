@@ -114,10 +114,7 @@ export default async function walk(w: Walk): Promise<void> {
   await go.waitFor();
   await looks("merged", "#merge");
   await go.click();
-  await page
-    .locator("#merge .flash, #merge [role=status], #merge")
-    .first()
-    .waitFor();
+  await page.waitForURL(/done=Deleted/);
   const gone = (await page.locator("#merge").innerText()).replace(/\s+/g, " ");
   check(
     "it says the branch is gone, and how to have it back",
