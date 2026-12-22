@@ -226,19 +226,13 @@ export default function Machine(props: Props): ReactNode {
   const down = (r: MachineRefusal): boolean =>
     whose.agent === undefined && isDown(whose, r);
 
-  // Arriving: from the agent's page's "Wake its machine" (`?wake`), an asleep machine is woken straight away, and
-  // a person's own codespace whenever it's down.
+  // Arriving: a person's own codespace is started when it's down. An agent's machine that's asleep is woken only by
+  // a press, never by its address.
   useEffect(() => {
     if (props.ended === true || props.locked !== undefined) return;
     void (async () => {
       const r = await arrive();
-      if (
-        r !== "cloning" &&
-        !("folder" in r) &&
-        (down(r) ||
-          (r.kind === "asleep" &&
-            new URLSearchParams(window.location.search).has("wake")))
-      ) {
+      if (r !== "cloning" && !("folder" in r) && down(r)) {
         await wake(false);
         return;
       }

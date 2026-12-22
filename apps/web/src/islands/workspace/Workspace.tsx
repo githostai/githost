@@ -95,7 +95,7 @@ export interface Beside {
 /** What the page around it can ask for. */
 export interface WorkspaceHandle {
   openFile: (what: Opening) => void;
-  showTerminal: () => void;
+  seeTerminals: () => void;
   /** The agent's own session, over the whole page: a question of its is there, and has to be read whole. */
   showSession: () => void;
   /** Put whatever is typed and unsaved into its files, before something that should find it there. */
@@ -252,6 +252,11 @@ export default function Workspace({
   const [dock, setDock] = useState(() => !narrow());
   const [dockTall, setDockTall] = useState(260);
   const [everShell, setEverShell] = useState(dock);
+  /**
+   * They asked for a terminal. In a codespace of their own, coming is asking; on an agent's machine it's on the
+   * record that somebody opened its shell, so nothing opens one for them (githost/githost#794).
+   */
+  const [wants, setWants] = useState(whose.agent === undefined);
   const [note, setNote] = useState<Note | null>(null);
   const [naming, setNaming] = useState<Naming | undefined>();
   const [menu, setMenu] = useState<MenuAt | undefined>();
@@ -577,23 +582,31 @@ export default function Workspace({
     onOnlyTerminal(true);
     setToSession((n) => n + 1);
   }, []);
-  const showTerminal = useCallback((): void => {
+  /** The terminals' part of the page, with nothing opened there: what the agent runs shows in it too. */
+  const seeTerminals = useCallback((): void => {
     setEverShell(true);
     // Where there's room for one thing at a time, it's the terminal.
     if (narrow()) onOnlyTerminal(true);
     else setDock(true);
   }, []);
+  const showTerminal = useCallback((): void => {
+    setWants(true);
+    seeTerminals();
+  }, [seeTerminals]);
 
   // Arriving with `?view=`: a link that says where to land, such as an agent's page asking its person to type
   // in the terminal (`terminal`), to answer it in its session (`session`), or to look at what changed (`changes`,
   // `search`, `files`). Read once.
   useEffect(() => {
     const view = new URLSearchParams(window.location.search).get("view");
-    if (view === "terminal") showTerminal();
-    else if (view === "session") showSession();
-    else if (view === "changes" || view === "search" || view === "files")
+    if (view === "terminal" || view === "session") {
+      // On an agent's machine an address shows where they are, and the press is theirs.
+      if (whose.agent !== undefined) seeTerminals();
+      else if (view === "terminal") showTerminal();
+      else showSession();
+    } else if (view === "changes" || view === "search" || view === "files")
       setSide(view);
-  }, [showTerminal, showSession]);
+  }, [whose, seeTerminals, showTerminal, showSession]);
 
   const saveAll = useCallback(async (): Promise<void> => {
     await Promise.all([...files.current.values()].map((f) => f.save()));
@@ -603,12 +616,12 @@ export default function Workspace({
     ref,
     () => ({
       openFile,
-      showTerminal,
+      seeTerminals,
       showSession,
       saveAll,
       changed: changedHere,
     }),
-    [openFile, showTerminal, showSession, saveAll, changedHere],
+    [openFile, seeTerminals, showSession, saveAll, changedHere],
   );
 
   const find = useCallback((): void => {
@@ -1309,6 +1322,7 @@ export default function Workspace({
                 whose={whose}
                 short={short}
                 reach={reach}
+                wants={wants}
                 shown={terminalShows}
                 full={onlyTerminal}
                 run={run}
@@ -1321,7 +1335,7 @@ export default function Workspace({
                 onFill={() => onOnlyTerminal(true)}
                 onBeside={() => {
                   onOnlyTerminal(false);
-                  showTerminal();
+                  seeTerminals();
                 }}
               />
             </Suspense>

@@ -96,7 +96,8 @@ to sleep or delete them together.
 
 A codespace sleeps after 30 quiet minutes, counted once you've stopped using it and its agents have finished.
 An agent that's waiting for a build, or that left an app running for you to see, can stay up half an hour
-first. Everything on its disk is there when you open it again. One that sleeps for 30 days is deleted, and
+first. Everything on its disk is there when you open it again. Opening its page is what starts it, so it uses
+machine time from then until it sleeps again. One that sleeps for 30 days is deleted, and
 githost tells you before. Its settings change both, as well as its name and size.
 
 A codespace can also stop with nobody asking, when the computer under it fails. githost starts it again by

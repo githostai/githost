@@ -270,7 +270,8 @@ may steer, while it's working or asleep, choose **Open its machine**. One that w
   says which commits aren't pushed. Tick the files, say what you changed, and **Commit**: the commit is yours, with
   your name, not the agent's. An agent's machine commits and doesn't push, since git there is signed in as the
   agent; the agent pushes it with its own work.
-- **Terminal** runs commands as the agent, with its keys and secrets. Open as many as you like, beside the files or
+- **Terminal** runs commands as the agent, with its keys and secrets. None opens until you press **Open a terminal**,
+  and the agent's page then says that you opened its shell. Open as many as you like, beside the files or
   filling the page. They go on when you close the page, and are there when you come back, until the machine
   sleeps. The bin above one ends it, with what runs in it. The first tab is the agent's own session: what you type there is its next turn, <kbd>Esc</kbd> interrupts
   it, and closing it leaves it working.
