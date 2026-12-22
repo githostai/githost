@@ -990,6 +990,16 @@ interface UsageTurnTokens {
   readonly cacheCreation1h: number;
 }
 
+/** What one call to Claude used, with what else sets its price: only the engine, which reads each answer, knows it. */
+interface UsageCallTokens extends UsageTurnTokens {
+  /** Answered in fast mode. */
+  readonly fast: boolean;
+  /** Run in the US alone. */
+  readonly us: boolean;
+  /** Web searches Claude made for it. */
+  readonly searches: number;
+}
+
 /** One turn as the plugin reports it. */
 interface UsageTurn {
   /** The plugin's id for the turn: a retry reuses it. */
@@ -1152,6 +1162,21 @@ type ChangesTaken =
 type PictureTaken =
   | { readonly kept: true }
   | { readonly refused: TranscriptRefusal | "not-a-picture" };
+
+/** How a subagent ended: with its answer, or because its session ended first. */
+type SubagentState = "finished" | "cut-off";
+
+/** PUT /transcripts/:session/subagents/:call's answer. `full`: its session has as many as githost keeps. */
+type SubagentTaken =
+  | { readonly kept: true }
+  | { readonly refused: TranscriptRefusal | "full" };
+
+/** The header that says, of what a subagent did, how it ended. */
+const SUBAGENT_STATE = "x-githost-subagent-state";
+/** Its 404's type where it may still come: the subagent hasn't finished. */
+const SUBAGENT_NOT_YET = "subagent-not-yet";
+/** The type of the 404 for one that isn't kept, told only to who may read the conversation. */
+const SUBAGENT_NOT_KEPT = "no-subagent";
 
 /** GET /transcripts/:session?from=: a page of the transcript, as JSON lines. */
 interface TranscriptPage {
@@ -1963,6 +1988,7 @@ export type {
   UsageTokens as Tokens,
   UsageModelTokens as ModelTokens,
   UsageWaits as Waits,
+  UsageCallTokens as CallTokens,
   UsageTurnTokens as TurnTokens,
   UsageDay as Day,
   UsageDays as Days,
@@ -1977,6 +2003,8 @@ export type {
   TranscriptCheck,
   TranscriptAppended,
   PictureTaken,
+  SubagentState,
+  SubagentTaken,
   TranscriptPage,
   TranscriptWholeState,
   ChangedClone,
@@ -1999,6 +2027,9 @@ export { MACHINE_ASK_REASONS, MAX_MACHINE_NAME };
 export {
   MAX_REST_ON,
   NO_SESSION,
+  SUBAGENT_STATE,
+  SUBAGENT_NOT_KEPT,
+  SUBAGENT_NOT_YET,
   fromSessionRow as fromRow,
   goalKey,
   goalRepo,

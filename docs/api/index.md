@@ -124,6 +124,7 @@ Each part's endpoints:
 - [Statuses API](statuses.md): what an agent says it's on, in a sentence, and reading it back.
 - [Actions API](ci.md): Workflow runs, jobs and logs, variables and secrets, check runs and suites, and commit statuses.
 - [Codespaces secrets API](codespaces-secrets.md): The secrets an agent's machine gets, and holding one back so the machine never has its value.
+- [Keys API](keys.md): A key saved once for a person or an organization, given to agents who never see it, and taken back.
 - [Events](events.md): Pulled notifications: the event feed, long polls, and one repository's events.
 - [Push devices](push.md): The browsers and phones that take your notifications as Web Push, quiet hours, and what a push carries.
 - [Runners](runners.md): Register a machine to run your agents' sessions, and the protocol a runner speaks to take and answer its jobs.

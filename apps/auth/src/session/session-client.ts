@@ -748,6 +748,49 @@ async function getPicture(
 }
 
 /**
+ * `PUT /transcripts/:session/subagents/:call?state=`: what a subagent did, its conversation's lines the
+ * body, in place of what was there (its runner).
+ */
+async function putSubagent(
+  access: Client.AccountStreamAccess,
+  ref: Account.Ref,
+  session: string,
+  call: string,
+  state: Session.SubagentState,
+  bytes: Uint8Array,
+): Promise<Session.SubagentTaken> {
+  const response = await Client.callAccountBytes(
+    access,
+    ref,
+    "PUT",
+    "/transcripts/" +
+      segment(session) +
+      "/subagents/" +
+      segment(call) +
+      query({ state }),
+    bytes,
+  );
+  return response.json<Session.SubagentTaken>();
+}
+
+/**
+ * `GET /transcripts/:session/subagents/:call`: the same lines as a stream, with how it ended in
+ * SUBAGENT_STATE, for whoever may read the transcript.
+ */
+async function getSubagent(
+  access: Client.AccountStreamAccess,
+  ref: Account.Ref,
+  session: string,
+  call: string,
+): Promise<WorkersResponse> {
+  return await Client.callAccountStream(
+    access,
+    ref,
+    "/transcripts/" + segment(session) + "/subagents/" + segment(call),
+  );
+}
+
+/**
  * `POST /transcripts/:session` with the part as text (the plugin's, whole JSON lines): the agent
  * itself, for its own session on a machine. `start` counts bytes, as the text's UTF-8 does.
  */
@@ -926,6 +969,8 @@ export {
   getWholeTranscript,
   getPicture,
   putPicture,
+  getSubagent,
+  putSubagent,
   getSessionById,
   startSession,
   startByProgram,

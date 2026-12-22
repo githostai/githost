@@ -1008,7 +1008,8 @@ void describe("an agent's container", () => {
     // A check meanwhile waits for it.
     const check = w.tick();
     await settle();
-    assert.equal((await w.life.boot(OWN, true)).kind, "up");
+    const stays = { kind: "up", failed: null, stays: true };
+    assert.deepEqual(await w.life.boot(OWN, true), stays);
     held.resolve();
     await check;
     await w.tick();
@@ -1018,14 +1019,19 @@ void describe("an agent's container", () => {
     busy.rests = "busy";
     await busy.life.askStop("stopped");
     await settle();
-    await busy.life.boot(OWN, true);
+    assert.deepEqual(await busy.life.boot(OWN, true), stays);
     await busy.tick();
+    // Pressed again, there's no stop to call off.
+    assert.deepEqual(await busy.life.boot(OWN, true), {
+      kind: "up",
+      failed: null,
+    });
     assert.deepEqual(busy.slept, ["rest", "rise"]);
     // Told already: it ends, and the next ask starts it.
     const late = await ownUp();
     await late.life.askStop("stopped");
     await settle();
-    await late.life.boot(OWN, true);
+    assert.ok(!("stays" in (await late.life.boot(OWN, true))));
     assert.deepEqual(late.slept, ["rest", "save", "stop"]);
     late.exit();
     await settle();

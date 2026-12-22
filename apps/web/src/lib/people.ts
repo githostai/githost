@@ -102,3 +102,18 @@ export function groupPeople(people: readonly Person[]): PeopleGroup[] {
       .sort((a, b) => a.login.localeCompare(b.login)),
   })).filter((g) => g.people.length > 0);
 }
+
+/**
+ * What lets someone into a repository, for the card that lists only who's added directly: their highest source, when
+ * that's a team or being a member of its organization. Undefined for someone listed there, and for an owner, who knows.
+ */
+export function throughOther(
+  sources: readonly PersonSource[],
+): PersonSource | undefined {
+  const top = sources[0];
+  if (top === undefined || sources.some((s) => s.kind === "direct"))
+    return undefined;
+  return top.kind === "team" || (top.kind === "org" && top.role !== "admin")
+    ? top
+    : undefined;
+}

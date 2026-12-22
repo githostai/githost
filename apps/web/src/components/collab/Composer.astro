@@ -11,6 +11,7 @@ import MarkdownBox from "../MarkdownBox.astro";
 import type { Abilities } from "../../lib/collab";
 import Button from "../Button.astro";
 import IdentityMark from "../IdentityMark.astro";
+import SendId from "../SendId.astro";
 import SignInTo from "../SignInTo.astro";
 import Reach from "./Reach.astro";
 import type { ReachHere } from "../../lib/reach";
@@ -44,6 +45,7 @@ const Wrap = gutter ? "div" : Fragment;
   <h2 id="composer-h" class="composer-h">Add a comment</h2>
   {can.can_comment.ok ? (
     <form method="post" class="stack">
+      <SendId />
       <slot />
       <div class="field">
         <label for="comment-body" class="sr-only">Comment</label>

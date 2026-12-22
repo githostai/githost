@@ -18,6 +18,7 @@ import { SESSION_FIXTURES } from "../fixtures/session.ts";
 import {
   construct,
   makeWorld,
+  ownsRepos,
   principalSeal,
   sentTo,
   serviceSeal,
@@ -57,6 +58,7 @@ async function world(repoId: number | null = REPO): Promise<void> {
     repoView: { repo: { tenantId: ACCOUNTS.org, defaultBranch: "main" } },
     repoDown: false,
   });
+  await ownsRepos("org", [REPO]);
   await sql((s) => {
     CodespaceSql.insert(
       s,
@@ -226,6 +228,17 @@ const noticed = (account: "person" | "org", key: string) =>
       .toArray(),
   );
 
+/** What the repository's owner was told was saved there, with where it links. */
+const savedThere = (ref: string) =>
+  runInDurableObject(stubOf("org"), (_i, state) =>
+    state.storage.sql
+      .exec<{ title: string; url: string }>(
+        "SELECT title, url FROM Notice WHERE noticeKey = ?",
+        "codespace-save:" + ref + ":saved",
+      )
+      .toArray(),
+  );
+
 describe("keeping its work once its person's access ended", () => {
   it("asks its queue once, with a credential git alone takes, and keeps the codespace until it's kept", async () => {
     await world();
@@ -318,6 +331,17 @@ describe("keeping its work once its person's access ended", () => {
         clones: [{ path: "/w", kept: { ref: "refs/heads/main", sha: "a" } }],
       }),
     ).toBe(422);
+    // Nor one git wouldn't take, or longer than a notice can say.
+    for (const bad of [
+      ref + "-a b",
+      ref + "-a\nb",
+      ref + "-" + "a".repeat(512),
+    ])
+      expect(
+        await kept(id, {
+          clones: [{ path: "/w", kept: { ref: bad, sha: "a" } }],
+        }),
+      ).toBe(422);
     // One that failed keeps it, its disk too, and its credential is good no more. This one is of the
     // person's own other repository: they hear it, by name and in githost's words, and the owners don't.
     expect(
@@ -386,11 +410,13 @@ describe("keeping its work once its person's access ended", () => {
           {
             path: "/workspaces/harbor",
             repository: "acme/harbor",
+            own: true,
             kept: { ref, sha: "c0ffee" },
           },
           {
             path: "/workspaces/a/harbor",
             repository: "acme/harbor",
+            own: true,
             kept: { ref: ref + "-a", sha: "beef" },
           },
           {
@@ -430,6 +456,17 @@ describe("keeping its work once its person's access ended", () => {
     expect(told[0]?.title).toContain(ref.slice("refs/heads/".length));
     expect(told[0]?.title).toContain("acme/harbor and mona/mine");
     expect(told[0]?.title).toContain("https://example.test/other.git");
+    // Its repository's owners hear it too, of their repository alone, with the branch to go to.
+    await settle();
+    expect(await savedThere(ref)).toEqual([
+      {
+        title:
+          "mona's access to octo-org/r33 ended, and the work they hadn't pushed from a codespace on it was saved to it at " +
+          ref.slice("refs/heads/".length) +
+          " and 1 more branch.",
+        url: "/octo-org/r33/tree/" + ref.slice("refs/heads/".length),
+      },
+    ]);
     expect(await kept(id, { clones: [] })).toBe(204);
     expect(
       await sql(
@@ -574,5 +611,134 @@ describe("keeping its work once its person's access ended", () => {
     });
     await settle();
     expect(await asks()).toBe(before);
+  });
+});
+
+describe("asking by itself whether its person may still use it", () => {
+  const HOUR = 60 * 60_000;
+  /** What nobody told this object, once its next ask is due. */
+  const lookLater = async (): Promise<void> => {
+    await sql((s) => {
+      s.exec("UPDATE Codespace SET lookAt = 1");
+      CodespaceActor.queueLook(s);
+    });
+    await settle();
+  };
+  const says = (state: "Available" | "Shutdown", at: number) =>
+    sql((s) =>
+      CodespaceSql.setState(s, ID, {
+        state,
+        at,
+        why: null,
+        stoppedBy: null,
+        limited: false,
+      }),
+    );
+  const lookAt = () =>
+    sql(
+      (s) =>
+        s.exec<{ lookAt: number | null }>("SELECT lookAt FROM Codespace").one()
+          .lookAt ?? 0,
+    );
+
+  it("is each hour while it's up, and each day while it isn't, though asked for nothing", async () => {
+    await world();
+    const now = Date.now();
+    await says("Shutdown", now - 5 * HOUR);
+    expect(await lookAt()).toBe(now - 5 * HOUR + DAY);
+    // Up, it's asked about sooner; what its machine says after puts nothing off.
+    await says("Available", now);
+    expect(await lookAt()).toBe(now + HOUR);
+    await says("Available", now + 1000);
+    expect(await lookAt()).toBe(now + HOUR);
+    await lookLater();
+    expect((await read())?.accessEndedAt).toBeNull();
+    expect(await lookAt()).toBeGreaterThanOrEqual(now + HOUR);
+    await set(owner(), { mayUse: false });
+    await lookLater();
+    expect((await read())?.accessEndedAt).toBeGreaterThan(0);
+    expect(await keepAsked()).toHaveProperty("ref");
+  });
+
+  it("finds one asleep whose person lost the repository, has its work kept, and is there when it's back", async () => {
+    await world();
+    await says("Available", Date.now());
+    await says("Shutdown", Date.now());
+    await set(owner(), { mayUse: false });
+    await lookLater();
+    expect((await read())?.accessEndedAt).toBeGreaterThan(0);
+    expect(await keepAsked()).toHaveProperty("ref");
+    await set(owner(), { mayUse: true });
+    await lookLater();
+    expect((await read())?.accessEndedAt).toBeNull();
+  });
+
+  it("changes nothing when it can't be asked, and asks again soon", async () => {
+    await world();
+    const now = Date.now();
+    await set(repo(), { repoDown: true });
+    await lookLater();
+    expect((await read())?.accessEndedAt).toBeNull();
+    expect(await lookAt()).toBeGreaterThan(now);
+    expect(await lookAt()).toBeLessThan(now + HOUR);
+    // Nor does one whose access ended open while that can't be asked.
+    await set(repo(), { repoDown: false });
+    await mayUse(false);
+    await set(repo(), { repoDown: true });
+    await set(owner(), { mayUse: true });
+    await lookLater();
+    expect((await read())?.accessEndedAt).toBeGreaterThan(0);
+  });
+
+  it("tells its person when access comes back only after its disk went", async () => {
+    await world();
+    const now = Date.now();
+    await says("Shutdown", now - 35 * DAY);
+    await mayUse(false);
+    await sql((s) => {
+      s.exec(
+        "UPDATE Codespace SET accessEndedAt = ?, upAt = ?",
+        now - 25 * DAY,
+        now - 35 * DAY,
+      );
+    });
+    await mayUse(true);
+    await settle();
+    expect(await read()).toBeUndefined();
+    const [told] = await noticed("person", "codespace-late:" + ID);
+    expect(told?.title).toContain("came back, but its disk");
+  });
+
+  it("is once more before one is deleted for it, which only a no does", async () => {
+    await world();
+    await says("Available", Date.now() - 8 * DAY);
+    await says("Shutdown", Date.now() - 8 * DAY);
+    await mayUse(false);
+    const due = async (): Promise<void> => {
+      await sql((s) => {
+        s.exec("UPDATE Codespace SET expiresAt = 1, warnAt = NULL");
+        CodespaceActor.queueExpiry(s);
+      });
+      await settle();
+    };
+    await set(repo(), { repoDown: true });
+    await due();
+    expect((await read())?.expiresAt).toBeGreaterThan(Date.now());
+    expect(
+      await sql((s) => s.exec("SELECT warnAt FROM Codespace").one()["warnAt"]),
+    ).toBeNull();
+    // Given back with nobody saying so: it's theirs again, and for some days, though kept an hour once asleep.
+    await set(repo(), { repoDown: false });
+    await set(owner(), { mayUse: true });
+    await due();
+    const back = await read();
+    expect(back?.accessEndedAt).toBeNull();
+    expect(back?.expiresAt).toBeGreaterThan(Date.now() + 6 * DAY);
+    await mayUse(false);
+    await sql((s) => {
+      s.exec("UPDATE Codespace SET accessEndedAt = ?", Date.now() - 40 * DAY);
+    });
+    await due();
+    expect(await read()).toBeUndefined();
   });
 });

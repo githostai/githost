@@ -52,13 +52,26 @@ const SHAPE = { prefix: "npm_", length: 40, alphabet: "base62" };
 
 /** What a level is asked for a start or a use, apart from what's chosen beyond a goal's repository. */
 const ofLevel = (s: Sent): boolean =>
-  s.to === "keys" && s.path !== "/codespaces/chosen";
+  s.to === "keys" &&
+  s.path.startsWith("/codespaces/") &&
+  s.path !== "/codespaces/chosen";
+
+/** No saved keys: neither its home nor a keys object has one for it. */
+const noKeys = (s: Sent): Answer | undefined =>
+  s.path === "/reach/agent-keys/" + String(AGENT)
+    ? {
+        status: 200,
+        body: { repoIds: [], more: false, accountIds: [], below: false },
+      }
+    : s.path.startsWith("/held")
+      ? { status: 200, body: { keys: [], more: false, left: [] } }
+      : undefined;
 
 /** The agent's home: nowhere it may write, unless a test says. */
 const nowhere = (s: Sent): Answer | undefined =>
   s.path.startsWith("/views/writes")
     ? { status: 200, body: { among: [], first: [], several: false } }
-    : undefined;
+    : noKeys(s);
 
 const secret = (name: string, box: string | null, place: unknown = null) => ({
   name,
@@ -81,7 +94,7 @@ function keys(s: Sent): Answer | undefined {
           ? { may: true, box: "b1.held", place: PLACE }
           : { may: false, message: "MINE isn't held back anymore" },
     };
-  if (s.path !== "/codespaces/start") return undefined;
+  if (s.path !== "/codespaces/start") return noKeys(s);
   const by: Record<string, unknown[]> = {
     r501: [secret("SHARED", "b1.repo"), secret("NPM_TOKEN", null, PLACE)],
     a1: [secret("SHARED", "b1.org"), secret("ORG_ONLY", "b1.org-only")],
@@ -324,7 +337,8 @@ describe("an agent's secrets in a person's own codespace", () => {
     expect(
       w.sent.find((s) => s.path === "/codespaces/org-secrets")?.body,
     ).toEqual({ codespace: CODESPACE, names: ["ORG_ONLY"] });
-    expect(w.subrequests()).toBe(10);
+    // Its saved keys too: its home for where it was given one, and its repository's organization's.
+    expect(w.subrequests()).toBe(12);
   });
 
   it("have none of a repository's or an organization's but the codespace's repository's owner's, and name them", async () => {
@@ -362,7 +376,7 @@ describe("an agent's secrets in a person's own codespace", () => {
       { repo: null },
       {
         held: (s) =>
-          s.path === "/codespaces/chosen"
+          s.path !== "/codespaces/start"
             ? keys(s)
             : {
                 status: 200,
@@ -382,7 +396,7 @@ describe("an agent's secrets in a person's own codespace", () => {
     const home = (s: Sent): Answer | undefined =>
       s.path.startsWith("/views/writes")
         ? { status: 200, body: { among: [], first: [501], several: true } }
-        : undefined;
+        : noKeys(s);
     const r = await ask(there({ repo: null }, { home }));
     expect(r.body).toMatchObject({
       left: ["SHARED", "NPM_TOKEN", "ORG_ONLY"].map((name) => ({
@@ -493,6 +507,8 @@ describe("a container start's codespace secrets", () => {
           standIn: null,
         },
       ],
+      keys: [],
+      repoId: 501,
       left: [],
       more: false,
       remoteControl: false,
@@ -521,14 +537,15 @@ describe("a container start's codespace secrets", () => {
       purpose: "codespaces-start",
       acting: "for",
     });
-    // auth (1), the directory (1), R's Repo (1), and three keys objects.
-    expect(w.subrequests()).toBe(7);
+    // auth (1), the directory (1), R's Repo (1), its home for what's chosen (1) and for its saved keys (1), three
+    // keys objects, and its organization's for those.
+    expect(w.subrequests()).toBe(9);
   });
 
   it("says its repository is private, for an organization's secrets for those", async () => {
     const w = world({ repo: "acceptance/pin", private: true });
     await call(w, "POST", PATH, { auth: CLAIM, headers: HEADERS });
-    expect(w.sent.find((s) => s.name === "a1")?.body).toEqual({
+    expect(w.sent.find((s) => ofLevel(s) && s.name === "a1")?.body).toEqual({
       repoId: 501,
       private: true,
       agentId: AGENT,
@@ -733,7 +750,7 @@ describe("an agent's secrets beyond its goal's repository (githost#755)", () => 
         return keys(s) ?? { status: 200, body: { secrets: [] } };
       },
       tenant: (s) => {
-        if (!s.path.startsWith("/views/writes")) return undefined;
+        if (!s.path.startsWith("/views/writes")) return noKeys(s);
         const among = new URL(
           "https://t" + decodeURIComponent(s.path),
         ).searchParams
@@ -937,5 +954,273 @@ describe("an agent's secrets beyond its goal's repository (githost#755)", () => 
       body: { secret: "r501:NPM_TOKEN" },
     });
     expect(own.subrequests()).toBe(4);
+  });
+});
+
+describe("an agent's saved keys at its start (githost#757)", () => {
+  const SESSION = "s-1";
+  const PIN = 501;
+  interface Given {
+    /** Its goal's repository; null: none. */
+    readonly repo?: string | null;
+    readonly repoIds?: readonly number[];
+    readonly accountIds?: readonly number[];
+    /** The names of the keys each object says it has. */
+    readonly held?: Readonly<Record<string, readonly string[]>>;
+    readonly left?: Readonly<
+      Record<
+        string,
+        readonly { readonly name: string; readonly repoId: number }[]
+      >
+    >;
+    readonly several?: boolean;
+    readonly more?: boolean;
+    /** In a person's own codespace, on a repository of this owner's. */
+    readonly there?: number | null;
+  }
+  const started = (g: Given) =>
+    fakeWorld({
+      account: (s) => {
+        const start = {
+          agentId: AGENT,
+          ownerId: OWNER,
+          personId: 101,
+          chain: [101],
+          repo: g.repo ?? null,
+          remoteControl: false,
+          remoteControlBy: null,
+        };
+        if (s.path === "/runner/start-secrets")
+          return { status: 200, body: start };
+        if (s.path === "/codespaces/machine")
+          return {
+            status: 200,
+            body: { seal: "v2.seal.x", runner: CODESPACE, ownerId: 101 },
+          };
+        if (s.path === "/codespaces/agent-secrets")
+          return {
+            status: 200,
+            body: { start: { ...start, repoOwnerId: g.there } },
+          };
+        return undefined;
+      },
+      runnerQueue: () => ({ status: 200, body: { agentId: AGENT } }),
+      tenant: (s) =>
+        s.path.startsWith("/views/writes")
+          ? {
+              status: 200,
+              body: {
+                among: [],
+                first: g.several === true ? [PIN] : [],
+                several: g.several === true,
+              },
+            }
+          : s.path === "/reach/agent-keys/" + String(AGENT)
+            ? {
+                status: 200,
+                body: {
+                  repoIds: g.repoIds ?? [],
+                  more: g.more ?? false,
+                  accountIds: g.accountIds ?? [],
+                  below: false,
+                },
+              }
+            : undefined,
+      repo: repo({ repo: null }),
+      keys: (s) => {
+        if (s.path.startsWith("/codespaces/"))
+          return { status: 200, body: { secrets: [] } };
+        if (s.path === "/use")
+          return {
+            status: 200,
+            body: { answers: [{ may: false, message: "as judged there" }] },
+          };
+        return {
+          status: 200,
+          body: {
+            keys: (g.held?.[s.name] ?? []).map((name, i) => ({
+              key: s.name + "." + String(i + 1),
+              name,
+              shape: SHAPE,
+              hosts: ["api.example.com"],
+            })),
+            more: false,
+            left: g.left?.[s.name] ?? [],
+          },
+        };
+      },
+    });
+  const start = async (g: Given) => {
+    const w = started(g);
+    const r = await call(
+      w,
+      "POST",
+      PATH,
+      g.there === undefined
+        ? { auth: CLAIM, headers: HEADERS }
+        : { ...OWN, body: { session: SESSION } },
+    );
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const { keys: got, ...rest } = r.body as {
+      keys: { key: string; name: string }[];
+      left: unknown;
+      repoId: unknown;
+    };
+    return {
+      w,
+      keys: Object.fromEntries(got.map((k) => [k.name, k.key])),
+      left: rest.left,
+      repoId: rest.repoId,
+    };
+  };
+
+  it("have each name once, the nearest's: its repository's, others', that organization's, its own, its person's", async () => {
+    const r = await start({
+      repo: "acceptance/pin",
+      repoIds: [600, PIN],
+      accountIds: [101, OWNER],
+      held: {
+        r501: ["A"],
+        r600: ["A", "B"],
+        a1: ["B", "C"],
+        a9: ["C", "D"],
+        a101: ["D", "E"],
+      },
+    });
+    expect(r.keys).toEqual({
+      A: "r501.1",
+      B: "r600.2",
+      C: "a1.2",
+      D: "a9.2",
+      E: "a101.2",
+    });
+    expect(r.repoId).toBe(PIN);
+    expect(r.left).toEqual([]);
+    const asked = r.w.sent.filter((s) => s.path.startsWith("/held"));
+    expect(
+      asked.find((s) => s.name === "a1")?.path,
+      "an account is told where it works and whose it is",
+    ).toBe("/held?repoId=501&homeId=9");
+    for (const s of asked)
+      expect(await claimAt(s, "repo")).toEqual({
+        iss: "api",
+        purpose: "key",
+        acting: "for",
+      });
+  });
+
+  it("with several repositories and no goal, name an organization's key for one of them, and where a goal brings it", async () => {
+    const r = await start({
+      several: true,
+      accountIds: [101],
+      held: { a101: ["MINE"] },
+      left: {
+        a1: [
+          { name: "ORG_KEY", repoId: PIN },
+          { name: "MINE", repoId: PIN },
+        ],
+      },
+    });
+    // The one it has under that name isn't said to be missing.
+    expect(r.keys).toEqual({ MINE: "a101.1" });
+    expect(r.repoId).toBe(null);
+    expect(r.left).toEqual([
+      { name: "ORG_KEY", why: "goal", repo: "acceptance/pin" },
+    ]);
+  });
+
+  it("name what's past the most one start gets", async () => {
+    const names = Array.from({ length: 34 }, (_, i) => "K" + String(i));
+    const r = await start({ accountIds: [101], held: { a101: names } });
+    expect(Object.keys(r.keys)).toHaveLength(32);
+    expect(r.left).toEqual(
+      ["K32", "K33"].map((name) => ({ name, why: "too-many" })),
+    );
+  });
+
+  it("say so when a start doesn't look everywhere, and name a repository only where it may write", async () => {
+    const other = [401, 402, 403, 404, 405, 406, 407, 408];
+    const r = await start({
+      several: true,
+      repoIds: [...other, PIN],
+      accountIds: [101],
+      held: { a101: ["MINE"] },
+    });
+    expect(r.keys).toEqual({ MINE: "a101.1" });
+    expect(r.left).toEqual([{ name: "acceptance/pin", why: "not-looked" }]);
+    const far = await start({ repoIds: [...other, 409, 410], more: true });
+    expect(far.left).toEqual([{ name: "", why: "not-looked" }]);
+  });
+
+  it("in a person's codespace are theirs and its repository's owner's, and others' are named", async () => {
+    const given: Given = {
+      repo: "acceptance/pin",
+      repoIds: [PIN],
+      accountIds: [101, OWNER],
+      held: { r501: ["REPO"], a1: ["ORG"], a9: ["HOME"], a101: ["MINE"] },
+    };
+    const on = await start({ ...given, there: 1 });
+    expect(Object.keys(on.keys).sort()).toEqual(["MINE", "ORG", "REPO"]);
+    expect(on.left).toEqual([{ name: "HOME", why: "other-owner" }]);
+    const off = await start({ ...given, there: 2 });
+    expect(Object.keys(off.keys)).toEqual(["MINE"]);
+    expect(off.left).toEqual(
+      ["REPO", "ORG", "HOME"].map((name) => ({ name, why: "other-owner" })),
+    );
+  });
+
+  it("are used there by the session's agent, asked about by who it is now and whose the key is", async () => {
+    const use = async (g: Given, key: string) => {
+      const w = started(g);
+      const r = await call(w, "POST", "/api/runner/session-keys/use", {
+        ...OWN,
+        body: {
+          session: SESSION,
+          repoId: PIN,
+          // The question's own word on its home counts for nothing.
+          use: { key, host: "api.example.com", homeId: 7 },
+        },
+      });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      expect(r.headers.get("cache-control")).toBe("no-store");
+      return { body: r.body, asked: w.sent.filter((s) => s.to === "keys"), w };
+    };
+    const on = await use({ there: 1 }, "a1.7");
+    expect(on.body).toEqual({ may: false, message: "as judged there" });
+    expect(on.asked.map((s) => [s.name, s.path, s.body])).toEqual([
+      [
+        "a1",
+        "/use",
+        {
+          uses: [{ key: "a1.7", host: "api.example.com", homeId: 7 }],
+          repoId: PIN,
+          homeId: OWNER,
+        },
+      ],
+    ]);
+    expect(await claimAt(on.asked[0]!, "repo")).toEqual({
+      iss: "api",
+      purpose: "key",
+      acting: "for",
+    });
+    expect((await use({ there: 1 }, "r501.7")).asked).toHaveLength(1);
+    expect((await use({ there: 2 }, "a101.7")).asked).toHaveLength(1);
+    // Another owner's, or no key's id, is asked of nobody.
+    for (const key of ["a1.7", "r501.7", "a9.7", "a1:NAME", "a1.7@s-2"]) {
+      const { body, asked } = await use({ there: 2 }, key);
+      expect(body, key).toMatchObject({ may: false });
+      expect(asked, key).toEqual([]);
+    }
+  });
+
+  it("are a codespace's question only: an agent's own container asks on its own claim", async () => {
+    const w = started({ there: 1 });
+    const r = await call(w, "POST", "/api/runner/session-keys/use", {
+      auth: CLAIM,
+      headers: HEADERS,
+      body: { session: SESSION, repoId: null, use: { key: "a1.7" } },
+    });
+    expect(r.status).toBe(404);
+    expect(w.sent).toEqual([]);
   });
 });

@@ -4450,6 +4450,22 @@ describe("lists", () => {
     expect(await people("member", "&affiliation=outside")).toMatchObject({
       people: [{ accountId: A.stranger }],
     });
+    // The direct list leaves the reader out unless they're on it, so it says where their role comes from.
+    for (const [who, you] of [
+      [
+        "member",
+        [
+          { kind: "team", team: "core", role: "write" },
+          { kind: "org", role: "read" },
+        ],
+      ],
+      ["person", [{ kind: "org", role: "admin" }]],
+      ["stranger", [{ kind: "direct", role: "read" }]],
+    ] as const)
+      expect(await people(who, "&affiliation=direct"), who).toMatchObject({
+        people: [{ accountId: A.stranger }],
+        you,
+      });
     // Outside the org and only reading: direct grants alone, and no outside list.
     expect(await people("stranger")).toMatchObject({
       people: [{ accountId: A.stranger }],

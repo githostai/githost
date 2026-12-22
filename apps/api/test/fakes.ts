@@ -5317,6 +5317,23 @@ function directoryRows(
 }
 
 /** A D1 over directoryRows; each query or batch is one call in `sent`, to "directory". */
+/** The facts database, as `publicRepo` asks it. */
+function fakeFacts(open: readonly number[]): D1Like {
+  const statement = (id: unknown): D1StatementLike => ({
+    bind: (...values: unknown[]) => statement(values[0]),
+    all: <T>() =>
+      Promise.resolve({
+        results: [{ public: open.some((o) => o === id) ? 1 : 0 }] as T[],
+      }),
+  });
+  const session: D1SessionLike = {
+    prepare: () => statement(undefined),
+    batch: () => Promise.reject(new Error("the fake facts take one query")),
+    getBookmark: () => null,
+  };
+  return { withSession: () => session };
+}
+
 function fakeDirectory(
   sent: Sent[],
   extra: readonly FakeRepoRow[] = [],
@@ -5435,6 +5452,8 @@ interface FakeOptions {
   readonly engine?: ((s: Sent) => Answer | undefined) | undefined;
   /** A test's own Tenant answers, asked before the shared ones (undefined: not this test's). */
   readonly tenant?: ((s: Sent) => Answer | undefined) | undefined;
+  /** The repositories the facts database says are public (none unless given). */
+  readonly publicRepos?: readonly number[] | undefined;
   /** The VERSION binding a deploy gives api (undefined: none, as in the Vitest pool). */
   readonly version?: { readonly id: string; readonly tag: string } | undefined;
 }
@@ -5811,6 +5830,7 @@ function fakeWorld(options: FakeOptions = {}): FakeWorld {
           ),
       },
       directory: fakeDirectory(sent, options.repos ?? [], options.siteAdmins),
+      facts: fakeFacts(options.publicRepos ?? []),
       LimitDomain: limitsOf(
         {
           AnonLimiter: anon,

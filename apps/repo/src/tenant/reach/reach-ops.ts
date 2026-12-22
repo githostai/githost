@@ -3210,6 +3210,17 @@ function peopleHere(
   return { people, shutOut };
 }
 
+/** Where the reader's own role comes from, as its row on the whole list would say; undefined with no row. */
+function ownSources(
+  access: Tenant.ContextAccess,
+  r: PeopleReader,
+): readonly Source[] | undefined {
+  const { id } = TenantAuth.principalOf(access);
+  const isOwner = r.owners.some((o) => o.accountId === id);
+  const own = personHere(access.context, r, id, isOwner);
+  return own === null || "shutOut" in own ? undefined : own.sources;
+}
+
 /**
  * Each agent as it acts here: at most what the person it acts for holds, as GET /reach/role has it: the
  * one at its chain's root. Trimmed, the org's roles are hidden, and with them an owner's: no limits show, and
@@ -3303,7 +3314,14 @@ async function people(
         : cursorOf(through);
   const { people: out, shutOut } = peopleHere(context, r, page);
   const people = await actingAsHere(context, r, out);
-  return { people, shutOut, next, trimmed: r.trimmed };
+  const you = q.affiliation === "direct" ? ownSources(access, r) : undefined;
+  return {
+    people,
+    shutOut,
+    next,
+    trimmed: r.trimmed,
+    ...(you === undefined ? {} : { you }),
+  };
 }
 
 /** People one Members read looks at, at most, in its order: people, then agents, each by login. */

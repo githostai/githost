@@ -76,6 +76,12 @@ interface DomainStub {
 const UNANSWERED =
   "Part of githost isn't answering just now. What's stored is safe. Try again in a minute.";
 
+/** Whether `error` is a call that got no answer, thrown here or by the Worker that passed it on. */
+const isUnanswered = (error: unknown): error is HttpError =>
+  error instanceof HttpError &&
+  error.status === 503 &&
+  error.message === UNANSWERED;
+
 /**
  * What to throw for a call to `input` that failed with `error` before an answer came: the error
  * itself for a subrequest budget overrun (a design error, not the call's), else HttpError 503
@@ -122,4 +128,12 @@ function formatAuthorization(
 }
 
 export type { DomainRequestInit, DomainResponse, DomainStub };
-export { arrivalFailure, fetchDomain, formatAuthorization, isNamed, statusOf };
+export {
+  arrivalFailure,
+  fetchDomain,
+  formatAuthorization,
+  isNamed,
+  isUnanswered,
+  statusOf,
+  UNANSWERED,
+};

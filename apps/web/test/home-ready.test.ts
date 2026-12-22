@@ -57,6 +57,24 @@ void test("each ask says what it is, and opens where it's answered", () => {
   );
 });
 
+void test("one they've read, and still owe an answer, says it's read (githost#793)", () => {
+  const g = group("review", ["pull/3", "pull/4"]);
+  const { lines } = readyOf(
+    {
+      groups: [{ ...g, asks: g.asks.map((a, i) => ({ ...a, read: i === 1 })) }],
+      more: false,
+    },
+    "ada",
+  );
+  assert.deepEqual(
+    lines.map((l) => [l.href, l.read]),
+    [
+      ["/acme/shop/pull/3/files", false],
+      ["/acme/shop/pull/4/files", true],
+    ],
+  );
+});
+
 void test("each ask says who asked, when that's known and it wasn't the reader", () => {
   const words = (kind: ReadyGroupShape["kind"], by: string | null) => {
     const g = group(kind, ["pull/3"]);

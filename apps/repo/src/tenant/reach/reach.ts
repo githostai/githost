@@ -188,6 +188,39 @@ type KeyStanding =
     }
   | { readonly may: false; readonly why: KeyRefusal };
 
+/** `GET /reach/account-key-standing`, at a person's or an organization's own Tenant: may an agent use its keys now. */
+interface AccountKeyQuery {
+  readonly accountId: number;
+  readonly homeId: number;
+  /** The repository the agent works in, for a key given to that; null: only what it was given by name. */
+  readonly repoId: number | null;
+}
+
+/** `POST /reach/account-keys-admit`, at the agents' home, as they're about to be given a key of `accountId`'s. */
+interface AccountKeysAdmit {
+  readonly accountId: number;
+  readonly agentIds: readonly number[];
+}
+
+interface AccountKeysAdmitted {
+  readonly agentId: number;
+  readonly grant: KeyGrant;
+}
+
+/** How one key an agent was given stands: its name, or null once it's gone. */
+interface AgentKeyName {
+  readonly agentId: number;
+  readonly number: number;
+  readonly name: string | null;
+  readonly until: number | null;
+}
+
+/** `PUT /reach/agent-key-names`, from the keys object `scope` (`r12`, `a5`). */
+interface AgentKeyNames {
+  readonly scope: string;
+  readonly keys: readonly AgentKeyName[];
+}
+
 /** `GET /reach/key-saver`, at an agent's home: whether `above` is above it now (reach-keys-ops.ts keySaver). */
 interface KeySaverQuery {
   readonly accountId: number;
@@ -213,6 +246,8 @@ type KeyGrant =
 interface AgentKeys {
   readonly repoIds: readonly number[];
   readonly more: boolean;
+  /** The accounts whose key it was given: a person's, or its organization's. Never too few. */
+  readonly accountIds: readonly number[];
   /** Whether an agent below it may have one: it can start those, and tell them what to do with it. */
   readonly below: boolean;
 }
@@ -702,6 +737,11 @@ interface PeopleAnswer {
    * aren't shown (only direct grants and the owner), as main's people page and GitHub's list do.
    */
   readonly trimmed: boolean;
+  /**
+   * With `affiliation=direct`: where the reader's own role comes from, highest first, since the list leaves out
+   * whoever isn't added directly. Absent on the other lists, which have the reader's own row.
+   */
+  readonly you?: readonly Source[];
 }
 
 /** The refusals reach's writes make, as HttpError `type`s. */
@@ -1021,6 +1061,11 @@ export type {
   KeysBy,
   KeysByRepo,
   KeyUseGiven,
+  AccountKeyQuery,
+  AccountKeysAdmit,
+  AccountKeysAdmitted,
+  AgentKeyName,
+  AgentKeyNames,
   KeyGrant,
   KeyQuery,
   AgentKeys,

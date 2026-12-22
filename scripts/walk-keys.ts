@@ -1,0 +1,201 @@
+// A person keeps a key for an agent of theirs, and an organization for an agent and a repository (Settings › Keys,
+// githost/githost#757), as mara on the seeded team: from a link that names it and the agent, through who has it, taking it
+// away, changing it, a nearer key of the same name, and removing it. Every key is made up, and nothing is sent.
+//
+//   node scripts/look.ts --walk scripts/walk-keys.ts
+
+import type { Walk } from "./look.ts";
+
+export default async function walk(w: Walk): Promise<void> {
+  const { page, base, shot, check, seed } = w;
+  page.setDefaultTimeout(30_000);
+  const main = async () =>
+    (await page.locator("main").innerText()).replace(/\s+/g, " ");
+  const four = async (name: string) => {
+    for (const width of [1440, 390])
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.emulateMedia({ colorScheme });
+        await shot(`${name}-${String(width)}-${colorScheme}`, true);
+        const over = await page.evaluate(
+          "document.documentElement.scrollWidth - innerWidth",
+        );
+        check(`${name} fits ${String(width)}`, Number(over) <= 0, over);
+      }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ colorScheme: "light" });
+  };
+  const open = async (path: string) => {
+    const r = await page.goto(base + path);
+    check(`${path} opens`, r?.status() === 200, r?.status());
+  };
+  const says = async (what: string, re: RegExp) => {
+    const t = await main();
+    check(what, re.test(t), t.slice(0, 1200));
+  };
+  const press = async (name: RegExp) => {
+    const t = page
+      .locator("main")
+      .getByRole("button", { name })
+      .or(page.locator("main").getByRole("link", { name }))
+      .first();
+    await t.click();
+    await page.waitForLoadState("load");
+    await page.waitForTimeout(400);
+  };
+  const api = async (method: string, path: string, body?: unknown) => {
+    const r = await fetch(base + path, {
+      method,
+      headers: {
+        authorization: `Bearer ${seed.token}`,
+        "content-type": "application/json",
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    return { status: r.status, text: await r.text() };
+  };
+  const made = await api("POST", "/api/v3/user/agents", { name: "scout" });
+  check("mara makes scout", made.status === 201, made.text.slice(0, 300));
+
+  await open("/settings/keys");
+  await says("nothing saved", /No keys yet/);
+  await four("me-empty");
+  await open(
+    "/settings/keys/new?" +
+      new URLSearchParams([
+        ["name", "TIDE_KEY"],
+        ["host", "api.example.com"],
+        ["request", "GET /v1/tides/**"],
+        ["agent", "mara/scout"],
+        ["about", "Reads the tide tables."],
+      ]).toString(),
+  );
+  check(
+    "a link never fills in where the key goes",
+    (await page.inputValue("#key-hosts")) === "" &&
+      (await page.locator("[name=requests]").inputValue()) === "" &&
+      (await page.inputValue("#key-about")) === "",
+  );
+  await page.fill("#key-hosts", "api.example.com");
+  await page.locator("[name=requests]").fill("GET /v1/tides/**");
+  await page.fill("#key-about", "Reads the tide tables.");
+  check(
+    "the link chose scout",
+    await page.getByRole("checkbox", { name: /mara\/scout/ }).isChecked(),
+  );
+  await page.fill("#key-key", "not-a-real-key-1");
+  await four("me-new");
+  await page.fill("#key-key", "not-a-real-key-1");
+  await press(/^Save$/);
+  await says(
+    "saved, and scout has it",
+    /Saved\. mara\/scout can use it from its next start, and hasn't been told.*Message it/,
+  );
+  await four("me-key-saved");
+  await press(/^Message mara\/scout$/);
+  check(
+    "the button opens the messages with scout",
+    page.url().includes("/agents/mara/scout/messages"),
+    page.url(),
+  );
+  check("with the box to write in", await page.locator("#write").isVisible());
+  await open("/settings/keys");
+  await says("the list names scout", /TIDE_KEY.*mara\/scout|TIDE_KEY.*scout/);
+  await four("me-list");
+  const key = "/settings/keys/1";
+  await open(key);
+  await press(/^Take away from mara\/scout/);
+  await says("asks first", /Take TIDE_KEY from mara\/scout\?/);
+  await four("me-take");
+  await press(/^Take TIDE_KEY away$/);
+  await says(
+    "nobody has it now",
+    /Nobody has it\. You took it from mara\/scout/,
+  );
+  await four("me-nobody");
+  await press(/^Give it to an agent$/);
+  await press(/^See who can have it/);
+  await says("who can have it use the key", /mara/);
+  await four("me-give");
+  await press(/^Let it use the key$/);
+  await says(
+    "given again",
+    /Done\. mara\/scout can use it from its next start/,
+  );
+  await open(`${key}?edit=about`);
+  await page.fill("#key-about", "Reads the tide tables for the harbor page.");
+  await press(/^Save$/);
+  await says("what it's for is changed", /for the harbor page/);
+  await open(`${key}?edit=where`);
+  await page.locator("[name=requests]").fill("GET /v1/tides/**\nGET /v1/moon");
+  await page.fill("#key-key", "not-a-real-key-1");
+  await press(/^Save$/);
+  await says("where it may go is changed", /This is where it may go now/);
+  await open(`${key}?edit=key`);
+  await page.fill("#key-key", "not-a-real-key-2");
+  await press(/^Replace it$/);
+  await says("replaced", /Replaced\./);
+  await open("/settings/keys/new?name=TIDE_KEY");
+  await page.fill("#key-hosts", "api.example.com");
+  await page.locator("[name=requests]").fill("GET /v1/a");
+  await page.fill("#key-key", "not-a-real-key-1");
+  await press(/^Save$/);
+  await says(
+    "a name that's taken links to the key",
+    /already a key called TIDE_KEY\. Open it/,
+  );
+  await shot("me-taken", true);
+
+  const org = "/orgs/harbor/settings/keys";
+  await open(org);
+  await four("org-empty");
+  await open(`${org}/new`);
+  await page.fill("#key-name", "DEPLOY_TOKEN");
+  await page.fill("#key-key", "not-a-real-key-3");
+  await page.fill("#key-hosts", "deploy.example.com");
+  await page
+    .getByRole("checkbox", { name: "harbor/lead", exact: true })
+    .check();
+  await page.getByText("Or any agent working in a repository").click();
+  await page
+    .getByRole("checkbox", { name: "harbor/host", exact: true })
+    .check();
+  await page.locator("[name=requests]").fill("POST /v1/deploys");
+  await four("org-new");
+  await page.fill("#key-key", "not-a-real-key-3");
+  await press(/^Save$/);
+  await says(
+    "saved for both",
+    /harbor\/lead and agents working in harbor\/host can use it from their next start/,
+  );
+  await four("org-key-saved");
+  // A nearer key of the same name, for the same agent.
+  await open("/harbor/host/settings/keys/new?agent=harbor/lead");
+  await page.fill("#key-name", "DEPLOY_TOKEN");
+  await page.fill("#key-key", "not-a-real-key-4");
+  await page.fill("#key-hosts", "deploy.example.com");
+  await page.locator("[name=requests]").fill("POST /v1/deploys");
+  await press(/^Save$/);
+  await press(/^Let it use the key$/);
+  await page.waitForTimeout(1500);
+  await open(`${org}/1`);
+  await says(
+    "says the nearer key is used",
+    /In harbor\/host it uses that repository's DEPLOY_TOKEN, not this one/,
+  );
+  await four("org-key-instead");
+  await press(/^Take away from agents in harbor\/host/);
+  await four("org-take-repo");
+  await press(/^Take DEPLOY_TOKEN away$/);
+  await says("taken from the repository", /Taken away/);
+  await open(`${org}/1?confirm=remove#danger`);
+  await four("org-remove");
+  await open(org);
+  await four("org-list");
+  await open(`${org}/1?confirm=remove`);
+  await page.locator("main form button[value=remove]").first().click();
+  await page.waitForLoadState("load");
+  await says("removed", /Removed\. DEPLOY_TOKEN is gone/);
+  await open("/settings/keys/77").catch(() => undefined);
+  await says("a key that isn't there", /isn't here anymore/);
+}

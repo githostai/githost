@@ -927,6 +927,85 @@ pub(crate) fn turn_end(conversation: &Path) -> Option<TurnEnd> {
     Some(TurnEnd { cause, text, until })
 }
 
+/// A command an agent left running in the background when its turn ended.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct LeftRunning {
+    /// As it was run.
+    pub command: Option<String>,
+    /// When it was put in the background, in seconds since the epoch.
+    pub since: i64,
+}
+
+/// The commands left running in the background since `launched`, as the conversation has them: those Claude Code
+/// put there, less those it said had ended and those the agent stopped. One from before `launched` ended with the
+/// process that ran it. Read whole, a line at a time: one can have been started long before the last word.
+pub(crate) fn left_running(conversation: &Path, launched: i64) -> Vec<LeftRunning> {
+    use std::io::BufRead;
+    let Ok(file) = std::fs::File::open(conversation) else {
+        return Vec::new();
+    };
+    let mut asked = std::collections::HashMap::<String, String>::new();
+    let mut going = Vec::<(String, LeftRunning)>::new();
+    for line in std::io::BufReader::new(file).split(b'\n') {
+        let Ok(line) = line else { break };
+        let line = String::from_utf8_lossy(&line);
+        // Most lines are none of these, and some are megabytes.
+        if ![
+            "\"Bash\"",
+            "backgroundTaskId",
+            "task-notification",
+            "\"TaskStop\"",
+        ]
+        .iter()
+        .any(|w| line.contains(w))
+        {
+            continue;
+        }
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) else {
+            continue;
+        };
+        if v["isSidechain"] == json!(true) || !is_said(&v) {
+            continue;
+        }
+        let content = &v["message"]["content"];
+        let blocks = content.as_array().map(Vec::as_slice).unwrap_or_default();
+        for b in blocks.iter().filter(|b| b["type"] == "tool_use") {
+            let (id, input) = (b["id"].as_str(), &b["input"]);
+            if b["name"] == "Bash"
+                && let (Some(id), Some(command)) = (id, input["command"].as_str())
+            {
+                asked.insert(id.into(), command.into());
+            }
+            if b["name"] == "TaskStop"
+                && let Some(task) = input["task_id"].as_str()
+            {
+                going.retain(|(t, _)| t != task);
+            }
+        }
+        if let Some(task) = v["toolUseResult"]["backgroundTaskId"].as_str() {
+            let since = (v["timestamp"].as_str())
+                .and_then(crate::util::parse_time)
+                .unwrap_or(launched);
+            let command = (blocks.iter())
+                .find_map(|b| b["tool_use_id"].as_str())
+                .and_then(|id| asked.remove(id));
+            if since >= launched {
+                going.push((task.into(), LeftRunning { command, since }));
+            }
+        }
+        // One without a status says how it's going, not that it ended.
+        let said = content
+            .as_str()
+            .or_else(|| blocks.first().and_then(|b| b["text"].as_str()))
+            .unwrap_or_default();
+        if v["type"] == "user" && said.contains("<task-notification>") && said.contains("<status>")
+        {
+            going.retain(|(t, _)| !said.contains(&format!("<task-id>{t}</task-id>")));
+        }
+    }
+    going.into_iter().map(|(_, c)| c).collect()
+}
+
 /// Whether the conversation's last turn was under way when its process went: its last record said is
 /// a prompt or a tool's result the model hadn't answered, or the model asking for a tool. Read only
 /// where nothing ran it to its end, as when the machine stopped under it. One that ended, with an
@@ -1209,6 +1288,56 @@ mod tests {
 
     fn row(status: Option<&str>, state: Option<&str>) -> Row {
         serde_json::from_value(serde_json::json!({ "status": status, "state": state })).unwrap()
+    }
+
+    /// As Claude Code 2.1.354 writes them.
+    #[test]
+    fn knows_the_commands_left_running_in_the_background() {
+        let d = crate::util::TestDir::new("left-running");
+        let file = d.join("n1.jsonl");
+        let at = |min: u32| format!("2026-12-22T10:{min:02}:00.500Z");
+        let secs = |min: u32| crate::util::parse_time(&at(min)).unwrap();
+        let uses = |min, id: &str, name: &str, input: serde_json::Value| {
+            json!({ "type": "assistant", "timestamp": at(min), "message": {
+                "content": [{ "type": "tool_use", "id": id, "name": name, "input": input }]
+            } })
+        };
+        let put_back = |min, id: &str, task: &str| {
+            json!({ "type": "user", "timestamp": at(min), "message": {
+                "content": [{ "type": "tool_result", "tool_use_id": id, "content": "Command running" }]
+            }, "toolUseResult": { "stdout": "", "backgroundTaskId": task } })
+        };
+        let notes = |min, task: &str, more: &str| {
+            json!({ "type": "user", "timestamp": at(min), "message": { "content": format!(
+                "<task-notification>\n<task-id>{task}</task-id>\n{more}</task-notification>"
+            ) } })
+        };
+        let bash = |command: &str| json!({ "command": command, "run_in_background": true });
+        let lines = [
+            uses(1, "u1", "Bash", bash("before the launch")),
+            put_back(1, "u1", "b1"),
+            uses(3, "u2", "Bash", bash("cargo build")),
+            put_back(3, "u2", "b2"),
+            uses(4, "u3", "Bash", bash("sleep 5")),
+            put_back(4, "u3", "b3"),
+            uses(5, "u4", "Bash", bash("tsc --watch")),
+            put_back(5, "u4", "b4"),
+            notes(6, "b3", "<status>completed</status>\n"),
+            notes(6, "b2", "<summary>Still going</summary>\n"),
+            uses(7, "u5", "TaskStop", json!({ "task_id": "b4" })),
+            put_back(8, "gone", "b5"),
+        ];
+        let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+        std::fs::write(&file, text + "{\"type\":\"assistant\",\"Bash\"").unwrap();
+        let left = |command: Option<&str>, min| LeftRunning {
+            command: command.map(Into::into),
+            since: secs(min),
+        };
+        assert_eq!(
+            left_running(&file, secs(2)),
+            [left(Some("cargo build"), 3), left(None, 8)]
+        );
+        assert_eq!(left_running(&d.join("none.jsonl"), 0), []);
     }
 
     #[test]

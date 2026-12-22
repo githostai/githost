@@ -255,6 +255,45 @@ describe("what a job's token writes", () => {
     ).toEqual([]);
   });
 
+  it("posts once for a key it sends again, and another job's same key is its own (githost#787)", async () => {
+    const w = await world();
+    const seal = await token(w, WRITES);
+    await ask(w, seal, "POST", "/issues", { title: "Flaky" });
+    const say = async (job: number) => {
+      const said = await ask<{ commentId: number }>(
+        w,
+        await token({ ...w, job }, WRITES),
+        "POST",
+        "/issues/1/comments",
+        { body: "Failed on main", sentId: "nightly" },
+      );
+      expect(said.status, JSON.stringify(said.body)).toBe(201);
+      return said.body.commentId;
+    };
+    const first = await say(w.job);
+    expect(await say(w.job)).toBe(first);
+    // The same workflow's next job, with the key its file names.
+    const next = await inSql(w, (sql) => {
+      const columns = sql
+        .exec<{ name: string }>(
+          "SELECT name FROM pragma_table_info('ci_checks') WHERE name <> 'check_id'",
+        )
+        .toArray()
+        .map((c) => c.name)
+        .join(", ");
+      return sql
+        .exec<{ id: number }>(
+          `INSERT INTO ci_checks (${columns}) SELECT ${columns} FROM ci_checks WHERE check_id = ? RETURNING check_id AS id`,
+          w.job,
+        )
+        .one().id;
+    });
+    expect(await say(next)).not.toBe(first);
+    // Nor may a job settle one: every job's token has the permission it asks.
+    const settled = await ask(w, seal, "POST", "/sends/nightly/settle");
+    expect(settled.status).toBe(403);
+  });
+
   it("makes a release, a check run and a status", async () => {
     const w = await world();
     const seal = await token(w, WRITES);

@@ -76,73 +76,24 @@ function githostWith(answer: (asked: Asked) => Response | Promise<Response>): {
   };
 }
 
-const listing = (items: readonly unknown[]): Response =>
-  Response.json({ keys: items, more: false });
-
-void describe("agentKeys, as a container starts", () => {
-  void it("asks nothing and adds nothing without KEYS_PRIVATE_KEYS", async () => {
-    const { githost, asked } = githostWith(() => listing([NPM]));
-    for (const opens of [undefined, "", "  "]) {
-      const got = await AgentKeys.agentKeys(githost, OF, opens, NONE);
-      assert.deepEqual(got.env, {});
-      assert.equal(got.hosts.size, 0);
-    }
-    assert.equal(asked.length, 0);
-  });
-
-  void it("adds nothing for an agent that holds no key, or when the list can't be had", async () => {
-    for (const answer of [
-      () => listing([]),
-      () => new Response("not found", { status: 404 }),
-      () => new Response("{}", { status: 200 }),
-      () => Promise.reject(new Error("no answer")),
-    ]) {
-      const { githost, asked } = githostWith(answer);
-      const got = await AgentKeys.agentKeys(githost, OF, OPENS, NONE);
-      assert.deepEqual(got.env, {});
-      assert.equal(got.hosts.size, 0);
-      assert.equal(asked.length, 1, "one call a start");
-    }
-  });
-
-  void it("asks once, as the engine for the agent, and gets a stand-in and the trust variables", async () => {
-    const { githost, asked } = githostWith(() => listing([NPM]));
-    const got = await AgentKeys.agentKeys(githost, OF, OPENS, NONE);
-    assert.equal(asked.length, 1);
-    const [call] = asked;
-    assert.ok(call !== undefined);
-    assert.equal(call.method, "GET");
-    assert.equal(call.path, "/api/runner/keys");
-    const verify = await importIssuerKeys(
-      keys.principalPublic,
-      keys.servicePublic,
+void describe("keysFor", () => {
+  void it("gets a stand-in, where its agent works beside it, and the trust variables", async () => {
+    const got = await AgentKeys.keysFor(
+      OPENS,
+      AGENT,
+      [{ ...NPM, repoId: 12 }],
+      NONE,
     );
-    for (const self of ["api", "repo"] as const) {
-      const opened = await getAuthClaims(
-        new Request(ORIGIN, {
-          headers: { authorization: "Bearer " + call.claim },
-        }),
-        { keys: verify, self },
-      );
-      const { acting } = requireService(opened, {
-        iss: ["engine"],
-        purpose: "key",
-      });
-      assert.deepEqual(acting, { kind: "for", id: 7 });
-    }
-
     const standIn = got.env["NPM_TOKEN"];
     assert.ok(standIn !== undefined);
     assert.match(standIn, /^npm_githostStandIn[A-Za-z0-9]{22}$/);
     assert.deepEqual(got.hosts.get("registry.npmjs.org"), [
-      { key: "r12.k1", standIn },
+      { key: "r12.k1", standIn, repoId: 12 },
     ]);
     for (const [name, value] of Object.entries(AgentKeys.TRUST_ENV))
       assert.equal(got.env[name], value);
   });
-});
 
-void describe("keysFor", () => {
   void it("makes the same stand-in each start, another for another agent, none from the key itself", async () => {
     const a = await AgentKeys.keysFor(OPENS, AGENT, [NPM], NONE);
     const again = await AgentKeys.keysFor(OPENS, AGENT, [NPM], NONE);
@@ -286,14 +237,66 @@ void describe("askUse", () => {
     const { githost, asked } = githostWith(() =>
       Response.json({ answers: [{ may: true, box, where: PLACE }] }),
     );
-    const answer = await AgentKeys.askUse(githost, AGENT, QUESTION);
+    const answer = await AgentKeys.askUse(githost, AGENT, QUESTION, 12);
     assert.deepEqual(answer, {
       may: true,
       box,
       where: { hosts: PLACE.hosts, headers: PLACE.headers },
     });
     assert.equal(asked[0]?.path, "/api/runner/keys/use");
-    assert.deepEqual(asked[0].body, { uses: [QUESTION] });
+    assert.deepEqual(asked[0].body, { uses: [QUESTION], repoId: 12 });
+    const verify = await importIssuerKeys(
+      keys.principalPublic,
+      keys.servicePublic,
+    );
+    for (const self of ["api", "repo"] as const) {
+      const opened = await getAuthClaims(
+        new Request(ORIGIN, {
+          headers: { authorization: "Bearer " + asked[0].claim },
+        }),
+        { keys: verify, self },
+      );
+      const { acting } = requireService(opened, {
+        iss: ["engine"],
+        purpose: "key",
+      });
+      assert.deepEqual(acting, { kind: "for", id: 7 });
+    }
+  });
+
+  void it("asks for an agent's session in a codespace by the key and the session its stand-in names", async () => {
+    const there: AgentKeys.KeyCaller = {
+      kind: "codespace",
+      of: { runnerId: "runner-c", ownerId: 101, codespace: "harbor-x7" },
+    };
+    const box = await sealed();
+    const { githost, asked } = githostWith(() =>
+      Response.json({ may: true, box, where: PLACE }),
+    );
+    const use = { ...QUESTION, key: "a5.7@s-1" };
+    assert.deepEqual(await AgentKeys.askUse(githost, there, use, 12), {
+      may: true,
+      box,
+      where: { hosts: PLACE.hosts, headers: PLACE.headers },
+    });
+    assert.equal(asked[0]?.path, "/api/runner/session-keys/use");
+    assert.deepEqual(asked[0].body, {
+      session: "s-1",
+      repoId: 12,
+      use: { ...QUESTION, key: "a5.7" },
+    });
+    // Its person has none: an id that names no session is asked of nobody.
+    const own = await AgentKeys.askUse(githost, there, {
+      ...QUESTION,
+      key: "a5.7",
+    });
+    assert.equal(own.may, false);
+    assert.equal(asked.length, 1);
+    // One that can't be answered is no leave to use it.
+    const { githost: away } = githostWith(
+      () => new Response("no", { status: 503 }),
+    );
+    await assert.rejects(AgentKeys.askUse(away, there, use, 12));
   });
 
   void it("reads the id a restored key's box was sealed under, and nothing that isn't a key's id", async () => {
