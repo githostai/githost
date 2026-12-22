@@ -37,10 +37,10 @@ const REEF = /Waiting for laptop to come back/;
 const REASONS: readonly Reason[] = [
   {
     login: "harbor/docs-sweep",
+    // Home shows six of hers, and this is the seventh: what stopped it is in the cards above them.
     what: "a start that failed, her own agent's",
     page: { at: ".on-why", says: SIGNED_OUT },
     row: SIGNED_OUT,
-    home: SIGNED_OUT,
   },
   {
     login: "harbor/issues-cold",
