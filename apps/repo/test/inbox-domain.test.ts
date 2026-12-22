@@ -9161,6 +9161,7 @@ describe("what's ready (GET /ready)", () => {
       "OrganizationInvitation",
       1_700_000_000_001,
     );
+    await settle(name);
     const said = async (query = "") =>
       (await ready(name, query)).groups.map((g) => [
         g.kind,
@@ -9216,6 +9217,90 @@ describe("what's ready (GET /ready)", () => {
     await deliver(name, asked(20, "0", true));
     expect(kinds(await ready(name))).toEqual([]);
     expect(await unread(name, "person")).toBe(0);
+  });
+
+  it("holds an invitation until it's answered, taken back or runs out, read or not (githost#388)", async () => {
+    const name = await fresh("person");
+    const said = (org: boolean, v: number, ask: string): Inbox.Delivery => ({
+      ...delivery(0, { event: "i" + String(org) + String(v) }),
+      repo: org
+        ? null
+        : { repoId: 7431, tenantId: A.stranger, visibility: "private" },
+      subject: org
+        ? {
+            type: "OrganizationInvitation",
+            title: "Invitation to join octo-org",
+            url: "https://githost.test/api/v3/user/memberships/orgs/octo-org",
+          }
+        : {
+            type: "RepositoryInvitation",
+            title: "Invitation to join mona/den",
+            url: "https://githost.test/api/v3/user/repository_invitations/1",
+          },
+      reason: ask === "1" ? "invitation" : null,
+      actor: null,
+      state: { v, now: { ask }, was: { ask: "0" } },
+      ...(ask === "1" ? {} : { quiet: true }),
+    });
+    for (const org of [true, false]) {
+      await deliver(name, said(org, 10, "1"));
+      await settle(name);
+      const there = kinds(await ready(name));
+      expect(there).toHaveLength(1);
+      expect(there[0]).toMatch(/^invitation:/);
+      expect(await unread(name, "person")).toBe(1);
+      const id = (await threadsOf(name, "person")).threads[0]?.threadId;
+      await ok(name, "POST", "/threads/" + String(id) + "/read", as("person"));
+      expect(kinds(await ready(name))).toEqual(there);
+      await deliver(name, said(org, 20, "0"));
+      expect(kinds(await ready(name))).toEqual([]);
+      expect(await unread(name, "person")).toBe(0);
+      // Asked again after it ended, they hear of it again.
+      await deliver(name, said(org, 30, "1"));
+      await settle(name);
+      expect(kinds(await ready(name))).toEqual(there);
+      expect(await unread(name, "person")).toBe(1);
+      await deliver(name, said(org, 40, "0"));
+      const again = (await threadsOf(name, "person")).threads[0]?.threadId;
+      await ok(
+        name,
+        "POST",
+        "/threads/" + String(again) + "/read",
+        as("person"),
+      );
+    }
+  });
+
+  it("holds a person's own pull request while the move is theirs, and rings for none of it (githost#388)", async () => {
+    const name = await fresh("person");
+    const yours = (v: number, move: string): Inbox.Delivery => ({
+      ...on(REPOS.personRepo, 1, v, "author", { yours: move }),
+      reason: null,
+      actor: null,
+      quiet: true,
+    });
+    await deliver(
+      name,
+      on(REPOS.personRepo, 1, 10, "author", { changes: "r-1" }),
+    );
+    await deliver(name, yours(10, "changes"));
+    await settle(name);
+    const id = (await threadsOf(name, "person")).threads[0]?.threadId;
+    await ok(name, "POST", "/threads/" + String(id) + "/read", as("person"));
+    // Read, it's still theirs to do; answered, it isn't.
+    expect(kinds(await ready(name))).toEqual(["changes:1"]);
+    await deliver(name, yours(11, ""));
+    expect(kinds(await ready(name))).toEqual([]);
+    await deliver(name, yours(12, "approved"));
+    expect(kinds(await ready(name))).toEqual(["approved:1"]);
+    await settle(name);
+    expect(await unread(name, "person")).toBe(0);
+    // Merged, there's nothing left to do.
+    await deliver(
+      name,
+      on(REPOS.personRepo, 1, 13, "state_change", { state: "merged" }),
+    );
+    expect(kinds(await ready(name))).toEqual([]);
   });
 
   it("lists what went wrong first, then what asks by name, and nothing they're only in", async () => {

@@ -2467,7 +2467,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // (transcript-pictures.test.ts). It reads the agent's MAX_PICTURES by that index, from the code.
     rows: { read: 230, written: 12 },
     summary:
-      "A picture the session's agent looked at, its bytes the body and their SHA-256 its name, put in R2 (1), at most 4 MiB: from the session's runner. The same one again puts nothing. Past the agent's last 200, its oldest goes. Refused as the transcript's other parts are, and `not-a-picture` where the first bytes are no PNG, JPEG, GIF or WebP.",
+      "A picture the session's agent looked at, its bytes the body and their SHA-256 its name, put in R2 (1), at most 4 MiB: from the session's runner, or the agent itself for its own session on a person's machine, naming the `yes` it's sent under, while that yes covers pictures. The same one again puts nothing. Past the agent's last 200, its oldest goes. Refused as the transcript's other parts are, and `not-a-picture` where the first bytes are no PNG, JPEG, GIF or WebP.",
   },
   {
     aspect: "transcript",

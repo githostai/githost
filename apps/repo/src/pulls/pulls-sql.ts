@@ -255,6 +255,16 @@ function waitingOnOf(json: string): Pulls.WaitingOn {
   };
 }
 
+/** The author's move, as the stored waiting-on has it. */
+function authorsMoveOf(json: string): Pulls.AuthorsMove | null {
+  const parsed: unknown = JSON.parse(json);
+  const yours: unknown =
+    typeof parsed === "object" && parsed !== null
+      ? Reflect.get(parsed, "yours")
+      : undefined;
+  return yours === "changes" || yours === "approved" ? yours : null;
+}
+
 function fromReviewRow(repoId: number, row: ReviewRow): Pulls.ReviewVal {
   return {
     repoId,
@@ -422,7 +432,7 @@ type PullUpdate = PullRowKey & {
   readonly decision?: "none" | "approved" | "changes_requested" | undefined;
   readonly merged?: Pulls.Merged | undefined;
   readonly facts?: Pulls.Facts | undefined;
-  readonly waitingOn?: Pulls.WaitingOn | undefined;
+  readonly waitingOn?: Pulls.StoredWaitingOn | undefined;
 };
 
 /** Change the pull row; bumps its version. */
@@ -3001,6 +3011,7 @@ export {
   selectOutgoing,
   insertOutgoing,
   deleteOutgoing,
+  authorsMoveOf,
   fromReviewRow,
   waitingOnOf,
 };

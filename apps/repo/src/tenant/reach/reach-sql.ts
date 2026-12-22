@@ -2637,27 +2637,38 @@ function removeInvitation(
  * at most one to the org and one to each repository (invitations_target), and MAX_INVITATIONS here in all. Their ids,
  * so their home hears that each is gone.
  */
-function removeInvitationsOf(sql: SqlStorage, inviteeId: number): number[] {
+function removeInvitationsOf(
+  sql: SqlStorage,
+  inviteeId: number,
+): EndedInvitation[] {
   return sql
-    .exec<{ readonly inviteId: number }>(
-      "DELETE FROM invitations WHERE invitee_id = ? RETURNING invite_id AS inviteId",
+    .exec<EndedInvitation>(
+      "DELETE FROM invitations WHERE invitee_id = ? RETURNING " + ENDED_COLUMNS,
       inviteeId,
     )
-    .toArray()
-    .map((r) => r.inviteId);
+    .toArray();
 }
+
+/** An invitation just removed: its repository, null for one to the organization. A type, so it is a row. */
+type EndedInvitation = {
+  readonly inviteId: number;
+  readonly repoId: number | null;
+};
+
+const ENDED_COLUMNS = "invite_id AS inviteId, repo_id AS repoId";
 
 /** Remove `inviteeId`'s invitation to the org, if any: its id. */
 function removeOrgInvitationOf(
   sql: SqlStorage,
   inviteeId: number,
-): number | undefined {
+): EndedInvitation | undefined {
   return sql
-    .exec<{ readonly inviteId: number }>(
-      "DELETE FROM invitations WHERE invitee_id = ? AND kind = 'org' RETURNING invite_id AS inviteId",
+    .exec<EndedInvitation>(
+      "DELETE FROM invitations WHERE invitee_id = ? AND kind = 'org' RETURNING " +
+        ENDED_COLUMNS,
       inviteeId,
     )
-    .toArray()[0]?.inviteId;
+    .toArray()[0];
 }
 
 /** Remove `inviteeId`'s invitation to a repository, if any, live or expired: its id. */
@@ -2665,15 +2676,15 @@ function removeRepoInvitationOf(
   sql: SqlStorage,
   repoId: number,
   inviteeId: number,
-): number | undefined {
+): EndedInvitation | undefined {
   return sql
-    .exec<{ readonly inviteId: number }>(
-      "DELETE FROM invitations WHERE invitee_id = ? AND kind = 'repo' AND repo_id = ? " +
-        "RETURNING invite_id AS inviteId",
+    .exec<EndedInvitation>(
+      "DELETE FROM invitations WHERE invitee_id = ? AND kind = 'repo' AND repo_id = ? RETURNING " +
+        ENDED_COLUMNS,
       inviteeId,
       repoId,
     )
-    .toArray()[0]?.inviteId;
+    .toArray()[0];
 }
 
 /** Take back up to `limit` of `inviteeId`'s invitations to repositories here made by `by`: their ids. */
@@ -2682,18 +2693,18 @@ function removeRepoInvitationsBy(
   inviteeId: number,
   by: number,
   limit: number,
-): number[] {
+): EndedInvitation[] {
   return sql
-    .exec<{ readonly inviteId: number }>(
+    .exec<EndedInvitation>(
       "DELETE FROM invitations WHERE invite_id IN (SELECT invite_id FROM invitations " +
         "WHERE invitee_id = ? AND kind = 'repo' AND created_at <= ? LIMIT ?) " +
-        "RETURNING invite_id AS inviteId",
+        "RETURNING " +
+        ENDED_COLUMNS,
       inviteeId,
       by,
       limit,
     )
-    .toArray()
-    .map((r) => r.inviteId);
+    .toArray();
 }
 
 /**
@@ -3171,6 +3182,7 @@ function selectGrant(sql: SqlStorage, accountId: number): GrantRow | undefined {
 }
 
 export type {
+  EndedInvitation,
   BroughtCount,
   BroughtEnded,
   WritersBring,
