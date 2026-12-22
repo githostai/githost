@@ -5896,7 +5896,7 @@ impl Runner {
     }
 
     /// A session quiet for longer than a command may go on, and still up where somebody pays for the time: which test
-    /// keeps it up, in the log, once for each time it goes quiet. One stayed up so, with nothing to say why (#474).
+    /// keeps it up, in the log, once for each time it goes quiet. One stayed up so, with nothing to say why (program#474).
     fn note_still_up(&self, s: &Session, why: impl FnOnce() -> serde_json::Value) {
         if s.state != "running" || self.on_own_computer() {
             return;
