@@ -296,6 +296,8 @@ const codespaces = async (
           retentionMinutes: 60,
           standingBy,
           key: null,
+          madeWith: "signed-in",
+          madeWithId: null,
         },
         Date.now(),
       );

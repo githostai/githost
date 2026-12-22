@@ -74,7 +74,8 @@ import { firstWithRoles, rolesIn } from "../../lib/account/roles";
 import { repoTyped } from "../../lib/roles";
 import { claudeHere, claudeKeyPath, startPost, type StartOutcome } from "../../lib/account/start";
 import { choosePlace, placeOf } from "../../lib/account/place";
-import { choiceOf, markedIn, noComputerWords, placeWords, whereChoices } from "../../lib/where";
+import { placeInCodespace } from "../../lib/machine-view";
+import { choiceOf, markedIn, noComputerWords, placeWords, stillThere, whereChoices } from "../../lib/where";
 import WhereFields from "../../components/agents/WhereFields.astro";
 import { readOrg } from "../../lib/account/orgs";
 import StartForm from "../../components/sessions/StartForm.astro";
@@ -84,6 +85,7 @@ import { countUnder } from "../../lib/account/stopped-together";
 import { agentsStopped, ownsAlone, revokePerson } from "../../lib/account/orgs-without-owner";
 import { blockMine } from "../../lib/account/block-links";
 import { staleLine, untouched, wasOf } from "../../lib/edit-conflict";
+import { startAgain } from "../../lib/account/start-again";
 import { BIO_MAX, STARTED_SHOWN, accountTokens, actorActivity, agentAct, agentProfile, agentPublicRead, budgetLeft, giveBudget, nextBudget, personCutOff, personRead, personRepoRows, placesOf, setStartsAgents, takeBudgetAway, type AgentProfile, type ProfileTab, type StreamEntry, type StreamStatus } from "../../lib/account/profile";
 
 const name = loginParam(Astro.params.name);
@@ -333,12 +335,12 @@ if (Astro.request.method === "POST") {
       return Astro.redirect(`${here}?${new URLSearchParams({ confirm: "stop", failed: `It wasn't stopped: ${e.message}.` })}#stop`, 303);
     }
   }
-  // Start it again (githost#146): the stop is lifted, and that's all. The machine follows #145's
-  // promise: whatever reaches it next brings it back, with its memory. A refusal names who stopped it.
+  // Start it again (githost#146, #675): the stop is taken off, and the agent brought back where githost
+  // ran it. A refusal names who stopped it.
   if (action === "again") {
     try {
-      await agentAct(s, name, { kind: "lift" });
-      return Astro.redirect(`${here}?${new URLSearchParams({ done: `${name.slice(name.indexOf("/") + 1)} is started again: it does what it's asked, from where it was.` })}`, 303);
+      const r = await startAgain(s, name, { stopped: true, by: field("ran") === "1" ? "start" : null });
+      return Astro.redirect(`${here}?${new URLSearchParams(r.started ? { done: r.text } : { failed: r.text })}`, 303);
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       return Astro.redirect(`${here}?${new URLSearchParams({ failed: `It wasn't started again: ${e.message}.` })}`, 303);
@@ -365,7 +367,7 @@ if (Astro.request.method === "POST") {
     const choice = choiceOf(field("where"));
     if (choice === null) return back({ where: "1", failed: "Choose where it runs." });
     try {
-      return back(await choosePlace(s, name, choice) ? { done: "Saved. It starts there from now on." } : { failed: `Only ${name}'s owner chooses where it runs.` });
+      return back(await choosePlace(s, name, choice) ? { done: "Saved. It holds from its next start." } : { failed: `Only ${name}'s owner chooses where it runs.` });
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       return back({ where: "1", failed: `That didn't work: ${e.message}.` });
@@ -559,6 +561,8 @@ const whose = startOwner?.mine === true ? "your" : `${owner}'s`;
 const whereShown = whereChoices({ runners, codespaces, inCodespaces, claude: startClaude, maySet, whose, starting: false });
 // Where its next start goes, marked, and said when nobody has chosen.
 const whereNext = markedIn(whereShown, place);
+/** Its session is somewhere it no longer runs: said until it's stopped, or ends (program#474). */
+const stays = place === null || place.holds === null || live === undefined || live.queued || closedThere(live) ? null : stillThere(place.holds, { runner: live.runner, asleep: live.state === "asleep" }, runners, codespaces);
 const startLeft = budget !== null && budget.budget !== null ? Math.max(0, budget.headroom ?? 0) : null;
 // What its next session runs on unless the start or renew form says otherwise.
 const runsOnOf = [sess?.chosen ?? { model: null, effort: null }, sessions[0], a?.creator?.includes("/") === true] as const;
@@ -656,6 +660,8 @@ const halt = a?.halt ?? null;
 // keeps the way in, and the codespace page says which it is.
 // Where it runs on someone else's Claude login, auth refuses and the codespace page says why.
 const codespace = a !== null && canAct && !revoked && signedIn && halt === null && live !== undefined && (live.state === "running" || live.state === "asleep") && runners.find((r) => r.id === live.runner)?.kind !== "local" && !closedThere(live);
+// At work in a codespace of the viewer's own: its place there, on its folder and its session, for as long as it's live.
+const itsPlace = live === undefined ? undefined : codespaces.find((c) => c.id === live.runner);
 // The "On" card (OnCard): its newest status, and the notes sent since its status before that, with
 // that status in gray under them; the stream after it leaves out what the card shows.
 const on = a === null || a.stream === null ? null : (() => {
@@ -737,7 +743,7 @@ const haltRunner = live === undefined ? null : (() => {
   {person !== null && blockThem !== undefined && <p slot="aside" class="pf-block"><a href={blockThem}>Block {login}…</a></p>}
   {a !== null && head !== null && !imported && (
     <AgentHeader slot="header" {...head} wrote={tab === "overview" ? wrote : null} answerAt={tab === "overview" && mayWrite ? "#write-text" : null} goalWaits={a?.goal?.state === "says_done" && a.goal.mayCall ? { at: a.goal.claimedAt } : null} reviews={tab === "overview" ? reviewsAsked : []} noRole={a?.mayDo?.noRole ?? []} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
-      {codespace && <Button slot="acts" href={codespacePath(login)} icon="terminal">Open its machine</Button>}
+      {codespace && <Button slot="acts" href={itsPlace === undefined ? codespacePath(login) : placeInCodespace(itsPlace.name, login)} icon="terminal">{itsPlace === undefined ? "Open its machine" : `Open in ${itsPlace.displayName}`}</Button>}
     </AgentHeader>
   )}
   {imported && (
@@ -1139,6 +1145,9 @@ const haltRunner = live === undefined ? null : (() => {
           {place.chosen === null && place.holds !== null && "Chosen for an agent above it. "}
           {signedIn && (startOwner?.mine === true || startOwner?.org === true) && <a href={sessionsPath(name, { where: "1" })}>{place.holds === null ? "Choose" : "Change"}</a>}</p>
       )}
+      {stays !== null && sessionForm === null && confirm === null && halt === null && (
+        <p class="pf-where">{stays} <a href={`${here}?confirm=stop#stop`}>Stop {short}…</a></p>
+      )}
       {placeElsewhere && <SignInFirst what="Choosing where an agent runs" here={sessionsPath(name)} />}
       {sessionForm === "where" && place !== null && (
         <form method="post" action={sessionsPath(name)} class="set-sheet" aria-labelledby="where-h" data-awaits>
@@ -1149,7 +1158,7 @@ const haltRunner = live === undefined ? null : (() => {
                 {place.next === "no-computer" && <p class="where-now">{noComputerWords(place)} It starts nowhere until you choose.</p>}
                 {place.holds === null && whereNext !== null && <p class="where-now">Nobody has chosen. As things are, its next start is {placeWords(choiceOf(whereNext)!, runners, codespaces, whose)}.</p>}
                 <WhereFields choices={whereShown} chosen={whereNext} headed />
-                <p class="hint">It holds from its next start{live ? ": the session it has now stays where it is" : ""}. The agents it starts run there too.</p>
+                <p class="hint">It holds from its next start{live ? ": the session it has now stays where it is, asleep or not, until you stop it and start it again" : ""}. The agents it starts run there too.</p>
               </>
             ) : (
               <p>There's nowhere to choose yet. <a href={startOwner?.org === true ? `/orgs/${encodeURIComponent(startOwner.login)}/settings/runners#add-computer` : "/settings/runners#add-computer"}>Add a computer</a>{startClaude?.containers === true && startOwner !== null && <>, or <a href={claudeKeyPath(startOwner)}>set a Claude API key</a> to run it on githost</>}.</p>

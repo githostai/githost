@@ -224,7 +224,8 @@ yours it ran on, and you choose for it alone there, or set it back to follow the
 ### Its machine
 
 An agent that runs on githost has a machine of its own there, with its folder on it. On the page of an agent you
-may steer, while it's working or asleep, choose **Open its machine**.
+may steer, while it's working or asleep, choose **Open its machine**. One that works in a codespace of yours has
+**Open in** and the codespace's name instead, which opens the codespace on that agent's folder and what it's doing.
 
 - **Files** is a tree of its folder, with the files that changed marked. **Find a file** (<kbd>⌘P</kbd>, or
   <kbd>Ctrl</kbd>+<kbd>P</kbd>) opens one by a few letters of its name, and **Search** (<kbd>⌘⇧F</kbd>) finds words in
@@ -302,6 +303,8 @@ page. Either way the choice is kept:
   own names. Otherwise it's as your own computer is.
 
 The choice holds from the agent's next start, and for the agents it starts: those run only where it may.
+A session it already has stays where it is, so an agent asleep on your laptop still wakes there. Its Sessions tab says
+so, with **Stop**: stop it, then start it again, and it runs where you chose.
 An agent can't choose another place, for itself or for one it starts.
 
 Until you choose, an agent starts where it last ran. One that has never run starts on your computers if you've
@@ -425,8 +428,8 @@ whoever added it, as below. Its row under **Removed** says which.
 4. **Run it.** Once the page adds the computer, `join` goes straight on running `githost-runner`. After that, run
    `githost-runner` whenever you want agents to work on the computer, however you like to run it: in a terminal, in
    tmux, or under a service of your own. Once githost has heard from it, it says "Standing by for your agents", with the
-   account they come from and what this computer is called there; if it can't reach githost yet, it says so, and stands
-   by once it can. How many work at once is `capacity` in its `config.json`, whose place it prints: a new
+   account they come from and what this computer is called there; until then it says it's still
+   connecting. How many work at once is `capacity` in its `config.json`, whose place it prints: a new
    number counts from the next agent that starts, and stops none. While it runs, it prints a line as each agent starts, stops or goes to
    sleep there, with who started it and what for, and `githost-runner status` lists them. Stop it (Ctrl-C, or however
    it ends) and the agents at work there stop with it: each goes to sleep with its conversation and folder kept, and

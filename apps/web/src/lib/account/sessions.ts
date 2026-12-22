@@ -38,11 +38,12 @@ import {
 } from "../sessions";
 import type { Services } from "../services/request";
 import type { StartCause } from "../started";
+import type { WhereCodespace } from "../where";
 import type { HeaderFacts } from "./agent-header";
 import { aboutIds, aboutOf, readAbout } from "./agent-about";
 import { restingSince } from "./agent-state";
 import { isCurrent, sessionIds } from "./page-parts";
-import { listRunners } from "./runners";
+import { listPlaces } from "./runners";
 import { alsoRepos, wokenFromOf, wokenOn } from "./woken-from";
 
 const notFound = (): HttpError =>
@@ -265,6 +266,7 @@ export function sessionFrom(
     ran: d.ran,
     remoteControl: d.remoteControl,
     remoteControlUrl: remoteControlUrlOf(d.remoteControlUrl),
+    remoteControlLink: d.remoteControlLink,
     resumed: d.resumed,
     freshWhy: d.freshWhy,
     kept: keptListOf(d.kept),
@@ -310,6 +312,8 @@ export interface SessionPage {
     readonly at: number | null;
   } | null;
   readonly runners: readonly Runner[];
+  /** The viewer's own codespace it ran in, by its name in its address and as they call it; undefined for any other place. */
+  readonly codespace: Pick<WhereCodespace, "name" | "displayName"> | undefined;
   /**
    * What it had changed and not pushed when its runner last looked; null where the viewer doesn't read it,
    * its runner never looked, or the read failed.
@@ -351,7 +355,7 @@ export async function sessionPage(
             SessionClient.getSessionById(a, ref, other),
           ),
         );
-  const [older, resumed, self, read, runners, feed, on, readable, changes] =
+  const [older, resumed, self, read, places, feed, on, readable, changes] =
     await Promise.all([
       byId(d.renews),
       d.resumes === d.renews ? Promise.resolve(undefined) : byId(d.resumes),
@@ -364,10 +368,11 @@ export async function sessionPage(
           throw e;
         },
       ),
-      listRunners(s, { id: agent.ownerId, login: agent.owner }).catch(
-        (e: unknown): Runner[] => {
+      listPlaces(s, { id: agent.ownerId, login: agent.owner }).catch(
+        (e: unknown): Awaited<ReturnType<typeof listPlaces>> => {
           // Another owner's runners aren't the viewer's to list: the page names the runner by id.
-          if (e instanceof HttpError && e.status < 500) return [];
+          if (e instanceof HttpError && e.status < 500)
+            return { runners: [], codespaces: [], inCodespaces: null };
           throw e;
         },
       ),
@@ -475,7 +480,8 @@ export async function sessionPage(
         ? // Deleted since the session was read.
           { by: "someone", at: null }
         : { by: who(d.transcriptDeleted.by), at: d.transcriptDeleted.at },
-    runners,
+    runners: places.runners,
+    codespace: places.codespaces.find((c) => c.id === d.runner),
     notPushed:
       changes === null || changes.at === null
         ? null

@@ -84,7 +84,12 @@ function inCodespacesChoice(now: InCodespaces): WhereChoice | null {
           }
         : now.state === "sign-in"
           ? { href: open(now.at.name), label: `Open ${now.at.displayName}` }
-          : null,
+          : now.state === "full" && !now.back
+            ? {
+                href: "/codespaces/new?agents=1",
+                label: "Make another codespace",
+              }
+            : null,
     spend: STOPS,
     onlyNamed: false,
   };
@@ -127,7 +132,10 @@ export interface WhereChoice {
  * person, so a form that shows one is always its person's.
  */
 export interface WhereCodespace {
+  /** As its runner's, which a session there has. */
   readonly id: string;
+  /** What its address has. */
+  readonly name: string;
   readonly displayName: string;
   readonly capacity: number;
   readonly standingBy: boolean;
@@ -327,6 +335,50 @@ export function placeWords(
   return choice.place === "computer"
     ? `on ${on}`
     : `on ${on}, or on githost when ${name === undefined ? "they're" : "it's"} off or full`;
+}
+
+/**
+ * What a session's page says when it isn't where its agent now runs: a choice holds from the next start, so a session
+ * asleep on a laptop still wakes there. Null where it's within the choice, and for a runner the viewer isn't shown.
+ */
+export function stillThere(
+  choice: Place.Choice,
+  session: { readonly runner: string; readonly asleep: boolean },
+  runners: readonly WhereRunner[],
+  codespaces: readonly WhereCodespace[],
+): string | null {
+  const codespace = codespaces.find((c) => c.id === session.runner);
+  const runner = runners.find((r) => r.id === session.runner);
+  const on =
+    codespace !== undefined
+      ? "codespace"
+      : runner?.kind === "container"
+        ? "githost"
+        : runner?.kind === "local"
+          ? "computer"
+          : null;
+  if (on === null) return null;
+  const named = choice.runner === null || choice.runner === session.runner;
+  const within =
+    choice.place === "codespaces"
+      ? on === "codespace"
+      : choice.place === "githost"
+        ? on === "githost"
+        : on === "githost"
+          ? choice.place === EITHER
+          : named;
+  if (within) return null;
+  const there =
+    codespace?.displayName ?? (on === "githost" ? null : runner?.name);
+  const at =
+    there === null || there === undefined
+      ? "on githost"
+      : on === "codespace"
+        ? `in ${there}`
+        : `on ${there}`;
+  return session.asleep
+    ? `It's asleep ${at}, and still wakes there. To move it, stop it, then start it again.`
+    : `The session it has now is ${at}, and stays there. To move it, stop it, then start it again.`;
 }
 
 /** Why it's on githost rather than on its computer, after where it ran. */

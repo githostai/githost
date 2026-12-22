@@ -4,10 +4,11 @@
 // back; and its start form, where the codespace is a choice after her computers with what a start does there and that agents there act as themselves; chosen, the Sessions
 // tab names it. Served without containers, no machine comes up behind the codespace, so it reads as not standing
 // by, and the line says a start brings it up. Only made-up people and repositories.
+import { joinComputer } from "../tests/runner/join.ts";
 import type { Walk } from "./look.ts";
 
 export default async function walk(w: Walk): Promise<void> {
-  const { page, base, shot, check } = w;
+  const { page, base, shot, check, seed } = w;
   page.setDefaultTimeout(45_000);
   const main = async (): Promise<string> =>
     (await page.locator("main").innerText()).replace(/\s+/g, " ");
@@ -148,4 +149,87 @@ export default async function walk(w: Walk): Promise<void> {
     !(await page.locator("[data-sp-key]").isVisible()),
   );
   await four("program");
+
+  // 6. An agent asleep on her laptop when she chooses her codespaces still wakes there: its page says so, with Stop
+  // beside it, and once it's stopped and started again it isn't said any more.
+  const laptop = await joinComputer(base, {
+    session: seed.session,
+    name: "studio",
+  });
+  const runner = async (path: string, body: object): Promise<unknown> => {
+    const r = await fetch(`${base}/api/runner${path}`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${laptop.token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+    return r.status === 200 ? await r.json() : null;
+  };
+  await page.goto(`${base}/agents/mara/tern?tab=sessions&where=1`);
+  await page
+    .locator(".wf-choice", { hasText: /^\s*On studio/ })
+    .last()
+    .locator("input")
+    .check();
+  await page.getByRole("button", { name: /^Save$/ }).click();
+  await page.waitForLoadState("load");
+  const started = await fetch(`${base}/api/v3/users/mara%2Ftern/sessions`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${seed.token}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      goal: { text: "Tidy the harbor notes" },
+      runner: laptop.id,
+    }),
+  });
+  const session = String(Reflect.get(Object(await started.json()), "id"));
+  check("a start on her laptop is taken", started.ok, started.status);
+  const job = Reflect.get(
+    Object(await runner("/jobs/take", { wait: 0 })),
+    "job",
+  ) as unknown;
+  await runner(`/jobs/${String(Reflect.get(Object(job), "id"))}/ack`, {
+    ok: true,
+    native_id: "n-1",
+    workdir: "/tmp/tern",
+  });
+  await runner("/report", {
+    sessions: [
+      { session, agent: "mara/tern", state: "asleep", native_id: "n-1" },
+    ],
+    folders: [],
+    disk_free: 100_000_000_000,
+    budgets: true,
+  });
+  await page.goto(`${base}/agents/mara/tern?tab=sessions&where=1`);
+  await any.locator("input").check();
+  await four("asleep-choose");
+  await page.getByRole("button", { name: /^Save$/ }).click();
+  await page.waitForLoadState("load");
+  await says(
+    "it's chosen, and it says the agent still wakes on her laptop",
+    /Runs in your codespaces\..*It's asleep on studio, and still wakes there\. To move it, stop it, then start it again\. Stop tern…/,
+  );
+  await four("asleep-still-there");
+  await page.getByRole("link", { name: "Stop tern…" }).last().click();
+  await page.waitForLoadState("load");
+  await page.getByRole("button", { name: "Stop tern", exact: true }).click();
+  await page.waitForLoadState("load");
+  await page
+    .getByRole("button", { name: /^Start (?:tern )?again/ })
+    .first()
+    .click();
+  await page.waitForLoadState("load");
+  await page.goto(`${base}/agents/mara/tern?tab=sessions`);
+  const after = await main();
+  check(
+    "stopped and started, nothing holds it to her laptop",
+    /Runs in your codespaces\./.test(after) && !/still wakes there/.test(after),
+    after.slice(0, 900),
+  );
+  await four("asleep-moved");
 }

@@ -228,6 +228,7 @@ export async function runnersAndRemoved(
     ),
     codespaces: list.codespaces.map((c) => ({
       id: c.id,
+      name: c.name,
       displayName: c.displayName,
       capacity: c.capacity,
       standingBy: c.standingBy,

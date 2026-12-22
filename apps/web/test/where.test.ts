@@ -8,6 +8,7 @@ import {
   markedIn,
   overflowWords,
   placeWords,
+  stillThere,
   whereChoices,
   whereOf,
   type ClaudeHere,
@@ -36,6 +37,7 @@ const studio = runner("r1", "studio", false);
 const laptop = runner("r2", "laptop", true);
 const wren: WhereCodespace = {
   id: "cs1",
+  name: "wren-x1",
   displayName: "wren",
   capacity: 2,
   standingBy: true,
@@ -400,7 +402,15 @@ describe("any of a person's own codespaces", () => {
     );
     const full = line({ state: "full", at, ...fresh });
     assert.match(full?.detail ?? "", /waits for room in wren\./);
-    assert.equal(full?.link, null);
+    assert.deepEqual(full?.link, {
+      href: "/codespaces/new?agents=1",
+      label: "Make another codespace",
+    });
+    // One it goes back to waits for room there: another codespace wouldn't start it sooner.
+    assert.equal(
+      line({ state: "full", at, back: true, left: null })?.link,
+      null,
+    );
     const signIn = line({ state: "sign-in", at, ...fresh });
     assert.match(
       signIn?.detail ?? "",
@@ -490,5 +500,54 @@ describe("any of a person's own codespaces", () => {
       placeWords(held, [laptop], [wren], "your"),
       "in your codespaces",
     );
+  });
+});
+
+describe("a session still where its agent no longer runs", () => {
+  const box = { ...laptop, id: "r3", name: "githost", kind: "container" };
+  const still = (
+    choice: Place.Choice,
+    runner: string,
+    asleep = true,
+  ): string | null =>
+    stillThere(choice, { runner, asleep }, [studio, laptop, box], [wren]);
+  const inThem = { place: "codespaces", runner: null } as const;
+
+  it("asleep on a laptop, still wakes there once codespaces are chosen", () => {
+    assert.equal(
+      still(inThem, "r2"),
+      "It's asleep on laptop, and still wakes there. To move it, stop it, then start it again.",
+    );
+    assert.equal(
+      still(inThem, "r2", false),
+      "The session it has now is on laptop, and stays there. To move it, stop it, then start it again.",
+    );
+    assert.match(still(inThem, "r3") ?? "", /^It's asleep on githost,/);
+  });
+
+  it("says nothing where it's within the choice", () => {
+    assert.equal(still(inThem, "cs1"), null);
+    assert.equal(still({ place: "computer", runner: null }, "r2"), null);
+    assert.equal(still({ place: "computer", runner: "r2" }, "r2"), null);
+    assert.equal(still({ place: "githost", runner: null }, "r3"), null);
+    assert.equal(
+      still({ place: "computer-or-githost", runner: "r2" }, "r3"),
+      null,
+    );
+  });
+
+  it("names a codespace, and another computer than the one chosen", () => {
+    assert.match(
+      still({ place: "githost", runner: null }, "cs1") ?? "",
+      /^It's asleep in wren,/,
+    );
+    assert.match(
+      still({ place: "computer", runner: "r1" }, "r2") ?? "",
+      /^It's asleep on laptop,/,
+    );
+  });
+
+  it("says nothing of a runner the viewer isn't shown", () => {
+    assert.equal(still(inThem, "r9"), null);
   });
 });
