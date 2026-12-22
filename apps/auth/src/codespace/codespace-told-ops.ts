@@ -128,10 +128,14 @@ async function askUse(
     CodespaceSql.setAccess(sql, c.id, { may: use.may, ownerId }, now);
     if (use.may) {
       CodespaceSql.dropKeep(sql, c.id);
-      // Held while its access had ended, when it was left up to have its work kept.
+      // Locked while its access had ended, when it was left up to have its work kept.
       const back = CodespaceSql.selectById(sql, c.id);
-      if (c.accessEndedAt !== null && back !== undefined && back.held !== null)
-        CodespaceActOps.stopHeld(context, back, now);
+      if (
+        c.accessEndedAt !== null &&
+        back !== undefined &&
+        back.locked !== null
+      )
+        CodespaceActOps.stopLocked(context, back, now);
     } else {
       const keep = CodespaceKeepOps.open(context, c, now);
       if (keep !== undefined) CodespaceActor.queueKeep(sql, keep, now);

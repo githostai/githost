@@ -9,7 +9,7 @@ import * as Codespace from "./codespace.ts";
 
 /**
  * POST /codespaces/start-secrets: whether its person may use codespaces on its repository is asked again now (2
- * calls). Null once they may not, when it comes up only for githost to keep their work, and while it's held.
+ * calls). Null once they may not, when it comes up only for githost to keep their work, and while it's locked.
  */
 async function forStart(
   access: Account.ContextAccess,
@@ -24,7 +24,7 @@ async function forStart(
     codespace,
     access.rid,
   );
-  // Read again: it may have been held, or deleted, while the repository was asked.
+  // Read again: it may have been locked, or deleted, while the repository was asked.
   const now = CodespaceSql.selectById(access.context.sql, id);
   return may && now !== undefined && Codespace.shutBy(now) === undefined
     ? { personId, repoId: codespace.on.repoId }
@@ -33,7 +33,7 @@ async function forStart(
 
 /**
  * POST /codespaces/org-secrets: the names of its repository's organization's secrets this start gives it, kept
- * before they're given. False, and none are, once its person's access has ended or while it's held.
+ * before they're given. False, and none are, once its person's access has ended or while it's locked.
  */
 function given(
   access: Account.ContextAccess,

@@ -54,14 +54,14 @@ async function give(
   const hash = await Credential.hash(token);
   const expiresAt = Date.now() + Codespace.TOKEN_MS;
   return context.storage.transactionSync(() => {
-    // Read again: it may have been deleted, held, or its access ended, while the repository was asked.
+    // Read again: it may have been deleted, locked, or its access ended, while the repository was asked.
     const c = requireRunnerOf(access);
     const shut = Codespace.shutBy(c);
     // Its machine is being stopped, and there's no answer to keep: it isn't that they lost the repository.
-    if (shut === "held")
+    if (shut === "locked")
       throw new HttpError({
         status: 409,
-        type: "held",
+        type: "locked",
         message: "It's stopped until its person starts it",
       });
     if (shut !== undefined) return { token: null, why: "no-access" };

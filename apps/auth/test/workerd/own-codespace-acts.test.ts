@@ -501,9 +501,9 @@ describe("whose they are to act on", () => {
   });
 });
 
-describe("held, once the token that made it is revoked", () => {
+describe("locked, once the token that made it is revoked", () => {
   /** One made with the person's token and one made signed in, both up with agents let in, and the token revoked. */
-  async function held(): Promise<{
+  async function locked(): Promise<{
     readonly c: Codespace.Val;
     readonly other: Codespace.Val;
   }> {
@@ -545,14 +545,14 @@ describe("held, once the token that made it is revoked", () => {
     ).status;
 
   it("stops, and nothing of it answers but its page, while what they made signed in goes on", async () => {
-    const { c, other } = await held();
+    const { c, other } = await locked();
     const now = await read(c.id);
     expect(now).toMatchObject({ state: "ShuttingDown", stoppedBy: null });
-    expect(now?.held?.at).toBeGreaterThan(Date.now() - 60_000);
-    expect(now?.held?.token).not.toBe("");
+    expect(now?.locked?.at).toBeGreaterThan(Date.now() - 60_000);
+    expect(now?.locked?.token).not.toBe("");
     expect(await read(other.id)).toMatchObject({
       state: "Available",
-      held: null,
+      locked: null,
     });
     const has = (id: string) =>
       sql((s) => CodespaceSql.selectToken(s, "h-" + id));
@@ -570,15 +570,15 @@ describe("held, once the token that made it is revoked", () => {
     // Its person still reads it, and why.
     expect(
       (await send("GET", "/codespaces/" + c.name, undefined)).body,
-    ).toMatchObject({ held: { at: now?.held?.at } });
+    ).toMatchObject({ locked: { at: now?.locked?.at } });
   });
 
-  it("comes up only as its person says to start it, held as it is", async () => {
-    const { c } = await held();
+  it("comes up only as its person says to start it, locked as it is", async () => {
+    const { c } = await locked();
     await settle();
     await machineSays(c.id, { state: "Shutdown" });
     const before = await heard(c.id);
-    const refused = [{ name: c.name, done: false, why: "held" }];
+    const refused = [{ name: c.name, done: false, why: "locked" }];
     const names = [c.name];
     expect((await send("POST", "/codespaces/start", { names })).body).toEqual(
       refused,
@@ -589,10 +589,10 @@ describe("held, once the token that made it is revoked", () => {
     await settle();
     expect(await heard(c.id)).toEqual(before);
     expect(
-      (await send("POST", "/codespaces/start", { names, evenIfHeld: true }))
+      (await send("POST", "/codespaces/start", { names, evenIfLocked: true }))
         .body,
     ).toEqual([{ name: c.name, done: true }]);
-    expect(await read(c.id)).toMatchObject({ state: "Queued", held: null });
+    expect(await read(c.id)).toMatchObject({ state: "Queued", locked: null });
     await settle();
     expect(await lastPut(c.id)).toMatchObject({ start: true });
     await machineSays(c.id, { state: "Available" });
@@ -605,7 +605,7 @@ describe("held, once the token that made it is revoked", () => {
   });
 
   it("is stopped again if its machine comes up after all", async () => {
-    const { c } = await held();
+    const { c } = await locked();
     await settle();
     const downs = async () =>
       (await heard(c.id)).filter((h) => h === "POST /machine/down").length;
@@ -616,7 +616,7 @@ describe("held, once the token that made it is revoked", () => {
   });
 
   it("lets no agents in on a word from inside it as it goes down", async () => {
-    const { c } = await held();
+    const { c } = await locked();
     await settle();
     const puts = async () =>
       (await heard(c.id)).filter((h) => h === "PUT /codespace").length;
@@ -656,7 +656,7 @@ describe("held, once the token that made it is revoked", () => {
       });
     });
     await revoke("t-above");
-    expect((await read(c.id))?.held).not.toBeNull();
+    expect((await read(c.id))?.locked).not.toBeNull();
   });
 
   it("is left up to have its work kept once access ended, and stops if that comes back", async () => {
@@ -692,18 +692,20 @@ describe("held, once the token that made it is revoked", () => {
     await settle();
     const now = await read(c.id);
     expect(now).toMatchObject({ accessEndedAt: null, state: "ShuttingDown" });
-    expect(now?.held).not.toBeNull();
+    expect(now?.locked).not.toBeNull();
     expect(await heard(c.id)).toContain("POST /machine/down");
     expect(await lastPut(c.id)).toMatchObject({ press: false });
   });
 
   it("is kept a week at least from then, however short it's kept", async () => {
-    const { c } = await held();
+    const { c } = await locked();
     await settle();
     await longAgo();
     await machineSays(c.id, { state: "Shutdown" });
     const now = await read(c.id);
-    expect(now?.expiresAt).toBe((now?.held?.at ?? 0) + Codespace.KEPT_LEAST_MS);
+    expect(now?.expiresAt).toBe(
+      (now?.locked?.at ?? 0) + Codespace.KEPT_LEAST_MS,
+    );
   });
 
   it("costs the revoke a bounded few rows for each, at as many as a person keeps", async () => {
@@ -745,7 +747,7 @@ describe("held, once the token that made it is revoked", () => {
     );
     expect(
       rows
-        .map((c) => [c.id === other.id, c.held !== null])
+        .map((c) => [c.id === other.id, c.locked !== null])
         .toSorted((a, b) => Number(a[0]) - Number(b[0])),
     ).toEqual([
       [false, true],

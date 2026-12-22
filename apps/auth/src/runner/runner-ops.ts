@@ -1624,7 +1624,7 @@ function startLoads(context: Account.Context): {
   readonly loads: readonly Runner.Load[];
 } {
   const { sql, entity } = context;
-  // One whose person's access to its repository has ended, or that's held, isn't a place: it doesn't open, and
+  // One whose person's access to its repository has ended, or that's locked, isn't a place: it doesn't open, and
   // doesn't come up (program#474).
   const records = new Map(
     RunnerSql.selectCodespaceLoads(sql, entity.accountId).map(

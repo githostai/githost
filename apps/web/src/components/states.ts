@@ -124,7 +124,7 @@ export const BY_KIND: Record<StateKind, Record<string, Look>> = {
     // Quiet, since nothing failed: the repository's owner took it back.
     access_ended: { v: "default", icon: "skip", word: "Access ended" },
     // Its page says which token made it, and starts it.
-    held: { v: "attention", icon: "stop", word: "Stopped" },
+    locked: { v: "attention", icon: "stop", word: "Stopped" },
   },
 };
 

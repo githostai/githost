@@ -28,7 +28,7 @@ const REFUSED = new Set(["down", "tunnel"]);
 /**
  * Who may be in a codespace of a person's own, by any way in (its page, its apps' ports): its person alone,
  * live, and a full credential of theirs or a front's for them; and not once their access to its repository
- * has ended, whoever pays for it, since its owner took the code back (program#474, 1296), nor while it's held
+ * has ended, whoever pays for it, since its owner took the code back (program#474, 1296), nor while it's locked
  * (Codespace.shutBy). 404 to anyone else, as for one that isn't there. Answers the codespace, and its person.
  */
 function requireOpener(
@@ -43,7 +43,7 @@ function requireOpener(
 
 /**
  * Whether codespace `id` is still its person's to be in, as requireOpener decides: it isn't deleted,
- * their access to its repository hasn't ended, it isn't held, and their account hasn't ended.
+ * their access to its repository hasn't ended, it isn't locked, and their account hasn't ended.
  */
 function stillOpens(context: Account.Context, id: string): boolean {
   const codespace = CodespaceSql.selectById(context.sql, id);

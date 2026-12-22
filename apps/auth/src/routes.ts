@@ -228,7 +228,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // 3 rows read and 1 written each, as many as its sign-ins within a session's life (tests/system/rows.json).
     // Each connected app that ends (at most 100) has an audit entry too, about 13 rows each way.
     // Measured beside 200 live tokens, 200 ended and 40 sessions: 1,933 R, 1,847 W (credential-rows.test.ts).
-    // The codespaces those tokens made are held, about 13 rows each way for each.
+    // The codespaces those tokens made are locked, about 13 rows each way for each.
     rows: { read: 47700, written: 47700 },
     accepts: [principal],
     subrequests: 1,
@@ -370,7 +370,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // The token and the web sessions it opened, about 13 rows read and 1 written each, as many as it opened within a session's life (tests/system/rows.json): 101 R, 45 W beside 20 of them.
     // And the first page of the tokens it made, all the way down (MADE_WITH_PAGE, 20), each as the token itself; the rest from the queue (credential/made-with-end).
     // The walk to them reads every token that came from this one before the page's limit: not a fixed bound. The cap holds the live ones, and those that ran out are kept 90 days; a real line is a few (token-rows.test.ts has what each reads).
-    // And the codespaces those tokens made, held in the same act: 456 R, 378 W at 30, all a person keeps unless their cap is raised (own-codespace-acts.test.ts), and about 13 each way for each past that.
+    // And the codespaces those tokens made, locked in the same act: 456 R, 378 W at 30, all a person keeps unless their cap is raised (own-codespace-acts.test.ts), and about 13 each way for each past that.
     rows: { read: 1100, written: 700 },
     accepts: [principal],
     subrequests: 3,
@@ -1283,7 +1283,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     rows: { read: 200, written: 260 },
     summary:
-      "{names}, to 20, and evenIfHeld: start each, by its queue after (codespace/ask). A result each, in order: {name, done}, `not-found`, or `access-ended` for one whose person's access to its repository has ended, which doesn't come up, or `held` for one stopped since the token that made it was revoked, unless `evenIfHeld`, with which its person starts it. 403 `machine-limit` for all of them once the month's machine time is used up (the Tenant, 1). 404 to anyone but the person.",
+      "{names}, to 20, and evenIfLocked: start each, by its queue after (codespace/ask). A result each, in order: {name, done}, `not-found`, or `access-ended` for one whose person's access to its repository has ended, which doesn't come up, or `locked` for one stopped since the token that made it was revoked, unless `evenIfLocked`, with which its person starts it. 403 `machine-limit` for all of them once the month's machine time is used up (the Tenant, 1). 404 to anyone but the person.",
   },
   {
     aspect: "codespace",
@@ -2815,7 +2815,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/credential/leaked",
     // At most 32 hashes, each a live token ended with its notice: 2,245 R at 32, a walk to what came from each
-    // included. And the codespaces those made, held, as DELETE /tokens/:tokenId: 456 R, 378 W at 30.
+    // included. And the codespaces those made, locked, as DELETE /tokens/:tokenId: 456 R, 378 W at 30.
     rows: { read: 2800, written: 1100 },
     // A leaked credential ends even while its agent is stopped.
     whileStopped: true,

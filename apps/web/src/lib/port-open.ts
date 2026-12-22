@@ -127,7 +127,7 @@ async function machineOf(
       { accountId: viewerId },
       at.codespace,
     );
-    // Its page lets nobody in once their access to its repository has ended, or while it's held, and neither
+    // Its page lets nobody in once their access to its repository has ended, or while it's locked, and neither
     // does this.
     if (Codespace.shutBy(own) !== undefined)
       throw new HttpError({

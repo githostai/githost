@@ -206,7 +206,7 @@ export const POST: APIRoute = async ({ params, url, request, locals }) => {
       await startCodespace(
         locals.services,
         codespace,
-        url.searchParams.get("held") === "start",
+        url.searchParams.get("locked") === "start",
       );
     return new Response(null, {
       status: 202,

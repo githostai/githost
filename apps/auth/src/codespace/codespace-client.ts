@@ -224,22 +224,22 @@ async function changeCodespace(
 }
 
 /**
- * `POST /codespaces/start`, `/stop` or `/delete`, up to Codespace.MAX_AT_ONCE by name: a result each. `evenIfHeld`:
- * its person was shown that it's held, and said to start it.
+ * `POST /codespaces/start`, `/stop` or `/delete`, up to Codespace.MAX_AT_ONCE by name: a result each. `evenIfLocked`:
+ * its person was shown that it's locked, and said to start it.
  */
 async function actOnCodespaces(
   access: Client.AccountAccess,
   person: Account.Ref,
   act: "start" | "stop" | "delete",
   names: readonly string[],
-  evenIfHeld = false,
+  evenIfLocked = false,
 ): Promise<readonly Codespace.Acted[]> {
   const response = await Client.callAccount(
     access,
     person,
     "POST",
     "/codespaces/" + act,
-    { json: evenIfHeld ? { names, evenIfHeld } : { names } },
+    { json: evenIfLocked ? { names, evenIfLocked } : { names } },
   );
   return response.json<readonly Codespace.Acted[]>();
 }

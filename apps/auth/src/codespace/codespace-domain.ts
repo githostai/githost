@@ -242,7 +242,7 @@ function parseNames(fields: Fields): readonly string[] {
   return names;
 }
 
-/** POST /codespaces/start {names, evenIfHeld}, /stop, /delete {names} and /standing {names, on}. */
+/** POST /codespaces/start {names, evenIfLocked}, /stop, /delete {names} and /standing {names, on}. */
 async function postAct(
   access: Account.ContextAccess,
   key:
@@ -260,7 +260,7 @@ async function postAct(
         await CodespaceActOps.start(
           access,
           names,
-          fields["evenIfHeld"] === true,
+          fields["evenIfLocked"] === true,
         ),
       );
     case "POST /codespaces/stop":

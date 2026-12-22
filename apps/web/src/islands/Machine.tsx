@@ -60,7 +60,7 @@ interface Props {
   /** One's own codespace whose person's access to its repository ended: it says so, and nothing is asked of it. */
   ended?: boolean | undefined;
   /** One's own codespace that's stopped until they start it: since when, and the name of the token that made it. */
-  held?: { readonly at: number; readonly token: string } | undefined;
+  locked?: { readonly at: number; readonly token: string } | undefined;
   /** What one's own codespace was asked to run on and isn't (islands/workspace/ImageLine.tsx). */
   imageMissing?: ImageAsked | undefined;
   /** Who's at work in one's own codespace, on its page and in each one's place there. */
@@ -99,8 +99,8 @@ export default function Machine(props: Props): ReactNode {
   >(
     props.ended === true
       ? { kind: "refused", refusal: { kind: "access-ended" } }
-      : props.held !== undefined
-        ? { kind: "refused", refusal: { kind: "held" } }
+      : props.locked !== undefined
+        ? { kind: "refused", refusal: { kind: "locked" } }
         : { kind: "arriving" },
   );
   const [tick, setTick] = useState(0);
@@ -134,12 +134,12 @@ export default function Machine(props: Props): ReactNode {
   }, [whose]);
 
   const wake = useCallback(
-    async (evenIfHeld: boolean) => {
+    async (evenIfLocked: boolean) => {
       // Said at once: the request is on its way, and a press that shows nothing reads as broken.
       setTick(0);
       setState({ kind: "waking", since: Date.now() });
       const res = await fetch(
-        machineUrl(whose, "wake", evenIfHeld ? { held: "start" } : {}),
+        machineUrl(whose, "wake", evenIfLocked ? { locked: "start" } : {}),
         { method: "POST", credentials: "same-origin" },
       ).catch(() => null);
       if (res === null)
@@ -161,7 +161,7 @@ export default function Machine(props: Props): ReactNode {
   // A person's own codespace that isn't running: its page is opened to use it, so opening it starts it, as on
   // GitHub. auth answers one that's stopped or failed as no machine to open (404), and the page opens only for
   // its person (pages/codespaces/[name].astro), so that means down, never someone else's.
-  const onShut = useCallback((kind: "access-ended" | "held") => {
+  const onShut = useCallback((kind: "access-ended" | "locked") => {
     setState({ kind: "refused", refusal: { kind } });
   }, []);
 
@@ -171,7 +171,7 @@ export default function Machine(props: Props): ReactNode {
   // Arriving: from the agent's page's "Wake its machine" (`?wake`), an asleep machine is woken straight away, and
   // a person's own codespace whenever it's down.
   useEffect(() => {
-    if (props.ended === true || props.held !== undefined) return;
+    if (props.ended === true || props.locked !== undefined) return;
     void (async () => {
       const r = await arrive();
       if (
@@ -368,7 +368,7 @@ export default function Machine(props: Props): ReactNode {
     );
   }
   const r = state.refusal;
-  const held = props.held;
+  const locked = props.locked;
   const computerName =
     r.kind === "offline" && r.computer !== undefined
       ? r.computer.name
@@ -614,21 +614,21 @@ export default function Machine(props: Props): ReactNode {
           </div>
         </>
       )}
-      {r.kind === "held" && (
+      {r.kind === "locked" && (
         <>
           <h1 id="mc-refused-h">{props.codespaceName ?? short} is stopped</h1>
           <p>
             The token that made it
-            {held !== undefined && held.token !== "" && (
+            {locked !== undefined && locked.token !== "" && (
               <>
-                , <strong>{held.token}</strong>,
+                , <strong>{locked.token}</strong>,
               </>
             )}{" "}
             was revoked
-            {held !== undefined && (
+            {locked !== undefined && (
               <>
                 {" "}
-                <Ago at={held.at} />
+                <Ago at={locked.at} />
               </>
             )}
             , so it was stopped with everything running in it. Its files are as
@@ -790,7 +790,7 @@ const START_MS = 180_000;
 function useStanding(
   whose: Whose,
   first: number | null,
-  onShut: (kind: "access-ended" | "held") => void,
+  onShut: (kind: "access-ended" | "locked") => void,
 ): {
   readonly up: Up;
   /** How many times it has come back since the page opened. */
@@ -864,7 +864,7 @@ function useStanding(
       }).catch(() => null);
       if (res?.ok === true) return;
       const said = res === null ? undefined : await refusalBody(res);
-      if (said?.type === "held") onShut("held");
+      if (said?.type === "locked") onShut("locked");
       else
         setUp({
           kind: "down",
@@ -958,7 +958,7 @@ function Open({
   limitedAt: limitedAtFirst,
   onShut,
 }: Props &
-  Opened & { onShut: (kind: "access-ended" | "held") => void }): ReactNode {
+  Opened & { onShut: (kind: "access-ended" | "locked") => void }): ReactNode {
   const { up, starts, limit, start } = useStanding(
     whose,
     limitedAtFirst,

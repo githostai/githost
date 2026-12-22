@@ -360,8 +360,8 @@ describe("a person's own codespaces through GitHub's Codespaces API", () => {
     });
   });
 
-  it("starts none that's held since its token was revoked, and says where it's started", async () => {
-    const w = world(true, { done: false, why: "held" });
+  it("starts none that's locked since its token was revoked, and says where it's started", async () => {
+    const w = world(true, { done: false, why: "locked" });
     const refused = await call(
       w,
       "POST",

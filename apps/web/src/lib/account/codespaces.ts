@@ -61,7 +61,7 @@ export interface OwnCodespace {
    */
   readonly accessEnded: number | null;
   /** Stopped until its person starts it, since when and by which token's revoke; null: it isn't. */
-  readonly held: Codespace.Hold | null;
+  readonly locked: Codespace.Lock | null;
   /** Once access ended, the branch its unpushed work was saved to on its repository, for its owners; null: not saved. */
   readonly savedAs: string | null;
   /** Saving that work failed, and githost keeps trying: the codespace is held meanwhile. */
@@ -144,7 +144,7 @@ async function shown(
         standingBy: c.standingBy,
         agents: c.agents,
         accessEndedAt: accessEnded,
-        held: c.held,
+        locked: c.locked,
       }),
       why: c.stateWhy === null ? null : whyAsSentence(c.stateWhy),
       signedIn: c.signedIn,
@@ -168,7 +168,7 @@ async function shown(
         !c.everSignedIn,
       unpushed: c.unpushed,
       accessEnded,
-      held: accessEnded === null ? c.held : null,
+      locked: accessEnded === null ? c.locked : null,
     };
   });
 }

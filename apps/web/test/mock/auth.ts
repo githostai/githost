@@ -96,7 +96,7 @@ function ownCodespaces(
       standingBy: false,
       seq: 1,
       accessEndedAt: null,
-      held: null,
+      locked: null,
       savedAs: null,
       save: null,
       git: null,
@@ -204,7 +204,7 @@ function ownCodespaces(
         one(9, "probe", {
           state: "Shutdown",
           used: 3,
-          held: { at: now - 2 * HOUR, token: "laptop scripts" },
+          locked: { at: now - 2 * HOUR, token: "laptop scripts" },
         }),
         one(6, "scratch", {
           state: "Shutdown",
