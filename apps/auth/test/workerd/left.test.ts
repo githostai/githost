@@ -8,7 +8,7 @@ import {
 } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { reads } from "@githost/directory/d1";
-import * as Account from "../../src/account/account.ts";
+import type * as Account from "../../src/account/account.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
 import * as LeftOps from "../../src/left/left-ops.ts";
 import * as LeftSql from "../../src/left/left-sql.ts";
@@ -134,8 +134,7 @@ async function page(as: FixtureAccount): Promise<Left.Page> {
   const { status, text } = await ask(as, "GET", "/left");
   expect(status, text).toBe(200);
   // The route's own answer, as its client reads it.
-  const body: Left.Page = JSON.parse(text);
-  return body;
+  return JSON.parse(text) as Left.Page;
 }
 
 /** The lines `to`'s Inbox was told of unsaved work, in order. */

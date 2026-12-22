@@ -766,7 +766,8 @@ void describe("ContainerEgress", () => {
     const begin = async (): Promise<string> => {
       const begun = await call("POST", at);
       assert.equal(begun.status, 201, begun.body);
-      return `${at}/${encodeURIComponent(JSON.parse(begun.body).uploadId)}`;
+      const { uploadId } = JSON.parse(begun.body) as { uploadId: string };
+      return `${at}/${encodeURIComponent(uploadId)}`;
     };
     // R2 takes a piece that isn't the last from 5 MiB.
     const pieces = ["a".repeat(5 << 20), "the rest"];
@@ -775,7 +776,7 @@ void describe("ContainerEgress", () => {
     for (const [i, body] of pieces.entries()) {
       const sent = await call("PUT", `${up}/${String(i + 1)}`, { body });
       assert.equal(sent.status, 200, sent.body);
-      etags.push(JSON.parse(sent.body).etag);
+      etags.push((JSON.parse(sent.body) as { etag: string }).etag);
     }
     assert.equal((await call("GET", "/disk/left-1.zip")).status, 404);
     const bytes = pieces.join("").length;
