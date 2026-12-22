@@ -1026,6 +1026,7 @@ describe("an agent's goal", () => {
       [{ on: "mention" }],
       [{ ...what[0], account: -1 }],
       [{ ...what[0], thing: "issue/12 <b>" }],
+      [{ ...what[0], thing: "issue/1.2" }],
       "hazel",
     ])
       expect((await rest({ ...resting, what: bad })).status).toBe(422);
