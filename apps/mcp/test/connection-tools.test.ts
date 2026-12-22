@@ -195,9 +195,11 @@ describe("what a person's connection says of stopping, in their words", () => {
       expect(at(r.body, "result", "structuredContent")).not.toHaveProperty(
         "place",
       );
-      return (
-        String(at(r.body, "result", "content", 0, "text")).split("\n{")[0] ?? ""
-      );
+      const text =
+        String(at(r.body, "result", "content", 0, "text")).split("\n{")[0] ??
+        "";
+      expect(at(r.body, "result", "structuredContent", "says")).toBe(text);
+      return text;
     };
     expect(
       await started("running", {

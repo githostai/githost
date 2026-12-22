@@ -19,12 +19,13 @@
 // and a codespace's agents work on that sign-in.
 //
 // An agent working in one has its own secrets, as in its own container (forAgent): auth says whose it is and what
-// its session is at (POST /codespaces/agent-secrets, 1), and the rest is the container start's. What it can't use
-// there is named in `left`, so githostd tells it: a held-back one, whose stand-in the key door would take from
-// anyone in that codespace, and a repository's or an organization's of an owner other than the codespace's
-// repository's: who may write to theirs is that owner's choice, and whose setup runs beside their secret would not
-// be. The person's own repositories' go to any codespace of theirs. With the runner's own word (1) and
-// the session's agent (1): at most 9, and the same 26.
+// its session is at (POST /codespaces/agent-secrets, 1), and the rest is the container start's. A held-back one has a
+// stand-in for that session alone, and each use of it asks all of this again (useSecret with `agent`), so it ends
+// with the session, the agent or its person's access. What it can't use there is named in `left`, so githostd tells
+// it: a repository's or an organization's of an owner other than the codespace's repository's, since who may write to
+// theirs is that owner's choice, and whose setup runs beside their secret would not be. The person's own
+// repositories' go to any codespace of theirs. With the runner's own word (1) and the session's agent (1): at most 9,
+// and the same 26.
 //
 // GitHub's precedence: a repository's secret over an organization's over a user's, each name once. A secret
 // with "where it may go" carries no box: its value goes only through the key door, never in the environment.
@@ -80,10 +81,7 @@ interface StartSecretsAnswer {
 /** A secret an agent isn't given, and why: at any start (secrets-reach.ts), or in a person's codespace. */
 type LeftSecret =
   | SecretsReach.Left
-  | {
-      readonly name: string;
-      readonly why: "held-back" | "other-owner";
-    };
+  | { readonly name: string; readonly why: "other-owner" };
 
 /** One agent's session in a person's own codespace, as the codespace's queue has it. */
 interface AgentThere {
@@ -373,6 +371,32 @@ async function startSecrets(call: SecretsCall): Promise<StartSecretsAnswer> {
   };
 }
 
+/** An agent's session in a person's own codespace, as it stands now, and whose secrets may be used there. */
+interface There {
+  readonly resolved: Resolved;
+  /** Whether secrets of `owner`'s repository or organization may be used there. */
+  readonly mayGive: (owner: number | undefined) => boolean;
+}
+
+/** auth (1), then what the session's agent works on (agentsStart 1, resolveFor); undefined as forAgent. */
+async function resolveThere(
+  call: SecretsCall,
+  agent: AgentThere,
+  use?: Use,
+): Promise<There | undefined> {
+  const start = await CodespaceClient.agentSecrets(
+    call.access,
+    call.ref,
+    agent.codespace,
+    agent,
+  );
+  if (start === null) return undefined;
+  return {
+    resolved: await resolveFor(call, await agentsStart(call, start), use),
+    mayGive: (owner) => owner === start.personId || owner === start.repoOwnerId,
+  };
+}
+
 /**
  * What an agent's session in a person's own codespace is given: auth (1), the directory (1), the repository's Repo
  * (1), its levels (at most 3), and auth again to keep which are the organization's (1). undefined: none is for that
@@ -382,31 +406,22 @@ async function forAgent(
   call: SecretsCall,
   agent: AgentThere,
 ): Promise<StartSecretsAnswer | undefined> {
-  const start = await CodespaceClient.agentSecrets(
-    call.access,
-    call.ref,
-    agent.codespace,
-    agent,
-  );
-  if (start === null) return undefined;
-  const of = await agentsStart(call, start);
-  const resolved = await resolveFor(call, of);
-  const mayGive = (owner: number | undefined): boolean =>
-    owner === start.personId || owner === start.repoOwnerId;
+  const there = await resolveThere(call, agent);
+  if (there === undefined) return undefined;
+  const { resolved, mayGive } = there;
   const theirsToGive = mayGive(resolved.repo?.ownerId);
   const usable: StartSecret[] = [];
   // A goal there would bring only what may be used here.
   const left: LeftSecret[] = [
     ...resolved.left,
     ...resolved.elsewhere
-      .filter((e) => !e.heldBack && mayGive(e.ownerId))
+      .filter((e) => mayGive(e.ownerId))
       .map(SecretsReach.withGoalThere),
   ].filter((l) => !STANDARD_NAMES.has(l.name));
   for (const s of await askLevels(resolved)) {
     if (STANDARD_NAMES.has(s.name)) continue;
     if (s.level !== "user" && !theirsToGive)
       left.push({ name: s.name, why: "other-owner" });
-    else if (s.standIn !== null) left.push({ name: s.name, why: "held-back" });
     else usable.push(s);
   }
   return {
@@ -438,6 +453,8 @@ async function forCodespace(
 /** The key door's question about one held-back secret: its stand-in's id, `<scope>:<NAME>`. */
 interface UseQuestion {
   readonly secret: string;
+  /** In a person's own codespace, the agent's session whose stand-in it is; undefined: its person's own. */
+  readonly agent?: AgentThere | undefined;
 }
 
 /**
@@ -446,6 +463,7 @@ interface UseQuestion {
  * in all). A level this start doesn't read, a secret deleted, deselected for its repository or agent, or no
  * longer held back: refused, in a sentence its person can act on. The door caches an answer for at most
  * SecretUse's 10 s, so a revocation applies within seconds (the wiki's How-an-agent-uses-a-key-it-never-sees).
+ * An agent's session in a person's codespace is asked about as forAgent asks: 1 more.
  */
 async function useSecret(
   call: SecretsCall,
@@ -457,11 +475,29 @@ async function useSecret(
   const [, scopeName, name] = m ?? [];
   if (scopeName === undefined || name === undefined)
     return { may: false, message: "no such held-back secret" };
-  const resolved = await resolve(call, { scope: scopeName, name });
+  const use: Use = { scope: scopeName, name };
+  const there =
+    question.agent === undefined
+      ? undefined
+      : await resolveThere(call, question.agent, use);
+  if (question.agent !== undefined && there === undefined)
+    return {
+      may: false,
+      message:
+        name +
+        " is only for an agent's session while it works in this codespace, and that one doesn't anymore",
+    };
+  const resolved = there?.resolved ?? (await resolve(call, use));
   const level = resolved?.scopes.find(
     (l) => Codespaces.scopeName(l.scope) === scopeName,
   );
-  if (resolved === undefined || level === undefined)
+  if (
+    resolved === undefined ||
+    level === undefined ||
+    (there !== undefined &&
+      ((level.level !== "user" && !there.mayGive(resolved.repo?.ownerId)) ||
+        STANDARD_NAMES.has(name)))
+  )
     return {
       may: false,
       message:

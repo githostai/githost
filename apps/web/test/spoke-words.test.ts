@@ -198,7 +198,10 @@ void test("the box says when the agent reads it, by what it's doing", () => {
   );
   assert.match(
     whenRead(
-      { ...a, trouble: { kind: "fault", cause: "budget", ...at } },
+      {
+        ...a,
+        trouble: { kind: "fault", cause: "budget", asleep: true, ...at },
+      },
       "mara",
     ),
     /once it's funded/,
@@ -240,7 +243,13 @@ void test("the box says when the agent reads it, by what it's doing", () => {
     whenRead(
       {
         ...a,
-        trouble: { kind: "fault", cause: "limit", since: null, until: 9 },
+        trouble: {
+          kind: "fault",
+          cause: "limit",
+          since: null,
+          until: 9,
+          asleep: true,
+        },
       },
       "mara",
     ),
@@ -396,6 +405,26 @@ void test("heldAsk: an organization's computer is named to everyone and nobody's
     line: "Waiting for mara before it can start. It starts by itself then.",
     at: null,
   });
+  // For room: named to the person whose machine it is, said to anyone, and nobody's to answer.
+  assert.deepEqual(heldAsk(held("computer", "full", "laptop"), 7), {
+    head: "Waiting for room on laptop",
+    line: "Waiting for room on laptop. It starts by itself when one finishes or goes to sleep.",
+    at: null,
+  });
+  assert.deepEqual(heldAsk(held("codespace", "full", null), 8, "mara"), {
+    head: "Waiting for room",
+    line: "Waiting for room where it runs. It starts by itself when another agent there finishes or goes to sleep.",
+    at: null,
+  });
+  const waits = {
+    ...spoke(1, "harbor/maps", 1, "On it."),
+    asks: held("computer", "full", "laptop"),
+  };
+  assert.equal(asksYou(waits, 7), false);
+  assert.equal(
+    asksYou({ ...waits, asks: held("computer", "offline", "laptop") }, 7),
+    true,
+  );
   // Told the codespace anyway, it still says only that it waits on its person.
   assert.doesNotMatch(
     heldAsk(held("codespace", "sign-in", "garden"), 8)?.line ?? "",
@@ -425,6 +454,29 @@ void test("waitsOnYou: what it asked the viewer, or a goal it says is met that t
   assert.equal(
     waitsOnYou({ ...goal("says_done", true), retired: true }, 7),
     null,
+  );
+});
+
+void test("a refused key says what brings the agent back, and claims neither where that isn't known (githost#470)", () => {
+  assert.equal(
+    causeWords("key-refused", undefined, true),
+    "Claude refused its key or sign-in: save a new one, and it goes on by itself",
+  );
+  assert.equal(
+    causeWords("key-refused", undefined, false),
+    "Claude refused its key: save a new one, then start it again",
+  );
+  assert.equal(
+    causeWords("key-refused"),
+    "Claude refused its key or sign-in: save a new one",
+  );
+  assert.equal(
+    causeOfMany("key-refused", true),
+    "Claude refused their key or sign-in: save a new one, and they go on by themselves",
+  );
+  assert.equal(
+    causeOfMany("key-refused", false),
+    "Claude refused their key: save a new one, then start them again",
   );
 });
 

@@ -795,6 +795,8 @@ const issue: Tool = {
     const names = await resolve(ctx, r.owner, r.name, []);
     if (isResult(names)) return names;
     const repoId = names.repo.id;
+    // What's written between this read and the mark below hasn't been given: it stays unread.
+    const asOf = Date.now();
     const page = await ctx.call("repo", (token) =>
       IssuesClient.page(collab(ctx, token), repoId, number, {
         timelineFrom: from,
@@ -892,6 +894,7 @@ const issue: Tool = {
                   number,
                 },
               ],
+              asOf,
             },
           ),
         INBOX_PURPOSE,

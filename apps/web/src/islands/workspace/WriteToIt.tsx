@@ -1,6 +1,13 @@
 // Writing to the agent beside its files (program#489, 1591): what its own page's box sends (lib/account/write-to.ts),
 // from where somebody is looking. It reaches an agent that's asleep too, which wakes for it.
-import { useId, useState, type FormEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import { machineUrl } from "../../lib/machine-view";
 import { reason } from "./machine-calls.ts";
 
@@ -8,6 +15,7 @@ export function WriteToIt({
   to,
   short,
   later,
+  proposed,
   onSent,
 }: {
   /** The agent, `owner/name`. */
@@ -15,6 +23,8 @@ export function WriteToIt({
   short: string;
   /** What keeps it from reading this now, and when it will. */
   later: string | undefined;
+  /** Words put in the box from elsewhere on the page, to send or change. A new object each time they're asked for. */
+  proposed: { readonly text: string } | undefined;
   /** What went, and what githost said of it: when it's read is the agent's. */
   onSent: (text: string, words: string) => void;
 }): ReactNode {
@@ -22,6 +32,19 @@ export function WriteToIt({
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [failed, setFailed] = useState<string | undefined>();
+  const box = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (proposed === undefined) return;
+    // What somebody has typed stays, and these go under it.
+    setText((had) =>
+      had.trim() === ""
+        ? proposed.text
+        : had.includes(proposed.text)
+          ? had
+          : `${had.trimEnd()}\n${proposed.text}`,
+    );
+    box.current?.focus();
+  }, [proposed]);
   const send = async (): Promise<void> => {
     if (sending || text.trim() === "") return;
     setSending(true);
@@ -58,6 +81,7 @@ export function WriteToIt({
         Your message to {short}
       </label>
       <textarea
+        ref={box}
         id={id}
         rows={2}
         maxLength={16_384}

@@ -96,11 +96,11 @@ const TENANT_ROUTES: readonly Route[] = [
     summary:
       "A batch of ≤100 events from one stream, in increasing seq order, applied in one transaction. Answers {acked, refused}. Recipients are computed here; the send runs on the next alarm turn.",
     // Measured at 16 and 11 for one event, 84 and 83 for ten. The design's event is 8 and 6. An
-    // agent's retirement also drops its made_agents row, 7 R 3 W with that row's triggers, and up to
-    // RETIRED_AT_ONCE (4) of its rows here: 84 and 45 in all, with the rest queued.
+    // agent's retirement, once it has ended, also drops its made_agents row, 7 R 3 W with that row's
+    // triggers, and up to RETIRED_AT_ONCE (4) of its rows here: 97 and 52 in all, with the rest queued.
     rows: {
-      read: 78,
-      written: 42,
+      read: 87,
+      written: 44,
       each: { read: 10, written: 8, most: MAX_DELIVER_EVENTS },
     },
   },
@@ -185,6 +185,18 @@ const TENANT_ROUTES: readonly Route[] = [
     // most its cap (usage-ops.ts MAX_REPOSITORIES, 1,000), so this is that cap's; a site administrator's
     // higher cap for one Tenant raises it with the cap.
     rows: { read: SEARCH_ROWS, written: 0 },
+  },
+  {
+    aspect: "audit",
+    method: "POST",
+    path: "/audit/restores",
+    accepts: [service(["api"], "admin")],
+    subrequests: 0,
+    summary:
+      "{act, kind: repository | account | agent, id, to}: a site administrator (whom api has asked auth about) is about to put it back as it was at `to` (epoch ms; null where a bookmark says it). Kept in this log as theirs, with why, once for each `act` (a UUID), and its owners are told (told/stepped-in), before anything goes back.",
+    // The entry and its indexes, the reason, the look at people's codespaces and the telling (17 and 13 measured,
+    // tenant-domain.test.ts), and up to 50 newer entries about the same thing, for whether it was just asked.
+    rows: { read: 75, written: 16 },
   },
   {
     aspect: "audit",
@@ -494,12 +506,12 @@ const TENANT_ROUTES: readonly Route[] = [
     summary:
       "Remove a member (an org owner, the member leaving, or an agent's person), their places on teams and every role they and their agents were given here, refused from this act on, in one transaction; with ?keep=1 (an owner's) a person keeps the roles given them by name; their home's source is cleared in the request (1). An owner's asks the directory whether another can act (1). Refuses last-owner.",
     // A person's places on teams and their rows go after, from the queue (reach/withdrawn), refused by the
-    // mark of their leaving meanwhile. Measured 66 read and 21 written for a member on no team, 51 and 21
-    // for one on every team, at 5 and 120 of everything alike, and 61 and 18 for an agent, on no team
+    // mark of their leaving meanwhile. Measured 76 read and 23 written for a member on no team, 56 and 22
+    // for one on every team, at 5 and 120 of everything alike, and 66 and 19 for an agent, on no team
     // (reach-rows.test.ts); the system suites' costliest was 39 and 25 past the class's floor
     // (2026-12-19). A person's own agents that are members leave in the act, with their places on teams:
     // tests/system/rows.json's `grows` says so.
-    rows: { read: 75, written: 32 },
+    rows: { read: 80, written: 32 },
   },
   {
     aspect: "reach",

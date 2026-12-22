@@ -118,10 +118,10 @@ void describe("an issue form's answers", () => {
     );
   });
 
-  void it("leave an empty code block for a question shown as code, as GitHub does", () => {
+  void it("say a question shown as code had no response, like any other", () => {
     assert.match(
       issueBody(FIELDS, postedAnswers(FIELDS, form([["log", " \n"]]))),
-      /### Log\n\n```shell\n\n```\n\n### Seen from\n\n_No response_\n/,
+      /### Log\n\n_No response_\n\n### Seen from\n\n_No response_\n/,
     );
   });
 

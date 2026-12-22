@@ -22,7 +22,7 @@ import { askedHref, askShown, NONE_ASKED, type AskedIn } from "../../lib/account
 import StateLabel from "../StateLabel.astro";
 import type { Writing } from "../../lib/account/steer-row";
 import { foldedWords, statusInTwo } from "../../lib/status-html";
-import { accountPath, agentShown, sessionsPath, whoDid } from "../../lib/format";
+import { accountPath, agentShown, codespaceSecretsPath, sessionsPath, whoDid } from "../../lib/format";
 import { refKey, statusLinks, statusRefs, type AgentHref, type RefsNow } from "../../lib/status-refs";
 import type { GoalActed } from "../../lib/account/goal-row";
 import GoalBeside from "./GoalBeside.astro";
@@ -85,6 +85,8 @@ const named = said === null ? 0 : statusLinks(said, links).length;
 const namedInView = said === null ? 0 : statusLinks(said, links, inView).length;
 // Running and not getting what's sent: starting it again is the way out until a session can recover by itself (#470).
 const act = trouble?.kind === "fault" ? actOf(trouble.cause, trouble.until) : trouble?.kind === "unheard" ? "renew" : "wait";
+// Starting it again on the key Claude refused would be refused again: a new one comes first, and wakes one that's asleep.
+const keyRefused = trouble?.kind === "fault" && trouble.cause === "key-refused";
 const issue = said?.issue ?? null;
 const writable = steer !== undefined && !a.retired;
 const box = writable ? steer.open : null;
@@ -151,12 +153,14 @@ const by = trouble?.kind === "chosen" ? trouble : null;
           {trouble.kind === "unheard" ? (
             <p><strong>It's running, but what's sent to it isn't getting through</strong>{trouble.since !== null && Date.now() - trouble.since >= 60_000 && <>, since <Time at={trouble.since} format="words" /></>}.</p>
           ) : (
-            <p><strong>{MONTHLY.has(trouble.cause) ? "Waiting" : "Stopped by itself"}: {causeWords(trouble.cause, trouble.until)}</strong>{trouble.since !== null && <>, <Time at={trouble.since} format="words" /></>}.{trouble.until !== null && <> It goes on by itself where it left off, <Time at={trouble.until} format="words" />.</>}</p>
+            <p><strong>{MONTHLY.has(trouble.cause) ? "Waiting" : "Stopped by itself"}: {causeWords(trouble.cause, trouble.until, trouble.asleep)}</strong>{trouble.since !== null && <>, <Time at={trouble.since} format="words" /></>}.{trouble.until !== null && <> It goes on by itself where it left off, <Time at={trouble.until} format="words" />.</>}</p>
           )}
           {mention !== undefined && mention !== null && <p><a href={accountPath(mention.login, "agent")}>{agentShown(mention.login, owner)}</a>, <Time at={mention.at} format="words" />: “{mention.words}”</p>}
           {mention === null && act !== "wait" && act !== "renew" && <p>No other agent has mentioned it since.</p>}
         </div>
-        {mayAct && act !== "wait" && (act === "fund"
+        {mayAct && act !== "wait" && (keyRefused
+          ? <a class="sr-act" href={codespaceSecretsPath(owner.toLowerCase() === viewer?.toLowerCase() ? null : owner)}>Save a new key or sign-in<span class="sr-only"> for {shown}</span></a>
+          : act === "fund"
           ? <a class="sr-act" href={`${sessionsPath(a.login, { fund: "1" })}#fund`}>Add to its budget…<span class="sr-only"> {shown}</span></a>
           : act === "renew"
           ? <a class="sr-act" href={`${sessionsPath(a.login, { confirm: "renew" })}#renew`}>Restart…<span class="sr-only"> {shown}</span></a>

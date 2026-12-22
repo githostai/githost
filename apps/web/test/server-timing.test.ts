@@ -5,6 +5,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Budget, serverTiming, TIMED, timingLine } from "../src/lib/budget.ts";
 import { timedEnv } from "../src/lib/services/timed.ts";
+import { isUnanswered } from "../src/lib/unanswered.ts";
+import { fetchDomain } from "@githost/lib/domain-fetch";
 
 void test("names the slowest calls first, then how many more and their time", () => {
   const took = Array.from({ length: TIMED + 2 }, (_, i) => ({
@@ -41,7 +43,7 @@ void test("times each Durable Object's and service's call by binding and path, w
     AuthService: stub,
     PUBLIC_ORIGIN: "https://githost.example",
   };
-  const timed = timedEnv(env, budget);
+  const timed = timedEnv(env, budget, null);
   await timed.TenantDomain.getByName("7").fetch(
     "http://tenant/statuses/since?q=1",
   );
@@ -84,4 +86,48 @@ void test("a signed-in page's timing line lists each call by when it was asked, 
     ],
   );
   assert.deepEqual(line.calls[0], ["TenantDomain /feed/events", 20, 30]);
+});
+
+void test("a page being opened gives up on an object that doesn't answer, asks it no more, and goes on with the others", async () => {
+  const budget = new Budget();
+  const asked: string[] = [];
+  const env = {
+    RepoDomain: {
+      getByName: (name: string) => ({
+        fetch: (): Promise<Response> => {
+          asked.push(name);
+          return name === "silent"
+            ? new Promise(() => undefined)
+            : Promise.resolve(new Response(name));
+        },
+      }),
+    },
+  };
+  const { RepoDomain } = timedEnv(env, budget, () => 20);
+  const ask = (name: string) =>
+    fetchDomain(RepoDomain.getByName(name), "http://repo/", {});
+  await assert.rejects(ask("silent"), (e) => isUnanswered(e));
+  await assert.rejects(ask("silent"), (e) => isUnanswered(e));
+  assert.equal((await ask("well")).status, 200);
+  assert.deepEqual(asked, ["silent", "well"]);
+});
+
+void test("a service that's slow once is still asked again: it answers for many", async () => {
+  let n = 0;
+  const env = {
+    AuthService: {
+      fetch: (_input: string): Promise<Response> =>
+        n++ === 0
+          ? new Promise(() => undefined)
+          : Promise.resolve(new Response("")),
+    },
+  };
+  const { AuthService } = timedEnv(env, null, (path) =>
+    path.startsWith("/service/") ? 20 : 5_000,
+  );
+  await assert.rejects(AuthService.fetch("http://auth/service/agents"));
+  assert.equal(
+    (await AuthService.fetch("http://auth/service/agents")).status,
+    200,
+  );
 });

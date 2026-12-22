@@ -518,7 +518,10 @@ export interface WaitingForHeld {
   readonly id: number;
   readonly since: string | null;
   readonly on: "codespace" | "computer";
-  /** runner, sign-in or stopped for a codespace; offline for a computer. Null with `machine`. */
+  /**
+   * runner, sign-in or stopped for a codespace; offline, claude-missing, not-trusted or signing-in for a computer;
+   * full for either, which asks nothing of the person and is told to everyone. The rest are null with `machine`.
+   */
   readonly reason: string | null;
   /**
    * `name`: the codespace's address (/codespaces/<name>) or the computer's name; `display_name`: what it shows.
@@ -771,9 +774,9 @@ export function listedShape(
     // Whom it can't go on without, by account id, since when, and on what (message, mention…, and for a
     // mention its repository by id and `issue/12`): it said it's asking (send's or comment's asks), and it's
     // between turns or asleep. Null otherwise, and for a reader who isn't told why it waits.
-    // A start held on its person (on codespace or computer) says why instead (`reason`: sandbox, runner,
-    // sign-in or offline), and on which machine (`machine`: its name, for /codespaces/<name>, and the name
-    // it shows); only they are told it.
+    // A start held on its person (on codespace or computer) says why instead (`reason`: runner, sign-in,
+    // stopped, offline…), and on which machine (`machine`: its name, for /codespaces/<name>, and the name it
+    // shows); only they are told it. `full` waits for room, which everyone is told and nobody has to answer.
     waiting_for: waitingForOf(a.asks),
     // Whom it asked has written back, and it hasn't gone on yet: `waiting_for` is null then. Nothing says it's
     // the answer. Told to whoever is told why it waits.
