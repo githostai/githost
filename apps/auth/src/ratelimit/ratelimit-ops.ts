@@ -178,6 +178,8 @@ function charge(
     byPage: meter.byPage === true,
   };
   const buckets = bucketsOf(memory, caps, of, now);
+  /** Somebody opened a page, signed in. */
+  const opened = of.signedIn && meter.resource === "web" && !of.byPage;
   const bucket = buckets[meter.resource];
   const state = (
     refused: Rate.State["refused"],
@@ -199,12 +201,7 @@ function charge(
   ) {
     // The page that answers what they just sent opens past the limit, once: refused, it would leave
     // them not knowing whether it went, and sending it again (githost#749). The writes' limit bounds it.
-    if (
-      of.signedIn &&
-      meter.resource === "web" &&
-      !of.byPage &&
-      memory.unanswered > now - ANSWER_MS
-    ) {
+    if (opened && memory.unanswered > now - ANSWER_MS) {
       memory.unanswered = 0;
       return state(null, 0);
     }
@@ -249,6 +246,7 @@ function charge(
     if (of.signedIn) memory.unanswered = now;
   }
   if (meter.cost === 0) return state(null, 0);
+  if (opened) memory.unanswered = 0;
   if (lease !== undefined && meter.resource !== "web")
     memory.leases.set(meter.resource, {
       ...lease,
