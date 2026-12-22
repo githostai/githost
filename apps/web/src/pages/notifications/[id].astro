@@ -20,7 +20,10 @@ import Flash from "../../components/Flash.astro";
 import PageHeader from "../../components/PageHeader.astro";
 import Layout from "../../layouts/Layout.astro";
 import { HttpError } from "@githost/lib/http-error";
+import { ApiError } from "../../lib/api-error";
 import * as Inbox from "../../lib/inbox/read";
+import { sendIdOf } from "../../lib/sent";
+import SendId from "../../components/SendId.astro";
 import type { User } from "../../lib/collab";
 import { notificationsPath, viaWords } from "../../lib/format";
 import { unwrap } from "../../lib/markdown";
@@ -66,14 +69,16 @@ if (Astro.request.method === "POST") {
   else if (draft.trim() === "") failed = "Write a reply first.";
   else {
     try {
-      const waits = await Inbox.message(s, from, draft);
+      const waits = await Inbox.message(s, from, draft, {}, sendIdOf(form));
       // What was sent, its start, so the page shows the words went (the whole is in their channel).
       const said = draft.trim().replace(/\s+/g, " ");
       const quote = said.length > 120 ? `${said.slice(0, 119).trimEnd()}…` : said;
       return Astro.redirect(`${here}?${new URLSearchParams({ done: `${from.login} has your reply: “${quote}”${waits === undefined ? "" : ` It ${waits}.`}` })}`, 303);
     } catch (e) {
-      if (!(e instanceof HttpError)) throw e;
-      failed = e.status >= 500 ? "Something went wrong here, and it may not have gone. What you wrote is still below." : e.status === 404 ? `${from.login} can't be reached anymore: the account is gone or no longer yours.` : e.message;
+      if (e instanceof ApiError) failed = e.message;
+      // Nobody can tell whether it went: the middleware's page sends it again (pages/-/unsure.astro).
+      else if (!(e instanceof HttpError) || e.status >= 500) throw e;
+      else failed = e.status === 404 ? `${from.login} can't be reached anymore: the account is gone or no longer yours.` : e.message;
     }
   }
 }
@@ -128,13 +133,14 @@ const forWhom = othersAgent && !orgs.some((o) => o.org.toLowerCase() === from?.o
       <section class="reply" aria-labelledby="reply-h">
         <h2 id="reply-h" class="reply-h">Reply to {from.login}</h2>
         <form method="post" class="stack">
+          <SendId />
           <div class="field">
             <label for="reply-text" class="sr-only">Your reply to {from.login}</label>
             <textarea id="reply-text" name="text" rows="6" required maxlength="16384" aria-describedby="reply-hint" data-send>{draft}</textarea>
             <span class="hint" id="reply-hint">{from.login} gets it as a message, whole.{forWhom !== undefined && " It may not read this right away."}<span class="reply-keys"> ⌘ or Ctrl + Enter sends.</span></span>
           </div>
           <div class="reply-actions">
-            <Button type="submit" name="action" value="reply" variant="primary">Send reply</Button>
+            <Button type="submit" name="action" value="message" variant="primary">Send reply</Button>
           </div>
         </form>
       </section>
@@ -147,7 +153,7 @@ const forWhom = othersAgent && !orgs.some((o) => o.org.toLowerCase() === from?.o
     ta.addEventListener("keydown", (e) => {
       if (e.key !== "Enter" || !(e.metaKey || e.ctrlKey)) return;
       e.preventDefault();
-      ta.form?.requestSubmit(ta.form.querySelector<HTMLButtonElement>('button[value="reply"]'));
+      ta.form?.requestSubmit(ta.form.querySelector<HTMLButtonElement>('button[value="message"]'));
     });
   }
 </script>

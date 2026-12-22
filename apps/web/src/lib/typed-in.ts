@@ -8,6 +8,9 @@
 // then only means sending the same keys again with the new one, if they were typed just now by this page's own
 // clock. The two clocks are never compared.
 //
+// A new time ends a refusal, so it goes back only once everything sent is answered. Given sooner, while a refusal
+// may be on its way here, it would let in the end of a command ahead of the middle that was refused.
+//
 // Kept in the page's memory alone, and only until it's answered or given up.
 
 /** How long what's typed may wait. Opening takes up to about 9 s on githost.ai, and githostd's TYPED_LATE is the same. */
@@ -84,12 +87,14 @@ export function typedIn(on: {
     state = next;
     on.told(next);
   };
+  /** Give the machine back its newest time. */
+  const give = (): void => {
+    if (line?.now === undefined || line.now === line.gave) return;
+    line.gave = line.now;
+    on.knowing(line.now);
+  };
   const send = (piece: Piece): void => {
     if (line === undefined) return;
-    if (line.now !== undefined && line.now !== line.gave) {
-      line.gave = line.now;
-      on.knowing(line.now);
-    }
     piece.sent = Date.now();
     on.send(piece.bytes);
   };
@@ -133,6 +138,7 @@ export function typedIn(on: {
         sent: at,
         dropped: false,
       };
+      if (pieces.length === 0) give();
       send(piece);
       if (line !== undefined && line.now === undefined) return;
       pieces.push(piece);
@@ -141,6 +147,7 @@ export function typedIn(on: {
     opened: (at) => {
       line = { now: at, gave: undefined, took: 0 };
       heardAt = Date.now();
+      give();
       for (const piece of pieces) send(piece);
       if (at === undefined) pieces = [];
       look();
@@ -173,6 +180,7 @@ export function typedIn(on: {
           giveUp();
           pieces = [];
         }
+        if (pieces.length > 0) give();
         for (const piece of pieces) send(piece);
       } else if (
         // Given up, and it went in after all.

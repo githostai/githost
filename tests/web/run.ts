@@ -32,6 +32,7 @@ import { UNTHROTTLED } from "../api/unthrottle.ts";
 import { servePort } from "../port.ts";
 import { sealValue } from "../../apps/repo/src/ci/secret-seal.ts";
 import { joinComputer } from "../runner/join.ts";
+import { stated } from "../runner/stated.ts";
 import { budgetRecorder, CEILINGS, HEADER, pageRoutes } from "./budget.ts";
 import { listenPushService } from "../push/service.ts";
 import {
@@ -14027,6 +14028,7 @@ jobs:
               body instanceof Uint8Array
                 ? "application/octet-stream"
                 : "application/json",
+            ...(body instanceof Uint8Array ? stated(body) : {}),
           },
           body:
             body === undefined
