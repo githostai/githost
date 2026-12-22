@@ -4082,7 +4082,11 @@ void describe("asking again about the status", () => {
       more: false,
     }));
     assert.equal(await quiet.turn(ASK_EVERY_MS), true);
-    assert.match(quiet.said[0] ?? "", /haven't said what you're on/);
+    // The work may be another window's of the agent's: it never says that this one did it.
+    assert.match(
+      quiet.said[0] ?? "",
+      /^githost: there's work under your name on githost, and no status says what you're on\./,
+    );
     assert.equal(
       parseSince({ agent: true, status: SAID, since: [] })?.worked.length,
       0,
@@ -4094,7 +4098,7 @@ void describe("asking again about the status", () => {
       fresh,
       /^githost: your goal changed, and you haven't said what you're on/,
     );
-    assert.doesNotMatch(fresh, /done work/);
+    assert.doesNotMatch(fresh, /work under your name/);
     assert.match(fresh, /the `status` tool/);
   });
 
