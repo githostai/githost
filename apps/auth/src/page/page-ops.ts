@@ -52,7 +52,7 @@ async function mayOf(access: Account.ContextAccess): Promise<Page.May> {
     ...access,
     admitted: { onlyAsAdmin: false, reason: undefined },
   });
-  const [revoking, restoring] = [apart(), apart()];
+  const [starting, revoking, restoring] = [apart(), apart(), apart()];
   const [
     goal,
     bio,
@@ -70,8 +70,9 @@ async function mayOf(access: Account.ContextAccess): Promise<Page.May> {
     allows(() => SessionOps.requireMayRun(access)),
     allows(() => SessionOps.requireMayDescribe(access)),
     allows(async () => {
-      const by = await StopOps.standingOf(access);
-      if (by.rank === "agent") await AgentsOps.requireStartsAgents(access, by);
+      const by = await StopOps.standingOf(starting);
+      if (by.rank === "agent")
+        await AgentsOps.requireStartsAgents(starting, by);
     }),
     allows(() => SessionOps.requireMayRun(access)),
     allows(() => StopOps.standingOf(access)),
@@ -90,6 +91,7 @@ async function mayOf(access: Account.ContextAccess): Promise<Page.May> {
     goal,
     bio,
     start,
+    startAsAdmin: starting.admitted.onlyAsAdmin,
     wake,
     stop,
     fund,

@@ -100,6 +100,8 @@ import * as WikiTextSql from "./wiki-text/wiki-text-sql.ts";
 import * as StatusAroundOps from "./status/status-around-ops.ts";
 import * as StatusOps from "./status/status-ops.ts";
 import * as StatusShownOps from "./status/status-shown-ops.ts";
+import * as AgentTimeOps from "./agent-time/agent-time-ops.ts";
+import * as AgentTimeSql from "./agent-time/agent-time-sql.ts";
 import * as Listing from "./listing/listing.ts";
 import * as ListingOps from "./listing/listing-ops.ts";
 import * as ListingSql from "./listing/listing-sql.ts";
@@ -209,6 +211,8 @@ const MIGRATIONS: readonly Migration[] = [
   ...WaitingSql.migrations,
   ...TimelineSql.migrations,
   ...ListingSql.migrations,
+  // After the listing's: whether there are agents already says from when it counts.
+  ...AgentTimeSql.migrations,
   // After the listing's own: listing-run-cause/0002 reads the table it drops.
   ...TimelineSql.migrationsAfterListing,
   ...RefusedReplaySql.migrations,
@@ -1033,6 +1037,8 @@ class TenantDomain extends DurableObject<Env> {
       }
       case "usage":
         return this.usage(access, key, request);
+      case "agent-time":
+        return this.agentTime(access, key, params, request);
       case "places":
         return this.places(access, key, request);
       case "issue-types":
@@ -1445,12 +1451,14 @@ class TenantDomain extends DurableObject<Env> {
         ReachKeysOps.nameAgentKeys(context, {
           scope: named,
           keys: keys.map((k: unknown): Reach.AgentKeyName => {
-            const { agentId, number, name, until } = isObject(k) ? k : {};
+            const { agentId, number, name, until, asked } = isObject(k)
+              ? k
+              : {};
             return isId(agentId) &&
               isId(number) &&
               (name === null || typeof name === "string") &&
               (until === null || isInt(until))
-              ? { agentId, number, name, until }
+              ? { agentId, number, name, until, asked: asked === true }
               : contract("keys: [{agentId, number, name, until}]");
           }),
         });
@@ -2843,6 +2851,30 @@ class TenantDomain extends DurableObject<Env> {
     }
   }
 
+  /** What an agent used besides model calls: told by a finished run, and read by its Account. */
+  async agentTime(
+    access: Tenant.ContextAccess,
+    key: string,
+    params: Readonly<Record<string, string>>,
+    request: Request,
+  ): Promise<Response> {
+    const { sql, storage } = access.context;
+    const agentId = param(params, "agentId");
+    if (key === "GET /usage/agents/:agentId/time") {
+      const over = new URL(request.url).searchParams.get("over");
+      if (over !== "budget" && over !== "self")
+        return contract("over must be budget or self");
+      return json(AgentTimeOps.read(sql, agentId, over, Date.now()));
+    }
+    const { chargeKey, seconds } = await readObject(request);
+    if (!isStr(chargeKey) || !isInt(seconds) || seconds < 0)
+      return contract("an agent's ci takes {chargeKey, seconds}");
+    storage.transactionSync(() =>
+      AgentTimeOps.addCi(sql, agentId, { chargeKey, seconds }, Date.now()),
+    );
+    return noContent();
+  }
+
   async usage(
     access: Tenant.ContextAccess,
     key: string,
@@ -2960,8 +2992,10 @@ class TenantDomain extends DurableObject<Env> {
         // in the same transaction for auth, which tells the payer's people (usage-actor.ts).
         storage.transactionSync(() => {
           const { fresh, notice } = UsageOps.ciCharge(sql, body, now);
-          if (fresh && body.machine !== undefined)
+          if (fresh && body.machine !== undefined) {
             MachineTimeOps.charge(sql, body.machine, rates(), now);
+            AgentTimeOps.addMachine(sql, body.machine, now);
+          }
           if (notice === null) return;
           const { limits, usage } = UsageOps.usage(sql, now);
           if (limits.unlimited) return;

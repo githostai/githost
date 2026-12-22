@@ -77,6 +77,7 @@ function fakeTenant(): FakeTenant {
       },
       countImages: () => Promise.resolve(),
       chargeCi: () => Promise.resolve(),
+      addAgentCi: () => Promise.resolve(),
       places: () => Promise.reject(new Error("no places here")),
       admitCi: () => Promise.resolve({ ok: true as const }),
       settle: async (_t, s) => {

@@ -1035,38 +1035,59 @@ fn keep_inner(
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default(),
     );
-    let branch = {
+    let first = if linked(repo_dir) {
+        format!("{}-{folder}", ctx.branch)
+    } else {
+        ctx.branch.to_string()
+    };
+    // Its name is a second's, and an agent's work may be saved from two machines in the same one: a branch that's
+    // there already is another save's, so this one takes a name of its own.
+    let next = |there: &[(String, ObjectId)]| {
         let mut taken = ctx
             .taken
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let mut branch = if linked(repo_dir) {
-            format!("{}-{folder}", ctx.branch)
-        } else {
-            ctx.branch.to_string()
+        let is_taken = |taken: &HashSet<String>, b: &str| {
+            taken.contains(&format!("{url} {b}"))
+                || there.iter().any(|(n, _)| *n == format!("refs/heads/{b}"))
         };
-        if taken.contains(&format!("{url} {branch}")) {
+        let mut branch = first.clone();
+        if is_taken(&taken, &branch) {
             branch = format!("{}-{folder}", ctx.branch);
         }
-        let first = branch.clone();
+        let named = branch.clone();
         let mut n = 2;
-        while taken.contains(&format!("{url} {branch}")) {
-            branch = format!("{first}-{n}");
+        while is_taken(&taken, &branch) {
+            branch = format!("{named}-{n}");
             n += 1;
         }
         taken.insert(format!("{url} {branch}"));
         branch
     };
-    let refname = format!("refs/heads/{branch}");
+    let mut branch = next(&advertised);
     let (p, _) = pack(&objects)?;
+    let send = |branch: &str| {
+        let refname = format!("refs/heads/{branch}");
+        patiently(ctx.until, || push(http, &url, ctx, &refname, target, &p)).map_err(|r| r.why)
+    };
     // Refused (too big for githost, a write fault, githost away): the same commits go into a
     // bundle in the folder, which is saved with it, so they're in one file someone can fetch from.
     let pushed = match refused {
         Some(why) => Err(why),
-        None => {
-            patiently(ctx.until, || push(http, &url, ctx, &refname, target, &p)).map_err(|r| r.why)
-        }
+        None => send(&branch).or_else(|why| {
+            // The other save's push came between the look and this one.
+            let there = advertise(http, &url, ctx).map_err(|_| why.clone())?;
+            if !there
+                .iter()
+                .any(|(n, _)| *n == format!("refs/heads/{branch}"))
+            {
+                return Err(why);
+            }
+            branch = next(&there);
+            send(&branch)
+        }),
     };
+    let refname = format!("refs/heads/{branch}");
     if let Err(why) = &pushed
         && !ctx.bundle
     {

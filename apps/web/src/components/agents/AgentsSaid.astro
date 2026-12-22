@@ -23,8 +23,8 @@ interface Props {
   links: RefsNow;
   /** Where the rows waiting for the viewer asked them in a comment: each repository by id, named as they read it (lib/account/asked-in.ts). */
   askedIn?: AskedIn;
-  /** What stopped by itself, for those who may put it right; null where it isn't shown. */
-  stopped: StoppedNow | null;
+  /** What stopped by itself, for those who may put it right; "unread" where that failed, null where it isn't shown. */
+  stopped: StoppedNow | "unread" | null;
   /** The cursor this page starts at; undefined for the newest. */
   before: string | undefined;
   /** The reader's login, lower case: their own agents and stops read as theirs. */
@@ -82,7 +82,7 @@ const add = (owner: string, cause: string, agents: number, asleep: boolean | und
   const was = tops.get(key);
   tops.set(key, { owner, cause: cause, agent: null, agents: (was?.agents ?? 0) + agents, asleep: was === undefined || was.asleep === asleep ? asleep : undefined });
 };
-if (stopped !== null) {
+if (stopped !== null && stopped !== "unread") {
   for (const x of stopped.stops) if (only === null || x.owner.toLowerCase() === only.toLowerCase()) add(x.owner, x.cause, x.agents, x.asleep ?? undefined);
   // One out of budget with no stop counted for it yet joins here, from the newest page.
   const pageBroke = before === undefined ? rows.filter((r) => faultOf(r) === "budget") : [];
@@ -129,6 +129,8 @@ const days = byDay(rows.filter((r) => !asking.includes(r)), dayName);
 
 const unread = (page?.leftOut ?? []).filter((l) => l.reason === "unread").map((l) => l.owner);
 const past = (page?.leftOut ?? []).filter((l) => l.reason === "past-the-last").map((l) => l.owner);
+// Whose stops couldn't be read though what their agents said could: an empty top would read as none stopped.
+const stopsUnread = stopped === null || stopped === "unread" ? [] : stopped.unread.filter((o) => !unread.includes(o) && (only === null || same(o, only)));
 const and = (names: readonly string[]) => new Intl.ListFormat("en-US").format(names);
 const upperFirst = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1);
 ---
@@ -148,10 +150,12 @@ const upperFirst = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1)
     </ul>
   </div>
 )}
-{(unread.length > 0 || past.length > 0) && (
+{(unread.length > 0 || past.length > 0 || stopsUnread.length > 0 || (stopped === "unread" && page !== null)) && (
   <p class="ags-note" role="status">
     {unread.length > 0 && <>What {and(unread)}'s agents said couldn't be read just now, so it isn't here. </>}
-    {past.length > 0 && <>{and(past)}'s agents aren't in this list: {past.length === 1 ? "open it" : "open each"} above.</>}
+    {stopped === "unread" && page !== null && <>Which agents stopped couldn't be read just now. Reload to try again. </>}
+    {stopsUnread.length > 0 && <>Which of {and(stopsUnread)}'s agents stopped couldn't be read just now. Reload to try again. </>}
+    {past.length > 0 && <>{and(past)}'s agents aren't shown here, even those that stopped: {past.length === 1 ? "open it" : "open each"} above.</>}
   </p>
 )}
 <Follow on={following}>

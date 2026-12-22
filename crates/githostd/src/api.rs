@@ -65,12 +65,16 @@ pub struct MovedFrom {
     /// What that session was started with, by whoever started it then.
     #[serde(default)]
     pub message: Option<String>,
+    /// What wasn't pushed there may be only in its folder, and githost saves it: `now`, or at that codespace's
+    /// `next-start`.
+    #[serde(default)]
+    pub saves: Option<String>,
 }
 
 #[derive(Deserialize, Clone, Debug)]
 pub struct Job {
     pub id: String,
-    /// start, resume, wake, fresh, stop, retire, remove, open (a person visiting the machine), keep
+    /// start, resume, wake, fresh, stop, retire, remove, key, open (a person visiting the machine), keep
     /// (a closed codespace's work), workflow (a CI job for this computer, workflows.rs).
     pub kind: String,
     /// Absent from a `keep` or a `workflow` job, which is no agent's.
@@ -125,6 +129,9 @@ pub struct Job {
     /// For `remove`: the folder to take out of the agent's folder, relative to it.
     #[serde(default)]
     pub path: Option<String>,
+    /// For `key`: the saved key its agent was just given.
+    #[serde(default)]
+    pub key: Option<JobKey>,
     /// The goal repository's devcontainer.json, read and normalized by githost at a start
     /// (devcontainer.rs): absent when it has none. In a container, githostd keeps it for the agent's
     /// later jobs, which don't carry it.
@@ -139,6 +146,26 @@ pub struct Job {
     /// For `workflow`: which CI job, and what this computer's person lets jobs read.
     #[serde(default)]
     pub workflow: Option<crate::workflows::Workflow>,
+}
+
+/// A saved key given to an agent at work: its id, and the variable it's set as.
+#[derive(Deserialize, Clone, Debug)]
+pub struct JobKey {
+    pub id: String,
+    pub name: String,
+}
+
+/// What the engine made of one (container-domain.ts `give`): its stand-in, the same each time it's asked, or why not.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeyGiven {
+    #[serde(default)]
+    pub stand_in: Option<String>,
+    /// The hosts it's for.
+    #[serde(default)]
+    pub hosts: Vec<String>,
+    #[serde(default)]
+    pub not_set: Option<String>,
 }
 
 /// A credential that never prints: `{:?}` of a job shows only that one is there.
@@ -317,6 +344,31 @@ impl Client {
         // Never with what it holds: only that it isn't of a known form.
         serde_json::from_value(v)
             .map_err(|_| "its secrets couldn't be read: an answer of no known form".into())
+    }
+
+    /// A saved key the agent of `session` was just given, for this running machine (`POST
+    /// gateway.internal/agent-key/<session>`). Asked for `within`, since the agent's next job waits behind it.
+    pub fn agent_key(&self, session: &str, key: &JobKey, within: Duration) -> Res<KeyGiven> {
+        let path = format!("/agent-key/{session}");
+        let mut r = self
+            .http
+            .post(format!("{}{path}", self.host))
+            .config()
+            .timeout_global(Some(within))
+            .build()
+            .send_json(serde_json::json!({ "id": key.id, "name": key.name }))
+            .map_err(|e| format!("{path}: {e}"))?;
+        let status = r.status().as_u16();
+        let mut s = String::new();
+        r.body_mut()
+            .as_reader()
+            .read_to_string(&mut s)
+            .map_err(|e| format!("{path}: {e}"))?;
+        if status != 200 {
+            return Err(format!("{path}: githost answered {status}"));
+        }
+        // Never with what it holds: only that it isn't of a known form.
+        serde_json::from_str(&s).map_err(|_| format!("{path}: an answer of no known form"))
     }
 
     /// What this codespace is opened on (`GET /api/runner/codespace`). None where githost has no codespace for

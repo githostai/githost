@@ -3852,6 +3852,10 @@ fn a_persons_secrets_are_for_what_runs_as_them_and_an_agent_there_has_its_own() 
         );
         g.agents_secrets
             .insert("s-mara".into(), (503, json!({ "message": "away" })));
+        g.agent_keys.insert(
+            "a5.7".into(),
+            json!({ "name": "LATER_KEY", "standIn": "stand-in-for-later" }),
+        );
         g.standing_by = Some(json!({ "on": true, "choice": 1 }));
         g.codespace = Some(json!({
             "name": "cs1", "login": "ada", "repository": null, "devcontainer": null,
@@ -3919,6 +3923,42 @@ fn a_persons_secrets_are_for_what_runs_as_them_and_an_agent_there_has_its_own() 
     for own in ["DB_URL=postgres://its-own", "MINE=wren's"] {
         assert!(of_agent.lines().any(|l| l == own), "{of_agent}");
     }
+    // A saved key given to it while it works is in the next command it runs, and one it isn't given is said so.
+    let give = |job: &str, id: &str, name: &str| {
+        fake.push_job(json!({
+            "id": job, "kind": "key", "session": "s-wren",
+            "agent": { "login": "wren", "name": "wren", "email": "7+a@noreply.githost.test" },
+            "key": { "id": id, "name": name, "asked": true }
+        }));
+        ack_of(&fake, job, 60)
+    };
+    let set = give("k1", "a5.7", "LATER_KEY");
+    assert_eq!((&set["ok"], &set["key"]), (&json!(true), &json!("set")));
+    // Given again, as when the answer that time was lost: it says so of what it has.
+    assert_eq!(give("k2", "a5.7", "LATER_KEY")["key"], "already");
+    let refused = give("k3", "a5.9", "OTHER");
+    assert_eq!(
+        (&refused["ok"], &refused["key"]),
+        (&json!(false), &json!("not-given"))
+    );
+    let sourced = of_agent
+        .lines()
+        .find_map(|l| l.strip_prefix("CLAUDE_ENV_FILE="))
+        .unwrap();
+    let next = Command::new("sh")
+        .args([
+            "-ec",
+            ". \"$1\"; echo \"$MINE $LATER_KEY $OTHER\"",
+            "sh",
+            sourced,
+        ])
+        .env_remove("OTHER")
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8(next.stdout).unwrap(),
+        "wren's stand-in-for-later \n"
+    );
     // What it was told, as its conversation has it.
     let until = Instant::now() + Duration::from_secs(60);
     loop {
@@ -4362,6 +4402,99 @@ fn a_retired_agents_clone_that_cant_be_saved_is_said_to_wait_or_to_stay() {
         (&json!(true), &json!("none")),
         "{none}"
     );
+}
+
+/// An agent went on somewhere else, and its codespace is asked for what it left there (githost#780). What couldn't be
+/// pushed is tried again when it's asked again, and its folder stays, since it may come back; its retire then has
+/// nothing left to push.
+#[test]
+fn what_an_agent_left_in_a_codespace_is_saved_and_its_folder_stays() {
+    let fake = Fake::start();
+    let (_c, folder) = kim_in_a_codespace(&fake, &["work", "other"]);
+    fake.refuse_pushes("other");
+    let save = |id: &str, session: &str| {
+        fake.push_job(json!({ "id": id, "kind": "save", "agent": kim(), "session": session }));
+        ack_of(&fake, id, 60)
+    };
+    // Another session of its is the one that works there: nothing is taken from under it.
+    let works = save("j2", "s-before");
+    assert_eq!(
+        (&works["ok"], &works["kept"]),
+        (&json!(true), &json!(null)),
+        "{works}"
+    );
+    assert_eq!(ended_in(&fake, "work"), "");
+
+    let first = save("j3", "s-kim");
+    assert_eq!(first["work"], "later", "{first}");
+    assert_eq!(ended_in(&fake, "work").lines().count(), 1, "{first}");
+    fake.state.0.lock().unwrap().too_large.clear();
+    let again = save("j4", "s-kim");
+    assert_eq!(again["work"], "saved", "{again}");
+    let branch = ended_in(&fake, "other");
+    assert_eq!(
+        git(
+            &fake.bare("other"),
+            &["show", &format!("{}:new.txt", branch.trim())]
+        ),
+        "other"
+    );
+    let log = git(
+        &fake.bare("other"),
+        &["log", "-1", "--format=%B", branch.trim()],
+    );
+    assert!(!log.contains("retired"), "{log}");
+    assert!(folder.join("other/new.txt").exists());
+
+    let retired = retire_kim(&fake, "j5");
+    assert_eq!(
+        (&retired["ok"], &retired["work"]),
+        (&json!(true), &json!("saved")),
+        "{retired}"
+    );
+    assert_eq!(ended_in(&fake, "work").lines().count(), 1, "{retired}");
+    assert_eq!(ended_in(&fake, "other"), branch, "{retired}");
+}
+
+/// On githost's own machine, the container that comes up to save has the agent's session asleep still. Another machine
+/// has just saved to a branch of the name this one would take: that one stays as it is.
+#[test]
+fn a_save_on_a_machine_githost_started_for_it_takes_a_branch_of_its_own() {
+    let fake = Fake::start();
+    let person = asleep_with_its_home_saved(&fake, "pia", unpushed());
+    let folder = person.join(".githostd/agents/pia");
+    // Every name of the next two minutes is another save's already.
+    let bare = fake.bare("work");
+    let theirs = git(&bare, &["rev-parse", "HEAD"]);
+    let from = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let names: Vec<String> = (from..from + 120)
+        .map(|at| format!("refs/heads/ended/pia/{}", githostd::util::stamp(at as i64)))
+        .collect();
+    for name in &names {
+        git(&bare, &["update-ref", name, theirs.trim()]);
+    }
+    fake.push_job(json!({ "id": "j2", "kind": "save", "agent": { "login": "pia", "name": "pia" }, "session": "s-pia" }));
+    let c = Contained::start(&fake, &person);
+    let a = ack_of(&fake, "j2", 60);
+    assert_eq!(
+        (&a["ok"], &a["work"]),
+        (&json!(true), &json!("saved")),
+        "{a}"
+    );
+    let branch = a["kept"][0]["ref"].as_str().unwrap();
+    assert!(branch.ends_with("Z-work"), "{a}");
+    assert_eq!(
+        git(&bare, &["show", &format!("{branch}:scratch.txt")]),
+        "untracked"
+    );
+    for name in &names {
+        assert_eq!(git(&bare, &["rev-parse", name]), theirs, "{name}");
+    }
+    assert!(folder.join("work/new.txt").exists(), "its folder stays");
+    c.sleeps();
 }
 
 /// The clone `work` of `login` half way back: its folder beside is there, and its packs are held.

@@ -532,6 +532,40 @@ async function sessionKeyUse(call: ProtocolCall): Promise<Response> {
 }
 
 /**
+ * POST /api/runner/secrets/key {key, repoId, instead, session?}: may an agent at work have a key it was just given
+ * (secrets-ops.ts keyThere), on the engine's claim for its container alone; `session`, in a person's own codespace.
+ */
+async function secretsKey(call: ProtocolCall): Promise<Response> {
+  const container = containerOf(call, credentialOf(call));
+  if (container === undefined) throw refuse(404, "Not Found");
+  const { key, repoId, instead, session } = await bodyOf(call.request);
+  if (typeof key !== "string") throw refuse(400, "key: a key's id");
+  if (repoId !== null && !(typeof repoId === "number" && repoId > 0))
+    throw refuse(400, "repoId: a repository's id, or null");
+  if (instead !== null && typeof instead !== "string")
+    throw refuse(400, "instead: a key's id, or null");
+  const codespace = codespaceOf(call);
+  if ((codespace === null) !== (session === undefined))
+    throw refuse(400, "session: in a person's own codespace, and only there");
+  try {
+    const response = answer(
+      await SecretsOps.keyThere(
+        { env: call.env, directory: call.directory, ...container, codespace },
+        codespace === null
+          ? undefined
+          : await agentThere(call, codespace, session),
+        { key, repoId, instead },
+      ),
+    );
+    response.headers.set("Cache-Control", "no-store");
+    return response;
+  } catch (error) {
+    if (isRefusedCredential(error)) throw await badCredential(call);
+    throw error;
+  }
+}
+
+/**
  * POST /api/runner/claude/used: the engine's count of what one call of a container's agent to Claude
  * used, read from Claude's answer: that agent's spend, at its own Account (auth's POST /usage/claude),
  * on the engine's claim for that container alone. The engine tells it until it's answered, numbered so
@@ -730,6 +764,11 @@ function resultOf(b: Record<string, unknown>): RunnerQueue.JobResult {
     swept,
     reclaimed,
     saved: typeof b["saved"] === "boolean" ? b["saved"] : undefined,
+    key:
+      b["key"] === "set" || b["key"] === "already"
+        ? b["key"]
+        : Inbound.keyNotSetOf(b["key"]),
+    hosts: b["key"] === "set" ? Inbound.keyHostsOf(b["hosts"]) : undefined,
     work: Inbound.retiredWorkOf(b["work"]),
     // Cut, not dropped: a long reason still says the save failed.
     save_failed:
@@ -1682,6 +1721,13 @@ async function dispatch(
     m === "POST"
   )
     return await secretUse(call);
+  if (
+    parts.length === 2 &&
+    parts[0] === "secrets" &&
+    parts[1] === "key" &&
+    m === "POST"
+  )
+    return await secretsKey(call);
   if (
     parts.length === 2 &&
     parts[0] === "session-keys" &&

@@ -88,6 +88,7 @@ function comment(
     reviewId: null,
     author: { accountId: PERSON, ownerId: null },
     authorRelation: "collaborator",
+    act: actOf(PERSON),
     body: "nit",
     path,
     line: 3,

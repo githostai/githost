@@ -14,7 +14,7 @@
 //   next push), and never one past MAX_VALUE: those ask the engine each time.
 // - Nor an answer the engine says will be fuller next time (`hlLate`: a diff whose highlighting ran
 //   out of its second, crates/engine code.rs DiffHl). Kept, its first reader's plain lines would be
-//   everyone's for a day. The flag is for this file alone: it's taken out before anyone reads it.
+//   everyone's for a day. Its reader is told, and may ask again (`hlWait`).
 // - A KV failure is a miss, never the read's failure: the cache only saves the engine its work.
 //
 // Subrequests: one get; on a miss, the engine's call and one put. A blob's bytes (≤ MAX_VALUE) are
@@ -83,7 +83,7 @@ function settled<T>(value: T): { readonly value: T; readonly late: boolean } {
   if (typeof value !== "object" || value === null || !("hlLate" in value))
     return { value, late: false };
   const { hlLate, ...rest } = value;
-  // What's left is the answer as its caller types it: no action's type has the flag.
+  // What's left is still the answer as its caller types it: the flag is optional in each type that has it.
   return { value: rest as T, late: hlLate === true };
 }
 
@@ -113,10 +113,9 @@ async function cachedRead<T>(
   if (held !== undefined) return { ok: true, value: held.hit as T };
   const asked = await ask();
   if (!asked.ok) return asked;
-  const { value, late } = settled(asked.value);
-  const answer = { ...asked, value };
-  if (!late) void keep(kv, key, JSON.stringify({ a: value }));
-  return answer;
+  if (!settled(asked.value).late)
+    void keep(kv, key, JSON.stringify({ a: asked.value }));
+  return asked;
 }
 
 /** Put `body` under `key`, when it's at most MAX_VALUE. A failure only costs the next read the engine. */

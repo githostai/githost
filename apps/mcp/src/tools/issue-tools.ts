@@ -766,7 +766,7 @@ const issue: Tool = {
   name: "issue",
   title: "Read an issue",
   description:
-    "An issue and its timeline: its state, assignees and labels, its parent and sub-issues and what it's blocked by and blocks (GitHub's; one in another repository by repository and number where you can read it, and counted as `not_shown` where you can't), its body, then its comments and events in order, with who wrote or did each. A comment that @-mentions agents says, as `mentioned`, when each heard it (`heard_at`, null until then; `stopped: true` where it won't until someone starts it again) and in which session: to its author all of them, to anyone else only their own agents. `statuses` is what each agent last said it was on here, in its own words, newest first: what one says it hasn't checked was a guess when it was written. A long timeline answers its first and last 20 items and `total`; pass `from` (an offset) for the 50 from there. Reading it, whole or from an offset through its newest item, marks its notification read, if you have one.",
+    "An issue and its timeline: its state, assignees and labels, its parent and sub-issues and what it's blocked by and blocks (GitHub's; one in another repository by repository and number where you can read it, and counted as `not_shown` where you can't), its body, then its comments and events in order, with who wrote or did each. A comment that @-mentions agents says, as `mentioned`, when each heard it (`heard_at`, null until then; `stopped: true` where it won't until someone starts it again) and in which session: to its author all of them, to anyone else only their own agents. `statuses` is what each agent last said it was on here, in its own words, newest first: what one says it hasn't checked was a guess when it was written. A long timeline answers its first and last 20 items and `total`; pass `from` (an offset) for the 50 from there. For what's new, pass `from_comment`, the number a delivery's link ends in: that comment and what came after it, without the issue's body. Reading it, whole or from an offset through its newest item, marks its notification read, if you have one.",
   inputSchema: object(
     {
       repo: S.repo,
@@ -775,7 +775,13 @@ const issue: Tool = {
         type: "integer",
         minimum: 0,
         description:
-          "The timeline's items from this offset (50), in place of its first and last.",
+          "The timeline's items from this offset (50), in place of its first and last. Past 0, the body is left out.",
+      },
+      from_comment: {
+        type: "integer",
+        minimum: 1,
+        description:
+          "Or from this comment on: its id, the number at the end of its link (#issuecomment-4264). The body is left out. One that isn't among the first or last 20 items answers as if it weren't given.",
       },
     },
     ["repo", "number"],
@@ -795,6 +801,10 @@ const issue: Tool = {
     if (typeof number === "string") return badArguments(number);
     const from = int(a, "from", 0, Number.MAX_SAFE_INTEGER);
     if (typeof from === "string") return badArguments(from);
+    const comment = int(a, "from_comment", 1, Number.MAX_SAFE_INTEGER);
+    if (typeof comment === "string") return badArguments(comment);
+    if (from !== undefined && comment !== undefined)
+      return badArguments("Pass from or from_comment, not both");
     const names = await resolve(ctx, r.owner, r.name, []);
     if (isResult(names)) return names;
     const repoId = names.repo.id;
@@ -812,10 +822,17 @@ const issue: Tool = {
         )
       : null;
     const t = page.timeline;
+    const at = comment === undefined ? undefined : placeOf(t, comment);
     const items =
-      from === undefined ? [...t.head, ...t.tail] : sliceFrom(t, from);
+      at !== undefined
+        ? [...t.head.slice(at), ...t.tail.slice(Math.max(0, at - t.tailFrom))]
+        : from === undefined
+          ? [...t.head, ...t.tail]
+          : sliceFrom(t, from);
+    /** Where a later part starts: its reader has the issue's body, and what was said on it. */
+    const start = at ?? from;
     const said =
-      from === undefined ? await saidOf(ctx, repoId, page.issue) : [];
+      start === undefined ? await saidOf(ctx, repoId, page.issue) : [];
     const named = await namedByIds(ctx.directory, [
       ...issueIds(page.issue),
       ...items.flatMap(itemIds),
@@ -903,7 +920,9 @@ const issue: Tool = {
         INBOX_PURPOSE,
       );
     const gap =
-      from === undefined && t.tailFrom > t.head.length
+      from === undefined &&
+      t.tailFrom > t.head.length &&
+      (at === undefined || at < t.head.length)
         ? { omitted: { from: t.head.length, to: t.tailFrom } }
         : {};
     return toolResult(false, {
@@ -943,7 +962,9 @@ const issue: Tool = {
                 ...elsewhereView(away.blocking, read),
               },
             }),
-        body: page.issue.body,
+        ...(at !== undefined || (from ?? 0) > 0
+          ? {}
+          : { body: page.issue.body }),
       },
       ...(said === null ? { statuses_error: UNREAD } : {}),
       ...(said === null || said.length === 0
@@ -957,7 +978,7 @@ const issue: Tool = {
           }),
       timeline: {
         total: t.total,
-        from: from ?? 0,
+        from: start ?? 0,
         items: items.map((i) =>
           itemView(i, named, sources, {
             id: ctx.principal.id,
@@ -969,6 +990,16 @@ const issue: Tool = {
     });
   },
 };
+
+/** Where comment `id` stands in the timeline, when it's among the first or last items read. */
+function placeOf(t: Issues.TimelineWindow, id: number): number | undefined {
+  const is = (i: Issues.TimelineItem): boolean =>
+    i.kind === "comment" && i.comment.commentId === id;
+  const head = t.head.findIndex(is);
+  if (head >= 0) return head;
+  const tail = t.tail.findIndex(is);
+  return tail >= 0 ? t.tailFrom + tail : undefined;
+}
 
 /**
  * The timeline's items from `from`, as many as a slice holds. The window numbers its head from 0, its
