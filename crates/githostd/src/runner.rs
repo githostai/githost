@@ -9864,6 +9864,7 @@ fn left_there(from: &crate::api::MovedFrom, login: &str) -> String {
 
 /// How an agent shows somebody what it made. Asked "show me the app", one took a picture, looked at it,
 /// and then had nowhere it knew of to put it, after downloading a browser its machine already had (#764).
+/// Another made a page and told its person to download it, or to put it on somebody else's hosting (#773).
 /// `kept`: its conversation goes to githost. `chrome`: the image has one (browsers/browsers.ts).
 fn to_show(kept: bool, chrome: bool) -> String {
     let mut p = String::new();
@@ -9875,6 +9876,9 @@ fn to_show(kept: bool, chrome: bool) -> String {
         p += "\nThis machine has Chrome, so there's no browser to download: connect to it over DevTools \
               at $GITHOST_BROWSER (Playwright's `connectOverCDP`, Puppeteer's `connect`).";
     }
+    p += "\nA web page you make as one HTML file, with everything in it, opens and runs from its link on \
+          githost once it's pushed, on a phone too, and `localStorage` works there. It loads nothing from \
+          elsewhere. Link the file on its branch, not at a commit.";
     p
 }
 
