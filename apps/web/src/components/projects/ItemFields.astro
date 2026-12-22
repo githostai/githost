@@ -10,7 +10,7 @@
  * @example <ItemFields at={at} action={here} hidden={[["back", back]]} />
  */
 import Button from "../Button.astro";
-import { fieldAgain, type ItemFields, type Unsaved } from "../../lib/projects/item-fields";
+import { fieldAgain, fieldAnchor, type ItemFields, type Unsaved } from "../../lib/projects/item-fields";
 import { keyName, keyOn } from "../../lib/projects/moves";
 
 interface Props {
@@ -24,7 +24,7 @@ interface Props {
 }
 const { at, action, hidden, unsaved } = Astro.props;
 const fields = at.fields.map((f) => ({ field: f.field, now: f.value, ...(unsaved === undefined ? { value: f.value, theirs: false } : fieldAgain(f, unsaved)) }));
-const id = (fieldId: number) => `if-${String(fieldId)}`;
+const id = fieldAnchor;
 const dates = (start: string, days: number) => {
   const a = new Date(`${start}T00:00:00Z`);
   const b = new Date(a.getTime() + (days - 1) * 86_400_000);
@@ -41,7 +41,7 @@ const dates = (start: string, days: number) => {
       <div class="if-row">
         <input type="hidden" name={`was_${String(f.fieldId)}`} value={now} />
         {f.dataType === "MULTI_SELECT" ? (
-          <fieldset class="if-multi" aria-describedby={theirs ? `${id(f.fieldId)}-now` : undefined}>
+          <fieldset id={id(f.fieldId)} class="if-multi" aria-describedby={theirs ? `${id(f.fieldId)}-now` : undefined}>
             <legend class="if-name">{f.name}</legend>
             {f.options.length === 0 ? <p class="muted small">No options yet.</p> : f.options.map((o) => (
               <label class="choice"><input type="checkbox" name={`f_${String(f.fieldId)}`} value={o.id} checked={value.split(",").includes(o.id)} />{o.name}</label>
