@@ -10132,11 +10132,13 @@ fn stopped_line(from: &crate::api::MovedFrom, login: &str) -> String {
 fn saves_line(from: &crate::api::MovedFrom) -> Option<&'static str> {
     match from.saves.as_deref()? {
         "now" => Some(
-            "Anything you hadn't pushed there is being saved to a branch now, and githost tells you which.",
+            "Anything you hadn't pushed there is being saved to a branch now, and githost tells you which. \
+             Files in no repository stay in your folder there.",
         ),
         "next-start" => Some(
             "Anything you hadn't pushed is still in the codespace you worked in. When that codespace next \
-             starts, githost saves it to a branch and tells you which. Your person can start it sooner.",
+             starts, githost saves it to a branch and tells you which. Your person can start it sooner. \
+             Files in no repository stay in your folder there.",
         ),
         _ => None,
     }
@@ -10495,6 +10497,7 @@ mod tests {
             ] {
                 assert!(told.contains(says), "{told}");
                 assert!(!told.contains("ended/"), "{told}");
+                assert!(told.contains("Files in no repository stay"), "{told}");
                 assert!(!told.contains("stayed there"), "{told}");
             }
         }
