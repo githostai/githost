@@ -61,17 +61,17 @@ pub struct LeftUp {
 }
 
 /// The apps listening now, the turn that left them having ended at `ended`: one that was there before keeps its
-/// time, so a later turn never starts it again.
-fn left_up(before: &[LeftUp], now: Vec<crate::ports::Listening>, ended: i64) -> Vec<LeftUp> {
+/// time, so a later turn never starts it again. `now`: each one's port, and its program.
+fn left_up(before: &[LeftUp], now: Vec<(u16, Option<String>)>, ended: i64) -> Vec<LeftUp> {
     now.into_iter()
-        .map(|l| {
+        .map(|(port, program)| {
             before
                 .iter()
-                .find(|b| b.port == l.port && b.program == l.program)
+                .find(|b| b.port == port && b.program == program)
                 .cloned()
                 .unwrap_or(LeftUp {
-                    port: l.port,
-                    program: l.program,
+                    port,
+                    program,
                     since: ended,
                 })
         })
@@ -972,6 +972,8 @@ pub struct Runner {
     up_since: Mutex<HashMap<String, i64>>,
     /// Per sleeping session: the app it stayed up for before that, until it's woken.
     stayed_up: Mutex<HashMap<String, crate::cause::KeptUp>>,
+    /// A turn has ended since the last save, in a container.
+    save_now: AtomicBool,
     /// Per session: the last look at what its agent hasn't pushed (`say_unpushed`).
     looked: Mutex<HashMap<String, crate::unpushed::Looked>>,
     /// The work here that no remote has, as a codespace at rest found it (`rest`); none while it's up.
@@ -2296,6 +2298,7 @@ impl Runner {
             apps_looked: Mutex::default(),
             up_since: Mutex::default(),
             stayed_up: Mutex::default(),
+            save_now: AtomicBool::new(false),
             looked: Mutex::default(),
             unpushed: Mutex::default(),
             held: Mutex::default(),
@@ -4960,7 +4963,14 @@ impl Runner {
                 .insert(s.session.clone(), at);
             return up(&s.apps);
         }
-        let there = crate::ports::of_session(&s.nonce, &s.workdir);
+        #[cfg(unix)]
+        let there = crate::ports::of_session(&s.nonce, &s.workdir)
+            .into_iter()
+            .map(|l| (l.port, l.program))
+            .collect();
+        // Which are a session's isn't known on Windows.
+        #[cfg(windows)]
+        let there = vec![];
         let apps = left_up(&s.apps, there, now() - quiet);
         let up = up(&apps);
         if apps != s.apps {
@@ -7918,6 +7928,9 @@ impl Runner {
                 .lock()
                 .unwrap()
                 .insert(s.session.clone(), size);
+            // What the agent was just told and did is in no save yet, and its container may die at any time
+            // (githost#742).
+            self.save_now.store(true, Ordering::Relaxed);
         }
         self.transcript_at
             .lock()
@@ -8773,8 +8786,13 @@ impl Runner {
                         if me.stopping.load(Ordering::Relaxed) {
                             return;
                         }
+                        if me.save_now.load(Ordering::Relaxed) {
+                            break;
+                        }
                         std::thread::sleep(Duration::from_millis(100));
                     }
+                    // Before the save, so a turn that ends during it is saved by the next.
+                    me.save_now.store(false, Ordering::Relaxed);
                     me.save();
                 }
             })
@@ -11122,11 +11140,7 @@ mod tests {
 
     #[test]
     fn an_app_left_listening_has_its_wait_once() {
-        let listening = |port: u16, program: &str| crate::ports::Listening {
-            port,
-            program: Some(program.into()),
-            since: None,
-        };
+        let listening = |port: u16, program: &str| (port, Some(program.to_string()));
         let first = left_up(&[], vec![listening(5199, "python")], 100);
         assert_eq!(first[0].since, 100);
         // After a later turn it keeps its time, and one that turn left has its own.

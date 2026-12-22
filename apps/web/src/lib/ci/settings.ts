@@ -3,7 +3,7 @@
 // seal.
 //
 // Bounds, in subrequests: actionsSettings 2 (the secrets' names, a page of variables); pullTarget 1;
-// computers 1; variable 1; each write 1.
+// lends 1; computers 1; variable 1; each write 1.
 import * as CiClient from "@githost/repo/ci-client";
 import * as CiComputersClient from "@githost/repo/ci-computers-client";
 import type * as Ci from "@githost/repo/ci";
@@ -81,6 +81,20 @@ export async function setPullTarget(
 ): Promise<void> {
   await onRepo(s, "repo ci pull target put", (a) =>
     CiClient.setPullTarget(a, repoId, { allowed }),
+  );
+}
+
+/** Whether the owner's other repositories may call this one's workflows (githost#578), for its admins. */
+export const lends = (s: Services, repoId: number): Promise<Ci.Lends> =>
+  onRepo(s, "repo ci lends", (a) => CiClient.getLends(a, repoId));
+
+export async function setLends(
+  s: Services,
+  repoId: number,
+  allowed: boolean,
+): Promise<void> {
+  await onRepo(s, "repo ci lends put", (a) =>
+    CiClient.setLends(a, repoId, { allowed }),
   );
 }
 

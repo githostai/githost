@@ -17,6 +17,7 @@ import type * as Forks from "../forks/forks.ts";
 import * as CiDefaultOps from "../ci/ci-default-ops.ts";
 import * as CiRunsSql from "../ci/ci-runs-sql.ts";
 import * as CiSecretsSql from "../ci/ci-secrets-sql.ts";
+import * as CiSql from "../ci/ci-sql.ts";
 import * as DefaultChecksOps from "../default-checks/default-checks-ops.ts";
 import * as ForksOps from "../forks/forks-ops.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
@@ -893,12 +894,14 @@ async function transferRepo(
  * What stays with the last owner when a person moves the repository (transferRepo), in its
  * transaction. Each is bounded, whatever the repository's history: MAX_RULES rules; MAX_HOOKS hooks
  * with at most KEEP_DELIVERIES deliveries each, as deleting one hook by hand deletes its log;
- * MAX_SECRETS secrets and MAX_VARIABLES variables; one auto-add a Project.
+ * MAX_SECRETS secrets and MAX_VARIABLES variables; one setting; one auto-add a Project.
  */
 function leaveBehind(sql: SqlStorage, now: number): void {
   ProtectionSql.dropBypass(sql, now);
   WebhooksSql.deleteAll(sql);
   CiSecretsSql.deleteAll(sql);
+  // Its last owner's yes was to their own repositories, never to the next owner's.
+  CiSql.setLends(sql, false);
   ProjectItemsSql.endAutoAdds(sql);
 }
 
