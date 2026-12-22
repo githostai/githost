@@ -228,6 +228,14 @@ describe("what a person's connection says of stopping, in their words", () => {
     ).toMatch(
       /press Let agents work here on its page\. It starts by itself then\."$/,
     );
+    expect(
+      await started("starting", {
+        waits: "stopped",
+        on: { kind: "codespace", name: "harbor", others: [] },
+      }),
+    ).toMatch(
+      /Tell them: "harbor was put to sleep, so it waits for you there\./,
+    );
   });
 
   it("keeps an agent to their codespaces when they say so once, and says when it couldn't", async () => {

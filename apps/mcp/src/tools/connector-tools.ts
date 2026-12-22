@@ -41,14 +41,17 @@ const isOn = (v: unknown): v is On =>
 
 type Waits = Session.StartWaits;
 
-const WAITS: ReadonlySet<unknown> = new Set<Waits>([
-  "offline",
-  "full",
-  "sign-in",
-  "not-standing-by",
-]);
+/** Every reason a start waits: one added to auth's has to be added here. */
+const WAITS: Readonly<Record<Waits, true>> = {
+  offline: true,
+  full: true,
+  "sign-in": true,
+  "not-standing-by": true,
+  stopped: true,
+};
 
-const isWaits = (v: unknown): v is Waits => WAITS.has(v);
+const isWaits = (v: unknown): v is Waits =>
+  typeof v === "string" && Object.hasOwn(WAITS, v);
 
 /** What a start waits for where it went, as the pages say it to its person (held-words). */
 function waitsWords(on: On, waits: Waits): string {
@@ -61,6 +64,7 @@ function waitsWords(on: On, waits: Waits): string {
       standingBy: waits !== "not-standing-by",
       signedIn: waits !== "sign-in",
       full: waits === "full",
+      stopped: waits === "stopped",
     }).line;
   return heldWords({
     on: "computer",
