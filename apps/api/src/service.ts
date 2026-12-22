@@ -98,7 +98,7 @@ import { answerSeen } from "./rest/unseen.ts";
 import { apiMaxSubrequests } from "./routes.ts";
 import { mediaTypeFor, planLimitResponse } from "./rest/rest-http.ts";
 import { stampCredential } from "./rest/credential-http.ts";
-import { silenceFor } from "./rest/silent-http.ts";
+import { silenceFor, unlessSilent } from "./rest/silent-http.ts";
 import { asRead, conventional, withoutBody } from "./rest/conventions.ts";
 
 /** A request on its way to its route, with its one Reads of the directory (answerApiRequest). */
@@ -2940,13 +2940,15 @@ async function answerApiRequest(
           request,
           url,
           await answerSeen({ env, directory, url, request }, () =>
-            routeApiService({
-              env,
-              directory,
-              url,
-              path: url.pathname,
-              request,
-            }),
+            unlessSilent({ env, directory, url, request }, () =>
+              routeApiService({
+                env,
+                directory,
+                url,
+                path: url.pathname,
+                request,
+              }),
+            ),
           ),
         ),
       ),

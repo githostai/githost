@@ -2,14 +2,18 @@
 // line comments on the pulls client, the merge on the merge client, and the queue on the
 // merge-queue client. Each write is one call with the viewer's seal
 // (onRepo); naming someone (a reviewer asked, a review's @mentions) adds one directory read for
-// their ids, and submitting a pending review one more for its drafts, which tell no one until then.
+// their ids, and submitting a pending review one more for its drafts, which tell no one until then. A review
+// reads the pull request once more, to say so where it isn't on the newest commit.
+import type * as Pulls from "@githost/repo/pulls";
+import { pushedSince } from "../earlier-review";
+import { short } from "../format";
 import { leftOutNotice } from "@githost/rest/bodies";
 import { mentionsOf, noOne, repoIssueWrites } from "./collab-writes";
 import { HttpError } from "@githost/lib/http-error";
 import * as MergeClient from "@githost/repo/merge-client";
 import * as MergeQueueClient from "@githost/repo/merge-queue-client";
 import * as PullsClient from "@githost/repo/pulls-client";
-import type { LineComment, PullWrites } from "../collab-forms";
+import type { Earlier, LineComment, PullWrites } from "../collab-forms";
 import type { Services } from "../services/request";
 import { deleteBranch } from "./branch-writes";
 import { accountIds, onRepo } from "./collab";
@@ -97,6 +101,23 @@ export function repoPullWrites(
     number,
     made: made.commentId,
   });
+  /**
+   * Which commit a review just given is on, where somebody has pushed since its page was read. The review is made
+   * by now, so a read that fails says nothing here rather than that it wasn't; the review form says it still.
+   */
+  const earlierThan = async (
+    r: Pick<Pulls.ReviewVal, "commitOid" | "revision">,
+  ): Promise<Earlier | undefined> => {
+    const now = await onRepo(s, "repo pull head", (a) =>
+      PullsClient.get(a, repoId, number),
+    ).catch(() => undefined);
+    if (now === undefined) return undefined;
+    const since = pushedSince(
+      { commit: r.commitOid, revision: r.revision },
+      { head: now.head.oid, revision: now.revision },
+    );
+    return since === undefined ? undefined : { at: short(r.commitOid), since };
+  };
   return {
     requestReviewers: async (add, remove) => {
       // One directory read for every name, then a request and a withdrawal (repo's 422 for one
@@ -152,7 +173,7 @@ export function repoPullWrites(
             }),
           ),
       ).catch(headMoved);
-      return { id: out.reviewId };
+      return { id: out.reviewId, earlier: await earlierThan(out) };
     },
     // Repo keeps one pending review per reviewer: the form's id names it, and needn't be sent.
     submitPending: async (_draft, r) => {
@@ -168,7 +189,11 @@ export function repoPullWrites(
           ...told,
         }),
       );
-      return { id: out.reviewId, leftOut: leftOutNotice(said, full) };
+      return {
+        id: out.reviewId,
+        leftOut: leftOutNotice(said, full),
+        earlier: await earlierThan(out),
+      };
     },
     addPending: async (draft, c) => {
       if (draft > 0) {

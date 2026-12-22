@@ -22,6 +22,8 @@ import { HttpError } from "@githost/lib/http-error";
 import * as Inbox from "../../lib/inbox/read";
 import { myOrgs } from "../../lib/account/orgs";
 import { agentsWaiting, type AgentWaits } from "../../lib/inbox/agents-wait";
+import { askedThere } from "../../lib/account/asked-there";
+import { mentionWords, type On } from "../../lib/account/ask-words";
 import { agentOf } from "../../lib/inbox/subject";
 import { isUnanswered } from "../../lib/unanswered";
 import CouldntRead from "../../components/CouldntRead.astro";
@@ -167,6 +169,14 @@ const everAsked = shown.filter((t) => t.tier === "ready_for_you" && !aside(t) &&
 const archivedRepos = await Inbox.archivedAmong(s, everAsked.flatMap((t) => (t.repository === null ? [] : [t.repository.id]))).catch((): ReadonlySet<number> => new Set());
 const over = new Set(everAsked.filter((t) => t.repository !== null && archivedRepos.has(t.repository.id) && !asksWhenArchived(t.subject)).map((t) => t.id));
 const ready = asks.filter((t) => !over.has(t.id));
+/** A question they've read is quoted until it's answered: its thread holds its words no more, so the Inbox is asked for them (1, and none where nothing read asks). */
+const stillAsks = ready.flatMap((t): { id: string; on: On }[] => {
+  const type = t.subject.type;
+  const n = Number(Inbox.numberOf(t));
+  return t.unread || t.asks !== "mention" || t.repository === null || (type !== "Issue" && type !== "PullRequest") || !(n > 0) ? [] : [{ id: t.id, on: { repoId: t.repository.id, type, number: n } }];
+});
+const wrote = await askedThere(s, stillAsks.map((x) => x.on)).catch(() => []);
+const askedWords = new Map(stillAsks.map((x) => [x.id, mentionWords(wrote, x.on, me?.name ?? "")]));
 const info = shown.filter((t) => (over.has(t.id) || aside(t) || !asksYou(t)) && !isMessage(t));
 /**
  * Messages, one line per sender: a team of agents sends enough that a line each would bury
@@ -268,7 +278,7 @@ const infoLines = fold(info);
 const handle = (full: string) => (full.startsWith("acceptance/") ? full.slice("acceptance/".length) : full);
 
 const views = [
-  { label: "Unread", href: here({ view: null, cursor: null }), icon: "inbox" as const, current: view === "unread" },
+  { label: "Inbox", href: here({ view: null, cursor: null }), icon: "inbox" as const, current: view === "unread" },
   { label: "Participating", href: here({ view: "participating", cursor: null }), icon: "person" as const, current: view === "participating" },
   { label: "All", href: here({ view: "all", cursor: null }), icon: "bell" as const, current: view === "all" },
 ];
@@ -325,7 +335,7 @@ const self = here();
     <div class="nt-nav">
       <nav aria-label="Notification filters" class="nt-views">
         <ul>
-          {views.map((v) => <li><a href={v.href} aria-current={v.current ? "page" : undefined}><Icon name={v.icon} inline /><span>{v.label}</span>{v.label === "Unread" && unreadAll > 0 && <span class="nt-count" title={countTitle}>{countText(unreadAll)}</span>}</a></li>)}
+          {views.map((v) => <li><a href={v.href} aria-current={v.current ? "page" : undefined}><Icon name={v.icon} inline /><span>{v.label}</span>{v.label === "Inbox" && unreadAll > 0 && <span class="nt-count" title={countTitle}>{countText(unreadAll)}</span>}</a></li>)}
         </ul>
       </nav>
       {inbox.length > 0 && (
@@ -355,7 +365,7 @@ const self = here();
           <ul class="nt-rows">
             {readyAll.map(({ line, w, agent, more, others }) =>
               line !== undefined ? (
-                <NoticeRow thread={line[0]} also={line[1]} back={self} whose={whose} short={short} />
+                <NoticeRow thread={line[0]} also={line[1]} asked={askedWords.get(line[0].id)} back={self} whose={whose} short={short} />
               ) : agent !== undefined ? (
                 <li class="nt-row nt-waiting">
                   <span class="n-kind" aria-hidden="true"><Icon name={agent.kind === "stopped" ? "alert" : agent.kind === "done" ? "check-circle" : "comment"} /></span>
@@ -363,7 +373,7 @@ const self = here();
                     <p class="n-said-by"><Who name={agent.login} kind="Bot" size={16} {...whose({ login: agent.login, owner: agent.owner })} /> {agent.says}</p>
                     {agent.since !== null && <p class="facts-line n-meta"><span><Time at={agent.since} /></span></p>}
                   </div>
-                  <div class="n-actions"><Button href={agent.href} size="sm" class="n-ask" aria-label={`${agent.act}: ${short(agent.login)} ${agent.says}`}>{agent.act}</Button></div>
+                  <div class="n-actions"><Button href={agent.href} size="sm" class="n-ask" aria-label={`${agent.button}: ${short(agent.login)} ${agent.says}`}>{agent.button}</Button></div>
                 </li>
               ) : w !== undefined && more > 0 ? (
                 <li class="nt-row nt-waiting">

@@ -116,6 +116,93 @@ function answeringWithin<E extends object>(
   return out as E;
 }
 
+/** How long a repository is quiet before its owner's Tenant is asked whether a signed-in caller reads it. */
+const QUIET_MS = 500;
+
+/**
+ * `asked`'s outcome, unless `hidden` says first that the caller may not know what it asks about: then
+ * what `instead` gives or throws. `hidden` is asked once `asked` has been quiet for `after` ms, at once for 0, and one that
+ * fails says nothing.
+ */
+function unlessHidden<T>(
+  asked: Promise<T>,
+  after: number,
+  hidden: () => Promise<boolean>,
+  instead: () => T,
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const ask = (): void => {
+      hidden().then(
+        (is) => {
+          // An answer already on its way out goes first: a refusal that never looked at the name is the same for all.
+          if (is)
+            setTimeout(() => {
+              try {
+                resolve(instead());
+              } catch (refusal) {
+                reject(refusal);
+              }
+            }, 0);
+        },
+        () => undefined,
+      );
+    };
+    const timer = after === 0 ? undefined : setTimeout(ask, after);
+    if (after === 0) ask();
+    asked
+      .finally(() => {
+        if (timer !== undefined) clearTimeout(timer);
+      })
+      .then(resolve, reject);
+  });
+}
+
+/** What `asked` came to. */
+type Outcome<T> =
+  | { readonly ok: true; readonly value: T }
+  | { readonly ok: false; readonly error: unknown };
+
+/**
+ * A signed-out reader's answer from `asked`, where `hidden` says whether they may not know what it asks
+ * about. Anything but a refusal (`refused`) goes out as it comes, and so does every answer about what isn't
+ * hidden. The rest is `instead`, never sooner than QUIET_MS after `began`: so it takes the same time for a name
+ * nothing has, and `hidden`, which can be a little behind, only stands where `asked` hasn't answered by then.
+ */
+async function strangersAnswer<T>(
+  asked: Promise<T>,
+  began: number,
+  hidden: () => Promise<boolean>,
+  refused: (outcome: Outcome<T>) => boolean,
+  instead: () => T,
+): Promise<T> {
+  // One that fails says nothing: what's asked about answers for itself.
+  const isHidden = hidden().catch(() => undefined);
+  const held = async (): Promise<void> => {
+    const left = began + QUIET_MS - Date.now();
+    if (left > 0) await new Promise((r) => setTimeout(r, left));
+  };
+  const outcome: Promise<Outcome<T>> = asked.then(
+    (value) => ({ ok: true, value }),
+    (error: unknown) => ({ ok: false, error }),
+  );
+  const first = await Promise.race([
+    outcome,
+    isHidden.then(async (is) => {
+      if (is !== true) return await outcome;
+      await held();
+      return undefined;
+    }),
+  ]);
+  if (first === undefined) return instead();
+  if (refused(first)) {
+    const is = await isHidden;
+    if (is !== false) await held();
+    if (is === true) return instead();
+  }
+  if (first.ok) return first.value;
+  throw first.error;
+}
+
 /** `service`, its calls to `path` given `ms`: a read that's sent as a POST, such as git's of the refs. */
 function answeringAt<S extends Stub>(
   service: S,
@@ -131,4 +218,13 @@ function answeringAt<S extends Stub>(
   ) as S;
 }
 
-export { answeringAt, answeringWithin, OBJECT_WITHIN_MS, SERVICE_WITHIN_MS };
+export type { Outcome };
+export {
+  answeringAt,
+  answeringWithin,
+  QUIET_MS,
+  strangersAnswer,
+  unlessHidden,
+  OBJECT_WITHIN_MS,
+  SERVICE_WITHIN_MS,
+};

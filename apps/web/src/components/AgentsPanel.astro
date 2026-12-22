@@ -123,7 +123,7 @@ const QUIET_MS = 90 * 86_400_000;
                 </div>
                 {manage && target !== a && (
                   <div class="set-row-side">
-                    {!a.revoked && <Button size="sm" href={tokensFor(a.login)} icon="key" aria-label={`Tokens for ${a.login}`}>Tokens</Button>}
+                    {!a.revoked && <Button size="sm" href={tokensFor(a.login)} icon="id-badge" aria-label={`Tokens for ${a.login}`}>Tokens</Button>}
                     {a.revoked
                       ? <Button size="sm" href={confirmHref("restore", a.login)} aria-label={`Restore ${a.login}`}>Restore…</Button>
                       : <Button size="sm" href={confirmHref("revoke", a.login)} aria-label={`Revoke ${a.login}`}>Revoke…</Button>}

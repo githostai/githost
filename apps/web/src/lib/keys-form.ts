@@ -22,13 +22,13 @@ export type KeyProblems = Partial<Record<KeyField, string>>;
 /** In the order the forms have them, so the first with a problem is the one to focus. */
 const ORDER: readonly KeyField[] = [
   "name",
-  "about",
   "key",
   "hosts",
   "header",
   "requests",
   "agent",
   "until",
+  "about",
   "form",
 ];
 export const firstProblem = (problems: KeyProblems): KeyField | undefined =>

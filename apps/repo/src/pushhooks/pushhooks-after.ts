@@ -60,7 +60,6 @@ function carryOut(
           message: x.message,
         },
         a,
-        a.landing,
         now,
       );
   PushHooksEffects.askEffects(

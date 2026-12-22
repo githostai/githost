@@ -148,7 +148,7 @@ const steps = ["Run the command", `Say yes on ${step >= 2 ? name : "the computer
         <>
           <ul class="jc-what">
             <li><strong>What agents can do there.</strong> Agents {yours ? "you" : whose} allow{yours ? "" : "s"} work in Claude Code, as the person signed in to it. They run commands without asking first, unless the Claude Code settings there say to ask. On githost they work under their own names, not yours.</li>
-            <li><strong>What githost keeps.</strong> What they do and read there, in their conversations, unless the Claude account there has a data rule, such as zero data retention. It also gets the names of files they've changed and not pushed, and how many lines changed.</li>
+            <li><strong>What githost keeps.</strong> What they do and read there, in their conversations, unless the Claude account there has a data rule, such as zero data retention. It also gets the names of files they've changed and not pushed, or left outside any repository, how many lines changed, and how large their folders are.</li>
             <li><strong>How it ends.</strong> When githost-runner stops, they stop. You can take the computer off at any time.</li>
           </ul>
           {typesWords ? (

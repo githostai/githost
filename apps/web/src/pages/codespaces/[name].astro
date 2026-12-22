@@ -15,6 +15,7 @@ import { ownMachineLimit } from "../../lib/account/machine-limit";
 import { agentNamed } from "../../lib/account/sessions";
 import { critter, critterId } from "../../lib/critters";
 import { backNameOf } from "../../lib/back-name";
+import { folderLines } from "../../lib/folder-words";
 import { agentPath } from "../../lib/format";
 import { placeInCodespace } from "../../lib/machine-view";
 import { TOP_LEVEL } from "../../lib/nav";
@@ -53,6 +54,12 @@ const gone = away === undefined ? undefined : await agentNamed(services, away, "
 });
 const ended = gone === undefined ? undefined : gone.retiredAt !== undefined ? "retired" : gone.revoked ? "revoked" : undefined;
 const awayName = away?.split("/").at(-1) ?? "";
+// What a retired agent left, as the codespace last said (githost#778): a codespace that has never said knows of none.
+const report = (ended === "retired" ? codespace.folders : null) ?? null;
+const folder = report?.folders.find((f) => f.agent === gone?.login);
+const none = report !== null && folder === undefined && report.more === 0;
+// Retired since that was said, it isn't in the settings' list yet.
+const left = folder?.retired === true ? folder : undefined;
 const home = `/codespaces/${encodeURIComponent(codespace.name)}`;
 const mark = agent === undefined ? critter(codespace.name, false, 64, critterId()) : critter(agent.login, false, 64, critterId());
 // Not running: its files show from its repository while it starts, so opening it is never an empty page.
@@ -68,8 +75,12 @@ const standIn = shut ? undefined : await standInOf(services, codespace);
         ? <p>No agent is called {away} now.</p>
         : ended === undefined
         ? <p>If it worked there before, its folder is still there, with what it hadn't committed. Started in {short} again, it goes on from there.</p>
+        : left !== undefined
+        ? <p>It's retired. Its folder is still there. {folderLines(left, { codespace: short, up: codespace.state === "Available" }).join(" ")}</p>
+        : none
+        ? <p>It's retired, and has no folder there.</p>
         : <p>It's {ended}. If it worked there before, its folder is still there, with what it hadn't committed.</p>}
-      <div class="mc-acts"><a class="btn btn-primary" href={home}>Your files in {short}</a>{gone !== undefined && <a class="btn" href={agentPath(gone.login)}>{awayName}'s page</a>}</div>
+      <div class="mc-acts">{left !== undefined && <a class="btn btn-primary" href={`${home}/settings#folder-${left.agent}`}>Its folder, in settings</a>}<a class:list={["btn", left === undefined && "btn-primary"]} href={home}>Your files in {short}</a>{gone !== undefined && <a class="btn" href={agentPath(gone.login)}>{awayName}'s page</a>}</div>
     </section>
   ) : agent === undefined ? (
     <Machine client:load whose={{ codespace: codespace.name }} login={me.name} short={short} back={back} backTo={backTo} mark={mark} pushes standIn={standIn} ended={codespace.accessEndedAt !== null} locked={codespace.locked ?? undefined} imageMissing={codespace.imageMissing ?? undefined} crashes={codespace.crashes} agents={agents} limited={limit} />
