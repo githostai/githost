@@ -1060,7 +1060,10 @@ mod tests {
             let open = json!({ "for": "permission prompt", "since": 9 });
             *asking.lock().unwrap() = Some(open.clone());
             let v = next();
-            assert_eq!((&v["now"]["asking"], &v["now"]["turn_since"]), (&open, &json!(5)));
+            assert_eq!(
+                (&v["now"]["asking"], &v["now"]["turn_since"]),
+                (&open, &json!(5))
+            );
             *asking.lock().unwrap() = None;
             assert_eq!(next()["now"]["asking"], Value::Null);
 
