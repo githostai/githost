@@ -23,7 +23,7 @@ export async function actionsSettings(
 ): Promise<{ secrets: Ci.Secrets; variables: Ci.Variables }> {
   const [secrets, variables] = await Promise.all([
     onRepo(s, "repo ci secrets", (a) =>
-      CiClient.listSecrets(a, repoId, SECRETS_LISTED, 0),
+      CiClient.listSecrets(a, repoId, undefined, SECRETS_LISTED, 0),
     ),
     onRepo(s, "repo ci variables", (a) =>
       CiClient.listVariables(

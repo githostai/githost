@@ -2,7 +2,7 @@
 // (program#379, githost#583): the handlers are the agents' own; what differs is who they're said to,
 // a person, told plainly who else reads what they send, and stopping and starting in their words.
 import type * as Session from "@githost/auth/session";
-import { heldWords } from "@githost/lib/held-words";
+import { heldWords, isComputerWaits } from "@githost/lib/held-words";
 import { HttpError } from "@githost/lib/http-error";
 import { agentWords, agoWords } from "./collab-kit.ts";
 import { MAX_TO, send } from "./inbox-tools.ts";
@@ -48,6 +48,9 @@ const WAITS: Readonly<Record<Waits, true>> = {
   "sign-in": true,
   "not-standing-by": true,
   stopped: true,
+  "claude-missing": true,
+  "not-trusted": true,
+  "signing-in": true,
 };
 
 const isWaits = (v: unknown): v is Waits =>
@@ -69,7 +72,7 @@ function waitsWords(on: On, waits: Waits): string {
   return heldWords({
     on: "computer",
     name: on.name ?? "its computer",
-    waits: waits === "full" ? "full" : "offline",
+    waits: isComputerWaits(waits) ? waits : "offline",
   }).line;
 }
 

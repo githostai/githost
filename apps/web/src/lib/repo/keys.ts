@@ -104,7 +104,7 @@ export async function keysList(s: Services, r: FoundRepo): Promise<KeyList> {
   const [answer, secrets, asked] = await Promise.all([
     onRepo(s, "repo keys", (a) => KeysClient.list(a, r.repoId)),
     onRepo(s, "repo workflow secrets", (a) =>
-      CiClient.listSecrets(a, r.repoId, 1, 0),
+      CiClient.listSecrets(a, r.repoId, undefined, 1, 0),
     ),
     onRepo(s, "repo key asks", (a) => KeysClient.asks(a, r.repoId)),
   ]);
