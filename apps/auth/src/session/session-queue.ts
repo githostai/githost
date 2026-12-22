@@ -13,10 +13,11 @@
 // going stopped the agent is back (POST /session/back). A Claude secret was saved, and the agent sleeps for want
 // of one (POST /session/claude-saved). 1 call a message.
 //
-// Each message is acked or retried on its own. A message no consumer accepts, or a refusal that
-// will answer the same next time (a 4xx: the agent is gone, the runner refused), is acked and
-// logged. Anything else (a 408 or 429 among them) is retried after 2, 10, then 30 s, and past the queue's max_retries goes to
-// githost-dead (resources.ts), which logs it. Work that ends somebody's access is tried for days (`Kept`).
+// Each message is acked or retried on its own. A refusal that will answer the same next time (a 4xx: the agent is gone,
+// the runner refused) is acked and logged. Anything else (a 408 or 429 among them) is retried after 2, 10, then 30 s, and
+// past the queue's max_retries goes to githost-dead (resources.ts), which logs it. So is a message this code can't read:
+// in a deploy repo's Worker goes up some seconds before auth's, and what it sends that's new waits for the auth that knows it.
+// Work that ends somebody's access is tried for days instead (`Kept`).
 //
 // The auth Worker's queue() (src/index.ts) routes each batch here by its queue.
 import type { MessageBatch } from "@cloudflare/workers-types";
@@ -272,14 +273,9 @@ async function consume<M>(
   for (const message of batch.messages) {
     const { attempts, body } = message;
     if (!accepts(body)) {
-      if (kept === undefined) {
-        console.error(batch.queue + ": a message no consumer accepts");
-        message.ack();
-        continue;
-      }
-      // Newer than this code, as in the middle of a deploy: the code that knows it does its work.
+      const stuck = kept !== undefined && attempts >= STUCK_FROM;
       console.error(
-        `${attempts >= STUCK_FROM ? "STUCK " : ""}${batch.queue}: a message this code can't read (attempt ${String(attempts)})`,
+        `${stuck ? "STUCK " : ""}${batch.queue}: a message this code can't read (attempt ${String(attempts)})`,
       );
       message.retry({ delaySeconds: waits(attempts) });
       continue;

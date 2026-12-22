@@ -139,6 +139,13 @@
   border-top: 1px solid var(--border-default);
   background: var(--bg-subtle);
 }
+/* A button that names somebody can be longer than a phone is wide: its words wrap inside it. */
+.set-foot .btn {
+  max-width: 100%;
+  padding-block: var(--space-pair);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 /* The note takes the room beside the buttons; with less than 16rem there (a phone), it has a line of
    its own above them rather than a narrow column. */
 .set-foot .set-foot-note {

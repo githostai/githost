@@ -4259,6 +4259,23 @@ describe("links to issues in other repositories", () => {
     expect(quiet).toContain('"number":1');
     expect(quiet).not.toContain("isn't answering");
     expect(await asked(HIDDEN, [HIDDEN])).toBe(await asked(HIDDEN, []));
+    const parent = async (repoId: number) =>
+      JSON.stringify(
+        answerOf(
+          await gql(
+            linkWorld(
+              { "501#1": { parentElsewhere: { repoId, number: 9 } } },
+              {},
+              [repoId],
+            ),
+            '{ repository(owner: "acceptance", name: "pin") { issue(number: 1) { number parent { title } } } }',
+          ),
+        ),
+      );
+    expect(await parent(601)).toContain(
+      "#1's parent is in another repository, which isn't answering just now",
+    );
+    expect(await parent(HIDDEN)).not.toContain("another repository");
   });
 
   it("shows each in its place, with its repository, and leaves out one the caller can't open or whose own end disagrees", async () => {

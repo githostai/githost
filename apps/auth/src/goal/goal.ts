@@ -252,13 +252,6 @@ function leadOf(reason: string): string {
 }
 
 /**
- * How an agent reads what was cut of its goal or its last call: a command, since one given only the address
- * said it had nothing to read it with (githost#831). gh is signed in on its machine.
- */
-const readWith = (login: string, field: string): string =>
-  "`gh api users/" + encodeURIComponent(login) + "/goal --jq " + field + "`";
-
-/**
  * That its goal was called done, and why, as the agent's Inbox says it on one line: whole where that fits,
  * else its lead and where the rest is. githost's plugin knows the line by its first words, and gives it room
  * (register.ts lineOf; plugin.test.ts holds the two together).
@@ -271,13 +264,14 @@ function doneWords(reason: string, login: string): string {
       ? line
       : leadOf(reason) +
         " (cut here: " +
-        readWith(login, ".last_call.reason") +
-        " has it whole)")
+        "`gh api users/" +
+        encodeURIComponent(login) +
+        "/goal --jq .last_call.reason` has it whole)")
   );
 }
 
 /** A goal's body as a session's first words: whole where they fit, else its start and where the rest is. */
-function briefOf(body: string, login: string): string | null {
+function briefOf(body: string): string | null {
   if (body.trim() === "") return null;
   if (body.length <= Session.MAX_MESSAGE) return body;
   const rest =
@@ -285,10 +279,16 @@ function briefOf(body: string, login: string): string | null {
     String(Session.MAX_MESSAGE) +
     " of " +
     String(body.length) +
-    " characters in. Read it whole before you begin: " +
-    readWith(login, ".goal.body") +
-    ".)";
+    " characters in. Read it whole before you begin: githost's `whoami` tool has it as `brief`.)";
   return body.slice(0, Session.MAX_MESSAGE - rest.length) + rest;
+}
+
+/** Words a session was told, with its goal's `body` whole where they end in the start of it (briefOf). */
+function whole(message: string, body: string): string {
+  const cut = briefOf(body);
+  return cut !== null && cut !== body && message.endsWith(cut)
+    ? message.slice(0, message.length - cut.length) + body
+    : message;
 }
 
 /** The Not yet it still has to answer: its last call, where it hasn't said it's done or been given another since. */
@@ -360,5 +360,6 @@ export {
   ofSession,
   standingNotYet,
   toSession,
+  whole,
   withBrief,
 };
