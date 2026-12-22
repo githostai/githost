@@ -5051,6 +5051,21 @@ describe("lists", () => {
       sources: [{ kind: "direct", role: "write" }],
       limitedBy: { accountId: A.stranger, role: null },
     });
+    // On a public one too, which its owner may read as anybody may: that's no role, and the agent's own is refused.
+    const show = (is: "public" | "private") =>
+      runInDurableObject(env.TenantDomain.getByName(o), (_i, state) => {
+        state.storage.sql.exec(
+          "UPDATE repos SET visibility = ? WHERE repo_id = ?",
+          is,
+          REPOS.orgRepo,
+        );
+      });
+    await show("public");
+    expect(await agentRow()).toMatchObject({
+      role: null,
+      limitedBy: { accountId: A.stranger, role: null },
+    });
+    await show("private");
     await grantByInvitation(o, REPOS.orgRepo, "stranger", { role: "read" });
     expect(await agentRow()).toMatchObject({
       role: "read",
