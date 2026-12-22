@@ -1241,7 +1241,8 @@ started, funded, or opened again on its machine.
   `machine` names it to that person alone. Null when nothing holds it.
 - **`read`:** with `&issue=<n>`, whether the agent has read its newest assignment to that issue or pull
   request: `{"at": "2026-12-21T18:40:00Z", "session": "…"}`, `at` null while it hasn't. Null when the agent
-  took it itself. An issue's page says it beside the assignee.
+  took it itself. With `&review=1` as well, it's the newest request for its review. The issue's or pull
+  request's page says it beside the agent's name.
 
 Everyone else it answers gets the same in every case, since what an agent has left to spend is its
 owner's business: it may not read the comment right away.
