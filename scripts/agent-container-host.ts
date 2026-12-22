@@ -53,9 +53,14 @@ import { createServer as createTlsServer, type Server } from "node:https";
 import { connect, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createSecureContext, type TLSSocket } from "node:tls";
+import {
+  createSecureContext,
+  type SecureContext,
+  type TLSSocket,
+} from "node:tls";
 import { parseArgs } from "node:util";
 import { promisify } from "node:util";
+import { TRUST_ENV } from "../apps/engine/src/agent-keys.ts";
 
 const run = promisify(execFile);
 const SECRET_HEADER = "x-githost-stand-in";
@@ -170,7 +175,11 @@ const HTTPS_HERE = HOST_NETWORK && process.env.GITHOST_AGENT_HTTPS === "1";
 /** Where the platform puts its certificate in a container (agent-keys.ts INTERCEPT_CA). */
 const INTERCEPT_CA = "/etc/cloudflare/certs/cloudflare-containers-ca.crt";
 const caFile = join(scratch, "ca.crt");
-const tlsServers = new Map<string, Server>();
+/** Each container's intercepts: a host given one while it runs joins them (interceptAlso). */
+const intercepted = new Map<
+  string,
+  { readonly server: Server; readonly add: (hosts: readonly string[]) => void }
+>();
 let nextAddress = 1;
 
 const openssl = (...args: string[]): void => {
@@ -220,10 +229,8 @@ async function intercepting(
   name: string,
   hosts: readonly string[],
 ): Promise<string[]> {
-  tlsServers.get(name)?.close();
-  const contexts = new Map(
-    hosts.map((h) => [h, createSecureContext(certificateOf(h))]),
-  );
+  intercepted.get(name)?.server.close();
+  const contexts = new Map<string, SecureContext>();
   const tls = createTlsServer(
     {
       SNICallback: (sni, done) => {
@@ -252,23 +259,56 @@ async function intercepting(
     tls.once("error", no);
     tls.listen(443, address, ok);
   });
-  tlsServers.set(name, tls);
-  // The machine's own names, but for these.
-  const others = readFileSync("/etc/hosts", "utf8")
-    .split("\n")
-    .map((l) => {
-      const [at, ...names] = l.replace(/#.*/, "").trim().split(/\s+/);
-      return [at, ...names.filter((n) => !contexts.has(n.toLowerCase()))];
-    })
-    .filter((l) => l.length > 1)
-    .map((l) => l.join(" "));
   const file = join(scratch, `${dockerName(name)}.hosts`);
-  writeFileSync(
-    file,
-    [...others, ...hosts.map((h) => `${address} ${h}`)].join("\n") + "\n",
-  );
-  log(`answering ${hosts.join(", ")} for ${dockerName(name)} on ${address}`);
+  const add = (more: readonly string[]): void => {
+    for (const h of more)
+      if (!contexts.has(h))
+        contexts.set(h, createSecureContext(certificateOf(h)));
+    // The machine's own names, but for these. Written in place, so the container, which has this very file, reads it.
+    const others = readFileSync("/etc/hosts", "utf8")
+      .split("\n")
+      .map((l) => {
+        const [at, ...names] = l.replace(/#.*/, "").trim().split(/\s+/);
+        return [at, ...names.filter((n) => !contexts.has(n.toLowerCase()))];
+      })
+      .filter((l) => l.length > 1)
+      .map((l) => l.join(" "));
+    writeFileSync(
+      file,
+      [...others, ...[...contexts.keys()].map((h) => `${address} ${h}`)].join(
+        "\n",
+      ) + "\n",
+    );
+    log(`answering ${more.join(", ")} for ${dockerName(name)} on ${address}`);
+  };
+  add(hosts);
+  intercepted.set(name, { server: tls, add });
   return ["-v", `${caFile}:${INTERCEPT_CA}:ro`, "-v", `${file}:/etc/hosts:ro`];
+}
+
+/** One more host of a running container's, as the platform takes one. */
+function interceptAlso(name: string, body: unknown): void {
+  const host: unknown = Reflect.get(Object(body), "host");
+  if (typeof host !== "string") throw new Error("intercept: no host");
+  intercepted.get(name)?.add([host]);
+}
+
+/** `env` for a container whose HTTPS nobody answers here: no certificate to wait for, or to trust. */
+function untrusting(
+  env: Readonly<Record<string, string>>,
+): Record<string, string> {
+  const pass = (env.GITHOST_PASS_ENV ?? "")
+    .split(" ")
+    .filter((n) => n !== "" && !(n in TRUST_ENV));
+  const out = Object.fromEntries(
+    Object.entries(env).filter(
+      ([k]) =>
+        !(k in TRUST_ENV) &&
+        k !== "GITHOST_INTERCEPT" &&
+        k !== "GITHOST_PASS_ENV",
+    ),
+  );
+  return pass.length === 0 ? out : { ...out, GITHOST_PASS_ENV: pass.join(" ") };
 }
 
 async function start(name: string, body: unknown): Promise<void> {
@@ -293,7 +333,12 @@ async function start(name: string, body: unknown): Promise<void> {
   const file = join(scratch, `${dockerName(name)}.env`);
   writeFileSync(
     file,
-    Object.entries(envFor(name, env ?? {}))
+    Object.entries(
+      envFor(
+        name,
+        intercepts.length === 0 ? untrusting(env ?? {}) : (env ?? {}),
+      ),
+    )
       .map(([k, v]) => `${k}=${v.replace(/\n/g, "\\n")}`)
       .join("\n") + "\n",
     { mode: 0o600 },
@@ -571,6 +616,10 @@ const server = createServer((req, res) => {
           return;
         case "POST /start":
           await start(name, await readJson(req));
+          reply(res, 200, {});
+          return;
+        case "POST /intercept":
+          interceptAlso(name, await readJson(req));
           reply(res, 200, {});
           return;
         case "POST /wait":

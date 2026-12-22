@@ -32,6 +32,11 @@ interface CauseRow {
    * is kept for its next start. Without this, the same words would start it again and again.
    */
   readonly needsNews?: true;
+  /**
+   * It lacks what it calls its provider with. Asleep, it goes on by itself once it has one that works
+   * (githost#744); ended, someone starts it again.
+   */
+  readonly onceGiven?: true;
 }
 
 const asked: CauseRow = {
@@ -102,12 +107,12 @@ const CAUSE_TABLE = {
   /** No machine ever took its start. */
   "never-taken": failed,
   /** Its machine has no working credential for its model provider. */
-  credential: failed,
+  credential: { ...failed, onceGiven: true },
   /**
    * Its provider refused the key it was given, as it started or in the middle of its work: a new one is saved
    * first, or it fails the same way again. Asleep, it goes on once there is one.
    */
-  "key-refused": failed,
+  "key-refused": { ...failed, onceGiven: true },
   /** Its machine's disk is full. */
   "disk-full": failed,
   /** The secrets chosen for it couldn't be read as its machine started, so it didn't start without them. */
@@ -122,8 +127,8 @@ const CAUSE_TABLE = {
   "sandbox-failed": waits,
   /** There's no model by the name it was started with, or none it can use: it's started again on another. */
   "no-model": waits,
-  /** There's no Claude secret it can use, removed or not chosen for it: a message or a start wakes it once there is. */
-  "no-key": waits,
+  /** There's no Claude secret it can use, removed or not chosen for it: asleep, it goes on once there is. */
+  "no-key": { ...waits, onceGiven: true },
   /** Its provider failed, its own retries included: nobody's doing here, and its next message wakes it. */
   "provider-away": { ...waits, messageWakes: true },
   /** The program that runs it stopped without being asked to; its session is kept, asleep. */

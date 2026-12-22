@@ -15,6 +15,7 @@ import migration0015 from "../../migrations/pulls/0015-tables.sql";
 import migration0016 from "../../migrations/pulls/0016-roots-log.sql";
 import migration0017 from "../../migrations/pulls/0017-review-counts.sql";
 import migration0018 from "../../migrations/pulls/0018-gone-heads.sql";
+import migration0019 from "../../migrations/pulls/0019-commits.sql";
 import * as ForksSql from "../forks/forks-sql.ts";
 import * as IssuesReach from "../issues/issues-reach.ts";
 import type * as Issues from "../issues/issues.ts";
@@ -30,6 +31,7 @@ const pullsMigrations: readonly Migration[] = [
   { aspect: "pulls", version: 16, name: "roots-log", sql: migration0016 },
   { aspect: "pulls", version: 17, name: "review-counts", sql: migration0017 },
   { aspect: "pulls", version: 18, name: "gone-heads", sql: migration0018 },
+  { aspect: "pulls", version: 19, name: "commits", sql: migration0019 },
 ];
 
 /** The aspect's versions table (@githost/lib/versions). */
@@ -999,7 +1001,7 @@ function selectMergedWithHead(
     .map(broughtOf)[0];
 }
 
-/** The pulls that had `oid` as a head or merged as it: the commit page's pulls. */
+/** The pulls that had `oid` as a head, merged as it or brought it in: the commit page's pulls, the newest first. */
 function selectCommitPulls(
   sql: SqlStorage,
   oid: Repo.Oid,
@@ -1008,13 +1010,40 @@ function selectCommitPulls(
   return sql
     .exec<{ number: number }>(
       "SELECT number FROM pull_revisions WHERE head_oid = ? UNION SELECT number FROM pulls WHERE merged_oid = ? " +
-        "ORDER BY number LIMIT ?",
+        "UNION SELECT number FROM pull_commits WHERE oid = ? ORDER BY number DESC LIMIT ?",
+      oid,
       oid,
       oid,
       limit,
     )
     .toArray()
     .map((r) => r.number);
+}
+
+/** Merged pull `number` brought these commits in (pulls-commits.ts). */
+function insertPullCommits(
+  sql: SqlStorage,
+  number: number,
+  oids: readonly Repo.Oid[],
+): void {
+  sql.exec(
+    "INSERT OR IGNORE INTO pull_commits (oid, number) SELECT value, ? FROM json_each(?)",
+    number,
+    JSON.stringify(oids),
+  );
+}
+
+/** The newest merged pull whose commits aren't kept yet. */
+function selectUnkeptPull(sql: SqlStorage): number | undefined {
+  return sql
+    .exec<{ number: number }>(
+      "SELECT number FROM pulls WHERE merged_at IS NOT NULL AND commits_kept = 0 ORDER BY number DESC LIMIT 1",
+    )
+    .toArray()[0]?.number;
+}
+
+function markCommitsKept(sql: SqlStorage, number: number): void {
+  sql.exec("UPDATE pulls SET commits_kept = 1 WHERE number = ?", number);
 }
 
 // ---- revisions ----
@@ -2954,6 +2983,9 @@ export {
   selectOpenPullsForHeads,
   selectProposedAt,
   selectCommitPulls,
+  insertPullCommits as insertCommits,
+  selectUnkeptPull as selectUnkept,
+  markCommitsKept,
   selectMergedAs,
   selectNoted,
   selectMergedInto,
