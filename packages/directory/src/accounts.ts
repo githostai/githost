@@ -23,8 +23,8 @@ export interface AccountDef {
   /** A sign-in join's key for a person's claim. */
   readonly joinKey?: string | undefined;
   /**
-   * At most this many live accounts of this type by `creatorId`, this one included: the claim
-   * counts and inserts in one statement, so creates at once can't pass it together.
+   * At most this many live accounts of this type by `creatorId`, this one included, and none that's
+   * deleted, restorable or not (githost/githost#769): the claim counts and inserts in one statement, so creates at once can't pass it together.
    */
   readonly maxByCreator?: number | undefined;
 }
@@ -44,7 +44,7 @@ function underCap(a: AccountDef): { sql: string; params: unknown[] } {
   if (a.maxByCreator === undefined || a.creatorId === undefined)
     return { sql: "1", params: [] };
   return {
-    sql: "(SELECT count(*) FROM accounts WHERE creator_id = ? AND type = ? AND retired_at IS NULL) < ?",
+    sql: "(SELECT count(*) FROM accounts WHERE creator_id = ? AND type = ? AND retired_at IS NULL AND deleted_at IS NULL) < ?",
     params: [a.creatorId, a.type, a.maxByCreator],
   };
 }

@@ -84,6 +84,7 @@ import { countUnder } from "../../lib/account/stopped-together";
 import { agentsStopped, ownsAlone, revokePerson } from "../../lib/account/orgs-without-owner";
 import { blockMine } from "../../lib/account/block-links";
 import { staleLine, untouched, wasOf } from "../../lib/edit-conflict";
+import { machineLimitOf } from "../../lib/account/machine-limit";
 import { moveNow, startAgain } from "../../lib/account/start-again";
 import { BIO_MAX, STARTED_SHOWN, accountTokens, actorActivity, agentAct, agentProfile, agentPublicRead, budgetLeft, giveBudget, nextBudget, personCutOff, personRead, personRepoRows, placesOf, setStartsAgents, takeBudgetAway, type AgentProfile, type ProfileTab, type StreamEntry, type StreamStatus } from "../../lib/account/profile";
 
@@ -488,6 +489,8 @@ const now = Date.now();
 // The newest message to it not read yet: sent to it asleep, it's a wake the page knows of itself.
 const sentAt = Math.max(-Infinity, ...(a?.stream?.entries ?? []).flatMap((e) => (e.kind === "note" && e.heard === null ? [e.at] : [])));
 const head = a === null ? null : headerOf(a, { id: s.viewerId, login: me.name }, { fundedAt, now, sentAt: Number.isFinite(sentAt) ? sentAt : null }, a.runners);
+// Waiting on a limit for the month: which, and who can raise it (1, never with a stop's or a wait for a place).
+const limit = a !== null && head?.state.limited === true ? await machineLimitOf(s, { accountId: a.agent.id }) : undefined;
 // Restored by somebody who isn't given its token (restore.astro): who can make it one.
 const note = head !== null && !head.revoked && Astro.url.searchParams.get("restored") === "1"
   ? { kind: "ok" as const, text: `${name} is restored, with no token. ${tokenMaker(head)}` }
@@ -751,7 +754,7 @@ const haltRunner = live === undefined ? null : (() => {
   </Fragment>
   {person !== null && blockThem !== undefined && <p slot="aside" class="small pf-block"><a href={blockThem}>Block {login}…</a></p>}
   {a !== null && head !== null && !imported && (
-    <AgentHeader slot="header" {...head} wrote={tab === "overview" ? wrote : null} answerAt={tab === "overview" && mayWrite ? "#write-text" : null} goalWaits={a?.goal?.state === "says_done" && a.goal.mayCall ? { at: a.goal.claimedAt } : null} reviews={tab === "overview" ? reviewsAsked : []} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
+    <AgentHeader slot="header" {...head} wrote={tab === "overview" ? wrote : null} answerAt={tab === "overview" && mayWrite ? "#write-text" : null} limit={limit} goalWaits={a?.goal?.state === "says_done" && a.goal.mayCall ? { at: a.goal.claimedAt } : null} reviews={tab === "overview" ? reviewsAsked : []} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
       {codespace && <Button slot="acts" href={itsPlace === undefined ? codespacePath(login) : placeInCodespace(itsPlace.name, login)} icon="terminal">{itsPlace === undefined ? "Open its machine" : `Open in ${itsPlace.displayName}`}</Button>}
     </AgentHeader>
   )}
@@ -1203,7 +1206,7 @@ const haltRunner = live === undefined ? null : (() => {
         <Blankslate icon="history" title="No sessions yet" level={3}>A session is one conversation {name} has, on a runner. {canAct ? "Start one to have githost run it." : ""}</Blankslate>
       ) : (
         <ul class="sheet sheet-rows sess-list" aria-labelledby="sess-h">
-          {sessions.map((x) => <SessionItem s={x} runner={runnerName(x.runner)} renewedBy={sess?.renewedBy.get(x.id) ?? null} budget={budget} viewer={me.name} resumed={fundedRecently(fundedAt, now) && x.id === st.session} />)}
+          {sessions.map((x) => <SessionItem s={x} runner={codespaces.find((c) => c.id === x.runner)?.displayName ?? runnerName(x.runner)} renewedBy={sess?.renewedBy.get(x.id) ?? null} budget={budget} viewer={me.name} resumed={fundedRecently(fundedAt, now) && x.id === st.session} />)}
         </ul>
       )}
     </section>

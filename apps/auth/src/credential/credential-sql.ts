@@ -11,6 +11,7 @@ import migration0014 from "../../migrations/credential/0014-token-replaced.sql";
 import migration0015 from "../../migrations/credential/0015-ending-givers.sql";
 import migration0016 from "../../migrations/credential/0016-made-with-token.sql";
 import migration0017 from "../../migrations/credential/0017-web-session.sql";
+import migration0018 from "../../migrations/credential/0018-token-browsers.sql";
 import { newTokenAppId } from "@githost/lib/claims";
 import type { Migration } from "@githost/lib/migrate";
 import * as Caps from "../caps/caps.ts";
@@ -60,6 +61,12 @@ const credentialMigrations: readonly Migration[] = [
     version: 17,
     name: "web-session",
     sql: migration0017,
+  },
+  {
+    aspect: "credential",
+    version: 18,
+    name: "token-browsers",
+    sql: migration0018,
   },
 ];
 
@@ -709,10 +716,10 @@ interface WebSessionKey {
   readonly tokenId: string;
 }
 
-/** A page of the account's live web sessions its person's tokens opened, newest first. */
-function pageOpened(
+/** A page of the live web sessions one of the account's tokens opened, newest first. */
+function pageOpenedBy(
   sql: SqlStorage,
-  accountId: number,
+  opener: Credential.Ref,
   after: WebSessionKey | null,
   now: number,
   limit: number,
@@ -721,16 +728,74 @@ function pageOpened(
     .exec<WebSessionRow>(
       "SELECT " +
         WEB_SESSION_COLUMNS +
-        " FROM Token AS s INDEXED BY TokenOpened LEFT JOIN Token AS o ON o.accountId = s.accountId AND o.tokenId = s.openedBy " +
-        "WHERE s.accountId = ? AND s.kind = 's' AND s.openedBy IS NOT NULL AND (s.createdAt, s.tokenId) < (?, ?) AND s.expiresAt > ? " +
+        " FROM Token AS s INDEXED BY TokenOpenedBy LEFT JOIN Token AS o ON o.accountId = s.accountId AND o.tokenId = s.openedBy " +
+        "WHERE s.accountId = ? AND s.openedBy = ? AND s.kind = 's' AND (s.createdAt, s.tokenId) < (?, ?) AND s.expiresAt > ? " +
         "ORDER BY s.createdAt DESC, s.tokenId DESC LIMIT ?",
-      accountId,
+      opener.accountId,
+      opener.tokenId,
       after?.createdAt ?? Number.MAX_SAFE_INTEGER,
       after?.tokenId ?? "",
       now,
       limit,
     )
     .toArray();
+}
+
+/** The next of the account's tokens, by id, with a live web session it opened; undefined after the last. */
+function nextOpener(
+  sql: SqlStorage,
+  accountId: number,
+  after: string,
+  now: number,
+): string | undefined {
+  return sql
+    .exec<{ openedBy: string }>(
+      "SELECT openedBy FROM Token INDEXED BY TokenOpenedBy " +
+        "WHERE accountId = ? AND openedBy > ? AND kind = 's' AND expiresAt > ? ORDER BY openedBy LIMIT 1",
+      accountId,
+      after,
+      now,
+    )
+    .toArray()[0]?.openedBy;
+}
+
+/** A token's name, or "" where it's gone. */
+function selectTokenName(sql: SqlStorage, ref: Credential.Ref): string {
+  return (
+    sql
+      .exec<{ name: string }>(
+        "SELECT name FROM Token WHERE accountId = ? AND tokenId = ?",
+        ref.accountId,
+        ref.tokenId,
+      )
+      .toArray()[0]?.name ?? ""
+  );
+}
+
+/** How many live web sessions a token opened, the newest `most` counted, their last use, and whether `asking` (a hash) is one. */
+function countOpenedBy(
+  sql: SqlStorage,
+  opener: Credential.Ref,
+  asking: string | null,
+  now: number,
+  most: number,
+): {
+  readonly n: number;
+  readonly lastUsedAt: number;
+  readonly current: 0 | 1;
+} {
+  return sql
+    .exec<{ n: number; lastUsedAt: number; current: 0 | 1 }>(
+      "SELECT count(*) AS n, coalesce(max(used), 0) AS lastUsedAt, coalesce(max(hash = ?), 0) AS current FROM (" +
+        "SELECT hash, coalesce(lastUsedAt, createdAt) AS used FROM Token INDEXED BY TokenOpenedBy " +
+        "WHERE accountId = ? AND openedBy = ? AND kind = 's' AND expiresAt > ? ORDER BY createdAt DESC, tokenId DESC LIMIT ?)",
+      asking ?? "",
+      opener.accountId,
+      opener.tokenId,
+      now,
+      most,
+    )
+    .one();
 }
 
 /** Delete one web session by its id: what it was, or undefined where the account has no such session. */
@@ -1081,7 +1146,10 @@ export {
   deleteTokenSession as deleteSession,
   noteSignIn,
   selectSignedIn,
-  pageOpened,
+  pageOpenedBy,
+  nextOpener,
+  selectTokenName,
+  countOpenedBy,
   deleteSessionById,
   deleteSessionTokenByHash,
   deleteSessionsOpenedBy,

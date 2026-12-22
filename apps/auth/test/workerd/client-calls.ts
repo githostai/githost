@@ -214,7 +214,13 @@ const CALLS = {
     return CredentialClient.endSession(access, ref);
   },
   "GET /web-sessions": (f: AnyFixture, sent: Sent[]) =>
-    CredentialClient.listWebSessions(account(f, sent), refOf(f), null, null),
+    CredentialClient.listWebSessions(
+      account(f, sent),
+      refOf(f),
+      null,
+      null,
+      null,
+    ),
   "DELETE /web-sessions/:id": (f: AnyFixture, sent: Sent[]) =>
     CredentialClient.endWebSession(account(f, sent), refOf(f), "none"),
   "GET /apps/:appId": (f: AnyFixture, sent: Sent[]) => {
@@ -1279,6 +1285,16 @@ const CALLS = {
       account(f, sent),
       refOf(f),
       arg(f, 0),
+      new Uint8Array(),
+    ),
+  "GET /transcripts/:session/pictures/:sha256": (f: AnyFixture, sent: Sent[]) =>
+    SessionClient.getPicture(account(f, sent), refOf(f), arg(f, 0), arg(f, 1)),
+  "PUT /transcripts/:session/pictures/:sha256": (f: AnyFixture, sent: Sent[]) =>
+    SessionClient.putPicture(
+      account(f, sent),
+      refOf(f),
+      arg(f, 0),
+      arg(f, 1),
       new Uint8Array(),
     ),
   "GET /budget": (f: AnyFixture, sent: Sent[]) => {

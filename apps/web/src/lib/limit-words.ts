@@ -83,6 +83,30 @@ export function limitWords(l: LimitSeen, on: Limited): LimitWords {
   };
 }
 
+/**
+ * The same on a page of one's own codespace that was open as the cost limit was reached, at `at`: it hears when, and
+ * not who set it, so its link is to where that's said and changed.
+ */
+export const reachedWhileOpen = (at: number, on: Limited): LimitWords => {
+  const month = new Date(at);
+  return {
+    ...limitWords(
+      {
+        kind: "cost",
+        account: "",
+        mine: true,
+        setBy: "account",
+        until: Date.UTC(month.getUTCFullYear(), month.getUTCMonth() + 1, 1),
+        mayRaise: false,
+        page: null,
+      },
+      on,
+    ),
+    link: { text: "See the limit", href: "/settings/billing" },
+    who: null,
+  };
+};
+
 function lineOf(
   l: LimitSeen,
   on: Limited,
@@ -95,7 +119,7 @@ function lineOf(
         return `${on.name} still can't start. ${spent}. It can start on ${lift}, or ${sooner(l)}. Its files are safe.`;
       return `${on.name} is asleep. ${spent}, so it can't start until ${lift}. Its files are safe.`;
     case "agent":
-      return `Waiting: ${spent.charAt(0).toLowerCase()}${spent.slice(1)}. It carries on by itself on ${lift}, or ${sooner(l)}.`;
+      return `${spent}. It carries on by itself on ${lift}, or ${sooner(l)}.`;
     case "all":
       return `${spent}, so a codespace that's asleep can't start until ${lift}. Your files are safe. ${l.kind === "minutes" ? "One that's running keeps running while you use it, so push anything you'll need before it sleeps." : "One that's running saves its files and goes to sleep within minutes, so push anything you'll need."}`;
     case "new":

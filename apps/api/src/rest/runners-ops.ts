@@ -1,5 +1,5 @@
 // Runners over REST (docs/api/runners.md): a person's under `/api/v3/user/runners`, an organization's
-// under `/api/v3/orgs/:org/runners`. A computer is added with a code: from Settings → Runners, or here, on
+// under `/api/v3/orgs/:org/runners`. A computer is added with a code: from Settings → Computers, or here, on
 // the person's own full-access token (`…/runners/joins`, auth's join-ops.ts says who may). On a token
 // githost never shows the computer's three words: the yes brings them from the computer's terminal, and a
 // wrong one ends the code.
@@ -7,7 +7,7 @@
 // auth's runner aspect decides who may (runner-ops.ts: a person's runners are their own, an org's
 // its owners' to change and its members' to read; an agent holds none) and checks the body; the
 // runner's RunnerQueue is constructed, sized and revoked after it, on the caller's seal, as
-// Settings → Runners does (apps/web/src/lib/account/runners.ts), so the queue takes no more than
+// Settings → Computers does (apps/web/src/lib/account/runners.ts), so the queue takes no more than
 // the owner allows and a removed runner takes nothing.
 //
 // Subrequests, past the caller's (CALLER_CALLS): an org's id from the directory (1); then list 2

@@ -1,0 +1,18 @@
+---
+/**
+ * A reached limit's words (lib/limit-words.ts), with who can raise it where the reader can't. The time it lifts is
+ * marked up as one, so the browser writes it in its own zone where the server only guessed it.
+ *
+ * @example <LimitLine words={limitWords(limit, { as: "agent" })} until={limit.until} />
+ */
+import Time from "../Time.astro";
+import type { LimitWords } from "../../lib/limit-words";
+
+interface Props {
+  words: LimitWords;
+  until: number;
+}
+const { words, until } = Astro.props;
+const [before = "", ...rest] = words.line.split(words.lift);
+---
+{before}{rest.map((after) => <><Time at={until} format="day-time" />{after}</>)}{words.who !== null && <>{" "}{words.who}</>}

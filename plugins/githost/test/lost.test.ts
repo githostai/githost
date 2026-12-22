@@ -454,14 +454,11 @@ void describe("the plugin, as its session starts", () => {
 
   void test("still takes what waits on a githost without the tool, however that's said (githost#758)", async () => {
     // What the plugin got from a real Claude Code (2.1.354), word for word: it may be githost not being
-    // connected yet, so it's asked three times. Then githost's own words, which settle it at once.
-    for (const [words, tries] of [
-      [
-        'githost: $.mcp.call: no connected MCP tool "recheck_deliveries" on a server named "githost"',
-        3,
-      ],
-      ["unknown tool: recheck_deliveries", 1],
-    ] as const)
+    // connected yet, so it's asked three times. Then githost's own words, no different.
+    for (const words of [
+      'githost: $.mcp.call: no connected MCP tool "recheck_deliveries" on a server named "githost"',
+      "unknown tool: recheck_deliveries",
+    ])
       for (const how of ["thrown", "answered"] as const) {
         let asked = 0;
         let takes = 0;
@@ -496,7 +493,7 @@ void describe("the plugin, as its session starts", () => {
         });
         const c = new Courier(p);
         for (let i = 0; i < 5; i++) await c.tick();
-        assert.deepEqual({ asked, takes }, { asked: tries, takes: 5 }, words);
+        assert.deepEqual({ asked, takes }, { asked: 3, takes: 5 }, words);
       }
   });
 

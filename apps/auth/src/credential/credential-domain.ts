@@ -184,7 +184,7 @@ function requireOwnBrowsers(access: Account.ContextAccess): void {
   AccountOps.requirePerson(access, "The browsers you're signed in on");
 }
 
-/** GET /web-sessions?after=: the browsers signed in as this person. */
+/** GET /web-sessions?by=&after=: the browsers signed in as this person. */
 function getWebSessions(
   access: Account.ContextAccess,
   request: Request,
@@ -195,6 +195,7 @@ function getWebSessions(
     WebSessionsOps.list(
       access.context,
       request.headers.get(Credential.SESSION_HEADER),
+      params.get("by"),
       params.get("after"),
       Date.now(),
     ),

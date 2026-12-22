@@ -97,6 +97,7 @@ function ownCodespaces(
       signedIn: true,
       everSignedIn: true,
       agents: 0,
+      working: null,
       standingBy: false,
       seq: 1,
       accessEndedAt: null,
@@ -152,6 +153,7 @@ function ownCodespaces(
           git: clean,
           standingBy: true,
           agents: 2,
+          working: 1,
           // Opened again since she stopped it, with one still waiting for her.
           held: { count: 1, names: ["ada/scout"] },
         }),
@@ -609,6 +611,9 @@ export class AccountDomain {
       const its = starts[this.name];
       if (its !== undefined) return json(JSON.stringify(its));
     }
+    // builder-1's: its owner's limit, ada's.
+    if (path === "/machines/limit" && this.name === `a${2 ** 40 + 1}`)
+      return json(JSON.stringify({ limit: limitOf(this.env.LIMIT) }));
     // builder-1's goal, set by ada, with its brief, and x-sync's without; every other Account has none here.
     if (request.method === "GET" && path === "/goal")
       return this.name === `a${2 ** 40 + 1}`
@@ -741,7 +746,13 @@ export class AccountDomain {
       );
     }
     if (request.method === "GET" && path === "/web-sessions")
-      return json(JSON.stringify(BROWSERS));
+      return json(
+        JSON.stringify(
+          new URL(request.url).searchParams.has("by")
+            ? { ...BROWSERS, opened: OPENED_BY }
+            : BROWSERS,
+        ),
+      );
     if (request.method === "DELETE" && path.startsWith("/web-sessions/"))
       return path.endsWith("/laptop")
         ? new Response(null, { status: 204 })
@@ -802,7 +813,26 @@ const BROWSERS = {
       openedBy: null,
     },
   ],
-  opened: [
+  opened: {
+    by: null,
+    tokens: [
+      {
+        id: "7e1c0c5e-4c1b-4f0e-9c56-2f6f6f0a1b2c",
+        name: "deploy <script>",
+        browsers: 200,
+        more: true,
+        lastUsedAt: 1_781_000_000_000,
+        current: false,
+      },
+    ],
+    next: null,
+  },
+};
+
+/** One of ada's tokens, and a browser it opened. */
+const OPENED_BY = {
+  by: { id: "7e1c0c5e-4c1b-4f0e-9c56-2f6f6f0a1b2c", name: "deploy <script>" },
+  browsers: [
     {
       id: "script",
       current: false,
@@ -813,7 +843,10 @@ const BROWSERS = {
       expiresAt: 1_900_000_000_000,
       provider: null,
       link: false,
-      openedBy: { id: "t1", name: "deploy <script>" },
+      openedBy: {
+        id: "7e1c0c5e-4c1b-4f0e-9c56-2f6f6f0a1b2c",
+        name: "deploy <script>",
+      },
     },
   ],
   next: null,

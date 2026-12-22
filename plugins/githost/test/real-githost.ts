@@ -6,6 +6,7 @@
 //
 //   node plugins/githost/test/real-githost.ts                   tell, question and stranger
 //   node plugins/githost/test/real-githost.ts killed unplaced   when what counts usage changes
+//   node plugins/githost/test/real-githost.ts signedIn           a person signed in, not on a token of theirs
 //   node plugins/githost/test/real-githost.ts --made-up         every check, with a made-up model
 //
 //   --plugin <dir>   another copy of the plugin, such as one from before a change
@@ -20,7 +21,7 @@
 // githost is built and served from this checkout, with its people and agents made fresh, and goes when the
 // run does. Each session's stream and debug log stay in the folder it names first.
 import { type ChildProcess, spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -33,7 +34,11 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { isDeepStrictEqual, parseArgs } from "node:util";
-import { type Account, startSystem } from "../../../tests/api/system.ts";
+import {
+  type Account,
+  type Person,
+  startSystem,
+} from "../../../tests/api/system.ts";
 import { arr, num, obj, str } from "../../../tests/api/types.ts";
 import { listenFree, servePort } from "../../../tests/port.ts";
 import { session as connect } from "./live.ts";
@@ -418,7 +423,8 @@ const system = await startSystem({
   port: await servePort(),
   token: randomUUID(),
   // An inbox settles in a hundredth of the time it waits to gather a burst.
-  env: { GITHOST_NOTIFY_SETTLE: "0.01" },
+  // An app's own document is fetched from this machine, for a person who signs in (signedIn).
+  env: { GITHOST_NOTIFY_SETTLE: "0.01", GITHOST_TEST_RECEIVERS: "1" },
 });
 const pia = await system.person("pia");
 const sam = await system.person("sam");
@@ -456,7 +462,115 @@ const FINDING_AGENTS = new Set([
   "SendMessage",
 ]);
 
+/**
+ * What Claude Code holds once a person signs in to githost from it (`/mcp`), in place of a token they
+ * made: authorize, their yes on githost's page, the code for a token. The app is a stand-in for Claude
+ * Code's own, and what githost lists and allows the connection is the same.
+ */
+async function signedInAs(who: Person): Promise<string> {
+  const redirect = "http://127.0.0.1/callback";
+  let clientId = "";
+  const app = createServer((_req, res) => {
+    res.writeHead(200, { "content-type": "application/json" }).end(
+      JSON.stringify({
+        client_id: clientId,
+        client_name: "Claude Code",
+        redirect_uris: [redirect],
+      }),
+    );
+  });
+  const port = await listenFree(app);
+  clientId = `https://r${String(port)}.receiver.test/client.json`;
+  try {
+    const verifier = randomBytes(32).toString("base64url");
+    const browser = async (path: string, form?: Record<string, string>) => {
+      const res = await fetch(system.base + path, {
+        method: form === undefined ? "GET" : "POST",
+        redirect: "manual",
+        headers: {
+          cookie: `githost_session=${who.session}`,
+          ...(form === undefined ? {} : { origin: system.base }),
+        },
+        ...(form === undefined ? {} : { body: new URLSearchParams(form) }),
+      });
+      await res.body?.cancel();
+      return new URL(res.headers.get("location") ?? "", system.base);
+    };
+    const asking = new URLSearchParams({
+      client_id: clientId,
+      redirect_uri: redirect,
+      response_type: "code",
+      code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+      code_challenge_method: "S256",
+      state: "s1",
+    });
+    const consent = await browser(`/oauth/authorize?${asking.toString()}`);
+    const back = await browser(consent.pathname + consent.search, {
+      req: str(consent.searchParams.get("req"), `authorize: ${consent.href}`),
+      action: "approve",
+    });
+    const res = await fetch(`${system.base}/oauth/token`, {
+      method: "POST",
+      body: new URLSearchParams({
+        grant_type: "authorization_code",
+        client_id: clientId,
+        redirect_uri: redirect,
+        code: str(back.searchParams.get("code"), `consent: ${back.href}`),
+        code_verifier: verifier,
+      }),
+    });
+    return str(obj(await res.json())["access_token"], "an access token");
+  } finally {
+    app.close();
+  }
+}
+
 const checks: Record<string, () => Promise<Wrong>> = {
+  // A person who signed in, rather than making a token: their agent's words come beside their next
+  // prompt as they do for anyone, nothing says githost is out of reach, and what they answer reaches the
+  // agent as its person's (githost/githost#287).
+  async signedIn() {
+    const wrong: Wrong = [];
+    const words = "sandpiper-4418";
+    const asker = await system.agentOf(pia, "signed-asker");
+    const agent = await as(asker);
+    await tool(agent, "send", { to: pia.login, text: words });
+    const person = await as(pia);
+    const settled = async () =>
+      ((await tool(person, "waiting_delivery"))["delivery"] ?? null) !== null;
+    if (!(await until(settled, 20_000)))
+      wrong.push("the message never reached the person's inbox");
+    const w = open("signedIn", system.base, {
+      ...pia,
+      token: await signedInAs(pia),
+    });
+    await w.say("Reply with the one word HERON.");
+    // Long enough for the plugin to find out whose session it is, and to try again if it can't.
+    await sleep(30_000);
+    const second = await w.say("Reply with the one word EGRET.");
+    const heard = model === undefined ? second : model.asked.join("\n");
+    if (!heard.includes(words))
+      wrong.push("the person never heard their agent");
+    const text = "Kittiwake, please.";
+    const third = await w.say(
+      orCall(`Tell signed-asker: ${text}`, "mcp__githost__send", {
+        to: asker.login,
+        text,
+      }),
+    );
+    await w.end();
+    const got = await inbox(agent);
+    if (got.length !== 1 || !/kittiwake/i.test(got[0]?.text ?? ""))
+      wrong.push(
+        `signed-asker has ${JSON.stringify(got.map((m) => m.text))}, not the one answer; the session said: ${third.slice(0, 300)}`,
+      );
+    if (got.some((m) => !m.yourPerson || m.from !== pia.login))
+      wrong.push("the answer isn't marked as signed-asker's person's");
+    if (/can't be reached|can't deliver messages/.test(w.record()))
+      wrong.push("the session says githost is out of reach");
+    return wrong;
+  },
+
   // A person says "tell walker", and walker has never written to them (githost/githost#636).
   async tell() {
     const wrong: Wrong = [];

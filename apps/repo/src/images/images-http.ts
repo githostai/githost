@@ -3,6 +3,7 @@
 // reserve and the download, so can() decides as for the caller; for the uploader's id for the
 // complete and the abort, which come after the upload, when that seal may have expired.
 import { HttpError } from "@githost/lib/http-error";
+import { isImageType } from "@githost/lib/image-type";
 import type { Routing } from "@githost/lib/routing";
 import type { Env } from "../cloudflare.ts";
 import { json, openedOf, readBody } from "../issues/issues-http.ts";
@@ -10,7 +11,7 @@ import * as Parse from "../issues/issues-parse.ts";
 import type * as Repo from "../repo/repo.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
 import type * as Images from "./images.ts";
-import { isImageId, isImageType } from "./images.ts";
+import { isImageId } from "./images.ts";
 import * as ImagesOps from "./images-ops.ts";
 import { IMAGE_PATH, IMAGES_ROUTES } from "./images-routes.ts";
 

@@ -288,7 +288,8 @@ const session: Tool = {
   bound: 4,
   write: false,
   async handler(_a, ctx) {
-    const agent = ctx.principal.kind === "agent";
+    // A person has none: the plugin reads from this that the session it's in is a person's (githost#287).
+    if (ctx.principal.kind !== "agent") return sessionResult(false, null, null);
     let s: Session.View;
     try {
       s = await ctx.call("auth", (token) =>
@@ -300,10 +301,10 @@ const session: Tool = {
     } catch (error) {
       // No session at all: none is live.
       if (error instanceof HttpError && error.status === 404)
-        return sessionResult(agent, null, null);
+        return sessionResult(true, null, null);
       throw error;
     }
-    if (s.endedAt !== null) return sessionResult(agent, null, null);
+    if (s.endedAt !== null) return sessionResult(true, null, null);
     const named = await namedByIds(ctx.directory, [
       s.startedBy,
       s.goalSetBy,
@@ -332,7 +333,7 @@ const session: Tool = {
       if (read !== undefined) view.goal = { ...goal, ...read };
     }
     return sessionResult(
-      agent,
+      true,
       view,
       s.guide === null ? null : s.guide.text.length,
     );

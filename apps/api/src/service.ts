@@ -848,7 +848,7 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
   const under = underUser(s);
   if (under !== undefined) {
     const { login, what, rest } = under;
-    if (what === "sessions" && login.includes("/") && rest.length <= 3)
+    if (what === "sessions" && login.includes("/") && rest.length <= 4)
       return await SessionsOps.sessionsRoute(call, login, rest);
     if (what === "goal" && login.includes("/") && rest.length <= 1)
       return await GoalOps.goalRoute(call, login, rest);

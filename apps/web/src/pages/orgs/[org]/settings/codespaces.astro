@@ -195,7 +195,7 @@ function unpushed(c: OrgCodespace): string | null {
                   <div class="set-row-main oc-space">
                     <p class="oc-line">{c.login !== null ? <Who name={c.login} kind="user" link /> : nameOf(c)}<span>in {c.repo === null ? "a repository that's gone" : <a href={repoPath(c.repo)}>{c.repo}</a>}</span></p>
                     <p class="oc-facts">
-                      {c.access ? <span><StateLabel kind="codespace" state={codespaceStanding({ state: c.state, signedIn: null, standingBy: false, agents: 0, held: null, accessEndedAt: null, locked: null })} size="sm" pill={false} />{" "}<Time at={c.stateAt} format="lasting" /></span> : <span><StateLabel kind="codespace" state="access_ended" size="sm" pill={false} />{c.accessEndedAt !== null && <>{" "}<Time at={c.accessEndedAt} /></>}</span>}
+                      {c.access ? <span><StateLabel kind="codespace" state={codespaceStanding({ state: c.state, signedIn: null, standingBy: false, agents: 0, working: null, held: null, accessEndedAt: null, locked: null })} size="sm" pill={false} />{" "}<Time at={c.stateAt} format="lasting" /></span> : <span><StateLabel kind="codespace" state="access_ended" size="sm" pill={false} />{c.accessEndedAt !== null && <>{" "}<Time at={c.accessEndedAt} /></>}</span>}
                       <span>{machineOf(c.size).display_name.split(",")[0]}</span>
                       <span>Last used <Time at={c.usedAt} /></span>
                       {unpushed(c) !== null && <span>{unpushed(c)}</span>}

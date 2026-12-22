@@ -434,6 +434,8 @@ async function main(system: System): Promise<void> {
           used: 3,
           included: 3,
           refused_at: 3,
+          set_by: "plan",
+          lifts_at: null,
         },
         "plan_limit",
       );
@@ -481,6 +483,8 @@ async function main(system: System): Promise<void> {
           used: 2,
           included: 2,
           refused_at: 2,
+          set_by: "plan",
+          lifts_at: null,
         },
         "plan_limit",
       );
@@ -643,6 +647,8 @@ async function main(system: System): Promise<void> {
           used: packs + 200_000,
           included: 300_000,
           refused_at: 330_000,
+          set_by: "plan",
+          lifts_at: null,
         },
         "plan_limit",
       );

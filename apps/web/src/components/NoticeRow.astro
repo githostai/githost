@@ -171,7 +171,7 @@ const ask = archived ? undefined : notice ? (t.actor?.owner_deleted === true ? u
   <span class="n-kind" aria-hidden="true"><Icon name={icon} /></span>
   <div class="n-body">
     {template !== undefined ? (
-      <p class="n-said-by">{t.unread && <span class="sr-only">Unread: </span>}The <strong>{template}</strong> template assigned you to <a class="n-title" href={href}>{label}</a></p>
+      <p class="n-said-by">{t.unread && <span class="sr-only">Unread: </span>}The <strong class="n-template">{template}</strong> template assigned you to <a class="n-title" href={href}>{label}</a></p>
     ) : kind !== undefined && t.actor !== null ? (
       <p class="n-said-by">{t.unread && <span class="sr-only">Unread: </span>}<Who name={t.actor.login} kind={t.actor.type === "Bot" ? "Bot" : "User"} size={16} {...whose(t.actor)} via={t.actor.via} /> {READY_WORDS[kind]} <a class="n-title" href={href}>{label}</a></p>
     ) : (
@@ -187,7 +187,8 @@ const ask = archived ? undefined : notice ? (t.actor?.owner_deleted === true ? u
     <p class="facts-line n-meta">
       {kind === undefined && what !== null && <span class="n-what">{what}</span>}
       {kind !== undefined && times > 1 && <span class="n-what">{times} times</span>}
-      {(kind === undefined || template !== undefined) && t.actor && <span class="n-by">{template !== undefined && "Filed by "}<Who name={t.actor.login} kind={t.actor.type === "Bot" ? "Bot" : "User"} size={16} {...whose(t.actor)} via={t.actor.via} /></span>}
+      {kind === undefined && t.actor && <span class="n-by"><Who name={t.actor.login} kind={t.actor.type === "Bot" ? "Bot" : "User"} size={16} {...whose(t.actor)} via={t.actor.via} /></span>}
+      {template !== undefined && t.actor && <span>Filed by <Who name={t.actor.login} kind={t.actor.type === "Bot" ? "Bot" : "User"} size={16} {...whose(t.actor)} via={t.actor.via} /></span>}
       {t.retired_mention && <span>meant for {t.retired_mention.login}, since retired{typeof t.retired_mention.at === "string" && <>, written <Time at={Date.parse(t.retired_mention.at)} /></>}</span>}
       {place !== null && <span class="n-where">{place}</span>}
       {archived && <span>Repository archived</span>}

@@ -338,7 +338,7 @@ export default async function walk(w: Walk): Promise<void> {
   check(
     "the page says it's off, and stays off",
     off.includes(
-      "ines/scribe can't work here any more. It stays off until an administrator gives it a role here again.",
+      "ines/scribe can't work here anymore. It stays off until an administrator gives it a role here again.",
     ),
     off.slice(0, 500),
   );

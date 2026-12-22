@@ -1,7 +1,7 @@
-// Adding a computer with a code, as Settings → Runners makes the code and says yes to the computer that
+// Adding a computer with a code, as Settings → Computers makes the code and says yes to the computer that
 // answered it: auth's join client at the account the computer will belong to, on the viewer's seal. auth
-// takes these from a person signed in themselves (here) or on their own full-access token (the API, which is
-// never shown the words), never from a browser a token opened, and for an organization only from its owners (docs/contributing/runners.md, "Joining a computer").
+// takes these from a person signed in themselves (here) or on their own full-access token (the API, or a
+// browser it opened; neither is shown the words, so its yes brings them typed), and for an organization only from its owners (docs/contributing/runners.md, "Joining a computer").
 //
 // Bounds, in subrequests: each call 1 (auth). Adding one with other people named looks them up first, 2 at
 // most (the directory).
@@ -134,6 +134,10 @@ const text = (form: FormData, name: string): string => {
   return typeof v === "string" ? v : "";
 };
 
+/** The words alone, however they were typed: commas between them, or a full stop, mustn't cost a code. */
+export const lettersOf = (typed: string): string =>
+  typed.replace(/[^a-z]+/gi, " ").trim();
+
 /** What a join's page shows: the join, or that it's gone; and what a press said. */
 export type JoinPage =
   | { readonly response: Response }
@@ -147,7 +151,7 @@ export type JoinPage =
 
 /**
  * A join's page, its presses and its poll: `?poll=1` answers `{state}` for the page's script, POST
- * `action=add` (with the words it showed, and who else may start agents there) or `action=refuse`. A join that's gone is `view: null`, 404.
+ * `action=add` (with the words it showed or its person typed, and who else may start agents there) or `action=refuse`. A join that's gone is `view: null`: 404, or 200 to a press.
  */
 export async function joinPage(
   s: Services,
@@ -191,7 +195,7 @@ export async function joinPage(
           };
         return {
           view: await addJoin(s, accountId, id, {
-            words: text(form, "words"),
+            words: lettersOf(text(form, "words")),
             others: others.ids,
           }),
           said: null,
@@ -211,6 +215,8 @@ export async function joinPage(
         return { view: null, said: e.message, status: e.status };
       throw e;
     }
-    return { view: null, said, status: said === null ? 404 : 200 };
+    // A press the code didn't outlive is answered by this page, 200: it says the code is done. As a 404 it would be taken
+    // for a save that was lost, and offered to be sent again (lib/kept-words.ts).
+    return { view: null, said, status: request.method === "POST" ? 200 : 404 };
   }
 }

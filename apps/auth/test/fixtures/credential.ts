@@ -384,8 +384,8 @@ const CREDENTIAL_FIXTURES = {
     caller: { kind: "seal", as: "person", token: "session" },
     body: null,
     status: 200,
-    answer: { signedIn: [], opened: [], next: null },
-    match: ["next"],
+    answer: { signedIn: [], opened: { by: null, tokens: [], next: null } },
+    match: ["opened"],
   } satisfies Fixture<null, Credential.WebSessionList>,
   anAgentCanTSignItsPersonSBrowserOut: {
     name: "an agent can't sign its person's browser out",
