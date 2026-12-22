@@ -1908,16 +1908,20 @@ function beganUnderAnother(
   context: Account.Context,
   session: Session.Val,
 ): boolean {
-  const { sql, entity } = context;
-  const person = chainOf(context).at(-1);
-  const from = SessionSql.selectFrom(sql, {
-    accountId: entity.accountId,
+  const from = SessionSql.selectFrom(context.sql, {
+    accountId: context.entity.accountId,
     id: session.id,
   });
+  return from !== undefined && beforeItsPerson(context, from);
+}
+
+/** Whether `at` was before the person the agent answers to now was above it. */
+function beforeItsPerson(context: Account.Context, at: number): boolean {
+  const { sql, entity } = context;
+  const person = chainOf(context).at(-1);
   return (
     person !== undefined &&
-    from !== undefined &&
-    from <
+    at <
       ChainSince.sinceOf(AgentsSql.selectSince(sql, entity.accountId), person)
   );
 }
@@ -2443,13 +2447,16 @@ async function startAs(
           (s) => typeof s?.message === "string",
         )
       : undefined;
-  // A Not yet that conversation may not have heard, or that this one, beginning anew, can't know of.
-  const notYet =
+  /** The agent's own goal, where that's what it starts on. */
+  const itsGoal =
     agentGoal !== undefined &&
     goal !== null &&
     Session.goalKey(Goal.toSession(agentGoal)) === Session.goalKey(goal)
-      ? Goal.standingNotYet(agentGoal)
+      ? agentGoal
       : undefined;
+  // A Not yet that conversation may not have heard, or that this one, beginning anew, can't know of.
+  const notYet =
+    itsGoal === undefined ? undefined : Goal.standingNotYet(itsGoal);
   const tellsNotYet =
     notYet !== undefined &&
     (resumes === undefined || !heardSince(resumes, notYet.at));
@@ -2457,11 +2464,28 @@ async function startAs(
   const toldBefore =
     toldLast === undefined
       ? null
-      : agentGoal === undefined || toldLast.goalVersion === 0
+      : agentGoal === undefined ||
+          (toldLast.goalVersion === 0 && agentGoal.setAt <= toldLast.startedAt)
         ? toldLast.message
         : tellsNotYet || !Goal.isHeld(agentGoal.state)
           ? null
           : Goal.briefOf(agentGoal.body, context.entity.login);
+  // Set before this start, its goal says only a sentence by itself: its brief goes too, to a conversation that
+  // hasn't been told it, unless it's from before somebody else took the agent over (githost#831).
+  const brief =
+    itsGoal === undefined ||
+    beforeItsPerson(context, itsGoal.setAt) ||
+    tellsNotYet ||
+    toldBefore !== null ||
+    (resumes !== undefined && heardSince(resumes, itsGoal.setAt))
+      ? null
+      : Goal.briefOf(itsGoal.body, context.entity.login);
+  const tellsBrief = brief !== null && brief !== body.message;
+  // As the words of whoever starts it, where they wrote it; else as its goal's, once this start is recorded.
+  const message =
+    tellsBrief && itsGoal?.setBy === by.id
+      ? Goal.withBrief(body.message, brief)
+      : body.message;
   // Taken over since, it's told where its unpushed work is and whether that will be saved, and nothing that was
   // said there.
   const leftWork =
@@ -2500,7 +2524,7 @@ async function startAs(
       resumes: resumes?.id,
       native_id: resumes?.nativeId ?? undefined,
       goal: goal ?? undefined,
-      message: body.message ?? undefined,
+      message: message ?? undefined,
       ...(movedOff === undefined ? { stopped_on: from } : { moved_from: from }),
       taken_over: taken,
       repos: reposOf(body.repos, goal, origin),
@@ -2570,7 +2594,7 @@ async function startAs(
         startedBy: by.id,
         goal,
         // Kept on, so another move has it too.
-        message: body.message ?? toldBefore,
+        message: message ?? toldBefore,
         renews: renewed?.id ?? null,
         resumes: resumes?.id ?? null,
         overflowed,
@@ -2593,11 +2617,18 @@ async function startAs(
         goal,
         message: Goal.notYetWords(
           notYet.reason,
-          resumes === undefined && !theirs
+          resumes === undefined && !beforeItsPerson(context, agentGoal.setAt)
             ? Goal.briefOf(agentGoal.body, context.entity.login)
             : null,
         ),
         by: notYet.by,
+        now,
+      });
+    if (tellsBrief && itsGoal !== undefined && itsGoal.setBy !== by.id)
+      SessionSql.setGoal(sql, ref, {
+        goal,
+        message: brief,
+        by: itsGoal.setBy,
         now,
       });
     // Its machine, as its codespace shows it (program#394): a container keeps its size until a start
