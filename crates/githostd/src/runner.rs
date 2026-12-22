@@ -5940,6 +5940,7 @@ impl Runner {
             "fresh" => self.fresh(job),
             "stop" => self.stop(job),
             "retire" => self.retire(job),
+            "save" => self.save_left(job),
             "remove" => self.remove(job),
             "open" => self.open_visit(job),
             k => Err(format!("this runner doesn't know job kind {k:?}")),
@@ -7354,6 +7355,57 @@ impl Runner {
         Ok(v)
     }
 
+    /// What an agent left here as it went on somewhere else, on a machine githost runs (githost#780): saved, and its
+    /// folder stays, since it may come back to it.
+    fn save_left(&self, job: &Job) -> Res<Value> {
+        let session = job.session.as_deref().ok_or("a save job needs a session")?;
+        let login = &job.agent.login;
+        let live = self
+            .state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .sessions
+            .values()
+            .find(|s| &s.agent.login == login)
+            .map(|s| s.session.clone());
+        let ended = match live {
+            // Asleep here as githost ended it, with no machine up to hear.
+            Some(sid) if sid == session => {
+                self.end(&sid, Cause::Stopped, "ended: its agent went on elsewhere")?
+            }
+            Some(_) => {
+                return Ok(json!({ "ok": true, "why": format!("{login} works here again") }));
+            }
+            None => json!({ "ok": true }),
+        };
+        if !ended["unanswered"].is_null() {
+            return Ok(ended);
+        }
+        if ended["ok"] == json!(false) {
+            return Ok(json!({ "ok": false, "work": "later", "error": ended["error"] }));
+        }
+        if !ended["kept"].is_null() {
+            return Ok(json!({ "ok": true, "kept": ended["kept"], "work": ended["work"] }));
+        }
+        let folder = self
+            .state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .ended
+            .get(login)
+            .cloned();
+        let Some(f) = folder else {
+            return Ok(json!({ "ok": true, "work": "none" }));
+        };
+        if f.kept {
+            return Ok(json!({ "ok": true, "kept": f.saved, "work": "saved" }));
+        }
+        let Some((_, kept, work)) = self.save_again(job, &f, "once it went on elsewhere") else {
+            return Ok(json!({ "unanswered": LEFT_TO_NEXT }));
+        };
+        Ok(json!({ "ok": true, "kept": kept, "work": work }))
+    }
+
     /// On a retired agent's own machine, what wasn't saved to githost made into downloads for its person
     /// (kept_zip.rs), each named in the answer's `kept` beside why it wasn't saved: a repository's in its own
     /// entry, and the files in none in one of theirs. The agent's saved folder stays then, until githost is told to
@@ -7468,7 +7520,7 @@ impl Runner {
         });
         // Its session ended here before this job, and not all its work was saved then.
         if !f.kept && (self.cfg.codespace() || !self.cfg.persons()) && v["kept"].is_null() {
-            let Some((after, kept, work)) = self.save_again(job, &f) else {
+            let Some((after, kept, work)) = self.save_again(job, &f, "once it was retired") else {
                 return Ok(json!({ "unanswered": LEFT_TO_NEXT }));
             };
             f = after;
@@ -7958,13 +8010,14 @@ impl Runner {
             .collect()
     }
 
-    /// A retired agent's folder on a machine githost runs, whose last try didn't save all its work: tried again, with what
-    /// githost gives for it now. What was saved then isn't pushed again, and the answer names it still. `None`: cut
+    /// The folder of an agent retired, or gone on somewhere else (`when`), on a machine githost runs, whose last try didn't
+    /// save all its work: tried again, with what githost gives for it now. What was saved then isn't pushed again, and the answer names it still. `None`: cut
     /// off by the codespace's stop, so it's left to the next start.
     fn save_again(
         &self,
         job: &Job,
         folder: &EndedFolder,
+        when: &str,
     ) -> Option<(EndedFolder, Vec<Value>, &'static str)> {
         let login = &job.agent.login;
         let missing = self.clones_back_to_end(&folder.workdir)?;
@@ -7990,7 +8043,7 @@ impl Runner {
                 &folder.workdir,
                 &t,
                 &format!(
-                    "Saved from the {} {login} worked in, once it was retired.",
+                    "Saved from the {} {login} worked in, {when}.",
                     if self.cfg.codespace() {
                         "codespace"
                     } else {
@@ -10648,6 +10701,7 @@ fn moved_line(from: &crate::api::MovedFrom, login: &str) -> String {
             )
         },
     );
+    let work = saves_line(from).map_or(work, str::to_owned);
     format!(
         "\nYou moved here because {why}. You were in the middle of your work, and this is a new \
          conversation in a new folder. {work} See what's already pushed before you do anything \
@@ -10659,13 +10713,37 @@ fn moved_line(from: &crate::api::MovedFrom, login: &str) -> String {
 /// What a stopped agent that's started again on another machine is told: nothing it said or did there
 /// came with it.
 fn stopped_line(from: &crate::api::MovedFrom, login: &str) -> String {
+    let work = saves_line(from).map_or_else(
+        || {
+            format!(
+                "What you hadn't pushed was pushed to a branch named `ended/{login}/<time>` in each repository, \
+                 unless that failed: look for it, and for what else is pushed, before you do anything again."
+            )
+        },
+        |saves| format!("{saves} See what's already pushed before you do anything again."),
+    );
     format!(
         "\nYou were stopped, and you're started again on another machine: this is a new conversation \
-         in a new folder. What you hadn't pushed was pushed to a branch named `ended/{login}/<time>` in \
-         each repository, unless that failed: look for it, and for what else is pushed, before you do \
-         anything again.{}",
+         in a new folder. {work}{}",
         left_there(from, login)
     )
+}
+
+/// What githost is to do about what an agent may have left unpushed on the machine it was on, where that's one of
+/// githost's or a codespace and its session's end there didn't save it.
+fn saves_line(from: &crate::api::MovedFrom) -> Option<&'static str> {
+    match from.saves.as_deref()? {
+        "now" => Some(
+            "Anything you hadn't pushed there is being saved to a branch now, and githost tells you which. \
+             Files in no repository stay in your folder there.",
+        ),
+        "next-start" => Some(
+            "Anything you hadn't pushed is still in the codespace you worked in. When that codespace next \
+             starts, githost saves it to a branch and tells you which. Your person can start it sooner. \
+             Files in no repository stay in your folder there.",
+        ),
+        _ => None,
+    }
 }
 
 /// Where to read the conversation an agent left on another machine, and what it was started with there.
@@ -11016,6 +11094,22 @@ mod tests {
             stopped.contains("pushed to a branch named `ended/ada/wren/<time>` in each repository"),
             "{stopped}"
         );
+        // What its machine still has is on no branch yet, so it isn't sent to look for one.
+        for (saves, says) in [
+            ("now", "being saved to a branch now"),
+            ("next-start", "When that codespace next starts"),
+        ] {
+            let from = serde_json::from_value(json!({ "session": "s1", "saves": saves })).unwrap();
+            for told in [
+                stopped_line(&from, "ada/wren"),
+                moved_line(&from, "ada/wren"),
+            ] {
+                assert!(told.contains(says), "{told}");
+                assert!(!told.contains("ended/"), "{told}");
+                assert!(told.contains("Files in no repository stay"), "{told}");
+                assert!(!told.contains("stayed there"), "{told}");
+            }
+        }
         assert!(
             stopped.contains("`gh api users/ada%2Fwren/sessions/s1/transcript`"),
             "{stopped}"

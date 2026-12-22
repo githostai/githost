@@ -706,8 +706,17 @@ class FakeRepoDomainBase extends DurableObject<Env> {
  */
 class FakeTenantDomain extends FakeRepoDomainBase {
   override async fetch(request: Request): Promise<Response> {
-    if (new URL(request.url).pathname !== "/reach/named")
-      return super.fetch(request);
+    const { pathname } = new URL(request.url);
+    if (pathname === "/views/writes") {
+      await super.fetch(request);
+      return Response.json({
+        among: [],
+        first: [],
+        several: false,
+        ...(await this.ctx.storage.get<object>("writes")),
+      });
+    }
+    if (pathname !== "/reach/named") return super.fetch(request);
     const body: unknown = await request.clone().json();
     // Kept as sent, like every call.
     await super.fetch(request);
