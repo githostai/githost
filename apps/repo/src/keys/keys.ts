@@ -586,8 +586,10 @@ const MAX_AGENT_ASKS = 3;
 const MAX_BECAUSE = 200;
 /** Most asks that are over an object keeps, the latest. */
 const MAX_ASKS_OVER = 50;
-/** Most people an ask's line goes to: a fixed number of calls, whatever the chain (key-asks.md). */
-const MAX_TOLD = 2;
+/** Most people the agent answers to that an ask's line goes to: a fixed number of calls, whatever the chain (key-asks.md). */
+const MAX_NEAR = 2;
+/** Most people told of an ask: those, and whoever saved a key of the name. */
+const MAX_TOLD = MAX_NEAR + 1;
 
 /** Who asked to use a key: an agent, a CI job by its id, or the repository's mirror by the repository's. */
 interface UsedBy {
@@ -874,6 +876,7 @@ export {
   MAX_ASKS,
   MAX_ASKS_OVER,
   MAX_BECAUSE,
+  MAX_NEAR,
   MAX_TOLD,
   KEEP_USED_MS,
   USED_IN,

@@ -3,11 +3,11 @@
 // wherever it works. The agent asks on its own token, at its home; whoever may save there answers (account-keys-ops.ts
 // front).
 //
-// Subrequests: an ask, the keys object (1), the directory (1), a delivery to each told (2) and who was told kept (1);
+// Subrequests: an ask, the keys object (1), the directory (1), a delivery to each told (3) and who was told kept (1);
 // the rest, the keys object (1), and to show who has the key, homes elsewhere (at most MAX_HOMES).
 import * as DirectoryRead from "@githost/directory/read";
 import type * as Keys from "../../keys/keys.ts";
-import { MAX_TOLD, keysName } from "../../keys/keys.ts";
+import { MAX_NEAR, keysName } from "../../keys/keys.ts";
 import * as AsksTell from "../../keys/keys-asks-tell.ts";
 import * as KeysClient from "../../keys/keys-client.ts";
 import type * as KeysParse from "../../keys/keys-parse.ts";
@@ -15,12 +15,16 @@ import * as DirectorySql from "../directory/directory-sql.ts";
 import * as OwnersSql from "../reach/owners-sql.ts";
 import * as ReachSql from "../reach/reach-sql.ts";
 import type * as Tenant from "../tenant.ts";
+import * as Waiting from "../waiting/waiting.ts";
 import * as WaitingSql from "../waiting/waiting-sql.ts";
 import type * as AccountKeys from "./account-keys.ts";
 import * as AccountKeysOps from "./account-keys-ops.ts";
 
 /** Most people above an agent looked through for those who may give it the key. */
 const MAX_ABOVE = 10;
+
+/** Somebody an ask may go to. */
+type Person = Omit<Keys.Told, "chain">;
 
 /** Whether `id` may save and give keys here: the person themself, or an owner of the organization. */
 const mayGive = ({ entity, sql }: Tenant.Context, id: number): boolean =>
@@ -29,19 +33,22 @@ const mayGive = ({ entity, sql }: Tenant.Context, id: number): boolean =>
     : id === entity.tenantId;
 
 /**
- * Whom an ask goes to, first the person who saved a key of the name (`saver`), then those who answer for the agent,
- * nearest first; each only while they may give it. Where nobody above the agent owns the organization, its first
- * owners, so no ask is kept that nobody hears of. An agent homed here may know who they are.
+ * Whom an ask goes to: `near`, those who answer for the agent, nearest first, and `saver`, whoever saved a key of the
+ * name; each only while they may give it. Where nobody above the agent owns the organization, its first owners are
+ * `near`, so no ask is kept that nobody hears of. An agent homed here may know who they are, and not who saved a key.
  */
 async function hearersOf(
   context: Tenant.Context,
   agentId: number,
   saver: number | null,
-): Promise<readonly Keys.Told[]> {
+): Promise<{
+  readonly near: readonly Person[];
+  readonly saver: Person | null;
+}> {
   const { directory, sql } = context;
   const owners =
     context.entity.kind === "Organization"
-      ? OwnersSql.selectOwnerIds(sql).slice(0, MAX_TOLD)
+      ? OwnersSql.selectOwnerIds(sql).slice(0, MAX_NEAR)
       : [];
   const [accounts, above] = await DirectoryRead.batch(directory, [
     DirectoryRead.accountsByIdsQuery([
@@ -50,7 +57,7 @@ async function hearersOf(
     ]),
     DirectoryRead.peopleAboveQuery(agentId, MAX_ABOVE),
   ]);
-  const people = (ids: readonly number[]): readonly Keys.Told[] =>
+  const people = (ids: readonly number[]): readonly Person[] =>
     ids.flatMap((id) => {
       const a = accounts.find(
         (row) =>
@@ -59,13 +66,14 @@ async function hearersOf(
           row.revoked === 0 &&
           row.retired_at === null,
       );
-      return a === undefined ? [] : [{ id, login: a.login, chain: true }];
+      return a === undefined ? [] : [{ id, login: a.login }];
     });
-  const near = [
-    ...people(saver === null ? [] : [saver]),
-    ...above.map((p) => ({ id: p.id, login: p.login, chain: true })),
-  ].filter((p) => mayGive(context, p.id));
-  return near.length > 0 ? near : people(owners);
+  const may = (p: Person): boolean => mayGive(context, p.id);
+  const near = above.map((p) => ({ id: p.id, login: p.login })).filter(may);
+  return {
+    near: near.length > 0 ? near : people(owners),
+    saver: people(saver === null ? [] : [saver]).find(may) ?? null,
+  };
 }
 
 /** POST /account-keys/asks: an agent homed here asks for a key of its person's, or its organization's. */
@@ -90,13 +98,14 @@ async function ask(
   if (asked.again && asked.line !== null && before.length > 0)
     return {
       ...made,
-      reached: before.map((t) => t.login),
+      reached: before.filter((t) => t.chain).map((t) => t.login),
       page: asked.line.url,
     };
   const login = (id: number): string =>
     DirectorySql.selectAccount(sql, id)?.login ?? String(id);
   const org = entity.kind === "Organization";
   const { name } = asked.ask;
+  const { near, saver } = await hearersOf(context, agentId, asked.saver);
   const sent = await AsksTell.tellAsk(
     env,
     {
@@ -109,20 +118,23 @@ async function ask(
     },
     asked.ask,
     login(agentId),
-    await hearersOf(context, agentId, asked.saver),
+    near,
+    saver,
     async (id) => mayGive(context, id),
   );
-  const [first] = sent.told;
-  if (first !== undefined)
-    WaitingSql.setKey(sql, {
-      agentId,
-      ask: keysName(home) + "." + String(asked.ask.id),
-      on: { account: first.id, repoId: null, at: asked.ask.askedAt },
-    });
+  WaitingSql.setKey(sql, {
+    agentId,
+    ask: keysName(home) + "." + String(asked.ask.id),
+    on: {
+      account: Waiting.keyWaitsFor(sent.told),
+      repoId: null,
+      at: asked.ask.askedAt,
+    },
+  });
   await KeysClient.told(keys, home, asked.ask.id, sent);
   return {
     ...made,
-    reached: sent.told.map((t) => t.login),
+    reached: sent.told.filter((t) => t.chain).map((t) => t.login),
     page: sent.line.url,
   };
 }

@@ -12743,8 +12743,8 @@ describe("the feed and reviews, as a reader sees them", () => {
         home,
         "PUT",
         "/waiting/key",
-        { kind: "service", iss: "repo", purpose: "authorize", for: null },
-        { agentId: A.agent, ask: "r7.3", on },
+        { kind: "service", iss: "repo", purpose: "authorize", for: "agent" },
+        { ask: "r7.3", on },
       );
     const at = Date.now();
     const on = { account: A.person, repoId: 7, at };
@@ -12765,6 +12765,15 @@ describe("the feed and reviews, as a reader sees them", () => {
     await tell(null);
     await tell(null);
     expect(await keys()).toEqual([]);
+    // One for no agent says nothing of any.
+    const nobody = await call(
+      home,
+      "PUT",
+      "/waiting/key",
+      { kind: "service", iss: "repo", purpose: "authorize", for: null },
+      { ask: "r7.3", on },
+    );
+    expect(nobody.status).toBe(401);
   });
 
   it("says what an agent is waiting on, from its pull requests, mentions and messages, until each is answered", async () => {

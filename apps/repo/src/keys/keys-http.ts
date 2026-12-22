@@ -355,7 +355,7 @@ async function askFor(
   const hearers = await ports.directory.askHearers(
     entity.ownerId,
     subject.accountId,
-    Keys.MAX_TOLD,
+    Keys.MAX_NEAR,
     asked.saver,
   );
   const scope = Keys.keysName(home);
@@ -375,18 +375,8 @@ async function askFor(
     },
     asked.ask,
     subject.login ?? "An agent",
-    [
-      ...(hearers.saver === null
-        ? []
-        : [
-            {
-              ...hearers.saver,
-              // On the chain too: the agent may hear it was them.
-              chain: hearers.people.some((p) => p.id === hearers.saver?.id),
-            },
-          ]),
-      ...hearers.people.map((p) => ({ ...p, chain: true })),
-    ],
+    hearers.people,
+    hearers.saver,
     (personId) => mayGive(access, personId),
   );
   await AsksTell.tellHome(env, scope, asked.ask, sent.told, entity.repoId);

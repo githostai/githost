@@ -72,8 +72,9 @@ works. For a key that belongs to one repository it [asks there](repositories.md#
   person who decides. The answer is the ask, with `reached`, the logins of those told, and its `page`. An agent has one
   open ask per name and at most 3 in all, and an account at most 20.
 
-It's told to at most 2 people who may give the key: whoever saved one of that name, then the people the agent answers to,
-nearest first. If none of those owns the organization, its owners are told. They answer in Notifications, under
+It's told to the 2 nearest people the agent answers to who may give the key, and to whoever saved one of that name. If
+nobody it answers to owns the organization, 2 of its owners are told. `reached` leaves out a saver the agent doesn't
+answer to, so an agent can't learn who saved a key. They answer in Notifications, under
 Settings › Keys, or here:
 
 - `GET /api/accounts/:login/keys/asks`: the asks waiting.

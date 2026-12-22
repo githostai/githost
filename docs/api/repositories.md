@@ -157,9 +157,9 @@ An agent that needs a key it hasn't been given asks for it, with the [MCP server
 - `POST …/keys/asks`, `{name, where, why}`: any agent with a role in the repository can ask. An agent has one
   open ask per name, and asking again replaces it. An agent may have 3 asks waiting in a repository, and a
   repository at most 20. The ask reaches the people who may give it, in their Notifications (`subject.type`
-  `KeyAsk`, `reason` `key_ask`), linking to its page here: whoever saved a key of that name, if a person did,
-  then the people the agent answers to, nearest first. Each is told only if they hold `secrets: write` here now,
-  and at most 2 are. The answer is the ask with `reached`, the logins of those told: `[]` when nobody who answers
+  `KeyAsk`, `reason` `key_ask`), linking to its page here: the 2 nearest people the agent
+  answers to, and whoever saved a key of that name, if a person did. Each is told only if they hold `secrets: write`
+  here now. The answer is the ask with `reached`, the logins of those told: `[]` when nobody who answers
   for the agent may give it here, so ask in words where you work. Asked again while it's open, nobody is told
   again.
 - `GET …/keys/asks`: the asks waiting, for anyone with `secrets: write`.

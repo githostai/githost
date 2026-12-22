@@ -2,7 +2,7 @@
 // as an ask in their Notifications, and, once it's over, to those same people, whose line leaves what's waiting for them,
 // and to an agent that was refused.
 //
-// Who hears an ask: a person who saved a key of that name here, then the people who answer for the agent as the
+// Who hears an ask: the people who answer for the agent, then a person who saved a key of that name here, as the
 // directory says now (never the seal's chain, which keeps whoever stood there when it was minted), each only if they
 // may give it here now (the front's `mayGive`), at most Keys.MAX_TOLD. Nobody else, and the answer names only those
 // told, never who was checked: asking needs only a role inside, and mustn't tell an agent who holds secrets here.
@@ -16,7 +16,7 @@
 //
 // The agent's home hears that it waits for them, and when it no longer does, so its page can say so.
 //
-// Subrequests: an ask, `mayGive` for at most MAX_TOLD + 1 people, a delivery to each told (1 each) and its home (1). An
+// Subrequests: an ask, `mayGive` for at most MAX_TOLD people, a delivery to each told (1 each) and its home (1). An
 // alarm's: one ask's end, a delivery to each told (1 each), its home (1), and for a no the decliner's login (1) and a message to the agent (1).
 import type { DurableObjectStorage } from "@cloudflare/workers-types";
 import { reads } from "@githost/directory/d1";
@@ -28,7 +28,7 @@ import * as InboxClient from "../inbox/inbox-client.ts";
 import type * as Inbox from "../inbox/inbox.ts";
 import { mintRepoSeal } from "../repo/mint.ts";
 import * as TenantClient from "../tenant/tenant-client.ts";
-import type * as Waiting from "../tenant/waiting/waiting.ts";
+import * as Waiting from "../tenant/waiting/waiting.ts";
 import * as KeysHomes from "./keys-homes.ts";
 import * as Keys from "./keys.ts";
 import * as KeysSql from "./keys-sql.ts";
@@ -103,25 +103,24 @@ const deliveryOf = (
 });
 
 /**
- * Tell a new ask to who may give it: `candidates` in order (the saver, then those who answer for the agent), each
- * checked, until MAX_TOLD are told. Answers those told, and where the line stands.
+ * Tell a new ask to who may give it: `near`, those who answer for the agent, in order, each checked, the
+ * nearest MAX_NEAR; then `saver`, whoever saved a key of the name, when that's somebody else. The saver never takes anyone's
+ * place, nor comes before them: the agent reads who of `near` was told, and it would change when a key of the name is
+ * there. Answers those told, and where the line stands.
  */
 async function tellAsk(
   env: Env,
   at: AskAt,
   ask: Keys.Ask,
   agentLogin: string,
-  candidates: readonly Keys.Told[],
+  near: readonly Omit<Keys.Told, "chain">[],
+  saver: Omit<Keys.Told, "chain"> | null,
   mayGive: (personId: number) => Promise<boolean>,
 ): Promise<Keys.ToldBody> {
   const line = lineOf(env, at, ask);
   const told: Keys.Told[] = [];
-  const seen = new Set<number>();
-  for (const person of candidates.slice(0, Keys.MAX_TOLD + 1)) {
-    if (told.length >= Keys.MAX_TOLD) break;
-    if (seen.has(person.id)) continue;
-    seen.add(person.id);
-    if (!(await mayGive(person.id))) continue;
+  const tell = async (person: Keys.Told): Promise<void> => {
+    if (!(await mayGive(person.id))) return;
     const heard = await deliver(env, person.id, {
       ...deliveryOf(line, agentLogin + " would like " + at.what, ask.askedAt),
       event: "key-ask:" + at.scope + ":" + String(ask.id),
@@ -131,7 +130,11 @@ async function tellAsk(
       state: { v: ask.askedAt, now: { ask: "1" }, was: { ask: "0" } },
     });
     if (heard) told.push(person);
-  }
+  };
+  const nearest = near.slice(0, Keys.MAX_NEAR);
+  for (const { id, login } of nearest) await tell({ id, login, chain: true });
+  if (saver !== null && !nearest.some((p) => p.id === saver.id))
+    await tell({ ...saver, chain: false });
   return { told, line };
 }
 
@@ -150,12 +153,13 @@ async function waits(
       }),
     },
     { tenantId: ask.ownerId },
-    { agentId: ask.agentId, ...body },
+    body,
   );
 }
 
 /**
- * The agent's home hears that it waits for the first person told, for a repository's key. The ask stands without it, so a
+ * The agent's home hears that it waits for a repository's key, whoever was told: the agent reads this, so whether
+ * somebody heard who doesn't answer for it mustn't show. The ask stands without it, so a
  * failure is logged alone: the agent may be asked to go on sooner than it need be.
  */
 async function tellHome(
@@ -165,12 +169,10 @@ async function tellHome(
   told: readonly Keys.Told[],
   repoId: number,
 ): Promise<void> {
-  const [first] = told;
-  if (first === undefined) return;
   try {
     await waits(env, ask, {
       ask: scope + "." + String(ask.id),
-      on: { account: first.id, repoId, at: ask.askedAt },
+      on: { account: Waiting.keyWaitsFor(told), repoId, at: ask.askedAt },
     });
   } catch (error) {
     console.error(
@@ -180,12 +182,20 @@ async function tellHome(
   }
 }
 
-/** The same home, once the ask is over. One that's gone waits for nothing. */
+/**
+ * The same home, once the ask is over. One that refuses (gone, or for good) is let go: the row lapses by itself, and
+ * the asks after this one, of agents with other homes, would wait on it.
+ */
 async function endWait(env: Env, scope: string, ask: Keys.Ask): Promise<void> {
   try {
     await waits(env, ask, { ask: scope + "." + String(ask.id), on: null });
   } catch (error) {
-    if (!(error instanceof HttpError && error.status === 404)) throw error;
+    if (!(
+      error instanceof HttpError &&
+      error.status >= 400 &&
+      error.status < 500
+    ))
+      throw error;
   }
 }
 

@@ -391,11 +391,11 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/keys/asks",
     accepts: [principal, COLLAB],
-    subrequests: 10,
+    subrequests: 11,
     // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
     rows: { read: 2, written: 0 },
     summary:
-      "An agent with a role here asks for a key it lacks: {name, where, why}. 201 the ask, with `reached`: the logins of those told (key-asks.md). can() (1), the keys object (1), the directory (1), canNow for at most 3 people (3), a delivery to at most 2 (2), the agent's home (1), and who was told kept (1).",
+      "An agent with a role here asks for a key it lacks: {name, where, why}. 201 the ask, with `reached`: the logins of those told (key-asks.md). can() (1), the keys object (1), the directory (1), canNow for at most 3 people (3), a delivery to at most 3 (3), the agent's home (1), and who was told kept (1).",
   },
   {
     aspect: "keys",

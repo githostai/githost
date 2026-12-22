@@ -20,7 +20,9 @@ import { openBox } from "@githost/lib/sealed-box";
 import * as CiSecretsOps from "../src/ci/ci-secrets-ops.ts";
 import { sealValue } from "../src/ci/secret-seal.ts";
 import type * as Inbox from "../src/inbox/inbox.ts";
+import * as AsksTell from "../src/keys/keys-asks-tell.ts";
 import * as Keys from "../src/keys/keys.ts";
+import * as Waiting from "../src/tenant/waiting/waiting.ts";
 import type { KeysDomain } from "../src/keys/keys-domain.ts";
 import * as KeysSql from "../src/keys/keys-sql.ts";
 import { KEYS_ROUTES, REPO_KEYS_ROUTES } from "../src/keys/keys-routes.ts";
@@ -1853,7 +1855,9 @@ describe("an agent asks for a key it lacks", () => {
     expect(await readyFor(OWNER, repoId)).toEqual(["key"]);
     // Its home says it waits for them, so its page can.
     const whole = "r" + String(repoId) + "." + String(asked.id);
-    expect(await waitsFor(agent.ownerId, agent.id)).toEqual([whole]);
+    expect(await waitsFor(agent.ownerId, agent.id)).toEqual([
+      { ask: whole, account: OWNER },
+    ]);
     // Looked at, it still waits for them.
     await ok(
       call(
@@ -2029,8 +2033,12 @@ describe("an agent asks for a key it lacks", () => {
     const asked = await ok(
       asPerson<Reached>(repoId, "POST", "/keys/asks", ASK, asAgentOf(agent)),
     );
-    // Told, as the one who saved it; the agent learns nothing of who, or that the key is here.
+    // Told, as the one who saved it; the agent learns nothing of who, or that the key is here: its answer and what its
+    // home says it waits for are as where nobody was told ("reaches nobody", below).
     expect(asked.reached).toEqual([]);
+    expect(await waitsFor(ORG, agent.id)).toEqual([
+      { ask: "r" + String(repoId) + "." + String(asked.id), account: null },
+    ]);
     expect(await keyAsksOf(person(OWNER), repoId)).toMatchObject([
       { reason: "key_ask" },
     ]);
@@ -2039,6 +2047,51 @@ describe("an agent asks for a key it lacks", () => {
       asPerson<Reached>(repoId, "POST", "/keys/asks", ASK, asAgentOf(agent)),
     );
     expect(again.reached).toEqual([]);
+  });
+
+  it("names the same people to the agent whether or not a key of the name is there, and whoever saved it", async () => {
+    const repoId = await makeRepo();
+    const agent = await makeAgent(repoId);
+    await openInbox(OWNER);
+    await openInbox(WRITER);
+    await openInbox(agent.id);
+    const who = (id: number) => ({ id, login: "p" + String(id) });
+    const near = [who(OWNER), who(WRITER)];
+    const named = async (id: number, saver: number | null) => {
+      const { told } = await AsksTell.tellAsk(
+        env as never,
+        {
+          repo: null,
+          scope: "r" + String(repoId),
+          page: "/settings/keys",
+          what: "MAPS_TOKEN",
+        },
+        {
+          id,
+          agentId: agent.id,
+          ownerId: agent.ownerId,
+          name: "MAPS_TOKEN",
+          place: WHERE,
+          why: "Ships",
+          askedAt: 1,
+          workRepoId: null,
+        } as Keys.Ask,
+        "scout",
+        near,
+        saver === null ? null : who(saver),
+        async () => true,
+      );
+      return {
+        heard: told.length,
+        named: told.filter((t) => t.chain).map((t) => t.id),
+        waits: Waiting.keyWaitsFor(told),
+      };
+    };
+    const plain = { heard: 2, named: [OWNER, WRITER], waits: OWNER };
+    expect(await named(901, null)).toEqual(plain);
+    expect(await named(902, WRITER)).toEqual(plain);
+    // Somebody the agent doesn't answer to hears it too, and takes nobody's place.
+    expect(await named(903, agent.id)).toEqual({ ...plain, heard: 3 });
   });
 
   it("reaches nobody when nobody who answers for the agent may give it here, and says so", async () => {
@@ -2054,6 +2107,9 @@ describe("an agent asks for a key it lacks", () => {
     expect(asked.reached).toEqual([]);
     expect(await keyAsksOf(person(OWNER), repoId)).toEqual([]);
     expect(await keyAsksOf(person(WRITER), repoId)).toEqual([]);
+    expect(await waitsFor(ORG, agent.id)).toEqual([
+      { ask: "r" + String(repoId) + "." + String(asked.id), account: null },
+    ]);
     // It's still there to answer.
     expect((await asksOf(repoId)).map((a) => a.id)).toEqual([asked.id]);
     // Somebody it answers to may give it by the time it asks again: they're looked for each time, until one is told.

@@ -1604,9 +1604,9 @@ const TENANT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/account-keys/asks",
     accepts: [principal, service(["mcp"], "keys")],
-    subrequests: 5,
+    subrequests: 6,
     summary:
-      "At an agent's home, by that agent on its own token: ask for a key of its person's, or its organization's, it lacks: {name, where, why, repoId?}. 201 Keys.AskMade, with who heard. The keys object (1), the directory (1), a delivery to at most 2 (2), and who was told kept (1).",
+      "At an agent's home, by that agent on its own token: ask for a key of its person's, or its organization's, it lacks: {name, where, why, repoId?}. 201 Keys.AskMade, with who heard. The keys object (1), the directory (1), a delivery to at most 3 (3), and who was told kept (1).",
     // What it now waits for is a row and its index: 2 written.
     rows: { read: 60, written: 3 },
   },
@@ -2408,7 +2408,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["repo"], "authorize")],
     subrequests: 0,
     summary:
-      "At an agent's home, from where it asked for a key: Waiting.Key, the ask and the first person told, or `on` null once it's over. 204, and again the same.",
+      "At an agent's home, from where it asked for a key, on a seal for that agent: Waiting.Key without its agentId, the ask and the first person told who answers for the agent, or `on` null once it's over. 204, and again the same.",
     rows: { read: 4, written: 3 },
   },
   {

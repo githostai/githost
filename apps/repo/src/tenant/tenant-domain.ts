@@ -265,18 +265,19 @@ const scopeIn = (raw: unknown): string | null =>
 
 const isId = (v: unknown): v is number => isInt(v) && v > 0;
 
-/** `PUT /waiting/key`'s body. */
-function keyWaitIn({
-  agentId,
-  ask,
-  on,
-}: Readonly<Record<string, unknown>>): Waiting.Key {
-  if (!isId(agentId) || typeof ask !== "string" || !/^[ra]\d+\.\d+$/.test(ask))
-    return contract("agentId, and ask: an ask's whole id, r12.3 or a5.3");
+/** `PUT /waiting/key`'s body, for `agentId`, the agent its seal is for. */
+function keyWaitIn(
+  agentId: number,
+  { ask, on }: Readonly<Record<string, unknown>>,
+): Waiting.Key {
+  if (typeof ask !== "string" || !/^[ra]\d+\.\d+$/.test(ask))
+    return contract("ask: an ask's whole id, r12.3 or a5.3");
   if (on === null) return { agentId, ask, on };
   if (!isObject(on)) return contract("on: who was told, or null");
   const { account, repoId, at } = on;
-  return isId(account) && (repoId === null || isId(repoId)) && isInt(at)
+  return (account === null || isId(account)) &&
+    (repoId === null || isId(repoId)) &&
+    isInt(at)
     ? { agentId, ask, on: { account, repoId, at } }
     : contract("on: {account, repoId, at}");
 }
@@ -1156,7 +1157,13 @@ class TenantDomain extends DurableObject<Env> {
         return this.status(access, key, url, params, request);
       case "waiting":
         if (key === "PUT /waiting/key") {
-          WaitingSql.setKey(context.sql, keyWaitIn(await readObject(request)));
+          WaitingSql.setKey(
+            context.sql,
+            keyWaitIn(
+              TenantAuth.claimedAgentId(access),
+              await readObject(request),
+            ),
+          );
           return noContent();
         }
         return json(WaitingOps.waiting(access, Date.now()));
