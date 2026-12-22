@@ -234,6 +234,7 @@ function sessionAccount(s: Sent): Answer | undefined {
           exhaustedAt: null,
         },
         lowered: null,
+        ended: false,
       } satisfies Session.UsageRecorded,
     };
   return undefined;

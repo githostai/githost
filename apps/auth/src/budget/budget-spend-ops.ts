@@ -1164,7 +1164,8 @@ const RAISED_TRIES = 6;
 /**
  * The budget/raised message, at a budget that was spent and has something left again: tell a page of
  * the agents that spent from it (POST /budget/above at each, 1 call each), then queue the next page.
- * Never throws: a page that fails is tried again later, and passed over in the end.
+ * Never throws: a page that fails is tried again later, and passed over in the end. Each is told with the
+ * raise's one time, so an agent that heard it on an earlier try isn't woken by it again.
  */
 async function tellRaised(
   context: Account.Context,
@@ -1175,6 +1176,7 @@ async function tellRaised(
   // Spent again since, or retired: they'd hear nothing they can use.
   if (Ledger.spentAt(books) !== null) return;
   const page = raisedPage(context, books, message.after);
+  const at = message.at ?? Date.now();
   let failed = false;
   try {
     // Its own was taken away: what they spend from is what it spends from (1 call or more).
@@ -1190,7 +1192,7 @@ async function tellRaised(
         BudgetClient.raisedAbove(
           access,
           { accountId: id },
-          { budgetId: books.self, left: Budget.headroomOf(now.state) },
+          { budgetId: books.self, left: Budget.headroomOf(now.state), at },
         ),
       ),
     );
@@ -1203,7 +1205,7 @@ async function tellRaised(
   if (failed && tries < RAISED_TRIES) {
     QueueSql.enqueue<Budget.RaisedMessage>(
       sql,
-      { type: "budget/raised", after: message.after, tries },
+      { type: "budget/raised", after: message.after, tries, at },
       {
         priority: Queue.PRIORITY_BACKGROUND,
         scheduled: Date.now() + RETRY_MS * 2 ** (tries - 1),
@@ -1215,7 +1217,7 @@ async function tellRaised(
   if (page.length === RAISED_PAGE && last !== undefined)
     QueueSql.enqueue<Budget.RaisedMessage>(
       sql,
-      { type: "budget/raised", after: last },
+      { type: "budget/raised", after: last, at },
       { priority: Queue.PRIORITY_BACKGROUND },
     );
 }
@@ -1261,7 +1263,6 @@ function noteRaised(context: Account.Context): void {
 async function raised(
   access: Account.ContextAccess,
   body: Budget.AboveBody,
-  now: number,
 ): Promise<void> {
   BudgetOps.requireBudgetOf(access, body.budgetId);
   const { context } = access;
@@ -1277,7 +1278,7 @@ async function raised(
     SessionSql.setHeld(sql, entity.accountId, null);
     SessionOps.restop(context);
   });
-  await BudgetOps.tell(access, {
+  const told = await BudgetOps.tell(access, {
     to: entity.accountId,
     news: "funded",
     by: body.budgetId,
@@ -1288,8 +1289,15 @@ async function raised(
         : ", " +
           Budget.usdDown(body.left) +
           " to spend between you and the rest of your team"),
-    at: now,
+    at: body.at,
   });
+  // Hearing it is what wakes it, so the budget's queue has to know to ask again (tellRaised, githost#858).
+  if (!told)
+    throw new HttpError({
+      status: 503,
+      type: "unavailable",
+      message: "It couldn't be told its budget was raised; try again shortly",
+    });
 }
 
 export type { UsedQuery };

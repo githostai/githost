@@ -515,7 +515,7 @@ async function down(
     { runnerId: c.id },
     "down",
     new Request("https://runner-queue.local/", { method: "POST" }),
-    entity.accountId,
+    { person: entity.accountId, zone: null },
   );
   if (answer.status === 404) return false;
   if (!answer.ok)

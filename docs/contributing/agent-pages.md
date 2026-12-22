@@ -120,8 +120,9 @@ all.
   answer; who said not yet, when and why, kept until it's answered again or the goal is changed; and, once it's done,
   "Asked for: … It's done.", with who called it done on the line under it. "Done" never stands without who called it.
   Colleagues see none of this but that it says it's done, and nothing once it is; a stranger sees no goal at all.
-- **What it needs from you is the header's second line.** A goal that says it's done, to someone who may answer it,
-  puts **Waiting for you** in the badge in place of Working, timed from when it said so, and "It says it's done, and
+- **What it needs from you is the header's second line.** A goal that says it's done, to whoever set it or
+  whom the agent answers to directly (`spoke-words.ts` `goalWaitsOn`; one an agent above it set is that agent's to
+  answer first, and anyone above may still answer it at the goal), puts **Waiting for you** in the badge in place of Working, timed from when it said so, and "It says it's done, and
   waits for your Done or Not yet on its goal." under it, adding "It's still working meanwhile." if it is. The goal's
   words stay in the goal row, not the header, where a line before Done… and Not yet… says what each does. An open pull
   request of its that asks for their review waits on them too, from the pulls the page already reads: beside the goal,
@@ -204,7 +205,7 @@ all.
     spend from its budget is in the same slots, and their work is theirs.
 - **"Ready for you, below builder-1"** comes first on a lead's overview, and only where there is something: each agent at any depth below
   it that something stopped, spent its budget, stopped getting messages, waits for the reader's answer, or says its goal
-  is met where the reader may answer (`needsYou`). One somebody stopped was a choice, and one githost starts again by
+  is met where that waits for the reader (`needsYou`, `goalWaitsOn`). One somebody stopped was a choice, and one githost starts again by
   itself needs nobody, as on Home. Each is /agents' own row (`AgentStatus`, through `spoke.ts` `spokeOfListed`,
   the same mapping /agents uses), with its one act, so the two lists say the same.
   - It costs nothing more: the overview reads the subtree once (tree order, its first 100), and "Agents it started" is

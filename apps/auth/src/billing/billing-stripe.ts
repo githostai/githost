@@ -142,6 +142,16 @@ async function stripe(
   return value;
 }
 
+/** Each object's status, in a list Stripe answered. */
+function statuses(list: Record<string, unknown>): readonly string[] {
+  const data: unknown = list["data"];
+  return Array.isArray(data)
+    ? data.flatMap((o: unknown) =>
+        isRecord(o) && typeof o["status"] === "string" ? [o["status"]] : [],
+      )
+    : [];
+}
+
 /** An object's id, given as the id or the object expanded. */
 function idOf(v: unknown): string | null {
   if (typeof v === "string") return v === "" ? null : v;
@@ -206,6 +216,7 @@ export {
   getSubscription,
   idOf,
   isRecord,
+  statuses,
   stripe,
   stripeConfig,
   text,

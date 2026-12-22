@@ -12,6 +12,7 @@ pub mod choice;
 pub mod claude_code;
 pub mod claude_login;
 pub mod cli;
+mod clock;
 mod clone_state;
 pub mod clones;
 pub mod commit;

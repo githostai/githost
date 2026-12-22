@@ -115,6 +115,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "account",
+    method: "PUT",
+    path: "/zone",
+    accepts: [principal],
+    subrequests: 0,
+    summary:
+      "{zone}: the time zone a person's browser is in, an IANA name, as a page they opened found it (web's POST /-/zone). The person themself, on a full credential. What starts for them on githost's machines from then on keeps its time by it (githost#864). 204, and the same zone again writes nothing; 422 for no zone.",
+    rows: { read: 10, written: 1 },
+  },
+  {
+    aspect: "account",
     method: "GET",
     path: "/whoami",
     accepts: [principal, service(FRONTS, "profile")],
@@ -601,7 +611,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "org-deleted")],
     subrequests: 3,
     summary:
-      "At an organization's agent, from its restore's walk: un-revoked as POST /restore does, with no new token, and its stop standing, so it waits until someone starts it. Its version reaches its home Tenant (1), and the listing (1) and its own Inbox (1) hear. One a site administrator revoked stays revoked. 204.",
+      "At an organization's agent, from its restore's walk: un-revoked as POST /restore does, with no new token, and its stop standing, so it waits until someone starts it. Its version reaches its home Tenant (1), and the listing (1) and its own Inbox (1) hear. One a site administrator revoked stays revoked; so, with `sure=0`, does one that doesn't know the deletion revoked it. 204.",
     // Measured as POST /restore's, without its token.
     rows: { read: 80, written: 56 },
   },
@@ -2852,9 +2862,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "PUT",
     path: "/budget/children/:id",
     accepts: [principal, service(FRONTS, "budget")],
-    subrequests: 13,
+    subrequests: 17,
     summary:
-      "The agent itself hands some of the budget it spends from to an agent it made. That one judges it (POST /budget/fundable, 1 and 3 there), the budget writes it out, at most what's left (POST /budget/give, 1, and 1 for each it's passed on to), and it lands (POST /budget/land, the same). Should the answer be lost, the budget sends it on from its queue. Short of it, nothing moves and what's left is answered.",
+      "The agent itself hands some of the budget it spends from to an agent it made. That one judges it (POST /budget/fundable, 1 and 3 there), the budget writes it out, at most what's left (POST /budget/give, 1, and 1 for each it's passed on to, and at most 4 more where it doesn't answer), and it lands (POST /budget/land, 1, and the same). Should that answer be lost, the budget sends it on from its queue. Short of it, nothing moves and what's left is answered.",
     rows: { read: 40, written: 11 },
   },
   {
@@ -2942,7 +2952,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 3,
     summary:
-      "A Stripe Checkout URL: the customer the first time (1) and the session (1), and whichMembers for an org (1).",
+      "A Stripe Checkout URL: the customer the first time, or after that whether they already have a subscription (1), then the session (1), and whichMembers for an org (1). 409 for one who has.",
     // Measured in auth's own suite (rows-from-units, 2026-12-20): the account's own rows, nothing that grows.
     rows: { read: 10, written: 0 },
   },
@@ -3307,7 +3317,7 @@ const PUBLIC_ROUTES: readonly AuthPublic[] = [
       "/settings/sign-in",
     ],
     summary:
-      "The provider's return: the session, when the browser has a cookie (1: a signed-in browser goes to /signin, unless it's linking), the code exchange and the user (≤ 4: GitHub's token, user and emails; OIDC's token, discovery and JWKS), the identity and their others in signin (1), the account's session (1), after the account of an administrator whose link added it (1), where it may be paused. Sets the session cookie and redirects to `next`; someone new goes to /join with a sealed pending-join cookie; refused by the join policy, /join/refused; a link adds the identity, with what the browser came from (1), and goes back to /settings/sign-in; a sign-in link is checked again (signin, 1; its administrator's Account, 1), links the identity to its account and is used up (signin, 1), then the session; a failure, /signin?error=<code>.",
+      "The provider's return: the session, when the browser has a cookie (1: a signed-in browser goes to /signin, unless it's linking), the code exchange and the user (≤ 4: GitHub's token, user and emails; OIDC's token, discovery and JWKS), the identity and their others in signin (1), the account's session (1; where a join stopped before the account, its row in the directory, 1, the account, 1, and the session again, 1), after the account of an administrator whose link added it (1), where it may be paused. Sets the session cookie and redirects to `next`; someone new goes to /join with a sealed pending-join cookie; refused by the join policy, /join/refused; a link adds the identity, with what the browser came from (1), and goes back to /settings/sign-in; a sign-in link is checked again (signin, 1; its administrator's Account, 1), links the identity to its account and is used up (signin, 1), then the session; a failure, /signin?error=<code>.",
   },
   {
     method: "POST",
@@ -3620,9 +3630,9 @@ const SERVICE_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/service/accounts",
     accepts: [service(["web", "api", "mcp"], "create")],
-    subrequests: 4,
+    subrequests: 5,
     summary:
-      "A new organization, its creator (the claim's `for`, or the seal it's `on`) its first owner; or, for a site administrator (their Account, 1), a person or an organization with no owner (`ownerless`): the directory claim (D1, 1), then the account's POST / (1), with the bio given from the start. A stand-in (`standIn`, a person nobody signs in as) has its row in signin first (D1, 1). An organization with an owner reads its creator's cap on organizations made first (their Account's GET /caps, 1), and the claim refuses it, in the same statement that counts them, past it: 422 too_many_organizations.",
+      "A new organization, its creator (the claim's `for`, or the seal it's `on`) its first owner; or, for a site administrator (their Account, 1), a person or an organization with no owner (`ownerless`): the directory claim (D1, 1), then the account's POST / (1), with the bio given from the start. A stand-in (`standIn`, a person nobody signs in as) has its row in signin first (D1, 1). An organization with an owner reads its creator's cap on organizations made first (their Account's GET /caps, 1), and the claim refuses it, in the same statement that counts them, past it: 422 too_many_organizations. A login its creator claimed before is read (D1, 1) and its account made, where that try stopped before it.",
   },
   {
     aspect: "oauth",
@@ -3669,11 +3679,11 @@ const SERVICE_ROUTES: readonly Route[] = [
  */
 const ALARM_BUDGETS = {
   /**
-   * Its costliest message, a step of a whole transcript's assembly (transcript.ts WHOLE_COST, 40), and the one
+   * Its costliest message, a step of a whole transcript's assembly (transcript.ts WHOLE_COST, 41), and the one
    * found() retry each message is also charged. The tests hold it to every message's cost: one that costs more
    * would never run.
    */
-  AccountDomain: 40 + FOUND_RETRIES,
+  AccountDomain: 41 + FOUND_RETRIES,
   /** It only deletes its own storage. */
   LimitDomain: 0,
 } as const satisfies Readonly<Record<string, number>>;
