@@ -189,6 +189,13 @@ export function notHeard(st: AgentState): string {
   return "Not read yet";
 }
 
+/**
+ * Asleep on a person's own machine with no runner there. githost hears nothing from it, which is as true of
+ * a window that's open and cut off as of one that's closed, so it says no more than that (githost#167).
+ */
+export const CLOSED_THERE =
+  "githost can't hear from Claude Code on its machine, and can't start it there. What you send waits until it's open and connected again";
+
 export const WAITS_FOR_PLACE =
   "As many of its owner's agents are running as may at once. It starts by itself when one finishes or is stopped";
 
@@ -384,7 +391,7 @@ export function agentState(f: AgentStateFacts): AgentState {
       why: out
         ? "Its budget is spent: it waits, its memory kept, until it's funded"
         : closed
-          ? "Claude Code isn't open on its machine, and githost can't start it there. What you send waits until someone opens it"
+          ? CLOSED_THERE
           : null,
       session: compact.session,
       next: out ? "fund" : "none",
