@@ -185,6 +185,15 @@ export default async function walk(w: Walk): Promise<void> {
   await four("org-take-repo");
   await press(/^Take DEPLOY_TOKEN away$/);
   await says("taken from the repository", /Taken away/);
+  await press(/^Give it to another$/);
+  await page.fill("#key-agent", "in:harbor/host");
+  await press(/^See who can have it/);
+  await says(
+    "who can have it used in a repository",
+    /Any agent that can write in harbor\/host can use the key while it works there/,
+  );
+  await four("org-give-repo");
+  await press(/^Cancel$/);
   await open(`${org}/1?confirm=remove#danger`);
   await four("org-remove");
   await open(org);
@@ -287,6 +296,11 @@ export default async function walk(w: Walk): Promise<void> {
   await says("answered", /You let harbor\/lead use the key\./);
   await four("ask-given");
   await open(changing);
+  // An agent's name can be 39 characters, and its owner's as long: the button has to hold both.
+  await page.evaluate(
+    `document.querySelector("button[value=answer]").textContent = "Save the key and let the-harbor-tide-tables/reads-the-tides-for-the-harbor-page use it"`,
+  );
+  await four("ask-long-name");
   await press(/^Don't give it…$/);
   await page.fill("#ask-because", "The notice board is posted by hand.");
   await four("ask-no");

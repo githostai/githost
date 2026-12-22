@@ -779,7 +779,10 @@ const itsPlace = live === undefined ? undefined : codespaces.find((c) => c.id ==
 const itsMachine = itsPlace === undefined ? codespacePath(login) : placeInCodespace(itsPlace.name, login);
 // An app it has running, with the way to see it (program#474).
 const appSaid = a === null ? null : appLine(a.apps, live?.id, { computer: live === undefined ? null : (runners.find((r) => r.id === live.runner && r.kind === "local")?.name ?? null), opens: codespace });
-const app = appSaid === null ? null : { line: appSaid.line, act: appSaid.act === null ? null : { text: appSaid.act, href: itsMachine } };
+// One that's running, to the machine's terminals, whose bar lists its apps: a phone shows one thing at a time, and
+// would show its files.
+const itsApps = a?.apps?.running === true ? `${itsMachine}${itsMachine.includes("?") ? "&" : "?"}view=terminal` : itsMachine;
+const app = appSaid === null ? null : { line: appSaid.line, act: appSaid.act === null ? null : { text: appSaid.act, href: itsApps } };
 // The "On" card (OnCard): its newest status, and the notes sent since its status before that, with
 // that status in gray under them; the stream after it leaves out what the card shows.
 const on = a === null || a.stream === null ? null : (() => {
@@ -950,7 +953,7 @@ const haltRunner = live === undefined ? null : (() => {
             <span class="hint" id="retire-why-hint">Kept with it, and told to whoever it hands its work to.</span>
           </div>
         </Fragment>
-        <p>It does nothing from now on, and nobody can start it again: retiring is for good. What it did stays, with its sessions and their transcripts. {revoked ? retiringRevokedWords(revokedThere, revokedOn ?? null) : endsHow("retire")}</p>
+        <p>It does nothing from now on, and nobody can start it again: retiring is for good. What it did stays, with its sessions and their transcripts. {revoked ? retiringRevokedWords(short, revokedThere, revokedOn ?? null) : endsHow("retire")}</p>
         <p>{(() => {
           const to = head.creator ?? head.person ?? "whoever made it";
           const owner = head.org ?? head.person;

@@ -122,6 +122,7 @@ export interface KeyView {
         readonly until: string;
         readonly steers:
           | { readonly agent: string; readonly by: readonly Steerer[] | null }
+          | { readonly repository: string }
           | undefined;
       }
     | undefined;
@@ -534,14 +535,10 @@ async function keyView(
   const give = open !== "give" ? undefined : await giving();
   async function giving(): Promise<KeyView["give"]> {
     const held = key;
+    const seeing = posted === undefined && q.get("reach") === "1" && to !== "";
     const [choices, by] = await Promise.all([
       keyChoices(services, p),
-      posted === undefined &&
-      q.get("reach") === "1" &&
-      to !== "" &&
-      !to.startsWith(IN)
-        ? whoSteers(services, to)
-        : undefined,
+      seeing && !to.startsWith(IN) ? whoSteers(services, to) : undefined,
     ]);
     const has = new Set(
       held?.agents.filter((h) => !ended(h, now)).map((h) => h.login),
@@ -555,7 +552,12 @@ async function keyView(
         .map((r) => r.name),
       to,
       until,
-      steers: by === undefined ? undefined : { agent: to, by },
+      steers:
+        by !== undefined
+          ? { agent: to, by }
+          : seeing
+            ? { repository: to.slice(IN.length) }
+            : undefined,
     };
   }
   return {

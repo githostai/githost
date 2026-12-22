@@ -64,7 +64,7 @@ Under **Review**, you have three equal answers:
 
 - **Approve:** ready to merge as it is. It's kept on the commit you were reading: if somebody has pushed since,
   githost says so and links to what's new.
-- **Request changes:** changes for the author to make. Merging waits for their next push.
+- **Request changes:** changes for the author to make. Where the base's rule requires reviews, merging waits for their next push.
 - **Request a review** from someone else who knows the code. If yours was requested, that request is
   withdrawn, and theirs takes its place.
 
@@ -153,7 +153,7 @@ push to its branch, so they can fix a small thing or update it without waiting f
   them again.
 - **You can stop it at any time,** and so can the fork's owner or anyone who can write to the base.
   It's also off after the base repository is recovered to an earlier moment, until you allow it again.
-- **The fork's owner sees each one** on the fork's **Members** page and under **Settings › Access**.
+- **The fork's owner sees each one** on the fork's **Members** page and under **Settings › Collaborators**.
   The fork's **Activity** page says which pull request each such push came through.
 - **It isn't offered** for the fork's default branch, or for a fork an organization owns.
 

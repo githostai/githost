@@ -299,15 +299,18 @@ function enqueue(
     { id, agentId: body.agentId, kind: spec.kind, cut: spec.cut },
     now,
   );
-  // A container's session asleep, with nothing under way for it: nothing runs, and its home is as last
-  // saved, so it's stopped now. What it hadn't pushed is there still, for its next start or its retire to
-  // push (auth's reclaimFolder). Booting a container to stop it could only fail where its home no
-  // longer fits its disk (keys-lead's). This rests on `asleep` meaning saved: githostd tells githost a
+  // A container's session asleep, with nothing under way for it and no container up: nothing runs, and its
+  // home is as last saved, so it's stopped now. What it hadn't pushed is there still, for its next start or
+  // its retire to push (auth's reclaimFolder). Booting a container to stop it could only fail where its home
+  // no longer fits its disk (keys-lead's). This rests on `asleep` meaning saved: githostd tells githost a
   // session is asleep only after its save (runner.rs tell_asleep). Anything that ever set a container's
   // session asleep before saving would lose that work here.
+  // In a container that's up, githostd still has the session, and refuses its agent another until it has
+  // ended this one, so the stop is githostd's to take.
   if (
     RunnerQueue.isCloud(r.kind) &&
     spec.kind === "stop" &&
+    !MachineOps.isUp(context) &&
     SessionsSql.selectSession(sql, spec.session)?.state === "asleep" &&
     JobsSql.countOpenFor(sql, spec.session) === 1
   ) {
