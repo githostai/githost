@@ -77,7 +77,14 @@ interface GroupChecks {
   readonly state: "success" | "failure" | "pending";
   /** A job for one of them waits for a runner (the payer's places are full): its timeout hasn't begun. */
   readonly waiting: boolean;
-  readonly contexts: readonly Merge.RequiredCheck[];
+  readonly contexts: readonly GroupCheck[];
+}
+
+/** A required check at a group's head; `report` is what reported it failing. */
+interface GroupCheck extends Merge.RequiredCheck {
+  readonly report?:
+    | Omit<Issues.QueueCheck, "context" | "unreported">
+    | undefined;
 }
 
 /** GET /merge-queue: a base's queue, with its configuration. */
@@ -130,6 +137,7 @@ export type {
   EntryState,
   Entry,
   EntryVal,
+  GroupCheck,
   GroupChecks,
   QueueVal,
   Enqueue,

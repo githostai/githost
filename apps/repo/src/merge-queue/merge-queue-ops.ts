@@ -129,23 +129,31 @@ const API_STATE: Readonly<
 
 /**
  * The group's required checks at its head (null before it's built): each of the rule's contexts
- * read exactly (CiSql.checkStates, one probe per context), and the verdict settle lands on.
+ * read exactly (CiSql.checkStates, one probe per context, and two more for one that fails, for where it leads), and
+ * the verdict settle lands on.
  */
 function groupChecksOf(
   sql: Repo.Context["sql"],
   e: MergeQueue.Entry,
   q: QueueRule | null,
 ): MergeQueue.GroupChecks | null {
-  if (e.groupHead === null || q === null) return null;
+  const { groupHead } = e;
+  if (groupHead === null || q === null) return null;
   const required = new Set(q.contexts);
   const runner = new Set(q.runner);
-  const states = CiSql.checkStates(sql, e.groupHead, q.contexts, q.runner);
+  const states = CiSql.checkStates(sql, groupHead, q.contexts, q.runner);
   return {
     state: verdictOf(q.contexts, states),
-    waiting: CiSql.jobsStarted(sql, e.groupHead, q.contexts).waiting,
+    waiting: CiSql.jobsStarted(sql, groupHead, q.contexts).waiting,
     contexts: states
       .filter((c) => required.has(c.context))
-      .map((c) => ({ ...c, runner: runner.has(c.context) })),
+      .map((c) => ({
+        ...c,
+        runner: runner.has(c.context),
+        ...(c.state === "failure"
+          ? { report: CiSql.failingReports(sql, groupHead, c.context)[0] }
+          : {}),
+      })),
   };
 }
 
@@ -431,6 +439,8 @@ function enqueue(
 interface Removal {
   readonly code: MergeQueue.Removal;
   readonly detail: string | null;
+  /** The required checks its group didn't pass (unpassed). */
+  readonly checks?: readonly Issues.QueueCheck[] | undefined;
   /** Who removed it (DELETE /pulls/:n/queue), or null for the queue itself. */
   readonly by: Pick<Issues.Acting, "actor" | "act"> | null;
   /** Leave auto-merge on (a push, a base change, a merge outside the queue). */
@@ -465,6 +475,7 @@ function remove(
         event: "removed_from_merge_queue",
         code: removal.code,
         detail: removal.detail,
+        ...(removal.checks === undefined ? {} : { checks: removal.checks }),
         ...(removal.stopped === undefined ? {} : { stopped: removal.stopped }),
       },
       "merge_queue.removed",
@@ -846,6 +857,36 @@ function verdictOf(
   return pending ? "pending" : "success";
 }
 
+/** The most checks a removal names. */
+const MAX_UNPASSED = 10;
+
+/**
+ * The required checks in `state` at an entry's group, each with what reported it: why it leaves, read before its
+ * group is dropped. The rule's contexts are probed by key, and two probes more for each named.
+ */
+function unpassed(
+  sql: Repo.Context["sql"],
+  q: QueueRule,
+  e: MergeQueue.Entry,
+  state: "failure" | "pending",
+): Issues.QueueCheck[] {
+  const { groupHead } = e;
+  if (groupHead === null) return [];
+  const required = new Set(q.contexts);
+  return CiSql.checkStates(sql, groupHead, q.contexts, q.runner)
+    .filter((c) => c.state === state && required.has(c.context))
+    .slice(0, MAX_UNPASSED)
+    .map((c) => ({
+      context: c.context,
+      ...(c.unreported === true ? { unreported: true as const } : {}),
+      ...(CiSql.failingReports(sql, groupHead, c.context, state)[0] ?? {
+        checkId: null,
+        runId: null,
+        url: null,
+      }),
+    }));
+}
+
 /**
  * Settle an entry on its group's checks as they stand: waiting or mergeable (or, at landing,
  * locked) becomes mergeable, failed, or waiting again. A check that fails or reruns after the
@@ -966,12 +1007,14 @@ function tick(
             ? {
                 code: "CI_FAILURE",
                 detail: `required checks failed at ${(e.groupHead ?? e.head).slice(0, 8)}`,
+                checks: unpassed(sql, q, e, "failure"),
                 by: null,
               }
             : !timedOut && (checksDue(sql, q, e) ?? Infinity) <= now
               ? {
                   code: "CI_TIMEOUT",
                   detail: `required checks didn't finish within ${String(q.config.timeout)} minutes`,
+                  checks: unpassed(sql, q, e, "pending"),
                   by: null,
                 }
               : null;

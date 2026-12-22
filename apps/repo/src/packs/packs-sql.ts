@@ -801,8 +801,7 @@ function takeReceive(sql: SqlStorage, id: string): ReceiveVal | undefined {
 
 /**
  * Up to `limit` receives past their expiry at `now`, the earliest first: by the key, which begins with
- * it (receiveId). An id from before that is a plain UUID, which sorts first whenever it expires, so
- * `exp` is asked too.
+ * it (receiveId).
  */
 function selectExpiredReceives(
   sql: SqlStorage,
@@ -811,9 +810,8 @@ function selectExpiredReceives(
 ): string[] {
   return sql
     .exec<{ id: string }>(
-      "SELECT id FROM receives WHERE id < ? AND exp < ? ORDER BY id LIMIT ?",
+      "SELECT id FROM receives WHERE id < ? ORDER BY id LIMIT ?",
       `r${String(now)}`,
-      now,
       limit,
     )
     .toArray()

@@ -4911,6 +4911,36 @@ function selectMentionsHeard(
   return out;
 }
 
+/** The act each of `commentIds` keeps, by comment id: none for one from before they were kept. */
+function selectCommentActs(
+  sql: SqlStorage,
+  commentIds: readonly number[],
+): ReadonlyMap<number, Acts.Id> {
+  if (commentIds.length === 0) return new Map();
+  return new Map(
+    sql
+      .exec<{ id: number; act: number }>(
+        "SELECT comment_id AS id, act FROM issue_comments " +
+          "WHERE comment_id IN (SELECT value FROM json_each(?)) AND act IS NOT NULL",
+        JSON.stringify(commentIds),
+      )
+      .toArray()
+      .map((r) => [r.id, r.act]),
+  );
+}
+
+/** The act an issue keeps; undefined for one from before they were kept, and for a pull request (pulls.act). */
+function selectIssueAct(sql: SqlStorage, number: number): Acts.Id | undefined {
+  return (
+    sql
+      .exec<{ act: number | null }>(
+        "SELECT act FROM issues WHERE number = ?",
+        number,
+      )
+      .toArray()[0]?.act ?? undefined
+  );
+}
+
 /** `comments` with the agents each mentions and when each heard it: one query for them all. */
 function withMentioned<T extends Issues.CommentVal>(
   sql: SqlStorage,
@@ -4980,6 +5010,8 @@ export {
   insertMentionsHeard,
   selectHandedHeard,
   upsertHanded,
+  selectCommentActs,
+  selectIssueAct as selectAct,
   withMentioned,
   withMentionedPage,
   selectMentionsHeard,

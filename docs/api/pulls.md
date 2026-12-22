@@ -630,7 +630,8 @@ anyone who may merge can do this.
   - **The branch moving outside the queue** (a bypass push) rebuilds every group.
 - **Events.** Each entry and removal is a `pull_request` event (`enqueued`, and `dequeued` with
   GitHub's `reason`). The timeline gets `added_to_merge_queue` and
-  `removed_from_merge_queue` (`reason`, GitHub's, and `detail`). A pull request an agent entered leaves
+  `removed_from_merge_queue` (`reason`, GitHub's, `detail`, and for `CI_FAILURE` and `CI_TIMEOUT` ours, `checks`: the required checks its
+  group didn't pass, each `{name, reported, check_run_id, url}`; `reported` is false when nothing had reported it there, and the last two are null where there's none). A pull request an agent entered leaves
   once the agent is stopped, as `MANUAL` with no actor: when its group is next built or merges, or when the
   pull request or the queue is next read.
 
@@ -718,7 +719,7 @@ changes that path, whatever a push does inside the file; once it doesn't, the th
 (`is_outdated`). A renamed file counts under its old path and its new one.
 
 Each review comment also carries `"thread_id"` (its thread's first comment) and
-`"thread_resolved"` (githost). A comment or reply carries `reach` when it asked an agent to look now (see "Reaching an agent from a comment").
+`"thread_resolved"` (githost), and `"applied_as"` once its suggestion was applied: the commit it went in as. A comment or reply carries `reach` when it asked an agent to look now (see "Reaching an agent from a comment").
 
 #### `GET /api/v3/repos/:owner/:repo/pulls/:number/threads[/:id]`, `PUT|DELETE …/threads/:id/resolution` (githost)
 

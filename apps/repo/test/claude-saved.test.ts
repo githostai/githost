@@ -76,7 +76,13 @@ const deliver = async (
 /** An agent of the person's, its session `state` for `cause`. */
 async function agent(
   id: number,
-  cause: "no-key" | "key-refused" | "credential" | "limit" | null,
+  cause:
+    | "no-key"
+    | "key-refused"
+    | "sign-in-refused"
+    | "credential"
+    | "limit"
+    | null,
   state: "asleep" | "running" = "asleep",
 ): Promise<void> {
   await deliver(id, [
@@ -181,6 +187,7 @@ describe("a Claude secret saved at the person's account", () => {
     await agent(FIRST + 4, "limit");
     await agent(FIRST + 5, null);
     await agent(FIRST + 6, "credential", "running");
+    await agent(FIRST + 7, "sign-in-refused");
     await drain(tenant());
     const token = await service("auth", "codespaces-user", A.person);
     const { keyId, key } = (await ok(
@@ -197,7 +204,7 @@ describe("a Claude secret saved at the person's account", () => {
     });
     for (let n = 0; n < 5 && (await runDurableObjectAlarm(keys())); n++);
     await drain(tenant());
-    expect(told()).toEqual([1, 2, 3]);
+    expect(told()).toEqual([1, 2, 3, 7]);
     const [first] = sent.flat();
     expect(first).toMatchObject({
       kind: "claude/saved",
@@ -205,7 +212,7 @@ describe("a Claude secret saved at the person's account", () => {
     });
     expect(first?.at).toBeGreaterThanOrEqual(before);
     await drain(tenant());
-    expect(told()).toEqual([1, 2, 3]);
+    expect(told()).toEqual([1, 2, 3, 7]);
   });
 
   it("reaches the one agent it's given to, all the way from the giving", async () => {
