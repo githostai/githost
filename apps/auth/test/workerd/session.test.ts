@@ -2741,7 +2741,7 @@ describe("an agent revoked or retired while its session runs", () => {
     });
     expect(await stands(held)).toBe(false);
     await runDurableObjectAlarm(stubOf("agent"));
-    expect(await grantTold()).toMatchObject({ grant: { repos: [] } });
+    expect(await standingTold()).toMatchObject({ state: "ended" });
     expect(
       (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person))).filter(
         (s) => JSON.stringify(s.body).includes("may still be running"),
