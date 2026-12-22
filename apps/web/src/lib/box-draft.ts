@@ -17,6 +17,8 @@ export interface BoxDraft {
   from: string;
   /** The choice made beside it (a review's answer), whose box shows only once one is made. */
   choice: string;
+  /** What it's about, as it was when they began (a review's commit), where its form says (`data-keep-on`). */
+  on?: string | undefined;
   /** Its form's id (lib/sent.ts): sent again, it's still posted once. */
   id?: string | undefined;
   /** Posted: removed once a page says it was done. */
@@ -47,6 +49,7 @@ const parse = (s: string | null): BoxDraft | undefined => {
       typeof d.text === "string" &&
       typeof d.from === "string" &&
       typeof d.choice === "string" &&
+      (d.on === undefined || typeof d.on === "string") &&
       (d.id === undefined || typeof d.id === "string") &&
       typeof d.sent === "boolean"
       ? (d as BoxDraft)

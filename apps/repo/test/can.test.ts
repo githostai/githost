@@ -1828,6 +1828,7 @@ describe("can: an agent its chain caps", () => {
     role: Reach.Role | null,
     cappedBy: Reach.CappedBy,
     named = false,
+    visibility: "private" | "public" = "private",
   ): Promise<{ outcome: Outcome; said: string }> => {
     let said = "";
     const { outcome } = await decideCounted(
@@ -1841,7 +1842,7 @@ describe("can: an agent its chain caps", () => {
         },
       },
       "can",
-      "private",
+      visibility,
     );
     return { outcome, said };
   };
@@ -1875,6 +1876,19 @@ describe("can: an agent its chain caps", () => {
         .said,
     ).toBe(
       "builder-7 is capped by the person it works for, who has no role here (whoever gives that person a role here unblocks it)",
+    );
+  });
+
+  it("names who caps it to nothing on a public repository too, where another role for it wouldn't help", async () => {
+    const { outcome, said } = await capped(
+      null,
+      { accountId: 9, login: "ada", role: null },
+      true,
+      "public",
+    );
+    expect(outcome).toEqual(refused(403, "forbidden"));
+    expect(said).toBe(
+      "builder-7 is capped by ada, who has no role here (whoever gives ada a role here unblocks it)",
     );
   });
 });
