@@ -144,6 +144,9 @@ describe("propose_program", () => {
     expect(r.text).toContain("The most it can spend: $" + AMOUNT);
     expect(r.text).toContain("/new/program?proposal=" + PROPOSAL.id);
     expect(at(r.data, "state")).toBe("open");
+    // And in the data, which is all Claude Code gives the model (githost/program#492).
+    expect(at(r.data, "says")).toBe(r.text.split("\n{")[0]);
+    expect(at(r.data, "says")).toContain("It runs on githost, on their own");
   });
 
   it("changes only what it's given, over the version it read", async () => {

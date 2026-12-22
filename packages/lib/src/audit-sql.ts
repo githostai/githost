@@ -21,6 +21,8 @@ interface AuditActParams {
   readonly from?: Audit.From | undefined;
   /** The act this is part of, when it came from another object. Undefined: a new one. */
   readonly act?: string | undefined;
+  /** Why a site administrator does it, in their words: kept only for an act they make as one. */
+  readonly reason?: string | undefined;
   /**
    * The Tenants a copy of each entry goes to, in an object that can be purged: the owner's as it is
    * now, and for a transfer both. The object sends what's in `selectOut`, and its purge waits for
@@ -65,6 +67,8 @@ function actWithin<T>(
   );
   if (by !== null && login !== null)
     noteAuditName(sql, "account", by.id, login, params.now);
+  if (head.admin && params.reason !== undefined)
+    noteReason(sql, head.act, params.reason, params.now);
   const result = change();
   sql.exec("DELETE FROM audit_act");
   return result;
@@ -78,7 +82,14 @@ function currentCause(sql: SqlStorage): Audit.Cause | null {
   if (row === undefined) return null;
   // Written by actAudited.
   const { act, by, admin, through } = JSON.parse(row.head) as Audit.Act;
-  return { act, by, admin, through };
+  const reason = admin ? (selectReason(sql, act) ?? undefined) : undefined;
+  return {
+    act,
+    by,
+    admin,
+    through,
+    ...(reason === undefined ? {} : { reason }),
+  };
 }
 
 /** Write an entry under the act in force; throws when there is none. */
@@ -115,6 +126,21 @@ function noteAuditName(
   );
 }
 
+/** Keep why act `act` was made. The first said stands: no later word changes a record. */
+function noteReason(
+  sql: SqlStorage,
+  act: string,
+  reason: string,
+  now: number,
+): void {
+  if (!selectAuditNamed(sql, "reason", act))
+    noteAuditName(sql, "reason", act, reason, now);
+}
+
+/** Why a site administrator made act `act`, in their words; null when none is kept. */
+const selectReason = (sql: SqlStorage, act: string): string | null =>
+  selectAuditName(sql, "reason", act, Number.MAX_SAFE_INTEGER);
+
 /** Remove every name `id` had, leaving when and why. Its entries stay. */
 function removeAuditNames(
   sql: SqlStorage,
@@ -133,8 +159,9 @@ function removeAuditNames(
 }
 
 /**
- * Remove every email of how somebody signed in, as removeAuditNames does a name: in the Tenant of the
- * person themselves, the one place besides their Account that keeps any.
+ * Remove every email of how somebody signed in, and every reason given for stepping into their account, as
+ * removeAuditNames does a name: in the Tenant of the person themselves, the one place besides their Account
+ * that keeps any.
  */
 function removeSignInNames(
   sql: SqlStorage,
@@ -142,7 +169,7 @@ function removeSignInNames(
   now: number,
 ): void {
   sql.exec(
-    "UPDATE audit_names SET name = NULL, gone_at = ?, gone_why = ? WHERE kind = 'sign-in' AND name IS NOT NULL",
+    "UPDATE audit_names SET name = NULL, gone_at = ?, gone_why = ? WHERE kind IN ('sign-in', 'reason') AND name IS NOT NULL",
     now,
     why,
   );
@@ -196,6 +223,22 @@ function selectAuditAfter(
     }));
 }
 
+/** The entries act `act` made, copies too, as they came, at most `limit`: by the index on acts. */
+function selectActEntries(
+  sql: SqlStorage,
+  act: string,
+  limit: number,
+): Audit.Entry[] {
+  return sql
+    .exec<{ readonly entry: string }>(
+      "SELECT entry FROM audit_log WHERE json_extract(entry, '$.act') = ? ORDER BY seq LIMIT ?",
+      act,
+      limit,
+    )
+    .toArray()
+    .map((r) => JSON.parse(r.entry) as Audit.Entry);
+}
+
 /**
  * The latest entry of `what` on `on` that took something away (its `after` is null), this object's own: by the
  * index on `on`, newest first, so it reads that thing's entries back only as far as the last one.
@@ -213,6 +256,29 @@ function selectLastEnded(
         "ORDER BY seq DESC LIMIT 1",
       on.kind,
       on.id,
+      what,
+    )
+    .toArray()[0];
+  return row === undefined ? undefined : (JSON.parse(row.entry) as Audit.Entry);
+}
+
+/** The entries of one thing selectLast looks through. */
+const LAST_SCAN = 50;
+
+/** The latest entry of `what` on `on`, this object's own, among that thing's newest LAST_SCAN: its history has no end. */
+function selectLast(
+  sql: SqlStorage,
+  on: Audit.On,
+  what: Audit.What,
+): Audit.Entry | undefined {
+  const row = sql
+    .exec<{ readonly entry: string }>(
+      "SELECT entry FROM (SELECT seq, origin, entry FROM audit_log WHERE json_extract(entry, '$.on.kind') = ? " +
+        "AND json_extract(entry, '$.on.id') = ? ORDER BY seq DESC LIMIT ?) " +
+        "WHERE origin IS NULL AND json_extract(entry, '$.what') = ? ORDER BY seq DESC LIMIT 1",
+      on.kind,
+      on.id,
+      LAST_SCAN,
       what,
     )
     .toArray()[0];
@@ -337,6 +403,7 @@ function selectAuditPage(
             ? null
             : selectAuditName(sql, "repository", repoId, entry.at),
         signIn: signInNamed(sql, entry)?.name ?? null,
+        reason: entry.admin ? selectReason(sql, entry.act) : null,
       });
     }
   }
@@ -430,11 +497,17 @@ function selectAuditOut(sql: SqlStorage, limit: number): Audit.Copy[] {
       limit,
     )
     .toArray()
-    .map((r) => ({
-      ...r,
-      names: accountsNamed(sql, JSON.parse(r.entry) as Audit.Entry),
-      signIn: signInNamed(sql, JSON.parse(r.entry) as Audit.Entry),
-    }));
+    .map((r) => {
+      const entry = JSON.parse(r.entry) as Audit.Entry;
+      return {
+        ...r,
+        names: accountsNamed(sql, entry),
+        signIn: signInNamed(sql, entry),
+        reason: entry.admin
+          ? (selectReason(sql, entry.act) ?? undefined)
+          : undefined,
+      };
+    });
 }
 
 /** `home` has its copies up to `seq`. */
@@ -516,6 +589,9 @@ function insertAuditCopies(
   for (const { signIn } of copies)
     if (signIn !== undefined && !selectAuditNamed(sql, "sign-in", signIn.id))
       noteAuditName(sql, "sign-in", signIn.id, signIn.name, now);
+  for (const { reason, entry } of copies)
+    if (reason !== undefined)
+      noteReason(sql, (JSON.parse(entry) as Audit.Entry).act, reason, now);
   for (const copy of copies) {
     const kept = sql.exec(
       "INSERT INTO audit_log (origin, origin_seq, entry) VALUES (?, ?, ?) " +
@@ -568,14 +644,17 @@ export {
   currentCause,
   insertAuditEntry as entry,
   noteAuditName as noteName,
+  selectReason as reasonFor,
   removeAuditNames as removeNames,
   removeSignInNames,
   selectNamedAccounts as selectNamed,
   MAX_PAGE,
   selectAuditAfter as selectAfter,
   selectAuditPage as selectPage,
+  selectLast as last,
   selectLastEnded as lastEnded,
   selectOfAct as ofAct,
+  selectActEntries as entriesOf,
   selectAuditOut as selectOut,
   ackAuditOut as ackOut,
   auditDrained as drained,

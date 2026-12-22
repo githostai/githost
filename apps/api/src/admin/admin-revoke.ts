@@ -1,6 +1,6 @@
 // A site administrator revokes an account and the agents it made:
 //
-//   POST /api/admin/accounts/:name/revoke
+//   POST /api/admin/accounts/:name/revoke {reason?}
 //     → 200 {login, organizations_without_owner: [{id, login}], more, complete}
 //
 // Administrators only: siteAdmin asks auth first, since the Account's own POST /revoke also admits an agent's owner. The name is a person's login or
@@ -46,10 +46,10 @@ async function postAccountRevoke(
   call: AdminCall,
   name: string,
 ): Promise<Response> {
-  const { caller } = await siteAdmin(call);
+  const { caller, reason } = await siteAdmin(call);
   const accountId = await liveAccountId(call, name);
   const { withoutOwner } = await revokeAccount(
-    { AccountDomain: call.env.AccountDomain, token: caller.seal },
+    { AccountDomain: call.env.AccountDomain, token: caller.seal, reason },
     { accountId },
   );
   return Response.json({
