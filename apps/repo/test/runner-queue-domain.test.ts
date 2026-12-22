@@ -4323,6 +4323,32 @@ describe("a person's own codespace", () => {
     expect(states(f).at(-1)).toBe("Available");
   });
 
+  it("hands no held start to a machine started for another agent's retire", async () => {
+    const f = await fresh(CS);
+    await ready();
+    f.minutesRefused = "The month's minutes are used up";
+    await ok(CS, "POST", "/jobs", session("session"), job("a-1", 901));
+    await later(0);
+    expect(f.boots).toEqual([]);
+    const b = job("b-1", 902);
+    await ok(CS, "POST", "/jobs", session("session"), {
+      ...b,
+      spec: { kind: "retire", agent: b.spec.agent, session: "b-1" },
+    });
+    await later(0);
+    expect(f.boots).toHaveLength(1);
+    const first = await takeOne();
+    expect(first).toMatchObject({ kind: "retire" });
+    await ok(
+      CS,
+      "POST",
+      "/jobs/" + String(Reflect.get(Object(first), "id")) + "/ack",
+      seal,
+      { ok: true },
+    );
+    expect(await takeOne()).toBeNull();
+  });
+
   it("is always within reach, asleep too", async () => {
     await fresh(CS);
     await putOk();
@@ -5595,6 +5621,55 @@ describe("a container runner", () => {
     });
     expect(res.status).toBe(403);
     expect(await res.text()).toContain("over-limit");
+  });
+
+  it("hands no held wake to a machine started to remove a folder", async () => {
+    const { f } = await asleep();
+    f.minutesRefused = LIMIT;
+    f.limited = true;
+    await wake();
+    await later(0);
+    const boots = f.boots.length;
+    await ok(CN, "POST", "/jobs", session("session"), {
+      ...firstJob("c-1"),
+      spec: {
+        kind: "remove",
+        agent: firstJob("c-1").spec.agent,
+        session: "c-1",
+        path: "program/.git",
+      },
+    });
+    await later(0);
+    expect(f.boots).toHaveLength(boots + 1);
+    expect(await takeAs()).toMatchObject({ kind: "remove" });
+  });
+
+  it("leaves a renewal asked for after the limit lifted, though a page is still to run", async () => {
+    await asleep();
+    const first = firstJob("c-1");
+    await ok(CN, "POST", "/jobs", session("session"), {
+      ...first,
+      spec: { ...first.spec, kind: "fresh", session: "c-2", ends: "c-1" },
+    });
+    await runInDurableObject(
+      env.RunnerQueueDomain.getByName(CN),
+      (_: RunnerQueueDomain, state: DurableObjectState) => {
+        QueueSql.enqueue<BootActor.Message>(
+          state.storage.sql,
+          {
+            type: "boot/limited",
+            why: BootActor.LIMITED,
+            cause: "machine-limit",
+            after: 0,
+          },
+          { priority: Queue.PRIORITY_BACKGROUND, scheduled: Date.now() },
+        );
+      },
+    );
+    await later(0);
+    await later(1000);
+    await later(1000);
+    expect(await ok(CN, "GET", "/", seal)).toMatchObject({ openJobs: 1 });
   });
 
   /** The Tenant's word that a limit for the month holds it back no more. */
