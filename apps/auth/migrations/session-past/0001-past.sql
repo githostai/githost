@@ -10,6 +10,9 @@ CREATE TABLE SessionPast (
   began INTEGER NOT NULL,
   -- Whose computer it ran on (SessionMachine.askedId): they read it too. Null for a runner's.
   askedId INTEGER,
+  -- Claude Code's own name for the conversation: one resumed on a person's computer began when the first
+  -- session of the same name did. Null when none was heard.
+  nativeId TEXT,
   -- The session that renewed it, as JSON Session.RenewedBy. Null when none did.
   renewedBy TEXT,
   -- Its row as it was when it moved here, with its guide's columns, as JSON Session.Row. A column that
@@ -19,6 +22,7 @@ CREATE TABLE SessionPast (
 ) WITHOUT ROWID;
 
 CREATE INDEX SessionPastStarted ON SessionPast (accountId, startedAt, id);
+CREATE INDEX SessionPastNative ON SessionPast (accountId, nativeId, began) WHERE nativeId IS NOT NULL;
 
--- Nothing says any more that older sessions were let go, since none are.
-ALTER TABLE SessionState DROP COLUMN prunedBefore;
+-- SessionState.prunedBefore is read by nothing from here on. It stays for one release, so the one before this
+-- still runs on an object that has this.

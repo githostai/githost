@@ -137,8 +137,8 @@ const fromMigrations: readonly Migration[] = [
   { aspect: "session-link-told", version: 1, name: "told", sql: linkTold0001 },
   // What Session.place says (githost/program#494): rows of Session, after everything that made its columns.
   { aspect: "session-place", version: 1, name: "githost", sql: place0001 },
-  // Sessions past those kept as rows of Session (githost#765): after SessionState's other changes, since
-  // it drops a column of it.
+  // Sessions past those kept as rows of Session (githost#765): an aspect of its own,
+  // after everything that makes Session's columns.
   { aspect: "session-past", version: 1, name: "past", sql: past0001 },
 ];
 
@@ -943,25 +943,32 @@ function goesOnFrom(sql: SqlStorage, ref: Session.Ref, earlier: string): void {
 
 /**
  * The oldest start of the agent's sessions, but `ref`, of Claude Code's conversation `nativeId`: one
- * resumed on a person's own machine is the same one. Among the sessions kept, at most KEEP_SESSIONS.
+ * resumed on a person's own machine is the same one. Among those kept, at most KEEP_SESSIONS, and those past.
  */
 function selectNativeFrom(
   sql: SqlStorage,
   ref: Session.Ref,
   nativeId: string,
 ): number | undefined {
-  return (
-    sql
-      .exec<{ at: number | null }>(
-        "SELECT min(min(s.startedAt, coalesce(f.at, s.startedAt))) AS at FROM Session AS s " +
-          "LEFT JOIN SessionFrom AS f ON f.accountId = s.accountId AND f.session = s.id " +
-          "WHERE s.accountId = ? AND s.id <> ? AND s.nativeId = ?",
-        ref.accountId,
-        ref.id,
-        nativeId,
-      )
-      .one().at ?? undefined
-  );
+  const kept = sql
+    .exec<{ at: number | null }>(
+      "SELECT min(min(s.startedAt, coalesce(f.at, s.startedAt))) AS at FROM Session AS s " +
+        "LEFT JOIN SessionFrom AS f ON f.accountId = s.accountId AND f.session = s.id " +
+        "WHERE s.accountId = ? AND s.id <> ? AND s.nativeId = ?",
+      ref.accountId,
+      ref.id,
+      nativeId,
+    )
+    .one().at;
+  const past = sql
+    .exec<{ at: number | null }>(
+      "SELECT min(began) AS at FROM SessionPast WHERE accountId = ? AND nativeId = ?",
+      ref.accountId,
+      nativeId,
+    )
+    .one().at;
+  if (kept === null || past === null) return kept ?? past ?? undefined;
+  return Math.min(kept, past);
 }
 
 /**
@@ -1704,13 +1711,14 @@ function putPast(
   const ref = { accountId: row.accountId, id: row.id };
   const renewedBy = selectRenewedBy(sql, ref);
   sql.exec(
-    "INSERT INTO SessionPast (accountId, id, startedAt, began, askedId, renewedBy, record) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO SessionPast (accountId, id, startedAt, began, askedId, nativeId, renewedBy, record) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     row.accountId,
     row.id,
     row.startedAt,
     selectFrom(sql, ref) ?? row.startedAt,
     askedId,
+    row.nativeId,
     renewedBy === null ? null : JSON.stringify(renewedBy),
     JSON.stringify(row),
   );

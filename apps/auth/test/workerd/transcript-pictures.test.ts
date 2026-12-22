@@ -13,6 +13,7 @@ import * as TranscriptSql from "../../src/transcript/transcript-sql.ts";
 import * as Transcript from "../../src/transcript/transcript.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
+import { makePast } from "./past-sessions.ts";
 import { makeWorld, principalSeal, runnerSeal, storeRunner } from "./replay.ts";
 
 const AGENT = ACCOUNTS.agent;
@@ -321,5 +322,26 @@ describe("the pictures an agent looked at", () => {
       );
     });
     expect(await stored()).toBe(0);
+  });
+
+  it("stays with its conversation past the sessions the agent keeps, for the same readers (githost#765)", async () => {
+    expect((await put(png(1))).status).toBeLessThan(300);
+    await inAgent((c) => {
+      SessionSql.move(
+        c.sql,
+        { accountId: AGENT, id: "s1" },
+        "ended",
+        Date.now(),
+        {},
+      );
+      makePast(c.sql, AGENT);
+      expect(
+        SessionSql.select(c.sql, { accountId: AGENT, id: "s1" }),
+      ).toBeUndefined();
+    });
+    expect((await get(png(1), "person")).status).toBe(200);
+    expect((await get(png(1), "agent")).status).toBe(200);
+    expect((await get(png(1), "stranger")).status).toBe(404);
+    expect((await get(png(1), "admin")).status).toBe(404);
   });
 });

@@ -1700,6 +1700,7 @@ describe("an organization's agent on a member's own machine (requirements §7)",
     id: number,
     token: string,
     machine = MACHINE,
+    nativeId = "5f0c7a52-1e2b-4c3d-8e9f-0a1b2c3d4e5f",
   ): Promise<string> => {
     const r = await call(
       id,
@@ -1707,7 +1708,7 @@ describe("an organization's agent on a member's own machine (requirements §7)",
       "POST",
       "/session/machine",
       {
-        nativeId: "5f0c7a52-1e2b-4c3d-8e9f-0a1b2c3d4e5f",
+        nativeId,
         machine,
       },
     );
@@ -1863,6 +1864,59 @@ describe("an organization's agent on a member's own machine (requirements §7)",
     // They leave the organization: theirs no longer.
     await setMembers("org", ["person"], ["person"]);
     expect(await read(session)).toBe(404);
+  });
+
+  it("keeps when a resumed conversation began, however many sessions ago that was (githost#765)", async () => {
+    const made = await makeAgent(await signedIn("person"), "scout");
+    await setMembers("org", ["stranger"], ["person", "stranger"]);
+    const first = await begin(made.id, made.token);
+    const stub = env.AccountDomain.getByName(
+      Account.objectName({ accountId: made.id }),
+    );
+    await runInDurableObject(stub, (_i, state) => {
+      const { sql } = state.storage;
+      SessionSql.move(
+        sql,
+        { accountId: made.id, id: first },
+        "ended",
+        Date.now(),
+        {},
+      );
+      makePast(sql, made.id);
+      // Those newer than it are out of the way of what follows, by the clock.
+      sql.exec("DELETE FROM Session WHERE id GLOB 'newer-*'");
+    });
+    await new Promise((r) => setTimeout(r, 5));
+    // It changes hands, and its first person's conversation is resumed on their computer.
+    const adopted = await call(
+      made.id,
+      await signedIn("stranger"),
+      "PUT",
+      "/creator",
+      { creatorId: ACCOUNTS.stranger },
+    );
+    expect(adopted.status, JSON.stringify(adopted.body)).toBe(200);
+    await new Promise((r) => setTimeout(r, 5));
+    const read = async (session: string): Promise<number> =>
+      (
+        await call(
+          made.id,
+          await signedIn("stranger"),
+          "GET",
+          "/transcripts/" + session,
+        )
+      ).status;
+    const resumed = await begin(made.id, made.token);
+    expect(resumed).not.toBe(first);
+    expect(await read(resumed)).toBe(404);
+    // Another conversation there is theirs to read.
+    const afresh = await begin(
+      made.id,
+      made.token,
+      MACHINE,
+      "0d9c8b7a-6f5e-4d3c-8b2a-190807060504",
+    );
+    expect(await read(afresh)).toBe(200);
   });
 
   it("takes the person's answer for one agent alone in place of the machine's, theirs alone to give", async () => {

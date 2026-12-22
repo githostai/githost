@@ -536,6 +536,23 @@ describe("retention", () => {
     );
     expect((sessions as { id: string }[]).at(-1)?.id).toBe("s1");
     expect(next).toBeNull();
+    // The longest page, of kept and past together, within what the route declares.
+    const spent = await inAgent((c) =>
+      spentBy(c, ({ sql }) => {
+        for (const s of SessionSql.listEver(
+          sql,
+          AGENT,
+          null,
+          Session.MAX_LIST_PAGE + 2,
+        ))
+          SessionSql.selectRenewedBy(sql, { accountId: AGENT, id: s.id });
+      }),
+    );
+    const declared = ACCOUNT_ROUTES.find(
+      (r) => r.method === "GET" && r.path === "/session/list",
+    )?.rows;
+    expect(spent.read).toBeGreaterThan(0);
+    expect(spent.read).toBeLessThanOrEqual(declared?.read ?? 0);
     // And its conversation, to the same readers.
     expect((await read(0)).body).toMatchObject({ text: LINE1 });
     expect((await read(0, "stranger")).status).toBe(404);
@@ -645,7 +662,7 @@ describe("retention", () => {
         live: null,
         deleted: 99,
         emptied: null,
-        orphan: 0,
+        orphan: null,
       });
     });
   });

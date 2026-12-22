@@ -2028,9 +2028,11 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/session/list",
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 2,
+    // The longest page (MAX_LIST_PAGE): each session with its guide and what renewed it, looked for among
+    // those kept and those past (SessionPast).
     summary:
       "A page of the agent's sessions, newest first, each with its usage and the session that renewed it: who may read GET /session.",
-    rows: { read: 10, written: 0 },
+    rows: { read: 700, written: 0 },
   },
   {
     aspect: "session",
