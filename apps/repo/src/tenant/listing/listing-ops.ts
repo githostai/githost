@@ -322,6 +322,7 @@ async function listedOf(
           reader !== row.asks.account)
           ? null
           : row.asks,
+      wroteBack: told ? row.wroteBack : null,
       incident: told ? row.incident : null,
       readyForYou: told && row.readyForYou,
       unavailable,

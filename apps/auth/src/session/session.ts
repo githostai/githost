@@ -86,6 +86,8 @@ interface SessionRestOn {
   readonly thing: string | null;
   /** The agent said it can't go on without this answer (`send`'s asks). Absent: it didn't say. */
   readonly asks?: true | undefined;
+  /** When whom it asked wrote back since (session-ops takeAnswers): it waits for them no more. */
+  readonly answeredAt?: number | undefined;
 }
 
 /**
@@ -737,6 +739,8 @@ interface SessionWakeCheckBody {
   readonly count?: number | undefined;
   /** The newest its owner, or someone in its chain, addressed to it: what starts it again once canceled. */
   readonly asked?: Inbound.WakeAsked | undefined;
+  /** What each of those who wrote to it wrote last, of what waits: whom it asked may be among them. */
+  readonly wrote?: readonly Inbound.WakeWrote[] | undefined;
   /** When the newest of what waits happened; absent: judged as new. */
   readonly newest?: number | undefined;
   readonly at: number;

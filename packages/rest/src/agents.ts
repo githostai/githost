@@ -774,6 +774,12 @@ export function listedShape(
     // sign-in or offline), and on which machine (`machine`: its name, for /codespaces/<name>, and the name
     // it shows); only they are told it.
     waiting_for: waitingForOf(a.asks),
+    // Whom it asked has written back, and it hasn't gone on yet: `waiting_for` is null then. Nothing says it's
+    // the answer. Told to whoever is told why it waits.
+    wrote_back:
+      a.wroteBack === null
+        ? null
+        : { id: a.wroteBack.account, at: iso(a.wroteBack.at) },
     // What stopped it that nobody chose, as GET /user/home/stops counts it; null when nothing did.
     stopped_by:
       a.incident === null
