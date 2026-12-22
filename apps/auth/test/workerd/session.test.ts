@@ -9523,8 +9523,9 @@ describe("an agent whose session was canceled", () => {
     };
     const few = await reads(1);
     const many = await reads(150);
-    // 14 R woken and 0 canceled; the first also makes the row of state the agent has from then on.
-    expect(Math.max(few[0] ?? 0, many[0] ?? 0)).toBeLessThanOrEqual(14);
+    // 18 R woken and 0 canceled, each a row found by an index; the first also makes the row of state the agent has
+    // from then on. 3 of them ask whether somebody else took the agent over since the session began (githost#835).
+    expect(Math.max(few[0] ?? 0, many[0] ?? 0)).toBeLessThanOrEqual(18);
     expect([few[1], many[1]]).toEqual([0, 0]);
     // A start lets go of the sessions past those it keeps, which it finds by walking them, once.
     expect((many[2] ?? 0) - (few[2] ?? 0)).toBeLessThanOrEqual(150);
