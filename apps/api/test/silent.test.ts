@@ -45,6 +45,89 @@ async function ask(
   };
 }
 
+/** A read of `path` of a repository that says nothing at all: its status, its answer, how long it took, and who was asked. */
+async function quietly(
+  path: string,
+  {
+    as,
+    readable = false,
+    method = "GET",
+  }: { as?: "person"; readable?: boolean; method?: "GET" | "POST" } = {},
+  publicRepos: readonly number[] = [],
+) {
+  const w = fakeWorld({
+    publicRepos,
+    repo: () => new Promise(() => undefined),
+    tenant: (s) =>
+      s.path === "/projects/standing"
+        ? {
+            status: 200,
+            body: {
+              standing: "outside",
+              cap: null,
+              membersOnly: null,
+              unasked: [],
+              teams: [],
+              readable: readable ? field(s.body, "repos") : [],
+            },
+          }
+        : undefined,
+  });
+  const began = Date.now();
+  const r = await call(w, method, path, {
+    ...(as === undefined ? {} : { auth: "Bearer " + w.accounts.person.token }),
+    ...(method === "POST" ? { body: { body: "Hello" } } : {}),
+  });
+  return {
+    status: r.status,
+    text: JSON.stringify(r.body),
+    ms: Date.now() - began,
+    asked: w.sent
+      .filter((s) => s.to !== "repo" && s.to !== "repo-service")
+      .map((s) => s.to + " " + s.path)
+      .toSorted(),
+  };
+}
+
+describe("a read of a repository that says nothing", () => {
+  const missing = "/api/v3/repos/acceptance/nowhere";
+  for (const below of ["", "/issues/5", "/pulls", "/agents/now"])
+    it(
+      "signed out, is a missing name's in every step: GET …" + below,
+      async () => {
+        const none = await quietly(missing + below);
+        const hidden = await quietly(PIN + below);
+        expect([hidden.status, hidden.text]).toEqual([404, none.text]);
+        expect(hidden.ms).toBeLessThan(2_000);
+        expect(hidden.asked).toEqual(none.asked);
+        expect(none.asked).toContain("facts public");
+      },
+    );
+
+  it("signed in, is not found soon to somebody its owner's Tenant doesn't know, a write too, and waited for by a reader", async () => {
+    for (const [method, path] of [
+      ["GET", "/issues/5"],
+      ["POST", "/issues/5/comments"],
+    ] as const) {
+      const hidden = await quietly(PIN + path, { as: "person", method });
+      expect(hidden.status).toBe(404);
+      expect(hidden.ms).toBeLessThan(3_000);
+    }
+    const reader = await quietly(PIN + "/issues/5", {
+      as: "person",
+      readable: true,
+    });
+    expect(reader.status).toBe(503);
+    expect(reader.text).toContain("acceptance/pin isn't answering just now");
+  }, 20_000);
+
+  it("signed out, is waited for and named where it's public", async () => {
+    const open = await quietly(PIN + "/issues/5", {}, [501]);
+    expect(open.status).toBe(503);
+    expect(open.text).toContain("acceptance/pin isn't answering just now");
+  }, 20_000);
+});
+
 describe("a repository that isn't answering", () => {
   it("is named to whoever reads it, with when to try again, and nothing of githost's insides", async () => {
     const read = await ask(true, "GET", PIN + "/issues/5");

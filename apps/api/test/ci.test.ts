@@ -792,10 +792,12 @@ describe("Actions secrets and variables", () => {
         .status,
     ).toBe(204);
     // Secrets are a signed-in writer's, variables a collaborator's; a stranger is refused before the Repo is asked.
-    const before = w.sent.length;
+    const asked = () =>
+      w.sent.filter((s) => s.to !== "directory" && s.to !== "facts").length;
+    const before = asked();
     for (const path of ["secrets", "variables", "variables/REGION"])
       expect((await call(w, "GET", PIN + "/actions/" + path)).status).toBe(401);
-    expect(w.sent.length).toBe(before);
+    expect(asked()).toBe(before);
 
     const vars = await call(w, "GET", PIN + "/actions/variables?per_page=1", {
       auth,

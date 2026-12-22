@@ -897,14 +897,64 @@ export async function messageEnds(
   return row === undefined ? undefined : { root: row.root };
 }
 
-/** Whether repository `id` is public, of the facts database (`facts`): search's copy, so it can be a little behind. One subrequest. */
-export async function publicRepo(facts: Reads, id: number): Promise<boolean> {
+/** Whether repository `id` is public, as the facts have it; undefined where they've no row for it yet. */
+async function publicFact(
+  facts: Reads,
+  id: number,
+): Promise<boolean | undefined> {
   const [row] = await query<{ public: number }>(facts, {
     sql: "SELECT public FROM repo_facts WHERE id = ?",
     params: [id],
   });
-  return row?.public === 1;
+  return row === undefined ? undefined : row.public === 1;
 }
+
+/** Whether repository `id` is public, of the facts database (`facts`): search's copy, so it can be a little behind. One subrequest. */
+export const publicRepo = async (facts: Reads, id: number): Promise<boolean> =>
+  (await publicFact(facts, id)) === true;
+
+/** A name's repository, as whether a caller may know of it is asked. */
+export interface NamedRepo {
+  readonly id: number;
+  /** Whose standing answers for it: its own id, or for a wiki its repository's, which has the facts and the roles. */
+  readonly shownAs: number;
+  readonly ownerId: number;
+}
+
+/** `owner/name` (as repoByName finds it), with what answers for it. One subrequest. */
+export async function namedRepo(
+  r: Reads,
+  owner: string,
+  name: string,
+): Promise<NamedRepo | undefined> {
+  const named = repoByNameQuery(owner, name);
+  const [[row]] = await found(
+    r,
+    [
+      statement<{ id: number; shown: number; owner: number }[]>({
+        sql:
+          "SELECT w.id, coalesce(w.wiki_of, w.id) AS shown, w.owner_id AS owner FROM repos w " +
+          `WHERE w.id = (SELECT id FROM (${named.sql}))`,
+        params: named.params,
+      }),
+    ],
+    ([got]) => got.length === 0,
+  );
+  return row === undefined
+    ? undefined
+    : { id: row.id, shownAs: row.shown, ownerId: row.owner };
+}
+
+/**
+ * Whether somebody signed out may not know of `repo`: the facts say it isn't public. A name nothing has asks
+ * them too, so it takes the same steps. One made a moment ago has no row yet, and is left to say itself.
+ * One subrequest; throws where they don't answer.
+ */
+export const hiddenToStrangers = async (
+  facts: Reads,
+  repo: NamedRepo | undefined,
+): Promise<boolean> =>
+  (await publicFact(facts, repo?.shownAs ?? 0)) === false || repo === undefined;
 
 export function repoTenantQuery(repoId: number): Query<{ tenant: number }[]> {
   return {

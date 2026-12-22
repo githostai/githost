@@ -331,3 +331,122 @@ describe("RepoService POST /git/refs", () => {
     ).toBe(403);
   });
 });
+
+describe("RepoService's git, of a repository that says nothing", () => {
+  beforeAll(async () => {
+    for (const [id, open] of [
+      [901, 0],
+      [902, 1],
+      [903, 0],
+    ] as const)
+      await env.facts
+        .prepare(
+          "INSERT INTO repo_facts (id, tenant, owner_lc, name, full_name, public, created_at) VALUES (?, 11, 'acme', ?, '', ?, 1) " +
+            "ON CONFLICT (id) DO UPDATE SET public = excluded.public",
+        )
+        .bind(id, "r" + String(id), open)
+        .run();
+    await addRepo(env.directory, {
+      ownerId: 11,
+      owner: "acme",
+      repoId: 912,
+      name: "open.wiki",
+    });
+    await env.directory
+      .prepare("UPDATE repos SET wiki_of = 902 WHERE id = 912")
+      .run();
+  });
+
+  const WAITED = "still waiting";
+  /** RepoService's answer where no RepoDomain says anything and the Tenant says who reads what, or WAITED. */
+  async function quietly(
+    path: "refs" | "fetch" | "receive",
+    name: string,
+    signedIn: boolean,
+    readable = false,
+  ): Promise<unknown> {
+    const silent = {
+      RepoDomain: {
+        getByName: () => ({ fetch: () => new Promise(() => undefined) }),
+      },
+      TenantDomain: {
+        getByName: () => ({
+          fetch: (_: string, init: { body: string }) => {
+            const { repos } = JSON.parse(init.body) as { repos: number[] };
+            return Promise.resolve(
+              Response.json({ readable: readable ? repos : [] }),
+            );
+          },
+        }),
+      },
+    };
+    const push = path === "receive";
+    const repo = { owner: "acme", name };
+    const body =
+      path === "refs"
+        ? JSON.stringify(refsRequest(name, "upload-pack"))
+        : JSON.stringify(
+            push
+              ? {
+                  repo,
+                  commands: [
+                    { ref: "refs/heads/x", old: "0".repeat(40), new: MAIN },
+                  ],
+                  declared: null,
+                  options: {
+ atomic: false, pushOptions: [], quiet: false, agent: null },
+                }
+              : {
+                  repo,
+                  protocol: 2,
+                  wants: [MAIN],
+                  haves: [],
+                  shallow: [],
+                  deepen: null,
+                  deepenSince: null,
+                  deepenNot: [],
+                  filter: null,
+                  done: true,
+                  caps: [],
+                },
+          ) + "\n";
+    const res = handleRepoService(
+      new Request("https://repo/git/" + path, {
+        method: "POST",
+        headers: {
+          authorization:
+            "Bearer " + (await gitClaim(push ? "push" : "fetch", signedIn)),
+          "content-type": "application/json",
+        },
+        body,
+      }),
+      new Proxy(env, {
+        get: (t, key): unknown =>
+          Reflect.get(silent, key) ?? Reflect.get(t, key),
+      }),
+    ).then(async (r) => JSON.parse(await r.text()) as unknown);
+    return await Promise.race([
+      res,
+      new Promise((r) => setTimeout(() => r(WAITED), 2_000)),
+    ]);
+  }
+
+  it("asks a stranger for credentials at once, as for a missing one, and waits for a public one and its wiki", async () => {
+    for (const path of ["refs", "fetch"] as const) {
+      const missing = await quietly(path, "nope", false);
+      expect(missing).toMatchObject({ refused: "auth" });
+      expect(await quietly(path, "widgets", false)).toEqual(missing);
+      for (const name of ["open", "open.wiki"])
+        expect(await quietly(path, name, false), name).toBe(WAITED);
+    }
+  }, 20_000);
+
+  it("is missing soon to somebody signed in its owner's Tenant doesn't know, and waits for a reader", async () => {
+    for (const path of ["refs", "fetch", "receive"] as const) {
+      const missing = await quietly(path, "nope", true);
+      expect(missing).toMatchObject({ refused: "not-found" });
+      expect(await quietly(path, "widgets", true)).toEqual(missing);
+      expect(await quietly(path, "widgets", true, true)).toBe(WAITED);
+    }
+  }, 20_000);
+});

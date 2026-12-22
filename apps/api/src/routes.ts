@@ -31,6 +31,12 @@ const CALLER_CALLS = 1 + 1 + FOUND_RETRIES;
 const REFUSAL_CALLS = 2;
 
 /**
+ * What a request under a repository's path costs past its route's number (rest/silent-http.ts): the
+ * directory's namedRepo (1), then the facts signed out, or once it's been quiet the owner's Tenant (1).
+ */
+const BESIDE_CALLS = 2;
+
+/**
  * POST /api/graphql's bound: the most any query's plan may make (graphql-plan.ts refuses a plan
  * past it before any call), the caller's three and opening its repositories included. 11 for what a
  * request asks about the repositories it names, and 9 for its issues' links to others
@@ -6954,11 +6960,14 @@ function apiMaxSubrequests(): number {
         /^\/api\/(v3\/)?repos\/:owner\/:repo(\/|$)/.test(r.path),
       ),
       [],
-    ) + REFUSAL_CALLS,
+    ) +
+      REFUSAL_CALLS +
+      BESIDE_CALLS,
   );
 }
 
 export {
+  BESIDE_CALLS,
   REFUSAL_CALLS,
   ACCEPTANCE_ROUTES,
   CALLER_CALLS,

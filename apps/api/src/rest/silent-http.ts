@@ -1,12 +1,15 @@
 // A request about a repository that doesn't answer (githost#787): a reader is told which one, and anybody else
 // what they'd be told of one that isn't there (@githost/rest/silent).
 import {
+  hiddenToStrangers,
+  namedRepo,
   publicRepo,
   reads,
   repoByName,
   type DirectoryRepo,
   type Reads,
 } from "@githost/directory/read";
+import { QUIET_MS, unlessHidden } from "@githost/lib/answer-within";
 import { isUnanswered } from "@githost/lib/domain-fetch";
 import { HttpError } from "@githost/lib/http-error";
 import {
@@ -16,10 +19,13 @@ import {
   type Silent,
 } from "@githost/rest/silent";
 import type { Bindings } from "../cloudflare.ts";
-import { callerKnown, type RestCaller } from "./rest-ops.ts";
+import { callerKnown, callerSoon, type RestCaller } from "./rest-ops.ts";
 
 /** `/api/v3/repos/:owner/:repo` and all below it. */
-const REPO_PATH = /^\/api\/v3\/repos\/([^/]+)\/([^/]+)/;
+const REPO_PATH = /^\/api\/v3\/repos\/([^/]+)\/([^/]+)(?:\/([^/]+))?/;
+
+/** A site administrator's, on repositories they hold no role on (unseen.ts): RepoService decides. */
+const ADMINISTRATORS: ReadonlySet<string> = new Set(["export", "restore"]);
 
 /**
  * What this caller may know of `repo`, in one subrequest at most. Signed out they read only a public one, which
@@ -86,4 +92,88 @@ async function silenceFor(
   }
 }
 
-export { silenceFor };
+interface RepoCall {
+  readonly env: Bindings;
+  readonly directory: Reads;
+  readonly request: Request;
+  readonly url: URL;
+}
+
+/**
+ * `route`'s answer to a request about one repository, or the not found as soon as somebody else says its
+ * caller may not know of it: one that's quiet would otherwise be told from a name nothing has by the wait.
+ * Signed out, the facts say so beside the route, for every name; signed in, its owner's Tenant, asked only
+ * once the route has been quiet a while. At most BESIDE_CALLS (routes.ts).
+ */
+async function unlessSilent(
+  { env, directory, request, url }: RepoCall,
+  route: () => Promise<Response>,
+): Promise<Response> {
+  const [, owner, name, area] = REPO_PATH.exec(url.pathname) ?? [];
+  if (
+    owner === undefined ||
+    name === undefined ||
+    (area !== undefined && ADMINISTRATORS.has(area))
+  )
+    return await route();
+  const soon = callerSoon(request);
+  const routed = route();
+  const named = async () =>
+    await namedRepo(
+      directory,
+      decodeURIComponent(owner),
+      decodeURIComponent(name),
+    );
+  // Signed out, or a CI job at a repository that isn't its own, which reads as somebody signed out does.
+  let strangers: Promise<boolean> | undefined;
+  const hiddenToThem = ({ job }: RestCaller): Promise<boolean> =>
+    (strangers ??= named().then(
+      async (r) =>
+        (r === undefined || job?.repoId !== r.id) &&
+        (await hiddenToStrangers(reads(env.facts), r)),
+    ));
+  const evenly = routed.catch(async (error: unknown) => {
+    const caller = callerKnown(request);
+    if (
+      caller !== undefined &&
+      caller.principal === undefined &&
+      error instanceof HttpError &&
+      error.status === 404
+    )
+      await hiddenToThem(caller).catch(() => undefined);
+    throw error;
+  });
+  const missing = (): never => {
+    throw notFound();
+  };
+  const signedOut = unlessHidden(
+    evenly,
+    0,
+    async () => {
+      const caller = await soon;
+      return caller.principal === undefined && (await hiddenToThem(caller));
+    },
+    missing,
+  );
+  return await unlessHidden(
+    signedOut,
+    QUIET_MS,
+    async () => {
+      const { principal, seal } = await soon;
+      if (principal === undefined) return false;
+      const repo = await named();
+      if (repo === undefined) return false;
+      if (principal.id === repo.ownerId && principal.token === null)
+        return false;
+      return (
+        (await silentTo(
+          { TenantDomain: env.TenantDomain, token: seal },
+          { id: repo.shownAs, ownerId: repo.ownerId },
+        )) === "hidden"
+      );
+    },
+    missing,
+  );
+}
+
+export { silenceFor, unlessSilent };
