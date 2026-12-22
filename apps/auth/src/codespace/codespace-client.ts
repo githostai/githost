@@ -336,6 +336,24 @@ async function startSecretsOf(
   return start;
 }
 
+/** `POST /codespaces/agent-secrets`, on the engine's claim: what one agent's session there gets secrets by; null: none. */
+async function agentSecretsOf(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+  codespace: string,
+  of: { readonly agentId: number; readonly session: string },
+): Promise<Codespace.AgentSecrets> {
+  const response = await Client.callAccount(
+    access,
+    person,
+    "POST",
+    "/codespaces/agent-secrets",
+    { json: { codespace, ...of } },
+  );
+  const { start } = await response.json<{ start: Codespace.AgentSecrets }>();
+  return start;
+}
+
 /** `POST /codespaces/org-secrets`, on the engine's claim: keep that it's given these; whether they may be. */
 async function giveOrgSecrets(
   access: Client.AccountAccess,
@@ -432,6 +450,7 @@ export {
   mayUseCodespaces as mayUse,
   ownerStop,
   openedOn as opened,
+  agentSecretsOf as agentSecrets,
   startSecretsOf as startSecrets,
   giveOrgSecrets,
   relay,

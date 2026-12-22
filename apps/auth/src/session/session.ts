@@ -692,6 +692,16 @@ interface SessionStartOf {
   readonly remoteControlBy: number | null;
 }
 
+/**
+ * What GET /session/start-of is asked about on a machine several agents share: the session has to be the agent's
+ * live one, and there. Absent for an agent's own container, which holds no other.
+ */
+interface SessionStartOn {
+  readonly session: string;
+  /** The machine's runner, its asker's own. */
+  readonly runner: string;
+}
+
 /** GET /session/ends's answer, to its owner's runner: since when the agent shouldn't be running, each null if it may. */
 interface SessionEnds {
   readonly revokedAt: number | null;
@@ -1787,6 +1797,7 @@ export type {
   SessionToken as Token,
   SessionEnds as Ends,
   SessionStartOf as StartOf,
+  SessionStartOn as StartOn,
   SessionMovedBody as MovedBody,
   SessionWakeCheckBody as WakeCheckBody,
   SessionWokenAlso as WokenAlso,
