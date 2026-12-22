@@ -309,7 +309,10 @@ function covers(through: Through): string {
 }
 
 /** Who did it, as a line carries them: a person, or an agent with its owner; null for githost's own doing. */
-function actorOf(sql: SqlStorage, by: number | null): Inbox.Delivery["actor"] {
+function actorOf(
+  sql: Tenant.Kept["sql"],
+  by: number | null,
+): Inbox.Delivery["actor"] {
   if (by === null) return null;
   return isAgentId(by)
     ? {
