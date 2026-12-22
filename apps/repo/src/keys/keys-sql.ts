@@ -6,6 +6,7 @@ import migration0014 from "../../migrations/keys/0014-tables.sql";
 import migration0015 from "../../migrations/keys/0015-users-count.sql";
 import migration0016 from "../../migrations/keys/0016-send-failed.sql";
 import migration0017 from "../../migrations/keys/0017-accounts.sql";
+import migration0018 from "../../migrations/keys/0018-asked.sql";
 import type { Shape } from "@githost/lib/known-keys";
 import type * as Keys from "./keys.ts";
 
@@ -15,6 +16,7 @@ const migrations: readonly Migration[] = [
   { aspect: "keys", version: 15, name: "users-count", sql: migration0015 },
   { aspect: "keys", version: 16, name: "send-failed", sql: migration0016 },
   { aspect: "keys", version: 17, name: "accounts", sql: migration0017 },
+  { aspect: "keys", version: 18, name: "asked", sql: migration0018 },
 ];
 
 type KeyRow = {
@@ -462,6 +464,25 @@ interface HomeWord {
   readonly marks: number;
   readonly name: string | null;
   readonly until: number | null;
+  /** 1: the agent asked for it (sayAsked). */
+  readonly asked: number;
+}
+
+/** The agent asked for the key it was just given: its home is told so, even where it heard of the key already. */
+function sayAsked(
+  sql: SqlStorage,
+  user: Omit<Keys.UserRef, "fromId">,
+  ownerId: number,
+): void {
+  sql
+    .exec(
+      "INSERT INTO keys_homes_out (owner_id, agent_id, number, marks, asked) VALUES (?, ?, ?, 1, 1) " +
+        "ON CONFLICT (owner_id, agent_id, number) DO UPDATE SET marks = marks + 1, asked = 1 RETURNING number",
+      ownerId,
+      user.agentId,
+      user.number,
+    )
+    .toArray();
 }
 
 /** What the first home waiting hasn't heard, as it stands now: at most `limit`, all of that one home. */
@@ -474,8 +495,9 @@ function selectHomesOut(sql: SqlStorage, limit: number): readonly HomeWord[] {
       readonly marks: number;
       readonly name: string | null;
       readonly until: number | null;
+      readonly asked: number;
     }>(
-      "SELECT o.owner_id AS ownerId, o.agent_id AS agentId, o.number, o.marks, " +
+      "SELECT o.owner_id AS ownerId, o.agent_id AS agentId, o.number, o.marks, o.asked, " +
         "(SELECT k.name FROM keys_saved k WHERE k.number = o.number AND EXISTS (SELECT 1 FROM keys_users u " +
         "WHERE u.number = o.number AND u.agent_id = o.agent_id)) AS name, " +
         "(SELECT nullif(MAX(coalesce(u.until, 9e15)), 9e15) FROM keys_users u WHERE u.number = o.number " +
@@ -1303,6 +1325,7 @@ export {
   hourOf,
   isAt,
   putRepo,
+  sayAsked,
   selectHomesOut,
   selectKeysAt,
   selectLastIn,

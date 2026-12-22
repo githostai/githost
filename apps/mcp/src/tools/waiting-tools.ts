@@ -353,6 +353,34 @@ const askLine = (kind: string, repo: string | null, a: ReadyItem): string =>
   "\n  " +
   a.subject.html_url;
 
+/**
+ * A group's asks as lines. Those that would read the same, as computers with one name do, are one line with
+ * each one's page (githost#793): `asks` still holds every one, since each is answered on its own.
+ */
+function askLines(
+  g: ReadyShape["groups"][number],
+  asks: readonly ReadyItem[],
+): string[] {
+  const alike = new Map<string, ReadyItem[]>();
+  for (const ask of asks) {
+    const said = JSON.stringify([ask.subject.title, ask.by, ask.mention]);
+    const same = alike.get(said);
+    if (same === undefined) alike.set(said, [ask]);
+    else same.push(ask);
+  }
+  return [...alike.values()].flatMap(([first, ...rest]) =>
+    first === undefined
+      ? []
+      : [
+          (rest.length === 0 ? "" : String(rest.length + 1) + " alike. ") +
+            [
+              askLine(SAID[g.kind], g.repository?.full_name ?? null, first),
+              ...rest.map((a) => a.subject.html_url),
+            ].join("\n  "),
+        ],
+  );
+}
+
 const waitingForMe: Tool = {
   name: "waiting_for_me",
   title: "What's waiting for you",
@@ -428,11 +456,7 @@ const waitingForMe: Tool = {
       ...stuck.map((x) => stuckLine(x, name)),
       ...waiting.map((x) => asksYouLine(x, name)),
       ...done.map((x) => doneLine(x, name)),
-      ...groups.flatMap((g) =>
-        g.asks.map((ask) =>
-          askLine(SAID[g.kind], g.repository?.full_name ?? null, ask),
-        ),
-      ),
+      ...groups.flatMap((g) => askLines(g, g.asks)),
     ];
     const more = ready.more || ready.groups.some((g) => g.more);
     const notes = [

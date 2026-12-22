@@ -1196,7 +1196,8 @@ describe("the owner's listing row", () => {
     for (const move of [measured.in, measured.out]) {
       expect(move.read).toBeLessThanOrEqual(10);
       // Into agent_listing_stopped (sort=stopped) is one of them: 5 without it, 6 with (githost#675).
-      expect(move.written).toBeLessThanOrEqual(6);
+      // Into agent_listing_needs, what its person is told from, is another (githost#157).
+      expect(move.written).toBeLessThanOrEqual(7);
     }
     expect(measured.spend.read).toBeLessThanOrEqual(20);
     expect(measured.spend.written).toBe(0);

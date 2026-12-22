@@ -63,6 +63,7 @@ type ThreadRow = {
   readonly text: string | null;
   readonly waits: number;
   readonly asks: string | null;
+  readonly askedAt: number | null;
 };
 
 // A thread's change is its slot's (null once read); a thread with no repository shows its slot's
@@ -81,7 +82,7 @@ const SELECTED =
   "t.last_read_at AS lastReadAt, t.actor, t.relation, t.role, t.retired_mention_id AS retiredMentionId, t.retired_mention_at AS retiredMentionAt, t.watch, " +
   "s.reach, s.change, CASE WHEN t.repo_id IS NULL THEN json_extract(s.now_facets, '$.message[0]') END AS text, " +
   WAITS +
-  " AS waits, s.ask AS asks ";
+  " AS waits, s.ask AS asks, s.ask_at AS askedAt ";
 
 const COLUMNS = SELECTED + "FROM threads t LEFT JOIN slots s ON s.key = t.key";
 
@@ -143,7 +144,9 @@ function threadOf(r: ThreadRow): Inbox.Thread | undefined {
     change: unread ? (stored(r.change, netChangeOf) ?? null) : null,
     text: typeof r.text === "string" ? r.text : null,
     ...(r.waits === 0 ? {} : { waits: true }),
-    ...(r.asks !== null && isAskKind(r.asks) ? { asks: r.asks } : {}),
+    ...(r.asks !== null && isAskKind(r.asks)
+      ? { asks: r.asks, askedAt: r.askedAt ?? r.updatedAt }
+      : {}),
   };
 }
 
