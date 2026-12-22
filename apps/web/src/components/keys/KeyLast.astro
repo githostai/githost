@@ -1,0 +1,11 @@
+---
+/** What used a key last, when and where, as a phrase: "Used 5 minutes ago by ada/scout, in ada/atlas". */
+import type { KeyLastUse } from "../../lib/keys-held";
+import KeyUsedIn from "./KeyUsedIn.astro";
+import Time from "../Time.astro";
+import Who from "../Who.astro";
+
+interface Props { last: KeyLastUse | null }
+const { last } = Astro.props;
+---
+{last === null ? <Fragment>Never used</Fragment> : <Fragment>Used <Time at={last.at} /> by {last.by === undefined ? "an agent that's gone" : <Who name={last.by} kind="Bot" link={false} mark={false} />},<KeyUsedIn at={last.in} link={false} /></Fragment>}

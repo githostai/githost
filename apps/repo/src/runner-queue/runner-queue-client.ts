@@ -353,6 +353,26 @@ async function runnerRan(
   await callRunnerQueue(access, ref, "POST", "/ran", { ran });
 }
 
+/** `GET /left/:name` or `DELETE`, or `DELETE /left` for all of it (auth, for the retired agent). One call. */
+async function leftCall(
+  access: {
+    readonly RunnerQueueDomain: {
+      getByName(name: string): {
+        fetch(input: string, init?: RequestInit): Promise<Response>;
+      };
+    };
+    readonly token: string;
+  },
+  ref: RunnerQueue.Ref,
+  method: "GET" | "DELETE",
+  name: string | null,
+): Promise<Response> {
+  return await access.RunnerQueueDomain.getByName(objectName(ref)).fetch(
+    "https://runner-queue.local/left" + (name === null ? "" : "/" + seg(name)),
+    { method, headers: formatAuthorization(access.token) },
+  );
+}
+
 /**
  * `GET /machine/:op` or `PUT /machine/:op` (auth, for the runner's agent): a person's call into a container
  * runner's agent's machine (program#394), carried as it came. The answer is returned as it is, a refusal
@@ -410,6 +430,7 @@ export {
   offerWorkflows,
   withdrawWorkflows,
   workflowsOf,
+  leftCall as left,
   machineCall as machine,
   putRunnerCodespace as putCodespace,
   keepRunnerCodespace as keepCodespace,
