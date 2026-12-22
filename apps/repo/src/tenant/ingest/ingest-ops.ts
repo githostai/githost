@@ -34,6 +34,7 @@ import * as ReviewsActor from "../reviews/reviews-actor.ts";
 import * as ReviewsSql from "../reviews/reviews-sql.ts";
 import * as WikiTextSql from "../wiki-text/wiki-text-sql.ts";
 import * as OutcomesOps from "../outcomes/outcomes-ops.ts";
+import * as RepoStandsActor from "../repo-stands/repo-stands-actor.ts";
 import * as RetentionOps from "../retention/retention-ops.ts";
 import * as TenantSql from "../tenant-sql.ts";
 import type * as Tenant from "../tenant.ts";
@@ -706,6 +707,7 @@ function parseEvent(v: unknown): StreamEvent | null {
             ownerId: v.ownerId,
             visibility: v.visibility,
             createdAt: isInt(v.createdAt) ? v.createdAt : undefined,
+            restored: v.restored === true ? true : undefined,
           }
         : null;
     case "repo/made":
@@ -1262,7 +1264,11 @@ function applyEvent(
       retiredLeaves(context, e.accountId, e.at);
       return true;
     }
-    case "repo/created":
+    case "repo/created": {
+      // A recovery says it of a repository that was never gone too, whose agents never stopped.
+      const isBack =
+        e.restored === true &&
+        DirectorySql.selectRepo(sql, e.repoId) === undefined;
       DirectorySql.putRepo(sql, {
         repoId: e.repoId,
         name: e.name,
@@ -1270,7 +1276,9 @@ function applyEvent(
         visibility: e.visibility,
         createdAt: e.createdAt ?? e.at,
       });
+      if (isBack) RepoStandsActor.queue(sql, e.repoId, false, e.at);
       return true;
+    }
     case "repo/made":
       ReachOps.made(context, e.repoId, e.makers, e.cause, Date.now());
       return true;
@@ -1326,6 +1334,8 @@ function applyEvent(
       return true;
     case "repo/deleted":
       // Only the listing row: what a restore needs stays (ingest.ts RepoDeletedEvent).
+      // Its name is read before its row goes.
+      RepoStandsActor.queue(sql, e.repoId, true, e.at);
       DirectorySql.unlistRepo(sql, e.repoId);
       TenantSql.bumpEpoch(sql);
       return true;
@@ -1786,6 +1796,8 @@ function applyBatch(
       // A repository tells all of itself again: an issue made after the moment it was recovered to
       // isn't there any more. One that moved here has none yet.
       else {
+        // Refused before: applied later, one would set back what's told again now.
+        IngestSql.clearRejected(context.sql, batch.stream);
         ReviewsSql.removeRepoReviews(context.sql, batch.stream.id);
         ReviewsActor.removed(context.sql);
       }

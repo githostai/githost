@@ -67,8 +67,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["api"], "admin")],
     subrequests: 2,
     summary:
-      "{at}: after /pitr/restart, on the recovered account: nothing more is added to the running totals it sends the budgets above it, so what it spends next isn't taken for what they have already; and its stream starts over, telling its home what it is now (2: the version held there, the delivery), with its audit log's next entries numbered above all it had sent. 204; again for the same recovery, it changes nothing; 503 while its home can't be reached, which it retries.",
-    rows: { read: 130, written: 100 },
+      "{at}: after /pitr/restart, on the recovered account: nothing more is added to the running totals it sends the budgets above it, so what it spends next isn't taken for what they have already; and its stream starts over, telling its home what it is now (2: the version held there, the delivery), with nothing it numbers next under a number it had given, and each of its codespaces told of again. 204; again for the same recovery, it changes nothing; 503 while its home can't be reached, which it retries.",
+    // Measured with 30 codespaces, all a person keeps unless their cap is raised (stream.test.ts): each is
+    // numbered on and told again.
+    rows: { read: 250, written: 150 },
   },
   {
     aspect: "removal",
@@ -865,7 +867,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 12 + 2 * 2 /* agents.ts MAX_NAMED_OWNERS */,
     summary:
       "Create an owned agent: a person's own, an organization's by one of its owners (its Tenant says, 1), on a full credential or a token with agents: write for it (then what it's given fits inside the token), or one an agent of this owner makes (its own Account checks its models and effort, the chain and the budget, POST /tree/making, 1; its home gives it at most what its maker has, and all of it where nothing's named), who is its creator, under a name none of the org's teams has (its Tenant says, 1) and no retired agent had. Its POST /, its name in the directory's display index (D1), its first token, the token it's made on at its creator's Account when that isn't the owner (1: when it ends, 401 once it has), the child record there (1); D1's takeIdBlock once per 1,024 agents; the secrets it's given at its person's keys object, when any are named or a retry finishes it (1); and the repositories named in `given` {role, repos}, looked up in the directory (D1), checked first and given last at each owner's Tenant, at most 2 owners (2 each; githost#648): 422 `repositories-not-given` with `errors`, one a repository, making nothing. A half-made agent is finished only by the same request (422 otherwise). `firstToken: false` makes no token.",
-    rows: { read: 20, written: 19 },
+    // A person's own on their token, which is read twice, taking a new block of ids, which one in 1,024 does: 31 R,
+    // 16 W with the request's own 10 R (org-agents.test.ts), and a few to spare.
+    rows: { read: 25, written: 19 },
   },
   {
     aspect: "agents",
@@ -1398,6 +1402,17 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 12, written: 4 },
     summary:
       "{codespace, names}: the organization's Codespaces secrets this start gives one of this person's own codespaces, kept before they're given, for the organization's owners to see: {given}, false once the person's access to its repository has ended. The one 401 unless it's theirs and they're live.",
+  },
+  {
+    aspect: "codespace",
+    method: "POST",
+    path: "/codespaces/save",
+    accepts: [service(["auth"], "retired-work")],
+    subrequests: 0,
+    // Read from the code: the person and the codespace; the agent's row, replaced, with its index.
+    rows: { read: 10, written: 6 },
+    summary:
+      "{codespace, agent}: what saves a retired agent's work from one of this person's own codespaces, as it next starts (program#474): {token, expiresAt, ref}, half an hour, which creates that ref, or one beginning with it and `-`, where the person may push, and does nothing else. Asked only by the agent's own object, for its own session's runner. 404 for one that isn't theirs, or is locked, or whose repository they lost.",
   },
   {
     aspect: "codespace",
@@ -2001,17 +2016,20 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/session/list",
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 2,
+    // The longest page (MAX_LIST_PAGE): each session with its guide and what renewed it, looked for among
+    // those kept and those past (SessionPast).
     summary:
       "A page of the agent's sessions, newest first, each with its usage and the session that renewed it: who may read GET /session.",
-    rows: { read: 10, written: 0 },
+    rows: { read: 700, written: 0 },
   },
   {
     aspect: "session",
     method: "GET",
     path: "/session/token",
     accepts: [runner],
-    subrequests: 0,
-    summary: "The live session's token, for the runner that holds it.",
+    subrequests: 1,
+    summary:
+      "The live session's token, for the runner that holds it. For a retired agent whose work in a person's codespace isn't saved yet, what saves it instead, with its `ref`: that person's object is asked (1).",
     rows: { read: 10, written: 7 },
   },
   {
@@ -2119,6 +2137,17 @@ const ACCOUNT_ROUTES: readonly Route[] = [
       "A person saved a Claude secret, or gave this agent one (githost-session-moved's claude/saved, githost#744): an agent asleep since before that for want of one, in a container of its own, is woken where it stopped, by them, if its budget has something left and there's a secret it may use. 204 either way: anything else about it stays as it is.",
   },
   {
+    aspect: "repo-stands",
+    method: "POST",
+    path: "/session/repo-stands",
+    accepts: [service(["auth"], "runner-queue/moved")],
+    // The repository its goal names, from the directory (1), and its maker or its person told (1).
+    subrequests: 2,
+    rows: { read: 60, written: 18 },
+    summary:
+      "A repository the agent has a role on was deleted or restored (githost-session-moved's repo/stands, githost#628). Deleted: its session, if it's at work there, ends as DELETE /session ends one, `repo-deleted`, and the agent stays free to be started on something else; on a person's own computer, which githost can't stop, its person is told. Restored: that session goes on, from the agent's queue (repo-stands/resume). 204 either way; a word older than the last changes nothing.",
+  },
+  {
     aspect: "session",
     method: "POST",
     path: "/session/removed",
@@ -2165,8 +2194,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     summary:
       "The wake consumer asks whether the agent wakes for what waits, whoever caused it, and where its session runs: an asleep session does, unless its budget is spent or it's asleep on its owner's Claude limit. One asleep on a computer that has been offline for 15 minutes starts elsewhere instead, where it may. A canceled one is started again, going on with its conversation, by what its owner or someone in its chain addressed to it since, if whoever started it still may.",
     // Asleep and woken: 12 R, 1 W. Canceled, with nothing addressed to it since: none. Canceled and started
-    // again, its most: a start's 128 R, 17 W, and its walk of the sessions kept (KEEP_SESSIONS, 200), to let go of
-    // those past them. Knowing which without the walk takes a count or a number kept for each: something
+    // again, its most: a start's 128 R, 17 W, and its walk of the sessions kept (KEEP_SESSIONS, 200), to move
+    // those past them to SessionPast. Knowing which without the walk takes a count or a number kept for each: something
     // more to keep right, and a row written, which costs what a thousand read do.
     rows: { read: 340, written: 20 },
   },
@@ -2438,9 +2467,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 1,
     // Read from the code, not measured: who reads it (its session, tree, machine row and chain's since:
-    // a few), its Transcript and whole marked, and retention rescheduled, which looks over the agent's
-    // transcripts (at most KEEP_SESSIONS, each with its session).
-    rows: { read: 450, written: 12 },
+    // a few), its Transcript and whole marked, and retention rescheduled.
+    rows: { read: 50, written: 12 },
     summary:
       "Delete a session's transcript for good: a person with a full credential who reads it (the agent's person owner, the person asked about its computer, or a person of its chain whose standing covers the session; either of those while a member: 1). Its reads are 410 after, later appends are refused `deleted`, and its bytes leave R2 at the next retention pass. 204; 404 to anyone else.",
   },

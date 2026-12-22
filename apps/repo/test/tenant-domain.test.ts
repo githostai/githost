@@ -17792,6 +17792,23 @@ describe("retention", () => {
     expect(rejected).toHaveLength(1);
     expect(rejected[0]?.event).toContain('"elsewhere"');
   });
+
+  it("forgets what it refused of a repository that starts its stream over", async () => {
+    const t = tenantName("org");
+    const renamed = {
+      type: "repo/renamed" as const,
+      at: 0,
+      repoId: 999,
+      name: "x",
+    };
+    const kept = (): Promise<number> =>
+      inOrg((sql) => sql.exec("SELECT 1 FROM rejected").toArray().length);
+    await deliver(t, orgStream, [{ ...renamed, seq: 2 }]);
+    expect(await kept()).toBe(1);
+    // Nothing to apply: only that it's a later run.
+    await deliver(t, { ...orgStream, epoch: 1 }, []);
+    expect(await kept()).toBe(0);
+  });
 });
 
 describe("the fed-views pull, and the reader's signature", () => {
