@@ -6946,11 +6946,12 @@ describe("a session on a person's own machine (begin_session, append_transcript,
               body: {
                 session: "0123456789abcdef0123",
                 transcripts: "githost",
+                yes: "ab12",
                 again: false,
               },
             }
           : s.method === "PUT"
-            ? { status: 200, body: { have: 8 } }
+            ? { status: 200, body: { ok: true, earlier: false, yes: "ab12" } }
             : s.path.startsWith("/transcripts/")
               ? { status: 200, body: { bytes: 16, final: false } }
               : { status: 204, body: null },
@@ -6966,6 +6967,7 @@ describe("a session on a person's own machine (begin_session, append_transcript,
     expect(said).toMatchObject({
       session: "0123456789abcdef0123",
       transcripts: "githost",
+      yes: "ab12",
       again: false,
       agent_id: w.accounts.agent.principal.id,
     });
@@ -6974,6 +6976,7 @@ describe("a session on a person's own machine (begin_session, append_transcript,
       session: "0123456789abcdef0123",
       offset: 8,
       text: '{"b":2}\n',
+      yes: "ab12",
     });
     expect(at(appended.body, "result", "structuredContent")).toEqual({
       bytes: 16,
@@ -6981,10 +6984,15 @@ describe("a session on a person's own machine (begin_session, append_transcript,
     });
     const asked = await callTool(w, token, "append_transcript", {
       session: "0123456789abcdef0123",
-      offset: 0,
+      offset: 16,
       text: "",
     });
-    expect(at(asked.body, "result", "structuredContent")).toEqual({ have: 8 });
+    expect(at(asked.body, "result", "structuredContent")).toEqual({
+      bytes: 16,
+      final: false,
+      earlier: false,
+      yes: "ab12",
+    });
     await callTool(w, token, "end_session", {
       session: "0123456789abcdef0123",
       how: "ended",
@@ -6992,7 +7000,7 @@ describe("a session on a person's own machine (begin_session, append_transcript,
     const sent = w.repoCalls();
     expect(sent.map((s) => [s.to, s.method, s.path])).toEqual([
       ["account", "POST", "/session/machine"],
-      ["account", "POST", "/transcripts/0123456789abcdef0123?start=8"],
+      ["account", "POST", "/transcripts/0123456789abcdef0123?start=8&yes=ab12"],
       ["account", "PUT", "/transcripts/0123456789abcdef0123"],
       ["account", "POST", "/session/machine/end"],
     ]);
