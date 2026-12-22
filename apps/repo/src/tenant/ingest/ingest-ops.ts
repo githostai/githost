@@ -461,6 +461,8 @@ function parseEvent(v: unknown): StreamEvent | null {
             asksMachineName: v.asks === null ? null : v.asksMachineName,
             answered: v.answered,
             answeredAt: v.answeredAt,
+            // Not said, it isn't known, so nothing is made of it.
+            waits: v.waits !== false,
             goal: v.goal,
             stopped,
           }
@@ -1005,6 +1007,7 @@ function applyEvent(
         cause: e.cause,
         last: e.state === "none" ? e.last : null,
       };
+      if (!e.waits) ListingSql.stoppedAgain(sql, e.accountId, run, e.at);
       const changed = ListingSql.setRun(
         sql,
         e.accountId,
