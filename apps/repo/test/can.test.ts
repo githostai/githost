@@ -1019,8 +1019,8 @@ describe("can: a stopped agent", () => {
   });
   it("reads nothing public either, with a token that leaves the repository out or lacks the permission", async () => {
     const limited = (
-      token: Partial<NonNullable<Principal["token"]>>,
-      claims: Principal = stopped,
+      token: Partial<NonNullable<ClaimsPrincipal["token"]>>,
+      claims: ClaimsPrincipal = stopped,
     ) =>
       decide({
         claims: {

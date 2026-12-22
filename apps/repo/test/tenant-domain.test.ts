@@ -4439,9 +4439,7 @@ describe("lists", () => {
       ["stranger", [{ kind: "direct", role: "read" }]],
     ] as const)
       expect(await people(who, "&affiliation=direct"), who).toMatchObject({
-        people: expect.arrayContaining([
-          expect.objectContaining({ accountId: A.stranger }),
-        ]),
+        people: [{ accountId: A.stranger }],
         you,
       });
     // Outside the org and only reading: direct grants alone, and no outside list.
