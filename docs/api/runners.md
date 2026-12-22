@@ -1080,6 +1080,10 @@ agent's own code can change what its plugin says and can't change Claude's answe
 all the same: a stream at what its text comes to (a token for every three characters), a whole one that
 can't be read at all at the most it could have written (its `max_tokens`).
 
+githost reads there how each call ran too, and prices it so: fast mode, a run in the US alone, a prompt long enough
+to cost more (Claude Haiku 5.5's past 100,000 tokens), and each web search. A plugin reports a turn's calls added
+up, which don't say those, so anywhere else a call is at its model's ordinary price and web searches aren't counted.
+
 A session reports for itself, and late for one of its agent's sessions that has ended: what an earlier
 session used and couldn't report before it ended. Late reports are taken until 200 newer
 sessions of the agent's have ended, or 7 days after it ended, whichever comes first.

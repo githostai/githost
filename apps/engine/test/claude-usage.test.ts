@@ -57,6 +57,9 @@ const USED = {
   cacheCreation: 300,
   cacheRead: 4000,
   cacheCreation1h: 200,
+  fast: false,
+  us: false,
+  searches: 0,
 };
 
 void describe("what a call to Claude used", () => {
@@ -99,7 +102,56 @@ void describe("what a call to Claude used", () => {
       cacheCreation: 0,
       cacheRead: 0,
       cacheCreation1h: 0,
+      fast: false,
+      us: false,
+      searches: 0,
     });
+  });
+
+  void it("says how it ran, and the web searches it made (#621)", async () => {
+    const message = JSON.stringify({
+      model: "claude-opus-5-5",
+      usage: {
+        input_tokens: 5,
+        output_tokens: 3,
+        speed: "fast",
+        inference_geo: "us",
+        server_tool_use: { web_search_requests: 2, web_fetch_requests: 1 },
+      },
+    });
+    const whole = reading(body([message]), "application/json");
+    await new Response(whole.body).text();
+    const { fast, us, searches } = (await whole.used) ?? {};
+    assert.deepEqual(
+      { fast, us, searches },
+      { fast: true, us: true, searches: 2 },
+    );
+    // A stream says the searches at its end.
+    const ends = sse("message_delta", {
+      type: "message_delta",
+      usage: { output_tokens: 57, server_tool_use: { web_search_requests: 1 } },
+    });
+    const r = reading(body([START, ends, STOP]), "text/event-stream");
+    await new Response(r.body).text();
+    assert.deepEqual(await r.used, { ...USED, searches: 1 });
+  });
+
+  void it("ran as it was asked to, unless the answer says otherwise", async () => {
+    const ASKED = { fast: true, us: true };
+    const silent = reading(
+      body([START, DELTA, STOP]),
+      "text/event-stream",
+      ASKED,
+    );
+    await new Response(silent.body).text();
+    assert.deepEqual(await silent.used, { ...USED, ...ASKED });
+    const slow = sse("message_delta", {
+      type: "message_delta",
+      usage: { output_tokens: 57, speed: "standard", inference_geo: "global" },
+    });
+    const r = reading(body([START, slow, STOP]), "text/event-stream", ASKED);
+    await new Response(r.body).text();
+    assert.deepEqual(await r.used, USED);
   });
 
   void it("still counts what a stream cut off had used", async () => {
