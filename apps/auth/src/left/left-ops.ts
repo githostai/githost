@@ -1,6 +1,6 @@
 // The left aspect's ops (githost#780), at a retired agent's object. What its own machine at githost couldn't save is
 // noted as the machine answers the retire (`note`), and then, a row at a time off the queue: whoever can open it is
-// found and told, and its 30 days begin (`tell`); its people get their one line on Home (`line`); and it goes (`drop`).
+// found and told, and its 30 days begin (`tell`); its people get their one notification (`line`); and it goes (`drop`).
 // Nothing is deleted before somebody who can open it was told: the machine has the only copy.
 //
 // Who may have it, asked again at each request:
@@ -256,7 +256,7 @@ async function reads(
   return { login: entity.login, reads: await Promise.all(each) };
 }
 
-/** `left/tell`: who can open one is found, and its 30 days begin (6 calls at most). Its line on Home is the next step's. */
+/** `left/tell`: who can open one is found, and its 30 days begin (6 calls at most). Telling its people is the next step's. */
 async function tell(access: Access, folder: string): Promise<void> {
   const { context } = access;
   const agent = requireAgent(context);
@@ -544,7 +544,7 @@ async function dropped(response: WorkersResponse): Promise<void> {
     });
 }
 
-/** What one of the agent's people reads on Home, or undefined where nothing of a repository's is left. */
+/** What one of the agent's people is told, or undefined where nothing of a repository's is left. */
 function lineFor(
   agent: string,
   rows: readonly Left.Val[],

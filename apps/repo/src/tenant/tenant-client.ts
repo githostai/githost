@@ -37,11 +37,13 @@ import type * as Reviews from "./reviews/reviews.ts";
 import type * as Status from "./status/status.ts";
 import type * as Tenant from "./tenant.ts";
 import { objectName } from "./tenant.ts";
+import type * as AgentTime from "./agent-time/agent-time.ts";
 import type * as MachineTime from "./machine-time/machine-time.ts";
 import type * as Places from "./places/places.ts";
 import type * as Usage from "./usage/usage.ts";
 import type * as Stops from "./stops/stops.ts";
 import type * as Timeline from "./timeline/timeline.ts";
+import type * as Needs from "./needs/needs.ts";
 import type * as Views from "./views/views.ts";
 import type * as Waiting from "./waiting/waiting.ts";
 
@@ -1552,7 +1554,7 @@ async function newestTenantStatus(
   ).json<Status.Newest>();
 }
 
-/** `GET /views/writes` (api `codespaces-start`, for the agent), at its home: where it may write, to be asked. */
+/** `GET /views/writes` (api `codespaces-start` or auth `repo-stands`, for the agent), at its home: where it may write. */
 async function tenantAgentWrites(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
@@ -1862,6 +1864,39 @@ async function chargeTenantCi(
   body: Usage.CiChargeBody,
 ): Promise<void> {
   await callTenant(access, ref, "POST", "/usage/ci/charge", body);
+}
+
+/** `POST /usage/agents/:agentId/ci` (repo `usage`), at the agent's owner. Once per charge key. */
+async function addTenantAgentCi(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  agentId: number,
+  body: AgentTime.CiBody,
+): Promise<void> {
+  await callTenant(
+    access,
+    ref,
+    "POST",
+    "/usage/agents/" + String(agentId) + "/ci",
+    body,
+  );
+}
+
+/** `GET /usage/agents/:agentId/time` (auth `usage`), at the agent's owner: what it used besides model calls. */
+async function getTenantAgentTime(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  agentId: number,
+  over: AgentTime.Over,
+): Promise<AgentTime.Val> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/usage/agents/" + String(agentId) + "/time?over=" + over,
+    )
+  ).json<AgentTime.Val>();
 }
 
 /** `GET /usage/machines` (api or auth `usage`, or a principal): what cloud machines cost this month. */
@@ -2236,6 +2271,16 @@ async function tenantViewSources(
   return (
     await callTenant(access, ref, "GET", "/views/sources")
   ).json<Views.SourcesAnswer>();
+}
+
+/** `GET /views/needs` (a principal), at their own Tenant: how their agents stand, wherever they are. */
+async function tenantViewNeeds(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+): Promise<Needs.Answer> {
+  return (
+    await callTenant(access, ref, "GET", "/views/needs")
+  ).json<Needs.Answer>();
 }
 
 /** `PUT /views/sources/:sourceId` (a principal). */
@@ -2790,6 +2835,8 @@ export {
   admitTenantCi as admitCi,
   admitTenantMinutes as admitMinutes,
   askTenantPlaces as askPlaces,
+  addTenantAgentCi as addAgentCi,
+  getTenantAgentTime as agentTime,
   getTenantMachines as machines,
   getTenantMachinesMost as machinesMost,
   getTenantPlaces as places,
@@ -2909,6 +2956,7 @@ export {
   writersBring,
   tenantReceivedInvitations as receivedInvitations,
   tenantViewSources as viewSources,
+  tenantViewNeeds as viewNeeds,
   tenantHeld as held,
   unlistTenantRepo as unlist,
   keepTenantAudit as audit,

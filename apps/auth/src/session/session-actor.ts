@@ -4,10 +4,11 @@
 // stays set until the owner has the generation told (session-ops.ts tellListed). And telling the
 // agent's own Inbox that its goal or role was set anew (session/line), after the request that set
 // it, so the request's calls stay its own. And the stop of a revoked or retired agent's session, to its
-// runner (session/stop), and a retired agent's folder reclaimed there when no session was open to stop
-// (session/retire).
+// runner (session/stop), and the folder of an ended session asked for there: a retired agent's to reclaim, a live
+// one's to save what it left (session/retire).
 import * as Queue from "@githost/lib/queue";
 import type * as Account from "../account/account.ts";
+import * as OwedOps from "./owed-ops.ts";
 import type * as Session from "./session.ts";
 import * as SessionOps from "./session-ops.ts";
 
@@ -121,14 +122,14 @@ interface SessionRestedMessage {
 }
 
 /**
- * Tell the runner of a retired agent's newest session, ended already, that the agent is retired, so
- * it reclaims the agent's folder there once its work is kept; `attempt`: failures before it.
+ * Ask the runner of an ended session for its agent's folder there: a retired agent's is reclaimed once its work is kept,
+ * and what a live one left there as it went on somewhere else is saved (githost#780); `attempt`: failures before it.
  */
 interface SessionRetireMessage {
   readonly type: "session/retire";
   readonly session: string;
   readonly by?: string | undefined;
-  /** Asks nothing: the hour its work had to be saved in is up (SessionOps.reclaimFolder). */
+  /** Asks nothing: the hour its work had to be saved in is up (SessionOps.askFolder). */
   readonly over?: boolean | undefined;
   readonly attempt?: number | undefined;
 }
@@ -151,6 +152,15 @@ interface SessionUnheardMessage {
   readonly type: "session/unheard";
   readonly session: string;
   readonly at: number;
+  readonly attempt?: number | undefined;
+}
+
+/**
+ * Tell `to` how what they have to put right about the agent stands (owed-ops.ts); `attempt`: failures before it.
+ */
+interface SessionOwedMessage {
+  readonly type: "session/owed";
+  readonly to: number;
   readonly attempt?: number | undefined;
 }
 
@@ -188,6 +198,7 @@ type SessionMessage =
   | SessionRestingMessage
   | SessionPrepareMessage
   | SessionUnheardMessage
+  | SessionOwedMessage
   | SessionLinkMessage
   | SessionComingUpMessage
   | SessionListedMessage
@@ -217,6 +228,12 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
     why: "An agent that runs but takes none of its messages looks at work on every page, and only this tells anyone otherwise: lost, it can sit so for good. Scheduled for a while after the mark, so a session that was only slow to listen says nothing. The receiver never throws: a send that may pass later queues its own successor with backoff; one refused for good is logged and let go. Its event is the mark's own time, so a repeat lands once.",
     cost: 2,
     rows: { read: 6, written: 4 },
+  },
+  "session/owed": {
+    kind: "must-not-be-lost",
+    why: "An agent that can't go on is one account's to put right, and this line is all that tells them; lost once it's over, it asks for good for what nobody has to do. Ensured in the step that writes what it's about, so a restart between them loses nothing. The receiver never throws: it says how things stand as it runs, so a try again can't bring old news; a send that may pass later queues its own successor with backoff, and one refused for good is logged and let go. Its event is when it went wrong, so a repeat lands once.",
+    cost: 3,
+    rows: { read: 14, written: 6 },
   },
   "session/link": {
     kind: "must-not-be-lost",
@@ -330,8 +347,9 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
   },
   "session/retire": {
     kind: "must-not-be-lost",
-    why: "Queued with the retire of an agent with no open session: nothing else tells its runner, so if this is lost the agent's folder stays on its computer for good. The receiver never throws: a send that may pass later queues its own successor with backoff; one refused for good (the runner removed, say) is logged and let go.",
-    cost: 1,
+    why: "Queued with an agent's retire, or its start somewhere else, for a machine that has a folder of its: nothing else tells its runner, so if this is lost the folder stays there for good, or what it hadn't pushed isn't saved. The receiver never throws: a send that may pass later queues its own successor with backoff; one refused for good (the runner removed, say) is logged and let go.",
+    // The job, or what became of the work told to the agent.
+    cost: 2,
     rows: { read: 20, written: 4 },
   },
 };
@@ -348,6 +366,12 @@ async function receiveSessionMessage(
       return await SessionOps.tellPrepare(access.context, message);
     case "session/unheard":
       return await SessionOps.tellUnheard(access.context, message);
+    case "session/owed":
+      return await OwedOps.tell(
+        access.context,
+        message.to,
+        message.attempt ?? 0,
+      );
     case "session/link":
       return await SessionOps.tellLink(access.context, message);
     case "session/coming-up":

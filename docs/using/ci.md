@@ -286,9 +286,12 @@ even by YAML 1.1 tools that make it `true`.
   with no `types` runs once for each; name the one you want. A draft's `created`, `edited` and
   `deleted` start nothing, and a release whose tag doesn't exist yet starts nothing.
   `github.event` is the body GitHub's webhook has, assets included.
-- **Other GitHub events** (`workflow_run`, `workflow_call`, ...)
+- **workflow_call** starts nothing by itself: another workflow's job calls the file, and it runs inside that
+  one's run.
+- **Other GitHub events** (`workflow_run`, `check_run`, ...)
   are accepted so existing files parse, and start nothing. The workflow's page under **Actions** names the ones its file asks
-  for, and says when they're all it asks for, so nothing starts it. An unknown event name is an error.
+  for. When they're all it asks for, nothing starts it, and the list of every run says so too. An unknown event name is
+  an error.
 
 #### Schedules and issues
 

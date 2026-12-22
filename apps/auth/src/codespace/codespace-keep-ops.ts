@@ -391,7 +391,9 @@ function answer(
         c.displayName +
         " ended, so it closed. " +
         (savedAs === null
-          ? "It held nothing you hadn't pushed there."
+          ? unkept.length > 0
+            ? ""
+            : "It held nothing you hadn't pushed there."
           : "What you hadn't pushed was saved at " +
             savedAs.slice("refs/heads/".length) +
             " in " +
@@ -403,7 +405,8 @@ function answer(
             ".") +
         (unkept.length === 0
           ? ""
-          : " Work you hadn't pushed in " +
+          : (savedAs === null ? "" : " ") +
+            "Work you hadn't pushed in " +
             listed(unkept) +
             " couldn't be saved to githost, and goes with the codespace.") +
         " If your access comes back within 7 days, you'll find it as you left it.",

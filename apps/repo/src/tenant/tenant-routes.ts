@@ -1273,8 +1273,31 @@ const TENANT_ROUTES: readonly Route[] = [
     // in flight, after up to RELEASE (10) expired ones are released and usage/expired queued past
     // them. 1 R / 4 W past the floor measured. A cloud
     // machine's stretch writes its month and its user's, each user's twice for the index of who used the
-    // most: 11 W measured across a month's turn, and a notice's record and its queueing come on top.
+    // most: 11 W measured across a month's turn, and an agent's two more for what it used (agent-time). A notice's
+    // record and its queueing come on top.
     rows: { read: 30 + 20, written: 16 + 20 },
+  },
+  {
+    aspect: "agent-time",
+    method: "POST",
+    path: "/usage/agents/:agentId/ci",
+    accepts: [service(["repo"], "usage")],
+    subrequests: 0,
+    summary:
+      "The CI of a finished run attempt this owner's agent set going, {chargeKey, seconds}, once by the key: added to what the budget it spends from used (githost#456). Charged to nobody here: the run's payer has its own.",
+    // The key kept and two old ones pruned, the agents above it by id, and two totals.
+    rows: { read: 40, written: 10 },
+  },
+  {
+    aspect: "agent-time",
+    method: "GET",
+    path: "/usage/agents/:agentId/time",
+    accepts: [service(["auth"], "usage")],
+    subrequests: 0,
+    summary:
+      "What an agent used besides model calls, {machineMs, ciSeconds, own, countedSince}: ?over=budget, everyone spending from its budget; ?over=self, itself, out of the budget it spends from. `own` is the part of it that's its own. Its machine's stretch so far is in both. Auth says who may read it, with its budget.",
+    // Its budget's total and its own, each by key, its running machine by index and, for its own, the agents above it by id.
+    rows: { read: 25, written: 0 },
   },
   {
     aspect: "usage",
@@ -1865,7 +1888,9 @@ const TENANT_ROUTES: readonly Route[] = [
     summary:
       "The reader's best matches (?q=&limit=&in=&owner=) among this Tenant's wiki pages that aren't public, as it reads them now, with the reader's (sig, epoch): a /feed/pull answer.",
     // A row for each match ranked, of the newest WIKI_WALK, and about 700 besides, whoever reads:
-    // 5,698 at 5,000 matches and at 6,000 (reads-wikis.test.ts). Wikis that don't match cost nothing.
+    // 5,698 at 5,000 matches and at 6,000 (reads-wikis.test.ts). A reader held to
+    // what they're given also pays about 4 rows for each such wiki that isn't public, and about 9 to
+    // rank each of the newest, up to MAX_WIKIS + 1 they may read (tests/system/rows.json).
     rows: { read: 6_000, written: 0 },
   },
   {
@@ -2089,10 +2114,13 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "views",
     method: "GET",
     path: "/views/writes",
-    accepts: [service(["api"], "codespaces-start")],
+    accepts: [
+      service(["api"], "codespaces-start"),
+      service(["auth"], "repo-stands"),
+    ],
     subrequests: 0,
     summary:
-      "Where the agent the claim is for may write, as its home knows it (?among=<ids>, at most 200): Views.Writes. As it starts without a repository of its goal's, api then asks each repository named, which decides (githost#755).",
+      "Where the agent the claim is for may write, as its home knows it (?among=<ids>, at most 200): Views.Writes. As it starts without a repository of its goal's, api then asks each repository named, which decides (githost#755). And to auth, as a repository it has a role on is deleted: whether it has another to work in (githost#628).",
     rows: { read: 2000, written: 0 },
   },
   {
@@ -2127,6 +2155,17 @@ const TENANT_ROUTES: readonly Route[] = [
     summary:
       "At a person's home, for auth to remove an account nobody used: how many other Tenants give them a role, and the invitations waiting for them, oldest first, at most 100: {tenants, invitations: [{tenantId, inviteId}]}. 404 where it isn't their home.",
     rows: { read: 210, written: 0 },
+  },
+  {
+    aspect: "views",
+    method: "GET",
+    path: "/views/needs",
+    accepts: [principal],
+    subrequests: 0,
+    summary:
+      "How the reader's agents stand wherever they are (githost#157): the last word of each Tenant that lists some that need somebody, {standings: [{sourceId, agents, counts, more}]}. None for a Tenant with nothing to say.",
+    // One row a Tenant that has something to say, by its key's range.
+    rows: { read: 40, written: 0 },
   },
   {
     aspect: "views",

@@ -12,7 +12,7 @@ import Time from "../Time.astro";
 import Session from "../Session.astro";
 import Who from "../Who.astro";
 import Icon from "../Icon.astro";
-import { bodyOf, pullCommitPath, comparePath, pullPath, subject, treePath } from "../../lib/format";
+import { bodyOf, commitColorsPath, pullCommitPath, comparePath, pullPath, subject, treePath } from "../../lib/format";
 import { shownOwner } from "../../lib/collab";
 import { withParam } from "../../lib/paging";
 import { withView, type DiffChoice } from "../../lib/diff-view";
@@ -83,7 +83,7 @@ const loadDiff = parent === undefined || from !== undefined ? undefined : (path:
     {c.files.length > 0 && <DiffOptions choice={dv} back={Astro.url.pathname + Astro.url.search} />}
     {/* Beside a file tree, as Files changed and compare show theirs: one summary, in the tree's card,
         rather than a loose line and list of its own. */}
-    {c.files.length === 0 ? <p class="empty">No file changes.</p> : <Diff split={dv.split} files={c.files} tree total={c.totalFiles} load={loadDiff} />}
+    {c.files.length === 0 ? <p class="empty">No file changes.</p> : <Diff split={dv.split} files={c.files} tree total={c.totalFiles} load={loadDiff} colors={c.hlLate === true ? withView(commitColorsPath(name, c.oid, from), dv) : undefined} />}
   </section>
 </div>
 <style>

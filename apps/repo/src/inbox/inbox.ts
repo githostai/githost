@@ -294,6 +294,7 @@ interface Delivery {
   /**
    * Each facet in `state.now` is so, and it's no news: held as seen already, on a slot this Inbox has.
    * It tells nobody anything, and only what's ready follows it (slots/asks.ts: whose move a review is).
+   * An account notice arrives read: listed for whoever looks back, and ringing nobody.
    */
   readonly quiet?: boolean | undefined;
   /**
@@ -301,6 +302,7 @@ interface Delivery {
    * page and is read, so it's no longer something gone wrong, and says what became of it where it's
    * listed. It changes only a line that's there, and tells nobody anything: a computer back online
    * settles the line its going offline made, and makes none where its going stopped nobody (githost#229).
+   * With an `actor`, it's over for that one: a line that counts others too counts one fewer.
    */
   readonly settled?: boolean | undefined;
   /**
@@ -403,6 +405,8 @@ interface Thread {
   readonly waits?: true | undefined;
   /** What it still asks of them, read or not (slots/asks.ts); absent where it asks nothing. */
   readonly asks?: AskKind | undefined;
+  /** When that was last asked, as `GET /ready` orders it; there whenever `asks` is. */
+  readonly askedAt?: number | undefined;
 }
 
 interface ThreadsQuery {
@@ -881,7 +885,7 @@ interface MessageAnswer {
 /** The state an agent was in when a message went through for it anyway (githost#77). */
 interface Held {
   readonly state: "suspended" | "grant-not-home" | "narrowed";
-  /** Said of the agent, for whoever it wrote to: "it was suspended by mona at …". */
+  /** Said of the agent, for whoever it wrote to: "it was stopped by mona". */
   readonly why: string;
 }
 
@@ -995,6 +999,11 @@ interface ReadyAsk {
   readonly mentions: readonly ReadyMention[];
   /** Read already, and still waiting on them. */
   readonly read: boolean;
+  /**
+   * Somebody waits on their answer there: a person who mentioned them, or an agent that said it can't go on
+   * without it. Read or not, until they write there (asks.ts awaited).
+   */
+  readonly asks: boolean;
 }
 
 interface ReadyMention {
@@ -1002,7 +1011,7 @@ interface ReadyMention {
   readonly passages: readonly string[];
 }
 
-/** `GET /ready`'s groups: one kind in one repository, the longest waiting first, at most 3 each. */
+/** `GET /ready`'s groups: one kind in one repository, the newest asked first, at most 3 each. */
 interface ReadyGroup {
   readonly kind: AskKind;
   readonly repoId: number | null;
@@ -1012,9 +1021,9 @@ interface ReadyGroup {
 }
 
 /**
- * `GET /ready`: what's ready for the owner, gone wrong first (an incident, then a failure), then what
- * asks them by name, the longest waiting first in each; at most `limit` (20) asks in all. `more`: other
- * groups weren't read. Never a count.
+ * `GET /ready`: what's ready for the owner, the newest asked first, whatever its kind; a
+ * group comes where its newest does. At most `limit` (20) asks in all. `more`: others wait that weren't
+ * read. Never a count.
  */
 interface ReadyAnswer {
   readonly groups: readonly ReadyGroup[];

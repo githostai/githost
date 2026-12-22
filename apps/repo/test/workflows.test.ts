@@ -2600,6 +2600,7 @@ describe("a push hook that hears the other work on its paths (program #360)", ()
       author: { accountId: WRITER, ownerId: null },
       isPull: true,
       authorRelation: "none",
+      act: null,
       milestone: null,
       createdAt: 1,
     });
@@ -4032,7 +4033,7 @@ describe("a hook that may call out", () => {
       expect(runs(w).find((r) => r.hook === "out")).toMatchObject({
         outcome: "skipped",
         message: expect.stringMatching(
-          /octo\/mate, who put register.ts in place, was suspended by octo/,
+          /octo\/mate, who put register.ts in place, was stopped by octo/,
         ) as unknown,
       });
     });

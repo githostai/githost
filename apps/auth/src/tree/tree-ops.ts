@@ -52,6 +52,7 @@ import * as CredentialOps from "../credential/credential-ops.ts";
 import * as CredentialSql from "../credential/credential-sql.ts";
 import type * as Credential from "../credential/credential.ts";
 import * as RunnerOps from "../runner/runner-ops.ts";
+import * as OwedOps from "../session/owed-ops.ts";
 import * as SessionOps from "../session/session-ops.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import { signService } from "../sign.ts";
@@ -260,6 +261,8 @@ async function revoke(
         RunnerOps.adderGoneLater(context, revokedAt);
       if (context.entity.type === "Bot") {
         SessionOps.stopEnded(context, enderOf(access), now);
+        // Nobody has a start of it to put right any more.
+        OwedOps.lookNow(context);
         StreamOps.record(
           context,
           { type: "account/revoked", accountId: context.entity.accountId },
@@ -623,10 +626,13 @@ async function retire(
       const ender = enderOf(access);
       // Its open session is retired on its runner, which reclaims its folder after; with none open,
       // its last session's runner is told to reclaim it, and may still have its work to save.
-      const saves =
-        SessionOps.stopEnded(context, ender, now) ||
-        SessionOps.reclaimFolder(context, ender, now);
-      if (saves && by !== undefined) StopOps.putRetired(context, by, now);
+      // So are the machines it left before, which have a folder of its each (githost#780).
+      const stops = SessionOps.stopEnded(context, ender, now);
+      const saves = SessionOps.reclaimFolders(context, ender, now);
+      if ((stops || saves) && by !== undefined)
+        StopOps.putRetired(context, by, now);
+      // Nobody has anything to put right about it any more.
+      OwedOps.lookNow(context);
       // Its home stops listing it as its maker's. What its session may still save is judged by its
       // seal's chain, not by that list.
       StreamOps.record(
@@ -711,6 +717,7 @@ async function rechain(
       { creatorId: body.to, chain: body.chain },
       now,
     );
+    OwedOps.makerMoved(context);
     if (from === body.to)
       BudgetMoneyOps.followChain(context, body.to, body.chain, now);
     else
@@ -883,6 +890,7 @@ async function adopt(
       { creatorId: principal.id, chain },
       now,
     );
+    OwedOps.makerMoved(context);
     // Its creator's leaving stopped it; it answers to its adopter now.
     if (StopOps.liftCreatorLeft(context, tree.chain, chain)) {
       AgentsOps.bumpVersion(context, now);
@@ -1764,7 +1772,12 @@ function retiredNews(
   login: string,
   { workHanded, moved }: Pick<TreeSql.State, "workHanded" | "moved">,
   { above, unreached }: ReturnType<typeof TreeSql.selectElsewhere>,
-): { readonly title: string; readonly handed: boolean } {
+): {
+  readonly title: string;
+  readonly handed: boolean;
+  /** Something came of it that wants somebody's eye, whoever retired it. */
+  readonly left: boolean;
+} {
   const given = workHanded - above - unreached;
   const parts = [
     ...(given === 0
@@ -1799,7 +1812,24 @@ function retiredNews(
       " was retired" +
       (parts.length === 0 ? "" : ": " + parts.join("; ")),
     handed: given > 0,
+    left: given > 0 || unreached > 0,
   };
+}
+
+/**
+ * How a person hears that an agent of theirs was retired, when it left them nothing to do (githost#821): not at
+ * all when they retired it themselves, and as read already when an agent of theirs did. Undefined: as news.
+ */
+function retiredHeard(
+  context: Account.Context,
+  tree: AgentsSql.Tree,
+): "unsaid" | "read" | undefined {
+  const by = TreeSql.selectRetirer(context.sql);
+  if (by === undefined || isAgentId(tree.creatorId)) return undefined;
+  if (by.accountId === tree.creatorId) return "unsaid";
+  return isAgentId(by.accountId) && by.ownerId === tree.creatorId
+    ? "read"
+    : undefined;
 }
 
 /**
@@ -1816,6 +1846,8 @@ interface TreeNotice {
   readonly title: string;
   /** Open items came to them. Absent for an adoption, which hands over none: told as information. */
   readonly handed?: boolean | undefined;
+  /** It arrives read: no news to them, kept for whoever looks back. */
+  readonly read?: boolean | undefined;
   readonly at: number;
   /** Failures before it. */
   readonly attempt?: number | undefined;
@@ -1904,6 +1936,7 @@ async function tellNotice(
         watch: null,
         state: null,
         look: false,
+        ...(notice.read === true ? { quiet: true } : {}),
         admin: false,
         at: notice.at,
       },
@@ -1997,11 +2030,15 @@ async function retirePage(
       const now = TreeSql.advanceRetireWork(sql, page);
       if (now.workPending) return;
       const elsewhere = TreeSql.selectElsewhere(sql);
-      enqueueNotice(context, {
-        to: tree.creatorId,
-        ...retiredNews(entity.login, now, elsewhere),
-        at: Date.now(),
-      });
+      const { left, ...news } = retiredNews(entity.login, now, elsewhere);
+      const heard = left ? undefined : retiredHeard(context, tree);
+      if (heard !== "unsaid")
+        enqueueNotice(context, {
+          to: tree.creatorId,
+          ...news,
+          ...(heard === "read" ? { read: true } : {}),
+          at: Date.now(),
+        });
       const above = aboveMaker(tree);
       if (above !== undefined && elsewhere.above > 0)
         enqueueNotice(context, {

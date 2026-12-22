@@ -415,7 +415,17 @@ const WHY: Record<string, string> = {
 const why = (reason: string): string =>
   WHY[reason] ?? flat(reason.replace(/_/g, " "), 40);
 
+/**
+ * githost's own word about an account (`AccountNotice`): its title is the whole of what it says, where it is included,
+ * and the end is what's different now ("so you can now push and merge pull requests there", githost#674).
+ */
+const NOTICE = "accountnotice";
+/** A notice's sentence at most: room for the longest names twice. */
+const MAX_NOTICE = 600;
+
 function subjectRef(s: Subject): string {
+  if (s.type === NOTICE && s.title !== "")
+    return `"${flat(s.title, MAX_NOTICE)}"`;
   const repo = flat(s.repo, 80);
   const title = flat(s.title, 72);
   const quoted = title === "" ? "" : ` "${title}"`;
@@ -2660,7 +2670,7 @@ export const PERSON_SAID =
 
 /** What a window the agent left says, once (githost#315). */
 export function movedText(name: string): string {
-  return `githost: ${name} is in another window now. Type here to bring it back.`;
+  return `githost: ${name} isn't live in this window any more. Type here to bring it back.`;
 }
 
 /**
@@ -2674,6 +2684,14 @@ export function leftText(name: string, where?: string): string {
       ? "Another window or session holds you now"
       : `${where[0]?.toUpperCase() ?? ""}${where.slice(1)} holds you now`;
   return `githost: ${name}'s live session is no longer this window. ${holds}, so messages, deliveries and goal changes for you go there, not here. This window takes your session back by itself at a turn's end once nothing else holds you, as when that session is ended from your page on githost, and you'll be told.`;
+}
+
+/**
+ * The same where somebody ended this window's session on githost (githost#818): it doesn't come back by
+ * itself, and what it's asked here it can still do, as a program's agent is by whoever runs it.
+ */
+export function endedText(name: string, by: string): string {
+  return `githost: ${by} ended ${name}'s session in this window, on githost. Messages, deliveries and goal changes for you don't come here now, and your page doesn't show what you do here. Begin nothing new on your own. Do what you're asked in this window. Once its person types here, your session begins again, and you'll be told.`;
 }
 
 /** Where come_back's `held` says the agent is held, in words: "a session in a codespace (asleep for 3 hours)". */
@@ -2709,12 +2727,13 @@ const RECHECK_TRIES = 3;
 export const DEAF_LINE =
   "githost can't deliver messages here right now. Anything sent to this agent is waiting on githost.";
 /**
- * The same where Claude Code has given up on githost's server: it tries a few times, then never again
- * by itself, and `$.mcp.connect` doesn't redial it, so only the person can (seen with 2.1.354).
+ * The same where Claude Code isn't connected to githost's server. 2.1.354 gave up after a few tries, and only
+ * the person could bring it back. 2.1.355 went on trying, with up to two minutes between tries five minutes
+ * into an outage, and came back by itself; how long it goes on isn't known. `$.mcp.connect` doesn't redial it.
  */
 export const CUT_OFF_LINE =
   DEAF_LINE +
-  " To reconnect, type /mcp, choose githost, then Reconnect. If that fails, githost may still be out of reach: try again in a few minutes.";
+  " It may reconnect by itself. To try now, type /mcp, choose githost, then Reconnect. If that fails, githost may still be out of reach: try again in a few minutes.";
 /** Claude Code's answer to a call on a server it isn't connected to (or, rarely, one without the tool). */
 const notConnected = (err: unknown): boolean =>
   /no (connected MCP )?tool "[^"]*" on a server named/i.test(String(err));
@@ -2749,11 +2768,11 @@ export const DEAF_TEXT =
 /** The model's, with CUT_OFF_LINE: so it can tell somebody who asks why nothing arrives. */
 export const CUT_OFF_TEXT =
   DEAF_TEXT +
-  " Claude Code has lost its connection to githost and won't reconnect by itself. If somebody here asks, they can type /mcp, choose githost, then Reconnect.";
+  " Claude Code has lost its connection to githost, and may take a while to reconnect by itself. If somebody here asks, they can type /mcp, choose githost, then Reconnect.";
 /** Once it works again, where the model heard that it didn't. */
 export const HEARS_TEXT = "githost: messages reach this session again.";
 
-/** take_delivery's answer when the agent has gone on in another window. */
+/** take_delivery's and turn_end's answer when the agent isn't live in this window any more. */
 export function isMoved(x: unknown): boolean {
   return isObj(x) && x.moved === true;
 }
@@ -2895,6 +2914,8 @@ export class Courier {
       if (missed && ++this.recheckMisses >= RECHECK_TRIES)
         this.rechecked = true;
       if (isMoved(answer)) return this.leave();
+      // Left while this waited, as a turn's end said: it's the window's the agent is in now.
+      if (this.isLeft()) return;
       // Not in a window the agent has left: what it couldn't ask is still owed there if it comes back.
       void this.onHeard?.().catch(() => undefined);
       const d = parseDelivery(answer);
@@ -2955,10 +2976,13 @@ export class Courier {
     if (!this.took || this.saidCutOff) this.onCutOff?.(null);
     this.took = true;
     this.saidCutOff = false;
-    if (this.deaf === undefined) return;
-    this.deaf = undefined;
-    this.hearing = this.hearing === undefined ? HEARS_TEXT : undefined;
-    this.onDeaf?.(undefined);
+    // Said again the next time githost is out of reach: that one is news too.
+    const unreachable = this.warned.delete("unreachable");
+    if (this.deaf !== undefined) {
+      this.deaf = undefined;
+      this.hearing = this.hearing === undefined ? HEARS_TEXT : undefined;
+      this.onDeaf?.(undefined);
+    } else if (!unreachable) return;
     this.port.log("messages reach this session again");
   }
 
@@ -3072,7 +3096,9 @@ export class Courier {
   private async sayGoal(): Promise<boolean> {
     const s = this.session;
     if (s === null || s === undefined) return true;
-    if (changed(s) && !(await this.port.holds(goalMark(s)))) {
+    // Its goal only taken away is no prompt of its own: the line about it says so, with who and why.
+    const said = s.goal !== undefined || s.message.trim() !== "";
+    if (changed(s) && said && !(await this.port.holds(goalMark(s)))) {
       this.goalRefused = (await this.port.submit(renderGoal(s))) !== undefined;
       if (this.goalRefused) return false;
       this.goalsSaid++;
@@ -3384,6 +3410,11 @@ export class Courier {
     this.onLeft?.();
   }
 
+  /** `moved` as it is now, asked again after a wait. */
+  private isLeft(): boolean {
+    return this.moved;
+  }
+
   /** Asked once the agent is left: whether it can come back at once, and if not, where it's held. */
   onLeft: (() => void) | undefined;
 
@@ -3391,6 +3422,12 @@ export class Courier {
   heldAt(where: string | undefined): void {
     if (this.moved && this.leftUnheard)
       this.notice = leftText(this.name, where);
+  }
+
+  /** Somebody ended this window's session on githost: said to the model in place of where it's held. */
+  endedBy(login: string): void {
+    if (this.moved && this.leftUnheard)
+      this.notice = endedText(this.name, login);
   }
 
   /**
@@ -5737,6 +5774,13 @@ const shut = (s: Sent): [number, number | null][] =>
     to !== null ? [[from, to]] : from < s.local ? [[from, s.local]] : [],
   );
 const isOpen = (s: Sent): boolean => s.pictures.at(-1)?.[1] === null;
+/** What the window says as its conversation starts going to githost, and as it stops. */
+const GOES =
+  "githost: this conversation goes to githost now, as you said yes to sharing it: change that on the agent's page there";
+const STOPPED =
+  "githost: this conversation isn't going to githost now, as your answer about sharing it changed. What was sent stays there until it's deleted";
+/** That it stays, as nobody has said yes: said once (Shipper.once). */
+const NOT_CHOSEN = "not-chosen";
 /** What a no changes: the next yes skips again, and no more pictures go, nor what subagents did. */
 const taken = (s: Sent): Partial<Sent> => ({
   yes: undefined,
@@ -6022,16 +6066,28 @@ export class Shipper {
         };
   }
 
+  /**
+   * Said in its own window as the conversation starts going to githost and as it stops, since the yes and the no
+   * are given on a page elsewhere: not as its session `begins`, under an answer that already stood.
+   */
   private async keepSent(
     id: string,
     was: Sent,
     change: Partial<Sent>,
+    begins = false,
   ): Promise<void> {
+    const now = { ...was, ...change };
     await this.dock.store.set(SENT + id, {
-      ...was,
-      ...change,
+      ...now,
       at: new Date(this.dock.now()).toISOString(),
     });
+    if (begins || id !== this.own) return;
+    if (was.yes === undefined && now.yes !== undefined) this.dock.log(GOES);
+    if (was.yes !== undefined && now.yes === undefined) {
+      this.dock.log(STOPPED);
+      // It says enough: that they haven't said yes isn't said after it.
+      this.told.add(NOT_CHOSEN);
+    }
   }
 
   /**
@@ -6105,15 +6161,20 @@ export class Shipper {
             late: [],
             resent: 0,
           };
-    await this.keepSent(id, from, {
-      done: false,
-      ...(again &&
-      answer.transcripts === "githost" &&
-      !answer.earlier &&
-      !(stood && was === undefined)
-        ? {}
-        : await this.heard(own.path, from, answer, size)),
-    });
+    await this.keepSent(
+      id,
+      from,
+      {
+        done: false,
+        ...(again &&
+        answer.transcripts === "githost" &&
+        !answer.earlier &&
+        !(stood && was === undefined)
+          ? {}
+          : await this.heard(own.path, from, answer, size)),
+      },
+      true,
+    );
     await this.note(id, {});
     return id;
   }
@@ -6736,7 +6797,7 @@ export class Shipper {
         await this.keepAnswer(own.who, undefined);
         if (s.yes !== undefined) await this.keepSent(id, s, taken(s));
         this.once(
-          "not-chosen",
+          NOT_CHOSEN,
           "githost: transcript kept on this machine, as you haven't said yes to sharing it: choose on this computer's page on githost",
         );
         return;
@@ -7893,7 +7954,9 @@ async function returnIfFree($: Host): Promise<void> {
     );
     if (!isObj(answer) || open !== start) return;
     if (answer.back !== true) {
-      courier.heldAt(heldWhere(answer.held, Date.now()));
+      const by = str(answer, "ended_by");
+      if (by === undefined) courier.heldAt(heldWhere(answer.held, Date.now()));
+      else courier.endedBy(by);
       return;
     }
     await shipFrom($, start, true, answer);
@@ -8156,7 +8219,18 @@ export function register(on: On): void {
         c.goalSaid = () => n.goalSet();
       }
       goalCheck = new GoalCheck(
-        (args) => callWithin($, SESSION_MS, TURN_END, args),
+        async (args) => {
+          // The generation asked with: where the agent has come back here since, its answer is old news.
+          const live = c.live;
+          const answer = await callWithin(
+            $,
+            SESSION_MS,
+            TURN_END,
+            live === undefined ? args : { ...args, live },
+          );
+          if (isMoved(answer) && c.live === live) c.leave();
+          return answer;
+        },
         (args) => callWithin($, ANSWER_MS, TURN_REST, args),
       );
       const check = goalCheck;

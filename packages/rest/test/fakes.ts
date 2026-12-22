@@ -109,6 +109,9 @@ export const ORG = ACCOUNTS.org;
 export const AGENT = ACCOUNTS.agent;
 /** Another of Mona's agents, in the directory's agents index only: a link in a chain. */
 export const SCOUT = ACCOUNTS.agent + 1;
+/** Mona's agents that can't use their roles now: one revoked, one stopped. */
+export const REVOKED = ACCOUNTS.agent + 30;
+export const STOPPED = ACCOUNTS.agent + 31;
 export const HUBBER = repoFixture.ownerId;
 /** A second org Mona belongs to, and a member of ORG besides her. */
 export const ACME = 107;
@@ -216,10 +219,13 @@ function seedDirectory(d1: SqliteD1): void {
       `(${String(DELETED.orgWiki)}, ${String(ORG)}, 'wiki', 'wiki', 1, 'deleted', 2000);` +
       // Mona's agents in the display index (auth's copy), so a page names them, and a retired one
       // of hers (display names only).
-      "INSERT INTO agents (id, owner_id, name, name_lc, retired_at) VALUES " +
-      `(${String(AGENT)}, ${String(MONA)}, 'helper', 'helper', NULL), ` +
-      `(${String(SCOUT)}, ${String(MONA)}, 'scout', 'scout', NULL), ` +
-      `(${String(AGENT + 2)}, ${String(MONA)}, 'old', 'old', ${String(RETIRED_AT)});` +
+      "INSERT INTO agents (id, owner_id, name, name_lc, retired_at, revoked, stopped) VALUES " +
+      `(${String(AGENT)}, ${String(MONA)}, 'helper', 'helper', NULL, 0, 0), ` +
+      `(${String(SCOUT)}, ${String(MONA)}, 'scout', 'scout', NULL, 0, 0), ` +
+      `(${String(AGENT + 2)}, ${String(MONA)}, 'old', 'old', ${String(RETIRED_AT)}, 0, 0), ` +
+      // One revoked and one stopped: each keeps its rows (the kiosk's collaborators).
+      `(${String(REVOKED)}, ${String(MONA)}, 'cut-off', 'cut-off', NULL, 1, 0), ` +
+      `(${String(STOPPED)}, ${String(MONA)}, 'halted', 'halted', NULL, 0, 1);` +
       "INSERT INTO repo_redirects (owner_id, name_lc, repo_id, at) VALUES " +
       `(${String(HUBBER)}, 'website', ${String(WEB)}, 1);`,
   );
@@ -913,14 +919,17 @@ function tenantHandler(
         limitedBy: { accountId: MONA, role: "write" },
       },
       // Two helper made, each with a role of its own. The second has retired.
-      ...[AGENT + 1, AGENT + 2].map((accountId): Reach.Person => ({
-        accountId,
-        role: "write",
-        sources: [{ kind: "direct", role: "write" }],
-        refs: null,
-        paths: null,
-        limitedBy: null,
-      })),
+      // The last two are revoked and stopped.
+      ...[AGENT + 1, AGENT + 2, REVOKED, STOPPED].map(
+        (accountId): Reach.Person => ({
+          accountId,
+          role: "write",
+          sources: [{ kind: "direct", role: "write" }],
+          refs: null,
+          paths: null,
+          limitedBy: null,
+        }),
+      ),
     ];
     const after = url.searchParams.get("after");
     const from = after === null ? 0 : Number(after);
@@ -943,11 +952,29 @@ function tenantHandler(
     if (viewer?.accountId !== MONA) throw notFound();
     return machinesListed(url);
   }
-  if (path === "GET /views/sources")
-    return (
-      sources.get(id) ??
-      ({ deleted: [], sources: [], total: 0 } satisfies Views.SourcesAnswer)
-    );
+  if (path === "GET /agents/incidents" && options?.incidents !== undefined)
+    return options.incidents(id);
+  if (path === "GET /views/sources") {
+    const heard: Views.SourcesAnswer = sources.get(id) ?? {
+      deleted: [],
+      sources: [],
+      total: 0,
+    };
+    const owns = options?.owns ?? [];
+    return {
+      ...heard,
+      sources: [
+        ...heard.sources,
+        ...owns.map((sourceId) => ({
+          sourceId,
+          sig: "s",
+          epoch: 1,
+          role: "owner" as const,
+        })),
+      ],
+      total: heard.total + owns.length,
+    } satisfies Views.SourcesAnswer;
+  }
   throw notFound();
 }
 
@@ -1332,6 +1359,7 @@ const readyAsk = (
   by: repoId === null || kind === "mention" ? null : HUBBER,
   mentions,
   read: kind === "review",
+  asks: kind === "review",
 });
 
 /**
@@ -2090,6 +2118,8 @@ function collabHandler(
         commitOid: "e".repeat(40),
         originalCommitOid: "e".repeat(40),
         originalLine: 1,
+        subject: "line",
+        outdated: false,
         originalStartLine: null,
         diffHunk: "",
         inReplyTo: null,
@@ -2250,6 +2280,10 @@ export interface WorldOptions {
   readonly insideAgent?: boolean | undefined;
   /** What an owner's Tenant answers GET /agents/listing; a throw is its failure. */
   readonly listing?: ((owner: number, url: URL) => Listing.Page) | undefined;
+  /** What stopped an owner's agents, as its Tenant answers GET /agents/incidents. */
+  readonly incidents?: ((owner: number) => Listing.Incidents) | undefined;
+  /** Organizations the viewer owns besides ORG. */
+  readonly owns?: readonly number[] | undefined;
   /** The repository every pull's head is in; its own when left out. */
   readonly headRepoId?: number | undefined;
   /** `readable` answers mona/kiosk, every pull's base, as private: its reader holds a role on it. */
