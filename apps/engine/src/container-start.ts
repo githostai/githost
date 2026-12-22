@@ -190,6 +190,12 @@ export async function startWatched<Egress>(
 export class StartOnce {
   #starting: Promise<void> | null = null;
   #up = false;
+  #runs = 0;
+
+  /** How many starts this object has asked for: a new number is a new Container, with an empty disk. */
+  get runs(): number {
+    return this.#runs;
+  }
 
   /**
    * Resolves once the Container answers. A start that finished, its Container gone since (it
@@ -198,6 +204,7 @@ export class StartOnce {
    */
   ready<Egress>(c: Startable<Egress>, plan: StartPlan<Egress>): Promise<void> {
     if (this.#up && !c.running) this.forget();
+    if (this.#starting === null) this.#runs++;
     this.#starting ??= startContainer(c, plan).then(
       () => {
         this.#up = true;

@@ -5,7 +5,8 @@
 // contract's types. Where no Container runs (local development, tests), the native engine at ENGINE_URL stands in,
 // sized the same way.
 //
-// Calls: 1, the Container (2 when the grant names packs to forget: the engine retires them first).
+// Calls: 1, the Container (2 when the grant names packs to forget that this one
+// hasn't been told of: the engine retires them first).
 
 import { DurableObject } from "cloudflare:workers";
 import type { Container, Fetcher, R2Bucket } from "@cloudflare/workers-types";
@@ -87,6 +88,7 @@ import { commandList, nativeHead } from "./framing.ts";
 import { rootsBody } from "./roots-body.ts";
 import { BUSY_WAITS_MS, drained, restartAt, staleStop } from "./restart.ts";
 import { Ingest } from "./ingest.ts";
+import { ToldPacks } from "./told-packs.ts";
 import {
   deadlineOf,
   jobFaultKey,
@@ -932,6 +934,7 @@ const MAX_TAIL_OIDS = 100_000;
 
 export class EngineDomain extends DurableObject<EngineEnv> {
   private readonly starts = new StartOnce();
+  private readonly told = new ToldPacks();
   /** Requests in flight, and a stop waiting for them (engine-size.ts). */
   private readonly quiesce = new Quiesce();
   private stopping: Promise<void> | null = null;
@@ -2270,7 +2273,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
   }
 
   /**
-   * One call to the engine: the grant's forget list retired first, then the call itself, under
+   * One call to the engine: the grant's forget list retired first, once (ToldPacks), then the call itself, under
    * /repos/<repo> for repository actions and as is for /engine/… ones.
    */
   private async forward(
@@ -2282,14 +2285,16 @@ export class EngineDomain extends DurableObject<EngineEnv> {
     const repo = v.claim.repo;
     const inbound = await engineInbound(engineSecrets(this.env.SERVICE_KEYS));
     headers.set("x-githost-secret", inbound);
-    if (v.scope.forget.length > 0) {
+    const { forget, keys } = v.scope;
+    const untold = this.told.untold(this.starts.runs, forget, keys);
+    if (untold.length > 0) {
       const f = await this.send(
         `/repos/${repo}/forget`,
         new Headers({
           "x-githost-secret": inbound,
           "content-type": "application/json",
         }),
-        JSON.stringify({ keys: v.scope.forget, packs: v.scope.keys }),
+        JSON.stringify({ keys: untold, packs: keys }),
       );
       await f.body?.cancel();
       if (!f.ok)
@@ -2297,13 +2302,14 @@ export class EngineDomain extends DurableObject<EngineEnv> {
           status: 502,
           message: `The engine couldn't retire replaced packs (${f.status})`,
         });
+      this.told.tell(this.starts.runs, forget);
     }
     const target = path.startsWith("/engine/") ? path : `/repos/${repo}${path}`;
     const res = await this.send(target, headers, body);
     const changed = res.headers.get(REACH_CHANGED);
     if (changed !== null) this.tellReachChanged(repo, changed);
     const out = new Headers(res.headers);
-    out.set("x-githost-forgotten", JSON.stringify(v.scope.forget));
+    out.set("x-githost-forgotten", JSON.stringify(forget));
     return new Response(res.body, { status: res.status, headers: out });
   }
 
