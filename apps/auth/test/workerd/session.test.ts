@@ -6142,7 +6142,7 @@ describe("what a move writes (#373)", () => {
     // columns and the event, and the delivery's message when none waits (2). Asleep, it also reads whether its
     // next wake is held on its person (program#474).
     expect([toldAsleep, toldRunning]).toEqual([
-      { read: 19, written: 5 },
+      { read: 18, written: 5 },
       { read: 18, written: 3 },
     ]);
     // A failed turn, then an end nobody asked for: each its row and its messages. Until timeline_session
@@ -6416,32 +6416,43 @@ describe("the wake check", () => {
     };
     await started();
     expect(await stopped()).toBe(0);
-    // Its home hears of an ask as it comes, though its run didn't move: nothing else is told by that.
-    const held = await call(
-      AGENT,
-      await serviceSeal("auth", "runner-queue/moved", { for: AGENT }),
-      "PUT",
-      "/session/machine-ask",
-      {
-        ask: {
-          account: ACCOUNTS.person,
-          on: "codespace",
-          reason: "sign-in",
-          runner: { name: "fuzzy-garden-7x9", displayName: "garden" },
-          at: Date.now(),
+    // Its home hears of each ask as it comes, though its run didn't move. Its Inbox hears only that a
+    // message would wait now, once, and the directory nothing.
+    for (const displayName of ["garden", "kitchen garden"]) {
+      const held = await call(
+        AGENT,
+        await serviceSeal("auth", "runner-queue/moved", { for: AGENT }),
+        "PUT",
+        "/session/machine-ask",
+        {
+          ask: {
+            account: ACCOUNTS.person,
+            on: "codespace",
+            reason: "sign-in",
+            runner: { name: "fuzzy-garden-7x9", displayName },
+            at: Date.now(),
+          },
         },
-      },
-    );
-    expect(held.status, JSON.stringify(held.body)).toBe(204);
+      );
+      expect(held.status, JSON.stringify(held.body)).toBe(204);
+    }
     expect(
-      await inAccount(AGENT, (c) =>
-        c.sql
-          .exec(
-            "SELECT type FROM actor_queue WHERE type IN ('session/waits', 'session/stop-mark')",
-          )
-          .toArray(),
-      ),
-    ).toEqual([]);
+      (
+        await inAccount(AGENT, (c) =>
+          c.sql
+            .exec<{ payload: string }>(
+              "SELECT payload FROM actor_queue WHERE type IN ('session/waits', 'session/stop-mark')",
+            )
+            .toArray(),
+        )
+      ).map((r): unknown => JSON.parse(r.payload)),
+    ).toEqual([
+      expect.objectContaining({
+        type: "session/waits",
+        waits: "codespace-sign-in",
+        on: { machine: "garden", personId: ACCOUNTS.person },
+      }),
+    ]);
     await press("PUT");
     expect(await stopped()).toBe(1);
     // Let go on, it's still not running: a message waits until it's started.
@@ -8153,6 +8164,7 @@ describe("the owner's list", () => {
     const no = { wake: false, why: "no-session" };
     expect(await wakeCheck({ asked })).toEqual(no);
     await held({ ...ask, reason: "stopped" });
+    expect((await waitsTold()).at(-1)).toBe("codespace-stopped");
     expect(await wakeCheck({})).toEqual(no);
     expect(
       await wakeCheck({ asked: { ...asked, by: ACCOUNTS.stranger } }),
