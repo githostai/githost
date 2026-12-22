@@ -137,7 +137,10 @@ void test("asleep on a person's own machine, it says githost can't start it ther
     gone: null,
   });
   assert.equal(s.state, "done");
-  assert.match(s.why ?? "", /^Claude Code isn't open on its machine/);
+  assert.match(
+    s.why ?? "",
+    /^githost can't hear from Claude Code on its machine/,
+  );
   assert.equal(s.next, "none");
 });
 
