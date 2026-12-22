@@ -1006,6 +1006,8 @@ class AccountDomain extends DurableObject<Env> {
           params["id"] ?? "",
           request,
         );
+      case "DELETE /machines/:id":
+        return MachineDomain.deleteMachine(access, params["id"] ?? "");
       case "PUT /machines/:id":
         return await MachineDomain.putAnswer(
           access,

@@ -4,9 +4,10 @@
 // facts come before the choice, and neither button leans: it asks whether something private may
 // leave the computer. On your own Account (lib/account/machines.ts); anyone else's computer is a 404.
 import Button from "../../../../components/Button.astro";
+import Confirm from "../../../../components/Confirm.astro";
 import Flash from "../../../../components/Flash.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
-import { answerMachine, readMachine } from "../../../../lib/account/machines";
+import { answerMachine, readMachine, removeMachine } from "../../../../lib/account/machines";
 import { flash } from "../../../../lib/page";
 
 const { services, me } = Astro.locals;
@@ -16,6 +17,11 @@ const here = `/settings/runners/computers/${encodeURIComponent(id)}`;
 
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
+  if (form.get("action") === "remove") {
+    const m = await readMachine(services, id);
+    if (m === null || !(await removeMachine(services, id))) return Astro.rewrite("/404");
+    return Astro.redirect(`/settings/runners?${new URLSearchParams({ done: `${m.name} is off your list. What was sent from it stays until you delete it.` })}`, 303);
+  }
   const answer = form.get("answer");
   if (answer !== "githost" && answer !== "machine") return Astro.redirect(here, 303);
   // Beside the yes, and off unless ticked: a yes alone sends what's said from then on (githost/githost#479).
@@ -37,6 +43,7 @@ if (Astro.request.method === "POST") {
 const m = await readMachine(services, id);
 if (m === null) return Astro.rewrite("/404");
 const note = flash(Astro.url);
+const removing = Astro.url.searchParams.get("confirm") === "remove";
 // What a yes given before the question named it doesn't cover: one button adds it, and nobody is asked again.
 const lacks = m.answer !== "githost" || (m.pictures && m.subagents) ? null : m.pictures ? "subagents" : m.subagents ? "pictures" : "both";
 const add = lacks === "subagents" ? "Send subagents' work too" : lacks === "pictures" ? "Send pictures too" : "Send pictures and subagents' work too";
@@ -132,6 +139,30 @@ const title = `Keep transcripts from ${m.name} on githost?`;
       </div>
     </form>
     <p class="tr-after" id="tr-after">On githost, every commit and comment can show you the conversation it came from. You can change this here at any time, and choose differently for one agent on its own page, under Its transcripts.</p>
+
+    <div class="set-sheet danger" id="danger">
+      <ul class="set-rows">
+        <li>
+          <div class="set-row">
+            <div class="set-row-main">
+              <h2 class="set-row-h">Remove this computer</h2>
+              {!removing && <p class="set-row-d">For one you no longer use. It goes from your list, and your answer with it.</p>}
+            </div>
+            {!removing && <div class="set-row-side"><Button variant="outline-danger" href={`${here}?confirm=remove#danger`}>Remove computer…</Button></div>}
+          </div>
+          {removing && (
+            <Confirm id="remove" title={`Remove ${m.name}?`} action={here} value="remove" confirm={`Remove ${m.name}`} cancel={`${here}#danger`}>
+              It goes from your list, and your answer with it. If an agent of yours uses Claude Code there again, githost asks you again.
+              <Fragment slot="facts">
+                <li><strong>Stays on githost:</strong> what was sent already, until you delete it from its session's page.</li>
+                <li><strong>Stays as it is:</strong> an answer you gave for one agent by itself. Change that on the agent's page, under Its transcripts.</li>
+                <li><strong>On the computer,</strong> nothing changes.</li>
+              </Fragment>
+            </Confirm>
+          )}
+        </li>
+      </ul>
+    </div>
   </div>
 </SettingsLayout>
 <style>

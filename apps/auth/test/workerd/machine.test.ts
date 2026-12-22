@@ -182,7 +182,9 @@ describe("an agent's session on a person's own machine", () => {
     await begin();
     expect(await asks()).toMatchObject([
       {
-        event: "machine/" + MACHINE.id + "/asked",
+        event: expect.stringMatching(
+          new RegExp("^machine/" + MACHINE.id + "/asked:\\d+$"),
+        ) as unknown,
         repo: null,
         reason: "transcript_ask",
         actor: null,
@@ -224,6 +226,58 @@ describe("an agent's session on a person's own machine", () => {
     await answer("machine");
     await begin("7b2e9c74-3a4d-4e5f-8ab1-2c3d4e5f6071");
     expect(await asks()).toHaveLength(3);
+  });
+
+  it("a computer taken off its person's list takes its answer with it, and is asked about again if it comes back (githost#830)", async () => {
+    await makeWorld(SESSION_FIXTURES.start);
+    const asks = async () => {
+      await runDurableObjectAlarm(stubOf("person"));
+      return (await sentTo(env.InboxDomain, "i" + String(PERSON)))
+        .filter((s) => s.path === "/deliver")
+        .map((s) => s.body as { event: string; state: { now: object } });
+    };
+    const path = "/machines/" + MACHINE.id;
+    const list = async () =>
+      (
+        (await call(PERSON, await person(), "GET", "/machines", null)).body as {
+          machines: { machineId: string; answer: string }[];
+        }
+      ).machines.map((m) => [m.machineId, m.answer]);
+    const remove = async (as: string) =>
+      (await call(PERSON, as, "DELETE", path, null)).status;
+
+    // Unanswered, its question goes with it.
+    const { session } = await begin();
+    await asks();
+    expect(await remove(await stranger())).toBe(404);
+    expect(await remove(await agent())).toBe(404);
+    expect(await list()).toEqual([[MACHINE.id, "unasked"]]);
+    expect(await remove(await person())).toBe(204);
+    expect(await list()).toEqual([]);
+    expect((await asks()).at(-1)?.state.now).toEqual({ ask: "0" });
+    expect(await remove(await person())).toBe(404);
+
+    // It comes back: a new question, as another event, or the Inbox would leave it out.
+    await new Promise((r) => setTimeout(r, 2));
+    expect((await begin()).transcripts).toBe("unasked");
+    const events = (await asks()).map((a) => a.event);
+    expect(new Set(events).size).toBe(events.length);
+
+    // Said yes to, sent, then removed: what went stays, nothing more goes, and the next yes is another one.
+    const yes = { answer: "githost" };
+    await call(PERSON, await person(), "PUT", path, yes);
+    const before = await begin();
+    expect(before.transcripts).toBe("githost");
+    await append(session, 0, LINE);
+    expect(await remove(await person())).toBe(204);
+    expect(await append(session, LINE.length, LINE, false, before.yes)).toEqual(
+      { refused: "not-chosen" },
+    );
+    expect(await list()).toEqual([[MACHINE.id, "unasked"]]);
+    await call(PERSON, await person(), "PUT", path, yes);
+    const after = await begin();
+    expect(after.transcripts).toBe("githost");
+    expect(after.yes).not.toBe(before.yes);
   });
 
   it("counts an ended conversation resumed there as from when it began", async () => {

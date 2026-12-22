@@ -317,6 +317,26 @@ function answerMachine(
 }
 
 /**
+ * DELETE /machines/:id: the person takes a machine off their list, and their answer for it goes (githost#830).
+ * What was sent stays. Their choice for one agent alone is the agent's (setChoice) and stays too. An agent that
+ * connects from it again has it kept anew, unasked.
+ */
+function removeMachine(
+  access: Account.ContextAccess,
+  machineId: string,
+  now: number,
+): void {
+  const accountId = requirePerson(access);
+  const { context } = access;
+  context.storage.transactionSync(() => {
+    const before = MachineSql.selectMachine(context.sql, accountId, machineId);
+    if (before === undefined) throw notFound();
+    MachineSql.deleteMachine(context.sql, accountId, machineId);
+    if (before.answer === "unasked") queueAsk(context, before, false, now);
+  });
+}
+
+/**
  * The person asked about this agent's machines (askedOf), signed in with a full credential, and for
  * an organization's agent still a member of it (1): their id. 404 to anyone else.
  */
@@ -438,6 +458,7 @@ export {
   askedOf,
   listChoices,
   listMachines,
+  removeMachine,
   parseAnswerBody,
   parseChoiceBody,
   setChoice,

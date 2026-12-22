@@ -2416,6 +2416,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "machine",
+    method: "DELETE",
+    path: "/machines/:id",
+    accepts: [principal, service(FRONTS, "machines")],
+    subrequests: 0,
+    summary:
+      "A machine and the person's answer for it go from their list (githost#830; 1 W, and an unanswered one's Inbox question is taken back, machine/ask queued). What was sent stays; one that connects again is kept anew, unasked. The person themselves only (404 to anyone else).",
+    rows: { read: 10, written: 6 },
+  },
+  {
+    aspect: "machine",
     method: "GET",
     path: "/machine-choices",
     accepts: [principal, service(FRONTS, "machines")],
