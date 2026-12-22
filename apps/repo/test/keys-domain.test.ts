@@ -2122,6 +2122,16 @@ describe("an agent asks for a key it lacks", () => {
       state.storage.sql.exec("UPDATE keys_asks SET told = '[]'").toArray();
     });
     expect(await ask()).toMatchObject({ id, reached: ["p" + String(OWNER)] });
+    // Nor does it end the looking that only a saver it doesn't answer to was told.
+    await runInDurableObject(keysOf(own), (_held: unknown, state) => {
+      state.storage.sql
+        .exec(
+          "UPDATE keys_asks SET told = ?",
+          JSON.stringify([{ id: WRITER, login: "p2", chain: false }]),
+        )
+        .toArray();
+    });
+    expect(await ask()).toMatchObject({ id, reached: ["p" + String(OWNER)] });
   });
 
   it("a person answers with the key: saved, and the agent given it, in one write; the ask goes", async () => {

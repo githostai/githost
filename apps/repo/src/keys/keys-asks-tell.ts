@@ -106,7 +106,7 @@ const deliveryOf = (
  * Tell a new ask to who may give it: `near`, those who answer for the agent, in order, each checked, the
  * nearest MAX_NEAR; then `saver`, whoever saved a key of the name, when that's somebody else. The saver never takes anyone's
  * place, nor comes before them: the agent reads who of `near` was told, and it would change when a key of the name is
- * there. Answers those told, and where the line stands.
+ * there. All are told at once, so an ask takes no longer for the saver. Answers those told, and where the line stands.
  */
 async function tellAsk(
   env: Env,
@@ -118,9 +118,8 @@ async function tellAsk(
   mayGive: (personId: number) => Promise<boolean>,
 ): Promise<Keys.ToldBody> {
   const line = lineOf(env, at, ask);
-  const told: Keys.Told[] = [];
-  const tell = async (person: Keys.Told): Promise<void> => {
-    if (!(await mayGive(person.id))) return;
+  const tell = async (person: Keys.Told): Promise<readonly Keys.Told[]> => {
+    if (!(await mayGive(person.id))) return [];
     const heard = await deliver(env, person.id, {
       ...deliveryOf(line, agentLogin + " would like " + at.what, ask.askedAt),
       event: "key-ask:" + at.scope + ":" + String(ask.id),
@@ -129,13 +128,16 @@ async function tellAsk(
       // It waits for them until it's answered, however often they look at it (inbox slots/asks.ts).
       state: { v: ask.askedAt, now: { ask: "1" }, was: { ask: "0" } },
     });
-    if (heard) told.push(person);
+    return heard ? [person] : [];
   };
   const nearest = near.slice(0, Keys.MAX_NEAR);
-  for (const { id, login } of nearest) await tell({ id, login, chain: true });
-  if (saver !== null && !nearest.some((p) => p.id === saver.id))
-    await tell({ ...saver, chain: false });
-  return { told, line };
+  const heard = await Promise.all([
+    ...nearest.map(({ id, login }) => tell({ id, login, chain: true })),
+    ...(saver !== null && !nearest.some((p) => p.id === saver.id)
+      ? [tell({ ...saver, chain: false })]
+      : []),
+  ]);
+  return { told: heard.flat(), line };
 }
 
 /** The agent's home, on a seal for the agent alone: what it waits for, which its page and its goal's check read. */

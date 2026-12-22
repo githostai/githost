@@ -94,8 +94,9 @@ async function ask(
     generation: 0,
   });
   const { told: before, ...made } = asked.ask;
-  // Open already: its line went out when it was asked first. One that reached nobody looks again for who may give it.
-  if (asked.again && asked.line !== null && before.length > 0)
+  // Open already: its line went out when it was asked first. Until one of the agent's own people is told, each ask looks
+  // for them again.
+  if (asked.again && asked.line !== null && before.some((t) => t.chain))
     return {
       ...made,
       reached: before.filter((t) => t.chain).map((t) => t.login),
