@@ -16,6 +16,8 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
     tenant_id: "account", // the payer, an account id
     parent_id: "repo",
   },
+  // Whom it has moved from: its workflows may still name them.
+  repo_past_owners: { owner_id: "account" },
 
   // Who did each thing the rows below point at, and with what access (acts.ts).
   acts: { account_id: "account", owner_id: "account", role_from: "account" },
