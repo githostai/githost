@@ -83,7 +83,7 @@ loud buttons with the same words going to the same place are one act, as a long 
 
 Every confirmation is a `Confirm`. Its title names the act and the thing ("Delete geo/orbit?"), its body says what ends and
 what carries on, and its button repeats the act ("Delete geo/orbit"), never a bare "Yes" or "Remove it". What's only taken out of something says
-what it leaves: "Remove from Crew", since "Remove books" sounds like the repository itself going. Where an act changes several kinds of
+what it leaves, in the title at least ("Remove books from Crew?"), since "Remove books" sounds like the repository itself going. Where an act changes several kinds of
 thing, as moving a repository does, its `facts` slot gives each outcome a line, led by what happens ("Deleted: 1 webhook
 and 2 Actions variables."), so the person can scan for what they'd lose. A line with nothing in it is left out.
 
