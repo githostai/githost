@@ -150,8 +150,11 @@ const onPage = new Set(listed.items.map((t) => t.id));
 const shown = [...listed.items, ...readyRead.items.filter((t) => !onPage.has(t.id))].filter(
   (t) => (view === "all" || !aside(t)) && !(view === "participating" && t.repository === null && t.repository_hidden === undefined && t.subject.type !== "Message"),
 );
-/** When a thread's newest news came, which Ready for you goes by (lib/ready-list.ts readyOrder). */
-const sinceOf = (t: Inbox.Thread): number => (t.updated_at === null ? 0 : Date.parse(t.updated_at));
+/**
+ * What Ready for you orders a thread by (lib/ready-list.ts readyOrder), as Home does: when it was last asked, so
+ * somebody else's comment there doesn't lift it; where nothing's asked, when its newest news came.
+ */
+const sinceOf = (t: Inbox.Thread): number => Date.parse(t.asked_at ?? t.updated_at ?? "1970-01-01T00:00:00Z");
 const isMessage = (t: Inbox.Thread): boolean => t.repository === null && t.subject.type === "Message";
 /** Asked of the reader, and still waiting on them or not yet read (lib/ready.ts stillReady). */
 const asksYou = (t: Inbox.Thread): boolean => (isNotice(t) || t.tier === "ready_for_you") && stillReady(t);
@@ -361,7 +364,7 @@ const self = here();
           <ul class="nt-rows">
             {readyAll.map(({ line, w, agent, more, others }) =>
               line !== undefined ? (
-                <NoticeRow thread={line[0]} also={line[1]} asked={askedWords.get(line[0].id)} back={self} whose={whose} short={short} />
+                <NoticeRow thread={line[0]} also={line[1]} since={sinceOf(line[0])} asked={askedWords.get(line[0].id)} back={self} whose={whose} short={short} />
               ) : agent !== undefined ? (
                 <li class="nt-row nt-waiting">
                   <span class="n-kind" aria-hidden="true"><Icon name={agent.kind === "stopped" ? "alert" : agent.kind === "done" ? "check-circle" : "comment"} /></span>
