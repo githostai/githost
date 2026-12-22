@@ -177,7 +177,7 @@ interface SessionModCause {
   readonly picker?: { readonly accountId: number; readonly login: string };
 }
 
-/** What a mod's start was answered, kept by its key: the session started, or why not. */
+/** What a mod's start was answered, kept by its key: the session started, why not, or both, when it had that one already. */
 interface SessionModStart {
   readonly key: string;
   readonly session: string | null;

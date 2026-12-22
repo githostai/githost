@@ -2,19 +2,19 @@
 // pages read it (lib/api.ts RepoDetail), and
 // its branches and tags for the ref pickers (lib/api.ts Ref[]).
 //
-// Bounds, in subrequests: readRepo 2 (the directory's name lookup, the Repo object's view, which
-// itself asks the payer's Tenant at most twice);
+// Bounds, in subrequests: readRepo 3 (the directory's name lookup, the Repo object's view, which
+// itself asks the payer's Tenant at most twice, and beside it who may know of it: known.ts);
 // readRefs 2 (a page of branches and a page of tags from the Repo object, in parallel), and with
 // `totals` 1 more when either is capped (GET /refs/counts).
 
 import { repoByName } from "@githost/directory/read";
-import { HttpError } from "@githost/lib/http-error";
 import * as PullsClient from "@githost/repo/pulls-client";
 import * as RefsClient from "@githost/repo/refs-client";
 import * as RepoClient from "@githost/repo/repo-client";
 import type * as Repo from "@githost/repo/repo";
 import type { Ref, RepoDetail, RepoPermissions, Role } from "../api";
 import type { Services } from "../services/request";
+import { askRepo } from "./known";
 
 /** The repository, its id and its view, or the name it now goes by. */
 export type RepoRead =
@@ -60,14 +60,6 @@ function permissionsOf(p: Repo.Permission | null): RepoPermissions {
     pull: true,
   };
 }
-
-/** No repository by that name in the directory: worded apart from the Repo object's own refusal. */
-const notFound = (): HttpError =>
-  new HttpError({
-    status: 404,
-    type: "not-found",
-    message: "no repository by that name",
-  });
 
 /** `owner/name` as the pages name a repository; a bare name is the acceptance org's. */
 /** A repository's owner and name from its handle (`owner/name`, or an acceptance repository's name alone). */
@@ -161,19 +153,19 @@ function planWarnings(u: NonNullable<Repo.View["usage"]>): PlanWarning[] {
 /** The repository `handle` names, as the viewer may see it; 404 (HttpError) when they may not. */
 export async function readRepo(s: Services, handle: string): Promise<RepoRead> {
   const { owner, name } = split(handle);
-  const [e, dir] = await Promise.all([s.env(), s.directory()]);
-  s.budget.spend("directory repo by name");
-  const d = await repoByName(dir, owner, name);
-  if (d === undefined) throw notFound();
+  const e = await s.env();
   // Repo answers first, even for an old name: it refuses (404) whoever may not read the
   // repository, so an old name never tells them the new one (as REST's getRepo).
-  const view = await s.withSeal((on) => {
-    s.budget.spend("repo view");
-    return RepoClient.get(
-      { RepoDomain: e.RepoDomain, token: on ?? undefined },
-      d.id,
-    );
-  });
+  const { d, view } = await askRepo(s, owner, name, async (found) => ({
+    d: found,
+    view: await s.withSeal((on) => {
+      s.budget.spend("repo view");
+      return RepoClient.get(
+        { RepoDomain: e.RepoDomain, token: on ?? undefined },
+        found.id,
+      );
+    }),
+  }));
   // Should a later read go unanswered, the page may say so by name (lib/unanswered-reader.ts).
   s.readRepo = d.owner + "/" + d.name;
   if (d.redirected) return { moved: true, fullName: d.owner + "/" + d.name };

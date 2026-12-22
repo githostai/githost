@@ -41,6 +41,8 @@ import * as PushHooksLanding from "./pushhooks-landing.ts";
 import * as PushHooksSql from "./pushhooks-sql.ts";
 import { EFFECTS_PER_CAUSE, WAKES_PER_HOUR } from "./pushhooks.ts";
 
+/** The most of a notice's words its title has: all of `$.notify`'s, and the start of `$.start`'s. */
+const TITLE_CHARS = 500;
 /** The Tenant's roles, accounts a call (reach.ts MAX_ROLES_ACCOUNTS). */
 const ROLES_PAGE = 64;
 
@@ -72,6 +74,11 @@ interface EffectsMessage {
   readonly landing: Acts.Id;
   /** The act that set it off; null: a schedule did. */
   readonly by: Acts.Id | null;
+  /**
+   * The agent a `$.start` named, when it was at work already and its one notice tells it so
+   * (PushHooksStart): the run then says whether it was told.
+   */
+  readonly told?: string;
   /** This try, from 1. */
   readonly attempt: number;
 }
@@ -241,7 +248,7 @@ async function receiveEffects(
         PushHooksSql.failRun(
           sql,
           m.run,
-          `did nothing: failed after ${String(TRIES)} tries: ${messageOf(error)}`,
+          `${m.told === undefined ? "did nothing" : `didn't tell ${m.told}, which was already at work`}: failed after ${String(TRIES)} tries: ${messageOf(error)}`,
         );
       QueueSql.finish(sql);
     });
@@ -250,6 +257,7 @@ async function receiveEffects(
   const now = Date.now();
   context.storage.transactionSync(() => {
     const wakes = wakesOf(sql, m, readers, mentions, now);
+    if (m.told !== undefined) noteTold(sql, m.run, m.told, readers);
     const repo = RepoSql.select(sql);
     const outbox =
       repo === undefined
@@ -268,6 +276,31 @@ async function receiveEffects(
     }
     QueueSql.finish(sql);
   });
+}
+
+/**
+ * Whether a start's agent, at work already, was told. Why not is kept with the refusals, since it
+ * tells of the agent, as those do.
+ */
+function noteTold(
+  sql: Repo.Context["sql"],
+  run: number,
+  agent: string,
+  readers: ReadonlyMap<string, number>,
+): void {
+  if (readers.has(agent.toLowerCase()))
+    PushHooksSql.noteRun(
+      sql,
+      run,
+      `${agent} was already at work, so it was told instead of started`,
+    );
+  else
+    PushHooksSql.refuseStart(
+      sql,
+      run,
+      agent,
+      `${agent} is already at work, and can't read this repository, so it wasn't told`,
+    );
 }
 
 /** A name as a line of Markdown shows it: nothing in it opens a tag, code or a link. */
@@ -330,7 +363,11 @@ function notify(
     context,
     {
       event: `hook.${String(m.run)}.${String(i)}`,
-      subject: { id: `${m.hook}|${e.key}`, title: e.text, url: m.url },
+      subject: {
+        id: `${m.hook}|${e.key}`,
+        title: e.text.replace(/\s+/g, " ").slice(0, TITLE_CHARS),
+        url: m.url,
+      },
       on: `${m.credit} · ${answersFor(m.mod)}`,
       said: [[m.hook, e.text]],
     },

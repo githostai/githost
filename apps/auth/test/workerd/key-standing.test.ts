@@ -38,11 +38,13 @@ describe("whether an agent may use its keys", () => {
   it("holds from the agent's own rows: not while it's stopped, and not once it's retired or revoked", async () => {
     await makeWorld(SESSION_FIXTURES.start);
     const bearer = await engine();
-    expect(await ask(bearer)).toEqual({ status: 200, body: { may: true } });
+    // With whose it is, which an account's key is judged by.
+    const may = { may: true, homeId: ACCOUNTS.person };
+    expect(await ask(bearer)).toEqual({ status: 200, body: may });
     await stop("PUT");
     expect((await ask(bearer)).body).toEqual({ may: false, why: "stopped" });
     await stop("DELETE");
-    expect((await ask(bearer)).body).toEqual({ may: true });
+    expect((await ask(bearer)).body).toEqual(may);
     await set("UPDATE Account SET retiredAt = 1");
     expect((await ask(bearer)).body).toEqual({ may: false, why: "agent" });
     await set("UPDATE Account SET retiredAt = NULL, revokedAt = 1");
