@@ -6,6 +6,9 @@ import { agentOf } from "../src/lib/inbox/subject.ts";
 
 const at = { asksYou: null, saysDone: null, stopped: null, goal: null };
 const stop = {
+  act: "start" as const,
+  budget: null,
+
   why: "its budget is spent",
   chosen: false,
   since: 5,
@@ -25,13 +28,25 @@ void test("a question, a goal said to be done, and a stop wait on the reader", (
       kind: "done",
       since: 4,
       says: "says its goal is done: “Radius search ships”",
+      act: "answer",
     },
   );
   assert.deepEqual(waitOf({ ...at, asksYou: 3, stopped: stop }), {
     kind: "stopped",
     since: 5,
     says: "stopped: its budget is spent",
+    act: "start",
   });
+  // Out of money, it says how much, and what gets it going is funding it.
+  assert.deepEqual(
+    waitOf({ ...at, stopped: { ...stop, act: "fund", budget: 3_000_000 } }),
+    {
+      kind: "stopped",
+      since: 5,
+      says: "used up its budget of $3.00",
+      act: "fund",
+    },
+  );
 });
 
 void test("one somebody stopped, or that goes on by itself, waits on nobody", () => {
