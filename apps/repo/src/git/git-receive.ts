@@ -69,7 +69,7 @@ import * as PullsSql from "../pulls/pulls-sql.ts";
 import * as Pulls from "../pulls/pulls.ts";
 import { pusherOf } from "../repo/acting.ts";
 import * as GitPropose from "./git-propose.ts";
-import { isRefName, ZERO_OID } from "../refs/refs.ts";
+import { isEnded, isRefName, ZERO_OID } from "../refs/refs.ts";
 import * as RefsOps from "../refs/refs-ops.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import * as Leaked from "../repo/leaked.ts";
@@ -1322,6 +1322,16 @@ function applyReceive(
         .filter((oid) => oid !== ZERO_OID && !reached.has(oid));
       // Refused before the engine had the push: which commits came for them, nobody recorded.
       if (req.refused.length > 0) stray.push(PacksSql.UNKNOWN_TIP);
+      // Saved work in a public repository is no clone's (readable-ops.ts visibleQueries): its pack is
+      // hidden, so the others stream on without it. Pushed with a branch, the one pack holds both, and
+      // isn't streamed until a rewrite has split them.
+      const saves =
+        context.entity.visibility === "public"
+          ? applied.filter((u) => isEnded(u.name)).length
+          : 0;
+      const hidden =
+        saves > 0 && saves === applied.length && proposed.opened === 0;
+      if (saves > 0 && !hidden) stray.push(PacksSql.SAVED_MARK);
       PacksSql.insert(
         sql,
         {
@@ -1332,6 +1342,7 @@ function applyReceive(
           cut: o.cut,
           merged: null,
           stray,
+          hidden,
         },
         // The packs listed when the receive opened: a pack listed since may
         // share objects with this one. Not `used`, the few the check relied on, which counted

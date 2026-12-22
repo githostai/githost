@@ -143,6 +143,9 @@ function applyRefs(
           access.context,
           commands.flatMap((c) => (c.new === ZERO_OID ? [] : [c.new])),
         );
+  // Saved work in a public repository is in hidden packs (git-receive.ts), and no clone may reach it.
+  const apart = (c: Refs.Command): boolean =>
+    access.context.entity.visibility === "public" && isEnded(c.name);
   const onDefault = HEADS + access.context.entity.defaultBranch;
   const results = RefsSql.apply(
     access.context.sql,
@@ -160,7 +163,8 @@ function applyRefs(
     commands.flatMap((c, i) =>
       results[i]?.ok === true &&
       c.new !== ZERO_OID &&
-      !c.name.startsWith(QUEUE_REFS)
+      !c.name.startsWith(QUEUE_REFS) &&
+      !apart(c)
         ? [c.new]
         : [],
     ),
@@ -179,7 +183,8 @@ function applyRefs(
           (c, i) =>
             results[i]?.ok === true &&
             c.new !== ZERO_OID &&
-            !reachable.has(c.new),
+            !reachable.has(c.new) &&
+            !apart(c),
         ),
     },
     now,

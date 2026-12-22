@@ -47,20 +47,24 @@ function readableFor(
   return { ...PacksSql.selectReadable(context.sql), ids: named.sort() };
 }
 
+/** What decides which roots a clone may reach. */
+type ShownBy = Pick<Repo.Val, "repoId" | "visibility">;
+
 /**
  * The roots a clone may reach: what the advertisement
  * shows (git-sql.ts selectAdvertised), every ref but review refs, and the heads of pull requests
  * whose head is here, but not one a removal let go of. Every other root only keeps what it reaches: kept tips, review refs, other
  * pulls' heads, bases and merge commits, the queue, drafts, objects made through
- * the API. Reclaim copies
+ * the API. Nor, in a public repository, is saved work (refs.ts isEnded): git never signs in to one, so
+ * nearly every clone of it is a stranger's, who isn't shown it. Reclaim copies
  * them first, so a root that's both is visible.
  *
  * `+head_repo_id` keeps SQLite off the index by head repository (pulls_head), which holds nearly
  * every pull: asked for a stretch of ids (PacksSql.compareRootsPage), it would read them all for
  * each page, where the index by head reads the stretch.
  */
-const visibleQueries = (repoId: number): readonly string[] => [
-  ...RefsSql.SHOWN_ROOTS,
+const visibleQueries = ({ repoId, visibility }: ShownBy): readonly string[] => [
+  ...(visibility === "public" ? RefsSql.PUBLIC_ROOTS : RefsSql.SHOWN_ROOTS),
   `SELECT rowid AS k, head_oid AS oid FROM pulls WHERE +head_repo_id = ${String(Math.trunc(repoId))} AND let_go_at IS NULL`,
 ];
 
@@ -76,7 +80,7 @@ function visibleAmong(
 ): Set<string> {
   return PacksSql.selectRootsAmong(
     context.sql,
-    visibleQueries(context.entity.repoId),
+    visibleQueries(context.entity),
     [...new Set(oids)],
   );
 }
@@ -103,7 +107,7 @@ function packsFor(
   const asked = [...new Set([...ids].map((id) => id.toLowerCase()))];
   const visible = PacksSql.selectRootsAmong(
     context.sql,
-    visibleQueries(context.entity.repoId),
+    visibleQueries(context.entity),
     asked,
   );
   if (asked.some((id) => !visible.has(id))) return packs;
@@ -125,4 +129,5 @@ function lazyFor(
   return packs.filter((p) => !filled.has(p.key)).map((p) => p.key);
 }
 
+export type { ShownBy };
 export { isOwn, lazyFor, packsFor, readableFor, visibleAmong, visibleQueries };

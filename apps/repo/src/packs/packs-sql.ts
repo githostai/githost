@@ -72,7 +72,7 @@ interface PackVal {
   /** Tips it holds that no ref reached when it was listed (UNKNOWN_TIP: some); absent: none. Never streamed. */
   readonly stray?: readonly string[] | undefined;
   /**
-   * What only kept tips, drafts and the queue reach (migration 0008): never streamed,
+   * What only kept tips, drafts, the queue and a public repository's saved work reach: never streamed,
    * merged or given to a push's check. Marked stray while a ref move may have made a ref reach
    * into it.
    */
@@ -98,6 +98,15 @@ const MOVED_PREFIX = "moved:";
 /** Whether a stray mark is a move's (MOVED_TIP or `moved:<tip>`): what it covers may be read by id. */
 const isMoveMark = (mark: string): boolean =>
   mark === MOVED_TIP || mark.startsWith(MOVED_PREFIX);
+/**
+ * A pack a public repository's clone is given that may hold saved work (refs.ts isEnded) beside what it
+ * may be: never streamed, as a stray one isn't, but still read by id, as saved work may be. It starts
+ * with "m", which is how SQL tells such a mark (UNMARKED).
+ */
+const SAVED_MARK = "may-hold-saved";
+/** Whether a pack marked `mark` still vouches for a read by id. */
+const isReadMark = (mark: string): boolean =>
+  isMoveMark(mark) || mark === SAVED_MARK;
 /** More stray tips than this aren't named: every fetch reads the row. */
 const MAX_STRAY = 64;
 
@@ -377,13 +386,13 @@ function writePack(
  * (replaceLive) or its rewrite splits it off: every pack (`all`, an administrator's expiry of kept
  * tips), those that aren't hidden (`visible`, after a deletion or a forced update, which only takes
  * reach away, so no ref comes to reach into a hidden pack), or the hidden ones (after a ref moved to
- * something they may hold). `mark`: MOVED_TIP where a read by id may still be given what they hold,
+ * something they may hold). `mark`: MOVED_TIP or SAVED_MARK where a read by id may still be given what they hold,
  * UNKNOWN_TIP (the default) where it mayn't.
  */
 function markUnknown(
   sql: SqlStorage,
   which: "all" | "visible" | "hidden",
-  mark: typeof UNKNOWN_TIP | typeof MOVED_TIP = UNKNOWN_TIP,
+  mark: typeof UNKNOWN_TIP | typeof MOVED_TIP | typeof SAVED_MARK = UNKNOWN_TIP,
 ): void {
   const only = {
     all: "",
@@ -1199,7 +1208,7 @@ function setReach(sql: SqlStorage, reach: ReachScanned, now: number): void {
 }
 
 /**
- * In SQL, whether a pack's every mark is a move's: MOVED_TIP or `moved:<tip>`. The others are object
+ * In SQL, isReadMark of a pack's every mark: MOVED_TIP, `moved:<tip>` or SAVED_MARK. The others are object
  * ids (hex) or UNKNOWN_TIP, so a mark starting with anything but "m" is one a read by id mayn't be given.
  */
 const UNMARKED = "(stray IS NULL OR (',' || stray) NOT GLOB '*,[^m]*')";
@@ -1262,7 +1271,7 @@ function selectMergeSides(
     const merged = new Set(inputs);
     const listed = selectPacks(sql).filter((p) => merged.has(p.key));
     const vouches = (p: PackVal): boolean =>
-      p.stray === undefined || p.stray.every(isMoveMark);
+      p.stray === undefined || p.stray.every(isReadMark);
     return {
       judged: [],
       fresh: listed.filter(vouches).map((p) => p.key),
@@ -2848,6 +2857,8 @@ export {
   selectRootsPage,
   nameStray,
   isMoveMark,
+  isReadMark,
+  SAVED_MARK,
   markUnknown,
   MOVED_TIP,
   hasHidden,

@@ -396,6 +396,10 @@ force push or a deletion replaced, which it keeps for 90 days ([Kept tips](../ap
 A clone can contain them, and any of them can be fetched by SHA. Nothing goes to a reader that they
 couldn't already read.
 
+The exception is what githost saved for an agent when it stopped, on an `ended/…` branch. In a public
+repository, only people who can write there see that branch or are sent its commits in a clone. The
+commits aren't secret: anybody who has one's full SHA can still read it.
+
 **So a force push removes nothing, and neither does deleting a branch.** If you pushed a secret, change
 it first, where it was issued. Then force it off every branch and tag that has it, and have an
 administrator of the repository [remove the commit](../api/archived-refs.md#removing-a-commit).

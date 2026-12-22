@@ -15,7 +15,7 @@ import * as QueueSql from "@githost/lib/queue-sql";
 import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
 import type * as Repo from "../repo/repo.ts";
 import type * as Refs from "./refs.ts";
-import { ENDED, ENDED_END, ZERO_OID } from "./refs.ts";
+import { ENDED, ENDED_END, isEnded, ZERO_OID } from "./refs.ts";
 
 const refsMigrations: readonly Migration[] = [
   { aspect: "refs", version: 18, name: "tables", sql: migration0018 },
@@ -107,9 +107,13 @@ const PUSHED_REFS =
 
 /**
  * Every ref a push is told of, by name: all but review refs, the server's. Read whole once a wake, and
- * after that a row for each ref moved since.
+ * after that a row for each ref moved since. `hideSaved`: not saved work either, in a public repository,
+ * where it's in hidden packs a push's check never reads: told of it, git would leave out what it holds.
  */
-function selectForPush(sql: SqlStorage): readonly Refs.Val[] {
+function selectForPush(
+  sql: SqlStorage,
+  hideSaved = false,
+): readonly Refs.Val[] {
   const kept = keptRefsOf(sql);
   const { moved } = kept;
   let { refs } = kept;
@@ -132,7 +136,8 @@ function selectForPush(sql: SqlStorage): readonly Refs.Val[] {
   }
   kept.refs = refs.size <= KEPT_REFS_MAX ? refs : undefined;
   for (const [name, ended] of moved) if (ended) moved.delete(name);
-  return [...refs.values()];
+  const all = [...refs.values()];
+  return hideSaved ? all.filter((r) => !isEnded(r.name)) : all;
 }
 
 function selectRef(sql: SqlStorage, name: string): Refs.Val | undefined {
@@ -174,6 +179,22 @@ function hasSaved(sql: SqlStorage): boolean {
     sql
       .exec(
         "SELECT 1 FROM refs WHERE name >= ? AND name < ? LIMIT 1",
+        ENDED,
+        ENDED_END,
+      )
+      .toArray().length > 0
+  );
+}
+
+/**
+ * Whether the packs may hold saved work: some is here now, or was and its kept tip still is. Two seeks.
+ */
+function mayHoldSaved(sql: SqlStorage): boolean {
+  return (
+    hasSaved(sql) ||
+    sql
+      .exec(
+        "SELECT 1 FROM kept_tips WHERE ref >= ? AND ref < ? LIMIT 1",
         ENDED,
         ENDED_END,
       )
@@ -1383,6 +1404,10 @@ const SHOWN_ROOTS: readonly string[] = [
   "SELECT rowid AS k, oid FROM refs WHERE name NOT LIKE 'refs/reviews/%'",
   "SELECT rowid AS k, peeled AS oid FROM refs WHERE peeled IS NOT NULL AND name NOT LIKE 'refs/reviews/%'",
 ];
+/** SHOWN_ROOTS less saved work: what a public repository's refs show everybody. */
+const PUBLIC_ROOTS: readonly string[] = SHOWN_ROOTS.map(
+  (query) => `${query} AND NOT (name >= '${ENDED}' AND name < '${ENDED_END}')`,
+);
 const KEPT_ROOTS: readonly string[] = [
   "SELECT rowid AS k, oid FROM kept_tips",
   "SELECT rowid AS k, peeled AS oid FROM kept_tips WHERE peeled IS NOT NULL",
@@ -1470,6 +1495,7 @@ export {
   ROOTS,
   REF_ROOTS,
   SHOWN_ROOTS,
+  PUBLIC_ROOTS,
   KEPT_ROOTS,
   selectKeptAt,
   selectRefsAt,
@@ -1479,6 +1505,7 @@ export {
   selectHead,
   hasRefs,
   hasSaved,
+  mayHoldSaved,
   listed,
   hasBranches,
   stillContains,

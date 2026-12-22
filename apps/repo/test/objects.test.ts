@@ -270,7 +270,7 @@ describe("POST /objects", () => {
           );
       return {
         readable: plan([...RefsSql.ROOTS, ...PullsSql.ROOTS]),
-        visible: plan(visibleQueries(context.entity.repoId)),
+        visible: plan(visibleQueries(context.entity)),
       };
     });
     for (const steps of [out.readable, out.visible]) {

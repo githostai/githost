@@ -3,7 +3,7 @@
 // the packs as they are, so the engine builds covers (cover-ops.ts), and clones stream those. Clones
 // made while the covers are built, and after, are whole; a fast-forward is served as the covers and
 // the pack since; and a clone made after a branch was forced away has nothing only it held.
-import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
+import { deepStrictEqual, ok, rejects, strictEqual } from "node:assert/strict";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -76,12 +76,15 @@ void describe("a full clone the stored packs don't cover", () => {
   }
 
   /** A full clone with --progress (what a person sees) and GIT_TRACE_CURL (which way it was served). */
-  function clone(): Promise<Cloned> {
+  function clone(
+    from = gitUrl(),
+    config: readonly string[] = [],
+  ): Promise<Cloned> {
     const dir = mkdtempSync(join(tmp, "clone-"));
     return new Promise((resolve) => {
       const child = spawn(
         "git",
-        ["clone", "--progress", "--no-checkout", gitUrl(), dir],
+        [...config, "clone", "--progress", "--no-checkout", from, dir],
         {
           env: { ...env, GIT_TRACE_CURL: "1" },
           stdio: ["ignore", "ignore", "pipe"],
@@ -138,12 +141,16 @@ void describe("a full clone the stored packs don't cover", () => {
   const whole = (c: Cloned): boolean =>
     c.paths.length > 0 && c.paths.every((p) => p === "stream");
 
-  /** Clones until one streams stored packs alone, each checked whole. → that one. */
-  async function streamed(): Promise<Cloned> {
+  /** Clones until one streams stored packs alone, each checked whole (and by `each`). → that one. */
+  async function streamed(
+    from = gitUrl(),
+    each?: (c: Cloned) => Promise<void>,
+  ): Promise<Cloned> {
     const until = Date.now() + SETTLE_MS;
     for (;;) {
-      const c = await clone();
+      const c = await clone(from);
       await sound(c);
+      await each?.(c);
       if (whole(c)) return c;
       ok(Date.now() < until, "no clone streamed: " + c.paths.join(","));
       await new Promise((r) => setTimeout(r, 2000));
@@ -298,6 +305,139 @@ void describe("a full clone the stored packs don't cover", () => {
     await git(work, "push", "-q", "-f", "origin", "main:refs/heads/beside");
     await sound(await clone());
     await sound(await streamed());
+  });
+
+  // githost#776: saved work is only for people who can write here.
+  void it("leaves saved work out of a stranger's clone and a fork's, and gives it to its writers", async () => {
+    const api = async (
+      method: string,
+      path: string,
+      body: unknown,
+    ): Promise<string> => {
+      const res = await fetch(`${base}/api/v3${path}`, {
+        method,
+        headers: {
+          Authorization: "Bearer " + ada,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(body),
+      });
+      const text = await res.text();
+      ok(res.ok, `${method} ${path}: ${String(res.status)} ${text}`);
+      return text;
+    };
+    // Only an agent saves work: hers, which may write here.
+    const agent = `${OWNER}/scout`;
+    const made: unknown = JSON.parse(
+      await api("POST", "/user/agents", { name: "scout" }),
+    );
+    const token = String(Reflect.get(Object(made), "token"));
+    await api(
+      "PUT",
+      `/repos/${REPO}/collaborators/${encodeURIComponent(agent)}`,
+      { permission: "push" },
+    );
+    await git(work, "checkout", "-q", "-b", "unpushed", "main");
+    const bytes = randomBytes(FILE_BYTES);
+    writeFileSync(join(work, "saved.bin"), bytes);
+    await git(work, "add", "saved.bin");
+    await git(work, "commit", "-q", "-m", "Unpushed");
+    const saved = await git(work, "rev-parse", "HEAD");
+    const blob = await git(work, "rev-parse", "HEAD:saved.bin");
+    await git(
+      work,
+      "push",
+      "-q",
+      gitUrl().replace(ada, token),
+      `HEAD:refs/heads/ended/${agent}/20261221T000000Z`,
+    );
+    await git(work, "checkout", "-q", "main");
+    const main = await git(work, "rev-parse", "HEAD");
+    const without = async (c: Cloned): Promise<void> => {
+      ok(await has(c.dir, main), "main's tip");
+      ok(!(await has(c.dir, saved)), "the saved commit, by " + c.paths.join());
+      ok(!(await has(c.dir, blob)), "a file only it has");
+    };
+    const stranger = `${base}/${REPO}.git`;
+    await streamed(stranger, without);
+    // git signs in only when it's challenged: a read that names saved work is, and a clone signed in
+    // from the start has it.
+    const signedIn = Buffer.from("x:" + ada).toString("base64");
+    const own = await clone(stranger, [
+      "-c",
+      "http.extraHeader=Authorization: Basic " + signedIn,
+    ]);
+    await sound(own);
+    ok(await has(own.dir, saved), "a writer's clone has it");
+    const named = `refs/heads/ended/${agent}/20261221T000000Z`;
+    const plain = await clone();
+    await without(plain);
+    await rejects(git(plain.dir, "fetch", "-q", stranger, named));
+    await git(plain.dir, "fetch", "-q", gitUrl(), named);
+    ok(await has(plain.dir, saved), "a writer has it by name");
+    // And once more, now a writer's clone has asked for whatever cover it would.
+    await streamed(stranger, without);
+
+    await api("POST", `/repos/${REPO}/forks`, { name: "big-fork" });
+    const fork = gitUrl().replace("/big.git", "/big-fork.git");
+    const until = Date.now() + SETTLE_MS;
+    while (
+      !(await git(work, "ls-remote", fork)).includes("refs/heads/beside")
+    ) {
+      ok(Date.now() < until, "the fork's refs were copied");
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+    await streamed(fork, without);
+
+    // Files, a tree and a commit made through the API that the save has too, on a branch by the API: a
+    // clone is whole, though nothing pushed them where a clone is given them.
+    const oidOf = async (path: string, body: unknown): Promise<string> =>
+      String(
+        Reflect.get(
+          Object(JSON.parse(await api("POST", path, body)) as unknown),
+          "sha",
+        ),
+      );
+    const again = await oidOf(`/repos/${REPO}/git/blobs`, {
+      content: bytes.toString("base64"),
+      encoding: "base64",
+    });
+    strictEqual(again, blob);
+    const tree = await oidOf(`/repos/${REPO}/git/trees`, {
+      base_tree: await git(work, "rev-parse", main + "^{tree}"),
+      tree: [{ path: "saved.bin", mode: "100644", type: "blob", sha: blob }],
+    });
+    strictEqual(tree, await git(work, "rev-parse", saved + "^{tree}"));
+    const commit = await oidOf(`/repos/${REPO}/git/commits`, {
+      message: "Made by the API",
+      tree,
+      parents: [main],
+    });
+    await api("POST", `/repos/${REPO}/git/refs`, {
+      ref: "refs/heads/by-api",
+      sha: commit,
+    });
+    const holdsBranch = async (c: Cloned): Promise<void> => {
+      ok(await has(c.dir, commit), "the branch made by the API");
+      ok(!(await has(c.dir, saved)), "the saved commit, by " + c.paths.join());
+    };
+    const first = await clone(stranger);
+    await sound(first);
+    await holdsBranch(first);
+    await streamed(stranger, holdsBranch);
+
+    // A branch at the save's own commit shows it to everybody.
+    await api("POST", `/repos/${REPO}/git/refs`, {
+      ref: "refs/heads/shown",
+      sha: saved,
+    });
+    const shows = async (c: Cloned): Promise<void> => {
+      ok(await has(c.dir, saved), "the save, now a branch's");
+    };
+    const shown = await clone(stranger);
+    await sound(shown);
+    await shows(shown);
+    await streamed(stranger, shows);
   });
 
   void it("keeps every request within its route's subrequests", async () => {
