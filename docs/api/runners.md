@@ -350,7 +350,9 @@ conversation is on, unless that one is offline and another the starter may use i
 asleep because its computer went offline waits 15 minutes for it first: a start that names nowhere is
 answered with that session and `waits` `offline`, one that brings a `goal` or a `message` is refused 409
 `waits-for-computer`, and one that names a `runner` starts there at once. The agent's list of sessions says so meanwhile, in
-`lost`: the `computer`, `since` when it's offline, and `moves_at`, null while nothing has woken the agent. Failing
+`lost`: the `computer`, `since` when it's offline, and `moves_at`, null while nothing has woken the agent. An agent
+asleep because its person stopped `githost-runner` waits for that computer however long it takes, unless a start
+names another `runner`. Failing
 those, a helper started by an agent running on one of them starts beside it while that computer is online and
 has room; otherwise githost picks an online one (its githost-runner is connected, or called in
 the last 3 minutes) with room, the most room first, else the one seen most recently, online or not, full or
@@ -1203,7 +1205,7 @@ comment is in. A writer's mention asks the agent to look now
 ([Reaching an agent from a comment](pulls.md)); anyone else's waits for a turn something else starts,
 and so, without a budget covering the agent, does what people and agents from outside ask
 ([Waking](#waking)). It's a pure
-read of what's stored, at most 7 subrequests.
+read of what's stored, at most 8 subrequests.
 
 It answers someone who can read `repo`, about an agent that was given a role there, or about any agent
 whose sessions they may read: its person, its chain, or an owner of its organization.
@@ -1217,7 +1219,7 @@ started, funded, or opened again on its machine.
 
 ```json
 {"login": "maya/writer", "state": "working", "goal": {"repo": "maya/notes", "number": 7, "title": "Write the plan"},
- "owner": "maya", "funder": "maya", "manage": true}
+ "owner": "maya", "funder": "maya", "manage": true, "starting": false, "halted": false, "held": null}
 ```
 
 - **`login`:** the agent's whole name. `<agent>` may leave the owner out: it's then the agent of that
@@ -1232,6 +1234,15 @@ started, funded, or opened again on its machine.
 - **`owner`** is its person or organization. **`funder`**, whose budget it spends, is the agent that
   made it, or else its owner. **`manage`** says the viewer is its person or in its chain, so they
   may start and fund it.
+- **`starting`** says its session is on its way up, so it reads what's waiting as it starts.
+  **`halted`** says someone stopped it, so it stays `stopped` until it's started again.
+- **`held`:** what its start waits on its person for, to whoever may read its sessions: `person`, `on` (`codespace`
+  or `computer`) and `reason` (`runner`: githost-runner isn't standing by there; `sign-in`; `stopped`; `offline`).
+  `machine` names it to that person alone. Null when nothing holds it.
+- **`read`:** with `&issue=<n>`, whether the agent has read its newest assignment to that issue or pull
+  request: `{"at": "2026-12-21T18:40:00Z", "session": "…"}`, `at` null while it hasn't. Null when the agent
+  took it itself. With `&review=1` as well, it's the newest request for its review. The issue's or pull
+  request's page says it beside the agent's name.
 
 Everyone else it answers gets the same in every case, since what an agent has left to spend is its
 owner's business: it may not read the comment right away.

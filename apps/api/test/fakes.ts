@@ -1067,6 +1067,7 @@ function fakeAdminAccount(s: Sent): Answer | undefined {
           revokedAt: null,
           retiredAt: null,
           placeholder: false,
+          standIn: false,
         }
       : agent
         ? {
@@ -1081,6 +1082,7 @@ function fakeAdminAccount(s: Sent): Answer | undefined {
             revokedAt: null,
             retiredAt: null,
             placeholder: false,
+            standIn: false,
           }
         : {
             accountId: 101,
@@ -1094,6 +1096,7 @@ function fakeAdminAccount(s: Sent): Answer | undefined {
             revokedAt: null,
             retiredAt: null,
             placeholder: false,
+            standIn: false,
           };
   // GET /whoami: the account as GET / gives it, and an agent's current session (s-1).
   if (s.method === "GET" && s.path === "/whoami")
@@ -1366,6 +1369,7 @@ function fakeAccount(s: Sent): Answer {
         revokedAt: null,
         retiredAt: null,
         placeholder: false,
+        standIn: false,
       } satisfies Account.Val,
     };
   if (s.method === "POST" && s.path === "/tokens/full")
@@ -1967,6 +1971,7 @@ async function fakeRepoService(s: Sent): Promise<Answer> {
       visibility: "public",
       archived: false,
       hasWiki: true,
+      hasIssues: true,
       createdAt: 1,
       description: "The pin",
       topics: [],
@@ -3791,6 +3796,7 @@ function fakeCi(s: Sent): Answer | undefined {
     suiteId: 2,
     cancelRequested: false,
     noSecrets: null,
+    called: [],
     canceled: null,
     approved: null,
     dispatch: null,
@@ -5464,6 +5470,8 @@ async function fakeAccountReach(s: Sent, reach: FakeReach): Promise<Answer> {
       chain: [...(reach.above ?? []), 101],
       grant: reach.grant ?? null,
       session: reach.session,
+      halted: false,
+      held: null,
       exhausted: reach.exhausted,
       manage: viewer === 101,
       sees: viewer === 101 || reach.sees?.includes(viewer ?? 0) === true,

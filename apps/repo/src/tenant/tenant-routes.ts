@@ -194,7 +194,7 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Keep copies of an object's audit entries, as they were written (at most 100): {origin, copies: [{seq, entry, names, signIn?}]}, `signIn` the email of the way to sign in an entry is about. One that's here already changes nothing. A Claude secret saved or given queues a word to the agents asleep for want of one (claude/saved). auth sends an Account's own, and its origin must be that account's (`a<id>`, the id it acts for).",
-    // Its items are the entries (2 read, 6 written: the row, its four indexes and the sequence) and the
+    // Its items are the entries (2 read, 7 written: the row, its five indexes and the sequence) and the
     // accounts they name, each counted once (2 read; 2 written the first time this Tenant hears of it), and
     // the emails of how a person signs in, the same.
     rows: {
@@ -202,7 +202,7 @@ const TENANT_ROUTES: readonly Route[] = [
       // The day's check of the names, queued with the first (audit-names.ts), and the word that a Claude
       // secret was saved (claude-saved-actor.ts).
       written: 8,
-      each: { read: 3, written: 6, most: 3 * AUDIT_COPIES },
+      each: { read: 3, written: 7, most: 3 * AUDIT_COPIES },
     },
   },
   {
@@ -216,7 +216,7 @@ const TENANT_ROUTES: readonly Route[] = [
     // own tests (rows-from-units.ts), on a short log.
     rows: { read: 1020, written: 0 },
     summary:
-      "The audit log, newest first (?before=<seq>&limit=≤100&what=&why=): this Tenant's own entries and the copies its objects sent, each with where it was written and the names it needs as they were then. Reads at most 1000 rows a page, so a narrow filter answers a short page and `next`. The person whose Tenant it is or an org owner (administration:read on a token and grant for every repository), or a site administrator; 404 outside, 403 for a member.",
+      "The audit log, the latest to happen first (?before=<seq of the last entry read>&limit=≤100&what=&why=): this Tenant's own entries and the copies its objects sent, each with where it was written and the names it needs as they were then. Reads at most 1000 rows a page, so a narrow filter answers a short page and `next`. The person whose Tenant it is or an org owner (administration:read on a token and grant for every repository), or a site administrator; 404 outside, 403 for a member.",
   },
   {
     aspect: "directory",
@@ -1510,7 +1510,7 @@ const TENANT_ROUTES: readonly Route[] = [
     rows: {
       read: 60,
       written: 20,
-      each: { read: 10, written: 6, most: 1_100 },
+      each: { read: 10, written: 7, most: 1_100 },
     },
   },
   {
@@ -1524,7 +1524,7 @@ const TENANT_ROUTES: readonly Route[] = [
     rows: {
       read: 130,
       written: 10,
-      each: { read: 10, written: 6, most: 1_100 },
+      each: { read: 10, written: 7, most: 1_100 },
     },
   },
   {
@@ -1535,7 +1535,7 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "{ids} (an owner; ≤ 100): chosen no more, while the setting is `selected_members` (422 otherwise). 204.",
-    rows: { read: 60, written: 10, each: { read: 10, written: 6, most: 100 } },
+    rows: { read: 60, written: 10, each: { read: 10, written: 7, most: 100 } },
   },
   {
     aspect: "org-codespaces",

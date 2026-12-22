@@ -20,6 +20,7 @@ import { signInRequired } from "../route-guard.ts";
 import { signService } from "../sign.ts";
 import * as StreamOps from "../stream/stream-ops.ts";
 import * as SignInD1 from "../signin/signin-d1.ts";
+import type * as Client from "../client.ts";
 import type * as Account from "./account.ts";
 import * as Agents from "../agents/agents.ts";
 import * as Budget from "../budget/budget.ts";
@@ -264,19 +265,108 @@ async function askSiteAdmin(
   access: Account.ContextAccess,
   id: number,
 ): Promise<boolean> {
-  const { context } = access;
-  const token = await signService({
-    keys: context.env.SERVICE_KEYS,
-    purpose: "site-admin",
-    aud: ["auth"],
-    acting: { for: id },
-    rid: access.rid,
-  });
+  const { context, rid } = access;
   const answer = await AccountClient.getSiteAdmin(
-    { AccountDomain: context.env.AccountDomain, token },
+    await adminAccess(context, rid, id),
     { accountId: id },
   );
   return answer.siteAdmin;
+}
+
+/** auth's own claim at account `id`, for what it asks and tells there of their administering the site. */
+async function adminAccess(
+  context: Account.Context,
+  rid: string,
+  id: number,
+): Promise<Client.AccountAccess> {
+  return {
+    AccountDomain: context.env.AccountDomain,
+    token: await signService({
+      keys: context.env.SERVICE_KEYS,
+      purpose: "site-admin",
+      aud: ["auth"],
+      acting: { for: id },
+      rid,
+    }),
+  };
+}
+
+/**
+ * How account `id` stands behind a token it made here for a stand-in, on its own token `tokenId` (null: signed
+ * in): their own Account says (1). One that's gone stands behind nothing.
+ */
+async function standingBehind(
+  context: Account.Context,
+  id: number,
+  tokenId: string | null,
+): Promise<Account.SiteAdminView> {
+  const rid = crypto.randomUUID();
+  return await AccountClient.getSiteAdmin(
+    await adminAccess(context, rid, id),
+    { accountId: id },
+    tokenId ?? undefined,
+  ).catch((error: unknown) => {
+    if (error instanceof HttpError && error.status === 404)
+      return { siteAdmin: false, acts: false };
+    throw error;
+  });
+}
+
+function parseStandInToken(body: unknown): Account.StandInToken {
+  if (isRecord(body)) {
+    const { accountId, login, tokenId, expiresAt } = body;
+    const cause = Audit.parseCause(body["cause"]);
+    if (
+      isId(accountId) &&
+      typeof login === "string" &&
+      typeof tokenId === "string" &&
+      (expiresAt === null || typeof expiresAt === "number") &&
+      cause !== null
+    )
+      return { accountId, login, tokenId, expiresAt, cause };
+  }
+  throw invalid("Expected {accountId, login, tokenId, expiresAt, cause}");
+}
+
+/** At the administrator's Account: their audit log's entry for a token they made a stand-in. */
+function recordStandInToken(
+  context: Account.Context,
+  made: Account.StandInToken,
+  now: number,
+): void {
+  const { accountId, login, tokenId, expiresAt, cause } = made;
+  const who = { kind: "account", id: accountId } as const;
+  AuditActs.act(
+    context,
+    {
+      actor: { by: cause.by, through: cause.through, login: null },
+      now,
+      admin: cause.admin,
+      act: cause.act,
+    },
+    () => {
+      AuditSql.entry(context.sql, {
+        what: "token",
+        who,
+        on: who,
+        before: null,
+        after: { token: tokenId, login, full: true, expiresAt },
+      });
+    },
+  );
+}
+
+/**
+ * Whether the caller makes this stand-in a token (githost#747): a site administrator themselves, signed in or on
+ * their full-access token (their Account, 1), and never through an app they connected, whose end wouldn't reach it.
+ */
+async function givesStandIn(access: Account.ContextAccess): Promise<boolean> {
+  return (
+    access.context.entity.standIn &&
+    !isSelf(access) &&
+    principalOf(access)?.credential.kind !== "connector" &&
+    (await isSiteAdmin(access))
+  );
 }
 
 /** The caller is this account itself: 403 otherwise. */
@@ -383,14 +473,22 @@ async function requireSelfOwnerOrAdmin(
 }
 
 /**
- * Who makes, widens or rotates this account's tokens: as requireSelfOwnerOrAdmin, a site
- * administrator as themselves (isSiteAdmin): 403 otherwise.
+ * Who makes, widens or rotates this account's tokens: 403 otherwise. A person's, only the person; an
+ * agent's, itself, its person owner or an owner of its organization. A token opens what its account may, so
+ * administering the site gives nobody one, but a stand-in's first (givesStandIn). An administrator still ends them
+ * (requireSelfOwnerOrAdmin).
  */
 async function requireTokenMaker(access: Account.ContextAccess): Promise<void> {
   if (isSelf(access) || isPersonOwner(access)) return;
   if (await isOrgOwner(access)) return;
-  if (await isSiteAdmin(access)) return;
-  throw FORBIDDEN();
+  throw new HttpError({
+    status: 403,
+    type: "forbidden",
+    message:
+      access.context.entity.type === "User"
+        ? "A person's tokens are made only by that person"
+        : "An agent's tokens are made only by its person, an owner of its organization or the agent itself",
+  });
 }
 
 /** Whether the caller reads the whole profile: itself, its person owner or an administrator (1). */
@@ -528,6 +626,11 @@ function parseCreateBody(body: unknown): Account.CreateBody {
         throw invalid("grant, creatorId, chain: agents only");
       if (body["madeBy"] !== undefined && !isId(body["madeBy"]))
         throw invalid("madeBy: the administrator who made it, by id");
+      if (
+        body["standIn"] !== undefined &&
+        (typeof body["standIn"] !== "boolean" || body["madeBy"] === undefined)
+      )
+        throw invalid("standIn: true or false, an administrator's to say");
       return {
         accountId,
         login,
@@ -535,6 +638,7 @@ function parseCreateBody(body: unknown): Account.CreateBody {
         name,
         bio,
         madeBy: body["madeBy"],
+        standIn: body["standIn"],
       };
     case "Organization":
       // No owner: the acceptance org (directory id 1), or a site administrator's (auth checked).
@@ -667,6 +771,7 @@ function newAccount(body: Account.CreateBody, now: number): Account.Val {
     revokedAt: null,
     retiredAt: null,
     placeholder: false,
+    standIn: body.type === "User" && body.standIn === true,
   };
   // A placeholder shows its identity's time, and is retired from the moment it's made.
   if (body.type === "Bot" && body.placeholder !== undefined)
@@ -860,6 +965,8 @@ async function putSiteAdmin(
   }
   if (context.entity.type !== "User")
     throw invalid("Only a person can be a site administrator");
+  if (body.siteAdmin && context.entity.standIn)
+    throw invalid("A stand-in can't be a site administrator");
   // After the await: the row is read again by its update.
   context.entity = AuditActs.act(
     context,
@@ -925,6 +1032,11 @@ export {
   agentsTokenOf,
   requireSelfOwnerOrAdmin,
   requireTokenMaker,
+  adminAccess,
+  parseStandInToken,
+  recordStandInToken,
+  givesStandIn,
+  standingBehind,
   setProfile,
   parseSiteAdminBody,
   putSiteAdmin,

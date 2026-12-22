@@ -470,6 +470,13 @@ async function round({ items: size, wide }: Shape): Promise<void> {
   await at("GET /views/:viewNumber(\\d+)", () =>
     call(P, me, "GET", "/views/" + String(view)),
   );
+  // Changed and moved first, so every view's place is written: the most a view's change costs.
+  await at("PATCH /views/:viewNumber(\\d+)", () =>
+    call(P, me, "PATCH", "/views/" + String(view), {
+      name: "Board, first",
+      after: null,
+    }),
+  );
   await at("DELETE /views/:viewNumber(\\d+)", () =>
     call(P, me, "DELETE", "/views/" + String(view)),
   );
@@ -651,5 +658,5 @@ it("keeps each Project route within the rows it declares, on every shape", async
         );
   }
   expect(over).toEqual([]);
-  expect(measured.size).toBe(48);
+  expect(measured.size).toBe(49);
 }, 900_000);
