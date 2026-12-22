@@ -625,11 +625,50 @@ function lookSlot(context: Ctx.Context, d: Inbox.Delivery, t: number): void {
       now[k] = [value, st.v, n0?.[2] ?? row.reason];
   }
   answered(seen, now);
+  keepLook(sql, row, seen, now, t);
+}
+
+/** Keep what a look left of the slot; with nothing newer pending, it's closed and its thread read. */
+function keepLook(
+  sql: Ctx.Context["sql"],
+  row: SlotsSql.SlotRow,
+  seen: Held,
+  now: Held,
+  t: number,
+): void {
+  const { key } = row;
   const open = differing(seen, now).length > 0;
   SlotsSql.look(sql, key, seen, now, t, open, rowAsk(row, seen, now));
   if (open) return;
   AsksSql.forget(sql, key);
   ThreadsSql.readKeys(sql, [key], t);
+}
+
+/**
+ * The principal answered somewhere else what `by.from` had asked them here by `by.at` (its goal called done):
+ * the question is over, and read with the mention that brought it, which has its version. An issue opened
+ * with both a question and an assignment still assigns them, which stands until they read it. A question is
+ * compared by when it was asked, since whoever says this knows no event of the repository's.
+ */
+function answeredElsewhere(
+  context: Ctx.Context,
+  key: string,
+  by: { readonly from: number; readonly at: number },
+  t: number,
+): void {
+  const row = SlotsSql.select(context.sql, key);
+  if (row === undefined) return;
+  const seen = SlotsSql.heldOf(row.seen);
+  const now = SlotsSql.heldOf(row.now);
+  const question = now[Asks.ANSWER];
+  if (Asks.awaited(now) === undefined || question?.[3] !== by.from) return;
+  // Under another ask (an assignment), when that was asked says nothing of this: the newest thing there does.
+  if ((row.ask === "mention" ? (row.askAt ?? row.at) : row.at) > by.at) return;
+  const [, version] = question;
+  now[Asks.ANSWER] = ["", version, question[2]];
+  for (const [k, n] of Object.entries(now))
+    if (n[1] === version && k !== "assigned") seen[k] = [n[0], version, "r"];
+  keepLook(context.sql, row, seen, now, t);
 }
 
 /**
@@ -2511,6 +2550,7 @@ function messageState(
 }
 
 export {
+  answeredElsewhere,
   acknowledged,
   giveAgain,
   carryOn,

@@ -289,7 +289,7 @@ function list(
   // A repository or an owner that's named is one a visitor may read too, as the directory has it.
   const visits = q.repoId !== null || q.narrow?.ownerId !== undefined;
   const rank = DirectoryOps.readerRank(reader, visits);
-  const readable = readableFor(context, reader, q, rank, kinds, closed);
+  const readable = readableFor(context, reader, q, kinds, closed);
   // The repositories a page is held to are within a token's already, or public where a visitor's are read.
   const granted = readable === null ? DirectoryOps.readerGrants(reader) : null;
   const within = readable?.repos.map((r) => r.repoId) ?? null;
@@ -585,25 +585,17 @@ function readableFor(
   context: Tenant.Context,
   reader: Directory.Reader,
   q: Reviews.Query,
-  rank: ReachSql.RankSql,
   kinds: readonly Reviews.Entry["kind"][],
   closed: readonly Reviews.Entry["kind"][],
 ): Readable | null {
   if (closed.length === 0 && DirectoryOps.readsAll(context, reader))
     return null;
-  const granted = DirectoryOps.readerGrants(reader);
   const archived = q.narrow?.archived ?? (q.repoId === null ? false : "any");
-  const repos = DirectorySql.selectReadable(context.sql, {
-    rank,
-    granted:
-      q.repoId === null
-        ? granted
-        : granted === null || granted.includes(q.repoId)
-          ? [q.repoId]
-          : [],
-    orPublic: q.repoId === null && q.narrow?.ownerId !== undefined,
+  const repos = DirectoryOps.readable(context, reader, {
+    visits: q.repoId !== null || q.narrow?.ownerId !== undefined,
+    ...(q.repoId === null ? {} : { only: q.repoId }),
     archived: archived === "any" ? null : archived,
-    publicOnly: kinds.every((k) => closed.includes(k)),
+    isPublic: kinds.every((k) => closed.includes(k)) ? true : null,
     limit: MAX_READABLE + 1,
   });
   return {

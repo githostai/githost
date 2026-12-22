@@ -168,7 +168,7 @@ function cappedBy(
     ? null
     : {
         accountId: person,
-        login: loginOf(context, person),
+        login: heldLogin(context, person) ?? null,
         role: ReachSql.roleAt(lowest),
       };
 }
@@ -3452,7 +3452,13 @@ async function peopleByRole(
       ? []
       : [{ role, people: page, next, total: whole ? all.length : null }];
   });
-  return { groups, shutOut, trimmed: r.trimmed };
+  const you = ownSources(access, r);
+  return {
+    groups,
+    shutOut,
+    trimmed: r.trimmed,
+    ...(you === undefined ? {} : { you }),
+  };
 }
 
 /**
@@ -4079,7 +4085,12 @@ async function invitations(
   for (const r of rows) {
     if (!sees(r)) continue;
     if (out.length === INVITATIONS_LISTED)
-      return { invitations: out, more: true, omitted, administers };
+      return {
+        invitations: await withPersonRoles(access, q, administers, out),
+        more: true,
+        omitted,
+        administers,
+      };
     out.push({ ...toInvitation(r), answerable: answers(r.inviteeId) });
   }
   if (outside && out.length === 0) refuse(404, "not-found", "Not Found");
@@ -4095,7 +4106,42 @@ async function invitations(
     }) === 0
   )
     refuse(404, "not-found", "Not Found");
-  return { invitations: out, more: false, omitted, administers };
+  return {
+    invitations: await withPersonRoles(access, q, administers, out),
+    more: false,
+    omitted,
+    administers,
+  };
+}
+
+/**
+ * One repository's invitations with each invited agent's `personRole`, for whoever administers it: they can see and
+ * change that person's role, and anyone else is told nothing of it. Any other list as it is. At most one call.
+ */
+async function withPersonRoles(
+  access: Tenant.ContextAccess,
+  { repoId }: InvitationsQuery,
+  administers: boolean,
+  listed: readonly InvitationListed[],
+): Promise<readonly InvitationListed[]> {
+  const agents = listed.map((i) => i.inviteeId).filter(isAgentId);
+  if (repoId === undefined || !administers || agents.length === 0)
+    return listed;
+  const persons = await personsOf(access.context, agents);
+  return listed.map((i) => {
+    const person = persons.get(i.inviteeId);
+    return person === undefined
+      ? i
+      : {
+          ...i,
+          personRole: ReachSql.roleAt(
+            ReachSql.rankOn(access.context.sql, repoId, person, {
+              public: true,
+              direct: true,
+            }),
+          ),
+        };
+  });
 }
 
 /** `DELETE /reach/invitations/:inviteId`: revoke (who could invite), or decline (the invitee, or whoever answers for an invited agent). */

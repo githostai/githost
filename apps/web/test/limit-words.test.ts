@@ -110,7 +110,7 @@ void test("only whoever may raise it gets the link, and anyone else hears who ca
 void test("the list says it once for all of them", () => {
   strictEqual(
     limitWords({ ...mine, kind: "cost" }, { as: "all" }).line,
-    "Your cloud machines have reached this month's limit, so a codespace that's asleep can't start until Nov 30 at 4:00 PM. Your files are safe. One that's running saves its files and goes to sleep within about 20 minutes, so push anything you'll need.",
+    "Your cloud machines have reached this month's limit, so a codespace that's asleep can't start until Nov 30 at 4:00 PM. Your files are safe. One that's running saves its files and goes to sleep within about 20 minutes, so push anything you'll need while it's asleep.",
   );
   strictEqual(
     limitWords(mine, { as: "new" }).line,

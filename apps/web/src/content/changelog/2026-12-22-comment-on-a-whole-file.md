@@ -1,8 +1,8 @@
 ---
 title: "Comment on a whole file"
 date: "2026-12-22"
-order: 2
-added: "2026-12-22T14:52:02Z"
+order: 3
+added: "2026-12-22T15:44:37Z"
 docs:
   label: "Review"
   href: "/docs/using/pull-requests#review-approve-request-changes-or-ask"

@@ -25,7 +25,6 @@ import * as Codespaces from "@githost/repo/codespaces";
 import * as CodespacesClient from "@githost/repo/codespaces-client";
 import * as CodespacesRepo from "@githost/repo/codespaces-repo-client";
 import * as TenantClient from "@githost/repo/tenant";
-import { HttpError } from "@githost/lib/http-error";
 import type { Bindings } from "../cloudflare.ts";
 
 /** Most repositories the home is asked about: Views.WRITES_AMONG. */
@@ -192,26 +191,6 @@ const withGoalThere = (e: Elsewhere): Left => ({
 });
 
 /**
- * None of the routes asked through this answers 404 itself, so one means that its object still runs a version from before the
- * route: a busy object keeps its version for some minutes after a deploy. That passes, so it's a 503, which a start
- * is asked again after (the engine takes any 4xx as final).
- */
-async function orAgain<T>(asked: Promise<T>): Promise<T> {
-  try {
-    return await asked;
-  } catch (error) {
-    if (error instanceof HttpError && error.status === 404)
-      throw new HttpError({
-        status: 503,
-        type: "unavailable",
-        message:
-          "githost was just updated, and part of it isn't yet: try again",
-      });
-    throw error;
-  }
-}
-
-/**
  * What `agent`'s start has beyond `goal`, its goal's repository where it may write (undefined: none). `name`: only what
  * decides that one secret's use, with nothing to say of the others.
  */
@@ -223,22 +202,18 @@ async function of(
 ): Promise<Reach> {
   const { env, token } = call;
   const keys: CodespacesClient.Access = { KeysDomain: env.KeysDomain, token };
-  const { secrets: chosen } = await orAgain(
-    CodespacesClient.chosenFor(
-      keys,
-      { kind: "account", accountId: agent.personId },
-      { agentId: agent.agentId, repoId: goal?.id ?? null, name },
-    ),
+  const { secrets: chosen } = await CodespacesClient.chosenFor(
+    keys,
+    { kind: "account", accountId: agent.personId },
+    { agentId: agent.agentId, repoId: goal?.id ?? null, name },
   );
   if (goal !== undefined && chosen.length === 0) return NONE;
   const ids = [...new Set(chosen.flatMap((c) => c.repoIds))];
   const looked = ids.slice(0, MAX_AMONG);
-  const home = await orAgain(
-    TenantClient.agentWrites(
-      { TenantDomain: env.TenantDomain, token },
-      { tenantId: agent.homeId },
-      looked,
-    ),
+  const home = await TenantClient.agentWrites(
+    { TenantDomain: env.TenantDomain, token },
+    { tenantId: agent.homeId },
+    looked,
   );
   const writes = new Set(home.among);
   const asked = toAsk(chosen, writes);
@@ -285,4 +260,4 @@ async function of(
 }
 
 export type { Elsewhere, Left, Reach };
-export { NONE, of, orAgain, withGoalThere };
+export { NONE, of, withGoalThere };

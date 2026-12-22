@@ -35,6 +35,7 @@ import type {
   SqlStorage,
   SqlStorageValue,
 } from "@cloudflare/workers-types";
+import type { InvitationListed } from "../src/tenant/reach/reach.ts";
 import type { TenantDomain } from "../src/tenant/tenant-domain.ts";
 import {
   afterEach,
@@ -4501,6 +4502,18 @@ describe("lists", () => {
       { role: "write", ids: [A.member], next: null },
       { role: "read", ids: [A.stranger], next: null },
     ]);
+    // And where the reader's own role comes from, with a group alone too, which may not hold their row.
+    expect(await byRole("stranger")).toMatchObject({
+      you: [{ kind: "direct", role: "read" }],
+    });
+    const mine = (await byRole("member")) as Reach.PeopleByRoleAnswer;
+    expect(mine.you).toEqual(
+      mine.groups.flatMap((g) => g.people).find((p) => p.accountId === A.member)
+        ?.sources,
+    );
+    expect(await byRole("member", "&role=admin")).toMatchObject({
+      you: mine.you,
+    });
     // A first read of everyone counts each group, shown whole or not; a page after a cursor doesn't.
     const totals = (a: unknown) =>
       (a as Reach.PeopleByRoleAnswer).groups.map((g) => g.total);
@@ -8672,6 +8685,54 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
       ).toMatchObject({
         invitations: [{ inviteId, answerable: false }],
       });
+    });
+
+    it("tells the repository's admin the role of the person an invited agent works for, and nobody else", async () => {
+      await invited();
+      const inviteId = async (inviteeId: number): Promise<number> =>
+        Number(
+          Reflect.get(
+            Object(
+              await ok(home(), "POST", "/reach/invitations", as("stranger"), {
+                kind: "repo",
+                repoId: lab,
+                inviteeId,
+                role: "write",
+                refs: null,
+                paths: null,
+              }),
+            ),
+            "inviteId",
+          ),
+        );
+      await env.directory
+        .prepare(
+          "INSERT OR REPLACE INTO agents (id, owner_id, name, name_lc) VALUES (?, ?, 'builder', 'builder')",
+        )
+        .bind(A.agent, A.person)
+        .run();
+      await inviteId(A.agent);
+      const roleTold = async (who: "stranger" | "person"): Promise<unknown> => {
+        const { invitations } = (await ok(
+          home(),
+          "GET",
+          "/reach/invitations?repoId=" + String(lab),
+          as(who),
+        )) as { invitations: InvitationListed[] };
+        const of = invitations.find((i) => i.inviteeId === A.agent);
+        return of === undefined ? "not listed" : of.personRole;
+      };
+      expect(await roleTold("stranger")).toBeNull();
+      // The person answers for it and sees the invitation, and isn't told what only an admin reads.
+      expect(await roleTold("person")).toBeUndefined();
+      const mine = await inviteId(A.person);
+      await ok(
+        home(),
+        "POST",
+        "/reach/invitations/" + String(mine) + "/accept",
+        as("person"),
+      );
+      expect(await roleTold("stranger")).toBe("write");
     });
 
     it("lets an owner of the org accept for it, and refuses a member", async () => {

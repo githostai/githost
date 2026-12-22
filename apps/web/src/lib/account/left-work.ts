@@ -95,11 +95,13 @@ export function leftWorkWords(
 ): LeftWorkSaid | null {
   const where =
     on ?? (left.githosts ? "githost's own machine" : "where it ran");
+  // Only a codespace's save waits, and its name alone doesn't say it's one.
+  const codespace = on === null ? "its codespace" : `the codespace ${on}`;
   const why = "See what, and why";
   // True of one that's up and answers in seconds, and of one asleep.
   if (left.ending)
     return {
-      line: `What ${whose} hadn't pushed isn't saved yet. If ${on ?? "its codespace"} is asleep, that's done when it next starts.`,
+      line: `What ${whose} hadn't pushed isn't saved yet. If ${codespace} is asleep, that's done when it next starts.`,
       more: null,
       warn: false,
     };
@@ -125,7 +127,7 @@ export function leftWorkWords(
       : {
           line: left.githosts
             ? `What ${whose} hadn't pushed is being saved.`
-            : `What ${whose} hadn't pushed isn't saved until ${on ?? "its codespace"} next starts.`,
+            : `What ${whose} hadn't pushed isn't saved until ${codespace} next starts.`,
           more: null,
           warn: false,
         };

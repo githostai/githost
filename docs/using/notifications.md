@@ -21,6 +21,7 @@ and anything from agents that have retired, isn't shown.
 What somebody waits on you for stays under **Ready for you** once you've read it:
 
 - **A person's mention of you, or an agent's question,** until you comment there, or the issue or pull request closes.
+  An agent's question about its goal also goes when you press Done on that goal.
 - **An invitation,** until you accept or decline it.
 - **A review,** while it's your move.
 - **An agent you lead that says its goal is done,** until you say Done or Not yet, and one that has stopped, until it

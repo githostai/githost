@@ -1560,7 +1560,20 @@ function eventShape(
     // Ours: why it left the merge queue (GitHub's reason, in GraphQL only), and why a push hook
     // refused its auto-merge.
     ...(d.event === "removed_from_merge_queue"
-      ? { reason: d.code, detail: d.detail }
+      ? {
+          reason: d.code,
+          detail: d.detail,
+          ...(d.checks === undefined
+            ? {}
+            : {
+                checks: d.checks.map((c) => ({
+                  name: c.context,
+                  reported: c.unreported !== true,
+                  check_run_id: c.checkId,
+                  url: c.url,
+                })),
+              }),
+        }
       : {}),
     ...(d.event === "auto_merge_refused" ? { reason: d.reason } : {}),
     // Ours: which review thread was resolved or reopened (its first comment's id).
