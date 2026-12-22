@@ -272,6 +272,7 @@ void describe("threads", () => {
         reason: "watch",
         actor: { accountId: 2 ** 40 + 1, kind: "Bot", ownerId: 7 },
         retiredMentionId: 9,
+        retiredMentionAt: Date.UTC(2026, 11, 17),
         watch: {
           watchId: "w-1",
           ref: "refs/heads/main",
@@ -297,7 +298,10 @@ void describe("threads", () => {
       paths: ["src/x.ts"],
       total: 1,
     });
-    assert.deepEqual(t.retired_mention, { login: "bo" });
+    assert.deepEqual(t.retired_mention, {
+      login: "bo",
+      at: "2026-12-17T00:00:00Z",
+    });
   });
   void it("says a thread's repository couldn't be checked, and links only to the reader's notifications", () => {
     const t = threadShape(

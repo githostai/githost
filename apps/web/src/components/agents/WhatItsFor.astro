@@ -52,8 +52,8 @@ const { bio, short, action, mayChange, typed } = Astro.props;
   .wf-bio { min-width: 0; overflow-wrap: anywhere; }
   .wf-open > summary { width: fit-content; cursor: pointer; list-style: none; text-decoration: underline dotted; text-underline-offset: 0.2em; }
   .wf-open > summary::-webkit-details-marker { display: none; }
-  /* Its chevron hangs into the inset, so the line starts where "Its work" does, a row without one. */
-  .wf-open > summary::before { margin-inline-start: calc(-1 * (var(--chevron) + 0.25em)); } /* spacing: the chevron's own width and its gap, taken back */
+  /* Starting the line, its chevron hangs into the inset, so the line starts where "Its work" does, a row without one. */
+  .wf-open:is(:first-child, [open]) > summary::before { margin-inline-start: calc(-1 * (var(--chevron) + 0.25em)); } /* spacing: the chevron's own width and its gap, taken back */
   .wf-open[open] { flex-basis: 100%; }
   .wf-open[open] > summary { text-decoration: none; }
   .wf-form { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-inline); margin-top: var(--space-inline); }
