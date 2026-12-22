@@ -20,7 +20,7 @@ import { overflowWords } from "../../lib/where";
 
 interface Props {
   s: AgentSession;
-  /** The runner's name, when the viewer can read the owner's runners. */
+  /** The name of where it ran: a codespace of the viewer's own, or a computer, when they can read the owner's runners. */
   runner?: string | null | undefined;
   /** Who renewed it: the newer session's starter. */
   renewedBy?: string | null | undefined;
