@@ -98,7 +98,7 @@ const ready = async (
   w.roles.set(OWNER, "admin");
   for (const id of [REVIEWER, OTHER, AGENT, BELOW]) w.roles.set(id, "read");
   const environment = await rules(w, of);
-  w.files = [workflow({ jobs: jobs ?? {} })];
+  w.files = [workflow({ jobs })];
   await pushed(w, "refs/heads/main", ZERO, A);
   await drive(w);
   return { w, environment };
@@ -126,8 +126,7 @@ const waitsFor = async (w: World, key: string) => {
   const id = (await jobsNow(w))[key]?.id ?? 0;
   return withAccess(
     w,
-    ({ context }) =>
-      CiRunsSql.selectJob(context.sql, w.repoId, id)?.waitsFor,
+    ({ context }) => CiRunsSql.selectJob(context.sql, w.repoId, id)?.waitsFor,
   );
 };
 
@@ -142,7 +141,9 @@ describe("an environment with a reviewer", () => {
       for: "review",
       environment: "production",
     });
-    expect((await runNow(w)).status, "its build is still to run").toBe("waiting");
+    expect((await runNow(w)).status, "its build is still to run").toBe(
+      "waiting",
+    );
     await says(w, (await jobsNow(w))["build"]?.id ?? 0, {
       status: "in_progress",
       steps: [],
