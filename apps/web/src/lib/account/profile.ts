@@ -87,7 +87,12 @@ import { timeUsedOf, type TimeUsed } from "./time-used";
 import type * as SessionApps from "@githost/auth/session-apps";
 import { outranOf, workSeen, type Outran } from "./spend-since";
 import type { Spoke } from "./spoke-words";
-import { leftElsewhere, leftWorkOf, type LeftWork } from "./left-work";
+import {
+  leftByRevoked,
+  leftElsewhere,
+  leftWorkOf,
+  type LeftWork,
+} from "./left-work";
 import { restIds, restRepos, restShown, type RestShown } from "./rest-words";
 import { agentNamed, budgetFrom, sessionFrom } from "./sessions";
 import { readAgentKeys, type AgentKeys } from "./agent-keys";
@@ -631,6 +636,8 @@ export interface AgentProfile {
   readonly apps: SessionApps.Held | null;
   /** What it left unsaved in codespaces it no longer runs in (left-work.ts); none once it's retired. */
   readonly leftElsewhere: readonly LeftWork[];
+  /** Revoked, where it last ran, if what it hadn't pushed may still be only there (left-work.ts). */
+  readonly leftByRevoked: LeftWork | null;
   /** What it may use: the keys it was given and whether it holds its owner's Claude login (agent-keys.ts). */
   readonly uses: AgentKeys;
   /** What it may do, in sentences (may-do.ts); null off the overview, or where neither part is shown to the viewer. */
@@ -1467,7 +1474,10 @@ async function profileOf(
     unbegun: list !== null && !list.begun,
     afresh: list?.afresh === true,
     unavailable: tree.stopped?.reason === "unavailable",
-    leftElsewhere: tree.retired !== null ? [] : leftElsewhere(sessions),
+    leftElsewhere:
+      tree.retired !== null || agent.revoked ? [] : leftElsewhere(sessions),
+    leftByRevoked:
+      agent.revoked && tree.retired === null ? leftByRevoked(sessions) : null,
     halt:
       halted === null
         ? null
