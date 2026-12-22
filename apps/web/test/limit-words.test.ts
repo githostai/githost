@@ -47,7 +47,14 @@ void test("a sleeping codespace says it's safe, why it can't start and when it c
 void test("a press on Start while the limit still holds is answered in words of its own", () => {
   strictEqual(
     limitWords(mine, { as: "asleep", name: "harbor-3", again: true }).line,
-    "harbor-3 still can't start. You've used November's machine minutes. It can start on Nov 30 at 4:00 PM, or as soon as there's more. Its files are safe.",
+    "harbor-3 still can't start. You've used November's machine minutes. It can start on Nov 30 at 4:00 PM, or as soon as there are more minutes. Its files are safe.",
+  );
+  strictEqual(
+    limitWords(
+      { ...mine, kind: "cost" },
+      { as: "asleep", name: "harbor-3", again: true },
+    ).line,
+    "harbor-3 still can't start. Your cloud machines have reached this month's limit. It can start on Nov 30 at 4:00 PM, or as soon as the limit is raised. Its files are safe.",
   );
 });
 
@@ -68,7 +75,7 @@ void test("one that's running goes on at the minutes, and sleeps soon at the cos
 void test("an agent waits and carries on by itself", () => {
   strictEqual(
     limitWords(mine, { as: "agent" }).line,
-    "Waiting: you've used November's machine minutes. It carries on by itself on Nov 30 at 4:00 PM, or as soon as there's more.",
+    "Waiting: you've used November's machine minutes. It carries on by itself on Nov 30 at 4:00 PM, or as soon as there are more minutes.",
   );
 });
 

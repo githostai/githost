@@ -27,6 +27,7 @@ import { makeOwn, mayUseOn, type MayUse } from "../../lib/account/codespaces";
 import { myRepos } from "../../lib/account/repos";
 import { viewerRef } from "../../lib/account/read";
 import { ownMachineLimit } from "../../lib/account/machine-limit";
+import { sooner } from "../../lib/limit-words";
 import { formText } from "../../lib/form";
 import { codespacesPath, newCodespacePath, orgPeoplePath, orgSettingsPath, ownCodespacePath, terminalsPath } from "../../lib/format";
 import { usdDown, usdExact } from "../../lib/money";
@@ -184,7 +185,7 @@ const left = over || time === null || time.limitMicros === null ? null : Math.ma
         {time !== null && (
           <p class="cn-cost" id="cn-cost" data-cn-cost data-left={left === null ? undefined : String(left)} aria-live="polite">
             <strong><span data-cn-hour>{hour(time.rates[size])}</span> for each hour it's awake.</strong> Nothing while it sleeps.
-            {limit !== undefined && <>{" "}You can create one from <Time at={limit.until} format="day-time" />, or as soon as there's more time.</>}
+            {limit !== undefined && <>{" "}You can create one from <Time at={limit.until} format="day-time" />, or {sooner(limit)}.</>}
             {left !== null && time.limitMicros !== null ? <>{" "}It comes out of your monthly machine time: {usdDown(left / 1e6)} of {usdExact(time.limitMicros / 1e6)} is left.</> : !over && <>{" "}It counts as machine time, and nobody charges you for it.</>}
           </p>
         )}

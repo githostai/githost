@@ -304,7 +304,11 @@ export default function Machine(props: Props): ReactNode {
           <h1 className="mc-title">Your codespace</h1>
           <span className="mc-state">
             <span className="mc-dot off" aria-hidden="true" />
-            {state.kind === "refused" ? "not running" : "starting"}
+            {state.kind !== "refused"
+              ? "starting"
+              : state.refusal.kind === "limit"
+                ? "asleep"
+                : "not running"}
           </span>
         </div>
         <div className="mc-with">
