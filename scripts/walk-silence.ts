@@ -72,8 +72,8 @@ export default async function walk(w: Walk): Promise<void> {
     ).text,
   ) as { number: number };
   const at = `${v3(SILENT)}/issues/${String(issue.number)}`;
-  const repo = `RepoDomain ${String(id)}`;
-  const tenant = `TenantDomain ${String(owner.id)}`;
+  const repo = `RepoDomain r${String(id)}`;
+  const tenant = `TenantDomain t${String(owner.id)}`;
   const tool = (name: string, args: object) =>
     ask("/mcp", {
       token,
