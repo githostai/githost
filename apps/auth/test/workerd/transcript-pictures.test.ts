@@ -13,6 +13,7 @@ import * as TranscriptSql from "../../src/transcript/transcript-sql.ts";
 import * as Transcript from "../../src/transcript/transcript.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
+import { makePast } from "./past-sessions.ts";
 import { makeWorld, principalSeal, runnerSeal, storeRunner } from "./replay.ts";
 
 const AGENT = ACCOUNTS.agent;
@@ -301,13 +302,18 @@ describe("the pictures an agent looked at", () => {
     expect(pass).toBeLessThanOrEqual(1000);
   });
 
-  it("go when the conversation's days are over", async () => {
+  it("go when the days its program set for the conversation are over", async () => {
+    await inAgent((c) => {
+      TranscriptOps.begin(c, "s1", 7);
+    });
     await put(png(1));
     await inAgent((c) => {
       const ref = { accountId: AGENT, id: "s1" };
       const ended = Date.now() - 100 * Transcript.DAY_MS;
-      SessionSql.move(c.sql, ref, "ended", ended, { why: "stopped" });
-      TranscriptOps.scheduleAfterChange(c);
+      c.storage.transactionSync(() => {
+        SessionSql.move(c.sql, ref, "ended", ended, { why: "stopped" });
+        TranscriptOps.sessionEnded(c, "s1", ended);
+      });
     });
     // One pass lets it go, and the next, a grace later, deletes it.
     await clearUp();
@@ -321,5 +327,26 @@ describe("the pictures an agent looked at", () => {
       );
     });
     expect(await stored()).toBe(0);
+  });
+
+  it("stays with its conversation past the sessions the agent keeps, for the same readers (githost#765)", async () => {
+    expect((await put(png(1))).status).toBeLessThan(300);
+    await inAgent((c) => {
+      SessionSql.move(
+        c.sql,
+        { accountId: AGENT, id: "s1" },
+        "ended",
+        Date.now(),
+        {},
+      );
+      makePast(c.sql, AGENT);
+      expect(
+        SessionSql.select(c.sql, { accountId: AGENT, id: "s1" }),
+      ).toBeUndefined();
+    });
+    expect((await get(png(1), "person")).status).toBe(200);
+    expect((await get(png(1), "agent")).status).toBe(200);
+    expect((await get(png(1), "stranger")).status).toBe(404);
+    expect((await get(png(1), "admin")).status).toBe(404);
   });
 });

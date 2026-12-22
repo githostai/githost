@@ -42,7 +42,7 @@ function whyOf(s: Settled): string {
     case "review_requested":
       return "Review requested";
     case "approval_requested":
-      return "Waits for your approval to run";
+      return "Waits for your approval";
     case "author":
       return "You opened it";
     case "comment":

@@ -256,6 +256,11 @@ function subjectChange(
  * newer push asks again and an approval leaves nothing waiting. Null for any other event of a run.
  */
 function approvalChange(event: Events.Val): NotifyChange | null {
+  const { environment, asked } = event.payload;
+  if (typeof environment === "string" && typeof asked === "string")
+    return event.type === "runs.reviewed"
+      ? facet(APPROVAL + "environment", asked, "")
+      : facet(APPROVAL + "environment", "", asked);
   const { workflow, headOid, pull } = event.payload;
   if (typeof workflow !== "string" || typeof headOid !== "string") return null;
   if (pull === undefined) return null;

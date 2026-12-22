@@ -269,7 +269,7 @@ const reviewHead = q === null && !met && !pull.draft && !conflict && !failing &&
     <MergeNote note={note} />
     <div class="mb-head">
       <div class="mb-head-text">
-        <h2 id="merge-h" class="mb-title">{parts(hd.headline).map((p, i) => <>{i > 0 && <span class="ref"><span class="ref-t">{pull.base.ref}</span></span>}{p}</>)}</h2>
+        <h2 id="merge-h" class="mb-title"><span class="mb-past">When you opened this: </span>{parts(hd.headline).map((p, i) => <>{i > 0 && <span class="ref"><span class="ref-t">{pull.base.ref}</span></span>}{p}</>)}</h2>
         <p class="mb-sub">{parts(hd.sub).map((p, i) => <>{i > 0 && <span class="ref"><span class="ref-t">{pull.base.ref}</span></span>}{p}</>)}{counts && reviewHead ? " Your approval would count." : ""}</p>
       </div>
     </div>
@@ -476,7 +476,12 @@ const reviewHead = q === null && !met && !pull.draft && !conflict && !failing &&
   .mb-head { --tone: var(--fg-attention); --tint: var(--bg-attention-subtle); padding: var(--pad-sheet); background: var(--tint); border-bottom: 1px solid color-mix(in oklab, var(--tone) 22%, transparent); display: flex; flex-direction: column; gap: var(--space-line); }
   .mb-ok .mb-head { --tone: var(--fg-success); --tint: var(--bg-success-subtle); }
   .mb-bad .mb-head { --tone: var(--fg-danger); --tint: var(--bg-danger-subtle); }
+  /* Somebody pushed since it was read (lib/live-ask.ts): it says so, and no verdict's color stands. */
+  .mb-past { display: none; }
+  :global([data-live-past]) .mb-past { display: inline; } /* global: the page marks its own part */
+  :global([data-live-past]) .mb-open .mb-head { --tone: var(--fg-muted); --tint: var(--bg-subtle); } /* global: the page marks its own part */
   .mb-open .mb-title { font-size: var(--text-lg); letter-spacing: -0.014em; color: var(--fg-default); }
+  :global([data-live-past]) .mb-open .mb-title { display: block; } /* global: the page marks its own part; one run of words, that wraps as one */
   .mb-sub { color: var(--fg-muted); font-size: var(--text-sm); }
   .mb-open > .mb-checks { padding: var(--space-inline) 0; gap: 0; }
   .mb-open > .mb-checks > li { display: grid; grid-template-columns: 1.75rem minmax(0, 1fr); gap: var(--space-parts); align-items: start; padding: var(--space-inline) var(--pad-inline); }

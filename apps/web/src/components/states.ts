@@ -111,6 +111,22 @@ export const BY_KIND: Record<StateKind, Record<string, Look>> = {
       icon: "alert",
       word: "No Claude sign-in found",
     },
+    // Certain, where the sign-in above isn't: no agent starts there until somebody puts it right (lib's cannot-start.ts).
+    "claude-missing": {
+      v: "attention",
+      icon: "alert",
+      word: "Needs Claude Code",
+    },
+    "not-trusted": {
+      v: "attention",
+      icon: "alert",
+      word: "Folder not trusted",
+    },
+    "signing-in": {
+      v: "attention",
+      icon: "alert",
+      word: "Waiting for sign-in",
+    },
     offline: { v: "default", icon: "dot-fill", word: "Offline" },
   },
   // A codespace of a person's own, by its standing (lib/codespace-words.ts). Awake and able to work is

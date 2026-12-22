@@ -140,6 +140,27 @@ run's commit in the deployments aspect.
 - **A run that isn't trusted records none.** It would be a stranger's word for what's in production, and a success
   marks the real one inactive.
 
+**An environment's rules are a gate at the job's turn** (`ci-reviews-ops.ts` `gate`), before its concurrency group, so a
+job that waits for someone holds nobody else up and has no machine. It stays `waiting` in its plan, with one row in
+`ci_reviews`.
+
+- **The rules are read as they stand when the job goes.** The planner says a waiting job is ready at every step of its
+  run, and each time the gate looks again. A change of the rules sets the jobs waiting there back to unapproved and
+  steps their runs, in its own transaction. Deleting the environment fails them: the next job to name it makes it
+  afresh, and it would ask for nothing.
+- **They're read once more as the job leaves for a machine** (`ci-reviews-again.ts`), since it may queue long after it
+  met them: behind another deployment in its group, for one of the payer's places, or for a computer that's offline. If
+  they've changed, it goes back to wait, gives back what it held, and its reviewers are asked again. Looking then takes
+  a few rows of one job. Finding every queued job when a rule changes would have no bound.
+- **They hold for a run that isn't trusted too.** It gets no secrets, but its job may run on someone's own computer,
+  which can reach things.
+- **Who may approve is Repo's to say** (`whyNot`): one of the reviewers, with a role here. An agent counts only if it's
+  named itself. A job's token and a mod never do.
+- **`protected`, with no protected branch, lets nothing deploy.** GitHub lets everything.
+- **An environment's secrets go by the job's own names** (`Deploys.secrets` in the plan), so a reusable workflow's
+  caller can't be given one by a name it passes on.
+- **The run is `waiting`** while none of its jobs runs and one waits here, as on GitHub, and no event says so.
+
 ## A fork's pull request
 
 When its author can't write here, its run waits until someone who can approves it: never the author, nor an agent of theirs. Those who administer the repository are told, up to 20 and never an agent, and they're kept on the run, so that the approval clears the line for the same people. Closing the pull request clears it too.

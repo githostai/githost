@@ -817,25 +817,34 @@ function teamsWhich(
  * `POST /reach/teams/expand`: whom ≤ MAX_MENTION_TEAMS teams hold between them, as they stand now,
  * read live from team_members (never a copy, so a member who just joined is there), for a writer
  * who is the org's member (none for anyone else). Ascending from `after`, so each page reads at
- * most one page of each team, however big they are. An unknown slug is left out.
+ * most one page of each team, however big they are. An unknown slug is left out. By id, for whoever
+ * asks: an environment's reviewers.
  */
 function expandTeams(
   context: Tenant.Context,
-  slugs: readonly string[],
-  actorId: number,
+  asked:
+    | { readonly slugs: readonly string[]; readonly actorId: number }
+    | { readonly ids: readonly number[] },
   after: number,
 ): TeamsExpandAnswer {
-  if (slugs.length > MAX_MENTION_TEAMS)
+  if (("slugs" in asked ? asked.slugs : asked.ids).length > MAX_MENTION_TEAMS)
     refuse(
       422,
       "too-many-slugs",
       "At most " + String(MAX_MENTION_TEAMS) + " team slugs",
     );
   // Only the org's member reaches its teams by a mention (main's readersOf).
-  if (ReachSql.selectMember(context.sql, actorId) === undefined)
+  if (
+    "slugs" in asked &&
+    ReachSql.selectMember(context.sql, asked.actorId) === undefined
+  )
     return { members: [], next: null };
+  const teams =
+    "slugs" in asked
+      ? ReachSql.teamsBySlugs(context.sql, asked.slugs)
+      : ReachSql.teamsByIds(context.sql, asked.ids);
   const found = new Set(
-    ReachSql.teamsBySlugs(context.sql, slugs).flatMap((t) =>
+    teams.flatMap((t) =>
       ReachSql.listTeamMembers(
         context.sql,
         t.teamId,

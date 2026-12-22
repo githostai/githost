@@ -8,7 +8,7 @@ import type * as Ctx from "../inbox-context.ts";
 import { parseText, subjectOf, wroteOf } from "../inbox-json.ts";
 import type * as Inbox from "../inbox.ts";
 import * as ThreadsSql from "../threads/threads-sql.ts";
-import { ASK_KINDS, askTier } from "./asks.ts";
+import { ASK_KINDS, askTier, askedBy } from "./asks.ts";
 import * as SlotsSql from "./slots-sql.ts";
 
 /** Asks one read gives at most, in all. */
@@ -130,6 +130,7 @@ function ready(
         repo: null,
         subject: r.subject,
         reason: r.reason,
+        by: null,
         mentions: [],
         ...(q.times ? { at: r.at } : {}),
       })),
@@ -169,13 +170,18 @@ function ready(
       for (const r of shown) {
         const subject = subjectOf(parseText(r.subject));
         if (subject === undefined) continue;
+        const mentions = mentionsIn(r, "unread");
         asks.push({
           kind,
           key: r.key,
           repo: repoOf(r.repo),
           subject,
           reason: r.reason,
-          mentions: mentionsIn(r, "unread"),
+          by:
+            kind === "mention"
+              ? (mentions[0]?.by ?? null)
+              : askedBy(kind, SlotsSql.heldOf(r.now)),
+          mentions,
           ...(q.times ? { at: r.at } : {}),
         });
       }

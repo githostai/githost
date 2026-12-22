@@ -67,10 +67,38 @@ performed_via_github_app`.
 - `GET …/environments` → `{total_count, environments}`, by name, paged with `page` and `per_page`.
 - `GET …/environments/{environment_name}` → the environment, or 404. A name with a slash is
   one segment, `%2F` encoded, as on GitHub. Names compare without case.
-- `PUT …/environments/{environment_name}` → 200 with the environment, made or updated. A body
-  that sets `wait_timer`, `prevent_self_review`, `reviewers` or `deployment_branch_policy` is a 422.
-- `DELETE …/environments/{environment_name}` → 204. Its deployments stay; a new deployment to it
-  makes it again.
+- `PUT …/environments/{environment_name}` `{wait_timer?, prevent_self_review?, reviewers?,
+  deployment_branch_policy?}` → 200 with the environment, made or updated. An administrator's.
+  - **The body is all of its rules, as on GitHub:** one it leaves out is taken off.
+  - `wait_timer` is in minutes, up to 43200.
+  - `reviewers` is up to six of `{"type": "User" or "Team", "id"}`. An agent is a `User` by its account's id. 422 for
+    an account with no role here.
+  - `deployment_branch_policy` is null for any ref, or `{"protected_branches", "custom_branch_policies"}` with
+    exactly one true. With `protected_branches` and no protected branch, nothing deploys. GitHub lets everything.
+- `DELETE …/environments/{environment_name}` → 204. Its rules and secrets go, and jobs waiting there fail. Its
+  deployments stay; a new deployment to it makes it again, asking for nothing.
+- `GET …/environments/{environment_name}/deployment-branch-policies` → `{total_count, branch_policies}`, each
+  `{id, node_id, name, type}`. `POST` `{name, type?}` adds one (`type` is `branch`, or `tag`); 409 for one that's
+  there. `GET`, `PUT` `{name}` and `DELETE` `…/{branch_policy_id}` work on one.
+- `…/environments/{environment_name}/secrets` takes what [`…/actions/secrets`](ci.md) does, as
+  `gh secret set --env` calls it. A value is sealed to the repository's key, which `…/secrets/public-key` answers.
 
 An environment's fields are GitHub's: `id, node_id, name, url, html_url, created_at, updated_at,
-protection_rules` (always `[]`) and `deployment_branch_policy` (always null).
+protection_rules` and `deployment_branch_policy`. A team you can't see is a reviewer with only its `id`. Variables of
+an environment aren't here yet.
+
+## Approvals
+
+What an environment's rules ask of a workflow job is in
+[Approve what's deployed](../using/ci.md#approve-whats-deployed). A run whose jobs wait there is `waiting`, and so
+are they.
+
+- `GET …/actions/runs/{run_id}/pending_deployments` → what waits, one for each environment: GitHub's `environment,
+  wait_timer, wait_timer_started_at, current_user_can_approve, reviewers`, plus ours: `why_not` (why you can't
+  approve it, or null), `job_ids`, and `last_deployment` `{sha, created_at, environment_url}`, what's there now.
+- `POST …/actions/runs/{run_id}/pending_deployments` `{environment_ids, state, comment}` with `state` `approved` or
+  `rejected` → 200. Ours: `job_ids` settles only those jobs. All of it happens or none: 403 says why you can't, 422
+  when nothing waits there. The answer is always `[]`, since each deployment is made as its job goes. It takes
+  `deployments: write`, and a workflow's own token never can.
+- `GET …/actions/runs/{run_id}/approvals` → each approval and rejection: GitHub's `environments, state, user,
+  comment`, plus ours: `created_at` and `job_ids`.

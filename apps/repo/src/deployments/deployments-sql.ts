@@ -6,6 +6,7 @@ import migration0001 from "../../migrations/deployments/0001-deployments.sql";
 import migration0002 from "../../migrations/deployments/0002-succeeded.sql";
 import migration0003 from "../../migrations/deployments/0003-filters-and-count.sql";
 import migration0004 from "../../migrations/deployments/0004-replaced-logs.sql";
+import migration0005 from "../../migrations/deployments/0005-rules.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Deployments from "./deployments.ts";
 
@@ -34,6 +35,7 @@ const deploymentsMigrations: readonly Migration[] = [
     name: "replaced-logs",
     sql: migration0004,
   },
+  { aspect: "deployments", version: 5, name: "rules", sql: migration0005 },
 ];
 
 type DeploymentRow = {
@@ -78,6 +80,7 @@ type EnvironmentRow = {
   readonly environmentId: number;
   readonly repoId: number;
   readonly name: string;
+  readonly rules: string;
   readonly createdAt: number;
   readonly updatedAt: number;
 };
@@ -95,8 +98,14 @@ const STATUS_COLUMNS =
   "creator_id AS creatorId, creator_owner_id AS creatorOwnerId, created_at AS createdAt";
 
 const ENVIRONMENT_COLUMNS =
-  "environment_id AS environmentId, repo_id AS repoId, name, created_at AS createdAt, " +
+  "environment_id AS environmentId, repo_id AS repoId, name, rules, created_at AS createdAt, " +
   "updated_at AS updatedAt";
+
+const fromEnvironmentRow = (r: EnvironmentRow): Deployments.EnvironmentVal => ({
+  ...r,
+  // Written by setRules, or the migration's default.
+  rules: JSON.parse(r.rules) as Deployments.EnvironmentRules,
+});
 
 /** A stored payload: what was written, JSON; an object or a string. */
 function payloadOf(text: string): Deployments.Payload {
@@ -157,7 +166,8 @@ function selectEnvironment(
       "SELECT " + ENVIRONMENT_COLUMNS + " FROM environments WHERE name = ?",
       name,
     )
-    .toArray()[0];
+    .toArray()
+    .map(fromEnvironmentRow)[0];
 }
 
 /** The environment named `name`, made now when there's none. */
@@ -169,34 +179,46 @@ function ensureEnvironment(
 ): Deployments.EnvironmentVal {
   return (
     selectEnvironment(sql, name) ??
-    sql
-      .exec<EnvironmentRow>(
-        "INSERT INTO environments (repo_id, name, created_at, updated_at) VALUES (?, ?, ?, ?) " +
-          "RETURNING " +
-          ENVIRONMENT_COLUMNS,
-        repoId,
-        name,
-        now,
-        now,
-      )
-      .one()
+    fromEnvironmentRow(
+      sql
+        .exec<EnvironmentRow>(
+          "INSERT INTO environments (repo_id, name, created_at, updated_at) VALUES (?, ?, ?, ?) " +
+            "RETURNING " +
+            ENVIRONMENT_COLUMNS,
+          repoId,
+          name,
+          now,
+          now,
+        )
+        .one(),
+    )
   );
 }
 
-/** `updated_at` moved to `now`: a PUT of an environment that has nothing else to change. */
-function touchEnvironment(
+/** The rules an environment has from `now`. */
+function setRules(
   sql: SqlStorage,
-  name: string,
+  { environmentId }: Pick<Deployments.EnvironmentVal, "environmentId">,
+  rules: Deployments.EnvironmentRules,
   now: number,
-): Deployments.EnvironmentVal | undefined {
-  return sql
-    .exec<EnvironmentRow>(
-      "UPDATE environments SET updated_at = ? WHERE name = ? RETURNING " +
-        ENVIRONMENT_COLUMNS,
-      now,
-      name,
-    )
-    .toArray()[0];
+): Deployments.EnvironmentVal {
+  return fromEnvironmentRow(
+    sql
+      .exec<EnvironmentRow>(
+        "UPDATE environments SET rules = ?, updated_at = ? WHERE environment_id = ? RETURNING " +
+          ENVIRONMENT_COLUMNS,
+        // Its fields in one order, so the same rules are the same text (the audit's trigger).
+        JSON.stringify({
+          waitMinutes: rules.waitMinutes,
+          preventSelfReview: rules.preventSelfReview,
+          reviewers: rules.reviewers.map(({ kind, id }) => ({ kind, id })),
+          refs: rules.refs,
+        }),
+        now,
+        environmentId,
+      )
+      .one(),
+  );
 }
 
 function deleteEnvironment(
@@ -209,7 +231,8 @@ function deleteEnvironment(
         ENVIRONMENT_COLUMNS,
       name,
     )
-    .toArray()[0];
+    .toArray()
+    .map(fromEnvironmentRow)[0];
 }
 
 /** A page of environments by name, and how many there are. */
@@ -226,14 +249,21 @@ function listEnvironments(
       limit,
       skip,
     )
-    .toArray();
+    .toArray()
+    .map(fromEnvironmentRow);
   // Kept as environments are made and deleted (migration 0003): one row, however many there are.
   const { total } = sql
     .exec<{ total: number }>("SELECT n AS total FROM environment_count")
     .one();
-  // One index walk an environment, at most a page's.
+  // One index walk an environment, at most a page's; two where the newest didn't succeed.
   const newest = items.map((e) => newestIn(sql, e.name) ?? null);
-  return { items, newest, total };
+  const stands = items.map((e, i) => {
+    const d = newest[i] ?? null;
+    return d === null || d.state === "success"
+      ? null
+      : (standing(sql, e.name) ?? null);
+  });
+  return { items, newest, standing: stands, total };
 }
 
 // ---- Deployments ----
@@ -415,6 +445,13 @@ function activeBefore(
     .map(fromDeploymentRow);
 }
 
+/** What stands at `environment` now: its newest deployment that succeeded and nothing has replaced. */
+const standing = (
+  sql: SqlStorage,
+  environment: string,
+): Deployments.Val | undefined =>
+  activeBefore(sql, environment, Number.MAX_SAFE_INTEGER)[0];
+
 /** A deployment and its statuses removed. */
 function deleteDeployment(sql: SqlStorage, deploymentId: number): void {
   sql.exec(
@@ -585,7 +622,8 @@ export {
   deploymentsMigrations as migrations,
   selectEnvironment,
   ensureEnvironment,
-  touchEnvironment,
+  setRules,
+  standing,
   deleteEnvironment,
   listEnvironments,
   insertDeployment,
