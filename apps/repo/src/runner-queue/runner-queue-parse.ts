@@ -439,6 +439,12 @@ function parseWorkflowOffer(body: Json): WorkflowOfferBody {
   return { fullName: body.fullName };
 }
 
+/** Who asked for a wake, and when; undefined for anything else. */
+const askedOf = (v: unknown): EnqueueBody["asked"] =>
+  isObject(v) && isInt(v.by) && isInt(v.at)
+    ? { by: v.by, at: v.at }
+    : undefined;
+
 function parseEnqueue(body: Json): EnqueueBody {
   if (!isInt(body.agentId)) return contract("agentId must be an id");
   if (!isInt(body.ownerId)) return contract("ownerId must be an id");
@@ -450,6 +456,7 @@ function parseEnqueue(body: Json): EnqueueBody {
     spec,
     agentId: body.agentId,
     ownerId: body.ownerId,
+    asked: askedOf(body.asked),
     container: containerOf(body.container),
   };
 }

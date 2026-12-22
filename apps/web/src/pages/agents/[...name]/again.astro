@@ -7,15 +7,15 @@
 // what's unticked here and goes on; the last page's starts the agent. Taking a key away that fails starts nothing.
 //
 // Calls: the agent and its keys (2); a post, a call for each repository a key is taken from (at most 8), then the
-// start (2, lib/account/profile.ts agentAct); plus the shell's 2.
+// stop taken off and the start (4, lib/account/start-again.ts); plus the shell's 2.
 import { HttpError } from "@githost/lib/http-error";
 import Button from "../../../components/Button.astro";
 import Flash from "../../../components/Flash.astro";
 import KeyStays from "../../../components/keys/KeyStays.astro";
 import Layout from "../../../layouts/Layout.astro";
 import { readKeysHeld } from "../../../lib/account/agent-keys";
-import { agentAct } from "../../../lib/account/profile";
 import { agentNamed } from "../../../lib/account/sessions";
+import { startAgain } from "../../../lib/account/start-again";
 import { agentPath, loginParam } from "../../../lib/format";
 import { takeUses, unticked } from "../../../lib/repo/key-uses";
 
@@ -23,10 +23,12 @@ const name = loginParam(Astro.params.name);
 const { services, me } = Astro.locals;
 if (!name.includes("/")) return Astro.rewrite("/404");
 const back = agentPath(name);
-const here = `${back}/again`;
+// Whether githost ever ran it, from its page: then taking the stop off starts it too.
+const ran = Astro.url.searchParams.get("ran") === "1";
+const here = `${back}/again${ran ? "?ran=1" : ""}`;
 if (me === null || services.viewerId === null) return Astro.redirect(`/signin?${new URLSearchParams({ next: here })}`, 303);
 const short = name.slice(name.indexOf("/") + 1);
-const pageOf = (after: number) => `${here}?${new URLSearchParams({ after: String(after) })}`;
+const pageOf = (after: number) => `${here}${ran ? "&" : "?"}${new URLSearchParams({ after: String(after) })}`;
 
 let failed: string | null = null;
 if (Astro.request.method === "POST") {
@@ -36,9 +38,9 @@ if (Astro.request.method === "POST") {
     const gone = unticked(form);
     await takeUses(services, gone);
     if (form.get("action") === "next" && Number.isSafeInteger(next) && next > 0) return Astro.redirect(pageOf(next), 303);
-    await agentAct(services, name, { kind: "lift" });
+    const r = await startAgain(services, name, { stopped: true, by: ran ? "start" : null });
     const without = gone.length === 0 ? "" : ` ${gone.length === 1 ? "The key you unticked is" : `The ${String(gone.length)} keys you unticked are`} taken away.`;
-    return Astro.redirect(`${back}?${new URLSearchParams({ done: `${short} is started again: it does what it's asked, from where it was.${without}` })}`, 303);
+    return Astro.redirect(`${back}?${new URLSearchParams(r.started ? { done: r.text + without } : { failed: r.text + without })}`, 303);
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     failed = e.message;

@@ -315,6 +315,40 @@ async function verifyMachine(
   return response.json<Runner.Verified>();
 }
 
+/** `POST /codespaces/start-secrets`, on the engine's claim: whose secrets its start gets; null: none. */
+async function startSecretsOf(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+  codespace: string,
+): Promise<Codespace.StartSecrets> {
+  const response = await Client.callAccount(
+    access,
+    person,
+    "POST",
+    "/codespaces/start-secrets",
+    { json: { codespace } },
+  );
+  const { start } = await response.json<{ start: Codespace.StartSecrets }>();
+  return start;
+}
+
+/** `POST /codespaces/org-secrets`, on the engine's claim: keep that it's given these; whether they may be. */
+async function giveOrgSecrets(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+  codespace: string,
+  names: readonly string[],
+): Promise<boolean> {
+  const response = await Client.callAccount(
+    access,
+    person,
+    "POST",
+    "/codespaces/org-secrets",
+    { json: { codespace, names } },
+  );
+  return (await response.json<{ readonly given: boolean }>()).given;
+}
+
 /** `POST /codespaces/owner-stop` (S(repo, codespace-stop/…), `access.token`): the one its claim names. */
 async function ownerStop(
   access: Client.AccountAccess,
@@ -394,6 +428,8 @@ export {
   mayUseCodespaces as mayUse,
   ownerStop,
   openedOn as opened,
+  startSecretsOf as startSecrets,
+  giveOrgSecrets,
   relay,
   standCodespaces as stand,
   toldOfCodespace as told,
