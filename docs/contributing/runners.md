@@ -45,6 +45,27 @@ This is the agent's account's record (`apps/auth/src/session`). Four statements 
 - **Out of `stopping`,** when a renewal didn't start (a runner's `NOT_RENEWED`, or `undo`, which runs only while the renewal is still starting). The old session goes on only if nobody ended the agent's work meanwhile. That's known from a stop, a revocation or a retirement on the agent, from somebody having taken the agent over, or from the renewal having been asked to stop itself. When the old session doesn't go back, its runner is told to stop it. So end an agent's session through `askToStop`, which tells the runner of both.
 - **Out of `ended`,** only for a session that ended because its person moved to another window, when they type in the first one again (`reopen`).
 
+**A sleeping session on githost's machines ends at once only if no machine is up** (`enqueue` in repo's `jobs-ops.ts`). Nothing runs for it then, its folder is saved, and starting a machine just to stop it could fail on a full disk. In a machine that's up, githostd still has the session and refuses its agent another, so the session is stopping until githostd says it ended, usually for a few seconds.
+
+**What starting an agent does depends on its live session.** `startSession` and `startAs` ask these in order, and the first that fits decides:
+
+| Its live session                                                        | What the start does                                                                                                                |
+| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| None                                                                    | Starts, and with `resume` goes on with the last conversation if that can be resumed.                                               |
+| The very same start made it                                             | Answers with that session again.                                                                                                   |
+| A message to the agent began it, and it hasn't come up                  | Takes its place, with what this start asks. The message is in the agent's Inbox, so it's still read.                               |
+| Asleep, and somebody else has taken the agent over since                | Begins afresh where it is, because its new person may not read the old conversation.                                               |
+| Asleep because its model isn't there, and the start names another       | Begins afresh on that model.                                                                                                       |
+| Asleep for want of budget, or of a Claude sign-in or key that works     | Wakes it where it is, once it has one.                                                                                             |
+| Asleep because something else stopped it, such as a turn Claude refused | Wakes it where it is, with what the start says. One that asks for another model or role, say, is refused, saying how to have that. |
+| Asleep on a computer that's offline                                     | Waits for that computer a while if the start names no place, then starts it elsewhere (`leaveLost`).                               |
+| Asleep in a codespace, and the start names a place                      | Leaves the codespace if its person stopped that one, and is refused as busy if not.                                                |
+| Anything else                                                           | Refused as busy.                                                                                                                   |
+
+A start with `fresh` skips all but the second: it renews the live session where that is.
+
+**A place somebody names or chose is never passed over.** A sleeping session goes on only where it is, so when the start names another place, or one was chosen for the agent since, the start is refused and says to stop the session first (`startsWhereItIs`). The Start form saves the place and then starts with none named, so the choice counts as much as a name does (`stays` in the pick). When the session's own computer is only offline, that isn't another place, and an agent that starts another is held to the place that agent's person chose.
+
 ## Where an agent runs
 
 [Choose where an agent runs](../api/runners.md#choose-where-an-agent-runs) has the rule. Two reasons behind it matter when you change it:
