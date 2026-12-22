@@ -234,11 +234,11 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await says(
     "what githost holds it to",
-    /It asked for only this request there, and githost refuses any other: GET \/v1\/tides\/\*\* ?\./,
+    /harbor\/lead asked to make only this request to the service, and githost refuses any other: GET \/v1\/tides\/\*\* ?\./,
   );
   await says(
     "who else it gives the use to",
-    /harbor\/lead, and any agent below it that it lets use the key, can use it until you take it away/,
+    /harbor\/lead can use the key until you take it away, under Keys, and so can any agent below harbor\/lead/,
   );
   await four("ask-unknown");
   await page.getByText("Change…", { exact: true }).click();
@@ -255,7 +255,7 @@ export default async function walk(w: Walk): Promise<void> {
   await open(elsewhere);
   await says(
     "says it asked for any request",
-    /asked to make any request there/,
+    /asked to make any request to the service/,
   );
   check(
     "the service's own address is filled in",
@@ -283,8 +283,8 @@ export default async function walk(w: Walk): Promise<void> {
   await open(unknown);
   await page.fill("#key-key", "not-a-real-key-5");
   await page.fill("#key-hosts", "api.tides.example");
-  await press(/^Save it and let/);
-  await says("answered", /You let it use the key\./);
+  await press(/^Save the key and let/);
+  await says("answered", /You let harbor\/lead use the key\./);
   await four("ask-given");
   await open(changing);
   await press(/^Don't give it…$/);
@@ -329,8 +329,8 @@ export default async function walk(w: Walk): Promise<void> {
   await four("org-ask");
   await page.fill("#key-key", "not-a-real-key-6");
   await page.fill("#key-hosts", "api.moon.example");
-  await press(/^Save it and let/);
-  await says("answered for the organization", /You let it use the key\./);
+  await press(/^Save the key and let/);
+  await says("answered for the organization", /You let harbor\/lead use the key\./);
   // Lead passes it on to an agent below it, and it's taken from that one alone.
   const passed = await fetch(
     `${base}/api/keys/MOON_KEY/agents/${encodeURIComponent("harbor/team-pages")}`,
@@ -353,7 +353,7 @@ export default async function walk(w: Walk): Promise<void> {
   await press(/^Take away from harbor\/team-pages/);
   await says(
     "says who keeps it",
-    /Take MOON_KEY from harbor\/team-pages\?.*harbor\/lead keeps it, and can pass it on again/,
+    /Take MOON_KEY from harbor\/team-pages\?.*harbor\/lead keeps the key and can pass it to harbor\/team-pages again/,
   );
   await four("org-passed-take");
   await press(/^Take MOON_KEY away$/);

@@ -41,25 +41,25 @@ const who = over === null ? "" : over.byViewer ? "You" : (over.by ?? "Someone");
   <Fragment slot="description">Asked <Time at={ask.askedAt} />{ask.in?.kind === "repository" && <>, working in <a href={repoPath(ask.in.name)}>{ask.in.name}</a></>}{ask.in?.kind === "hidden" && ", working in a repository you can't open"}.{over === null ? ` Nothing is sent until you answer. ${agent} hears either way, and carries on.` : <>{" "}{over.by === undefined && !over.byViewer ? "Over" : "Answered"} <Time at={over.at} />.</>}</Fragment>
 </PageHeader>
 <div class="stack-lg">
-  {over !== null && over.given && <Flash variant="success" title={`${who} let it use the key.`} focus>{became(agent, ask.name, saved)}{saved !== null && <Button slot="actions" size="sm" href={`${list}/${String(saved.number)}`}>Open the key</Button>}</Flash>}
-  {over !== null && over.given && saved !== null && off.length > 0 && <p class="key-plain">The key goes to <span class="mono">{hostList(saved.hosts)}</span>. {agent} asked for <span class="mono">{hostList(off)}</span>, where githost doesn't send it.</p>}
+  {over !== null && over.given && <Flash variant="success" title={`${who} let ${agent} use the key.`} focus>{became(agent, ask.name, saved)}{saved !== null && <Button slot="actions" size="sm" href={`${list}/${String(saved.number)}`}>Open the key</Button>}</Flash>}
+  {over !== null && over.given && saved !== null && off.length > 0 && <p class="key-plain">The key goes to <span class="mono">{hostList(saved.hosts)}</span>. {agent} asked for <span class="mono">{hostList(off)}</span>, where githost doesn't send the key.</p>}
   {over !== null && !over.given && (over.by === undefined && !over.byViewer
     ? <Flash title="Nobody answered this." focus>{over.because ?? "It ended by itself, and the agent has been told."}{afterAll !== null && <Button slot="actions" size="sm" href={afterAll}>{afterAllText}</Button>}</Flash>
     : <Flash title={`${who} said no.`} focus>{over.because === null ? `${agent} has been told.` : `${agent} has been told why: “${over.because}”`}{afterAll !== null && <Button slot="actions" size="sm" href={afterAll}>{afterAllText}</Button>}</Flash>)}
   {over === null && elsewhere && ask.usual !== null && saved === null && (
     <Flash variant="attention" title="Check where it goes.">
-      {agent} asks to use it at <span class="mono">{hostList(ask.place.hosts)}</span>; this key is for <span class="mono">{hostList(ask.usual.hosts)}</span>, {ask.usual.service}'s. {ask.usual.service}'s is filled in below. Change it only if you know the asked address is {ask.usual.service}'s.
+      {agent} asks to use the key at <span class="mono">{hostList(ask.place.hosts)}</span>; this key is for <span class="mono">{hostList(ask.usual.hosts)}</span>, {ask.usual.service}'s. {ask.usual.service}'s address is filled in below. Change the address only if you know that the one {agent} asked for is {ask.usual.service}'s.
     </Flash>
   )}
   {ask.why !== "" && (
     <section class="set-sec" aria-labelledby="why-h">
-      <h2 id="why-h">Why, in its words</h2>
+      <h2 id="why-h">Why {agent} wants the key</h2>
       <blockquote class="ask-why">{ask.why}</blockquote>
     </section>
   )}
   {over === null && declining && (
     <Confirm neutral id="no" title={`Don't give ${agent} ${ask.name}?`} action={here} value="decline" confirm="Don't give it" cancel={here}>
-      It's told, and goes on without the key.
+      {agent} is told, and goes on without the key.
       <div slot="fields" class="field">
         <label for="ask-because">Why not <span class="key-optional">(optional)</span></label>
         <input id="ask-because" name="because" type="text" class="input" maxlength={String(MAX_BECAUSE)} autocomplete="off" aria-describedby="ask-because-hint" />
@@ -74,12 +74,12 @@ const who = over === null ? "" : over.byViewer ? "You" : (over.by ?? "Someone");
         {saved !== null ? (
           <>
             <p class="key-plain">You have <a href={`${list}/${String(saved.number)}`}>a key called {ask.name}</a> already, so there's nothing to paste. {agent} gets to use that one {reach}, at the addresses it may go to: <span class="mono">{hostList(saved.hosts)}</span>.</p>
-            {off.length > 0 && <p class="key-plain ask-off">It asked to use it at <span class="mono">{hostList(off)}</span>, where this key can't go.</p>}
+            {off.length > 0 && <p class="key-plain ask-off">{agent} asked to use the key at <span class="mono">{hostList(off)}</span>, where this key can't go.</p>}
           </>
         ) : (
           <>
-            {!elsewhere && ask.usual !== null && <p class="key-plain">{agent} asks to use it at <span class="mono">{hostList(ask.place.hosts)}</span>, which is {ask.usual.service}'s.</p>}
-            <KeyPaste label="The key" why={problems.key} focus={focus === "key"} hint={`Get it from the service. Once it's saved, nobody can read it back, you included: githost adds it to the requests ${agent} makes ${reach}.`} />
+            {!elsewhere && ask.usual !== null && <p class="key-plain">{agent} asks to use the key at <span class="mono">{hostList(ask.place.hosts)}</span>, which is {ask.usual.service}'s.</p>}
+            <KeyPaste label="The key" why={problems.key} focus={focus === "key"} hint={`Get the key from the service. Once the key is saved, nobody can read it back, you included: githost adds the key to the requests ${agent} makes ${reach}.`} />
             <KeyFields typed={typed} problems={problems} focus={focus} ask={{ agent, place: ask.place, known: ask.usual !== null, until }}><KeyUntil until={until} why={problems.until} /></KeyFields>
             {looksElsewhere !== undefined && (
               <div class="ask-sure" role="alert">
@@ -90,12 +90,12 @@ const who = over === null ? "" : over.byViewer ? "You" : (over.by ?? "Someone");
           </>
         )}
         {saved !== null && <KeyUntil until={until} why={problems.until} />}
-        <p class="key-plain">{agent}, and any agent below it that it lets use the key, can use it until you take it away, under Keys.{directed !== undefined && ` ${directed}`}</p>
+        <p class="key-plain">{agent} can use the key until you take it away, under Keys, and so can any agent below {agent} that {agent} passes the key to.{directed !== undefined && ` ${directed}`}</p>
         <KeyWhy id="key-form-why" why={problems.form ?? problems.agent} />
       </div>
       <div class="set-foot">
         <Button href={`${here}?no=1#no`}>Don't give it…</Button>
-        <Button type="submit" variant="primary" name="action" value="answer">{saved !== null ? `Let ${agent} use it` : `Save it and let ${agent} use it`}</Button>
+        <Button type="submit" variant="primary" name="action" value="answer">{saved !== null ? `Let ${agent} use the key` : `Save the key and let ${agent} use it`}</Button>
       </div>
     </form>
   )}
