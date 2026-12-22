@@ -43,6 +43,15 @@ const SAID = {
   start: (what: string, n: number) =>
     n === 1 ? `${what} is waking. Its terminal opens here once it's up.` : `${plural(n, "codespace")} are waking. Their terminals open here once they're up.`,
   "stand-by": (what: string, n: number) => (n === 1 ? `Agents may work in ${what} now.` : `Agents may work in ${plural(n, "codespace")} now.`),
+  "stand-by-let-go": (what: string) => `Agents may work in ${what} now, and those you stopped there go on.`,
+  "let-go": (what: string) => `Agents you stopped in ${what} go on now.`,
+} as const;
+/** Which act on a codespace each press is, and whether those its person's Stop cut off go on with it. */
+const ACT = {
+  start: { act: "start", letGo: false },
+  "stand-by": { act: "stand-by", letGo: false },
+  "stand-by-let-go": { act: "stand-by", letGo: true },
+  "let-go": { act: "start", letGo: true },
 } as const;
 const isAct = (v: string): v is keyof typeof SAID => v in SAID;
 if (Astro.request.method === "POST") {
@@ -54,7 +63,7 @@ if (Astro.request.method === "POST") {
   const act = formText(form, "action");
   if (!isAct(act) || names.length === 0) return back({ failed: "That isn't something this page does." });
   try {
-    const done = await actOnOwn(services, act, names);
+    const done = await actOnOwn(services, ACT[act].act, names, ACT[act].letGo);
     if (done === 0) return back({ failed: names.length === 1 ? "That codespace is gone already." : "Those codespaces are gone already." });
     return back({ done: SAID[act](formText(form, "said", "The codespace"), done) });
   } catch (e) {
@@ -78,11 +87,12 @@ const RANK: Record<OwnCodespace["standing"], number> = {
   asleep: 3,
   failed: 4,
   access_ended: 5,
+  locked: 5,
 };
 const byName = new Intl.Collator("en", { numeric: true });
-/** One whose access to its repository ended doesn't open, so it isn't here; the list says why. */
+/** One whose access to its repository ended, or that's locked, doesn't open, so it isn't here; the list says why. */
 const shown = page.rows
-  .filter((c) => c.accessEnded === null)
+  .filter((c) => c.accessEnded === null && c.locked === null)
   .toSorted((a, b) => RANK[a.standing] - RANK[b.standing] || byName.compare(a.displayName, b.displayName));
 /** Whether there's a terminal to join, or one on its way. */
 const live = (c: OwnCodespace) => c.state === "Available" || c.state === "Starting" || c.state === "Queued";

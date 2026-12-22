@@ -415,6 +415,27 @@ function revokeTokensMadeWith(
 }
 
 /**
+ * `root`, revoked at `at`, and every token that came from it, those that ran out included, since what they made may
+ * still be there: revokeTokensMadeWith's walk, whole.
+ */
+function selectBelow(
+  sql: SqlStorage,
+  accountId: number,
+  root: string,
+  at: number,
+): readonly string[] {
+  return sql
+    .exec<{ tokenId: string }>(
+      MADE_WITH_BELOW + "SELECT tokenId FROM below",
+      accountId,
+      root,
+      at,
+    )
+    .toArray()
+    .map((r) => r.tokenId);
+}
+
+/**
  * What the token `from` made, live, is `to`'s now (a rotation's new token in its place): its revoke
  * ends them. As many as it made, by TokenMadeWithId.
  */
@@ -929,6 +950,7 @@ export {
   revokeTokensMadeBy,
   MADE_WITH_BELOW,
   revokeTokensMadeWith,
+  selectBelow,
   REVOKE_MADE_WITH,
   moveTokensMadeWith,
   touchToken as touch,

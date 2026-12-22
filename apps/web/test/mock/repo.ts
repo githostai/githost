@@ -1948,6 +1948,7 @@ const ciRun = (runId: number, over: Record<string, unknown>) => ({
   canceled: null,
   approved: null,
   noSecrets: null,
+  called: [],
   dispatch: null,
   pulls: [],
   createdAt: now - 4 * H,
@@ -5690,7 +5691,8 @@ const TENANTS: Record<
           {
             repoId: 7,
             fullName: "acceptance/atlas",
-            mayTakeAway: true,
+            // Another owner's repository, which wasn't asked: the page still offers its box.
+            mayTakeAway: null,
             keys: [
               {
                 key: "r7.2",

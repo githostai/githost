@@ -17,6 +17,7 @@ import {
   type CodespaceStanding,
   whyAsSentence,
 } from "../codespace-words";
+import { type HeldAgents, NOBODY_HELD } from "../held-agents";
 import type { Services } from "../services/request";
 import { viewerRef } from "./read";
 
@@ -47,6 +48,8 @@ export interface OwnCodespace {
   readonly standingBy: boolean;
   /** How many agents have a place there now. */
   readonly agents: number;
+  /** Those held since its person stopped it, waiting until they let them go on. */
+  readonly held: HeldAgents;
   /** What no remote has of the work in it, as it last went to sleep; null: awake since, or nobody could look. */
   readonly unpushed: MachineUnpushed | null;
   /**
@@ -60,6 +63,8 @@ export interface OwnCodespace {
    * unpushed work is saved (#474). Null while it lasts.
    */
   readonly accessEnded: number | null;
+  /** Stopped until its person starts it, since when and by which token's revoke; null: it isn't. */
+  readonly locked: Codespace.Lock | null;
   /** Once access ended, the branch its unpushed work was saved to on its repository, for its owners; null: not saved. */
   readonly savedAs: string | null;
   /** Saving that work failed, and githost keeps trying: the codespace is held meanwhile. */
@@ -141,7 +146,9 @@ async function shown(
         signedIn: c.signedIn,
         standingBy: c.standingBy,
         agents: c.agents,
+        held: c.held,
         accessEndedAt: accessEnded,
+        locked: c.locked,
       }),
       why: c.stateWhy === null ? null : whyAsSentence(c.stateWhy),
       signedIn: c.signedIn,
@@ -153,6 +160,7 @@ async function shown(
       expiresAt: c.expiresAt,
       standingBy: c.standingBy,
       agents: c.agents,
+      held: c.held ?? NOBODY_HELD,
       savedAs:
         c.savedAs === null ? null : c.savedAs.replace(/^refs\/heads\//, ""),
       saveFailed: c.save !== null && c.save.failed !== null,
@@ -165,6 +173,7 @@ async function shown(
         !c.everSignedIn,
       unpushed: c.unpushed,
       accessEnded,
+      locked: accessEnded === null ? c.locked : null,
     };
   });
 }
@@ -327,11 +336,16 @@ const chunks = (names: readonly string[]): readonly (readonly string[])[] => {
     : [all.slice(0, Codespace.MAX_AT_ONCE), all.slice(Codespace.MAX_AT_ONCE)];
 };
 
-/** Does `act` to each named, a page of them at most, and answers how many were there (1 call; 2 past 20). */
+/**
+ * Does `act` to each named, a page of them at most, and answers how many were there (1 call; 2 past 20).
+ * `letGo`: with `start` or `stand-by`, the agents their Stop holds there go on too. Otherwise those wait (program#474, 1570),
+ * so only a button that names them passes it.
+ */
 export function actOnOwn(
   s: Services,
   act: CodespaceAct,
   names: readonly string[],
+  letGo = false,
 ): Promise<number> {
   return s.withSeal(async (on) => {
     const at = await access(s, on);
@@ -345,8 +359,11 @@ export function actOnOwn(
               viewerRef(s),
               some,
               act === "stand-by",
+              letGo,
             )
-          : await CodespaceClient.act(at, viewerRef(s), act, some);
+          : act === "start" && letGo
+            ? await CodespaceClient.letGo(at, viewerRef(s), some)
+            : await CodespaceClient.act(at, viewerRef(s), act, some);
       done += each.filter((a) => a.done).length;
     }
     return done;

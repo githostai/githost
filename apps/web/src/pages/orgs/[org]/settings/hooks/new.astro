@@ -1,0 +1,18 @@
+---
+// Adding an organization's webhook (githost#604), as a repository's (HookNew): an owner in person.
+import HookNew from "../../../../../components/hooks/HookNew.astro";
+import HooksFrame from "../../../../../components/hooks/HooksFrame.astro";
+import { readOrg } from "../../../../../lib/account/orgs";
+import { orgHooks } from "../../../../../lib/repo/webhooks";
+import { hookFormPost } from "../../../../../lib/repo/webhooks-post";
+
+const { services } = Astro.locals;
+const o = await readOrg(services, Astro.params.org!);
+if (o === null || o.viewerRole !== "owner") return Astro.rewrite("/404");
+const of = orgHooks(services, o);
+const form = await hookFormPost(Astro, of, undefined);
+if (form instanceof Response) return form;
+---
+<HooksFrame title="Add webhook" org={{ login: o.login, name: o.name }}>
+  <HookNew of={of} {...form} />
+</HooksFrame>

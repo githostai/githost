@@ -228,7 +228,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // 3 rows read and 1 written each, as many as its sign-ins within a session's life (tests/system/rows.json).
     // Each connected app that ends (at most 100) has an audit entry too, about 13 rows each way.
     // Measured beside 200 live tokens, 200 ended and 40 sessions: 1,933 R, 1,847 W (credential-rows.test.ts).
-    rows: { read: 47200, written: 47200 },
+    // The codespaces those tokens made are locked, about 13 rows each way for each.
+    rows: { read: 47700, written: 47700 },
     accepts: [principal],
     subrequests: 1,
     summary:
@@ -264,7 +265,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(["auth"], "issue")],
     subrequests: 3,
     summary:
-      "Make a fine-grained token, shown once. A person's: themselves or an administrator, signed in, on a full-access token or in an app they connected (403 for a fine-grained token). An agent's: itself, its person owner, an owner of its organization (1), an administrator (the caller's Account says it is one, 1) as themselves, or auth's own issue (an agent's first token, the one full token made here). For an agent, the token it's given on is recorded at its person's Account (1). An organization holds none (422).",
+      "Make a fine-grained token, shown once. A person's: only themselves, signed in, on a full-access token or in an app they connected (403 for a fine-grained token, and for anyone else). An agent's: itself, its person owner, an owner of its organization (1), or auth's own issue (an agent's first token, the one full token made here). For an agent, the token it's given on is recorded at its person's Account (1). An organization holds none (422).",
     // The writes are the token and its indexes (17, two of them what made it: madeWithId's index finds what its revoke
     // ends), its audit entry and, for one that expires, the wake at its end: 27 W with all of them, over the system
     // suite. It also reads each live token once, to hold the account to its cap: 14 R.
@@ -370,7 +371,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // And the first page of the tokens it made, all the way down (MADE_WITH_PAGE, 20), each as the token itself; the rest from the queue (credential/made-with-end).
     // The walk to them reads every token that came from this one before the page's limit: not a fixed bound. The cap holds the live ones, and those that ran out are kept 90 days; a real line is a few (token-rows.test.ts has what each reads).
     // And the first page of the apps any of them connected (MADE_WITH_PAGE), each its row and audit entry: their own tokens are connector/prune's to delete.
-    rows: { read: 900, written: 500 },
+    // And the codespaces those tokens made, locked in the same act: 456 R, 378 W at 30, all a person keeps unless their cap is raised (own-codespace-acts.test.ts), and about 13 each way for each past that.
+    rows: { read: 1400, written: 900 },
     accepts: [principal],
     subrequests: 3,
     summary:
@@ -385,7 +387,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 3,
     summary:
-      "Change a live personal token (githost#548): its name, an earlier end, and a person's token's permissions and repositories. Asked as making one is (the account itself, its person owner, an owner of its organization (1) or an administrator (1), on a full credential; a person's by them, signed in or on a full-access token), or by the token itself, which may narrow, rename itself or end sooner and never widen (403). A later end is rotate's (422). An agent's: its grant version goes up and reaches its home Tenant (1) before this answers.",
+      "Change a live personal token (githost#548): its name, an earlier end, and a person's token's permissions and repositories. Asked as making one is (the account itself, its person owner, an owner of its organization (1) on a full credential; a person's by them, signed in or on a full-access token), or by the token itself, which may narrow, rename itself or end sooner and never widen (403). A later end is rotate's (422). An agent's: its grant version goes up and reaches its home Tenant (1) before this answers.",
   },
   {
     aspect: "credential",
@@ -397,7 +399,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 4,
     summary:
-      "Rotate a token, with `{expires}` for a new end (Renew…, judged as making one is, and never asked by the token itself, 403) or none to keep its lifetime (the account itself, its person owner, an owner of its organization, 1, or an administrator, 1; a person's fine-grained one, only by them, signed in or on a full-access token, and their full-access one never, 403): a new one in its place, shown once, and the old one and every session it opened end. An agent's: the token it's given on is recorded at its person's Account (1), its grant version goes up and is delivered to its home Tenant (1); the new token is answered even if that delivery is queued, and the agent waits (grant-pending) until it lands.",
+      "Rotate a token, with `{expires}` for a new end (Renew…, judged as making one is, and never asked by the token itself, 403) or none to keep its lifetime (the account itself, its person owner or an owner of its organization, 1; a person's fine-grained one, only by them, signed in or on a full-access token, and their full-access one never, 403): a new one in its place, shown once, and the old one and every session it opened end. An agent's: the token it's given on is recorded at its person's Account (1), its grant version goes up and is delivered to its home Tenant (1); the new token is answered even if that delivery is queued, and the agent waits (grant-pending) until it lands.",
   },
   {
     aspect: "ratelimit",
@@ -645,7 +647,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // Measured in auth's own tests (rows-from-units.ts): at most 56 read and 43 written past the floor.
     rows: { read: 80, written: 56 },
     summary:
-      "Restore a revoked agent, that agent only, with a new token shown once: its person owner, an owner of its organization (1) or a site administrator (1), as themselves, never the agents above it. Recorded under the caller's personal token when one was used (their Account, 1). Its grant version reaches its home Tenant (1) before this answers; the `tree/step` saga tells its owner's list.",
+      "Restore a revoked agent, that agent only: its person owner or an owner of its organization (1), with a new token shown once, or a site administrator (1), with none; as themselves, never the agents above it. Recorded under the caller's personal token when one was used (their Account, 1). Its grant version reaches its home Tenant (1) before this answers; the `tree/step` saga tells its owner's list.",
   },
   {
     aspect: "tree",
@@ -1282,7 +1284,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     rows: { read: 200, written: 260 },
     summary:
-      "{names}, to 20: start each, by its queue after (codespace/ask). A result each, in order: {name, done}, `not-found`, or `access-ended` for one whose person's access to its repository has ended, which doesn't come up. 403 `machine-limit` for all of them once the month's machine time is used up (the Tenant, 1). 404 to anyone but the person.",
+      "{names, letGo?}, to 20, and evenIfLocked: start each, by its queue after (codespace/ask). Its agents' work that its person's Stop held stays held; `letGo`: it goes on too. A result each, in order: {name, done}, `not-found`, or `access-ended` for one whose person's access to its repository has ended, which doesn't come up, or `locked` for one stopped since the token that made it was revoked, unless `evenIfLocked`, with which its person starts it. 403 `machine-limit` for all of them once the month's machine time is used up (the Tenant, 1). 404 to anyone but the person.",
   },
   {
     aspect: "codespace",
@@ -1302,7 +1304,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     rows: { read: 200, written: 120 },
     summary:
-      "{names, on}, to 20: whether the person's agents may work in each, by its queue after, which counts each press. A result each, as for start. 404 to anyone but the person.",
+      "{names, on, letGo?}, to 20: whether the person's agents may work in each, and with `letGo` that its agents' work that its person's Stop held goes on, by its queue after, which counts each press. A result each, as for start. 404 to anyone but the person.",
   },
   {
     aspect: "codespace",
@@ -2426,6 +2428,13 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // only when the plugin can't reach githost. A person learning their agent can't hear them is
     // worth those rows. A normal append stays within 20 read and 6 written. Measured with the mark:
     // 32 read and 12 written, past the class floor; declared with a fifth over that.
+    // What a piece costs, agreed with architect (#373): 2 rows, its part and its transcript, and about
+    // 3 more as its share of folding small parts together and clearing up after. One piece goes at a
+    // turn's end, and one at most every 30 seconds during a turn while anybody has the session's page
+    // open (LIVE_TAIL_SECS), however many do. So the most an hour of watching costs is 120 pieces: 587
+    // rows and 128 R2 puts, about $0.0012 (transcript.test.ts, "an hour somebody watches"). It's
+    // bounded by the clock, not by what the agent says. Holding pieces in memory until the turn ends
+    // would save little and lose the reader's place whenever the object restarts.
     rows: { read: 40, written: 15 },
   },
   {
@@ -2828,9 +2837,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "credential",
     method: "POST",
     path: "/credential/leaked",
-    // At most 32 hashes, each a live token ended with its notice, and a look for the apps it connected: 2,213 R at 32
-    // (credential-rows.test.ts). A token that made tokens or connected apps adds a page of each, as DELETE /tokens/:tokenId.
-    rows: { read: 2800, written: 700 },
+    // At most 32 hashes, each a live token ended with its notice, a walk to what came from it and a look for the apps
+    // it connected (credential-rows.test.ts). A token that made tokens or connected apps adds a page of each, and the
+    // codespaces those made, locked, as DELETE /tokens/:tokenId: 456 R, 378 W at 30.
+    rows: { read: 3000, written: 1200 },
     // A leaked credential ends even while its agent is stopped.
     whileStopped: true,
     accepts: [service(["auth", "repo"], "leaked")],

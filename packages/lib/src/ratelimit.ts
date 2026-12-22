@@ -17,6 +17,11 @@ interface RateMeter {
   readonly write: boolean;
   /** If-None-Match or If-Modified-Since was sent. */
   readonly conditional: boolean;
+  /**
+   * On "web": an open page asked for it by itself, to stay up to date, and nobody opened a page. Only a
+   * person's own sign-in has an allowance for these; anyone else's count as pages.
+   */
+  readonly byPage?: true | undefined;
 }
 
 interface RateBucket {
@@ -47,6 +52,8 @@ interface RateState {
 interface RateCaps {
   readonly core: number | null;
   readonly graphql: number | null;
+  /** Pages of the web UI an hour (site administrators only). */
+  readonly web: number | null;
   /** Secondary: writes a minute and an hour (site administrators only). */
   readonly writesPerMinute: number | null;
   readonly writesPerHour: number | null;
@@ -55,13 +62,18 @@ interface RateCaps {
 /** POST /rate/late: charge a request whose cost was known only at its end (a conditional that answered 200). */
 interface RateLateCharge {
   readonly tokenId: string | null;
+  /** A person did it signed in, not with a token or in a browser one opened. */
+  readonly signedIn: boolean;
   readonly resource: RateResource;
   readonly cost: number;
 }
 
-/** PUT /rate: set the caps, or null to return to the defaults. */
+/**
+ * PUT /rate: the caps it names, each to a number or (null) its default; one left out stays as it is.
+ * Null puts back every cap its sender may set.
+ */
 interface RateCapsChange {
-  readonly caps: RateCaps | null;
+  readonly caps: Partial<RateCaps> | null;
 }
 
 /** GET /rate and PUT /rate's answer. */
@@ -75,6 +87,7 @@ type RateCapVal = {
   readonly accountId: number;
   readonly core: number | null;
   readonly graphql: number | null;
+  readonly web: number | null;
   readonly writesPerMinute: number | null;
   readonly writesPerHour: number | null;
 };

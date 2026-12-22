@@ -148,6 +148,8 @@ describe("an assignment's start", () => {
           "mona assigned you mona/site#7, and githost started you with it as your goal. When you first push work for it, open a draft pull request that says `Fixes mona/site#7`, so it links back to the issue.",
       },
       agentId: AGENT,
+      // The person's own act: it brings up a codespace they stopped (program#474).
+      asked: { by: ACCOUNTS.person },
     });
     expect(await newest()).toMatchObject({
       startedBy: ACCOUNTS.person,

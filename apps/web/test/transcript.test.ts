@@ -513,6 +513,25 @@ void test("an MCP tool reads as its server's: githost · send, and its own name 
   assert.equal(toolBase("Read"), "Read");
 });
 
+void test("why a conversation stays on its computer is said where it stops, and what's said later follows", () => {
+  const said = line({
+    type: "assistant",
+    timestamp: iso(1),
+    message: { content: [{ type: "text", text: "Reading it." }] },
+  });
+  const kept = (why: string) => line({ type: "githost", kept: why });
+  const texts = (lines: string[]) =>
+    parse(lines.join("\n") + "\n").rows.map((r) =>
+      "text" in r ? r.text : r.kind,
+    );
+  const [waits, then] = texts([kept("rules-unknown"), said]);
+  assert.match(waits ?? "", /^What was said here was kept on the computer/);
+  assert.equal(then, "Reading it.");
+  const [first, held] = texts([said, kept("data-rule")]);
+  assert.equal(first, "Reading it.");
+  assert.match(held ?? "", /^The rest of this conversation was kept/);
+});
+
 /**
  * The shortest lines a session could send that show a row of each kind. A new kind doesn't type-check
  * until it has its own here.
@@ -543,6 +562,8 @@ const SHORTEST: Record<Row["kind"], readonly object[]> = {
     { type: "user", isCompactSummary: true, message: { content: "" } },
     { type: "system", subtype: "compact_boundary" },
     { type: "githost", kept: "before-yes" },
+    { type: "githost", kept: "data-rule" },
+    { type: "githost", kept: "rules-unknown" },
     { type: "githost", late: "from", kept: 0 },
     { type: "githost", late: "to" },
     { type: "githost", note: "a" },
