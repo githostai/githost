@@ -7,7 +7,7 @@
 // .gitignore (rest's starters.ts, which has the lists the form offers).
 //
 // Bounds, in subrequests: owners 2 (myOrgs: the viewer's home Tenant, the directory's names);
-// templatesOf 1, or 2 for an organization; templateNamed 2, or 4 under a name it no longer goes by; createRepository 1, or 2 for an organization (the directory's account by login
+// templatesOf 5 at most; templateNamed 2, or 4 under a name it no longer goes by; createRepository 1, or 2 for an organization (the directory's account by login
 // first), with a template 1 more (its name in the directory), or with first files up to 3 (the
 // owner's name for a license that says it, the commit, and once more if it fails).
 
@@ -25,15 +25,26 @@ import {
 import { onRepo } from "../repo/collab";
 import { readRepo } from "../repo/read";
 import type { Services } from "../services/request";
-import { myOrgs } from "./orgs";
+import { myOrgs, type MyOrg } from "./orgs";
 
 /**
  * Whom the viewer may create a repository for, by login: themselves, then the organizations they
  * own (the org's Tenant also lets its members create).
  */
 export async function owners(s: Services, me: string): Promise<string[]> {
+  return (await placesOf(s, me)).owners;
+}
+
+/** The same, with every organization the viewer is in. */
+export async function placesOf(
+  s: Services,
+  me: string,
+): Promise<{ readonly owners: string[]; readonly orgs: readonly MyOrg[] }> {
   const orgs = await myOrgs(s);
-  return [me, ...orgs.filter((o) => o.role === "owner").map((o) => o.org)];
+  return {
+    owners: [me, ...orgs.filter((o) => o.role === "owner").map((o) => o.org)],
+    orgs,
+  };
 }
 
 /** Whom `owner` names: the viewer, or an organization; 404 for neither. */
@@ -63,32 +74,53 @@ const tenantAccess = async (
   token: on ?? undefined,
 });
 
-/** How many of an owner's templates the form offers by name; any other is typed. */
+/** How many of one owner's templates the form offers by name; any other is typed. */
 const TEMPLATES_OFFERED = 50;
+/** How many of the viewer's organizations it asks for theirs, so a page's calls stay fixed. */
+const ORGS_ASKED = 4;
 
-/** The templates of `owner`'s the viewer can read, most recently pushed first, as owner/name (≤ TEMPLATES_OFFERED). */
+/**
+ * The templates the form offers, as owner/name, most recently pushed first for each owner: the
+ * viewer's own, and those of ORGS_ASKED of their organizations, the one chosen (`first`) before the
+ * others. An owner that can't be read just now is left out.
+ */
 export async function templatesOf(
   s: Services,
   me: string,
-  owner: string,
+  orgs: readonly MyOrg[],
+  first: string,
 ): Promise<readonly string[]> {
-  const id = await ownerId(s, me, owner);
-  const answer = await s.withSeal(async (on) => {
-    s.budget.spend("tenant directory templates");
-    return Tenant.listRepos(
-      await tenantAccess(s, on),
-      { tenantId: id },
-      {
-        ownerId: id,
-        sort: "pushed",
-        direction: "desc",
-        cursor: null,
-        limit: TEMPLATES_OFFERED,
-        template: true,
-      },
-    );
-  });
-  return answer.repos.map((r) => `${owner}/${r.name}`);
+  if (s.viewerId === null) return [];
+  const asked = [
+    ...orgs.filter((o) => o.org === first),
+    ...orgs.filter((o) => o.org !== first),
+  ].slice(0, ORGS_ASKED);
+  const lists = await Promise.all(
+    [{ id: s.viewerId, org: me }, ...asked].map(async ({ id, org }) => {
+      try {
+        const answer = await s.withSeal(async (on) => {
+          s.budget.spend("tenant directory templates");
+          return Tenant.listRepos(
+            await tenantAccess(s, on),
+            { tenantId: id },
+            {
+              ownerId: id,
+              sort: "pushed",
+              direction: "desc",
+              cursor: null,
+              limit: TEMPLATES_OFFERED,
+              template: true,
+            },
+          );
+        });
+        return answer.repos.map((r) => `${org}/${r.name}`);
+      } catch (e) {
+        if (e instanceof HttpError) return [];
+        throw e;
+      }
+    }),
+  );
+  return lists.flat();
 }
 
 /** A template as the form names it, once the viewer is known to read it. */
