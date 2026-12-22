@@ -3265,6 +3265,8 @@ describe("labels, milestones and assignees (gh issue create and edit)", () => {
       commitOid: HEAD,
       originalCommitOid: HEAD,
       originalLine: 1,
+      subject: "line",
+      outdated: false,
       originalStartLine: null,
       diffHunk: "",
       inReplyTo: null,

@@ -1364,7 +1364,7 @@ export function lineCommentOf(
     line: c.line,
     original_line: c.originalLine,
     side: c.side,
-    subject_type: "line",
+    subject_type: c.subject,
     reactions: reactionsOf(
       c.reactions,
       mineOn(viewer, "review-comment", c.commentId),
@@ -1416,7 +1416,7 @@ export function pendingOf(
       line: c.line,
       original_line: c.line,
       side: c.side ?? "RIGHT",
-      subject_type: "line",
+      subject_type: c.line === null ? "file" : "line",
       reactions: NO_REACTIONS,
     })),
   };

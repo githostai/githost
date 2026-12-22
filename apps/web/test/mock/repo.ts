@@ -3279,6 +3279,8 @@ export class RepoDomain {
         commitOid: p.head.oid,
         originalCommitOid: p.head.oid,
         originalLine: 2,
+        subject: "line",
+        outdated: false,
         diffHunk:
           '@@ -1,2 +1,3 @@\n export function parse(line: string) {\n+  // Quotes inside quotes are doubled.\n   return line.split(",");',
         inReplyTo: null,

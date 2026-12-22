@@ -136,6 +136,7 @@ const reviewComment: ReviewCommentFacts = {
   author: OWNER,
   body: "This needs a test.",
   path: "src/header.css",
+  subject: "line",
   line: 12,
   side: "RIGHT",
   startLine: null,

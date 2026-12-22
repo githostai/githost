@@ -105,6 +105,22 @@ const REVIEW_COLUMNS =
   "author_via AS authorVia, author_via_app AS authorViaApp, author_relation AS authorRelation, state, body, revision, commit_oid AS commitOid, teams, " +
   "submitted_at AS submittedAt, version, reach";
 
+/**
+ * What a comment on a whole file stores for its line, in review_comments (line, original_line) and
+ * pending_comments (line): no diff has a line 0. A review comment's `line` is still NULL once it's
+ * outdated, as a line's is. Only this file sees it: everything else reads and writes null for a file.
+ */
+const WHOLE_FILE = 0;
+
+function storedLine(line: number | null): number {
+  return line ?? WHOLE_FILE;
+}
+
+/** A stored line as the types have it: null for a whole file (and an outdated line, null already). */
+function lineOf(stored: number | null): number | null {
+  return stored === WHOLE_FILE ? null : stored;
+}
+
 type ReviewCommentRow = {
   readonly commentId: number;
   readonly number: number;
@@ -322,7 +338,9 @@ function fromCommentRow(
     authorRelation: oneOf(RELATIONS, row.authorRelation, "none"),
     body: row.body,
     path: row.path,
-    line: row.line,
+    subject: row.originalLine === WHOLE_FILE ? "file" : "line",
+    outdated: row.line === null,
+    line: lineOf(row.line),
     side: side(row.side),
     startLine: row.startLine,
     startSide: sideOrNull(row.startSide),
@@ -330,7 +348,7 @@ function fromCommentRow(
     // the head and not the line. One whose line a push outdated stays where it was.
     commitOid: row.commitOid,
     originalCommitOid: row.originalCommitOid,
-    originalLine: row.originalLine,
+    originalLine: lineOf(row.originalLine),
     originalStartLine: row.originalStartLine,
     diffHunk: row.diffHunk,
     inReplyTo: row.inReplyTo,
@@ -1881,7 +1899,8 @@ type ReviewCommentInsert = {
   readonly authorRelation: Issues.AuthorRelation;
   readonly body: string;
   readonly path: string;
-  readonly line: number;
+  /** null for a comment on a whole file. */
+  readonly line: number | null;
   readonly side: Pulls.DiffSide;
   readonly startLine: number | null;
   readonly startSide: Pulls.DiffSide | null;
@@ -1912,13 +1931,13 @@ function insertReviewComment(sql: SqlStorage, c: ReviewCommentInsert): void {
       c.authorRelation,
       c.body,
       c.path,
-      c.line,
+      storedLine(c.line),
       c.side,
       c.startLine,
       c.startSide,
       c.commitOid,
       c.commitOid,
-      c.line,
+      storedLine(c.line),
       c.startLine,
       c.diffHunk,
       c.inReplyTo,
@@ -2133,7 +2152,7 @@ function markReviewCommentDeleted(
 /**
  * A push moved the head: comments on files the push changed lose their line (outdated), so they
  * show against their original commit only. `paths` is the push's changed files, bounded by the
- * engine's diff summary.
+ * engine's diff summary. A comment on a whole file (WHOLE_FILE) isn't on a line: outdateFileComments.
  */
 function outdateComments(
   sql: SqlStorage,
@@ -2143,7 +2162,7 @@ function outdateComments(
   if (paths.length === 0) return;
   sql
     .exec(
-      "UPDATE review_comments SET line = NULL, start_line = NULL WHERE number = ? AND line IS NOT NULL " +
+      "UPDATE review_comments SET line = NULL, start_line = NULL WHERE number = ? AND line > 0 " +
         "AND path IN (SELECT value FROM json_each(?)) RETURNING comment_id",
       number,
       JSON.stringify(paths),
@@ -2165,13 +2184,43 @@ function outdateCommentsBefore(
   if (paths !== null && paths.length === 0) return;
   sql
     .exec(
-      "UPDATE review_comments SET line = NULL, start_line = NULL WHERE number = ? AND line IS NOT NULL " +
+      "UPDATE review_comments SET line = NULL, start_line = NULL WHERE number = ? AND line > 0 " +
         "AND created_at <= ?" +
         (paths === null
           ? ""
           : " AND path IN (SELECT value FROM json_each(?))") +
         " RETURNING comment_id",
       ...(paths === null ? [number, at] : [number, at, JSON.stringify(paths)]),
+    )
+    .toArray();
+}
+
+/** Whether pull `number` has a comment on a whole file that's still current. */
+function hasFileComments(sql: SqlStorage, number: number): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM review_comments WHERE number = ? AND line = ? LIMIT 1",
+        number,
+        WHOLE_FILE,
+      )
+      .toArray().length > 0
+  );
+}
+
+/** Comments on whole files that aren't among `paths`, everything pull `number` changes, are outdated. */
+function outdateFileComments(
+  sql: SqlStorage,
+  number: number,
+  paths: readonly string[],
+): void {
+  sql
+    .exec(
+      "UPDATE review_comments SET line = NULL WHERE number = ? AND line = ? " +
+        "AND path NOT IN (SELECT value FROM json_each(?)) RETURNING comment_id",
+      number,
+      WHOLE_FILE,
+      JSON.stringify(paths),
     )
     .toArray();
 }
@@ -2411,7 +2460,7 @@ function selectPendingComments(
       commentId: r.commentId,
       path: r.path,
       body: r.body,
-      line: r.line,
+      line: lineOf(r.line),
       side: side(r.side),
       startLine: r.startLine ?? undefined,
       startSide: sideOrNull(r.startSide) ?? undefined,
@@ -2459,13 +2508,15 @@ function selectDrafts(
       authorRelation: author.relation,
       body: r.body,
       path: r.path,
-      line: r.line,
+      subject: r.line === WHOLE_FILE ? "file" : "line",
+      outdated: false,
+      line: lineOf(r.line),
       side: side(r.side),
       startLine: r.startLine,
       startSide: sideOrNull(r.startSide),
       commitOid: r.commitOid,
       originalCommitOid: r.commitOid,
-      originalLine: r.line,
+      originalLine: lineOf(r.line),
       originalStartLine: r.startLine,
       diffHunk: r.diffHunk,
       inReplyTo: r.inReplyTo,
@@ -2543,7 +2594,7 @@ function insertPendingComment(
       reviewId,
       c.body,
       c.path,
-      c.line,
+      storedLine(c.line),
       c.side ?? "RIGHT",
       c.startLine ?? null,
       c.startSide ?? null,
@@ -3065,6 +3116,7 @@ export {
   selectSpoken,
   selectAnswerable,
   insertReviewComment,
+  lineOf,
   selectReviewCommentRow,
   selectReviewComment,
   selectKeptReviewComment,
@@ -3075,6 +3127,8 @@ export {
   markReviewCommentDeleted,
   outdateComments,
   outdateCommentsBefore,
+  hasFileComments,
+  outdateFileComments,
   selectThreadRoot,
   selectThreadRow,
   updateThread,

@@ -211,8 +211,10 @@ function threadView(
   return {
     id: t.threadId,
     path: t.path,
-    // The line it's on now; gone from the diff, the line it was written on.
-    line: root?.line ?? root?.originalLine ?? null,
+    // On the whole file, or the line it's on now; gone from the diff, the line it was written on.
+    ...(root?.subject === "file"
+      ? { on: "file" }
+      : { line: root?.line ?? root?.originalLine ?? null }),
     ...(root?.startLine == null ? {} : { start_line: root.startLine }),
     side: root?.side ?? null,
     outdated: t.outdated,

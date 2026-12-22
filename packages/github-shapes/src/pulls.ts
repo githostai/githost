@@ -211,13 +211,14 @@ export interface ReviewCommentFacts {
   readonly author: ActorFacts;
   readonly body: string;
   readonly path: string;
+  readonly subject: "line" | "file";
   readonly line: number | null;
   readonly side: DiffSide;
   readonly startLine: number | null;
   readonly startSide: DiffSide | null;
   readonly commitOid: string;
   readonly originalCommitOid: string;
-  readonly originalLine: number;
+  readonly originalLine: number | null;
   readonly originalStartLine: number | null;
   readonly diffHunk: string;
   readonly inReplyTo: number | null;
@@ -672,8 +673,8 @@ export function reviewCommentShape(
     line: m.line,
     original_line: m.originalLine,
     side: m.side,
-    // Every one is on a line: null once a later push changed it.
-    subject_type: "line",
+    // Said by itself: `line` is null for a file, and for a line a later push changed.
+    subject_type: m.subject,
     reactions: reactionsShape(url, m.reactions),
     // Ours: the thread this comment is in (its root's id), and whether it's resolved.
     thread_id: m.inReplyTo ?? m.commentId,

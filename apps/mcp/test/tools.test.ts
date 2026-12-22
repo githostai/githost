@@ -437,6 +437,8 @@ const lineComment = (
   commitOid: BASE,
   originalCommitOid: BASE,
   originalLine: 12,
+  subject: "line",
+  outdated: false,
   originalStartLine: null,
   diffHunk: "@@ -1 +1 @@",
   inReplyTo: commentId === 1 ? null : 1,

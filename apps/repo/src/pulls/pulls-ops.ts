@@ -35,6 +35,7 @@ import * as Pulls from "./pulls.ts";
 import * as PullsChecks from "./pulls-checks.ts";
 import * as OverlapsOps from "../overlaps/overlaps-ops.ts";
 import * as PullsCommits from "./pulls-commits.ts";
+import * as PullsFiles from "./pulls-files.ts";
 import * as PullsSql from "./pulls-sql.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import * as ReclaimOps from "../packs/reclaim-ops.ts";
@@ -792,6 +793,7 @@ function changeBase(
     now,
   );
   PullsSql.update(access.context.sql, { number: row.number, base });
+  PullsFiles.want(access.context.sql, row.number);
   dismissApprovals(access, row, now);
   happened(access, acting, row.number, data, "pulls.base_changed", now);
 }
@@ -1027,6 +1029,7 @@ function moveHead(
       decision: "none",
     });
     PullsSql.outdateComments(sql, move.number, move.changedPaths);
+    PullsFiles.want(sql, move.number);
     if (!move.keepApprovals)
       for (const stale of PullsSql.selectStaleApprovals(
         sql,
@@ -1581,7 +1584,7 @@ function writeComments(
       at = {
         ...c,
         path: parent.path,
-        line: parent.line ?? parent.originalLine,
+        line: PullsSql.lineOf(parent.line ?? parent.originalLine),
         side: parent.side === "LEFT" ? "LEFT" : "RIGHT",
         startLine: parent.startLine ?? undefined,
         startSide:
