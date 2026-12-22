@@ -64,11 +64,12 @@ async function receiveAuditMessage(
       { tenantId: home },
       {
         origin: "a" + String(entity.accountId),
-        copies: copies.map(({ seq, entry, names, signIn }) => ({
+        copies: copies.map(({ seq, entry, names, signIn, reason }) => ({
           seq,
           entry,
           names,
           signIn,
+          reason,
         })),
       },
     );

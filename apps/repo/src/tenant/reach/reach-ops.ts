@@ -2620,7 +2620,7 @@ function writeAccess(
     return grant;
   };
   return cause === undefined || why === undefined
-    ? AuditActs.byCaller(access, now, write, why)
+    ? AuditActs.byCaller(access, now, write, why, repoId)
     : AuditActs.following(context, now, why, write, cause);
 }
 
