@@ -12,6 +12,7 @@ import { heldAsk, isQuestion, questionLine, type HeldAsk } from "../../lib/accou
 import { askedHref } from "../../lib/account/asked-in";
 import { askShown, askWords, onOf, type AskedThere } from "../../lib/account/ask-words";
 import StateLabel from "../StateLabel.astro";
+import type { Question } from "../../lib/home/ready";
 import type { People } from "../../lib/repo/collab";
 import { refKey, statusParts, statusRefs } from "../../lib/status-refs";
 import { accountPath, agentShown, issuePath, ownerObvious } from "../../lib/format";
@@ -28,8 +29,10 @@ interface Props {
   askedIn: ReadonlyMap<number, string>;
   /** What the reader's Inbox holds of what was asked of them there, read or not: an agent's question, in its words. */
   asked: readonly AskedThere[];
+  /** The agents that can't go on without the reader's answer, by their Inbox: the only word of one that has no session. */
+  questions: readonly Question[];
 }
-const { agents, goals, me, who, askedIn, asked: there } = Astro.props;
+const { agents, goals, me, who, askedIn, asked: there, questions } = Astro.props;
 const self = Astro.locals.services.viewerId;
 
 type Issue = NonNullable<NonNullable<LedAgent["said"]>["issue"]>;
@@ -55,7 +58,8 @@ const rows = agents.flatMap((a) => {
   const askedAt = askedRepo === undefined ? null : askedHref(askedRepo, ask?.thing ?? null);
   const on = ask === null ? null : onOf(ask.repoId, ask.thing);
   const asked = ask === null ? null : { since: ask.since, held, at: askedAt, question: ask.on !== null && isQuestion(ask) ? questionLine(a.asleep) : null, on: askedAt === null ? "" : `${askedRepo ?? ""}#${(ask.thing ?? "").split("/")[1] ?? ""}`, message: ask.on === "message", words: on === null || me === null ? null : askWords(there, a.agentId, on, me.name) };
-  return [{ ...a, login: u.login, owner, asked, shown: agentShown(u.login, owner), for: ownerObvious(owner, a.said?.issue?.repo, me) ? undefined : owner }];
+  const question = waitsSince(a) === null && asked === null ? questions.find((q) => q.login === u.login) : undefined;
+  return [{ ...a, login: u.login, owner, asked, question, shown: agentShown(u.login, owner), for: ownerObvious(owner, a.said?.issue?.repo, me) ? undefined : owner }];
 });
 ---
 <ul class="sheet">
@@ -68,6 +72,11 @@ const rows = agents.flatMap((a) => {
           {r.for !== undefined && <span class="hl-for ink-links">for <a href={`/${r.for}`}>{r.for}</a></span>}
           {waitsSince(r) !== null && <span class="hl-asks"><a href={answerHref(r.login, r.asksYou, r.asked?.held ?? null)}><StateLabel kind="session" state="asking" size="sm" /><span class="sr-only">: {r.asked !== null && r.asked.held !== null && r.asked.held.at !== null ? `${r.asked.held.at.label} for` : "answer"} {r.shown}</span></a> {(r.asked === null || r.asked.held !== null) && <Time at={waitsSince(r)!} format="lasting" />}</span>}
         </p>
+        {r.question !== undefined && (
+          <div class="hl-asked" data-live-key="question">
+            <p class="ink-links">Waiting for your answer on <a href={r.question.href}>{r.question.title}</a>.</p>
+          </div>
+        )}
         {goals && r.goal !== null && (
           <p class="hl-goal">{r.goal.sentence}{r.goal.state !== "open" && waits(r) !== "done" && <span class="hl-goal-state">{" "}{r.goal.state === "done" ? "Done" : "It says it's done"}</span>}</p>
         )}
@@ -89,7 +98,7 @@ const rows = agents.flatMap((a) => {
         {r.stopped !== null ? (
           <p class:list={["hl-stopped", { "hl-chosen": r.stopped.chosen }]}>{r.stopped.chosen ? "Stopped " : "Stopped: "}{r.stopped.why}{r.stopped.since !== null && <>, <Time at={r.stopped.since} format="words" /></>}{r.stopped.until !== null && <>. It goes on by itself where it left off, <Time at={r.stopped.until} format="words" />.</>}</p>
         ) : r.said === null ? (
-          r.asksYou === null && r.asked === null && waits(r) !== "done" && <p class="hl-none">It hasn't said anything yet.</p>
+          r.asksYou === null && r.asked === null && r.question === undefined && waits(r) !== "done" && <p class="hl-none">It hasn't said anything yet.</p>
         ) : (
           <>
             <div class="hl-said ink-links"><StatusText text={leadWords(r.said.text)} home={r.said.issue?.repo ?? null} /></div>
