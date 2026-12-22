@@ -209,6 +209,7 @@ const holderOf = (
     agentId: x.agentId,
     login: n.login(x.agentId),
     from: x.fromId === null ? undefined : n.login(x.fromId),
+    passedOn: passed.some((y) => y.fromId === x.agentId),
     stopped: x.stopped === true,
     used: usedOf(n, x, last),
   })),

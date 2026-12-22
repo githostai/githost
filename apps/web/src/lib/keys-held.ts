@@ -102,6 +102,8 @@ export interface KeyPassed {
   readonly login: string | undefined;
   /** The agent it got it from; undefined when the directory has it no more. */
   readonly from: string | undefined;
+  /** It passed the key on in its turn, so others lose it with it. */
+  readonly passedOn: boolean;
   readonly stopped: boolean;
   /** When it last sent a request with it in each place, latest first. */
   readonly used: KeyHolder["used"];
