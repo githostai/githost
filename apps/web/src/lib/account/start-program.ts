@@ -12,7 +12,7 @@ import { ApiError } from "../api-error";
 import { onRepo } from "../repo/collab";
 import type { Services } from "../services/request";
 import type { Runner } from "../sessions";
-import { AGENTS_FILE, ROLE_FILES } from "../start-program";
+import { AGENTS_FILE, filesIn } from "../start-program";
 import type { ClaudeHere } from "../where";
 import { myOrgs } from "./orgs";
 import { listRunners } from "./runners";
@@ -70,12 +70,6 @@ export interface Target {
   /** Those it leaves as they are. */
   readonly there: readonly string[];
 }
-
-/** The start's files, where the roles are kept in `folder`. */
-export const filesIn = (folder: string): string[] => [
-  AGENTS_FILE,
-  ...ROLE_FILES.map((r) => `${folder}/${r}.md`),
-];
 
 /** `owner/name` as the viewer reads it (3 calls); null when there's none they can read. */
 export async function readTarget(

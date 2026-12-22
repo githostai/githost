@@ -1,30 +1,29 @@
 // The connector aspect's routes (routes.ts): codes, the token exchange, and the person's grants. A
 // code or grant is managed only by auth's service scope acting for the person (consent, Settings →
-// Connections), which it does for a person signed in on the web: no token of any kind, full,
-// fine-grained, an agent's or a connector's, grants or lists connections. The exchange takes the
-// code or refresh token as its bearer, and a client gives back its own token the same way.
+// Connections), on the seal the person presented to web: theirs signed in, or on their full-access
+// token (lib's actsAsPerson), which a connection it approved names. The exchange takes the code or
+// refresh token as its bearer, and a client gives back its own token the same way.
 import { HttpError } from "@githost/lib/http-error";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
+import * as AuditActs from "../audit/audit-acts.ts";
+import { personActedFor } from "../route-guard.ts";
 import * as ConnectorOps from "./connector-ops.ts";
 
 const FORBIDDEN = (): HttpError =>
   new HttpError({
     status: 403,
     type: "forbidden",
-    message: "Only the person, signed in, through auth's own pages",
+    message: "Only the person, through auth's own pages",
   });
 
 /** Auth acting for the person. */
 function requireAuthForPerson(access: Account.ContextAccess): void {
   const { caller, context } = access;
-  if (caller.kind !== "claims") throw FORBIDDEN();
-  const { claims } = caller.opened;
   if (
-    claims.kind !== "service" ||
+    caller.kind !== "claims" ||
     caller.opened.iss !== "auth" ||
-    claims.acting.kind !== "for" ||
-    claims.acting.id !== context.entity.accountId
+    personActedFor(caller) !== context.entity.accountId
   )
     throw FORBIDDEN();
 }
@@ -37,7 +36,12 @@ async function postCodes(
   requireAuthForPerson(access);
   const body = ConnectorOps.parseCodeBody(await AccountOps.readJson(request));
   return AccountOps.json(
-    await ConnectorOps.issueCode(access.context, body, Date.now()),
+    await ConnectorOps.issueCode(
+      access.context,
+      body,
+      AuditActs.actorOf(access),
+      Date.now(),
+    ),
     201,
   );
 }
@@ -91,7 +95,7 @@ function getGrants(access: Account.ContextAccess): Response {
 /** DELETE /connector/grants/:id: end a connection and every token it issued. */
 function deleteGrant(access: Account.ContextAccess, id: string): Response {
   requireAuthForPerson(access);
-  ConnectorOps.revoke(access.context, id, Date.now());
+  ConnectorOps.revoke(access, id, Date.now());
   return new Response(null, { status: 204 });
 }
 

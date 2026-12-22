@@ -8301,6 +8301,55 @@ void describe("server rendering", () => {
     assert.equal(lost.headers.get("location"), `/new/program/${id}`);
   });
 
+  void test("a start being made, or stopped, says how far it got and finishes on its own page (program#191)", async () => {
+    const cookie = `githost_session=${SESSION}`;
+    const at = (n: number) => `/new/program/${String(n).repeat(32)}`;
+    const read = async (n: number) =>
+      (await fetch(base + at(n), { headers: { cookie } })).text();
+    const send = (n: number, name?: string) =>
+      fetch(base + at(n), {
+        method: "POST",
+        redirect: "manual",
+        headers: { cookie, origin: base },
+        body: new URLSearchParams({
+          action: "start",
+          ...(name === undefined ? {} : { name }),
+        }),
+      });
+    // What they asked for is beside it from the first second, so nothing moves when the lead is there.
+    for (const n of [1, 2, 3, 4]) {
+      const page = await read(n);
+      assert.match(page, /What you asked for/);
+      assert.match(page, /stops when \$20 is spent/);
+    }
+    // Its repository is a link once there's one to open.
+    const making = await read(1);
+    assert.match(making, /ada\/valley-birds is being made\./);
+    assert.doesNotMatch(making, /href="\/ada\/valley-birds"/);
+    const made = await read(2);
+    assert.match(made, /is made\. Your lead is next\./);
+    assert.match(made, /href="\/ada\/valley-birds"/);
+    assert.match(made, /Your lead will be ada\/lead\./);
+    // Stopped before anything was made: it says that once, which files, and where the branch is set.
+    const files = await read(3);
+    assert.match(files, /It stopped before anything was made\./);
+    assert.match(files, /<code[^>]*>roles\/worker\.md<\/code>/);
+    assert.match(files, /href="\/ada\/field-guide\/settings\/branches"/);
+    assert.doesNotMatch(files, /name="name"/);
+    // A taken name is changed here, and one that can't be a name says why and keeps what was typed.
+    const lead = await read(4);
+    assert.match(lead, /It stopped partway\./);
+    assert.match(lead, /<input[^>]*name="name"[^>]*value="valley-birds-lead"/);
+    assert.doesNotMatch(lead, /Your lead will be/);
+    const wrong = await send(4, "two words");
+    assert.equal(wrong.status, 422);
+    const says = await wrong.text();
+    assert.match(says, /letters, digits and single hyphens/);
+    assert.match(says, /<input[^>]*name="name"[^>]*value="two words"/);
+    const on = await send(4, "bird-lead");
+    assert.deepEqual([on.status, on.headers.get("location")], [303, at(4)]);
+  });
+
   void test("Watching lists the viewer's Inbox watches by repository, and unwatches one in its repository", async () => {
     const cookie = `githost_session=${SESSION}`;
     const page = await (
