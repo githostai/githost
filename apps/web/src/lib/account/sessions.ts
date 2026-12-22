@@ -382,7 +382,7 @@ export async function sessionPage(
         (e: unknown): Awaited<ReturnType<typeof listPlaces>> => {
           // Another owner's runners aren't the viewer's to list: the page names the runner by id.
           if (e instanceof HttpError && e.status < 500)
-            return { runners: [], codespaces: [] };
+            return { runners: [], codespaces: [], inCodespaces: null };
           throw e;
         },
       ),
