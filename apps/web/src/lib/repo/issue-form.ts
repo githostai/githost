@@ -86,8 +86,8 @@ export function postedAnswers(
         case "checkboxes":
           return [
             f.key,
-            f.options.flatMap((_, i) =>
-              all.includes(String(i)) ? [String(i)] : [],
+            f.options.flatMap((o, i) =>
+              all.includes(o.label) ? [String(i)] : [],
             ),
           ];
         case "input":

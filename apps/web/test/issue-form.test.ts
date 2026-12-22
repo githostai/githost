@@ -106,8 +106,8 @@ void describe("an issue form's answers", () => {
         ["seen", "Pier, north"],
         ["seen", "Nowhere"],
         ["state", ""],
-        ["terms", "0"],
-        ["terms", "7"],
+        ["terms", "I **looked**"],
+        ["terms", "Something else"],
       ]),
     );
     assert.equal(wrongAnswers(FIELDS, answers).size, 0);

@@ -54,7 +54,7 @@ const rows = fields.map((f) =>
       {f.type === "dropdown" && f.multiple && f.options.map((o) => <label class="choice"><input type="checkbox" name={name} value={o} checked={given.includes(o)} /><span>{o}</span></label>)}
       {boxes.map((o, i) => {
         const line = o.html === undefined ? undefined : lineHtml(o.html);
-        return <label class="choice"><input type="checkbox" name={name} value={String(i)} checked={given.includes(String(i))} required={o.required} /><span>{line === undefined ? o.text : <Fragment set:html={line} />}{o.required && <span class="must"> (required)</span>}</span></label>;
+        return <label class="choice"><input type="checkbox" name={name} value={o.text} checked={given.includes(String(i))} required={o.required} /><span>{line === undefined ? o.text : <Fragment set:html={line} />}{o.required && <span class="must"> (required)</span>}</span></label>;
       })}
       {bad !== undefined && <p class="wrong" id={`${id}-wrong`}>{bad}</p>}
     </Tag>
