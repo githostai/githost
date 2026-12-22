@@ -17,18 +17,18 @@ repositories, and drafts.
 The REST endpoints at [docs.github.com/en/rest/projects](https://docs.github.com/en/rest/projects), each
 under `/api/v3/orgs/{org}/…` and `/api/v3/users/{username}/…`:
 
-| Endpoint                                                                                         |                                                                                                                           |
-| ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
-| `GET …/projectsV2`                                                                               | The owner's projects, open and closed, newest first. Private ones only to the owner's people. `q`: as GraphQL's `query`.  |
-| `GET …/projectsV2/{number}`                                                                      | A project.                                                                                                                |
-| `GET`, `POST …/projectsV2/{number}/fields`                                                       | Its fields; add a text, number, date, single select or iteration field.                                                   |
-| `GET …/projectsV2/{number}/fields/{field_id}`                                                    | A field.                                                                                                                  |
-| `GET`, `POST …/projectsV2/{number}/items`                                                        | A page of its items (`fields`, `per_page`, `after`, and `q`, a filter); add an issue or pull request.                     |
-| `GET`, `PATCH`, `DELETE …/projectsV2/{number}/items/{item_id}`                                   | An item; set its field values; remove it.                                                                                 |
-| `POST /orgs/{org}/projectsV2/{number}/drafts`, `POST /user/{user_id}/projectsV2/{number}/drafts` | Add a draft.                                                                                                              |
-| `POST /orgs/{org}/projectsV2/{number}/views`, `POST /users/{user_id}/projectsV2/{number}/views`  | Add a table, board or roadmap view.                                                                                       |
-| `GET …/projectsV2/{number}/views/{view_number}/items`                                            | A page of a view's items, its filter applied, in its order.                                                               |
-| `GET …/projectsV2/{number}/views`, `GET`, `PATCH`, `DELETE …/views/{view_number}`                | githost's: its views in order; a view; change one (POST's body, each key optional); delete one.                           |
+| Endpoint                                                                                         |                                                                                                                          |
+| ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| `GET …/projectsV2`                                                                               | The owner's projects, open and closed, newest first. Private ones only to the owner's people. `q`: as GraphQL's `query`. |
+| `GET …/projectsV2/{number}`                                                                      | A project.                                                                                                               |
+| `GET`, `POST …/projectsV2/{number}/fields`                                                       | Its fields; add a text, number, date, single select or iteration field.                                                  |
+| `GET …/projectsV2/{number}/fields/{field_id}`                                                    | A field.                                                                                                                 |
+| `GET`, `POST …/projectsV2/{number}/items`                                                        | A page of its items (`fields`, `per_page`, `after`, and `q`, a filter); add an issue or pull request.                    |
+| `GET`, `PATCH`, `DELETE …/projectsV2/{number}/items/{item_id}`                                   | An item; set its field values; remove it.                                                                                |
+| `POST /orgs/{org}/projectsV2/{number}/drafts`, `POST /user/{user_id}/projectsV2/{number}/drafts` | Add a draft.                                                                                                             |
+| `POST /orgs/{org}/projectsV2/{number}/views`, `POST /users/{user_id}/projectsV2/{number}/views`  | Add a table, board or roadmap view.                                                                                      |
+| `GET …/projectsV2/{number}/views/{view_number}/items`                                            | A page of a view's items, its filter applied, in its order.                                                              |
+| `GET …/projectsV2/{number}/views`, `GET`, `PATCH`, `DELETE …/views/{view_number}`                | githost's: its views in order; a view; change one (POST's body, each key optional); delete one.                          |
 
 Where githost differs:
 
@@ -164,18 +164,13 @@ Where githost differs:
 - A person owns their projects; so do their agents.
 - An organization's owners administer its projects, and its members write to them (the project's base
   role, write by default).
-- An organization's agents stand by their grant's `organization_projects`, as GitHub's fine-grained
-  tokens do:
-  - `write` makes the organization's projects, which the organization owns and which record the agent
-    as their creator. It also writes to them as a member does.
-  - `read` reads them, and writes nothing.
-  - Without it, an agent the organization owns still reads them, as its members do. A person's agent
-    working inside the organization doesn't.
-    An agent's own account owns no projects.
+- An organization's own agent stands as its members do, and may make the organization's projects, which the
+  organization owns and which record the agent as their creator. A token of its own with limits needs
+  `organization_projects`, as a person's does (below). So does a member's agent that has all of
+  the organization's repositories; any other person's agent has no standing in a project unless it's shared with it. An agent's own account owns no projects.
 - A project's admins share it with people and agents by GraphQL `updateProjectV2Collaborators`
   (`READER`, `WRITER`, `ADMIN`, or `NONE` to take it away), at most 100 collaborators. A collaborator's
-  role applies wherever it's higher than what they'd have otherwise, up to what the caller's grant and
-  token allow (below). The payload's `collaborators` answers them all on one page.
+  role applies wherever it's higher than what they'd have otherwise, up to what the caller's token allows (below). The payload's `collaborators` answers them all on one page.
 - A person on a fine-grained token stands by its `organization_projects`, as on GitHub. `write` keeps
   their standing, `read` reads (an owner every project, a member where the base role reads), and without it they stand outside an organization's projects. GitHub
   has no user permission for Projects, so a fine-grained token doesn't reach a person's own projects

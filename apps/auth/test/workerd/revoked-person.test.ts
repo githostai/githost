@@ -130,7 +130,7 @@ async function made(
       name,
       displayName: null,
       budget: null,
-      grant: null,
+      given: null,
     },
   );
   expect(answer.status, JSON.stringify(answer.body)).toBe(201);
@@ -397,16 +397,6 @@ const STEP_OF = {
   demoted: "agents/owner-demoted",
 } as const;
 
-/** A grant that lets an agent make agents. */
-const MAKES_AGENTS = {
-  scopes: {},
-  repos: [],
-  refs: null,
-  paths: null,
-  expiresAt: null,
-  makesRepos: false,
-};
-
 const stopJob = (session: string): unknown =>
   having({ spec: having({ kind: "stop", session }) });
 
@@ -556,7 +546,7 @@ describe("a person whose own credentials end, their account staying live", () =>
         name: "scout-there",
         displayName: null,
         budget: null,
-        grant: null,
+        given: null,
       });
       expect(there.status, JSON.stringify(there.body)).toBe(201);
       const onComputer = Number(field(there.body, "agent", "accountId"));
@@ -791,7 +781,7 @@ describe("an organization's agent still being made as someone it answers to lose
         name: "org-maker",
         displayName: null,
         budget: null,
-        grant: MAKES_AGENTS,
+        given: null,
       },
     );
     expect(answer.status, JSON.stringify(answer.body)).toBe(201);
@@ -828,7 +818,7 @@ describe("an organization's agent still being made as someone it answers to lose
       await ownSeal(as.id, as.token),
       "POST",
       "/agents",
-      { name, displayName: null, budget: null, grant: null },
+      { name, displayName: null, budget: null, given: null },
     );
     expect(child.status, JSON.stringify(child.body)).toBe(201);
     return {
@@ -1029,7 +1019,7 @@ describe("an organization's agent still being made as someone it answers to lose
             name: "org-own",
             displayName: null,
             budget: null,
-            grant: MAKES_AGENTS,
+            given: null,
           },
         );
         expect(answer.status, JSON.stringify(answer.body)).toBe(201);
@@ -1044,7 +1034,7 @@ describe("an organization's agent still being made as someone it answers to lose
           name,
           displayName: null,
           budget: null,
-          grant: null,
+          given: null,
         });
       // The seal makes agents while the standing it was signed on holds.
       expect((await make("org-first")).status).toBe(201);
@@ -1075,7 +1065,7 @@ describe("an organization's agent still being made as someone it answers to lose
         name: "org-slow",
         displayName: null,
         budget: null,
-        grant: null,
+        given: null,
       });
     // The first try stops partway: the agent has its account, and isn't made.
     let failed = false;
@@ -1367,7 +1357,7 @@ describe("the tokens an agent makes with a token someone else made for it", () =
         name: "org-maker",
         displayName: null,
         budget: null,
-        grant: MAKES_AGENTS,
+        given: null,
       },
     );
     expect(asOwner.status, JSON.stringify(asOwner.body)).toBe(201);
@@ -1384,7 +1374,7 @@ describe("the tokens an agent makes with a token someone else made for it", () =
       await ownSeal(maker, full.token),
       "POST",
       "/agents",
-      { name: "org-made", displayName: null, budget: null, grant: null },
+      { name: "org-made", displayName: null, budget: null, given: null },
     );
     expect(child.status, JSON.stringify(child.body)).toBe(201);
     const id = Number(field(child.body, "agent", "accountId"));
@@ -1395,7 +1385,7 @@ describe("the tokens an agent makes with a token someone else made for it", () =
       await ownSeal(id, first),
       "POST",
       "/agents",
-      { name: "org-below", displayName: null, budget: null, grant: null },
+      { name: "org-below", displayName: null, budget: null, given: null },
     );
     expect(grandchild.status, JSON.stringify(grandchild.body)).toBe(201);
     const below = Number(field(grandchild.body, "agent", "accountId"));

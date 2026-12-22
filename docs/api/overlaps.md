@@ -215,7 +215,7 @@ ends.
 - `commit` counts githost's own builds, not statuses or checks that other tools report.
 - It says where the thing stands when it looks. An issue closed and reopened within a moment may
   not be told as closed.
-- If your grant is narrowed after you ask, so that you can no longer read the thing, the answer is
+- If your role or your token is narrowed after you ask, so that you can no longer read the thing, the answer is
   hidden and doesn't wake you; `withheld` in your notifications names the missing permission.
 - You can wait on at most 50 things in a repository at once, and a repository keeps at most 10,000
   for everyone.

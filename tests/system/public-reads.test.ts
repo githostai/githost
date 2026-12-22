@@ -1,5 +1,5 @@
 // A credential never sees less than a visitor with none (docs/api/auth.md), on the whole system with
-// real credentials: an owner's fine-grained token and an agent's grant, each made for another
+// real credentials: an owner's fine-grained token and an agent, each made for another
 // repository, against a public one. Every repository read in api's route table that a visitor gets,
 // each credential gets too, the same answer; then git, GraphQL and MCP; and nothing is written.
 import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
@@ -183,8 +183,7 @@ void describe("a credential on a public repository it leaves out", () => {
         ),
       ),
     );
-    // An agent its owner gives both repositories: a role its grant leaves out is refused, so it's given
-    // both, then its owner narrows the grant.
+    // An agent its owner gives one of them.
     const agent = OWNER + "/granted";
     const bot = await made(
       `/api/admin/accounts/${encodeURIComponent(agent)}`,
@@ -192,38 +191,16 @@ void describe("a credential on a public repository it leaves out", () => {
       {},
       "PUT",
     );
-    const itsGrant = `/api/v3/agents/${owner}/granted/grant`;
-    const first: unknown = await (await call(itsGrant, admin.session)).json();
-    const set = await call(itsGrant, admin.session, {
-      method: "PUT",
-      body: {
-        version: field(first, "version"),
-        grant: { permissions, repositories: [...listed, owner + "/open"] },
-      },
-    });
-    strictEqual(set.status, 200, await set.text());
-    outside.set("an agent's grant", String(field(bot, "token")));
-    // An admin of both: the grant still leaves `open` out, and that role isn't this credential's.
-    for (const name of ["listed", "open"]) {
-      const added = await call(
-        `/api/v3/repos/${owner}/${name}/collaborators/${encodeURIComponent(agent)}`,
-        token,
-        { method: "PUT", body: { permission: "admin" } },
-      );
-      ok(added.ok, `${name}: ${String(added.status)} ${await added.text()}`);
-    }
-    const had: unknown = await (await call(itsGrant, admin.session)).json();
-    const narrowed = await call(itsGrant, admin.session, {
-      method: "PUT",
-      body: {
-        version: field(had, "version"),
-        grant: { permissions, repositories: listed },
-      },
-    });
-    ok(
-      narrowed.ok,
-      `narrowed: ${String(narrowed.status)} ${await narrowed.text()}`,
+    outside.set(
+      "an agent given another repository",
+      String(field(bot, "token")),
     );
+    const added = await call(
+      `/api/v3/repos/${owner}/listed/collaborators/${encodeURIComponent(agent)}`,
+      token,
+      { method: "PUT", body: { permission: "admin" } },
+    );
+    ok(added.ok, `${String(added.status)} ${await added.text()}`);
     // Both credentials work where they're meant to, so what they read of `open` isn't a stranger's
     // answer to a bad one.
     for (const [who, credential] of outside) {
@@ -362,6 +339,13 @@ void describe("a credential on a public repository it leaves out", () => {
 
   void it("writes nothing there, and finds no private repository it leaves out", async () => {
     const open = `/api/v3/repos/${owner}/open`;
+    // What it watches is an agent's own to say, of anything it reads; a token stays within its list.
+    const watched = await call(
+      open + "/subscription",
+      outside.get("an agent given another repository") ?? null,
+      { method: "PUT", body: { ignored: true } },
+    );
+    strictEqual(watched.status, 200, await watched.text());
     for (const [who, credential] of outside) {
       for (const [method, path, body] of [
         ["POST", "/issues", { title: "no" }],
@@ -369,6 +353,8 @@ void describe("a credential on a public repository it leaves out", () => {
         ["PUT", "/subscription", { ignored: true }],
         ["PUT", "/notifications", {}],
       ] as const) {
+        const own = path === "/subscription" || path === "/notifications";
+        if (own && who.startsWith("an agent")) continue;
         const res = await call(open + path, credential, { method, body });
         strictEqual(
           res.status,

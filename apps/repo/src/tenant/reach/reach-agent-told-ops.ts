@@ -25,7 +25,7 @@
 // same message, with `through`, tells each such agent so in one line, never waking it and never told to its
 // person, who saw their own change: "ada's access to acme/web now covers only docs/, so yours reaches no further."
 // It's the line githost#686 says when such a limit is withdrawn.
-import { isAgentId } from "@githost/directory/read";
+import { agentsByIdsNow, isAgentId } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -72,6 +72,18 @@ interface BroughtLimitsMessage {
   readonly person: number;
   readonly refs: readonly string[] | null;
   readonly paths: readonly string[] | null;
+  readonly by: number | null;
+  readonly at: number;
+}
+
+/**
+ * `told/agent-member`: an owner (`by`; null for a site administrator) made agent `accountId` a member of this
+ * organization, for its person to hear, who wasn't asked and may take it out (githost#734).
+ */
+interface AgentMemberMessage {
+  readonly type: "told/agent-member";
+  readonly accountId: number;
+  readonly person: number;
   readonly by: number | null;
   readonly at: number;
 }
@@ -130,6 +142,21 @@ function queue(
   if (!isAgentId(change.accountId)) return;
   if (change.through === undefined && change.from === change.to) return;
   const message: AgentRoleMessage = { type: "told/agent-role", ...change };
+  QueueSql.enqueue(context.sql, message, {
+    priority: Queue.PRIORITY_IDLE,
+    scheduled: change.at,
+  });
+}
+
+/** Queue the telling, in the change's transaction: only for a person, and only when somebody else did it. */
+function queueMember(
+  context: Tenant.Kept,
+  change: Omit<AgentMemberMessage, "type">,
+): void {
+  // An organization's own agent has no person to tell.
+  if (change.person === context.entity.tenantId || change.person === change.by)
+    return;
+  const message: AgentMemberMessage = { type: "told/agent-member", ...change };
   QueueSql.enqueue(context.sql, message, {
     priority: Queue.PRIORITY_IDLE,
     scheduled: change.at,
@@ -281,6 +308,21 @@ function covers(through: Through): string {
   );
 }
 
+/** Who did it, as a line carries them: a person, or an agent with its owner; null for githost's own doing. */
+function actorOf(
+  sql: Tenant.Kept["sql"],
+  by: number | null,
+): Inbox.Delivery["actor"] {
+  if (by === null) return null;
+  return isAgentId(by)
+    ? {
+        accountId: by,
+        kind: "Bot",
+        ownerId: DirectorySql.selectAccount(sql, by)?.ownerId ?? null,
+      }
+    : { accountId: by, kind: "User", ownerId: null };
+}
+
 /** Each line to send, and to whom: none once the repository or the agent isn't known here. */
 function deliveriesOf(
   context: Tenant.Kept,
@@ -339,16 +381,7 @@ function deliveriesOf(
     subject: { type: "AccountNotice", title, url },
     reason: "account",
     involved: null,
-    actor:
-      m.by === null
-        ? null
-        : {
-            accountId: m.by,
-            kind: isAgentId(m.by) ? "Bot" : "User",
-            ownerId: isAgentId(m.by)
-              ? (DirectorySql.selectAccount(sql, m.by)?.ownerId ?? null)
-              : null,
-          },
+    actor: actorOf(sql, m.by),
     retiredMentionId: null,
     watch: null,
     state: null,
@@ -453,7 +486,58 @@ async function tell(
   context: Tenant.Context,
   message: AgentRoleMessage,
 ): Promise<void> {
-  const lines = deliveriesOf(context, message);
+  await send(context, deliveriesOf(context, message));
+}
+
+/**
+ * `told/agent-member`: its person's line, one call, after the directory names the agent (1). None once it's no member any more: they'd be told of
+ * something that isn't so.
+ */
+async function tellMember(
+  context: Tenant.Context,
+  m: AgentMemberMessage,
+): Promise<void> {
+  const { sql, entity } = context;
+  const org = DirectorySql.selectAccount(sql, entity.tenantId)?.login;
+  if (
+    org === undefined ||
+    ReachSql.selectMember(sql, m.accountId) === undefined
+  )
+    return;
+  // Named by the directory, since a Tenant keeps no name of an agent that's another owner's.
+  const agent =
+    (await agentsByIdsNow(context.directory, [m.accountId])).get(m.accountId)
+      ?.name ?? "your agent";
+  await send(context, [
+    {
+      to: m.person,
+      delivery: {
+        event: `member-${String(entity.tenantId)}-${String(m.accountId)}-${String(m.at)}`,
+        repo: null,
+        subject: {
+          type: "AccountNotice",
+          title: `${org} made ${agent} a member. It can now see ${org}'s people and private Projects. You can remove it on ${org}'s People page.`,
+          url: `${context.env.PUBLIC_ORIGIN}/orgs/${encodeURIComponent(org)}/people`,
+        },
+        reason: "account",
+        involved: null,
+        actor: actorOf(sql, m.by),
+        retiredMentionId: null,
+        watch: null,
+        state: null,
+        look: false,
+        admin: false,
+        at: m.at,
+      },
+    },
+  ]);
+}
+
+/** Each line sent, one call each, as tell says. */
+async function send(
+  context: Tenant.Context,
+  lines: readonly { readonly to: number; readonly delivery: Inbox.Delivery }[],
+): Promise<void> {
   if (lines.length === 0) return;
   const token = await mintRepoSeal(context.env.SERVICE_KEYS, {
     sub: { kind: "service", purpose: "deliver", anonymous: true },
@@ -510,6 +594,7 @@ async function tellBelow(
 }
 
 export type {
+  AgentMemberMessage,
   AgentRoleMessage,
   BelowAgent,
   BelowMessage,
@@ -522,7 +607,9 @@ export {
   narrowed,
   queue,
   queueBelow,
+  queueMember,
   queueNarrowed,
   tell,
   tellBelow,
+  tellMember,
 };

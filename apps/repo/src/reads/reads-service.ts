@@ -286,8 +286,8 @@ interface Kind<T, R> {
 /** Repositories in `order`. */
 const reposKind = (
   order: Feed.RepoOrder,
-): Kind<Directory.RepoEntry, Directory.RepoEntry> => {
-  const merge = Merge.repoOrder(order);
+): Kind<Directory.OwnedEntry, Directory.OwnedEntry> => {
+  const merge = Merge.repoOrder<Directory.OwnedEntry>(order);
   return {
     pick: (p) => p.repos,
     merge: (pages, before, limit) =>

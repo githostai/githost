@@ -1,0 +1,41 @@
+---
+/**
+ * An HTML file filling the window, running, under the line that says whose it is ("Open it" on the file's page,
+ * githost/githost#773). Any other file goes to its own page.
+ *
+ * Calls: the repository's page reads, then the branches and the file's last change.
+ */
+import RunningPage from "../../../components/RunningPage.astro";
+import Layout from "../../../layouts/Layout.astro";
+import { alreadyFound } from "../../../lib/already-found";
+import { blobPath, framePath, linkRef, refName, repoParam, shortRef } from "../../../lib/format";
+import { load } from "../../../lib/page";
+import { CHANGES_READ, isWebPage } from "../../../lib/repo/file-names";
+import { repoPage } from "../../../lib/repo/page";
+import { readRefs } from "../../../lib/repo/read";
+
+const name = repoParam(Astro.params);
+const ref = Astro.url.searchParams.get("ref") ?? "";
+const path = Astro.url.searchParams.get("path") ?? "";
+if (!isWebPage(path)) return Astro.redirect(blobPath(name, ref, path), 303);
+const found = await repoPage(Astro, name);
+if (found instanceof Response) return found;
+const code = await Astro.locals.services.code();
+const data = await load(Astro, () => Promise.all([
+  alreadyFound(Astro.locals.me !== null, "This repository's branches", () => readRefs(Astro.locals.services, found)),
+  code.history(name, { ref: ref || undefined, path, limit: CHANGES_READ }),
+]));
+if (data instanceof Response) return data;
+const [{ refs }, history] = data;
+// Nothing by that name in this version: the file's page says so, and what to do.
+if (history.commits.length === 0) return Astro.redirect(blobPath(name, ref, path), 303);
+const base = found.detail.defaultBranch;
+// The version by its full name, as the file's page has it, so both keep what the page saves as one.
+const shown = ref || (base ?? "");
+const version = refs.find((r) => r.name === shown || refName(r.name) === shown || shortRef(r.name) === shown)?.name ?? shown;
+const at = linkRef(ref, base);
+Astro.csp?.insertDirective(`frame-src ${Astro.url.origin}${framePath(name, "", path).split("?")[0] ?? ""}`);
+---
+<Layout title={`${path.split("/").at(-1) ?? path} · ${name}`} bare>
+  <RunningPage repo={name} repoId={found.repoId} ref={at} version={version} path={path} changes={history.commits} allChanges={history.next === null} fills />
+</Layout>

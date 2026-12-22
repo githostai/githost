@@ -7,7 +7,6 @@ import { HttpError } from "@githost/lib/http-error";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import { reservedAgentName, validAgentName } from "../account/names.ts";
-import type * as Agents from "../agents/agents.ts";
 import * as AgentsOps from "../agents/agents-ops.ts";
 import * as AgentsSql from "../agents/agents-sql.ts";
 import * as BudgetOps from "../budget/budget-ops.ts";
@@ -19,16 +18,6 @@ const invalid = (message: string): HttpError =>
 
 const forbidden = (message: string): HttpError =>
   new HttpError({ status: 403, type: "forbidden", message });
-
-/** What a lead may do: read and write that one repository's code, issues and pull requests, and nothing else. */
-const leadGrant = (repoId: number): Agents.Grant => ({
-  scopes: { contents: "write", issues: "write", pull_requests: "write" },
-  repos: [repoId],
-  refs: null,
-  paths: null,
-  expiresAt: null,
-  makesRepos: false,
-});
 
 /** The person whose start is asking: the route takes S(auth, "program") alone, always acting for one. */
 function presserOf(access: Account.ContextAccess): number {
@@ -99,7 +88,7 @@ async function requireOwning(
 
 /**
  * POST /proposals/lead: the lead, or the one an earlier try of the same start made. That one is live, was made
- * since then by the same person, and has exactly this grant and budget (its own object says, 2).
+ * since then by the same person, and was asked for with exactly this role and budget.
  */
 async function makeLead(
   sent: Account.ContextAccess,
@@ -117,8 +106,11 @@ async function makeLead(
     name: lead.name,
     displayName: null,
     budget: lead.budget,
-    grant: leadGrant(lead.repoId),
+    // Its role on that one repository, and nothing else: giveRole (proposal-steps.ts) gives it.
+    given: { role: "write", repos: [lead.repoId] } as const,
     mayStart: true,
+    models: null,
+    effort: null,
     // None chosen: it has those for all its person's agents, and more are given on its page.
     secrets: [],
   };
@@ -131,19 +123,13 @@ async function makeLead(
     held.creatorId === person &&
     held.createdAt >= lead.since
   ) {
-    const login = entity.login + "/" + lead.name;
-    await AgentsOps.requireMadeWith(access, held, login, asked, "person").catch(
-      (error: unknown) => {
-        // Another they made meanwhile.
-        if (error instanceof HttpError && error.status === 422)
-          throw new HttpError({
-            status: 422,
-            type: "already_exists",
-            message: login + " already exists",
-          });
-        throw error;
-      },
-    );
+    // Another they made meanwhile.
+    if (!AgentsOps.madeWith(access.context, held.accountId, asked))
+      throw new HttpError({
+        status: 422,
+        type: "already_exists",
+        message: entity.login + "/" + lead.name + " already exists",
+      });
     agentId = held.accountId;
   } else {
     const made = await AgentsOps.makeOwned(

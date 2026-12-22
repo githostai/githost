@@ -45,25 +45,6 @@ const WHERE: KeyPlace.Place = {
   headers: [BEARER],
   calls: [{ name: "deploy", method: "PUT", path: "/sites/*" }],
 };
-/** What auth tells a home of an agent that was revoked or retired (agents-ops.ts NO_GRANT). */
-const NO_GRANT: Reach.AgentGrant = {
-  scopes: {},
-  repos: [],
-  refs: null,
-  paths: null,
-  expiresAt: null,
-  makesRepos: false,
-};
-const grantOn = (
-  repos: readonly number[] | "all",
-  expiresAt: number | null = null,
-): Reach.AgentGrant => ({
-  ...NO_GRANT,
-  scopes: { contents: "write" },
-  repos,
-  expiresAt,
-});
-
 const person = (
   id: number,
   credential: Principal["credential"] = { kind: "signed-in" },
@@ -163,18 +144,20 @@ async function tell(
 }
 
 const versions = new Map<number, number>();
-async function setGrant(
+/** What auth tells the agent's home of whether it may act: "ended" once it's revoked or retired. */
+async function stands(
   agent: Agent,
-  grant: Reach.AgentGrant | null,
+  state: "live" | "ended",
   stopped: Reach.AgentStop | null = null,
 ): Promise<void> {
   const version = (versions.get(agent.id) ?? -1) + 1;
   versions.set(agent.id, version);
   await tell(agent.id, agent.ownerId, {
-    type: "account/grant",
+    type: "account/standing",
     version,
-    grant,
+    state,
     stopped,
+    given: null,
   });
 }
 
@@ -197,7 +180,7 @@ async function makeAgent(
     maker?: Agent;
     /** The person who made it, in the directory (its `maker_id`): who its asks reach first. */
     madeBy?: number;
-    grant?: Reach.AgentGrant | null;
+    state?: "live" | "ended";
     role?: "write" | null;
   } = {},
 ): Promise<Agent> {
@@ -220,7 +203,7 @@ async function makeAgent(
     },
     { type: "account/chain", chain },
   );
-  await setGrant(agent, given.grant === undefined ? null : given.grant);
+  await stands(agent, given.state ?? "live");
   await addAccount(env.directory, { id, login: "a" + String(id) });
   await env.directory
     .prepare(
@@ -809,25 +792,11 @@ describe("the next use is refused once", () => {
     expect(await use(key, agent)).toMatchObject({ may: false });
   });
 
-  it("the agent's grant is narrowed past the repository, and works again once it's back", async () => {
-    const { repoId, agent, key } = await ready();
-    await setGrant(agent, grantOn([repoId + 1_000_000]));
-    expect(await use(key, agent)).toMatchObject({ may: false });
-    await setGrant(agent, grantOn([repoId]));
-    expect(await use(key, agent)).toMatchObject({ may: true });
-  });
-
-  it("the agent's grant ends", async () => {
-    const { agent, key } = await ready();
-    await setGrant(agent, grantOn("all", Date.now() - 1));
-    expect(await use(key, agent)).toMatchObject({ may: false });
-  });
-
   it("the agent is stopped, and it has its keys again once it's started; those under it carry on", async () => {
     const { repoId, agent, key } = await ready();
     const child = await makeAgent(repoId, { maker: agent });
     await ok(give(repoId, key, child));
-    await setGrant(agent, null, { at: 1, by: "p4701" });
+    await stands(agent, "live", { at: 1, by: "p4701" });
     const refused = await use(key, agent);
     expect(refused.may ? "" : refused.message).toContain("stopped");
     expect(await held(repoId, agent)).toEqual([]);
@@ -836,15 +805,15 @@ describe("the next use is refused once", () => {
       status: 422,
       body: { type: "agent-stopped" },
     });
-    await setGrant(agent, null);
+    await stands(agent, "live");
     expect(await use(key, agent)).toMatchObject({ may: true });
   });
 
   it("the agent is revoked, and restoring it doesn't bring its keys back", async () => {
     const { repoId, agent, key } = await ready();
-    await setGrant(agent, NO_GRANT);
+    await stands(agent, "ended");
     expect(await use(key, agent)).toMatchObject({ may: false });
-    await setGrant(agent, grantOn("all"));
+    await stands(agent, "live");
     expect(await use(key, agent)).toMatchObject({ may: false });
     expect(await held(repoId, agent)).toEqual([]);
     // Nothing but a person's giving it again does. (In another millisecond than the revoke.)
@@ -855,28 +824,23 @@ describe("the next use is refused once", () => {
 
   it("the agent is revoked, before anything else", async () => {
     const { agent, key } = await ready();
-    await setGrant(agent, NO_GRANT);
+    await stands(agent, "ended");
     expect(await use(key, agent)).toMatchObject({ may: false });
   });
 
-  it("an agent above it is revoked, narrowed or ended, before that has reached the agent itself", async () => {
+  it("an agent above it is revoked, before that has reached the agent itself", async () => {
     const repoId = await makeRepo();
     const lead = await makeAgent(repoId);
     const middle = await makeAgent(repoId, { maker: lead });
     const agent = await makeAgent(repoId, { maker: middle });
     const key = await save(repoId);
     await ok(give(repoId, key, agent));
-    for (const cut of [
-      NO_GRANT,
-      grantOn([repoId + 1_000_000]),
-      grantOn("all", Date.now() - 1),
-    ])
-      for (const above of [lead, middle]) {
-        await setGrant(above, cut);
-        expect(await use(key, agent)).toMatchObject({ may: false });
-        await setGrant(above, null);
-        expect(await use(key, agent)).toMatchObject({ may: true });
-      }
+    for (const above of [lead, middle]) {
+      await stands(above, "ended");
+      expect(await use(key, agent)).toMatchObject({ may: false });
+      await stands(above, "live");
+      expect(await use(key, agent)).toMatchObject({ may: true });
+    }
   });
 
   it("the agent, or one above it, loses its role on the repository, even a public one", async () => {
@@ -903,13 +867,13 @@ describe("the next use is refused once", () => {
     expect(await use(key, agent)).toMatchObject({ may: true });
   });
 
-  it("the agent's grant is narrowed at a home that isn't the repository's owner's", async () => {
+  it("the agent is revoked at a home that isn't the repository's owner's", async () => {
     const repoId = await makeRepo(ORG);
     const agent = await makeAgent(repoId);
     const key = await save(repoId);
     await ok(give(repoId, key, agent));
     expect(await use(key, agent)).toMatchObject({ may: true });
-    await setGrant(agent, NO_GRANT);
+    await stands(agent, "ended");
     expect(await use(key, agent)).toMatchObject({ may: false });
   });
 
@@ -1390,7 +1354,7 @@ describe("a burst of requests", () => {
     );
     for (const uses of [[], Array.from({ length: 33 }, () => useOf(key))])
       expect((await ask(repoId, agent, uses)).status).toBe(400);
-    await setGrant(agent, NO_GRANT);
+    await stands(agent, "ended");
     expect(await answers([useOf(key), useOf(key)])).toEqual([false, false]);
   });
 
@@ -1398,8 +1362,8 @@ describe("a burst of requests", () => {
     const repoId = await makeRepo();
     const key = await save(repoId);
     const cuts: readonly ((agent: Agent) => Promise<unknown>)[] = [
-      (agent) => setGrant(agent, NO_GRANT),
-      (agent) => setGrant(agent, null, { at: 1, by: "p4701" }),
+      (agent) => stands(agent, "ended"),
+      (agent) => stands(agent, "live", { at: 1, by: "p4701" }),
       (agent) =>
         ok(
           asPerson(
@@ -1503,7 +1467,7 @@ describe("what an agent has", () => {
     await ok(asPerson(here, "DELETE", path));
     expect(await kept(agent)).toMatchObject({ repoIds: [here] });
     // Revoked, it could be restored; retired or deleted, it's gone, and its lead is free of it.
-    await setGrant(agent, NO_GRANT);
+    await stands(agent, "ended");
     expect(await kept(lead)).toMatchObject({ below: true });
     await tell(agent.id, OWNER, { type: "account/retired" });
     expect(await kept(agent)).toMatchObject(none);
@@ -1718,11 +1682,11 @@ describe("every key an agent has", () => {
     expect(lastUsed[0]).toBeGreaterThan(0);
     expect(lastUsed[1]).toBeNull();
     // Stopped, it still has them: they work again once it's started, which is what the list is for.
-    await setGrant(agent, null, { at: 1, by: "p4701" });
+    await stands(agent, "live", { at: 1, by: "p4701" });
     expect(await usesOf(agent)).toMatchObject(all);
     // Revoked and restored, it has none.
-    await setGrant(agent, NO_GRANT);
-    await setGrant(agent, null);
+    await stands(agent, "ended");
+    await stands(agent, "live");
     expect((await usesOf(agent)).body).toEqual({ repos: [], next: null });
   });
 
@@ -2135,7 +2099,7 @@ describe("what's refused", () => {
     const repoId = await makeRepo();
     const key = await save(repoId);
     const outside = await makeAgent(repoId, { role: null });
-    const cut = await makeAgent(repoId, { grant: NO_GRANT });
+    const cut = await makeAgent(repoId, { state: "ended" });
     for (const [agent, type] of [
       [outside, "agent-no-access"],
       [cut, "agent-ended"],
@@ -3299,7 +3263,7 @@ describe("the mirror", () => {
 });
 
 describe("a key an agent saved", () => {
-  /** An agent on its own token, as auth seals it: its grant's version as its home has it now. */
+  /** An agent on its own token, as auth seals it: its standing's version as its home has it now. */
   const asAgent = (
     agent: Agent,
     credential: Principal["credential"] = {
@@ -3388,11 +3352,11 @@ describe("a key an agent saved", () => {
       body: { savedBy: agent.id, savedByKind: "agent" },
     });
     expect(JSON.stringify(saved.body)).not.toContain(VALUE);
-    // Its grant without secrets:write.
-    const narrow = await makeAgent(repoId, { grant: grantOn([repoId]) });
+    // One with no role here.
+    const narrow = await makeAgent(repoId, { role: null });
     expect(
       (await saveAs(repoId, asAgent(narrow), { name: "NARROW_TOKEN" })).status,
-    ).toBe(403);
+    ).toBe(404);
     // A CI job's token, which writes here while its job runs.
     const job = await testSeal({
       iss: "repo",
@@ -3512,9 +3476,9 @@ describe("a key an agent saved", () => {
     const { repoId, saver, sibling, child, key } = await family();
     await ok(giveAs(repoId, key, child, asAgent(saver)));
     expect(await use(key, child)).toMatchObject({ may: true });
-    await setGrant(saver, null, { at: 1, by: "p" + String(OWNER) });
+    await stands(saver, "live", { at: 1, by: "p" + String(OWNER) });
     expect(await use(key, child)).toMatchObject({ may: true });
-    await setGrant(saver, null);
+    await stands(saver, "live");
     // Moved under its saver's sibling: what it was given is still its own to use.
     await tell(child.id, OWNER, {
       type: "account/chain",
@@ -3531,10 +3495,10 @@ describe("a key an agent saved", () => {
     });
   });
 
-  /** auth's retire: the account's stream, the grant that closes it, then its agents moved up to its maker. */
+  /** auth's retire: the account's stream, the standing that ends it, then its agents moved up to its maker. */
   async function retire(saver: Agent, ...below: Agent[]): Promise<void> {
     await tell(saver.id, OWNER, { type: "account/retired" });
-    await setGrant(saver, NO_GRANT);
+    await stands(saver, "ended");
     for (const agent of below)
       await tell(agent.id, OWNER, {
         type: "account/chain",
@@ -3620,11 +3584,7 @@ describe("a key an agent saved", () => {
       body: { type: "not-saver" },
     });
     expect(await asWriter(true)).toMatchObject({ status: 200 });
-    const narrow = await makeAgent(repoId, {
-      grant: grantOn([repoId + 1_000_000]),
-      // A role its grant doesn't name this repository for is refused.
-      role: null,
-    });
+    const narrow = await makeAgent(repoId, { role: null });
     expect(await giveAs(repoId, key, narrow, person(OWNER))).toMatchObject({
       status: 422,
       body: { type: "agent-no-access" },

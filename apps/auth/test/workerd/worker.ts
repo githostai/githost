@@ -161,13 +161,13 @@ class FakeRepoDomainBase extends DurableObject<Env> {
           { type: "stream-superseded", message: "An older run" },
           { status: 410 },
         );
-      // A grant that arrived late (`lateGrant`, a version) is held by then: refused, once.
-      const late = await this.ctx.storage.get<number>("lateGrant");
+      // A version that arrived late (`lateVersion`) is held by then: refused, once.
+      const late = await this.ctx.storage.get<number>("lateVersion");
       if (epoch > held && late !== undefined) {
-        await this.ctx.storage.delete("lateGrant");
-        await this.ctx.storage.put("grantVersion", late);
+        await this.ctx.storage.delete("lateVersion");
+        await this.ctx.storage.put("version", late);
         return Response.json(
-          { type: "grant-held", message: "A newer grant is held" },
+          { type: "grant-held", message: "A newer version is held" },
           { status: 409 },
         );
       }
@@ -299,15 +299,33 @@ class FakeRepoDomainBase extends DurableObject<Env> {
       const next = from + limit < mine.length ? String(from + limit) : null;
       return Response.json({ repos: page, next });
     }
-    // The version of an agent's grant held here: what a test stored (`grantVersion`), or none.
-    if (request.method === "GET" && url.pathname.startsWith("/reach/grants/")) {
-      const version = await this.ctx.storage.get<number>("grantVersion");
+    // How an agent stands here: at the version a test stored (`version`), or unknown.
+    if (
+      request.method === "GET" &&
+      url.pathname.startsWith("/reach/standings/")
+    ) {
+      const version = await this.ctx.storage.get<number>("version");
       return version === undefined
         ? Response.json(
-            { type: "not-found", message: "No grant" },
+            { type: "not-found", message: "No agent" },
             { status: 404 },
           )
-        : Response.json({ version, grant: null, stopped: null });
+        : Response.json({
+            accountId: Number(url.pathname.split("/").at(-1)),
+            version,
+            ended: false,
+            stopped: null,
+            stoppedBy: null,
+            resumedAt: null,
+            retiredAt: null,
+          });
+    }
+    // Whether an agent holds nothing past a token: it does, for those a test stored (`beyond`).
+    if (request.method === "POST" && url.pathname.endsWith("/within")) {
+      const beyond = (await this.ctx.storage.get<number[]>("beyond")) ?? [];
+      return Response.json({
+        within: !beyond.includes(Number(url.pathname.split("/").at(-2))),
+      });
     }
     // The payer's usage, as the Tenant answers it: the limits it was last delivered, and the
     // counters a test stored (`usage`), else none used.
@@ -687,7 +705,6 @@ class FakeTenantDomain extends FakeRepoDomainBase {
     if (new URL(request.url).pathname !== "/reach/named")
       return super.fetch(request);
     const body: unknown = await request.clone().json();
-    const asked: unknown = Reflect.get(Object(body), "repos");
     // Kept as sent, like every call.
     await super.fetch(request);
     const giving =
@@ -704,9 +721,6 @@ class FakeTenantDomain extends FakeRepoDomainBase {
         (await this.ctx.storage.get(
           giving ? "refusedLater" : "refusedNamed",
         )) ?? [],
-      open: ((await this.ctx.storage.get<number[]>("openNamed")) ?? []).filter(
-        (id) => Array.isArray(asked) && asked.includes(id),
-      ),
     });
   }
 }

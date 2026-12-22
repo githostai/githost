@@ -65,6 +65,7 @@ interface AxeResult {
 }
 declare const document: {
   activeElement: { id: string } | null;
+  elementFromPoint(x: number, y: number): Node | null;
   querySelectorAll(selector: string): {
     forEach(cb: (el: PageElement) => void): void;
   };
@@ -994,10 +995,13 @@ void describe("server rendering", () => {
       on,
       /class="on-before"[^>]*><time[^>]*>[^<]*<\/time>: Making the index load faster/,
     );
-    // What it may do: where it works and whether it starts agents, each with its limits, the second
-    // changed in place; then its whole grant in sentences, its limit on pushes as it's written.
+    // What it may do: its role in each repository, taken away in place, and whether it starts agents.
     const may = page.split('id="may-h"')[1]?.split("</section>")[0] ?? "";
-    assert.match(may, /and can change code there/);
+    assert.match(may, /Works in the repositories below\./);
+    assert.match(
+      may,
+      />acceptance\/atlas<\/a>[\s\S]*?Reads<[\s\S]*?aria-label="Take away… acceptance\/atlas from builder-1"/,
+    );
     assert.match(may, /Can make agents, and start and steer them/);
     assert.match(may, /href="[^"]*\?starts=1#starts"[^>]*>\s*Change…/);
     // With the form open, its Save is the page's one loud button: the form awaits an answer, so
@@ -1009,11 +1013,6 @@ void describe("server rendering", () => {
     );
     assert.match(open, /<form id="starts"[^>]*data-awaits/);
     assert.doesNotMatch(page, /<form id="starts"/);
-    assert.match(may, /Can read and change contents\./);
-    assert.match(
-      may,
-      /Pushes and merges only to <code[^>]*>refs\/heads\/agent\/\*<\/code>\./,
-    );
     // And what it lets it start agents on (githost#236).
     assert.match(
       may,
@@ -1066,12 +1065,7 @@ void describe("server rendering", () => {
     assert.doesNotMatch(ledger, /Waiting for an answer from/);
     // Never an empty reason: it would stand where the words for why an agent isn't working go (#470).
     assert.doesNotMatch(ledger, /<p class="on-why"[^>]*>\s*<\/p>/);
-    // What may have stopped it is beside what it asks. Its answer is the way on: a wake without one would only
-    // spend.
-    assert.match(
-      ledger,
-      /It has no role yet in <a href="\/acceptance\/atlas"[^>]*>acceptance\/atlas<\/a>\. Whoever administers it can give it one: its <a href="\/acceptance\/atlas\/people"[^>]*>People<\/a> page says who\./,
-    );
+    // Its answer is the way on: a wake without one would only spend.
     assert.match(ledger, /<a [^>]*href="#write-text"[^>]*>[\s\S]*?Answer/);
     assert.match(ledger, /id="write-text"/);
     assert.doesNotMatch(ledger, /value="wake"/);
@@ -3291,6 +3285,76 @@ void describe("server rendering", () => {
     );
   });
 
+  void test("a web page runs only in githost's own frame (githost#773)", async () => {
+    const cookie = `githost_session=${SESSION}`;
+    const frame = "/acceptance/atlas/frame?path=tally.html";
+    const file = await fetch(`${base}/acceptance/atlas/blob?path=tally.html`, {
+      headers: { cookie },
+    });
+    assert.ok((await file.text()).includes(`data-running="${frame}"`));
+    // It may frame that one address, and no other of githost's.
+    const framed = (file.headers.get("content-security-policy") ?? "")
+      .split(";")
+      .find((part) => part.trim().startsWith("frame-src "));
+    assert.ok(
+      framed?.split(" ").includes(`${base}/acceptance/atlas/frame`) === true,
+      framed,
+    );
+    const asked = (headers: Record<string, string>, path = frame) =>
+      fetch(base + path, {
+        headers: { cookie, ...headers },
+        redirect: "manual",
+      });
+    const ours = {
+      "sec-fetch-dest": "iframe",
+      "sec-fetch-site": "same-origin",
+    };
+    const ran = await asked(ours);
+    assert.equal(ran.status, 200);
+    assert.equal(ran.headers.get("content-type"), "text/html; charset=utf-8");
+    assert.match(
+      ran.headers.get("content-security-policy") ?? "",
+      /^sandbox allow-scripts allow-forms; default-src 'none';.*frame-ancestors 'self'$/,
+    );
+    assert.equal(ran.headers.get("x-frame-options"), null);
+    const text = await ran.text();
+    assert.ok(text.startsWith("<!doctype html><script>"));
+    assert.ok(text.includes("<h1>Tally</h1>") && !text.includes("\uFEFF"));
+    // A pull request's version, which may be a fork's, isn't said to be the repository's.
+    const theirs = await fetch(
+      `${base}/acceptance/atlas/open?ref=${encodeURIComponent("refs/pull/9/head")}&path=tally.html`,
+      { headers: { cookie } },
+    );
+    const line = /class="rp-who"[^]*?<\/p>/
+      .exec(await theirs.text())?.[0]
+      .replace(/<[^>]*>/g, " ")
+      .replace(/\s+/g, " ");
+    assert.ok(line !== undefined, String(theirs.status));
+    assert.match(
+      line,
+      /From pull request #9, not part of atlas\. Not a githost page\./,
+    );
+    // Opened by itself, or framed by another site, it's the file's page.
+    for (const other of [
+      {},
+      { "sec-fetch-dest": "document", "sec-fetch-site": "same-origin" },
+      { "sec-fetch-dest": "iframe", "sec-fetch-site": "cross-site" },
+    ]) {
+      const res = await asked(other);
+      assert.equal(res.status, 303);
+      assert.equal(
+        res.headers.get("location"),
+        "/acceptance/atlas/blob?path=tally.html",
+      );
+    }
+    // Nothing but a web page runs, whatever it's asked as.
+    const script = await asked(
+      ours,
+      "/acceptance/atlas/frame?path=src/parse.ts",
+    );
+    assert.equal(script.status, 303);
+  });
+
   void test("the Overview and /tree are served", async () => {
     for (const p of [
       "/acceptance/atlas",
@@ -5466,7 +5530,7 @@ void describe("server rendering", () => {
       mine,
       /Added to<\/dt><dd[^>]*><a[^>]*>2 repositories<\/a><\/dd><\/div>\s*<div[^>]*><dt[^>]*>Last active<\/dt><dd[^>]*><time/,
     );
-    // Revoked last, saying when it was created: its grants stay while it's
+    // Revoked last, saying when it was created: its roles stay while it's
     // revoked, so no count reads as none.
     assert.match(mine, /ada\/builder-1[\s\S]*ada\/old-bot/);
     assert.match(
@@ -5481,7 +5545,7 @@ void describe("server rendering", () => {
     // Settings › Agents.
     assert.match(
       mine,
-      /Your organizations' agents[\s\S]*href="\/orgs\/acceptance\/settings\/agents"[^>]*>acceptance's agents</,
+      /Your organizations' agents[\s\S]*href="\/orgs\/acceptance\/settings\/agents"[^>]*>acceptance's settings</,
     );
     // An org's agents, for its owner: the same panel, on the org's Account, in its settings.
     assert.match(
@@ -6232,7 +6296,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       await removing("acceptance/scout"),
-      /Take acceptance\/scout off acceptance\?[\s\S]*It loses every role it has here, and so do the 3 agents it made\. You can give roles back by hand\./,
+      /Remove acceptance\/scout from acceptance\?[\s\S]*It loses every role it has here, and so do the 3 agents it made\. You can give roles back by hand\./,
     );
     // And the saved keys they gave, by repository, each to untick; what's unticked goes before they do (githost#422).
     const use = `7.2.${String(2 ** 40 + 1)}`;
@@ -6570,7 +6634,7 @@ void describe("server rendering", () => {
       /data-login="acceptance\/triage"[\s\S]*?<\/li>/.exec(page)?.[0] ?? "";
     assert.match(
       triage.replace(/<[^>]+>/g, "").replace(/\s+/g, " "),
-      /added directly, limited to Read by its grant\s*team core's Maintain doesn't reach agents/,
+      /added directly\s*team core's Maintain doesn't reach agents/,
     );
     assert.ok(
       page.indexOf('id="people-read"') <
@@ -7947,57 +8011,6 @@ void describe("server rendering", () => {
       ),
       /<h2 id="grant-h"[^>]*>Change acceptance\/scout(?:'|&#39;)s access<\/h2>/,
     );
-    // One that works only elsewhere says so, with what was chosen still there.
-    const elsewhere = await (
-      await post({
-        action: "change",
-        login: "acceptance/scout",
-        permission: "maintain",
-        patterns: "",
-        paths: "docs/",
-      })
-    ).text();
-    assert.match(
-      elsewhere,
-      /acceptance\/scout can(?:'|&#39;)t be given access here\.[\s\S]*acceptance\/atlas isn(?:'|&#39;)t one of them\./,
-    );
-    assert.doesNotMatch(elsewhere, /Couldn't save\./);
-    assert.match(elsewhere, /value="maintain" checked/);
-    // An organization's owner can't set their member's agent's grant: they're told who can.
-    assert.match(
-      elsewhere,
-      /acceptance can add acceptance\/atlas to them; then save this\./,
-    );
-    assert.doesNotMatch(elsewhere, /value="change-widen"/);
-    const mine = await (
-      await post({
-        action: "add",
-        login: "ada/builder-1",
-        permission: "maintain",
-        patterns: "",
-        paths: "",
-      })
-    ).text();
-    assert.match(
-      mine,
-      /Add acceptance\/atlas to them, and it gets what you chose here\.[\s\S]*?name="action" value="add-widen"[^>]*>Add acceptance\/atlas and save</,
-    );
-    // Its own person may, and the refusal offers both in one act: the repository added to its grant,
-    // then the role (push here: the mock refuses maintain whatever the grant says).
-    const widened = await post({
-      action: "change-widen",
-      login: "acceptance/scout",
-      permission: "push",
-      patterns: "",
-      paths: "",
-    });
-    assert.equal(widened.status, 303);
-    assert.match(
-      decodeURIComponent(
-        (widened.headers.get("location") ?? "").replaceAll("+", " "),
-      ),
-      /done=acceptance\/scout can now work in acceptance\/atlas, as Write\./,
-    );
     // Another owner's agent with nothing here yet is invited, and its person accepts for it.
     const invitedAgent = await post({
       action: "add",
@@ -8012,20 +8025,6 @@ void describe("server rendering", () => {
         (invitedAgent.headers.get("location") ?? "").replaceAll("+", " "),
       ),
       /done=ada\/builder-1 is invited as Triage\. It can reach the repository once ada accepts for it\./,
-    );
-    // Somebody else's agent: auth refuses its grant, and nothing is given.
-    const notTheirs = await (
-      await post({
-        action: "add-widen",
-        login: "ada/builder-1",
-        permission: "push",
-        patterns: "",
-        paths: "",
-      })
-    ).text();
-    assert.match(
-      notTheirs,
-      /Couldn(?:'|&#39;)t save\.[\s\S]*Only whoever may set its grant can/,
     );
     // One its person brought, writing here: who, and that it's held to them; changing it makes it an
     // administrator's, and removing it holds.
@@ -8126,7 +8125,7 @@ void describe("server rendering", () => {
       ),
       /done=hopper is invited as Write\. They can reach the repository once they accept\. Their pushes are limited from then\./,
     );
-    // An organization's own agent takes a role its grant allows; one past it is refused in the Tenant's words.
+    // An organization's own agent is given a role as anyone else is.
     const lookout = {
       action: "add",
       login: "acceptance/lookout",
@@ -8137,13 +8136,6 @@ void describe("server rendering", () => {
       where(await post({ ...lookout, permission: "pull" })),
       /done=acceptance\/lookout can now reach the repository as Read\./,
     );
-    const own = await post({ ...lookout, permission: "admin" });
-    assert.equal(own.status, 200);
-    const refused = await own.text();
-    assert.match(refused, /at most write on any repository/);
-    assert.doesNotMatch(refused, /That didn(?:'|&#39;)t work/);
-    assert.match(refused, /How to change its grant<\/a>/);
-    assert.match(refused, /value="acceptance\/lookout"/);
     // A role sent without its limits isn't taken as having none.
     assert.match(
       where(
@@ -8401,6 +8393,17 @@ void describe("server rendering", () => {
   void test("a secret's form names only repositories its person reads, and saves for no other", async () => {
     const cookie = `githost_session=${SESSION}`;
     const at = "/settings/codespaces/secrets";
+    // One for no repository says nobody gets it: on its row, and as it's saved.
+    const saved = await (
+      await fetch(`${base}/settings/codespaces?did=added&secret=NPM_TOKEN`, {
+        headers: { cookie },
+      })
+    ).text();
+    assert.match(
+      saved,
+      /No repository is chosen, so nobody gets it yet\. <a href="\/settings\/codespaces\/secrets\/NPM_TOKEN\/edit"[^>]*>Choose repositories<\/a>/,
+    );
+    assert.equal(saved.split("No repository is chosen").length - 1, 2);
     const form = await (
       await fetch(`${base}${at}/DEPLOY_TOKEN/edit`, { headers: { cookie } })
     ).text();
@@ -10197,6 +10200,106 @@ void describe("in a browser", () => {
     ]);
     return ctx;
   }
+
+  for (const width of [390, 1280])
+    void test(`a web page in a repository runs, remembers, and can't leave (githost#773, ${width})`, async (t) => {
+      if (browser === undefined) return t.skip(browserError);
+      const ctx = await signedIn("light", width);
+      const page = await ctx.newPage();
+      const at = `${base}/acceptance/atlas/blob?path=tally.html`;
+      const shown = page.frameLocator("[data-page] iframe");
+      const count = async (): Promise<string> => {
+        const n = shown.locator("#n");
+        await n.waitFor();
+        return (await n.textContent()) ?? "";
+      };
+      await page.goto(at);
+      assert.equal(await count(), "0");
+      const says = page.locator("[data-says]");
+      await says.filter({ hasText: "cdn.example.com" }).waitFor();
+      assert.equal(
+        await says.textContent(),
+        "This page asks for a script from cdn.example.com, which isn't loaded here.",
+      );
+      await shown.getByRole("button", { name: "Add one" }).click();
+      await shown.getByRole("button", { name: "Add one" }).click();
+      assert.equal(await count(), "2");
+      // Whose it is stays in sight, and on a phone nothing else of the file's page does.
+      assert.match(
+        (await page.locator(".rp-who").innerText()).replace(/\s+/g, " "),
+        /^Made by .+ in atlas\. Not a githost page\.$/,
+      );
+      assert.equal(
+        await page.locator("[data-file-bar]").isVisible(),
+        width > 767,
+      );
+      await page.reload();
+      assert.equal(await count(), "2");
+
+      // The page can scroll what's around it, and the line that says whose it is stays in sight all the same.
+      const scrolledTo = async (): Promise<number> => {
+        await shown.locator("body").evaluate((body) => {
+          body.insertAdjacentHTML(
+            "beforeend",
+            '<p style="margin-top: 3000px"></p>',
+          );
+          body.lastElementChild?.scrollIntoView({ block: "end" });
+        });
+        await new Promise((r) => setTimeout(r, 500));
+        // On top of whatever else is there, not only inside the window.
+        return page.locator(".rp-who").evaluate((who) => {
+          const r = who.getBoundingClientRect();
+          const top = document.elementFromPoint(r.left + 20, r.top + 5);
+          return top !== null && who.contains(top) ? r.top : -1;
+        });
+      };
+      const line = await scrolledTo();
+      assert.ok(line >= 0 && line < 720, String(line));
+      if (width > 767)
+        assert.ok((await page.evaluate(() => scrollY)) > 0, "it did scroll");
+
+      // Filling the window, it's the same page with the same count.
+      await page.goto(`${base}/acceptance/atlas/open?path=tally.html`);
+      assert.equal(await count(), "2");
+      assert.ok((await scrolledTo()) < 100);
+      assert.ok((await scrolledTo()) >= 0);
+      // A link goes nowhere by itself: the page around it offers it.
+      await shown.getByRole("link", { name: "Soup" }).click();
+      const leave = says.getByRole("link", {
+        name: "Open recipes.example.com",
+      });
+      await leave.waitFor();
+      assert.equal(
+        await leave.getAttribute("href"),
+        "https://recipes.example.com/soup",
+      );
+      // One that reloads itself comes back as it was.
+      await new Promise((r) => setTimeout(r, 5_000));
+      await shown.getByRole("button", { name: "Start over" }).click();
+      await new Promise((r) => setTimeout(r, 3_000));
+      assert.equal(await count(), "2");
+      await page.getByRole("button", { name: "More about this page" }).click();
+      await page.getByRole("button", { name: "Start afresh…" }).click();
+      await page.getByRole("button", { name: "Forget it all" }).click();
+      await shown.locator("#n", { hasText: "0" }).waitFor();
+
+      // Signed out in another tab, this one keeps nothing more of theirs.
+      const other = await ctx.newPage();
+      await other.goto(`${base}/acceptance/atlas/blob?path=README.md`);
+      await other.evaluate(() => {
+        localStorage.setItem("pages-left", "1");
+      });
+      await page.bringToFront();
+      await shown.getByRole("button", { name: "Add one" }).click();
+      await says.filter({ hasText: "Somebody signed out" }).waitFor();
+      assert.deepEqual(
+        await page.evaluate(() =>
+          Object.keys(localStorage).filter((k) => k.startsWith("page:")),
+        ),
+        [],
+      );
+      await ctx.close();
+    });
 
   // A desktop and a phone: target size and reflow faults often show at one width only.
   for (const scheme of ["light", "dark"] as const)

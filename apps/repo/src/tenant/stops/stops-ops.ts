@@ -3,7 +3,7 @@ import { HttpError } from "@githost/lib/http-error";
 import * as AgentWork from "../../agent-work/agent-work.ts";
 import { mintRepoSeal } from "../../repo/mint.ts";
 import * as RepoClient from "../../repo/repo-client.ts";
-import { isCutOff, storedGrant } from "../reach/reach-grant.ts";
+import { isCutOff } from "../reach/agent-standing.ts";
 import * as ReachSql from "../reach/reach-sql.ts";
 import type * as Tenant from "../tenant.ts";
 import * as ViewsOps from "../views/views-ops.ts";
@@ -23,11 +23,8 @@ async function left(
 ): Promise<Stops.Left> {
   const { sql } = access.context;
   ViewsOps.requireAgentReader(access, accountId);
-  const held = ReachSql.selectGrant(sql, accountId);
-  if (
-    held === undefined ||
-    !isCutOff({ grant: storedGrant(held.limits), stopped: held.stopped })
-  )
+  const held = ReachSql.selectStanding(sql, accountId);
+  if (held === undefined || !isCutOff(held))
     throw new HttpError({
       status: 404,
       type: "not-found",

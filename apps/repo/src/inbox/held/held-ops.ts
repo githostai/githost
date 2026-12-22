@@ -1,7 +1,7 @@
 // An agent whose other acts are refused may still message whoever answers for it (githost#77): its
 // owner, and up its chain through who made it, read from the directory at the call. The refusals
 // held for this are the ones about its authority, never its credential: suspended (`agent-stopped`),
-// a grant that hasn't reached its home (`no-grant`, `grant-pending`), and a fine-grained token on a
+// a standing that hasn't reached its home (`no-grant`, `grant-pending`), and a fine-grained token on a
 // route that takes the full credential. A seal that doesn't verify, has expired, or names a revoked or
 // retired agent is refused before anything is held, and the directory's check refuses a retired or
 // revoked agent again. `grant-stale` isn't held: the front fetches a fresh seal and asks once more,
@@ -56,7 +56,7 @@ function heldOf(
     case "grant-pending":
       return {
         state: "grant-not-home",
-        why: "its grant hasn't reached its home, so it may do nothing else",
+        why: "whether it may act hasn't reached its home yet, so it may do nothing else",
       };
     default:
       return {

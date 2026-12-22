@@ -1,5 +1,6 @@
 // The agents, tree and connector aspects' contract fixtures (the runner's are runner.ts).
 
+import type { Given } from "@githost/lib/agent-roles";
 import type * as Agents from "../../src/agents/agents.ts";
 import type * as Connector from "../../src/connector/connector.ts";
 import { ACCOUNTS, type Fixture } from "./fixture.ts";
@@ -23,7 +24,9 @@ const create = {
     name: "builder",
     displayName: null,
     budget: null,
-    grant: null,
+    given: null,
+    models: null,
+    effort: null,
     mayStart: true,
     secrets: [],
   },
@@ -60,7 +63,6 @@ const create = {
       },
     },
     notGiven: [],
-    takesPart: [],
   },
   match: [],
 } satisfies Fixture<Agents.CreateBody, Agents.Created>;
@@ -76,7 +78,9 @@ const createTaken = {
     name: "scout",
     displayName: null,
     budget: null,
-    grant: null,
+    given: null,
+    models: null,
+    effort: null,
     mayStart: true,
     secrets: [],
   },
@@ -96,7 +100,9 @@ const createElsewhere = {
     name: "spy",
     displayName: null,
     budget: null,
-    grant: null,
+    given: null,
+    models: null,
+    effort: null,
     mayStart: true,
     secrets: [],
   },
@@ -231,36 +237,6 @@ const child = {
   match: [],
 } satisfies Fixture<Agents.ChildBody, null>;
 
-const narrow = {
-  name: "only an agent's own creator narrows it with its grant",
-  method: "POST",
-  route: "/tree/narrow",
-  path: "/tree/narrow",
-  account: "agent",
-  caller: { kind: "service", iss: "auth", purpose: "tree", for: "stranger" },
-  body: {
-    chosen: {
-      by: ACCOUNTS.person,
-      at: 1_700_000_000_000,
-      grant: {
-        scopes: {},
-        repos: [],
-        refs: null,
-        paths: null,
-        expiresAt: null,
-        makesRepos: false,
-      },
-    },
-    version: 1,
-  },
-  status: 403,
-  answer: {
-    type: "forbidden",
-    message: "Only the agent's creator narrows it with its own grant",
-  },
-  match: [],
-} satisfies Fixture<Agents.NarrowBody, unknown>;
-
 const making = {
   name: "only an agent makes a child at its own object",
   method: "POST",
@@ -270,14 +246,8 @@ const making = {
   caller: { kind: "service", iss: "auth", purpose: "tree", for: "person" },
   body: {
     childId: ACCOUNTS.agent,
-    grant: {
-      scopes: {},
-      repos: [],
-      refs: null,
-      paths: null,
-      expiresAt: null,
-      makesRepos: false,
-    },
+    models: null,
+    effort: null,
     budget: null,
     tokenId: null,
   },
@@ -340,60 +310,8 @@ const code = {
   match: [],
 } satisfies Fixture<Connector.CodeBody, Connector.Code>;
 
-const narrowed: Agents.Grant = {
-  scopes: { contents: "read" },
-  repos: [7],
-  refs: null,
-  paths: null,
-  expiresAt: null,
-  makesRepos: false,
-};
-
-const narrowGrant = {
-  name: "an agent's person owner narrows its grant: the version goes up",
-  method: "PUT",
-  route: "/grant",
-  path: "/grant",
-  account: "agent",
-  caller: { kind: "seal", as: "person", token: "session" },
-  body: { grant: narrowed, version: 0 },
-  status: 200,
-  answer: { grant: narrowed, version: 1 },
-  match: ["grant", "version"],
-} satisfies Fixture<Agents.GrantBody, Agents.GrantView>;
-
-const staleGrant = {
-  name: "a grant set on a version that has changed is refused",
-  method: "PUT",
-  route: "/grant",
-  path: "/grant",
-  account: "agent",
-  caller: { kind: "seal", as: "person", token: "session" },
-  body: { grant: { ...narrowed, scopes: { contents: "write" } }, version: 7 },
-  status: 409,
-  answer: {
-    type: "grant-changed",
-    message:
-      "This agent's grant changed since you read it (version 0 now, not 7): read it again",
-  },
-  match: ["type"],
-} satisfies Fixture<Agents.GrantBody, Agents.GrantView>;
-
-const addGrantRepository = {
-  name: "an agent's person owner adds one repository to the list its grant keeps it to",
-  method: "POST",
-  route: "/grant/repositories",
-  path: "/grant/repositories",
-  account: "agent",
-  caller: { kind: "seal", as: "person", token: "session" },
-  body: { repoId: 8 },
-  status: 200,
-  answer: { grant: { ...narrowed, repos: [7, 8] }, version: 1 },
-  match: ["grant", "version"],
-} satisfies Fixture<{ repoId: number }, Agents.GrantView>;
-
 const treeNear = {
-  name: "an agent's tree, to its person owner: its chain, and its grant because the owner is near",
+  name: "an agent's tree, to its person owner: its chain",
   method: "GET",
   route: "/tree",
   path: "/tree",
@@ -409,25 +327,12 @@ const treeNear = {
     retired: null,
     cascade: null,
     stopped: null,
-    grant: {
-      grant: {
-        scopes: { contents: "read" },
-        repos: "all",
-        refs: null,
-        paths: null,
-        expiresAt: null,
-        makesRepos: false,
-      },
-      version: 0,
-    },
-    narrowed: [],
-    narrowedMore: false,
   },
-  match: ["accountId", "creatorId", "chain", "ownerId", "grant", "narrowed"],
+  match: ["accountId", "creatorId", "chain", "ownerId"],
 } satisfies Fixture<null, Agents.Tree>;
 
 const treeFar = {
-  name: "an agent's tree, to someone not near: no grant and no narrowings",
+  name: "an agent's tree, to someone not near",
   method: "GET",
   route: "/tree",
   path: "/tree",
@@ -444,7 +349,7 @@ const treeFar = {
     cascade: null,
     stopped: null,
   },
-  match: ["accountId", "creatorId", "chain", "ownerId", "grant", "narrowed"],
+  match: ["accountId", "creatorId", "chain", "ownerId"],
 } satisfies Fixture<null, Agents.Tree>;
 
 const adopt = {
@@ -468,18 +373,41 @@ const adopt = {
 const mayStartOff = {
   name: "its owner turns off whether an agent may start agents (githost#530)",
   method: "PUT",
-  route: "/may-start",
-  path: "/may-start",
+  route: "/starts",
+  path: "/starts",
   account: "agent",
   caller: { kind: "seal", as: "person", token: "session" },
   body: { mayStart: false },
   status: 200,
-  answer: { mayStart: false },
-  match: ["mayStart"],
-} satisfies Fixture<
-  { readonly mayStart: boolean },
-  { readonly mayStart: boolean }
->;
+  answer: { mayStart: false, models: null, effort: null },
+  match: ["mayStart", "models", "effort"],
+} satisfies Fixture<Agents.StartsBody, Agents.Starts>;
+
+const starts = {
+  name: "an agent's person owner reads whether it may start agents, and on what",
+  method: "GET",
+  route: "/starts",
+  path: "/starts",
+  account: "agent",
+  caller: { kind: "seal", as: "person", token: "session" },
+  body: null,
+  status: 200,
+  answer: { mayStart: true, models: null, effort: null },
+  match: ["mayStart", "models", "effort"],
+} satisfies Fixture<null, Agents.Starts>;
+
+const giveRepositories = {
+  name: "an agent's person owner gives it repositories at one role",
+  method: "POST",
+  route: "/repositories",
+  path: "/repositories",
+  account: "agent",
+  caller: { kind: "seal", as: "person", token: "session" },
+  body: { role: "write", repos: [7] },
+  status: 200,
+  answer: { notGiven: [] },
+  match: ["notGiven"],
+} satisfies Fixture<Given, Agents.NamedView>;
 
 const memberLeft = {
   name: "a member left the organization: its walk of their tokens starts",
@@ -536,9 +464,8 @@ const AGENTS_FIXTURES = {
   ownerDemoted,
   treeNear,
   treeFar,
-  narrowGrant,
-  addGrantRepository,
-  staleGrant,
+  starts,
+  giveRepositories,
   create,
   createTaken,
   createElsewhere,
@@ -548,7 +475,6 @@ const AGENTS_FIXTURES = {
   retire,
   child,
   making,
-  narrow,
   rechain,
   markListed,
   code,
