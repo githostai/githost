@@ -1,7 +1,7 @@
 // Push hooks that misbehave, on a trial githost (./up.ts, with --acceptance), beside other repositories whose
 // pushes go through the same hooks Worker: only Cloudflare enforces an isolate's CPU and memory, so only a
 // deploy shows whether a bad hook is contained (apps/hooks/src/contract.ts HOOK_LIMITS).
-//   node scripts/trial/bad-hooks.ts --host trial.example.com --dir ~/.config/githost/trial [--only leaks,spins]
+//   node scripts/trial/bad-hooks.ts --host trial.example.com --dir ~/.config/githost/trial [--only good,spins]
 // Neighbors push all through, each to a repository of its own: most have a well-behaved push hook, and one has
 // none. First alone, for how long a push takes, then while each case's pushes are judged. For each case it says
 // what the pusher was told when the hook was registered, when it judged, and once it was fixed, and how the
@@ -62,7 +62,14 @@ const MB_200 = "new Uint8Array(200 * 1024 * 1024)";
 
 /** What each case's file does. Registered as it stands, then judged by pushes to a branch. */
 const CASES: Readonly<Record<string, string>> = {
-  // 200 MB in one block, and touched, so it's really there.
+  // The same pushes with a hook that does no harm: what they cost the neighbors by themselves.
+  good: GOOD,
+  // 200 MB in 10 MB blocks, each touched, so it's really there.
+  "allocates in blocks": file(
+    "",
+    "const all = []; for (let n = 0; n < 20; n++) { const b = new Uint8Array(10 * 1024 * 1024); for (let i = 0; i < b.length; i += 4096) b[i] = 1; all.push(b); } if (all.length === 1) return;",
+  ),
+  // 200 MB in one block.
   allocates: file(
     "",
     `const b = ${MB_200}; for (let i = 0; i < b.length; i += 4096) b[i] = 1; if (b[4096] === 2) return { refuse: "no" };`,
@@ -84,7 +91,7 @@ const CASES: Readonly<Record<string, string>> = {
   spins: file("", "for (;;);"),
   "spins as it loads": file("for (;;);", "return;"),
   // Registration loads it once and sees nothing wrong, half the time.
-  "spins as it loads, sometimes": file(
+  "sometimes spins as it loads": file(
     "if (Math.random() < 0.5) for (;;);",
     "return;",
   ),
@@ -161,6 +168,8 @@ class Repo {
       "origin",
       `${base}/acceptance/${name}.git`,
     );
+    // What each round's commit is taken off again, down to.
+    await repo.#git("commit", "-q", "--allow-empty", "-m", "Begin");
     return repo;
   }
   #git(...args: string[]): Promise<{ stdout: string; stderr: string }> {
@@ -208,11 +217,14 @@ class Repo {
   async judged(count: number): Promise<Pushed[]> {
     await this.#commit("work.txt", `${String(this.#n)} ${String(Date.now())}`);
     const from = this.#n;
-    return Promise.all(
+    const pushed = await Promise.all(
       Array.from({ length: count }, (_, i) =>
         this.#push(`refs/heads/b${String(from)}-${String(i)}`),
       ),
     );
+    // Off again, so that a later push of register.ts changes nothing else: a repair goes through on its own.
+    await this.#git("reset", "-q", "--hard", "HEAD~1");
+    return pushed;
   }
 }
 
