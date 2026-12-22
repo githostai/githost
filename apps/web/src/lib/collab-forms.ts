@@ -176,6 +176,8 @@ export interface PullWrites {
   /** Auto-merge on: it joins the queue once it's ready. */
   mergeWhenReady(): Promise<{ base: string }>;
   setDraft(draft: boolean): Promise<void>;
+  /** Whether the base's maintainers may push to a fork's branch; refused where that would give nobody anything. */
+  allowMaintainers(allow: boolean): Promise<void>;
   /** The base's latest commits into the head branch; refused when `head` is no longer its tip. */
   updateBranch(u: {
     method: "merge" | "rebase";
@@ -605,6 +607,16 @@ export async function pullAction(
       return {
         done: draft ? "Converted to draft." : "Marked ready for review.",
         anchor: "merge",
+      };
+    }
+    case "maintainers": {
+      const allow = formText(form, "allow") === "1";
+      await w.allowMaintainers(allow);
+      return {
+        done: allow
+          ? "Maintainers can push to this branch."
+          : "Maintainers can no longer push to this branch.",
+        anchor: "side-maintainers",
       };
     }
     case "update-branch": {

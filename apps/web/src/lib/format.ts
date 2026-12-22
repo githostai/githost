@@ -397,6 +397,7 @@ export const settingsPath = (
     | "blocked_users"
     | "security-log"
     | "agents"
+    | "keys"
     | "runners"
     | "billing",
 ) => `/settings${section !== undefined ? `/${section}` : ""}`;
