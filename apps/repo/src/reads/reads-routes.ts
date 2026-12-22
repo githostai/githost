@@ -40,7 +40,7 @@ const READS_ROUTES: readonly Route[] = [
     accepts: [service(FRONTS, "reads")],
     subrequests: 5,
     summary:
-      "Repository search over the reader's home and sources (?q=&cursor=&limit=); with rank=bm25, also the fact stores' tree (one call), scored together by BM25.",
+      "Repository search over the reader's home and sources (?q=&cursor=&limit=); with ?owner= and no words to rank, over that owner's Tenant alone, as it ranks the reader (the directory's login ≤2, the child 1); with rank=bm25, also the fact stores' tree (one call), scored together by BM25.",
   },
   {
     aspect: "reads",

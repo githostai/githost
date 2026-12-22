@@ -198,4 +198,61 @@ export default async function walk(w: Walk): Promise<void> {
   await says("removed", /Removed\. DEPLOY_TOKEN is gone/);
   await open("/settings/keys/77").catch(() => undefined);
   await says("a key that isn't there", /isn't here anymore/);
+
+  // An agent asks for keys in its repository: one githost doesn't know, one whose address isn't the service's, and one
+  // that names no requests.
+  const asks = async (body: unknown) => {
+    const r = await fetch(`${base}/api/repos/harbor/host/keys/asks`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${seed.agents["harbor/lead"] ?? ""}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+    const t = await r.text();
+    check("lead asks for a key", r.ok, t.slice(0, 300));
+    return `/harbor/host/settings/keys/asks/${/"id":(\d+)/.exec(t)?.[1] ?? "0"}`;
+  };
+  const bearer = [{ header: "authorization", how: "bearer" }];
+  const unknown = await asks({
+    name: "TIDE_TABLES_KEY",
+    why: "To put today's tides on the harbor page.",
+    where: {
+      hosts: ["api.tides.example"],
+      headers: [{ header: "x-api-key", how: "bare" }],
+      calls: [{ name: "read the tides", method: "GET", path: "/v1/tides/**" }],
+    },
+  });
+  await open(unknown);
+  await says(
+    "asks for the address",
+    /asked for api\.tides\.example ?\. Type it from where you got the key/,
+  );
+  check(
+    "the address is its person's to type",
+    (await page.inputValue("#key-hosts")) === "",
+  );
+  await four("ask-unknown");
+  const elsewhere = await asks({
+    name: "CLOUDFLARE_API_TOKEN",
+    why: "To clear the cache after a deploy.",
+    where: {
+      hosts: ["api.cloudflare.com.example.net"],
+      headers: bearer,
+      calls: null,
+    },
+  });
+  await open(elsewhere);
+  await says("says which requests it didn't name", /It didn't say which/);
+  check(
+    "the service's own address is filled in",
+    (await page.inputValue("#key-hosts")) === "api.cloudflare.com",
+  );
+  await four("ask-elsewhere");
+  await open(unknown);
+  await page.fill("#key-key", "not-a-real-key-5");
+  await page.fill("#key-hosts", "api.tides.example");
+  await press(/^Save it and let/);
+  await says("answered", /TIDE_TABLES_KEY/);
 }

@@ -4459,7 +4459,7 @@ function fakePulls(s: Sent): Answer | undefined {
         sha: "f".repeat(40),
         applied: numbersOf(field(s.body, "comments")),
         revision: 2,
-      } satisfies Awaited<ReturnType<typeof PullsClient.applySuggestions>>,
+      } satisfies Pulls.Applied,
     };
   if (/^\/pulls\/\d+\/auto-merge$/.test(path))
     return s.method === "PUT"

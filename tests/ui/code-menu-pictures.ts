@@ -37,7 +37,6 @@ try {
         const ctx = await b.newContext({
           viewport: { width, height: 900 },
           colorScheme,
-          bypassCSP: true,
           isMobile: width < 500,
         });
         await ctx.addCookies([

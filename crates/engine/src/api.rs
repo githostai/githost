@@ -527,9 +527,9 @@ fn side_size(g: &gix::Repository, (id, mode): &Side) -> Res<u64> {
 
 /// One changed file as a diff read returns it: `{path, oldPath, status, additions, deletions,
 /// binary, patch, lines, omitted, sha, changes}`. Its header (path, status, counts) always; its
-/// patch, and `hl`, only within `budget`. `omitted`: null (inline), "budget", "large", "binary",
+/// patch only within `budget`, and its `hl` after it (code.rs `DiffHl::color`). `omitted`: null (inline), "budget", "large", "binary",
 /// "generated", or "whitespace" (with whitespace hidden, its only change was whitespace). `additions`, `deletions`, `lines` and `changes` are null where it wasn't read.
-pub(crate) fn budgeted(g: &gix::Repository, c: &Changed, budget: &mut Budget, ws: Whitespace, hl: Option<&mut super::code::DiffHl>) -> Res<Value> {
+pub(crate) fn budgeted(g: &gix::Repository, c: &Changed, budget: &mut Budget, ws: Whitespace) -> Res<Value> {
     let (osize, nsize) = (side_size(g, &c.old)?, side_size(g, &c.new)?);
     let sha = if c.status == "deleted" { c.old.0 } else { c.new.0 }.to_string();
     let head = |omitted: &str| {
@@ -575,12 +575,7 @@ pub(crate) fn budgeted(g: &gix::Repository, c: &Changed, budget: &mut Budget, ws
             v["patch"] = Value::Null;
             v["omitted"] = json!(why);
         }
-        None => {
-            v["omitted"] = Value::Null;
-            if let Some(h) = hl {
-                h.annotate(&mut v, c.from.as_deref().unwrap_or(&c.path), &c.path, (&c.old.0, &od), (&c.new.0, &nd));
-            }
-        }
+        None => v["omitted"] = Value::Null,
     }
     Ok(v)
 }
@@ -608,7 +603,7 @@ pub(crate) fn diff_paged(
     range: Option<(usize, usize)>,
     stats: bool,
     ws: Whitespace,
-    mut hl: Option<&mut super::code::DiffHl>,
+    hl: Option<&mut super::code::DiffHl>,
 ) -> Res<Paged> {
     let (changes, more) = tree_changes(g, old, new, MAX_CHANGES, "added")?;
     let total = changes.len();
@@ -616,17 +611,17 @@ pub(crate) fn diff_paged(
     let mut files = Vec::new();
     let mut budget = Budget::page();
     let page: Vec<&Changed> = changes.iter().skip(from_i).take(count).collect();
-    if let Some(h) = hl.as_deref_mut() {
-        h.prewarm(g, &page);
+    for c in &page {
+        files.push(budgeted(g, c, &mut budget, ws)?);
     }
-    for c in page {
-        files.push(budgeted(g, c, &mut budget, ws, hl.as_deref_mut())?);
+    if let Some(h) = hl {
+        h.color(g, &page, &mut files);
     }
     let stats = if stats {
         let mut counting = Budget::counts();
         let (mut adds, mut dels, mut partial) = (0u64, 0u64, more);
         for c in &changes {
-            let v = budgeted(g, c, &mut counting, ws, None)?;
+            let v = budgeted(g, c, &mut counting, ws)?;
             match (v["additions"].as_u64(), v["deletions"].as_u64()) {
                 (Some(a), Some(d)) => (adds, dels) = (adds + a, dels + d),
                 _ => partial = true,
@@ -671,7 +666,7 @@ pub(crate) fn diff_with(cfg: &Cfg, g: &gix::Repository, o: &Value, merge_base: &
         Some(c) => Some(g.find_commit(c)?.tree_id()?.detach()),
         None => None,
     };
-    let mut hl = o.get("hl").and_then(Value::as_bool).unwrap_or(false).then(|| super::code::DiffHl::new(cfg));
+    let mut hl = o.get("hl").and_then(Value::as_bool).unwrap_or(false).then(|| super::code::DiffHl::new(cfg, o));
     // `perPage` (≤ 100; 0: no files) and `page` (from 1): only that page's files are built.
     // Absent, perPage is MAX_DIFF_PAGE: no call builds more than that many patches.
     let per_page = o.get("perPage").and_then(Value::as_u64).unwrap_or(MAX_DIFF_PAGE).min(MAX_DIFF_PAGE) as usize;

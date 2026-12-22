@@ -23,6 +23,7 @@ import overflowed0003 from "../../migrations/session-overflowed/0003-cannot-star
 import link0001 from "../../migrations/session-link/0001-link.sql";
 import place0001 from "../../migrations/session-place/0001-githost.sql";
 import retiredWork0001 from "../../migrations/session-retired-work/0001-retired-work.sql";
+import left0001 from "../../migrations/session-left/0001-left.sql";
 import from0001 from "../../migrations/session-from/0001-initial.sql";
 import limit0001 from "../../migrations/session-limit/0001-limit.sql";
 import open0001 from "../../migrations/session-open/0001-indexes.sql";
@@ -157,6 +158,9 @@ const fromMigrations: readonly Migration[] = [
     name: "retired-work",
     sql: retiredWork0001,
   },
+  // That its agent left it for another machine (githost#780): a column of Session, after session-retired-work, which
+  // its indexes read.
+  { aspect: "session-left", version: 1, name: "left", sql: left0001 },
   // Sessions past those kept as rows of Session (githost#765): an aspect of its own,
   // after everything that makes Session's columns.
   { aspect: "session-past", version: 1, name: "past", sql: past0001 },
@@ -198,7 +202,7 @@ const COLUMNS =
   "message, renews, resumes, resumed, freshWhy, nativeId, workdir, endedAt, endedWhy, unheardAt, " +
   "goalSetAt, goalSetBy, goalVersion, endedBy, wokenBy, wokenAt, wokenFrom, overflowed, kept, lastMoveSeq, wakeRefused, cause, waitsUntil, " +
   "remoteControlUrl, remoteControlLink, activity, activitySince, activityAt, activityWaits, activityWakeAt, activityStarted, metered, " +
-  "model, effort, modelFrom, effortFrom, ranModel, ranEffort, place, wokenAlso, stopsBy, asking, retiredWork";
+  "model, effort, modelFrom, effortFrom, ranModel, ranEffort, place, wokenAlso, stopsBy, asking, retiredWork, leftAt";
 
 /** A session row with its guide's columns: the one SELECT every read shares. */
 const SELECT =
@@ -347,6 +351,70 @@ function selectNewestOnRunner(
     )
     .toArray()[0];
   return row === undefined ? undefined : Session.fromRow(row);
+}
+
+/** The agent's newest session on `runner` that ran, whose work its folder there has. */
+function selectLastRanOn(
+  sql: SqlStorage,
+  accountId: number,
+  runner: string,
+): Session.Val | undefined {
+  const row = sql
+    .exec<Session.Row>(
+      SELECT +
+        "WHERE s.accountId = ? AND s.runner = ? AND s.nativeId IS NOT NULL " +
+        "ORDER BY s.startedAt DESC, s.id DESC LIMIT 1",
+      accountId,
+      runner,
+    )
+    .toArray()[0];
+  return row === undefined ? undefined : Session.fromRow(row);
+}
+
+/** The sessions its agent left on githost's own machine and in codespaces (markLeft): one at most for each. */
+function selectLeft(
+  sql: SqlStorage,
+  accountId: number,
+): readonly Session.Val[] {
+  return sql
+    .exec<Session.Row>(
+      SELECT + "WHERE s.accountId = ? AND s.leftAt IS NOT NULL",
+      accountId,
+    )
+    .toArray()
+    .map(Session.fromRow);
+}
+
+/** Whether any of the agent's ended sessions is being saved from githost's own machine (SessionOps.askFolder). */
+function isSaving(sql: SqlStorage, accountId: number): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM Session WHERE accountId = ? AND retiredWork = 'later' AND place = 'githost' LIMIT 1",
+        accountId,
+      )
+      .toArray().length > 0
+  );
+}
+
+/** Its agent goes on somewhere else than where this session, its last there, ran. */
+function markLeft(sql: SqlStorage, ref: Session.Ref, now: number): void {
+  sql.exec(
+    "UPDATE Session SET leftAt = ? WHERE accountId = ? AND id = ? AND leftAt IS NULL",
+    now,
+    ref.accountId,
+    ref.id,
+  );
+}
+
+/** The agent works on `runner` again, in its folder there: nothing of it is left, or to be saved, any more. */
+function clearLeft(sql: SqlStorage, accountId: number, runner: string): void {
+  sql.exec(
+    "UPDATE Session SET leftAt = NULL, retiredWork = nullif(retiredWork, 'later') " +
+      "WHERE accountId = ? AND leftAt IS NOT NULL AND runner = ?",
+    accountId,
+    runner,
+  );
 }
 
 /**
@@ -670,7 +738,7 @@ function insertSession(
       "INSERT INTO Session (" +
         COLUMNS +
         ", limitModels, limitEffort, startKey) VALUES (?, ?, ?, ?, ?, 'starting', ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, " +
-        "NULL, NULL, ?, ?, 0, NULL, NULL, NULL, NULL, ?, NULL, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, NULL, NULL, NULL, ?, ?, ?) RETURNING id",
+        "NULL, NULL, ?, ?, 0, NULL, NULL, NULL, NULL, ?, NULL, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, NULL, NULL, NULL, NULL, ?, ?, ?) RETURNING id",
       def.accountId,
       def.id,
       def.runner,
@@ -1131,15 +1199,15 @@ function goalPast(sql: SqlStorage, accountId: number, by: number): void {
     );
 }
 
-/** What became of what a retired agent's ended session hadn't pushed, and `why` as its page says it. */
+/** What became of what an ended session hadn't pushed; `why`, as its page says a retired agent's: null keeps its own. */
 function setRetiredWork(
   sql: SqlStorage,
   ref: Session.Ref,
   work: Inbound.RetiredWork,
-  why: string,
+  why: string | null,
 ): void {
   sql.exec(
-    "UPDATE Session SET retiredWork = ?, endedWhy = ? WHERE accountId = ? AND id = ? AND state = 'ended'",
+    "UPDATE Session SET retiredWork = ?, endedWhy = coalesce(?, endedWhy) WHERE accountId = ? AND id = ? AND state = 'ended'",
     work,
     why,
     ref.accountId,
@@ -1147,14 +1215,14 @@ function setRetiredWork(
   );
 }
 
-/** Nothing is asked of the retired agent's work any more: why is how it came out. */
+/** Nothing is asked of its work any more: why is how a retired agent's came out, null keeps its own. */
 function clearRetiredWork(
   sql: SqlStorage,
   ref: Session.Ref,
-  why: string,
+  why: string | null,
 ): void {
   sql.exec(
-    "UPDATE Session SET retiredWork = NULL, endedWhy = ? WHERE accountId = ? AND id = ? AND state = 'ended'",
+    "UPDATE Session SET retiredWork = NULL, endedWhy = coalesce(?, endedWhy) WHERE accountId = ? AND id = ? AND state = 'ended'",
     why,
     ref.accountId,
     ref.id,
@@ -1787,7 +1855,8 @@ function deleteUnstarted(sql: SqlStorage, ref: Session.Ref): void {
 
 /**
  * Keep the newest KEEP_SESSIONS as rows of Session: up to PRUNE_SESSIONS ended ones past them move to
- * SessionPast, where they stay (githost#765). `askedOf` says whose computer one ran on, which the
+ * SessionPast, where they stay (githost#765). One its agent left (markLeft) stays a row, for a retire to ask
+ * for its folder and its token to save it. `askedOf` says whose computer one ran on, which the
  * machine aspect keeps. The moved ones' ids.
  */
 function pruneSessions(
@@ -1798,7 +1867,8 @@ function pruneSessions(
   const going = sql
     .exec<Session.Row>(
       SELECT +
-        "WHERE s.accountId = ? AND s.endedAt IS NOT NULL ORDER BY s.startedAt DESC, s.id DESC LIMIT ? OFFSET ?",
+        "WHERE s.accountId = ? AND s.endedAt IS NOT NULL AND s.leftAt IS NULL " +
+        "ORDER BY s.startedAt DESC, s.id DESC LIMIT ? OFFSET ?",
       accountId,
       Session.PRUNE_SESSIONS,
       Session.KEEP_SESSIONS,
@@ -2365,6 +2435,11 @@ export {
   selectNewest,
   selectStoppedAt,
   selectNewestOnRunner,
+  selectLeft,
+  selectLastRanOn,
+  isSaving,
+  markLeft,
+  clearLeft,
   selectLastGoal,
   selectLastRan,
   selectNeverWentOn,

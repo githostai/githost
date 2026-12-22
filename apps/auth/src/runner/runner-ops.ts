@@ -31,7 +31,6 @@ import * as TenantClient from "@githost/repo/tenant";
 import * as InboxClient from "@githost/repo/inbox";
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
-import type { SqlStorage } from "@cloudflare/workers-types";
 import type * as Account from "../account/account.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
 import * as AccountOps from "../account/account-ops.ts";
@@ -1621,22 +1620,25 @@ async function pickRunner(
     return { picked: false, why: "live" };
   const pick = await pickPlace(access, body, now);
   if (!pick.picked) return pick;
+  const codespace =
+    pick.kind === "codespace"
+      ? CodespaceSql.selectById(sql, pick.id)
+      : undefined;
   return {
     ...pick,
     ...(stoppedIn === undefined ? {} : { stoppedIn }),
-    ...(isAsleep(sql, pick) ? { asleep: true } : {}),
+    ...(codespace === undefined
+      ? {}
+      : {
+          ...(isAsleep(codespace.state) ? { asleep: true } : {}),
+          codespace: { name: codespace.name, signedIn: codespace.signedIn },
+        }),
   };
 }
 
-/** Whether what's picked is a codespace that isn't up, as its queue judges it (repo's MachineOps.isDown). */
-function isAsleep(
-  sql: SqlStorage,
-  { kind, id }: Extract<Runner.Pick, { readonly picked: true }>,
-): boolean {
-  if (kind !== "codespace") return false;
-  const state = CodespaceSql.selectById(sql, id)?.state;
-  return state === "Shutdown" || state === "Failed" || state === "Queued";
-}
+/** Whether a codespace isn't up, as its queue judges it (repo's MachineOps.isDown). */
+const isAsleep = (state: Codespace.Val["state"]): boolean =>
+  state === "Shutdown" || state === "Failed" || state === "Queued";
 
 /** Whether a computer picked can take a start now: it's on, has room, and says nothing stops every agent there. */
 const canTake = (
