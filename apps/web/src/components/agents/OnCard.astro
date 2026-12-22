@@ -98,6 +98,9 @@ const next =
 const last = (!shown.live || unfunded) && status !== null;
 // What sits under it, if anything: a retired agent has no box, and a rule over nothing is noise.
 const box = Astro.slots.has("default") ? (await Astro.slots.render("default")).trim() : "";
+// The page's own reason, rendered to see whether there is one: a slot whose content isn't shown still counts as
+// filled, and its empty paragraph would take the place of why the agent isn't working (githost#470).
+const whyOwn = Astro.slots.has("why") ? (await Astro.slots.render("why")).trim() : "";
 // A retired or revoked agent will never be on anything again: what it said last, in the past, or no
 // card at all where it said nothing and nothing was said to it.
 const silent = gone && status === null && lines.length === 0 && box === "";
@@ -120,7 +123,7 @@ const silent = gone && status === null && lines.length === 0 && box === "";
   ) : (
     <p class="on-none">{short} {gone ? "never said what it was on" : "hasn't said what it's on yet"}.</p>
   )}
-  {Astro.slots.has("why") ? <p class="on-why"><slot name="why" /></p> : shown.why !== null && (showState || !unfunded) && <p class="on-why">{shown.why}{shown.whyAt !== undefined && <> <Time at={shown.whyAt} /></>}.{shown.until != null && <> It starts again by itself <Time at={shown.until} />.</>}</p>}
+  {whyOwn !== "" ? <p class="on-why" set:html={whyOwn} /> : shown.why !== null && (showState || !unfunded) && <p class="on-why">{shown.why}{shown.whyAt !== undefined && <> <Time at={shown.whyAt} /></>}.{shown.until != null && <> It starts again by itself <Time at={shown.until} />.</>}</p>}
   {lines.length > 0 && (
     <ul class="on-notes" aria-label={`Said to ${short} lately`}>
       {lines.map((n) => (

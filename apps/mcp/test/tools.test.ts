@@ -504,7 +504,6 @@ const WHO: Account.WhoAmI = {
     modelFrom: null,
     effortFrom: null,
     ran: null,
-    failed: null,
     goalSetAt: Date.UTC(2026, 11, 3),
     goalSetBy: 101,
     goalVersion: 0,
@@ -572,7 +571,6 @@ const SCOUT_SESSION: Session.View = {
   modelFrom: null,
   effortFrom: null,
   ran: null,
-  failed: null,
   goalSetAt: Date.UTC(2026, 11, 3),
   goalSetBy: 101,
   goalVersion: 1,
@@ -628,7 +626,7 @@ function grantOf(v: unknown): Agents.Grant | null {
 }
 
 /** An agent's goal as its Account answers a set, a claim or a call on it. */
-function goalAnswer(s: Sent): Goal.Read {
+function goalAnswer(s: Sent): Goal.Read & Pick<Goal.SetView, "hears"> {
   const cleared = s.path === "/goal" && at(s.body, "goal") === null;
   const called = at(s.body, "verdict") === "done";
   const sentence = at(s.body, "goal", "sentence");
@@ -651,6 +649,7 @@ function goalAnswer(s: Sent): Goal.Read {
     met: null,
     mayCall: false,
     rest: null,
+    hears: "at-start",
   };
 }
 
@@ -762,6 +761,7 @@ function accountAnswer(s: Sent): Answer {
         chosen: { model: null, effort: null },
         yourLogin: false,
         held: null,
+        lost: null,
         prunedBefore: null,
       } satisfies Session.List,
     };
@@ -5194,6 +5194,7 @@ describe("the supervisor tools", () => {
                 chosen: { model: null, effort: null },
                 yourLogin: false,
                 held: null,
+                lost: null,
                 prunedBefore: null,
               } satisfies Session.List,
             };
@@ -5235,6 +5236,7 @@ describe("the supervisor tools", () => {
                   chosen: { model: null, effort: null },
                   yourLogin: false,
                   held: null,
+                  lost: null,
                   prunedBefore: null,
                 } satisfies Session.List,
               }
@@ -5250,7 +5252,9 @@ describe("the supervisor tools", () => {
     expect(await said({})).toMatch(
       /^scout is asleep, and wakes when someone writes to it\./,
     );
-    expect(await said({ wakeRefused: "Its budget is spent." })).toMatch(
+    expect(
+      await said({ wakeRefused: "Its budget is spent.", stopCause: "budget" }),
+    ).toMatch(
       /^scout is asleep, and writing to it won't wake it: its budget is spent\./,
     );
     expect(await said({ waitsUntil: Date.now() + 60_000 })).toMatch(
@@ -5280,6 +5284,7 @@ describe("the supervisor tools", () => {
                   chosen: { model: null, effort: null },
                   yourLogin: false,
                   held,
+                  lost: null,
                   prunedBefore: null,
                 } satisfies Session.List,
               }
@@ -5532,7 +5537,11 @@ describe("the supervisor tools", () => {
     expect(at(set.body, "result", "structuredContent")).toMatchObject({
       agent: "mona/scout",
       goal: { sentence: "Tills open by email", state: "working", version: 2 },
+      hears: "at-start",
     });
+    expect(at(set.body, "result", "content", 0, "text")).toMatch(
+      /^Goal set\. It isn't running, so nothing has begun: .*`start_agent`/,
+    );
     await callTool(w, token, "set_goal", { agent: "scout", goal: null });
     const alone = await callTool(w, token, "set_goal", {
       agent: "scout",
